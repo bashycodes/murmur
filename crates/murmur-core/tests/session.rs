@@ -1092,6 +1092,7 @@ fn start_during_commit_keeps_the_committing_sessions_context_and_drops() {
     let cfg = SessionConfig {
         vad: false,
         ring_capacity_samples: 16_000,
+        max_samples: 16_000,
         ..Default::default()
     };
     core.start_session(cfg.clone()).unwrap();
@@ -1099,7 +1100,7 @@ fn start_during_commit_keeps_the_committing_sessions_context_and_drops() {
         app_id: "slack".into(),
         ..Default::default()
     });
-    // One 3 s push into a 1 s ring: 2 s are dropped, deterministically.
+    // One 3 s push into a 1 s ring at a 1 s cap: 2 s are dropped, deterministically.
     assert!(core.push_audio(&speech(3000)));
     let r = std::thread::scope(|sc| {
         let h = sc.spawn(|| core.commit());

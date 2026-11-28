@@ -803,6 +803,7 @@ enum Ctrl {
         id: u64,
         cfg: Box<SessionConfig>,
         consumer: rtrb::Consumer<i16>,
+        spill: Spill,
         /// Set by `cancel()` / a newer `start_session`: stops this
         /// session's segment decodes (D22).
         abort: Arc<AtomicBool>,
@@ -827,9 +828,19 @@ enum Ctrl {
     Shutdown,
 }
 
+/// Audio that did not fit the ring, read by the worker after the ring.
+type Spill = Arc<Mutex<Vec<i16>>>;
+
 struct Producer {
     id: u64,
     prod: rtrb::Producer<i16>,
+    /// Overflow of a full ring, in order after it: a recording pushed
+    /// faster than real time (History retry, re-run, a server queue)
+    /// loses nothing while the worker is busy decoding.
+    spill: Spill,
+    /// Samples taken so far (ring + spill); the spill stops at `max_samples`.
+    taken: usize,
+    max_samples: usize,
     /// Hands-free endpointing, fed on the pushing thread so a long partial
     /// decode on the worker cannot delay the signal.
     endpointer: Option<Endpointer>,
@@ -1114,10 +1125,14 @@ impl MurmurCore {
             abort.clone(),
         )
         .store(true, Ordering::SeqCst);
+        let spill = Spill::default();
         let mut slot = self.shared.producer.lock().unwrap();
         *slot = Some(Producer {
             id,
             prod,
+            spill: spill.clone(),
+            taken: 0,
+            max_samples: cfg.max_samples,
             endpointer: Endpointer::for_session(&cfg),
         });
         self.ctrl
@@ -1125,22 +1140,38 @@ impl MurmurCore {
                 id,
                 cfg: Box::new(cfg),
                 consumer,
+                spill,
                 abort,
             })
             .map_err(|_| CoreError::WorkerGone)
     }
 
     /// Non-blocking: copy PCM16 16 kHz mono into the ring buffer. Returns
-    /// false when no session is active. Overflow is counted, never waited on.
+    /// false when no session is active. What a full ring cannot take waits
+    /// in a spill buffer, never on the worker; only overflow past
+    /// `max_samples` is counted as dropped.
     pub fn push_audio(&self, pcm: &[i16]) -> bool {
         let mut slot = self.shared.producer.lock().unwrap();
         let Some(p) = slot.as_mut() else { return false };
-        let n = pcm.len().min(p.prod.slots());
+        // Held while writing the ring too: the worker reads ring and spill
+        // under it, so spilled audio never overtakes ring audio.
+        let mut spill = p.spill.lock().unwrap();
+        let n = if spill.is_empty() {
+            pcm.len().min(p.prod.slots())
+        } else {
+            0
+        };
         if n > 0 {
             if let Ok(chunk) = p.prod.write_chunk_uninit(n) {
                 chunk.fill_from_iter(pcm[..n].iter().copied());
             }
         }
+        p.taken += n;
+        let s = (pcm.len() - n).min(p.max_samples.saturating_sub(p.taken));
+        spill.extend_from_slice(&pcm[n..n + s]);
+        p.taken += s;
+        drop(spill);
+        let n = n + s;
         if let Some(ep) = p.endpointer.as_mut() {
             ep.push_i16(pcm);
         }
@@ -1344,6 +1375,7 @@ struct Session {
     /// H6 (D34, D106): language identification of an auto-detect session.
     lid: LidState,
     consumer: rtrb::Consumer<i16>,
+    spill: Spill,
     buf: Vec<f32>,
     truncated: bool,
     last_partial_len: usize,
@@ -1373,25 +1405,34 @@ struct Session {
 
 impl Session {
     fn drain(&mut self) {
-        let n = self.consumer.slots();
-        if n == 0 {
-            return;
-        }
-        let Ok(chunk) = self.consumer.read_chunk(n) else {
-            return;
-        };
-        let room = self.cfg.max_samples.saturating_sub(self.buf.len());
-        if n > room {
-            self.truncated = true;
-        }
-        let (x, y) = chunk.as_slices();
         let from = self.buf.len();
-        self.buf
-            .extend(x.iter().chain(y).take(room).map(|&s| s as f32 / 32768.0));
-        // Free the whole chunk, the samples past `max_samples` too: left in
-        // the ring they would fill it and count every later push as
-        // dropped (review C18).
-        chunk.commit_all();
+        {
+            let mut spill = self.spill.lock().unwrap();
+            let n = self.consumer.slots();
+            if n == 0 && spill.is_empty() {
+                return;
+            }
+            let Ok(chunk) = self.consumer.read_chunk(n) else {
+                return;
+            };
+            let room = self.cfg.max_samples.saturating_sub(self.buf.len());
+            if n + spill.len() > room {
+                self.truncated = true;
+            }
+            let (x, y) = chunk.as_slices();
+            self.buf.extend(
+                x.iter()
+                    .chain(y)
+                    .chain(spill.iter())
+                    .take(room)
+                    .map(|&s| s as f32 / 32768.0),
+            );
+            // Free the whole chunk, the samples past `max_samples` too: left
+            // in the ring they would fill it and count every later push as
+            // dropped (review C18).
+            chunk.commit_all();
+            *spill = Vec::new();
+        }
         if let Some(t) = self.track.as_mut() {
             for &v in &self.buf[from..] {
                 t.sample(v);
@@ -1818,6 +1859,7 @@ impl Worker {
                     id,
                     cfg,
                     consumer,
+                    spill,
                     abort,
                 }) => {
                     let matcher = self.matcher_for(&cfg.dictionary);
@@ -1840,6 +1882,7 @@ impl Worker {
                         route_language,
                         lid,
                         consumer,
+                        spill,
                         buf: Vec::new(),
                         truncated: false,
                         last_partial_len: 0,
