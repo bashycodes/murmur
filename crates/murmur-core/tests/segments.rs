@@ -145,6 +145,64 @@ fn identical_result_under_any_push_chunking() {
 }
 
 #[test]
+fn unpaced_long_replay_into_the_default_ring_drops_nothing() {
+    // History retry / re-run: 4.5 min pushed back-to-back in 100 ms
+    // chunks into the default 30 s ring while the worker decodes pieces.
+    let (pcm, words) = long_dictation(270);
+    let core = core_with(Arc::new(BurstEchoAsr::new().with_rtf(0.01)));
+    let cfg = SessionConfig {
+        segment_pause_ms: Some(800),
+        ..Default::default()
+    };
+    assert!(cfg.ring_capacity_samples < pcm.len() / 4);
+    let first = dictate(&core, cfg.clone(), &pcm, S / 10);
+    assert_eq!(first.timings.dropped_samples, 0, "{:?}", first.timings);
+    assert_eq!(first.asr_text, words);
+    assert!(first.timings.segments > 10, "{:?}", first.timings);
+    let again = dictate(&core, cfg, &pcm, S / 10);
+    assert_eq!(again.asr_text, first.asr_text);
+    assert_eq!(again.timings.dropped_samples, 0);
+}
+
+#[test]
+fn paced_replay_outrunning_the_decoder_drops_nothing() {
+    // 1 min at 20× real time on an RTF 0.2 engine: the worker falls ever
+    // further behind while pushes and decodes interleave, far past a 2 s ring.
+    let (pcm, words) = long_dictation(60);
+    let core = core_with(Arc::new(BurstEchoAsr::new().with_rtf(0.2)));
+    core.start_session(SessionConfig {
+        segment_pause_ms: Some(800),
+        ring_capacity_samples: S * 2,
+        ..Default::default()
+    })
+    .unwrap();
+    push_paced(&core, &pcm, 20.0);
+    let r = core.commit();
+    assert_eq!(r.timings.dropped_samples, 0, "{:?}", r.timings);
+    assert_eq!(r.asr_text, words);
+    assert!(!r.truncated);
+}
+
+#[test]
+fn a_replay_past_the_cap_is_truncated() {
+    let (pcm, _) = long_dictation(60);
+    let core = core_with(Arc::new(BurstEchoAsr::new()));
+    let r = dictate(
+        &core,
+        SessionConfig {
+            segment_pause_ms: Some(800),
+            max_samples: S * 40,
+            ..Default::default()
+        },
+        &pcm,
+        S / 10,
+    );
+    assert!(r.truncated, "{r:?}");
+    assert!(r.timings.dropped_samples > 0, "{:?}", r.timings);
+    assert_eq!(r.timings.audio_ms, 40_000);
+}
+
+#[test]
 fn commit_latency_is_flat_in_dictation_length() {
     // RTF 0.05 mock, audio pushed at 6× real time: a 60 s whole-clip
     // decode costs 3 s; with segmentation only the tail is left. Each

@@ -803,6 +803,7 @@ enum Ctrl {
         id: u64,
         cfg: Box<SessionConfig>,
         consumer: rtrb::Consumer<i16>,
+        spill: Spill,
         /// Set by `cancel()` / a newer `start_session`: stops this
         /// session's segment decodes (D22).
         abort: Arc<AtomicBool>,
@@ -827,9 +828,27 @@ enum Ctrl {
     Shutdown,
 }
 
+/// Audio that did not fit the ring, read by the worker after the ring.
+/// One `Arc` per session, held by its `Producer` and its `Session`.
+type Spill = Arc<Mutex<SpillBuf>>;
+
+#[derive(Default)]
+struct SpillBuf {
+    pcm: Vec<i16>,
+    /// Audio past `max_samples` was dropped (the result is `truncated`).
+    capped: bool,
+}
+
 struct Producer {
     id: u64,
     prod: rtrb::Producer<i16>,
+    /// Overflow of a full ring, in order after it: a recording pushed
+    /// faster than real time (History retry, re-run, a server queue)
+    /// loses nothing while the worker is busy decoding.
+    spill: Spill,
+    /// Samples taken so far (ring + spill); the spill stops at `max_samples`.
+    taken: usize,
+    max_samples: usize,
     /// Hands-free endpointing, fed on the pushing thread so a long partial
     /// decode on the worker cannot delay the signal.
     endpointer: Option<Endpointer>,
@@ -1114,10 +1133,14 @@ impl MurmurCore {
             abort.clone(),
         )
         .store(true, Ordering::SeqCst);
+        let spill = Spill::default();
         let mut slot = self.shared.producer.lock().unwrap();
         *slot = Some(Producer {
             id,
             prod,
+            spill: spill.clone(),
+            taken: 0,
+            max_samples: cfg.max_samples,
             endpointer: Endpointer::for_session(&cfg),
         });
         self.ctrl
@@ -1125,26 +1148,46 @@ impl MurmurCore {
                 id,
                 cfg: Box::new(cfg),
                 consumer,
+                spill,
                 abort,
             })
             .map_err(|_| CoreError::WorkerGone)
     }
 
     /// Non-blocking: copy PCM16 16 kHz mono into the ring buffer. Returns
-    /// false when no session is active. Overflow is counted, never waited on.
+    /// false when no session is active. What a full ring cannot take waits
+    /// in a spill buffer, never on the worker; only overflow past
+    /// `max_samples` is counted as dropped.
     pub fn push_audio(&self, pcm: &[i16]) -> bool {
         let mut slot = self.shared.producer.lock().unwrap();
         let Some(p) = slot.as_mut() else { return false };
-        let n = pcm.len().min(p.prod.slots());
-        if n > 0 {
-            if let Ok(chunk) = p.prod.write_chunk_uninit(n) {
-                chunk.fill_from_iter(pcm[..n].iter().copied());
+        // Held while writing the ring too: the worker reads ring and spill
+        // under it, so spilled audio never overtakes ring audio.
+        let mut spill = p.spill.lock().unwrap();
+        let to_ring = if spill.pcm.is_empty() {
+            pcm.len().min(p.prod.slots())
+        } else {
+            0
+        };
+        if to_ring > 0 {
+            if let Ok(chunk) = p.prod.write_chunk_uninit(to_ring) {
+                chunk.fill_from_iter(pcm[..to_ring].iter().copied());
             }
         }
+        p.taken += to_ring;
+        let to_spill = (pcm.len() - to_ring).min(p.max_samples.saturating_sub(p.taken));
+        spill
+            .pcm
+            .extend_from_slice(&pcm[to_ring..to_ring + to_spill]);
+        p.taken += to_spill;
+        let lost = (pcm.len() - to_ring - to_spill) as u64;
+        if lost > 0 {
+            spill.capped = true;
+        }
+        drop(spill);
         if let Some(ep) = p.endpointer.as_mut() {
             ep.push_i16(pcm);
         }
-        let lost = (pcm.len() - n) as u64;
         if lost > 0 {
             self.shared.dropped.fetch_add(lost, Ordering::Relaxed);
         }
@@ -1344,6 +1387,7 @@ struct Session {
     /// H6 (D34, D106): language identification of an auto-detect session.
     lid: LidState,
     consumer: rtrb::Consumer<i16>,
+    spill: Spill,
     buf: Vec<f32>,
     truncated: bool,
     last_partial_len: usize,
@@ -1373,21 +1417,33 @@ struct Session {
 
 impl Session {
     fn drain(&mut self) {
-        let n = self.consumer.slots();
-        if n == 0 {
+        // Ring count and spill taken together: the producer writes the ring
+        // again only once the spill is empty, so audio it adds now lies
+        // past `n` and is read next time, after this spill.
+        let (n, spill) = {
+            let mut sp = self.spill.lock().unwrap();
+            self.truncated |= sp.capped;
+            (self.consumer.slots(), std::mem::take(&mut sp.pcm))
+        };
+        if n == 0 && spill.is_empty() {
             return;
         }
         let Ok(chunk) = self.consumer.read_chunk(n) else {
             return;
         };
         let room = self.cfg.max_samples.saturating_sub(self.buf.len());
-        if n > room {
+        if n + spill.len() > room {
             self.truncated = true;
         }
         let (x, y) = chunk.as_slices();
         let from = self.buf.len();
-        self.buf
-            .extend(x.iter().chain(y).take(room).map(|&s| s as f32 / 32768.0));
+        self.buf.extend(
+            x.iter()
+                .chain(y)
+                .chain(&spill)
+                .take(room)
+                .map(|&s| s as f32 / 32768.0),
+        );
         // Free the whole chunk, the samples past `max_samples` too: left in
         // the ring they would fill it and count every later push as
         // dropped (review C18).
@@ -1818,6 +1874,7 @@ impl Worker {
                     id,
                     cfg,
                     consumer,
+                    spill,
                     abort,
                 }) => {
                     let matcher = self.matcher_for(&cfg.dictionary);
@@ -1840,6 +1897,7 @@ impl Worker {
                         route_language,
                         lid,
                         consumer,
+                        spill,
                         buf: Vec::new(),
                         truncated: false,
                         last_partial_len: 0,
