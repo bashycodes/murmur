@@ -829,7 +829,15 @@ enum Ctrl {
 }
 
 /// Audio that did not fit the ring, read by the worker after the ring.
-type Spill = Arc<Mutex<Vec<i16>>>;
+/// One `Arc` per session, held by its `Producer` and its `Session`.
+type Spill = Arc<Mutex<SpillBuf>>;
+
+#[derive(Default)]
+struct SpillBuf {
+    pcm: Vec<i16>,
+    /// Audio past `max_samples` was dropped (the result is `truncated`).
+    capped: bool,
+}
 
 struct Producer {
     id: u64,
@@ -1156,26 +1164,30 @@ impl MurmurCore {
         // Held while writing the ring too: the worker reads ring and spill
         // under it, so spilled audio never overtakes ring audio.
         let mut spill = p.spill.lock().unwrap();
-        let n = if spill.is_empty() {
+        let to_ring = if spill.pcm.is_empty() {
             pcm.len().min(p.prod.slots())
         } else {
             0
         };
-        if n > 0 {
-            if let Ok(chunk) = p.prod.write_chunk_uninit(n) {
-                chunk.fill_from_iter(pcm[..n].iter().copied());
+        if to_ring > 0 {
+            if let Ok(chunk) = p.prod.write_chunk_uninit(to_ring) {
+                chunk.fill_from_iter(pcm[..to_ring].iter().copied());
             }
         }
-        p.taken += n;
-        let s = (pcm.len() - n).min(p.max_samples.saturating_sub(p.taken));
-        spill.extend_from_slice(&pcm[n..n + s]);
-        p.taken += s;
+        p.taken += to_ring;
+        let to_spill = (pcm.len() - to_ring).min(p.max_samples.saturating_sub(p.taken));
+        spill
+            .pcm
+            .extend_from_slice(&pcm[to_ring..to_ring + to_spill]);
+        p.taken += to_spill;
+        let lost = (pcm.len() - to_ring - to_spill) as u64;
+        if lost > 0 {
+            spill.capped = true;
+        }
         drop(spill);
-        let n = n + s;
         if let Some(ep) = p.endpointer.as_mut() {
             ep.push_i16(pcm);
         }
-        let lost = (pcm.len() - n) as u64;
         if lost > 0 {
             self.shared.dropped.fetch_add(lost, Ordering::Relaxed);
         }
@@ -1405,34 +1417,37 @@ struct Session {
 
 impl Session {
     fn drain(&mut self) {
-        let from = self.buf.len();
-        {
-            let mut spill = self.spill.lock().unwrap();
-            let n = self.consumer.slots();
-            if n == 0 && spill.is_empty() {
-                return;
-            }
-            let Ok(chunk) = self.consumer.read_chunk(n) else {
-                return;
-            };
-            let room = self.cfg.max_samples.saturating_sub(self.buf.len());
-            if n + spill.len() > room {
-                self.truncated = true;
-            }
-            let (x, y) = chunk.as_slices();
-            self.buf.extend(
-                x.iter()
-                    .chain(y)
-                    .chain(spill.iter())
-                    .take(room)
-                    .map(|&s| s as f32 / 32768.0),
-            );
-            // Free the whole chunk, the samples past `max_samples` too: left
-            // in the ring they would fill it and count every later push as
-            // dropped (review C18).
-            chunk.commit_all();
-            *spill = Vec::new();
+        // Ring count and spill taken together: the producer writes the ring
+        // again only once the spill is empty, so audio it adds now lies
+        // past `n` and is read next time, after this spill.
+        let (n, spill) = {
+            let mut sp = self.spill.lock().unwrap();
+            self.truncated |= sp.capped;
+            (self.consumer.slots(), std::mem::take(&mut sp.pcm))
+        };
+        if n == 0 && spill.is_empty() {
+            return;
         }
+        let Ok(chunk) = self.consumer.read_chunk(n) else {
+            return;
+        };
+        let room = self.cfg.max_samples.saturating_sub(self.buf.len());
+        if n + spill.len() > room {
+            self.truncated = true;
+        }
+        let (x, y) = chunk.as_slices();
+        let from = self.buf.len();
+        self.buf.extend(
+            x.iter()
+                .chain(y)
+                .chain(&spill)
+                .take(room)
+                .map(|&s| s as f32 / 32768.0),
+        );
+        // Free the whole chunk, the samples past `max_samples` too: left in
+        // the ring they would fill it and count every later push as
+        // dropped (review C18).
+        chunk.commit_all();
         if let Some(t) = self.track.as_mut() {
             for &v in &self.buf[from..] {
                 t.sample(v);
