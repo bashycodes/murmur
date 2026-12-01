@@ -108,7 +108,7 @@ class CloudPageTest {
         val picked = CloudPage.withProvider(base, CleanupProvider.CUSTOM)
         assertTrue(picked.cloud.customProvider); assertTrue(picked.cloud.customNotSetUp)
         assertFalse(picked.cloud.routerJson().has("cleanup_provider"))
-        assertEquals("Set the proxy address first", CloudPage.customMissing(picked.cloud.customCleanup))
+        assertEquals("Set the server's address first", CloudPage.customMissing(picked.cloud.customCleanup))
         val url = CloudPage.withCustom(picked) { copy(baseUrl = server.baseUrl) }
         assertEquals("Set the model first", CloudPage.customMissing(url.cloud.customCleanup))
         val ready = CloudPage.withCustom(url) { copy(model = server.model) }
@@ -229,7 +229,7 @@ class CloudPageTest {
         val on = CloudPage.enableCleanup(base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server)), now)
         val broken = CloudPage.withCustom(on) { copy(model = "") }
         assertTrue(broken.cloud.customNotSetUp)
-        assertEquals("Speech off · Cleanup off (LiteLLM not set up)", CloudPage.settingsSummary(broken, hasKey = true))
+        assertEquals("Speech off · Cleanup off (your own AI server not set up)", CloudPage.settingsSummary(broken, hasKey = true))
         assertNull(line(broken, phoneAi = false))
         assertFalse(CloudPage.settingsSummary(broken, hasKey = true).contains("OpenRouter"))
     }
@@ -292,5 +292,38 @@ class CloudPageTest {
         val empty = CloudPage.useOwnServer(base, "http://10.0.0.5:4000/v1", emptyList(), now)
         assertTrue(empty.cloud.customNotSetUp); assertFalse(empty.allowCloudCleanup)
         assertEquals("http://10.0.0.5:4000/v1", empty.cloud.customCleanup.baseUrl)
+    }
+
+    @Test fun oldSettingsGetTheOwnServerConsentOnLoadUnlessAKeyIsSaved() {
+        val old = base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server), allowCloudCleanup = true)
+        val fixed = CloudPage.implyOwnServerConsent(old, keySaved = false, nowMs = now)
+        assertTrue(fixed.cloud.cleanupConsentOk); assertEquals("10.0.0.5", fixed.cloud.customCleanup.consentHost)
+        assertEquals("once", fixed, CloudPage.implyOwnServerConsent(fixed, keySaved = false, nowMs = now + 1))
+        assertEquals("a saved key stays bound to its host", old, CloudPage.implyOwnServerConsent(old, keySaved = true, nowMs = now))
+        assertEquals("OpenRouter untouched", base, CloudPage.implyOwnServerConsent(base, keySaved = false, nowMs = now))
+        val noAddress = CloudPage.withProvider(base, CleanupProvider.CUSTOM)
+        assertEquals(noAddress, CloudPage.implyOwnServerConsent(noAddress, keySaved = false, nowMs = now))
+        assertEquals(CloudPage.KEY_FOR_ANOTHER_ADDRESS, CloudPage.keyElsewhere(old, keySaved = true))
+        assertNull(CloudPage.keyElsewhere(fixed, keySaved = true))
+    }
+
+    @Test fun aNewKeyNeverMeetsTheOldAddress() {
+        val log = mutableListOf<String>()
+        CloudPage.bindKeyInOrder("sk-b", { k -> log += "key=${k ?: "none"}" }) { log += "settings" }
+        assertEquals(listOf("key=none", "settings", "key=sk-b"), log)
+        log.clear()
+        CloudPage.bindKeyInOrder(null, { k -> log += "key=$k" }) { log += "settings" }
+        assertEquals("the saved key already belongs to this host", listOf("settings"), log)
+    }
+
+    @Test fun theSetupCleanupCardShowsUntilSomeCleanupWorksOrItIsDismissed() {
+        assertTrue(CloudPage.showSetupCleanupCard(true, false, base, serverAi = false, phoneAi = false))
+        assertFalse("not in builds without the cloud", CloudPage.showSetupCleanupCard(false, false, base, false, false))
+        assertFalse(CloudPage.showSetupCleanupCard(true, true, base, false, false))
+        assertFalse("the server's AI works", CloudPage.showSetupCleanupCard(true, false, base, serverAi = true, phoneAi = false))
+        assertFalse(CloudPage.showSetupCleanupCard(true, false, base, serverAi = false, phoneAi = true))
+        val own = CloudPage.useOwnServer(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now)
+        assertFalse(CloudPage.showSetupCleanupCard(true, false, own, false, false))
+        assertTrue("picked but not set up", CloudPage.showSetupCleanupCard(true, false, CloudPage.withProvider(base, CleanupProvider.CUSTOM).copy(allowCloudCleanup = true), false, false))
     }
 }

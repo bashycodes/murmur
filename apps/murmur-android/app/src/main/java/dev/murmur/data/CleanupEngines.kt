@@ -138,16 +138,16 @@ object CleanupEngines {
     private const val NOT_REACHABLE = "Not reachable"
 
     /**
-     * Cloud row: its provider, "Sends text · asks first" until consent, then its model; "· no key"
+     * Cloud row: its provider, "Sends text · asks first" until OpenRouter's consent (D121: the own server asks nothing), then its model; "· no key"
      * ([hasKey]: the OpenRouter key; LiteLLM's key is optional). D52: "· unencrypted (http)" for an
-     * http:// proxy. "OpenRouter · Sends text · llama-3.3-70b-instruct" / "LiteLLM (10.0.0.5) · Sends text · gpt-4o-mini".
+     * http:// proxy. "OpenRouter · Sends text · llama-3.3-70b-instruct" / "Your own AI server (10.0.0.5) · Sends text · gpt-4o-mini".
      */
     fun cloudLine(d: DevSettings, hasKey: Boolean): String {
         val c = d.cloud
         // D52: a selected LiteLLM that is not usable sends nothing; say so, never "OpenRouter".
         if (c.customNotSetUp) return LiteLLM.NOT_SET_UP
         val model = if (c.customProvider) c.customCleanup.model else c.cleanup.model.substringAfter('/')
-        return "${c.cleanupProviderName} · Sends text · " + (if (!c.cleanupConsentOk) "asks first" else model) +
+        return "${c.cleanupProviderName} · Sends text · " + (if (!c.cleanupConsentOk && !c.customProvider) "asks first" else model) +
             (if (c.customProvider && !c.customCleanup.https) " · unencrypted (http)" else "") +
             if (d.allowCloudCleanup && !hasKey && !c.customProvider) " · no key" else ""
     }

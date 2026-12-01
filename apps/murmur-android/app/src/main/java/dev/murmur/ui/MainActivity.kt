@@ -138,7 +138,7 @@ class MainActivity : Activity() {
         val setup = PermissionsActivity.setupState(this)
         SetupChecklist.banner(setup)?.takeIf { it.blocking }?.let { b ->
             val (lead, text) = ShellPages.callout(b.text)
-            out += HomeTab.Notice(lead, text.replace(" below.", " in Permissions."), ::openPermissions)
+            out += HomeTab.Notice(lead, text.replace(" below.", " in Permissions."), onClick = ::openPermissions)
         }
         when (val lib = app.engine.libraryState()) {
             is NativeMurmurCore.LibraryState.Unavailable -> out += HomeTab.Notice(
@@ -155,6 +155,15 @@ class MainActivity : Activity() {
         }
         (app.engine.state.value as? EngineHolder.State.Failed)?.let { f ->
             out += HomeTab.Notice("Speech engine failed.", f.message) { openEngines() }
+        }
+        // D121: optional, until some cleanup engine works or it is dismissed (no step for anyone).
+        val ready = app.engine.state.value as? EngineHolder.State.Ready
+        if (dev.murmur.data.CloudPage.showSetupCleanupCard(
+                app.caps.cloud, app.dev.setupCleanupDismissed, app.dev.load(),
+                serverAi = app.engine.router()?.cleanupStatus()?.serverLlm == true,
+                phoneAi = ready?.llm is dev.murmur.data.EnginePlan.LlmStatus.Loaded,
+            )) out += HomeTab.Notice(SETUP_CLEANUP, SETUP_CLEANUP_TEXT, onDismiss = { app.dev.setupCleanupDismissed = true; updateNotices() }) {
+            CloudActivity.open(this, ownServer = true)
         }
         home.setNotices(out)
     }
@@ -300,9 +309,12 @@ class MainActivity : Activity() {
         runCatching { startForegroundService(Intent(this, MurmurService::class.java).setAction(MurmurService.ACTION_SHOW)) }
     }
 
-    private companion object {
-        const val STATE_TAB = "tab"
-        val EXTRA_ICONS = mapOf(
+    companion object {
+        private const val STATE_TAB = "tab"
+        /** D121 Home card (lead, text). */
+        const val SETUP_CLEANUP = "Set up AI cleanup."
+        const val SETUP_CLEANUP_TEXT = "Optional: tidy your dictation with your own AI server (its address and key). Tap to set it up."
+        private val EXTRA_ICONS = mapOf(
             Extra.NOTES to R.drawable.ic_scr_snippet, Extra.QUICK_NOTE to R.drawable.ic_scr_file, Extra.INSIGHTS to R.drawable.ic_scr_chart,
             Extra.HISTORY to R.drawable.ic_set_history, Extra.CALLS to R.drawable.ic_scr_file, Extra.START_BUBBLE to R.drawable.ic_scr_play, Extra.STOP_BUBBLE to R.drawable.ic_scr_stop,
             Extra.SPEECH_MODEL to R.drawable.ic_set_mic, Extra.DEVELOPER to R.drawable.ic_set_code,

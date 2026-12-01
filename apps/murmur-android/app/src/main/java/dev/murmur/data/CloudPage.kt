@@ -30,6 +30,9 @@ object CloudPage {
     fun cleanupBlockedByKey(s: DevSettings, keySaved: Boolean) =
         s.cloud.customProvider && keySaved && !s.cloud.customCleanup.consentOk
 
+    /** [KEY_FOR_ANOTHER_ADDRESS] when [cleanupBlockedByKey] (the caller keeps cleanup off and shows it), else null. */
+    fun keyElsewhere(s: DevSettings, keySaved: Boolean): String? = KEY_FOR_ANOTHER_ADDRESS.takeIf { cleanupBlockedByKey(s, keySaved) }
+
     /** D78: cloud speech exists only with OpenRouter as the Cloud provider. */
     fun sttAvailable(s: DevSettings) = s.cloud.sttAvailable
 
@@ -77,7 +80,7 @@ object CloudPage {
 
     /** What LiteLLM still needs before cleanup can use it, or null when it is ready. */
     fun customMissing(c: CustomCleanupSettings): String? = when {
-        LiteLLM.normalizeBaseUrl(c.baseUrl) == null -> "Set the proxy address first"
+        LiteLLM.normalizeBaseUrl(c.baseUrl) == null -> "Set the server's address first"
         !LiteLLM.validModelId(c.model.trim()) -> "Set the model first"
         else -> null
     }
@@ -105,6 +108,36 @@ object CloudPage {
      */
     fun savedKeyWithheld(typedKey: String?, keySaved: Boolean, c: CustomCleanupSettings, baseUrl: String): Boolean =
         typedKey.isNullOrBlank() && keySaved && !(c.consentOk && LiteLLM.host(baseUrl).equals(c.consentHost, ignoreCase = true))
+
+    /**
+     * D121 on load (Windows' `imply_own_server_consent`): settings from before D121 may have the own
+     * server picked with no consent recorded; its address is the consent, so it is recorded for
+     * the address's host. Never with a saved key: that one is bound to the host it was typed with.
+     */
+    fun implyOwnServerConsent(s: DevSettings, keySaved: Boolean, nowMs: Long): DevSettings {
+        val c = s.cloud.customCleanup
+        if (!s.cloud.customProvider || keySaved || c.consentOk || c.host.isEmpty()) return s
+        return s.copy(cloud = s.cloud.copy(customCleanup = c.withConsent(nowMs)))
+    }
+
+    /**
+     * D121: moving the own server to the address just tested with a typed key, in an order where
+     * the router never holds one host's key with another host's address or consent: the old key
+     * goes first ([setKey] null), then the settings ([apply]), then the new key. Without a typed
+     * key the saved one already belongs to this host ([savedKeyWithheld]), so only [apply] runs.
+     */
+    fun bindKeyInOrder(typedKey: String?, setKey: (String?) -> Unit, apply: () -> Unit) {
+        if (typedKey == null) { apply(); return }
+        setKey(null); apply(); setKey(typedKey)
+    }
+
+    /**
+     * D121 Home card "Set up AI cleanup" (cloud flavours): shown until it is dismissed or some
+     * cleanup engine works: the cloud with its consent, the server's AI, or the phone's.
+     */
+    fun showSetupCleanupCard(cloudBuild: Boolean, dismissed: Boolean, s: DevSettings, serverAi: Boolean, phoneAi: Boolean): Boolean =
+        cloudBuild && !dismissed && !serverAi && !phoneAi &&
+            !(s.cloudCleanupRouted && s.cloud.cleanupConsentOk && !s.cloud.customNotSetUp)
 
     /** Ids that are not chat models: speech, embeddings, images, moderation (Windows' own-ai-server.ts). */
     private val NOT_CHAT = Regex("embed|whisper|transcri|tts|speech|audio|rerank|moderation|dall-?e|image|vision-only", RegexOption.IGNORE_CASE)
@@ -173,7 +206,7 @@ object CloudPage {
     fun settingsSummary(s: DevSettings, hasKey: Boolean): String {
         val speech = if (s.cloudRouted && s.cloud.stt.consentOk) "Speech on" else "Speech off"
         val cleanup = when {
-            s.cloud.customNotSetUp && s.allowCloudCleanup -> "Cleanup off (LiteLLM not set up)"
+            s.cloud.customNotSetUp && s.allowCloudCleanup -> "Cleanup off (your own AI server not set up)"
             s.cloudCleanupRouted && s.cloud.cleanupConsentOk -> "Cleanup on (${cleanupWho(s.cloud)})"
             else -> "Cleanup off"
         }

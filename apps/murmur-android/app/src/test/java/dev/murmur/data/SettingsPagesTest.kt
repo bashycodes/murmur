@@ -374,9 +374,9 @@ class SettingsPagesTest {
         assertEquals("OpenRouter · key saved · \$0.42 this month", SettingsSummary.cloud(d, true, custom))
         // D78: LiteLLM is named with its host and the cost it reported (never OpenRouter's).
         val ll = d.copy(cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = CustomCleanupSettings("http://10.0.0.5:4000/v1", "gpt-4o-mini")))
-        assertEquals("LiteLLM · 10.0.0.5 · \$3.00 this month", SettingsSummary.cloud(ll, false, custom))
-        assertEquals("LiteLLM · 10.0.0.5", SettingsSummary.cloud(ll, true, u))
-        assertEquals("LiteLLM · not set up", SettingsSummary.cloud(CloudPage.withCustom(ll) { copy(model = "") }, true, u))
+        assertEquals("Your own AI server · 10.0.0.5 · \$3.00 this month", SettingsSummary.cloud(ll, false, custom))
+        assertEquals("Your own AI server · 10.0.0.5", SettingsSummary.cloud(ll, true, u))
+        assertEquals("Your own AI server · not set up", SettingsSummary.cloud(CloudPage.withCustom(ll) { copy(model = "") }, true, u))
     }
 
     @Test fun cloudSpeechRowIsNotAvailableWithLiteLlm() {

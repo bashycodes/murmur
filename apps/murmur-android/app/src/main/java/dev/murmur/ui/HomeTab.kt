@@ -30,8 +30,8 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
     private val app get() = MurmurApp.of(activity)
     override val title = ShellPages.APP_NAME
 
-    /** A peach notice above the cards; tapping it runs [onClick]. */
-    class Notice(val lead: String, val text: String, val onClick: () -> Unit)
+    /** A peach notice above the cards; tapping it runs [onClick]. With [onDismiss], a Dismiss chip under it. */
+    class Notice(val lead: String, val text: String, val onDismiss: (() -> Unit)? = null, val onClick: () -> Unit)
 
     private lateinit var notices: LinearLayout
     private lateinit var list: LinearLayout
@@ -55,7 +55,7 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
             minHeight = dp(48)
             foreground = ripple(null, 16)
             setOnClickListener { n.onClick() }
-        }
+        }.also { if (n.onDismiss != null) notices.chipRow(chip("Dismiss") { n.onDismiss.invoke() }.apply { contentDescription = "Dismiss: ${n.lead}" }) }
     }
 
     private fun load() {

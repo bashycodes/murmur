@@ -243,9 +243,9 @@ class CleanupOrderTest {
         val cc = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = "gpt-4o-mini")
         val c = d.copy(cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = cc), allowCloudCleanup = true)
         assertEquals("This phone", CleanupEngines.name(LOCAL))
-        assertEquals("LiteLLM (10.0.0.5) · Sends text · asks first · unencrypted (http)", CleanupEngines.cloudLine(c, hasKey = false))
+        assertEquals("Your own AI server (10.0.0.5) · Sends text · gpt-4o-mini · unencrypted (http)", CleanupEngines.cloudLine(c, hasKey = false))
         val ok = c.copy(cloud = c.cloud.copy(customCleanup = cc.copy(baseUrl = "https://10.0.0.5/v1").withConsent(1)))
-        assertEquals("LiteLLM (10.0.0.5) · Sends text · gpt-4o-mini", CleanupEngines.cloudLine(ok, hasKey = false))
+        assertEquals("Your own AI server (10.0.0.5) · Sends text · gpt-4o-mini", CleanupEngines.cloudLine(ok, hasKey = false))
         assertEquals("OpenRouter · Sends text · asks first · no key", CleanupEngines.cloudLine(d.copy(allowCloudCleanup = true), hasKey = false))
     }
 

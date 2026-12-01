@@ -109,4 +109,19 @@ class MainUiTest {
         notice.performClick()
         assertEquals(PermissionsActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
     }
+
+    @Test fun setupCleanupCardOpensTheOwnServerSetupAndCanBeDismissed() {
+        org.junit.Assume.assumeTrue(app.caps.cloud)
+        app.dev.setupCleanupDismissed = false
+        val a = launch()
+        fun card() = walk(a.window.decorView).firstOrNull { it.isClickable && (it as? android.widget.TextView)?.text?.startsWith(MainActivity.SETUP_CLEANUP) == true }
+        card()!!.performClick()
+        val next = shadowOf(a).nextStartedActivity
+        assertEquals(CloudActivity::class.java.name, next.component?.className)
+        assertTrue(next.getBooleanExtra(CloudActivity.EXTRA_OWN_SERVER, false))
+        walk(a.window.decorView).first { it is android.widget.Button && it.text == "Dismiss" }.performClick(); idle()
+        assertTrue(app.dev.setupCleanupDismissed)
+        assertEquals(null, card())
+        app.dev.setupCleanupDismissed = false
+    }
 }
