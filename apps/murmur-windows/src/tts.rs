@@ -26,14 +26,15 @@ pub use win::Tts;
 
 #[cfg(windows)]
 mod win {
+    use crate::controller::SpeechDone;
     use std::sync::{Arc, Mutex};
     use windows::core::HSTRING;
     use windows::Foundation::TypedEventHandler;
     use windows::Media::Core::MediaSource;
     use windows::Media::Playback::MediaPlayer;
     use windows::Media::SpeechSynthesis::SpeechSynthesizer;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
-    type Done = Box<dyn FnOnce(Result<(), String>) + Send>;
     /// `done`, callable from either player event, runs once.
     type Finish = Arc<dyn Fn(Result<(), String>) + Send + Sync>;
 
@@ -59,11 +60,30 @@ mod win {
                 let _ = p.Close();
             }
         }
+
+        /// The voice of `generation` ended: let its player go.
+        fn ended(&mut self, generation: u64) {
+            if self.generation == generation {
+                if let Some(p) = self.player.take() {
+                    let _ = p.Close();
+                }
+            }
+        }
+    }
+
+    /// A readable reason, also when Windows gives no message.
+    fn why(e: &windows::core::Error) -> String {
+        let m = e.message();
+        if m.trim().is_empty() {
+            format!("Couldn't read aloud (error {:#010x})", e.code().0)
+        } else {
+            format!("Couldn't read aloud: {}", m.trim())
+        }
     }
 
     impl Tts {
         /// Speak `text` (synthesised on a worker thread); returns at once.
-        pub fn speak(&self, text: &str, lang: &str, done: Done) {
+        pub fn speak(&self, text: &str, lang: &str, done: SpeechDone) {
             let generation = {
                 let mut s = self.slot.lock().unwrap();
                 s.silence();
@@ -80,8 +100,11 @@ mod win {
             let spawned = std::thread::Builder::new()
                 .name("murmur-tts".into())
                 .spawn(move || {
+                    // No CoUninitialize: the player outlives this thread
+                    // and needs the multithreaded apartment kept alive.
+                    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
                     if let Err(e) = play(&slot, generation, &text, &lang, f.clone()) {
-                        f(Err(format!("Couldn't read aloud: {}", e.message())));
+                        f(Err(why(&e)));
                     }
                 });
             if let Err(e) = spawned {
@@ -95,14 +118,9 @@ mod win {
         }
     }
 
-    fn play(
-        slot: &Mutex<Slot>,
-        generation: u64,
-        text: &str,
-        lang: &str,
-        finish: Finish,
-    ) -> windows::core::Result<()> {
-        let synth = SpeechSynthesizer::new()?;
+    /// Use the installed voice for `lang`. An error here keeps the
+    /// default voice rather than failing the read.
+    fn choose_voice(synth: &SpeechSynthesizer, lang: &str) -> windows::core::Result<()> {
         let voices = SpeechSynthesizer::AllVoices()?;
         let langs: Vec<String> = (0..voices.Size()?)
             .map(|i| {
@@ -116,18 +134,33 @@ mod win {
         if let Some(i) = super::pick_voice(&langs, lang) {
             synth.SetVoice(&voices.GetAt(i as u32)?)?;
         }
+        Ok(())
+    }
+
+    fn play(
+        slot: &Arc<Mutex<Slot>>,
+        generation: u64,
+        text: &str,
+        lang: &str,
+        finish: Finish,
+    ) -> windows::core::Result<()> {
+        let synth = SpeechSynthesizer::new()?;
+        let _ = choose_voice(&synth, lang);
         let stream = synth
             .SynthesizeTextToStreamAsync(&HSTRING::from(text))?
             .get()?;
         let source = MediaSource::CreateFromStream(&stream, &stream.ContentType()?)?;
         let player = MediaPlayer::new()?;
         player.SetSource(&source)?;
-        let f = finish.clone();
+        let (f, s) = (finish.clone(), slot.clone());
         player.MediaEnded(&TypedEventHandler::new(move |_, _| {
+            s.lock().unwrap().ended(generation);
             f(Ok(()));
             Ok(())
         }))?;
+        let s = slot.clone();
         player.MediaFailed(&TypedEventHandler::new(move |_, _| {
+            s.lock().unwrap().ended(generation);
             finish(Err("Couldn't read aloud".into()));
             Ok(())
         }))?;

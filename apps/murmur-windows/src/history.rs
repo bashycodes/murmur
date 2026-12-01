@@ -3,7 +3,7 @@
 //! Schema:
 //! `history(id, ts, app, url, raw, formatted, pasted, edited, duration, words, lang)`,
 //! plus `kind` / `original` for Command Mode rows (`kind` `spoken` = a
-//! selection read aloud), `route` (where the
+//! selection read aloud, `answer` = a question answered), `route` (where the
 //! speech was turned into text) and `transform` (the transform applied),
 //! all added in place to older databases.
 //!
@@ -55,6 +55,9 @@ pub struct Entry {
     /// A Command Mode row that read the selection aloud (`formatted` = the
     /// selection; nothing pasted).
     pub spoken: bool,
+    /// A Command Mode row that answered a question about the selection
+    /// (`formatted` = the answer; nothing pasted).
+    pub answered: bool,
     /// Command Mode: the selected text before the rewrite (`None` = the
     /// result was generated at the cursor).
     pub original: Option<String>,
@@ -184,6 +187,8 @@ const COLUMNS: &str =
 const KIND_COMMAND: &str = "command";
 /// `history.kind` of a Command Mode row that read the selection aloud.
 const KIND_SPOKEN: &str = "spoken";
+/// `history.kind` of a Command Mode row that answered a question.
+const KIND_ANSWER: &str = "answer";
 
 fn row_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
     let kind: String = row.get(11)?;
@@ -199,8 +204,9 @@ fn row_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
         duration_ms: row.get(8)?,
         words: row.get(9)?,
         lang: row.get(10)?,
-        command: kind == KIND_COMMAND || kind == KIND_SPOKEN,
+        command: [KIND_COMMAND, KIND_SPOKEN, KIND_ANSWER].contains(&kind.as_str()),
         spoken: kind == KIND_SPOKEN,
+        answered: kind == KIND_ANSWER,
         original: row.get(12)?,
         route: row.get(13)?,
         transform: row.get(14)?,
@@ -567,9 +573,10 @@ impl History {
                 e.duration_ms,
                 e.words,
                 e.lang,
-                match (e.command, e.spoken) {
-                    (true, true) => KIND_SPOKEN,
-                    (true, false) => KIND_COMMAND,
+                match (e.command, e.spoken, e.answered) {
+                    (true, true, _) => KIND_SPOKEN,
+                    (true, _, true) => KIND_ANSWER,
+                    (true, ..) => KIND_COMMAND,
                     _ => "",
                 },
                 e.original,
@@ -588,6 +595,22 @@ impl History {
                     "SELECT {COLUMNS} FROM history WHERE ts >= ?1 ORDER BY ts DESC, id DESC LIMIT 1"
                 ),
                 [min_ts],
+                row_entry,
+            )
+            .optional()
+    }
+
+    /// The newest row with text to insert again (paste / copy last): not
+    /// a selection read aloud nor an answer.
+    pub fn latest_text(&self, r: Retention, now: i64) -> rusqlite::Result<Option<Entry>> {
+        let min_ts = cutoff(r, now).unwrap_or(i64::MIN);
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT {COLUMNS} FROM history WHERE ts >= ?1 AND kind NOT IN (?2, ?3)
+                     ORDER BY ts DESC, id DESC LIMIT 1"
+                ),
+                params![min_ts, KIND_SPOKEN, KIND_ANSWER],
                 row_entry,
             )
             .optional()
@@ -813,6 +836,29 @@ mod tests {
         assert_eq!(h.record(&entry(2, "x"), Retention::Never, 2).unwrap(), None);
         assert_eq!(h.count().unwrap(), 0);
         assert!(h.latest(Retention::Never, 2).unwrap().is_none());
+    }
+
+    #[test]
+    fn readings_and_answers_round_trip_and_are_not_text_to_paste_again() {
+        let h = History::open_in_memory().unwrap();
+        h.record(&entry(1, "typed"), Retention::Keep, 1).unwrap();
+        let command = |ts, spoken, answered| Entry {
+            command: true,
+            spoken,
+            answered,
+            formatted: Some("not text".into()),
+            ..entry(ts, "read this to me")
+        };
+        h.record(&command(2, true, false), Retention::Keep, 2)
+            .unwrap();
+        let got = h.latest(Retention::Keep, 3).unwrap().unwrap();
+        assert!(got.command && got.spoken && !got.answered);
+        h.record(&command(3, false, true), Retention::Keep, 3)
+            .unwrap();
+        let got = h.latest(Retention::Keep, 4).unwrap().unwrap();
+        assert!(got.command && got.answered && !got.spoken);
+        let last = h.latest_text(Retention::Keep, 4).unwrap().unwrap();
+        assert_eq!(last.best_text(), "typed");
     }
 
     #[test]
