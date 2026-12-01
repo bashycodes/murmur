@@ -65,6 +65,8 @@ export interface Health {
   busy: number | null;
   /** D98: the models the server's hello names (`hello_ok.models`); absent = an older server, or not a server probe. */
   models?: ServerModels;
+  /** D120: the AI server the probed Murmur server recommends (`hello_ok.ai_server`). */
+  ai_server?: string;
   /** D112: with `error: "throttled"`, seconds until the server lets this address try again. */
   retry_after_s?: number;
   /** Unix ms of the probe: a lockout's wait is counted from here. */
@@ -220,6 +222,8 @@ export interface CleanupStatus {
   server_llm?: boolean | null;
   /** D98: the server's cleanup model title (`hello_ok.models`); absent = not known or an older server. */
   server_llm_model?: string | null;
+  /** D120: the AI server the Murmur server recommends (`hello_ok.ai_server`); absent = none or not known yet. */
+  server_ai_url?: string | null;
   /** D36: the server cleanup circuit, when the server is in the order. */
   server_circuit?: Circuit | null;
   consent: boolean;
