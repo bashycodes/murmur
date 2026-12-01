@@ -1925,6 +1925,41 @@ async fn transform_try(app: AppHandle, id: String, text: String) -> Result<Strin
     .map_err(|e| e.to_string())?
 }
 
+/// The voice action editor's AI step "Preview": the fields `prompt` reads
+/// out of `text` typed in the page, on the route a dictation would use.
+/// Nothing is sent or recorded. A non-JSON answer is shown as it came.
+#[tauri::command]
+async fn voice_action_try(
+    app: AppHandle,
+    prompt: String,
+    fields: Vec<murmur_core::actions::Field>,
+    text: String,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let state = app.state::<AppState>();
+    let router = state.router.get().cloned().ok_or("AI is not ready yet")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        use crate::core_api::CoreApi;
+        router
+            .interpret(
+                &prompt,
+                &fields,
+                &text,
+                murmur_core::actions::INTERPRET_TIMEOUT,
+            )
+            .map_err(|e| {
+                let m = crate::openrouter::windows_destination_names(e.to_string());
+                match e {
+                    murmur_core::actions::InterpretError::NotJson { raw } => {
+                        format!("{m}. It answered: {raw}")
+                    }
+                    _ => m,
+                }
+            })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 fn model_ready(state: &AppState) -> bool {
     state.core.get().is_some_and(|c| c.status().is_ready())
 }
@@ -4142,6 +4177,7 @@ pub fn run() {
             model_delete,
             transforms_reset,
             transform_try,
+            voice_action_try,
             hotkey_capture_start,
             hotkey_capture_stop,
             dev_get,

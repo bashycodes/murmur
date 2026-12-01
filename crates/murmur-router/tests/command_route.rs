@@ -272,3 +272,46 @@ fn old_config_loads_with_the_default() {
     let c: RouterConfig = serde_json::from_str(r#"{"command_route":"robot"}"#).unwrap();
     assert_eq!(c.command_route, CommandRoute::Cleanup);
 }
+
+#[test]
+fn voice_action_ai_steps_reach_openrouter_only_with_its_consent() {
+    use murmur_core::actions::{run_interpret, Field};
+    use murmur_core::insights::LocalDate;
+    let ask = |k: &Rig| {
+        let f = [Field {
+            name: "title".into(),
+            hint: String::new(),
+        }];
+        let today = LocalDate::from_ymd(2026, 3, 2);
+        // The fakes answer prose: the step fails, but the calls show where it went.
+        let _ = run_interpret(
+            k.router.command_cleaner(k.base()),
+            "A task.",
+            &f,
+            today,
+            "buy milk",
+            T,
+        );
+    };
+    // OpenRouter switched on for dictation cleanup, never consented: the
+    // default route keeps the AI step on this device.
+    let mut c = server_cleans_cfg(CommandRoute::Cleanup);
+    c.cloud.provider = CloudProvider::OpenRouter;
+    c.allow_cloud_cleanup = true;
+    c.cleanup_order = vec![CleanupRoute::Cloud, CleanupRoute::Local];
+    c.cleanup_off.clear();
+    let k = rig(c.clone());
+    ask(&k);
+    assert_eq!(k.calls(), (0, 0, 1), "this device only");
+    // The own AI server chosen: it alone, no consent needed.
+    c.command_route = CommandRoute::OwnServer;
+    let k = rig(c.clone());
+    ask(&k);
+    assert_eq!(k.calls(), (0, 1, 0), "own AI server only");
+    // OpenRouter chosen without its consent: refused, nothing sent.
+    c.command_route = CommandRoute::OpenRouter;
+    let k = rig(c);
+    assert!(k.router.command_unavailable(true, "this PC").is_some());
+    ask(&k);
+    assert_eq!(k.calls(), (0, 0, 0));
+}

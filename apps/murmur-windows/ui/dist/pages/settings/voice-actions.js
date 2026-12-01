@@ -1,15 +1,17 @@
 // Settings → Voice actions: the saved actions (a list) and an editor with
-// the trigger (a hold shortcut) and where the dictation goes ("Send to",
-// plus at most one "Also send to"). Everything is `prefs.voice_actions`
+// the trigger (a hold shortcut), an optional AI step that reads fields out
+// of the dictation (with a preview, `voice_action_try`) and where the
+// dictation goes ("Send to", plus at most one "Also send to"). Everything is `prefs.voice_actions`
 // (src/voice_actions.rs), saved through prefsStore; the model and the
 // linear editor's view of it are lib/voice-actions.ts. An action of a
 // shape this editor can't draw opens read-only.
 import { pickPath } from "../../features/models.js";
 import { $, el } from "../../lib/dom.js";
+import { invoke } from "../../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../../lib/keycapture.js";
 import { heading } from "../../lib/markup.js";
 import { prefsStore } from "../../lib/prefs-store.js";
-import { actionStatus, fromLinear, MAX_ACTIONS, MAX_NAME, newActionId, sameSink, summary, toLinear, } from "../../lib/voice-actions.js";
+import { actionStatus, fieldsText, fromLinear, MAX_ACTIONS, MAX_NAME, newActionId, parseFields, sameSink, summary, toLinear, } from "../../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
 const scriptRow = (id) => `
   <div class="lw-tf-field" id="${id}_row"><label for="${id}">Script</label>
@@ -35,6 +37,18 @@ ${heading("Voice actions", "Hold an action's shortcut, speak and let go: the cle
   <div class="lw-tf-field"><label for="va_chord">Trigger: hold these keys</label>
     <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Ctrl+Alt+W" spellcheck="false" />
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_chord_rec">Press keys</button></span></div>
+  <label class="lw-tf-field"><span><input type="checkbox" id="va_ai_on" /> Read fields with AI first <em>(optional)</em></span></label>
+  <div id="va_ai_card">
+    <label class="lw-tf-field"><span>What it is</span>
+      <textarea class="fl-input" id="va_ai_prompt" rows="2" placeholder="A task for my to-do list."></textarea></label>
+    <label class="lw-tf-field"><span>Fields, one per line (name: what it looks like)</span>
+      <textarea class="fl-input lw-mono-input" id="va_ai_fields" rows="3" spellcheck="false" placeholder="title&#10;due: YYYY-MM-DD or null"></textarea></label>
+    <p class="lw-tf-hint">The AI engine for commands and transforms reads the fields out of the cleaned text; they are sent as <code>fields</code> next to the text. If it can't, nothing is sent and the text stays in History.</p>
+    <div class="lw-tf-field"><label for="va_ai_sample">Preview with</label>
+      <span class="lw-tf-keyrow"><input class="fl-input" id="va_ai_sample" value="remind me to water the plants tomorrow morning" />
+      <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_ai_try">Preview</button></span></div>
+    <pre class="lw-mono" id="va_ai_out" aria-live="polite" hidden></pre>
+  </div>
   <label class="lw-tf-field"><span>Send to</span>
     <select class="fl-select" id="va_primary">${SINKS}</select></label>
   <label class="lw-tf-field" id="va_primary_url_row"><span>Webhook URL</span>
@@ -154,6 +168,9 @@ function readEditor() {
         name: $("va_name").value,
         enabled: $("va_enabled").checked,
         chord: $("va_chord").value,
+        ai: $("va_ai_on").checked
+            ? { prompt: $("va_ai_prompt").value, fields: parseFields($("va_ai_fields").value) }
+            : null,
         primary: sinkOf($("va_primary").value, "va_primary"),
         also: also ? sinkOf(also, "va_also") : null,
     };
@@ -161,6 +178,7 @@ function readEditor() {
 /** Show the URL fields a webhook needs, and the line that says what happens. */
 function refreshEditor() {
     const l = readEditor();
+    $("va_ai_card").hidden = !l.ai;
     $("va_primary_url_row").hidden = l.primary.kind !== "webhook";
     $("va_also_url_row").hidden = l.also?.kind !== "webhook";
     $("va_hook_hint").hidden = l.primary.kind !== "webhook" && l.also?.kind !== "webhook";
@@ -176,6 +194,7 @@ function open(id) {
         name: a?.name ?? "",
         enabled: a?.enabled ?? true,
         chord: a?.trigger.chord ?? "",
+        ai: null,
         primary: { kind: "paste", url: "" },
         also: null,
     };
@@ -183,6 +202,10 @@ function open(id) {
     $("va_title").textContent = a ? "Edit voice action" : "New voice action";
     $("va_name").value = l.name;
     $("va_chord").value = l.chord;
+    $("va_ai_on").checked = !!l.ai;
+    $("va_ai_prompt").value = l.ai?.prompt ?? "";
+    $("va_ai_fields").value = fieldsText(l.ai?.fields ?? []);
+    $("va_ai_out").hidden = true;
     $("va_primary").value = l.primary.kind;
     $("va_primary_url").value = l.primary.kind === "webhook" ? l.primary.url : "";
     $("va_also").value = l.also?.kind ?? "";
@@ -190,7 +213,7 @@ function open(id) {
     $("va_primary_path").value = l.primary.kind === "script" ? (l.primary.path ?? "") : "";
     $("va_also_path").value = l.also?.kind === "script" ? (l.also.path ?? "") : "";
     $("va_enabled").checked = l.enabled;
-    for (const f of ["va_name", "va_chord", "va_chord_rec", "va_primary", "va_primary_url", "va_primary_path_pick", "va_also", "va_also_url", "va_also_path_pick"]) {
+    for (const f of ["va_name", "va_chord", "va_chord_rec", "va_ai_on", "va_ai_prompt", "va_ai_fields", "va_primary", "va_primary_url", "va_primary_path_pick", "va_also", "va_also_url", "va_also_path_pick"]) {
         $(f).disabled = readOnly;
     }
     $("va_readonly").hidden = !readOnly;
@@ -199,6 +222,37 @@ function open(id) {
     refreshEditor();
     $("va_dlg").showModal();
     $("va_name").focus();
+}
+/** "Preview": the fields the AI step reads out of the sample text. */
+async function previewAi() {
+    const ai = readEditor().ai;
+    const out = $("va_ai_out");
+    const btn = $("va_ai_try");
+    if (!ai)
+        return;
+    out.hidden = false;
+    out.classList.remove("err");
+    if (!ai.fields.length) {
+        out.textContent = "List at least one field.";
+        return;
+    }
+    out.textContent = "Reading…";
+    btn.disabled = true;
+    try {
+        const f = await invoke("voice_action_try", {
+            prompt: ai.prompt,
+            fields: ai.fields.map((x) => ({ name: x.name, hint: x.hint ?? "" })),
+            text: $("va_ai_sample").value,
+        });
+        out.textContent = JSON.stringify(f, null, 2);
+    }
+    catch (e) {
+        out.textContent = String(e);
+        out.classList.add("err");
+    }
+    finally {
+        btn.disabled = false;
+    }
 }
 async function saveEditor() {
     const err = $("va_err");
@@ -294,11 +348,12 @@ export const settingsVoiceActionsPage = {
         $("va_cancel").addEventListener("click", () => $("va_dlg").close());
         $("va_delete").addEventListener("click", () => void deleteEditing());
         $("va_chord_rec").addEventListener("click", () => void recordChord());
+        $("va_ai_try").addEventListener("click", () => void previewAi());
         $("va_primary_path_pick").addEventListener("click", () => void pickScript("va_primary"));
         $("va_also_path_pick").addEventListener("click", () => void pickScript("va_also"));
         $("va_chord").addEventListener("input", stopRecording);
         $("va_dlg").addEventListener("close", stopRecording);
-        for (const id of ["va_chord", "va_primary", "va_primary_url", "va_also", "va_also_url", "va_enabled"]) {
+        for (const id of ["va_chord", "va_ai_on", "va_ai_fields", "va_primary", "va_primary_url", "va_also", "va_also_url", "va_enabled"]) {
             $(id).addEventListener("input", refreshEditor);
             $(id).addEventListener("change", refreshEditor);
         }

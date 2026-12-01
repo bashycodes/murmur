@@ -541,6 +541,7 @@ mod tests {
             "delete it\"; rm -rf ~ & echo hi | x",
             "notepad.exe",
             0,
+            None,
         );
         let o = outcome(run_fresh(&s, &body, &[("MURMUR_ACTION_ID", "va_x1")]));
         assert_eq!(run_ok(o), "Saved it");
@@ -642,6 +643,7 @@ mod tests {
             "delete it\"; rm -rf ~ & echo hi | x",
             "notepad.exe",
             0,
+            None,
         );
         let o = outcome(run(&s, &body, &[("MURMUR_ACTION_ID", "va_x1")]));
         assert_eq!(run_ok(o), "Saved it");

@@ -62,6 +62,14 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
             return Err(format!("voice action \"{name}\" needs a shortcut"));
         }
         for s in &a.steps {
+            if let StepKind::Interpret { fields, .. } = &s.kind {
+                if fields.is_empty() && a.enabled {
+                    return Err(format!(
+                        "voice action \"{name}\": list the fields its AI step reads"
+                    ));
+                }
+                continue;
+            }
             if let StepKind::Script { path } = &s.kind {
                 if path.trim().is_empty() {
                     if a.enabled {
@@ -142,7 +150,7 @@ impl Sink {
             StepKind::Paste => Some(Sink::Paste),
             StepKind::Webhook { .. } => Some(Sink::Webhook),
             StepKind::Script { .. } => Some(Sink::Script),
-            StepKind::Unknown => None,
+            StepKind::Interpret { .. } | StepKind::Unknown => None,
         }
     }
 }
@@ -292,6 +300,27 @@ mod tests {
             check(linear("a", "Ctrl+Alt+W", &[hook(), StepKind::Paste])).is_ok(),
             crate::webhook::CAN_WEBHOOK
         );
+    }
+
+    #[test]
+    fn an_ai_step_needs_fields_when_on() {
+        let check = |fields: &str, enabled: bool| {
+            let mut a: Action = serde_json::from_str(&format!(
+                r#"{{"id":"a","name":"a","enabled":{enabled},
+                    "trigger":{{"kind":"hold","chord":"Ctrl+Alt+T"}},"entry":["ai"],
+                    "steps":[{{"id":"ai","kind":"interpret","fields":{fields},"next":["p"]}},
+                             {{"id":"p","kind":"paste"}}]}}"#
+            ))
+            .unwrap();
+            a.enabled = enabled;
+            validate(&VoiceActions {
+                items: vec![a],
+                ..Default::default()
+            })
+        };
+        assert!(check("[]", true).unwrap_err().contains("list the fields"));
+        assert_eq!(check("[]", false), Ok(()));
+        assert_eq!(check(r#"[{"name":"title"}]"#, true), Ok(()));
     }
 
     #[test]

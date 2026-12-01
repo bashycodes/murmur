@@ -4,8 +4,9 @@
 //
 // The stored model is a graph (steps with ids and `next` edges, `entry` =
 // the trigger's edges) so a node editor can load the same actions later.
-// This editor draws only one shape: the trigger, then a primary sink and
-// at most one "also" sink, both sent the same dictation. Any other shape
+// This editor draws only one shape: the trigger, an optional AI step that
+// reads fields out of the dictation, then a primary sink and at most one
+// "also" sink, both sent the same dictation. Any other shape
 // opens read-only (`toLinear` returns null) and is saved back untouched.
 
 /** One step (`murmur_core::actions::Step`); unknown keys are kept. */
@@ -14,8 +15,24 @@ export interface ActionStep {
   kind: string;
   url?: string;
   path?: string;
+  /** AI step only. */
+  prompt?: string;
+  fields?: Field[];
   next?: string[];
   [k: string]: unknown;
+}
+
+/** One field an AI step reads (`murmur_core::actions::Field`). */
+export interface Field {
+  name: string;
+  /** What the value looks like (`YYYY-MM-DD or null`). */
+  hint?: string;
+}
+
+/** The AI step the editor draws. */
+export interface AiStep {
+  prompt: string;
+  fields: Field[];
 }
 
 /** One saved action (`murmur_core::actions::Action`); unknown keys are kept. */
@@ -57,6 +74,8 @@ export interface Linear {
   name: string;
   enabled: boolean;
   chord: string;
+  /** Step 2: read fields with AI first (null = off). */
+  ai: AiStep | null;
   primary: Sink;
   also: Sink | null;
 }
@@ -68,16 +87,38 @@ function isSink(s: ActionStep | undefined): s is ActionStep {
 /** The editor's view of `a`, or null when it is a shape the editor can't draw. */
 export function toLinear(a: VoiceAction): Linear | null {
   if (a.trigger.kind !== "hold") return null;
-  const n = a.entry.length;
-  if (n < 1 || n > 2 || a.steps.length !== n) return null;
-  const sinks = a.entry.map((id) => a.steps.find((s) => s.id === id));
+  const first = a.entry.length === 1 ? a.steps.find((s) => s.id === a.entry[0]) : undefined;
+  const aiStep = first?.kind === "interpret" ? first : undefined;
+  const ids = aiStep ? (aiStep.next ?? []) : a.entry;
+  const n = ids.length;
+  if (n < 1 || n > 2 || a.steps.length !== n + (aiStep ? 1 : 0)) return null;
+  const sinks = ids.map((id) => a.steps.find((s) => s.id === id));
   if (!sinks.every(isSink)) return null;
   const [p, also] = (sinks as ActionStep[]).map((s) => ({
     kind: s.kind as SinkKind,
     url: s.url ?? "",
     ...(s.kind === "script" ? { path: s.path ?? "" } : {}),
   }));
-  return { name: a.name, enabled: a.enabled, chord: a.trigger.chord ?? "", primary: p, also: also ?? null };
+  const ai = aiStep ? { prompt: aiStep.prompt ?? "", fields: (aiStep.fields ?? []).map((f) => ({ ...f })) } : null;
+  return { name: a.name, enabled: a.enabled, chord: a.trigger.chord ?? "", ai, primary: p, also: also ?? null };
+}
+
+/** The fields box's text: one field per line, `name: hint`. */
+export function fieldsText(fields: Field[]): string {
+  return fields.map((f) => (f.hint?.trim() ? `${f.name}: ${f.hint.trim()}` : f.name)).join("\n");
+}
+
+/** The fields typed in the box (one per line or `;`-separated, `name: hint`). */
+export function parseFields(text: string): Field[] {
+  return text
+    .split(/[\n;]/)
+    .map((line) => {
+      const at = line.indexOf(":");
+      const name = (at < 0 ? line : line.slice(0, at)).trim();
+      const hint = at < 0 ? "" : line.slice(at + 1).trim();
+      return hint ? { name, hint } : { name };
+    })
+    .filter((f) => f.name);
 }
 
 /** `s` as a step: `old`'s id, and its other keys while the kind stays. */
@@ -94,7 +135,8 @@ function step(s: Sink, old: ActionStep | undefined, id: string): ActionStep {
  *  its id, template, layout, unknown keys, and each step's id (so a graph
  *  editor's positions still match); only a new step gets a new id. */
 export function fromLinear(l: Linear, base: Pick<VoiceAction, "id"> & Partial<VoiceAction>): VoiceAction {
-  const old = (base.entry ?? []).map((id) => base.steps?.find((s) => s.id === id));
+  const oldAi = base.steps?.find((s) => s.kind === "interpret");
+  const old = (oldAi?.next ?? base.entry ?? []).map((id) => base.steps?.find((s) => s.id === id));
   const taken = (base.steps ?? []).map((s) => s.id);
   const fresh = (want: string): string => {
     let id = want;
@@ -104,13 +146,33 @@ export function fromLinear(l: Linear, base: Pick<VoiceAction, "id"> & Partial<Vo
   };
   const sinks = [l.primary, ...(l.also ? [l.also] : [])];
   const steps = sinks.map((s, i) => step(s, old[i], old[i]?.id ?? fresh(i ? "also" : "send")));
+  const entry = steps.map((s) => s.id);
+  if (l.ai) {
+    const ai: ActionStep = {
+      ...(oldAi ?? {}),
+      id: oldAi?.id ?? fresh("ai"),
+      kind: "interpret",
+      prompt: l.ai.prompt.trim(),
+      fields: l.ai.fields.map((f) => (f.hint?.trim() ? { name: f.name.trim(), hint: f.hint.trim() } : { name: f.name.trim() })),
+      next: entry,
+    };
+    return {
+      ...base,
+      id: base.id,
+      name: l.name.trim(),
+      enabled: l.enabled,
+      trigger: { kind: "hold", chord: l.chord.trim() },
+      entry: [ai.id],
+      steps: [ai, ...steps],
+    };
+  }
   return {
     ...base,
     id: base.id,
     name: l.name.trim(),
     enabled: l.enabled,
     trigger: { kind: "hold", chord: l.chord.trim() },
-    entry: steps.map((s) => s.id),
+    entry,
     steps,
   };
 }
@@ -160,7 +222,8 @@ export function sinkLabel(s: Sink): string {
 export function summary(a: VoiceAction): string {
   const l = toLinear(a);
   if (!l) return "Made elsewhere: open it to see its steps";
-  return [l.primary, ...(l.also ? [l.also] : [])].map(sinkLabel).join(" + ");
+  const sinks = [l.primary, ...(l.also ? [l.also] : [])].map(sinkLabel).join(" + ");
+  return l.ai ? `AI reads ${l.ai.fields.map((f) => f.name).join(", ") || "fields"}, then ${sinks}` : sinks;
 }
 
 /** The line under the editor: what is missing, or what happens. */
@@ -173,6 +236,9 @@ export function actionStatus(l: Linear): { ready: boolean; text: string } {
   if (bad) return { ready: false, text: "The URL must start with https:// or http://." };
   if (sinks.some((s) => s.kind === "webhook" && !s.url.trim())) return { ready: false, text: "Off until you set a URL." };
   if (sinks.some((s) => s.kind === "script" && !s.path?.trim())) return { ready: false, text: "Off until you choose a script." };
+  if (l.ai && !l.ai.fields.length) return { ready: false, text: "Off until you list the fields for the AI step." };
+  const names = l.ai?.fields.map((f) => f.name) ?? [];
+  if (new Set(names).size < names.length) return { ready: false, text: "Two fields share a name." };
   const k = l.chord.trim();
   if (!k) return { ready: false, text: "Off until you set a shortcut." };
   if (!l.enabled) return { ready: false, text: "Switched off." };
@@ -182,6 +248,6 @@ export function actionStatus(l: Linear): { ready: boolean; text: string } {
   const pasted = sinks.some((s) => s.kind === "paste");
   return {
     ready: true,
-    text: `On: hold ${k}, speak and let go. The text is ${where.join(" and ")}${pasted ? "" : " and not pasted"}.`,
+    text: `On: hold ${k}, speak and let go. ${l.ai ? "AI reads the fields, then the text is" : "The text is"} ${where.join(" and ")}${pasted ? "" : " and not pasted"}.`,
   };
 }

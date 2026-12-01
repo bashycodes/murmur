@@ -1888,7 +1888,9 @@ impl Controller {
     /// (`webhook::TIMEOUT`), no retry (D105). A sink not started when Esc
     /// comes is dropped (`Outcome::Cancelled`), like a paste not yet
     /// started; a POST already out runs to its real outcome, which is
-    /// reported.
+    /// reported. An AI step runs first and puts its fields in the
+    /// envelope; when it fails no sink runs and the bar says why (the text
+    /// stays in History).
     fn run_action(&self, session: SessionId, text: String, prefs: Prefs) {
         use crate::voice_actions::{Outcome, Report, Sink};
         use murmur_core::actions::StepKind;
@@ -1920,6 +1922,9 @@ impl Controller {
                     .collect()
             })
             .unwrap_or_default();
+        let ai = action
+            .and_then(|a| a.interpret())
+            .map(|(p, f)| (p.to_string(), f.to_vec()));
         if sinks.is_empty() {
             // Deleted or changed while it was held: say so, never run
             // another action or nothing in silence.
@@ -1933,7 +1938,7 @@ impl Controller {
             .any(|(s, _)| *s == Sink::Paste)
             .then(|| self.paste_job(session, &text, prefs.clone()));
         let shared = self.shared.clone();
-        let body = move || {
+        let read = move || {
             // The app comes from the field snapshot, which may still run.
             if let Some(done) = snapshot {
                 let _ = done.wait(CONTEXT_WAIT);
@@ -1954,15 +1959,43 @@ impl Controller {
                         .or_else(|| i.target.as_ref().map(|t| t.exe.to_ascii_lowercase()))
                 })
                 .unwrap_or_default();
-            crate::webhook::body(&cleaned, raw, &app, crate::debug_log::now_unix_ms())
+            (cleaned, raw.to_string(), app)
         };
+        let core = self.core.clone();
         let send = self.webhook_send.clone();
         let tx = self.tx.clone();
         let debug = self.debug.clone();
         let spawned = std::thread::Builder::new()
             .name("murmur-action".into())
             .spawn(move || {
-                let body = body();
+                let (cleaned, raw, app) = read();
+                let now = crate::debug_log::now_unix_ms();
+                let fields = match &ai {
+                    None => None,
+                    Some((prompt, fields)) => match core.interpret(
+                        prompt,
+                        fields,
+                        &cleaned,
+                        murmur_core::actions::INTERPRET_TIMEOUT,
+                    ) {
+                        Ok(f) => Some(f),
+                        Err(e) => {
+                            let m = crate::openrouter::windows_destination_names(e.to_string());
+                            if let Some(d) = &debug {
+                                d.event("action", &m);
+                            }
+                            let o = if cancelled.load(Ordering::SeqCst) {
+                                Outcome::Cancelled
+                            } else {
+                                Outcome::Failed(m)
+                            };
+                            let report = Report(vec![(Sink::Action, o)]);
+                            let _ = tx.send(Input::ActionFinished { session, report });
+                            return;
+                        }
+                    },
+                };
+                let body = crate::webhook::body(&cleaned, &raw, &app, now, fields);
                 let report = std::thread::scope(|sc| {
                     let runs: Vec<_> = sinks
                         .iter()
@@ -2000,7 +2033,9 @@ impl Controller {
                                         path, body, &env,
                                     ))
                                 }
-                                StepKind::Script { .. } | StepKind::Unknown => Outcome::Cancelled,
+                                StepKind::Script { .. }
+                                | StepKind::Interpret { .. }
+                                | StepKind::Unknown => Outcome::Cancelled,
                             })
                         })
                         .collect();
@@ -3355,6 +3390,68 @@ mod tests {
         assert_eq!(e.raw, "[stub: 1.0 s of audio]");
         assert_eq!(e.pasted, None);
         assert_eq!(r.c.last_text().as_deref(), Some("[stub: 1.0 s of audio]"));
+    }
+
+    /// One action: an AI step asking for `title` and `due`, then a webhook
+    /// and a paste.
+    fn ai_rig() -> (Rig, Sent) {
+        let mut prefs = Prefs::default();
+        prefs.voice_actions.items = vec![serde_json::from_str(
+            r#"{"id":"va_1","name":"Task","enabled":true,
+                "trigger":{"kind":"hold","chord":"Ctrl+Alt+T"},"entry":["ai"],
+                "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
+                          "fields":[{"name":"title"},{"name":"due"}],"next":["hook","paste"]},
+                         {"id":"hook","kind":"webhook","url":"https://hooks.example.com/t"},
+                         {"id":"paste","kind":"paste"}]}"#,
+        )
+        .unwrap()];
+        action_rig(prefs, Ok(200))
+    }
+
+    #[test]
+    fn an_ai_steps_fields_reach_the_webhook() {
+        let (mut r, sent) = ai_rig();
+        r.core
+            .set_interpret_reply(Ok("```json\n{\"title\": \"Buy milk\"}\n```"));
+        dictate_to_webhook(&mut r);
+        assert_eq!(r.core.interprets(), ["[stub: 1.0 s of audio]"]);
+        let sent = sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        let v: serde_json::Value = serde_json::from_str(&sent[0].1).unwrap();
+        assert_eq!(
+            v["fields"],
+            serde_json::json!({"title": "Buy milk", "due": null})
+        );
+        assert_eq!(v["text"], "[stub: 1.0 s of audio]");
+        let log = r.fake.log();
+        assert!(log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+    }
+
+    #[test]
+    fn a_failed_ai_step_runs_no_sink_says_why_and_keeps_the_text() {
+        use murmur_core::actions::InterpretError;
+        use murmur_core::command::CommandError;
+        for reply in [
+            Ok("Sorry, I can't help with that."),
+            Err(InterpretError::Command(CommandError::NoLlm)),
+            Err(InterpretError::Command(CommandError::Timeout { secs: 8 })),
+        ] {
+            let (mut r, sent) = ai_rig();
+            r.core.set_interpret_reply(reply.clone());
+            dictate_to_webhook(&mut r);
+            assert!(sent.lock().unwrap().is_empty(), "{reply:?}");
+            let log = r.fake.log();
+            assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+            assert!(
+                log.iter()
+                    .any(|l| l.contains("Error") && l.contains("AI couldn't read fields: ")),
+                "{log:?}"
+            );
+            assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
+            let e = history_latest(&r).expect("the text stays in History");
+            assert_eq!(e.raw, "[stub: 1.0 s of audio]");
+            assert_eq!(e.pasted, None);
+        }
     }
 
     #[test]

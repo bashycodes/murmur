@@ -909,6 +909,24 @@ impl CoreApi for RouterAdapter {
             .map_err(|e| crate::openrouter::windows_destination_names(e.to_string()))
     }
 
+    /// Voice actions' AI step on the transforms' route: a dictation, so
+    /// no surrounding-text gate; the server never runs it.
+    fn interpret(
+        &self,
+        instruction: &str,
+        fields: &[murmur_core::actions::Field],
+        text: &str,
+        timeout: std::time::Duration,
+    ) -> Result<serde_json::Map<String, serde_json::Value>, murmur_core::actions::InterpretError>
+    {
+        use murmur_core::actions::InterpretError;
+        let cleaner = self
+            .command_cleaner_for(text)
+            .map_err(InterpretError::Unavailable)?;
+        let today = crate::core_api::today();
+        murmur_core::actions::run_interpret(cleaner, instruction, fields, today, text, timeout)
+    }
+
     /// D90: on the AI cleanup route (this PC's LLM, the server, OpenRouter
     /// under the cleanup consent, each hop's own checks), reordered so the
     /// server and the cloud are tried before this PC's small model.
