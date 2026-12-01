@@ -652,7 +652,7 @@ pub struct HealthReport {
     /// probe. Additive.
     #[serde(skip_serializing_if = "murmur_protocol::ServerModels::is_empty")]
     pub models: murmur_protocol::ServerModels,
-    /// D120: the AI server the probed server recommends
+    /// D121: the AI server the probed server recommends
     /// (`hello_ok.ai_server`); `None` when it names none. Additive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ai_server: Option<String>,
@@ -759,7 +759,7 @@ pub struct CleanupStatus {
     /// yet, no server, or a server too old to say. Additive.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_llm_model: Option<String>,
-    /// D120: the AI server the configured server recommends
+    /// D121: the AI server the configured server recommends
     /// (`hello_ok.ai_server`); `None` = not known yet, no server, or none
     /// recommended. Additive.
     #[serde(skip_serializing_if = "Option::is_none")]

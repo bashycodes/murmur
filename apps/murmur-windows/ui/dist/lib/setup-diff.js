@@ -53,7 +53,7 @@ const CHOICES = {
         },
     },
     source: { same: (a, b) => a.source === b.source, label: (c) => SOURCE[c.source] ?? c.source },
-    // D120: setup's Cloud option is OpenRouter; the own AI server is its own option.
+    // D121: setup's Cloud option is OpenRouter; the own AI server is its own option.
     cleanup: { same: (a, b) => a.cleanup === b.cleanup, label: (c) => CLEANUP[c.cleanup] },
     llmPath: { same: (a, b) => (a.llmPath ?? "") === (b.llmPath ?? ""), label: (c) => (c.llmPath ? fileName(c.llmPath) : "None") },
     ptt: { same: (a, b) => a.ptt === b.ptt, label: (c) => c.ptt.replace(/\+/g, " + ") },

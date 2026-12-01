@@ -96,7 +96,7 @@ test("labels for the empty cases", () => {
 
 test("D96: the line names your own AI server, not Cloud, when that is the provider", () => {
   const own = { ...L, provider: "custom" };
-  // D120: setup's cleanup step has its own option for it; Cloud is OpenRouter.
+  // D121: setup's cleanup step has its own option for it; Cloud is OpenRouter.
   assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "own" }, own), "Your own AI server");
   assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "cloud" }, own), "Cloud");
   assert.equal(choiceLabel("engine", { ...cfg, engine: "cloud" }, own), "Your own AI server");

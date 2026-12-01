@@ -102,7 +102,7 @@ If you also run an OpenAI-compatible AI server (a LiteLLM proxy, for
 example), the server can name it to the apps: Windows' setup and Settings →
 AI provider then fill its address into "Your own AI server" for you. Only
 the address travels; each user still types their own key in the app, and
-the key never passes through murmur-server (D120).
+the key never passes through murmur-server (D121).
 
 ```sh
 docker run … -e MURMUR_AI_URL=http://ai.example.lan:4000 …

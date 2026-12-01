@@ -57,7 +57,7 @@ async fn hello_ok_describes_the_server() {
     assert!(!h.llm);
 }
 
-/// D120: the configured AI server address reaches clients in `hello_ok`
+/// D121: the configured AI server address reaches clients in `hello_ok`
 /// and `/v1/health`; without one the key is absent. Never a token.
 #[tokio::test(flavor = "multi_thread")]
 async fn hello_ok_advertises_the_recommended_ai_server() {

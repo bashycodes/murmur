@@ -21,7 +21,7 @@ The language setting (Android `keyboard`, Windows "Keyboard language" on; the de
 _Avoid_: input language, IME language, start language (as the result's language)
 
 **Cloud**:
-Online models the app can use, through one **Cloud provider** at a time (enforced by each app's settings layer): OpenRouter (speech to text and AI cleanup) or the user's LiteLLM proxy (AI cleanup, and speech to text once a speech model is set for it, D85). The UI says "Cloud"; a provider's name appears only in the provider switch and its own fields, and in consent refusals, which name the destination (provider and host, e.g. "LiteLLM (10.0.0.5)") because consent is bound to it (D52, D78). On Windows the user's own AI server ("Your own AI server") asks no consent: typing its address is the consent (D120); a murmur-server may recommend that address (`hello_ok.ai_server`). Other messages say "the cloud".
+Online models the app can use, through one **Cloud provider** at a time (enforced by each app's settings layer): OpenRouter (speech to text and AI cleanup) or the user's LiteLLM proxy (AI cleanup, and speech to text once a speech model is set for it, D85). The UI says "Cloud"; a provider's name appears only in the provider switch and its own fields, and in consent refusals, which name the destination (provider and host, e.g. "LiteLLM (10.0.0.5)") because consent is bound to it (D52, D78). On Windows the user's own AI server ("Your own AI server") asks no consent: typing its address is the consent (D121); a murmur-server may recommend that address (`hello_ok.ai_server`). Other messages say "the cloud".
 _Avoid_: OpenRouter (as the umbrella term), online service
 
 **LiteLLM proxy**:

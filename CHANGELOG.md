@@ -18,14 +18,14 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Added
 
-- **Windows: set up your own AI server in a minute.** The setup walkthrough's AI cleanup step now offers "Your own AI server" next to your Murmur server and the cloud: type its address and key, it is tested as you type, a cleanup model is picked from its list (change it if you like), and Continue makes it clean your dictation first, with your other cleaners after it as a fallback. If the server also offers a speech model you can tick "Also use it for speech to text" (off by default). In Settings → AI provider the same happens after Test connection: the model is picked for you and cleanup starts using the server; the AI cleanup page is only for fine-tuning (D120).
-- **murmur-server can recommend an AI server.** Set `MURMUR_AI_URL` (or `ai_url` in `config.toml`) to your OpenAI-compatible server's address and the Windows app fills it in for its users. Only the address is shared; keys stay in each app (D120).
+- **Windows: set up your own AI server in a minute.** The setup walkthrough's AI cleanup step now offers "Your own AI server" next to your Murmur server and the cloud: type its address and key, it is tested as you type, a cleanup model is picked from its list (change it if you like), and Continue makes it clean your dictation first, with your other cleaners after it as a fallback. If the server also offers a speech model you can tick "Also use it for speech to text" (off by default). In Settings → AI provider the same happens after Test connection: the model is picked for you and cleanup starts using the server; the AI cleanup page is only for fine-tuning (D121).
+- **murmur-server can recommend an AI server.** Set `MURMUR_AI_URL` (or `ai_url` in `config.toml`) to your OpenAI-compatible server's address and the Windows app fills it in for its users. Only the address is shared; keys stay in each app (D121).
 
 - **Android: Automatic hears which language you speak.** With the small language-detection model (`ggml-tiny-q5_1.bin`, 32 MB, the file Windows already uses) next to the Hebrew model, Automatic identifies English or Hebrew from your speech on the phone instead of following the keyboard. Import it with the Hebrew model's folder or .zip, or on its own; a Hebrew model downloaded from your server brings it along when the server has it. When you speak the other language the phone starts loading its model at once and transcribes the whole recording again on it; with "Keep both languages loaded" there is no wait. Without the file nothing changes: a Hebrew keyboard still picks the Hebrew model (D119).
 
 ### Changed
 
-- **Windows: no permission prompts for your own AI server.** It is your server, so typing its address is enough: no "send my text" or "send my audio" question, for cleanup or speech. OpenRouter still asks before anything is sent. A plain-http address shows a one-line reminder instead (D120).
+- **Windows: no permission prompts for your own AI server.** It is your server, so typing its address is enough: no "send my text" or "send my audio" question, for cleanup or speech. OpenRouter still asks before anything is sent. A plain-http address shows a one-line reminder instead. A saved key still goes only to the address it was typed with: a new key is saved only after Test connection succeeds with it (D121).
 
 ### Fixed
 

@@ -107,7 +107,7 @@ additive core fields need no protocol change. The server never sets
   is that folder's `model.toml` title, else the id. Every part is omitted
   when unknown and the whole key when empty; an older server sends none, so
   a client shows no name (fixture `server_hello_ok_models.json`).
-* Recommended AI server (D120, additive): `hello_ok.ai_server` is the
+* Recommended AI server (D121, additive): `hello_ok.ai_server` is the
   OpenAI-compatible address the operator set (`ai_url` / `MURMUR_AI_URL`),
   e.g. `"http://ai.example.lan:4000"`. A client only prefills its empty
   own-AI-server address with it and never sends a key through the server.

@@ -86,7 +86,7 @@ struct Server {
     translate: Mutex<bool>,
     /// D98: the models its hello names (empty: an older server).
     models: Mutex<ServerModels>,
-    /// D120: `hello_ok.ai_server`.
+    /// D121: `hello_ok.ai_server`.
     ai_server: Mutex<String>,
     hello_known: Mutex<bool>,
     /// `Some(llm)`: the hello of an older connection, still cached until
@@ -471,7 +471,7 @@ fn status_names_the_server_cleanup_model() {
     );
 }
 
-/// D120: the status carries the AI server the server recommends; none
+/// D121: the status carries the AI server the server recommends; none
 /// when its hello names none.
 #[test]
 fn status_carries_the_recommended_ai_server() {

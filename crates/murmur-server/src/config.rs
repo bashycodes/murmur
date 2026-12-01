@@ -95,7 +95,7 @@ pub struct Config {
     pub debug: crate::capture::DebugConfig,
     /// `[library]`: model files served to clients (D40).
     pub library: crate::library::LibraryConfig,
-    /// D120: the OpenAI-compatible AI server (e.g. a LiteLLM proxy) this
+    /// D121: the OpenAI-compatible AI server (e.g. a LiteLLM proxy) this
     /// server recommends to its clients for AI cleanup, sent as
     /// `hello_ok.ai_server`. Only the address: never a key. Env
     /// `MURMUR_AI_URL` when the config sets none.
@@ -148,17 +148,17 @@ impl Config {
         Self::from_toml(&s)
     }
 
-    /// `[model] whisper_lib` when the config sets none: `whisper_lib_env`
-    /// (the `MURMUR_WHISPER_LIB` variable, which the CUDA image sets to its
-    /// `libmurmur_whisper_cuda.so`, D84). An empty value is no plugin.
     /// `ai_url` when the config sets none: the `MURMUR_AI_URL` variable
-    /// (D120). An empty value is none.
+    /// (D121). An empty value is none.
     pub fn apply_ai_url_env(&mut self, env: Option<String>) {
         if self.ai_url.is_none() {
             self.ai_url = env.filter(|u| !u.trim().is_empty());
         }
     }
 
+    /// `[model] whisper_lib` when the config sets none: `whisper_lib_env`
+    /// (the `MURMUR_WHISPER_LIB` variable, which the CUDA image sets to its
+    /// `libmurmur_whisper_cuda.so`, D84). An empty value is no plugin.
     pub fn apply_whisper_lib_env(&mut self, whisper_lib_env: Option<String>) {
         if self.model.whisper_lib.is_none() {
             self.model.whisper_lib = whisper_lib_env.filter(|p| !p.trim().is_empty());
@@ -302,17 +302,22 @@ impl Config {
     }
 }
 
-/// D120: `ai_url` is a plain http(s) address. A `user:pass@` part is
-/// refused: it would hand a credential to every client.
+/// D121: `ai_url` is a plain http(s) address. A `user:pass@` part, a query
+/// or a fragment is refused: any of them could hand a credential (a key in
+/// `?api_key=`) to every client.
 fn check_ai_url(u: &str) -> Result<(), String> {
     let lower = u.trim().to_ascii_lowercase();
     let rest = lower
         .strip_prefix("https://")
         .or_else(|| lower.strip_prefix("http://"))
         .ok_or("ai_url must start with http:// or https://")?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if authority.is_empty() || authority.contains('@') || u.trim().contains(char::is_whitespace) {
-        return Err("ai_url must be an address like http://ai.example.lan:4000, without a user name, password or key".into());
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty()
+        || authority.contains('@')
+        || rest.contains(['?', '#'])
+        || u.trim().contains(char::is_whitespace)
+    {
+        return Err("ai_url must be an address like http://ai.example.lan:4000, without a user name, password, key or query".into());
     }
     Ok(())
 }
@@ -350,7 +355,7 @@ pub fn write_token(path: &Path) -> Result<String, String> {
 mod tests {
     use super::*;
 
-    /// D120: `ai_url` parses, the env fills it only when unset, and an
+    /// D121: `ai_url` parses, the env fills it only when unset, and an
     /// address carrying a credential or another scheme is refused.
     #[test]
     fn ai_url_parses_falls_back_to_env_and_refuses_credentials() {
@@ -380,6 +385,9 @@ mod tests {
             "http://sk-abc@ai.example.lan/v1",
             "http://",
             "http://ai example",
+            "http://ai.example.lan:4000/v1?api_key=sk-abc",
+            "http://ai.example.lan:4000#sk-abc",
+            "http://ai.example.lan?",
         ] {
             assert!(check_ai_url(bad).is_err(), "{bad}");
         }

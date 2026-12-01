@@ -35,7 +35,7 @@ pub(crate) fn hello_ok(state: &AppState, proto: u32) -> murmur_protocol::HelloOk
             .collect(),
         languages: state.pool.languages.keys().cloned().collect(),
         models: Box::new(state.models.clone()),
-        // D120: the address only; a key never goes through this server.
+        // D121: the address only; a key never goes through this server.
         ai_server: state.cfg.ai_url.clone().unwrap_or_default(),
     }
 }

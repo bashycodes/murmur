@@ -570,11 +570,11 @@ fn d98_model_name_is_title_else_id() {
     assert_eq!(m("", "").name(), None);
 }
 
-/// D120 is additive both ways: a hello without a recommended AI server
+/// D121 is additive both ways: a hello without a recommended AI server
 /// has no `ai_server` key and parses with none, and an old client reads a
 /// new server's hello.
 #[test]
-fn d120_ai_server_is_additive_both_ways() {
+fn d121_ai_server_is_additive_both_ways() {
     let read = |n: &str| std::fs::read_to_string(dir().join(format!("{n}.json"))).unwrap();
     assert!(!read("server_hello_ok").contains("ai_server"));
     let ServerMsg::HelloOk(h) = serde_json::from_str(&read("server_hello_ok")).unwrap() else {
@@ -588,7 +588,7 @@ fn d120_ai_server_is_additive_both_ways() {
     };
     assert_eq!(h.ai_server, "http://ai.example.lan:4000");
 
-    /// The pre-D120 hello, as an old client's serde sees it.
+    /// The pre-D121 hello, as an old client's serde sees it.
     #[derive(serde::Deserialize)]
     #[allow(dead_code)]
     struct OldHelloOk {
