@@ -1,17 +1,12 @@
 <p align="center"><img src="docs/brand/murmur-mark.svg" width="112" alt="Murmur logo: five purple bars forming an M"></p>
 
-# murmur (Murmur)
+# Murmur
 
-A privacy-first, local-only dictation app: push-to-talk dictation that
-transcribes speech (whisper.cpp or Parakeet-TDT), cleans it up (deterministic
-post-processing plus an optional local LLM), and pastes the result into the
-focused field. There is a Windows shell (Tauri 2) and an Android shell (Kotlin),
-both on one shared Rust core.
-
-Current state, priorities and the evidence for each working capability:
-[`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md). Design decisions:
-[`docs/DECISIONS.md`](docs/DECISIONS.md).
-Easy-to-miss features (hotkeys, gestures, context, translation): [`docs/FEATURES.md`](docs/FEATURES.md).
+Murmur is a privacy-first, local-only push-to-talk dictation app. It
+transcribes your speech with whisper.cpp or Parakeet-TDT, cleans up the text
+with deterministic post-processing and an optional local LLM, and pastes the
+result into the focused field. The Windows app is built with Tauri 2 and the
+Android app with Kotlin; both share one Rust core.
 
 ## Layout
 
