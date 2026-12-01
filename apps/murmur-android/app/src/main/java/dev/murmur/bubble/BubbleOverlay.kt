@@ -33,6 +33,8 @@ class BubbleOverlay(
     listener: BubbleView.Listener,
     /** Called when a drag from Ready ends on the snooze target; true = snoozed. */
     private val onSnoozeDrop: () -> Boolean,
+    /** Debug log (event, message); never text content. */
+    private val log: (String, String) -> Unit,
 ) {
     private val wm = context.getSystemService(WindowManager::class.java)
     private val main = Handler(Looper.getMainLooper())
@@ -51,7 +53,13 @@ class BubbleOverlay(
         clipChildren = false; clipToPadding = false
         addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
-    private var attached = false
+    private val window = WindowAttachment(
+        { wm.addView(root, win()) }, { wm.removeViewImmediate(root) }, { root.isAttachedToWindow }, android.os.SystemClock::elapsedRealtime,
+    )
+    private var watching = false
+    /** Screen size the bubble was last placed for ([refit]). */
+    private var placedW = 0
+    private var placedH = 0
     private var snapAnim: ValueAnimator? = null
     private var visible = false
 
@@ -88,25 +96,34 @@ class BubbleOverlay(
     private fun bubbleH() = (BubbleGeometry.heightDp(view.ui) * density).toInt()
 
     fun attach() {
-        if (attached) return
-        val p = positioner().position(bubbleW(), bubbleH())
-        params.x = p.x; params.y = p.y
+        if (window.attached) return
+        refit()
         applyVisibility(false)
-        runCatching { wm.addView(root, win()) }.onSuccess { attached = true }
+        window.attach()
         startWatchdog()
     }
 
-    /** After unlock / config change: re-add a window the system dropped. */
+    /** After unlock: re-add a window the system dropped. */
     fun ensureAttached() {
-        if (attached && root.isAttachedToWindow) return
-        attached = false
-        runCatching { wm.addView(root, win()) }.onSuccess { attached = true }
+        refit()
+        if (window.ensure()) log("bubble_readded", "by=unlock")
+    }
+
+    /** The screen changed size (rotation, fold, resolution): back on the saved anchor, on screen. True = moved. */
+    fun refit(): Boolean {
+        val m = context.resources.displayMetrics
+        val p = positioner().refit(placedW, placedH, bubbleW(), bubbleH()) ?: return false
+        snapAnim?.cancel()
+        params.x = p.x; params.y = p.y
+        placedW = m.widthPixels; placedH = m.heightPixels
+        update()
+        return true
     }
 
     fun detach() {
         main.removeCallbacksAndMessages(null)
-        if (attached) runCatching { wm.removeView(root) }
-        attached = false
+        watching = false
+        window.detach()
         preview.hide()
         target.hide()
     }
@@ -116,6 +133,7 @@ class BubbleOverlay(
         val oldH = bubbleH()
         val rescaled = ui.scale != view.ui.scale
         view.update(ui)
+        val refitted = refit() // at the new size
         val dictating = ui.state is DictationState.Recording || ui.state is DictationState.Processing
         val keepOn = if (dictating) WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else 0
         params.flags = (params.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()) or keepOn
@@ -124,7 +142,7 @@ class BubbleOverlay(
             snapAnim?.cancel()
             val p = positioner().position(bubbleW(), bubbleH())
             params.x = p.x; params.y = p.y
-        } else {
+        } else if (!refitted) {
             // Docked right, the bubble grows leftwards; keep it vertically centred on its anchor.
             val newW = bubbleW()
             if (newW != oldW && params.x + oldW / 2 > context.resources.displayMetrics.widthPixels / 2) params.x -= newW - oldW
@@ -153,7 +171,7 @@ class BubbleOverlay(
     }
 
     private fun update() {
-        if (attached) runCatching { wm.updateViewLayout(root, win()) }
+        if (window.attached) runCatching { wm.updateViewLayout(root, win()) }
         if (preview.shown) placePreview()
     }
 
@@ -221,14 +239,17 @@ class BubbleOverlay(
         preview.moveTo(p)
     }
 
-    /** Watchdog: every 15 s; after 3 ticks "should be visible but isn't attached", re-add. */
-    private var missing = 0
+    /** Watchdog: every 15 s ([WindowAttachment.tick]); one loop however often [attach] is retried. */
     private fun startWatchdog() {
+        if (watching) return
+        watching = true
         main.postDelayed(object : Runnable {
             override fun run() {
-                if (visible && !root.isAttachedToWindow) {
-                    if (++missing >= 3) { missing = 0; attached = false; runCatching { wm.addView(root, win()) }.onSuccess { attached = true } }
-                } else missing = 0
+                when (window.tick(visible)) {
+                    WindowAttachment.Tick.LOST -> if (view.ui.state == DictationState.Ready) log("bubble_hidden", "why=window_detached")
+                    WindowAttachment.Tick.READDED -> log("bubble_readded", "by=watchdog")
+                    else -> Unit
+                }
                 main.postDelayed(this, 15_000)
             }
         }, 15_000)

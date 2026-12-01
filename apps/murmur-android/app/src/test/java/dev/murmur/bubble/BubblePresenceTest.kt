@@ -171,6 +171,18 @@ class BubblePresenceTest {
         assertTrue(p.visible(DictationState.Idle, ownScreenInFront = false)) // back on leaving the app
     }
 
+    @Test fun theHiddenReasonIsTheOneVisibleDecidesBy() = runTest {
+        val p = presence()
+        p.onState(DictationState.Ready)
+        assertEquals(null, p.hidden(DictationState.Ready, ownScreenInFront = false))
+        assertTrue(p.snooze())
+        assertEquals(BubblePresence.Hidden.SNOOZED, p.hidden(DictationState.Ready, ownScreenInFront = false))
+        assertEquals(BubblePresence.Hidden.OWN_SCREEN, p.hidden(DictationState.Ready, ownScreenInFront = true)) // own screen wins
+        p.unsnooze()
+        assertEquals(BubblePresence.Hidden.IDLE, p.hidden(DictationState.Idle, ownScreenInFront = false))
+        assertEquals(null, p.hidden(DictationState.Recording(hold = false, startedAt = 0), ownScreenInFront = true))
+    }
+
     @Test fun runningDictationStaysVisibleOverOwnScreens() = runTest {
         val p = presence()
         assertTrue(p.visible(DictationState.Recording(false, 0), ownScreenInFront = true))

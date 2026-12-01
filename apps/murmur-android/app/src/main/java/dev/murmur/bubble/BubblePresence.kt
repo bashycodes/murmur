@@ -112,21 +112,26 @@ class BubblePresence(
         return ShakeOutcome.IGNORED
     }
 
+    /** Why the bubble window is hidden ([hidden]). */
+    enum class Hidden { OWN_SCREEN, SNOOZED, IDLE }
+
     /**
-     * Should the bubble window be shown for dictation state [s]? While [ownScreenInFront]
-     * ([OwnScreens.front]) only a running dictation shows, so it can still be stopped: no
-     * Ready, Error, Repair or shake-revealed bubble over our own controls.
+     * Why the bubble window is hidden for dictation state [s], or null when it shows. While
+     * [ownScreenInFront] ([OwnScreens.front]) only a running dictation shows, so it can still be
+     * stopped: no Ready, Error, Repair or shake-revealed bubble over our own controls.
      */
-    fun visible(s: DictationState, ownScreenInFront: Boolean): Boolean {
+    fun hidden(s: DictationState, ownScreenInFront: Boolean): Hidden? {
         val p = _presence.value
-        val active = s is DictationState.Recording || s is DictationState.Processing
-        if (ownScreenInFront) return active
+        if (s is DictationState.Recording || s is DictationState.Processing) return null
+        if (ownScreenInFront) return Hidden.OWN_SCREEN
         return when (s) {
-            is DictationState.Recording, is DictationState.Processing, is DictationState.Error -> true
-            DictationState.Ready -> !p.snoozed
-            DictationState.Idle -> !p.snoozed && (p.revealed || repair)
+            DictationState.Ready -> if (p.snoozed) Hidden.SNOOZED else null
+            DictationState.Idle -> if (p.snoozed) Hidden.SNOOZED else if (p.revealed || repair) null else Hidden.IDLE
+            else -> null // Error
         }
     }
+
+    fun visible(s: DictationState, ownScreenInFront: Boolean): Boolean = hidden(s, ownScreenInFront) == null
 
     private fun armMinimise() {
         minimiseJob?.cancel()
