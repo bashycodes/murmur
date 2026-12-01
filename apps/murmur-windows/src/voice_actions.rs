@@ -62,6 +62,18 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
             return Err(format!("voice action \"{name}\" needs a shortcut"));
         }
         for s in &a.steps {
+            if let StepKind::Script { path } = &s.kind {
+                if path.trim().is_empty() {
+                    if a.enabled {
+                        return Err(format!("voice action \"{name}\" needs a script"));
+                    }
+                } else if !std::path::Path::new(path.trim()).is_absolute() {
+                    return Err(format!(
+                        "voice action \"{name}\": choose the script with Browse (it needs its full path)"
+                    ));
+                }
+                continue;
+            }
             let StepKind::Webhook { url } = &s.kind else {
                 continue;
             };
@@ -118,6 +130,7 @@ pub fn from_legacy_webhook(url: &str, chord: Option<&Chord>) -> Option<Action> {
 pub enum Sink {
     Paste,
     Webhook,
+    Script,
     /// The action itself: gone, or it could not start.
     Action,
 }
@@ -128,6 +141,7 @@ impl Sink {
         match k {
             StepKind::Paste => Some(Sink::Paste),
             StepKind::Webhook { .. } => Some(Sink::Webhook),
+            StepKind::Script { .. } => Some(Sink::Script),
             StepKind::Unknown => None,
         }
     }
@@ -137,6 +151,8 @@ impl Sink {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Done,
+    /// Done, with the bar's text (a script's first output line).
+    Replied(String),
     /// The bar's text (`Webhook failed (HTTP 500)`, a paste error).
     Failed(String),
     /// Esc came before it started: nothing happened.
@@ -161,10 +177,11 @@ impl Report {
             .iter()
             .filter_map(|(sink, o)| match (sink, o) {
                 (_, Outcome::Cancelled) => None,
-                (_, Outcome::Failed(m)) => Some(m.clone()),
+                (_, Outcome::Failed(m) | Outcome::Replied(m)) => Some(m.clone()),
                 (Sink::Paste, Outcome::Done) => Some(PASTED.into()),
                 (Sink::Webhook, Outcome::Done) if late => Some(crate::webhook::ALREADY_SENT.into()),
                 (Sink::Webhook, Outcome::Done) => Some(crate::webhook::SENT.into()),
+                (Sink::Script, Outcome::Done) => Some(crate::action_script::RAN.into()),
                 (Sink::Action, Outcome::Done) => None,
             })
             .collect();
@@ -274,6 +291,31 @@ mod tests {
         assert_eq!(
             check(linear("a", "Ctrl+Alt+W", &[hook(), StepKind::Paste])).is_ok(),
             crate::webhook::CAN_WEBHOOK
+        );
+    }
+
+    #[test]
+    fn a_script_step_needs_a_full_path_when_on() {
+        let check = |path: &str, enabled: bool| {
+            let mut a = linear("a", "Ctrl+Alt+S", &[StepKind::Script { path: path.into() }]);
+            a.enabled = enabled;
+            validate(&VoiceActions {
+                items: vec![a],
+                ..Default::default()
+            })
+        };
+        assert!(check("", true).unwrap_err().contains("needs a script"));
+        assert_eq!(check("", false), Ok(()));
+        assert!(check("note.py", true).unwrap_err().contains("full path"));
+        let full = std::env::temp_dir().join("note.py");
+        assert_eq!(check(&full.to_string_lossy(), true), Ok(()));
+        let r = Report(vec![
+            (Sink::Script, Outcome::Replied("Saved 3 words".into())),
+            (Sink::Paste, Outcome::Done),
+        ]);
+        assert_eq!(
+            r.pill(false),
+            Some(("Saved 3 words · Pasted".into(), false))
         );
     }
 

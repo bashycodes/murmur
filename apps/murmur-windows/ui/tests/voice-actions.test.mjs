@@ -128,6 +128,22 @@ test("a shape the editor can't draw opens read-only", () => {
   assert.match(summary(chained), /elsewhere/);
 });
 
+test("a script sink keeps its full path and says what it runs", () => {
+  const script = (path) => ({ kind: "script", url: "", path });
+  const l = linear({ primary: script("C:\\Tools\\note.py"), also: PASTE });
+  const a = fromLinear(l, { id: "va_s1" });
+  assert.deepEqual(a.steps[0], { id: "send", kind: "script", path: "C:\\Tools\\note.py", next: [] });
+  assert.deepEqual(toLinear(a), l);
+  assert.equal(summary(a), "Script note.py + Paste where you are");
+  assert.match(actionStatus(l).text, /given to note\.py and pasted where you are/);
+  assert.deepEqual(actionStatus(linear({ primary: script(" ") })), { ready: false, text: "Off until you choose a script." });
+  // The same file twice (Windows paths ignore case) is refused.
+  assert.equal(actionStatus(linear({ primary: script("C:\\Tools\\note.py"), also: script("c:\\tools\\NOTE.py") })).ready, false);
+  // Switching a script to a webhook drops its path.
+  const b = fromLinear({ ...l, primary: hook("https://hooks.example.com/in") }, a);
+  assert.deepEqual(b.steps[0], { id: "send", kind: "webhook", url: "https://hooks.example.com/in", next: [] });
+});
+
 test("new ids are unique", () => {
   const seq = [0, 0, 0.5];
   const id = newActionId(["va_0000"], () => seq.shift());

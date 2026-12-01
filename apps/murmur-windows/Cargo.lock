@@ -2641,6 +2641,7 @@ dependencies = [
  "base64 0.22.1",
  "cpal",
  "hound",
+ "libc",
  "murmur-build-info",
  "murmur-cloud",
  "murmur-core",

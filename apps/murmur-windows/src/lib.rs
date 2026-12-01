@@ -5,6 +5,7 @@
 //! plain modules and is unit-tested on any host. Win32 code sits behind
 //! `#[cfg(windows)]` in `win` submodules.
 
+pub mod action_script;
 #[cfg(all(feature = "app", windows))]
 pub mod app;
 pub mod audio;

@@ -13,6 +13,7 @@ export interface ActionStep {
   id: string;
   kind: string;
   url?: string;
+  path?: string;
   next?: string[];
   [k: string]: unknown;
 }
@@ -41,12 +42,14 @@ export interface VoiceActions {
 export const MAX_ACTIONS = 20;
 export const MAX_NAME = 40;
 
-export type SinkKind = "paste" | "webhook";
+export type SinkKind = "paste" | "webhook" | "script";
 
 export interface Sink {
   kind: SinkKind;
   /** Webhook only. */
   url: string;
+  /** Script only: the full path of the file it runs. */
+  path?: string;
 }
 
 /** What the linear editor shows and edits. */
@@ -59,7 +62,7 @@ export interface Linear {
 }
 
 function isSink(s: ActionStep | undefined): s is ActionStep {
-  return !!s && (s.kind === "paste" || s.kind === "webhook") && (s.next ?? []).length === 0;
+  return !!s && ["paste", "webhook", "script"].includes(s.kind) && (s.next ?? []).length === 0;
 }
 
 /** The editor's view of `a`, or null when it is a shape the editor can't draw. */
@@ -69,7 +72,11 @@ export function toLinear(a: VoiceAction): Linear | null {
   if (n < 1 || n > 2 || a.steps.length !== n) return null;
   const sinks = a.entry.map((id) => a.steps.find((s) => s.id === id));
   if (!sinks.every(isSink)) return null;
-  const [p, also] = (sinks as ActionStep[]).map((s) => ({ kind: s.kind as SinkKind, url: s.url ?? "" }));
+  const [p, also] = (sinks as ActionStep[]).map((s) => ({
+    kind: s.kind as SinkKind,
+    url: s.url ?? "",
+    ...(s.kind === "script" ? { path: s.path ?? "" } : {}),
+  }));
   return { name: a.name, enabled: a.enabled, chord: a.trigger.chord ?? "", primary: p, also: also ?? null };
 }
 
@@ -77,7 +84,10 @@ export function toLinear(a: VoiceAction): Linear | null {
 function step(s: Sink, old: ActionStep | undefined, id: string): ActionStep {
   const rest: ActionStep = { ...(old && old.kind === s.kind ? old : { id, kind: s.kind }) };
   delete rest.url;
-  return s.kind === "webhook" ? { ...rest, id, kind: "webhook", url: s.url.trim(), next: [] } : { ...rest, id, kind: "paste", next: [] };
+  delete rest.path;
+  if (s.kind === "webhook") return { ...rest, id, kind: "webhook", url: s.url.trim(), next: [] };
+  if (s.kind === "script") return { ...rest, id, kind: "script", path: (s.path ?? "").trim(), next: [] };
+  return { ...rest, id, kind: "paste", next: [] };
 }
 
 /** The stored action for an editor's `l`. Everything else of `base` stays:
@@ -105,9 +115,16 @@ export function fromLinear(l: Linear, base: Pick<VoiceAction, "id"> & Partial<Vo
   };
 }
 
-/** Two sinks that would paste twice or POST to one URL twice. */
+/** Two sinks that would paste twice, POST to one URL or run one script twice. */
 export function sameSink(a: Sink, b: Sink): boolean {
-  return a.kind === b.kind && (a.kind === "paste" || a.url.trim() === b.url.trim());
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "script") return (a.path ?? "").trim().toLowerCase() === (b.path ?? "").trim().toLowerCase();
+  return a.kind === "paste" || a.url.trim() === b.url.trim();
+}
+
+/** The file name of a script path (Windows or / separators). */
+export function fileName(path: string): string {
+  return path.trim().split(/[\\/]/).pop() ?? "";
 }
 
 /** A new action id (`va_` + 4 characters) none of `taken` has. */
@@ -135,6 +152,7 @@ export function looksLikeUrl(url: string): boolean {
 /** Where one sink sends, in a few words. */
 export function sinkLabel(s: Sink): string {
   if (s.kind === "paste") return "Paste where you are";
+  if (s.kind === "script") return s.path?.trim() ? `Script ${fileName(s.path)}` : "Script (no file yet)";
   return s.url.trim() ? `Webhook ${redactUrl(s.url)}` : "Webhook (no URL yet)";
 }
 
@@ -154,10 +172,13 @@ export function actionStatus(l: Linear): { ready: boolean; text: string } {
   const bad = sinks.find((s) => s.kind === "webhook" && s.url.trim() && !looksLikeUrl(s.url));
   if (bad) return { ready: false, text: "The URL must start with https:// or http://." };
   if (sinks.some((s) => s.kind === "webhook" && !s.url.trim())) return { ready: false, text: "Off until you set a URL." };
+  if (sinks.some((s) => s.kind === "script" && !s.path?.trim())) return { ready: false, text: "Off until you choose a script." };
   const k = l.chord.trim();
   if (!k) return { ready: false, text: "Off until you set a shortcut." };
   if (!l.enabled) return { ready: false, text: "Switched off." };
-  const where = sinks.map((s) => (s.kind === "paste" ? "pasted where you are" : `sent to ${redactUrl(s.url)}`));
+  const where = sinks.map((s) =>
+    s.kind === "paste" ? "pasted where you are" : s.kind === "script" ? `given to ${fileName(s.path ?? "")}` : `sent to ${redactUrl(s.url)}`,
+  );
   const pasted = sinks.some((s) => s.kind === "paste");
   return {
     ready: true,
