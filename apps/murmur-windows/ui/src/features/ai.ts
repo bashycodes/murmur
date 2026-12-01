@@ -230,7 +230,7 @@ async function saveEngines(list: CleanupEngine[]): Promise<void> {
   }
 }
 
-/** D125: who runs commands and transforms; a refusal (no consent) shows next to it. */
+/** D126: who runs commands and transforms; a refusal (no consent) shows next to it. */
 async function saveCommandRoute(): Promise<void> {
   const route = $<HTMLSelectElement>("cmd_route").value as CommandRoute;
   try {

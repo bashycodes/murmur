@@ -136,27 +136,30 @@ pub struct RouterConfig {
     /// Omitted while empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cleanup_off: Vec<CleanupRoute>,
-    /// D125: who runs Command Mode and transforms
+    /// D126: who runs Command Mode and transforms
     /// (`Router::command_cleaner`). Omitted while default.
     #[serde(skip_serializing_if = "CommandRoute::is_default")]
     pub command_route: CommandRoute,
 }
 
-/// D125: the engine Command Mode and transforms use. Never the server.
+/// D126: the engine Command Mode and transforms use. Never the server.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CommandRoute {
-    /// The cleanup order without the server (D28 §2.5), as before D125.
-    #[default]
-    Cleanup,
-    /// The user's own OpenAI-compatible server (`CloudProvider::LiteLlm`),
-    /// only while it is the Cloud provider.
+    /// The user's own OpenAI-compatible server (`CloudProvider::LiteLlm`)
+    /// once set up, whatever the D78 Cloud provider switch says.
     OwnServer,
-    /// OpenRouter, only while it is the Cloud provider, with its consent.
+    /// OpenRouter with its consent and key, whatever the switch says.
     #[serde(rename = "openrouter")]
     OpenRouter,
     /// The on-device LLM only.
     Local,
+    /// The cleanup order without the server (D28 §2.5), as before D126.
+    /// An unknown (newer) value reads as this (`serde(other)` must be on
+    /// the last variant).
+    #[default]
+    #[serde(other)]
+    Cleanup,
 }
 
 impl CommandRoute {

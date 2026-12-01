@@ -261,7 +261,7 @@ export interface CustomCleanupView {
 export type Purpose = "stt" | "cleanup";
 export type CleanupRoute = "local" | "server" | "cloud";
 
-/** D125: who runs Command Mode and transforms (router `CommandRoute`). */
+/** D126: who runs Command Mode and transforms (router `CommandRoute`). */
 export type CommandRoute = "cleanup" | "own_server" | "openrouter" | "local";
 
 /** One entry of the D36 cleanup order (all three engines, in order). */
@@ -317,7 +317,7 @@ export interface OrView {
     /** D52: `allow`, the order and "Also send" are shared; the rest above is OpenRouter's. */
     provider: CloudProvider;
     custom: CustomCleanupView;
-    /** D125: missing in an older backend = "cleanup". */
+    /** D126: missing in an older backend = "cleanup". */
     command_route?: CommandRoute;
   };
   budget: number | null;

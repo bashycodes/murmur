@@ -104,7 +104,7 @@ pub struct CleanupView {
     /// `model` and `timeout_ms` above are OpenRouter's.
     pub provider: CloudProvider,
     pub custom: CustomView,
-    /// D125: who runs Command Mode and transforms.
+    /// D126: who runs Command Mode and transforms.
     pub command_route: murmur_router::CommandRoute,
 }
 
@@ -638,7 +638,7 @@ pub fn apply_privacy(
     Ok(())
 }
 
-/// D125: who runs Command Mode and transforms. OpenRouter only with the
+/// D126: who runs Command Mode and transforms. OpenRouter only with the
 /// consent it already has for cleanup (the router checks it per call too).
 pub fn apply_command_route(dev: &mut DevSettings, route: CommandRoute) -> Result<(), String> {
     if route == CommandRoute::OpenRouter && !dev.cloud.openrouter.cleanup.consent_ok() {

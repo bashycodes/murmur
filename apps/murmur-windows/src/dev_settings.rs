@@ -224,7 +224,7 @@ pub struct DevSettings {
     /// Empty (missing in the file) = dictation's order and switches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub meeting_routes: Vec<MeetingRoute>,
-    /// D125: who runs Command Mode and transforms (router
+    /// D126: who runs Command Mode and transforms (router
     /// `command_route`). Missing in the file = the cleanup order.
     #[serde(default, skip_serializing_if = "CommandRoute::is_default")]
     pub command_route: CommandRoute,
@@ -1478,7 +1478,7 @@ mod tests {
 
     #[test]
     fn command_route_defaults_for_old_files_and_reaches_the_router() {
-        // D125: a file from before has no `command_route`.
+        // D126: a file from before has no `command_route`.
         let d: DevSettings = serde_json::from_str(r#"{"allow_server":true}"#).unwrap();
         assert_eq!(d.command_route, CommandRoute::Cleanup);
         assert!(serde_json::to_value(&d)

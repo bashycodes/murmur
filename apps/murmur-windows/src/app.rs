@@ -2959,7 +2959,7 @@ fn dev_cleanup_set_engines(
     })
 }
 
-/// D125: who runs Command Mode and transforms (AI cleanup page).
+/// D126: who runs Command Mode and transforms (AI cleanup page).
 #[tauri::command]
 fn dev_command_route_set(
     app: AppHandle,

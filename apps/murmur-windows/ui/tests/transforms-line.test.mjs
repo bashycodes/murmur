@@ -5,7 +5,7 @@
 // the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { transformEngines, transformsEngineLine } from "../dist/lib/transforms-line.js";
+import { commandCloudReady, transformEngines, transformsEngineLine } from "../dist/lib/transforms-line.js";
 
 const order = (...routes) => routes.map(([route, enabled]) => ({ route, enabled }));
 const t = (engines, over = {}) => ({ engines, cloudAllowed: true, provider: "openrouter", local: true, server: false, ...over });
@@ -49,15 +49,15 @@ test("the banner sentence", () => {
   );
 });
 
-test("D125: a chosen engine alone, never another", () => {
+test("D126: a chosen engine alone, never another", () => {
   const all = order(["cloud", true], ["local", true]);
-  const own = { provider: "custom", command: "own_server" };
+  // The own AI server, set up, while the switch says OpenRouter and cloud cleanup is off.
+  const own = { command: "own_server", commandReady: true, cloudAllowed: false };
   assert.deepEqual(transformEngines(t(all, own)), ["cloud"]);
-  // Chosen even with cloud cleanup off.
-  assert.deepEqual(transformEngines(t(all, { ...own, cloudAllowed: false })), ["cloud"]);
-  // The own AI server chosen while OpenRouter is the provider: nothing.
+  assert.equal(transformsEngineLine(t(all, own)), "Uses your own AI server.");
+  // Not set up: nothing, never this PC.
   assert.deepEqual(transformEngines(t(all, { command: "own_server" })), []);
-  assert.deepEqual(transformEngines(t(all, { command: "openrouter" })), ["cloud"]);
+  assert.deepEqual(transformEngines(t(all, { command: "openrouter", commandReady: true, provider: "custom" })), ["cloud"]);
   assert.deepEqual(transformEngines(t(all, { command: "local" })), ["local"]);
   assert.deepEqual(transformEngines(t(all, { command: "local", local: false })), []);
   assert.deepEqual(transformEngines(t(all, { command: "cleanup" })), ["cloud", "local"]);
@@ -65,4 +65,13 @@ test("D125: a chosen engine alone, never another", () => {
     transformsEngineLine(t(all, { command: "own_server" })),
     "Set to your own AI server, which isn't set up: choose another engine under AI cleanup.",
   );
+});
+
+test("D126: commandCloudReady ignores the provider switch", () => {
+  const v = (own, or) => ({ supported: true, key: { set: or }, cleanup: { consent: or, provider: "openrouter", custom: { base_url: own ? "http://ai.example/v1" : "", model: "m", consent: own } } });
+  assert.equal(commandCloudReady(v(true, false), "own_server"), true);
+  assert.equal(commandCloudReady(v(false, true), "own_server"), false);
+  assert.equal(commandCloudReady(v(false, true), "openrouter"), true);
+  assert.equal(commandCloudReady(v(true, false), "openrouter"), false);
+  assert.equal(commandCloudReady(v(true, true), "cleanup"), false);
 });

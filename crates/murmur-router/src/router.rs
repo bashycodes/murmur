@@ -123,7 +123,7 @@ const REPLAY_HEADROOM: usize = SAMPLE_RATE * 30;
 /// Cloud commit deadline cap (cloud-stt §3.3).
 const CLOUD_DEADLINE_MAX: Duration = Duration::from_secs(90);
 
-/// D125: the end of every `command_unavailable` sentence.
+/// D126: the end of every `command_unavailable` sentence.
 const CHOOSE_ANOTHER: &str =
     "Set it up, or choose another engine for them in the AI cleanup settings.";
 
@@ -270,10 +270,12 @@ struct State {
     /// whole cleanup order as a chain, always set once refreshed).
     cleanup_plan: Option<CleanupPlan>,
     /// Command Mode's plan: the D28 local/cloud rule (no server), only
-    /// while cloud cleanup is wanted; D125: the chosen engine alone.
+    /// while cloud cleanup is wanted; D126: the chosen engine alone.
     command_plan: Option<CleanupPlan>,
     /// (cleanup view, key) the gate's cleaner was built for.
     cleanup_built: Option<(CleanupView, Option<SecretString>)>,
+    /// D126: the same for the command gate.
+    command_built: Option<(CleanupView, Option<SecretString>)>,
     /// A `prewarm` is connecting.
     warming: bool,
 }
@@ -474,6 +476,10 @@ pub struct Router {
     /// Cloud cleanup checks (D28); its own lock, never taken while it
     /// waits on `state`.
     gate: Arc<Gate>,
+    /// D126: Command Mode's own gate for the provider `command_route`
+    /// names, whatever the D78 Cloud provider switch says; same checks and
+    /// budget, its own circuit.
+    command_gate: Arc<Gate>,
     /// Server cleanup hop (D36); its own lock, a leaf like the gate's.
     server_clean: Arc<ServerClean>,
 }
@@ -563,6 +569,7 @@ impl Router {
         let rep = cfg.migrate_d28();
         let r = Self {
             gate: Arc::new(Gate::new(usage.clone())),
+            command_gate: Arc::new(Gate::new(usage.clone())),
             server_clean: Arc::new(ServerClean::new()),
             cleanup_factory: None,
             custom_cleanup_factory: None,
@@ -591,6 +598,7 @@ impl Router {
                 cleanup_plan: None,
                 command_plan: None,
                 cleanup_built: None,
+                command_built: None,
                 warming: false,
             }),
             session: Mutex::new(None),
@@ -779,16 +787,77 @@ impl Router {
         self.cleanup_supported(cfg) && cfg.cloud_cleanup_wanted()
     }
 
-    /// D125: Command Mode is set to the selected Cloud provider, which this
-    /// build supports. Wants the gate whatever the cleanup order says; the
-    /// gate still checks consent, key and circuit per call.
-    fn command_gate_on(&self, cfg: &RouterConfig) -> bool {
-        let wants = match cfg.command_route {
-            CommandRoute::OwnServer => CloudProvider::LiteLlm,
-            CommandRoute::OpenRouter => CloudProvider::OpenRouter,
-            _ => return false,
+    /// D126: the cloud config of the provider `command_route` names, set as
+    /// its provider whatever the D78 switch says, when this build supports
+    /// it; `None` for the cleanup order or this device. The command gate
+    /// checks its consent, key, budget and circuit per call.
+    fn command_cloud(&self, cfg: &RouterConfig) -> Option<CloudConfig> {
+        let (provider, supported) = match cfg.command_route {
+            CommandRoute::OwnServer => (
+                CloudProvider::LiteLlm,
+                self.custom_cleanup_factory.is_some(),
+            ),
+            CommandRoute::OpenRouter => (CloudProvider::OpenRouter, self.cleanup_factory.is_some()),
+            CommandRoute::Cleanup | CommandRoute::Local => return None,
         };
-        cfg.cloud.provider == wants && self.cleanup_supported(cfg)
+        supported.then(|| CloudConfig {
+            provider,
+            ..cfg.cloud.clone()
+        })
+    }
+
+    /// Bring `gate` in line with `cloud` (its provider decides the
+    /// factory and the key) and build its cleaner when `wanted`. `built` =
+    /// what the gate's cleaner was built for.
+    fn sync_gate(
+        &self,
+        gate: &Gate,
+        built: &mut Option<(CleanupView, Option<SecretString>)>,
+        cloud: &CloudConfig,
+        wanted: bool,
+        key: Option<SecretString>,
+    ) {
+        let view = cloud.cleanup_view();
+        let custom = !cloud.cleanup_needs_key();
+        let key = key.filter(|k| !k.is_empty());
+        let mut g = gate.st.lk();
+        let view_changed = g.cfg.cleanup_view() != view;
+        let key_changed = g.key != key;
+        if view_changed || key_changed {
+            g.circuit = Circuit::new(true);
+            g.epoch += 1;
+        }
+        g.wanted = wanted;
+        g.cfg = cloud.clone();
+        g.budget = cloud.monthly_budget_usd;
+        g.key = key.clone();
+        // OpenRouter needs a key; a custom server may run without one.
+        // A custom server without a model yet is not built (D52).
+        let now = (cloud.cleanup_ready() && (custom || key.is_some())).then(|| (view, key.clone()));
+        if !wanted || now.is_none() {
+            g.inner = None;
+            *built = None;
+        } else if *built != now || g.inner.is_none() {
+            g.inner = Some(if custom {
+                let f = self
+                    .custom_cleanup_factory
+                    .as_ref()
+                    .expect("custom cleanup factory");
+                f(&cloud.custom_cleanup, cloud.cleanup_scope(), key.clone())
+            } else {
+                let f = self.cleanup_factory.as_ref().expect("cleanup factory");
+                f(&cloud.openrouter, key.clone().expect("key"))
+            });
+            *built = now;
+        }
+    }
+
+    /// The saved key of `provider`'s cleanup.
+    fn cleanup_key(st: &State, provider: CloudProvider) -> Option<SecretString> {
+        match provider {
+            CloudProvider::LiteLlm => st.custom_key.clone(),
+            CloudProvider::OpenRouter => st.cloud_key.clone(),
+        }
     }
 
     /// Change only the cleanup part of the config (D28): `allow_cloud_cleanup`,
@@ -860,50 +929,26 @@ impl Router {
     /// and (re)install the cleanup plan on every in-process engine (local,
     /// on-demand local, cloud STT). Never on the server route.
     fn refresh_cleanup(&self, st: &mut State) {
-        let dictation = self.cloud_cleanup_on(&st.cfg);
-        let wanted = dictation || self.command_gate_on(&st.cfg);
+        let wanted = self.cloud_cleanup_on(&st.cfg);
         let cloud = st.cfg.cloud.clone();
-        let view = cloud.cleanup_view();
-        let custom = !cloud.cleanup_needs_key();
-        let key = if cloud.provider == CloudProvider::LiteLlm {
-            st.custom_key.clone()
-        } else {
-            st.cloud_key.clone()
-        }
-        .filter(|k| !k.is_empty());
-        {
-            let mut g = self.gate.st.lk();
-            let view_changed = g.cfg.cleanup_view() != view;
-            let key_changed = g.key != key;
-            if view_changed || key_changed {
-                g.circuit = Circuit::new(true);
-                g.epoch += 1;
-            }
-            g.wanted = wanted;
-            g.cfg = cloud.clone();
-            g.budget = cloud.monthly_budget_usd;
-            g.key = key.clone();
-            // OpenRouter needs a key; a custom server may run without one.
-            // A custom server without a model yet is not built (D52).
-            let built =
-                (cloud.cleanup_ready() && (custom || key.is_some())).then(|| (view, key.clone()));
-            if !wanted || built.is_none() {
-                g.inner = None;
-                st.cleanup_built = None;
-            } else if st.cleanup_built != built || g.inner.is_none() {
-                g.inner = Some(if custom {
-                    let f = self
-                        .custom_cleanup_factory
-                        .as_ref()
-                        .expect("custom cleanup factory");
-                    f(&cloud.custom_cleanup, cloud.cleanup_scope(), key.clone())
-                } else {
-                    let f = self.cleanup_factory.as_ref().expect("cleanup factory");
-                    f(&cloud.openrouter, key.clone().expect("key"))
-                });
-                st.cleanup_built = built;
-            }
-        }
+        let key = Self::cleanup_key(st, cloud.provider);
+        let mut built = st.cleanup_built.take();
+        self.sync_gate(&self.gate, &mut built, &cloud, wanted, key);
+        st.cleanup_built = built;
+        let command = self.command_cloud(&st.cfg);
+        let key = command
+            .as_ref()
+            .and_then(|c| Self::cleanup_key(st, c.provider));
+        let mut built = st.command_built.take();
+        let cmd_cloud = command.clone().unwrap_or(cloud);
+        self.sync_gate(
+            &self.command_gate,
+            &mut built,
+            &cmd_cloud,
+            command.is_some(),
+            key,
+        );
+        st.command_built = built;
         self.refresh_server_clean(st);
         st.cleanup_plan = Some(self.plan(&st.cfg, false));
         let legacy: Vec<CleanupRoute> = st
@@ -914,10 +959,14 @@ impl Router {
             .filter(|r| *r != CleanupRoute::Server && !st.cfg.cleanup_off.contains(r))
             .collect();
         st.command_plan = match st.cfg.command_route {
-            CommandRoute::Cleanup => dictation.then(|| self.legacy_plan(&legacy)),
+            CommandRoute::Cleanup => wanted.then(|| self.legacy_plan(&legacy)),
             CommandRoute::Local => Some(Arc::new(|base| base) as CleanupPlan),
-            _ => {
-                let gate = wanted.then(|| self.gate.clone() as Arc<dyn Cleaner>);
+            CommandRoute::OwnServer | CommandRoute::OpenRouter => {
+                // Not set up (no address / model): nothing to run on.
+                let gate = command
+                    .as_ref()
+                    .is_some_and(|c| c.cleanup_ready())
+                    .then(|| self.command_gate.clone() as Arc<dyn Cleaner>);
                 Some(Arc::new(move |_| gate.clone()) as CleanupPlan)
             }
         };
@@ -1082,7 +1131,7 @@ impl Router {
     /// cleanup. `base` is the shell's on-device LLM, if loaded. With cloud
     /// cleanup wanted (consent, key, `cloud` in `cleanup_order`) this is
     /// the cleanup plan applied to `base`, so the gate's consent, budget
-    /// and circuit checks apply per call; otherwise `base` alone. D125: with
+    /// and circuit checks apply per call; otherwise `base` alone. D126: with
     /// `command_route` set to one engine, that engine alone (`None` when it
     /// can't run; [`Self::command_unavailable`] says why), never another.
     /// Additive.
@@ -1098,30 +1147,37 @@ impl Router {
         }
     }
 
-    /// D125: why the engine `command_route` names can't run a command now,
+    /// D126: why the engine `command_route` names can't run a command now,
     /// as a sentence for the shell's bar; `None` when it can (or the route
     /// is the cleanup order). `local` = the shell's on-device LLM is loaded
-    /// or loading. A refusal the gate decides per call (circuit, budget)
-    /// is left to the call. Additive.
-    pub fn command_unavailable(&self, local: bool) -> Option<String> {
+    /// or loading; `this_device` = what the shell calls it ("this PC"). A
+    /// refusal the gate decides per call (circuit, budget) is left to the
+    /// call. Additive.
+    pub fn command_unavailable(&self, local: bool, this_device: &str) -> Option<String> {
         let cfg = self.state.lk().cfg.clone();
         let name = match cfg.command_route {
             CommandRoute::Cleanup => return None,
             CommandRoute::Local if local => return None,
             CommandRoute::Local => {
                 return Some(format!(
-                    "Commands and transforms are set to this device's AI model, which isn't on. {CHOOSE_ANOTHER}"
+                    "Commands and transforms are set to the AI model on {this_device}, which isn't on. {CHOOSE_ANOTHER}"
                 ))
             }
             CommandRoute::OwnServer => "your own AI server",
             CommandRoute::OpenRouter => "OpenRouter",
         };
-        let why = if !self.command_gate_on(&cfg) || !cfg.cloud.cleanup_ready() {
+        let Some(cloud) = self.command_cloud(&cfg) else {
+            return Some(format!(
+                "Commands and transforms are set to {name}, which this build can't reach. {CHOOSE_ANOTHER}"
+            ));
+        };
+        let why = if !cloud.cleanup_ready() {
             "isn't set up"
-        } else if !cfg.cloud.cleanup_consent_ok() {
+        } else if !cloud.cleanup_consent_ok() {
             "has no permission to get your text yet"
-        } else if self.gate.not_ready() == Some(Failure::CloudCleanupNotConfigured) {
-            "isn't set up"
+        } else if self.command_gate.not_ready() == Some(Failure::CloudCleanupNotConfigured) {
+            // Only a missing OpenRouter key is left.
+            "has no key saved"
         } else {
             return None;
         };
@@ -1909,6 +1965,7 @@ impl Router {
         st.circuit = Circuit::new(false);
         st.cloud_circuit = Circuit::new(true);
         self.gate.reset_circuit();
+        self.command_gate.reset_circuit();
         self.server_clean.reset_circuit();
     }
 

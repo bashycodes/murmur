@@ -13,7 +13,7 @@ import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js"
 import { prefsStore } from "../lib/prefs-store.js";
 import { serverCleanupOn } from "../lib/cleanup-order.js";
 import { providerOf } from "../lib/provider-names.js";
-import { cloudCleanupAllowed, transformsEngineLine } from "../lib/transforms-line.js";
+import { cloudCleanupAllowed, commandCloudReady, transformsEngineLine } from "../lib/transforms-line.js";
 import { views } from "../lib/views.js";
 /** murmur_core::transform limits (the backend checks them again). */
 const MAX_TRANSFORMS = 20;
@@ -356,6 +356,7 @@ function renderEngines() {
         local: !!prefsStore.get()?.llm_enabled && !!dv?.caps.local,
         server: serverCleanupOn(engines, dv?.form.host ?? "", !!dv?.caps.remote, or?.cleanup.status.server_llm),
         command: or?.cleanup.command_route,
+        commandReady: commandCloudReady(or, or?.cleanup.command_route),
     });
 }
 export const transformsPage = {

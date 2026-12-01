@@ -881,7 +881,7 @@ impl CoreApi for RouterAdapter {
             .collect()
     }
 
-    /// Command Mode on its route ([`Self::command_route`]). The server
+    /// Command Mode on its route ([`Self::command_cleaner_for`]). The server
     /// route never runs commands.
     fn command(
         &self,
@@ -889,7 +889,7 @@ impl CoreApi for RouterAdapter {
         selected: Option<&str>,
         timeout: std::time::Duration,
     ) -> Result<murmur_core::command::CommandOutput, String> {
-        let cleaner = self.command_route(instruction)?;
+        let cleaner = self.command_cleaner_for(instruction)?;
         murmur_core::command::run(cleaner, instruction, selected, timeout)
             .map_err(|e| crate::openrouter::windows_destination_names(e.to_string()))
     }
@@ -904,7 +904,7 @@ impl CoreApi for RouterAdapter {
         source: murmur_core::transform::Source,
         timeout: std::time::Duration,
     ) -> Result<String, String> {
-        let cleaner = self.command_route(text)?;
+        let cleaner = self.command_cleaner_for(text)?;
         murmur_core::transform::run_transform(cleaner, instruction, text, source, timeout)
             .map_err(|e| crate::openrouter::windows_destination_names(e.to_string()))
     }
@@ -930,17 +930,20 @@ impl CoreApi for RouterAdapter {
 
 impl RouterAdapter {
     /// Command Mode's and transforms' cleaner: the engine Settings chose
-    /// (D125), by default the dictation cleanup route (this PC's LLM and/or
+    /// (D126), by default the dictation cleanup route (this PC's LLM and/or
     /// the cloud when cloud cleanup is allowed; the router's gate re-checks
     /// consent and budget per call). A chosen engine that can't run is a
     /// bar message, never another engine.
-    fn command_route(
+    fn command_cleaner_for(
         &self,
         input: &str,
     ) -> Result<Option<Arc<dyn murmur_core::cleanup::Cleaner>>, String> {
         let base = self.local.as_ref().and_then(|a| a.cleaner());
         let loading = self.local_llm_loading();
-        if let Some(why) = self.router.command_unavailable(base.is_some() || loading) {
+        if let Some(why) = self
+            .router
+            .command_unavailable(base.is_some() || loading, "this PC")
+        {
             return Err(crate::openrouter::windows_destination_names(why));
         }
         let cleaner = self.router.command_cleaner(base);

@@ -1,4 +1,4 @@
-//! D125: Command Mode and transforms choose their own engine
+//! D126: Command Mode and transforms choose their own engine
 //! (`RouterConfig::command_route`), separate from dictation cleanup. Fake
 //! cleaners stand in for OpenRouter, the user's own AI server and the
 //! on-device LLM; the server never runs commands.
@@ -123,7 +123,7 @@ fn server_cleans_cfg(route: CommandRoute) -> RouterConfig {
 #[test]
 fn own_server_runs_commands_and_transforms_while_the_server_cleans() {
     let k = rig(server_cleans_cfg(CommandRoute::OwnServer));
-    assert_eq!(k.router.command_unavailable(true), None);
+    assert_eq!(k.router.command_unavailable(true, "this PC"), None);
     assert_eq!(k.command(k.base()).as_deref(), Ok(OWN_OUT));
     assert_eq!(k.transform(k.base()).as_deref(), Ok(OWN_OUT));
     assert_eq!(k.calls(), (0, 2, 0), "own AI server only");
@@ -133,15 +133,15 @@ fn own_server_runs_commands_and_transforms_while_the_server_cleans() {
 
 #[test]
 fn default_keeps_the_cleanup_route() {
-    // Cloud cleanup off: this device's model answers, as before D125.
+    // Cloud cleanup off: this device's model answers, as before D126.
     let k = rig(server_cleans_cfg(CommandRoute::Cleanup));
-    assert_eq!(k.router.command_unavailable(false), None);
+    assert_eq!(k.router.command_unavailable(false, "this PC"), None);
     assert_eq!(k.command(k.base()).as_deref(), Ok(LOCAL_OUT));
     assert_eq!(k.transform(k.base()).as_deref(), Ok(LOCAL_OUT));
     assert_eq!(k.calls(), (0, 0, 2));
     assert!(k.router.command_cleaner(None).is_none());
 
-    // Cloud cleanup on and first: the cloud, as before D125.
+    // Cloud cleanup on and first: the cloud, as before D126.
     let mut c = server_cleans_cfg(CommandRoute::Cleanup);
     c.allow_cloud_cleanup = true;
     c.cleanup_order = vec![CleanupRoute::Cloud, CleanupRoute::Server];
@@ -152,13 +152,35 @@ fn default_keeps_the_cleanup_route() {
 }
 
 #[test]
-fn an_unavailable_choice_never_falls_back() {
-    // Own AI server chosen while OpenRouter is the Cloud provider.
+fn own_server_runs_commands_whatever_the_cloud_switch_says() {
+    // The Cloud provider switch on OpenRouter, consented, and cloud
+    // cleanup on for dictation: commands still go to the own AI server only.
     let mut c = server_cleans_cfg(CommandRoute::OwnServer);
     c.cloud.provider = CloudProvider::OpenRouter;
+    c.cloud.openrouter.cleanup.consent_host = "openrouter.ai".into();
+    c.cloud.openrouter.cleanup.consent_at_ms = 1_792_540_900_000;
+    c.allow_cloud_cleanup = true;
+    c.cleanup_off = vec![CleanupRoute::Local];
+    let k = rig(c);
+    assert_eq!(k.router.command_unavailable(true, "this PC"), None);
+    assert_eq!(k.command(k.base()).as_deref(), Ok(OWN_OUT));
+    assert_eq!(k.transform(k.base()).as_deref(), Ok(OWN_OUT));
+    assert_eq!(
+        k.calls(),
+        (0, 2, 0),
+        "own AI server only, nothing to OpenRouter"
+    );
+}
+
+#[test]
+fn an_unavailable_choice_never_falls_back() {
+    // Own AI server chosen but never set up (no address).
+    let mut c = server_cleans_cfg(CommandRoute::OwnServer);
+    c.cloud.provider = CloudProvider::OpenRouter;
+    c.cloud.custom_cleanup = CustomCleanupConfig::default();
     let k = rig(c);
     assert!(k.router.command_cleaner(k.base()).is_none());
-    let why = k.router.command_unavailable(true).unwrap();
+    let why = k.router.command_unavailable(true, "this PC").unwrap();
     assert!(
         why.contains("your own AI server") && why.contains("isn't set up"),
         "{why}"
@@ -166,25 +188,22 @@ fn an_unavailable_choice_never_falls_back() {
     assert!(k.command(k.base()).is_err());
     assert_eq!(k.calls(), (0, 0, 0));
 
-    // This device chosen without a loaded model: no cloud call.
+    // This PC chosen without a loaded model: no cloud call.
     let k = rig(server_cleans_cfg(CommandRoute::Local));
     assert!(k.router.command_cleaner(None).is_none());
-    assert!(k
-        .router
-        .command_unavailable(false)
-        .unwrap()
-        .contains("this device"));
-    assert_eq!(k.router.command_unavailable(true), None);
+    let why = k.router.command_unavailable(false, "this PC").unwrap();
+    assert!(why.contains("the AI model on this PC"), "{why}");
+    assert_eq!(k.router.command_unavailable(true, "this PC"), None);
     assert_eq!(k.transform(k.base()).as_deref(), Ok(LOCAL_OUT));
     assert_eq!(k.calls(), (0, 0, 1));
 }
 
 #[test]
-fn openrouter_is_never_used_without_its_consent() {
+fn openrouter_is_used_only_with_its_consent_whatever_the_switch_says() {
+    // The switch on the own AI server (set up), OpenRouter chosen.
     let mut c = server_cleans_cfg(CommandRoute::OpenRouter);
-    c.cloud.provider = CloudProvider::OpenRouter;
     let k = rig(c.clone());
-    let why = k.router.command_unavailable(true).unwrap();
+    let why = k.router.command_unavailable(true, "this PC").unwrap();
     assert!(
         why.contains("OpenRouter") && why.contains("permission"),
         "{why}"
@@ -197,9 +216,17 @@ fn openrouter_is_never_used_without_its_consent() {
     c.cloud.openrouter.cleanup.consent_host = "openrouter.ai".into();
     c.cloud.openrouter.cleanup.consent_at_ms = 1_792_540_900_000;
     k.router.update_config(c);
-    assert_eq!(k.router.command_unavailable(true), None);
+    assert_eq!(k.router.command_unavailable(true, "this PC"), None);
     assert_eq!(k.command(k.base()).as_deref(), Ok(OR_OUT));
-    assert_eq!(k.calls(), (1, 0, 0));
+    assert_eq!(k.transform(k.base()).as_deref(), Ok(OR_OUT));
+    assert_eq!(k.calls(), (2, 0, 0));
+
+    // Without a key: refused, and said so.
+    k.router.set_cloud_key("openrouter", None);
+    let why = k.router.command_unavailable(true, "this PC").unwrap();
+    assert!(why.contains("no key"), "{why}");
+    assert!(k.command(k.base()).is_err());
+    assert_eq!(k.calls(), (2, 0, 0));
 }
 
 #[test]
@@ -215,4 +242,7 @@ fn old_config_loads_with_the_default() {
     let j = serde_json::to_string(&c).unwrap();
     assert!(j.contains(r#""command_route":"own_server""#), "{j}");
     assert_eq!(serde_json::from_str::<RouterConfig>(&j).unwrap(), c);
+    // A value from a newer version reads as the default.
+    let c: RouterConfig = serde_json::from_str(r#"{"command_route":"robot"}"#).unwrap();
+    assert_eq!(c.command_route, CommandRoute::Cleanup);
 }
