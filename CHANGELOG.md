@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-01
+
 ### Removed
 
 - **Android: one app instead of three.** The phone-only and server-only Android builds are gone; the app that uses the phone's own engine, your Murmur server and (if you turn it on) the cloud is now the only one, and releases ship a single APK, `murmur-android-X.Y.Z-debug.apk`. The version line in Settings no longer ends in "(hybrid)". If you used the phone-only or server-only build, install the new APK over it: your settings, dictionary and history stay. If you update from the phone-only build, the app now has internet permission, but it does not connect anywhere until you set up your Murmur server (or turn on a cloud provider yourself). Coming from the server-only build, the phone has no speech model yet, so it cannot take over when your server is out of reach until you add one in Settings → Speech to text (D123).
@@ -1579,7 +1581,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/bashycodes/murmur/compare/v1.8.1...v1.9.0
 [1.8.1]: https://github.com/bashycodes/murmur/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/bashycodes/murmur/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/bashycodes/murmur/compare/v1.7.0...v1.7.1
