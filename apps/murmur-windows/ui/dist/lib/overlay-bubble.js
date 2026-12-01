@@ -19,7 +19,8 @@ export function bubbleFor(s) {
     if (s.state === "speaking") {
         return s.paused
             ? { text: reading(text, "Paused"), kind: "speaking", fix: null, pause: "resume" }
-            : { text: reading(text), kind: "speaking", fix: null, pause: "pause" };
+            : // A missing voice ("No Hebrew voice installed") leads while the default one reads.
+                { text: reading(text, s.notice ? `${s.notice} · Reading aloud` : undefined), kind: "speaking", fix: null, pause: "pause" };
     }
     if (s.state === "error" || s.state === "notice")
         return { text, kind: s.state, fix: fixFor(text) };

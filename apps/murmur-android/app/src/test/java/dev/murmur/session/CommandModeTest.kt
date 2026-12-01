@@ -36,9 +36,10 @@ class CommandModeTest {
     private class Host(private val micOn: () -> Boolean) : DictationController.Host {
         val spoken = mutableListOf<Pair<String, String>>()
         var speechDone: ((String?) -> Unit)? = null
+        var speechNotice: ((String) -> Unit)? = null
         /** Whether the mic was already on at each [stopSpeaking]. */
         val stops = mutableListOf<Boolean>()
-        override fun speak(text: String, lang: String, done: (error: String?) -> Unit) { spoken += text to lang; speechDone = done }
+        override fun speak(text: String, lang: String, notice: (String) -> Unit, done: (error: String?) -> Unit) { spoken += text to lang; speechNotice = notice; speechDone = done }
         override fun stopSpeaking() { stops += micOn() }
         val pauses = mutableListOf<Boolean>()
         override fun pauseSpeaking(paused: Boolean) { pauses += paused }
@@ -227,6 +228,21 @@ class CommandModeTest {
         host.speechDone!!(null)
         runCurrent()
         assertEquals("finished: back to rest", DictationState.Ready, c.state.value)
+    }
+
+    @Test fun aMissingVoiceShowsOnTheCardWhileTheDefaultVoiceReads() = runTest {
+        core.commandReply = { _, _ -> CommandOutcome.Speak("he") }
+        val c = controller()
+        speakCommand(c)
+        host.speechNotice!!("No Hebrew voice installed")
+        runCurrent()
+        assertEquals(DictationState.Error(ErrorKind.Speaking("A very long sentence.", notice = "No Hebrew voice installed")), c.state.value)
+        c.togglePauseSpeech()
+        assertEquals("kept through Pause", "No Hebrew voice installed", ((c.state.value as DictationState.Error).kind as ErrorKind.Speaking).notice)
+        c.dismissError()
+        host.speechNotice!!("No Hebrew voice installed")
+        runCurrent()
+        assertEquals("a stopped read's notice changes nothing", DictationState.Ready, c.state.value)
     }
 
     @Test fun readAloudWithoutASelectionShowsAPillAndSpeaksNothing() = runTest {

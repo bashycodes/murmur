@@ -13,6 +13,41 @@ class SpeechPlayerTest {
     private fun pick(lang: String, voices: List<V>, default: V? = null) =
         SpeechPlayer.pick(lang, voices, default, { Locale.forLanguageTag(it.tag) }, V::offline)
 
+    private data class N(val name: String, val tag: String, val offline: Boolean = true)
+
+    private fun choose(chosen: String, lang: String, voices: List<N>, default: N? = null) =
+        SpeechPlayer.choose(chosen, lang, voices, default, N::name, { Locale.forLanguageTag(it.tag) }, N::offline)
+
+    /** A fixed sentence's length at speech rate [rate]: the engine reads `rate` times as fast as normal (1). */
+    private fun sentenceMs(rate: Float) = 3_200f / rate
+
+    @Test fun speedTwoHalvesASentence() {
+        val normal = sentenceMs(SpeechPlayer.rate(1f))
+        val fast = sentenceMs(SpeechPlayer.rate(2f))
+        assertEquals(normal / 2, fast, normal / 2 * 0.15f)
+        assertEquals(0.5f, SpeechPlayer.rate(0.1f))
+        assertEquals("held to the setting's range", 2f, SpeechPlayer.rate(9f))
+        assertEquals(1f, SpeechPlayer.rate(Float.NaN))
+    }
+
+    @Test fun aHebrewSelectionUsesAHebrewVoiceElseTheDefaultAndSaysSo() {
+        val en = N("en-us-x-local", "en-US")
+        val he = N("he-il-x-local", "he-IL")
+        assertEquals(he to false, choose("", "he", listOf(en, he), default = en))
+        assertEquals("none installed: the default reads, the pill says so", en to true, choose("", "he", listOf(en), default = en))
+        assertEquals("No Hebrew voice installed", SpeechPlayer.noVoice("he"))
+        assertEquals("No German voice installed", SpeechPlayer.noVoice("de-AT"))
+    }
+
+    @Test fun aChosenVoiceWinsWhenInstalled() {
+        val en = N("en-us-x-local", "en-US")
+        val he = N("he-il-x-local", "he-IL")
+        assertEquals(en to false, choose("en-us-x-local", "he", listOf(en, he)))
+        assertEquals("uninstalled = automatic", he to false, choose("gone", "he", listOf(en, he)))
+        assertEquals("a network voice is never chosen", he to false, choose("net", "he", listOf(N("net", "en-US", offline = false), he)))
+        assertEquals("nothing offline at all", null to true, choose("", "he", listOf(N("net", "en-US", offline = false))))
+    }
+
     @Test fun aNetworkVoiceIsNeverPicked() {
         assertNull(pick("he", listOf(V("he-IL", offline = false), V("en-US"))))
         assertEquals(V("he-IL"), pick("he", listOf(V("he-IL", offline = false), V("he-IL"))))

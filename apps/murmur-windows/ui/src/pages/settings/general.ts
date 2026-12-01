@@ -104,6 +104,27 @@ ${group(
     ),
 )}
 ${group(
+  "Read aloud",
+  row(
+    "Reading speed",
+    "How fast Command Mode reads the selection when you say \"read this to me\".",
+    select("read_aloud_speed", [
+      ["0.5", "0.5×"],
+      ["0.75", "0.75×"],
+      ["1", "1× (normal)"],
+      ["1.25", "1.25×"],
+      ["1.5", "1.5×"],
+      ["1.75", "1.75×"],
+      ["2", "2×"],
+    ]),
+  ) +
+    row(
+      "Voice",
+      "Automatic reads each selection with a voice for its language. Only voices installed on this PC are used.",
+      `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs" aria-label="Voice"><option value="">Automatic by language</option></select>`,
+    ),
+)}
+${group(
   "",
   row(
     "Theme",

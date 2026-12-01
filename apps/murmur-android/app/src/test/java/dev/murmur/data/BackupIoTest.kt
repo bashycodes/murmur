@@ -29,7 +29,12 @@ class BackupIoTest {
     }
 
     private fun seed() {
-        app.settings.save(app.settings.load().copy(language = "he", capMinutes = 9, bubbleScale = 1.25f, userDenylist = setOf("com.bank")))
+        app.settings.save(
+            app.settings.load().copy(
+                language = "he", capMinutes = 9, bubbleScale = 1.25f, userDenylist = setOf("com.bank"),
+                readAloudSpeed = 1.5f, readAloudVoice = "he-il-x-local",
+            ),
+        )
         app.settings.modelPath = "/data/models/ggml.bin"
         prefs(DevStore.FILE).edit()
             .putString("server.host", "10.0.0.2").putLong("server.port", 9000)
@@ -57,13 +62,23 @@ class BackupIoTest {
         assertTrue(d.insights!!.days.values.sumOf { it.words } >= 3)
     }
 
+    @Test fun readAloudSettingsDefaultForOldSettingsAndSurviveARestart() {
+        // Settings saved before read aloud had them: no keys, so the defaults.
+        prefs(Backup.SETTINGS_PREFS).edit().putString("language", "he").remove("read_aloud_speed").remove("read_aloud_voice").commit()
+        val old = SettingsStore(app).load()
+        assertEquals(1f to "", old.readAloudSpeed to old.readAloudVoice)
+        app.settings.save(old.copy(readAloudSpeed = 2f, readAloudVoice = "en-us-x-local"))
+        val again = SettingsStore(app).load()
+        assertEquals(2f to "en-us-x-local", again.readAloudSpeed to again.readAloudVoice)
+    }
+
     @Test fun restoreReplacesDataAndKeepsThisInstallsSecretsAndModels() {
         seed()
         val insights = app.insights.load().days
         val text = BackupIo(app).export()
 
         // The data changes after the backup ("a version that wipes my data" or just more use).
-        app.settings.save(app.settings.load().copy(language = "fr", capMinutes = 2))
+        app.settings.save(app.settings.load().copy(language = "fr", capMinutes = 2, readAloudSpeed = 1f, readAloudVoice = ""))
         app.dictionary.replaceAll(listOf(DictEntry("other")))
         app.suggestions.update { Suggestions() }
         app.documents.delete("n1-test")
@@ -79,6 +94,7 @@ class BackupIoTest {
         assertEquals("he", s.language)
         assertEquals(9, s.capMinutes)
         assertEquals(1.25f, s.bubbleScale)
+        assertEquals("read aloud speed and voice come back", 1.5f to "he-il-x-local", s.readAloudSpeed to s.readAloudVoice)
         assertEquals(1.25f, app.settings.bubbleScale.value) // the running bubble sees it
         assertEquals(setOf("com.bank"), s.userDenylist)
         assertEquals(listOf("Kubernetes", "brb"), app.dictionary.all().map { it.word })

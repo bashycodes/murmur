@@ -38,8 +38,10 @@ import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
 import dev.murmur.data.serverModelNames
 import dev.murmur.data.ShellPages
+import dev.murmur.service.SpeechPlayer
 import java.io.File
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 /**
  * Settings (docs/design/app-design/AndroidSettings.dc.html) as a hub + focused sub-pages, one
@@ -715,6 +717,29 @@ class SettingsActivity : Activity() {
                 ) { v -> applyNow { copy(commandButton = v) } }
             }
             note("Command Mode uses AI cleanup: the on-device model, or the cloud only when \"send text around the cursor\" is on. Never in password, sensitive or banking fields.")
+            sectionLabel("READ ALOUD")
+            card {
+                sliderRow(
+                    "Reading speed", "How fast \"read this to me\" reads the selection",
+                    min = 50, max = 200, step = 25, value = (SpeechPlayer.rate(s.readAloudSpeed) * 100).roundToInt(),
+                ) { "%.2f".format(java.util.Locale.ROOT, it / 100f).trimEnd('0').trimEnd('.') + "×" }
+                    .onChange { pct -> applyNow { copy(readAloudSpeed = pct / 100f) } }
+            }
+            val voices = card { }
+            fun voiceRows(installed: List<Pair<String, java.util.Locale>>) {
+                voices.removeAllViews()
+                val current = app.settings.load().readAloudVoice
+                val saved = current.takeIf { v -> v.isNotEmpty() && installed.none { it.first == v } }
+                voices.choiceRows(
+                    listOf(DevUi.Choice("", "Automatic by language", "A voice for the selection's language; the default voice when none is installed")) +
+                        installed.map { (name, l) -> DevUi.Choice(name, l.getDisplayName(java.util.Locale.ENGLISH), name) } +
+                        listOfNotNull(saved?.let { DevUi.Choice(it, it, "Not installed now: reads as Automatic") }),
+                    current,
+                ) { v -> applyNow { copy(readAloudVoice = v) } }
+            }
+            voiceRows(emptyList())
+            SpeechPlayer.installedVoices(this@SettingsActivity) { if (!isDestroyed) voiceRows(it) }
+            note("Only voices installed on the phone read aloud; a voice that needs the internet is never used.")
             sectionLabel("TRANSLATE")
             card {
                 // D90: unset = on while two or more keyboard languages are enabled; a flip makes it explicit.

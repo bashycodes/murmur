@@ -12,6 +12,7 @@
     "allow-set-prefs",
     "allow-keyboard-language",
     "allow-list-microphones",
+    "allow-list-voices",
     "allow-get-model-status",
     "allow-history-list",
     "allow-history-delete",

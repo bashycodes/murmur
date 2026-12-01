@@ -111,6 +111,10 @@ data class Settings(
     val keepBothLanguages: Boolean = false,
     /** Light / dark for the app's screens ([AppTheme]); dark by default (D104). */
     val theme: AppTheme = AppTheme.DARK,
+    /** Read aloud's Reading speed, 0.5-2.0 (1 = normal; held to that range when read, [dev.murmur.service.SpeechPlayer.rate]). */
+    val readAloudSpeed: Float = 1f,
+    /** Read aloud's voice: an installed voice's name; "" = automatic by the selection's language. */
+    val readAloudVoice: String = "",
 ) {
     /** D37 / D58: the dictation language follows the keyboard (read at the start and again at the stop). */
     val followsKeyboard: Boolean get() = language == LANGUAGE_KEYBOARD

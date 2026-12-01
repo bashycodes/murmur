@@ -29,7 +29,7 @@ type OverlayState =
   | { state: "error"; message: string }
   | { state: "notice"; message: string }
   | { state: "answer"; message: string }
-  | { state: "speaking"; message: string; paused: boolean };
+  | { state: "speaking"; message: string; paused: boolean; notice?: string };
 
 // Bar heights (px) from the artboard's waveform; the mic level scales them.
 const PROFILE = [6, 10, 16, 12, 20, 14, 8, 18, 22, 12, 9, 16, 11, 6, 14, 10, 7, 5];

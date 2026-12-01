@@ -145,9 +145,10 @@ sealed interface DictationState {
         data class CommandAnswer(val text: String) : ErrorKind
         /**
          * Read aloud: the selection [text] is being spoken ([paused]: held, Resume goes on); the card
-         * shows its start, Pause/Resume and Stop. The field is unchanged. Not a failure: no error tone.
+         * shows its start, Pause/Resume and Stop, and [notice] when the voice it wanted is missing ("No
+         * Hebrew voice installed": the default voice reads). The field is unchanged. Not a failure: no error tone.
          */
-        data class Speaking(val text: String, val paused: Boolean = false) : ErrorKind
+        data class Speaking(val text: String, val paused: Boolean = false, val notice: String? = null) : ErrorKind
     }
 }
 
@@ -303,10 +304,11 @@ class DictationController(
 
         /**
          * Read aloud: speak [text] in [lang] (BCP-47, "" = unknown) on a voice installed on the
-         * phone. [done] gets null once it finished, else why it could not (pill text); never after
-         * [stopSpeaking]. Must return at once.
+         * phone, at the saved speed and voice. [notice] gets a pill text when no voice for [lang] is
+         * installed (the default one reads); [done] gets null once it finished, else why it could not
+         * (pill text); neither after [stopSpeaking]. Must return at once.
          */
-        fun speak(text: String, lang: String, done: (error: String?) -> Unit) = done(SPEAK_UNAVAILABLE)
+        fun speak(text: String, lang: String, notice: (String) -> Unit, done: (error: String?) -> Unit) = done(SPEAK_UNAVAILABLE)
 
         /** Read aloud: stop speaking now (nothing playing = nothing to do). */
         fun stopSpeaking() = Unit
@@ -1330,11 +1332,13 @@ class DictationController(
                 }
                 record(null, InsertOutcome.SPOKEN)
                 _state.value = DictationState.Error(DictationState.ErrorKind.Speaking(selected))
-                host.speak(selected, answer.lang) { error ->
+                // This read's card, paused or not (same text object); a stopped or newer read is left alone.
+                fun card() = ((_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking)?.takeIf { it.text === selected }
+                host.speak(selected, answer.lang, notice = { n ->
+                    scope.launch { card()?.let { _state.value = DictationState.Error(it.copy(notice = n)) } }
+                }) { error ->
                     scope.launch {
-                        // This read's card, paused or not (same text object); a stopped or newer read is left alone.
-                        val k = (_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking
-                        if (k?.text !== selected) return@launch
+                        if (card() == null) return@launch
                         if (error == null) _state.value = restingState() else failCommand(error)
                     }
                 }

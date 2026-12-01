@@ -22,6 +22,7 @@ fn main() {
             "set_prefs",
             "keyboard_language",
             "list_microphones",
+            "list_voices",
             "get_model_status",
             "overlay_action",
             "overlay_theme",

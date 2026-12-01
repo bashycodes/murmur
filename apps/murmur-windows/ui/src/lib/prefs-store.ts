@@ -34,6 +34,10 @@ export interface Prefs {
   keyboard_language?: boolean;
   /** D90: the Translate shortcut's language ("" = the other keyboard language). */
   translate_to?: string;
+  /** Read aloud: Reading speed, 0.5-2.0 (1 = normal). */
+  read_aloud_speed?: number;
+  /** Read aloud: an installed voice's id ("" = automatic by language). */
+  read_aloud_voice?: string;
   enable_sounds: boolean;
   mute_audio_while_dictating: boolean;
   launch_at_login: boolean;

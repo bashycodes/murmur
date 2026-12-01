@@ -78,6 +78,8 @@ function fill(prefs) {
     setValue("command", prefs.shortcuts.command);
     setValue("translate", prefs.shortcuts.translate ?? "Ctrl+Win+Shift");
     pick("translate_to", prefs.translate_to ?? "", (v) => v);
+    pick("read_aloud_speed", String(prefs.read_aloud_speed ?? 1), (v) => `${v}×`);
+    pick("read_aloud_voice", prefs.read_aloud_voice ?? "", () => "Not installed now: reads as Automatic");
     setValue("cancel", prefs.shortcuts.cancel);
     setValue("paste_last", prefs.shortcuts.paste_last);
     setValue("copy_last", prefs.shortcuts.copy_last);
@@ -378,6 +380,8 @@ export function collectGeneral() {
     next.paste_method = $("paste_method").value;
     next.keyboard_language = $("language_pick").value === "keyboard";
     next.translate_to = $("translate_to").value;
+    next.read_aloud_speed = parseFloat($("read_aloud_speed").value) || 1;
+    next.read_aloud_voice = $("read_aloud_voice").value;
     next.languages = $("languages")
         .value.split(",")
         .map((s) => s.trim())
@@ -425,9 +429,10 @@ export const general = {
         prefsStore.subscribe(fill);
     },
     async load() {
-        const [mics, model] = await Promise.all([
+        const [mics, model, voices] = await Promise.all([
             invoke("list_microphones"),
             invoke("get_model_status"),
+            invoke("list_voices").catch(() => []),
         ]);
         defaults = { whisper: model.default_path, parakeet: model.default_parakeet_dir };
         showModel(model.status);
@@ -437,6 +442,7 @@ export const general = {
         $("parakeet_model_dir").placeholder = model.default_parakeet_dir;
         const mic = $("microphone");
         mic.replaceChildren(new Option("System default", ""), ...mics.map((m) => new Option(m, m)));
+        $("read_aloud_voice").replaceChildren(new Option("Automatic by language", ""), ...voices.map((v) => new Option(`${v.name} (${v.lang})`, v.id)));
         const p = prefsStore.get();
         if (p)
             fill(p);
