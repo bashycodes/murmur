@@ -354,6 +354,8 @@ impl Controller {
         let Some(log) = self.debug.as_ref().filter(|l| l.is_enabled()) else {
             return;
         };
+        // The line's style and app come from the field snapshot.
+        self.wait_context(session);
         let entry = {
             let mut g = self.shared.sessions.lock().unwrap();
             let Some(i) = g.get_mut(&session) else { return };
@@ -697,6 +699,12 @@ impl Controller {
     fn take_session(&self, session: SessionId) -> Option<SessionInfo> {
         // The row needs the app: a field snapshot still running under load
         // would otherwise leave it without one (and a retry with no app).
+        self.wait_context(session);
+        self.shared.sessions.lock().unwrap().remove(&session)
+    }
+
+    /// Wait (bounded) for the session's field snapshot, if one is running.
+    fn wait_context(&self, session: SessionId) {
         let snapshot = self
             .shared
             .sessions
@@ -707,7 +715,6 @@ impl Controller {
         if let Some(done) = snapshot {
             let _ = done.wait(CONTEXT_WAIT);
         }
-        self.shared.sessions.lock().unwrap().remove(&session)
     }
 
     /// History row (and insights, learn-from-edits) of a dictation.
