@@ -3920,7 +3920,10 @@ pub fn run() {
     let migrated = crate::cloud::migrate_d28(&mut prefs.developer, &*creds, &usage_path);
     // D78: one Cloud provider at a time (LiteLLM has no cloud speech here).
     let one_provider = prefs.developer.one_cloud_provider();
-    if migrated.is_some() || one_provider {
+    // D120: a saved own AI server needs no consent (older files may lack it).
+    let implied =
+        crate::openrouter::imply_own_server_consent(&mut prefs.developer.cloud, now_unix_ms());
+    if migrated.is_some() || one_provider || implied {
         if let Err(e) = prefs.save(&path) {
             eprintln!("[cloud] could not save the migrated settings: {e}");
         }
