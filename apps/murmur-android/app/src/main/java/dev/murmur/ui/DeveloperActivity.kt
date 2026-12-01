@@ -209,7 +209,7 @@ class DeveloperActivity : Activity() {
             card {
                 val debug = navRow(R.drawable.ic_dev_debug, "Debug log & audio") { open(Page.DEBUG) }
                 refreshers += { debug.setSubtitle(DevSummary.debug(app.dev.debugLog, app.dev.keepDebugAudio)) }
-                // English 1 spike: the probe screen exists only in hybrid debug builds (src/hybridDebug),
+                // English 1 spike: the probe screen exists only in debug builds (src/debug),
                 // so the row shows only where the activity resolves. It never touches dictation routing.
                 probeIntent()?.let { i ->
                     navRow(R.drawable.ic_dev_debug, "English speech probe", "Gemini Nano (ML Kit GenAI) and the on-device recognizer") { startActivity(i) }
@@ -219,7 +219,7 @@ class DeveloperActivity : Activity() {
             sectionLabel("BUILD")
             card {
                 infoRow("Version", dev.murmur.data.AppVersion.current.detail())
-                infoRow("Flavour · native library", "${caps.flavor} · ${capabilitiesLine()}")
+                infoRow("Native library", capabilitiesLine())
                 navRow(R.drawable.ic_dev_reset, "Reset to defaults", "Developer settings and the OpenRouter key", danger = true, chevron = false) { confirmResetDefaults() }
                 if (!caps.remote) navRow(R.drawable.ic_dev_lock, "Lock", "Hide Developer settings again", chevron = false) {
                     app.dev.devUnlocked = false
@@ -566,7 +566,7 @@ class DeveloperActivity : Activity() {
             sectionLabel("BUILD")
             card {
                 infoRow("Version", dev.murmur.data.AppVersion.current.detail())
-                infoRow("Flavour · native library", "${caps.flavor} · ${capabilitiesLine()}")
+                infoRow("Native library", capabilitiesLine())
             }
             refreshers += {
                 val l = app.lastRoute.value
@@ -601,7 +601,7 @@ class DeveloperActivity : Activity() {
     private fun capabilitiesLine(): String {
         val c = NativeMurmurCore.capabilities() ?: return "native library not loaded"
         val cc = NativeMurmurCore.cloudCapabilities()
-        val mismatch = if (c.local != caps.local || c.remote != caps.remote || cc.cloud != caps.cloud) " · ⚠ native library flavour mismatch" else ""
+        val mismatch = if (c.local != caps.local || c.remote != caps.remote || cc.cloud != caps.cloud) " · ⚠ native library mismatch" else ""
         return "native: local=${c.local} remote=${c.remote} cloud=${cc.cloud} asr=${c.asrEngines.joinToString("/").ifEmpty { "-" }} llm=${c.llm} proto=${c.proto} core ${c.coreVersion}$mismatch"
     }
 

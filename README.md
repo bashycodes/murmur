@@ -76,8 +76,8 @@ Owner guide: [`docs/air-gapped.md`](docs/air-gapped.md).
 
 * No third-party servers: no cloud ASR, no cloud LLM, no telemetry, no
   accounts. Audio and text stay on the user's devices.
-* The Android app currently ships without the network permission, and a build gate
-  enforces that.
+* The Android app's only network permission is INTERNET, used for the user's own
+  server and an opt-in cloud provider; a build gate enforces that no other one sneaks in.
 * The optional hybrid mode (`docs/hybrid-architecture.md`) streams to a
   `murmur-server` that the user hosts on their own machine. The server stores no
   audio or text.

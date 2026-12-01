@@ -1,7 +1,7 @@
 # Versioning (D26)
 
-One product version for the whole repo: the Windows app, the three Android
-flavours, murmur-server and every crate share it. A build also carries the
+One product version for the whole repo: the Windows app, the Android app,
+murmur-server and every crate share it. A build also carries the
 git commit it was made from, so a bug report, a debug-log line or a server
 log pins the exact code.
 
@@ -77,9 +77,9 @@ Where it is shown:
 ## 4. Android versionCode
 
 `versionCode = MAJOR × 10000 + MINOR × 100 + PATCH` (0.2.0 → 200, 1.2.3 →
-10203). Monotonic in the version, deterministic, and every flavour of one
-release shares it: the flavours share one applicationId and switching is an
-in-place update (D17), so they must not be ordered against each other. The
+10203). Monotonic in the version and deterministic. (The retired `local` /
+`remote` flavours shared it with hybrid and one applicationId, so installing
+the one remaining APK over any of them is an in-place update, D123.) The
 first versioned build (200, or 100 for the untagged 0.1.0 tree) is above the
 old literal 1, so it installs over existing APKs. If per-ABI APKs ever ship,
 the scheme becomes `(…) × 10 + abi` (still larger than every earlier code).
@@ -127,7 +127,7 @@ date and add compare links.
 On the pushed tag both workflows run `tools/check-version.sh --tag vX.Y.Z`
 (tag = `v` + `VERSION`, CHANGELOG section present), refuse a dirty tree, build
 as usual, and a `release` job (tags only, `contents: write`) attaches
-`murmur-android-<flavour>-X.Y.Z-debug.apk`, the Windows MSI/NSIS
+`murmur-android-X.Y.Z-debug.apk`, the Windows MSI/NSIS
 installers and `SHA256SUMS-*` to the GitHub release `vX.Y.Z`, creating it
 from the CHANGELOG section if the other workflow has not yet. The APKs are
 debug-signed and the installers unsigned, as in every CI build (no secrets

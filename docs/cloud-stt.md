@@ -478,8 +478,8 @@ reachable until a shell enables cloud.
 ### What A needs (murmur-ffi + Android)
 
 * `crates/murmur-ffi/Cargo.toml`: `cloud = ["dep:murmur-cloud"]`, `murmur-cloud = { path =
-  "../murmur-cloud", optional = true }`. Enable it in `tools/build-native.sh --flavor hybrid`
-  and `--flavor remote` only (never `local`; the gate above enforces it). murmur-cloud uses
+  "../murmur-cloud", optional = true }`. Enable it in `tools/build-native.sh` (since D123 the
+  Android app's only native build; the old `local` flavour never had it). murmur-cloud uses
   rustls + webpki-roots (no OpenSSL), so the NDK build needs nothing new; `ring` needs
   the NDK clang already used for whisper.
 * `new_router`: under `#[cfg(feature = "cloud")]`, `murmur_cloud::attach_with(router, move

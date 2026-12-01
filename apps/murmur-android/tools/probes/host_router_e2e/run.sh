@@ -29,11 +29,11 @@ trap 'kill $srv 2>/dev/null || true' EXIT
 for _ in $(seq 50); do grep -q "ready" "$work/server.log" && break; sleep 0.2; done
 grep -q "ready" "$work/server.log" || { cat "$work/server.log"; exit 1; }
 cd "$app"
-./gradlew --offline testLocalDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$repo/target/debug" \
+./gradlew --offline testDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$repo/target/debug" \
   -Pmurmur.server="127.0.0.1:$port/$token" --tests 'dev.murmur.core.NativeMurmurCoreHostTest' 2>&1 | grep -E "HOST-ROUTER|FAILED|AssertionError" || true
 python3 -I - "$app" <<'PY'
 import sys, xml.etree.ElementTree as ET, pathlib
-p = pathlib.Path(sys.argv[1], "app/build/test-results/testLocalDebugUnitTest/TEST-dev.murmur.core.NativeMurmurCoreHostTest.xml")
+p = pathlib.Path(sys.argv[1], "app/build/test-results/testDebugUnitTest/TEST-dev.murmur.core.NativeMurmurCoreHostTest.xml")
 r = ET.parse(p).getroot()
 bad = int(r.get('failures')) + int(r.get('errors'))
 for c in r.iter("testcase"):

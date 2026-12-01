@@ -179,6 +179,10 @@ for shells", D28 entry.
 
 ### 1.4 Build variants
 
+> **Android: superseded by D123 (2026-12-01).** Android has one build, the former `hybrid`
+> flavour; `local` and `remote` were retired and the per-flavour gates below with them. The
+> Windows features are unchanged.
+
 **Windows** (`apps/murmur-windows/Cargo.toml` features):
 
 | Feature | Pulls in | Notes |

@@ -4,7 +4,7 @@
     <!-- The name Settings ▸ Accessibility lists the service under; keep it the app name so people can find it. -->
     <string name="a11y_label">Murmur</string>
     <string name="a11y_summary">Type with your voice in any app</string>
-    <string name="a11y_description">Murmur uses Accessibility to notice when your keyboard is open, show the dictation bubble, read up to 500 characters around the cursor so the transcript fits what you already wrote, and type the transcript into the focused text field.\n\nEverything stays on this phone: the app has no internet permission, and speech recognition runs locally.\n\nMurmur never reads or types into password, PIN, number or phone fields, and it stays hidden in banking and payment apps and in apps you exclude.</string>
+    <string name="a11y_description">Murmur uses Accessibility to notice when your keyboard is open, show the dictation bubble, read up to 500 characters around the cursor so the transcript fits what you already wrote, and type the transcript into the focused text field.\n\nSpeech recognition runs on this phone or on a Murmur server you connect; AI cleanup uses only the server or cloud provider you choose in Settings.\n\nMurmur never reads or types into password, PIN, number or phone fields, and it stays hidden in banking and payment apps and in apps you exclude.</string>
     <string name="title_models">Speech model</string>
     <string name="title_settings">Settings</string>
     <string name="title_dictionary">Dictionary &amp; snippets</string>

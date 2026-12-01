@@ -26,12 +26,12 @@ fi
 lib="$repo/target/release"
 test -f "$lib/libmurmur_ffi.so"
 cd "$app"
-./gradlew testLocalDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$lib" -Pmurmur.model="$model" -Pmurmur.wav="$wav" \
+./gradlew testDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$lib" -Pmurmur.model="$model" -Pmurmur.wav="$wav" \
   -Pmurmur.threads="${MURMUR_THREADS:-4}" -Pmurmur.llmModel="$llm_model" -Pmurmur.llmLib="$lib/libmurmur_llm.so" -Pmurmur.reportDir="$app/app/build/reports/host-native" \
   --tests 'dev.murmur.core.NativeMurmurCoreHostTest'
 python3 -I - "$app" <<'PY'
 import sys, xml.etree.ElementTree as ET, pathlib
-p = pathlib.Path(sys.argv[1], "app/build/test-results/testLocalDebugUnitTest/TEST-dev.murmur.core.NativeMurmurCoreHostTest.xml")
+p = pathlib.Path(sys.argv[1], "app/build/test-results/testDebugUnitTest/TEST-dev.murmur.core.NativeMurmurCoreHostTest.xml")
 r = ET.parse(p).getroot()
 print(f"host native test: {r.get('tests')} run, {int(r.get('failures'))+int(r.get('errors'))} failed, {r.get('skipped')} skipped")
 PY

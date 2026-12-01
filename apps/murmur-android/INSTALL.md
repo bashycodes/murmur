@@ -1,21 +1,16 @@
 # Installing Murmur on an Android phone
 
-Murmur comes in three **flavours** (D17, `docs/hybrid-architecture.md`). They share one
-application id (`dev.murmur`), so installing another flavour over the current one is an
-in-place update that keeps settings, dictionary and history.
+Murmur for Android is one APK (D123; application id `dev.murmur`). It dictates with the speech
+model on the phone, with your own `murmur-server` (your LAN or a VPN, falling back to the phone's
+model), or, opt-in, with a cloud provider. Its only network permission is INTERNET, used only
+for the server address you enter and a cloud provider you turn on yourself.
 
-| Flavour | APK | Dictates with | Network |
-|---|---|---|---|
-| `local` | `app-local-debug.apk` | the speech model on the phone | **none**: no INTERNET permission, no network code in the native library |
-| `hybrid` | `app-hybrid-debug.apk` | your own `murmur-server` (your LAN or a VPN), falling back to the phone's model | INTERNET only, used only for the server you enter |
-| `remote` | `app-remote-debug.apk` | your own `murmur-server` only; no models, no ASR libraries (~10x smaller) | INTERNET only |
-
-The `local` flavour can't download anything, including the speech model: you fetch the model
-on a PC and copy it to the phone yourself. The `hybrid`/`remote` flavours only talk to the
-server address you type in Developer settings; voice never reaches a third party.
+Older releases also had `local` (no network) and `remote` (server only) APKs; they are retired.
+Installing this APK over either one is an in-place update that keeps settings, dictionary and
+history.
 
 No internet at all (a home network with only your own server): see `docs/air-gapped.md`.
-The `hybrid` flavour then downloads its models from the server's library (each model
+The app then downloads its models from the server's library (each model
 screen → *From your server*), and an admin key manages the other devices' keys
 (Settings → *Your server* → *Users & keys*).
 
@@ -29,26 +24,14 @@ and roughly as much free RAM. Android 15 phones with 16 KB pages are supported: 
 The fastest end-to-end test of the whole system: phone → your `murmur-server` over a VPN, with
 the phone's own model as the fallback.
 
-**Which APK.** Install **`hybrid`** (`dist/murmur-hybrid-debug.apk`): it talks to your server
-and falls back to the on-device engine (the mock engine works without any model), and it is the
-only flavour that can exercise both routes and the live "via …" label. Use `remote` only to test
-the server path alone (no models, smaller), `local` to prove the no-network build.
+**Which APK.** `dist/murmur-debug.apk` (or `murmur-android-<version>-debug.apk` from a release):
+it talks to your server and falls back to the on-device engine (the mock engine works without any
+model), so it exercises both routes and the live "via …" label.
 
-APKs built on this PC (`tools/dist.sh`, after `tools/build-native.sh --flavor local|hybrid|remote`;
-`dist/` is git-ignored; debug-signed with this PC's debug key):
+Build it on this PC with `tools/build-native.sh` then `tools/dist.sh` (`dist/` is git-ignored;
+`dist/sizes.txt` lists the size and SHA-256 of each APK it built).
 
-| APK | Size | SHA-256 |
-|---|---|---|
-| `murmur-hybrid-debug.apk` | 47.6 MB (47591933 bytes) | `9becffa7e5d2fcbc702c43551e902904eb4c40f9d9df7a03743775aedf5cc794` |
-| `murmur-hybrid-release-unsigned.apk` | 46.6 MB (46569077 bytes) | `cdcf4e7dfaba8832ad318f55eb549d9b76ae6ba0b7858be20d6b8f36f0595962` |
-| `murmur-local-debug.apk` | 43.2 MB (43151837 bytes) | `b4caaf0ac0c45de57869358884d3546688204f2f2c9483a42ac531dee2afa0b1` |
-| `murmur-local-release-unsigned.apk` | 42.1 MB (42128985 bytes) | `a94b827b8f4587e063189409804b41116a8f0dfe83f6c1c6250c28ed9b1ebf9e` |
-| `murmur-remote-debug.apk` | 13.9 MB (13886807 bytes) | `acf571ce97f8337fbadc6290ab00ef7c54b491cc39eb0a746e0805a71ae4f990` |
-| `murmur-remote-release-unsigned.apk` | 12.9 MB (12863951 bytes) | `53f236a1f3c13a946649e85f8d289629eb277eaf46f0cd6ceba53fb848a40c17` |
-
-All six built 2026-10-24 from tag `v0.5.0` (914fb5e; D28 OpenRouter-only cloud: one OpenRouter page, opt-in cloud text cleanup, one-time migration of old provider settings; versionName 0.5.0, versionCode 500, native engine `murmur-ffi 0.5.0+914fb5e`; natives rebuilt from the same tree for all three flavours; native gate: 41/41 JNI symbols, 8 `murmur_llm_*`; D28 host scan clean for all six; same debug key as before (cert SHA-256 `63f0719b…`), so the debug APKs install over the previous build). The `*-release-unsigned.apk` files are not installable until signed, see "Release build" below.
-
-Check a copy with `sha256sum murmur-hybrid-debug.apk` before installing it. The CI artifact
+Check a copy with `sha256sum murmur-debug.apk` before installing it. The CI artifact
 and the release APKs (`.github/workflows/android-build.yml`) are signed with the same fixed debug
 key as this PC's builds (D56; cert SHA-256 in `apps/murmur-android/debug-cert.sha256`, checked by
 CI), so either installs over the other with `install -r` and keeps the app's data. An APK built
@@ -78,7 +61,7 @@ background* (each is a row on the *Permissions* page, menu ☰ → Permissions: 
 **3. Point it at the server.** Menu ☰ → *Settings* → *Your server* (or Menu ☰ → *Developer settings* → *Server*): host = the PC's
 `100.x.y.z` (or its VPN DNS name), port `7313`, *Paste* the key, *Use TLS* off, *Save* (top
 bar), then *Test connection* (bottom) → `OK · median N ms … · parakeet`. *Settings → Speech to text*:
-*Use your server* + *Use this phone* on (the defaults in hybrid; they apply at once). Plain `ws://`
+*Use your server* + *Use this phone* on (the defaults; they apply at once). Plain `ws://`
 works to any address. For on-device fallback, either import a model (§2, §5) or tick
 *Settings → Mock engine*.
 
@@ -124,8 +107,8 @@ Record the results (and the stop → text latency for server vs phone) in `PROJE
 
 ### Debug log (what you said and how long it took)
 
-*Developer settings → Debug log & audio → Debug log* (includes transcripts) (off by default; in the
-`local` flavour unlock Developer settings first, see below). While it is on, every dictation
+*Developer settings → Debug log & audio → Debug log* (includes transcripts) (off by default; unlock
+Developer settings first, see below). While it is on, every dictation
 writes **one JSON line** to logcat tag **`MurmurDebug`** and to the app-private file
 `files/debug/dictations.jsonl` (newest 500 entries). Engine load failures, model import
 failures, failed server / cloud probes and accessibility health changes are logged there too.
@@ -214,11 +197,11 @@ Live preview and ✕ behave as before.
 
 ### Release build
 
-`tools/dist.sh` also builds `assemble<Flavour>Release`. Signing comes only from outside git:
+`tools/dist.sh` also builds `assembleRelease`. Signing comes only from outside git:
 Gradle properties `murmur.release.storeFile`, `murmur.release.storePassword`, `murmur.release.keyAlias`,
 `murmur.release.keyPassword` (e.g. in `~/.gradle/gradle.properties`) or the environment variables
 `MURMUR_RELEASE_STORE_FILE`, `MURMUR_RELEASE_STORE_PASSWORD`, `MURMUR_RELEASE_KEY_ALIAS`,
-`MURMUR_RELEASE_KEY_PASSWORD`. Without them the release APKs come out as
+`MURMUR_RELEASE_KEY_PASSWORD`. Without them the release APK comes out as
 `*-release-unsigned.apk`, which Android will not install. To sign: create a key once with
 `keytool -genkeypair -v -keystore <outside the repo>/murmur-release.jks -alias murmur -keyalg RSA
 -keysize 4096 -validity 10000`, set the four properties and rerun `tools/dist.sh` (or sign an
@@ -231,36 +214,30 @@ workflow never signs release builds (no secrets in the repo or in Actions).
 ```sh
 cd apps/murmur-android
 tools/build-sherpa-android.sh ~/.cache/sherpa-android-no-tts               # once: Parakeet runtime, no TTS (D80)
-export SHERPA_ANDROID_LIBS=~/.cache/sherpa-android-no-tts                    # Parakeet runtime (local/hybrid)
+export SHERPA_ANDROID_LIBS=~/.cache/sherpa-android-no-tts                    # Parakeet runtime
 export BINDGEN_EXTRA_CLANG_ARGS="-I/usr/lib/gcc/x86_64-linux-gnu/13/include"  # this box's libclang
-tools/build-native.sh --flavor local     # -> app/src/local/jniLibs/arm64-v8a/
-tools/build-native.sh --flavor hybrid    # -> app/src/hybrid/jniLibs/arm64-v8a/ (+ OpenRouter client)
-tools/build-native.sh --flavor remote    # -> app/src/remote/jniLibs/arm64-v8a/ (libmurmur_ffi.so only, + OpenRouter client)
-./gradlew testDebugUnitTest assembleDebug          # all three flavours + their gates
-tools/probes/check_native_so.sh --flavor local app/build/outputs/apk/local/debug/app-local-debug.apk
+tools/build-native.sh                     # -> app/src/main/jniLibs/arm64-v8a/ (+ server, OpenRouter client)
+./gradlew testDebugUnitTest assembleDebug # + the manifest gates
+tools/probes/check_native_so.sh app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`--no-parakeet` / `--no-llm` build smaller local/hybrid libraries. The outputs are
-`app/build/outputs/apk/<flavour>/debug/app-<flavour>-debug.apk`, debug-signed. The build
-fails if a flavour breaks its promise: `verifyLocalDebugNoNetworkPermissions` (+
-`…NoNetworkCode`), `verifyHybridDebugOnlyInternetPermission`,
-`verifyRemoteDebugOnlyInternetPermission` and `verifyRemoteDebugNoAsrLibs` (no
-whisper/sherpa/onnxruntime/murmur_llm/libc++ in the APK, no `whisper_`/`llama_` exports).
-`…NoNetworkCode` also rejects the cloud STT client (`reqwest` / `webpki` / `murmur-cloud`) in the
-local library (D18 C2); `check_native_so.sh --flavor hybrid|remote` requires it there.
+`--no-parakeet` / `--no-llm` build smaller libraries. The output is
+`app/build/outputs/apk/debug/app-debug.apk`, debug-signed. The build fails if the merged
+manifest asks for any network permission but INTERNET (`verifyDebugOnlyInternetPermission`).
+`check_native_so.sh` also requires the cloud STT client in the native library (D18).
 
 If you skip `build-native.sh`, the APK still installs, but the Permissions page's *Native engine* row
 says "Unavailable". Only the mock engine works in that build. Without the LLM plugin
 (`--no-llm`) dictation works, and turning on AI cleanup makes the Permissions page's *AI cleanup* row
-say "Failed to load … plugin missing". If the Permissions page says **"Native library flavour
-mismatch"**, the APK was packaged with another flavour's `libmurmur_ffi.so`: rebuild with the
-matching `--flavor`.
+say "Failed to load … plugin missing". If the home screen says **"Native library mismatch"**, the
+APK was packaged with a `libmurmur_ffi.so` that lacks the phone engine or the server route:
+rebuild it with `tools/build-native.sh`.
 
 The whisper code is compiled for `armv8.2-a+dotprod+fp16`, which covers any big core from
 2018 on (Cortex-A75 and later, all recent Snapdragon, Tensor, Exynos and Dimensity chips).
 If the app crashes with `SIGILL` the first time it transcribes, your phone has only older
 cores, such as a Cortex-A53-only budget SoC. Rebuild for it:
-`MURMUR_ARM_ARCH=armv8-a tools/build-native.sh --flavor local`.
+`MURMUR_ARM_ARCH=armv8-a tools/build-native.sh`.
 
 ## 2. Get a speech model (on the PC)
 
@@ -292,13 +269,12 @@ Copy the file to the phone's `Download/` folder, over USB file transfer or any w
 Do one of these:
 
 - **USB with platform-tools.** Turn on Developer options → USB debugging, then run the
-  platform-tools `install` command on `app-<flavour>-debug.apk` (add `-r` to update in place).
-- **No PC tools.** Copy `app-<flavour>-debug.apk` to the phone and open it in Files. Allow
+  platform-tools `install` command on `app-debug.apk` (add `-r` to update in place).
+- **No PC tools.** Copy `app-debug.apk` to the phone and open it in Files. Allow
   "Install unknown apps" for Files when Android asks.
 
-Switching flavour: install the other APK over the current one (same signature). Settings,
-dictionary, history and the developer settings survive; toggles the new flavour can't honour
-read as off (e.g. *Allow server* in `local`).
+Coming from a retired `local` or `remote` APK: install this one over it (same signature).
+Settings, dictionary, history and the developer settings survive.
 
 Updating keeps your data. Uninstalling deletes the imported model, the dictionary and the
 history.
@@ -342,7 +318,7 @@ original in `Download/` can be deleted afterwards. The import page's *Status* ca
 (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26) and *Speech engine* `Loaded: ggml-base.en-q5_1.bin`. To switch
 models, tap *Use* under another imported file. *Delete* (asks first) frees the space.
 
-### Parakeet (optional, local / hybrid)
+### Parakeet (optional)
 
 English-only, more accurate engine (D12). On the PC, get the folder
 `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` (`tools/fetch-models.sh --parakeet`; ~661 MB:
@@ -356,7 +332,7 @@ are not used as hotwords). *Developer settings → Engine options → On-device 
 search with dictionary hotwords, plus a greedy recognizer) or *Beam only*; changing it reloads
 the engine.
 
-### Hebrew model (optional, local / hybrid)
+### Hebrew model (optional)
 
 Hebrew dictation on whisper has 51–67 % word errors; a Hebrew model brings that to ~27 %
 (`docs/proposals/hebrew-stt.md`). The app never downloads it (D9): on the PC, download the four
@@ -378,7 +354,7 @@ switching to another language reloads the default engine (a few seconds; the Per
 "Loading the Hebrew speech model…"). If the Hebrew model fails to load, whisper is used and the
 debug log says "Hebrew model failed: …". Auto-detect stays English-first.
 
-## 5b. Server mode (hybrid / remote)
+## 5b. Server mode
 
 1. On the server box: run `murmur-server` (see `docs/protocol.md` / `crates/murmur-server`), bound
    to its VPN `100.x` address or the LAN; `murmur-server keys add <name>` prints the key to
@@ -400,7 +376,7 @@ debug log says "Hebrew model failed: …". Auto-detect stays English-first.
    loaded. Dictation fails only when no route is possible (both engines off, or no phone model),
    and the error says which.
 
-## 5c. Cloud (hybrid / remote, opt-in, third party)
+## 5c. Cloud (opt-in, third party)
 
 The *Cloud* page holds the app's online models (D78). It has one *Provider* switch with two
 choices, and only one is on at a time:
@@ -411,8 +387,7 @@ choices, and only one is on at a time:
   only**. While it is picked, cloud speech-to-text is off and its switch reads "Not available".
 
 Each use is off by default and has its own consent; turning one on never turns the other on.
-LiteLLM's consent is tied to the host you typed. No extra permission: it uses `INTERNET`. The
-`local` flavour has no cloud at all.
+LiteLLM's consent is tied to the host you typed. No extra permission: it uses `INTERNET`.
 
 The steps below are for OpenRouter. With LiteLLM picked, the page hides OpenRouter's *API key*
 and *Privacy* cards and, under *Text cleanup*, the *Model*, *Provider choice* and *Time limit*
@@ -471,14 +446,14 @@ current value and open a page:
 | General · *Bubble size* | Live preview, Shrink to a dot, Shake to restore, Bubble size; *Command mode* (✎ button: When text is selected / Always / Off) | at once |
 | General · *Excluded apps* | package names, one per line (checked) | *Save* |
 | General · *Timing and limits* | Stop after silence (ms, 0 or 300–10000), session limit (1–20 min) | *Save* |
-| Models · *Speech to text* | *Engines*: one switch per engine (Use your server / Use this phone / Use the cloud for speech; the cloud asks for consent) in try order, *Change order* (↑ / ↓). *On this phone* (local / hybrid): the model in use → *Model on this phone* (Whisper or Parakeet, *Speech model (whisper)* / *Parakeet model folder* imports), *Import another model*, *Keep loaded while the server is used* (hybrid) | at once (reloads) |
+| Models · *Speech to text* | *Engines*: one switch per engine (Use your server / Use this phone / Use the cloud for speech; the cloud asks for consent) in try order, *Change order* (↑ / ↓). *On this phone*: the model in use → *Model on this phone* (Whisper or Parakeet, *Speech model (whisper)* / *Parakeet model folder* imports), *Import another model*, *Keep loaded while the server is used* (hybrid) | at once (reloads) |
 | Models · *AI cleanup* | *Engines*: one switch per engine (Clean up on this phone / Clean up on your server / Clean up in the cloud; the cloud asks for consent) in try order, *Change order* (↑ / ↓); *AI cleanup model* import; strength. The row says e.g. "Medium · Cloud, then rules". In `remote` it opens the Cloud page | at once (reloads) |
-| Connections · *Your server* (hybrid / remote) | Developer settings' *Server* page; the row shows the last check ("Connected · 41 ms") | top bar |
-| Connections · *Cloud* (hybrid / remote) | The Cloud page (§5c); the row shows this month's cost | at once |
+| Connections · *Your server* | Developer settings' *Server* page; the row shows the last check ("Connected · 41 ms") | top bar |
+| Connections · *Cloud* | The Cloud page (§5c); the row shows this month's cost | at once |
 | Data & privacy | *Keep history* (Keep / 24 hours / Never save, asks before deleting); *Learn from my edits*; *Debug log* | at once |
 | Back up & restore | *Export all data*, *Restore from a backup* | – |
 | Advanced | *Developer settings* (when visible), *Mock engine* switch | at once |
-| About | version + flavour; 7 taps unlock Developer settings (local) | – |
+| About | version; 7 taps unlock Developer settings | – |
 
 The rule: a page with typed fields has *Save* in the top bar (grey until something changed and
 every field is valid; errors under the field; leaving with unsaved changes asks *Discard
@@ -497,17 +472,16 @@ A hub with grouped cards; each row shows its current value and opens a focused p
 | *Server* | host, port, Use TLS, certificate pin, token (masked; Show / Paste / Clear), timeouts; *Test connection* | top bar |
 | *Cloud* | The Cloud page (§5c); the row says "Speech on/off · Cleanup on/off" (+ "no key", budget). A one-time migration notice sits on top of the hub until dismissed | at once |
 | *Debug log & audio* | Debug log, Keep last dictation audio (apply at once); View / Share / Clear | – |
-| *Build* | flavour + native library, *Reset to defaults* (asks first), *Lock* (local) | – |
+| *Build* | native library, *Reset to defaults* (asks first), *Lock* | – |
 
 *Save* stays grey until something on the page changed and every field is valid (errors show
 under the field; a bad stored value on another page is named in the page's banner). Leaving a
 page with unsaved changes asks *Discard changes?*. Secrets never appear in the accessibility
 tree (other accessibility services only see "set (hidden)").
 
-## Local flavour: Developer settings
+## Unlocking Developer settings
 
-In the `local` flavour Developer settings are hidden: tap the version row (*Settings → About*)
-7 times to show them (only the on-device toggle and timeouts apply there).
+Developer settings are hidden until you tap the version row (*Settings → About*) 7 times.
 
 ## 6. AI cleanup (optional)
 
@@ -587,29 +561,25 @@ Every screen uses the app design (top bar, cards, light and dark):
 
 ## Device test checklist
 
-**Flavours / developer settings (D17)** — one APK of each flavour, same phone, installed over each other
-- [ ] `local`: App info → Permissions shows no network; Permissions page text says "no internet
-      permission"; Developer settings hidden until 7 taps on the version row in *Settings → About* ("Developer
-      settings unlocked"); *Settings → Speech to text* shows the server as "Not in this build"; *Lock* hides it again.
-- [ ] `local`: dictation works exactly as before (Permissions page `Loaded: client: …`); *Test
+**Developer settings (D17)**
+- [ ] Over a retired `local` or `remote` install: dictionary/history kept. Developer settings hidden
+      until 7 taps on the version row in *Settings → About* ("Developer settings unlocked"); *Lock*
+      hides them again. Host validation (*Server* page): `http://x`, `10.0.0.1:7313`, `256.1.1.1`,
+      `a_b.com` show inline errors and the top-bar *Save* greys out.
+- [ ] Server off: dictation works on the phone (Permissions page `Loaded: client: …`); *Test
       session* (*Developer settings → Engine options*) says `OK: Client (on-device) · … EMPTY (no_speech)`.
-- [ ] `hybrid` over `local`: dictionary/history kept. Developer settings visible; host
-      validation (*Server* page): `http://x`, `10.0.0.1:7313`, `256.1.1.1`, `a_b.com` show inline
-      errors and the top-bar *Save* greys out.
-- [ ] `hybrid`, server up (VPN): *Test connection* shows median RTT + server version;
+- [ ] Server up (VPN): *Test connection* shows median RTT + server version;
       dictation → last engine `Server …`, optional badge `[S]` on the preview line; Server info
       shows "pipeline ✓".
-- [ ] `hybrid`, airplane mode (or `systemctl stop murmur-server`): dictation still inserts, last
+- [ ] Airplane mode (or `systemctl stop murmur-server`): dictation still inserts, last
       engine `Client (on-device) · fallback: connect_failed`, no words lost; a second dictation
       within 5 s shows `circuit_open`; Circuit row "open until hh:mm:ss"; *Reset circuit* closes it.
-- [ ] `hybrid`, wrong token: Test connection "auth_failed: token rejected"; dictation falls back
+- [ ] Wrong token: Test connection "auth_failed: token rejected"; dictation falls back
       to the client and the circuit stays open until the server settings change.
-- [ ] `hybrid`, kill the server mid-dictation (long hands-free session): the text is complete
+- [ ] Kill the server mid-dictation (long hands-free session): the text is complete
       (fallback `disconnected`, buffered audio replayed).
 - [ ] Both engines off (*Settings → Speech to text*) → the red "Dictation disabled" banner (also on the hub's status card); tapping the bubble
       toasts "Dictation disabled — enable server or client in Developer settings".
-- [ ] `remote` over `hybrid`: APK ~10x smaller; no Speech model / AI cleanup entries; Allow
-      client "not in this build"; server down → bubble error "Server unreachable (connect_failed)".
 - [ ] *Settings* hub: every row's grey line matches its page; toggling *Bubble → Live preview*
       changes the hub row on Back without *Save*; *Timing & limits* *Save* stays grey for 25 min
       (red "Enter 1–20 minutes") and Back after an edit asks *Discard changes?*; TalkBack reads
@@ -618,7 +588,7 @@ Every screen uses the app design (top bar, cards, light and dark):
       keeps `Loaded:`; logcat `MurmurEngine` shows no reload) unless *Keep loaded while the server is used* changed.
 - [ ] Token survives an app restart (Keystore); *Clear* + *Save* removes it. With TalkBack (or a
       UI dump) the token field reads "set (hidden)", also after *Show*.
-- [ ] Parakeet (local/hybrid, 6-8 GB phone): folder import, `Loaded: client: Parakeet …`, jfk-style
+- [ ] Parakeet (6-8 GB phone): folder import, `Loaded: client: Parakeet …`, jfk-style
       dictation accuracy and latency; hotwords work (`TMPDIR` = cache dir); low-RAM phone falls back to whisper.
 - [ ] core-p1: "comma"/"period" spoken → punctuation (*Settings → Language → Auto-format* on), off → literal
       words; "um uh" only → "Only filler words heard"; "… press enter" sends Enter once in a chat.
@@ -632,10 +602,8 @@ None of this can be checked on the build machine. Record the results in
 
 Logcat tags: `MurmurA11y` (insertion step trail), `MurmurService`, `MurmurMic`, `MurmurEngine`.
 
-**OpenRouter (D28)** — `hybrid` (and `remote`) APK and a real OpenRouter key; record model,
+**OpenRouter (D28)** — the APK and a real OpenRouter key; record model,
 latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CONTEXT.md`
-- [ ] `local`: no *Cloud* row in Settings; Developer settings → Cloud says "Not in this build";
-      App info shows no network permission (unchanged).
 - [ ] Upgrade over a 0.4.0 install that had a Groq provider active: the hub shows "Cloud speech-to-text now
       uses OpenRouter only. Groq was removed and its key deleted…"; cloud speech-to-text is off; *Dismiss* hides it.
 - [ ] Fresh install: both opt-ins off, both privacy switches on. *Paste* + *Save key*: the field empties and

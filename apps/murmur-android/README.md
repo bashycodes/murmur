@@ -2,8 +2,8 @@
 
 This is a Kotlin shell around the shared Rust core (`crates/murmur-core` via `crates/murmur-ffi`).
 It's single-process with no AndroidX. minSdk 33 (it needs `AccessibilityService.InputMethod`),
-targetSdk 35, arm64-v8a. Three product flavours (D17): `local` (no `INTERNET`, on-device
-only), `hybrid` (own murmur-server + on-device fallback), `remote` (server only, no ASR libs).
+targetSdk 35, arm64-v8a. One build (D123): on-device engines, your own murmur-server, and
+opt-in cloud speech-to-text.
 Every session goes through the native `murmur_router::Router` (`nativeOpenRouter`).
 
 Core API: [`docs/core-architecture.md`](../../docs/core-architecture.md). The JNI surface is in
@@ -13,13 +13,13 @@ Core API: [`docs/core-architecture.md`](../../docs/core-architecture.md). The JN
 
 ```sh
 cd apps/murmur-android
-./gradlew testDebugUnitTest assembleDebug     # all flavours; APKs: app/build/outputs/apk/<flavour>/debug/
+./gradlew testDebugUnitTest assembleDebug     # APK: app/build/outputs/apk/debug/app-debug.apk
 tools/unit.sh                                  # same tests, compact summary
 tools/probes/jni_stub/run.sh                   # link-test NativeMurmurCore against a host C stub of the JNI contract
-tools/build-native.sh --flavor local|hybrid|remote   # arm64 native libs into app/src/<flavour>/jniLibs/ (see INSTALL.md)
-tools/probes/check_native_so.sh --flavor F [apk]  # contract symbols, 16 KB alignment, NEEDED libs, plugin exports, flavour rules (+ APK zipalign -P 16)
+tools/build-native.sh                          # arm64 native libs into app/src/main/jniLibs/ (see INSTALL.md)
+tools/probes/check_native_so.sh [apk]          # contract symbols, 16 KB alignment, NEEDED libs, plugin exports, cloud client (+ APK zipalign -P 16)
 tools/probes/check_native_so_test.sh [runs]    # that gate on a stub toolchain: no SIGPIPE flake, failures name their check (CI repo-checks)
-tools/dist.sh [--debug-only]                   # clean debug (+ release) APKs of all flavours into dist/ + SHA256SUMS, native gates
+tools/dist.sh [--debug-only]                   # clean debug (+ release) APK into dist/ + SHA256SUMS, native gates
 tools/probes/host_native/run.sh [model.bin]    # real host murmur-ffi under the real NativeMurmurCore: whisper on jfk.wav, + LLM cleanup if a GGUF is in models/
 tools/probes/host_cloud/run.sh                 # D18: real host murmur-ffi (jni,cloud) under the shipped Kotlin cloud path vs a JVM mock provider
 ```
@@ -30,7 +30,7 @@ Install on a phone (sideload, permissions, model import, device checklist): [`IN
   default `java` is a JDK-25 JRE without `javac`. Gradle picks up the JDK 21 already
   provisioned at `~/.gradle/jdks/`; on other machines the foojay resolver provisions it.
 - `local.properties` (git-ignored) holds `sdk.dir=~/Android/Sdk`.
-- Without `app/src/<flavour>/jniLibs/arm64-v8a/libmurmur_ffi.so` the APK still builds and runs. The
+- Without `app/src/main/jniLibs/arm64-v8a/libmurmur_ffi.so` the APK still builds and runs. The
   Permissions page then says the native engine is unavailable, and dictation shows an
   "engine unavailable" bubble error instead of crashing. **Settings → Mock engine** swaps in
   `FakeMurmurCore`, which inserts a fixed sentence, so the shell can be tested on a device
@@ -42,17 +42,15 @@ Install on a phone (sideload, permissions, model import, device checklist): [`IN
 - `cargo-ndk` 4.1.2 was already installed; the `aarch64-linux-android` rustup target was
   already present.
 
-## Privacy gates (per flavour)
-- D18 cloud STT (`docs/cloud-stt.md`): only the `hybrid` / `remote` libraries link the provider
-  client (murmur-ffi feature `cloud`; `BuildConfig.CAP_CLOUD`); `verifyLocal<BT>NoNetworkCode` and
-  `check_native_so.sh` reject it in `local`. Off by default; per-provider consent naming the host;
-  API keys only in the Keystore (`SecretVault("murmur_cloud_<id>")`) and native memory.
-- `src/local/AndroidManifest.xml` strips every network permission with `tools:node="remove"`;
-  `src/hybrid` / `src/remote` add `INTERNET` and strip the rest. The main manifest decides nothing.
-- `verifyLocal<BT>NoNetworkPermissions` / `verify{Hybrid,Remote}<BT>OnlyInternetPermission`
-  read the **merged** manifest; `verifyRemote<BT>NoAsrLibs` and `verifyLocal<BT>NoNetworkCode`
-  inspect the packaged APK. They fail assemble / test / check.
-- `ManifestPrivacyTest` checks each flavour's merged manifest from the unit suite.
+## Privacy gates
+- D18 cloud STT (`docs/cloud-stt.md`): the native library links the provider client (murmur-ffi
+  feature `cloud`). Off by default; per-provider consent naming the host; API keys only in the
+  Keystore (`SecretVault("murmur_cloud_<id>")`) and native memory.
+- `src/main/AndroidManifest.xml` adds `INTERNET` and strips every other network permission with
+  `tools:node="remove"`.
+- `verify{Debug,Release}OnlyInternetPermission` read the **merged** manifest and fail assemble /
+  test / check.
+- `ManifestPrivacyTest` checks the merged manifest from the unit suite.
 - Backups and device transfer are disabled (`allowBackup=false` plus data-extraction rules).
 
 ## Layout (`app/src/main/java/dev/murmur/`)

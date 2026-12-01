@@ -39,7 +39,6 @@ import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
 import dev.murmur.data.serverModelNames
 import dev.murmur.data.ShellPages
-import dev.murmur.server.ServerModels
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -644,7 +643,7 @@ class SettingsActivity : Activity() {
                     "quotes and brackets, fillers, \"scratch that\", numbers, lists and your writing style. " +
                     "AI cleanup also polishes each transcript (run-on sentences, leftover fillers, corrections) with the " +
                     "first engine below that is on and ready: a small model on this phone (pick it under Model below: import a GGUF " +
-                    "file${if (ServerModels.AVAILABLE) " or download one from your server" else ""}; adds 1–3 s), your server's, or OpenRouter's. It is skipped when the text is already clean, and if it takes too " +
+                    "file or download one from your server; adds 1–3 s), your server's, or OpenRouter's. It is skipped when the text is already clean, and if it takes too " +
                     "long, or changes too much, the formatted transcript is inserted instead. Dictionary replacements and " +
                     "snippets apply either way.",
             )

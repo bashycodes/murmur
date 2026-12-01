@@ -7,7 +7,7 @@ import java.nio.ByteOrder
 /*
  * English 1 spike (docs/findings/2026-11-02-pixel-offline-dictation.md, PQ-a / PQ-d): the pure
  * parts of the probe screen, kept free of Android and ML Kit types so they unit-test on the JVM.
- * Throwaway: hybrid debug builds only (src/hybridDebug); normal dictation never reaches it.
+ * Throwaway: debug builds only (src/debug); normal dictation never reaches it.
  */
 
 /** Names for the numeric codes ML Kit GenAI and the platform recognizer report. */

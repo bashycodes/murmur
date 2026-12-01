@@ -296,8 +296,9 @@ data class DevSettings(
 }
 
 /**
- * This APK's flavour capabilities (`BuildConfig.CAP_LOCAL` / `CAP_REMOTE` / `CAP_CLOUD`).
- * [cloud] (D18): the native library has the third-party STT client (hybrid / remote).
+ * Engine capabilities: phone engine ([local]), the user's server ([remote]) and, D18, the
+ * third-party STT client ([cloud]). The app has one build (D123), so [current] is always [ALL];
+ * the other combinations stay for the native library check (MainActivity) and for logic tests.
  */
 data class BuildCaps(val local: Boolean, val remote: Boolean, val cloud: Boolean = remote) {
     val flavor: String get() = when {
@@ -310,7 +311,7 @@ data class BuildCaps(val local: Boolean, val remote: Boolean, val cloud: Boolean
         val ALL = BuildCaps(local = true, remote = true)
         val LOCAL = BuildCaps(local = true, remote = false, cloud = false)
         val REMOTE = BuildCaps(local = false, remote = true)
-        fun current() = BuildCaps(dev.murmur.BuildConfig.CAP_LOCAL, dev.murmur.BuildConfig.CAP_REMOTE, dev.murmur.BuildConfig.CAP_CLOUD)
+        fun current() = ALL
     }
 }
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only (merged into every <flavour>Debug variant, never into release:
+<!-- Debug builds only (merged into the debug variant, never into release:
      verify<Variant>NoDebugWavReceiver and NoDebugWavReceiverTest check that). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
@@ -34,5 +34,12 @@
             android:label="Murmur bench"
             android:permission="android.permission.DUMP"
             android:theme="@android:style/Theme.DeviceDefault" />
+        <!-- English 1 spike (docs/findings/2026-11-02-pixel-offline-dictation.md): the ML Kit
+             GenAI speech probe screen. Not exported: reached from Developer settings only. -->
+        <activity
+            android:name="dev.murmur.probe.EnglishProbeActivity"
+            android:exported="false"
+            android:label="English speech probe"
+            android:theme="@android:style/Theme.DeviceDefault.DayNight" />
     </application>
 </manifest>

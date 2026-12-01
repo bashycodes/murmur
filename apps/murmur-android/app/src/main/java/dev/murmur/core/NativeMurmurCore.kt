@@ -318,7 +318,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         private inline fun <T> guardLink(f: () -> T): T = try {
             f()
         } catch (e: UnsatisfiedLinkError) {
-            throw CoreException("native library has no engine router (rebuild with tools/build-native.sh --flavor …): ${e.message}", "bad_config")
+            throw CoreException("native library has no engine router (rebuild with tools/build-native.sh): ${e.message}", "bad_config")
         }
 
         /** `nativeOpenRouter`: wraps [local] (ownership moves to the router; may be null) per [routerConfigJson]. */

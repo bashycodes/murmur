@@ -107,7 +107,7 @@ def main():
     dev = meta.get("device", {})
     out.append(f"# On-device bench: {d.name}\n")
     out.append(f"{dev.get('model', '?')} ({dev.get('soc', '?')}, {dev.get('cores', '?')} cores), app {dev.get('app_version', '?')} "
-               f"({dev.get('app_build', '?')}, {dev.get('flavor', '?')}); args {json.dumps(meta.get('args', {}))}\n")
+               f"({dev.get('app_build', '?')}); args {json.dumps(meta.get('args', {}))}\n")
     for m in meta.get("models", []):
         if m.get("skipped"):
             out.append(f"* {m['key']}: skipped ({m['skipped']})")

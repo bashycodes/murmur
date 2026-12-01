@@ -56,9 +56,9 @@ Full guide: [`apps/murmur-windows/README.md` "Live test on Windows"](../apps/mur
 
 Full guide: [`apps/murmur-android/INSTALL.md` "Live test on phone"](../apps/murmur-android/INSTALL.md#live-test-on-phone-vpn-10-minutes).
 
-1. APK: **hybrid**. Either `murmur-hybrid-debug.apk` from the artifact
+1. APK: either `murmur-debug.apk` (`murmur-hybrid-debug.apk` before D123) from the artifact
    **`murmur-android-debug-apks`** of <https://github.com/bashycodes/murmur/actions/runs/39837428823> (commit b9942f1; predates the 2026-10-23 model-import and a11y-health fixes from `fix/android-live`), or
-   `apps/murmur-android/dist/murmur-hybrid-debug.apk` built on this box
+   `apps/murmur-android/dist/murmur-debug.apk` built on this box
    (rebuild with `tools/dist.sh` from current `integration` to get those fixes; the SHA-256 values in INSTALL.md are for the earlier build). Check it with `sha256sum` before installing.
 2. The CI APK and one built on this box share the fixed debug key (D56), so
    either installs over the other and keeps the app's data. **Uninstall

@@ -7,9 +7,8 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Unit-suite twin of the per-flavour manifest gates (D17 §1.4): `local` declares no network
- * permission at all; `hybrid`/`remote` declare INTERNET and no other network permission.
- * The flavour source manifests must actively strip the rest in case a dependency adds them.
+ * Unit-suite twin of the manifest gate (D17 §1.4, D123): the app declares INTERNET and no other
+ * network permission; the main manifest actively strips the rest in case a dependency adds them.
  * Gradle runs unit tests with the module dir as working directory.
  */
 class ManifestPrivacyTest {
@@ -26,25 +25,17 @@ class ManifestPrivacyTest {
             .filterNot { it.value.contains("tools:node=\"remove\"") }
             .map { it.groupValues[1] }.toSet()
 
-    private val flavor = BuildConfig.FLAVOR
-    private val variant = flavor + BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() }
+    private val variant = BuildConfig.BUILD_TYPE
 
-    @Test fun mergedManifestHasOnlyTheFlavoursNetworkPermission() {
+    @Test fun mergedManifestHasOnlyInternet() {
         val cap = variant.replaceFirstChar { it.uppercase() }
         val merged = File("build/intermediates/merged_manifest/$variant/process${cap}MainManifest/AndroidManifest.xml")
         assertTrue("merged manifest missing at ${merged.absolutePath} (AGP layout changed?)", merged.isFile)
         val perms = permissions(merged.readText())
-        val allowed = if (BuildConfig.CAP_REMOTE) setOf("android.permission.INTERNET") else emptySet()
+        val allowed = setOf("android.permission.INTERNET")
         for (p in forbidden - allowed) assertFalse("$p in merged $variant manifest", p in perms)
         for (p in allowed) assertTrue("$p expected in $variant", p in perms)
         assertTrue("RECORD_AUDIO expected", "android.permission.RECORD_AUDIO" in perms)
-    }
-
-    @Test fun flavourCapabilitiesMatchTheFlavourName() {
-        assertEquals(flavor != "remote", BuildConfig.CAP_LOCAL)
-        assertEquals(flavor != "local", BuildConfig.CAP_REMOTE)
-        // Review P4: cloud STT exists exactly in the networked flavours (D18 C2).
-        assertEquals(flavor != "local", BuildConfig.CAP_CLOUD)
     }
 
     /** Review P4: no backup / device-transfer copy of settings, history or sealed keys. */
@@ -60,16 +51,12 @@ class ManifestPrivacyTest {
         }
     }
 
-    @Test fun flavourManifestsStripOrAddExactlyTheRightPermissions() {
-        val local = File("src/local/AndroidManifest.xml").readText()
-        assertTrue(Regex("""android\.permission\.INTERNET"\s+tools:node="remove"""").containsMatchIn(local))
-        for (f in listOf("hybrid", "remote")) {
-            val m = File("src/$f/AndroidManifest.xml").readText()
-            assertTrue(f, Regex("""android\.permission\.INTERNET"\s*/>""").containsMatchIn(m))
-            assertTrue(f, Regex("""ACCESS_NETWORK_STATE"\s+tools:node="remove"""").containsMatchIn(m))
-        }
+    @Test fun mainManifestAddsInternetAndStripsTheRest() {
         val main = File("src/main/AndroidManifest.xml").readText()
-        assertFalse("main manifest must not decide network permissions", main.contains("android.permission.INTERNET"))
+        assertTrue(Regex("""android\.permission\.INTERNET"\s*/>""").containsMatchIn(main))
+        for (p in forbidden - "android.permission.INTERNET") {
+            assertTrue(p, Regex(Regex.escape(p) + """"\s+tools:node="remove"""").containsMatchIn(main))
+        }
         assertFalse(main.contains("usesCleartextTraffic=\"true\""))
     }
 
