@@ -221,7 +221,8 @@ const cleanup = stepPanel("cleanup", 4, `
       ${cleanupOption("rules", "Rules only", 'Instant. Punctuation, numbers and "scratch that" by fixed rules. No model needed.')}
       ${cleanupOption("pc", "On this PC", "A small AI model on this PC. Private, adds about a second. One download of about 1 GB.")}
       ${cleanupOption("server", "Your server", "Your server's AI model cleans the text. Nothing to download here, and the text goes only to your server.")}
-      ${cleanupOption("cloud", "Cloud", "A large online AI model. Best quality. Sends text, never audio.")}
+      ${cleanupOption("cloud", "Cloud", "A large online AI model through OpenRouter. Best quality. Sends text, never audio.")}
+      ${cleanupOption("own", "Your own AI server", "An OpenAI-compatible server you run, such as LiteLLM. Sends text to that address only.")}
       <div class="lw-ob-llm" id="ob_llm_detail" hidden>
         ${source("cleanup")}
         <div class="fl-group">
@@ -254,6 +255,25 @@ const cleanup = stepPanel("cleanup", 4, `
           <span class="fl-row-text"><span class="fl-row-title" id="ob_clean_consent_title">Send my dictated text to OpenRouter</span><span class="fl-row-desc" id="ob_clean_consent_desc"></span></span>
         </label>
         <p class="lw-ob-small lw-ob-later">Add details later in Settings → AI provider. <span class="lw-ob-missing" id="ob_cloud_missing" hidden></span></p>
+      </div>
+      <div class="fl-group" id="ob_own_detail" hidden>
+        <div class="fl-row">
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_url">Address</label><div class="fl-row-desc">Any OpenAI-compatible server. We add /v1 if you leave it off.</div></div>
+          <div class="fl-row-control"><input id="ob_ai_url" class="fl-input is-wide" spellcheck="false" autocomplete="off" placeholder="http://ai.example.lan:4000" /></div>
+        </div>
+        <div class="fl-row">
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_key">API key</label><div class="fl-row-desc" id="ob_ai_key_desc">Optional. Saved in Windows Credential Manager, sent only to this address.</div></div>
+          <div class="fl-row-control"><input id="ob_ai_key" class="fl-input is-wide" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" /></div>
+        </div>
+        <div class="fl-row" id="ob_ai_model_row" hidden>
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_model">Model</label><div class="fl-row-desc">Picked from your server's list. Change it here, or later in Settings → AI provider.</div></div>
+          <div class="fl-row-control"><select id="ob_ai_model" class="fl-select"></select></div>
+        </div>
+        <label class="fl-row lw-ob-consent" id="ob_ai_stt_row" hidden>
+          <input type="checkbox" id="ob_ai_stt" />
+          <span class="fl-row-text"><span class="fl-row-title">Also use it for speech to text</span><span class="fl-row-desc" id="ob_ai_stt_desc"></span></span>
+        </label>
+        <p class="lw-ob-small" id="ob_ai_http" hidden></p>
       </div>
       <div class="lw-ob-status" id="ob_cleanup_status"></div>
     </div>

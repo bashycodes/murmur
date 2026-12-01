@@ -33,7 +33,7 @@ export function recommendedCleanup(s, hasPc, pcFits = true) {
  * stays, and so does every saved choice on a re-run.
  */
 export function startCleanup(saved, onboarded, hasPc, pcFits) {
-    if (onboarded || saved === "server" || saved === "cloud")
+    if (onboarded || saved === "server" || saved === "cloud" || saved === "own")
         return saved;
     return hasPc && pcFits ? "pc" : "rules";
 }
@@ -44,13 +44,14 @@ export function levelWhenOn(saved) {
     return saved === "none" ? DEFAULT_LEVEL : saved;
 }
 /**
- * The option selected when the step opens: Cloud when it is on, Rules when
+ * The option selected when the step opens: Cloud (OpenRouter) or your own
+ * AI server when the cloud cleaner is on, Rules when
  * the level has no AI, else whichever of this PC and your server comes first
  * in the cleanup order and is on (the server only when one is saved).
  */
 export function initialCleanup(saved, serverSaved) {
     if (saved.cloudAllow)
-        return "cloud";
+        return saved.provider === "custom" ? "own" : "cloud";
     if (!saved.aiLevel)
         return "rules";
     for (const e of saved.engines) {
@@ -65,7 +66,8 @@ export function initialCleanup(saved, serverSaved) {
  * The cleanup order a setup choice saves, or null when it stays as it is.
  * Your server: its switch on and first, so it cleans before this PC (which
  * stays a backup when it is on). This PC: ahead of your server again if the
- * server was first. Rules and Cloud keep the order (Cloud saves its own).
+ * server was first. Rules, Cloud and your own AI server keep the order (they
+ * save their own).
  */
 export function enginesFor(choice, list) {
     if (choice === "server") {
