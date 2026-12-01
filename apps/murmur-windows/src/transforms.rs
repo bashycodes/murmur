@@ -19,8 +19,7 @@ pub struct Item {
     pub shortcut: Option<Chord>,
 }
 
-/// `prefs.transforms`. Always on (D120): an `enabled` key from an older
-/// file (the retired opt-in) is ignored.
+/// `prefs.transforms`. Always on (D120).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TransformPrefs {
@@ -30,6 +29,10 @@ pub struct TransformPrefs {
     #[serde(deserialize_with = "crate::hotkeys::chord::optional_chord")]
     pub view_changes: Option<Chord>,
     pub items: Vec<Item>,
+    /// The retired opt-in (D120), read from an older file and never saved:
+    /// `false` there clears `auto_apply` once ([`Self::normalize`]).
+    #[serde(rename = "enabled", skip_serializing)]
+    retired_enabled: Option<bool>,
 }
 
 /// Win+Alt+`c` ("view changes" is Win+Alt+O).
@@ -72,6 +75,7 @@ impl Default for TransformPrefs {
             auto_apply: None,
             view_changes: Some(win_alt('O')),
             items: default_items(),
+            retired_enabled: None,
         }
     }
 }
@@ -133,8 +137,13 @@ impl TransformPrefs {
     }
 
     /// Tidy a loaded or submitted list: trimmed text, an id for every item
-    /// (unique), an auto-apply choice that exists.
+    /// (unique), an auto-apply choice that exists; an auto apply picked
+    /// while Transforms was off (D120) is dropped, so it never starts on
+    /// upgrade.
     pub fn normalize(&mut self) {
+        if self.retired_enabled.take() == Some(false) {
+            self.auto_apply = None;
+        }
         let mut seen: Vec<String> = Vec::new();
         for (n, it) in self.items.iter_mut().enumerate() {
             let t = &mut it.transform;
@@ -368,13 +377,23 @@ mod tests {
     }
 
     #[test]
-    fn a_saved_opt_out_is_ignored_and_keeps_the_transforms() {
-        let j = r#"{"enabled":false,"auto_apply":"mine","items":[
-            {"transform":{"id":"mine","name":"Mine","description":"","instruction":"do it"},
-             "shortcut":"Win+Shift+E"}]}"#;
-        let t: TransformPrefs = serde_json::from_str(j).unwrap();
+    fn a_saved_opt_out_keeps_the_transforms_but_clears_auto_apply() {
+        let old = |enabled: bool| {
+            let j = format!(
+                r#"{{"enabled":{enabled},"auto_apply":"mine","items":[
+                {{"transform":{{"id":"mine","name":"Mine","description":"","instruction":"do it"}},
+                 "shortcut":"Win+Shift+E"}}]}}"#
+            );
+            let mut t: TransformPrefs = serde_json::from_str(&j).unwrap();
+            t.normalize();
+            t
+        };
+        let t = old(false);
         assert_eq!(t.items, [custom("mine", "Mine", Some("Win+Shift+E"))]);
         assert_eq!(t.chords().0, [Some("Win+Shift+E".parse().unwrap())]);
+        assert_eq!(t.auto_apply, None, "never starts rewriting dictations");
+        let t = old(true);
         assert_eq!(t.auto_apply_item().unwrap().transform.id, "mine");
+        assert!(serde_json::to_value(&t).unwrap().get("enabled").is_none());
     }
 }

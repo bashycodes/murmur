@@ -1832,7 +1832,6 @@ mod tests {
         let p = Prefs::default();
         let b = p.hotkey_bindings();
         assert_eq!(b.ptt, p.shortcuts.ptt);
-        let b = p.hotkey_bindings();
         assert_eq!(b.transforms.len(), 2);
         assert_eq!(b.view_changes.unwrap().to_string(), "Win+Alt+O");
     }
@@ -1886,6 +1885,17 @@ mod tests {
         assert_eq!(b.meeting.is_some(), crate::meetings::NOTETAKER_ENABLED);
         // The saved chord itself is kept either way.
         assert!(p.shortcuts.meeting.is_some());
+    }
+
+    #[test]
+    fn loading_an_old_opt_out_clears_auto_apply_only() {
+        let old = r#"{"transforms":{"enabled":false,"auto_apply":"polish"}}"#;
+        let (p, _) = load_str("transforms-opt-out", old);
+        assert_eq!(p.transforms.auto_apply, None);
+        assert_eq!(p.hotkey_bindings().transforms.len(), 2, "chords kept");
+        let on = r#"{"transforms":{"enabled":true,"auto_apply":"polish"}}"#;
+        let (p, _) = load_str("transforms-opted-in", on);
+        assert_eq!(p.transforms.auto_apply.as_deref(), Some("polish"));
     }
 
     #[test]

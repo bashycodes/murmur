@@ -22,7 +22,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
-- **Windows: Transforms works without turning it on.** Select text and press Win+Shift+Q (Polish) or Win+Shift+W (Prompt Builder), or your own transform's shortcut, and it is rewritten; Win+Alt+O shows what changed. The "Opt in" switch and the "Transforms is off" banner are gone, and Transforms is on after the update even if you had left it off; your saved transforms are kept. The cloud and privacy settings still decide where the text may go (D120).
+- **Windows: Transforms works without turning it on.** Select text and press Win+Shift+Q (Polish) or Win+Shift+W (Prompt Builder), or your own transform's shortcut, and it is rewritten; Win+Alt+O shows what changed. The "Opt in" switch and the "Transforms is off" banner are gone, and Transforms is on after the update even if you had left it off; your saved transforms are kept. If you had picked a transform to apply after every dictation while Transforms was off, that choice is cleared so your dictations are not suddenly rewritten: pick it again to use it. The cloud and privacy settings still decide where the text may go (D120).
 
 ### Fixed
 
