@@ -32,7 +32,7 @@ import kotlin.concurrent.thread
  * D78 "Cloud": the one page for online models (D28 replaced the D18 provider list), in the app
  * design's look (top bar, cards; desktop SettingsOpenRouter.dc.html "Settings · Cloud" adapted to
  * the phone). Reached from Settings → Connections "Cloud" and from Developer settings.
- *   PROVIDER         OpenRouter | your own AI server switch (one provider at a time, [CloudPage.withProvider]),
+ *   PROVIDER         your own AI server | OpenRouter switch (one provider at a time, [CloudPage.withProvider]),
  *                    what each one is and offers
  *   API KEY          OpenRouter: SecretField (never in the a11y tree), Paste / Clear, Save, Check key
  *   PRIVACY          OpenRouter: zero-retention providers only, deny data collection (confirm to turn off)
@@ -48,7 +48,6 @@ import kotlin.concurrent.thread
  */
 class CloudActivity : Activity() {
     private val app get() = MurmurApp.of(this)
-    private val caps get() = app.caps
     private lateinit var ui: DevUi
     /** Redraws, each given the one settings value [refresh] loaded (one custom-address lookup per refresh, D52). */
     private val refreshers = ArrayList<(DevSettings) -> Unit>()
@@ -85,7 +84,6 @@ class CloudActivity : Activity() {
         super.onCreate(savedInstanceState)
         title = TITLE
         ui = DevUi(this)
-        if (!caps.cloud) { renderNotInBuild(); return }
         app.migrateCloud()
         // D121 (Permissions / Home → "Your own AI server"): show its card, unless an OpenRouter use is on.
         previewOwn = intent.getBooleanExtra(EXTRA_OWN_SERVER, false) && app.dev.load().let { !it.allowCloud && !it.allowCloudCleanup }
@@ -98,7 +96,7 @@ class CloudActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
-        if (caps.cloud) main.postDelayed(prefillPoll, 2_000)
+        main.postDelayed(prefillPoll, 2_000)
     }
 
     override fun onPause() {
@@ -116,16 +114,6 @@ class CloudActivity : Activity() {
     }
 
     private fun refresh() { val s = shown(); for (r in refreshers) r(s) }
-
-    private fun renderNotInBuild() = with(ui) {
-        page {
-            card {
-                toggleRow(STT_SWITCH, CloudText.NOT_IN_BUILD.cap(), checked = false, enabled = false)
-                toggleRow(CLEANUP_SWITCH, CloudText.NOT_IN_BUILD.cap(), checked = false, enabled = false)
-                note("This build has no cloud client: nothing leaves the phone except to your own server.")
-            }
-        }
-    }
 
     /** [views] shown only while [provider] is the Cloud provider. */
     private fun onlyFor(provider: CleanupProvider, vararg views: View) {
@@ -182,7 +170,7 @@ class CloudActivity : Activity() {
                     budget.setSubtitle(s.cloud.monthlyBudgetUsd?.let { "${CloudText.usd(it)} per month for OpenRouter speech and cleanup together; both pause once it is reached" } ?: "None")
                 }
             }
-            if (app.dev.visible) note("The cloud's place among your server and the phone: Developer settings → Routing & engines.")
+            note("The cloud's place among your server and the phone: Developer settings → Routing & engines.")
         }
         refreshers += { _ -> keyLine.text = app.cloudKeys.masked(OpenRouter.ID) }
     }
@@ -195,7 +183,7 @@ class CloudActivity : Activity() {
         chipRow(chip("Dismiss") { app.dev.cloudNotice = null; b.show(""); it.visibility = View.GONE }.apply { contentDescription = "Dismiss the cloud notice" })
     }
 
-    /** D78: the OpenRouter | LiteLLM switch. */
+    /** D78: the LiteLLM | OpenRouter switch. */
     private fun LinearLayout.providerCard(s0: DevSettings) = with(ui) {
         sectionLabel("PROVIDER")
         card {
@@ -205,7 +193,7 @@ class CloudActivity : Activity() {
             val offers = note("")
             refreshers += { s ->
                 val custom = s.cloud.customProvider
-                seg.select(if (custom) 1 else 0)
+                seg.select(PROVIDERS.indexOfFirst { it.first == s.cloud.cleanupProvider })
                 desc.text = if (custom) CloudText.LITELLM_DESC else CloudText.OPENROUTER_DESC
                 offers.text = if (custom) CloudText.LITELLM_OFFERS else CloudText.OPENROUTER_OFFERS
             }
@@ -670,10 +658,9 @@ class CloudActivity : Activity() {
         const val CLEANUP_SWITCH = "Use the cloud for cleanup"
         private const val STT_DESC = "Sends the audio of your dictations to OpenRouter; off by default"
         private const val TYPE_MODEL = "Type a model id…"
-        /** The switch's segments, in order. */
-        val PROVIDERS = listOf(CleanupProvider.OPENROUTER to OpenRouter.NAME, CleanupProvider.CUSTOM to LiteLLM.NAME)
+        /** The switch's segments, in order: the own AI server above the cloud. */
+        val PROVIDERS = listOf(CleanupProvider.CUSTOM to LiteLLM.NAME, CleanupProvider.OPENROUTER to OpenRouter.NAME)
         fun open(ctx: Context, ownServer: Boolean = false) =
             ctx.startActivity(Intent(ctx, CloudActivity::class.java).putExtra(EXTRA_OWN_SERVER, ownServer))
-        private fun String.cap() = replaceFirstChar { it.uppercase() }
     }
 }

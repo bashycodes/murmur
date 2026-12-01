@@ -6,7 +6,7 @@ import dev.murmur.data.DevSettings.CleanupRoute
 
 /**
  * D36 Settings → AI cleanup's ranked engine list (ui/CleanupPage), the same widget as Speech to
- * text's: this build's engines in the stored [DevSettings.cleanupOrder], each with a switch, "Change
+ * text's: every engine in the stored [DevSettings.cleanupOrder], each with a switch, "Change
  * order" for ↑ / ↓. Each dictation is cleaned by the first switched-on engine that can (phone
  * model loaded; server reachable with an AI model; OpenRouter consented, keyed, in budget).
  *
@@ -14,9 +14,8 @@ import dev.murmur.data.DevSettings.CleanupRoute
  * model), so it shows on only when both are on.
  */
 object CleanupEngines {
-    /** This build's engines in the stored order. */
-    fun engines(d: DevSettings, caps: BuildCaps): List<CleanupRoute> =
-        DevSettings.fullCleanupOrder(d.cleanupOrder).filter { DevSettings.cleanupAvailable(it, caps) }
+    /** The engines in the stored order. */
+    fun engines(d: DevSettings): List<CleanupRoute> = DevSettings.fullCleanupOrder(d.cleanupOrder)
 
     fun on(d: DevSettings, s: Settings, r: CleanupRoute): Boolean = when (r) {
         CleanupRoute.LOCAL -> s.llmEnabled && d.cleanupOn(r)
@@ -39,11 +38,11 @@ object CleanupEngines {
     }
 
     /**
-     * [planned] for these settings: the phone's AI counts only where the build has it and it is on.
+     * [planned] for these settings: the phone's AI counts only when it is on.
      * The one plan every cleanup summary (Settings row, drawer line) is formatted from.
      */
-    fun plannedFor(s: Settings, d: DevSettings, caps: BuildCaps, serverLlm: Boolean? = null): List<CleanupRoute> =
-        planned(d, s.llmEnabled && caps.local, serverLlm)
+    fun plannedFor(s: Settings, d: DevSettings, serverLlm: Boolean? = null): List<CleanupRoute> =
+        planned(d, s.llmEnabled, serverLlm)
 
     /** A [planned] engine in a summary line: "this phone" / "your server" / "cloud" (D78: whichever provider). */
     fun planName(r: CleanupRoute): String = when (r) {
@@ -52,13 +51,12 @@ object CleanupEngines {
         CleanupRoute.CLOUD -> SettingsSummary.CLOUD.lowercase()
     }
 
-    /** "Change order": [r] swapped with its listed neighbour; engines this build lacks keep their place. */
-    fun reorder(d: DevSettings, caps: BuildCaps, r: CleanupRoute, dir: Int): List<CleanupRoute> {
+    /** "Change order": [r] swapped with its listed neighbour. */
+    fun reorder(d: DevSettings, r: CleanupRoute, dir: Int): List<CleanupRoute> {
         val order = DevSettings.fullCleanupOrder(d.cleanupOrder)
-        val shown = order.filter { DevSettings.cleanupAvailable(it, caps) }
-        val i = shown.indexOf(r); val j = i + dir
-        if (i < 0 || j !in shown.indices) return order
-        val other = shown[j]
+        val i = order.indexOf(r); val j = i + dir
+        if (i < 0 || j !in order.indices) return order
+        val other = order[j]
         return order.map { when (it) { r -> other; other -> r; else -> it } }
     }
 
@@ -109,18 +107,17 @@ object CleanupEngines {
      * model ([server], [cleanupLabel]): "Ready · Qwen 2.5 1.5B (cleanup)"; an older server names none.
      */
     fun serverLine(
-        d: DevSettings, caps: BuildCaps, serverLlm: Boolean?, circuitOpen: Boolean = false,
+        d: DevSettings, serverLlm: Boolean?, circuitOpen: Boolean = false,
         h: HealthReport? = null, checking: Boolean = false, server: ServerModelNames = ServerModelNames(),
     ): String {
-        val line = serverState(d, caps, serverLlm, circuitOpen, h, checking)
+        val line = serverState(d, serverLlm, circuitOpen, h, checking)
         return if (line == READY) withModel("Ready", server.cleanupLabel() ?: return line) else line
     }
 
     private fun serverState(
-        d: DevSettings, caps: BuildCaps, serverLlm: Boolean?, circuitOpen: Boolean,
+        d: DevSettings, serverLlm: Boolean?, circuitOpen: Boolean,
         h: HealthReport?, checking: Boolean,
     ): String = when {
-        !caps.remote -> "Not in this build"
         !d.serverConfigured -> "Not set up"
         // D112: reachable but locked out; the circuit stays open for the wait.
         h?.error == dev.murmur.core.Lockout.CODE -> dev.murmur.core.Lockout.text(h)

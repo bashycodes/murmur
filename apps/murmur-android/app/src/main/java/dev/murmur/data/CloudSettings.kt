@@ -426,7 +426,6 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
 
 /** Cloud wording for the Cloud page, the Developer hub and the bubble; pure for the JVM tests. */
 object CloudText {
-    const val NOT_IN_BUILD = "not in this build"
 
     /** The page's first line (D78): one provider; nothing is sent until a use is turned on. */
     const val INTRO = "Bigger models that run somewhere else. Pick one provider: OpenRouter (openrouter.ai) or your own " +

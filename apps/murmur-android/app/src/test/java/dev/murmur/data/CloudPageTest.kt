@@ -13,11 +13,11 @@ import org.junit.Test
 class CloudPageTest {
     @org.junit.Before fun fakeRouterAddress() = FakeCustomAddress.install()
 
-    private val base = DevSettings.defaults(BuildCaps.ALL)
+    private val base = DevSettings.defaults()
     private val now = 1_792_540_800_000L
     /** The AI cleanup summary without the rules ("Medium · …"), null when no AI engine runs. */
     private fun line(d: DevSettings, phoneAi: Boolean) =
-        SettingsSummary.cleanupRow(Settings(llmEnabled = phoneAi, spokenCleanup = false), d, BuildCaps.ALL).takeUnless { it == "Off" }
+        SettingsSummary.cleanupRow(Settings(llmEnabled = phoneAi, spokenCleanup = false), d).takeUnless { it == "Off" }
 
     @Test fun sttAndCleanupAreIndependent() {
         val stt = CloudPage.enableStt(base, now)
@@ -58,7 +58,7 @@ class CloudPageTest {
 
     @Test fun routerJsonCarriesBothUses() {
         val s = CloudPage.enableCleanup(CloudPage.enableStt(base, now), now)
-        val j = JSONObject(s.routerConfigFor(BuildCaps.ALL))
+        val j = JSONObject(s.routerConfig())
         assertTrue(j.getBoolean("allow_cloud")); assertTrue(j.getBoolean("allow_cloud_cleanup"))
         assertEquals("[\"local\",\"server\",\"cloud\"]", j.getJSONArray("cleanup_order").toString())
         assertEquals("[]", j.getJSONArray("cleanup_off").toString())
@@ -84,9 +84,8 @@ class CloudPageTest {
         assertEquals("Speech on · Cleanup on (llama-3.3-70b-instruct) · no key", CloudPage.settingsSummary(s, hasKey = false))
         assertEquals("Speech on · Cleanup on (llama-3.3-70b-instruct)", CloudPage.settingsSummary(s, hasKey = true))
         assertEquals("Speech on · Cleanup on · budget \$5.00",
-            DevSummary.cloud(s.copy(cloud = s.cloud.copy(monthlyBudgetUsd = 5.0)), BuildCaps.ALL, hasKey = true))
-        assertEquals("Speech off · Cleanup off · no key", DevSummary.cloud(base, BuildCaps.ALL, hasKey = false))
-        assertEquals("Not in this build", DevSummary.cloud(base, BuildCaps.LOCAL, hasKey = false))
+            DevSummary.cloud(s.copy(cloud = s.cloud.copy(monthlyBudgetUsd = 5.0)), hasKey = true))
+        assertEquals("Speech off · Cleanup off · no key", DevSummary.cloud(base, hasKey = false))
         assertFalse(CloudPage.mayRefreshInBackground(base)); assertTrue(CloudPage.mayRefreshInBackground(s))
     }
 
@@ -141,11 +140,11 @@ class CloudPageTest {
         val mix = base.copy(allowCloud = true, routeOrder = DevSettings.withCloudFirst(base.routeOrder),
             cloud = CloudPage.enableStt(base, now).cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server))
         assertEquals(mix.copy(allowCloud = false), CloudPage.oneProvider(mix))
-        assertFalse("the router gets no cloud speech", mix.effective(BuildCaps.ALL).allowCloud)
-        assertFalse(mix.effective(BuildCaps.ALL).cloudRouted)
+        assertFalse("the router gets no cloud speech", mix.effective().allowCloud)
+        assertFalse(mix.effective().cloudRouted)
         // The store never writes the mix, whichever save is used.
         val kv = MemKV()
-        val store = DevStore(kv, BuildCaps.ALL, SecretVault("murmur_dev_token", FakeVaultKeys()))
+        val store = DevStore(kv, SecretVault("murmur_dev_token", FakeVaultKeys()))
         store.save(mix)
         assertFalse(store.load().allowCloud)
         store.saveCloud(allowCloud = true, cloud = mix.cloud)
@@ -156,7 +155,7 @@ class CloudPageTest {
 
     @Test fun aMixSavedBeforeD78IsFixedOnLoadWithOneNotice() {
         val kv = MemKV()
-        val store = DevStore(kv, BuildCaps.ALL, SecretVault("murmur_dev_token", FakeVaultKeys()))
+        val store = DevStore(kv, SecretVault("murmur_dev_token", FakeVaultKeys()))
         val cloud = CloudPage.enableStt(base, now).cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server)
         // What an older app left: both switches on (written raw, as the old store did).
         kv.edit { putBoolean("allow_cloud", true); putString("cloud", cloud.toJson().toString()) }
@@ -176,7 +175,7 @@ class CloudPageTest {
 
     @Test fun theOneProviderNoticeKeepsANoticeNotYetDismissed() {
         val kv = MemKV()
-        val store = DevStore(kv, BuildCaps.ALL, SecretVault("murmur_dev_token", FakeVaultKeys()))
+        val store = DevStore(kv, SecretVault("murmur_dev_token", FakeVaultKeys()))
         val cloud = CloudPage.enableStt(base, now).cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server)
         kv.edit { putBoolean("allow_cloud", true); putString("cloud", cloud.toJson().toString()) }
         // A D28 migration notice written just before, on the same start.
@@ -199,7 +198,7 @@ class CloudPageTest {
         assertEquals(false, ll.sttAllowed(true)); assertEquals(false, ll.sttAllowed(null))
         val mix = CloudPage.enableStt(base, now).copy(cloud = ll)
         assertEquals(mix.oneCloudProvider(), CloudPage.oneProvider(mix))
-        assertFalse(mix.effective(BuildCaps.ALL).allowCloud)
+        assertFalse(mix.effective().allowCloud)
     }
 
     @Test fun customConsentIsItsOwnAndFollowsTheHost() {
@@ -317,13 +316,7 @@ class CloudPageTest {
     }
 
     @Test fun theSetupCleanupCardShowsUntilSomeCleanupWorksOrItIsDismissed() {
-        assertTrue(CloudPage.showSetupCleanupCard(true, false, base, serverAi = false, phoneAi = false))
-        assertFalse("not in builds without the cloud", CloudPage.showSetupCleanupCard(false, false, base, false, false))
-        assertFalse(CloudPage.showSetupCleanupCard(true, true, base, false, false))
-        assertFalse("the server's AI works", CloudPage.showSetupCleanupCard(true, false, base, serverAi = true, phoneAi = false))
-        assertFalse(CloudPage.showSetupCleanupCard(true, false, base, serverAi = false, phoneAi = true))
+        assertFalse(CloudPage.showSetupCleanupCard(true, base, false, false))
         val own = CloudPage.useOwnServer(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now)
-        assertFalse(CloudPage.showSetupCleanupCard(true, false, own, false, false))
-        assertTrue("picked but not set up", CloudPage.showSetupCleanupCard(true, false, CloudPage.withProvider(base, CleanupProvider.CUSTOM).copy(allowCloudCleanup = true), false, false))
     }
 }

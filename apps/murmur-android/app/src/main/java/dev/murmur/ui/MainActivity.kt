@@ -147,7 +147,7 @@ class MainActivity : Activity() {
             ) { startActivity(SettingsActivity.intent(this)) }
             is NativeMurmurCore.LibraryState.Loaded -> NativeMurmurCore.capabilities()?.let { c ->
                 // The app needs the phone engine and the server route (D123); tools/build-native.sh builds both.
-                if (c.local != app.caps.local || c.remote != app.caps.remote) out += HomeTab.Notice(
+                if (!c.local || !c.remote) out += HomeTab.Notice(
                     "Native library mismatch.",
                     "libmurmur_ffi.so was built with local=${c.local} remote=${c.remote}; rebuild it with tools/build-native.sh.",
                 ) {}
@@ -159,7 +159,7 @@ class MainActivity : Activity() {
         // D121: optional, until some cleanup engine works or it is dismissed (no step for anyone).
         val ready = app.engine.state.value as? EngineHolder.State.Ready
         if (dev.murmur.data.CloudPage.showSetupCleanupCard(
-                app.caps.cloud, app.dev.setupCleanupDismissed, app.dev.load(),
+                app.dev.setupCleanupDismissed, app.dev.load(),
                 serverAi = app.engine.router()?.cleanupStatus()?.serverLlm == true,
                 phoneAi = ready?.llm is dev.murmur.data.EnginePlan.LlmStatus.Loaded,
             )) out += HomeTab.Notice(SETUP_CLEANUP, SETUP_CLEANUP_TEXT, onDismiss = { app.dev.setupCleanupDismissed = true; updateNotices() }) {
@@ -208,12 +208,12 @@ class MainActivity : Activity() {
             }
             // D98: the server's models from this process's last probe of it (in memory, no router or
             // network call on the UI thread) and the router's hello (cleanup_status).
-            val effective = dev.effective(app.caps)
+            val effective = dev.effective()
             val st = if (dev.serverConfigured) app.engine.router()?.cleanupStatus() else null
             val models = if (dev.serverConfigured) app.serverHealth.latest(effective, null)?.report.serverModelNames(st?.serverLlmModel) else ServerModelNames()
             enginesCard(
-                ShellPages.speechLine(dev, app.caps, app.engine.phoneSpeechReady(settings), models),
-                ShellPages.cleanupLine(settings, effective, app.caps, serverLlm = st?.serverLlm, server = models),
+                ShellPages.speechLine(dev, app.engine.phoneSpeechReady(settings), models),
+                ShellPages.cleanupLine(settings, effective, serverLlm = st?.serverLlm, server = models),
             )
             card {
                 navRow(R.drawable.ic_lw_settings, "Settings", chevron = false) { go { startActivity(SettingsActivity.intent(this@MainActivity)) } }
@@ -231,7 +231,7 @@ class MainActivity : Activity() {
             }
             sectionLabel("More")
             card {
-                for (e in ShellPages.extras(app.caps.local, app.dev.visible)) navRow(EXTRA_ICONS.getValue(e), e.title, e.subtitle, chevron = false) { go { extra(e) } }
+                for (e in ShellPages.Extra.entries) navRow(EXTRA_ICONS.getValue(e), e.title, e.subtitle, chevron = false) { go { extra(e) } }
             }
             note(ShellPages.versionLine(AppVersion.current.version), p.muted, TypeScale.META).apply { setPadding(dp(8), dp(8), dp(8), 0) }
         }
@@ -239,7 +239,7 @@ class MainActivity : Activity() {
         frame.drawerContent.addView(scroll, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    /** "ENGINES" card: speech + cleanup lines with their status dots; each line opens its own page ([ShellPages.EngineLine.dest]). */
+    /** "ENGINES" card: speech + cleanup lines with their status dots; each line opens its own page ([ShellPages.EngineLine.page]). */
     private fun LinearLayout.enginesCard(vararg lines: ShellPages.EngineLine): Unit = with(ui) {
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -256,7 +256,7 @@ class MainActivity : Activity() {
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 isClickable = true; isFocusable = true
                 minimumHeight = dp(48)
-                setOnClickListener { go { openDest(l.dest) } }
+                setOnClickListener { go { SettingsActivity.open(this@MainActivity, l.page) } }
                 addView(tv(l.label, TypeScale.META, p.muted))
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -268,11 +268,6 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
         }
         addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12); bottomMargin = dp(12) })
-    }
-
-    private fun openDest(d: ShellPages.Dest) = when (d) {
-        is ShellPages.Dest.Page -> SettingsActivity.open(this, d.page)
-        ShellPages.Dest.Cloud -> CloudActivity.open(this)
     }
 
     private fun dotColor(d: ShellPages.Dot) = when (d) {

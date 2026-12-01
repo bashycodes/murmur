@@ -6,6 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_LEVEL, cloudMissingLine, enginesFor, initialCleanup, levelWhenOn, recommendedCleanup, serverOption } from "../dist/lib/setup-cleanup.js";
 import { withEngine } from "../dist/lib/cleanup-order.js";
+import { TEMPLATE } from "../dist/onboarding/templates.js";
+import { settingsOpenrouterPage } from "../dist/pages/settings/openrouter.js";
 
 const D36 = [
   { route: "local", enabled: true },
@@ -112,4 +114,10 @@ test("turning AI cleanup on from none saves Medium; a saved strength stays", () 
   assert.equal(DEFAULT_LEVEL, "medium");
   assert.equal(levelWhenOn("none"), "medium");
   for (const l of ["light", "medium", "high"]) assert.equal(levelWhenOn(l), l);
+});
+
+test("own AI server is listed above Cloud, in setup and in Settings → AI provider", () => {
+  const order = (html, attr) => [...html.matchAll(new RegExp(`${attr}="([a-z]+)"`, "g"))].map((m) => m[1]);
+  assert.deepEqual(order(TEMPLATE, "data-ob-cleanup"), ["rules", "pc", "server", "own", "cloud"]);
+  assert.deepEqual(order(settingsOpenrouterPage.template, "data-cloud-provider"), ["custom", "openrouter"]);
 });

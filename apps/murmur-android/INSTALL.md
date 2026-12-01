@@ -452,8 +452,8 @@ current value and open a page:
 | Connections · *Cloud* | The Cloud page (§5c); the row shows this month's cost | at once |
 | Data & privacy | *Keep history* (Keep / 24 hours / Never save, asks before deleting); *Learn from my edits*; *Debug log* | at once |
 | Back up & restore | *Export all data*, *Restore from a backup* | – |
-| Advanced | *Developer settings* (when visible), *Mock engine* switch | at once |
-| About | version; 7 taps unlock Developer settings | – |
+| Advanced | *Developer settings*, *Mock engine* switch | at once |
+| About | version | – |
 
 The rule: a page with typed fields has *Save* in the top bar (grey until something changed and
 every field is valid; errors under the field; leaving with unsaved changes asks *Discard
@@ -562,9 +562,8 @@ Every screen uses the app design (top bar, cards, light and dark):
 ## Device test checklist
 
 **Developer settings (D17)**
-- [ ] Over a retired `local` or `remote` install: dictionary/history kept. Developer settings hidden
-      until 7 taps on the version row in *Settings → About* ("Developer settings unlocked"); *Lock*
-      hides them again. Host validation (*Server* page): `http://x`, `10.0.0.1:7313`, `256.1.1.1`,
+- [ ] Over a retired `local` or `remote` install: dictionary/history kept. Developer settings
+      visible in *Settings → Advanced*. Host validation (*Server* page): `http://x`, `10.0.0.1:7313`, `256.1.1.1`,
       `a_b.com` show inline errors and the top-bar *Save* greys out.
 - [ ] Server off: dictation works on the phone (Permissions page `Loaded: client: …`); *Test
       session* (*Developer settings → Engine options*) says `OK: Client (on-device) · … EMPTY (no_speech)`.

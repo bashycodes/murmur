@@ -11,7 +11,6 @@ import android.widget.EditText
 import android.widget.TextView
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DevSummary
-import dev.murmur.data.BuildCaps
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -108,7 +107,7 @@ class DevUiSecretTest {
     }
 
     @Test fun hubServerSubtitleNeverHoldsTheToken() {
-        val s = DevSettings.defaults(BuildCaps.ALL).copy(host = "100.64.0.10", token = secret)
-        assertFalse(DevSummary.server(s, BuildCaps.ALL).contains("SUPERSECRET"))
+        val s = DevSettings.defaults().copy(host = "100.64.0.10", token = secret)
+        assertFalse(DevSummary.server(s).contains("SUPERSECRET"))
     }
 }

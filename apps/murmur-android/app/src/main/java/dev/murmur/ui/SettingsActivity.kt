@@ -25,7 +25,6 @@ import dev.murmur.data.BackupIo
 import dev.murmur.data.CloudUsage
 import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettingsForm
-import dev.murmur.data.DevUnlock
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.LanguageDefault
 import dev.murmur.data.Retention
@@ -67,7 +66,6 @@ import kotlin.concurrent.thread
  */
 class SettingsActivity : Activity() {
     private val app get() = MurmurApp.of(this)
-    private val caps get() = app.caps
     private lateinit var ui: DevUi
     private lateinit var page: Page
     private var draft: SettingsDraft? = null
@@ -90,8 +88,6 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         page = intent.getStringExtra(EXTRA_PAGE)?.let { n -> Page.entries.firstOrNull { it.name == n } } ?: Page.HUB
-        // A page this build does not have (e.g. a stale intent on `remote`) opens the hub.
-        if (!SettingsPages.visible(page, caps)) page = Page.HUB
         ui = DevUi(this)
         title = SettingsPages.TITLES.getValue(page)
         if (SettingsPages.hasForm(page)) draft = SettingsDraft.of(app.settings.load(), page)
@@ -198,8 +194,8 @@ class SettingsActivity : Activity() {
         val d = app.dev.load()
         // Also when only AI cleanup uses the server (its Engines row shows this state too).
         val used = d.allowServer || d.cleanupOn(dev.murmur.data.DevSettings.CleanupRoute.SERVER)
-        if (!caps.remote || !used || !d.serverConfigured || checking) return
-        val e = d.effective(caps)
+        if (!used || !d.serverConfigured || checking) return
+        val e = d.effective()
         val shared = app.serverHealth.fresh(e, System.currentTimeMillis())
         shared?.let { health = it.report }
         val r = app.engine.router()
@@ -213,7 +209,7 @@ class SettingsActivity : Activity() {
                     val now = System.currentTimeMillis()
                     p = ServerHealth.Probe(h, now)
                     // probeSaved reaches the router's config: share it only while that is still the saved one.
-                    if (app.engine.router() === r && ServerHealth.sameServer(app.dev.load().effective(caps), e)) app.serverHealth.record(e, h, now)
+                    if (app.engine.router() === r && ServerHealth.sameServer(app.dev.load().effective(), e)) app.serverHealth.record(e, h, now)
                 }
             }
             runOnUiThread {
@@ -290,9 +286,9 @@ class SettingsActivity : Activity() {
             status = {
                 val s = app.settings.load()
                 val w = SettingsSummary.warnings(
-                    s, caps, whisper = fileName(app.settings.modelPath), parakeet = fileName(app.settings.parakeetPath), llm = fileName(app.settings.llmModelPath),
+                    s, parakeet = fileName(app.settings.parakeetPath), llm = fileName(app.settings.llmModelPath),
                 ) + listOfNotNull((app.engine.state.value as? EngineHolder.State.Failed)?.message) +
-                    DevPages.warningsFor(DevPages.Page.HUB, DevSettingsForm.validate(DevSettingsForm.Input.of(app.dev.load()), caps).warnings).map { DevPages.NO_ENGINE }
+                    DevPages.warningsFor(DevPages.Page.HUB, DevSettingsForm.validate(DevSettingsForm.Input.of(app.dev.load())).warnings).map { DevPages.NO_ENGINE }
                 // Only touch the view when it changed (TalkBack / scroll position stay put while polling).
                 val t = w.joinToString("\n")
                 if (warn.text.toString() != t) warn.text = t
@@ -320,20 +316,11 @@ class SettingsActivity : Activity() {
 
             sectionLabel("Models")
             val speechRow = rowCard("Speech to text") { open(Page.SPEECH) }
-            // `remote` has no on-device AI: its cleanup is OpenRouter's (D28).
-            val cleanup = when (val d = ShellPages.cleanupDest(caps)) {
-                is ShellPages.Dest.Page -> rowCard("AI cleanup") { open(d.page) }
-                ShellPages.Dest.Cloud -> rowCard("AI cleanup") { CloudActivity.open(this@SettingsActivity) }
-                null -> null
-            }
+            val cleanup = rowCard("AI cleanup") { open(Page.CLEANUP) }
 
-            var server: DevUi.NavRow? = null
-            var cloudRow: DevUi.NavRow? = null
-            if (caps.remote || caps.cloud) {
-                sectionLabel("Connections")
-                if (caps.remote) server = rowCard("Your server") { DeveloperActivity.open(this@SettingsActivity, DevPages.Page.SERVER) }
-                if (caps.cloud) cloudRow = rowCard(CloudActivity.TITLE) { CloudActivity.open(this@SettingsActivity) }
-            }
+            sectionLabel("Connections")
+            val server = rowCard("Your server") { DeveloperActivity.open(this@SettingsActivity, DevPages.Page.SERVER) }
+            val cloudRow = rowCard(CloudActivity.TITLE) { CloudActivity.open(this@SettingsActivity) }
 
             sectionLabel("Data & privacy")
             lateinit var history: DevUi.NavRow
@@ -359,10 +346,10 @@ class SettingsActivity : Activity() {
                 timing.setSubtitle(SettingsSummary.timing(s))
                 val st = if (d.serverConfigured) app.engine.router()?.cleanupStatus() else null
                 val models = health.serverModelNames(st?.serverLlmModel)
-                speechRow.setSubtitle(SettingsSummary.speech(d, caps, app.engine.phoneSpeechReady(s), models))
-                cleanup?.setSubtitle(SettingsSummary.cleanupRow(s, d.effective(caps), caps, serverLlm = st?.serverLlm, server = models))
-                server?.setSubtitle(SettingsSummary.server(d, caps, health, checking))
-                cloudRow?.setSubtitle(
+                speechRow.setSubtitle(SettingsSummary.speech(d, app.engine.phoneSpeechReady(s), models))
+                cleanup.setSubtitle(SettingsSummary.cleanupRow(s, d.effective(), serverLlm = st?.serverLlm, server = models))
+                server.setSubtitle(SettingsSummary.server(d, health, checking))
+                cloudRow.setSubtitle(
                     SettingsSummary.cloud(d, app.cloudKeys.has(OpenRouter.ID), CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)),
                 )
                 history.setSubtitle(SettingsSummary.keepHistory(s.retention))
@@ -378,10 +365,8 @@ class SettingsActivity : Activity() {
 
             sectionLabel("Advanced")
             card {
-                if (app.dev.visible) {
-                    navRow(null, "Developer settings", "Server, engine options, debug log, status") {
-                        startActivity(Intent(this@SettingsActivity, DeveloperActivity::class.java))
-                    }
+                navRow(null, "Developer settings", "Server, engine options, debug log, status") {
+                    startActivity(Intent(this@SettingsActivity, DeveloperActivity::class.java))
                 }
                 val mock = toggleRow("Mock engine", "Inserts a fixed sentence; for testing without a model", app.settings.load().mockEngine)
                 mock.onChange { on -> applyNow { copy(mockEngine = on) } }
@@ -389,18 +374,7 @@ class SettingsActivity : Activity() {
 
             sectionLabel("About")
             card {
-                // §5 Access: in builds without `remote`, 7 taps here reveal Developer settings.
-                val unlock = DevUnlock({ android.os.SystemClock.elapsedRealtime() })
-                navRow(null, dev.murmur.data.AppVersion.current.label(), chevron = false) {
-                    if (app.dev.visible) return@navRow
-                    if (unlock.tap()) {
-                        app.dev.devUnlocked = true
-                        Toast.makeText(this@SettingsActivity, "Developer settings unlocked", Toast.LENGTH_SHORT).show()
-                        recreate()
-                    } else if (unlock.remaining <= 4) {
-                        Toast.makeText(this@SettingsActivity, "${unlock.remaining} more taps", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                infoRow(ShellPages.APP_NAME, dev.murmur.data.AppVersion.current.label())
                 navRow(null, ShellPages.SOURCE_TITLE, endIcon = R.drawable.ic_lw_external) {
                     openInBrowser(ShellPages.PROJECT_URL)
                 }.view.contentDescription = ShellPages.SOURCE_DESCRIPTION
@@ -553,7 +527,7 @@ class SettingsActivity : Activity() {
                 val r = app.resolveLanguage(n, app.dictationGoesOffPhone())
                 val eff = r.language
                 effective.text = "Next dictation: " + LanguageDefault.label(n.language, eff, r.source)
-                val h = SettingsPages.hebrewNote(eff, app.engine.hebrewModel()?.second?.label, caps.local)
+                val h = SettingsPages.hebrewNote(eff, app.engine.hebrewModel()?.second?.label)
                 hebrew.text = h.orEmpty()
                 hebrew.visibility = if (h == null) View.GONE else View.VISIBLE
             }
@@ -652,7 +626,7 @@ class SettingsActivity : Activity() {
             val engines = CleanupPage(this@SettingsActivity, ui, update = { f -> applyNow(f) })
                 .also { it.health = health; it.checking = checking; cleanupEngines = it }
             engines.render(this)
-            val anyOn = { app.settings.load().llmEnabled || app.dev.load().effective(caps).offPhoneCleanup }
+            val anyOn = { app.settings.load().llmEnabled || app.dev.load().effective().offPhoneCleanup }
             refreshers += {
                 engines.refresh()
                 strength.isEnabled = anyOn()

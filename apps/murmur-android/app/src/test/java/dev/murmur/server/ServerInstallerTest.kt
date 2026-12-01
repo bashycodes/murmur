@@ -19,7 +19,7 @@ class ServerInstallerTest {
         val (root, dirs) = tempDirs()
         try {
             val m = model("he1", ModelKind.HEBREW, "parakeet", listed, title = "Hebrew one")
-            val plan = ServerSlots.plan(m, dirs, local = true).getOrThrow()
+            val plan = ServerSlots.plan(m, dirs).getOrThrow()
             val t = FakeTransport(files).apply { cutAfter = 120 }
             var last = 0L
             val first = ServerInstaller(t).install(m, plan, { d, _ -> last = d }, { false })
@@ -51,7 +51,7 @@ class ServerInstallerTest {
         try {
             val bad = listed.map { if (it.name == "tokens.txt") it.copy(sha256 = "0".repeat(64)) else it }
             val m = model("p1", ModelKind.STT, "parakeet", bad)
-            val plan = ServerSlots.plan(m, dirs, local = true).getOrThrow()
+            val plan = ServerSlots.plan(m, dirs).getOrThrow()
             val r = ServerInstaller(FakeTransport(files)).install(m, plan, { _, _ -> }, { false })
             assertEquals("mismatch", (r as ServerInstaller.Outcome.Failed).failure.kind)
             assertFalse(r.resumable)
@@ -59,7 +59,7 @@ class ServerInstallerTest {
             assertFalse(File(plan.target, "tokens.txt").exists())
 
             val m2 = model("p2", ModelKind.STT, "parakeet", listed)
-            val plan2 = ServerSlots.plan(m2, dirs, local = true).getOrThrow()
+            val plan2 = ServerSlots.plan(m2, dirs).getOrThrow()
             var seen = 0L
             val c = ServerInstaller(FakeTransport(files)).install(m2, plan2, { d, _ -> seen = d }, { seen >= 50 })
             assertEquals(ServerInstaller.Outcome.Cancelled, c)
@@ -73,7 +73,7 @@ class ServerInstallerTest {
         try {
             val gguf = ByteArray(64) { it.toByte() }
             val m = model("my-llm", ModelKind.LLM, "gguf", listOf(LibraryFile("q.gguf", 64, sha(gguf)), LibraryFile("README.md", 3, sha("abc".toByteArray()))))
-            val plan = ServerSlots.plan(m, dirs, local = true).getOrThrow()
+            val plan = ServerSlots.plan(m, dirs).getOrThrow()
             val t = FakeTransport(mapOf("q.gguf" to gguf))
             assertTrue(ServerInstaller(t).install(m, plan, { _, _ -> }, { false }) is ServerInstaller.Outcome.Done)
             assertEquals(listOf("my-llm-q.gguf"), dirs.llm.list()!!.toList())

@@ -20,8 +20,7 @@ import kotlin.concurrent.thread
 
 /** D41: model screens get a "From your server" block. */
 internal object ServerModels {
-    fun section(host: ServerModelsHost): ServerModelsSection? =
-        if (MurmurApp.of(host.activity).caps.local) ServerModelsUi(host) else null
+    fun section(host: ServerModelsHost): ServerModelsSection = ServerModelsUi(host)
 }
 
 /**
@@ -92,7 +91,7 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
     override fun detach() = ServerDownloads.unlisten(listener)
 
     private fun dirs() = ModelDirs(app.engine.modelsDir(), app.engine.parakeetDir(), app.engine.hebrewDir(), app.engine.llmDir())
-    private fun server() = app.dev.load().effective(app.caps)
+    private fun server() = app.dev.load().effective()
 
     private fun onJobChange() {
         if (host.activity.isDestroyed) return
@@ -139,7 +138,7 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
     }
 
     private fun LinearLayout.row(m: LibraryModel, job: ServerDownloads.Job?) = with(ui) {
-        val planned = ServerSlots.plan(m, dirs(), app.caps.local, models.orEmpty())
+        val planned = ServerSlots.plan(m, dirs(), models.orEmpty())
         val plan = planned.getOrNull()
         val inUse = plan != null && plan.installed && plan.target.absolutePath == host.activePath()
         val downloading = job?.modelId == m.id

@@ -38,6 +38,7 @@ import { PROVIDER_PAGE } from "./lib/provider-names.js";
 import { settingsServerPage } from "./pages/settings/server.js";
 import { settingsSpeechPage } from "./pages/settings/speech.js";
 import { settingsSystemPage } from "./pages/settings/system.js";
+import { settingsVoiceActionsPage } from "./pages/settings/voice-actions.js";
 import { stylePage } from "./pages/style.js";
 import { transformsPage } from "./pages/transforms.js";
 
@@ -54,6 +55,7 @@ const PAGES: Page[] = [
   // D51: the Notetaker is hidden behind its preview page unless switched on.
   NOTETAKER_ENABLED ? meetingsPage : notetakerPage,
   settingsGeneralPage,
+  settingsVoiceActionsPage,
   settingsSystemPage,
   settingsPrivacyPage,
   settingsSpeechPage,
@@ -96,6 +98,7 @@ const SETTINGS_NAV: [string, NavItem[], string?][] = [
     "Settings",
     [
       { page: "settings-general", label: "General", icon: ICON.general },
+      { page: "settings-voice-actions", label: "Voice actions", icon: "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 11 5.7M16 19h6M19 16l3 3-3 3" },
       { page: "settings-system", label: "System", icon: ICON.system },
       { page: "settings-privacy", label: "Data and privacy", icon: ICON.privacy },
     ],

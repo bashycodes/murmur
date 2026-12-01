@@ -49,7 +49,6 @@ internal class SpeechPage(
     private val openEngine: () -> Unit,
 ) {
     private val app get() = MurmurApp.of(activity)
-    private val caps get() = app.caps
     private lateinit var banner: DevUi.Result
     private lateinit var engineBox: LinearLayout
     private var orderRow: View? = null
@@ -78,24 +77,19 @@ internal class SpeechPage(
                 dividerDrawable = this@card.dividerDrawable
                 showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
             }.also(::addView)
-            if (DevPages.engines(app.dev.load(), caps).size > 1) orderRow = changeOrderRow().also(::addView)
+            if (DevPages.engines(app.dev.load()).size > 1) orderRow = changeOrderRow().also(::addView)
         }
-        // Without the phone's engine (remote flavor) there is nothing more to show here.
-        if (caps.local) {
-            val s = app.settings.load()
-            col.sectionLabel("On this phone")
-            col.card {
-                modelBlock()
-                // D37: the Hebrew model was only reachable through the model block → engine page.
-                hebrewRow = navRow(R.drawable.ic_set_language, "Hebrew model") { activity.startActivity(ModelImportActivity.hebrewIntent(activity)) }
-                // D54: applies at the next dictation (it reloads once then).
-                keepBoth = toggleRow("Keep both languages loaded", keepBothSummary(), s.keepBothLanguages)
-                    .also { it.onChange { on -> update { copy(keepBothLanguages = on) } } }
-                if (caps.remote) {
-                    keepWarm = toggleRow("Keep loaded while the server is used", "Instant fallback if the server drops, at the cost of memory", app.dev.load().keepLocalWarm)
-                        .also { it.onChange { on -> saveDev(app.dev.load().copy(keepLocalWarm = on)) } }
-                }
-            }
+        val s = app.settings.load()
+        col.sectionLabel("On this phone")
+        col.card {
+            modelBlock()
+            // D37: the Hebrew model was only reachable through the model block → engine page.
+            hebrewRow = navRow(R.drawable.ic_set_language, "Hebrew model") { activity.startActivity(ModelImportActivity.hebrewIntent(activity)) }
+            // D54: applies at the next dictation (it reloads once then).
+            keepBoth = toggleRow("Keep both languages loaded", keepBothSummary(), s.keepBothLanguages)
+                .also { it.onChange { on -> update { copy(keepBothLanguages = on) } } }
+            keepWarm = toggleRow("Keep loaded while the server is used", "Instant fallback if the server drops, at the cost of memory", app.dev.load().keepLocalWarm)
+                .also { it.onChange { on -> saveDev(app.dev.load().copy(keepLocalWarm = on)) } }
         }
         refresh()
     }
@@ -169,7 +163,7 @@ internal class SpeechPage(
         renderEngines(d, s)
         orderLabel?.text = if (reordering) "Done" else "Change order"
         orderRow?.contentDescription = if (reordering) "Done changing the order" else "Change order"
-        val w = DevPages.speechWarnings(DevSettingsForm.validate(DevSettingsForm.Input.of(d), caps).warnings)
+        val w = DevPages.speechWarnings(DevSettingsForm.validate(DevSettingsForm.Input.of(d)).warnings)
         banner.show(w.joinToString("\n"), if (DevPages.NO_ENGINE in w) Tone.BAD else Tone.WARN)
         refreshModel(s)
         keepWarm?.let { if (it.isChecked != d.keepLocalWarm) it.isChecked = d.keepLocalWarm }
@@ -208,12 +202,12 @@ internal class SpeechPage(
 
     private fun renderEngines(d: DevSettings, s: Settings) {
         engineBox.removeAllViews()
-        val list = DevPages.engines(d, caps)
+        val list = DevPages.engines(d)
         list.forEachIndexed { i, r -> engineBox.engineRow(i, list.size, r, DevPages.engineOn(d, r), subtitle(r, d, s)) }
     }
 
     private fun subtitle(r: Route, d: DevSettings, s: Settings) = when (r) {
-        Route.SERVER -> SettingsSummary.serverEngine(d, caps, health, checking)
+        Route.SERVER -> SettingsSummary.serverEngine(d, health, checking)
         Route.CLIENT -> SettingsSummary.phoneEngine(s, fileName(app.settings.modelPath), fileName(app.settings.parakeetPath))
         Route.CLOUD -> SettingsSummary.cloudEngine(d, app.cloudKeys.has(OpenRouter.ID))
     }
@@ -324,7 +318,7 @@ internal class SpeechPage(
             refresh()
             return
         }
-        val s = DevPages.placeCloud(app.dev.load(), caps)
+        val s = DevPages.placeCloud(app.dev.load())
         val go = {
             val n = CloudPage.enableStt(s, System.currentTimeMillis())
             app.dev.saveCloud(allowCloud = n.allowCloud, cloud = n.cloud, routeOrder = n.routeOrder)
@@ -340,7 +334,7 @@ internal class SpeechPage(
 
     private fun move(r: Route, dir: Int) {
         val d = app.dev.load()
-        saveDev(d.copy(routeOrder = DevPages.reorder(d, caps, r, dir)))
-        ui.announce("${SettingsSummary.engineName(r)} is now number ${DevPages.engines(app.dev.load(), caps).indexOf(r) + 1}")
+        saveDev(d.copy(routeOrder = DevPages.reorder(d, r, dir)))
+        ui.announce("${SettingsSummary.engineName(r)} is now number ${DevPages.engines(app.dev.load()).indexOf(r) + 1}")
     }
 }

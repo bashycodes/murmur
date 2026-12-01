@@ -2,7 +2,6 @@ package dev.murmur.admin
 
 import android.content.Context
 import dev.murmur.core.BlockingCalls
-import dev.murmur.data.BuildCaps
 import dev.murmur.data.DevSettings
 import org.json.JSONObject
 import java.text.DateFormat
@@ -142,7 +141,7 @@ object UsersKeys {
     const val TITLE = "Users & keys"
 
     /** The page can exist at all: a network build with a saved server address and token. */
-    fun available(caps: BuildCaps, s: DevSettings) = caps.remote && s.serverConfigured && s.token.isNotEmpty()
+    fun available(s: DevSettings) = s.serverConfigured && s.token.isNotEmpty()
 
     /** Show the entry only for an admin key; any error (403, 401, offline, old server) hides it. */
     fun showEntry(r: AdminResult<WhoAmI>?) = r is AdminResult.Ok && r.value.admin
@@ -153,12 +152,12 @@ object UsersKeys {
     /** The client for the saved settings, or null when [available] is false. Tests replace it. */
     @Volatile var factory: (Context) -> AdminApi? = { ctx ->
         val app = dev.murmur.MurmurApp.of(ctx)
-        clientFor(app.caps, app.dev.load())
+        clientFor(app.dev.load())
     }
 
     /** The native client for saved settings [s], or null when [available] is false. */
-    fun clientFor(caps: BuildCaps, s: DevSettings): AdminApi? =
-        if (available(caps, s)) NativeAdminApi(s.toServerConfigJson().toString()) else null
+    fun clientFor(s: DevSettings): AdminApi? =
+        if (available(s)) NativeAdminApi(s.toServerConfigJson().toString()) else null
 
     /** Text for an error code (mirrors Windows `error_text`). */
     fun errorText(code: String, message: String, retryAfterS: Long? = null): String {

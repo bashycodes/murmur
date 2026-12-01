@@ -37,10 +37,9 @@ class CleanupUiTest {
     private fun launch(): Activity =
         Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.CLEANUP)).setup().visible().get()
 
-    @Before fun onDeviceBuildsOnly() = assumeTrue(app.caps.local)
 
     @After fun reset() {
-        app.dev.save(DevSettings.defaults(app.caps))
+        app.dev.save(DevSettings.defaults())
         app.settings.save(app.settings.load().copy(llmEnabled = dev.murmur.data.Settings().llmEnabled))
     }
 
@@ -51,8 +50,8 @@ class CleanupUiTest {
         val t = texts(a)
         for (want in listOf("Engines", "AI cleanup model")) assertTrue(want, want in t)
         assertFalse("replaced by the phone's row", "Clean up with local AI" in t)
-        val list = CleanupEngines.engines(app.dev.load(), app.caps)
-        assertEquals(DevSettings.DEFAULT_CLEANUP_ORDER.filter { DevSettings.cleanupAvailable(it, app.caps) }, list)
+        val list = CleanupEngines.engines(app.dev.load())
+        assertEquals(DevSettings.DEFAULT_CLEANUP_ORDER, list)
         list.forEachIndexed { i, r ->
             val info = row(a, r).createAccessibilityNodeInfo()
             assertEquals(Switch::class.java.name, info.className)
@@ -64,13 +63,12 @@ class CleanupUiTest {
     }
 
     @Test fun serverSwitchAppliesAtOnce() {
-        assumeTrue(app.caps.remote)
         val a = launch()
         assertTrue(app.dev.load().cleanupOn(CleanupRoute.SERVER))
         row(a, CleanupRoute.SERVER).performClick(); idle()
         assertFalse(app.dev.load().cleanupOn(CleanupRoute.SERVER))
         assertFalse(row(a, CleanupRoute.SERVER).createAccessibilityNodeInfo().isChecked)
-        assertTrue(org.json.JSONObject(app.dev.load().routerConfigFor(app.caps)).getJSONArray("cleanup_off").toString().contains("\"server\""))
+        assertTrue(org.json.JSONObject(app.dev.load().routerConfig()).getJSONArray("cleanup_off").toString().contains("\"server\""))
     }
 
     @Test fun phoneSwitchIsTheOnDeviceAi() {
@@ -84,23 +82,22 @@ class CleanupUiTest {
     }
 
     @Test fun changeOrderSwapsNeighboursAndSaves() {
-        assumeTrue(CleanupEngines.engines(app.dev.load(), app.caps).size > 1)
+        assumeTrue(CleanupEngines.engines(app.dev.load()).size > 1)
         val a = launch()
-        val before = CleanupEngines.engines(app.dev.load(), app.caps)
+        val before = CleanupEngines.engines(app.dev.load())
         rowTitled(a, "Change order").performClick(); idle()
         assertTrue("Done" in texts(a))
         val first = CleanupEngines.name(before[0])
         assertFalse("the first engine cannot move up",
             walk(a.window.decorView).filterIsInstance<ImageButton>().first { it.contentDescription == "Move $first up" }.isEnabled)
         walk(a.window.decorView).filterIsInstance<ImageButton>().first { it.contentDescription == "Move $first down" }.performClick(); idle()
-        val after = CleanupEngines.engines(app.dev.load(), app.caps)
+        val after = CleanupEngines.engines(app.dev.load())
         assertEquals(before[0], after[1]); assertEquals(before[1], after[0])
         rowTitled(a, "Done").performClick(); idle()
         assertTrue("Change order" in texts(a))
     }
 
     @Test fun openRouterAsksForConsentAndCancelLeavesItOff() {
-        assumeTrue(app.caps.cloud)
         val a = launch()
         row(a, CleanupRoute.CLOUD).performClick(); idle()
         val d = ShadowAlertDialog.getLatestAlertDialog()

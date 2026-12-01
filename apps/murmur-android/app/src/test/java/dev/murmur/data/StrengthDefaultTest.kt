@@ -58,7 +58,7 @@ class StrengthDefaultTest {
         // This install is on the new default; the backup is from before (no flag, no strength picked).
         val kv = MemKV()
         kv.keepOld()
-        val meta = Backup.Meta("1.6.0", "android", "hybrid", "2026-11-01T10:00:00+02:00")
+        val meta = Backup.Meta("1.6.0", "android", "2026-11-01T10:00:00+02:00")
         val old = Backup.Data(settings = mapOf("language" to Backup.Pref.Str("en"), "llm_enabled" to Backup.Pref.Bool(true)))
         val restored = (Backup.decode(Backup.encode(meta, old)) as Backup.Parsed.Ok).data.settings!!
         // BackupIo.replacePrefs: clear, then write the backup's keys.

@@ -13,7 +13,7 @@ import org.junit.Test
 
 /** The backup file format (docs/backup-format.md): round trip, secrets, version and damage checks. */
 class BackupTest {
-    private val meta = Backup.Meta("0.7.1", "android", "hybrid", "2026-10-29T10:00:00+02:00")
+    private val meta = Backup.Meta("0.7.1", "android", "2026-10-29T10:00:00+02:00")
 
     private val full = Backup.Data(
         settings = mapOf(
@@ -60,6 +60,15 @@ class BackupTest {
         assertEquals(meta.created, o.getString("created"))
         val d = o.getJSONObject("data")
         for (k in listOf("settings", "developer", "dictionary", "learn_suggestions", "insights", "notes", "history")) assertTrue(k, d.has(k))
+    }
+
+    /** Files from before D123 carry a build `flavor`; it is ignored, and the rest restores. */
+    @Test fun anOldBackupWithAFlavorStillRestores() {
+        val o = JSONObject(Backup.encode(meta, full))
+        assertFalse(o.has("flavor"))
+        val back = ok(o.put("flavor", "local").toString())
+        assertEquals(meta, back.meta)
+        assertEquals(full, back.data)
     }
 
     @Test fun missingSectionsStayNullSoRestoreLeavesThemAlone() {

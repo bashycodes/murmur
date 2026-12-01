@@ -70,20 +70,13 @@ object DevPages {
         return order.map { when (it) { r -> other; other -> r; else -> it } }
     }
 
-    /** Engines this build has (server: `remote`, phone: `local`, OpenRouter: `cloud`). */
-    fun available(r: Route, caps: BuildCaps) = when (r) {
-        Route.SERVER -> caps.remote
-        Route.CLIENT -> caps.local
-        Route.CLOUD -> caps.cloud
-    }
-
     /**
-     * Speech to text's ranked list: the stored order, this build's engines only. The cloud is
-     * in the stored order only once it was turned on or moved, so until then it is listed last.
+     * Speech to text's ranked list: the stored order. The cloud is in the stored order only
+     * once it was turned on or moved, so until then it is listed last.
      */
-    fun engines(s: DevSettings, caps: BuildCaps): List<Route> {
-        val listed = s.routeOrder.filter { available(it, caps) }.distinct()
-        return listed + Route.entries.filter { available(it, caps) && it !in listed }
+    fun engines(s: DevSettings): List<Route> {
+        val listed = s.routeOrder.distinct()
+        return listed + Route.entries.filter { it !in listed }
     }
 
     /** The engine's switch (the cloud counts as on once it is allowed and in the order). */
@@ -104,17 +97,16 @@ object DevPages {
     }
 
     /** The cloud put into the stored order at its listed place (before turning it on). */
-    fun placeCloud(s: DevSettings, caps: BuildCaps): DevSettings =
-        if (Route.CLOUD in s.routeOrder) s else s.copy(routeOrder = engines(s, caps) + s.routeOrder.filter { !available(it, caps) })
+    fun placeCloud(s: DevSettings): DevSettings =
+        if (Route.CLOUD in s.routeOrder) s else s.copy(routeOrder = engines(s))
 
     /**
-     * "Change order": [r] swapped with its listed neighbour. Engines this build lacks keep their
-     * stored place at the end; a cloud that was never placed stays out of the order unless moved up.
+     * "Change order": [r] swapped with its listed neighbour. A cloud that was never placed stays
+     * out of the order unless moved up.
      */
-    fun reorder(s: DevSettings, caps: BuildCaps, r: Route, dir: Int): List<Route> {
-        val moved = move(engines(s, caps), r, dir) { true }
-        val out = moved + s.routeOrder.filter { !available(it, caps) }
-        return if (Route.CLOUD !in s.routeOrder && moved.lastOrNull() == Route.CLOUD) out - Route.CLOUD else out
+    fun reorder(s: DevSettings, r: Route, dir: Int): List<Route> {
+        val moved = move(engines(s), r, dir) { true }
+        return if (Route.CLOUD !in s.routeOrder && moved.lastOrNull() == Route.CLOUD) moved - Route.CLOUD else moved
     }
 }
 
@@ -124,19 +116,19 @@ data class DevDraft(val saved: Input, val draft: Input, val page: DevPages.Page)
 
     fun edit(f: Input.() -> Input) = copy(draft = draft.f())
 
-    fun result(caps: BuildCaps) = DevSettingsForm.validate(draft, caps)
+    fun result() = DevSettingsForm.validate(draft)
 
     /** The top-bar Save: something changed and the whole form is valid. */
-    fun canSave(caps: BuildCaps) = dirty && result(caps).canSave
+    fun canSave() = dirty && result().canSave
 
     /**
      * What leaving the page (back, the top-bar arrow, the app going to the background) does
      * with the edits: nothing to keep, save them, or ask because they do not validate yet.
      * Never a silent drop.
      */
-    fun onLeave(caps: BuildCaps): Leave = when {
+    fun onLeave(): Leave = when {
         !dirty -> Leave.CLOSE
-        canSave(caps) -> Leave.SAVE
+        canSave() -> Leave.SAVE
         else -> Leave.ASK
     }
 
@@ -160,11 +152,10 @@ data class DevDraft(val saved: Input, val draft: Input, val page: DevPages.Page)
 object DevSummary {
     private fun hostPort(s: DevSettings) = (if (s.host.contains(':')) "[${s.host}]" else s.host) + ":" + s.port
 
-    fun server(s: DevSettings, caps: BuildCaps): String {
-        if (!caps.remote) return "Not in this build"
+    fun server(s: DevSettings): String {
         if (!s.serverConfigured) return "Not set"
         if (!s.allowServer) return "Off · ${hostPort(s)}"
-        val e = s.effective(caps)
+        val e = s.effective()
         return listOfNotNull(
             hostPort(s), if (e.tls) "TLS" else "ws://", if (e.tls && s.tlsPinSha256.isNotEmpty()) "pinned" else null,
             if (s.token.isEmpty()) "no token" else "token set",
@@ -174,8 +165,7 @@ object DevSummary {
     fun timeouts(s: DevSettings) = "connect ${s.connectTimeoutMs} ms · commit ${s.commitTimeoutBaseMs} ms · health ${s.healthTtlS} s"
 
     /** OpenRouter row: "Speech on · Cleanup off · budget $5.00" (+ "no key"). */
-    fun cloud(s: DevSettings, caps: BuildCaps, hasKey: Boolean): String {
-        if (!caps.cloud) return CloudText.NOT_IN_BUILD.replaceFirstChar { it.uppercase() }
+    fun cloud(s: DevSettings, hasKey: Boolean): String {
         fun use(on: Boolean, consent: Boolean) = when { !on -> "off"; !consent -> "on, no consent"; else -> "on" }
         return listOfNotNull(
             "Speech ${use(s.cloudRouted, s.cloud.stt.consentOk)}",

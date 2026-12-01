@@ -44,7 +44,7 @@ class NativeMurmurCoreHostTest {
 
     /**
      * D17: the shell's real engine assembly (EngineRoute → nativeLoadModels → nativeOpenRouter)
-     * against the host library: per flavour toggles, the session goes through the router and
+     * against the host library: the session goes through the router and
      * the result carries `route`; both-off and bad configs come back as typed errors.
      * With `-Pmurmur.server=host:port[/token]` (a running murmur-server) the server route is used.
      */
@@ -55,12 +55,12 @@ class NativeMurmurCoreHostTest {
         val loader = MurmurCoreLoader { NativeMurmurCore.loadModels(it.copy(mockText = "hello btw")) }
         val plan = dev.murmur.data.EnginePlan.Plan.Native(ModelConfig(asrPath = "", threads = 2), dev.murmur.data.EnginePlan.LlmStatus.Off)
         val server = System.getProperty("murmur.server")?.takeIf { it.isNotBlank() }
-        val dev0 = dev.murmur.data.DevSettings(allowServer = server != null, allowClient = true)
+        val dev0 = dev.murmur.data.DevSettings(allowServer = server != null && caps.remote, allowClient = true)
         val dev1 = if (server == null) dev0 else dev0.copy(
             host = server.substringBefore('/').substringBeforeLast(':'), port = server.substringBefore('/').substringAfterLast(':').toInt(),
             token = server.substringAfter('/', ""),
         )
-        val routed = dev.murmur.data.EngineRoute.plan(plan, dev1, dev.murmur.data.BuildCaps(true, caps.remote)) as dev.murmur.data.EngineRoute.Plan.Routed
+        val routed = dev.murmur.data.EngineRoute.plan(plan, dev1) as dev.murmur.data.EngineRoute.Plan.Routed
         val a = dev.murmur.data.EngineRoute.assemble(routed, loader, NativeMurmurCore.routerOpener)
         val r = a.core as NativeMurmurCore
         assertTrue(r.isRouter)

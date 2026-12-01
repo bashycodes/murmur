@@ -22,14 +22,14 @@
 //! untranslated text is pasted with a notice that says why (wrong script,
 //! timeout, no AI), like a skipped auto-apply transform.
 //!
-//! Send to webhook (D105): a `webhook` session records like push-to-talk
-//! and is cleaned up as usual, but its text goes out as
-//! `Effect::Webhook` (an HTTP POST) instead of a paste; the answer comes
-//! back as `Input::WebhookFinished` and the pill says sent or failed. A
-//! POST cannot be called back: Esc (or the processing timeout) while it is
-//! in flight ends the dictation, and its real outcome, when it arrives,
-//! still shows ("Already sent to webhook", or the failure).
-//! Nothing is pasted either way.
+//! Voice actions (D105's webhook, generalised): an `Action(i)` session
+//! records like push-to-talk and is cleaned up as usual, but its text goes
+//! to the action's sinks as `Effect::RunAction` instead of a paste; the
+//! report comes back as `Input::ActionFinished` and the pill names each
+//! sink's outcome. A POST cannot be called back: Esc (or the processing
+//! timeout) while the action runs ends the dictation, and its real
+//! outcome, when it arrives, still shows ("Already sent to webhook", or
+//! the failure).
 //!
 //! Pure: inputs are hotkey actions, core/paste completions and clock ticks
 //! (`now_ms` is passed in); outputs are `Effect`s the shell executes. Session
@@ -48,9 +48,9 @@ pub enum Mode {
     Command,
     /// Translate chord held (D90): release = paste the dictation translated.
     Translate,
-    /// Webhook chord held (D105): release = POST the dictation to the
-    /// webhook URL instead of pasting it.
-    Webhook,
+    /// The shortcut of voice action `i` held: release = run the action on
+    /// the dictation instead of pasting it.
+    Action(u8),
 }
 
 impl Mode {
@@ -199,11 +199,11 @@ pub enum Input {
         original: String,
         result: Result<String, String>,
     },
-    /// D105: the webhook POST of a dictation finished (or was dropped
-    /// before it went out).
-    WebhookFinished {
+    /// A voice action's sinks finished (or were dropped before they
+    /// started).
+    ActionFinished {
         session: SessionId,
-        outcome: crate::webhook::Outcome,
+        report: crate::voice_actions::Report,
     },
     /// The auto-apply transform ran on a dictation's `original` text:
     /// the transformed text, or why it was skipped.
@@ -266,10 +266,11 @@ pub enum Effect {
         session: SessionId,
         text: String,
     },
-    /// D105: POST a dictation's cleaned `text` to the webhook URL instead
-    /// of pasting it (off-thread; reply = `WebhookFinished`).
-    Webhook {
+    /// Run voice action `index` on a dictation's cleaned `text` instead of
+    /// pasting it (off-thread; reply = `ActionFinished`).
+    RunAction {
         session: SessionId,
+        index: u8,
         text: String,
     },
     /// Max-duration about to be reached (overlay hint).
@@ -378,6 +379,9 @@ pub const READ_ALOUD_NOT_ON_WINDOWS: &str = "Read aloud is not yet on Windows";
 /// was pasted.
 pub const TRANSFORM_SKIPPED: &str = "Transform skipped";
 
+/// Pill text of the processing timeout once a voice action is running.
+pub const ACTION_TIMED_OUT: &str = "Voice action timed out";
+
 /// D90: notice after a translation failed for no more specific reason
 /// and the untranslated text was pasted (the core's
 /// `TranslateError::notice` says why when it knows).
@@ -409,11 +413,12 @@ pub struct Dictation {
     rerun: Option<SessionId>,
     /// D90: this session's text is translated before the paste.
     translate: Option<SessionId>,
-    /// D105: this session's text goes to the webhook, not the paste.
-    webhook: Option<SessionId>,
-    /// D105: this session's `Effect::Webhook` went out and its
-    /// `WebhookFinished` has not come back yet.
-    webhook_sending: Option<SessionId>,
+    /// This session's text goes to the voice action at this index, not
+    /// the paste.
+    action: Option<(SessionId, u8)>,
+    /// This session's `Effect::RunAction` went out and its
+    /// `ActionFinished` has not come back yet.
+    action_running: Option<SessionId>,
 }
 
 impl Dictation {
@@ -427,8 +432,8 @@ impl Dictation {
             after_paste: None,
             rerun: None,
             translate: None,
-            webhook: None,
-            webhook_sending: None,
+            action: None,
+            action_running: None,
         }
     }
 
@@ -520,7 +525,7 @@ impl Dictation {
             // transform; with Ctrl+Win push-to-talk their chords start
             // with a PttDown): the user meant that, not a double tap.
             HotkeyAction::TranslateDown
-            | HotkeyAction::WebhookDown
+            | HotkeyAction::ActionDown(_)
             | HotkeyAction::CommandDown
             | HotkeyAction::HandsFreeToggle
             | HotkeyAction::Transform(_) => *t = BusyTap::default(),
@@ -569,7 +574,7 @@ impl Dictation {
             (_, Input::Hotkey(HotkeyAction::HandsFreeToggle)) => self.begin(Mode::Locked, now_ms),
             (_, Input::Hotkey(HotkeyAction::CommandDown)) => self.begin(Mode::Command, now_ms),
             (_, Input::Hotkey(HotkeyAction::TranslateDown)) => self.begin(Mode::Translate, now_ms),
-            (_, Input::Hotkey(HotkeyAction::WebhookDown)) => self.begin(Mode::Webhook, now_ms),
+            (_, Input::Hotkey(HotkeyAction::ActionDown(i))) => self.begin(Mode::Action(i), now_ms),
             (_, Input::Hotkey(HotkeyAction::Transform(index))) => {
                 self.begin_transform(index, now_ms)
             }
@@ -599,12 +604,12 @@ impl Dictation {
                 self.phase = Phase::Idle;
                 vec![Effect::Overlay(OverlayState::Resting)]
             }
-            // D105: a POST that was in flight when Esc (or the timeout)
+            // D105: an action that was running when Esc (or the timeout)
             // ended its dictation: say what really happened.
-            (_, Input::WebhookFinished { session, outcome })
-                if self.webhook_sending == Some(session) =>
+            (_, Input::ActionFinished { session, report })
+                if self.action_running == Some(session) =>
             {
-                self.webhook_finished(outcome, crate::webhook::ALREADY_SENT, now_ms)
+                self.action_finished(&report, true, now_ms)
             }
             (_, Input::PasteLastFailed { message }) => self.fail(message, now_ms),
             // Esc closes the answer card or an error / notice (the key
@@ -690,22 +695,22 @@ impl Dictation {
             }
             (Mode::Translate, Input::Hotkey(PttAborted)) => self.cancel_listening(l.session),
 
-            // ---- webhook (held like push-to-talk, D105) ----
-            // Push-to-talk, then the rest of the webhook chord.
-            (Mode::Ptt, Input::Hotkey(WebhookDown)) => {
-                l.mode = Mode::Webhook;
+            // ---- voice action (held like push-to-talk, D105) ----
+            // Push-to-talk, then the rest of the action's chord.
+            (Mode::Ptt, Input::Hotkey(ActionDown(i))) => {
+                l.mode = Mode::Action(i);
                 l.released_at = None;
                 self.phase = Phase::Listening(l);
                 Vec::new()
             }
-            (Mode::Webhook, Input::Hotkey(WebhookUp)) => {
+            (Mode::Action(_), Input::Hotkey(ActionUp(_))) => {
                 if elapsed < p.debounce_ms {
                     self.cancel_listening(l.session) // a tap: nothing said
                 } else {
                     self.stop_listening(&l, now_ms)
                 }
             }
-            (Mode::Webhook, Input::Hotkey(PttAborted)) => self.cancel_listening(l.session),
+            (Mode::Action(_), Input::Hotkey(PttAborted)) => self.cancel_listening(l.session),
 
             // ---- locked (hands-free) ----
             (Mode::Locked, Input::Hotkey(PttDown)) => {
@@ -819,20 +824,24 @@ impl Dictation {
                     }]
                 }
             },
-            // D105: the cleaned text goes to the webhook (no auto-apply
-            // transform), never to the paste.
+            // The cleaned text goes to the action (no auto-apply
+            // transform), which pastes it only if it has a paste sink.
             Input::Committed {
                 session: s,
                 outcome: CommitOutcome::Text(text),
-            } if s == session && self.webhook == Some(session) => {
-                self.webhook_sending = Some(session);
-                vec![Effect::Webhook { session, text }]
+            } if s == session && self.action.is_some_and(|(a, _)| a == session) => {
+                let index = self.action.map_or(0, |(_, i)| i);
+                self.action_running = Some(session);
+                vec![Effect::RunAction {
+                    session,
+                    index,
+                    text,
+                }]
             }
-            Input::WebhookFinished {
-                session: s,
-                outcome,
-            } if s == session && self.webhook_sending == Some(session) => {
-                self.webhook_finished(outcome, crate::webhook::SENT, now_ms)
+            Input::ActionFinished { session: s, report }
+                if s == session && self.action_running == Some(session) =>
+            {
+                self.action_finished(&report, false, now_ms)
             }
             Input::Committed {
                 session: s,
@@ -890,8 +899,8 @@ impl Dictation {
                     "Command timed out"
                 } else if self.translate == Some(session) {
                     "Translation timed out"
-                } else if self.webhook_sending == Some(session) {
-                    "Webhook timed out"
+                } else if self.action_running == Some(session) {
+                    ACTION_TIMED_OUT
                 } else {
                     "Transcription timed out"
                 };
@@ -904,8 +913,9 @@ impl Dictation {
 
     fn begin(&mut self, mode: Mode, now_ms: u64) -> Vec<Effect> {
         self.busy_tap = BusyTap::default();
-        // A POST still out from an earlier dictation no longer owns the pill.
-        self.webhook_sending = None;
+        // An action still running from an earlier dictation no longer
+        // owns the pill.
+        self.action_running = None;
         let session = self.next_session;
         self.next_session += 1;
         self.phase = Phase::Listening(Listening {
@@ -920,7 +930,7 @@ impl Dictation {
             Mode::Ptt => (Sound::Start, OverlayState::ActivePtt),
             Mode::Locked => (Sound::Lock, OverlayState::ActiveLocked),
             // D105: dictated as usual; only where the text goes differs.
-            Mode::Webhook => (Sound::Start, OverlayState::ActivePtt),
+            Mode::Action(_) => (Sound::Start, OverlayState::ActivePtt),
             _ => (Sound::Start, OverlayState::ActiveCommand),
         };
         vec![
@@ -933,7 +943,7 @@ impl Dictation {
 
     /// A transform shortcut: no recording, straight to processing.
     fn begin_transform(&mut self, index: u8, now_ms: u64) -> Vec<Effect> {
-        self.webhook_sending = None;
+        self.action_running = None;
         let session = self.next_session;
         self.next_session += 1;
         self.phase = Phase::Processing {
@@ -968,8 +978,8 @@ impl Dictation {
             }
             return fx;
         }
-        if l.mode == Mode::Webhook {
-            self.webhook = Some(l.session);
+        if let Mode::Action(i) = l.mode {
+            self.action = Some((l.session, i));
         }
         self.stop(l.session, l.mode == Mode::Command, now_ms)
     }
@@ -993,29 +1003,31 @@ impl Dictation {
         ]
     }
 
-    /// D105: the pill for a webhook outcome (`sent` = its text on a 2xx).
-    fn webhook_finished(
+    /// The pill for an action's report (`late` = Esc or the timeout
+    /// already ended the dictation): every sink's outcome, as an error
+    /// when one failed.
+    fn action_finished(
         &mut self,
-        outcome: crate::webhook::Outcome,
-        sent: &str,
+        report: &crate::voice_actions::Report,
+        late: bool,
         now_ms: u64,
     ) -> Vec<Effect> {
-        self.webhook_sending = None;
-        if outcome == crate::webhook::Outcome::Sent {
-            let mut fx = vec![Effect::Sound(Sound::Paste)];
-            fx.extend(self.notice(sent.into(), now_ms));
-            return fx;
-        }
-        let Some(message) = outcome.failure() else {
-            // Dropped before it went out: nothing to say, and an error
-            // already up (the timeout's) keeps its hold.
-            if matches!(self.phase, Phase::Error { .. }) {
-                return Vec::new();
+        self.action_running = None;
+        match report.pill(late) {
+            // Dropped before anything started: nothing to say, and an
+            // error already up (the timeout's) keeps its hold.
+            None if matches!(self.phase, Phase::Error { .. }) => Vec::new(),
+            None => {
+                self.phase = Phase::Idle;
+                vec![Effect::Overlay(OverlayState::Resting)]
             }
-            self.phase = Phase::Idle;
-            return vec![Effect::Overlay(OverlayState::Resting)];
-        };
-        self.fail(message, now_ms)
+            Some((message, true)) => self.fail(message, now_ms),
+            Some((message, false)) => {
+                let mut fx = vec![Effect::Sound(Sound::Paste)];
+                fx.extend(self.notice(message, now_ms));
+                fx
+            }
+        }
     }
 
     /// Informational pill (no error sound) for
@@ -1460,7 +1472,7 @@ mod tests {
             Input::Hotkey(PttAborted),
             Input::Hotkey(CommandUp),
             Input::Hotkey(TranslateUp),
-            Input::Hotkey(WebhookUp),
+            Input::Hotkey(ActionUp(0)),
             Input::Finish,
             Input::Committed {
                 session: s,
@@ -1491,7 +1503,7 @@ mod tests {
         );
     }
 
-    /// A webhook POST dropped after its dictation already timed out says
+    /// A voice action dropped after its dictation already timed out says
     /// nothing; it used to rest the bar at once, wiping the timeout error.
     #[test]
     fn a_dropped_webhook_after_a_timeout_keeps_the_timeout_error() {
@@ -1508,12 +1520,12 @@ mod tests {
         let t = 1000 + limit;
         let fx = d.handle(Input::Tick, t);
         assert!(fx.contains(&Effect::Overlay(OverlayState::Error {
-            message: "Webhook timed out".into()
+            message: ACTION_TIMED_OUT.into()
         })));
         let fx = d.handle(
-            Input::WebhookFinished {
+            Input::ActionFinished {
                 session: s,
-                outcome: crate::webhook::Outcome::Cancelled,
+                report: hooked(crate::voice_actions::Outcome::Cancelled),
             },
             t + 300,
         );
@@ -1558,9 +1570,9 @@ mod tests {
         );
         assert!(matches!(d.phase(), Phase::Answer { .. }));
         let fx = d.handle(
-            Input::WebhookFinished {
+            Input::ActionFinished {
                 session: s,
-                outcome: crate::webhook::Outcome::Cancelled,
+                report: hooked(crate::voice_actions::Outcome::Cancelled),
             },
             t + 1800,
         );
@@ -2728,15 +2740,76 @@ mod tests {
         );
     }
 
-    /// A webhook session held past the debounce and released.
-    fn sent_to_webhook(d: &mut Dictation) -> SessionId {
-        let fx = hk(d, WebhookDown, 0);
+    /// A webhook-only action's report.
+    fn hooked(o: crate::voice_actions::Outcome) -> crate::voice_actions::Report {
+        crate::voice_actions::Report(vec![(crate::voice_actions::Sink::Webhook, o)])
+    }
+
+    fn sent() -> crate::voice_actions::Report {
+        hooked(crate::voice_actions::Outcome::Done)
+    }
+
+    fn failed(code: u16) -> crate::voice_actions::Report {
+        hooked(crate::voice_actions::Outcome::Failed(format!(
+            "Webhook failed (HTTP {code})"
+        )))
+    }
+
+    /// A session of voice action `i` held past the debounce and released.
+    fn sent_to_action(d: &mut Dictation, i: u8) -> SessionId {
+        let fx = hk(d, ActionDown(i), 0);
         let s = session_of(&fx);
         assert!(fx.contains(&Effect::Overlay(OverlayState::ActivePtt)));
-        assert_eq!(listening(d).mode, Mode::Webhook);
-        let fx = hk(d, WebhookUp, 1000);
+        assert_eq!(listening(d).mode, Mode::Action(i));
+        let fx = hk(d, ActionUp(i), 1000);
         assert!(fx.contains(&Effect::Commit(s)));
         s
+    }
+
+    fn sent_to_webhook(d: &mut Dictation) -> SessionId {
+        sent_to_action(d, 0)
+    }
+
+    #[test]
+    fn each_action_runs_with_its_own_index_and_reports_every_sink() {
+        use crate::voice_actions::{Outcome, Report, Sink};
+        let mut d = d();
+        let s = sent_to_action(&mut d, 3);
+        let fx = d.handle(
+            Input::Committed {
+                session: s,
+                outcome: CommitOutcome::Text("Words.".into()),
+            },
+            1100,
+        );
+        assert_eq!(
+            fx,
+            vec![Effect::RunAction {
+                session: s,
+                index: 3,
+                text: "Words.".into()
+            }]
+        );
+        let both = Report(vec![
+            (Sink::Webhook, Outcome::Done),
+            (Sink::Paste, Outcome::Done),
+        ]);
+        let fx = d.handle(
+            Input::ActionFinished {
+                session: s,
+                report: both,
+            },
+            1200,
+        );
+        assert_eq!(
+            fx,
+            vec![
+                Effect::Sound(Sound::Paste),
+                Effect::Overlay(OverlayState::Notice {
+                    message: "Sent to webhook · Pasted".into()
+                })
+            ]
+        );
     }
 
     #[test]
@@ -2753,15 +2826,16 @@ mod tests {
         );
         assert_eq!(
             fx,
-            vec![Effect::Webhook {
+            vec![Effect::RunAction {
                 session: s,
+                index: 0,
                 text: "Clean words.".into()
             }]
         );
         let fx = d.handle(
-            Input::WebhookFinished {
+            Input::ActionFinished {
                 session: s,
-                outcome: crate::webhook::Outcome::Sent,
+                report: sent(),
             },
             1200,
         );
@@ -2789,9 +2863,9 @@ mod tests {
             1100,
         );
         let fx = d.handle(
-            Input::WebhookFinished {
+            Input::ActionFinished {
                 session: s,
-                outcome: crate::webhook::Outcome::Status(500),
+                report: failed(500),
             },
             1200,
         );
@@ -2816,9 +2890,9 @@ mod tests {
     fn webhook_extends_a_push_to_talk_and_a_tap_or_abort_cancels() {
         let mut d = d();
         let s = session_of(&hk(&mut d, PttDown, 0));
-        assert!(hk(&mut d, WebhookDown, 100).is_empty());
-        assert_eq!(listening(&d).mode, Mode::Webhook);
-        assert!(hk(&mut d, WebhookUp, 900).contains(&Effect::Commit(s)));
+        assert!(hk(&mut d, ActionDown(0), 100).is_empty());
+        assert_eq!(listening(&d).mode, Mode::Action(0));
+        assert!(hk(&mut d, ActionUp(0), 900).contains(&Effect::Commit(s)));
         let fx = d.handle(
             Input::Committed {
                 session: s,
@@ -2826,22 +2900,22 @@ mod tests {
             },
             1000,
         );
-        assert!(matches!(fx[..], [Effect::Webhook { .. }]));
+        assert!(matches!(fx[..], [Effect::RunAction { .. }]));
         d.handle(
-            Input::WebhookFinished {
+            Input::ActionFinished {
                 session: s,
-                outcome: crate::webhook::Outcome::Sent,
+                report: sent(),
             },
             1100,
         );
         d.handle(Input::Tick, 5000);
-        let s = session_of(&hk(&mut d, WebhookDown, 6000));
-        assert_eq!(hk(&mut d, WebhookUp, 6200), cancel_fx(s), "tap");
-        let s = session_of(&hk(&mut d, WebhookDown, 7000));
+        let s = session_of(&hk(&mut d, ActionDown(0), 6000));
+        assert_eq!(hk(&mut d, ActionUp(0), 6200), cancel_fx(s), "tap");
+        let s = session_of(&hk(&mut d, ActionDown(0), 7000));
         assert_eq!(hk(&mut d, PttAborted, 7100), cancel_fx(s), "abort");
     }
 
-    /// A webhook dictation whose POST is in flight (`Effect::Webhook` out).
+    /// A webhook dictation whose POST is in flight (`Effect::RunAction` out).
     fn webhook_in_flight(d: &mut Dictation) -> SessionId {
         let s = sent_to_webhook(d);
         let fx = d.handle(
@@ -2851,22 +2925,22 @@ mod tests {
             },
             1100,
         );
-        assert!(matches!(fx[..], [Effect::Webhook { .. }]));
+        assert!(matches!(fx[..], [Effect::RunAction { .. }]));
         s
     }
 
     #[test]
     fn esc_during_the_post_still_shows_what_really_happened() {
-        use crate::webhook::Outcome;
+        use crate::voice_actions::Outcome;
         // Sent anyway: the pill says so, after Esc rested it.
         let mut d = d();
         let s = webhook_in_flight(&mut d);
         assert!(hk(&mut d, Cancel, 1200).contains(&Effect::CancelSession(s)));
         assert_eq!(d.phase(), &Phase::Idle);
         let fx = d.handle(
-            Input::WebhookFinished {
+            Input::ActionFinished {
                 session: s,
-                outcome: Outcome::Sent,
+                report: sent(),
             },
             1300,
         );
@@ -2880,17 +2954,17 @@ mod tests {
             ]
         );
         // Failed anyway: the failure shows.
-        let mut d = d_at_rest_after(Outcome::Status(502));
+        let mut d = d_at_rest_after(failed(502));
         assert!(matches!(d.phase(), Phase::Error { .. }));
         // Dropped before it went out: nothing more to say.
-        d = d_at_rest_after(Outcome::Cancelled);
+        d = d_at_rest_after(hooked(Outcome::Cancelled));
         assert_eq!(d.phase(), &Phase::Idle);
         // Only once: a second (stale) result is ignored.
         let s2 = webhook_in_flight(&mut d);
         hk(&mut d, Cancel, 1200);
-        let done = Input::WebhookFinished {
+        let done = Input::ActionFinished {
             session: s2,
-            outcome: Outcome::Sent,
+            report: sent(),
         };
         assert!(!d.handle(done.clone(), 1300).is_empty());
         d.handle(Input::Tick, 9000);
@@ -2898,17 +2972,11 @@ mod tests {
     }
 
     /// Esc during the POST, then its `outcome` arrives.
-    fn d_at_rest_after(outcome: crate::webhook::Outcome) -> Dictation {
+    fn d_at_rest_after(report: crate::voice_actions::Report) -> Dictation {
         let mut d = d();
         let s = webhook_in_flight(&mut d);
         hk(&mut d, Cancel, 1200);
-        d.handle(
-            Input::WebhookFinished {
-                session: s,
-                outcome,
-            },
-            1300,
-        );
+        d.handle(Input::ActionFinished { session: s, report }, 1300);
         d
     }
 
@@ -2933,7 +3001,7 @@ mod tests {
         webhook_in_flight(&mut late);
         assert_eq!(
             overlay(&late.handle(Input::Tick, 1000 + limit)),
-            "Webhook timed out"
+            ACTION_TIMED_OUT
         );
     }
 

@@ -84,7 +84,7 @@ class PermissionsActivity : Activity() {
             if (featured != null) featuredCard(featured)
             for (r in rows) if (r !== featured) card { stateRow(null, r.title, r.subtitle, r.state, tone(r), r.action) { act(r.item) } }
             // D121: the optional own-AI-server step (address, key, Test connection on the Cloud page).
-            if (app.caps.cloud) card {
+            card {
                 navRow(R.drawable.ic_set_sparkle, OWN_AI_SERVER, OWN_AI_SERVER_DESC) { CloudActivity.open(this@PermissionsActivity, ownServer = true) }
             }
             val oem = OemGuidance.forManufacturer(Build.MANUFACTURER)
@@ -143,9 +143,8 @@ class PermissionsActivity : Activity() {
         note("Voice dictation on this phone or on your own murmur-server (your LAN or a VPN; Developer settings). Voice never goes to a third party; history stays on the phone.")
     }
 
-    /** Status line → its Settings page (only pages this build has); one 48 dp+ row for TalkBack. */
+    /** Status line → its Settings page; one 48 dp+ row for TalkBack. */
     private fun LinearLayout.link(title: String, value: String, page: SettingsPages.Page, bad: Boolean = false): Unit = with(ui) {
-        if (!SettingsPages.visible(page, app.caps)) { infoRow(title, value); return@with }
         val row = navRow(null, title, value) { SettingsActivity.open(this@PermissionsActivity, page) }
         if (bad) row.subtitle.setTextColor(p.danger)
         row.view.contentDescription = "$title: $value. Opens ${SettingsPages.TITLES.getValue(page)} settings"

@@ -8,7 +8,6 @@ import android.widget.Switch
 import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.data.AppVersion
-import dev.murmur.data.DevUnlock
 import dev.murmur.data.ShellPages
 import dev.murmur.data.SettingsPages.Page
 import org.junit.Assert.assertEquals
@@ -24,8 +23,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 
 /**
- * Main Settings layout, per flavour (this runs once per flavour's unit tests): the hub's rows,
- * the `remote` gates, 48 dp targets, switch rows that read as one switch, apply-at-once
+ * Main Settings layout: the hub's rows, 48 dp targets, switch rows that read as one switch, apply-at-once
  * switches, and the Save / Discard behaviour of a form page.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -49,10 +47,9 @@ class SettingsUiTest {
     private fun rowTitled(a: Activity, title: String): View =
         walk(a.window.decorView).first { v -> v.isClickable && v is ViewGroup && walk(v).any { it is TextView && it.text.toString() == title } }
 
-    @Test fun hubShowsEverySectionAndTheFlavourGates() {
+    @Test fun hubShowsEverySection() {
         val a = launch()
         val t = texts(a)
-        val caps = MurmurApp.of(a).caps
         // AndroidSettings.dc.html: General / Models / Connections / Data & privacy.
         for (want in listOf("General", "Models", "Data & privacy", "Advanced", "About", "Language", "Writing style", "Chats casual · Email formal",
             "Bubble size", "Excluded apps", "Timing and limits", "Speech to text", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
@@ -61,12 +58,8 @@ class SettingsUiTest {
         // Omitted on purpose: no opacity setting, no screen reading.
         for (gone in listOf("Bubble opacity", "Use what's on screen")) assertFalse(gone, gone in t)
         assertTrue("AI cleanup" in t)
-        assertEquals(caps.remote || caps.cloud, "Connections" in t)
-        assertEquals(caps.remote, "Your server" in t)
-        assertEquals(caps.cloud, CloudActivity.TITLE in t)
+        for (want in listOf("Connections", "Your server", CloudActivity.TITLE, "Developer settings")) assertTrue(want, want in t)
         assertTrue(t.any { it.startsWith("Version ") && "(" !in it })
-        // Developer settings only once unlocked.
-        assertEquals(MurmurApp.of(a).dev.visible, "Developer settings" in t)
     }
 
     @Test fun hubHasATopBarWithBackAndNoOptionsMenu() {
@@ -78,21 +71,12 @@ class SettingsUiTest {
         assertTrue(a.isFinishing)
     }
 
-    @Test fun aboutRowShowsTheAppVersionLabelAndSevenTapsStillUnlock() {
+    @Test fun aboutRowShowsTheAppVersionLabel() {
         val a = launch()
-        val app = MurmurApp.of(a)
         val label = AppVersion.current.label()
         // D26: the About row names the commit, like the main screen.
         assertTrue(label, label in texts(a))
         assertTrue(label, label.endsWith(" · ${AppVersion.current.build}"))
-        if (app.caps.remote) return // remote always shows Developer settings; nothing to unlock
-        app.dev.devUnlocked = false
-        val row = rowTitled(a, label)
-        repeat(DevUnlock.TAPS - 1) { row.performClick() }
-        assertFalse(app.dev.devUnlocked)
-        row.performClick()
-        assertTrue(app.dev.devUnlocked)
-        app.dev.devUnlocked = false
     }
 
     @Test fun aboutSourceRowOpensTheProjectPage() {

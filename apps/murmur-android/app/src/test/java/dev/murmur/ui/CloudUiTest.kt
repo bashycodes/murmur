@@ -35,7 +35,6 @@ class CloudUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
-    @Before fun cloudBuild() = assumeTrue(app.caps.cloud)
 
     private fun launch() = Robolectric.buildActivity(CloudActivity::class.java, Intent(ctx, CloudActivity::class.java)).setup().visible().get()
 
@@ -175,6 +174,10 @@ class CloudUiTest {
 
     private fun segment(a: CloudActivity, label: String) =
         walk(a.window.decorView).first { it is android.widget.TextView && it.isClickable && it.text.toString() == label }
+
+    @Test fun ownAiServerComesBeforeOpenRouter() {
+        assertEquals(listOf("Your own AI server", "OpenRouter"), CloudActivity.PROVIDERS.map { it.second })
+    }
 
     @Test fun pickingLiteLlmShowsTheProxyFieldsAndTurnsCloudSpeechOff() {
         // D78: one provider at a time. Cloud speech on with OpenRouter first.

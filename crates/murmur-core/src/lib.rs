@@ -1,6 +1,7 @@
 //! murmur-core: shared Rust core of Murmur, a self-hosted dictation app.
 //!
 //! See `docs/core-architecture.md`. Entry point: [`MurmurCore`].
+pub mod actions;
 pub mod align;
 pub mod app_groups;
 pub mod asr;

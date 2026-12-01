@@ -28,8 +28,8 @@ ${heading(
 <section class="lw-section">
   <div class="fl-group lw-pad">
     <div class="lw-seg" role="radiogroup" aria-label="AI provider" id="cloud_provider_seg">
-      <button type="button" role="radio" data-cloud-provider="openrouter">OpenRouter</button>
       <button type="button" role="radio" data-cloud-provider="custom">Your own AI server</button>
+      <button type="button" role="radio" data-cloud-provider="openrouter">OpenRouter</button>
     </div>
     <p class="fl-row-desc" id="cloud_provider_desc"></p>
     <p class="fl-row-desc" id="cloud_provider_offers"></p>
