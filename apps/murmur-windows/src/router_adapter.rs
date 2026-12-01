@@ -881,22 +881,15 @@ impl CoreApi for RouterAdapter {
             .collect()
     }
 
-    /// Command Mode on the dictation cleanup route: the on-device LLM,
-    /// and/or the cloud when cloud cleanup is allowed (the router's gate
-    /// re-checks consent and budget per call). The server route never
-    /// runs commands.
+    /// Command Mode on its route ([`Self::command_route`]). The server
+    /// route never runs commands.
     fn command(
         &self,
         instruction: &str,
         selected: Option<&str>,
         timeout: std::time::Duration,
     ) -> Result<murmur_core::command::CommandOutput, String> {
-        let base = self.local.as_ref().and_then(|a| a.cleaner());
-        let cleaner = self.router.command_cleaner(base);
-        let loading = self.local_llm_loading();
-        if cleaner.is_none() && loading && !instruction.trim().is_empty() {
-            return Err(LLM_LOADING_MSG.into());
-        }
+        let cleaner = self.command_route(instruction)?;
         murmur_core::command::run(cleaner, instruction, selected, timeout)
             .map_err(|e| crate::openrouter::windows_destination_names(e.to_string()))
     }
@@ -911,12 +904,7 @@ impl CoreApi for RouterAdapter {
         source: murmur_core::transform::Source,
         timeout: std::time::Duration,
     ) -> Result<String, String> {
-        let base = self.local.as_ref().and_then(|a| a.cleaner());
-        let cleaner = self.router.command_cleaner(base);
-        let loading = self.local_llm_loading();
-        if cleaner.is_none() && loading && !text.trim().is_empty() {
-            return Err(LLM_LOADING_MSG.into());
-        }
+        let cleaner = self.command_route(text)?;
         murmur_core::transform::run_transform(cleaner, instruction, text, source, timeout)
             .map_err(|e| crate::openrouter::windows_destination_names(e.to_string()))
     }
@@ -941,6 +929,27 @@ impl CoreApi for RouterAdapter {
 }
 
 impl RouterAdapter {
+    /// Command Mode's and transforms' cleaner: the engine Settings chose
+    /// (D125), by default the dictation cleanup route (this PC's LLM and/or
+    /// the cloud when cloud cleanup is allowed; the router's gate re-checks
+    /// consent and budget per call). A chosen engine that can't run is a
+    /// bar message, never another engine.
+    fn command_route(
+        &self,
+        input: &str,
+    ) -> Result<Option<Arc<dyn murmur_core::cleanup::Cleaner>>, String> {
+        let base = self.local.as_ref().and_then(|a| a.cleaner());
+        let loading = self.local_llm_loading();
+        if let Some(why) = self.router.command_unavailable(base.is_some() || loading) {
+            return Err(crate::openrouter::windows_destination_names(why));
+        }
+        let cleaner = self.router.command_cleaner(base);
+        if cleaner.is_none() && loading && !input.trim().is_empty() {
+            return Err(LLM_LOADING_MSG.into());
+        }
+        Ok(cleaner)
+    }
+
     /// This PC's LLM is still loading (the app just started).
     fn local_llm_loading(&self) -> bool {
         self.local.as_ref().is_some_and(|a| {

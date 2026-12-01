@@ -3,7 +3,8 @@
 //! per-call checks the router owns. No network code.
 //!
 //! Every call re-checks C1 for cleanup — build support, `allow_cloud_cleanup`
-//! and `cloud` in `cleanup_order`, cleanup consent for the provider's host,
+//! and `cloud` in `cleanup_order` (or D125 `command_route` naming the
+//! provider), cleanup consent for the provider's host,
 //! a key (OpenRouter; optional for a custom server),
 //! the cleanup circuit and, for OpenRouter only, the monthly budget
 //! (catalogue estimate before the call; D52: the custom server is the
@@ -27,7 +28,8 @@ use crate::{now_unix_ms, CircuitStatus, Failure};
 
 /// What the router last told the gate.
 pub(crate) struct GateState {
-    /// Build support + toggle + order.
+    /// Build support + toggle + order, or (D125) Command Mode set to the
+    /// selected provider.
     pub wanted: bool,
     /// The cloud config (D52: provider, OpenRouter or custom server entry).
     pub cfg: CloudConfig,

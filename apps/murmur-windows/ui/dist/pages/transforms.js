@@ -355,6 +355,7 @@ function renderEngines() {
         provider: providerOf(or),
         local: !!prefsStore.get()?.llm_enabled && !!dv?.caps.local,
         server: serverCleanupOn(engines, dv?.form.host ?? "", !!dv?.caps.remote, or?.cleanup.status.server_llm),
+        command: or?.cleanup.command_route,
     });
 }
 export const transformsPage = {

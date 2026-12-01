@@ -14,6 +14,13 @@ export function cloudCleanupAllowed(or) {
 }
 /** The engines a transform runs on, in order (router `command_cleaner`). */
 export function transformEngines(t) {
+    // D125: one chosen engine, never another (router `command_gate_on`).
+    if (t.command === "local")
+        return t.local ? ["local"] : [];
+    if (t.command === "own_server" || t.command === "openrouter") {
+        const provider = t.command === "own_server" ? "custom" : "openrouter";
+        return (t.provider ?? "openrouter") === provider ? ["cloud"] : [];
+    }
     // legacy_plan's order: the cleanup order without the server and switched-off engines.
     const order = t.engines.filter((e) => e.route !== "server" && e.enabled).map((e) => e.route);
     const wanted = t.cloudAllowed && order.includes("cloud");
@@ -27,6 +34,10 @@ export function transformEngines(t) {
 export function transformsEngineLine(t) {
     const names = transformEngines(t).map((r) => (r === "cloud" ? cloudRouteInSentence(t.provider) : "this PC"));
     const serverNote = t.server ? " Your server doesn't run transforms." : "";
+    if (names.length === 0 && t.command && t.command !== "cleanup") {
+        const chosen = { local: "this PC", own_server: "your own AI server", openrouter: "OpenRouter" }[t.command];
+        return `Set to ${chosen}, which isn't set up: choose another engine under AI cleanup.${serverNote}`;
+    }
     if (names.length === 0) {
         return `Needs an AI model on this PC or ${cloudRouteInSentence(t.provider)}: turn one on under AI cleanup.${serverNote}`;
     }

@@ -60,6 +60,13 @@ ${heading("AI cleanup", `Fixes punctuation, filler words and self-corrections. T
   <ul id="ai_warnings" class="lw-warnings" role="status"></ul>
 </section>
 
+${group("Commands and transforms", row("Commands and transforms use", `Dictation cleanup keeps the order above; your server never runs commands. <span id="cmd_route_msg" class="hint"></span>`, `<select id="cmd_route" class="fl-select lw-w220" aria-label="Commands and transforms use">
+      <option value="cleanup">Same as cleanup</option>
+      <option value="own_server">Your own AI server</option>
+      <option value="openrouter">Cloud · OpenRouter</option>
+      <option value="local">This PC</option>
+    </select>`))}
+
 ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
 
 <section class="lw-section" id="or_cleanup_group" data-needs="cloud">

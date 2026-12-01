@@ -48,3 +48,21 @@ test("the banner sentence", () => {
     "Needs an AI model on this PC or OpenRouter in the cloud: turn one on under AI cleanup. Your server doesn't run transforms.",
   );
 });
+
+test("D125: a chosen engine alone, never another", () => {
+  const all = order(["cloud", true], ["local", true]);
+  const own = { provider: "custom", command: "own_server" };
+  assert.deepEqual(transformEngines(t(all, own)), ["cloud"]);
+  // Chosen even with cloud cleanup off.
+  assert.deepEqual(transformEngines(t(all, { ...own, cloudAllowed: false })), ["cloud"]);
+  // The own AI server chosen while OpenRouter is the provider: nothing.
+  assert.deepEqual(transformEngines(t(all, { command: "own_server" })), []);
+  assert.deepEqual(transformEngines(t(all, { command: "openrouter" })), ["cloud"]);
+  assert.deepEqual(transformEngines(t(all, { command: "local" })), ["local"]);
+  assert.deepEqual(transformEngines(t(all, { command: "local", local: false })), []);
+  assert.deepEqual(transformEngines(t(all, { command: "cleanup" })), ["cloud", "local"]);
+  assert.equal(
+    transformsEngineLine(t(all, { command: "own_server" })),
+    "Set to your own AI server, which isn't set up: choose another engine under AI cleanup.",
+  );
+});

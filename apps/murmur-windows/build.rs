@@ -107,6 +107,7 @@ fn main() {
             "dev_or_set_custom_cleanup",
             "dev_or_set_cleanup_timeouts",
             "dev_cleanup_set_engines",
+            "dev_command_route_set",
             "dev_meeting_routes_set",
             "dev_or_set_privacy",
             "dev_or_set_budget",

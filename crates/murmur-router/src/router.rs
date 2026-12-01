@@ -34,7 +34,7 @@ use crate::migrate::MigrationReport;
 use crate::server_clean::ServerClean;
 use crate::{
     effective_connect_timeout_ms, now_unix_ms, Backend, BackendError, Capabilities, CircuitStatus,
-    CleanupFactory, CleanupPlan, CleanupStatus, CloudCapabilities, CloudFactory,
+    CleanupFactory, CleanupPlan, CleanupStatus, CloudCapabilities, CloudFactory, CommandRoute,
     CustomCleanupFactory, CustomSttFactory, EngineKind, Failure, HealthReport, Prefer,
     RemoteFactory, RouteCheck, RouteDiag, RouteStatus, RouterConfig, RouterError, RouterPoll,
     ServerConfig, SessionRoute, StartInfo,
@@ -122,6 +122,10 @@ const BACKOFF_MAX: Duration = Duration::from_secs(60);
 const REPLAY_HEADROOM: usize = SAMPLE_RATE * 30;
 /// Cloud commit deadline cap (cloud-stt §3.3).
 const CLOUD_DEADLINE_MAX: Duration = Duration::from_secs(90);
+
+/// D125: the end of every `command_unavailable` sentence.
+const CHOOSE_ANOTHER: &str =
+    "Set it up, or choose another engine for them in the AI cleanup settings.";
 
 pub(crate) struct Circuit {
     open_until: Option<Instant>,
@@ -266,7 +270,7 @@ struct State {
     /// whole cleanup order as a chain, always set once refreshed).
     cleanup_plan: Option<CleanupPlan>,
     /// Command Mode's plan: the D28 local/cloud rule (no server), only
-    /// while cloud cleanup is wanted.
+    /// while cloud cleanup is wanted; D125: the chosen engine alone.
     command_plan: Option<CleanupPlan>,
     /// (cleanup view, key) the gate's cleaner was built for.
     cleanup_built: Option<(CleanupView, Option<SecretString>)>,
@@ -775,6 +779,18 @@ impl Router {
         self.cleanup_supported(cfg) && cfg.cloud_cleanup_wanted()
     }
 
+    /// D125: Command Mode is set to the selected Cloud provider, which this
+    /// build supports. Wants the gate whatever the cleanup order says; the
+    /// gate still checks consent, key and circuit per call.
+    fn command_gate_on(&self, cfg: &RouterConfig) -> bool {
+        let wants = match cfg.command_route {
+            CommandRoute::OwnServer => CloudProvider::LiteLlm,
+            CommandRoute::OpenRouter => CloudProvider::OpenRouter,
+            _ => return false,
+        };
+        cfg.cloud.provider == wants && self.cleanup_supported(cfg)
+    }
+
     /// Change only the cleanup part of the config (D28): `allow_cloud_cleanup`,
     /// `cleanup_order` and `cloud.openrouter.cleanup`. Errors as
     /// `RouterConfig::validate`. Additive.
@@ -844,7 +860,8 @@ impl Router {
     /// and (re)install the cleanup plan on every in-process engine (local,
     /// on-demand local, cloud STT). Never on the server route.
     fn refresh_cleanup(&self, st: &mut State) {
-        let wanted = self.cloud_cleanup_on(&st.cfg);
+        let dictation = self.cloud_cleanup_on(&st.cfg);
+        let wanted = dictation || self.command_gate_on(&st.cfg);
         let cloud = st.cfg.cloud.clone();
         let view = cloud.cleanup_view();
         let custom = !cloud.cleanup_needs_key();
@@ -896,7 +913,14 @@ impl Router {
             .copied()
             .filter(|r| *r != CleanupRoute::Server && !st.cfg.cleanup_off.contains(r))
             .collect();
-        st.command_plan = wanted.then(|| self.legacy_plan(&legacy));
+        st.command_plan = match st.cfg.command_route {
+            CommandRoute::Cleanup => dictation.then(|| self.legacy_plan(&legacy)),
+            CommandRoute::Local => Some(Arc::new(|base| base) as CleanupPlan),
+            _ => {
+                let gate = wanted.then(|| self.gate.clone() as Arc<dyn Cleaner>);
+                Some(Arc::new(move |_| gate.clone()) as CleanupPlan)
+            }
+        };
         let plan = st.cleanup_plan.clone();
         for b in [
             st.local.clone(),
@@ -1058,13 +1082,52 @@ impl Router {
     /// cleanup. `base` is the shell's on-device LLM, if loaded. With cloud
     /// cleanup wanted (consent, key, `cloud` in `cleanup_order`) this is
     /// the cleanup plan applied to `base`, so the gate's consent, budget
-    /// and circuit checks apply per call; otherwise `base` alone. Additive.
+    /// and circuit checks apply per call; otherwise `base` alone. D125: with
+    /// `command_route` set to one engine, that engine alone (`None` when it
+    /// can't run; [`Self::command_unavailable`] says why), never another.
+    /// Additive.
     pub fn command_cleaner(&self, base: Option<Arc<dyn Cleaner>>) -> Option<Arc<dyn Cleaner>> {
-        let plan = self.state.lk().command_plan.clone();
+        let (plan, route) = {
+            let st = self.state.lk();
+            (st.command_plan.clone(), st.cfg.command_route)
+        };
         match plan {
+            Some(p) if route != CommandRoute::Cleanup => p(base),
             Some(p) => p(base.clone()).or(base),
             None => base,
         }
+    }
+
+    /// D125: why the engine `command_route` names can't run a command now,
+    /// as a sentence for the shell's bar; `None` when it can (or the route
+    /// is the cleanup order). `local` = the shell's on-device LLM is loaded
+    /// or loading. A refusal the gate decides per call (circuit, budget)
+    /// is left to the call. Additive.
+    pub fn command_unavailable(&self, local: bool) -> Option<String> {
+        let cfg = self.state.lk().cfg.clone();
+        let name = match cfg.command_route {
+            CommandRoute::Cleanup => return None,
+            CommandRoute::Local if local => return None,
+            CommandRoute::Local => {
+                return Some(format!(
+                    "Commands and transforms are set to this device's AI model, which isn't on. {CHOOSE_ANOTHER}"
+                ))
+            }
+            CommandRoute::OwnServer => "your own AI server",
+            CommandRoute::OpenRouter => "OpenRouter",
+        };
+        let why = if !self.command_gate_on(&cfg) || !cfg.cloud.cleanup_ready() {
+            "isn't set up"
+        } else if !cfg.cloud.cleanup_consent_ok() {
+            "has no permission to get your text yet"
+        } else if self.gate.not_ready() == Some(Failure::CloudCleanupNotConfigured) {
+            "isn't set up"
+        } else {
+            return None;
+        };
+        Some(format!(
+            "Commands and transforms are set to {name}, which {why}. {CHOOSE_ANOTHER}"
+        ))
     }
 
     /// D53: the user's cleanup order as one cleaner for a long text task

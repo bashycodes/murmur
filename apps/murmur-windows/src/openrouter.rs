@@ -26,7 +26,7 @@ use murmur_router::cloud::{
     normalize_custom_base_url, valid_custom_model_id, valid_model_id, CLEANUP_TIMEOUT_RANGE_MS,
     CUSTOM_CLEANUP_TIMEOUT_RANGE_MS, OPENROUTER_HOST,
 };
-use murmur_router::{CleanupRoute, CleanupStatus, CloudProvider, CloudUsage, Usd};
+use murmur_router::{CleanupRoute, CleanupStatus, CloudProvider, CloudUsage, CommandRoute, Usd};
 use serde::{Deserialize, Serialize};
 
 /// D96: the OpenAI-compatible provider (D52, `CloudProvider::LiteLlm`) as
@@ -104,6 +104,8 @@ pub struct CleanupView {
     /// `model` and `timeout_ms` above are OpenRouter's.
     pub provider: CloudProvider,
     pub custom: CustomView,
+    /// D125: who runs Command Mode and transforms.
+    pub command_route: murmur_router::CommandRoute,
 }
 
 /// D52: the user's own OpenAI-compatible cleanup server.
@@ -199,6 +201,7 @@ pub fn view(dev: &DevSettings, i: ViewInputs) -> OrView {
             status: i.cleanup_status,
             provider: dev.cloud.provider,
             custom: custom_view(&dev.cloud.custom_cleanup, i.custom_key),
+            command_route: dev.command_route,
         },
         budget,
         usage: crate::cloud::usage_view(&i.usage, budget),
@@ -632,6 +635,19 @@ pub fn apply_privacy(
     next.cloud.openrouter.privacy.data_collection = data_collection.to_string();
     check(&next)?;
     *dev = next;
+    Ok(())
+}
+
+/// D125: who runs Command Mode and transforms. OpenRouter only with the
+/// consent it already has for cleanup (the router checks it per call too).
+pub fn apply_command_route(dev: &mut DevSettings, route: CommandRoute) -> Result<(), String> {
+    if route == CommandRoute::OpenRouter && !dev.cloud.openrouter.cleanup.consent_ok() {
+        return Err(
+            "Turn on OpenRouter for AI cleanup once to give it permission, then choose it here"
+                .into(),
+        );
+    }
+    dev.command_route = route;
     Ok(())
 }
 
@@ -1479,5 +1495,18 @@ mod tests {
         .unwrap();
         let v = custom_view(&d.cloud.custom_cleanup, v.key);
         assert!(!v.plain_http && !v.consent);
+    }
+
+    #[test]
+    fn openrouter_runs_commands_only_with_its_consent() {
+        let mut d = DevSettings::for_build(BuildCaps::current());
+        assert!(apply_command_route(&mut d, CommandRoute::OpenRouter).is_err());
+        assert_eq!(d.command_route, CommandRoute::Cleanup);
+        apply_command_route(&mut d, CommandRoute::OwnServer).unwrap();
+        assert_eq!(d.command_route, CommandRoute::OwnServer);
+        d.cloud.openrouter.cleanup.consent_host = OPENROUTER_HOST.into();
+        d.cloud.openrouter.cleanup.consent_at_ms = 1000;
+        apply_command_route(&mut d, CommandRoute::OpenRouter).unwrap();
+        assert_eq!(d.command_route, CommandRoute::OpenRouter);
     }
 }
