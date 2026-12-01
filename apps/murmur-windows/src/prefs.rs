@@ -526,13 +526,18 @@ impl Prefs {
     /// only when both were set, as D105 installed it only then) and are
     /// cleared, so a downgrade loses the webhook. Idempotent, and not tied
     /// to a revision: a page or an older build may send them again. A
-    /// shortcut another one took meanwhile is dropped (the action is off).
+    /// shortcut another one took meanwhile is dropped (the action is off);
+    /// with the list full the webhook is dropped (a save would fail).
     pub fn take_legacy_webhook(&mut self) {
         let url = std::mem::take(&mut self.legacy_webhook_url);
         let chord = self.shortcuts.legacy_webhook.take();
+        let chord = chord.filter(|c| !self.all_shortcuts().contains(c));
         let Some(mut a) = crate::voice_actions::from_legacy_webhook(&url, chord.as_ref()) else {
             return;
         };
+        if self.voice_actions.items.len() >= murmur_core::actions::MAX_ACTIONS {
+            return;
+        }
         let taken: Vec<&str> = self
             .voice_actions
             .items
@@ -546,13 +551,6 @@ impl Prefs {
             k += 1;
         }
         self.voice_actions.items.push(a);
-        if !self.shortcuts_distinct() {
-            let a = self.voice_actions.items.last_mut().expect("just pushed");
-            a.trigger = murmur_core::actions::Trigger::Hold {
-                chord: String::new(),
-            };
-            a.enabled = false;
-        }
     }
 
     /// Atomic write (tmp + rename) so a crash never leaves half a file.
@@ -625,6 +623,15 @@ impl Prefs {
 
     /// No two shortcuts (transforms' included) are the same chord.
     fn shortcuts_distinct(&self) -> bool {
+        let all = self.all_shortcuts();
+        all.iter()
+            .enumerate()
+            .all(|(i, a)| !all[i + 1..].contains(a))
+    }
+
+    /// Every shortcut that is set: `shortcuts`, voice actions (on or off)
+    /// and transforms.
+    fn all_shortcuts(&self) -> Vec<Chord> {
         let s = &self.shortcuts;
         let mut all = vec![
             &s.ptt,
@@ -638,12 +645,10 @@ impl Prefs {
         all.extend(s.scratchpad.as_ref());
         all.extend(s.new_note.as_ref());
         all.extend(s.meeting.as_ref());
-        let actions = crate::voice_actions::all_chords(&self.voice_actions);
-        all.extend(&actions);
         all.extend(self.transforms.all_chords());
-        all.iter()
-            .enumerate()
-            .all(|(i, a)| !all[i + 1..].contains(a))
+        let mut all: Vec<Chord> = all.into_iter().cloned().collect();
+        all.extend(crate::voice_actions::all_chords(&self.voice_actions));
+        all
     }
 
     /// The shortcuts the keyboard hook serves: `shortcuts` plus the
@@ -1940,6 +1945,56 @@ mod tests {
         assert_ne!(a.id, b.id);
         assert!(a.enabled && !b.enabled && b.trigger.chord().is_empty());
         assert_eq!(p.validate().is_ok(), crate::webhook::CAN_WEBHOOK);
+    }
+
+    #[test]
+    fn a_newer_builds_voice_action_keeps_every_other_setting_and_never_runs() {
+        let (p, _) = load_str(
+            "va-newer",
+            r#"{"prefs_rev":10,"enable_sounds":false,"voice_actions":{"v":1,"items":[
+                {"id":"va_1","name":"Wake","enabled":true,
+                 "trigger":{"kind":"wake_word","phrase":"hey there"},"entry":["p"],
+                 "steps":[{"id":"p","kind":"paste","next":[]}]}]}}"#,
+        );
+        assert!(!p.enable_sounds, "the file was read, not reset");
+        assert_eq!(p.voice_actions.items.len(), 1);
+        assert_eq!(p.validate(), Ok(()), "a save still works");
+        assert!(p.hotkey_bindings().actions.iter().all(Option::is_none));
+        let back = serde_json::to_value(&p.voice_actions.items[0]).unwrap();
+        assert_eq!(back["trigger"]["phrase"], "hey there");
+    }
+
+    #[test]
+    fn a_d105_webhook_never_overfills_the_list_or_loses_its_keys_to_an_old_clash() {
+        let mut p = Prefs::default();
+        p.voice_actions.items = (0..murmur_core::actions::MAX_ACTIONS)
+            .map(|i| {
+                let mut a =
+                    crate::voice_actions::from_legacy_webhook("https://hooks.example.com/x", None)
+                        .unwrap();
+                a.id = format!("va_{i}");
+                a
+            })
+            .collect();
+        p.legacy_webhook_url = "https://hooks.example.com/in".into();
+        p.shortcuts.legacy_webhook = Some("Ctrl+Alt+W".parse().unwrap());
+        p.take_legacy_webhook();
+        assert_eq!(
+            p.voice_actions.items.len(),
+            murmur_core::actions::MAX_ACTIONS
+        );
+        assert!(p.legacy_webhook_url.is_empty() && p.shortcuts.legacy_webhook.is_none());
+        assert!(p.voice_actions.validate().is_ok(), "a save still works");
+
+        // A clash between two other shortcuts doesn't cost the webhook its keys.
+        let mut p = d105_file("va-clash", "https://hooks.example.com/a", "Ctrl+Alt+W");
+        p.voice_actions.items.clear();
+        p.shortcuts.translate = p.shortcuts.ptt.clone();
+        p.legacy_webhook_url = "https://hooks.example.com/a".into();
+        p.shortcuts.legacy_webhook = Some("Ctrl+Alt+W".parse().unwrap());
+        p.take_legacy_webhook();
+        assert_eq!(p.voice_actions.items[0].trigger.chord(), "Ctrl+Alt+W");
+        assert!(p.voice_actions.items[0].enabled);
     }
 
     #[test]

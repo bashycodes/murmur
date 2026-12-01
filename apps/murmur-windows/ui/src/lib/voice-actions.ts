@@ -17,16 +17,18 @@ export interface ActionStep {
   [k: string]: unknown;
 }
 
-/** One saved action (`murmur_core::actions::Action`). */
+/** One saved action (`murmur_core::actions::Action`); unknown keys are kept. */
 export interface VoiceAction {
   id: string;
   name: string;
   enabled: boolean;
   template?: string;
-  trigger: { kind: "hold"; chord: string };
+  /** `hold` + `chord`, or a newer build's trigger (kept, never run here). */
+  trigger: { kind: string; chord?: string; [k: string]: unknown };
   entry: string[];
   layout?: Record<string, unknown>;
   steps: ActionStep[];
+  [k: string]: unknown;
 }
 
 /** `prefs.voice_actions`. */
@@ -62,22 +64,38 @@ function isSink(s: ActionStep | undefined): s is ActionStep {
 
 /** The editor's view of `a`, or null when it is a shape the editor can't draw. */
 export function toLinear(a: VoiceAction): Linear | null {
+  if (a.trigger.kind !== "hold") return null;
   const n = a.entry.length;
   if (n < 1 || n > 2 || a.steps.length !== n) return null;
   const sinks = a.entry.map((id) => a.steps.find((s) => s.id === id));
   if (!sinks.every(isSink)) return null;
   const [p, also] = (sinks as ActionStep[]).map((s) => ({ kind: s.kind as SinkKind, url: s.url ?? "" }));
-  return { name: a.name, enabled: a.enabled, chord: a.trigger.chord, primary: p, also: also ?? null };
+  return { name: a.name, enabled: a.enabled, chord: a.trigger.chord ?? "", primary: p, also: also ?? null };
 }
 
-function step(id: string, s: Sink): ActionStep {
-  return s.kind === "webhook" ? { id, kind: "webhook", url: s.url.trim(), next: [] } : { id, kind: "paste", next: [] };
+/** `s` as a step: `old`'s id, and its other keys while the kind stays. */
+function step(s: Sink, old: ActionStep | undefined, id: string): ActionStep {
+  const rest: ActionStep = { ...(old && old.kind === s.kind ? old : { id, kind: s.kind }) };
+  delete rest.url;
+  return s.kind === "webhook" ? { ...rest, id, kind: "webhook", url: s.url.trim(), next: [] } : { ...rest, id, kind: "paste", next: [] };
 }
 
-/** The stored action for an editor's `l`, keeping `base`'s id, template and layout. */
+/** The stored action for an editor's `l`. Everything else of `base` stays:
+ *  its id, template, layout, unknown keys, and each step's id (so a graph
+ *  editor's positions still match); only a new step gets a new id. */
 export function fromLinear(l: Linear, base: Pick<VoiceAction, "id"> & Partial<VoiceAction>): VoiceAction {
-  const steps = [step("send", l.primary), ...(l.also ? [step("also", l.also)] : [])];
-  const a: VoiceAction = {
+  const old = (base.entry ?? []).map((id) => base.steps?.find((s) => s.id === id));
+  const taken = (base.steps ?? []).map((s) => s.id);
+  const fresh = (want: string): string => {
+    let id = want;
+    for (let k = 2; taken.includes(id); k++) id = `${want}_${k}`;
+    taken.push(id);
+    return id;
+  };
+  const sinks = [l.primary, ...(l.also ? [l.also] : [])];
+  const steps = sinks.map((s, i) => step(s, old[i], old[i]?.id ?? fresh(i ? "also" : "send")));
+  return {
+    ...base,
     id: base.id,
     name: l.name.trim(),
     enabled: l.enabled,
@@ -85,9 +103,11 @@ export function fromLinear(l: Linear, base: Pick<VoiceAction, "id"> & Partial<Vo
     entry: steps.map((s) => s.id),
     steps,
   };
-  if (base.template) a.template = base.template;
-  if (base.layout && Object.keys(base.layout).length) a.layout = base.layout;
-  return a;
+}
+
+/** Two sinks that would paste twice or POST to one URL twice. */
+export function sameSink(a: Sink, b: Sink): boolean {
+  return a.kind === b.kind && (a.kind === "paste" || a.url.trim() === b.url.trim());
 }
 
 /** A new action id (`va_` + 4 characters) none of `taken` has. */
@@ -128,6 +148,9 @@ export function summary(a: VoiceAction): string {
 /** The line under the editor: what is missing, or what happens. */
 export function actionStatus(l: Linear): { ready: boolean; text: string } {
   const sinks = [l.primary, ...(l.also ? [l.also] : [])];
+  if (l.also && sameSink(l.primary, l.also)) {
+    return { ready: false, text: "“Also send to” is the same as “Send to”: pick another place or nothing." };
+  }
   const bad = sinks.find((s) => s.kind === "webhook" && s.url.trim() && !looksLikeUrl(s.url));
   if (bad) return { ready: false, text: "The URL must start with https:// or http://." };
   if (sinks.some((s) => s.kind === "webhook" && !s.url.trim())) return { ready: false, text: "Off until you set a URL." };

@@ -51,7 +51,8 @@ pub fn all_chords(v: &VoiceActions) -> Vec<Chord> {
 /// are `Prefs::validate`'s.
 pub fn validate(v: &VoiceActions) -> Result<(), String> {
     v.validate()?;
-    for a in &v.items {
+    // A newer build's action never runs here: kept as saved, not checked.
+    for a in v.items.iter().filter(|a| a.runnable()) {
         let name = a.name.trim();
         let c = a.trigger.chord().trim();
         if !c.is_empty() {
@@ -106,7 +107,9 @@ pub fn from_legacy_webhook(url: &str, chord: Option<&Chord>) -> Option<Action> {
             id: "webhook".into(),
             kind: StepKind::Webhook { url: url.into() },
             next: Vec::new(),
+            extra: Default::default(),
         }],
+        extra: Default::default(),
     })
 }
 
@@ -115,6 +118,19 @@ pub fn from_legacy_webhook(url: &str, chord: Option<&Chord>) -> Option<Action> {
 pub enum Sink {
     Paste,
     Webhook,
+    /// The action itself: gone, or it could not start.
+    Action,
+}
+
+impl Sink {
+    /// The sink a step is (`None` = not one this build runs).
+    pub fn of(k: &StepKind) -> Option<Sink> {
+        match k {
+            StepKind::Paste => Some(Sink::Paste),
+            StepKind::Webhook { .. } => Some(Sink::Webhook),
+            StepKind::Unknown => None,
+        }
+    }
 }
 
 /// What became of one sink.
@@ -149,15 +165,17 @@ impl Report {
                 (Sink::Paste, Outcome::Done) => Some(PASTED.into()),
                 (Sink::Webhook, Outcome::Done) if late => Some(crate::webhook::ALREADY_SENT.into()),
                 (Sink::Webhook, Outcome::Done) => Some(crate::webhook::SENT.into()),
+                (Sink::Action, Outcome::Done) => None,
             })
             .collect();
         let failed = self.0.iter().any(|(_, o)| matches!(o, Outcome::Failed(_)));
         (!parts.is_empty()).then(|| (parts.join(" · "), failed))
     }
 
-    /// Nothing ran (every sink was dropped before it started).
+    /// Nothing ran: every sink was dropped before it started (an empty
+    /// report is not a cancel).
     pub fn cancelled(&self) -> bool {
-        self.0.iter().all(|(_, o)| *o == Outcome::Cancelled)
+        !self.0.is_empty() && self.0.iter().all(|(_, o)| *o == Outcome::Cancelled)
     }
 
     /// The paste sink's outcome, if the action has one.
@@ -181,6 +199,7 @@ mod tests {
                 id: format!("s{i}"),
                 kind: k.clone(),
                 next: Vec::new(),
+                extra: Default::default(),
             })
             .collect();
         Action {
@@ -194,6 +213,7 @@ mod tests {
             entry: steps.iter().map(|s| s.id.clone()).collect(),
             layout: Default::default(),
             steps,
+            extra: Default::default(),
         }
     }
 
@@ -284,5 +304,6 @@ mod tests {
         );
         let r = Report(vec![(Sink::Webhook, Outcome::Cancelled)]);
         assert!(r.cancelled() && r.pill(false).is_none() && r.paste().is_none());
+        assert!(!Report::default().cancelled());
     }
 }

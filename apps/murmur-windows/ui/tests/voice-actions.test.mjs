@@ -79,7 +79,48 @@ test("the editor round-trips a primary and an also sink as two edges of the trig
   assert.equal(summary(a), "Webhook https://hooks.example.com/in + Paste where you are");
 });
 
+test("an edit keeps step ids, layout and keys a newer build added", () => {
+  const saved = {
+    id: "va_ab12",
+    name: "Send",
+    enabled: true,
+    colour: "teal",
+    trigger: { kind: "hold", chord: "Ctrl+Alt+W" },
+    entry: ["n1"],
+    layout: { n1: { x: 5, y: 6 } },
+    steps: [{ id: "n1", kind: "webhook", url: "https://hooks.example.com/in", headers: { "X-Example": "1" }, next: [] }],
+  };
+  const l = toLinear(saved);
+  const a = fromLinear({ ...l, primary: hook("https://hooks.example.com/new"), also: PASTE }, saved);
+  assert.deepEqual(a.entry, ["n1", "also"]);
+  assert.deepEqual(a.steps[0], {
+    id: "n1",
+    kind: "webhook",
+    url: "https://hooks.example.com/new",
+    headers: { "X-Example": "1" },
+    next: [],
+  });
+  assert.equal(a.colour, "teal");
+  assert.deepEqual(a.layout, { n1: { x: 5, y: 6 } });
+  // A sink that changes kind keeps its id but not the old kind's keys.
+  const b = fromLinear({ ...l, primary: PASTE }, saved);
+  assert.deepEqual(b.steps, [{ id: "n1", kind: "paste", next: [] }]);
+  // A new step never takes an id in use.
+  const c = fromLinear({ ...l, also: PASTE }, { ...saved, steps: [...saved.steps, { id: "also", kind: "x" }] });
+  assert.equal(c.entry[1], "also_2");
+});
+
+test("the same place twice is refused", () => {
+  assert.equal(actionStatus(linear({ primary: PASTE, also: PASTE })).ready, false);
+  const twice = actionStatus(linear({ also: hook(" https://hooks.example.com/in") }));
+  assert.equal(twice.ready, false);
+  assert.match(twice.text, /same as/);
+  assert.equal(actionStatus(linear({ also: hook("https://hooks.example.com/other") })).ready, true);
+});
+
 test("a shape the editor can't draw opens read-only", () => {
+  const wake = { ...fromLinear(linear(), { id: "va_2" }), trigger: { kind: "wake_word", phrase: "hey" } };
+  assert.equal(toLinear(wake), null);
   const a = fromLinear(linear(), { id: "va_1" });
   const chained = { ...a, steps: [{ ...a.steps[0], kind: "interpret", next: ["x"] }, { id: "x", kind: "paste", next: [] }] };
   assert.equal(toLinear(chained), null);

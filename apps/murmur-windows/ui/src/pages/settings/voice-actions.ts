@@ -16,6 +16,7 @@ import {
   MAX_ACTIONS,
   MAX_NAME,
   newActionId,
+  sameSink,
   summary,
   toLinear,
   type Linear,
@@ -107,7 +108,7 @@ function listRow(a: VoiceAction): HTMLElement {
   text.append(el("div", "fl-row-title", a.name), el("div", "fl-row-desc", summary(a)));
   const ctl = el("div", "fl-row-control");
   const k = el("span", "fl-kbd-group");
-  const ks = keys(a.trigger.chord);
+  const ks = keys(a.trigger.chord ?? "");
   k.replaceChildren(...(ks.length ? ks : [el("span", "fl-kbd-text", "No shortcut")]));
   const on = el("input", "fl-toggle");
   on.type = "checkbox";
@@ -204,6 +205,11 @@ async function saveEditor(): Promise<void> {
   if (!l.name.trim()) {
     err.textContent = "Give the action a name.";
     $<HTMLInputElement>("va_name").focus();
+    return;
+  }
+  if (l.also && sameSink(l.primary, l.also)) {
+    err.textContent = actionStatus(l).text;
+    $<HTMLSelectElement>("va_also").focus();
     return;
   }
   const items = current().items.map((x) => structuredClone(x));

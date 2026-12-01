@@ -8,7 +8,7 @@ import { $, el } from "../../lib/dom.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../../lib/keycapture.js";
 import { heading } from "../../lib/markup.js";
 import { prefsStore } from "../../lib/prefs-store.js";
-import { actionStatus, fromLinear, MAX_ACTIONS, MAX_NAME, newActionId, summary, toLinear, } from "../../lib/voice-actions.js";
+import { actionStatus, fromLinear, MAX_ACTIONS, MAX_NAME, newActionId, sameSink, summary, toLinear, } from "../../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option>`;
 const TEMPLATE = `
 ${heading("Voice actions", "Hold an action's shortcut, speak and let go: the cleaned-up dictation goes where the action says, instead of (or as well as) being pasted.")}
@@ -84,7 +84,7 @@ function listRow(a) {
     text.append(el("div", "fl-row-title", a.name), el("div", "fl-row-desc", summary(a)));
     const ctl = el("div", "fl-row-control");
     const k = el("span", "fl-kbd-group");
-    const ks = keys(a.trigger.chord);
+    const ks = keys(a.trigger.chord ?? "");
     k.replaceChildren(...(ks.length ? ks : [el("span", "fl-kbd-text", "No shortcut")]));
     const on = el("input", "fl-toggle");
     on.type = "checkbox";
@@ -171,6 +171,11 @@ async function saveEditor() {
     if (!l.name.trim()) {
         err.textContent = "Give the action a name.";
         $("va_name").focus();
+        return;
+    }
+    if (l.also && sameSink(l.primary, l.also)) {
+        err.textContent = actionStatus(l).text;
+        $("va_also").focus();
         return;
     }
     const items = current().items.map((x) => structuredClone(x));

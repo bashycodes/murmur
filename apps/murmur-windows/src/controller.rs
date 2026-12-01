@@ -225,6 +225,10 @@ struct SessionInfo {
     styles: crate::core_api::Styles,
     /// Command Mode session (`None` = a dictation).
     command: Option<CommandInfo>,
+    /// The voice action's id, read when its keys went down (`""` = no
+    /// action at that index): the release runs it by id, so an edit that
+    /// moves or deletes actions meanwhile can't run another one.
+    action: Option<String>,
     /// The auto-apply transform rewrote this dictation.
     applied: Option<AppliedTransform>,
     /// The recording, kept for History "Retry" (`None` = not kept:
@@ -470,12 +474,11 @@ impl Controller {
                 // What really happened, also after an Esc that came while
                 // a POST was in flight (it cannot be called back).
                 if self.debug_on() {
-                    let insert = match report.pill(false) {
-                        None => outcome::CANCELLED,
-                        Some((_, true)) => outcome::ACTION_FAILED,
-                        Some((_, false)) => outcome::ACTION_DONE,
+                    let (insert, err) = match report.pill(false) {
+                        None => (outcome::CANCELLED, None),
+                        Some((m, true)) => (outcome::ACTION_FAILED, Some(m)),
+                        Some((_, false)) => (outcome::ACTION_DONE, None),
                     };
-                    let err = report.pill(false).filter(|(_, f)| *f).map(|(m, _)| m);
                     self.debug_emit(*session, insert, err);
                 }
                 // Nothing started: like a paste never started. Otherwise
@@ -552,6 +555,7 @@ impl Controller {
         for e in effects {
             self.execute(e);
         }
+        self.note_action();
         if self.debug_on() {
             self.note_mode(ptt_down);
         }
@@ -1270,11 +1274,9 @@ impl Controller {
             Effect::Transform { session, index } => self.run_transform(session, index),
             Effect::AutoTransform { session, text } => self.run_auto_transform(session, text),
             Effect::Translate { session, text } => self.run_translate(session, text),
-            Effect::RunAction {
-                session,
-                index,
-                text,
-            } => self.run_action(session, index, text, prefs),
+            // The action is the one captured at key-down (`note_action`),
+            // by id: the index may point elsewhere after an edit.
+            Effect::RunAction { session, text, .. } => self.run_action(session, text, prefs),
             Effect::Paste { session, text } => {
                 let job = self.paste_job(session, &text, prefs);
                 let tx = self.tx.clone();
@@ -1743,37 +1745,74 @@ impl Controller {
         }
     }
 
-    /// Run voice action `index` on a dictation (off-thread) instead of
+    /// Remember which voice action a hold is for, once its keys are down.
+    fn note_action(&self) {
+        let Phase::Listening(l) = self.machine.phase() else {
+            return;
+        };
+        let crate::dictation::Mode::Action(i) = l.mode else {
+            return;
+        };
+        let mut g = self.shared.sessions.lock().unwrap();
+        if let Some(info) = g.get_mut(&l.session) {
+            info.action.get_or_insert_with(|| {
+                let p = self.prefs.read().unwrap();
+                p.voice_actions
+                    .items
+                    .get(usize::from(i))
+                    .map(|a| a.id.clone())
+                    .unwrap_or_default()
+            });
+        }
+    }
+
+    /// Run the session's voice action on a dictation (off-thread) instead of
     /// pasting it: its sinks get one envelope and run side by side, and the
     /// report comes back as `ActionFinished`. A webhook gets one attempt
     /// (`webhook::TIMEOUT`), no retry (D105). A sink not started when Esc
     /// comes is dropped (`Outcome::Cancelled`), like a paste not yet
     /// started; a POST already out runs to its real outcome, which is
     /// reported.
-    fn run_action(&self, session: SessionId, index: u8, text: String, prefs: Prefs) {
+    fn run_action(&self, session: SessionId, text: String, prefs: Prefs) {
         use crate::voice_actions::{Outcome, Report, Sink};
         use murmur_core::actions::StepKind;
-        let sinks: Vec<StepKind> = prefs
-            .voice_actions
-            .items
-            .get(usize::from(index))
-            .map(|a| a.sinks().into_iter().map(|s| s.kind.clone()).collect())
-            .unwrap_or_default();
-        let (cancelled, snapshot) = {
+        let (cancelled, snapshot, id) = {
             let mut g = self.shared.sessions.lock().unwrap();
             match g.get_mut(&session) {
                 Some(i) => {
                     // Kept until `ActionFinished`, so its History row is
                     // written.
                     i.pasting = true;
-                    (i.cancelled.clone(), i.context_done.clone())
+                    (
+                        i.cancelled.clone(),
+                        i.context_done.clone(),
+                        i.action.clone(),
+                    )
                 }
-                None => (Arc::default(), None),
+                None => (Arc::default(), None, None),
             }
         };
+        let action = id.and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id));
+        let sinks: Vec<(Sink, StepKind)> = action
+            .filter(|a| a.runnable())
+            .map(|a| {
+                a.sinks()
+                    .into_iter()
+                    .filter_map(|s| Some((Sink::of(&s.kind)?, s.kind.clone())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if sinks.is_empty() {
+            // Deleted or changed while it was held: say so, never run
+            // another action or nothing in silence.
+            let report = Report(vec![(Sink::Action, Outcome::Failed(ACTION_GONE.into()))]);
+            let _ = self.tx.send(Input::ActionFinished { session, report });
+            return;
+        }
         // Built here (it reads the session); runs on the paste sink's thread.
         let mut paste = sinks
-            .contains(&StepKind::Paste)
+            .iter()
+            .any(|(s, _)| *s == Sink::Paste)
             .then(|| self.paste_job(session, &text, prefs.clone()));
         let shared = self.shared.clone();
         let body = move || {
@@ -1802,13 +1841,6 @@ impl Controller {
         let send = self.webhook_send.clone();
         let tx = self.tx.clone();
         let debug = self.debug.clone();
-        let kinds: Vec<Sink> = sinks
-            .iter()
-            .map(|k| match k {
-                StepKind::Paste => Sink::Paste,
-                _ => Sink::Webhook,
-            })
-            .collect();
         let spawned = std::thread::Builder::new()
             .name("murmur-action".into())
             .spawn(move || {
@@ -1816,7 +1848,7 @@ impl Controller {
                 let report = std::thread::scope(|sc| {
                     let runs: Vec<_> = sinks
                         .iter()
-                        .map(|k| {
+                        .map(|(_, k)| {
                             let (body, send, cancelled, debug) = (&body, &send, &cancelled, &debug);
                             let job = matches!(k, StepKind::Paste).then(|| paste.take()).flatten();
                             sc.spawn(move || match k {
@@ -1847,12 +1879,12 @@ impl Controller {
                         h.join()
                             .unwrap_or_else(|_| Outcome::Failed(ACTION_FAILED.into()))
                     });
-                    Report(kinds.iter().copied().zip(outcomes).collect())
+                    Report(sinks.iter().map(|(s, _)| *s).zip(outcomes).collect())
                 });
                 let _ = tx.send(Input::ActionFinished { session, report });
             });
         if let Err(e) = spawned {
-            let report = Report(vec![(Sink::Webhook, Outcome::Failed(e.to_string()))]);
+            let report = Report(vec![(Sink::Action, Outcome::Failed(e.to_string()))]);
             let _ = self.tx.send(Input::ActionFinished { session, report });
         }
     }
@@ -1878,6 +1910,8 @@ pub const TRANSLATED_ON_DEVICE: &str = "Translated on this PC: lower quality";
 /// The "paste" outcome of a dictation a voice action sent elsewhere: its
 /// History row has no pasted text and no edit is watched.
 pub const ACTION_NOT_PASTED: &str = "Sent by a voice action, not pasted";
+/// Bar text when the held action was deleted or changed before release.
+pub const ACTION_GONE: &str = "Voice action was removed or changed; nothing sent";
 /// A voice action's sink that stopped unexpectedly.
 pub const ACTION_FAILED: &str = "Voice action failed";
 /// The recording of a history row is no longer kept.
@@ -3075,6 +3109,53 @@ mod tests {
         );
         let e = history_latest(&r).expect("kept in History");
         assert!(e.pasted.is_some(), "the paste sink pasted it");
+    }
+
+    fn two_actions() -> Prefs {
+        let mut prefs = Prefs::default();
+        prefs.voice_actions.items = ["a", "b"]
+            .iter()
+            .map(|n| {
+                serde_json::from_str(&format!(
+                    r#"{{"id":"va_{n}","name":"{n}","enabled":true,
+                        "trigger":{{"kind":"hold","chord":"Ctrl+Alt+{}"}},"entry":["h"],
+                        "steps":[{{"id":"h","kind":"webhook","url":"https://hooks.example.com/{n}"}}]}}"#,
+                    n.to_ascii_uppercase()
+                ))
+                .unwrap()
+            })
+            .collect();
+        prefs
+    }
+
+    #[test]
+    fn the_second_actions_keys_post_to_the_second_actions_url() {
+        let (mut r, sent) = action_rig(two_actions(), Ok(200));
+        r.at(0, Input::Hotkey(HotkeyAction::ActionDown(1)));
+        r.fake.feed_audio(&[1000; 16_000]);
+        r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(1)));
+        r.pump(); // Committed -> RunAction
+        r.pump(); // ActionFinished
+        let sent = sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, "https://hooks.example.com/b");
+    }
+
+    #[test]
+    fn an_action_deleted_while_held_runs_nothing_and_says_so() {
+        let (mut r, sent) = action_rig(two_actions(), Ok(200));
+        r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
+        r.fake.feed_audio(&[1000; 16_000]);
+        // Settings deletes "a" mid-hold: index 0 is now "b".
+        r.c.prefs.write().unwrap().voice_actions.items.remove(0);
+        r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(0)));
+        r.pump(); // Committed -> RunAction
+        r.pump(); // ActionFinished
+        assert!(sent.lock().unwrap().is_empty(), "never b's URL");
+        let log = r.fake.log();
+        assert!(log.iter().any(|l| l.contains(ACTION_GONE)), "{log:?}");
+        assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+        assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
     }
 
     #[test]

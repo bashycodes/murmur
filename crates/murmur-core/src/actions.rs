@@ -12,7 +12,8 @@
 //! The shells own the shortcut syntax, the URL check and running the
 //! sinks; [`VoiceActions::validate`] checks only the graph's shape.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::{Map, Value};
 
 /// Most voice actions a user can keep (as many as transforms).
 pub const MAX_ACTIONS: usize = 20;
@@ -30,6 +31,8 @@ fn model_version() -> u32 {
 /// `voice_actions` in the settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VoiceActions {
+    /// Shape version, for a future migration of this block; this build
+    /// writes [`MODEL_VERSION`].
     #[serde(default = "model_version")]
     pub v: u32,
     #[serde(default)]
@@ -53,7 +56,8 @@ pub struct Action {
     pub name: String,
     #[serde(default)]
     pub enabled: bool,
-    /// The template the action was made from (`webhook`, …); `""` = none.
+    /// The template the action was made from (`webhook`, …; read by the
+    /// template picker of a later ticket); `""` = none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub template: String,
     pub trigger: Trigger,
@@ -66,55 +70,139 @@ pub struct Action {
     pub layout: serde_json::Map<String, serde_json::Value>,
     #[serde(default)]
     pub steps: Vec<Step>,
+    /// Fields a newer build added: kept so a save here doesn't drop them.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
 }
 
 /// What starts an action.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trigger {
     /// Hold `chord` (the shell's shortcut syntax, `""` = none), speak, let
     /// go.
-    Hold {
-        #[serde(default)]
-        chord: String,
-    },
+    Hold { chord: String },
+    /// A trigger this build does not know (a newer build's), kept as saved:
+    /// the action loads but never runs here, and the other settings load.
+    Unknown(Map<String, Value>),
 }
 
 impl Trigger {
-    /// The hold shortcut (`""` = none).
+    /// The hold shortcut (`""` = none, or a trigger this build can't run).
     pub fn chord(&self) -> &str {
         match self {
             Trigger::Hold { chord } => chord,
+            Trigger::Unknown(_) => "",
         }
     }
 }
 
+impl Serialize for Trigger {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Trigger::Hold { chord } => {
+                serde_json::json!({"kind": "hold", "chord": chord}).serialize(s)
+            }
+            Trigger::Unknown(raw) => raw.serialize(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Trigger {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = Map::deserialize(d)?;
+        let is_hold = raw.get("kind").and_then(Value::as_str) == Some("hold");
+        Ok(match raw.get("chord") {
+            Some(Value::String(c)) if is_hold => Trigger::Hold { chord: c.clone() },
+            None if is_hold => Trigger::Hold {
+                chord: String::new(),
+            },
+            _ => Trigger::Unknown(raw),
+        })
+    }
+}
+
 /// One node of an action's graph.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub id: String,
-    #[serde(flatten)]
     pub kind: StepKind,
     /// Out-edges: ids of the steps that run after this one.
-    #[serde(default)]
     pub next: Vec<String>,
+    /// Fields this build does not know, kept as saved (for a
+    /// [`StepKind::Unknown`] step: all of them, its `kind` included).
+    pub extra: Map<String, Value>,
 }
 
 /// What a step does.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepKind {
     /// Paste the envelope's `text` where the dictation started.
     Paste,
     /// POST the envelope as JSON to `url` (the shell checks the URL).
-    Webhook {
-        #[serde(default)]
-        url: String,
-    },
-    /// A step kind this build does not know (one a newer build saved): the
-    /// file still loads, but its action never runs here.
-    #[serde(other)]
+    /// shortcut: the timeout is the shell's fixed one (10 s on Windows);
+    /// add a `timeout_s` field when a user needs another.
+    Webhook { url: String },
+    /// A step kind this build does not know (a newer build's): the file
+    /// still loads and the step is saved back unchanged (`extra`), but its
+    /// action never runs here.
     Unknown,
+}
+
+/// A step as stored: `kind` and its fields sit next to `id` and `next`.
+#[derive(Serialize, Deserialize)]
+struct StepWire {
+    id: String,
+    #[serde(default)]
+    next: Vec<String>,
+    #[serde(flatten)]
+    rest: Map<String, Value>,
+}
+
+impl Serialize for Step {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut rest = self.extra.clone();
+        match &self.kind {
+            StepKind::Paste => {
+                rest.insert("kind".into(), "paste".into());
+            }
+            StepKind::Webhook { url } => {
+                rest.insert("kind".into(), "webhook".into());
+                rest.insert("url".into(), url.as_str().into());
+            }
+            StepKind::Unknown => {}
+        }
+        StepWire {
+            id: self.id.clone(),
+            next: self.next.clone(),
+            rest,
+        }
+        .serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Step {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let StepWire { id, next, rest } = StepWire::deserialize(d)?;
+        let kind = match (rest.get("kind").and_then(Value::as_str), rest.get("url")) {
+            (Some("paste"), _) => StepKind::Paste,
+            (Some("webhook"), Some(Value::String(u))) => StepKind::Webhook { url: u.clone() },
+            (Some("webhook"), None) => StepKind::Webhook { url: String::new() },
+            _ => StepKind::Unknown,
+        };
+        let mut extra = rest;
+        if kind != StepKind::Unknown {
+            extra.remove("kind");
+            if matches!(kind, StepKind::Webhook { .. }) {
+                extra.remove("url");
+            }
+        }
+        Ok(Step {
+            id,
+            kind,
+            next,
+            extra,
+        })
+    }
 }
 
 impl StepKind {
@@ -129,9 +217,10 @@ impl Action {
         self.steps.iter().find(|s| s.id == id)
     }
 
-    /// Every step this build can run (no [`StepKind::Unknown`]).
+    /// This build can run it: a known trigger and no [`StepKind::Unknown`].
     pub fn runnable(&self) -> bool {
-        !self.steps.iter().any(|s| s.kind == StepKind::Unknown)
+        !matches!(self.trigger, Trigger::Unknown(_))
+            && !self.steps.iter().any(|s| s.kind == StepKind::Unknown)
     }
 
     /// The sinks reached from `entry`, breadth first, each once: the
@@ -199,6 +288,17 @@ impl Action {
         if self.has_cycle() {
             return Err(format!("voice action \"{name}\": its steps form a loop"));
         }
+        // The same paste or webhook twice would paste or POST twice.
+        let sinks = self.sinks();
+        if sinks
+            .iter()
+            .enumerate()
+            .any(|(i, a)| sinks[i + 1..].iter().any(|b| same_sink(&a.kind, &b.kind)))
+        {
+            return Err(format!(
+                "voice action \"{name}\": it sends to the same place twice"
+            ));
+        }
         Ok(())
     }
 
@@ -220,6 +320,14 @@ impl Action {
         }
         let mut state = vec![0u8; self.steps.len()];
         (0..self.steps.len()).any(|i| state[i] == 0 && visit(self, i, &mut state))
+    }
+}
+
+fn same_sink(a: &StepKind, b: &StepKind) -> bool {
+    match (a, b) {
+        (StepKind::Paste, StepKind::Paste) => true,
+        (StepKind::Webhook { url: x }, StepKind::Webhook { url: y }) => x.trim() == y.trim(),
+        _ => false,
     }
 }
 
@@ -316,6 +424,39 @@ mod tests {
         assert!(a.sinks().is_empty());
     }
 
+    fn same_json(a: &str, b: &str) {
+        let v = |s: &str| serde_json::from_str::<Value>(s).unwrap();
+        assert_eq!(v(a), v(b));
+    }
+
+    #[test]
+    fn a_newer_builds_step_kind_and_fields_are_saved_back_unchanged() {
+        let saved = r#"{"v":1,"items":[{"id":"va_1","name":"Later","enabled":true,
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+L"},"entry":["x","h"],"colour":"teal",
+            "steps":[{"id":"x","kind":"teleport","to":{"planet":"mars"},"next":[]},
+                     {"id":"h","kind":"webhook","url":"https://hooks.example.com/in",
+                      "timeout_s":30,"headers":{"X-Example":"1"},"next":[]}]}]}"#;
+        let v: VoiceActions = serde_json::from_str(saved).unwrap();
+        let a = &v.items[0];
+        assert_eq!(a.steps[0].kind, StepKind::Unknown);
+        assert!(matches!(&a.steps[1].kind, StepKind::Webhook { url } if url.ends_with("/in")));
+        assert_eq!(a.extra["colour"], "teal");
+        assert!(!a.runnable());
+        same_json(&serde_json::to_string(&v).unwrap(), saved);
+    }
+
+    #[test]
+    fn a_newer_builds_trigger_loads_and_is_kept_but_never_runs() {
+        let saved = r#"{"id":"va_1","name":"Wake","enabled":true,
+            "trigger":{"kind":"wake_word","phrase":"hey there"},"entry":["p"],
+            "steps":[{"id":"p","kind":"paste","next":[]}]}"#;
+        let a = action(saved);
+        assert!(matches!(a.trigger, Trigger::Unknown(_)));
+        assert_eq!(a.trigger.chord(), "");
+        assert!(!a.runnable());
+        same_json(&serde_json::to_string(&a).unwrap(), saved);
+    }
+
     #[test]
     fn bad_shapes_are_refused() {
         let check = |f: &dyn Fn(&mut Action)| {
@@ -334,6 +475,11 @@ mod tests {
         assert!(check(&|a| a.entry = vec!["nope".into()]).contains("no step \"nope\""));
         assert!(check(&|a| a.entry.clear()).contains("where to send"));
         assert!(check(&|a| a.steps[0].next = vec!["paste".into()]).contains("last one"));
+        assert!(check(&|a| a.steps[0].kind = StepKind::Paste).contains("same place twice"));
+        assert!(check(&|a| a.steps[1].kind = StepKind::Webhook {
+            url: " https://hooks.example.com/in".into()
+        })
+        .contains("same place twice"));
         // A loop needs non-sink steps: two unknowns pointing at each other.
         assert!(check(&|a| {
             a.steps[0].kind = StepKind::Unknown;
