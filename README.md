@@ -2,10 +2,11 @@
 
 # Murmur
 
-Murmur is a privacy-first, local-only push-to-talk dictation app. It
-transcribes your speech with whisper.cpp or Parakeet-TDT, cleans up the text
-with deterministic post-processing and an optional local LLM, and pastes the
-result into the focused field. The Windows app is built with Tauri 2 and the
+Murmur is a privacy-first push-to-talk dictation app that runs on your device
+or your own server. It transcribes your speech with whisper.cpp or
+Parakeet-TDT, cleans up the text with deterministic post-processing and an
+optional AI model, and pastes the result into the focused field. Cloud speech
+and cloud cleanup are opt-in. The Windows app is built with Tauri 2 and the
 Android app with Kotlin; both share one Rust core.
 
 ## Layout
