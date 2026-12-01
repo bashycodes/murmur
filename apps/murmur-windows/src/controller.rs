@@ -28,7 +28,8 @@ use std::time::Duration;
 pub type AudioSink = Box<dyn FnMut(&[i16]) + Send + 'static>;
 /// Reports a capture stream that failed mid-dictation.
 pub type CaptureError = Box<dyn Fn(String) + Send + Sync>;
-/// D105: POSTs a JSON body to a webhook URL (`webhook::post`; tests fake it).
+/// D105: POSTs a JSON body to a webhook URL (`webhook::post`; tests fake it):
+/// a voice action's webhook sink.
 pub type WebhookSend =
     Arc<dyn Fn(&str, &str) -> Result<u16, crate::webhook::Failure> + Send + Sync>;
 
@@ -224,6 +225,10 @@ struct SessionInfo {
     styles: crate::core_api::Styles,
     /// Command Mode session (`None` = a dictation).
     command: Option<CommandInfo>,
+    /// The voice action's id, read when its keys went down (`""` = no
+    /// action at that index): the release runs it by id, so an edit that
+    /// moves or deletes actions meanwhile can't run another one.
+    action: Option<String>,
     /// The auto-apply transform rewrote this dictation.
     applied: Option<AppliedTransform>,
     /// The recording, kept for History "Retry" (`None` = not kept:
@@ -294,7 +299,7 @@ pub struct Controller {
     debug: Option<Arc<DebugLog>>,
     /// Debug `insert.outcome` of a `CancelSession` (Esc vs timeout).
     cancel_outcome: &'static str,
-    /// D105: sends a webhook dictation.
+    /// D105: a voice action's webhook sink sends with it.
     webhook_send: WebhookSend,
 }
 
@@ -464,28 +469,27 @@ impl Controller {
                 }
                 self.record(*session, result)
             }
-            Input::WebhookFinished {
-                session,
-                outcome: sent,
-            } => {
-                use crate::webhook::Outcome;
+            Input::ActionFinished { session, report } => {
+                use crate::voice_actions::Outcome;
                 // What really happened, also after an Esc that came while
-                // the POST was in flight (it cannot be called back).
+                // a POST was in flight (it cannot be called back).
                 if self.debug_on() {
-                    let insert = match sent {
-                        Outcome::Sent => outcome::WEBHOOK_SENT,
-                        Outcome::Cancelled => outcome::CANCELLED,
-                        Outcome::Status(_) | Outcome::Error(_) => outcome::WEBHOOK_FAILED,
+                    let (insert, err) = match report.pill(false) {
+                        None => (outcome::CANCELLED, None),
+                        Some((m, true)) => (outcome::ACTION_FAILED, Some(m)),
+                        Some((_, false)) => (outcome::ACTION_DONE, None),
                     };
-                    self.debug_emit(*session, insert, sent.failure());
+                    self.debug_emit(*session, insert, err);
                 }
-                // Dropped before it went out: like a paste never started.
-                // Otherwise the text stays in History; nothing was pasted.
-                let not_pasted = match sent {
-                    Outcome::Cancelled => PASTE_CANCELLED,
-                    _ => WEBHOOK_NOT_PASTED,
+                // Nothing started: like a paste never started. Otherwise
+                // the text stays in History, pasted only by a paste sink.
+                let paste = match report.paste() {
+                    Some(Outcome::Done) => Ok(()),
+                    Some(Outcome::Failed(m)) => Err(m.clone()),
+                    _ if report.cancelled() => Err(PASTE_CANCELLED.to_string()),
+                    _ => Err(ACTION_NOT_PASTED.to_string()),
                 };
-                self.record(*session, &Err(not_pasted.to_string()))
+                self.record(*session, &paste)
             }
             Input::Committed { session, outcome }
                 if self.debug_on() && self.current_session() == Some(*session) =>
@@ -551,6 +555,7 @@ impl Controller {
         for e in effects {
             self.execute(e);
         }
+        self.note_action();
         if self.debug_on() {
             self.note_mode(ptt_down);
         }
@@ -581,7 +586,7 @@ impl Controller {
                 crate::dictation::Mode::Locked => "handsfree",
                 crate::dictation::Mode::Command => "command",
                 crate::dictation::Mode::Translate => "translate",
-                crate::dictation::Mode::Webhook => "webhook",
+                crate::dictation::Mode::Action(_) => "action",
             };
         }
     }
@@ -1269,84 +1274,14 @@ impl Controller {
             Effect::Transform { session, index } => self.run_transform(session, index),
             Effect::AutoTransform { session, text } => self.run_auto_transform(session, text),
             Effect::Translate { session, text } => self.run_translate(session, text),
-            Effect::Webhook { session, text } => self.run_webhook(session, text, &prefs),
+            // The action is the one captured at key-down (`note_action`),
+            // by id: the index may point elsewhere after an edit.
+            Effect::RunAction { session, text, .. } => self.run_action(session, text, prefs),
             Effect::Paste { session, text } => {
-                // The core's paste plan (core-p1): text runs, Tab/Break and
-                // a trailing Enter. `text` is only the fallback for a result
-                // without one, and all there is for a command (its result
-                // is the AI answer, not the transcript).
-                let segs = self
-                    .shared
-                    .sessions
-                    .lock()
-                    .unwrap()
-                    .get(&session)
-                    .filter(|i| i.command.is_none())
-                    .and_then(|i| {
-                        let r = i.result.as_ref()?;
-                        // Auto-apply: the transform's text, with the
-                        // dictation's spoken "press enter".
-                        Some(match &i.applied {
-                            Some(_) => murmur_core::paste::segments(&text, r.press_enter),
-                            None => r.paste_segments(),
-                        })
-                    })
-                    .unwrap_or_else(|| murmur_core::paste::segments(&text, false));
-                let steps = crate::paste::plan(&segs);
-                if self.debug_on() {
-                    let names = step_names(&steps, prefs.paste_method);
-                    if let Some(i) = self.shared.sessions.lock().unwrap().get_mut(&session) {
-                        i.steps = names;
-                    }
-                }
-                let platform = self.platform.clone();
+                let job = self.paste_job(session, &text, prefs);
                 let tx = self.tx.clone();
-                let (cancelled, target, password_at_start) = {
-                    let mut g = self.shared.sessions.lock().unwrap();
-                    match g.get_mut(&session) {
-                        Some(i) => {
-                            i.pasting = true;
-                            (i.cancelled.clone(), i.target.clone(), i.password_at_start)
-                        }
-                        None => (Arc::default(), None, None),
-                    }
-                };
-                let plain = crate::paste::plain_text(&text);
                 std::thread::spawn(move || {
-                    // S13: only into the window the dictation started in,
-                    // and never into a password field that appeared since.
-                    let guard = |password_now: Option<bool>| {
-                        crate::paste::paste_guard(
-                            target.as_ref(),
-                            platform.focus_target().as_ref(),
-                            password_at_start,
-                            password_now,
-                        )
-                    };
-                    let first = if cancelled.load(Ordering::SeqCst) {
-                        Err(PASTE_CANCELLED.to_string())
-                    } else {
-                        let pw = if target.is_some() {
-                            platform.focused_is_password()
-                        } else {
-                            None
-                        };
-                        guard(pw).map_err(|g| {
-                            if g == crate::paste::GuardFailure::Moved {
-                                let _ = platform.copy_text(&plain);
-                            }
-                            g.message().to_string()
-                        })
-                    };
-                    let result = first.and_then(|()| {
-                        let stop = || {
-                            if cancelled.load(Ordering::SeqCst) {
-                                return Some(PASTE_CANCELLED.to_string());
-                            }
-                            guard(None).err().map(|g| g.message().to_string())
-                        };
-                        run_paste_plan_until(&*platform, &steps, &prefs, &stop)
-                    });
+                    let result = job();
                     let _ = tx.send(Input::PasteFinished { session, result });
                 });
             }
@@ -1354,6 +1289,93 @@ impl Controller {
                 self.platform.max_duration_warning(remaining_ms)
             }
             Effect::Overlay(st) => self.platform.overlay(&st),
+        }
+    }
+
+    /// The paste of `text` for `session`, to run on a worker thread (it
+    /// blocks): S13's guards, then the paste plan; its result is the
+    /// paste's outcome.
+    fn paste_job(
+        &self,
+        session: SessionId,
+        text: &str,
+        prefs: Prefs,
+    ) -> impl FnOnce() -> Result<(), String> + Send + 'static {
+        // The core's paste plan (core-p1): text runs, Tab/Break and
+        // a trailing Enter. `text` is only the fallback for a result
+        // without one, and all there is for a command (its result
+        // is the AI answer, not the transcript).
+        let segs = self
+            .shared
+            .sessions
+            .lock()
+            .unwrap()
+            .get(&session)
+            .filter(|i| i.command.is_none())
+            .and_then(|i| {
+                let r = i.result.as_ref()?;
+                // Auto-apply: the transform's text, with the
+                // dictation's spoken "press enter".
+                Some(match &i.applied {
+                    Some(_) => murmur_core::paste::segments(text, r.press_enter),
+                    None => r.paste_segments(),
+                })
+            })
+            .unwrap_or_else(|| murmur_core::paste::segments(text, false));
+        let steps = crate::paste::plan(&segs);
+        if self.debug_on() {
+            let names = step_names(&steps, prefs.paste_method);
+            if let Some(i) = self.shared.sessions.lock().unwrap().get_mut(&session) {
+                i.steps = names;
+            }
+        }
+        let platform = self.platform.clone();
+        let (cancelled, target, password_at_start) = {
+            let mut g = self.shared.sessions.lock().unwrap();
+            match g.get_mut(&session) {
+                Some(i) => {
+                    i.pasting = true;
+                    (i.cancelled.clone(), i.target.clone(), i.password_at_start)
+                }
+                None => (Arc::default(), None, None),
+            }
+        };
+        let plain = crate::paste::plain_text(text);
+        move || {
+            // S13: only into the window the dictation started in,
+            // and never into a password field that appeared since.
+            let guard = |password_now: Option<bool>| {
+                crate::paste::paste_guard(
+                    target.as_ref(),
+                    platform.focus_target().as_ref(),
+                    password_at_start,
+                    password_now,
+                )
+            };
+            let first = if cancelled.load(Ordering::SeqCst) {
+                Err(PASTE_CANCELLED.to_string())
+            } else {
+                let pw = if target.is_some() {
+                    platform.focused_is_password()
+                } else {
+                    None
+                };
+                guard(pw).map_err(|g| {
+                    if g == crate::paste::GuardFailure::Moved {
+                        let _ = platform.copy_text(&plain);
+                    }
+                    g.message().to_string()
+                })
+            };
+            first.and_then(|()| {
+                let stop = || {
+                    if cancelled.load(Ordering::SeqCst) {
+                        return Some(PASTE_CANCELLED.to_string());
+                    }
+                    guard(None).err().map(|g| g.message().to_string())
+                };
+                run_paste_plan_until(&*platform, &steps, &prefs, &stop)
+            })
         }
     }
 }
@@ -1723,24 +1745,75 @@ impl Controller {
         }
     }
 
-    /// D105: POST a dictation to the webhook URL (off-thread) instead of
-    /// pasting it; the outcome comes back as `WebhookFinished`. One
-    /// attempt (`webhook::TIMEOUT`), no retry. Esc before the request goes
-    /// out drops it (`Outcome::Cancelled`), like a paste not yet started;
-    /// once it is out it runs to its real outcome, which is reported.
-    fn run_webhook(&self, session: SessionId, text: String, prefs: &Prefs) {
-        let (cancelled, snapshot) = {
+    /// Remember which voice action a hold is for, once its keys are down.
+    fn note_action(&self) {
+        let Phase::Listening(l) = self.machine.phase() else {
+            return;
+        };
+        let crate::dictation::Mode::Action(i) = l.mode else {
+            return;
+        };
+        let mut g = self.shared.sessions.lock().unwrap();
+        if let Some(info) = g.get_mut(&l.session) {
+            info.action.get_or_insert_with(|| {
+                let p = self.prefs.read().unwrap();
+                p.voice_actions
+                    .items
+                    .get(usize::from(i))
+                    .map(|a| a.id.clone())
+                    .unwrap_or_default()
+            });
+        }
+    }
+
+    /// Run the session's voice action on a dictation (off-thread) instead of
+    /// pasting it: its sinks get one envelope and run side by side, and the
+    /// report comes back as `ActionFinished`. A webhook gets one attempt
+    /// (`webhook::TIMEOUT`), no retry (D105). A sink not started when Esc
+    /// comes is dropped (`Outcome::Cancelled`), like a paste not yet
+    /// started; a POST already out runs to its real outcome, which is
+    /// reported.
+    fn run_action(&self, session: SessionId, text: String, prefs: Prefs) {
+        use crate::voice_actions::{Outcome, Report, Sink};
+        use murmur_core::actions::StepKind;
+        let (cancelled, snapshot, id) = {
             let mut g = self.shared.sessions.lock().unwrap();
             match g.get_mut(&session) {
                 Some(i) => {
-                    // Kept until `WebhookFinished`, so its History row is
+                    // Kept until `ActionFinished`, so its History row is
                     // written.
                     i.pasting = true;
-                    (i.cancelled.clone(), i.context_done.clone())
+                    (
+                        i.cancelled.clone(),
+                        i.context_done.clone(),
+                        i.action.clone(),
+                    )
                 }
-                None => (Arc::default(), None),
+                None => (Arc::default(), None, None),
             }
         };
+        let action = id.and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id));
+        let sinks: Vec<(Sink, StepKind)> = action
+            .filter(|a| a.runnable())
+            .map(|a| {
+                a.sinks()
+                    .into_iter()
+                    .filter_map(|s| Some((Sink::of(&s.kind)?, s.kind.clone())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if sinks.is_empty() {
+            // Deleted or changed while it was held: say so, never run
+            // another action or nothing in silence.
+            let report = Report(vec![(Sink::Action, Outcome::Failed(ACTION_GONE.into()))]);
+            let _ = self.tx.send(Input::ActionFinished { session, report });
+            return;
+        }
+        // Built here (it reads the session); runs on the paste sink's thread.
+        let mut paste = sinks
+            .iter()
+            .any(|(s, _)| *s == Sink::Paste)
+            .then(|| self.paste_job(session, &text, prefs.clone()));
         let shared = self.shared.clone();
         let body = move || {
             // The app comes from the field snapshot, which may still run.
@@ -1765,36 +1838,54 @@ impl Controller {
                 .unwrap_or_default();
             crate::webhook::body(&cleaned, raw, &app, crate::debug_log::now_unix_ms())
         };
-        let url = prefs.webhook_url.trim().to_string();
         let send = self.webhook_send.clone();
         let tx = self.tx.clone();
         let debug = self.debug.clone();
         let spawned = std::thread::Builder::new()
-            .name("murmur-webhook".into())
+            .name("murmur-action".into())
             .spawn(move || {
                 let body = body();
-                use crate::webhook::Outcome;
-                let outcome = if cancelled.load(Ordering::SeqCst) {
-                    Outcome::Cancelled
-                } else if url.is_empty() {
-                    Outcome::Error("no webhook URL is set".into())
-                } else {
-                    Outcome::from(send(&url, &body))
-                };
-                if let (Some(d), Some(m)) = (&debug, outcome.failure()) {
-                    // Never the full URL: its query may hold a token.
-                    d.event(
-                        "webhook",
-                        &format!("{m} ({})", crate::webhook::redact(&url)),
-                    );
-                }
-                let _ = tx.send(Input::WebhookFinished { session, outcome });
+                let report = std::thread::scope(|sc| {
+                    let runs: Vec<_> = sinks
+                        .iter()
+                        .map(|(_, k)| {
+                            let (body, send, cancelled, debug) = (&body, &send, &cancelled, &debug);
+                            let job = matches!(k, StepKind::Paste).then(|| paste.take()).flatten();
+                            sc.spawn(move || match k {
+                                StepKind::Paste => match job.map(|j| j()) {
+                                    Some(Ok(())) => Outcome::Done,
+                                    Some(Err(m)) if m != PASTE_CANCELLED => Outcome::Failed(m),
+                                    _ => Outcome::Cancelled,
+                                },
+                                StepKind::Webhook { url } => {
+                                    if cancelled.load(Ordering::SeqCst) {
+                                        return Outcome::Cancelled;
+                                    }
+                                    let o = crate::webhook::outcome(send(url.trim(), body));
+                                    if let (Some(d), Outcome::Failed(m)) = (debug, &o) {
+                                        // Never the full URL: its query may hold a token.
+                                        d.event(
+                                            "webhook",
+                                            &format!("{m} ({})", crate::webhook::redact(url)),
+                                        );
+                                    }
+                                    o
+                                }
+                                StepKind::Unknown => Outcome::Cancelled,
+                            })
+                        })
+                        .collect();
+                    let outcomes = runs.into_iter().map(|h| {
+                        h.join()
+                            .unwrap_or_else(|_| Outcome::Failed(ACTION_FAILED.into()))
+                    });
+                    Report(sinks.iter().map(|(s, _)| *s).zip(outcomes).collect())
+                });
+                let _ = tx.send(Input::ActionFinished { session, report });
             });
         if let Err(e) = spawned {
-            let _ = self.tx.send(Input::WebhookFinished {
-                session,
-                outcome: crate::webhook::Outcome::Error(e.to_string()),
-            });
+            let report = Report(vec![(Sink::Action, Outcome::Failed(e.to_string()))]);
+            let _ = self.tx.send(Input::ActionFinished { session, report });
         }
     }
 
@@ -1816,9 +1907,13 @@ impl Controller {
 /// D90: a translation only the on-device model could make (no server or
 /// cloud answered): shown with the L badge.
 pub const TRANSLATED_ON_DEVICE: &str = "Translated on this PC: lower quality";
-/// D105: the "paste" outcome of a dictation sent to the webhook: its
+/// The "paste" outcome of a dictation a voice action sent elsewhere: its
 /// History row has no pasted text and no edit is watched.
-pub const WEBHOOK_NOT_PASTED: &str = "Sent to the webhook, not pasted";
+pub const ACTION_NOT_PASTED: &str = "Sent by a voice action, not pasted";
+/// Bar text when the held action was deleted or changed before release.
+pub const ACTION_GONE: &str = "Voice action was removed or changed; nothing sent";
+/// A voice action's sink that stopped unexpectedly.
+pub const ACTION_FAILED: &str = "Voice action failed";
 /// The recording of a history row is no longer kept.
 pub const RETRY_GONE: &str = "The recording of this dictation is no longer kept";
 /// Retry refused while a dictation runs (the engine serves one at a time).
@@ -2954,17 +3049,25 @@ mod tests {
         assert_eq!(e.pasted.as_deref(), Some("[stub: 1.0 s of audio]"));
     }
 
-    // ---- D105: send to webhook ----
+    // ---- voice actions (D105's webhook) ----
 
     type Sent = Arc<Mutex<Vec<(String, String)>>>;
 
     /// A rig with History whose webhook sender records each POST and
-    /// answers `answer`.
+    /// answers `answer`. Its one voice action is D105's webhook setting,
+    /// migrated.
     fn webhook_rig(answer: Result<u16, crate::webhook::Failure>) -> (Rig, Sent) {
-        let prefs = Prefs {
-            webhook_url: "https://hooks.example.com/in?token=abc".into(),
+        let mut prefs = Prefs {
+            legacy_webhook_url: "https://hooks.example.com/in?token=abc".into(),
             ..Prefs::default()
         };
+        prefs.shortcuts.legacy_webhook = Some("Ctrl+Alt+W".parse().unwrap());
+        prefs.take_legacy_webhook();
+        assert!(prefs.voice_actions.items[0].enabled);
+        action_rig(prefs, answer)
+    }
+
+    fn action_rig(prefs: Prefs, answer: Result<u16, crate::webhook::Failure>) -> (Rig, Sent) {
         let mut r = rig(Fake::default(), prefs);
         let sent: Sent = Arc::default();
         let log = sent.clone();
@@ -2978,11 +3081,81 @@ mod tests {
     }
 
     fn dictate_to_webhook(r: &mut Rig) {
-        r.at(0, Input::Hotkey(HotkeyAction::WebhookDown));
+        r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
         r.fake.feed_audio(&[1000; 16_000]);
-        r.at(1000, Input::Hotkey(HotkeyAction::WebhookUp));
-        r.pump(); // Committed -> Webhook
-        r.pump(); // WebhookFinished
+        r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(0)));
+        r.pump(); // Committed -> RunAction
+        r.pump(); // ActionFinished
+    }
+
+    #[test]
+    fn the_primary_and_the_also_sink_both_run_and_the_bar_names_both() {
+        let mut prefs = Prefs::default();
+        prefs.voice_actions.items = vec![serde_json::from_str(
+            r#"{"id":"va_1","name":"Both","enabled":true,
+                "trigger":{"kind":"hold","chord":"Ctrl+Alt+B"},"entry":["hook","paste"],
+                "steps":[{"id":"hook","kind":"webhook","url":"https://hooks.example.com/b"},
+                         {"id":"paste","kind":"paste"}]}"#,
+        )
+        .unwrap()];
+        let (mut r, sent) = action_rig(prefs, Ok(200));
+        dictate_to_webhook(&mut r);
+        assert_eq!(sent.lock().unwrap().len(), 1);
+        let log = r.fake.log();
+        assert!(log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+        assert!(
+            log.iter().any(|l| l.contains("Sent to webhook · Pasted")),
+            "{log:?}"
+        );
+        let e = history_latest(&r).expect("kept in History");
+        assert!(e.pasted.is_some(), "the paste sink pasted it");
+    }
+
+    fn two_actions() -> Prefs {
+        let mut prefs = Prefs::default();
+        prefs.voice_actions.items = ["a", "b"]
+            .iter()
+            .map(|n| {
+                serde_json::from_str(&format!(
+                    r#"{{"id":"va_{n}","name":"{n}","enabled":true,
+                        "trigger":{{"kind":"hold","chord":"Ctrl+Alt+{}"}},"entry":["h"],
+                        "steps":[{{"id":"h","kind":"webhook","url":"https://hooks.example.com/{n}"}}]}}"#,
+                    n.to_ascii_uppercase()
+                ))
+                .unwrap()
+            })
+            .collect();
+        prefs
+    }
+
+    #[test]
+    fn the_second_actions_keys_post_to_the_second_actions_url() {
+        let (mut r, sent) = action_rig(two_actions(), Ok(200));
+        r.at(0, Input::Hotkey(HotkeyAction::ActionDown(1)));
+        r.fake.feed_audio(&[1000; 16_000]);
+        r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(1)));
+        r.pump(); // Committed -> RunAction
+        r.pump(); // ActionFinished
+        let sent = sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, "https://hooks.example.com/b");
+    }
+
+    #[test]
+    fn an_action_deleted_while_held_runs_nothing_and_says_so() {
+        let (mut r, sent) = action_rig(two_actions(), Ok(200));
+        r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
+        r.fake.feed_audio(&[1000; 16_000]);
+        // Settings deletes "a" mid-hold: index 0 is now "b".
+        r.c.prefs.write().unwrap().voice_actions.items.remove(0);
+        r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(0)));
+        r.pump(); // Committed -> RunAction
+        r.pump(); // ActionFinished
+        assert!(sent.lock().unwrap().is_empty(), "never b's URL");
+        let log = r.fake.log();
+        assert!(log.iter().any(|l| l.contains(ACTION_GONE)), "{log:?}");
+        assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+        assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
     }
 
     #[test]
@@ -3042,10 +3215,10 @@ mod tests {
                 wait.lock().unwrap().recv().unwrap();
                 Ok(200)
             }));
-        r.at(0, Input::Hotkey(HotkeyAction::WebhookDown));
+        r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
         r.fake.feed_audio(&[1000; 16_000]);
-        r.at(1000, Input::Hotkey(HotkeyAction::WebhookUp));
-        r.pump(); // Committed -> Webhook: the POST is out
+        r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(0)));
+        r.pump(); // Committed -> RunAction: the POST is out
         let start = std::time::Instant::now();
         while posts.lock().unwrap().is_empty() {
             assert!(start.elapsed() < Duration::from_secs(2), "never sent");
@@ -3054,7 +3227,7 @@ mod tests {
         r.at(1100, Input::Hotkey(HotkeyAction::Cancel));
         assert_eq!(r.c.machine().phase(), &Phase::Idle);
         go.send(()).unwrap();
-        r.pump(); // WebhookFinished(Sent), after the Esc
+        r.pump(); // ActionFinished(Done), after the Esc
         let log = r.fake.log();
         assert!(
             log.iter().any(|l| l.contains(crate::webhook::ALREADY_SENT)),
@@ -3070,9 +3243,9 @@ mod tests {
     #[test]
     fn a_webhook_dropped_before_it_went_out_leaves_no_history() {
         let (mut r, sent) = webhook_rig(Ok(200));
-        r.at(0, Input::Hotkey(HotkeyAction::WebhookDown));
+        r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
         r.fake.feed_audio(&[1000; 16_000]);
-        r.at(1000, Input::Hotkey(HotkeyAction::WebhookUp));
+        r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(0)));
         // Esc lands before the Commit is handled: nothing goes out.
         r.at(1001, Input::Hotkey(HotkeyAction::Cancel));
         r.pump(); // the stale Committed
