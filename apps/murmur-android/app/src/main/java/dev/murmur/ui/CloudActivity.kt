@@ -32,7 +32,7 @@ import kotlin.concurrent.thread
  * D78 "Cloud": the one page for online models (D28 replaced the D18 provider list), in the app
  * design's look (top bar, cards; desktop SettingsOpenRouter.dc.html "Settings · Cloud" adapted to
  * the phone). Reached from Settings → Connections "Cloud" and from Developer settings.
- *   PROVIDER         OpenRouter | your own AI server switch (one provider at a time, [CloudPage.withProvider]),
+ *   PROVIDER         your own AI server | OpenRouter switch (one provider at a time, [CloudPage.withProvider]),
  *                    what each one is and offers
  *   API KEY          OpenRouter: SecretField (never in the a11y tree), Paste / Clear, Save, Check key
  *   PRIVACY          OpenRouter: zero-retention providers only, deny data collection (confirm to turn off)
@@ -195,7 +195,7 @@ class CloudActivity : Activity() {
         chipRow(chip("Dismiss") { app.dev.cloudNotice = null; b.show(""); it.visibility = View.GONE }.apply { contentDescription = "Dismiss the cloud notice" })
     }
 
-    /** D78: the OpenRouter | LiteLLM switch. */
+    /** D78: the LiteLLM | OpenRouter switch. */
     private fun LinearLayout.providerCard(s0: DevSettings) = with(ui) {
         sectionLabel("PROVIDER")
         card {
@@ -205,7 +205,7 @@ class CloudActivity : Activity() {
             val offers = note("")
             refreshers += { s ->
                 val custom = s.cloud.customProvider
-                seg.select(if (custom) 1 else 0)
+                seg.select(PROVIDERS.indexOfFirst { it.first == s.cloud.cleanupProvider })
                 desc.text = if (custom) CloudText.LITELLM_DESC else CloudText.OPENROUTER_DESC
                 offers.text = if (custom) CloudText.LITELLM_OFFERS else CloudText.OPENROUTER_OFFERS
             }
@@ -670,8 +670,8 @@ class CloudActivity : Activity() {
         const val CLEANUP_SWITCH = "Use the cloud for cleanup"
         private const val STT_DESC = "Sends the audio of your dictations to OpenRouter; off by default"
         private const val TYPE_MODEL = "Type a model id…"
-        /** The switch's segments, in order. */
-        val PROVIDERS = listOf(CleanupProvider.OPENROUTER to OpenRouter.NAME, CleanupProvider.CUSTOM to LiteLLM.NAME)
+        /** The switch's segments, in order: the own AI server above the cloud. */
+        val PROVIDERS = listOf(CleanupProvider.CUSTOM to LiteLLM.NAME, CleanupProvider.OPENROUTER to OpenRouter.NAME)
         fun open(ctx: Context, ownServer: Boolean = false) =
             ctx.startActivity(Intent(ctx, CloudActivity::class.java).putExtra(EXTRA_OWN_SERVER, ownServer))
         private fun String.cap() = replaceFirstChar { it.uppercase() }

@@ -176,6 +176,10 @@ class CloudUiTest {
     private fun segment(a: CloudActivity, label: String) =
         walk(a.window.decorView).first { it is android.widget.TextView && it.isClickable && it.text.toString() == label }
 
+    @Test fun ownAiServerComesBeforeOpenRouter() {
+        assertEquals(listOf("Your own AI server", "OpenRouter"), CloudActivity.PROVIDERS.map { it.second })
+    }
+
     @Test fun pickingLiteLlmShowsTheProxyFieldsAndTurnsCloudSpeechOff() {
         // D78: one provider at a time. Cloud speech on with OpenRouter first.
         app.dev.saveCloud(allowCloud = true, cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1)))
