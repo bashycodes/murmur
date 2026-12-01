@@ -95,9 +95,13 @@ object ErrorTap {
  * The snapped anchor is persisted via [Store]. The margins scale with the
  * "Bubble size" [scale] like the bubble itself; the saved anchor (side + index) is
  * size-independent, so it stays valid when the size changes.
+ *
+ * Overlay windows sit below the keyboard, so while one is up ([keyboardTop]: its top edge in
+ * screen px, null = none) the bubble is drawn lifted above it ([shownY]); the anchor is untouched.
  */
 class BubblePositioner(
     val screenW: Int, val screenH: Int, val density: Float, private val store: Store, val scale: Float = 1f,
+    keyboardTop: Int? = null,
 ) {
     enum class Side { LEFT, RIGHT }
     data class Saved(val side: Side, val yIndex: Int)
@@ -113,9 +117,20 @@ class BubblePositioner(
         const val DEFAULT_Y_INDEX = 35
         const val EDGE_DP = 20
         const val Y_MARGIN_DP = 56
+        /** Space kept between the bubble and the keyboard's top edge. */
+        const val KEYBOARD_GAP_DP = 8
+        /** A keyboard top above this share of the screen is a full-height or floating IME window: ignored. */
+        const val MIN_KEYBOARD_TOP_FRACTION = 0.4f
     }
 
     private fun dp(v: Int) = (v * density * scale).toInt()
+
+    /** Lowest bottom edge a bubble may be drawn at: above the keyboard, else the screen's bottom. */
+    private val bottomLimit = keyboardTop?.takeIf { it >= screenH * MIN_KEYBOARD_TOP_FRACTION }
+        ?.let { minOf(it, screenH) - dp(KEYBOARD_GAP_DP) } ?: screenH
+
+    /** Where a bubble resting at [y] is drawn: fully above the keyboard, at the top if it cannot fit. */
+    fun shownY(y: Int, bubbleH: Int) = if (y + bubbleH <= bottomLimit) y else maxOf(0, bottomLimit - bubbleH)
     private var saved: Saved = store.load() ?: Saved(Side.RIGHT, DEFAULT_Y_INDEX)
 
     /** Never off-screen: a bubble wider than the screen minus its margin is pulled back in. */
@@ -143,8 +158,12 @@ class BubblePositioner(
         return position(bubbleW, bubbleH)
     }
 
-    fun clampDrag(x: Int, y: Int, bubbleW: Int, bubbleH: Int) =
-        Pos(x.coerceIn(0, maxOf(0, screenW - bubbleW)), y.coerceIn(0, maxOf(0, screenH - bubbleH)))
+    /**
+     * On screen; a drag ([aboveKeyboard]) also stays above the keyboard, so the dragged y is the
+     * drawn y and the snooze target and snapping see what the user sees.
+     */
+    fun clampDrag(x: Int, y: Int, bubbleW: Int, bubbleH: Int, aboveKeyboard: Boolean = false) =
+        Pos(x.coerceIn(0, maxOf(0, screenW - bubbleW)), y.coerceIn(0, maxOf(0, (if (aboveKeyboard) bottomLimit else screenH) - bubbleH)))
 
     /**
      * The bubble was placed on a [placedW]×[placedH] screen; this one differs (rotation, fold,

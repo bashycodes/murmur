@@ -173,7 +173,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         }.onFailure { Log.w(TAG, "text events", it) }
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() { app.keyboardTop.value = null }
 
     override fun onUnbind(intent: Intent?): Boolean {
         teardown()
@@ -198,6 +198,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         app.fieldFocus.value = null
         lastDecision = null // else the first field after a rebind matches it and is never published
         app.fieldSelection.value = false
+        app.keyboardTop.value = null
     }
 
     // ---- evaluateCurrentState ----
@@ -212,6 +213,8 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         val pkg = root?.packageName?.toString()
         currentPackageName = pkg
         keyboardVisible = imeVisible
+        // The bubble lifts above the keyboard (BubblePositioner.shownY); the flow only emits when the top edge moves.
+        app.keyboardTop.value = ime?.takeIf { imeVisible }?.let { w -> Rect().also(w::getBoundsInScreen).top }
         replyContext = BubbleVisibilityPolicy.isNotificationReplyContext(pkg, ime != null, appWindow != null)
         val editor = inputMethod?.focusedEditor ?: FocusedEditor.EMPTY
         val node = if (imeVisible) FocusedNodeFinder.find(this, root, true) else null
