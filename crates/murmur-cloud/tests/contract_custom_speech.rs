@@ -79,3 +79,23 @@ fn errors_come_back_fast() {
     assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
     assert!(custom::SPEECH_CONNECT < Duration::from_secs(1));
 }
+
+/// A server that accepts the call and then hangs is given up on after
+/// `SPEECH_TIMEOUT`, not left to block read aloud.
+#[test]
+fn a_hanging_server_times_out() {
+    let srv = MockServer::fixed(audio().delayed(Duration::from_secs(20)));
+    let t0 = Instant::now();
+    let r = custom::speech(&srv.url("/v1"), None, "tts-1", "", TEXT, 1.0);
+    let took = t0.elapsed();
+    assert!(r.is_err(), "{r:?}");
+    assert!(
+        took >= custom::SPEECH_TIMEOUT - Duration::from_millis(200),
+        "{took:?}"
+    );
+    assert!(
+        took < custom::SPEECH_TIMEOUT + Duration::from_secs(2),
+        "{took:?}"
+    );
+    assert!(custom::SPEECH_TIMEOUT <= Duration::from_secs(8));
+}

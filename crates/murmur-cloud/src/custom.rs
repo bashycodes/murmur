@@ -388,8 +388,10 @@ pub fn speech_like(ids: &[String]) -> Vec<String> {
 /// Read aloud on the own server: connect budget. A server that is down
 /// falls back to the system voice within a second.
 pub const SPEECH_CONNECT: Duration = Duration::from_millis(700);
-/// Read aloud on the own server: the whole call (synthesis included).
-pub const SPEECH_TIMEOUT: Duration = Duration::from_secs(30);
+/// Read aloud on the own server: the whole call (synthesis and body
+/// included), so a server that accepts and then hangs still hands over to
+/// the system voice soon.
+pub const SPEECH_TIMEOUT: Duration = Duration::from_secs(8);
 /// Cap on the audio body (MP3).
 const SPEECH_BODY_CAP: usize = 32 * 1024 * 1024;
 

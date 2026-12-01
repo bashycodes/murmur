@@ -751,7 +751,7 @@ class SettingsActivity : Activity() {
                 ) { applyNow { copy(readAloudServerModel = model.text.trim()) } }
                 voice = fieldRow(
                     "Server voice", s.readAloudServerVoice, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "A voice that model offers. Empty = the server's default.", hint = "alloy",
+                    help = "A voice that model offers; most servers need one. Empty = the server's default, if it has one.", hint = "alloy",
                 ) { applyNow { copy(readAloudServerVoice = voice.text.trim()) } }
                 imeChain(model, voice)
             }

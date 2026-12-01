@@ -528,6 +528,11 @@ fn own_server_speech_follows_the_key_binding() {
         target(),
         Some(("http://10.0.0.5:4000/v1".into(), Some(CUSTOM_KEY.into())))
     );
+    // OpenRouter chosen, own-server address left over: nothing is sent.
+    let mut or = c.clone();
+    or.cloud.provider = CloudProvider::OpenRouter;
+    k.router.update_config(or);
+    assert_eq!(target(), None, "provider is OpenRouter");
     c.cloud.custom_cleanup.base_url = "https://openrouter.ai/api".into();
     c.cloud.custom_cleanup.consent_host = "openrouter.ai".into();
     k.router.update_config(c);

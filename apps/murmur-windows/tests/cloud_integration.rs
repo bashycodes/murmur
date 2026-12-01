@@ -530,6 +530,11 @@ fn read_aloud_audio_goes_only_to_the_own_server() {
     let mut c = r.router.router().config();
     c.cloud.custom_cleanup.base_url = own.url("");
     r.router.router().update_config(c.clone());
+    // OpenRouter is the chosen provider: the leftover address gets nothing.
+    assert_eq!(r.router.read_aloud_audio(TEXT, "tts-1", "alloy", 1.5), None);
+    assert_eq!(own.count(), 0);
+    c.cloud.provider = murmur_router::CloudProvider::LiteLlm;
+    r.router.router().update_config(c.clone());
     let audio = r.router.read_aloud_audio(TEXT, "tts-1", "alloy", 1.5);
     assert_eq!(audio, Some(Ok(b"synthetic-mp3".to_vec())));
     let req = &own.requests()[0];
