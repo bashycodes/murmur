@@ -83,7 +83,8 @@ the PolicyLists header document the method and sources).
   covers boot/update/unlock; MurmurService re-checks on `USER_PRESENT`.
 - Shake, snooze target and minimise have no gravity pull on the target.
   Minimise and shake are settings (default on). The accelerometer is only registered while
-  the screen is on. Sounds use `ToneGenerator` beeps instead of bundled samples.
+  the screen is on. Start, stop and error sounds are the "Pop soft" cues, synthesised in-app
+  (`CueSound`) and played on the notification stream (`CuePlayer`); no bundled samples.
 - The bubble position is persisted; a snooze puts it back on its saved anchor.
 - Live preview (off by default, `Settings.DEFAULT_LIVE_PREVIEW`): a click-through window above the bubble shows the core's partial
   (`partial_interval_ms` 1500, polled every 250 ms) plus "can't hear you" after 3 s of
