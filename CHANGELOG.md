@@ -26,6 +26,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
+- **Windows: softer, less robotic sounds.** The start, stop, lock, paste and error sounds are now soft rounded pops in place of the old beeps, and a little quieter. Your own sound files in `%APPDATA%\Murmur\sounds` still replace them.
 - **Windows: Transforms works without turning it on.** Select text and press Win+Shift+Q (Polish) or Win+Shift+W (Prompt Builder), or your own transform's shortcut, and it is rewritten; Win+Alt+O shows what changed. The "Opt in" switch and the "Transforms is off" banner are gone, and Transforms is on after the update even if you had left it off; your saved transforms are kept. If you had picked a transform to apply after every dictation while Transforms was off, that choice is cleared so your dictations are not suddenly rewritten: pick it again to use it. The cloud and privacy settings still decide where the text may go (D120).
 - **Windows: no permission prompts for your own AI server.** It is your server, so typing its address is enough: no "send my text" or "send my audio" question, for cleanup or speech. OpenRouter still asks before anything is sent. A plain-http address shows a one-line reminder instead. A saved key still goes only to the address it was typed with: a new key is saved only after Test connection succeeds with it (D121).
 
