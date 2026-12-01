@@ -26,13 +26,6 @@ object SettingsPages {
 
     enum class Field { ENDPOINT, CAP, DENYLIST }
 
-    /** `remote` builds have no on-device engine: no model import, no local LLM (hybrid-architecture §1.4). */
-    fun visible(p: Page, caps: BuildCaps): Boolean = when (p) {
-        Page.ENGINE, Page.CLEANUP -> caps.local
-        else -> true
-    }
-
-    fun visiblePages(caps: BuildCaps): List<Page> = Page.entries.filter { it != Page.HUB && visible(it, caps) }
 
     fun hasForm(p: Page) = p == Page.TIMING || p == Page.APPS
 
@@ -68,11 +61,11 @@ object SettingsPages {
 
     /**
      * H5: the Language page's line about Hebrew, or null when Hebrew is not the next language.
-     * [installed] = the Hebrew slot's model; [local] = this build has on-device engines.
+     * [installed] = the Hebrew slot's model.
      */
     /** [installed] = the Hebrew slot's model label (null = none). */
-    fun hebrewNote(effective: String, installed: String?, local: Boolean): String? = when {
-        !local || !HebrewModels.isHebrew(effective) -> null
+    fun hebrewNote(effective: String, installed: String?): String? = when {
+        !HebrewModels.isHebrew(effective) -> null
         installed == null -> "Hebrew on this phone uses whisper (about 50–65 % word errors). Import a Hebrew model: Settings → Speech to text → Hebrew model."
         else -> "Hebrew uses $installed. Switching between Hebrew and another language reloads the speech model (a few seconds)."
     }
@@ -161,7 +154,6 @@ data class SettingsDraft(val base: Settings, val saved: SettingsPages.Input, val
 /** Hub row subtitles and the status card: the current value at a glance. */
 object SettingsSummary {
     const val WARN_MOCK = "Mock engine is on: every dictation inserts a fixed test sentence."
-    const val WARN_NO_WHISPER = "No speech model imported: import one under Speech engine."
     const val WARN_NO_PARAKEET = "Parakeet is selected but no model folder is imported: whisper is used."
     const val WARN_NO_LLM = "AI cleanup is on but no GGUF model is imported: formatted transcripts are inserted without it."
 
@@ -276,10 +268,10 @@ object SettingsSummary {
      * can run yet. [phoneReady] = [dev.murmur.EngineHolder.phoneSpeechReady]. D98: names the
      * models the [server] runs ([speechLabel]): "Your server · Parakeet · Hebrew: Zipformer, then this phone".
      */
-    fun speech(d: DevSettings, caps: BuildCaps, phoneReady: Boolean, server: ServerModelNames = ServerModelNames()): String {
-        val on = SpeechEngines.on(d, caps)
+    fun speech(d: DevSettings, phoneReady: Boolean, server: ServerModelNames = ServerModelNames()): String {
+        val on = SpeechEngines.on(d)
         if (on.isEmpty()) return "Off: no engine is on"
-        val planned = SpeechEngines.planned(d, caps, phoneReady)
+        val planned = SpeechEngines.planned(d, phoneReady)
         val waiting = on - planned.toSet()
         if (planned.isEmpty()) return "Not set up: " + Prose.list(waiting.map { SpeechEngines.setupHint(it) }, "or")
         fun name(r: DevSettings.Route) = if (r == DevSettings.Route.SERVER) withModel(engineName(r), server.speechLabel()) else engineName(r)
@@ -295,10 +287,10 @@ object SettingsSummary {
      * [server]'s cleanup model ([cleanupLabel]): "Medium · Your server · Qwen 2.5 1.5B (cleanup), then rules".
      */
     fun cleanupRow(
-        s: Settings, d: DevSettings, caps: BuildCaps, serverLlm: Boolean? = null,
+        s: Settings, d: DevSettings, serverLlm: Boolean? = null,
         server: ServerModelNames = ServerModelNames(),
     ): String {
-        val engines = CleanupEngines.plannedFor(s, d, caps, serverLlm).map { r ->
+        val engines = CleanupEngines.plannedFor(s, d, serverLlm).map { r ->
             if (r == DevSettings.CleanupRoute.SERVER) withModel(CleanupEngines.planName(r), server.cleanupLabel()) else CleanupEngines.planName(r)
         }
         val chain = engines + listOfNotNull(if (s.spokenCleanup) "rules" else null)
@@ -310,8 +302,7 @@ object SettingsSummary {
      * "Your server" row from the router's last health probe ([h], null = none; [checking] while one runs):
      * "Connected · 41 ms" / "Not reachable" / "Not set up" / "Off".
      */
-    fun server(d: DevSettings, caps: BuildCaps, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String = when {
-        !caps.remote -> "Not in this build"
+    fun server(d: DevSettings, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String = when {
         !d.serverConfigured -> "Not set up"
         !d.allowServer -> "Off · ${d.host}"
         h == null -> if (checking) "Checking…" else "Not checked yet"
@@ -324,8 +315,8 @@ object SettingsSummary {
      * D98: Speech to text's "Your server" engine row: [server], then the server's speech models once
      * connected ("Connected · 41 ms · Parakeet · Hebrew: Zipformer"). An older server names none: [server] as is.
      */
-    fun serverEngine(d: DevSettings, caps: BuildCaps, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String =
-        withModel(server(d, caps, h, checking), h.serverModelNames().speechLabel())
+    fun serverEngine(d: DevSettings, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String =
+        withModel(server(d, h, checking), h.serverModelNames().speechLabel())
 
     /**
      * D78 "Cloud" row, named by the provider (usage counted on this phone only):
@@ -362,13 +353,10 @@ object SettingsSummary {
         listOfNotNull(modelLanguage(engine, fileName), ModelPages.size(bytes), if (modifiedMs > 0) "imported ${date(modifiedMs)}" else null).joinToString(" · ")
 
     /** Hub status card warnings, in this order. Only what this build can actually run. */
-    fun warnings(s: Settings, caps: BuildCaps, whisper: String?, parakeet: String?, llm: String?): List<String> = buildList {
+    fun warnings(s: Settings, parakeet: String?, llm: String?): List<String> = buildList {
         if (s.mockEngine) add(WARN_MOCK)
-        if (!caps.local) return@buildList
-        val parakeetOk = s.asrEngine == AsrEngine.PARAKEET && parakeet != null
         if (s.asrEngine == AsrEngine.PARAKEET && parakeet == null) add(WARN_NO_PARAKEET)
-        // A hybrid phone can dictate through the server without any local model.
-        if (!caps.remote && !parakeetOk && whisper == null) add(WARN_NO_WHISPER)
+        // No whisper warning: the phone can dictate through the server without any local model.
         if (s.llmEnabled && llm == null) add(WARN_NO_LLM)
     }
 }

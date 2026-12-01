@@ -1,6 +1,5 @@
 package dev.murmur.admin
 
-import dev.murmur.data.BuildCaps
 import dev.murmur.data.DevSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,12 +77,11 @@ class UsersKeysTest {
         assertFalse(UsersKeys.showEntry(AdminResult.Err(AdminCode.CONNECT_FAILED)))
         assertFalse(UsersKeys.showEntry(null))
         val s = DevSettings(allowServer = true, allowClient = true, host = "100.64.0.10", token = "t".repeat(32))
-        assertTrue(UsersKeys.available(BuildCaps(local = true, remote = true), s))
-        assertFalse("local flavour", UsersKeys.available(BuildCaps(local = true, remote = false), s))
-        assertFalse("no token", UsersKeys.available(BuildCaps(local = true, remote = true), s.copy(token = "")))
-        assertFalse("no host", UsersKeys.available(BuildCaps(local = false, remote = true), s.copy(host = "")))
-        assertTrue(UsersKeys.clientFor(BuildCaps(local = false, remote = true), s) is NativeAdminApi)
-        assertNull("local flavour: no client, no page", UsersKeys.clientFor(BuildCaps(local = true, remote = false), s))
+        assertTrue(UsersKeys.available(s))
+        assertFalse("no token", UsersKeys.available(s.copy(token = "")))
+        assertFalse("no host", UsersKeys.available(s.copy(host = "")))
+        assertTrue(UsersKeys.clientFor(s) is NativeAdminApi)
+        assertNull("no host: no client, no page", UsersKeys.clientFor(s.copy(host = "")))
         assertTrue(UsersKeys.mustLeave(AdminCode.FORBIDDEN))
         assertTrue(UsersKeys.mustLeave(AdminCode.UNAUTHORIZED))
         assertFalse(UsersKeys.mustLeave(AdminCode.CONNECT_FAILED))

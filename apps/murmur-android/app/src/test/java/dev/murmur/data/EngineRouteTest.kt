@@ -14,11 +14,12 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** D17 §6.2 Kotlin flow: which local engine to load, and what the router is opened with, per flavour × toggles. */
+/** D17 §6.2 Kotlin flow: which local engine to load, and what the router is opened with, per toggles. */
 class EngineRouteTest {
     private val exists: (String) -> Boolean = { it.startsWith("/m/") }
     private fun local(s: Settings = Settings(), asr: String? = "/m/base.bin") = EnginePlan.plan(s, asr, null, exists, 4)
     private val server = DevSettings(allowServer = true, allowClient = true, host = "100.64.0.10", token = "0123456789abcdef")
+    private val clientOnly = DevSettings(allowServer = false, allowClient = true)
 
     private class Opener : RouterOpener {
         var json: String? = null
@@ -35,44 +36,27 @@ class EngineRouteTest {
     private fun routed(p: EngineRoute.Plan) = p as EngineRoute.Plan.Routed
 
     @Test fun mockEngineBypassesTheRouter() =
-        assertEquals(EngineRoute.Plan.Mock, EngineRoute.plan(local(Settings(mockEngine = true)), server, BuildCaps.ALL))
+        assertEquals(EngineRoute.Plan.Mock, EngineRoute.plan(local(Settings(mockEngine = true)), server))
 
     @Test fun bothOffIsUnavailableWithTheRouterKind() {
-        val p = EngineRoute.plan(local(), DevSettings(allowServer = false, allowClient = false), BuildCaps.ALL) as EngineRoute.Plan.Unavailable
+        val p = EngineRoute.plan(local(), DevSettings(allowServer = false, allowClient = false)) as EngineRoute.Plan.Unavailable
         assertEquals("no_engine_enabled", p.kind)
         assertTrue(p.message, p.message.startsWith("Dictation disabled"))
-        // A remote build with the server toggle off is "both off" too.
-        assertTrue(EngineRoute.plan(local(), DevSettings(allowServer = false, allowClient = true), BuildCaps.REMOTE) is EngineRoute.Plan.Unavailable)
     }
 
-    @Test fun localFlavourLoadsLocalAndNeverAsksForAServer() {
-        val p = routed(EngineRoute.plan(local(), server, BuildCaps.LOCAL))
-        assertTrue(p.local != null)
-        val j = JSONObject(p.routerConfigJson)
-        assertFalse(j.getBoolean("allow_server"))
-        assertTrue(j.getBoolean("allow_client"))
-    }
-
-    @Test fun localFlavourWithoutModelIsMissingAsBefore() {
-        val p = EngineRoute.plan(local(asr = null), DevSettings.defaults(BuildCaps.LOCAL), BuildCaps.LOCAL) as EngineRoute.Plan.Unavailable
+    @Test fun clientOnlyWithoutModelIsMissingAsBefore() {
+        val p = EngineRoute.plan(local(asr = null), clientOnly) as EngineRoute.Plan.Unavailable
         assertEquals("model_not_found", p.kind)
     }
 
-    @Test fun remoteFlavourNeverLoadsLocalModels() {
-        val p = routed(EngineRoute.plan(EnginePlan.Plan.Missing("no model"), DevSettings.defaults(BuildCaps.REMOTE).copy(host = "10.0.0.2"), BuildCaps.REMOTE))
-        assertNull(p.local)
-        assertNull("a remote build has no client to explain", p.localNote)
-        assertFalse(JSONObject(p.routerConfigJson).getBoolean("allow_client"))
-    }
-
     @Test fun hybridKeepsLocalWarmEvenWhenServerFirst() {
-        assertTrue(routed(EngineRoute.plan(local(), server, BuildCaps.ALL)).local != null)
-        assertNull(routed(EngineRoute.plan(local(), server.copy(keepLocalWarm = false), BuildCaps.ALL)).local)
-        assertTrue("client first always loads", routed(EngineRoute.plan(local(), server.copy(keepLocalWarm = false, routeOrder = DevSettings.orderFor(DevSettings.Prefer.CLIENT)), BuildCaps.ALL)).local != null)
+        assertTrue(routed(EngineRoute.plan(local(), server)).local != null)
+        assertNull(routed(EngineRoute.plan(local(), server.copy(keepLocalWarm = false))).local)
+        assertTrue("client first always loads", routed(EngineRoute.plan(local(), server.copy(keepLocalWarm = false, routeOrder = DevSettings.orderFor(DevSettings.Prefer.CLIENT)))).local != null)
     }
 
     @Test fun hybridWithoutModelStillServesTheServerRoute() {
-        val p = routed(EngineRoute.plan(local(asr = null), server, BuildCaps.ALL))
+        val p = routed(EngineRoute.plan(local(asr = null), server))
         assertNull(p.local)
         assertTrue(p.localNote!!.contains("No speech model"))
     }
@@ -80,7 +64,7 @@ class EngineRouteTest {
     @Test fun assembleHandsTheLocalCoreToTheRouter() {
         val o = Opener()
         val loaded = FakeMurmurCore("local")
-        val r = EngineRoute.assemble(routed(EngineRoute.plan(local(), server, BuildCaps.ALL)), { loaded }, o)
+        val r = EngineRoute.assemble(routed(EngineRoute.plan(local(), server)), { loaded }, o)
         assertSame(o.router, r.core)
         assertSame(loaded, o.local)
         assertEquals("server: 100.64.0.10:7313 → client: base.bin", r.description)
@@ -90,7 +74,7 @@ class EngineRouteTest {
 
     @Test fun assembleOpensServerOnlyWhenLocalFails() {
         val o = Opener()
-        val r = EngineRoute.assemble(routed(EngineRoute.plan(local(), server, BuildCaps.ALL)), { throw CoreException("model not found: /m/base.bin") }, o)
+        val r = EngineRoute.assemble(routed(EngineRoute.plan(local(), server)), { throw CoreException("model not found: /m/base.bin") }, o)
         assertSame(o.router, r.core)
         assertNull(o.local)
         assertTrue(r.description, r.description.contains("client unavailable: model not found"))
@@ -98,7 +82,7 @@ class EngineRouteTest {
 
     @Test fun clientOnlyLocalFailureIsAnError() {
         val o = Opener()
-        val r = EngineRoute.assemble(routed(EngineRoute.plan(local(), DevSettings.defaults(BuildCaps.LOCAL), BuildCaps.LOCAL)), { throw CoreException("bad model") }, o)
+        val r = EngineRoute.assemble(routed(EngineRoute.plan(local(), clientOnly)), { throw CoreException("bad model") }, o)
         assertNull(r.core)
         assertNull("router never opened", o.json)
         assertEquals("bad model", r.error)
@@ -106,7 +90,7 @@ class EngineRouteTest {
 
     @Test fun routerOpenFailureCarriesItsKind() {
         val o = Opener().apply { fail = CoreException("bad_config: public address: TLS (wss) is required", "bad_config") }
-        val r = EngineRoute.assemble(routed(EngineRoute.plan(local(), server, BuildCaps.ALL)), { FakeMurmurCore() }, o)
+        val r = EngineRoute.assemble(routed(EngineRoute.plan(local(), server)), { FakeMurmurCore() }, o)
         assertNull(r.core)
         assertEquals("bad_config", r.errorKind)
     }
@@ -197,7 +181,7 @@ class EngineRouteTest {
     }
 
     @Test fun mismatchWhenTheLocalEngineFailedBehindTheServer() {
-        val r = EngineRoute.assemble(routed(EngineRoute.plan(local(), server, BuildCaps.ALL)), { throw CoreException("model not found: /m/base.bin") }, Opener())
+        val r = EngineRoute.assemble(routed(EngineRoute.plan(local(), server)), { throw CoreException("model not found: /m/base.bin") }, Opener())
         val m = EngineMismatch.message(AsrEngine.WHISPER, local() as EnginePlan.Plan.Native, r.asr, r.description)
         assertEquals("selected whisper, loaded none: model not found: /m/base.bin", m)
     }
@@ -217,7 +201,7 @@ class EngineRouteTest {
 
     @Test fun keepWarmOffHandsTheRouterAnOnDemandLoader() {
         val router = LoaderRouter()
-        val p = routed(EngineRoute.plan(local(), server.copy(keepLocalWarm = false), BuildCaps.ALL))
+        val p = routed(EngineRoute.plan(local(), server.copy(keepLocalWarm = false)))
         assertNull("nothing loaded at startup", p.local)
         assertTrue(p.onDemand != null)
         var loads = 0
@@ -230,9 +214,8 @@ class EngineRouteTest {
     }
 
     @Test fun onDemandNeedsTheClientRouteAndAModel() {
-        assertNull("client off", routed(EngineRoute.plan(local(), server.copy(keepLocalWarm = false, allowClient = false), BuildCaps.ALL)).onDemand)
-        assertNull("remote build", routed(EngineRoute.plan(local(), DevSettings.defaults(BuildCaps.REMOTE).copy(host = "10.0.0.2", keepLocalWarm = false), BuildCaps.REMOTE)).onDemand)
-        val noModel = routed(EngineRoute.plan(local(asr = null), server.copy(keepLocalWarm = false), BuildCaps.ALL))
+        assertNull("client off", routed(EngineRoute.plan(local(), server.copy(keepLocalWarm = false, allowClient = false))).onDemand)
+        val noModel = routed(EngineRoute.plan(local(asr = null), server.copy(keepLocalWarm = false)))
         assertNull(noModel.onDemand)
         val r = EngineRoute.assemble(noModel, { FakeMurmurCore() }, { _, _ -> LoaderRouter() })
         assertTrue("error toast can say why: ${r.clientNote}", r.clientNote!!.contains("No speech model"))

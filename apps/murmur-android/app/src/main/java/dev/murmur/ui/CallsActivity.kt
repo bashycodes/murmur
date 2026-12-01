@@ -90,21 +90,16 @@ class CallsActivity : Activity() {
             topBar(TITLE, DevUi.TopNav.BACK, { finish() })
             note("Transcribe a call recording on this phone. The recording is only read: it stays where it is, unchanged. " +
                 "Only the transcript is kept, here.")
-            val blocked = CallEngine.unavailable(app)
-            if (blocked != null) {
-                banner().show(blocked, Tone.WARN)
-            } else {
-                sectionLabel("Language of the call")
-                val langs = listOf("he", "en")
-                val current = language()
-                segmented(langs.map(CallsView::languageName), langs.indexOf(current).coerceAtLeast(0)) { i -> setLanguage(langs[i]) }
-                action(CHOOSE, DevUi.Style.PRIMARY) { pick() }
-                sectionLabel("New call recordings")
-                card {
-                    autoToggle = toggleRow(AUTO, AUTO_DESC, app.autoCalls.isEnabled).also { r -> r.onChange { on -> setAuto(on) } }
-                }
-                autoBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
+            sectionLabel("Language of the call")
+            val langs = listOf("he", "en")
+            val current = language()
+            segmented(langs.map(CallsView::languageName), langs.indexOf(current).coerceAtLeast(0)) { i -> setLanguage(langs[i]) }
+            action(CHOOSE, DevUi.Style.PRIMARY) { pick() }
+            sectionLabel("New call recordings")
+            card {
+                autoToggle = toggleRow(AUTO, AUTO_DESC, app.autoCalls.isEnabled).also { r -> r.onChange { on -> setAuto(on) } }
             }
+            autoBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
             jobBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
             sectionLabel("Transcripts")
             listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }

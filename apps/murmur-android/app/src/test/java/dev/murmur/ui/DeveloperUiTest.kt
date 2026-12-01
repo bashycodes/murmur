@@ -151,7 +151,7 @@ class DeveloperUiTest {
 
     /** v1.2.0 bug: the warning banner grew and shrank above the fields while typing, moving them. */
     @Test fun serverBannerKeepsItsHeightAboveTheFields() {
-        org.junit.Assume.assumeTrue(app.caps.remote && app.dev.load().allowServer)
+        org.junit.Assume.assumeTrue(app.dev.load().allowServer)
         val a = launch(Page.SERVER)
         val host = field(a, "Host or IP")
         host.setText("")

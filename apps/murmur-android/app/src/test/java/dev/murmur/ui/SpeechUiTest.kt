@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
 
 /**
- * Settings → Speech to text (AndroidSpeech.dc.html), per flavour: ranked engine rows that read as
+ * Settings → Speech to text (AndroidSpeech.dc.html): ranked engine rows that read as
  * one switch each, apply-at-once switches, Change order, OpenRouter's consent and the model card.
  * Live transcription has no switch (D114).
  */
@@ -43,7 +43,7 @@ class SpeechUiTest {
         Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.SPEECH)).setup().visible().get()
 
     @After fun reset() {
-        app.dev.save(DevSettings.defaults(app.caps))
+        app.dev.save(DevSettings.defaults())
         app.dev.saveCloud(allowCloud = false, cloud = app.dev.load().cloud)
     }
 
@@ -59,7 +59,7 @@ class SpeechUiTest {
         val t = texts(a)
         for (want in listOf("Speech to text", "Engines")) assertTrue(want, want in t)
         assertFalse("omitted: Android has no such switch", "Use dictionary words" in t)
-        val list = DevPages.engines(app.dev.load(), app.caps)
+        val list = DevPages.engines(app.dev.load())
         assertTrue(list.isNotEmpty())
         list.forEachIndexed { i, r ->
             val row = engineRow(a, r).createAccessibilityNodeInfo()
@@ -71,13 +71,13 @@ class SpeechUiTest {
             assertEquals(DevPages.engineOn(app.dev.load(), r), info.isChecked)
             assertTrue(info.text.toString(), info.text.startsWith("${i + 1}. Use "))
         }
-        assertEquals(app.caps.local, "On this phone" in t)
+        assertTrue("On this phone" in t)
         UiTestKit.assertTouchTargets(a, "speech")
     }
 
     @Test fun engineSwitchAppliesAtOnce() {
         val a = launch()
-        val r = if (app.caps.remote) Route.SERVER else Route.CLIENT
+        val r = Route.SERVER
         val was = DevPages.engineOn(app.dev.load(), r)
         engineSwitch(a, r).performClick(); idle()
         assertEquals(!was, DevPages.engineOn(app.dev.load(), r))
@@ -86,7 +86,6 @@ class SpeechUiTest {
 
     /** v1.2.0 bug: tapping "Your server" toggled it, and nothing on this page led to its address and key. */
     @Test fun tappingTheServerRowOpensTheServerPageWithoutToggling() {
-        assumeTrue(app.caps.remote)
         val a = launch()
         val was = DevPages.engineOn(app.dev.load(), Route.SERVER)
         engineRow(a, Route.SERVER).performClick(); idle()
@@ -97,7 +96,6 @@ class SpeechUiTest {
     }
 
     @Test fun tappingTheOpenRouterRowOpensItsPage() {
-        assumeTrue(app.caps.cloud)
         val a = launch()
         engineRow(a, Route.CLOUD).performClick(); idle()
         assertEquals(CloudActivity::class.java.name, org.robolectric.Shadows.shadowOf(a).nextStartedActivity.component?.className)
@@ -105,16 +103,16 @@ class SpeechUiTest {
     }
 
     @Test fun changeOrderSwapsNeighboursAndSaves() {
-        assumeTrue(DevPages.engines(app.dev.load(), app.caps).size > 1)
+        assumeTrue(DevPages.engines(app.dev.load()).size > 1)
         val a = launch()
-        val before = DevPages.engines(app.dev.load(), app.caps)
+        val before = DevPages.engines(app.dev.load())
         rowTitled(a, "Change order").performClick(); idle()
         assertTrue("Done" in texts(a))
         val first = SettingsSummary.engineName(before[0])
         val up = walk(a.window.decorView).filterIsInstance<ImageButton>().first { it.contentDescription == "Move $first up" }
         assertFalse("the first engine cannot move up", up.isEnabled)
         walk(a.window.decorView).filterIsInstance<ImageButton>().first { it.contentDescription == "Move $first down" }.performClick(); idle()
-        val after = DevPages.engines(app.dev.load(), app.caps)
+        val after = DevPages.engines(app.dev.load())
         assertEquals(before[0], after[1]); assertEquals(before[1], after[0])
         UiTestKit.assertTouchTargets(a, "speech reorder")
         rowTitled(a, "Done").performClick(); idle()
@@ -122,7 +120,6 @@ class SpeechUiTest {
     }
 
     @Test fun openRouterAsksForConsentAndCancelLeavesItOff() {
-        assumeTrue(app.caps.cloud)
         val a = launch()
         engineSwitch(a, Route.CLOUD).performClick(); idle()
         val d = ShadowAlertDialog.getLatestAlertDialog()
@@ -133,15 +130,14 @@ class SpeechUiTest {
     }
 
     @Test fun liveTranscriptionHasNoSwitch() {
-        // D114: always on; no page shows the old switch, and no flavor keeps an empty "Options" card.
+        // D114: always on; no page shows the old switch, and no empty "Options" card.
         val t = texts(launch())
         assertFalse("Transcribe while I speak" in t)
         assertFalse("Options" in t)
-        assertEquals(app.caps.local, "On this phone" in t)
+        assertTrue("On this phone" in t)
     }
 
     @Test fun keepBothLanguagesLoadedIsOffByDefaultAndPersists() {
-        assumeTrue(app.caps.local)
         app.settings.save(app.settings.load().copy(keepBothLanguages = false))
         val a = launch()
         val row = rowTitled(a, "Keep both languages loaded")
@@ -155,7 +151,6 @@ class SpeechUiTest {
     }
 
     @Test fun modelCardOpensTheEnginePageAndImport() {
-        assumeTrue(app.caps.local)
         app.settings.modelPath = null; app.settings.parakeetPath = null
         val a = launch()
         assertTrue("No model imported" in texts(a))

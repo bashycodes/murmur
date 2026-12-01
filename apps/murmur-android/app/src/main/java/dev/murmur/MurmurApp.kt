@@ -34,7 +34,6 @@ import dev.murmur.data.EngineRoute
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DevStore
 import dev.murmur.data.ServerHealth
-import dev.murmur.data.BuildCaps
 import android.app.Application
 import android.util.Log
 import dev.murmur.core.CoreException
@@ -106,7 +105,6 @@ class MurmurApp : Application() {
     val debugAudioWriter: java.util.concurrent.ExecutorService by lazy {
         java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "murmur-debug-audio").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     }
-    val caps: BuildCaps = BuildCaps.current()
 
     /** S16: every transcript the app puts on the clipboard is removed again after a minute. */
     val clipboard: ClipboardGuard by lazy {
@@ -213,7 +211,7 @@ class MurmurApp : Application() {
         dictionary = DictionaryStore(this)
         suggestions = SuggestionStore(this)
         history = HistoryStore(this)
-        dev = DevStore(this, caps)
+        dev = DevStore(this)
         cloudKeys = CloudKeyStore(this)
         debugFile = DebugLogFile.inFilesDir(filesDir)
         debugLog = DebugLogger(
@@ -284,7 +282,7 @@ class MurmurApp : Application() {
      */
     fun dictationGoesOffPhone(): Boolean = try {
         val st = engine.router()?.routeStatus()
-        val r = dev.load().effective(caps).expectedRoute(serverOpen = st?.circuit?.open == true, cloudOpen = st?.cloudCircuit?.open == true)
+        val r = dev.load().effective().expectedRoute(serverOpen = st?.circuit?.open == true, cloudOpen = st?.cloudCircuit?.open == true)
         r != null && r != DevSettings.Route.CLIENT
     } catch (_: Exception) {
         false
@@ -490,7 +488,7 @@ class EngineHolder(
     /** The models the phone loads for the next dictation ([LoadSet.of]). */
     private fun wantedSet(s: Settings = app.settings.load()): LoadSet =
         if (setProbe != null) setProbe.invoke()
-        else if (!app.caps.local || s.mockEngine) LoadSet.Default
+        else if (s.mockEngine) LoadSet.Default
         else LoadSet.of(app.loadLanguage(s), hebrewModel() != null, s.keepBothLanguages) { defaultModelInstalled(s) }
 
     /**
@@ -508,7 +506,7 @@ class EngineHolder(
      * between). Null otherwise: Automatic then follows the keyboard (D113).
      */
     fun lidPath(s: Settings = app.settings.load()): String? {
-        if (s.language != Settings.LANGUAGE_AUTO || !app.caps.local || s.mockEngine || hebrewModel() == null) return null
+        if (s.language != Settings.LANGUAGE_AUTO || s.mockEngine || hebrewModel() == null) return null
         return HebrewModels.lidPath(hebrewDir())?.takeIf { defaultModelInstalled(s) }
     }
 
@@ -527,7 +525,7 @@ class EngineHolder(
      */
     private fun wantedDecoding(s: Settings = app.settings.load(), set: LoadSet = wantedSet(s)): ParakeetDecoding? =
         if (decodingProbe != null) decodingProbe.invoke()
-        else if (!app.caps.local || s.mockEngine || s.asrEngine != AsrEngine.PARAKEET || set is LoadSet.Language) null
+        else if (s.mockEngine || s.asrEngine != AsrEngine.PARAKEET || set is LoadSet.Language) null
         else EnginePlan.parakeetDecoding(app.dev.parakeetDecodingOverride, app.dictationDictionary())
 
     /** The Parakeet search the current (or loading) engine was planned with ([wantedDecoding]). */
@@ -696,12 +694,11 @@ class EngineHolder(
 
     /**
      * D55: a dictation started while [current] says "loading" records at once and starts once
-     * the load ends. Null (the start is refused as before) only in the remote flavour, which
-     * loads no phone model, and for a failed load. Any other state gets a wait too, so a load
+     * the load ends. Null (the start is refused as before) only for a failed load. Any other state gets a wait too, so a load
      * that ended between [current] and this call is simply picked up.
      */
     fun loadWait(): LoadWait? {
-        if (!app.caps.local || _state.value is State.Failed) return null
+        if (_state.value is State.Failed) return null
         return LoadWait(loadingLabel ?: SPEECH_LOADING, ::awaitEngine)
     }
 
@@ -749,9 +746,9 @@ class EngineHolder(
     @Synchronized
     fun applyDevSettings(dev: DevSettings) {
         val r = router()
-        val wantLocal = EngineRoute.needsLocal(dev.effective(app.caps), app.caps)
-        if (r != null && loadedWithLocal == wantLocal && !dev.effective(app.caps).bothOff) {
-            try { r.updateRouter(dev.routerConfigFor(app.caps)); return } catch (e: CoreException) {
+        val wantLocal = EngineRoute.needsLocal(dev.effective())
+        if (r != null && loadedWithLocal == wantLocal && !dev.effective().bothOff) {
+            try { r.updateRouter(dev.routerConfig()); return } catch (e: CoreException) {
                 Log.w("MurmurEngine", "update_config: ${e.message}")
                 app.debugLog.event("router_config", e.message, e)
             }
@@ -767,7 +764,6 @@ class EngineHolder(
      * migrated itself (should the shell's migration not have run) is kept for the banner.
      */
     private fun syncCloud(r: NativeMurmurCore) {
-        if (!app.caps.cloud) return
         for (id in listOf(OpenRouter.ID, LiteLLM.ID)) app.cloudKeys.get(id)?.let { key ->
             runCatching { r.setCloudKey(id, key) }.onFailure { Log.w("MurmurEngine", "set_cloud_key: ${it.message}") }
         }
@@ -828,7 +824,7 @@ class EngineHolder(
         // Parakeet derives bpe.vocab for hotwords into TMPDIR (core-architecture "Android: Parakeet" 4).
         runCatching { android.system.Os.setenv("TMPDIR", app.cacheDir.path, true) }
         // D28: the catalogue cache (no network here; the router's STT / cleanup resolve models from it).
-        if (app.caps.cloud) runCatching { NativeMurmurCore.setCloudCacheDir(app.cacheDir.path) }
+        runCatching { NativeMurmurCore.setCloudCacheDir(app.cacheDir.path) }
         app.migrateCloud()
         val set = wantedSet(s)
         loadingLabel = labelFor(set, switching = loadingLabel != null || set != loadedSet)
@@ -837,14 +833,13 @@ class EngineHolder(
         loadedDecoding = decoding
         builder?.let { return it(set) }
         val hebrew = hebrewLanguageModel()
-        val local = if (!app.caps.local && !s.mockEngine) EnginePlan.Plan.Missing("This build has no on-device engine.")
-        else EnginePlan.plan(
+        val local = EnginePlan.plan(
             s, app.settings.modelPath, app.settings.llmModelPath, { File(it).isFile }, threads,
             parakeetPath = app.settings.parakeetPath, isModelDir = { ParakeetFiles.isModelDir(File(it)) },
             parakeetDecoding = decoding ?: ParakeetDecoding.GREEDY,
             language = app.loadLanguage(s), hebrew = hebrew, keepBoth = s.keepBothLanguages, lidPath = lidPath(s),
         )
-        return when (val plan = EngineRoute.plan(local, app.dev.load(), app.caps)) {
+        return when (val plan = EngineRoute.plan(local, app.dev.load())) {
             EngineRoute.Plan.Mock -> State.Ready(FakeMurmurCore("This is a test of on-device dictation."), "mock engine", mock = true)
             is EngineRoute.Plan.Unavailable -> {
                 app.debugLog.event("engine_load", "${plan.kind ?: "unavailable"}: ${plan.message}")

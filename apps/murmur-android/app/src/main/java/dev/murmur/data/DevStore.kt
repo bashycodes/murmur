@@ -178,18 +178,17 @@ class CloudKeyStore(private val kv: KeyValue, private val vaultFor: (String) -> 
  * Keys mirror `RouterConfig` minus the token, which is stored sealed by [SecretBox].
  * A value that is missing (fresh install / new flavour) falls back to the flavour's defaults.
  */
-class DevStore(private val kv: KeyValue, private val caps: BuildCaps, private val box: SecretBox) {
-    constructor(context: Context, caps: BuildCaps = BuildCaps.current()) :
-        this(PrefsKeyValue(context.getSharedPreferences(FILE, Context.MODE_PRIVATE)), caps, TokenVault)
+class DevStore(private val kv: KeyValue, private val box: SecretBox) {
+    constructor(context: Context) : this(PrefsKeyValue(context.getSharedPreferences(FILE, Context.MODE_PRIVATE)), TokenVault)
 
     fun load(): DevSettings {
-        val d = DevSettings.defaults(caps)
+        val d = DevSettings.defaults()
         // D36: a pre-D36 order (no `server`) is migrated on read ([DevSettings.cleanupFrom]); the next save stores the full list.
         val cleanup = DevSettings.cleanupFrom(
             DevSettings.parseCleanupOrder(kv.getString(CLEANUP_ORDER)), DevSettings.parseCleanupOrder(kv.getString(CLEANUP_OFF)),
             kv.getBoolean(ALLOW_CLOUD_CLEANUP, false),
         )
-        val stored = DevSettings(
+        return DevSettings(
             allowServer = kv.getBoolean("allow_server", d.allowServer),
             allowClient = kv.getBoolean("allow_client", d.allowClient),
             routeOrder = kv.getString("route_order")?.let(DevSettings::parseOrder) ?: d.routeOrder,
@@ -208,11 +207,6 @@ class DevStore(private val kv: KeyValue, private val caps: BuildCaps, private va
             allowCloudCleanup = cleanup.cloudOn,
             cleanupOrder = cleanup.order,
             cleanupOff = cleanup.off,
-        )
-        // A toggle this build can't honour reads as off (e.g. prefs kept across a flavour switch).
-        return stored.copy(
-            allowServer = stored.allowServer && caps.remote, allowClient = stored.allowClient && caps.local,
-            allowCloud = stored.allowCloud && caps.cloud, allowCloudCleanup = stored.allowCloudCleanup && caps.cloud,
         )
     }
 
@@ -312,25 +306,18 @@ class DevStore(private val kv: KeyValue, private val caps: BuildCaps, private va
     }
 
     /**
-     * "Reset to defaults": everything except the unlock flag and this month's cloud usage
+     * "Reset to defaults": everything except this month's cloud usage
      * (sealed cloud keys go too; their Keystore keys are destroyed by [CloudKeyStore.remove]).
      */
     fun reset() {
-        val unlocked = devUnlocked
         val usage = cloudUsageJson
-        kv.edit { clear(); putBoolean("dev_unlocked", unlocked); putString(USAGE, usage) }
+        kv.edit { clear(); putString(USAGE, usage) }
     }
 
     /** D18: this month's `CloudUsage` JSON (router counters, persisted after each cloud commit). */
     var cloudUsageJson: String?
         get() = kv.getString(USAGE)
         set(v) = kv.edit { putString(USAGE, v) }
-
-    var devUnlocked: Boolean
-        get() = kv.getBoolean("dev_unlocked", false)
-        set(v) = kv.edit { putBoolean("dev_unlocked", v) }
-
-    val visible: Boolean get() = DevUnlock.visible(caps, devUnlocked)
 
     /** D21: "Debug log (includes transcripts)", default off; every flavour (it never leaves the device). */
     var debugLog: Boolean

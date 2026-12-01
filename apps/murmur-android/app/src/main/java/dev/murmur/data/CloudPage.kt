@@ -132,11 +132,11 @@ object CloudPage {
     }
 
     /**
-     * D121 Home card "Set up AI cleanup" (cloud flavours): shown until it is dismissed or some
+     * D121 Home card "Set up AI cleanup": shown until it is dismissed or some
      * cleanup engine works: the cloud with its consent, the server's AI, or the phone's.
      */
-    fun showSetupCleanupCard(cloudBuild: Boolean, dismissed: Boolean, s: DevSettings, serverAi: Boolean, phoneAi: Boolean): Boolean =
-        cloudBuild && !dismissed && !serverAi && !phoneAi &&
+    fun showSetupCleanupCard(dismissed: Boolean, s: DevSettings, serverAi: Boolean, phoneAi: Boolean): Boolean =
+        !dismissed && !serverAi && !phoneAi &&
             !(s.cloudCleanupRouted && s.cloud.cleanupConsentOk && !s.cloud.customNotSetUp)
 
     /** Ids that are not chat models: speech, embeddings, images, moderation (Windows' own-ai-server.ts). */

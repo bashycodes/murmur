@@ -37,7 +37,6 @@ internal class CleanupPage(
     private val update: (Settings.() -> Settings) -> Unit,
 ) {
     private val app get() = MurmurApp.of(activity)
-    private val caps get() = app.caps
     private lateinit var engineBox: LinearLayout
     private var orderRow: View? = null
     private var orderLabel: TextView? = null
@@ -58,7 +57,7 @@ internal class CleanupPage(
                 dividerDrawable = this@card.dividerDrawable
                 showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
             }.also(::addView)
-            if (CleanupEngines.engines(app.dev.load(), caps).size > 1) orderRow = changeOrderRow().also(::addView)
+            if (CleanupEngines.engines(app.dev.load()).size > 1) orderRow = changeOrderRow().also(::addView)
         }
         col.note("Tried top to bottom: the first one that is on and ready cleans the text, whichever engine transcribed it. If it fails, the next one takes over.")
         refresh()
@@ -93,7 +92,7 @@ internal class CleanupPage(
     fun refresh() {
         val d = app.dev.load()
         val s = app.settings.load()
-        val list = CleanupEngines.engines(d, caps)
+        val list = CleanupEngines.engines(d)
         val rows = list.map { r -> Triple(r, CleanupEngines.on(d, s, r), subtitle(r, d, s)) }
         val key = "$reordering ${d.cloud.cleanupProviderName} " + rows.joinToString("|")
         if (key != shown) {
@@ -121,7 +120,7 @@ internal class CleanupPage(
         CleanupRoute.SERVER -> {
             val st = if (d.serverConfigured) app.engine.router()?.cleanupStatus() else null
             CleanupEngines.serverLine(
-                d, caps, st?.serverLlm, st?.serverCircuit?.open == true, health, checking,
+                d, st?.serverLlm, st?.serverCircuit?.open == true, health, checking,
                 server = health.serverModelNames(st?.serverLlmModel),
             )
         }
@@ -215,7 +214,7 @@ internal class CleanupPage(
 
     private fun move(r: CleanupRoute, dir: Int) {
         val d = app.dev.load()
-        saveCleanup(d.copy(cleanupOrder = CleanupEngines.reorder(d, caps, r, dir)))
-        ui.announce("${CleanupEngines.name(r)} is now number ${CleanupEngines.engines(app.dev.load(), caps).indexOf(r) + 1}")
+        saveCleanup(d.copy(cleanupOrder = CleanupEngines.reorder(d, r, dir)))
+        ui.announce("${CleanupEngines.name(r)} is now number ${CleanupEngines.engines(app.dev.load()).indexOf(r) + 1}")
     }
 }

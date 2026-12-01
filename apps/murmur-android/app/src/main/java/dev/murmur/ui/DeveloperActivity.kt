@@ -57,7 +57,6 @@ import kotlin.concurrent.thread
  */
 class DeveloperActivity : Activity() {
     private val app get() = MurmurApp.of(this)
-    private val caps get() = app.caps
     private lateinit var ui: DevUi
     private lateinit var page: Page
     private lateinit var draft: DevDraft
@@ -99,7 +98,7 @@ class DeveloperActivity : Activity() {
         super.onPause()
         if (!hasForm) return
         validate()
-        if (draft.onLeave(caps) == DevDraft.Leave.SAVE) onSave("Server settings saved")
+        if (draft.onLeave() == DevDraft.Leave.SAVE) onSave("Server settings saved")
     }
 
     /** Edits that do not validate yet outlive a process death too (never the token: it is a secret). */
@@ -143,7 +142,7 @@ class DeveloperActivity : Activity() {
     /** Back: valid edits are saved on the way out; ones that cannot be saved yet are asked about. */
     private fun confirmLeave() {
         validate()
-        when (draft.onLeave(caps)) {
+        when (draft.onLeave()) {
             DevDraft.Leave.CLOSE -> finish()
             DevDraft.Leave.SAVE -> { onSave(); finish() }
             DevDraft.Leave.ASK -> AlertDialog.Builder(this)
@@ -172,14 +171,14 @@ class DeveloperActivity : Activity() {
                 navRow(R.drawable.ic_dev_status, "Status & server info", "Engines, circuits, last probe") { open(Page.STATUS) }
                 refreshers += {
                     val s = app.dev.load()
-                    route.text = SettingsSummary.speech(s, caps, app.engine.phoneSpeechReady())
+                    route.text = SettingsSummary.speech(s, app.engine.phoneSpeechReady())
                     val l = app.lastRoute.value
                     last.text = l?.let { d ->
                         DevSummary.lastShort(d.result) + " · " +
                             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(d.atMs))
                     } ?: "No dictation yet"
                     circuit.text = circuitText()
-                    val w = DevPages.warningsFor(Page.HUB, DevSettingsForm.validate(DevSettingsForm.Input.of(s), caps).warnings)
+                    val w = DevPages.warningsFor(Page.HUB, DevSettingsForm.validate(DevSettingsForm.Input.of(s)).warnings)
                     warn.text = w.joinToString("\n"); warn.visibility = if (w.isEmpty()) View.GONE else View.VISIBLE
                 }
             }
@@ -189,8 +188,8 @@ class DeveloperActivity : Activity() {
                 val speech = navRow(R.drawable.ic_dev_route, "Speech to text", "") { SettingsActivity.open(this@DeveloperActivity, dev.murmur.data.SettingsPages.Page.SPEECH) }
                 val engines = navRow(R.drawable.ic_dev_engine, TITLES.getValue(Page.ENGINES)) { open(Page.ENGINES) }
                 refreshers += {
-                    speech.setSubtitle("Engines and order · " + SettingsSummary.speech(app.dev.load(), caps, app.engine.phoneSpeechReady()))
-                    engines.setSubtitle(DevSummary.engineOptions(app.dev.load().showEngineBadge, if (caps.local) decodingLabel(app.dev.parakeetDecodingOverride) else null))
+                    speech.setSubtitle("Engines and order · " + SettingsSummary.speech(app.dev.load(), app.engine.phoneSpeechReady()))
+                    engines.setSubtitle(DevSummary.engineOptions(app.dev.load().showEngineBadge, decodingLabel(app.dev.parakeetDecodingOverride)))
                 }
             }
 
@@ -200,8 +199,8 @@ class DeveloperActivity : Activity() {
                 val cloud = navRow(R.drawable.ic_dev_cloud, CloudActivity.TITLE) { CloudActivity.open(this@DeveloperActivity) }
                 refreshers += {
                     val s = app.dev.load()
-                    server.setSubtitle(DevSummary.server(s, caps) + if (caps.remote && s.serverConfigured) "\n" + DevSummary.timeouts(s) else "")
-                    cloud.setSubtitle(DevSummary.cloud(s, caps, app.cloudKeys.has(OpenRouter.ID)))
+                    server.setSubtitle(DevSummary.server(s) + if (s.serverConfigured) "\n" + DevSummary.timeouts(s) else "")
+                    cloud.setSubtitle(DevSummary.cloud(s, app.cloudKeys.has(OpenRouter.ID)))
                 }
             }
 
@@ -221,11 +220,6 @@ class DeveloperActivity : Activity() {
                 infoRow("Version", dev.murmur.data.AppVersion.current.detail())
                 infoRow("Native library", capabilitiesLine())
                 navRow(R.drawable.ic_dev_reset, "Reset to defaults", "Developer settings and the OpenRouter key", danger = true, chevron = false) { confirmResetDefaults() }
-                if (!caps.remote) navRow(R.drawable.ic_dev_lock, "Lock", "Hide Developer settings again", chevron = false) {
-                    app.dev.devUnlocked = false
-                    Toast.makeText(this@DeveloperActivity, "Developer settings hidden", Toast.LENGTH_SHORT).show()
-                    finish()
-                }
             }
         }
     }
@@ -268,7 +262,7 @@ class DeveloperActivity : Activity() {
                         app.engine.applyDevSettings(app.dev.load())
                     }
             }
-            if (caps.local) parakeetCard()
+            parakeetCard()
             action("Test session") { onTestSession() }
             sessionResult = result()
             note("Sends 1 s of silence through the saved routes; expect EMPTY (no_speech).")
@@ -339,7 +333,6 @@ class DeveloperActivity : Activity() {
             // Fixed height: its lines come and go while you type (no host yet, no token), and a
             // banner that grew and shrank above the fields moved them under your finger.
             banner = fixedBanner(BANNER_LINES)
-            if (!caps.remote) note("This build has no network code: the server route is not available.", p.danger, 14f)
             sectionLabel("ADDRESS")
             card {
                 host = fieldRow("Host or IP", s.host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
@@ -391,14 +384,13 @@ class DeveloperActivity : Activity() {
     private fun onTestConnection() {
         val line = probeResult ?: return
         val s = validate().settings ?: run { line.show("Fix the highlighted fields first.", Tone.BAD); return }
-        if (!caps.remote) { line.show("This build has no network code.", Tone.BAD); return }
         probe(s)
     }
 
     /** `probe_server()` with the form's (unsaved) values, off the UI thread. */
     private fun probe(s: DevSettings) {
         probeResult?.show("Testing ${s.host}:${s.port}…")
-        val json = s.effective(caps).toServerConfigJson().toString()
+        val json = s.effective().toServerConfigJson().toString()
         thread(name = "dev-probe") {
             val h = NativeMurmurCore.probeServer(json)
             probed(s, h)
@@ -409,7 +401,7 @@ class DeveloperActivity : Activity() {
     /** A probe of [s] finished: log a failure, keep the server's model, and share the result with the Settings pages. */
     private fun probed(s: DevSettings, h: HealthReport) {
         if (!h.ok) app.debugLog.event("server_probe", DevText.probe(h)) else rememberServerModel(h)
-        app.serverHealth.record(s.effective(caps), h, System.currentTimeMillis())
+        app.serverHealth.record(s.effective(), h, System.currentTimeMillis())
     }
 
     /** The debug log's `model` for server dictations: what the server says it runs. */
@@ -552,13 +544,11 @@ class DeveloperActivity : Activity() {
             var cleanup: TextView? = null
             card {
                 circuit = infoRow("Server / on-device circuit")
-                if (caps.cloud) cloudCircuit = infoRow("Cloud speech-to-text circuit")
-                if (caps.cloud) cleanupCircuit = infoRow("Cloud cleanup circuit")
+                cloudCircuit = infoRow("Cloud speech-to-text circuit")
+                cleanupCircuit = infoRow("Cloud cleanup circuit")
             }
-            if (caps.cloud) {
-                sectionLabel("CLOUD CLEANUP")
-                card { cleanup = infoRow("Status") }
-            }
+            sectionLabel("CLOUD CLEANUP")
+            card { cleanup = infoRow("Status") }
             chipRow(chip("Reset circuit") { onResetCircuit() })
             sectionLabel("SERVER INFO (LAST PROBE)")
             lateinit var info: TextView
@@ -601,7 +591,8 @@ class DeveloperActivity : Activity() {
     private fun capabilitiesLine(): String {
         val c = NativeMurmurCore.capabilities() ?: return "native library not loaded"
         val cc = NativeMurmurCore.cloudCapabilities()
-        val mismatch = if (c.local != caps.local || c.remote != caps.remote || cc.cloud != caps.cloud) " · ⚠ native library mismatch" else ""
+        // The app needs every engine (D123); tools/build-native.sh builds them all.
+        val mismatch = if (!c.local || !c.remote || !cc.cloud) " · ⚠ native library mismatch" else ""
         return "native: local=${c.local} remote=${c.remote} cloud=${cc.cloud} asr=${c.asrEngines.joinToString("/").ifEmpty { "-" }} llm=${c.llm} proto=${c.proto} core ${c.coreVersion}$mismatch"
     }
 
@@ -630,9 +621,9 @@ class DeveloperActivity : Activity() {
     }
 
     private fun validate(): DevSettingsForm.Result {
-        if (!hasForm) return draft.result(caps)
+        if (!hasForm) return draft.result()
         draft = draft.edit { readViews(this) }
-        val r = draft.result(caps)
+        val r = draft.result()
         for ((f, row) in fieldRows) row.setError(r.errors[f])
         if (page == Page.SERVER) {
             pin.edit.isEnabled = tls.isChecked
@@ -643,7 +634,7 @@ class DeveloperActivity : Activity() {
         val lines = DevPages.warningsFor(page, r.warnings) + off.map { (f, e) -> "$e (on the ${TITLES.getValue(DevPages.pageOf(f))} page)" }
         if (lines.isEmpty()) banner?.show(NO_WARNINGS)
         else banner?.show(lines.joinToString("\n"), if (off.isNotEmpty() || DevSettingsForm.BOTH_OFF in lines) Tone.BAD else Tone.WARN)
-        val can = draft.canSave(caps)
+        val can = draft.canSave()
         for (b in listOfNotNull(saveButton, saveAction)) if (b.isEnabled != can) { b.isEnabled = can; b.alpha = if (can) 1f else 0.35f }
         return r
     }
@@ -654,14 +645,14 @@ class DeveloperActivity : Activity() {
         if (!draft.dirty) return
         app.dev.save(s)
         app.engine.applyDevSettings(s)
-        Toast.makeText(this, if (s.effective(caps).bothOff) DevSettingsForm.BOTH_OFF else savedText, Toast.LENGTH_LONG).show()
+        Toast.makeText(this, if (s.effective().bothOff) DevSettingsForm.BOTH_OFF else savedText, Toast.LENGTH_LONG).show()
         draft = DevDraft.of(app.dev.load(), page)
         validate()
         usersKeys?.check()
         // Another server (or none) has another team dictionary.
         if (page == Page.SERVER) app.team.refresh()
         // §5: a probe runs after each save; its result fills "Server info".
-        if (s.effective(caps).allowServer && s.serverConfigured) {
+        if (s.effective().allowServer && s.serverConfigured) {
             val router = app.engine.router()
             if (router == null) probe(s) else {
                 probeResult?.show("Probing ${s.host}:${s.port}…")

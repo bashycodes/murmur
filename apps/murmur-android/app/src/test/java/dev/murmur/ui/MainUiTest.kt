@@ -111,7 +111,6 @@ class MainUiTest {
     }
 
     @Test fun setupCleanupCardOpensTheOwnServerSetupAndCanBeDismissed() {
-        org.junit.Assume.assumeTrue(app.caps.cloud)
         app.dev.setupCleanupDismissed = false
         val a = launch()
         fun card() = walk(a.window.decorView).firstOrNull { it.isClickable && (it as? android.widget.TextView)?.text?.startsWith(MainActivity.SETUP_CLEANUP) == true }

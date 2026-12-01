@@ -37,7 +37,6 @@ class BackupIo(private val app: MurmurApp) {
         Backup.Meta(
             appVersion = AppVersion.current.version,
             platform = "android",
-            flavor = app.caps.flavor,
             created = now.withNano(0).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME),
         ),
         collect(),

@@ -8,26 +8,25 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** §5 Developer settings: validation, flavour defaults/locks, persistence, unlock. */
+/** §5 Developer settings: validation, defaults, persistence. */
 class DevSettingsTest {
-    private fun form(caps: BuildCaps = BuildCaps.ALL, f: DevSettingsForm.Input.() -> DevSettingsForm.Input = { this }) =
-        DevSettingsForm.validate(DevSettingsForm.Input.of(DevSettings.defaults(caps)).f(), caps)
+    private fun form(f: DevSettingsForm.Input.() -> DevSettingsForm.Input = { this }) =
+        DevSettingsForm.validate(DevSettingsForm.Input.of(DevSettings.defaults()).f())
 
     // ---- host / port (twin of murmur_router::net::validate_host's table) ----
 
     /** 2026-10-24: debug-log `route_order` = the engines the router tries, in order. */
     @Test fun routeOrderWireListsTheEnabledRoutesInOrder() {
-        val d = DevSettings.defaults(BuildCaps.ALL).copy(allowServer = true, allowClient = true, host = "100.64.0.10")
-        assertEquals("server,client", d.routeOrderWire(BuildCaps.ALL))
-        assertEquals("client,server", d.copy(routeOrder = listOf(DevSettings.Route.CLIENT, DevSettings.Route.SERVER)).routeOrderWire(BuildCaps.ALL))
-        assertEquals("client", d.copy(allowServer = false).routeOrderWire(BuildCaps.ALL))
-        assertEquals("", d.copy(allowServer = false, allowClient = false).routeOrderWire(BuildCaps.ALL))
-        assertEquals("client", d.routeOrderWire(BuildCaps.LOCAL))
+        val d = DevSettings.defaults().copy(allowServer = true, allowClient = true, host = "100.64.0.10")
+        assertEquals("server,client", d.routeOrderWire())
+        assertEquals("client,server", d.copy(routeOrder = listOf(DevSettings.Route.CLIENT, DevSettings.Route.SERVER)).routeOrderWire())
+        assertEquals("client", d.copy(allowServer = false).routeOrderWire())
+        assertEquals("", d.copy(allowServer = false, allowClient = false).routeOrderWire())
     }
 
     /** D113: Automatic sends no language when the dictation is expected off the phone. */
     @Test fun expectedRouteIsTheFirstUsableOne() {
-        val d = DevSettings.defaults(BuildCaps.ALL).copy(allowServer = true, allowClient = true, host = "100.64.0.10")
+        val d = DevSettings.defaults().copy(allowServer = true, allowClient = true, host = "100.64.0.10")
         assertEquals(DevSettings.Route.SERVER, d.expectedRoute())
         assertEquals("server breaker open", DevSettings.Route.CLIENT, d.expectedRoute(serverOpen = true))
         assertEquals("no server set up", DevSettings.Route.CLIENT, d.copy(host = "").expectedRoute())
@@ -74,7 +73,7 @@ class DevSettingsTest {
             assertTrue(h, r.canSave)
             assertFalse(h, r.settings!!.tls)
             assertTrue(h, DevSettingsForm.PLAINTEXT in r.warnings)
-            val wire = org.json.JSONObject(r.settings!!.routerConfigFor(BuildCaps.ALL)).getJSONObject("server")
+            val wire = org.json.JSONObject(r.settings!!.routerConfig()).getJSONObject("server")
             assertFalse(h, wire.getBoolean("tls"))
         }
         assertTrue("TLS still works", form { copy(host = "203.0.113.5", tls = true) }.settings!!.tls)
@@ -88,10 +87,10 @@ class DevSettingsTest {
             putBoolean("server.tls", false)
             putBoolean("server.allow_plaintext", true)
         }
-        val s = DevStore(kv, BuildCaps.ALL, SecretVault("t", FakeVaultKeys())).load()
+        val s = DevStore(kv, SecretVault("t", FakeVaultKeys())).load()
         assertEquals("203.0.113.5", s.host)
         assertFalse(s.tls)
-        assertFalse(s.effective(BuildCaps.ALL).tls)
+        assertFalse(s.effective().tls)
     }
 
     @Test fun pinIsEmptyOr64HexColonsStripped() {
@@ -119,24 +118,10 @@ class DevSettingsTest {
         assertTrue(form { copy(connectTimeoutMs = "100", commitTimeoutBaseMs = "60000", healthTtlS = "600") }.canSave)
     }
 
-    // ---- toggles × flavour ----
+    // ---- toggles ----
 
-    @Test fun flavourDefaults() {
-        assertEquals(DevSettings(allowServer = false, allowClient = true), DevSettings.defaults(BuildCaps.LOCAL))
-        assertEquals(DevSettings(allowServer = true, allowClient = true), DevSettings.defaults(BuildCaps.ALL))
-        assertEquals(DevSettings(allowServer = true, allowClient = false), DevSettings.defaults(BuildCaps.REMOTE))
-    }
-
-    @Test fun localBuildCanNeverEnableTheServer() {
-        val r = form(BuildCaps.LOCAL) { copy(allowServer = true, host = "100.64.0.10") }
-        assertFalse(r.settings!!.allowServer)
-        val json = DevSettings(allowServer = true, allowClient = true, host = "x").routerConfigFor(BuildCaps.LOCAL)
-        assertTrue(json, json.contains("\"allow_server\":false"))
-    }
-
-    @Test fun remoteBuildCanNeverEnableTheClient() {
-        assertFalse(form(BuildCaps.REMOTE) { copy(allowClient = true) }.settings!!.allowClient)
-        assertFalse(DevSettings(allowServer = true, allowClient = true).effective(BuildCaps.REMOTE).allowClient)
+    @Test fun defaultsTurnServerAndClientOn() {
+        assertEquals(DevSettings(allowServer = true, allowClient = true), DevSettings.defaults())
     }
 
     @Test fun bothOffIsSavableButFlaggedClearly() {
@@ -144,13 +129,10 @@ class DevSettingsTest {
         assertTrue(r.canSave)
         assertTrue(r.settings!!.bothOff)
         assertTrue(DevSettingsForm.BOTH_OFF in r.warnings)
-        // In a local build "server off" is the only option, so client off alone is "both off".
-        assertTrue(DevSettingsForm.BOTH_OFF in form(BuildCaps.LOCAL) { copy(allowClient = false) }.warnings)
     }
 
     @Test fun serverOnWithoutHostWarnsNotConfigured() {
         assertTrue(DevSettingsForm.NO_HOST in form { copy(host = "") }.warnings)
-        assertFalse(DevSettingsForm.NO_HOST in form(BuildCaps.LOCAL) { copy(host = "") }.warnings)
     }
 
     @Test fun toStringNeverLeaksTheToken() {
@@ -185,8 +167,8 @@ class DevSettingsTest {
 
     @Test fun storeRoundTripsEveryFieldAndSealsTheToken() {
         val kv = MemKV()
-        val store = DevStore(kv, BuildCaps.ALL, RotBox)
-        assertEquals(DevSettings.defaults(BuildCaps.ALL), store.load())
+        val store = DevStore(kv, RotBox)
+        assertEquals(DevSettings.defaults(), store.load())
         val s = DevSettings(
             allowServer = true, allowClient = false, routeOrder = DevSettings.orderFor(DevSettings.Prefer.CLIENT), host = "fd7a:115c:a1e0::5", port = 9000,
             tls = true, tlsPinSha256 = "a".repeat(64), token = "0123456789abcdef-tok", connectTimeoutMs = 1200,
@@ -200,54 +182,32 @@ class DevSettingsTest {
         assertFalse("clearing the token removes the ciphertext", kv.contains("server.token_sealed"))
     }
 
-    @Test fun storeDropsTogglesTheFlavourCannotHonour() {
-        val kv = MemKV()
-        DevStore(kv, BuildCaps.ALL, RotBox).save(DevSettings(allowServer = true, allowClient = true, host = "10.0.0.2"))
-        // Same prefs after switching to the local flavour (same applicationId):
-        val local = DevStore(kv, BuildCaps.LOCAL, RotBox).load()
-        assertFalse(local.allowServer); assertTrue(local.allowClient); assertEquals("10.0.0.2", local.host)
-        val remote = DevStore(kv, BuildCaps.REMOTE, RotBox).load()
-        assertTrue(remote.allowServer); assertFalse(remote.allowClient)
-    }
-
     /** D68: no override by default (the dictionary decides); an override persists and clears. */
     @Test fun parakeetDecodingOverrideDefaultsUnsetAndPersists() {
         val kv = MemKV()
-        val store = DevStore(kv, BuildCaps.LOCAL, RotBox)
+        val store = DevStore(kv, RotBox)
         assertNull(store.parakeetDecodingOverride)
         store.parakeetDecodingOverride = ParakeetDecoding.AUTO
-        assertEquals(ParakeetDecoding.AUTO, DevStore(kv, BuildCaps.LOCAL, RotBox).parakeetDecodingOverride)
+        assertEquals(ParakeetDecoding.AUTO, DevStore(kv, RotBox).parakeetDecodingOverride)
         store.parakeetDecodingOverride = null
-        assertNull(DevStore(kv, BuildCaps.LOCAL, RotBox).parakeetDecodingOverride)
+        assertNull(DevStore(kv, RotBox).parakeetDecodingOverride)
     }
 
-    @Test fun debugLogDefaultsOffInEveryFlavourAndPersists() {
-        for (caps in listOf(BuildCaps.LOCAL, BuildCaps.ALL, BuildCaps.REMOTE)) {
-            val kv = MemKV()
-            val store = DevStore(kv, caps, RotBox)
-            assertFalse(store.debugLog)
-            store.debugLog = true
-            assertTrue(DevStore(kv, caps, RotBox).debugLog)
-            store.save(DevSettings.defaults(caps))
-            assertTrue("a settings save leaves the toggle alone", store.debugLog)
-            store.reset()
-            assertFalse("reset to defaults turns it off", store.debugLog)
-        }
+    @Test fun debugLogDefaultsOffAndPersists() {
+        val kv = MemKV()
+        val store = DevStore(kv, RotBox)
+        assertFalse(store.debugLog)
+        store.debugLog = true
+        assertTrue(DevStore(kv, RotBox).debugLog)
+        store.save(DevSettings.defaults())
+        assertTrue("a settings save leaves the toggle alone", store.debugLog)
+        store.reset()
+        assertFalse("reset to defaults turns it off", store.debugLog)
     }
 
     @Test fun unreadableTokenLoadsAsEmpty() {
         val kv = MemKV().apply { m["server.token_sealed"] = "garbage" }
-        assertEquals("", DevStore(kv, BuildCaps.ALL, RotBox).load().token)
-    }
-
-    @Test fun resetKeepsUnlockFlag() {
-        val kv = MemKV()
-        val store = DevStore(kv, BuildCaps.LOCAL, RotBox)
-        store.devUnlocked = true
-        store.save(DevSettings(allowServer = false, allowClient = false))
-        store.reset()
-        assertTrue(store.devUnlocked)
-        assertEquals(DevSettings.defaults(BuildCaps.LOCAL), store.load())
+        assertEquals("", DevStore(kv, RotBox).load().token)
     }
 
     @Test fun routeOrderDrivesPreferAndToleratesUnknownRoutes() {
@@ -255,27 +215,6 @@ class DevSettingsTest {
         assertEquals(DevSettings.Prefer.CLIENT, DevSettings(true, true, routeOrder = DevSettings.orderFor(DevSettings.Prefer.CLIENT)).prefer)
         assertEquals(listOf(DevSettings.Route.CLIENT, DevSettings.Route.SERVER), DevSettings.parseOrder("cloud_openai,client"))
         assertEquals(DevSettings.DEFAULT_ORDER, DevSettings.parseOrder(null))
-    }
-
-    // ---- access ----
-
-    @Test fun visibilityPerFlavour() {
-        assertTrue(DevUnlock.visible(BuildCaps.ALL, false))
-        assertTrue(DevUnlock.visible(BuildCaps.REMOTE, false))
-        assertFalse(DevUnlock.visible(BuildCaps.LOCAL, false))
-        assertTrue(DevUnlock.visible(BuildCaps.LOCAL, true))
-    }
-
-    @Test fun sevenQuickTapsUnlock() {
-        var t = 0L
-        val u = DevUnlock({ t })
-        repeat(6) { assertFalse(u.tap()); t += 300 }
-        assertTrue(u.tap())
-        // A long pause restarts the count.
-        repeat(5) { u.tap(); t += 300 }
-        t += 10_000
-        repeat(6) { assertFalse(u.tap()); t += 300 }
-        assertTrue(u.tap())
     }
 
     // ---- D24 connect timeout ----
@@ -287,7 +226,7 @@ class DevSettingsTest {
         assertEquals("user value", 1200L, DevSettings.migrateConnectTimeout(1200, migrated = false))
         assertEquals("800 chosen after the migration", 800L, DevSettings.migrateConnectTimeout(800, migrated = true))
         val kv = MemKV().apply { m["server.connect_timeout_ms"] = 800L }
-        val store = DevStore(kv, BuildCaps.ALL, RotBox)
+        val store = DevStore(kv, RotBox)
         assertEquals(2500L, store.load().connectTimeoutMs)
         assertEquals("written back once", 2500L, kv.m["server.connect_timeout_ms"])
         store.save(store.load().copy(connectTimeoutMs = 800))

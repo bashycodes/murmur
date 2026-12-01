@@ -464,9 +464,9 @@ Errors in normal UI (not only the dev page): both toggles off → dictation pill
 "Dictation disabled — enable server or client in Developer settings"; server-only failure →
 "Server unreachable (<reason>)".
 
-**Access.** Visible by default in builds with `remote` (hybrid/remote: the server must be
-configurable). Client-only builds: hidden until the version row in Settings is tapped
-7 times ("Developer settings unlocked"), persisted `dev_unlocked`; "Lock" button hides it.
+**Access.** Android (one build since D123): always visible. Windows: visible in builds with
+`remote` (the server must be configurable); client-only builds hide it until the version row in
+Settings is tapped 7 times ("Developer settings unlocked"), persisted `dev_unlocked`; "Lock" hides it.
 
 **Persistence.**
 * Windows: `prefs.json` key `"developer": {…RouterConfig minus token…, "token_dpapi": "<base64>", "dev_unlocked": bool, "show_engine_badge": bool}`, through the existing tolerant load / atomic save in `prefs.rs`. Tab "Developer" in the settings window (`ui/src/settings.ts`), Tauri commands `dev_get`, `dev_set`, `dev_test_connection`, `dev_test_session`, `dev_route_status`.

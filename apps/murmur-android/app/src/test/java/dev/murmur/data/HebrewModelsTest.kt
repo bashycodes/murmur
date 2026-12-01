@@ -230,9 +230,8 @@ class HebrewRoutingTest {
     }
 
     @Test fun languagePageNote() {
-        assertNull(SettingsPages.hebrewNote("en", HebrewModels.Kind.ZIPFORMER.label, local = true))
-        assertNull(SettingsPages.hebrewNote("he", null, local = false))
-        assertTrue(SettingsPages.hebrewNote("he", null, local = true)!!.contains("Import a Hebrew model"))
-        assertTrue(SettingsPages.hebrewNote("he", HebrewModels.Kind.ZIPFORMER.label, local = true)!!.contains("reloads"))
+        assertNull(SettingsPages.hebrewNote("en", HebrewModels.Kind.ZIPFORMER.label))
+        assertTrue(SettingsPages.hebrewNote("he", null)!!.contains("Import a Hebrew model"))
+        assertTrue(SettingsPages.hebrewNote("he", HebrewModels.Kind.ZIPFORMER.label)!!.contains("reloads"))
     }
 }

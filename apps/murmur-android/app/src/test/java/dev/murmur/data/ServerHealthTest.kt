@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ServerHealthTest {
-    private val saved = DevSettings.defaults(BuildCaps.ALL).copy(host = "100.64.0.10", token = "tok_test")
+    private val saved = DevSettings.defaults().copy(host = "100.64.0.10", token = "tok_test")
     private val ok = HealthReport(ok = true)
 
     @Test fun aTestConnectionShowsOnTheSavedServerAtOnce() {
@@ -34,9 +34,9 @@ class ServerHealthTest {
         val cache = ServerHealth()
         val down = HealthReport(ok = false, error = "connect_failed")
         cache.record(saved, down, 1_000)
-        assertEquals("Not reachable", SettingsSummary.server(saved, BuildCaps.ALL, cache.fresh(saved, 1_200)?.report))
+        assertEquals("Not reachable", SettingsSummary.server(saved, cache.fresh(saved, 1_200)?.report))
         cache.record(saved, ok.copy(rttMs = null), 2_000)
-        assertEquals("Connected", SettingsSummary.server(saved, BuildCaps.ALL, cache.fresh(saved, 2_100)?.report))
+        assertEquals("Connected", SettingsSummary.server(saved, cache.fresh(saved, 2_100)?.report))
     }
 
     @Test fun theNewerOfTheSharedAndTheRouterProbeWins() {

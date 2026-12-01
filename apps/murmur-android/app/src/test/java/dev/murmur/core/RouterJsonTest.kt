@@ -1,6 +1,5 @@
 package dev.murmur.core
 
-import dev.murmur.data.BuildCaps
 import dev.murmur.data.CloudSettings
 import dev.murmur.data.SttSettings
 import dev.murmur.data.CleanupSettings
@@ -46,8 +45,8 @@ class RouterJsonTest {
     @Test fun devSettingsSerialiseToEveryRouterConfigFixture() {
         val token = "dev-token-0123456789abcdef"
         val cases = mapOf(
-            "router_config_default.json" to DevSettings.defaults(BuildCaps.ALL),
-            "router_config_hybrid.json" to DevSettings.defaults(BuildCaps.ALL).copy(host = "100.64.0.10", token = token),
+            "router_config_default.json" to DevSettings.defaults(),
+            "router_config_hybrid.json" to DevSettings.defaults().copy(host = "100.64.0.10", token = token),
             "router_config_local_only.json" to DevSettings(allowServer = false, allowClient = true, routeOrder = DevSettings.orderFor(DevSettings.Prefer.CLIENT)),
             "router_config_remote_only.json" to DevSettings(
                 allowServer = true, allowClient = false, host = "murmur.example.com", port = 443, tls = true,
@@ -67,7 +66,7 @@ class RouterJsonTest {
 
     /** D28: the cloud fields serialise to exactly `router_config_cloud.json` (schema 2; keys are never in it). */
     @Test fun devSettingsSerialiseToTheCloudFixture() {
-        val s = DevSettings.defaults(BuildCaps.ALL).copy(
+        val s = DevSettings.defaults().copy(
             host = "100.64.0.10", token = "dev-token-0123456789abcdef", allowCloud = true, allowCloudCleanup = true,
             routeOrder = listOf(DevSettings.Route.CLOUD, DevSettings.Route.SERVER, DevSettings.Route.CLIENT),
             // D36: the fixture's pre-D36 `cloud, local` gains the server right after the phone.
@@ -86,11 +85,6 @@ class RouterJsonTest {
         assertTrue(s.cloudCleanupRouted)
         // prefer still follows the first of server / client, for routers that ignore `order`.
         assertEquals(DevSettings.Prefer.SERVER, s.prefer)
-        // A local build never sends cloud fields at all (C2).
-        val local = JSONObject(s.routerConfigFor(BuildCaps.LOCAL))
-        for (k in listOf("cloud", "order", "allow_cloud", "allow_cloud_cleanup", "cleanup_order", "cleanup_off")) assertFalse(k, local.has(k))
-        // A remote build has no phone engine: the server and the cloud only.
-        assertEquals("[\"cloud\",\"server\"]", JSONObject(s.routerConfigFor(BuildCaps.REMOTE)).getJSONArray("cleanup_order").toString())
     }
 
     @Test fun cloudFixturesDecode() {
