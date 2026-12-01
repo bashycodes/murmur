@@ -19,7 +19,7 @@ fn build_matrix_gate_passes() {
     eprintln!("{text}{}", String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "build matrix gate failed:\n{text}");
     assert!(text.contains("ok    murmur-router has no network deps"));
-    assert!(text.contains("ok    murmur-ffi jni,whisper (local flavour) has no network deps"));
+    assert!(text.contains("ok    murmur-ffi jni,whisper (client-only features) has no network deps"));
 }
 
 /// The gate would see a network crate if one were there.
@@ -76,7 +76,7 @@ fn gate_detects_the_cloud_client_and_checks_client_only_builds() {
         .unwrap();
     let gate = String::from_utf8_lossy(&out.stdout);
     for line in [
-        "ok    murmur-ffi jni,whisper,llm,parakeet (local flavour) has no cloud client",
+        "ok    murmur-ffi jni,whisper,llm,parakeet (client-only features) has no cloud client",
         "ok    murmur-windows local,app has no cloud client",
         "ok    murmur-router has no cloud client",
         "ok    murmur-cloud has no ASR/LLM libs",

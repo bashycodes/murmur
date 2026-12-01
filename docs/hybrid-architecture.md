@@ -17,8 +17,8 @@ and the per-flavour build gates (§1.4).
 |---|---|---|
 | I1 | Shells talk to exactly one API: the session API, served by `murmur_router::Router` in every build | §1, §6 ownership |
 | I2 | Remote results are identical to local results for the same ASR model and inputs (the server runs the full murmur-core pipeline; the shell's `SessionConfig`/`FieldContext` pass through verbatim) | `equivalence.rs` |
-| I3 | Client-only builds contain no network code and (Android) no network permission | `cargo tree` gate, `verifyLocal*NoNetworkPermissions` |
-| I4 | Server-only builds contain no ASR/LLM native libs and need no models | `verifyRemote*NoAsrLibs`, `tools/check-build-matrix.sh` |
+| I3 | Client-only builds contain no network code and (Android) no network permission (superseded on Android by D123: one build, the per-flavour gates are gone) | `cargo tree` gate, `verifyLocal*NoNetworkPermissions` |
+| I4 | Server-only builds contain no ASR/LLM native libs and need no models (superseded on Android by D123: one build, the per-flavour gates are gone) | `verifyRemote*NoAsrLibs`, `tools/check-build-matrix.sh` |
 | I5 | Audio pushed during a remote session is never lost on fallback | router PCM buffer, `matrix_*_dies_mid_session_*` |
 | I6 | The server persists neither audio nor text; it keeps no per-user state | §3.5, `murmur-server/tests/no_persist.rs` |
 
@@ -195,6 +195,8 @@ Client-only: `--no-default-features --features local,app`. Server-only:
 `--no-default-features --features remote,app` (no whisper, no `murmur_llm.dll`, no model
 download hints). The shell always builds a `Router`; `#[cfg(feature)]` only decides
 whether `local`/`remote` are `Some`.
+
+> Superseded by D123: the table below is history; Android now builds only the `hybrid` row, with no flavour dimension.
 
 **Android** product flavours, dimension `net`; same `applicationId dev.murmur` for all
 three so switching is an in-place update that keeps prefs, dictionary and history:

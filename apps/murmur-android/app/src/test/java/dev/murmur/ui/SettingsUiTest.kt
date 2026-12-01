@@ -64,7 +64,7 @@ class SettingsUiTest {
         assertEquals(caps.remote || caps.cloud, "Connections" in t)
         assertEquals(caps.remote, "Your server" in t)
         assertEquals(caps.cloud, CloudActivity.TITLE in t)
-        assertTrue(t.any { it.startsWith("Version ") && "(${caps.flavor})" in it })
+        assertTrue(t.any { it.startsWith("Version ") && "(" !in it })
         // Developer settings only once unlocked.
         assertEquals(MurmurApp.of(a).dev.visible, "Developer settings" in t)
     }
@@ -81,7 +81,7 @@ class SettingsUiTest {
     @Test fun aboutRowShowsTheAppVersionLabelAndSevenTapsStillUnlock() {
         val a = launch()
         val app = MurmurApp.of(a)
-        val label = AppVersion.current.label(app.caps.flavor)
+        val label = AppVersion.current.label()
         // D26: the About row names the commit, like the main screen.
         assertTrue(label, label in texts(a))
         assertTrue(label, label.endsWith(" · ${AppVersion.current.build}"))

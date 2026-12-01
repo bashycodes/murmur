@@ -92,25 +92,25 @@ check() {
 check "murmur-protocol has no network deps" "$NET" -p murmur-protocol
 check "murmur-router has no network deps" "$NET" -p murmur-router
 check "murmur-remote has no ASR/LLM libs" "$ASR" -p murmur-remote --features tls
-# murmur-ffi (Android / C ABI): client-only vs server-only flavours.
-check "murmur-ffi jni,whisper (local flavour) has no network deps" "$NET" -p murmur-ffi --features jni,whisper
-check "murmur-ffi jni,whisper,llm,parakeet (local flavour) has no network deps" "$NET" -p murmur-ffi --features jni,whisper,llm,parakeet
-check "murmur-ffi jni,remote (remote flavour) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote
+# murmur-ffi (Android / C ABI): client-only vs server-only feature sets (the app ships all of them, D123).
+check "murmur-ffi jni,whisper (client-only features) has no network deps" "$NET" -p murmur-ffi --features jni,whisper
+check "murmur-ffi jni,whisper,llm,parakeet (client-only features) has no network deps" "$NET" -p murmur-ffi --features jni,whisper,llm,parakeet
+check "murmur-ffi jni,remote (server-only features) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote
 # D41: the model-library client (hybrid / remote only) links no ASR/LLM code either.
-check "murmur-ffi jni,remote,cloud,library (remote flavour) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote,cloud,library
+check "murmur-ffi jni,remote,cloud,library (server-only features) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote,cloud,library
 # Windows shell (own workspace).
 WIN=(--manifest-path apps/murmur-windows/Cargo.toml --locked --no-default-features)
 check "murmur-windows local,app has no WS client" "$WIN_NET" "${WIN[@]}" --features local,app
 check "murmur-windows remote,app has no ASR/LLM libs" "$ASR" "${WIN[@]}" --features remote,app
 
-# Cloud STT (D18 C2): the client-only flavours link no cloud client; the
+# Cloud STT (D18 C2): the client-only feature sets link no cloud client; the
 # cloud crate itself links no ASR/LLM native code.
 check "murmur-core has no cloud client" "$CLOUD" -p murmur-core
 check "murmur-router has no cloud client" "$CLOUD" -p murmur-router
 check "murmur-cloud has no ASR/LLM libs" "$ASR" -p murmur-cloud
-check "murmur-ffi jni,whisper,llm,parakeet (local flavour) has no cloud client" "$CLOUD" -p murmur-ffi --features jni,whisper,llm,parakeet
+check "murmur-ffi jni,whisper,llm,parakeet (client-only features) has no cloud client" "$CLOUD" -p murmur-ffi --features jni,whisper,llm,parakeet
 check "murmur-windows local,app has no cloud client" "$CLOUD" "${WIN[@]}" --features local,app
-check "murmur-ffi jni,remote,cloud (remote+cloud flavour) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote,cloud
+check "murmur-ffi jni,remote,cloud (server-only + cloud features) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote,cloud
 check "murmur-windows remote,cloud,app has no ASR/LLM libs" "$ASR" "${WIN[@]}" --features remote,cloud,app
 
 # The same flavour checks on the shells' real targets (review P4): `cargo
@@ -119,11 +119,11 @@ check "murmur-windows remote,cloud,app has no ASR/LLM libs" "$ASR" "${WIN[@]}" -
 # toolchain is needed.
 ANDROID=(--target aarch64-linux-android)
 WINT=(--target x86_64-pc-windows-msvc)
-check "murmur-ffi jni,whisper,llm,parakeet (local flavour, android) has no network deps" "$NET" -p murmur-ffi --features jni,whisper,llm,parakeet "${ANDROID[@]}"
-check "murmur-ffi jni,whisper,llm,parakeet (local flavour, android) has no cloud client" "$CLOUD" -p murmur-ffi --features jni,whisper,llm,parakeet "${ANDROID[@]}"
-check "murmur-ffi jni,remote,cloud (remote+cloud flavour, android) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote,cloud "${ANDROID[@]}"
-check "murmur-ffi jni,remote,cloud,admin (remote flavour + D39 admin, android) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote,cloud,admin "${ANDROID[@]}"
-check "murmur-ffi jni,remote,cloud,library (remote flavour, android) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote,cloud,library "${ANDROID[@]}"
+check "murmur-ffi jni,whisper,llm,parakeet (client-only features, android) has no network deps" "$NET" -p murmur-ffi --features jni,whisper,llm,parakeet "${ANDROID[@]}"
+check "murmur-ffi jni,whisper,llm,parakeet (client-only features, android) has no cloud client" "$CLOUD" -p murmur-ffi --features jni,whisper,llm,parakeet "${ANDROID[@]}"
+check "murmur-ffi jni,remote,cloud (server-only + cloud features, android) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote,cloud "${ANDROID[@]}"
+check "murmur-ffi jni,remote,cloud,admin (server-only + D39 admin features, android) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote,cloud,admin "${ANDROID[@]}"
+check "murmur-ffi jni,remote,cloud,library (server-only features, android) has no ASR/LLM libs" "$ASR" -p murmur-ffi --features jni,remote,cloud,library "${ANDROID[@]}"
 check "murmur-windows local,app (windows) has no WS client" "$WIN_NET" "${WIN[@]}" --features local,app "${WINT[@]}"
 check "murmur-windows local,app (windows) has no cloud client" "$CLOUD" "${WIN[@]}" --features local,app "${WINT[@]}"
 check "murmur-windows remote,cloud,app (windows) has no ASR/LLM libs" "$ASR" "${WIN[@]}" --features remote,cloud,app "${WINT[@]}"

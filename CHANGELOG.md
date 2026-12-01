@@ -18,7 +18,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Removed
 
-- **Android: one app instead of three.** The phone-only and server-only Android builds are gone; the app that uses the phone's own engine, your Murmur server and (if you turn it on) the cloud is now the only one, and releases ship a single APK, `murmur-android-X.Y.Z-debug.apk`. If you used the phone-only or server-only build, install the new APK over it: your settings, dictionary and history stay. The app now asks for internet access, which it uses only for your server and a cloud provider you turn on yourself. Coming from the server-only build, the phone has no speech model yet, so it cannot take over when your server is out of reach until you add one in Settings → Speech to text (D123).
+- **Android: one app instead of three.** The phone-only and server-only Android builds are gone; the app that uses the phone's own engine, your Murmur server and (if you turn it on) the cloud is now the only one, and releases ship a single APK, `murmur-android-X.Y.Z-debug.apk`. The version line in Settings no longer ends in "(hybrid)". If you used the phone-only or server-only build, install the new APK over it: your settings, dictionary and history stay. If you update from the phone-only build, the app now has internet permission, but it does not connect anywhere until you set up your Murmur server (or turn on a cloud provider yourself). Coming from the server-only build, the phone has no speech model yet, so it cannot take over when your server is out of reach until you add one in Settings → Speech to text (D123).
 
 ### Added
 

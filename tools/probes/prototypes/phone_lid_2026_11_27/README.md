@@ -6,7 +6,7 @@ Measures what D34's `murmur_core::lid::WhisperLid` (whisper tiny q5_1, shrunk
 Deliverable: `docs/findings/2026-11-27-phone-language-id.md` (go/no-go for
 Automatic language ID on Android).
 
-Build (same ggml flags as `apps/murmur-android/tools/build-native.sh --flavor hybrid`):
+Build (same ggml flags as `apps/murmur-android/tools/build-native.sh`):
 
     export ANDROID_NDK_HOME=<ndk 27.2.12479018> ANDROID_NDK_ROOT=$ANDROID_NDK_HOME
     export GGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16

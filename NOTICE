@@ -64,18 +64,18 @@ MODEL-LICENSES.txt.
 
 3. Android libraries (Gradle; ship in the APK)
 
-- kotlinx-coroutines-android 1.10.2 (with -core and, in hybrid debug,
+- kotlinx-coroutines-android 1.10.2 (with -core and, in debug builds,
   -guava and -reactive) and the Kotlin standard library 2.2
   Apache-2.0. https://github.com/Kotlin/kotlinx.coroutines,
   https://github.com/JetBrains/kotlin
 - ML Kit GenAI Speech Recognition 1.0.0-alpha1 (com.google.mlkit:
   genai-speech-recognition, with mlkit:common and mlkit:genai-common),
-  hybrid debug APK only
-  [FLAG: proprietary, ML Kit Terms of Service; not open source. The hybrid
+  debug APK only
+  [FLAG: proprietary, ML Kit Terms of Service; not open source. The
   debug APK is the one the colleague bundle carries.]
   https://developers.google.com/ml-kit/terms
-  It pulls in (hybrid debug only; the dependency list of the
-  hybridDebugRuntimeClasspath configuration):
+  It pulls in (debug only; the dependency list of the
+  debugRuntimeClasspath configuration):
   - Google Play services base/basement/tasks, Firebase components/encoders,
     Android datatransport: Android Software Development Kit License /
     Google APIs Terms (play-services) and Apache-2.0 (Firebase,

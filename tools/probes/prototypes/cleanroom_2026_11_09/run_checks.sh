@@ -13,6 +13,6 @@ case "$1" in
   clippy) "${lock[@]}" cargo clippy -j 2 --offline --workspace --exclude murmur-replay --all-targets -- -D warnings ;;
   one) shift; "${lock[@]}" cargo test -j 2 --offline "$@" ;;
   cargo) shift; sub="$1"; shift; "${lock[@]}" cargo "$sub" -j 2 --offline "$@" ;;
-  gradle) cd apps/murmur-android && export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}" && "${lock[@]}" ./gradlew --offline --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx2g testHybridDebugUnitTest ;;
+  gradle) cd apps/murmur-android && export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}" && "${lock[@]}" ./gradlew --offline --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx2g testDebugUnitTest ;;
 esac
 echo "rc=$?"

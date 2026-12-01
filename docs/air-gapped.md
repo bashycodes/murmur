@@ -315,11 +315,9 @@ cleanup and Hebrew models come the same way. With a server set, downloads
 come from it (Download models from: **Your server**, the default; setup's
 model steps offer it too, D79) and the app never contacts Hugging Face.
 
-**Android, hybrid APK.** Each model screen (Speech model, Parakeet, Hebrew
+**Android.** Each model screen (Speech model, Parakeet, Hebrew
 model, AI cleanup) has **From your server**: tap *Show models on your
 server*, then Download. A cut-off download resumes; Cancel keeps nothing.
-
-**Android, remote APK.** Dictates on the server only; it needs no models.
 
 ## 6. No server reachable: copy models by hand
 

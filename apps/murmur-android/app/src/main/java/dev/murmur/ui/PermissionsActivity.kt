@@ -138,7 +138,7 @@ class PermissionsActivity : Activity() {
                 }
                 link("AI cleanup", text, SettingsPages.Page.CLEANUP, bad)
             }
-            infoRow("Version", dev.murmur.data.AppVersion.current.label(app.caps.flavor))
+            infoRow("Version", dev.murmur.data.AppVersion.current.label())
         }
         note("Voice dictation on this phone or on your own murmur-server (your LAN or a VPN; Developer settings). Voice never goes to a third party; history stays on the phone.")
     }

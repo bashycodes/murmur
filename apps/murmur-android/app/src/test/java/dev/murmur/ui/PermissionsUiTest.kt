@@ -48,7 +48,7 @@ class PermissionsUiTest {
         val a = launch()
         val t = texts(a)
         for (want in listOf("STATUS", "Native engine", "Speech engine", "Language", "Version")) assertTrue("$want in $t", want in t)
-        assertTrue(dev.murmur.data.AppVersion.current.label(MurmurApp.of(a).caps.flavor) in t)
+        assertTrue(dev.murmur.data.AppVersion.current.label() in t)
         val lang = rowTitled(a, "Language")
         assertTrue(lang.contentDescription.toString(), lang.contentDescription.endsWith("Opens Language settings"))
         lang.performClick()

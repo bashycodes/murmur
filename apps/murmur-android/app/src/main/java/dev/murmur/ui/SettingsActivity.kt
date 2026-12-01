@@ -391,7 +391,7 @@ class SettingsActivity : Activity() {
             card {
                 // §5 Access: in builds without `remote`, 7 taps here reveal Developer settings.
                 val unlock = DevUnlock({ android.os.SystemClock.elapsedRealtime() })
-                navRow(null, dev.murmur.data.AppVersion.current.label(app.caps.flavor), chevron = false) {
+                navRow(null, dev.murmur.data.AppVersion.current.label(), chevron = false) {
                     if (app.dev.visible) return@navRow
                     if (unlock.tap()) {
                         app.dev.devUnlocked = true
