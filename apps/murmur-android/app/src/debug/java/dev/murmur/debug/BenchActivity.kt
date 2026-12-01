@@ -82,7 +82,7 @@ class BenchActivity : Activity() {
         val power = getSystemService(PowerManager::class.java)
         val device = JSONObject().put("model", Build.MODEL).put("soc", Build.SOC_MODEL).put("sdk", Build.VERSION.SDK_INT)
             .put("cores", Runtime.getRuntime().availableProcessors()).put("app_version", BuildConfig.VERSION_NAME)
-            .put("app_build", BuildConfig.BUILD).put("flavor", BuildConfig.FLAVOR)
+            .put("app_build", BuildConfig.BUILD)
             .put("native", runCatching { NativeMurmurCore.loadLibrary().toString() }.getOrDefault("?"))
         Thread({
             try {

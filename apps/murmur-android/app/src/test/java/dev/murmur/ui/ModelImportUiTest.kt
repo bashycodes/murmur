@@ -2,7 +2,6 @@ package dev.murmur.ui
 
 import android.content.ClipboardManager
 import android.content.Intent
-import dev.murmur.BuildConfig
 import dev.murmur.MurmurApp
 import dev.murmur.data.ModelFiles
 import dev.murmur.data.ModelPages
@@ -16,8 +15,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -34,9 +31,6 @@ import java.io.File
 class ModelImportUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
-
-    // The screens exist only where there is an on-device engine (not `remote`).
-    @Before fun onDevice() = assumeTrue(BuildConfig.CAP_LOCAL)
 
     @After fun clean() {
         app.engine.modelsDir().listFiles()?.forEach { it.deleteRecursively() }

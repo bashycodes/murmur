@@ -7,7 +7,7 @@ import java.io.File
 
 /** Debug builds: the "WAV as microphone" receiver is there, and only the shell can trigger it. */
 class DebugWavReceiverTest {
-    private val variant = BuildConfig.FLAVOR + BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() }
+    private val variant = BuildConfig.BUILD_TYPE
 
     @Test fun receiverClassShipsInDebug() {
         Class.forName("dev.murmur.debug.WavMicReceiver")

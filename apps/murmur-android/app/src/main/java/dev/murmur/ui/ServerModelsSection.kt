@@ -6,9 +6,8 @@ import dev.murmur.data.ModelPages
 import java.io.File
 
 /**
- * D41: the "From your server" block of a model screen ([ModelImportActivity]). Only the hybrid /
- * remote flavours have one (`dev.murmur.server.ServerModels`, src/server); the local
- * flavour's stand-in (src/noserver) returns none, so it stays import-only with no network code.
+ * D41: the "From your server" block of a model screen ([ModelImportActivity]), built by
+ * `dev.murmur.server.ServerModels`.
  */
 internal interface ServerModelsSection {
     /** Adds the block to [parent] (called from the screen's render). */

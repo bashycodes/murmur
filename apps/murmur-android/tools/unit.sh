@@ -3,7 +3,7 @@
 # Usage: tools/unit.sh [extra gradle args, e.g. --tests 'dev.murmur.insert.*']
 set -uo pipefail
 cd "$(dirname "$0")/.."
-task=testDebugUnitTest; [[ $# -gt 0 ]] && task=testLocalDebugUnitTest  # --tests needs a concrete variant task
+task=testDebugUnitTest
 ./gradlew --offline "$task" -q "$@" 2>&1 | grep -E "^e: |FAILED|Test.*>|BUILD|What went wrong" -A2 | grep -vE "^\s+at " | head -60
 status=${PIPESTATUS[0]}
 python3 -I - <<'EOF'

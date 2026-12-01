@@ -6,7 +6,7 @@
 #     The old gate failed most of these runs with "does not import SherpaOnnx..."; all must pass.
 #  2. A real failure (a missing sherpa import) exits 1 and names the check.
 #  3. A command dying after a failed check (ERR trap) keeps that check in the summary.
-#  4. An unreadable libmurmur_ffi.so (here a directory: grep exits 2) fails the local scans.
+#  4. An unreadable libmurmur_ffi.so (here a directory: grep exits 2) fails the cloud-client scan.
 # Usage: tools/probes/check_native_so_test.sh [runs]   (default 20)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -17,7 +17,8 @@ bin="$tmp/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
 libs="$tmp/jniLibs"
 mkdir -p "$bin" "$libs"
 for l in libmurmur_ffi libmurmur_llm libsherpa-onnx-c-api libc++_shared libonnxruntime; do : > "$libs/$l.so"; done
-grep -o 'Java_dev_murmur_core_NativeMurmurCore_native[A-Za-z]*' "$app/JNI_CONTRACT.md" | sort -u > "$tmp/contract"
+printf 'murmur-cloud\0reqwest\0' > "$libs/libmurmur_ffi.so"
+grep -o 'Java_dev_murmur_\(core_NativeMurmurCore\|admin_NativeAdmin\|server_ServerLibraryNative\)_native[A-Za-z]*' "$app/JNI_CONTRACT.md" | sort -u > "$tmp/contract"
 sherpa_syms="SherpaOnnxCreateOnlineRecognizer SherpaOnnxCreateOnlineStream SherpaOnnxOnlineStreamAcceptWaveform SherpaOnnxDecodeOnlineStream SherpaOnnxOnlineStreamInputFinished SherpaOnnxGetOnlineStreamResultAsJson"
 
 cat > "$bin/llvm-nm" <<EOF
@@ -52,7 +53,7 @@ EOF
 chmod +x "$bin/llvm-nm" "$bin/llvm-readelf"
 
 # GATE=<path> runs another copy of the gate (e.g. the old one, to watch it flake).
-gate() { ANDROID_NDK_HOME="$tmp/ndk" MURMUR_JNILIBS_DIR="${LIBS:-$libs}" "${GATE:-$here/check_native_so.sh}" --flavor local; }
+gate() { ANDROID_NDK_HOME="$tmp/ndk" MURMUR_JNILIBS_DIR="${LIBS:-$libs}" "${GATE:-$here/check_native_so.sh}"; }
 bad=0
 for _ in $(seq 1 "$runs"); do
   if ! out=$(gate 2>&1); then bad=$((bad + 1)); last="$out"; fi
@@ -79,7 +80,7 @@ EXTRA_EXPORT=Java_dev_murmur_core_NativeMurmurCore_nativeMadeUp READELF_FAIL=1 e
   'failed checks: contract internal$'
 unreadable="$tmp/unreadable"; cp -r "$libs" "$unreadable"; rm "$unreadable/libmurmur_ffi.so"; mkdir "$unreadable/libmurmur_ffi.so"
 LIBS="$unreadable" expect_fail "an unreadable libmurmur_ffi.so" \
-  '^FAIL \[local-network\]: grep exited 2' '^FAIL \[local-cloud\]: grep exited 2'
+  '^FAIL \[cloud-client\]: grep exited 2'
 # D80: a sherpa-onnx build with TTS (espeak-ng code in the .so) fails the gate.
 tts="$tmp/tts"; cp -r "$libs" "$tts"; printf 'x\0Wrong version of espeak-ng-data\0' > "$tts/libsherpa-onnx-c-api.so"
 LIBS="$tts" expect_fail "a sherpa-onnx build with TTS" \

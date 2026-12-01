@@ -2,7 +2,7 @@
 
 The Kotlin side is `app/src/main/java/dev/murmur/core/NativeMurmurCore.kt`.
 The Rust side must export exactly these symbols from `libmurmur_ffi.so`
-(`crate-type = cdylib`, feature `jni`, built for `arm64-v8a` by `tools/build-native.sh --flavor local|hybrid|remote`,
+(`crate-type = cdylib`, feature `jni`, built for `arm64-v8a` by `tools/build-native.sh`,
 which wraps `cargo ndk -t arm64-v8a --platform 33 --link-libcxx-shared … --features jni,whisper[,remote,cloud]` and adds
 the NDK CMake toolchain and 16 KB page-size link flags). `libc++_shared.so` (needed by whisper.cpp)
 ships next to it. Implemented in `crates/murmur-ffi/src/jni_api.rs`; `tools/probes/check_native_so.sh`
@@ -56,14 +56,14 @@ still runs and shows an in-app message (`NativeMurmurCore.loadLibrary()` returns
 ## Router (D17, docs/hybrid-architecture.md §6.2) — additive
 
 Since the hybrid work the app opens **one router handle** and sends every session call to it:
-`nativeLoadModels` (local engine, when the flavour has one and the client route needs it) →
+`nativeLoadModels` (local engine, when the client route needs it) →
 `nativeOpenRouter(cfg, localHandle)` → `nativeStartSession(router, …)` etc. `nativeUnload(router)`
 frees the router and the local engine it owns.
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
 |---|---|---|---|
 | `nativeLastErrorKind(): String?` | `()Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeLastErrorKind` | Stable kind of the last error on this thread (`model_not_found`, `llm_lib_not_found`, `load`, `bad_config`, `no_engine_enabled`, `local_not_ready`, `server_not_configured`, `server_unavailable`, `throttled` (D112: the server locked this address out; the message is the sentence to show), `error`), or `null`. C: `murmur_last_error_kind` |
-| `nativeCapabilities(): String` | `()Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCapabilities` | `Capabilities` JSON of this build (`local` = an ASR feature is built in, `remote` = feature `remote`). Must match `BuildConfig.CAP_LOCAL/CAP_REMOTE` (main screen error otherwise) |
+| `nativeCapabilities(): String` | `()Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCapabilities` | `Capabilities` JSON of this build (`local` = an ASR feature is built in, `remote` = feature `remote`). The app needs both (`BuildCaps.current()`, D123; main screen "Native library mismatch" otherwise) |
 | `nativeOpenRouter(routerConfigJson: String, localHandle: Long): Long` | `(Ljava/lang/String;J)J` | `Java_dev_murmur_core_NativeMurmurCore_nativeOpenRouter` | Takes ownership of `localHandle` (0 = none) **whatever the outcome**; Kotlin calls `NativeMurmurCore.release()` first and never unloads it. Validates the config (`RouterConfig::validate`). `0` + kind `no_engine_enabled` (both routes off) / `bad_config` |
 | `nativeUpdateRouter(h: Long, routerConfigJson: String): Boolean` | `(JLjava/lang/String;)Z` | `Java_dev_murmur_core_NativeMurmurCore_nativeUpdateRouter` | `Router::update_config` (validated), applies from the next `start_session`; models are not reloaded. `false` + `bad_config` |
 | `nativeProbeServer(serverConfigJson: String): String` | `(Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeProbeServer` | Blocking `HealthReport` JSON for an unsaved `ServerConfig` (Test connection; connect + hello + 3 pings). Never throws; without `remote`: `ok:false, error:"server_not_configured"`. `error:"throttled"` (D112: too many wrong keys from this address) adds `retry_after_s` when the server sent a wait |
@@ -80,14 +80,13 @@ Every started router session's `CommitResult` carries `route`
 (`{"engine":"local"|"remote","fallback","server","rtt_ms","queue_ms","server_core"}`).
 JSON shapes are pinned by `crates/murmur-router/fixtures/*.json` (Kotlin: `RouterJsonTest`).
 Libraries: `--features jni,remote` adds the WebSocket client (`murmur-remote`, rustls for
-`wss://`); the `local` flavour's library is built without it (no network code, I3).
+`wss://`); `tools/build-native.sh` always enables it (D123).
 
 ## Cloud STT (D18, docs/cloud-stt.md) — additive
 
-Third-party speech-to-text, opt-in from Developer settings. The `hybrid` / `remote` libraries are
-built with feature `cloud` (`murmur-cloud`: reqwest + rustls, webpki roots); the `local` library
-is not (C2: `tools/check-build-matrix.sh`, `verifyLocal<BT>NoNetworkCode`). **Every flavour
-exports these symbols**; without `cloud` they answer "not in this build". API keys enter native
+Third-party speech-to-text, opt-in from Developer settings. The app's library is
+built with feature `cloud` (`murmur-cloud`: reqwest + rustls, webpki roots; `check_native_so.sh`
+requires it). **Every library exports these symbols**; without `cloud` they answer "not in this build". API keys enter native
 code only through `nativeSetCloudKey` / `nativeProbeCloud` (never in router JSON); Rust keeps them
 in a wiped-on-drop `SecretString` and never logs or returns them (C3).
 
@@ -99,7 +98,7 @@ in a wiped-on-drop `SecretString` and never logs or returns them (C3).
 | `nativeCloudUsage(h: Long): String` | `(J)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCloudUsage` | `murmur_cloud_usage` | `CloudUsage` JSON `{month:"YYYY-MM", providers:[{provider_id, purpose?, requests, billed_audio_ms, cost_usd, cost_estimated}]}` (D28: `purpose` `"stt"` (also absent) / `"cleanup"`; one budget covers both); Kotlin persists it after each commit |
 | `nativeSetCloudUsage(h: Long, usageJson: String): Boolean` | `(JLjava/lang/String;)Z` | `Java_dev_murmur_core_NativeMurmurCore_nativeSetCloudUsage` | `murmur_set_cloud_usage` | Restore persisted counters after `nativeOpenRouter` (another month's are dropped). `false` + `bad_config` on bad JSON |
 | `nativeResetCloudUsage(h: Long)` | `(J)V` | `Java_dev_murmur_core_NativeMurmurCore_nativeResetCloudUsage` | `murmur_reset_cloud_usage` | Developer "Reset counters" |
-| `nativeCloudCapabilities(): String` | `()Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCloudCapabilities` | `murmur_cloud_capabilities` | `{cloud, adapters}` of this build; must match `BuildConfig.CAP_CLOUD` (Developer page warns otherwise) |
+| `nativeCloudCapabilities(): String` | `()Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCloudCapabilities` | `murmur_cloud_capabilities` | `{cloud, adapters}` of this build; the app expects `cloud:true` (Developer page warns otherwise) |
 | `nativeCloudPresets(): String` | `()Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCloudPresets` | `murmur_cloud_presets` | D28: exactly one entry (OpenRouter, id `openrouter`, default model); `[]` without `cloud`. Kept for ABI; the model list comes from `nativeCloudCatalog`, `nativeCustomCleanupAddress` |
 
 Existing natives are unchanged: `nativeOpenRouter` / `nativeUpdateRouter` accept `allow_cloud`,
@@ -125,7 +124,7 @@ config's `cloud` is schema 2 (`cloud.openrouter.{privacy,stt,cleanup}`, plus `al
 and `cleanup_order` at the top level; `crates/murmur-router/fixtures/router_config_cloud.json`). A
 schema-1 config given to `nativeOpenRouter` / `nativeUpdateRouter` is migrated in memory, so a
 removed provider is never used. The shell still runs `nativeMigrateCloud` once to persist the
-result and fix its key store. Every flavour exports these symbols. Without `cloud`, catalogue /
+result and fix its key store. Every library exports these symbols. Without `cloud`, catalogue /
 key info answer `[]` / `{"error":"cloud_not_configured"}` and `nativeCleanupStatus` says
 `supported:false`.
 
@@ -144,7 +143,7 @@ key info answer `[]` / `{"error":"cloud_not_configured"}` and `nativeCleanupStat
 | `nativeCustomCleanupModels(h: Long, baseUrl: String, key: String?): String` | `(JLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCustomCleanupModels` | — | D52 **Blocking** (≤ 8 s) "Load models" / "Test connection": `GET {baseUrl}/models` on the user's custom cleanup server with `key` (typed); else the router lends the stored `custom` key **only** when `baseUrl`'s host is the consented `custom_cleanup.consent_host` (`Router::with_custom_cleanup_key`); else none. The shell never passes the stored key itself; `h` = 0 without a router (typed key only). `{"models": [ids]}` or `{"error": code, "message": text}` (never the key or URL); sends no user data |
 | `nativeCustomCleanupAddress(baseUrl: String, model: String): String` | `(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCustomCleanupAddress` | — | D52, pure, no handle: the router's reading of a custom server address (`custom_server_address` + `valid_custom_model_id`): `{"url": normalised API root, "host": canonical host, "model_ok": bool}` or `{"error": "bad_base_url", "message": why, "model_ok": bool}`. The shell takes the normalised URL, the consent host and model-id validity from it and parses no URLs itself. A library without it: every address reads as unusable (rebuild the native libs) |
 
-Behaviour (router, all flavours with `cloud`):
+Behaviour (router, with `cloud`):
 * Cloud cleanup runs only when the build supports it, `allow_cloud_cleanup` is on, `cloud` is
   in `cleanup_order`, cleanup consent and a key exist, its circuit is closed, and the budget
   allows the catalogue estimate. This is re-checked on **every** call, so revoking consent
@@ -168,7 +167,7 @@ Lets the shell show "Transcribing via <route>…" **while recording** and run ha
 endpointing (D19). Kotlin uses both since branch `android-final`: `NativeMurmurCore.startSessionInfo` / `poll`
 (`DictationController` polls every 250 ms while recording; the bubble preview shows
 `RouteLabel` "via phone | server | <provider> (model)" and relabels on failover; a tap
-(hands-free) session sends the user's "stop after silence" pref, default 2000 ms, push-to-talk never). Every flavour exports both; they work on core and router handles, but only
+(hands-free) session sends the user's "stop after silence" pref, default 2000 ms, push-to-talk never). Every library exports both; they work on core and router handles, but only
 a router handle reports `route`. Existing natives are unchanged (`nativeStartSession` still
 returns a `Boolean`; Kotlin may keep using it for push-to-talk).
 
@@ -194,7 +193,7 @@ it is always `false` without `endpoint_silence_ms`.
 Selected-text transforms (Windows Command Mode, `crates/murmur-core/src/command.rs`): the shell
 records a raw (`raw_mode: true`) instruction with the normal session calls, then asks the
 router to apply it to the selection. The prompt, the answer sanitiser and the privacy gate are
-the shared Rust ones, so Android and Windows behave alike. Every flavour exports it.
+the shared Rust ones, so Android and Windows behave alike. Every library exports it.
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | C ABI | Semantics |
 |---|---|---|---|---|
@@ -205,7 +204,7 @@ the shared Rust ones, so Android and Windows behave alike. Every flavour exports
 Dictate in one language, paste in another (`crates/murmur-core/src/translate.rs`): the shell
 records a raw (`raw_mode: true`) dictation with the normal session calls, then asks the router to
 clean and translate its text in one LLM call. The prompt, the route order and the checks are the
-shared Rust ones, so Android and Windows behave alike. Every flavour exports it. A library built
+shared Rust ones, so Android and Windows behave alike. Every library exports it. A library built
 before it throws `UnsatisfiedLinkError`; Kotlin treats that as `no_llm`.
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | C ABI | Semantics |
@@ -215,7 +214,7 @@ before it throws `UnsatisfiedLinkError`; Kotlin treats that as `no_llm`.
 ## Benchmark (2026-10-31) — additive
 
 On-device benchmark hook for the debug-only `BenchActivity` (`tools/probes/android_bench`). Every
-flavour's library exports it; only debug builds call it. No network, and no text but the
+library exports it; only debug builds call it. No network, and no text but the
 request's own.
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | C ABI | Semantics |
@@ -225,7 +224,7 @@ request's own.
 ## Load timings and LLM keep (Load 3, 2026-11-05) — additive
 
 A language switch reloads the speech model (D33 decision 4, D37) but not the on-device LLM, and
-each load reports how long it took. Every flavour exports them. A library built before them
+each load reports how long it took. Every library exports them. A library built before them
 throws `UnsatisfiedLinkError`; Kotlin treats that as "no timings" / "nothing kept".
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | C ABI | Semantics |
@@ -237,7 +236,7 @@ throws `UnsatisfiedLinkError`; Kotlin treats that as "no timings" / "nothing kep
 ## Start on the phone only (D55, 2026-11-05) — additive
 
 A dictation recorded while the phone's speech model was loading is transcribed on the phone once
-it is loaded, never by the server or the cloud (owner decision 2026-11-05, D55). Every flavour
+it is loaded, never by the server or the cloud (owner decision 2026-11-05, D55). Every library
 exports it. A library built before it throws `UnsatisfiedLinkError`; Kotlin then refuses the
 start on a router handle (`local_not_ready`) rather than letting the route order pick the server.
 
@@ -252,7 +251,7 @@ A recording of any length (Calls page: a call recording) through `murmur_core::m
 `nativeMeetingOpen` takes over a handle from `nativeLoadModels` (Calls: on-device only) or
 `nativeOpenRouter`, so the job never shares a session with the dictation engine. Each chunk
 (8-30 s, cut at pauses) is one ordinary dictation with the job's `SessionConfig`. Audio is
-16 kHz mono PCM16, pushed in order in blocks of any size. Every flavour exports these symbols.
+16 kHz mono PCM16, pushed in order in blocks of any size. Every library exports these symbols.
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
 |---|---|---|---|
@@ -266,14 +265,13 @@ A recording of any length (Calls page: a call recording) through `murmur_core::m
 
 Host test: `cargo test -p murmur-ffi --features jni --test jni_meeting` (real JVM, mock ASR).
 
-## Admin API (D39, "Users & keys") — additive, `hybrid` / `remote` only
+## Admin API (D39, "Users & keys") — additive
 
 The owner manages the server's named keys from Settings → Your server → Users & keys. A
 separate class, **`dev.murmur.admin.NativeAdmin`** (Kotlin `object` + `@JvmStatic external`,
 `app/src/main/java/dev/murmur/admin/NativeAdmin.kt`), so the second C parameter is again a
 `jclass`. Rust: `crates/murmur-ffi/src/jni_admin.rs` over `admin_api.rs` (feature **`admin`** =
-`remote` + `murmur_remote::admin::AdminClient`); `tools/build-native.sh` enables it for `hybrid`
-and `remote`, so the `local` library has none of these symbols (Kotlin treats
+`remote` + `murmur_remote::admin::AdminClient`); `tools/build-native.sh` enables it; a library built without it has none of these symbols (Kotlin treats
 `UnsatisfiedLinkError` as "not in this build"). `serverConfigJson` is the saved
 `ServerConfig` (as for `nativeProbeServer`). The four key calls are **blocking** (one HTTP request,
 ≤ 15 s) and never return null. Answer: `{"ok":true,"value":…}` or
@@ -306,13 +304,13 @@ local file I/O only; the other three are **blocking** (one HTTP request, ≤ 15 
 | `nativeTeamDictionaryAdd(serverConfigJson: String, cachePath: String, word: String, replacement: String): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeTeamDictionaryAdd` | `POST /v1/admin/dictionary` (empty `replacement` = a plain word; the same word, case and spacing ignored, is replaced) → `value` = `{entries}`, also cached; `forbidden`, `bad_request` (message says why), `too_many` |
 | `nativeTeamDictionaryRemove(serverConfigJson: String, cachePath: String, word: String): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeTeamDictionaryRemove` | `DELETE /v1/admin/dictionary` → `value` = `{entries}`, also cached; `forbidden`, `not_found` |
 
-## Model library (D41, 2026-10-31) — additive, `hybrid` / `remote` only
+## Model library (D41, 2026-10-31) — additive
 
 Model downloads from the set server's library (D40), wrapping `murmur_remote::library` like the
 Windows app. The natives live on their own class, **`dev.murmur.server.ServerLibraryNative`**
-(`object` + `@JvmStatic external`), which only the `hybrid` / `remote` source sets compile; the
-library exports them only with cargo feature `library` (`tools/build-native.sh --flavor hybrid|remote`).
-The `local` APK has neither the class nor the symbols nor any network code (D9). Both calls are
+(`object` + `@JvmStatic external`); the
+library exports them only with cargo feature `library` (`tools/build-native.sh`).
+Both calls are
 **blocking** (worker thread). Results are never null; a failure is
 `{"ok":false,"error":<kind>,"message":…}` with `kind` ∈ `bad_config`, `not_configured`,
 `network`, `auth`, `not_found`, `unavailable`, `protocol`, `mismatch`, `io`, `cancelled`,
@@ -416,10 +414,8 @@ Android-specific notes for the Rust side:
   `dlopen("libmurmur_llm.so")` resolves to the already-loaded library (jniLibs aren't
   extracted to disk, so there is no path to pass). A missing plugin fails `load_models`;
   the shell then reloads ASR-only.
-- Network (D17/D18): only the `hybrid` / `remote` flavours have `INTERNET`, and only their
-  library is built with `remote` and `cloud`. The `local` APK has no network permission
-  (`verifyLocal<BT>NoNetworkPermissions`) and no WebSocket/TLS code in `libmurmur_ffi.so`
-  (`verifyLocal<BT>NoNetworkCode`).
+- Network (D17/D18/D123): the APK has `INTERNET` and no other network permission
+  (`verify<BT>OnlyInternetPermission`); its library is built with `remote` and `cloud`.
 - Parakeet (`asr_backend:"parakeet"`): Kotlin sets `TMPDIR` to `cacheDir` before
   `nativeLoadModels` (hotword `bpe.vocab`); `libsherpa-onnx-c-api.so` + `libonnxruntime.so`
   ship next to `libmurmur_ffi.so` and resolve from the app's lib dir.

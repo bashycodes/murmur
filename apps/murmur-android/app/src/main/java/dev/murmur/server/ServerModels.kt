@@ -18,10 +18,8 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-/** D41 (hybrid / remote): model screens get a "From your server" block. */
+/** D41: model screens get a "From your server" block. */
 internal object ServerModels {
-    const val AVAILABLE = true
-
     fun section(host: ServerModelsHost): ServerModelsSection? =
         if (MurmurApp.of(host.activity).caps.local) ServerModelsUi(host) else null
 }

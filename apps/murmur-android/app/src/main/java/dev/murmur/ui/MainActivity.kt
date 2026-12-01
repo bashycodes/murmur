@@ -146,10 +146,10 @@ class MainActivity : Activity() {
                 "This build was packaged without libmurmur_ffi.so (${lib.message}). Dictation needs it, or turn on the mock engine in Settings.",
             ) { startActivity(SettingsActivity.intent(this)) }
             is NativeMurmurCore.LibraryState.Loaded -> NativeMurmurCore.capabilities()?.let { c ->
-                // BuildConfig.CAP_* must equal nativeCapabilities() (D17 §1.4).
+                // The app needs the phone engine and the server route (D123); tools/build-native.sh builds both.
                 if (c.local != app.caps.local || c.remote != app.caps.remote) out += HomeTab.Notice(
-                    "Native library flavour mismatch.",
-                    "This is the ${app.caps.flavor} APK but libmurmur_ffi.so was built with local=${c.local} remote=${c.remote}.",
+                    "Native library mismatch.",
+                    "libmurmur_ffi.so was built with local=${c.local} remote=${c.remote}; rebuild it with tools/build-native.sh.",
                 ) {}
             }
         }

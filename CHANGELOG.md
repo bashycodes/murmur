@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Removed
+
+- **Android: one app instead of three.** The phone-only and server-only Android builds are gone; the app that uses the phone's own engine, your Murmur server and (if you turn it on) the cloud is now the only one, and releases ship a single APK, `murmur-android-X.Y.Z-debug.apk`. The version line in Settings no longer ends in "(hybrid)". If you used the phone-only or server-only build, install the new APK over it: your settings, dictionary and history stay. If you update from the phone-only build, the app now has internet permission, but it does not connect anywhere until you set up your Murmur server (or turn on a cloud provider yourself). Coming from the server-only build, the phone has no speech model yet, so it cannot take over when your server is out of reach until you add one in Settings → Speech to text (D123).
+
 ### Added
 
 - **Windows: set up your own AI server in a minute.** The setup walkthrough's AI cleanup step now offers "Your own AI server" next to your Murmur server and the cloud: type its address and key, it is tested as you type, a cleanup model is picked from its list (change it if you like), and Continue makes it clean your dictation first, with your other cleaners after it as a fallback. If the server also offers a speech model you can tick "Also use it for speech to text" (off by default). In Settings → AI provider the same happens after Test connection: the model is picked for you and cleanup starts using the server; the AI cleanup page is only for fine-tuning (D121).

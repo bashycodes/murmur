@@ -9,10 +9,10 @@ out="$app/app/build/jni-stub"
 mkdir -p "$out"
 gcc -shared -fPIC -O1 -I"$jdk/include" -I"$jdk/include/linux" -o "$out/libmurmur_ffi.so" "$here/murmur_ffi_stub.c"
 cd "$app"
-./gradlew testLocalDebugUnitTest -q -Pmurmur.jniStubDir="$out" --tests 'dev.murmur.core.NativeMurmurCoreStubTest'
+./gradlew testDebugUnitTest -q -Pmurmur.jniStubDir="$out" --tests 'dev.murmur.core.NativeMurmurCoreStubTest'
 python3 -I - "$app" <<'EOF'
 import sys, xml.etree.ElementTree as ET, pathlib
-p = pathlib.Path(sys.argv[1], "app/build/test-results/testLocalDebugUnitTest/TEST-dev.murmur.core.NativeMurmurCoreStubTest.xml")
+p = pathlib.Path(sys.argv[1], "app/build/test-results/testDebugUnitTest/TEST-dev.murmur.core.NativeMurmurCoreStubTest.xml")
 r = ET.parse(p).getroot()
 print(f"jni stub link test: {r.get('tests')} run, {int(r.get('failures'))+int(r.get('errors'))} failed, {r.get('skipped')} skipped")
 EOF

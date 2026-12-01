@@ -14,10 +14,10 @@ repo="$(cd "$app/../.." && pwd)"
 lib="$repo/target/release"
 test -f "$lib/libmurmur_ffi.so"
 cd "$app"
-./gradlew testHybridDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$lib" --tests 'dev.murmur.core.NativeMurmurCoreCloudHostTest'
+./gradlew testDebugUnitTest -q --rerun -Pmurmur.jniLibDir="$lib" --tests 'dev.murmur.core.NativeMurmurCoreCloudHostTest'
 python3 -I - "$app" <<'PY'
 import sys, xml.etree.ElementTree as ET, pathlib
-p = pathlib.Path(sys.argv[1], "app/build/test-results/testHybridDebugUnitTest/TEST-dev.murmur.core.NativeMurmurCoreCloudHostTest.xml")
+p = pathlib.Path(sys.argv[1], "app/build/test-results/testDebugUnitTest/TEST-dev.murmur.core.NativeMurmurCoreCloudHostTest.xml")
 r = ET.parse(p).getroot()
 print(f"host cloud test: {r.get('tests')} run, {int(r.get('failures'))+int(r.get('errors'))} failed, {r.get('skipped')} skipped")
 PY

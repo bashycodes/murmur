@@ -4,9 +4,7 @@ import org.json.JSONObject
 import java.io.File
 
 /*
- * D41 on Android: models from the set server's library (server side D40). This source set
- * (src/server) is compiled only into the hybrid / remote flavours; the local flavour has a
- * no-op stand-in (src/noserver) and no network code at all (D9).
+ * D41 on Android: models from the set server's library (server side D40).
  *
  * The HTTP client is crates/murmur-remote `library` (shared with Windows), reached through
  * murmur-ffi's `library` feature ([ServerLibraryNative], JNI_CONTRACT.md "Model library").

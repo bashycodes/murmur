@@ -60,10 +60,10 @@ class AppVersionTest {
         assertEquals(BuildConfig.BUILD, AppVersion.current.build)
     }
 
-    @Test fun labelsNameVersionFlavourAndBuild() {
+    @Test fun labelsNameVersionAndBuild() {
         val b = AppBuild(version = "0.2.0", code = 200, build = "abc1234-dirty", full = "0.2.0+abc1234.dirty")
-        assertEquals("Version 0.2.0 (hybrid) · abc1234-dirty", b.label("hybrid"))
+        assertEquals("Version 0.2.0 · abc1234-dirty", b.label())
         assertEquals("0.2.0 (200) · build abc1234-dirty", b.detail())
-        assertFalse(b.label("local").contains("null"))
+        assertFalse(b.label().contains("null"))
     }
 }

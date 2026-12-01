@@ -128,9 +128,8 @@ Not on the list, and not needed:
 * **WebView2 offline installer** (215 MB), only for a Windows 10 PC that
   lacks WebView2 (Windows 11 always has it): without it the installer
   tries to download it. `https://go.microsoft.com/fwlink/?linkid=2124701`
-* **Android APK:** `murmur-android-hybrid-<version>-debug.apk` (uses
-  the server, falls back to the phone's own model). The `local` APK only
-  for a phone that must never open a connection (§7). The release APKs are
+* **Android APK:** `murmur-android-<version>-debug.apk` (uses
+  the server, falls back to the phone's own model). The release APKs are
   signed with the project's fixed debug key, not with your machine's own
   debug key: switching between a release APK and one you built yourself
   means uninstalling first, which wipes the app's settings and models.
@@ -316,11 +315,9 @@ cleanup and Hebrew models come the same way. With a server set, downloads
 come from it (Download models from: **Your server**, the default; setup's
 model steps offer it too, D79) and the app never contacts Hugging Face.
 
-**Android, hybrid APK.** Each model screen (Speech model, Parakeet, Hebrew
+**Android.** Each model screen (Speech model, Parakeet, Hebrew
 model, AI cleanup) has **From your server**: tap *Show models on your
 server*, then Download. A cut-off download resumes; Cancel keeps nothing.
-
-**Android, remote APK.** Dictates on the server only; it needs no models.
 
 ## 6. No server reachable: copy models by hand
 
@@ -346,13 +343,6 @@ provider to **Custom server**, enter its address (e.g. `http://10.0.0.5:4000`),
 the key if it needs one, and pick a model from **Load models**. Put that entry
 first in the cleanup order. Speech-to-text is not affected (D52). Over plain
 `http://` the key and dictated text are not encrypted on the network.
-
-## 7. A phone that never talks to anything: the local APK
-
-The `local` Android flavour has no network permission and no network code
-at all. It dictates on the phone only, so it needs no server or key; import
-the model by hand as in §6. Pick it when the phone should never open a
-connection, even to your own server.
 
 ## Checking it
 

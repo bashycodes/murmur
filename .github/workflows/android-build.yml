@@ -1,6 +1,5 @@
-# Android shell (apps/murmur-android): arm64 native libs for the three flavours
-# (tools/build-native.sh), JVM unit tests, debug APKs, and the native .so/APK
-# gates. No release signing: the artifacts are debug-signed with the owner's
+# Android shell (apps/murmur-android): arm64 native libs (tools/build-native.sh),
+# JVM unit tests, the debug APK, and the native .so/APK gates. One build (D123). No release signing: the artifacts are debug-signed with the owner's
 # fixed debug key (D56), restored from the repo secret ANDROID_DEBUG_KEYSTORE_B64
 # into the debug signingConfig (MURMUR_DEBUG_STORE_FILE), so a CI APK installs over a locally built one (install -r keeps the app's data)
 # and the "Debug key" gate checks every APK's certificate against the pinned
@@ -8,7 +7,7 @@
 # makes a throwaway debug key, and those APKs cannot update another machine's
 # (INSTALL.md "Live test on phone").
 # A pushed tag vX.Y.Z (tools/release.sh, D26) also checks the tag against
-# VERSION/CHANGELOG and attaches the APKs to the GitHub release vX.Y.Z.
+# VERSION/CHANGELOG and attaches the APK to the GitHub release vX.Y.Z.
 name: android-build
 
 on:
@@ -174,7 +173,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           echo "sdk.dir=$ANDROID_HOME" > apps/murmur-android/local.properties
 
-      # Parakeet runtime for local/hybrid: sherpa-onnx built from its source
+      # Parakeet runtime: sherpa-onnx built from its source
       # with text to speech off (D80: upstream's Android release links
       # espeak-ng, GPL-3.0, and it has no no-TTS Android build). Cached on
       # the script, so it builds only when the script changes.
@@ -194,12 +193,11 @@ jobs:
           tools/checks/no-tts-libs.sh "$RUNNER_TEMP/sherpa-no-tts/libsherpa-onnx-c-api.so" "$RUNNER_TEMP/sherpa-no-tts/libonnxruntime.so"
           echo "SHERPA_ANDROID_LIBS=$RUNNER_TEMP/sherpa-no-tts" >> "$GITHUB_ENV"
 
-      - name: Native libs (local, hybrid, remote)
+      - name: Native libs
         working-directory: apps/murmur-android
-        run: |
-          for f in local hybrid remote; do tools/build-native.sh --flavor "$f"; done
+        run: tools/build-native.sh
 
-      - name: Unit tests (3 flavours)
+      - name: Unit tests
         working-directory: apps/murmur-android
         run: ./gradlew --no-daemon testDebugUnitTest
 
@@ -218,7 +216,7 @@ jobs:
           tools/dist.sh --debug-only
           cat dist/sizes.txt
 
-      # D80: every APK carries the rights, notices and full licence texts,
+      # D80: the APK carries the rights, notices and full licence texts,
       # and its native libraries no TTS (espeak-ng) code.
       - name: APKs carry the notices
         run: |
@@ -232,7 +230,7 @@ jobs:
             echo "ok   $apk"; rm -rf "$d"
           done
 
-      # D56: with the fixed key restored, every debug APK must carry its
+      # D56: with the fixed key restored, the debug APK must carry its
       # certificate (pinned public SHA-256), or it would not install over the
       # phone's app without wiping it.
       - name: Debug key gate
@@ -244,9 +242,9 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner" \
             apps/murmur-android/tools/check-apk-cert.sh apps/murmur-android/dist/*-debug.apk
 
-      # I3/I4 + C2 + D28 gate, strict and cloud-strict (the defaults): every
-      # flavour check runs, and neither the sources nor the shipped APKs'
-      # native libs name a provider host other than openrouter.ai.
+      # D28 gate, strict and cloud-strict (the defaults): every crate feature
+      # check runs, and neither the sources nor the shipped APK's native libs
+      # name a provider host other than openrouter.ai.
       - name: Build matrix (strict + cloud) incl. the APKs
         run: |
           MURMUR_CLOUD_ARTIFACTS="$(ls apps/murmur-android/dist/*.apk | tr '\n' ' ')" \
@@ -267,7 +265,7 @@ jobs:
           name: android-test-reports
           path: apps/murmur-android/app/build/reports/
 
-  # Tag pushes only: attach the APKs to the GitHub release (created here or
+  # Tag pushes only: attach the APK to the GitHub release (created here or
   # by windows-build, whichever finishes first). Debug-signed, as above: with
   # the fixed debug key (D56), unless the secret was missing.
   release:
@@ -289,10 +287,7 @@ jobs:
         run: |
           tag="$GITHUB_REF_NAME"; v="${tag#v}"
           mkdir -p assets
-          for f in dl/murmur-*-debug.apk; do
-            fl=$(basename "$f" | sed -E 's/^murmur-(.*)-debug\.apk$/\1/')
-            cp "$f" "assets/murmur-android-$fl-$v-debug.apk"
-          done
+          cp dl/murmur-debug.apk "assets/murmur-android-$v-debug.apk"
           (cd assets && sha256sum ./*.apk | sed 's| \./| |' > "SHA256SUMS-android-$v.txt")
           ls -la assets
           python3 tools/versioning/versioning.py section "$v" > notes.md

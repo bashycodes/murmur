@@ -138,15 +138,9 @@ class PermissionsActivity : Activity() {
                 }
                 link("AI cleanup", text, SettingsPages.Page.CLEANUP, bad)
             }
-            infoRow("Version", dev.murmur.data.AppVersion.current.label(app.caps.flavor))
+            infoRow("Version", dev.murmur.data.AppVersion.current.label())
         }
-        note(
-            when (app.caps.flavor) {
-                "local" -> "On-device voice dictation. This app has no internet permission: audio, transcripts and history never leave the phone."
-                "hybrid" -> "Voice dictation on this phone or on your own murmur-server (your LAN or a VPN; Developer settings). Voice never goes to a third party; history stays on the phone."
-                else -> "Voice dictation through your own murmur-server (your LAN or a VPN; Developer settings). Voice never goes to a third party; history stays on the phone."
-            },
-        )
+        note("Voice dictation on this phone or on your own murmur-server (your LAN or a VPN; Developer settings). Voice never goes to a third party; history stays on the phone.")
     }
 
     /** Status line → its Settings page (only pages this build has); one 48 dp+ row for TalkBack. */

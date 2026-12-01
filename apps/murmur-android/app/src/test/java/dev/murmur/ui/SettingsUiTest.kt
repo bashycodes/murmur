@@ -6,7 +6,6 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.Switch
 import android.widget.TextView
-import dev.murmur.BuildConfig
 import dev.murmur.MurmurApp
 import dev.murmur.data.AppVersion
 import dev.murmur.data.DevUnlock
@@ -61,13 +60,12 @@ class SettingsUiTest {
         }
         // Omitted on purpose: no opacity setting, no screen reading.
         for (gone in listOf("Bubble opacity", "Use what's on screen")) assertFalse(gone, gone in t)
-        // docs/hybrid-architecture.md §1.4: `remote` has no on-device engine; its cleanup is OpenRouter's.
-        assertEquals(BuildConfig.CAP_LOCAL || caps.cloud, "AI cleanup" in t)
+        assertTrue("AI cleanup" in t)
         assertEquals(caps.remote || caps.cloud, "Connections" in t)
         assertEquals(caps.remote, "Your server" in t)
         assertEquals(caps.cloud, CloudActivity.TITLE in t)
-        assertTrue(t.any { it.startsWith("Version ") && "(${caps.flavor})" in it })
-        // remote always shows Developer settings; local / hybrid only once unlocked.
+        assertTrue(t.any { it.startsWith("Version ") && "(" !in it })
+        // Developer settings only once unlocked.
         assertEquals(MurmurApp.of(a).dev.visible, "Developer settings" in t)
     }
 
@@ -83,7 +81,7 @@ class SettingsUiTest {
     @Test fun aboutRowShowsTheAppVersionLabelAndSevenTapsStillUnlock() {
         val a = launch()
         val app = MurmurApp.of(a)
-        val label = AppVersion.current.label(app.caps.flavor)
+        val label = AppVersion.current.label()
         // D26: the About row names the commit, like the main screen.
         assertTrue(label, label in texts(a))
         assertTrue(label, label.endsWith(" · ${AppVersion.current.build}"))
@@ -131,7 +129,7 @@ class SettingsUiTest {
     }
 
     @Test fun everyTouchTargetIsAtLeast48dp() {
-        for (p in listOf(Page.HUB, Page.SPEECH, Page.LANGUAGE, Page.STYLE, Page.APP_STYLES, Page.TIMING, Page.BUBBLE, Page.APPS, Page.HISTORY) + if (BuildConfig.CAP_LOCAL) listOf(Page.ENGINE, Page.CLEANUP) else emptyList()) {
+        for (p in listOf(Page.HUB, Page.SPEECH, Page.LANGUAGE, Page.STYLE, Page.APP_STYLES, Page.TIMING, Page.BUBBLE, Page.APPS, Page.HISTORY, Page.ENGINE, Page.CLEANUP)) {
             val a = launch(p)
             for (v in walk(a.window.decorView).filter { it.isClickable && it.visibility == View.VISIBLE && !(it is TextView && it.isTextSelectable && it !is EditText) }) {
                 val h = maxOf(v.minimumHeight, v.height)
@@ -271,9 +269,9 @@ class SettingsUiTest {
         app.settings.save(app.settings.load().copy(styles = dev.murmur.core.Styles()))
     }
 
-    @Test fun pageMissingFromThisBuildOpensTheHub() {
+    @Test fun cleanupPageOpens() {
         val a = launch(Page.CLEANUP)
-        assertEquals(if (BuildConfig.CAP_LOCAL) "AI cleanup" else "Settings", a.title.toString())
+        assertEquals("AI cleanup", a.title.toString())
     }
 
     @Test fun hubOffersBackupAndRestoreThroughTheSystemFilePicker() {

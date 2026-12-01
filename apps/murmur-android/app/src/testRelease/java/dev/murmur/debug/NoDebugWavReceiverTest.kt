@@ -13,7 +13,7 @@ import java.io.File
  * verify<Variant>NoDebugWavReceiver gate checks the same merged manifest on assemble / check.
  */
 class NoDebugWavReceiverTest {
-    private val variant = BuildConfig.FLAVOR + BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() }
+    private val variant = BuildConfig.BUILD_TYPE
 
     @Test fun isAReleaseBuild() = assertFalse(BuildConfig.DEBUG)
 
