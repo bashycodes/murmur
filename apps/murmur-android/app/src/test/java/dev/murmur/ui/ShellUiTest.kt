@@ -110,15 +110,14 @@ class ShellUiTest {
     @Test fun drawerEngineLinesOpenTheirSettingsPage() {
         // Owner report: both lines opened Developer settings.
         val a = launch()
-        val cleanup = ShellPages.Dest.Page(SettingsPages.Page.CLEANUP)
-        val want = mapOf("Speech to text" to ShellPages.Dest.Page(SettingsPages.Page.SPEECH), "AI cleanup" to cleanup)
+        val want = mapOf("Speech to text" to SettingsPages.Page.SPEECH, "AI cleanup" to SettingsPages.Page.CLEANUP)
         for ((label, dest) in want) {
             openDrawer(a)
             engineLine(a, label).performClick()
             val i = shadowOf(a).nextStartedActivity
             assertEquals(label, SettingsActivity::class.java.name, i.component?.className)
-            assertEquals(label, dest.page.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
-            assertEquals(label, SettingsPages.TITLES.getValue(dest.page))
+            assertEquals(label, dest.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
+            assertEquals(label, SettingsPages.TITLES.getValue(dest))
             assertFalse(a.frame.drawerOpen)
         }
     }

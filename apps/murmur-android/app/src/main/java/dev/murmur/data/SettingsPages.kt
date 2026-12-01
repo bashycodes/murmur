@@ -61,9 +61,8 @@ object SettingsPages {
 
     /**
      * H5: the Language page's line about Hebrew, or null when Hebrew is not the next language.
-     * [installed] = the Hebrew slot's model.
+     * [installed] = the Hebrew slot's model label (null = none).
      */
-    /** [installed] = the Hebrew slot's model label (null = none). */
     fun hebrewNote(effective: String, installed: String?): String? = when {
         !HebrewModels.isHebrew(effective) -> null
         installed == null -> "Hebrew on this phone uses whisper (about 50–65 % word errors). Import a Hebrew model: Settings → Speech to text → Hebrew model."
@@ -352,7 +351,7 @@ object SettingsSummary {
     fun modelLine(engine: AsrEngine, fileName: String, bytes: Long, modifiedMs: Long, date: (Long) -> String): String =
         listOfNotNull(modelLanguage(engine, fileName), ModelPages.size(bytes), if (modifiedMs > 0) "imported ${date(modifiedMs)}" else null).joinToString(" · ")
 
-    /** Hub status card warnings, in this order. Only what this build can actually run. */
+    /** Hub status card warnings, in this order. */
     fun warnings(s: Settings, parakeet: String?, llm: String?): List<String> = buildList {
         if (s.mockEngine) add(WARN_MOCK)
         if (s.asrEngine == AsrEngine.PARAKEET && parakeet == null) add(WARN_NO_PARAKEET)

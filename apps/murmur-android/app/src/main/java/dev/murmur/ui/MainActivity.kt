@@ -239,7 +239,7 @@ class MainActivity : Activity() {
         frame.drawerContent.addView(scroll, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    /** "ENGINES" card: speech + cleanup lines with their status dots; each line opens its own page ([ShellPages.EngineLine.dest]). */
+    /** "ENGINES" card: speech + cleanup lines with their status dots; each line opens its own page ([ShellPages.EngineLine.page]). */
     private fun LinearLayout.enginesCard(vararg lines: ShellPages.EngineLine): Unit = with(ui) {
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -256,7 +256,7 @@ class MainActivity : Activity() {
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 isClickable = true; isFocusable = true
                 minimumHeight = dp(48)
-                setOnClickListener { go { openDest(l.dest) } }
+                setOnClickListener { go { SettingsActivity.open(this@MainActivity, l.page) } }
                 addView(tv(l.label, TypeScale.META, p.muted))
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -268,10 +268,6 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) })
         }
         addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12); bottomMargin = dp(12) })
-    }
-
-    private fun openDest(d: ShellPages.Dest) = when (d) {
-        is ShellPages.Dest.Page -> SettingsActivity.open(this, d.page)
     }
 
     private fun dotColor(d: ShellPages.Dot) = when (d) {

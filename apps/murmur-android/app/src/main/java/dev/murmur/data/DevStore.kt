@@ -176,7 +176,7 @@ class CloudKeyStore(private val kv: KeyValue, private val vaultFor: (String) -> 
 /**
  * Developer settings at rest: SharedPreferences file `dev` (backup is disabled app-wide).
  * Keys mirror `RouterConfig` minus the token, which is stored sealed by [SecretBox].
- * A value that is missing (fresh install / new flavour) falls back to the flavour's defaults.
+ * A value that is missing (fresh install) falls back to [DevSettings.defaults].
  */
 class DevStore(private val kv: KeyValue, private val box: SecretBox) {
     constructor(context: Context) : this(PrefsKeyValue(context.getSharedPreferences(FILE, Context.MODE_PRIVATE)), TokenVault)

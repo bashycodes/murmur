@@ -6,7 +6,7 @@ import dev.murmur.data.DevSettings.CleanupRoute
 
 /**
  * D36 Settings → AI cleanup's ranked engine list (ui/CleanupPage), the same widget as Speech to
- * text's: this build's engines in the stored [DevSettings.cleanupOrder], each with a switch, "Change
+ * text's: every engine in the stored [DevSettings.cleanupOrder], each with a switch, "Change
  * order" for ↑ / ↓. Each dictation is cleaned by the first switched-on engine that can (phone
  * model loaded; server reachable with an AI model; OpenRouter consented, keyed, in budget).
  *

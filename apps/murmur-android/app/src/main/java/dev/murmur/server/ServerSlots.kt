@@ -183,7 +183,7 @@ object ServerSlots {
     private fun Slot.hebrew() = this == Slot.HEBREW_ZIPFORMER || this == Slot.HEBREW_PARAKEET
 
     /**
-     * The slot and files of [m], or why it can't be used in this build. [all] = the server's whole listing (where a Hebrew model's language-ID
+     * The slot and files of [m], or why it can't be used. [all] = the server's whole listing (where a Hebrew model's language-ID
      * extra may come from).
      */
     fun plan(m: LibraryModel, dirs: ModelDirs, all: List<LibraryModel> = emptyList()): Result<Plan> = runCatching {

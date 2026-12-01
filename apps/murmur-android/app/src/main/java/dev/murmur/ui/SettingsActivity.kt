@@ -374,7 +374,7 @@ class SettingsActivity : Activity() {
 
             sectionLabel("About")
             card {
-                navRow(null, dev.murmur.data.AppVersion.current.label(), chevron = false) {}
+                infoRow(ShellPages.APP_NAME, dev.murmur.data.AppVersion.current.label())
                 navRow(null, ShellPages.SOURCE_TITLE, endIcon = R.drawable.ic_lw_external) {
                     openInBrowser(ShellPages.PROJECT_URL)
                 }.view.contentDescription = ShellPages.SOURCE_DESCRIPTION

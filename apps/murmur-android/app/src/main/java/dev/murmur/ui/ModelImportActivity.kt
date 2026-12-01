@@ -28,8 +28,8 @@ import kotlin.concurrent.thread
  * app-private storage and point the engine at it. Two kinds share this screen:
  * - speech (whisper.cpp ggml-*.bin) → `files/models/`;
  * - AI cleanup (llama.cpp *.gguf) → `files/llm/`.
- * D41: hybrid / remote builds add "From your server" ([ServerModelsSection]): the same slots,
- * downloaded from the set server's library on a tap. The local build has no such block.
+ * D41: "From your server" ([ServerModelsSection]): the same slots, downloaded from the set
+ * server's library on a tap.
  */
 class ModelImportActivity : Activity() {
     private val app get() = MurmurApp.of(this)
@@ -47,7 +47,7 @@ class ModelImportActivity : Activity() {
     /** Folder-based screens (Parakeet, Hebrew). */
     private val folder get() = parakeet || hebrew
     private lateinit var ui: DevUi
-    private var server: ServerModelsSection? = null
+    private lateinit var server: ServerModelsSection
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,7 +58,7 @@ class ModelImportActivity : Activity() {
     }
 
     override fun onDestroy() {
-        server?.detach()
+        server.detach()
         super.onDestroy()
     }
 
@@ -89,7 +89,7 @@ class ModelImportActivity : Activity() {
         fun bytes(f: File) = if (f.isDirectory) f.walk().filter { it.isFile }.sumOf { it.length() } else f.length()
         rebuild {
             topBar(title.toString(), DevUi.TopNav.BACK, onNav = ::finish)
-            note(ModelPages.intro(screen, server != null))
+            note(ModelPages.intro(screen, server = true))
             sectionLabel("STATUS")
             card {
                 val active = current?.let(::File)
@@ -106,7 +106,7 @@ class ModelImportActivity : Activity() {
                 if (!busy) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip"), REQ_ZIP)
             }
             statusLine = result().also { r -> status?.let { r.show(it, tone) } }
-            server?.render(this)
+            server.render(this)
 
             sectionLabel("RECOMMENDED")
             card {
@@ -127,7 +127,7 @@ class ModelImportActivity : Activity() {
                     selectableText(m.url, 12f, p.muted)
                 }
             }
-            note(ModelPages.recommendedNote(folder, server != null))
+            note(ModelPages.recommendedNote(folder, server = true))
 
             sectionLabel("IMPORTED")
             card {

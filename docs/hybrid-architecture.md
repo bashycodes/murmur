@@ -118,7 +118,7 @@ changes) so client and server can detect pipeline skew.
 
 ### 1.3 Routing policy
 
-Effective flags = build capability AND user toggle (`allow_server_eff = caps.remote && cfg.allow_server`).
+Effective flags = build capability AND user toggle (`allow_server_eff = remote built in && cfg.allow_server`). Android builds every engine since D123, so there only the toggle matters; the native-library check flags a library missing one.
 
 | allow_server_eff | allow_client_eff | Primary | Fallback | Router at `start_session` |
 |---|---|---|---|---|

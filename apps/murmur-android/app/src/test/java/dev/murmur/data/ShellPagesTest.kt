@@ -2,7 +2,6 @@ package dev.murmur.data
 
 import dev.murmur.core.CleanupLevel
 import dev.murmur.data.DevSettings.CleanupRoute
-import dev.murmur.data.ShellPages.Dest
 import dev.murmur.data.ShellPages.Dot
 import dev.murmur.data.ShellPages.Extra
 import dev.murmur.data.ShellPages.RouteKind
@@ -84,8 +83,8 @@ class ShellPagesTest {
         assertEquals("", ShellPages.missing(SetupChecklist.rows(after)))
     }
 
-    private val speechPage = Dest.Page(SettingsPages.Page.SPEECH)
-    private val cleanupPage = Dest.Page(SettingsPages.Page.CLEANUP)
+    private val speechPage = SettingsPages.Page.SPEECH
+    private val cleanupPage = SettingsPages.Page.CLEANUP
 
     @Test fun engineLinesAndDots() {
         val base = DevSettings.defaults()
@@ -166,9 +165,9 @@ class ShellPagesTest {
 
     @Test fun drawerEngineLinesOpenTheirOwnSettingsPage() {
         // Owner report: both lines opened Developer settings.
-        assertEquals(speechPage, ShellPages.speechLine(DevSettings.defaults(), true).dest)
+        assertEquals(speechPage, ShellPages.speechLine(DevSettings.defaults(), true).page)
         assertEquals("Speech to text", SettingsPages.TITLES.getValue(SettingsPages.Page.SPEECH))
-        assertEquals(cleanupPage, ShellPages.cleanupLine(Settings(), serverOnly).dest)
+        assertEquals(cleanupPage, ShellPages.cleanupLine(Settings(), serverOnly).page)
         assertEquals("AI cleanup", SettingsPages.TITLES.getValue(SettingsPages.Page.CLEANUP))
     }
 

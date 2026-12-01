@@ -86,12 +86,8 @@ object ShellPages {
     /** Status dot of an engine line: green = on the phone / your server, glow = cloud, grey = off, red = disabled or not set up. */
     enum class Dot { OK, CLOUD, OFF, BAD }
 
-    /** Where a drawer line opens: a Settings page, or the Cloud page (`remote`'s only AI cleanup, D28). */
-    sealed interface Dest {
-        data class Page(val page: SettingsPages.Page) : Dest
-    }
-
-    data class EngineLine(val label: String, val text: String, val dot: Dot, val dest: Dest) {
+    /** A drawer engine line; tapping it opens Settings at [page]. */
+    data class EngineLine(val label: String, val text: String, val dot: Dot, val page: SettingsPages.Page) {
         /** One TalkBack phrase. */
         val description: String get() = "$label: $text"
     }
@@ -107,7 +103,7 @@ object ShellPages {
             DevSettings.Route.CLOUD -> Dot.CLOUD
             else -> Dot.OK
         }
-        return EngineLine("Speech to text", SettingsSummary.speech(d, phoneReady, server), dot, Dest.Page(SettingsPages.Page.SPEECH))
+        return EngineLine("Speech to text", SettingsSummary.speech(d, phoneReady, server), dot, SettingsPages.Page.SPEECH)
     }
 
     /**
@@ -122,7 +118,7 @@ object ShellPages {
             DevSettings.CleanupRoute.CLOUD -> Dot.CLOUD
             else -> Dot.OK
         }
-        return EngineLine("AI cleanup", SettingsSummary.cleanupRow(s, d, serverLlm, server), dot, Dest.Page(SettingsPages.Page.CLEANUP))
+        return EngineLine("AI cleanup", SettingsSummary.cleanupRow(s, d, serverLlm, server), dot, SettingsPages.Page.CLEANUP)
     }
 
     /**
