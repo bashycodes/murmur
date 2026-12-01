@@ -4,7 +4,7 @@
 // feature is off, with a button that turns it on. Turning it on (from
 // the banner or the page's own switch) unlocks the page at once: the
 // fieldset only overrides the controls' own disabled states, so they
-// come back as the page left them. First used by Transforms.
+// come back as the page left them.
 // No DOM access at import, so tests/opt-out-lock.test.mjs runs it in node.
 
 /**

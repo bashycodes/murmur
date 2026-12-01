@@ -89,8 +89,6 @@ export interface TransformItem {
 
 /** `prefs.transforms` (docs/proposals/transforms.md). */
 export interface TransformPrefs {
-  /** Master "Opt in": off = no shortcut registered, no auto apply. */
-  enabled: boolean;
   /** Transform id run on every dictation; null = off. */
   auto_apply: string | null;
   view_changes: string | null;

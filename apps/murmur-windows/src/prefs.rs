@@ -308,9 +308,9 @@ pub struct Prefs {
     pub meeting_detection: crate::meetings::detect::Mode,
     /// Developer settings: engine routing (local / self-hosted server).
     pub developer: crate::dev_settings::DevSettings,
-    /// Transforms (docs/proposals/transforms.md): opt-in, auto-apply and
-    /// the saved transforms with their shortcuts. A file without it gets
-    /// the built-ins, off.
+    /// Transforms (docs/proposals/transforms.md): auto-apply and the
+    /// saved transforms with their shortcuts. A file without it gets the
+    /// built-ins.
     pub transforms: crate::transforms::TransformPrefs,
     /// Schema revision ([`PREFS_REV`]); missing = 0 (a pre-D22 file).
     #[serde(default = "rev_zero")]
@@ -610,7 +610,7 @@ impl Prefs {
     }
 
     /// The shortcuts the keyboard hook serves: `shortcuts` plus the
-    /// transform chords while Transforms is on.
+    /// transform chords.
     pub fn hotkey_bindings(&self) -> Bindings {
         let mut b = self.shortcuts.clone();
         (b.transforms, b.view_changes) = self.transforms.chords();
@@ -1828,12 +1828,10 @@ mod tests {
     }
 
     #[test]
-    fn hotkey_bindings_carry_transform_chords_only_when_enabled() {
-        let mut p = Prefs::default();
+    fn hotkey_bindings_carry_transform_chords() {
+        let p = Prefs::default();
         let b = p.hotkey_bindings();
-        assert!(b.transforms.is_empty() && b.view_changes.is_none());
         assert_eq!(b.ptt, p.shortcuts.ptt);
-        p.transforms.enabled = true;
         let b = p.hotkey_bindings();
         assert_eq!(b.transforms.len(), 2);
         assert_eq!(b.view_changes.unwrap().to_string(), "Win+Alt+O");
@@ -1891,14 +1889,12 @@ mod tests {
     }
 
     #[test]
-    fn old_prefs_get_the_builtin_transforms_off_and_they_round_trip() {
+    fn old_prefs_get_the_builtin_transforms_and_they_round_trip() {
         let (p, _) = load_str("transforms-old", r#"{"enable_sounds": true}"#);
-        assert!(!p.transforms.enabled);
         assert_eq!(p.transforms.items.len(), 2);
         let d = tmpdir("transforms-rt");
         let path = d.join(FILE_NAME);
         let mut q = p.clone();
-        q.transforms.enabled = true;
         q.transforms.auto_apply = Some("polish".into());
         q.transforms.items[1].shortcut = None;
         q.save(&path).unwrap();

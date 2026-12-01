@@ -357,11 +357,10 @@ pub struct Bindings {
     pub webhook: Option<Chord>,
     /// Transforms (docs/proposals/transforms.md): one entry per saved
     /// transform, in its order (`None` = no shortcut). Not saved here (the
-    /// transforms own them, `Prefs::hotkey_bindings`); empty while
-    /// Transforms is off, so no chord is registered.
+    /// transforms own them, `Prefs::hotkey_bindings`).
     #[serde(skip)]
     pub transforms: Vec<Option<Chord>>,
-    /// Transforms' "view changes" shortcut (`None` = off / Transforms off).
+    /// Transforms' "view changes" shortcut (`None` = none).
     #[serde(skip)]
     pub view_changes: Option<Chord>,
 }
@@ -2400,7 +2399,7 @@ mod tests {
         assert!(d.actions.is_empty());
         assert!(
             !d.suppress,
-            "Win+Alt+1 stays the taskbar's while Transforms is off"
+            "Win+Alt+1 stays the taskbar's while no transform has it"
         );
         let b = Bindings {
             transforms: vec![Some(win_alt('1'))],

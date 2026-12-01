@@ -50,38 +50,10 @@ with sync_playwright() as p:
         "Add a transform Your instruction, your shortcut",
     ], texts("#tf_grid .lw-tf-card"))
     check("view keys Win Alt O", texts("#tf_view kbd") == ["Win", "Alt", "O"] and "shows the last before and after" in pg.inner_text("#tf_view"), texts("#tf_view kbd"))
-    check("opt in off by default", not pg.is_checked("#tf_enabled"))
-    check("auto apply needs the opt in", pg.is_disabled("#tf_auto") and pg.is_disabled("#tf_auto_pick"))
-
-    # Opted out: the page is locked (greyed out, not hidden), with a banner.
-    locked = lambda: pg.evaluate("""() => {
-        const region = document.getElementById('tf_region');
-        const ctl = [...region.querySelectorAll('button, input, select, textarea')];
-        return { region: region.disabled, all: ctl.length > 0 && ctl.every((c) => c.matches(':disabled')),
-                 none: ctl.every((c) => !c.matches(':disabled') || ['tf_auto', 'tf_auto_pick'].includes(c.id)),
-                 banner: !document.getElementById('tf_off').hidden };
-    }""")
-    s = locked()
-    check("off: every control disabled, banner shown", s["region"] and s["all"] and s["banner"], s)
-    check("off: cards still shown", len(texts("#tf_grid .lw-tf-card")) == 3 and pg.is_visible("#tf_grid"))
-    check("off: the opt in switch stays usable", pg.is_enabled("#tf_enabled"))
-    check("off: the region is named", pg.get_attribute("#tf_region", "aria-label") == "Transforms settings")
-    check("off: the status holds only the text", pg.locator("#tf_off [role=status] button").count() == 0 and "Transforms is off." in pg.inner_text("#tf_off [role=status]"))
-    pg.screenshot(path=str(out / "transforms-locked.png"), full_page=True)
-    pg.click("#tf_turn_on")
-    pg.wait_for_timeout(100)
-    check("opt in saved", saved()["enabled"] is True)
-    s = locked()
-    check("on: unlocked at once, banner gone", not s["region"] and s["none"] and not s["banner"], s)
-    check("on: the switch follows", pg.is_checked("#tf_enabled"))
-    check("on: focus on the switch", pg.evaluate("document.activeElement.id") == "tf_enabled", pg.evaluate("document.activeElement.id"))
-    pg.click("#tf_enabled")
-    pg.wait_for_timeout(100)
-    s = locked()
-    check("switch off: locked again, transforms kept", s["region"] and s["banner"] and len(saved()["items"]) == 2, s)
-    pg.click("#tf_enabled")
-    pg.wait_for_timeout(100)
-    check("switch on: unlocked", not locked()["region"] and saved()["enabled"] is True)
+    # D120: no opt-in step, no switch, no "is off" banner or lock.
+    check("no opt in switch, banner or lock", pg.locator("#tf_enabled, #tf_off, #tf_region, #tf_turn_on").count() == 0)
+    check("no enabled key", "enabled" not in saved(), saved())
+    pg.screenshot(path=str(out / "transforms-page.png"), full_page=True)
     check("auto toggle usable, pick still off", pg.is_enabled("#tf_auto") and pg.is_disabled("#tf_auto_pick"))
     pg.click("#tf_auto")
     pg.wait_for_timeout(100)
@@ -183,7 +155,6 @@ with sync_playwright() as p:
         pg.goto(f"http://127.0.0.1:{port}/settings.html")
         pg.wait_for_timeout(400)
         pg.click("[data-page=transforms]")
-        pg.click("#tf_enabled")
         pg.wait_for_timeout(200)
         pg.screenshot(path=str(out / f"transforms-{scheme}.png"))
         pg.click("#tf_grid .lw-tf-card[data-id=polish]")

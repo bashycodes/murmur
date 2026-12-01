@@ -20,6 +20,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - **Android: Automatic hears which language you speak.** With the small language-detection model (`ggml-tiny-q5_1.bin`, 32 MB, the file Windows already uses) next to the Hebrew model, Automatic identifies English or Hebrew from your speech on the phone instead of following the keyboard. Import it with the Hebrew model's folder or .zip, or on its own; a Hebrew model downloaded from your server brings it along when the server has it. When you speak the other language the phone starts loading its model at once and transcribes the whole recording again on it; with "Keep both languages loaded" there is no wait. Without the file nothing changes: a Hebrew keyboard still picks the Hebrew model (D119).
 
+### Changed
+
+- **Windows: Transforms works without turning it on.** Select text and press Win+Shift+Q (Polish) or Win+Shift+W (Prompt Builder), or your own transform's shortcut, and it is rewritten; Win+Alt+O shows what changed. The "Opt in" switch and the "Transforms is off" banner are gone, and Transforms is on after the update even if you had left it off; your saved transforms are kept. The cloud and privacy settings still decide where the text may go (D120).
+
 ### Fixed
 
 - **Retrying a long recording transcribes all of it.** History's "Retry with current settings" (and the re-run in another language) on a recording longer than about 30 seconds returned only a different fragment each time: the recording is fed to the engine much faster than real time, and audio that did not fit the engine's 30-second input buffer was thrown away. That overflow now waits in a second buffer until the engine reads it, so nothing is lost below the recording cap; live dictation behaves as before.
