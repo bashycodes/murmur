@@ -78,6 +78,24 @@ class CommandVectorsTest {
         assertTrue(CommandOutcome.decode("""{"ok":true,"speak":"he"}""") is CommandOutcome.Failed)
     }
 
+    /** The decoder before read aloud (main at 51aa098c), verbatim in shape: it must not write a speak reply. */
+    private fun oldDecode(json: String): CommandOutcome {
+        val o = JSONObject(json)
+        val text = o.optString("text", "")
+        val answer = o.optString("answer", "")
+        return if (o.optBoolean("ok") && text.isNotEmpty()) CommandOutcome.Text(text)
+        else if (o.optBoolean("ok") && answer.isNotEmpty()) CommandOutcome.Answer(answer)
+        else if (o.optBoolean("ok")) CommandOutcome.Failed(CommandOutcome.EMPTY, "AI returned no text")
+        else CommandOutcome.Failed(o.optString("kind", CommandOutcome.BACKEND), o.optString("error", ""))
+    }
+
+    @Test fun anOldDecoderWritesNothingForASpeakReply() {
+        val cases = fixture.getJSONArray("cases")
+        val speaks = (0 until cases.length()).map { cases.getJSONObject(it) }.filter { it.getJSONObject("input").has("speak") }
+        assertTrue(speaks.isNotEmpty())
+        for (c in speaks) assertTrue(c.toString(), oldDecode(c.getJSONObject("json").toString()) is CommandOutcome.Failed)
+    }
+
     @Test fun garbageNeverWritesText() {
         for (bad in listOf(null, "", "not json", """{"ok":true}""", """{"ok":true,"text":""}""", """{"ok":true,"answer":""}""", "{}")) {
             assertTrue(bad.toString(), CommandOutcome.decode(bad) is CommandOutcome.Failed)

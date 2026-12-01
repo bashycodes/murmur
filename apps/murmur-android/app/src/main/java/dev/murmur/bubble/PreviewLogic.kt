@@ -51,9 +51,10 @@ object PreviewContent {
     const val READING_ALOUD = "Reading aloud"
     const val READING_CHARS = 80
 
-    fun reading(text: String): String {
+    /** [lead] and the start of [text] on one line (History uses it for a spoken command too). */
+    fun reading(text: String, lead: String = READING_ALOUD): String {
         val t = text.trim().replace(Regex("\\s+"), " ")
-        return "$READING_ALOUD: " + if (t.length > READING_CHARS) t.take(READING_CHARS).trimEnd() + "…" else t
+        return "$lead: " + if (t.length > READING_CHARS) t.take(READING_CHARS).trimEnd() + "…" else t
     }
     const val CANT_HEAR = "Can't hear you. Check the microphone."
     const val NO_SPEECH = "No speech heard. Nothing was inserted."

@@ -22,8 +22,11 @@ class SpeechPlayer(private val context: Context) {
     fun speak(text: String, lang: String, done: (String?) -> Unit) {
         stop()
         this.done = done
+        var up = false
         lateinit var engine: TextToSpeech
+        // shortcut: rebinds TTS each read, reuse one engine if start lag is noticeable.
         engine = TextToSpeech(context.applicationContext) { status ->
+            up = true
             if (tts !== engine) return@TextToSpeech
             if (status != TextToSpeech.SUCCESS) return@TextToSpeech finish(engine, UNAVAILABLE)
             val voice = pick(lang, engine.voices.orEmpty().toList(), engine.defaultVoice, Voice::getLocale) {
@@ -40,6 +43,8 @@ class SpeechPlayer(private val context: Context) {
             if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE) != TextToSpeech.SUCCESS) finish(engine, FAILED)
         }
         tts = engine
+        // An engine that never binds would leave the card up: give up after INIT_TIMEOUT_MS.
+        main.postDelayed({ if (!up) finish(engine, UNAVAILABLE) }, INIT_TIMEOUT_MS)
     }
 
     /** Silence it now; its `done` is never called. */
@@ -59,6 +64,7 @@ class SpeechPlayer(private val context: Context) {
 
     companion object {
         private const val UTTERANCE = "murmur-read-aloud"
+        private const val INIT_TIMEOUT_MS = 5_000L
         const val UNAVAILABLE = "Read aloud: no text-to-speech engine on this phone"
         const val FAILED = "Read aloud stopped: the voice failed"
 
@@ -76,11 +82,12 @@ class SpeechPlayer(private val context: Context) {
         }
 
         /**
-         * The [offline] voice for [lang] ("" = [default]'s language, else the phone's): the default
+         * The [offline] voice for [lang] ("" or not a language = [default]'s language, else the phone's): the default
          * voice when it speaks that language, then one with the exact tag, then any; null = none.
          */
         fun <V> pick(lang: String, voices: List<V>, default: V?, locale: (V) -> Locale, offline: (V) -> Boolean): V? {
-            val want = if (lang.isBlank()) base(default?.let(locale) ?: Locale.getDefault()) else base(Locale.forLanguageTag(lang))
+            val asked = base(Locale.forLanguageTag(lang))
+            val want = if (asked.isEmpty() || asked == "und") base(default?.let(locale) ?: Locale.getDefault()) else asked
             val same = voices.filter { offline(it) && base(locale(it)) == want }
             return same.firstOrNull { it == default }
                 ?: same.firstOrNull { locale(it).toLanguageTag().equals(lang, ignoreCase = true) }

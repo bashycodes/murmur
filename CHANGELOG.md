@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Added
+
+- **Android: "read this to me".** Select text, tap ✎ and say "read this to me" (in any language): the phone reads the selected text aloud with a voice installed on the phone, never an online one. The bubble shows "Reading aloud" with a Stop button, and starting a new dictation or command stops it first. The text in the field never changes, and History lists it as spoken. With nothing selected it says "Select text to read aloud". Read aloud is not yet on Windows: there it shows a notice and changes nothing.
+
 ## [1.9.0] - 2026-12-01
 
 ### Removed
@@ -23,8 +27,6 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - **Android: one app instead of three.** The phone-only and server-only Android builds are gone; the app that uses the phone's own engine, your Murmur server and (if you turn it on) the cloud is now the only one, and releases ship a single APK, `murmur-android-X.Y.Z-debug.apk`. The version line in Settings no longer ends in "(hybrid)". If you used the phone-only or server-only build, install the new APK over it: your settings, dictionary and history stay. If you update from the phone-only build, the app now has internet permission, but it does not connect anywhere until you set up your Murmur server (or turn on a cloud provider yourself). Coming from the server-only build, the phone has no speech model yet, so it cannot take over when your server is out of reach until you add one in Settings → Speech to text (D123).
 
 ### Added
-
-- **Android: "read this to me".** Select text, tap ✎ and say "read this to me" (in any language): the phone reads the selected text aloud with a voice installed on the phone, never an online one. The bubble shows "Reading aloud" with a Stop button, and starting a new dictation or command stops it first. The text in the field never changes, and History lists it as spoken. With nothing selected it says "Select text to read aloud". Windows says read aloud isn't available there yet.
 
 - **Windows: set up your own AI server in a minute.** The setup walkthrough's AI cleanup step now offers "Your own AI server" next to your Murmur server and the cloud: type its address and key, it is tested as you type, a cleanup model is picked from its list (change it if you like), and Continue makes it clean your dictation first, with your other cleaners after it as a fallback. If the server also offers a speech model you can tick "Also use it for speech to text" (off by default). In Settings → AI provider the same happens after Test connection: the model is picked for you and cleanup starts using the server; the AI cleanup page is only for fine-tuning (D121).
 - **Android: set up your own AI server with its address, its key and one tap.** Settings → Cloud → Your own AI server (or the new optional "Set up AI cleanup" card on Home, or "Your own AI server" on Permissions) now has an address field, filled in with the address your Murmur server recommends; add the key if your server needs one and tap Test connection. When the server answers, the address and key are saved, a cleanup model is picked from its list (change it if you like) and your dictation is cleaned there first, with your other cleaners after it as a fallback. No permission prompt for your own server: OpenRouter still asks. A saved key is sent only to the address it was tested with; for another address the page asks for that server's key. The Cloud page now calls LiteLLM "Your own AI server", as on Windows (D121).

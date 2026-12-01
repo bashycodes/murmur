@@ -72,9 +72,15 @@
     {"reply": "Sure! [speak]: he", "selected": "The meeting moved to Friday.", "want": {"ok": true, "speak": {"lang": "he"}}},
     {"reply": "```\n[ Speak ] en-US.\n```", "selected": "The meeting moved to Friday.", "want": {"ok": true, "speak": {"lang": "en-US"}}},
     {"reply": "[SPEAK] please", "selected": "The meeting moved to Friday.", "want": {"ok": true, "speak": {"lang": ""}}},
+    {"reply": "[SPEAK] The meeting moved to Friday.", "selected": "The meeting moved to Friday.", "want": {"ok": true, "speak": {"lang": ""}}},
+    {"reply": "[SPEAK] EN", "selected": "The meeting moved to Friday.", "want": {"ok": true, "speak": {"lang": ""}}},
+    {"reply": "[SPEAK] es-419", "selected": "La reunión pasó al viernes.", "want": {"ok": true, "speak": {"lang": "es-419"}}},
     {"reply": "[SPEAK en", "selected": "The meeting moved to Friday.", "want": {"ok": true, "text": "[SPEAK en"}},
     {"reply": "Press [SPEAK] to start.", "selected": "Press [SPEAK] to begin.", "want": {"ok": true, "text": "Press [SPEAK] to start."}},
     {"reply": "[SPEAK] en", "selected": "Press [SPEAK] to begin.", "want": {"ok": true, "speak": {"lang": "en"}}},
+    {"reply": "Sure! [ANSWER] x", "selected": "Press [SPEAK] to begin.", "want": {"ok": true, "answer": "x"}},
+    {"reply": "Sure! [SPEAK] en", "selected": "Type [ANSWER] here.", "want": {"ok": true, "speak": {"lang": "en"}}},
+    {"reply": "Type [ANSWER] there.", "selected": "Type [ANSWER] here.", "want": {"ok": true, "text": "Type [ANSWER] there."}},
     {"reply": "[ANSWER] It asks to move the meeting.", "selected": "The meeting moved to Friday.", "want": {"ok": true, "answer": "It asks to move the meeting."}}
   ]
 }

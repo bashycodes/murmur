@@ -150,9 +150,11 @@ static SPEAK: LazyLock<regex::Regex> =
 static MARKER_ANYWHERE: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"(?i)\[+\s*(answer|speak)\s*\]+\s*:?").unwrap());
 
-/// A BCP-47-shaped tag ("he", "en-US", "zh-Hant").
+/// A language code: lowercase ISO 639 letters and an optional region
+/// ("he", "en-US", "es-419"). Case matters, so a word such as "The" is no
+/// language.
 static LANG_TAG: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$").unwrap());
+    LazyLock::new(|| regex::Regex::new(r"^[a-z]{2,3}(?:-(?:[A-Z]{2}|[0-9]{3}))?$").unwrap());
 
 /// [`CommandOutput::Speak`] with the language tag that starts `rest`
 /// ("" when there is none or it is not tag-shaped).
@@ -186,8 +188,9 @@ enum Replies {
 /// the reply ("Sure! [ANSWER] …"): a reply that carries one is never
 /// written into the field. The answer is what follows the first marker
 /// (what precedes it when nothing does); after [`SPEAK_MARKER`] it is the
-/// language tag. Only when the selection itself contains a marker may a
-/// rewrite keep it, and then only a reply that starts with one counts.
+/// language tag. A marker the selection itself contains may stay in a
+/// rewrite: that marker counts only at the start of the reply (the other
+/// one still counts anywhere).
 fn classify(raw: &str, selected: Option<&str>) -> CommandOutput {
     if let Some(a) = parse_answer(raw) {
         return CommandOutput::Answer(sanitize(a, None));
@@ -195,22 +198,29 @@ fn classify(raw: &str, selected: Option<&str>) -> CommandOutput {
     if let Some(m) = SPEAK.find(raw) {
         return speak(&raw[m.end()..]);
     }
-    let sel_has_marker = selected.is_some_and(|s| MARKER_ANYWHERE.is_match(s));
-    if !sel_has_marker {
-        let bare = sanitize(raw, None);
-        if let Some(c) = MARKER_ANYWHERE.captures(&bare) {
-            let m = c.get(0).unwrap();
-            let after = bare[m.end()..].trim();
-            if c[1].eq_ignore_ascii_case("speak") {
-                return speak(after);
-            }
-            let a = if after.is_empty() {
-                bare[..m.start()].trim()
-            } else {
-                after
-            };
-            return CommandOutput::Answer(sanitize(a, None));
+    let in_selection = |kind: &str| {
+        selected.is_some_and(|s| {
+            MARKER_ANYWHERE
+                .captures_iter(s)
+                .any(|c| c[1].eq_ignore_ascii_case(kind))
+        })
+    };
+    let bare = sanitize(raw, None);
+    if let Some(c) = MARKER_ANYWHERE
+        .captures_iter(&bare)
+        .find(|c| !in_selection(&c[1]))
+    {
+        let m = c.get(0).unwrap();
+        let after = bare[m.end()..].trim();
+        if c[1].eq_ignore_ascii_case("speak") {
+            return speak(after);
         }
+        let a = if after.is_empty() {
+            bare[..m.start()].trim()
+        } else {
+            after
+        };
+        return CommandOutput::Answer(sanitize(a, None));
     }
     CommandOutput::Text(sanitize(raw, selected))
 }

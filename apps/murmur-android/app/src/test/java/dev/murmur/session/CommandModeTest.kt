@@ -47,7 +47,8 @@ class CommandModeTest {
         override fun feedback(e: FeedbackEvent) { events += e }
         override suspend fun insert(text: String): Boolean { inserted += text; return true }
         override fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?) { history += result }
-        override fun hasMicPermission() = true
+        var mic = true
+        override fun hasMicPermission() = mic
         override fun captureContext(): FieldContext { contextCaptures++; return FieldContext(appId = "com.example.notes") }
         override fun sessionConfig() = SessionConfig(languages = listOf("en"))
         override fun onRecordingActive(active: Boolean) = Unit
@@ -248,6 +249,17 @@ class CommandModeTest {
         host.speechDone!!(null)
         runCurrent()
         assertTrue(c.state.value is DictationState.Recording)
+    }
+
+    @Test fun aRefusedStartStillTakesTheReadingCardDown() = runTest {
+        core.commandReply = { _, _ -> CommandOutcome.Speak("en") }
+        val c = controller()
+        speakCommand(c)
+        host.mic = false
+        advanceTimeBy(600)
+        c.toggle(hold = false)
+        assertEquals(listOf(false), host.stops.takeLast(1))
+        assertEquals("speech stopped, so its card is gone", DictationState.Ready, c.state.value)
     }
 
     @Test fun stopSilencesTheVoice() = runTest {

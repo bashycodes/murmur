@@ -28,6 +28,10 @@ class SpeechPlayerTest {
         assertEquals(V("en-GB"), pick("en", voices))
     }
 
+    @Test fun anUnknownLanguageUsesTheDefaultVoice() {
+        assertEquals(V("fr-FR"), pick("x-the", listOf(V("en-US"), V("fr-FR")), default = V("fr-FR")))
+    }
+
     @Test fun noLanguageUsesTheDefaultVoicesLanguage() {
         assertEquals(V("fr-FR"), pick("", listOf(V("en-US"), V("fr-FR")), default = V("fr-CA", offline = false)))
     }

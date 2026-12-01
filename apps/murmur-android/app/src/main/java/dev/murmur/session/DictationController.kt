@@ -689,9 +689,15 @@ class DictationController(
     }
 
     fun dismissError() {
-        val s = _state.value as? DictationState.Error ?: return
-        if (s.kind is DictationState.ErrorKind.Speaking) host.stopSpeaking()
+        if (_state.value !is DictationState.Error) return
+        stopSpeech()
         _state.value = restingState()
+    }
+
+    /** Read aloud: silence the voice, and its card goes with it. */
+    private fun stopSpeech() {
+        host.stopSpeaking()
+        if ((_state.value as? DictationState.Error)?.kind is DictationState.ErrorKind.Speaking) _state.value = restingState()
     }
 
     /**
@@ -782,7 +788,7 @@ class DictationController(
 
     private fun start(hold: Boolean, command: CommandTarget.Field? = null, translate: Boolean = false) {
         // Read aloud: every dictation, command and translation starts here; the mic must never record the voice.
-        host.stopSpeaking()
+        stopSpeech()
         if (!host.hasMicPermission()) {
             host.feedback(FeedbackEvent.NeedMicPermission)
             return
