@@ -3636,6 +3636,21 @@ mod tests {
     }
 
     #[test]
+    fn a_voice_action_shortcut_stops_the_voice_before_the_mic_opens() {
+        let mut r = speaking_rig();
+        let before = r.fake.log().len();
+        r.at(2000, Input::Hotkey(HotkeyAction::ActionDown(0)));
+        r.wait_config(2); // the action's recording started
+        let log = r.fake.log()[before..].to_vec();
+        assert_eq!(
+            log.first().map(String::as_str),
+            Some("stop speech"),
+            "{log:?}"
+        );
+        assert!(log.contains(&"capture start".to_string()), "{log:?}");
+    }
+
+    #[test]
     fn a_transform_shortcut_stops_the_voice_before_it_reads_the_selection() {
         let mut r = speaking_rig();
         let before = r.fake.log().len();
