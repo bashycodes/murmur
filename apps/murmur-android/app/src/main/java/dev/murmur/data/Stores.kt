@@ -285,6 +285,8 @@ data class HistoryRow(
     val transformed: String? = null,
 ) {
     val isCommand: Boolean get() = status == COMMAND
+    /** Command Mode read the selection aloud ([commandOriginal]); there is no result text. */
+    val isSpoken: Boolean get() = isCommand && insertOutcome == dev.murmur.debug.InsertOutcome.SPOKEN
 
     companion object {
         /** [status] of a Command Mode row (not a [dev.murmur.core.CommitStatus]). */

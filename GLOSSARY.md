@@ -28,6 +28,14 @@ _Avoid_: OpenRouter (as the umbrella term), online service
 The Cloud provider that is the user's own OpenAI-compatible server (typically LiteLLM; vLLM or Ollama work too). In code and settings it is still `custom` (`cloud.cleanup_provider = "custom"`, `cloud.custom_cleanup`, key id `custom`; its speech model is `cloud.custom_cleanup.stt_model`; D52, D78, D85).
 _Avoid_: custom server (in UI copy), local server (that is murmur-server), your server (that is murmur-server)
 
+**Command Mode**:
+Speaking an instruction about the selected text instead of dictating ("make this more formal", "translate to Spanish"): the AI rewrites the selection, or writes new text at the cursor when nothing is selected. A question about the selection is answered in a card, and a request to read it aloud starts **Read aloud**; neither changes the text (D86). Android starts it with the ✎ button, Windows with Ctrl+Win+Alt.
+_Avoid_: edit mode, AI command, transform (a saved one-shot instruction on Windows)
+
+**Read aloud**:
+Command Mode's third outcome: asked to read, speak or say the selection aloud, the AI replies `[SPEAK]` and the selection's language, and the app speaks the selected text itself (never the AI's reply) with a voice installed on the device. Nothing is written; starting any dictation or command stops it first.
+_Avoid_: TTS, narrate, text to speech (the engine, not the feature)
+
 **Fallback rules**:
 The fixed text rules used only when AI cleanup cannot run or its answer is rejected.
 _Avoid_: deterministic layer, spoken cleanup

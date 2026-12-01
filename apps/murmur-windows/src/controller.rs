@@ -1446,6 +1446,11 @@ impl Controller {
             });
             let _ = tx.send(match result {
                 Ok(CommandOutput::Answer(answer)) => Input::CommandAnswered { session, answer },
+                // shortcut: read aloud is not yet on Windows, so it is a notice and nothing is written; add a player to speak the selection.
+                Ok(CommandOutput::Speak { .. }) => Input::CommandFinished {
+                    session,
+                    result: Err(crate::dictation::READ_ALOUD_NOT_ON_WINDOWS.into()),
+                },
                 Ok(CommandOutput::Text(text)) => Input::CommandFinished {
                     session,
                     result: Ok(text),

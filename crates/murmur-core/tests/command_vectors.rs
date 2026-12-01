@@ -2,8 +2,8 @@
 //! (`fixtures/command/command_results.json`, also decoded by the Kotlin
 //! `CommandVectorsTest`) must match what `command::result_json` emits, so
 //! the JNI wire shape and the pill texts can't drift from the Kotlin side
-//! unnoticed. Every `CommandError` kind and the answer to a question are
-//! covered.
+//! unnoticed. Every `CommandError` kind, the answer to a question and read
+//! aloud are covered.
 
 use murmur_core::command::{result_json, CommandError, CommandOutput};
 use serde_json::Value;
@@ -22,6 +22,11 @@ fn input(v: &Value) -> Result<CommandOutput, CommandError> {
     }
     if let Some(a) = v.get("answer") {
         return Ok(CommandOutput::Answer(a.as_str().unwrap().to_string()));
+    }
+    if let Some(l) = v.get("speak") {
+        return Ok(CommandOutput::Speak {
+            lang: l.as_str().unwrap().to_string(),
+        });
     }
     let num = |k: &str| v[k].as_u64().unwrap();
     Err(match v["err"].as_str().unwrap() {
@@ -47,6 +52,7 @@ fn result_json_matches_the_shared_vectors() {
     let cases = f["cases"].as_array().unwrap();
     let mut kinds = std::collections::BTreeSet::new();
     let mut answers = 0;
+    let mut speaks = 0;
     for c in cases {
         let r = input(&c["input"]);
         match &r {
@@ -54,12 +60,14 @@ fn result_json_matches_the_shared_vectors() {
                 kinds.insert(e.kind());
             }
             Ok(CommandOutput::Answer(_)) => answers += 1,
+            Ok(CommandOutput::Speak { .. }) => speaks += 1,
             Ok(CommandOutput::Text(_)) => {}
         }
         assert_eq!(result_json(&r), c["json"], "{}", c["input"]);
     }
     assert_eq!(kinds.len(), 8, "every CommandError kind has a vector");
     assert!(answers > 0, "an answer has a vector");
+    assert!(speaks > 0, "read aloud has a vector");
 }
 
 #[test]

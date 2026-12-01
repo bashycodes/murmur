@@ -727,7 +727,7 @@ fn text(
 ) -> Result<String, murmur_core::command::CommandError> {
     r.map(|o| match o {
         murmur_core::command::CommandOutput::Text(t) => t,
-        murmur_core::command::CommandOutput::Answer(a) => panic!("unexpected answer {a:?}"),
+        other => panic!("unexpected {other:?}"),
     })
 }
 

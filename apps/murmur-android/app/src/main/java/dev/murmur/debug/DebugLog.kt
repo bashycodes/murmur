@@ -152,6 +152,8 @@ data class InsertOutcome(val outcome: String, val steps: List<String> = emptyLis
         const val COMMAND_FAILED = "command_failed"
         /** Command Mode: the instruction asked a question; the answer was shown, nothing was written. */
         const val ANSWERED = "answered"
+        /** Command Mode: read aloud; the selection was spoken, nothing was written. */
+        const val SPOKEN = "spoken"
     }
 }
 

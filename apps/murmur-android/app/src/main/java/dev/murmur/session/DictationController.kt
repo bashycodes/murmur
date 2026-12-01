@@ -143,6 +143,11 @@ sealed interface DictationState {
          * (copy or dismiss); the field is unchanged. Not a failure: no error tone.
          */
         data class CommandAnswer(val text: String) : ErrorKind
+        /**
+         * Read aloud: the selection [text] is being spoken; the card shows its start and Stop.
+         * The field is unchanged. Not a failure: no error tone.
+         */
+        data class Speaking(val text: String) : ErrorKind
     }
 }
 
@@ -295,6 +300,16 @@ class DictationController(
 
         /** D90: the languages of the enabled keyboard subtypes (whisper codes), for the automatic target. */
         fun keyboardLanguages(): List<String> = emptyList()
+
+        /**
+         * Read aloud: speak [text] in [lang] (BCP-47, "" = unknown) on a voice installed on the
+         * phone. [done] gets null once it finished, else why it could not (pill text); never after
+         * [stopSpeaking]. Must return at once.
+         */
+        fun speak(text: String, lang: String, done: (error: String?) -> Unit) = done(SPEAK_UNAVAILABLE)
+
+        /** Read aloud: stop speaking now (nothing playing = nothing to do). */
+        fun stopSpeaking() = Unit
     }
 
     /** D58: [languages] in the [SessionConfig.languages] shape; [source] = debug log `language_source`. */
@@ -316,6 +331,10 @@ class DictationController(
     )
 
     companion object {
+        /** Read aloud asked for with nothing selected: nothing is spoken. */
+        const val SELECT_TO_SPEAK = "Select text to read aloud"
+        /** Read aloud on a host without a player. */
+        const val SPEAK_UNAVAILABLE = "Read aloud isn't available"
         const val TOGGLE_DEBOUNCE_MS = 500L
         const val PROCESSING_TIMEOUT_MS = 20_000L
         /** How often the preview tick polls the core (partial, endpoint, live route). */
@@ -670,7 +689,15 @@ class DictationController(
     }
 
     fun dismissError() {
-        if (_state.value is DictationState.Error) _state.value = restingState()
+        if (_state.value !is DictationState.Error) return
+        stopSpeech()
+        _state.value = restingState()
+    }
+
+    /** Read aloud: silence the voice, and its card goes with it. */
+    private fun stopSpeech() {
+        host.stopSpeaking()
+        if ((_state.value as? DictationState.Error)?.kind is DictationState.ErrorKind.Speaking) _state.value = restingState()
     }
 
     /**
@@ -760,6 +787,8 @@ class DictationController(
     private var translating = false
 
     private fun start(hold: Boolean, command: CommandTarget.Field? = null, translate: Boolean = false) {
+        // Read aloud: every dictation, command and translation starts here; the mic must never record the voice.
+        stopSpeech()
         if (!host.hasMicPermission()) {
             host.feedback(FeedbackEvent.NeedMicPermission)
             return
@@ -1279,6 +1308,26 @@ class DictationController(
                 record(answer.text, InsertOutcome.ANSWERED)
                 _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(answer.text))
                 done(InsertOutcome.ANSWERED, result, null, null)
+                return
+            }
+            is CommandOutcome.Speak -> {
+                // The selection itself is spoken, never the AI's reply.
+                if (selected.isNullOrBlank()) {
+                    record(null, InsertOutcome.COMMAND_FAILED, SELECT_TO_SPEAK)
+                    failCommand(SELECT_TO_SPEAK)
+                    done(InsertOutcome.COMMAND_FAILED, result, "no_selection", null)
+                    return
+                }
+                record(null, InsertOutcome.SPOKEN)
+                val reading = DictationState.Error(DictationState.ErrorKind.Speaking(selected))
+                _state.value = reading
+                host.speak(selected, answer.lang) { error ->
+                    scope.launch {
+                        if (_state.value !== reading) return@launch
+                        if (error == null) _state.value = restingState() else failCommand(error)
+                    }
+                }
+                done(InsertOutcome.SPOKEN, result, null, null)
                 return
             }
             is CommandOutcome.Text -> answer.text

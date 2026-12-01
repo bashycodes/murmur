@@ -87,6 +87,18 @@ class HistoryStoreTest {
         s.close()
     }
 
+    /** Read aloud: a spoken command is a success that names what was read, not "Command failed". */
+    @Test fun aSpokenCommandReadsAsReadAloud() {
+        val s = HistoryStore(ctx)
+        val rec = dev.murmur.command.CommandRecord("read this to me", "The meeting moved to Friday.", null, "com.example.notes", "spoken")
+        s.add(HistoryRow.ofCommand(rec, 9L), Retention.KEEP)
+        val r = s.recent().single()
+        assertEquals("Read aloud", HistoryView.label(r))
+        assertEquals("Read aloud: The meeting moved to Friday.", HistoryView.text(r, raw = false))
+        assertEquals("read this to me", HistoryView.text(r, raw = true))
+        s.close()
+    }
+
     /** D90: a translated dictation keeps its own text; the translation rides along until a retry. */
     @Test fun aTranslationIsKeptBesideTheDictation() {
         val s = HistoryStore(ctx)

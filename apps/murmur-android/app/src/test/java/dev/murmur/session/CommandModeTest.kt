@@ -33,7 +33,13 @@ class CommandModeTest {
         fun speak(ms: Int = 1000) { repeat(ms / 100) { sink?.invoke(ShortArray(1600) { 3000 }, 1600) } }
     }
 
-    private class Host : DictationController.Host {
+    private class Host(private val micOn: () -> Boolean) : DictationController.Host {
+        val spoken = mutableListOf<Pair<String, String>>()
+        var speechDone: ((String?) -> Unit)? = null
+        /** Whether the mic was already on at each [stopSpeaking]. */
+        val stops = mutableListOf<Boolean>()
+        override fun speak(text: String, lang: String, done: (error: String?) -> Unit) { spoken += text to lang; speechDone = done }
+        override fun stopSpeaking() { stops += micOn() }
         val events = mutableListOf<FeedbackEvent>()
         val inserted = mutableListOf<String>()
         val history = mutableListOf<CommitResult>()
@@ -41,7 +47,8 @@ class CommandModeTest {
         override fun feedback(e: FeedbackEvent) { events += e }
         override suspend fun insert(text: String): Boolean { inserted += text; return true }
         override fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?) { history += result }
-        override fun hasMicPermission() = true
+        var mic = true
+        override fun hasMicPermission() = mic
         override fun captureContext(): FieldContext { contextCaptures++; return FieldContext(appId = "com.example.notes") }
         override fun sessionConfig() = SessionConfig(languages = listOf("en"))
         override fun onRecordingActive(active: Boolean) = Unit
@@ -63,7 +70,7 @@ class CommandModeTest {
     }
 
     private val audio = FakeAudio()
-    private val host = Host()
+    private val host = Host { audio.sink != null }
     private val core = FakeMurmurCore(transcript = "make it shorter")
 
     private fun TestScope.settle() { advanceTimeBy(1_000); runCurrent() }
@@ -199,6 +206,79 @@ class CommandModeTest {
         assertEquals(InsertOutcome.ANSWERED, host.traces.single().insert.outcome)
         c.dismissError()
         assertEquals(DictationState.Ready, c.state.value)
+    }
+
+    @Test fun readAloudSpeaksTheSelectionAndNeverChangesTheField() = runTest {
+        core.transcript = "read this to me"
+        core.commandReply = { _, _ -> CommandOutcome.Speak("en") }
+        val c = controller()
+        speakCommand(c)
+        assertEquals("the selection itself, never the reply", listOf("A very long sentence." to "en"), host.spoken)
+        assertEquals(DictationState.Error(ErrorKind.Speaking("A very long sentence.")), c.state.value)
+        assertTrue("nothing written", host.applied.isEmpty() && host.inserted.isEmpty() && host.notInserted.isEmpty())
+        assertTrue("not a failure: no error tone", FeedbackEvent.CommandFailed !in host.events)
+        assertEquals(
+            CommandRecord("read this to me", "A very long sentence.", null, "com.example.notes", InsertOutcome.SPOKEN),
+            host.records.single(),
+        )
+        assertEquals(InsertOutcome.SPOKEN, host.traces.single().insert.outcome)
+        host.speechDone!!(null)
+        runCurrent()
+        assertEquals("finished: back to rest", DictationState.Ready, c.state.value)
+    }
+
+    @Test fun readAloudWithoutASelectionShowsAPillAndSpeaksNothing() = runTest {
+        host.command = CommandTarget.Field("com.example.notes", SelectionSnapshot.of("Hi ", 3, 3))
+        core.commandReply = { _, _ -> CommandOutcome.Speak("en") }
+        val c = controller()
+        speakCommand(c)
+        assertTrue(host.spoken.isEmpty() && host.applied.isEmpty())
+        assertEquals(DictationState.Error(ErrorKind.CommandFailed(DictationController.SELECT_TO_SPEAK)), c.state.value)
+    }
+
+    @Test fun aNewDictationStopsSpeechBeforeTheMicOpens() = runTest {
+        core.commandReply = { _, _ -> CommandOutcome.Speak("he") }
+        val c = controller()
+        speakCommand(c)
+        host.stops.clear()
+        advanceTimeBy(600)
+        c.toggle(hold = false)
+        assertTrue(c.state.value is DictationState.Recording)
+        assertEquals("stopped once, with the mic still off", listOf(false), host.stops)
+        // A late "finished" from the stopped voice changes nothing.
+        host.speechDone!!(null)
+        runCurrent()
+        assertTrue(c.state.value is DictationState.Recording)
+    }
+
+    @Test fun aRefusedStartStillTakesTheReadingCardDown() = runTest {
+        core.commandReply = { _, _ -> CommandOutcome.Speak("en") }
+        val c = controller()
+        speakCommand(c)
+        host.mic = false
+        advanceTimeBy(600)
+        c.toggle(hold = false)
+        assertEquals(listOf(false), host.stops.takeLast(1))
+        assertEquals("speech stopped, so its card is gone", DictationState.Ready, c.state.value)
+    }
+
+    @Test fun stopSilencesTheVoice() = runTest {
+        core.commandReply = { _, _ -> CommandOutcome.Speak("en") }
+        val c = controller()
+        speakCommand(c)
+        host.stops.clear()
+        c.dismissError()
+        assertEquals(listOf(false), host.stops)
+        assertEquals(DictationState.Ready, c.state.value)
+    }
+
+    @Test fun aVoiceFailureIsAPill() = runTest {
+        core.commandReply = { _, _ -> CommandOutcome.Speak("he") }
+        val c = controller()
+        speakCommand(c)
+        host.speechDone!!("No offline Hebrew voice installed")
+        runCurrent()
+        assertEquals(DictationState.Error(ErrorKind.CommandFailed("No offline Hebrew voice installed")), c.state.value)
     }
 
     @Test fun aStaleSelectionKeepsTheAnswerRecoverable() = runTest {

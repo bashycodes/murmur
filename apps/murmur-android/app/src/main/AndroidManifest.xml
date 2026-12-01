@@ -38,6 +38,10 @@
         <intent>
             <action android:name="android.view.InputMethod" />
         </intent>
+        <!-- Read aloud: the system text-to-speech engine. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <uses-feature android:name="android.hardware.microphone" android:required="true" />

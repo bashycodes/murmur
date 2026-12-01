@@ -105,4 +105,12 @@ class PreviewLogicTest {
         }
         assertNull("other errors have no card", PreviewContent.line(DictationState.Error(DictationState.ErrorKind.MicUnavailable), null, null, true))
     }
+
+    @Test fun readingAloudShowsTheStartOfTheText() {
+        val long = "word ".repeat(40)
+        val l = PreviewContent.line(DictationState.Error(DictationState.ErrorKind.Speaking(long)), null, null, false)!!
+        assertTrue(l.card && l.text.startsWith("Reading aloud: word word"))
+        assertTrue(l.text.endsWith("…") && l.text.length <= "Reading aloud: ".length + PreviewContent.READING_CHARS + 1)
+        assertEquals("Reading aloud: Short.", PreviewContent.reading(" Short.\n"))
+    }
 }

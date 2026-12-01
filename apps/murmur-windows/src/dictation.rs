@@ -365,6 +365,10 @@ pub const READ_CHARS_PER_SEC: u64 = 15;
 /// Pill text of a transform shortcut pressed with nothing selected.
 pub const TRANSFORM_NO_SELECTION: &str = "Select text to transform";
 
+/// Pill text when Command Mode is asked to read the selection aloud: the
+/// Android app can, Windows cannot yet. A notice, not an error.
+pub const READ_ALOUD_NOT_ON_WINDOWS: &str = "Read aloud is not yet on Windows";
+
 /// Notice after an auto-apply transform failed and the untransformed text
 /// was pasted.
 pub const TRANSFORM_SKIPPED: &str = "Transform skipped";
@@ -773,7 +777,10 @@ impl Dictation {
             Input::CommandFinished { session: s, result } if s == session && command => {
                 match result {
                     Ok(text) => vec![Effect::Paste { session, text }],
-                    Err(message) if message == TRANSFORM_NO_SELECTION => {
+                    Err(message)
+                        if message == TRANSFORM_NO_SELECTION
+                            || message == READ_ALOUD_NOT_ON_WINDOWS =>
+                    {
                         self.notice(message, now_ms)
                     }
                     Err(message) => self.fail(message, now_ms),
@@ -2208,6 +2215,25 @@ mod tests {
         );
         assert_eq!(fx[0], Effect::Sound(Sound::Paste));
         assert!(!d.is_active());
+    }
+
+    #[test]
+    fn read_aloud_is_a_notice_not_an_error() {
+        let mut d = d();
+        let s = transform_session(&hk(&mut d, Transform(0), 0));
+        let fx = d.handle(
+            Input::CommandFinished {
+                session: s,
+                result: Err(READ_ALOUD_NOT_ON_WINDOWS.into()),
+            },
+            100,
+        );
+        assert_eq!(
+            fx,
+            vec![Effect::Overlay(OverlayState::Notice {
+                message: READ_ALOUD_NOT_ON_WINDOWS.into()
+            })]
+        );
     }
 
     #[test]
