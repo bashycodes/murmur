@@ -568,7 +568,10 @@ class MurmurService : Service() {
     private val speech = SpeechPlayer(this)
 
     private inner class Host : DictationController.Host {
-        override fun speak(text: String, lang: String, done: (error: String?) -> Unit) = speech.speak(text, lang, done)
+        override fun speak(text: String, lang: String, notice: (String) -> Unit, done: (error: String?) -> Unit) {
+            val s = app.settings.load()
+            speech.speak(text, lang, s.readAloudSpeed, s.readAloudVoice, notice, done)
+        }
         override fun stopSpeaking() = speech.stop()
         override fun pauseSpeaking(paused: Boolean) = speech.pause(paused)
 

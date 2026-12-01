@@ -114,5 +114,7 @@ class PreviewLogicTest {
         assertEquals("Reading aloud: Short.", PreviewContent.reading(" Short.\n"))
         val paused = PreviewContent.line(DictationState.Error(DictationState.ErrorKind.Speaking("Short.", paused = true)), null, null, false)!!
         assertEquals("Paused: Short.", paused.text)
+        val missing = DictationState.ErrorKind.Speaking("Short.", notice = "No Hebrew voice installed")
+        assertEquals("No Hebrew voice installed · Reading aloud: Short.", PreviewContent.line(DictationState.Error(missing), null, null, false)!!.text)
     }
 }

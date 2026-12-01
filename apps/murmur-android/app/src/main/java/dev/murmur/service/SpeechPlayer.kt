@@ -25,8 +25,11 @@ class SpeechPlayer(private val context: Context) {
     private var ready = false
     private var paused = false
 
-    /** Speak [text] in [lang] (BCP-47, "" = the engine's default language); [done] as `Host.speak`. */
-    fun speak(text: String, lang: String, done: (String?) -> Unit) {
+    /**
+     * Speak [text] in [lang] (BCP-47, "" = the engine's default language) at Reading speed [speed], with the
+     * installed voice named [voiceName] ("" = by [lang], [choose]); [notice] and [done] as `Host.speak`.
+     */
+    fun speak(text: String, lang: String, speed: Float, voiceName: String, notice: (String) -> Unit, done: (String?) -> Unit) {
         stop()
         this.done = done
         parts = chunks(text, TextToSpeech.getMaxSpeechInputLength())
@@ -38,10 +41,11 @@ class SpeechPlayer(private val context: Context) {
             up = true
             if (tts !== engine) return@TextToSpeech
             if (status != TextToSpeech.SUCCESS) return@TextToSpeech finish(engine, UNAVAILABLE)
-            val voice = pick(lang, engine.voices.orEmpty().toList(), engine.defaultVoice, Voice::getLocale) {
-                !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
-            } ?: return@TextToSpeech finish(engine, noVoice(lang))
+            val (voice, missing) = choose(voiceName, lang, engine.voices.orEmpty().toList(), engine.defaultVoice, Voice::getName, Voice::getLocale, ::offline)
+            if (voice == null) return@TextToSpeech finish(engine, noVoice(lang))
+            if (missing) notice(noVoice(lang))
             engine.voice = voice
+            engine.setSpeechRate(rate(speed))
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
                     val i = utteranceId?.removePrefix(UTTERANCE)?.toIntOrNull() ?: return
@@ -129,9 +133,48 @@ class SpeechPlayer(private val context: Context) {
             return out
         }
 
+        /** The bar's pill when no voice reads [lang] ("No Hebrew voice installed"). */
         fun noVoice(lang: String): String {
-            val name = Locale.forLanguageTag(lang).getDisplayLanguage(Locale.ENGLISH).ifEmpty { "this language" }
-            return "No offline $name voice installed"
+            val name = Locale.forLanguageTag(lang).getDisplayLanguage(Locale.ENGLISH)
+            return if (name.isEmpty()) "No voice installed for this language" else "No $name voice installed"
+        }
+
+        /** Installed on the phone: a voice that needs the network would send the text off the device. */
+        fun offline(v: Voice): Boolean =
+            !v.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in v.features.orEmpty()
+
+        /**
+         * `setSpeechRate` for Reading speed [speed]: the same multiple (the engine reads `rate` times as fast,
+         * so a sentence takes 1/`rate` as long), held to 0.5-2.0; not a number = 1.
+         */
+        fun rate(speed: Float): Float = if (speed.isFinite()) speed.coerceIn(MIN_SPEED, MAX_SPEED) else 1f
+        const val MIN_SPEED = 0.5f
+        const val MAX_SPEED = 2f
+
+        /**
+         * The voice to read [lang] with: the [offline] voice named [chosen] ("" = automatic), else [pick] for
+         * [lang], else (second = true: none speaks [lang], the pill says so) the default language's; null = none.
+         */
+        fun <V> choose(
+            chosen: String, lang: String, voices: List<V>, default: V?,
+            name: (V) -> String, locale: (V) -> Locale, offline: (V) -> Boolean,
+        ): Pair<V?, Boolean> {
+            voices.firstOrNull { chosen.isNotEmpty() && name(it) == chosen && offline(it) }?.let { return it to false }
+            pick(lang, voices, default, locale, offline)?.let { return it to false }
+            return if (lang.isBlank()) null to false else pick("", voices, default, locale, offline) to true
+        }
+
+        /** The installed voices' names and languages, sorted, on the main thread ([onReady]; empty = none or no engine). */
+        fun installedVoices(context: Context, onReady: (List<Pair<String, Locale>>) -> Unit) {
+            val main = Handler(Looper.getMainLooper())
+            lateinit var engine: TextToSpeech
+            engine = TextToSpeech(context.applicationContext) { status ->
+                val list = if (status == TextToSpeech.SUCCESS) {
+                    runCatching { engine.voices.orEmpty().filter(::offline).map { it.name to it.locale }.sortedBy { it.first } }.getOrDefault(emptyList())
+                } else emptyList()
+                runCatching { engine.shutdown() }
+                main.post { onReady(list) }
+            }
         }
 
         /** Java's old codes for Hebrew, Indonesian and Yiddish: voices may report either. */

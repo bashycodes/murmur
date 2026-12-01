@@ -30,14 +30,15 @@ export interface Bubble {
 
 /** The bubble of a pill state; null = none of its own (the live transcript
  *  or a cloud notice may use the bubble then). */
-export function bubbleFor(s: { state: string; message?: string; paused?: boolean }): Bubble | null {
+export function bubbleFor(s: { state: string; message?: string; paused?: boolean; notice?: string }): Bubble | null {
   const text = s.message ?? "";
   if (!text) return null;
   if (s.state === "answer") return { text, kind: "answer", fix: null };
   if (s.state === "speaking") {
     return s.paused
       ? { text: reading(text, "Paused"), kind: "speaking", fix: null, pause: "resume" }
-      : { text: reading(text), kind: "speaking", fix: null, pause: "pause" };
+      : // A missing voice ("No Hebrew voice installed") leads while the default one reads.
+        { text: reading(text, s.notice ? `${s.notice} · Reading aloud` : undefined), kind: "speaking", fix: null, pause: "pause" };
   }
   if (s.state === "error" || s.state === "notice") return { text, kind: s.state, fix: fixFor(text) };
   return null;

@@ -231,8 +231,19 @@ impl Platform for WinPlatform {
         let _ = self.app.emit_to(OVERLAY, "dictation:route", Some(badge));
     }
 
-    fn speak(&self, text: &str, lang: &str, done: crate::controller::SpeechDone) {
-        self.tts.speak(text, lang, done);
+    fn speak(
+        &self,
+        text: &str,
+        lang: &str,
+        voice: &str,
+        rate: f64,
+        done: crate::controller::SpeechDone,
+    ) {
+        self.tts.speak(text, lang, voice, rate, done);
+    }
+
+    fn voices(&self) -> Vec<crate::tts::VoiceInfo> {
+        crate::tts::voices()
     }
 
     fn stop_speech(&self) {
@@ -2046,6 +2057,12 @@ fn overlay_theme(state: tauri::State<'_, AppState>) -> crate::prefs::Theme {
 #[tauri::command]
 fn list_microphones() -> Vec<String> {
     capture::list_input_devices()
+}
+
+/// Settings → Read aloud: the installed voices.
+#[tauri::command]
+fn list_voices() -> Vec<crate::tts::VoiceInfo> {
+    crate::tts::voices()
 }
 
 // ------------------------------------------------- developer tab (D17 §5)
@@ -4076,6 +4093,7 @@ pub fn run() {
             keyboard_language,
             set_prefs,
             list_microphones,
+            list_voices,
             get_model_status,
             setup_server_snapshot,
             setup_server_restore,

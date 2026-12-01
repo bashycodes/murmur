@@ -107,11 +107,13 @@ pub enum Phase {
     },
     /// Command Mode reads the selection aloud until `SpeechFinished`, Esc
     /// or a new shortcut. Nothing was pasted. `message` is the selection
-    /// (the card shows it again on Pause / Resume).
+    /// (the card shows it again on Pause / Resume); `notice` = the voice
+    /// it wanted is missing ("No Hebrew voice installed").
     Speaking {
         session: SessionId,
         message: String,
         paused: bool,
+        notice: Option<String>,
     },
 }
 
@@ -140,10 +142,13 @@ pub enum OverlayState {
         message: String,
     },
     /// Read aloud: the selection being spoken (the card shows its start,
-    /// Pause / Resume and Stop); `paused` = held, the card offers Resume.
+    /// Pause / Resume and Stop); `paused` = held, the card offers Resume;
+    /// `notice` = no voice for its language, the default one reads.
     Speaking {
         message: String,
         paused: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        notice: Option<String>,
     },
 }
 
@@ -213,11 +218,13 @@ pub enum Input {
     },
     /// A Command Mode instruction asked to read the selection aloud:
     /// `text` is the selection itself (never the AI's reply), `lang` its
-    /// BCP-47 tag (`""` = unknown).
+    /// BCP-47 tag (`""` = unknown); `notice` = no voice for it is
+    /// installed (the default voice reads, the card says so).
     CommandSpeak {
         session: SessionId,
         text: String,
         lang: String,
+        notice: Option<String>,
     },
     /// The voice of `session` ended on its own (`error` = why it could
     /// not speak).
@@ -689,16 +696,21 @@ impl Dictation {
                 let Phase::Speaking {
                     message,
                     paused: held,
+                    notice,
                     ..
                 } = &mut self.phase
                 else {
                     return Vec::new();
                 };
                 *held = paused;
-                let message = message.clone();
+                let (message, notice) = (message.clone(), notice.clone());
                 vec![
                     Effect::PauseSpeech { paused },
-                    Effect::Overlay(OverlayState::Speaking { message, paused }),
+                    Effect::Overlay(OverlayState::Speaking {
+                        message,
+                        paused,
+                        notice,
+                    }),
                 ]
             }
             Input::Hotkey(HotkeyAction::Cancel) => {
@@ -901,16 +913,19 @@ impl Dictation {
                 session: s,
                 text,
                 lang,
+                notice,
             } if s == session && command => {
                 self.phase = Phase::Speaking {
                     session,
                     message: text.clone(),
                     paused: false,
+                    notice: notice.clone(),
                 };
                 vec![
                     Effect::Overlay(OverlayState::Speaking {
                         message: text.clone(),
                         paused: false,
+                        notice,
                     }),
                     Effect::Speak {
                         session,
@@ -2416,6 +2431,33 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_missing_voice_notice_stays_on_the_card_through_pause() {
+        let mut d = d();
+        let s = transform_session(&hk(&mut d, Transform(0), 0));
+        let notice = Some("No Hebrew voice installed".to_string());
+        let fx = d.handle(
+            Input::CommandSpeak {
+                session: s,
+                text: "synthetic".into(),
+                lang: "he".into(),
+                notice: notice.clone(),
+            },
+            100,
+        );
+        assert!(fx.contains(&Effect::Overlay(OverlayState::Speaking {
+            message: "synthetic".into(),
+            paused: false,
+            notice: notice.clone()
+        })));
+        let fx = d.handle(Input::PauseSpeech { paused: true }, 200);
+        assert!(fx.contains(&Effect::Overlay(OverlayState::Speaking {
+            message: "synthetic".into(),
+            paused: true,
+            notice
+        })));
+    }
+
     fn speaking(d: &mut Dictation) -> SessionId {
         let s = transform_session(&hk(d, Transform(0), 0));
         let fx = d.handle(
@@ -2423,6 +2465,7 @@ mod tests {
                 session: s,
                 text: "The meeting moved to Friday.".into(),
                 lang: "en".into(),
+                notice: None,
             },
             100,
         );
@@ -2431,7 +2474,8 @@ mod tests {
             vec![
                 Effect::Overlay(OverlayState::Speaking {
                     message: "The meeting moved to Friday.".into(),
-                    paused: false
+                    paused: false,
+                    notice: None
                 }),
                 Effect::Speak {
                     session: s,
@@ -2514,7 +2558,8 @@ mod tests {
                     Effect::PauseSpeech { paused },
                     Effect::Overlay(OverlayState::Speaking {
                         message: "The meeting moved to Friday.".into(),
-                        paused
+                        paused,
+                        notice: None
                     })
                 ]
             );
@@ -2523,7 +2568,8 @@ mod tests {
                 &Phase::Speaking {
                     session: s,
                     message: "The meeting moved to Friday.".into(),
-                    paused
+                    paused,
+                    notice: None
                 }
             );
         }

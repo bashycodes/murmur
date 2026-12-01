@@ -99,6 +99,8 @@ function fill(prefs: Prefs): void {
   setValue("command", prefs.shortcuts.command);
   setValue("translate", prefs.shortcuts.translate ?? "Ctrl+Win+Shift");
   pick("translate_to", prefs.translate_to ?? "", (v) => v);
+  pick("read_aloud_speed", String(prefs.read_aloud_speed ?? 1), (v) => `${v}×`);
+  pick("read_aloud_voice", prefs.read_aloud_voice ?? "", (v) => v);
   setValue("cancel", prefs.shortcuts.cancel);
   setValue("paste_last", prefs.shortcuts.paste_last);
   setValue("copy_last", prefs.shortcuts.copy_last);
@@ -384,6 +386,8 @@ export function collectGeneral(): Partial<Prefs> {
   next.paste_method = $<HTMLSelectElement>("paste_method").value;
   next.keyboard_language = $<HTMLSelectElement>("language_pick").value === "keyboard";
   next.translate_to = $<HTMLSelectElement>("translate_to").value;
+  next.read_aloud_speed = parseFloat($<HTMLSelectElement>("read_aloud_speed").value) || 1;
+  next.read_aloud_voice = $<HTMLSelectElement>("read_aloud_voice").value;
   next.languages = $<HTMLInputElement>("languages")
     .value.split(",")
     .map((s) => s.trim())
@@ -430,9 +434,10 @@ export const general: Feature = {
     prefsStore.subscribe(fill);
   },
   async load(): Promise<void> {
-    const [mics, model] = await Promise.all([
+    const [mics, model, voices] = await Promise.all([
       invoke<string[]>("list_microphones"),
       invoke<ModelInfo>("get_model_status"),
+      invoke<{ id: string; name: string; lang: string }[]>("list_voices").catch(() => []),
     ]);
     defaults = { whisper: model.default_path, parakeet: model.default_parakeet_dir };
     showModel(model.status);
@@ -441,6 +446,10 @@ export const general: Feature = {
     $<HTMLInputElement>("parakeet_model_dir").placeholder = model.default_parakeet_dir;
     const mic = $<HTMLSelectElement>("microphone");
     mic.replaceChildren(new Option("System default", ""), ...mics.map((m) => new Option(m, m)));
+    $<HTMLSelectElement>("read_aloud_voice").replaceChildren(
+      new Option("Automatic by language", ""),
+      ...voices.map((v) => new Option(`${v.name} (${v.lang})`, v.id)),
+    );
     const p = prefsStore.get();
     if (p) fill(p);
   },

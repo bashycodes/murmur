@@ -58,6 +58,8 @@ class SettingsStore(context: Context) {
         learnFromEdits = sp.getBoolean("learn_from_edits", true),
         keepBothLanguages = sp.getBoolean("keep_both_languages", false),
         theme = AppTheme.fromKey(sp.getString(ThemeDefault.key, null)),
+        readAloudSpeed = sp.getFloat("read_aloud_speed", 1f),
+        readAloudVoice = sp.getString("read_aloud_voice", null).orEmpty(),
     )
 
     /** D27: nothing stored (every install before 0.3) = the [dev.murmur.core.Styles] defaults. */
@@ -122,6 +124,8 @@ class SettingsStore(context: Context) {
             .putString("app_buckets", WritingStyle.formatOverrides(s.appBuckets))
             .putBoolean("learn_from_edits", s.learnFromEdits)
             .putBoolean("keep_both_languages", s.keepBothLanguages)
+            .putFloat("read_aloud_speed", s.readAloudSpeed)
+            .putString("read_aloud_voice", s.readAloudVoice)
             .apply()
         _bubbleScale.value = s.bubbleScale
         _shrinkToDot.value = s.shrinkToDot

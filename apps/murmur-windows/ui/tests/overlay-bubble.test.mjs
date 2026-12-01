@@ -42,6 +42,12 @@ test("read aloud shows the start of the selection, on one line", () => {
   assert.equal(reading(" The meeting\nmoved. ", "Paused"), "Paused: The meeting moved.");
 });
 
+test("a missing voice says so while the default voice reads", () => {
+  const s = { state: "speaking", message: "Synthetic text.", paused: false, notice: "No Hebrew voice installed" };
+  assert.equal(bubbleFor(s)?.text, "No Hebrew voice installed · Reading aloud: Synthetic text.");
+  assert.equal(bubbleFor({ ...s, paused: true })?.text, "Paused: Synthetic text.");
+});
+
 test("a status pushed while paused keeps Paused and Resume", () => {
   // The paused state comes from Rust in every speaking status, so a
   // re-sent status can't flip the card back to Pause.

@@ -197,6 +197,12 @@ pub struct Prefs {
     /// D90: the language the Translate shortcut pastes in (`he`, `en`, …);
     /// empty = automatic: the other installed keyboard language (D58).
     pub translate_to: String,
+    /// Read aloud's Reading speed, 0.5–2.0 (1.0 = normal; out of range is
+    /// held to it when read, [`crate::tts::speaking_rate`]).
+    pub read_aloud_speed: f32,
+    /// Read aloud's voice: an installed voice's id, "" = automatic by the
+    /// selection's language.
+    pub read_aloud_voice: String,
     /// D105's webhook URL, read from an older file only: moved into a
     /// voice action and cleared ([`Prefs::take_legacy_webhook`]).
     #[serde(rename = "webhook_url", skip_serializing_if = "String::is_empty")]
@@ -335,6 +341,8 @@ impl Default for Prefs {
             // D113: Automatic (empty `languages`, language ID routes Hebrew).
             keyboard_language: false,
             translate_to: String::new(),
+            read_aloud_speed: 1.0,
+            read_aloud_voice: String::new(),
             legacy_webhook_url: String::new(),
             enable_sounds: true,
             mute_audio_while_dictating: true,
@@ -2064,6 +2072,23 @@ mod tests {
             "no LLM on the instruction"
         );
         assert!(!p.session_config_for(Mode::Ptt).raw_mode);
+    }
+
+    #[test]
+    fn read_aloud_settings_default_and_survive_a_restart() {
+        let old: Prefs = serde_json::from_str(r#"{"shortcuts":{"ptt":"Ctrl+Shift"}}"#).unwrap();
+        assert_eq!(
+            (old.read_aloud_speed, old.read_aloud_voice.as_str()),
+            (1.0, "")
+        );
+        let mut p = Prefs::default();
+        p.read_aloud_speed = 1.5;
+        p.read_aloud_voice = "voice-he-IL".into();
+        let q: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(
+            (q.read_aloud_speed, q.read_aloud_voice.as_str()),
+            (1.5, "voice-he-IL")
+        );
     }
 
     #[test]

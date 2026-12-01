@@ -102,7 +102,11 @@ object PreviewContent {
         val answer = ((state as? DictationState.Error)?.kind as? DictationState.ErrorKind.CommandAnswer)?.text
         if (answer != null) return Line(answer, dim = false, card = true)
         val spoken = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking
-        if (spoken != null) return Line(reading(spoken.text, if (spoken.paused) PAUSED else READING_ALOUD), dim = false, card = true)
+        if (spoken != null) {
+            // A missing voice ("No Hebrew voice installed") leads while the default one reads.
+            val lead = if (spoken.paused) PAUSED else spoken.notice?.let { "$it · $READING_ALOUD" } ?: READING_ALOUD
+            return Line(reading(spoken.text, lead), dim = false, card = true)
+        }
         val live = state is DictationState.Recording || state is DictationState.Processing
         if (route != null && live) {
             val l = lineNoBadge(state, partial, hint, enabled)

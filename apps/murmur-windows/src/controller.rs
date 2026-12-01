@@ -135,11 +135,17 @@ pub trait Platform: Send + Sync + 'static {
     /// D90: show an engine badge (and its notice) on the Murmur bar, as
     /// the router does after a dictation (`dictation:route`).
     fn engine_badge(&self, _badge: &crate::router_adapter::Badge) {}
-    /// Read aloud: speak `text` with the system voice for BCP-47 `lang`
-    /// (`""` or no such voice = the default one). Returns at once; `done`
-    /// runs when it ended or failed (maybe also after `stop_speech`).
-    fn speak(&self, _text: &str, _lang: &str, done: SpeechDone) {
+    /// Read aloud: speak `text` with `voice` (an installed voice's id),
+    /// else the system voice for BCP-47 `lang` (`""` or no such voice =
+    /// the default one), at speaking rate `rate` (1.0 = normal,
+    /// [`crate::tts::speaking_rate`]). Returns at once; `done` runs when
+    /// it ended or failed (maybe also after `stop_speech`).
+    fn speak(&self, _text: &str, _lang: &str, _voice: &str, _rate: f64, done: SpeechDone) {
         done(Err("Read aloud is not available".into()));
+    }
+    /// Read aloud: the installed voices. Blocking (briefly); any thread.
+    fn voices(&self) -> Vec<crate::tts::VoiceInfo> {
+        Vec::new()
     }
     /// Silence the voice now. Blocking (briefly): the mic opens after it.
     fn stop_speech(&self) {}
@@ -555,6 +561,7 @@ impl Controller {
                 session,
                 text,
                 lang,
+                ..
             } if self.current_session() == Some(*session) => {
                 if self.debug_on() {
                     self.debug_emit(*session, outcome::SPOKEN, None);
@@ -1378,7 +1385,12 @@ impl Controller {
                     let error = r.err();
                     let _ = tx.send(Input::SpeechFinished { session, error });
                 });
-                self.platform.speak(&text, &lang, done);
+                let (voice, speed) = {
+                    let p = self.prefs.read().unwrap();
+                    (p.read_aloud_voice.clone(), p.read_aloud_speed)
+                };
+                let rate = crate::tts::speaking_rate(speed);
+                self.platform.speak(&text, &lang, &voice, rate, done);
             }
             Effect::StopSpeech => self.platform.stop_speech(),
             Effect::PauseSpeech { paused } => self.platform.pause_speech(paused),
@@ -1517,6 +1529,7 @@ impl Controller {
         let shared = self.shared.clone();
         let tx = self.tx.clone();
         let platform = self.platform.clone();
+        let voice = self.prefs.read().unwrap().read_aloud_voice.clone();
         std::thread::spawn(move || {
             let selected = match selection {
                 Some(rx) => rx
@@ -1567,10 +1580,12 @@ impl Controller {
                 }
                 // Read aloud speaks the selection itself, never a reply.
                 Ok((CommandOutput::Speak { lang }, Some(text))) if !text.trim().is_empty() => {
+                    let notice = crate::tts::choose_voice(&platform.voices(), &voice, &lang).1;
                     Input::CommandSpeak {
                         session,
                         text,
                         lang,
+                        notice,
                     }
                 }
                 Ok((CommandOutput::Speak { .. }, _)) => Input::CommandFinished {
@@ -2772,9 +2787,19 @@ mod tests {
         fn retry_finished(&self, row: i64, result: &Result<(), String>) {
             self.push(format!("retry {row} {result:?}"));
         }
-        fn speak(&self, text: &str, lang: &str, done: SpeechDone) {
+        fn speak(&self, text: &str, lang: &str, voice: &str, rate: f64, done: SpeechDone) {
             self.push(format!("speak {lang} {text}"));
+            self.push(format!("voice {voice:?} rate {rate}"));
             *self.speech_done.lock().unwrap() = Some(done);
+        }
+        fn voices(&self) -> Vec<crate::tts::VoiceInfo> {
+            ["en-US", "de-DE"]
+                .map(|l| crate::tts::VoiceInfo {
+                    id: format!("voice-{l}"),
+                    name: format!("Voice {l}"),
+                    lang: l.into(),
+                })
+                .to_vec()
         }
         fn stop_speech(&self) {
             self.push("stop speech");
@@ -3611,7 +3636,7 @@ mod tests {
         assert!(log.contains(&format!("speak en {READ_ME}")), "{log:?}");
         assert!(
             log.contains(&format!(
-                "overlay Speaking {{ message: {READ_ME:?}, paused: false }}"
+                "overlay Speaking {{ message: {READ_ME:?}, paused: false, notice: None }}"
             )),
             "{log:?}"
         );
@@ -3638,6 +3663,36 @@ mod tests {
     }
 
     #[test]
+    fn read_aloud_uses_the_saved_speed_and_voice() {
+        let mut r = command_rig(Ok(Some(READ_ME.into())), |r| {
+            r.core.set_command_speak("en");
+            let mut p = r.c.prefs.write().unwrap();
+            p.read_aloud_speed = 2.0;
+            p.read_aloud_voice = "voice-de-DE".into();
+        });
+        r.pump(); // CommandSpeak
+        let log = r.fake.log();
+        assert!(
+            log.contains(&"voice \"voice-de-DE\" rate 2".to_string()),
+            "{log:?}"
+        );
+    }
+
+    #[test]
+    fn read_aloud_without_a_voice_for_the_language_says_so_and_still_reads() {
+        let mut r = command_rig(Ok(Some(READ_ME.into())), |r| r.core.set_command_speak("he"));
+        r.pump(); // CommandSpeak
+        let log = r.fake.log();
+        assert!(log.contains(&format!("speak he {READ_ME}")), "{log:?}");
+        assert!(
+            log.contains(&format!(
+                "overlay Speaking {{ message: {READ_ME:?}, paused: false, notice: Some(\"No Hebrew voice installed\") }}"
+            )),
+            "{log:?}"
+        );
+    }
+
+    #[test]
     fn a_long_selection_is_spoken_whole_and_pause_reaches_the_voice() {
         let long = "Ein kurzer Satz zum Vorlesen. ".repeat(140)[..4000].to_string();
         let mut r = command_rig(Ok(Some(long.clone())), |r| r.core.set_command_speak("de"));
@@ -3646,7 +3701,9 @@ mod tests {
         r.at(2000, Input::PauseSpeech { paused: true });
         r.at(2100, Input::PauseSpeech { paused: false });
         let log = r.fake.log();
-        let card = |paused| format!("overlay Speaking {{ message: {long:?}, paused: {paused} }}");
+        let card = |paused| {
+            format!("overlay Speaking {{ message: {long:?}, paused: {paused}, notice: None }}")
+        };
         assert_eq!(
             log[log.len() - 4..],
             [
