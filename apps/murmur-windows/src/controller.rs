@@ -940,13 +940,15 @@ impl Controller {
         let prefs = self.prefs.read().unwrap().clone();
         let platform = self.platform.clone();
         let debug = self.debug.clone();
+        let tx = self.tx.clone();
         std::thread::spawn(move || {
             platform.wait_shortcut_released();
             if let Err(e) = platform.paste(&text, &prefs) {
                 if let Some(d) = &debug {
                     d.event("paste", &format!("paste last: {e}"));
                 }
-                platform.overlay(&OverlayState::Error { message: e });
+                // Through the machine, so it holds, rests and Esc closes it.
+                let _ = tx.send(Input::PasteLastFailed { message: e });
             }
         });
     }

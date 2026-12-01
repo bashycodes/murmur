@@ -218,6 +218,11 @@ pub enum Input {
     Retry {
         row: i64,
     },
+    /// Paste-last (re-insert the last transcript) failed: shown as an
+    /// error while resting; dropped if a dictation started meanwhile.
+    PasteLastFailed {
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -597,6 +602,7 @@ impl Dictation {
             {
                 self.webhook_finished(outcome, crate::webhook::ALREADY_SENT, now_ms)
             }
+            (_, Input::PasteLastFailed { message }) => self.fail(message, now_ms),
             // Esc closes the answer card or an error / notice (the key
             // still reaches the app).
             (Phase::Answer { .. } | Phase::Error { .. }, Input::Hotkey(HotkeyAction::Cancel)) => {
@@ -1838,6 +1844,53 @@ mod tests {
         assert_eq!(d.phase(), &Phase::Idle);
         let s = session_of(&hk(&mut d, PttDown, 10));
         assert!(hk(&mut d, PasteLast, 20).is_empty());
+        assert_eq!(listening(&d).session, s);
+    }
+
+    fn paste_last_failed(d: &mut Dictation, t: u64) -> Vec<Effect> {
+        d.handle(
+            Input::PasteLastFailed {
+                message: "no field".into(),
+            },
+            t,
+        )
+    }
+
+    #[test]
+    fn paste_last_error_holds_then_rests() {
+        let mut d = d();
+        let fx = paste_last_failed(&mut d, 0);
+        assert!(fx.contains(&Effect::Overlay(OverlayState::Error {
+            message: "no field".into()
+        })));
+        let hold = Policy::default().notice_linger_ms("no field");
+        assert!(d.handle(Input::Tick, hold - 1).is_empty());
+        assert_eq!(
+            d.handle(Input::Tick, hold),
+            vec![Effect::Overlay(OverlayState::Resting)]
+        );
+        assert_eq!(d.phase(), &Phase::Idle);
+    }
+
+    #[test]
+    fn esc_dismisses_a_paste_last_error() {
+        let mut d = d();
+        paste_last_failed(&mut d, 0);
+        assert_eq!(
+            hk(&mut d, Cancel, 50),
+            vec![Effect::Overlay(OverlayState::Resting)]
+        );
+        assert_eq!(d.phase(), &Phase::Idle);
+    }
+
+    #[test]
+    fn a_dictation_replaces_a_paste_last_error_and_is_not_disturbed_by_one() {
+        let mut d = d();
+        paste_last_failed(&mut d, 0);
+        let s = session_of(&hk(&mut d, PttDown, 50));
+        assert_eq!(listening(&d).session, s);
+        // A late failure while dictating is dropped.
+        assert!(paste_last_failed(&mut d, 60).is_empty());
         assert_eq!(listening(&d).session, s);
     }
 
