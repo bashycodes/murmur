@@ -3,9 +3,9 @@
 // and the cleanup order a choice saves. Pure, so `npm test` runs it on the
 // built dist without a page.
 
-import type { CleanupEngine } from "./types.js";
+import type { CleanupEngine, CloudProvider } from "./types.js";
 
-/** `cloud` is OpenRouter; `own` the user's own AI server (D120). */
+/** `cloud` is OpenRouter; `own` the user's own AI server (D121). */
 export type SetupCleanup = "rules" | "pc" | "server" | "cloud" | "own";
 
 /** What setup knows about the user's server. */
@@ -69,8 +69,8 @@ export function levelWhenOn(saved: string): string {
 /** What the saved settings say about cleanup, for the option selected when the step opens. */
 export interface SavedCleanup {
   cloudAllow: boolean;
-  /** The Cloud provider behind `cloudAllow` (D120: `custom` is the `own` option). */
-  provider?: "openrouter" | "custom";
+  /** The Cloud provider behind `cloudAllow` (D121: `custom` is the `own` option). */
+  provider?: CloudProvider;
   /** The cleanup level is not "none" (Rules only / Verbatim). */
   aiLevel: boolean;
   /** This PC's switch (the `llm_enabled` pref). */

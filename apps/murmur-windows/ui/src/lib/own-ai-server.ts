@@ -1,10 +1,10 @@
-// D120: setting up the user's own AI server (an OpenAI-compatible one such
+// D121: setting up the user's own AI server (an OpenAI-compatible one such
 // as a LiteLLM proxy, D52) in as few steps as the Murmur server: the
 // address their Murmur server recommends, the model picked from what Test
-// connection listed, and which provider still asks for consent. Pure, so
-// `npm test` runs it on the built dist without a page.
+// connection listed, and the test's arguments. Pure, so `npm test` runs it
+// on the built dist without a page.
 
-import type { CleanupEngine, CleanupRoute, CloudProvider } from "./types.js";
+import type { CleanupEngine, CleanupRoute } from "./types.js";
 
 /**
  * The cleanup order once the own AI server is chosen: the cloud cleaner
@@ -16,15 +16,27 @@ export function ownServerFirst(engines: CleanupEngine[]): CleanupRoute[] {
 }
 
 /**
- * The address field's value: the saved address; while none is saved, what
- * the user has typed; else the address their Murmur server recommends
- * (`hello_ok.ai_server`). A recommendation only fills an empty field and is
- * saved only when the user picks the server.
+ * The address field's new value, or `null` to leave it as the user left it:
+ * once they edited the field this session (even to empty) nothing replaces
+ * it. Otherwise the saved address, else the one their Murmur server
+ * recommends (`hello_ok.ai_server`), which is saved only when they pick it.
  */
-export function addressValue(saved: string, typed: string, recommended: string | null | undefined): string {
-  if (saved.trim()) return saved;
-  if (typed.trim()) return typed;
-  return recommended?.trim() ?? "";
+export function addressValue(saved: string, edited: boolean, recommended: string | null | undefined): string | null {
+  if (edited) return null;
+  return saved.trim() ? saved : (recommended?.trim() ?? "");
+}
+
+/** What a test shows when the saved key is for another address (it is not sent there, D121). */
+export const KEY_FOR_ANOTHER_ADDRESS = "Type this server's API key: the saved one is for another address.";
+
+/**
+ * `dev_or_custom_models`' arguments: the typed key goes with the test (it is
+ * saved only once the server answers); without one the backend sends the
+ * saved key only to the host it was typed with. There is no consent flag:
+ * a test never moves the saved key to another address (D121).
+ */
+export function modelsArgs(baseUrl: string, typedKey: string): { baseUrl: string; key: string | null } {
+  return { baseUrl: baseUrl.trim(), key: typedKey.trim() || null };
 }
 
 /** Ids that are not chat models: speech, embeddings, images, moderation. */
@@ -39,15 +51,6 @@ const NOT_CHAT = /embed|whisper|transcri|tts|speech|audio|rerank|moderation|dall
 export function pickCleanupModel(ids: string[], speech: string[], saved: string): string {
   if (saved && (ids.length === 0 || ids.includes(saved))) return saved;
   return ids.find((id) => !speech.includes(id) && !NOT_CHAT.test(id)) ?? ids[0] ?? "";
-}
-
-/**
- * Whether turning a provider on asks for consent first. Only OpenRouter, a
- * third party, does; the user's own AI server does not (D120): typing its
- * address is the consent, for text and audio.
- */
-export function asksConsent(provider: CloudProvider): boolean {
-  return provider === "openrouter";
 }
 
 /** The one-line warning for a plain-http address (no blocking step); `""` for https. */

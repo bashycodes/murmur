@@ -34,8 +34,8 @@ ${group(providerName("custom"), row("Address", `Any OpenAI-compatible server wor
        <span id="cu_key_entry"><input id="cu_key" class="fl-input lw-w160 lw-mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" aria-label="API key (optional)" />
        <button type="button" class="fl-btn fl-btn-primary" id="cu_key_save">Save</button></span>`) +
         row("Connection", `<span id="cu_test_out"></span>`, `<button type="button" class="fl-btn fl-btn-secondary" id="cu_test">Test connection</button>`) +
-        row("Cleanup model", "The model that cleans your text. Test connection lists your server's models and picks one; choose another or type its name.", `<input id="cu_model" class="fl-input lw-w220 lw-mono-input" list="cu_model_list" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" aria-label="Cleanup model" />
-       <datalist id="cu_model_list"></datalist>`) +
+        row("Cleanup model", "The model that cleans your text. Test connection lists your server's models and picks one; choose another here.", `<select id="cu_model_sel" class="fl-select lw-w220" aria-label="Cleanup model" hidden></select>
+       <input id="cu_model" class="fl-input lw-w220 lw-mono-input" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" aria-label="Cleanup model name" />`) +
         row("Speech model", "For speech to text on your own AI server. Test connection lists the ones it has and picks the first. Turn speech on on the Speech to text page.", `<select id="cu_stt_model" class="fl-select lw-w220" aria-label="Speech model">
         <option value="">None: speech stays on this PC and your server</option>
       </select>`) +

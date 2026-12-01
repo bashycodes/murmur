@@ -56,9 +56,9 @@ ${group(
     ) +
     row(
       "Cleanup model",
-      "The model that cleans your text. Test connection lists your server's models and picks one; choose another or type its name.",
-      `<input id="cu_model" class="fl-input lw-w220 lw-mono-input" list="cu_model_list" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" aria-label="Cleanup model" />
-       <datalist id="cu_model_list"></datalist>`,
+      "The model that cleans your text. Test connection lists your server's models and picks one; choose another here.",
+      `<select id="cu_model_sel" class="fl-select lw-w220" aria-label="Cleanup model" hidden></select>
+       <input id="cu_model" class="fl-input lw-w220 lw-mono-input" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" aria-label="Cleanup model name" />`,
     ) +
     row(
       "Speech model",

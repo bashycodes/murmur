@@ -17,7 +17,7 @@
 // server fields right there), and "Your server" (D36 server cleanup,
 // lib/setup-cleanup.ts) once a server is saved. A server test or an
 // OpenRouter key/consent happens only on the user's own click. "Your own AI
-// server" (D120) takes its address (prefilled with the one the Murmur
+// server" (D121) takes its address (prefilled with the one the Murmur
 // server recommends) and key, tests them when they are typed, preselects a
 // model and on Continue makes it the first cleaner, with no consent step.
 
@@ -27,7 +27,7 @@ import { devStore } from "../lib/dev-store.js";
 import { $, el, html } from "../lib/dom.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { failText } from "../lib/format.js";
-import { addressValue, ownServerFirst, pickCleanupModel, plainHttpLine } from "../lib/own-ai-server.js";
+import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, ownServerFirst, pickCleanupModel, plainHttpLine } from "../lib/own-ai-server.js";
 import { captureChord, stopCapture } from "../lib/keycapture.js";
 import { languageNames } from "../lib/model-pages.js";
 import { sourceHint, sourceView, type ModelSource, type SourceView } from "../lib/model-source.js";
@@ -36,7 +36,7 @@ import { doesNotFit, fitText, fitWarning, machineLine, recommendedRow } from "..
 import { chip, fileState, initialModel, PARAKEET_TITLE, setupSteps, whisperRow, type FileState, type SetupStep, type SpeechRow, type WhisperRow } from "../lib/setup-model.js";
 import { changesLine, savedEngine, setupChanges, STEP_OF, type Labels, type SetupChange, type SetupConfig, type SpeechModel } from "../lib/setup-diff.js";
 import { pillLine, readinessErrorLine, readinessLine, RECHECK_MS, type PillState, type Readiness, type TryLine, type TryLineSource } from "../lib/setup-try.js";
-import type { CleanupEngine, DevForm, DevView, FieldError, Health, KeyState, ModelStatus, OrView, Route, RouteView } from "../lib/types.js";
+import type { CleanupEngine, CloudProvider, DevForm, DevView, FieldError, Health, KeyState, ModelStatus, OrView, Route, RouteView } from "../lib/types.js";
 import { initialEngine, recommendedEngine } from "../lib/setup-engine.js";
 import { cloudMissingLine, enginesFor, initialCleanup, levelWhenOn, recommendedCleanup, serverOption, startCleanup, type ServerFacts, type SetupCleanup } from "../lib/setup-cleanup.js";
 import { cloudWhere, providerOf, setupCloudCopy } from "../lib/provider-names.js";
@@ -107,16 +107,16 @@ const st = {
   rerunSnapshot: null as Before | null,
   /** Server tokens saved on this run (D95 says "Server token replaced"; the token is never read back). */
   tokenSaves: 0,
-  /** D120: the AI server the Murmur server named in this run's Test / Connect. */
+  /** D121: the AI server the Murmur server named in this run's Test / Connect. */
   serverAiUrl: "",
 };
 
-/** Step 4's own AI server (D120): the last good test and what it listed. */
+/** Step 4's own AI server (D121): the last good test and what it listed. */
 const own = {
   /** Address and typed key of the last good test (`""` = none yet). */
   tested: "",
   speech: [] as string[],
-  /** The user typed in the address field (a recommendation never replaces that). */
+  /** The user edited the address field this session (a recommendation never replaces it, even cleared). */
   typed: false,
 };
 
@@ -128,7 +128,7 @@ interface Before {
   cfg: SetupConfig;
   dev: Pick<DevForm, "allow_client" | "allow_server" | "route_order">;
   stt: OrView["stt"] | null;
-  cleanup: { allow: boolean; consent: boolean; engines: CleanupEngine[]; provider: "openrouter" | "custom" } | null;
+  cleanup: { allow: boolean; consent: boolean; engines: CleanupEngine[]; provider: CloudProvider } | null;
   prefs: Partial<Prefs>;
 }
 let onDone: () => void = () => {};
@@ -707,7 +707,7 @@ function rerender(): void {
 /**
  * The Cloud option's consent (OpenRouter, D28): setup asks only for consent;
  * the key is added in Settings → AI provider. The own AI server has its own
- * option and no consent (D120).
+ * option and no consent (D121).
  */
 function renderCloudConsent(): void {
   $<HTMLElement>("ob_clean_consent_title").textContent = "Send my dictated text to OpenRouter";
@@ -731,7 +731,7 @@ function cloudConsent(): boolean {
   return !!views.or?.cleanup.consent;
 }
 
-// ---- D120: your own AI server
+// ---- D121: your own AI server
 
 /** The address the Murmur server recommends: from its last hello, else this run's Test. */
 function recommendedAiUrl(): string {
@@ -742,7 +742,8 @@ function recommendedAiUrl(): string {
 function renderOwn(): void {
   const cu = views.or?.cleanup.custom;
   const url = $<HTMLInputElement>("ob_ai_url");
-  if (document.activeElement !== url) url.value = addressValue(cu?.base_url ?? "", own.typed ? url.value : "", recommendedAiUrl());
+  const address = addressValue(cu?.base_url ?? "", own.typed, recommendedAiUrl());
+  if (document.activeElement !== url && address !== null) url.value = address;
   const key = $<HTMLInputElement>("ob_ai_key");
   key.placeholder = cu?.key.set ? `saved ${cu.key.masked}` : "sk-…";
   const http = plainHttpLine(url.value);
@@ -761,18 +762,17 @@ async function testOwn(): Promise<boolean> {
     status("ob_cleanup_status", "Type your AI server's address.", false);
     return false;
   }
-  const typedKey = $<HTMLInputElement>("ob_ai_key").value.trim();
-  const sig = `${baseUrl}\n${typedKey}`;
+  const args = modelsArgs(baseUrl, $<HTMLInputElement>("ob_ai_key").value);
+  const sig = `${baseUrl}\n${args.key ?? ""}`;
   if (own.tested === sig) return true;
   own.tested = "";
   status("ob_cleanup_status", "Connecting…");
   try {
-    const args = { baseUrl, key: typedKey || null };
     type Models = { models?: string[]; speech_models?: string[]; error?: string; message?: string };
-    const r = await invoke<Models>("dev_or_custom_models", { ...args, consent: false });
-    // The saved key belongs to another address: it is not sent here (D52).
+    const r = await invoke<Models>("dev_or_custom_models", args);
+    // The saved key belongs to another address: it is not sent here (D121).
     if (r.error === "consent_needed") {
-      status("ob_cleanup_status", "Type this server's API key: the saved one is for another address.", false);
+      status("ob_cleanup_status", KEY_FOR_ANOTHER_ADDRESS, false);
       return false;
     }
     if (!r.models) {
@@ -801,12 +801,14 @@ async function testOwn(): Promise<boolean> {
   }
 }
 
-/** Continue with your own AI server: key, address and model saved, then it cleans first (D120, no consent). */
+/** Continue with your own AI server: once it answered, the typed key (bound
+ *  to this address), address and model saved, then it cleans first (D121, no consent). */
 async function applyOwn(level: string): Promise<boolean> {
   if (!(await testOwn())) return false;
   const key = $<HTMLInputElement>("ob_ai_key");
+  const baseUrl = $<HTMLInputElement>("ob_ai_url").value.trim();
   if (key.value.trim()) {
-    await invoke<KeyState>("dev_cloud_set_custom_key", { key: key.value.trim() });
+    await invoke<KeyState>("dev_cloud_set_custom_key", { key: key.value.trim(), baseUrl });
     key.value = "";
     own.tested = "";
   }
@@ -816,7 +818,7 @@ async function applyOwn(level: string): Promise<boolean> {
     await invoke<OrView>("dev_or_set_custom_cleanup", {
       form: {
         provider: "custom",
-        base_url: $<HTMLInputElement>("ob_ai_url").value.trim(),
+        base_url: baseUrl,
         model: $<HTMLSelectElement>("ob_ai_model").value,
         timeout_ms: cu?.timeout_ms ?? 4000,
         consent: false,
@@ -824,7 +826,6 @@ async function applyOwn(level: string): Promise<boolean> {
       },
     }),
   );
-  own.typed = false;
   // First in the cleanup order, the rest after it as fallbacks (also on a re-run).
   views.setOr(await invoke<OrView>("dev_or_set_cleanup", { form: { ...cleanupForm(true, false), order: ownServerFirst(cleanupEngines()) } }));
   if (stt) {
@@ -840,13 +841,15 @@ async function applyOwn(level: string): Promise<boolean> {
   return true;
 }
 
-/** Switch the saved provider (its own fields kept): Cloud is OpenRouter, Keep may put back either. */
-async function setProvider(provider: "openrouter" | "custom"): Promise<void> {
+/** Switch the saved provider (its own fields kept): Cloud is OpenRouter, Keep
+ *  may put back either. `consent`: OpenRouter's tick, needed while cleanup is
+ *  on. A switch turns the other provider's cloud speech off (D78). */
+async function setProvider(provider: CloudProvider, consent: boolean): Promise<void> {
   const c = views.or?.cleanup;
   if (!c || c.provider === provider) return;
   views.setOr(
     await invoke<OrView>("dev_or_set_custom_cleanup", {
-      form: { provider, base_url: c.custom.base_url, model: c.custom.model, timeout_ms: c.custom.timeout_ms, consent: false, stt_model: null },
+      form: { provider, base_url: c.custom.base_url, model: c.custom.model, timeout_ms: c.custom.timeout_ms, consent, stt_model: null },
     }),
   );
 }
@@ -883,7 +886,7 @@ async function applyCleanup(): Promise<boolean> {
       }
       // OpenRouter; a missing key is added in Settings → AI provider
       // (until then Cloud is on but skipped, and the next cleaner runs).
-      await setProvider("openrouter");
+      await setProvider("openrouter", true);
       views.setOr(await invoke<OrView>("dev_or_set_cleanup", { form: cleanupForm(true, true) }));
       await prefsStore.save({ cleanup_level: level, spoken_cleanup: true, raw_mode: false });
       return true;
@@ -1284,7 +1287,7 @@ async function keepBefore(): Promise<void> {
     if (keys.has("source")) Object.assign(back, savedPrefs("model_source"));
     if (keys.has("cleanup") || keys.has("llmPath")) {
       if (keys.has("cleanup") && b.cleanup && views.or) {
-        await setProvider(b.cleanup.provider);
+        await setProvider(b.cleanup.provider, b.cleanup.consent);
         if (views.or.cleanup.allow !== b.cleanup.allow) {
           views.setOr(await invoke<OrView>("dev_or_set_cleanup", { form: cleanupForm(b.cleanup.allow, b.cleanup.consent) }));
         }
@@ -1400,7 +1403,7 @@ export const onboarding = {
     });
     $<HTMLInputElement>("ob_stt_consent").addEventListener("change", () => status("ob_cloud_status", ""));
     $<HTMLInputElement>("ob_clean_consent").addEventListener("change", () => status("ob_cleanup_status", ""));
-    // D120: the own AI server is tested once its address or key is typed (leaving the field).
+    // D121: the own AI server is tested once its address or key is typed (leaving the field).
     $<HTMLInputElement>("ob_ai_url").addEventListener("input", () => {
       own.typed = true;
       renderOwn();

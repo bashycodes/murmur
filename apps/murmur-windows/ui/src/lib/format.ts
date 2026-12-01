@@ -13,7 +13,7 @@ const CLOUD_HINTS: Record<string, string> = {
   timeout: "took too long",
   busy: "rate limited",
   circuit_open: "paused after recent failures",
-  consent_needed: "consent needed: press again and accept, or paste the key",
+  consent_needed: "the saved key is for another address: type this server's API key",
 };
 
 /** The words for `code`; `fallback` (default: the code itself, `?` for none) when unknown. */

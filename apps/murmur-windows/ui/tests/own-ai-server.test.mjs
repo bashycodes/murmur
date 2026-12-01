@@ -1,24 +1,37 @@
-// D120: setting up your own AI server: the recommended address only fills an
+// D121: setting up your own AI server: the recommended address only fills an
 // empty field, the model is preselected from Test connection's list, it
 // becomes the first cleaner, and only OpenRouter asks for consent. Runs on
 // the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addressValue, asksConsent, ownServerFirst, pickCleanupModel, plainHttpLine } from "../dist/lib/own-ai-server.js";
+import { addressValue, modelsArgs, ownServerFirst, pickCleanupModel, plainHttpLine } from "../dist/lib/own-ai-server.js";
 
 const REC = "http://ai.example.lan:4000";
 
 test("the recommended address prefills an empty field and never overwrites the user's", () => {
-  assert.equal(addressValue("", "", REC), REC);
-  assert.equal(addressValue("", "", null), "");
-  assert.equal(addressValue("", "", undefined), "");
-  // Typed, not saved yet: kept.
-  assert.equal(addressValue("", "http://10.0.0.5:4000", REC), "http://10.0.0.5:4000");
+  assert.equal(addressValue("", false, REC), REC);
+  assert.equal(addressValue("", false, null), "");
+  assert.equal(addressValue("", false, undefined), "");
+  assert.equal(addressValue(" ", false, REC), REC);
   // Saved: kept, whatever the server recommends.
-  assert.equal(addressValue("http://10.0.0.5:4000/v1", "", REC), "http://10.0.0.5:4000/v1");
-  assert.equal(addressValue("http://10.0.0.5:4000/v1", "http://other", REC), "http://10.0.0.5:4000/v1");
-  // Blank text counts as empty.
-  assert.equal(addressValue(" ", " ", REC), REC);
+  assert.equal(addressValue("http://10.0.0.5:4000/v1", false, REC), "http://10.0.0.5:4000/v1");
+  // Edited this session: left alone, typed or saved.
+  assert.equal(addressValue("http://10.0.0.5:4000/v1", true, REC), null);
+});
+
+test("an address the user cleared stays empty: the recommendation does not come back", () => {
+  // Cleared, then saved as none: still edited, so nothing refills it.
+  assert.equal(addressValue("", true, REC), null);
+});
+
+test("a test sends only a key typed with it, never asks to move the saved one", () => {
+  // Recommended address, key saved for another one, nothing typed: no key
+  // goes with the test (the backend withholds the saved one) and no consent.
+  assert.deepEqual(modelsArgs(` ${REC} `, ""), { baseUrl: REC, key: null });
+  assert.deepEqual(modelsArgs(REC, "   "), { baseUrl: REC, key: null });
+  // A key typed with the new address goes with its test.
+  assert.deepEqual(modelsArgs(REC, " sk-typed "), { baseUrl: REC, key: "sk-typed" });
+  assert.ok(!("consent" in modelsArgs(REC, "")));
 });
 
 test("the cleanup model is preselected from the server's list", () => {
@@ -40,11 +53,6 @@ test("the own AI server goes first in the cleanup order, the rest after it as fa
   const e = (route, enabled = true) => ({ route, enabled });
   assert.deepEqual(ownServerFirst([e("server"), e("local", false), e("cloud", false)]), ["cloud", "server", "local"]);
   assert.deepEqual(ownServerFirst([e("cloud"), e("local"), e("server")]), ["cloud", "local", "server"]);
-});
-
-test("no consent for the own AI server; OpenRouter still asks", () => {
-  assert.equal(asksConsent("custom"), false);
-  assert.equal(asksConsent("openrouter"), true);
 });
 
 test("plain http gets a one-line warning, https none", () => {
