@@ -354,8 +354,6 @@ impl Controller {
         let Some(log) = self.debug.as_ref().filter(|l| l.is_enabled()) else {
             return;
         };
-        // The line's style and app come from the field snapshot.
-        self.wait_context(session);
         let entry = {
             let mut g = self.shared.sessions.lock().unwrap();
             let Some(i) = g.get_mut(&session) else { return };
@@ -461,6 +459,9 @@ impl Controller {
             }
             Input::PasteFinished { session, result } => {
                 if self.debug_on() {
+                    // The line's style needs the snapshot; record() would
+                    // wait for it next anyway (once per session).
+                    self.wait_context(*session);
                     let (insert, err) = paste_insert(result);
                     self.debug_emit(*session, insert, err);
                 }
@@ -474,6 +475,7 @@ impl Controller {
                 // What really happened, also after an Esc that came while
                 // the POST was in flight (it cannot be called back).
                 if self.debug_on() {
+                    self.wait_context(*session);
                     let insert = match sent {
                         Outcome::Sent => outcome::WEBHOOK_SENT,
                         Outcome::Cancelled => outcome::CANCELLED,
@@ -523,6 +525,7 @@ impl Controller {
                 if self.current_session() == Some(*session) =>
             {
                 if self.debug_on() {
+                    self.wait_context(*session);
                     self.debug_emit(*session, outcome::ANSWERED, None);
                 }
                 self.record_answer(*session, answer);
@@ -704,14 +707,15 @@ impl Controller {
     }
 
     /// Wait (bounded) for the session's field snapshot, if one is running.
+    /// Once per session: a later call returns at once, even after a timeout.
     fn wait_context(&self, session: SessionId) {
         let snapshot = self
             .shared
             .sessions
             .lock()
             .unwrap()
-            .get(&session)
-            .and_then(|i| i.context_done.clone());
+            .get_mut(&session)
+            .and_then(|i| i.context_done.take());
         if let Some(done) = snapshot {
             let _ = done.wait(CONTEXT_WAIT);
         }
@@ -4120,6 +4124,34 @@ mod tests {
         assert!(e["perceived_ms"].is_u64(), "{e}");
         assert!(e["total_ms"].is_u64(), "{e}");
         assert!(e["ts"].as_str().unwrap().ends_with('Z'));
+    }
+
+    #[test]
+    fn esc_with_the_debug_log_on_never_waits_for_a_stuck_snapshot() {
+        let (_hold, rx) = mpsc::channel::<()>();
+        let fake = Fake {
+            snapshot_gate: Mutex::new(Some(rx)),
+            ..Fake::default()
+        };
+        let mem = MemSink::default();
+        let (mut r, log) = logged(Prefs::default(), fake, Box::new(mem.clone()), true);
+        r.at(0, Input::Hotkey(HotkeyAction::PttDown));
+        r.fake.feed_audio(&[1000; 8_000]);
+        let (cancels, seen) = (r.core.cancels(), r.fake.log().len());
+        let t = std::time::Instant::now();
+        r.at(500, Input::Hotkey(HotkeyAction::Cancel));
+        // CONTEXT_WAIT is 2 s: well under it means no wait at all.
+        assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+        assert!(r.core.cancels() > cancels, "core.cancel() reached");
+        assert!(
+            r.fake.log()[seen..]
+                .iter()
+                .any(|l| l.starts_with("overlay")),
+            "{:?}",
+            r.fake.log()
+        );
+        let l = lines(&mem, &log);
+        assert_eq!(l[0]["insert"]["outcome"], "cancelled", "{l:?}");
     }
 
     #[test]
