@@ -213,11 +213,12 @@ internal class CleanupPage(
     }
 
     /**
-     * D126: who runs Command Mode and transforms (Windows' "Commands and transforms use"). Applies
+     * D126: who runs Command Mode (Windows' "Commands and transforms use"; the phone has no
+     * transforms, and translation keeps the cleanup order, so the section says "Commands"). Applies
      * at once; OpenRouter only with its cleanup consent ([DevSettings.commandRouteRefusal]).
      */
     fun renderCommandRoute(col: LinearLayout) = with(ui) {
-        col.sectionLabel("COMMANDS AND TRANSFORMS")
+        col.sectionLabel("COMMANDS")
         col.card {
             lateinit var group: DevUi.ChoiceGroup<DevSettings.CommandRoute>
             group = choiceRows(
@@ -240,7 +241,7 @@ internal class CleanupPage(
                 }
             }
         }
-        col.note("Dictation cleanup keeps the order above; your server never runs commands.")
+        col.note("Which AI runs Command Mode. Dictation cleanup and translation keep the order above; your server never runs commands.")
     }
 
     private fun move(r: CleanupRoute, dir: Int) {

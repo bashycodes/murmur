@@ -32,6 +32,8 @@ sealed interface CommandOutcome {
         /** A Hebrew (non-Latin) selection came back in another script, retry included. */
         const val LANGUAGE_CHANGED = "language_changed"
         const val BACKEND = "backend"
+        /** D126: the engine chosen for commands can't run; the message is the router's sentence, shown as is. */
+        const val UNAVAILABLE = "unavailable"
 
         /**
          * Same wording as the core's `CommandError::NoLlm` (engines / libraries without Command Mode).

@@ -265,7 +265,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         putCommandRoute(s.commandRoute)
     }
 
-    /** D126: Settings → AI cleanup's "Commands and transforms use" (applies at once). */
+    /** D126: Settings → AI cleanup → Commands (applies at once). */
     fun saveCommandRoute(r: DevSettings.CommandRoute) = kv.edit { putCommandRoute(r) }
 
     /** Missing = the default, so old files and backups read unchanged. */

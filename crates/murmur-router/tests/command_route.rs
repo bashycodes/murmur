@@ -340,8 +340,18 @@ fn android_names_this_phone_when_its_model_is_off() {
     let e = k
         .router
         .command("make it formal", Some("see you there"), T, "this phone")
-        .unwrap_err()
-        .to_string();
-    assert!(e.contains("the AI model on this phone"), "{e}");
+        .unwrap_err();
+    let want = "Commands and transforms are set to the AI model on this phone, which isn't on. \
+                Set it up, or choose another engine for them in the AI cleanup settings.";
+    assert_eq!(
+        e,
+        murmur_core::command::CommandError::Unavailable(want.into())
+    );
+    // The bubble shows the sentence as is, with its own kind.
+    assert_eq!(e.to_string(), want);
+    assert_eq!(
+        murmur_core::command::result_json(&Err(e)),
+        serde_json::json!({"ok": false, "kind": "unavailable", "error": want})
+    );
     assert_eq!(k.calls(), (0, 0, 0));
 }

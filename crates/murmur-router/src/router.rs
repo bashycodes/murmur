@@ -1285,7 +1285,7 @@ impl Router {
     ) -> Result<murmur_core::command::CommandOutput, murmur_core::command::CommandError> {
         let base = self.one_off_llm(instruction, |b| self.command_cleaner(b));
         if let Some(why) = self.command_unavailable(base.is_some(), this_device) {
-            return Err(murmur_core::command::CommandError::Backend(why));
+            return Err(murmur_core::command::CommandError::Unavailable(why));
         }
         murmur_core::command::run(self.command_cleaner(base), instruction, selected, timeout)
     }
