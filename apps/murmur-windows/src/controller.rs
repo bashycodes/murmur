@@ -1893,7 +1893,7 @@ impl Controller {
     /// stays in History).
     fn run_action(&self, session: SessionId, text: String, prefs: Prefs) {
         use crate::voice_actions::{Outcome, Report, Sink};
-        use murmur_core::actions::StepKind;
+        use murmur_core::actions::{InterpretError, StepKind};
         let (cancelled, snapshot, id) = {
             let mut g = self.shared.sessions.lock().unwrap();
             match g.get_mut(&session) {
@@ -1970,30 +1970,58 @@ impl Controller {
             .spawn(move || {
                 let (cleaned, raw, app) = read();
                 let now = crate::debug_log::now_unix_ms();
-                let fields = match &ai {
+                let fields = match ai {
                     None => None,
-                    Some((prompt, fields)) => match core.interpret(
-                        prompt,
-                        fields,
-                        &cleaned,
-                        murmur_core::actions::INTERPRET_TIMEOUT,
-                    ) {
-                        Ok(f) => Some(f),
-                        Err(e) => {
-                            let m = crate::openrouter::windows_destination_names(e.to_string());
-                            if let Some(d) = &debug {
-                                d.event("action", &m);
+                    Some((prompt, fields)) => {
+                        // On its own thread, so Esc stops the wait at once
+                        // (the answer, if it still comes, is dropped).
+                        let (done, answer) = std::sync::mpsc::channel();
+                        let (core, text) = (core.clone(), cleaned.clone());
+                        let _ = std::thread::Builder::new()
+                            .name("murmur-action-ai".into())
+                            .spawn(move || {
+                                let _ = done.send(core.interpret(
+                                    &prompt,
+                                    &fields,
+                                    &text,
+                                    murmur_core::actions::INTERPRET_TIMEOUT,
+                                ));
+                            });
+                        let r = loop {
+                            if cancelled.load(Ordering::SeqCst) {
+                                break None;
                             }
-                            let o = if cancelled.load(Ordering::SeqCst) {
-                                Outcome::Cancelled
-                            } else {
-                                Outcome::Failed(m)
-                            };
-                            let report = Report(vec![(Sink::Action, o)]);
-                            let _ = tx.send(Input::ActionFinished { session, report });
-                            return;
+                            match answer.recv_timeout(AI_POLL) {
+                                Ok(r) => break Some(r),
+                                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                                Err(_) => {
+                                    break Some(Err(InterpretError::Unavailable(
+                                        ACTION_FAILED.into(),
+                                    )))
+                                }
+                            }
+                        };
+                        match r {
+                            Some(Ok(f)) if !cancelled.load(Ordering::SeqCst) => Some(f),
+                            Some(Err(e)) if !cancelled.load(Ordering::SeqCst) => {
+                                let m = crate::openrouter::windows_destination_names(e.to_string());
+                                if let Some(d) = &debug {
+                                    d.event("action", &m);
+                                }
+                                let report = Report(vec![(Sink::Action, Outcome::Failed(m))]);
+                                let _ = tx.send(Input::ActionFinished { session, report });
+                                return;
+                            }
+                            // Esc: nothing is sent and nothing more is said,
+                            // but the text stays in History (not a
+                            // "cancelled" report, which would drop it).
+                            _ => {
+                                let report = Report(vec![(Sink::Action, Outcome::Done)]);
+                                let _ = tx.send(Input::ActionFinished { session, report });
+                                return;
+                            }
                         }
-                    },
+                    }
                 };
                 let body = crate::webhook::body(&cleaned, &raw, &app, now, fields);
                 let report = std::thread::scope(|sc| {
@@ -2078,6 +2106,9 @@ pub const ACTION_NOT_PASTED: &str = "Sent by a voice action, not pasted";
 pub const ACTION_GONE: &str = "Voice action was removed or changed; nothing sent";
 /// A voice action's sink that stopped unexpectedly.
 pub const ACTION_FAILED: &str = "Voice action failed";
+
+/// How often an action waiting for its AI step looks for an Esc.
+const AI_POLL: Duration = Duration::from_millis(25);
 /// The recording of a history row is no longer kept.
 pub const RETRY_GONE: &str = "The recording of this dictation is no longer kept";
 /// Retry refused while a dictation runs (the engine serves one at a time).
@@ -3452,6 +3483,39 @@ mod tests {
             assert_eq!(e.raw, "[stub: 1.0 s of audio]");
             assert_eq!(e.pasted, None);
         }
+    }
+
+    #[test]
+    fn esc_while_the_ai_reads_stops_at_once_and_keeps_the_text() {
+        let (mut r, sent) = ai_rig();
+        r.core.set_interpret_reply(Ok(r#"{"title":"Buy milk"}"#));
+        r.core.set_interpret_delay(Duration::from_secs(5));
+        r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
+        r.fake.feed_audio(&[1000; 16_000]);
+        r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(0)));
+        r.pump(); // Committed -> RunAction: the AI step is out
+        let start = std::time::Instant::now();
+        while r.core.interprets().is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(2), "never asked");
+            std::thread::yield_now();
+        }
+        r.at(1100, Input::Hotkey(HotkeyAction::Cancel));
+        assert_eq!(r.c.machine().phase(), &Phase::Idle);
+        let start = std::time::Instant::now();
+        r.pump(); // ActionFinished, well before the AI answers
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(sent.lock().unwrap().is_empty(), "nothing sent");
+        let log = r.fake.log();
+        assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+        assert!(!log.iter().any(|l| l.contains("Error")), "{log:?}");
+        assert_eq!(r.c.machine().phase(), &Phase::Idle);
+        let e = history_latest(&r).expect("the text stays in History");
+        assert_eq!(e.raw, "[stub: 1.0 s of audio]");
+        assert_eq!(e.pasted, None);
     }
 
     #[test]

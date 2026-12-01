@@ -1935,6 +1935,7 @@ async fn voice_action_try(
     fields: Vec<murmur_core::actions::Field>,
     text: String,
 ) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    crate::voice_actions::check_try(&prompt, &fields, &text)?;
     let state = app.state::<AppState>();
     let router = state.router.get().cloned().ok_or("AI is not ready yet")?;
     tauri::async_runtime::spawn_blocking(move || {

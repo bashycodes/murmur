@@ -504,6 +504,8 @@ struct StubState {
     /// and the texts it was asked about.
     interpret_reply: Option<Result<String, murmur_core::actions::InterpretError>>,
     interprets: Vec<String>,
+    /// How long the scripted AI step takes.
+    interpret_delay: std::time::Duration,
     /// Scripted translation answer (text, on-device) and every request.
     translate_reply: Option<Result<(String, bool), murmur_core::translate::TranslateError>>,
     translations: Vec<murmur_core::translate::Request>,
@@ -581,6 +583,11 @@ impl StubCore {
         self.inner.lock().unwrap().interpret_reply = Some(reply.map(str::to_string));
     }
 
+    /// Make the scripted AI step take `d`.
+    pub fn set_interpret_delay(&self, d: std::time::Duration) {
+        self.inner.lock().unwrap().interpret_delay = d;
+    }
+
     /// The text of every `interpret()` call.
     pub fn interprets(&self) -> Vec<String> {
         self.inner.lock().unwrap().interprets.clone()
@@ -619,6 +626,7 @@ impl CoreApi for StubCore {
             transforms: old.transforms,
             interpret_reply: old.interpret_reply,
             interprets: old.interprets,
+            interpret_delay: old.interpret_delay,
             translate_reply: old.translate_reply,
             translations: old.translations,
             ..StubState::default()
@@ -728,11 +736,12 @@ impl CoreApi for StubCore {
     ) -> Result<serde_json::Map<String, serde_json::Value>, murmur_core::actions::InterpretError>
     {
         use murmur_core::actions::{parse_interpret, InterpretError};
-        let reply = {
+        let (reply, delay) = {
             let mut s = self.inner.lock().unwrap();
             s.interprets.push(text.to_string());
-            s.interpret_reply.clone()
+            (s.interpret_reply.clone(), s.interpret_delay)
         };
+        std::thread::sleep(delay);
         let raw = reply.unwrap_or(Err(InterpretError::Command(
             murmur_core::command::CommandError::NoLlm,
         )))?;

@@ -102,6 +102,28 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
     Ok(())
 }
 
+/// The editor's AI step Preview input: the save check
+/// (`actions::check_interpret`), at least one field, and sample text
+/// within Command Mode's selection limit.
+pub fn check_try(
+    prompt: &str,
+    fields: &[murmur_core::actions::Field],
+    text: &str,
+) -> Result<(), String> {
+    murmur_core::actions::check_interpret(prompt, fields)?;
+    if fields.is_empty() {
+        return Err("List at least one field".into());
+    }
+    if text.trim().is_empty() {
+        return Err("Type some sample text".into());
+    }
+    let max = murmur_core::command::MAX_SELECTION_CHARS;
+    if text.chars().count() > max {
+        return Err(format!("Sample text is longer than {max} characters"));
+    }
+    Ok(())
+}
+
 /// Id of the action the D105 webhook setting becomes.
 pub const MIGRATED_ID: &str = "va_webhook";
 
@@ -321,6 +343,37 @@ mod tests {
         assert!(check("[]", true).unwrap_err().contains("list the fields"));
         assert_eq!(check("[]", false), Ok(()));
         assert_eq!(check(r#"[{"name":"title"}]"#, true), Ok(()));
+        assert!(check(r#"[{"name":"a"},{"name":"a"}]"#, false)
+            .unwrap_err()
+            .contains("share a name"));
+    }
+
+    #[test]
+    fn a_preview_is_checked_like_a_save() {
+        use murmur_core::actions::Field;
+        let f = |n: &str| Field {
+            name: n.into(),
+            hint: String::new(),
+        };
+        assert_eq!(check_try("A task.", &[f("title")], "buy milk"), Ok(()));
+        assert!(check_try("", &[], "buy milk")
+            .unwrap_err()
+            .contains("at least one"));
+        assert!(check_try("", &[f(" ")], "buy milk")
+            .unwrap_err()
+            .contains("no name"));
+        assert!(check_try("", &[f("a"), f("a")], "buy milk")
+            .unwrap_err()
+            .contains("share a name"));
+        assert!(check_try(&"x".repeat(2001), &[f("a")], "buy milk")
+            .unwrap_err()
+            .contains("longer"));
+        assert!(check_try("", &[f("a")], " ")
+            .unwrap_err()
+            .contains("sample"));
+        assert!(check_try("", &[f("a")], &"x".repeat(4001))
+            .unwrap_err()
+            .contains("longer"));
     }
 
     #[test]
