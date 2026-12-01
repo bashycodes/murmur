@@ -21,8 +21,24 @@ class CueSoundTest {
     /** -6 dBFS is the cue-set limit; -20 dBFS is the old ToneGenerator(volume 60) peak, so no louder than before. */
     @Test fun peaksAreQuiet() = CueSound.entries.forEach { c ->
         val db = peakDb(c.render())
-        assertTrue("$c peak $db", db <= -20.0 + 0.01)
+        assertTrue("$c peak $db", db <= -6.0 && db <= -20.0 + 0.01)
         assertEquals("$c peak $db", c.peakDb, db, 0.1)
+    }
+
+    /**
+     * Samples from the Pop soft recipe (tools/probes/prototypes/cue_sounds_2026_12_01.py, `pop_soft`), rendered
+     * 10 dB under its peaks like the app: catches the port drifting from the recipe.
+     */
+    @Test fun matchesTheRecipe() {
+        val golden = mapOf(
+            CueSound.START to listOf(100 to -1802, 1000 to 550, 2500 to 1815, 4151 to -590),
+            CueSound.STOP to listOf(100 to -2526, 1000 to -800, 2500 to -1106, 4151 to -508),
+            CueSound.ERROR to listOf(100 to 1799, 1000 to 1539, 2500 to -14, 7238 to 184),
+        )
+        golden.forEach { (c, samples) ->
+            val pcm = c.render()
+            samples.forEach { (i, want) -> assertEquals("$c[$i]", want.toDouble(), pcm[i].toDouble(), 4.0) }
+        }
     }
 
     @Test fun startsAndEndsAtSilenceSoNoClick() = CueSound.entries.forEach { c ->

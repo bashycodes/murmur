@@ -46,5 +46,8 @@ class CuePlayer {
         .setTransferMode(AudioTrack.MODE_STATIC)
         .setBufferSizeInBytes(pcm.size * 2)
         .build()
-        .also { it.write(pcm, 0, pcm.size) }
+        .also {
+            // A short or failed write leaves a broken cue: drop the track, so the cue is skipped.
+            if (it.write(pcm, 0, pcm.size) != pcm.size) { it.release(); error("AudioTrack write failed") }
+        }
 }
