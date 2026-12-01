@@ -28,12 +28,13 @@ export interface TransformEngines {
   commandReady?: boolean;
 }
 
-/** D126: the own AI server (address, model, consent) or OpenRouter (consent, key) is set up,
- *  whatever the Cloud provider switch says (router `command_cloud`). */
+/** D126: the own AI server (address and model; D121: no consent, unless a saved key binds it
+ *  to another host) or OpenRouter (consent, key) is set up, whatever the Cloud provider switch
+ *  says (router `command_cloud`). */
 export function commandCloudReady(or: OrView | null | undefined, command: CommandRoute | undefined): boolean {
   if (!or?.supported) return false;
   const cu = or.cleanup.custom;
-  if (command === "own_server") return !!cu?.base_url && !!cu.model && !!cu.consent;
+  if (command === "own_server") return !!cu?.base_url && !!cu.model && (!!cu.consent || !cu.key?.set);
   if (command === "openrouter") return or.cleanup.consent && or.key.set;
   return false;
 }

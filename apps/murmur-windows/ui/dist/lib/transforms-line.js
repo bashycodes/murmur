@@ -8,14 +8,15 @@
 // wanted, this PC's loaded model answers even with its switch off. Pure,
 // tested in tests/transforms-line.test.mjs against the router's cases.
 import { cloudRouteInSentence } from "./provider-names.js";
-/** D126: the own AI server (address, model, consent) or OpenRouter (consent, key) is set up,
- *  whatever the Cloud provider switch says (router `command_cloud`). */
+/** D126: the own AI server (address and model; D121: no consent, unless a saved key binds it
+ *  to another host) or OpenRouter (consent, key) is set up, whatever the Cloud provider switch
+ *  says (router `command_cloud`). */
 export function commandCloudReady(or, command) {
     if (!or?.supported)
         return false;
     const cu = or.cleanup.custom;
     if (command === "own_server")
-        return !!cu?.base_url && !!cu.model && !!cu.consent;
+        return !!cu?.base_url && !!cu.model && (!!cu.consent || !cu.key?.set);
     if (command === "openrouter")
         return or.cleanup.consent && or.key.set;
     return false;

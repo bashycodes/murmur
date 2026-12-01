@@ -790,8 +790,13 @@ impl Router {
     /// D126: the cloud config of the provider `command_route` names, set as
     /// its provider whatever the D78 switch says, when this build supports
     /// it; `None` for the cleanup order or this device. The command gate
-    /// checks its consent, key, budget and circuit per call.
-    fn command_cloud(&self, cfg: &RouterConfig) -> Option<CloudConfig> {
+    /// checks its consent, key, budget and circuit per call. D121: the
+    /// user's own AI server needs no consent (the typed address is it), so
+    /// its text consent is taken as given for that address, unless a key
+    /// is saved (`custom_key_saved`): then the recorded consent stays the
+    /// key's binding to the host it was typed with. OpenRouter's consent
+    /// is checked as recorded.
+    fn command_cloud(&self, cfg: &RouterConfig, custom_key_saved: bool) -> Option<CloudConfig> {
         let (provider, supported) = match cfg.command_route {
             CommandRoute::OwnServer => (
                 CloudProvider::LiteLlm,
@@ -800,10 +805,19 @@ impl Router {
             CommandRoute::OpenRouter => (CloudProvider::OpenRouter, self.cleanup_factory.is_some()),
             CommandRoute::Cleanup | CommandRoute::Local => return None,
         };
-        supported.then(|| CloudConfig {
+        if !supported {
+            return None;
+        }
+        let mut cloud = CloudConfig {
             provider,
             ..cfg.cloud.clone()
-        })
+        };
+        let cc = &mut cloud.custom_cleanup;
+        if provider == CloudProvider::LiteLlm && !custom_key_saved && !cc.consent_ok() {
+            cc.consent_host = cc.host();
+            cc.consent_at_ms = 1;
+        }
+        Some(cloud)
     }
 
     /// Bring `gate` in line with `cloud` (its provider decides the
@@ -935,7 +949,7 @@ impl Router {
         let mut built = st.cleanup_built.take();
         self.sync_gate(&self.gate, &mut built, &cloud, wanted, key);
         st.cleanup_built = built;
-        let command = self.command_cloud(&st.cfg);
+        let command = self.command_cloud(&st.cfg, st.custom_key.is_some());
         let key = command
             .as_ref()
             .and_then(|c| Self::cleanup_key(st, c.provider));
@@ -1154,7 +1168,10 @@ impl Router {
     /// refusal the gate decides per call (circuit, budget) is left to the
     /// call. Additive.
     pub fn command_unavailable(&self, local: bool, this_device: &str) -> Option<String> {
-        let cfg = self.state.lk().cfg.clone();
+        let (cfg, custom_key_saved) = {
+            let st = self.state.lk();
+            (st.cfg.clone(), st.custom_key.is_some())
+        };
         let name = match cfg.command_route {
             CommandRoute::Cleanup => return None,
             CommandRoute::Local if local => return None,
@@ -1166,7 +1183,7 @@ impl Router {
             CommandRoute::OwnServer => "your own AI server",
             CommandRoute::OpenRouter => "OpenRouter",
         };
-        let Some(cloud) = self.command_cloud(&cfg) else {
+        let Some(cloud) = self.command_cloud(&cfg, custom_key_saved) else {
             return Some(format!(
                 "Commands and transforms are set to {name}, which this build can't reach. {CHOOSE_ANOTHER}"
             ));

@@ -173,6 +173,32 @@ fn own_server_runs_commands_whatever_the_cloud_switch_says() {
 }
 
 #[test]
+fn own_server_needs_no_consent_for_commands() {
+    // D121: typing the address is the consent. Never recorded here, the
+    // switch on OpenRouter: commands still run on the own AI server.
+    let mut c = server_cleans_cfg(CommandRoute::OwnServer);
+    c.cloud.provider = CloudProvider::OpenRouter;
+    c.cloud.custom_cleanup.consent_host.clear();
+    c.cloud.custom_cleanup.consent_at_ms = 0;
+    let k = rig(c);
+    assert_eq!(k.router.command_unavailable(true, "this PC"), None);
+    assert_eq!(k.command(k.base()).as_deref(), Ok(OWN_OUT));
+    assert_eq!(k.transform(k.base()).as_deref(), Ok(OWN_OUT));
+    assert_eq!(k.calls(), (0, 2, 0));
+    // A saved key stays bound to the host it was typed with: no recorded
+    // consent for this address, so the key is never sent here.
+    k.router
+        .set_cloud_key("custom", Some(SecretString::new("sk-own-test-d126")));
+    assert!(k
+        .router
+        .command_unavailable(true, "this PC")
+        .unwrap()
+        .contains("permission"));
+    assert!(k.command(k.base()).is_err());
+    assert_eq!(k.calls(), (0, 2, 0));
+}
+
+#[test]
 fn an_unavailable_choice_never_falls_back() {
     // Own AI server chosen but never set up (no address).
     let mut c = server_cleans_cfg(CommandRoute::OwnServer);

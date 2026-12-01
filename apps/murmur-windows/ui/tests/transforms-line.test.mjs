@@ -74,4 +74,10 @@ test("D126: commandCloudReady ignores the provider switch", () => {
   assert.equal(commandCloudReady(v(false, true), "openrouter"), true);
   assert.equal(commandCloudReady(v(true, false), "openrouter"), false);
   assert.equal(commandCloudReady(v(true, true), "cleanup"), false);
+  // D121: no consent recorded, no key: ready; a saved key needs its bound host.
+  const bare = v(true, false);
+  bare.cleanup.custom.consent = false;
+  assert.equal(commandCloudReady(bare, "own_server"), true);
+  bare.cleanup.custom.key = { set: true, masked: "" };
+  assert.equal(commandCloudReady(bare, "own_server"), false);
 });
