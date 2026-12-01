@@ -3640,8 +3640,7 @@ mod tests {
     #[test]
     fn a_long_selection_is_spoken_whole_and_pause_reaches_the_voice() {
         let long = "Ein kurzer Satz zum Vorlesen. ".repeat(140)[..4000].to_string();
-        let mut r = command_rig(Ok(Some(long.clone())));
-        r.core.set_command_speak("de");
+        let mut r = command_rig(Ok(Some(long.clone())), |r| r.core.set_command_speak("de"));
         r.pump(); // CommandSpeak
         assert!(r.fake.log().contains(&format!("speak de {long}")));
         r.at(2000, Input::PauseSpeech { paused: true });
