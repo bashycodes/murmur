@@ -1,5 +1,5 @@
 {
-  "_comment": "Command Mode outcome wire shape (murmur_core::command::result_json; FFI murmur_command, JNI nativeCommand). Checked by crates/murmur-core/tests/command_vectors.rs and the Android CommandVectorsTest. `input` names the Rust value: ok = CommandOutput::Text, answer = CommandOutput::Answer (a question about the selection, shown and never written), err = CommandError::kind() (+ its field).",
+  "_comment": "Command Mode outcome wire shape (murmur_core::command::result_json; FFI murmur_command, JNI nativeCommand). Checked by crates/murmur-core/tests/command_vectors.rs and the Android CommandVectorsTest. `input` names the Rust value: ok = CommandOutput::Text, answer = CommandOutput::Answer (a question about the selection, shown and never written), speak = CommandOutput::Speak { lang } (read the selection itself aloud, nothing written), err = CommandError::kind() (+ its field).",
   "cases": [
     {
       "input": {"ok": "Meeting moved to Friday."},
@@ -16,6 +16,14 @@
     {
       "input": {"answer": "Two meanings:\n- a \"date\"\n- a fruit é"},
       "json": {"ok": true, "answer": "Two meanings:\n- a \"date\"\n- a fruit é"}
+    },
+    {
+      "input": {"speak": "he"},
+      "json": {"ok": true, "speak": {"lang": "he"}}
+    },
+    {
+      "input": {"speak": ""},
+      "json": {"ok": true, "speak": {"lang": ""}}
     },
     {
       "input": {"err": "no_instruction"},
@@ -57,5 +65,16 @@
       "input": {"err": "backend", "detail": "auth_failed"},
       "json": {"ok": false, "kind": "backend", "error": "AI failed: auth_failed"}
     }
+  ],
+  "_replies_comment": "How command::run classifies an AI reply to a Command Mode instruction about `selected` (checked by the murmur-core unit test replies_classify_as_the_fixture_says). `want` is the result_json of the outcome.",
+  "replies": [
+    {"reply": "[SPEAK] en", "selected": "The meeting moved to Friday.", "want": {"ok": true, "speak": {"lang": "en"}}},
+    {"reply": "Sure! [speak]: he", "selected": "The meeting moved to Friday.", "want": {"ok": true, "speak": {"lang": "he"}}},
+    {"reply": "```\n[ Speak ] en-US.\n```", "selected": "The meeting moved to Friday.", "want": {"ok": true, "speak": {"lang": "en-US"}}},
+    {"reply": "[SPEAK] please", "selected": "The meeting moved to Friday.", "want": {"ok": true, "speak": {"lang": ""}}},
+    {"reply": "[SPEAK en", "selected": "The meeting moved to Friday.", "want": {"ok": true, "text": "[SPEAK en"}},
+    {"reply": "Press [SPEAK] to start.", "selected": "Press [SPEAK] to begin.", "want": {"ok": true, "text": "Press [SPEAK] to start."}},
+    {"reply": "[SPEAK] en", "selected": "Press [SPEAK] to begin.", "want": {"ok": true, "speak": {"lang": "en"}}},
+    {"reply": "[ANSWER] It asks to move the meeting.", "selected": "The meeting moved to Friday.", "want": {"ok": true, "answer": "It asks to move the meeting."}}
   ]
 }

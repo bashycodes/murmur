@@ -157,6 +157,8 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
                     circleButton(canvas, null, BubbleButton.COPY) { cx, cy -> drawGlyph(canvas, "⧉", cx, cy) }
                     circleButton(canvas, null, BubbleButton.DISMISS) { cx, cy -> drawCross(canvas, cx, cy, onSurface = true) }
                 }
+                // Read aloud: one Stop button (■), the card shows what is read.
+                is ErrorKind.Speaking -> circleButton(canvas, raised, BubbleButton.DISMISS) { cx, cy -> drawGlyph(canvas, "■", cx, cy) }
                 is ErrorKind.EngineLoading -> {
                     // Still loading (not an error): a pulsing neutral disc with "…"; a tap checks again.
                     val pulse = 0.6f + 0.4f * kotlin.math.abs(((SystemClock.uptimeMillis() % 2000) / 1000f) - 1f)

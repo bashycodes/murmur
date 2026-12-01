@@ -6,7 +6,7 @@ import org.json.JSONObject
 /**
  * Command Mode (2026-10-28): what `nativeCommand` answered, i.e. murmur-core
  * `command::result_json` (`{"ok":true,"text"}` / `{"ok":true,"answer"}` /
- * `{"ok":false,"kind","error"}`). The wire
+ * `{"ok":true,"speak":{"lang"}}` / `{"ok":false,"kind","error"}`). The wire
  * shape is pinned by crates/murmur-core/fixtures/command/command_results.json.
  */
 sealed interface CommandOutcome {
@@ -15,6 +15,9 @@ sealed interface CommandOutcome {
 
     /** The instruction asked a question about the selection: show [text], write nothing. */
     data class Answer(val text: String) : CommandOutcome
+
+    /** Read the selection itself aloud (never the AI's reply); [lang] = its BCP-47 tag, "" = unknown. Nothing is written. */
+    data class Speak(val lang: String) : CommandOutcome
 
     /** [kind] = `CommandError::kind()`; [message] = its pill text. Nothing is written. */
     data class Failed(val kind: String, val message: String) : CommandOutcome
@@ -43,10 +46,13 @@ sealed interface CommandOutcome {
             val o = JSONObject(json ?: "{}")
             val text = o.optString("text", "")
             val answer = o.optString("answer", "")
+            val speak = o.optJSONObject("speak")
             if (o.optBoolean("ok") && text.isNotEmpty()) {
                 Text(text)
             } else if (o.optBoolean("ok") && answer.isNotEmpty()) {
                 Answer(answer)
+            } else if (o.optBoolean("ok") && speak != null) {
+                Speak(speak.optString("lang", ""))
             } else if (o.optBoolean("ok")) {
                 Failed(EMPTY, "AI returned no text")
             } else {

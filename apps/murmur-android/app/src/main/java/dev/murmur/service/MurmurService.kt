@@ -289,6 +289,7 @@ class MurmurService : Service() {
         app.dictationBusy.value = false
         if (::overlay.isInitialized) overlay.detach()
         cues.release()
+        speech.stop()
         scope.cancel()
         super.onDestroy()
     }
@@ -563,7 +564,13 @@ class MurmurService : Service() {
     /** S16: sensitive clip, taken off the clipboard again after a minute (or once the text is inserted). */
     private fun copySensitive(text: String) = app.clipboard.copy(text)
 
+    /** Read aloud (Command Mode "read this to me"): the system voice, offline voices only. */
+    private val speech = SpeechPlayer(this)
+
     private inner class Host : DictationController.Host {
+        override fun speak(text: String, lang: String, done: (error: String?) -> Unit) = speech.speak(text, lang, done)
+        override fun stopSpeaking() = speech.stop()
+
         override fun feedback(e: FeedbackEvent) {
             FeedbackToast.of(e)?.let { t -> if (t.long) toast(getString(t.res)) else toast(t.res) }
             CueSound.of(e)?.let(cues::play)

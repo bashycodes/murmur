@@ -47,6 +47,14 @@ object PreviewContent {
     const val MAX_CHARS = 140
     /** Lines a command's answer card shows before it is cut (Copy has all of it). */
     const val CARD_LINES = 12
+    /** Read aloud: the card says so and shows the start of what is read. */
+    const val READING_ALOUD = "Reading aloud"
+    const val READING_CHARS = 80
+
+    fun reading(text: String): String {
+        val t = text.trim().replace(Regex("\\s+"), " ")
+        return "$READING_ALOUD: " + if (t.length > READING_CHARS) t.take(READING_CHARS).trimEnd() + "…" else t
+    }
     const val CANT_HEAR = "Can't hear you. Check the microphone."
     const val NO_SPEECH = "No speech heard. Nothing was inserted."
     const val ONLY_FILLER = "Only filler words heard. Nothing was inserted."
@@ -91,6 +99,8 @@ object PreviewContent {
         // A command's answer is the card itself, whatever the live-preview setting.
         val answer = ((state as? DictationState.Error)?.kind as? DictationState.ErrorKind.CommandAnswer)?.text
         if (answer != null) return Line(answer, dim = false, card = true)
+        val spoken = ((state as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking)?.text
+        if (spoken != null) return Line(reading(spoken), dim = false, card = true)
         val live = state is DictationState.Recording || state is DictationState.Processing
         if (route != null && live) {
             val l = lineNoBadge(state, partial, hint, enabled)

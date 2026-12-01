@@ -1446,6 +1446,11 @@ impl Controller {
             });
             let _ = tx.send(match result {
                 Ok(CommandOutput::Answer(answer)) => Input::CommandAnswered { session, answer },
+                // shortcut: no Windows player yet, so read aloud is refused (nothing written); the T2 ticket adds it.
+                Ok(CommandOutput::Speak { .. }) => Input::CommandFinished {
+                    session,
+                    result: Err("Read aloud isn't available on Windows yet".into()),
+                },
                 Ok(CommandOutput::Text(text)) => Input::CommandFinished {
                     session,
                     result: Ok(text),

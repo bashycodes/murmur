@@ -19,6 +19,7 @@ class CommandVectorsTest {
         val cases = fixture.getJSONArray("cases")
         val kinds = mutableSetOf<String>()
         var answers = 0
+        var speaks = 0
         for (i in 0 until cases.length()) {
             val c = cases.getJSONObject(i)
             val input = c.getJSONObject("input")
@@ -29,6 +30,9 @@ class CommandVectorsTest {
             } else if (input.has("answer")) {
                 assertEquals(CommandOutcome.Answer(input.getString("answer")), got)
                 answers++
+            } else if (input.has("speak")) {
+                assertEquals(CommandOutcome.Speak(input.getString("speak")), got)
+                speaks++
             } else {
                 got as CommandOutcome.Failed
                 assertEquals(input.getString("err"), got.kind)
@@ -43,6 +47,7 @@ class CommandVectorsTest {
         )
         assertEquals("the Kotlin kind constants are the core's", all, kinds)
         assertTrue("an answer to a question has a vector", answers > 0)
+        assertTrue("read aloud has a vector", speaks > 0)
     }
 
     @Test fun theShellsNoLlmTextIsTheCores() {
@@ -66,6 +71,11 @@ class CommandVectorsTest {
         }
         assertTrue(!(refusals.getValue("LiteLLM (10.0.0.5)") as CommandOutcome.Failed).message.contains("OpenRouter"))
         assertTrue(!CommandOutcome.NO_LLM_MESSAGE.contains("OpenRouter"))
+    }
+
+    @Test fun speakWithoutALanguageStillSpeaks() {
+        assertEquals(CommandOutcome.Speak(""), CommandOutcome.decode("""{"ok":true,"speak":{}}"""))
+        assertTrue(CommandOutcome.decode("""{"ok":true,"speak":"he"}""") is CommandOutcome.Failed)
     }
 
     @Test fun garbageNeverWritesText() {
