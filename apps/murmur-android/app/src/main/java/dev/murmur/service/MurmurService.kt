@@ -180,7 +180,7 @@ class MurmurService : Service() {
                     scale = look.scale, dot = look.dot, showCommand = look.command.command && s == DictationState.Ready,
                     showTranslate = look.command.translate && s == DictationState.Ready,
                 )
-            }.collect { if (::overlay.isInitialized) overlay.render(it) }
+            }.collect { if (::overlay.isInitialized) { overlay.render(it); noteHidden(it) } }
         }
         scope.launch {
             combine(controller.state, controller.partial, controller.hint, presence.presence, controller.route) { s, p, h, _, r ->
@@ -818,6 +818,21 @@ class MurmurService : Service() {
     @Volatile private var languageSource: String? = null
     /** D113: [MurmurApp.dictationGoesOffPhone] at the current dictation's start. */
     @Volatile private var sessionOffPhone: Boolean = false
+
+    private var hiddenWhy: String? = null
+
+    /** Debug log, once per change: why a Ready bubble (a field is focused) is not on screen. No text content. */
+    private fun noteHidden(ui: BubbleUi) {
+        val why = when {
+            ui.state != DictationState.Ready -> null
+            !ui.visible -> if (presence.presence.value.snoozed) "snoozed" else "own_screen"
+            !overlay.windowAttached -> "window_detached"
+            else -> null
+        }
+        if (why == hiddenWhy) return
+        hiddenWhy = why
+        if (why != null) app.debugLog.event("bubble_hidden", "why=$why")
+    }
 
     /** Repair, bubble look settings, Command Mode's ✎ and "our screen is in front" (one flow, so the bubble combine stays at five inputs). */
     private data class Look(val repair: Boolean, val scale: Float, val dot: Boolean, val command: Extras, val ownScreen: Boolean)

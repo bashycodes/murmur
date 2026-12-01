@@ -1,7 +1,11 @@
 package dev.murmur.bubble
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.util.WeakHashMap
 
 /** A screen of ours made for dictation (a note editor): the bubble works over it like over any app. */
@@ -19,10 +23,17 @@ interface DictationScreen
  *   may be the app being dictated into). Its mode is re-read on every [refresh] (resume, pause,
  *   configuration change), so entering or leaving split screen in place takes effect.
  * - A screen stopped to be recreated (rotation) hands its place to the next screen that shows,
- *   so the gap between the old and the new instance doesn't flash the bubble.
+ *   so the gap between the old and the new instance doesn't flash the bubble. The hand-over lasts
+ *   at most [HANDOVER_MS]: a new instance that never starts (it finishes in onCreate) must not
+ *   keep the bubble hidden until a screen of ours is opened and closed again.
  * - Screens are held weakly: a stop that never comes cannot keep an Activity alive.
  */
-class OwnScreens {
+class OwnScreens(private val scope: CoroutineScope) {
+    companion object {
+        /** Longest stop-to-start gap of a recreated screen that still counts as the same screen. */
+        const val HANDOVER_MS = 2_000L
+    }
+
     /** One screen of ours: made for dictation, in split screen / a free-form window. */
     data class Screen(val dictation: Boolean, val split: Boolean)
 
@@ -30,13 +41,14 @@ class OwnScreens {
 
     private val screens = WeakHashMap<Any, Screen>()
     private var handover: Screen? = null
+    private var handoverJob: Job? = null
     private val _front = MutableStateFlow(Front())
     val front: StateFlow<Front> = _front
 
     /** [key] started (or is being re-read): it counts as [screen] from now on. */
     fun started(key: Any, screen: Screen) {
         screens[key] = screen
-        handover = null
+        handOver(null)
         publish()
     }
 
@@ -48,8 +60,14 @@ class OwnScreens {
     /** [key] stopped; [recreating] = it stops only to come back as a new instance (rotation). */
     fun stopped(key: Any, recreating: Boolean) {
         val s = screens.remove(key) ?: return
-        if (recreating) handover = s
+        if (recreating) handOver(s)
         publish()
+    }
+
+    private fun handOver(s: Screen?) {
+        handover = s
+        handoverJob?.cancel()
+        handoverJob = if (s == null) null else scope.launch { delay(HANDOVER_MS); handover = null; publish() }
     }
 
     private fun publish() {

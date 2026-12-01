@@ -52,6 +52,8 @@ class BubbleOverlay(
         addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
     private var attached = false
+    /** The bubble window is in the window manager and laid out (debug log only). */
+    val windowAttached get() = attached && root.isAttachedToWindow
     private var snapAnim: ValueAnimator? = null
     private var visible = false
 

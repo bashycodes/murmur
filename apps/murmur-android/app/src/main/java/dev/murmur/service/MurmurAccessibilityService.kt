@@ -196,6 +196,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         scope.cancel()
         if (app.accessibility === this) { app.accessibility = null; app.a11yConnectedAt = null }
         app.fieldFocus.value = null
+        lastDecision = null // else the first field after a rebind matches it and is never published
         app.fieldSelection.value = false
     }
 

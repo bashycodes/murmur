@@ -132,7 +132,7 @@ class MurmurApp : Application() {
     val historyRevision = MutableStateFlow(0L)
 
     /** Which of our screens are in front (activity lifecycle): no bubble over them, except a note editor. */
-    val ownScreens = OwnScreens()
+    val ownScreens = OwnScreens(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
 
     /** Notes text (the Scratchpad / Quick note is one of them) + their index, app-private `files/notes/`. */
     val documents: NotesStore by lazy { NotesStore(File(filesDir, "notes")) }
