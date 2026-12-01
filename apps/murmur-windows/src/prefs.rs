@@ -889,6 +889,7 @@ mod tests {
                 timeout_ms: 4000,
                 consent: false,
                 stt_model: None,
+                key_saved: false,
             },
             5,
         )
