@@ -239,6 +239,10 @@ impl Platform for WinPlatform {
         self.tts.stop();
     }
 
+    fn pause_speech(&self, paused: bool) {
+        self.tts.pause(paused);
+    }
+
     fn focus_target(&self) -> Option<paste::FocusTarget> {
         use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
         let (hwnd, exe, _) = uia::foreground_app();
@@ -2004,6 +2008,8 @@ fn overlay_action(
 ) -> Result<(), String> {
     let input = match action.as_str() {
         "cancel" => Input::Hotkey(hotkeys::HotkeyAction::Cancel),
+        "pause" => Input::PauseSpeech { paused: true },
+        "resume" => Input::PauseSpeech { paused: false },
         "finish" => Input::Finish,
         "ready" => {
             state.paint.page_ready();

@@ -50,6 +50,7 @@ object PreviewContent {
     /** Read aloud: the card says so and shows the start of what is read. */
     const val READING_ALOUD = "Reading aloud"
     const val READING_CHARS = 80
+    const val PAUSED = "Paused"
 
     /** [lead] and the start of [text] on one line (History uses it for a spoken command too). */
     fun reading(text: String, lead: String = READING_ALOUD): String {
@@ -100,8 +101,8 @@ object PreviewContent {
         // A command's answer is the card itself, whatever the live-preview setting.
         val answer = ((state as? DictationState.Error)?.kind as? DictationState.ErrorKind.CommandAnswer)?.text
         if (answer != null) return Line(answer, dim = false, card = true)
-        val spoken = ((state as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking)?.text
-        if (spoken != null) return Line(reading(spoken), dim = false, card = true)
+        val spoken = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking
+        if (spoken != null) return Line(reading(spoken.text, if (spoken.paused) PAUSED else READING_ALOUD), dim = false, card = true)
         val live = state is DictationState.Recording || state is DictationState.Processing
         if (route != null && live) {
             val l = lineNoBadge(state, partial, hint, enabled)

@@ -570,6 +570,7 @@ class MurmurService : Service() {
     private inner class Host : DictationController.Host {
         override fun speak(text: String, lang: String, done: (error: String?) -> Unit) = speech.speak(text, lang, done)
         override fun stopSpeaking() = speech.stop()
+        override fun pauseSpeaking(paused: Boolean) = speech.pause(paused)
 
         override fun feedback(e: FeedbackEvent) {
             FeedbackToast.of(e)?.let { t -> if (t.long) toast(getString(t.res)) else toast(t.res) }
@@ -868,6 +869,7 @@ class MurmurService : Service() {
                 BubbleButton.CANCEL -> controller.cancel()
                 BubbleButton.DONE -> { haptic(VibrationEffect.EFFECT_CLICK); controller.release() }
                 BubbleButton.PASTE -> controller.pasteRetry()
+                BubbleButton.PAUSE -> controller.togglePauseSpeech()
                 BubbleButton.COPY -> {
                     // FailedToPaste (target changed / paste failed) or a command's answer: copy that text, not the previous one.
                     val pending = when (val k = (s as? DictationState.Error)?.kind) {

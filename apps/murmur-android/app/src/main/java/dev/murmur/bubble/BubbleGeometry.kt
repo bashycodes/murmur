@@ -30,7 +30,7 @@ data class BubbleUi(
     val resting: Boolean get() = state == DictationState.Idle || state == DictationState.Ready
 }
 
-enum class BubbleButton { MAIN, CANCEL, DONE, COPY, PASTE, DISMISS, COMMAND, TRANSLATE }
+enum class BubbleButton { MAIN, CANCEL, DONE, COPY, PASTE, DISMISS, COMMAND, TRANSLATE, PAUSE }
 
 /**
  * Bubble sizes and button layout, pure so sizes and hit-testing are JVM-testable.
@@ -67,7 +67,7 @@ object BubbleGeometry {
         is DictationState.Processing -> if (s.hold) 160f else 230f
         is DictationState.Error -> when (s.kind) {
             is ErrorKind.FailedToPaste -> 176f
-            is ErrorKind.CommandAnswer -> 116f
+            is ErrorKind.CommandAnswer, is ErrorKind.Speaking -> 116f
             else -> 56f
         }
     }
@@ -130,6 +130,8 @@ object BubbleGeometry {
                 is ErrorKind.FailedToPaste -> listOf(at(0f, BubbleButton.PASTE), at(px(60f), BubbleButton.COPY), at(px(120f), BubbleButton.DISMISS))
                 // A command's answer: nothing to paste, the card shows it.
                 is ErrorKind.CommandAnswer -> listOf(at(0f, BubbleButton.COPY), at(px(60f), BubbleButton.DISMISS))
+                // Read aloud: Pause/Resume, then Stop.
+                is ErrorKind.Speaking -> listOf(at(0f, BubbleButton.PAUSE), at(px(60f), BubbleButton.DISMISS))
                 else -> listOf(at(0f, BubbleButton.DISMISS))
             }
         }

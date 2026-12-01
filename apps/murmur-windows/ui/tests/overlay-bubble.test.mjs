@@ -3,7 +3,7 @@
 // built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bubbleFor, READING_CHARS } from "../dist/lib/overlay-bubble.js";
+import { bubbleFor, reading, READING_CHARS } from "../dist/lib/overlay-bubble.js";
 
 test("an answer is a card without a fix link", () => {
   const text = "It asks the server team to move the meeting.\nNothing else.";
@@ -32,10 +32,27 @@ test("read aloud shows the start of the selection, on one line", () => {
     text: "Reading aloud: The meeting moved to Friday.",
     kind: "speaking",
     fix: null,
+    pause: "pause",
   });
   const long = bubbleFor({ state: "speaking", message: "word ".repeat(100) });
   assert.ok(long.text.startsWith("Reading aloud: word word"));
   assert.ok(long.text.endsWith("…"));
   assert.ok(long.text.length <= "Reading aloud: ".length + READING_CHARS + 1);
   assert.equal(bubbleFor({ state: "speaking", message: "" }), null);
+  assert.equal(reading(" The meeting\nmoved. ", "Paused"), "Paused: The meeting moved.");
+});
+
+test("a status pushed while paused keeps Paused and Resume", () => {
+  // The paused state comes from Rust in every speaking status, so a
+  // re-sent status can't flip the card back to Pause.
+  const held = { state: "speaking", message: "The meeting moved to Friday.", paused: true };
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(bubbleFor(held), {
+      text: "Paused: The meeting moved to Friday.",
+      kind: "speaking",
+      fix: null,
+      pause: "resume",
+    });
+  }
+  assert.equal(bubbleFor({ ...held, paused: false })?.pause, "pause");
 });

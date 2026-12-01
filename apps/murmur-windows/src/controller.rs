@@ -143,6 +143,8 @@ pub trait Platform: Send + Sync + 'static {
     }
     /// Silence the voice now. Blocking (briefly): the mic opens after it.
     fn stop_speech(&self) {}
+    /// Hold the voice where it is (`paused`) or go on from there.
+    fn pause_speech(&self, _paused: bool) {}
 }
 
 /// Called once when a read-aloud voice ended (`Err` = why it failed).
@@ -1379,6 +1381,7 @@ impl Controller {
                 self.platform.speak(&text, &lang, done);
             }
             Effect::StopSpeech => self.platform.stop_speech(),
+            Effect::PauseSpeech { paused } => self.platform.pause_speech(paused),
         }
     }
 
@@ -2776,6 +2779,9 @@ mod tests {
         fn stop_speech(&self) {
             self.push("stop speech");
         }
+        fn pause_speech(&self, paused: bool) {
+            self.push(format!("pause speech {paused}"));
+        }
     }
 
     struct Rig {
@@ -3604,7 +3610,9 @@ mod tests {
         let log = r.fake.log();
         assert!(log.contains(&format!("speak en {READ_ME}")), "{log:?}");
         assert!(
-            log.contains(&format!("overlay Speaking {{ message: {READ_ME:?} }}")),
+            log.contains(&format!(
+                "overlay Speaking {{ message: {READ_ME:?}, paused: false }}"
+            )),
             "{log:?}"
         );
         assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
@@ -3627,6 +3635,29 @@ mod tests {
             Some("overlay Resting")
         );
         assert!(!r.fake.log().iter().any(|l| l.starts_with("paste")));
+    }
+
+    #[test]
+    fn a_long_selection_is_spoken_whole_and_pause_reaches_the_voice() {
+        let long = "Ein kurzer Satz zum Vorlesen. ".repeat(140)[..4000].to_string();
+        let mut r = command_rig(Ok(Some(long.clone())));
+        r.core.set_command_speak("de");
+        r.pump(); // CommandSpeak
+        assert!(r.fake.log().contains(&format!("speak de {long}")));
+        r.at(2000, Input::PauseSpeech { paused: true });
+        r.at(2100, Input::PauseSpeech { paused: false });
+        let log = r.fake.log();
+        let card = |paused| format!("overlay Speaking {{ message: {long:?}, paused: {paused} }}");
+        assert_eq!(
+            log[log.len() - 4..],
+            [
+                "pause speech true".to_string(),
+                card(true),
+                "pause speech false".to_string(),
+                card(false)
+            ]
+        );
+        assert!(matches!(r.c.machine().phase(), Phase::Speaking { .. }));
     }
 
     #[test]
@@ -3711,7 +3742,7 @@ mod tests {
         r.at(4000, Input::Hotkey(HotkeyAction::CommandUp));
         r.pump(); // Committed -> Effect::Command (still scripted to speak)
         r.pump(); // CommandSpeak
-        let Phase::Speaking { session } = *r.c.machine().phase() else {
+        let Phase::Speaking { session, .. } = *r.c.machine().phase() else {
             panic!("{:?}", r.c.machine().phase());
         };
         let log = r.fake.log();
@@ -3720,7 +3751,9 @@ mod tests {
         // The first voice's end arrives late: the second keeps speaking.
         first_done(Ok(()));
         r.pump(); // SpeechFinished of the first
-        assert_eq!(r.c.machine().phase(), &Phase::Speaking { session });
+        assert!(
+            matches!(r.c.machine().phase(), Phase::Speaking { session: s, .. } if *s == session)
+        );
         let done = r.fake.speech_done.lock().unwrap().take().unwrap();
         done(Ok(()));
         r.pump();

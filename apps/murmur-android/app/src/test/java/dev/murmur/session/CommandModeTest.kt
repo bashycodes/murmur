@@ -40,6 +40,8 @@ class CommandModeTest {
         val stops = mutableListOf<Boolean>()
         override fun speak(text: String, lang: String, done: (error: String?) -> Unit) { spoken += text to lang; speechDone = done }
         override fun stopSpeaking() { stops += micOn() }
+        val pauses = mutableListOf<Boolean>()
+        override fun pauseSpeaking(paused: Boolean) { pauses += paused }
         val events = mutableListOf<FeedbackEvent>()
         val inserted = mutableListOf<String>()
         val history = mutableListOf<CommitResult>()
@@ -269,6 +271,44 @@ class CommandModeTest {
         host.stops.clear()
         c.dismissError()
         assertEquals(listOf(false), host.stops)
+        assertEquals(DictationState.Ready, c.state.value)
+    }
+
+    @Test fun pauseAndResumeKeepTheCardAndFinishStillEndsIt() = runTest {
+        core.commandReply = { _, _ -> CommandOutcome.Speak("en") }
+        val c = controller()
+        speakCommand(c)
+        c.togglePauseSpeech()
+        assertEquals(DictationState.Error(ErrorKind.Speaking("A very long sentence.", paused = true)), c.state.value)
+        c.togglePauseSpeech()
+        assertEquals(listOf(true, false), host.pauses)
+        assertEquals(DictationState.Error(ErrorKind.Speaking("A very long sentence.")), c.state.value)
+        host.speechDone!!(null)
+        runCurrent()
+        assertEquals(DictationState.Ready, c.state.value)
+    }
+
+    @Test fun aNewDictationWhilePausedStopsSpeechBeforeTheMicOpens() = runTest {
+        core.commandReply = { _, _ -> CommandOutcome.Speak("en") }
+        val c = controller()
+        speakCommand(c)
+        c.togglePauseSpeech()
+        host.stops.clear()
+        advanceTimeBy(600)
+        c.toggleCommand()
+        assertTrue(c.state.value is DictationState.Recording)
+        assertEquals("stopped once, with the mic still off", listOf(false), host.stops)
+    }
+
+    @Test fun stopWhilePausedTakesTheCardDown() = runTest {
+        core.commandReply = { _, _ -> CommandOutcome.Speak("en") }
+        val c = controller()
+        speakCommand(c)
+        c.togglePauseSpeech()
+        c.dismissError()
+        assertEquals(DictationState.Ready, c.state.value)
+        host.speechDone!!(null)
+        runCurrent()
         assertEquals(DictationState.Ready, c.state.value)
     }
 

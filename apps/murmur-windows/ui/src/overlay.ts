@@ -7,7 +7,8 @@
 // `dictation:live-route`, `dictation:max-warning` (ms left).
 // Command Mode's answer to a question (`answer`) shows as a card in the
 // bubble; nothing was pasted. Read aloud (`speaking`) shows the start of
-// the selection with a Stop link (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
+// the selection with Pause / Resume (`overlay_action` pause / resume) and
+// Stop (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
 // the settings page that fixes them (`overlay_action` open_settings). The
 // window is click-through, so the page reports the link's box
 // (`overlay_action` link_rect, null once it is gone) and src/overlay.rs
@@ -16,7 +17,7 @@
 // Loaded as an ES module (overlay.html), like settings.js.
 
 import { fixFor } from "./lib/fix-for.js";
-import { bubbleFor, type BubbleKind } from "./lib/overlay-bubble.js";
+import { bubbleFor, type Bubble, type BubbleKind } from "./lib/overlay-bubble.js";
 
 type OverlayState =
   | { state: "resting" }
@@ -28,7 +29,7 @@ type OverlayState =
   | { state: "error"; message: string }
   | { state: "notice"; message: string }
   | { state: "answer"; message: string }
-  | { state: "speaking"; message: string };
+  | { state: "speaking"; message: string; paused: boolean };
 
 // Bar heights (px) from the artboard's waveform; the mic level scales them.
 const PROFILE = [6, 10, 16, 12, 20, 14, 8, 18, 22, 12, 9, 16, 11, 6, 14, 10, 7, 5];
@@ -97,7 +98,7 @@ function apply(s: OverlayState): void {
   // a command's answer show in the bubble above the pill for as long as
   // the pill lingers.
   if (bubble) {
-    setBubble(bubble.text, bubble.kind);
+    setBubble(bubble.text, bubble.kind, bubble.pause);
     preview.classList.add("visible");
   } else {
     delete preview.dataset.kind;
@@ -115,17 +116,27 @@ function apply(s: OverlayState): void {
 /** Bubble text; `kind` error / notice adds the dot and, when a settings
  *  page can fix it, the link; answer makes it a card. Live transcript
  *  passes no kind. */
-function setBubble(text: string, kind?: BubbleKind): void {
+function setBubble(text: string, kind?: BubbleKind, pause?: Bubble["pause"]): void {
   previewText.textContent = text;
   if (kind) preview.dataset.kind = kind;
   else delete preview.dataset.kind;
   const fix = kind === "error" || kind === "notice" ? fixFor(text) : null;
   const stop = kind === "speaking";
   previewFix.hidden = !fix && !stop;
-  previewFix.textContent = stop ? "Stop" : (fix?.label ?? "");
+  previewFix.textContent = fix?.label ?? "";
+  // One link box (the click-through hit area) holding both reading controls.
+  if (stop) previewFix.replaceChildren(control(pause ?? "pause"), " · ", control("cancel"));
   if (fix) previewFix.dataset.page = fix.page;
   else delete previewFix.dataset.page;
   scheduleLinkHit();
+}
+
+const CONTROL_LABELS: Record<string, string> = { pause: "Pause", resume: "Resume", cancel: "Stop" };
+function control(action: string): HTMLSpanElement {
+  const c = document.createElement("span");
+  c.dataset.action = action;
+  c.textContent = CONTROL_LABELS[action] ?? action;
+  return c;
 }
 
 function showPreview(text: string): void {
@@ -202,7 +213,11 @@ previewFix.addEventListener("mousedown", (e) => {
   e.preventDefault();
   const page = previewFix.dataset.page;
   if (page) void overlayInvoke("overlay_action", { action: "open_settings", page });
-  else if (pillState === "speaking") void overlayInvoke("overlay_action", { action: "cancel" });
+  else if (pillState === "speaking") {
+    // Pause / resume / cancel; the next status redraws the card.
+    const action = (e.target as HTMLElement).closest<HTMLElement>("[data-action]")?.dataset.action;
+    if (action) void overlayInvoke("overlay_action", { action });
+  }
 });
 
 // The live transcript only shows while recording. A late clear ("") after

@@ -7,7 +7,8 @@
 // `dictation:live-route`, `dictation:max-warning` (ms left).
 // Command Mode's answer to a question (`answer`) shows as a card in the
 // bubble; nothing was pasted. Read aloud (`speaking`) shows the start of
-// the selection with a Stop link (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
+// the selection with Pause / Resume (`overlay_action` pause / resume) and
+// Stop (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
 // the settings page that fixes them (`overlay_action` open_settings). The
 // window is click-through, so the page reports the link's box
 // (`overlay_action` link_rect, null once it is gone) and src/overlay.rs
@@ -75,7 +76,7 @@ function apply(s) {
     // a command's answer show in the bubble above the pill for as long as
     // the pill lingers.
     if (bubble) {
-        setBubble(bubble.text, bubble.kind);
+        setBubble(bubble.text, bubble.kind, bubble.pause);
         preview.classList.add("visible");
     }
     else {
@@ -93,7 +94,7 @@ function apply(s) {
 /** Bubble text; `kind` error / notice adds the dot and, when a settings
  *  page can fix it, the link; answer makes it a card. Live transcript
  *  passes no kind. */
-function setBubble(text, kind) {
+function setBubble(text, kind, pause) {
     previewText.textContent = text;
     if (kind)
         preview.dataset.kind = kind;
@@ -102,12 +103,22 @@ function setBubble(text, kind) {
     const fix = kind === "error" || kind === "notice" ? fixFor(text) : null;
     const stop = kind === "speaking";
     previewFix.hidden = !fix && !stop;
-    previewFix.textContent = stop ? "Stop" : (fix?.label ?? "");
+    previewFix.textContent = fix?.label ?? "";
+    // One link box (the click-through hit area) holding both reading controls.
+    if (stop)
+        previewFix.replaceChildren(control(pause ?? "pause"), " · ", control("cancel"));
     if (fix)
         previewFix.dataset.page = fix.page;
     else
         delete previewFix.dataset.page;
     scheduleLinkHit();
+}
+const CONTROL_LABELS = { pause: "Pause", resume: "Resume", cancel: "Stop" };
+function control(action) {
+    const c = document.createElement("span");
+    c.dataset.action = action;
+    c.textContent = CONTROL_LABELS[action] ?? action;
+    return c;
 }
 function showPreview(text) {
     setBubble(text);
@@ -181,8 +192,12 @@ previewFix.addEventListener("mousedown", (e) => {
     const page = previewFix.dataset.page;
     if (page)
         void overlayInvoke("overlay_action", { action: "open_settings", page });
-    else if (pillState === "speaking")
-        void overlayInvoke("overlay_action", { action: "cancel" });
+    else if (pillState === "speaking") {
+        // Pause / resume / cancel; the next status redraws the card.
+        const action = e.target.closest("[data-action]")?.dataset.action;
+        if (action)
+            void overlayInvoke("overlay_action", { action });
+    }
 });
 // The live transcript only shows while recording. A late clear ("") after
 // the recording ended must not blank an error / notice bubble that is up.

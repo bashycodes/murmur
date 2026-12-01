@@ -112,5 +112,7 @@ class PreviewLogicTest {
         assertTrue(l.card && l.text.startsWith("Reading aloud: word word"))
         assertTrue(l.text.endsWith("…") && l.text.length <= "Reading aloud: ".length + PreviewContent.READING_CHARS + 1)
         assertEquals("Reading aloud: Short.", PreviewContent.reading(" Short.\n"))
+        val paused = PreviewContent.line(DictationState.Error(DictationState.ErrorKind.Speaking("Short.", paused = true)), null, null, false)!!
+        assertEquals("Paused: Short.", paused.text)
     }
 }
