@@ -142,6 +142,9 @@ pub enum StepKind {
     /// shortcut: the timeout is the shell's fixed one (10 s on Windows);
     /// add a `timeout_s` field when a user needs another.
     Webhook { url: String },
+    /// Run the program or script at `path` (absolute) with the envelope as
+    /// JSON on stdin; the shell picks the interpreter and the timeout.
+    Script { path: String },
     /// A step kind this build does not know (a newer build's): the file
     /// still loads and the step is saved back unchanged (`extra`), but its
     /// action never runs here.
@@ -169,6 +172,10 @@ impl Serialize for Step {
                 rest.insert("kind".into(), "webhook".into());
                 rest.insert("url".into(), url.as_str().into());
             }
+            StepKind::Script { path } => {
+                rest.insert("kind".into(), "script".into());
+                rest.insert("path".into(), path.as_str().into());
+            }
             StepKind::Unknown => {}
         }
         StepWire {
@@ -183,19 +190,36 @@ impl Serialize for Step {
 impl<'de> Deserialize<'de> for Step {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let StepWire { id, next, rest } = StepWire::deserialize(d)?;
-        let kind = match (rest.get("kind").and_then(Value::as_str), rest.get("url")) {
-            (Some("paste"), _) => StepKind::Paste,
-            (Some("webhook"), Some(Value::String(u))) => StepKind::Webhook { url: u.clone() },
-            (Some("webhook"), None) => StepKind::Webhook { url: String::new() },
-            _ => StepKind::Unknown,
+        // A kind's text field: "" when missing; `None` (an unknown step)
+        // when it is not text.
+        let field = |k: &str| match rest.get(k) {
+            None => Some(String::new()),
+            Some(Value::String(v)) => Some(v.clone()),
+            Some(_) => None,
+        };
+        let (kind, own) = match rest.get("kind").and_then(Value::as_str) {
+            Some("paste") => (Some(StepKind::Paste), None),
+            Some("webhook") => (
+                field("url").map(|url| StepKind::Webhook { url }),
+                Some("url"),
+            ),
+            Some("script") => (
+                field("path").map(|path| StepKind::Script { path }),
+                Some("path"),
+            ),
+            _ => (None, None),
         };
         let mut extra = rest;
-        if kind != StepKind::Unknown {
-            extra.remove("kind");
-            if matches!(kind, StepKind::Webhook { .. }) {
-                extra.remove("url");
+        let kind = match kind {
+            Some(k) => {
+                extra.remove("kind");
+                if let Some(f) = own {
+                    extra.remove(f);
+                }
+                k
             }
-        }
+            None => StepKind::Unknown,
+        };
         Ok(Step {
             id,
             kind,
@@ -208,7 +232,10 @@ impl<'de> Deserialize<'de> for Step {
 impl StepKind {
     /// Sinks end a path: they take the envelope and pass nothing on.
     pub fn is_sink(&self) -> bool {
-        matches!(self, StepKind::Paste | StepKind::Webhook { .. })
+        matches!(
+            self,
+            StepKind::Paste | StepKind::Webhook { .. } | StepKind::Script { .. }
+        )
     }
 }
 
@@ -282,13 +309,13 @@ impl Action {
             .any(|s| s.kind.is_sink() && !s.next.is_empty())
         {
             return Err(format!(
-                "voice action \"{name}\": a paste or webhook step must be the last one"
+                "voice action \"{name}\": a paste, webhook or script step must be the last one"
             ));
         }
         if self.has_cycle() {
             return Err(format!("voice action \"{name}\": its steps form a loop"));
         }
-        // The same paste or webhook twice would paste or POST twice.
+        // The same paste, webhook or script twice would run it twice.
         let sinks = self.sinks();
         if sinks
             .iter()
@@ -327,6 +354,10 @@ fn same_sink(a: &StepKind, b: &StepKind) -> bool {
     match (a, b) {
         (StepKind::Paste, StepKind::Paste) => true,
         (StepKind::Webhook { url: x }, StepKind::Webhook { url: y }) => x.trim() == y.trim(),
+        // Windows paths: case does not matter.
+        (StepKind::Script { path: x }, StepKind::Script { path: y }) => {
+            x.trim().eq_ignore_ascii_case(y.trim())
+        }
         _ => false,
     }
 }
@@ -401,6 +432,35 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(all.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_script_step_round_trips_and_is_a_sink() {
+        let saved = r#"{"id":"va_1","name":"Run","enabled":true,
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+R"},"entry":["s","p"],
+            "steps":[{"id":"s","kind":"script","path":"C:\\tools\\note.py","next":[]},
+                     {"id":"p","kind":"paste","next":[]}]}"#;
+        let a = action(saved);
+        assert!(
+            matches!(&a.steps[0].kind, StepKind::Script { path } if path == "C:\\tools\\note.py")
+        );
+        assert!(a.runnable() && a.steps[0].kind.is_sink() && a.steps[0].extra.is_empty());
+        same_json(&serde_json::to_string(&a).unwrap(), saved);
+        let mut twice = a.clone();
+        twice.steps[1].kind = StepKind::Script {
+            path: "c:\\TOOLS\\note.py".into(),
+        };
+        let v = VoiceActions {
+            items: vec![twice],
+            ..Default::default()
+        };
+        assert!(v.validate().unwrap_err().contains("same place twice"));
+        // A path that isn't text is a newer build's shape: kept, not run.
+        let odd = action(
+            r#"{"id":"va_1","name":"Run","trigger":{"kind":"hold","chord":""},
+                "entry":["s"],"steps":[{"id":"s","kind":"script","path":{"x":1}}]}"#,
+        );
+        assert_eq!(odd.steps[0].kind, StepKind::Unknown);
     }
 
     #[test]
