@@ -145,6 +145,64 @@ class BubblePositioner(
 
     fun clampDrag(x: Int, y: Int, bubbleW: Int, bubbleH: Int) =
         Pos(x.coerceIn(0, maxOf(0, screenW - bubbleW)), y.coerceIn(0, maxOf(0, screenH - bubbleH)))
+
+    /**
+     * The bubble was placed on a [placedW]×[placedH] screen; this one differs (rotation, fold,
+     * resolution): back on the saved anchor, else it can sit off-screen. Null = same screen, keep it.
+     */
+    fun refit(placedW: Int, placedH: Int, bubbleW: Int, bubbleH: Int): Pos? =
+        if (placedW == screenW && placedH == screenH) null else position(bubbleW, bubbleH)
+}
+
+/**
+ * Whether the window manager holds the bubble window, kept true to it whatever `addView` /
+ * `removeView` throw, so updates and the watchdog keep working. [add] / [remove] are the
+ * window-manager calls; [laidOut] = `View.isAttachedToWindow`.
+ */
+class WindowAttachment(
+    private val add: () -> Unit,
+    private val remove: () -> Unit,
+    private val laidOut: () -> Boolean,
+) {
+    companion object {
+        /** Watchdog ticks (15 s each) a visible bubble may be missing before it is re-added. */
+        const val MISSING_TICKS = 3
+    }
+
+    var attached = false; private set
+    private var missing = 0
+
+    fun attach() { if (!attached) tryAdd() }
+
+    /** Re-add a window the system dropped: one held but never laid out is removed first. */
+    fun ensure() {
+        if (laidOut()) { attached = true; return }
+        if (attached) runCatching(remove)
+        tryAdd()
+    }
+
+    /** Always tries the removal: a window we lost track of must not outlive us. */
+    fun detach() {
+        runCatching(remove)
+        attached = false
+        missing = 0
+    }
+
+    /** One watchdog tick: a visible bubble not on screen for [MISSING_TICKS] ticks is re-added. */
+    fun tick(visible: Boolean) {
+        if (!visible || laidOut()) { missing = 0; return }
+        if (++missing >= MISSING_TICKS) { missing = 0; ensure() }
+    }
+
+    private fun tryAdd() {
+        attached = try {
+            add(); true
+        } catch (_: IllegalStateException) {
+            true // "already added": the window manager still holds it
+        } catch (_: RuntimeException) {
+            false // BadTokenException, no overlay permission: the watchdog tries again
+        }
+    }
 }
 
 /** Bubble waveform maths. Heights in dp. */

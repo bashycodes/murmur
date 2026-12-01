@@ -2,6 +2,7 @@ package dev.murmur.bubble
 
 import dev.murmur.bubble.BubbleGesture.Action
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -151,6 +152,78 @@ class BubblePositionerTest {
         val c = p.clampDrag(x = -50, y = 5000, bubbleW = w, bubbleH = w)
         assertEquals(0, c.x)
         assertEquals(2400 - w, c.y)
+    }
+
+    @Test fun aRotationPutsTheBubbleBackOnScreen() {
+        // Snapped to the right edge in landscape (2400 wide), then the phone turns to portrait.
+        val land = BubblePositioner(2400, 1080, 2.75f, store)
+        val placed = land.snap(2400 - w, 700, w, w)
+        val port = BubblePositioner(1080, 2400, 2.75f, store)
+        assertTrue("off-screen in portrait before", placed.x + w > 1080)
+        val now = port.refit(2400, 1080, w, w)!!
+        assertEquals(port.position(w, w), now)
+        assertTrue(now.x in 0..1080 - w && now.y in 0..2400 - w)
+        assertEquals(BubblePositioner.Side.RIGHT, store.saved!!.side) // the anchor, not the pixels, carries over
+    }
+
+    @Test fun theSameScreenKeepsWhereTheBubbleIs() {
+        assertEquals(null, p.refit(1080, 2400, w, w))
+    }
+}
+
+class WindowAttachmentTest {
+    private var held = false // the window manager holds the view
+    private var laidOut = false
+    private var addThrows: RuntimeException? = null
+    private val w = WindowAttachment(
+        add = { addThrows?.let { throw it }; check(!held) { "already added" }; held = true },
+        remove = { require(held) { "not attached" }; held = false; laidOut = false },
+        laidOut = { laidOut },
+    )
+
+    @Test fun alreadyAddedKeepsTheStateTrue() {
+        w.attach(); assertTrue(w.attached)
+        // Held but not laid out yet (or lost its surface): before, a re-add threw, attached went
+        // false and every later update and watchdog tick skipped the window for good.
+        w.ensure()
+        assertTrue(w.attached)
+        assertTrue(held)
+    }
+
+    @Test fun aRejectedAddIsRetriedByTheWatchdog() {
+        addThrows = RuntimeException("bad token")
+        w.attach(); assertFalse(w.attached); assertFalse(held)
+        addThrows = null
+        repeat(WindowAttachment.MISSING_TICKS - 1) { w.tick(visible = true) }
+        assertFalse(w.attached)
+        w.tick(visible = true)
+        assertTrue(w.attached); assertTrue(held)
+    }
+
+    @Test fun anAddThatThrowsAlreadyAddedCountsAsAttached() {
+        held = true // the window manager kept it although we lost track
+        w.attach()
+        assertTrue(w.attached)
+    }
+
+    @Test fun aDroppedWindowIsReAddedAfterThreeTicks() {
+        w.attach(); laidOut = true
+        w.tick(visible = true); assertTrue(held)
+        held = false; laidOut = false // the system dropped the window
+        repeat(WindowAttachment.MISSING_TICKS) { w.tick(visible = true) }
+        assertTrue(w.attached); assertTrue(held)
+    }
+
+    @Test fun anInvisibleBubbleIsNotReAdded() {
+        w.attach(); held = false
+        repeat(WindowAttachment.MISSING_TICKS * 2) { w.tick(visible = false) }
+        assertFalse(held)
+    }
+
+    @Test fun detachRemovesAWindowWeLostTrackOf() {
+        held = true
+        w.detach()
+        assertFalse(held); assertFalse(w.attached)
     }
 }
 
