@@ -52,6 +52,7 @@
     "allow-transforms-reset",
     "allow-transform-try",
     "allow-voice-action-try",
+    "allow-voice-action-template",
     "allow-hotkey-capture-start",
     "allow-hotkey-capture-stop",
     "allow-dev-get",

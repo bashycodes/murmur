@@ -11,6 +11,7 @@ import { invoke } from "../../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../../lib/keycapture.js";
 import { heading } from "../../lib/markup.js";
 import { prefsStore } from "../../lib/prefs-store.js";
+import { GALLERY, galleryFull, initGallery } from "./voice-action-gallery.js";
 import { actionStatus, fieldsText, fromLinear, MAX_ACTIONS, MAX_NAME, newActionId, parseFields, sameSink, summary, toLinear, } from "../../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
 const scriptRow = (id) => `
@@ -29,6 +30,7 @@ ${heading("Voice actions", "Hold an action's shortcut, speak and let go: the cle
   <p class="fl-help lw-group-help"><span id="va_status" role="status"></span></p>
   <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new">New voice action</button>
 </section>
+${GALLERY}
 
 <dialog id="va_dlg" class="fl-dialog lw-tf-dialog" aria-labelledby="va_title">
   <h3 id="va_title">New voice action</h3>
@@ -142,9 +144,12 @@ function render(p) {
     const nb = $("va_new");
     nb.disabled = full;
     nb.title = full ? `At most ${MAX_ACTIONS} voice actions` : "";
+    galleryFull(full);
 }
 // ------------------------------------------------------------ editor
 let editing = null;
+/** A new action's gallery card (`template`), if it came from one. */
+let fromCard = "";
 function sinkOf(kind, at) {
     const k = kind === "webhook" || kind === "script" ? kind : "paste";
     return { kind: k, url: $(`${at}_url`).value, path: $(`${at}_path`).value };
@@ -187,10 +192,12 @@ function refreshEditor() {
     $("va_script_hint").hidden = l.primary.kind !== "script" && l.also?.kind !== "script";
     $("va_line").textContent = actionStatus(l).text;
 }
-function open(id) {
+/** Edit action `id`, or a new one (pre-filled by a gallery card). */
+function open(id, card) {
     const a = id ? current().items.find((x) => x.id === id) : undefined;
     editing = a?.id ?? null;
-    const l = (a && toLinear(a)) ?? {
+    fromCard = a ? "" : (card?.template ?? "");
+    const l = (a && toLinear(a)) ?? card?.l ?? {
         name: a?.name ?? "",
         enabled: a?.enabled ?? true,
         chord: a?.trigger.chord ?? "",
@@ -278,7 +285,7 @@ async function saveEditor() {
         items[at] = fromLinear(l, base);
     }
     else {
-        items.push(fromLinear(l, { id: newActionId(items.map((x) => x.id)) }));
+        items.push(fromLinear(l, { id: newActionId(items.map((x) => x.id)), ...(fromCard ? { template: fromCard } : {}) }));
     }
     const problem = await save(items, base ? "Saved" : `Added ${l.name.trim()}`);
     if (problem) {
@@ -342,6 +349,7 @@ export const settingsVoiceActionsPage = {
     area: "settings",
     template: TEMPLATE,
     init() {
+        initGallery((l, template) => open(null, { l, template }), (msg) => say(msg, false));
         prefsStore.subscribe(render);
         $("va_new").addEventListener("click", () => open(null));
         $("va_save").addEventListener("click", () => void saveEditor());

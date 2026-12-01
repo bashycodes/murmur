@@ -13,6 +13,7 @@ import { captureChord, RECORDING_TEXT, stopCapture } from "../../lib/keycapture.
 import { heading } from "../../lib/markup.js";
 import { prefsStore, type Prefs } from "../../lib/prefs-store.js";
 import type { Page } from "../../lib/router.js";
+import { GALLERY, galleryFull, initGallery } from "./voice-action-gallery.js";
 import {
   actionStatus,
   fieldsText,
@@ -53,6 +54,7 @@ ${heading(
   <p class="fl-help lw-group-help"><span id="va_status" role="status"></span></p>
   <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new">New voice action</button>
 </section>
+${GALLERY}
 
 <dialog id="va_dlg" class="fl-dialog lw-tf-dialog" aria-labelledby="va_title">
   <h3 id="va_title">New voice action</h3>
@@ -173,11 +175,14 @@ function render(p: Prefs): void {
   const nb = $<HTMLButtonElement>("va_new");
   nb.disabled = full;
   nb.title = full ? `At most ${MAX_ACTIONS} voice actions` : "";
+  galleryFull(full);
 }
 
 // ------------------------------------------------------------ editor
 
 let editing: string | null = null;
+/** A new action's gallery card (`template`), if it came from one. */
+let fromCard = "";
 
 function sinkOf(kind: string, at: "va_primary" | "va_also"): Sink {
   const k = kind === "webhook" || kind === "script" ? kind : "paste";
@@ -223,10 +228,12 @@ function refreshEditor(): void {
   $<HTMLElement>("va_line").textContent = actionStatus(l).text;
 }
 
-function open(id: string | null): void {
+/** Edit action `id`, or a new one (pre-filled by a gallery card). */
+function open(id: string | null, card?: { l: Linear; template: string }): void {
   const a = id ? current().items.find((x) => x.id === id) : undefined;
   editing = a?.id ?? null;
-  const l: Linear = (a && toLinear(a)) ?? {
+  fromCard = a ? "" : (card?.template ?? "");
+  const l: Linear = (a && toLinear(a)) ?? card?.l ?? {
     name: a?.name ?? "",
     enabled: a?.enabled ?? true,
     chord: a?.trigger.chord ?? "",
@@ -311,7 +318,7 @@ async function saveEditor(): Promise<void> {
   } else if (base) {
     items[at] = fromLinear(l, base);
   } else {
-    items.push(fromLinear(l, { id: newActionId(items.map((x) => x.id)) }));
+    items.push(fromLinear(l, { id: newActionId(items.map((x) => x.id)), ...(fromCard ? { template: fromCard } : {}) }));
   }
   const problem = await save(items, base ? "Saved" : `Added ${l.name.trim()}`);
   if (problem) {
@@ -381,6 +388,7 @@ export const settingsVoiceActionsPage: Page = {
   area: "settings",
   template: TEMPLATE,
   init(): void {
+    initGallery((l, template) => open(null, { l, template }), (msg) => say(msg, false));
     prefsStore.subscribe(render);
     $<HTMLButtonElement>("va_new").addEventListener("click", () => open(null));
     $<HTMLButtonElement>("va_save").addEventListener("click", () => void saveEditor());

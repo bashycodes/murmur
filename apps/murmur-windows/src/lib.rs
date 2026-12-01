@@ -6,6 +6,7 @@
 //! `#[cfg(windows)]` in `win` submodules.
 
 pub mod action_script;
+pub mod action_templates;
 #[cfg(all(feature = "app", windows))]
 pub mod app;
 pub mod audio;
