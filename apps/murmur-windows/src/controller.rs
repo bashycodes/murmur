@@ -1793,7 +1793,8 @@ impl Controller {
             }
         };
         let action = id.and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id));
-        let named = action.map_or_else(Default::default, |a| (a.id.clone(), a.name.clone()));
+        let action_id = action.map(|a| a.id.clone()).unwrap_or_default();
+        let action_name = action.map(|a| a.name.clone()).unwrap_or_default();
         let sinks: Vec<(Sink, StepKind)> = action
             .filter(|a| a.runnable())
             .map(|a| {
@@ -1850,8 +1851,8 @@ impl Controller {
                     let runs: Vec<_> = sinks
                         .iter()
                         .map(|(_, k)| {
-                            let (body, send, cancelled, debug, named) =
-                                (&body, &send, &cancelled, &debug, &named);
+                            let (body, send, cancelled, debug, action_id, action_name) =
+                                (&body, &send, &cancelled, &debug, &action_id, &action_name);
                             let job = matches!(k, StepKind::Paste).then(|| paste.take()).flatten();
                             sc.spawn(move || match k {
                                 StepKind::Paste => match job.map(|j| j()) {
@@ -1875,8 +1876,8 @@ impl Controller {
                                 }
                                 StepKind::Script { path } if !cancelled.load(Ordering::SeqCst) => {
                                     let env = [
-                                        ("MURMUR_ACTION_ID", named.0.as_str()),
-                                        ("MURMUR_ACTION_NAME", named.1.as_str()),
+                                        ("MURMUR_ACTION_ID", action_id.as_str()),
+                                        ("MURMUR_ACTION_NAME", action_name.as_str()),
                                     ];
                                     let path = std::path::Path::new(path.trim());
                                     crate::action_script::outcome(crate::action_script::run(

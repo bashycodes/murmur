@@ -2,20 +2,21 @@
 //! user picked with the action's envelope as JSON on stdin.
 //!
 //! * No shell: the program is spawned directly (`CreateProcessW`), with
-//!   [`CREATION_FLAGS`] (no console window). The dictation goes only on
+//!   [`CREATION_FLAGS`] (no console window, and suspended until it is in
+//!   its Job object, so nothing it starts escapes the job). The dictation goes only on
 //!   stdin, never in the arguments or the environment, so text like
 //!   `"; rm -rf` stays data. (Windows itself runs a `.bat`/`.cmd` through
 //!   `cmd.exe`; with no arguments that is safe.)
 //! * Interpreter by extension ([`command_line`]): `.py` → the `py -3`
 //!   launcher, else `python.exe` on PATH but never the Microsoft Store stub;
-//!   `.ps1` → PowerShell; `.js` → node; anything else runs itself.
+//!   `.ps1` → System32's PowerShell; `.js` → node; anything else runs
+//!   itself. Only absolute PATH entries are searched.
 //! * The script's folder is the working directory; the environment is the
 //!   user's (secrets come from there) plus `MURMUR_ACTION_ID`,
 //!   `MURMUR_ACTION_NAME` and `PYTHONUTF8=1`. No Murmur secret is passed.
 //! * [`TIMEOUT`]: then the whole tree is killed (a Job object with
 //!   `KILL_ON_JOB_CLOSE`; a process group elsewhere). Whatever the script
-//!   left running is killed when it exits too, unless it broke away from
-//!   the job on purpose (`BREAKAWAY_OK`).
+//!   left running is killed when it exits too.
 //! * Bar ([`outcome`]): exit 0 → the first line it printed; otherwise
 //!   `Script failed (exit N): <first stderr line>`. At most [`CAP`] bytes
 //!   of each stream are kept, the rest is drained.
@@ -35,7 +36,11 @@ pub const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// `CREATE_NO_WINDOW`: a console program gets no console window, so
 /// nothing flashes on screen.
-pub const CREATION_FLAGS: u32 = 0x0800_0000;
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// `CREATE_SUSPENDED`: it runs only once it is in its Job object.
+pub const CREATE_SUSPENDED: u32 = 0x0000_0004;
+/// The flags the child is created with.
+pub const CREATION_FLAGS: u32 = CREATE_NO_WINDOW | CREATE_SUSPENDED;
 
 /// Bytes kept of stdout and of stderr each.
 pub const CAP: usize = 64 * 1024;
@@ -68,27 +73,14 @@ pub fn command_line(
         .and_then(OsStr::to_str)
         .unwrap_or("")
         .to_ascii_lowercase();
-    let on_path = |exe: &str| {
-        std::env::split_paths(path_var.unwrap_or_default())
-            .map(|d| d.join(exe))
-            .find(|p| p.is_file())
-    };
     let s = script.as_os_str().to_owned();
     Ok(match ext.as_str() {
-        "py" | "pyw" => match on_path("py.exe") {
+        "py" => match on_path(path_var, "py.exe") {
             Some(py) => (py, vec!["-3".into(), s]),
-            None => {
-                // The Store stub only opens the Store: it is not Python.
-                let python = on_path("python.exe").filter(|p| {
-                    !p.to_string_lossy()
-                        .to_ascii_lowercase()
-                        .contains("\\windowsapps\\")
-                });
-                (python.ok_or(NO_PYTHON)?, vec![s])
-            }
+            None => (on_path(path_var, "python.exe").ok_or(NO_PYTHON)?, vec![s]),
         },
         "ps1" => (
-            "powershell.exe".into(),
+            powershell(std::env::var_os("SystemRoot").as_deref()),
             [
                 "-NoProfile",
                 "-NonInteractive",
@@ -101,9 +93,32 @@ pub fn command_line(
             .chain([s])
             .collect(),
         ),
-        "js" | "mjs" => ("node.exe".into(), vec![s]),
+        "js" => ("node.exe".into(), vec![s]),
         _ => (script.to_path_buf(), Vec::new()),
     })
+}
+
+/// The first `exe` in an absolute `path_var` entry that is not a Microsoft
+/// Store stub. A relative entry (`.`, empty) would resolve against the
+/// working directory, so it is skipped.
+fn on_path(path_var: Option<&OsStr>, exe: &str) -> Option<PathBuf> {
+    std::env::split_paths(path_var.unwrap_or_default())
+        .filter(|d| d.is_absolute())
+        // The Store's `WindowsApps` aliases only open the Store.
+        .filter(|d| {
+            !d.components()
+                .any(|c| c.as_os_str().eq_ignore_ascii_case("WindowsApps"))
+        })
+        .map(|d| d.join(exe))
+        .find(|p| p.is_file())
+}
+
+/// Windows PowerShell in System32 (never one found on PATH).
+fn powershell(system_root: Option<&OsStr>) -> PathBuf {
+    let root = system_root.map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"]
+        .iter()
+        .fold(root, |p, c| p.join(c))
 }
 
 /// Run `script` with `body` on stdin and `env` added to the user's
@@ -171,8 +186,8 @@ pub fn run_command(mut cmd: Command, body: &str, timeout: Duration) -> Result<Ru
         let _ = child.kill();
         let _ = child.wait();
     }
-    // With the tree gone the pipes close at once; a child that broke away
-    // and kept them gets no more than this.
+    // With the tree gone the pipes close at once; should a process outside
+    // it still hold them (a handle passed on), we wait no longer than this.
     let grace = Duration::from_millis(500);
     Ok(Run {
         status,
@@ -267,30 +282,28 @@ impl Drop for Tree {
 }
 
 /// The child's Job object: `KILL_ON_JOB_CLOSE`, so closing it kills the
-/// tree; `BREAKAWAY_OK`, so a script can start a long-lived child on purpose.
+/// whole tree.
 #[cfg(windows)]
 struct Tree(windows::Win32::Foundation::HANDLE);
 
 #[cfg(windows)]
 impl Tree {
+    /// Put the (suspended) child in a new job, then let it run: whatever it
+    /// starts is in the job from its first instruction.
     fn contain(child: &Child) -> Result<Tree, String> {
         use std::os::windows::io::AsRawHandle;
         use windows::Win32::Foundation::HANDLE;
         use windows::Win32::System::JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
             SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         };
-        // shortcut: the child runs for a moment before it joins the job, so
-        // a grandchild it starts at once escapes; a suspended start
-        // (PROC_THREAD_ATTRIBUTE_JOB_LIST) closes that if it ever matters.
         // SAFETY: Win32 calls on a handle we own (closed in Drop) and the
         // live child's process handle.
         unsafe {
             let job = Tree(CreateJobObjectW(None, None).map_err(|e| e.to_string())?);
             let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            info.BasicLimitInformation.LimitFlags =
-                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             SetInformationJobObject(
                 job.0,
                 JobObjectExtendedLimitInformation,
@@ -300,7 +313,45 @@ impl Tree {
             .map_err(|e| e.to_string())?;
             AssignProcessToJobObject(job.0, HANDLE(child.as_raw_handle()))
                 .map_err(|e| e.to_string())?;
+            resume(child.id())?;
             Ok(job)
+        }
+    }
+}
+
+/// Resume the main thread of the suspended process `pid`, its only thread
+/// (std's `main_thread_handle` is still unstable).
+#[cfg(windows)]
+fn resume(pid: u32) -> Result<(), String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+    };
+    use windows::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+    // SAFETY: a snapshot and a thread handle opened and closed here.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0).map_err(|e| e.to_string())?;
+        let mut t = THREADENTRY32 {
+            dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
+        let mut more = Thread32First(snap, &mut t).is_ok();
+        let mut resumed = false;
+        while more {
+            if t.th32OwnerProcessID == pid {
+                if let Ok(h) = OpenThread(THREAD_SUSPEND_RESUME, false, t.th32ThreadID) {
+                    resumed = ResumeThread(h) != u32::MAX;
+                    let _ = CloseHandle(h);
+                }
+                break;
+            }
+            more = Thread32Next(snap, &mut t).is_ok();
+        }
+        let _ = CloseHandle(snap);
+        if resumed {
+            Ok(())
+        } else {
+            Err("could not start the script".into())
         }
     }
 }
@@ -327,10 +378,10 @@ mod tests {
     }
 
     #[test]
-    fn no_console_window() {
-        // CREATE_NO_WINDOW, and nothing else (no DETACHED_PROCESS: that
-        // would lose the pipes).
-        assert_eq!(CREATION_FLAGS, 0x0800_0000);
+    fn no_console_window_and_suspended_until_in_the_job() {
+        // CREATE_NO_WINDOW | CREATE_SUSPENDED, nothing else (no
+        // DETACHED_PROCESS: that would lose the pipes).
+        assert_eq!(CREATION_FLAGS, 0x0800_0004);
     }
 
     #[test]
@@ -355,24 +406,54 @@ mod tests {
         let exe = d.join("tool.exe");
         assert_eq!(command_line(&exe, None).unwrap(), (exe, vec![]));
         let (p, args) = command_line(&d.join("x.PS1"), None).unwrap();
-        assert_eq!(p, PathBuf::from("powershell.exe"));
+        assert!(p.is_absolute() || cfg!(not(windows)), "{p:?}");
+        assert!(p.ends_with(
+            ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"]
+                .iter()
+                .collect::<PathBuf>()
+        ));
         assert!(args.contains(&"-File".into()) && args.contains(&"-NoProfile".into()));
+        assert_eq!(
+            powershell(Some(OsStr::new("/sysroot"))),
+            Path::new("/sysroot/System32/WindowsPowerShell/v1.0/powershell.exe")
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    #[cfg(windows)]
     #[test]
-    fn the_store_stub_is_not_python() {
+    fn a_store_stub_earlier_on_path_is_passed_over() {
         let d = tmpdir("stub");
-        let store = d.join("WindowsApps");
-        std::fs::create_dir_all(&store).unwrap();
-        std::fs::write(store.join("python.exe"), "").unwrap();
-        let path = std::env::join_paths([&store]).unwrap();
+        let store = d.join("Microsoft").join("WindowsApps");
+        let real = d.join("Python312");
+        for dir in [&store, &real] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("python.exe"), "").unwrap();
+        }
+        let script = d.join("a.py");
+        let only_stub = std::env::join_paths([&store]).unwrap();
         assert_eq!(
-            command_line(&d.join("a.py"), Some(&path)).unwrap_err(),
+            command_line(&script, Some(&only_stub)).unwrap_err(),
             NO_PYTHON
         );
+        let both = std::env::join_paths([&store, &real]).unwrap();
+        let (p, _) = command_line(&script, Some(&both)).unwrap();
+        assert_eq!(p, real.join("python.exe"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn relative_path_entries_are_skipped() {
+        // `cargo test` runs in the crate folder, where `src/lib.rs` exists:
+        // found through the absolute entry, never through `src`, `.` or "".
+        let here = std::env::current_dir().unwrap();
+        let rel = std::env::join_paths(["src", ".", ""]).unwrap();
+        assert_eq!(on_path(Some(&rel), "lib.rs"), None);
+        assert_eq!(on_path(Some(OsStr::new("")), "Cargo.toml"), None);
+        let abs = std::env::join_paths([here.join("src")]).unwrap();
+        assert_eq!(
+            on_path(Some(&abs), "lib.rs"),
+            Some(here.join("src").join("lib.rs"))
+        );
     }
 
     fn run_ok(o: Outcome) -> String {
