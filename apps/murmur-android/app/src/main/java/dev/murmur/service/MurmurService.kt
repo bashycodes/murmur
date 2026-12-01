@@ -23,8 +23,6 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -120,7 +118,7 @@ class MurmurService : Service() {
     /** The newest dictation that did not go in, until copied (2026-10-24: never lose a dictation). */
     @Volatile private var unsentText: String? = null
     private var copyJob: Job? = null
-    private var tone: ToneGenerator? = null
+    private val cues = CuePlayer()
     private var micPromoted = false
     private lateinit var presence: BubblePresence
     private val repair = MutableStateFlow(false)
@@ -141,7 +139,7 @@ class MurmurService : Service() {
         createChannels()
         if (!promote(withMic = false)) { stopSelf(); return }
         running = true
-        tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60) }.getOrNull()
+        scope.launch(Dispatchers.Default) { cues.prepare() }
         controller = DictationController(
             scope = scope, audio = audio, host = Host(),
             core = { app.engine.current() }, commitDispatcher = Dispatchers.Default,
@@ -290,7 +288,7 @@ class MurmurService : Service() {
         if (::controller.isInitialized) controller.cancel()
         app.dictationBusy.value = false
         if (::overlay.isInitialized) overlay.detach()
-        tone?.release()
+        cues.release()
         scope.cancel()
         super.onDestroy()
     }
@@ -568,18 +566,17 @@ class MurmurService : Service() {
     private inner class Host : DictationController.Host {
         override fun feedback(e: FeedbackEvent) {
             FeedbackToast.of(e)?.let { t -> if (t.long) toast(getString(t.res)) else toast(t.res) }
+            CueSound.of(e)?.let(cues::play)
             when (e) {
-                FeedbackEvent.StartSound -> tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 80)
-                FeedbackEvent.StopSound -> tone?.startTone(ToneGenerator.TONE_PROP_ACK, 80)
                 FeedbackEvent.CancelHaptic -> haptic(VibrationEffect.EFFECT_DOUBLE_CLICK)
                 FeedbackEvent.CapWarning -> haptic(VibrationEffect.EFFECT_HEAVY_CLICK)
                 FeedbackEvent.CapReached -> limitNotification()
                 FeedbackEvent.NeedMicPermission ->
                     startActivity(PermissionsActivity.intent(this@MurmurService).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                // Sounds: CueSound.of above. CommandFailed: the error cue; the reason is the bubble's toast.
+                FeedbackEvent.StartSound, FeedbackEvent.StopSound, FeedbackEvent.CommandFailed,
                 FeedbackEvent.PasteRetryFailed, FeedbackEvent.NoSpeech, FeedbackEvent.TargetChanged,
                 FeedbackEvent.TargetProtected, FeedbackEvent.MicLost -> Unit
-                // Command Mode: the error tone (the reason is the bubble's toast); the field was not touched.
-                FeedbackEvent.CommandFailed -> tone?.startTone(ToneGenerator.TONE_PROP_NACK, 200)
             }
         }
 
