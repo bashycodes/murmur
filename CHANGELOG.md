@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- **Windows: an error on the Murmur bar can no longer be wiped away early.** An error stays at least 4 s, until you press Esc, or until you start a new dictation. Two late messages could still cut it short: a "fell back" cloud notice that arrived just after the error replaced it, and a webhook that was dropped after its dictation had already timed out put the bar back to rest at once.
+
 ## [1.9.0] - 2026-12-01
 
 ### Removed

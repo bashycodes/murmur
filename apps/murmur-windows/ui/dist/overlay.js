@@ -247,7 +247,8 @@ void listen("dictation:route", (e) => {
 // The route event arrives while the pill is still "processing"; the
 // notice survives the switch to resting/pasted and expires after 4 s.
 function showCloudNotice() {
-    if (!noticeText || isActive())
+    // Not over an error: a notice landing just after it would replace it unread.
+    if (!noticeText || isActive() || pillState === "error")
         return;
     if (Date.now() >= noticeUntil) {
         if (previewText.textContent === noticeText) {
