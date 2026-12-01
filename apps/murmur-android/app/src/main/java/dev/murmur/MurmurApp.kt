@@ -119,6 +119,9 @@ class MurmurApp : Application() {
     /** Command Mode: the allowed focused field has a non-empty selection (the bubble shows ✎). */
     val fieldSelection = MutableStateFlow(false)
 
+    /** Top edge of the shown keyboard in screen px (null = none): the bubble lifts above it. */
+    val keyboardTop = MutableStateFlow<Int?>(null)
+
     /** Last dictation's result + route (Developer page, engine badge). In-memory only (§5). */
     val lastRoute = MutableStateFlow<LastDictation?>(null)
 

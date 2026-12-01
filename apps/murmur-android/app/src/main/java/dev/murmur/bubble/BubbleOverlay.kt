@@ -84,7 +84,25 @@ class BubbleOverlay(
      */
     private val windowParams = WindowManager.LayoutParams()
     private fun win(): WindowManager.LayoutParams = windowParams.apply {
-        copyFrom(params); x = params.x - shadowPad; y = params.y - shadowPad
+        copyFrom(params); x = params.x - shadowPad; y = shownY() - shadowPad
+    }
+
+    /** Keyboard's top edge in screen px (null = no keyboard), from the accessibility service. */
+    private var keyboardTop: Int? = null
+
+    /**
+     * Where the bubble is drawn: [params] lifted 8dp clear of the keyboard ([KeyboardAvoid]);
+     * [params] keeps the resting spot, so the saved anchor is untouched.
+     */
+    private fun shownY() = KeyboardAvoid.shownY(
+        context.resources.displayMetrics.heightPixels, params.y, bubbleH(), keyboardTop, (8 * density).toInt(),
+    )
+
+    /** The keyboard opened, closed or resized: lift the bubble above it, or put it back. */
+    fun setKeyboardTop(top: Int?) {
+        if (top == keyboardTop) return
+        keyboardTop = top
+        update()
     }
 
     private fun positioner(): BubblePositioner {
@@ -194,6 +212,7 @@ class BubbleOverlay(
     private val showTarget = Runnable { if (dragFromReady) target.show(snoozeGeometry()) }
 
     private fun dragStarted() {
+        params.y = shownY() // the drag moves the bubble from where it is drawn, not from under the keyboard
         dragFromReady = view.ui.state == DictationState.Ready && !view.ui.repair
         if (dragFromReady) main.postDelayed(showTarget, SnoozeTarget.SHOW_AFTER_DRAG_MS)
     }
@@ -233,7 +252,7 @@ class BubbleOverlay(
     private fun placePreview() {
         val m = context.resources.displayMetrics
         val p = PreviewPlacement.place(
-            params.x, params.y, bubbleW(), bubbleH(), preview.measuredHeight(m.widthPixels),
+            params.x, shownY(), bubbleW(), bubbleH(), preview.measuredHeight(m.widthPixels),
             m.widthPixels, (10 * density).toInt(), (24 * density).toInt(),
         )
         preview.moveTo(p)

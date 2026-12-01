@@ -155,6 +155,7 @@ class MurmurService : Service() {
         overlay = BubbleOverlay(this, app.settings.bubblePosition, BubbleListener(), ::snoozeDrop) { e, m -> app.debugLog.event(e, m) }
         app.engine.ensureLoaded()
         scope.launch { app.fieldFocus.collect { controller.onFieldFocusChanged(it != null) } }
+        scope.launch { app.keyboardTop.collect { overlay.setKeyboardTop(it) } }
         scope.launch {
             controller.state.collect {
                 presence.onState(it)

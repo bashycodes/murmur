@@ -276,3 +276,29 @@ class WaveformTest {
         assertEquals(0.2775f, s.step(1f), 1e-4f)
     }
 }
+
+class KeyboardAvoidTest {
+    private val screenH = 2000
+    private val h = 150
+    private val gap = 20
+
+    @Test fun noKeyboardKeepsTheSavedSpot() = assertEquals(1700, KeyboardAvoid.shownY(screenH, 1700, h, null, gap))
+
+    @Test fun aBubbleUnderTheKeyboardSitsFullyAboveIt() {
+        val y = KeyboardAvoid.shownY(screenH, 1700, h, 1200, gap)
+        assertEquals(1030, y)
+        assertTrue(y + h <= 1200)
+    }
+
+    @Test fun aBubbleOverlappingTheKeyboardTopIsLiftedToo() = assertEquals(1030, KeyboardAvoid.shownY(screenH, 1100, h, 1200, gap))
+
+    @Test fun aBubbleAlreadyAboveTheKeyboardStaysPut() {
+        assertEquals(300, KeyboardAvoid.shownY(screenH, 300, h, 1200, gap))
+        assertEquals(1030, KeyboardAvoid.shownY(screenH, 1030, h, 1200, gap))
+    }
+
+    @Test fun aTinyScreenClampsToTheTop() = assertEquals(0, KeyboardAvoid.shownY(300, 200, h, 100, gap))
+
+    @Test fun aKeyboardTopBelowTheScreenIsClampedToIt() =
+        assertEquals(screenH - gap - h, KeyboardAvoid.shownY(screenH, 1900, h, 2400, gap))
+}

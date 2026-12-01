@@ -155,6 +155,23 @@ class BubblePositioner(
 }
 
 /**
+ * Overlay windows sit below the keyboard, so a bubble resting low would be covered. While the
+ * keyboard is up the bubble is shown lifted above it; the saved anchor is never touched.
+ */
+object KeyboardAvoid {
+    /**
+     * The y to show a bubble resting at [y] ([h] tall) on a [screenH]-tall screen. [keyboardTop]: the
+     * keyboard's top edge in screen px, null = no keyboard. [gap]: space kept above the keyboard.
+     * A bubble that cannot fit above the keyboard goes to the top of the screen.
+     */
+    fun shownY(screenH: Int, y: Int, h: Int, keyboardTop: Int?, gap: Int): Int {
+        if (keyboardTop == null) return y
+        val limit = keyboardTop.coerceAtMost(screenH) - gap
+        return if (y + h <= limit) y else maxOf(0, limit - h)
+    }
+}
+
+/**
  * Whether the window manager holds the bubble window, kept true to it whatever `addView` /
  * `removeView` throw, so updates and the watchdog keep working. [add] / [remove] are the
  * window-manager calls; [laidOut] = `View.isAttachedToWindow`; [now] a monotonic clock in ms.
