@@ -76,11 +76,9 @@ ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
   <div class="fl-group" id="or_cleanup_box">
     ${CLEANUP_LOCK.open}
     ${row(
-      "Model",
-      `From your own AI server's list, or type its name. <span id="cu_models_out"></span>`,
-      `<input id="cu_model" class="fl-input lw-w220 lw-mono-input" list="cu_model_list" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" aria-label="Model id" />
-       <datalist id="cu_model_list"></datalist>
-       <button type="button" class="fl-btn fl-btn-secondary" id="cu_models_load">Load models</button>`,
+      `<code id="cu_model_name" class="lw-mono"></code>`,
+      "The model on your own AI server. Pick another on the AI provider page.",
+      `<button type="button" class="fl-btn fl-btn-secondary lw-btn-160" data-go="settings-openrouter">Change</button>`,
       `data-provider="custom"`,
     )}
     ${row(

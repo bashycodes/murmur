@@ -21,7 +21,7 @@ const WHAT = {
     ptt: "Shortcut",
     mic: "Microphone",
 };
-const CLEANUP = { rules: "Rules only", pc: "On this PC", server: "Your server", cloud: "Cloud" };
+const CLEANUP = { rules: "Rules only", pc: "On this PC", server: "Your server", cloud: "Cloud", own: "Your own AI server" };
 const SOURCE = { server: "Your server", huggingface: "Hugging Face" };
 const fileName = (p) => p.split(/[\\/]/).pop() || p;
 const sameModel = (a, b) => a === b ||
@@ -53,7 +53,8 @@ const CHOICES = {
         },
     },
     source: { same: (a, b) => a.source === b.source, label: (c) => SOURCE[c.source] ?? c.source },
-    cleanup: { same: (a, b) => a.cleanup === b.cleanup, label: (c, l) => (c.cleanup === "cloud" ? cloudShortName(l.provider) : CLEANUP[c.cleanup]) },
+    // D121: setup's Cloud option is OpenRouter; the own AI server is its own option.
+    cleanup: { same: (a, b) => a.cleanup === b.cleanup, label: (c) => CLEANUP[c.cleanup] },
     llmPath: { same: (a, b) => (a.llmPath ?? "") === (b.llmPath ?? ""), label: (c) => (c.llmPath ? fileName(c.llmPath) : "None") },
     ptt: { same: (a, b) => a.ptt === b.ptt, label: (c) => c.ptt.replace(/\+/g, " + ") },
     mic: { same: (a, b) => (a.mic || "") === (b.mic || ""), label: (c) => c.mic || "System default" },

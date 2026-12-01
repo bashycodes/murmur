@@ -108,6 +108,12 @@ impl ServerClean {
         m.name().map(str::to_owned)
     }
 
+    /// D121: the AI server the server's last hello recommends; `None`
+    /// before a hello, from an older server, or when it names none.
+    pub fn server_ai_url(&self) -> Option<String> {
+        Some(self.backend()?.server_hello()?.ai_server).filter(|u| !u.is_empty())
+    }
+
     /// The last hello's answer, with a "no" expiring after the TTL or when
     /// the server build changes. A stale "no" starts one background
     /// re-probe and reads as unknown.

@@ -95,6 +95,11 @@ pub struct Config {
     pub debug: crate::capture::DebugConfig,
     /// `[library]`: model files served to clients (D40).
     pub library: crate::library::LibraryConfig,
+    /// D121: the OpenAI-compatible AI server (e.g. a LiteLLM proxy) this
+    /// server recommends to its clients for AI cleanup, sent as
+    /// `hello_ok.ai_server`. Only the address: never a key. Env
+    /// `MURMUR_AI_URL` when the config sets none.
+    pub ai_url: Option<String>,
 }
 
 impl Default for Config {
@@ -126,6 +131,7 @@ impl Default for Config {
             log: LogConfig::default(),
             debug: Default::default(),
             library: Default::default(),
+            ai_url: None,
         }
     }
 }
@@ -140,6 +146,14 @@ impl Config {
     pub fn load(path: &Path) -> Result<Self, String> {
         let s = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         Self::from_toml(&s)
+    }
+
+    /// `ai_url` when the config sets none: the `MURMUR_AI_URL` variable
+    /// (D121). An empty value is none.
+    pub fn apply_ai_url_env(&mut self, env: Option<String>) {
+        if self.ai_url.is_none() {
+            self.ai_url = env.filter(|u| !u.trim().is_empty());
+        }
     }
 
     /// `[model] whisper_lib` when the config sets none: `whisper_lib_env`
@@ -270,6 +284,9 @@ impl Config {
             return Err("max_connections and max_connections_per_ip must be >= 1".into());
         }
         self.debug.validate()?;
+        if let Some(u) = &self.ai_url {
+            check_ai_url(u)?;
+        }
         if let Some(d) = self.library.dir.as_ref().filter(|d| !d.is_absolute()) {
             return Err(format!("[library] dir {} must be absolute", d.display()));
         }
@@ -283,6 +300,26 @@ impl Config {
         }
         Ok(())
     }
+}
+
+/// D121: `ai_url` is a plain http(s) address. A `user:pass@` part, a query
+/// or a fragment is refused: any of them could hand a credential (a key in
+/// `?api_key=`) to every client.
+fn check_ai_url(u: &str) -> Result<(), String> {
+    let lower = u.trim().to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .ok_or("ai_url must start with http:// or https://")?;
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.is_empty()
+        || authority.contains('@')
+        || rest.contains(['?', '#'])
+        || u.trim().contains(char::is_whitespace)
+    {
+        return Err("ai_url must be an address like http://ai.example.lan:4000, without a user name, password, key or query".into());
+    }
+    Ok(())
 }
 
 const NO_KEYS: &str = "no keys: set token_file (`murmur-server gen-token --out PATH`) or add one with `murmur-server keys add <name> --admin`";
@@ -317,6 +354,49 @@ pub fn write_token(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// D121: `ai_url` parses, the env fills it only when unset, and an
+    /// address carrying a credential or another scheme is refused.
+    #[test]
+    fn ai_url_parses_falls_back_to_env_and_refuses_credentials() {
+        let c = Config::from_toml("ai_url = \"http://ai.example.lan:4000\"\n").unwrap();
+        assert_eq!(c.ai_url.as_deref(), Some("http://ai.example.lan:4000"));
+        let mut c2 = c.clone();
+        c2.apply_ai_url_env(Some("https://other.example".into()));
+        assert_eq!(c2.ai_url, c.ai_url, "the config wins over the env");
+
+        let mut e = Config::default();
+        e.apply_ai_url_env(Some(" ".into()));
+        assert_eq!(e.ai_url, None);
+        e.apply_ai_url_env(Some("https://ai.example.lan/v1".into()));
+        assert_eq!(e.ai_url.as_deref(), Some("https://ai.example.lan/v1"));
+
+        for ok in [
+            "http://ai.example.lan:4000",
+            "https://ai.example.lan/v1",
+            "HTTP://10.0.0.5:4000",
+        ] {
+            assert!(check_ai_url(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "ai.example.lan:4000",
+            "ftp://ai.example.lan",
+            "http://user:secret@ai.example.lan",
+            "http://sk-abc@ai.example.lan/v1",
+            "http://",
+            "http://ai example",
+            "http://ai.example.lan:4000/v1?api_key=sk-abc",
+            "http://ai.example.lan:4000#sk-abc",
+            "http://ai.example.lan?",
+        ] {
+            assert!(check_ai_url(bad).is_err(), "{bad}");
+        }
+        let c = Config {
+            ai_url: Some("http://k:v@ai.example.lan".into()),
+            ..Config::default()
+        };
+        assert!(c.validate().unwrap_err().contains("ai_url"));
+    }
 
     #[test]
     fn auth_throttle_is_optional_with_defaults() {

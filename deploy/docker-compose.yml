@@ -23,6 +23,8 @@
 #   MURMUR_MODELS_PATH   the models folder on this machine (required)
 #   MURMUR_STT / MURMUR_LLM / MURMUR_HEBREW / MURMUR_LID
 #                      a model folder to use instead of the default pick, or none
+#   MURMUR_AI_URL        an OpenAI-compatible AI server (e.g. LiteLLM) the apps offer
+#                      for AI cleanup: only its address, e.g. http://ai.example.lan:4000
 #   MURMUR_PUBLISH_ADDR  host address the port is published on (default 0.0.0.0: every
 #                      IPv4 address; the server's keys are then the only guard, and
 #                      Docker-published ports bypass ufw). Set your LAN or VPN address
@@ -52,6 +54,7 @@ x-server: &server
     MURMUR_LLM: ${MURMUR_LLM:-}
     MURMUR_HEBREW: ${MURMUR_HEBREW:-}
     MURMUR_LID: ${MURMUR_LID:-}
+    MURMUR_AI_URL: ${MURMUR_AI_URL:-}
   ports:
     - "${MURMUR_PUBLISH_ADDR:-0.0.0.0}:${MURMUR_HOST_PORT:-7313}:7313"
   volumes:

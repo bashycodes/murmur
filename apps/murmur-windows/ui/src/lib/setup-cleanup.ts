@@ -3,9 +3,10 @@
 // and the cleanup order a choice saves. Pure, so `npm test` runs it on the
 // built dist without a page.
 
-import type { CleanupEngine } from "./types.js";
+import type { CleanupEngine, CloudProvider } from "./types.js";
 
-export type SetupCleanup = "rules" | "pc" | "server" | "cloud";
+/** `cloud` is OpenRouter; `own` the user's own AI server (D121). */
+export type SetupCleanup = "rules" | "pc" | "server" | "cloud" | "own";
 
 /** What setup knows about the user's server. */
 export interface ServerFacts {
@@ -53,7 +54,7 @@ export function recommendedCleanup(s: ServerFacts, hasPc: boolean, pcFits = true
  * stays, and so does every saved choice on a re-run.
  */
 export function startCleanup(saved: SetupCleanup, onboarded: boolean, hasPc: boolean, pcFits: boolean): SetupCleanup {
-  if (onboarded || saved === "server" || saved === "cloud") return saved;
+  if (onboarded || saved === "server" || saved === "cloud" || saved === "own") return saved;
   return hasPc && pcFits ? "pc" : "rules";
 }
 
@@ -68,6 +69,8 @@ export function levelWhenOn(saved: string): string {
 /** What the saved settings say about cleanup, for the option selected when the step opens. */
 export interface SavedCleanup {
   cloudAllow: boolean;
+  /** The Cloud provider behind `cloudAllow` (D121: `custom` is the `own` option). */
+  provider?: CloudProvider;
   /** The cleanup level is not "none" (Rules only / Verbatim). */
   aiLevel: boolean;
   /** This PC's switch (the `llm_enabled` pref). */
@@ -77,12 +80,13 @@ export interface SavedCleanup {
 }
 
 /**
- * The option selected when the step opens: Cloud when it is on, Rules when
+ * The option selected when the step opens: Cloud (OpenRouter) or your own
+ * AI server when the cloud cleaner is on, Rules when
  * the level has no AI, else whichever of this PC and your server comes first
  * in the cleanup order and is on (the server only when one is saved).
  */
 export function initialCleanup(saved: SavedCleanup, serverSaved: boolean): SetupCleanup {
-  if (saved.cloudAllow) return "cloud";
+  if (saved.cloudAllow) return saved.provider === "custom" ? "own" : "cloud";
   if (!saved.aiLevel) return "rules";
   for (const e of saved.engines) {
     if (e.route === "local" && saved.llmEnabled) return "pc";
@@ -95,7 +99,8 @@ export function initialCleanup(saved: SavedCleanup, serverSaved: boolean): Setup
  * The cleanup order a setup choice saves, or null when it stays as it is.
  * Your server: its switch on and first, so it cleans before this PC (which
  * stays a backup when it is on). This PC: ahead of your server again if the
- * server was first. Rules and Cloud keep the order (Cloud saves its own).
+ * server was first. Rules, Cloud and your own AI server keep the order (they
+ * save their own).
  */
 export function enginesFor(choice: SetupCleanup, list: CleanupEngine[]): CleanupEngine[] | null {
   if (choice === "server") {

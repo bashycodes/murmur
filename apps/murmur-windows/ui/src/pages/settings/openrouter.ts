@@ -18,7 +18,7 @@ export const settingsOpenrouterPage: Page = {
   template: `
 ${heading(
   PROVIDER_PAGE,
-  "Bigger AI models that run somewhere else: OpenRouter in the cloud, or your own AI server (LiteLLM or any OpenAI-compatible one). Pick one. Nothing is sent until you turn on speech or cleanup below, and each asks for permission first.",
+  "Bigger AI models that run somewhere else: OpenRouter in the cloud, or your own AI server (LiteLLM or any OpenAI-compatible one). Pick one. OpenRouter asks for permission before anything is sent. Your own AI server is yours: once it answers Test connection, AI cleanup uses it first.",
 )}
 <ul id="or_warnings" class="lw-warnings"></ul>
 <div class="fl-callout fl-callout-peach lw-section" id="or_notice_box" hidden>
@@ -55,8 +55,14 @@ ${group(
       `<button type="button" class="fl-btn fl-btn-secondary" id="cu_test">Test connection</button>`,
     ) +
     row(
+      "Cleanup model",
+      "The model that cleans your text. Test connection lists your server's models and picks one; choose another here.",
+      `<select id="cu_model_sel" class="fl-select lw-w220" aria-label="Cleanup model" hidden></select>
+       <input id="cu_model" class="fl-input lw-w220 lw-mono-input" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" aria-label="Cleanup model name" />`,
+    ) +
+    row(
       "Speech model",
-      "For speech to text on your own AI server. Test connection lists the ones it has and picks the first.",
+      "For speech to text on your own AI server. Test connection lists the ones it has and picks the first. Turn speech on on the Speech to text page.",
       `<select id="cu_stt_model" class="fl-select lw-w220" aria-label="Speech model">
         <option value="">None: speech stays on this PC and your server</option>
       </select>`,
@@ -107,7 +113,7 @@ ${group(
   "Privacy",
   row(
     `Sent only to <span id="cloud_ll_host" class="lw-mono"></span>`,
-    `<span id="cloud_ll_consent"></span> Pointing the address at another server asks again. Where your AI server sends it next is up to how you set it up.`,
+    "Your dictated text, and your audio when speech uses it too. Where your AI server sends it next is up to how you set it up.",
     "",
     `data-cloud="custom"`,
   ) +
@@ -164,17 +170,6 @@ ${group(
   </div>
 </dialog>
 
-<dialog id="cu_stt_consent_dlg" class="fl-dialog">
-  <h3>Send audio to <span id="cu_stt_consent_host_title"></span>?</h3>
-  <p>When on, the audio of your dictations leaves this PC and is sent to your own AI server at <strong id="cu_stt_consent_host"></strong>, along with your dictionary words, and to whatever model it forwards to.</p>
-  <p class="hint warn" id="cu_stt_consent_http" hidden>This address uses http://: the key and the audio cross the network unencrypted.</p>
-  <p class="hint">Pointing the address at another server asks again. You can turn this off at any time.</p>
-  <div class="lw-dialog-actions">
-    <button type="button" class="fl-btn fl-btn-secondary" id="cu_stt_consent_cancel">Cancel</button>
-    <button type="button" class="fl-btn fl-btn-primary" id="cu_stt_consent_ok">Send audio to this server</button>
-  </div>
-</dialog>
-
 <dialog id="or_cleanup_consent_dlg" class="fl-dialog">
   <h3>Send dictated text to OpenRouter?</h3>
   <p>After each dictation, the text (and your dictionary words) is sent to OpenRouter (openrouter.ai) and to the model provider it routes to. Your voice is not sent unless OpenRouter speech to text is also on. Routed only to zero-retention providers by default.</p>
@@ -182,17 +177,6 @@ ${group(
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="or_cleanup_consent_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-primary" id="or_cleanup_consent_ok">Send text to OpenRouter</button>
-  </div>
-</dialog>
-
-<dialog id="cu_consent_dlg" class="fl-dialog">
-  <h3>Send dictated text to <span id="cu_consent_host_title"></span>?</h3>
-  <p>After each dictation, the text (and your dictionary words) is sent to your own AI server at <strong id="cu_consent_host"></strong>, and to whatever model it forwards to. Your voice is not sent.</p>
-  <p class="hint warn" id="cu_consent_http" hidden>This address uses http://: the key and the text cross the network unencrypted.</p>
-  <p class="hint">Pointing the address at another server asks again. You can turn this off at any time.</p>
-  <div class="lw-dialog-actions">
-    <button type="button" class="fl-btn fl-btn-secondary" id="cu_consent_cancel">Cancel</button>
-    <button type="button" class="fl-btn fl-btn-primary" id="cu_consent_ok">Send text to this server</button>
   </div>
 </dialog>
 

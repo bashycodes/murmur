@@ -73,6 +73,7 @@ ubuntu tar czf /b/murmur_data.tgz -C /data .`); the models are your folder.
 | variable | default | |
 |---|---|---|
 | `MURMUR_STT`, `MURMUR_HEBREW`, `MURMUR_LID`, `MURMUR_LLM` | (picked) | a model folder id to use instead of the default pick, or `none` (§3) |
+| `MURMUR_AI_URL` | none | `ai_url`: an AI server the apps offer for AI cleanup (D121, see `docs/server-setup.md` §"Recommend an AI server") |
 | `MURMUR_THREADS` | CPUs, at most 4 | `[model] threads` |
 | `MURMUR_PORT` | `7313` | port inside the container |
 | `MURMUR_CONTAINER_NAME` | `murmur-server` | the container name in the hints the log prints |

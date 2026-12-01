@@ -2893,13 +2893,15 @@ fn dev_or_set_cleanup(
 }
 
 /// D52: the cleanup provider selector and the custom server's base URL,
-/// model and time limit (consent for the typed host when `form.consent`).
+/// model and time limit (D121: the typed host is the consent unless a key is
+/// saved for another one).
 #[tauri::command]
 fn dev_or_set_custom_cleanup(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
-    form: crate::openrouter::CustomCleanupForm,
+    mut form: crate::openrouter::CustomCleanupForm,
 ) -> Result<crate::openrouter::OrView, String> {
+    form.key_saved = credentials::key_state(&*state.creds, credentials::CUSTOM).set;
     edit_cloud(&app, &state, |d| {
         crate::openrouter::apply_custom_cleanup(d, &form, now_unix_ms())
     })
@@ -3182,10 +3184,16 @@ fn dev_cloud_clear_key(state: tauri::State<'_, AppState>) -> Result<KeyState, St
 /// `murmur/cloud/custom`), then the router. Never echoed back.
 #[tauri::command]
 fn dev_cloud_set_custom_key(
+    app: AppHandle,
     state: tauri::State<'_, AppState>,
     key: String,
+    base_url: String,
 ) -> Result<KeyState, String> {
     let key = credentials::normalize_key(&key)?;
+    // D121: the key goes only to the address it was typed (and tested) with.
+    edit_cloud(&app, &state, |d| {
+        crate::openrouter::bind_custom_key(d, &base_url, now_unix_ms())
+    })?;
     credentials::store_custom_key(&*state.creds, &key)?;
     if let Some(r) = state.router.get() {
         r.load_cloud_keys(&*state.creds);
@@ -3207,9 +3215,8 @@ fn dev_cloud_clear_custom_key(state: tauri::State<'_, AppState>) -> Result<KeySt
 /// D52 "Load models" / "Test connection": `GET {base_url}/models` with the
 /// typed key, else the saved one only when `base_url`'s host is the
 /// consented one ([`credentials::custom_key_for`]), else none. A saved key
-/// held back for want of consent is `{error: "consent_needed"}`, not a
-/// keyless call; `consent: true` (the page's dialog was accepted) records
-/// consent for the host first ([`crate::openrouter::apply_custom_key_consent`]).
+/// held back is `{error: "consent_needed"}`, not a keyless call: the page
+/// asks for this server's key (D121), it never moves the saved one.
 /// `murmur_cloud::custom::models_with_speech_json`: `{models,
 /// speech_models}` (D85) or `{error, message}` (a code and a line that
 /// never holds the URL or the key).
@@ -3218,17 +3225,10 @@ async fn dev_or_custom_models(
     app: AppHandle,
     base_url: String,
     key: Option<String>,
-    consent: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     let state = app.state::<AppState>();
     let typed = key.as_deref().is_some_and(|k| !k.trim().is_empty());
     let has_saved = credentials::key_state(&*state.creds, credentials::CUSTOM).set;
-    // The page showed the consent dialog after a `consent_needed` reply.
-    if consent == Some(true) && !typed && has_saved {
-        edit_cloud(&app, &state, |d| {
-            crate::openrouter::apply_custom_key_consent(d, &base_url, now_unix_ms())
-        })?;
-    }
     let cc = state
         .prefs
         .read()
@@ -3241,7 +3241,7 @@ async fn dev_or_custom_models(
         // Calling without the key would only get a 401 that hides why.
         return Ok(serde_json::json!({
             "error": "consent_needed",
-            "message": "your saved key only goes to a server you agreed to send text to",
+            "message": "the saved key is for another address",
         }));
     }
     let key = credentials::custom_key_for(
@@ -3920,7 +3920,13 @@ pub fn run() {
     let migrated = crate::cloud::migrate_d28(&mut prefs.developer, &*creds, &usage_path);
     // D78: one Cloud provider at a time (LiteLLM has no cloud speech here).
     let one_provider = prefs.developer.one_cloud_provider();
-    if migrated.is_some() || one_provider {
+    // D121: a saved own AI server needs no consent (older files may lack it).
+    let implied = crate::openrouter::imply_own_server_consent(
+        &mut prefs.developer.cloud,
+        now_unix_ms(),
+        credentials::key_state(&*creds, credentials::CUSTOM).set,
+    );
+    if migrated.is_some() || one_provider || implied {
         if let Err(e) = prefs.save(&path) {
             eprintln!("[cloud] could not save the migrated settings: {e}");
         }

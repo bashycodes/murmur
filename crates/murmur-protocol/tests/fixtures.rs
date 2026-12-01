@@ -113,6 +113,7 @@ fn hello_ok() -> HelloOk {
         features: vec![],
         languages: vec![],
         models: Box::default(),
+        ai_server: String::new(),
     }
 }
 
@@ -263,6 +264,13 @@ fn server_cases() -> Vec<(&'static str, ServerMsg)> {
                 features: vec![FEATURE_SEGMENTS.into(), FEATURE_CLEAN.into()],
                 languages: vec!["he".into()],
                 models: Box::new(server_models()),
+                ..hello_ok()
+            }),
+        ),
+        (
+            "server_hello_ok_ai_server",
+            ServerMsg::HelloOk(HelloOk {
+                ai_server: "http://ai.example.lan:4000".into(),
                 ..hello_ok()
             }),
         ),
@@ -560,4 +568,33 @@ fn d98_model_name_is_title_else_id() {
     );
     assert_eq!(m("zipformer-he", "").name(), Some("zipformer-he"));
     assert_eq!(m("", "").name(), None);
+}
+
+/// D121 is additive both ways: a hello without a recommended AI server
+/// has no `ai_server` key and parses with none, and an old client reads a
+/// new server's hello.
+#[test]
+fn d121_ai_server_is_additive_both_ways() {
+    let read = |n: &str| std::fs::read_to_string(dir().join(format!("{n}.json"))).unwrap();
+    assert!(!read("server_hello_ok").contains("ai_server"));
+    let ServerMsg::HelloOk(h) = serde_json::from_str(&read("server_hello_ok")).unwrap() else {
+        panic!()
+    };
+    assert_eq!(h.ai_server, "");
+
+    let new = read("server_hello_ok_ai_server");
+    let ServerMsg::HelloOk(h) = serde_json::from_str(&new).unwrap() else {
+        panic!()
+    };
+    assert_eq!(h.ai_server, "http://ai.example.lan:4000");
+
+    /// The pre-D121 hello, as an old client's serde sees it.
+    #[derive(serde::Deserialize)]
+    #[allow(dead_code)]
+    struct OldHelloOk {
+        proto: u32,
+        asr_model: String,
+    }
+    let old: OldHelloOk = serde_json::from_str(&new).unwrap();
+    assert_eq!(old.proto, 1);
 }

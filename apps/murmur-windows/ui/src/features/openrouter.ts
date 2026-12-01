@@ -7,12 +7,16 @@
 // groups of SettingsSpeech / SettingsCleanup.
 // D52: text cleanup can go to the user's own OpenAI-compatible server
 // instead (provider selector on the cleanup card; its own optional key
-// `murmur/cloud/custom` and consent bound to the typed host).
+// `murmur/cloud/custom`). D121: no consent dialog for it (the typed
+// address is the consent); Test connection picks its cleanup model and the
+// backend then makes it the first cleaner; an address the Murmur server
+// recommends prefills the empty field (lib/own-ai-server.ts).
 
 import { $, askDialog, el, setStatus, setValue, when } from "../lib/dom.js";
 import { iconEl } from "../lib/icons.js";
 import { cleanupBlockedLine, cleanupEngineName, cleanupTestFailText, plainHint } from "../lib/cleanup-state.js";
 import { cloudRouteInSentence, cloudRouteTitle, ownServerOr, providerModelLabel } from "../lib/provider-names.js";
+import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel } from "../lib/own-ai-server.js";
 import { contextSwitches, type SelectionAskInput, wireSelectionAsk } from "../lib/selection-ask.js";
 import { type CloudLocks, wireCloudLocks } from "../lib/cloud-lock.js";
 
@@ -223,9 +227,7 @@ export function showOr(v: OrView): void {
   const c = v.cleanup;
   const custom = c.provider === "custom";
   $<HTMLInputElement>("or_cleanup_allow").checked = c.allow;
-  $<HTMLElement>("or_cleanup_consent").textContent = custom
-    ? consentLine(c.custom.consent_at_ms, c.custom.consent, "dictated text", c.custom.consent_host)
-    : consentLine(c.consent_at_ms, c.consent, "dictated text");
+  $<HTMLElement>("or_cleanup_consent").textContent = custom ? "" : consentLine(c.consent_at_ms, c.consent, "dictated text");
   showCustom(v);
   const orSpent = cleanupMonthCost(c.status).openrouter;
   const spent = orSpent > 0 ? `${money(orSpent)} so far this month` : "";
@@ -264,9 +266,6 @@ export function showOr(v: OrView): void {
   sttLink.textContent = s.allow ? "Manage →" : "Set up →";
   $<HTMLElement>("or_used_cleanup_link").textContent = c.allow ? "Manage →" : "Set up →";
   $<HTMLElement>("cloud_ll_host").textContent = ownServerOr(c.custom.host);
-  $<HTMLElement>("cloud_ll_consent").textContent = c.custom.consent
-    ? `You agreed on ${new Date(c.custom.consent_at_ms).toLocaleDateString()} to send dictated text here.`
-    : "Asks before the first dictation is sent.";
 
   if (document.activeElement !== $("or_budget")) {
     ensureOption("or_budget", v.budget == null ? "" : String(v.budget), `$${v.budget} a month`);
@@ -543,15 +542,9 @@ async function orSttToggled(): Promise<void> {
   let consent = false;
   const s = views.or?.stt;
   const litellm = s?.provider === "custom";
-  if (!s?.consent) {
-    consent = litellm
-      ? await askDialog("cu_stt_consent_dlg", "cu_stt_consent_ok", "cu_stt_consent_cancel", () => {
-          const host = ownServerOr(s?.consent_host);
-          $<HTMLElement>("cu_stt_consent_host_title").textContent = host;
-          $<HTMLElement>("cu_stt_consent_host").textContent = host;
-          $<HTMLElement>("cu_stt_consent_http").hidden = !views.or?.cleanup.custom.plain_http;
-        })
-      : await askDialog("or_stt_consent_dlg", "or_stt_consent_ok", "or_stt_consent_cancel");
+  // D121: only OpenRouter asks; the own AI server's address is its consent.
+  if (!s?.consent && !litellm) {
+    consent = await askDialog("or_stt_consent_dlg", "or_stt_consent_ok", "or_stt_consent_cancel");
     if (!consent) {
       box.checked = false;
       return;
@@ -644,10 +637,9 @@ async function orCleanupToggled(): Promise<void> {
   const c = views.or?.cleanup;
   const custom = c?.provider === "custom";
   let consent = false;
-  // A custom server without an address yet has no host to agree to: it is
-  // switched on, and asked once its address is typed.
-  if (custom ? !c?.custom.consent && c?.custom.host !== "" : !c?.consent) {
-    consent = await askCleanupConsent(custom ? "custom" : "openrouter", c?.custom.base_url ?? "");
+  // D121: only OpenRouter asks; the own AI server's address is its consent.
+  if ((c?.provider ?? "openrouter") === "openrouter" && !c?.consent) {
+    consent = await askCleanupConsent();
     if (!consent) {
       box.checked = false;
       return;
@@ -658,27 +650,44 @@ async function orCleanupToggled(): Promise<void> {
 
 // ---- D52: custom cleanup server
 
-/** The consent dialog of `provider`; the custom one names the typed host. */
-async function askCleanupConsent(provider: CloudProvider, url: string): Promise<boolean> {
-  if (provider === "openrouter") {
-    return askDialog("or_cleanup_consent_dlg", "or_cleanup_consent_ok", "or_cleanup_consent_cancel");
+/** OpenRouter's cleanup consent dialog (the own AI server has none, D121). */
+function askCleanupConsent(): Promise<boolean> {
+  return askDialog("or_cleanup_consent_dlg", "or_cleanup_consent_ok", "or_cleanup_consent_cancel");
+}
+
+/** The user edited the address field this session: a recommendation never replaces it, even when cleared (D121). */
+let addressEdited = false;
+
+/** The model list's last entry: a name the server did not list. */
+const OTHER_MODEL = "\u0000other";
+
+/** The cleanup model as a list of what Test connection found (preselected),
+ *  or, without a list or for a name it lacks, the free-text field. */
+function showModelPick(ids: string[] | null, model: string): void {
+  const sel = $<HTMLSelectElement>("cu_model_sel");
+  const input = $<HTMLInputElement>("cu_model");
+  if (ids) {
+    sel.replaceChildren(...ids.map((id) => new Option(id, id)), new Option("Type another name…", OTHER_MODEL));
   }
-  const host = (await hostOf(url)) || url.trim();
-  // Filled when shown: an ask waiting for an open one must not change its text.
-  return askDialog("cu_consent_dlg", "cu_consent_ok", "cu_consent_cancel", () => {
-    $<HTMLElement>("cu_consent_host_title").textContent = host;
-    $<HTMLElement>("cu_consent_host").textContent = host;
-    $<HTMLElement>("cu_consent_http").hidden = !/^\s*http:\/\//i.test(url);
-  });
+  const listed = [...sel.options].some((o) => o.value === model && o.value !== OTHER_MODEL);
+  const hasList = sel.options.length > 1;
+  sel.hidden = !hasList;
+  if (hasList) sel.value = listed ? model : OTHER_MODEL;
+  input.hidden = hasList && listed;
 }
 
 function showCustom(v: OrView): void {
   const c = v.cleanup;
   const cu = c.custom;
   showProviderRows(c.provider);
-  if (document.activeElement !== $("cu_base_url")) setValue("cu_base_url", cu.base_url);
+  const field = $<HTMLInputElement>("cu_base_url");
+  const address = addressValue(cu.base_url, addressEdited, c.status.server_ai_url);
+  // D121: an untouched field shows the address the Murmur server recommends.
+  if (document.activeElement !== field && address !== null) setValue("cu_base_url", address);
   void showNormalisedUrl();
   if (document.activeElement !== $("cu_model")) setValue("cu_model", cu.model);
+  showModelPick(null, cu.model);
+  $<HTMLElement>("cu_model_name").textContent = cu.model || "none yet: press Test connection on the AI provider page";
   // D85: the proxy's speech model ("" = none); Test connection lists them.
   const stt = v.stt.custom_model ?? "";
   if (stt !== "") ensureOption("cu_stt_model", stt, stt);
@@ -745,72 +754,68 @@ async function cuApply(provider: CloudProvider, consent: boolean): Promise<boole
   const r = await orCall<OrView>("dev_or_set_custom_cleanup", { form }, "or_cleanup_msg", "Saved — applies to the next dictation");
   if (r) {
     showOr(r);
-    const cu = r.cleanup.custom;
-    if (r.cleanup.provider === "custom" && (cu.base_url === "" || cu.model === "")) {
-      setStatus("or_cleanup_msg", cu.base_url === "" ? "Saved — enter your own AI server's address, then pick a model on the AI cleanup page" : "Saved — pick a model on the AI cleanup page to use your own AI server", false);
-    }
+    // Edited and saved: the field shows the address as saved (with /v1).
+    if (document.activeElement !== $("cu_base_url")) setValue("cu_base_url", r.cleanup.custom.base_url);
   } else if (views.or) showOr(views.or);
   return r !== null;
 }
 
-/** A provider switch, or a custom address on a new host, while cloud
- *  cleanup is on asks that destination's consent first (a custom server
- *  once it has an address). */
+/** A provider switch, or an edit of the own AI server's fields. A switch to
+ *  OpenRouter while cloud cleanup is on asks its consent first; the own AI
+ *  server never asks (D121). With an address but no model yet, it then
+ *  tests the server, which picks the model (`cuModelsNow`). */
 function cuChanged(provider: CloudProvider): Promise<void> {
   return writes.run(async () => {
     const c = views.or?.cleanup;
     let consent = false;
-    if (c?.allow) {
-      const url = $<HTMLInputElement>("cu_base_url").value;
-      const needs =
-        provider === "custom"
-          ? url.trim() !== "" && (await hostOf(url)) !== c.custom.consent_host
-          : !c.consent;
-      if (needs) {
-        consent = await askCleanupConsent(provider, url);
-        if (!consent) {
-          if (views.or) showOr(views.or);
-          return;
-        }
+    if (c?.allow && provider === "openrouter" && !c.consent) {
+      consent = await askCleanupConsent();
+      if (!consent) {
+        if (views.or) showOr(views.or);
+        return;
       }
     }
-    await cuApply(provider, consent);
+    if ((await cuApply(provider, consent)) && needsModel()) await cuModelsNow("cu_test_out");
   });
 }
 
-/** A key change, then the card again (the key itself is never sent back). */
-function cuKey(command: string, args: Record<string, unknown>, done: string): Promise<void> {
-  return writes.run(async () => {
-    const k = await orCall<KeyState>(command, args, "or_cleanup_msg", done);
-    if (k) await loadOr();
-  });
+/** The own AI server is picked with an address but no cleanup model yet. */
+function needsModel(): boolean {
+  const c = views.or?.cleanup;
+  return c?.provider === "custom" && c.custom.base_url !== "" && c.custom.model === "";
 }
 
+/** Save: the typed key is tested on the typed address and saved (bound to
+ *  that address, D121) only once the server answers, so a working saved
+ *  key is never replaced by one that fails. */
 function cuSaveKey(): Promise<void> {
-  const input = $<HTMLInputElement>("cu_key");
-  if (input.value.trim() === "") {
+  if ($<HTMLInputElement>("cu_key").value.trim() === "") {
     setStatus("or_cleanup_msg", "Paste the key first", false);
     return Promise.resolve();
   }
-  const key = input.value;
-  input.value = "";
-  return cuKey("dev_cloud_set_custom_key", { key }, "Key saved in Credential Manager");
+  return cuModels("cu_test_out");
 }
 
 function cuClearKey(): Promise<void> {
-  return cuKey("dev_cloud_clear_custom_key", {}, "Key removed");
+  return writes.run(async () => {
+    if (await orCall<KeyState>("dev_cloud_clear_custom_key", {}, "or_cleanup_msg", "Key removed")) await loadOr();
+  });
 }
 
-/** `GET /v1/models` on the typed address (typed key, else the saved one).
- *  The backend sends the saved key only to a host the user agreed to (D52);
- *  for another host it answers `consent_needed` and the dialog is shown.
- *  All of it is queued with the card's writes: it reads the saved consent,
- *  may record it, and shares the consent dialog with a provider change. */
-function cuModels(outId: string, fill: boolean): Promise<void> {
-  return writes.run(() => cuModelsNow(outId, fill));
+/** Test connection: `GET /v1/models` on the typed address (typed key, else
+ *  the saved one), queued with the card's writes. */
+function cuModels(outId: string): Promise<void> {
+  return writes.run(() => cuModelsNow(outId));
 }
 
-async function cuModelsNow(outId: string, fill: boolean): Promise<void> {
+/** A typed key goes with the test and is saved, bound to this address, only
+ *  on a good answer. Without one the backend sends the saved key only to
+ *  the host it was typed with (D52/D121): `consent_needed` asks for this
+ *  server's key, it never moves the saved one. A good answer fills the
+ *  model lists and, with the own AI server picked, saves the preselected
+ *  cleanup model (`pickCleanupModel`) and the first speech model; the
+ *  backend then makes it the first cleaner. */
+async function cuModelsNow(outId: string): Promise<void> {
   const out = $<HTMLElement>(outId);
   const baseUrl = $<HTMLInputElement>("cu_base_url").value.trim();
   if (baseUrl === "") {
@@ -818,35 +823,32 @@ async function cuModelsNow(outId: string, fill: boolean): Promise<void> {
     out.className = "hint err";
     return;
   }
+  const keyInput = $<HTMLInputElement>("cu_key");
+  const args = modelsArgs(baseUrl, keyInput.value);
   out.textContent = `Asking ${ownServerOr(await hostOf(baseUrl))} for its models…`;
   out.className = "hint";
   try {
-    const typed = $<HTMLInputElement>("cu_key").value.trim();
-    const args = { baseUrl, key: typed === "" ? null : typed };
-    let t0 = performance.now();
-    let r = await invoke<CustomModels>("dev_or_custom_models", { ...args, consent: false });
-    if (r.error === "consent_needed") {
-      if (!(await askCleanupConsent("custom", baseUrl))) {
-        out.textContent =
-          "Not sent: your saved key only goes to a server you agreed to send text to. A key pasted in the API key field is sent to this server for this test only.";
-        out.className = "hint err";
-        return;
-      }
-      t0 = performance.now();
-      r = await invoke<CustomModels>("dev_or_custom_models", { ...args, consent: true });
-      await loadOr();
-    }
+    const t0 = performance.now();
+    const r = await invoke<CustomModels>("dev_or_custom_models", args);
     const ms = Math.round(performance.now() - t0);
+    if (r.error === "consent_needed") {
+      out.textContent = KEY_FOR_ANOTHER_ADDRESS;
+      out.className = "hint err";
+      return;
+    }
     if (r.models) {
-      // The AI cleanup page's Model field offers the proxy's list (D78).
-      $<HTMLDataListElement>("cu_model_list").replaceChildren(
-        ...r.models.map((id) => Object.assign(document.createElement("option"), { value: id })),
-      );
+      if (args.key) {
+        const k = await orCall<KeyState>("dev_cloud_set_custom_key", { key: args.key, baseUrl }, "or_cleanup_msg", "Key saved in Credential Manager");
+        if (!k) return;
+        keyInput.value = "";
+        await loadOr();
+      }
       const n = r.models.length;
-      const speech = await cuSpeechModels(r.speech_models ?? []);
-      out.textContent = `Connected · ${n} model${n === 1 ? "" : "s"} · ${ms} ms${speech}${fill && n ? ": pick one in the Model field" : ""}`;
+      const speech = await cuPickModels(r.models, r.speech_models ?? []);
+      out.textContent = `Connected · ${n} model${n === 1 ? "" : "s"} · ${ms} ms${speech}`;
       out.className = "hint ok";
     } else {
+      showModelPick([], $<HTMLInputElement>("cu_model").value);
       out.textContent = failText(r.error, r.message);
       out.className = "hint err";
     }
@@ -856,25 +858,27 @@ async function cuModelsNow(outId: string, fill: boolean): Promise<void> {
   }
 }
 
-/** D85: offer the proxy's speech models in the Cloud page's Speech model
- *  list; with none saved yet, the first one is saved (speech is then
- *  available, still off until switched on with its own consent). Runs
- *  inside the card's write queue. Returns the line's speech part. */
-async function cuSpeechModels(ids: string[]): Promise<string> {
+/** D121: preselect the cleanup model (`pickCleanupModel`) and, D85, offer
+ *  the proxy's speech models with the first one preselected when none is
+ *  saved (speech is then available, still off until switched on on the
+ *  Speech to text page). With the own AI server picked, a changed pick is
+ *  saved. Runs inside the card's write queue. Returns the line's model part. */
+async function cuPickModels(ids: string[], speechIds: string[]): Promise<string> {
+  const savedModel = views.or?.cleanup.custom.model ?? "";
+  const model = pickCleanupModel(ids, speechIds, savedModel);
+  $<HTMLInputElement>("cu_model").value = model;
+  showModelPick(ids, model);
   const sel = $<HTMLSelectElement>("cu_stt_model");
-  const saved = views.or?.stt.custom_model ?? "";
+  const savedStt = views.or?.stt.custom_model ?? "";
   sel.replaceChildren(
     new Option("None: speech stays on this PC and your server", ""),
-    ...[...new Set([...ids, ...(saved ? [saved] : [])])].map((id) => new Option(id, id)),
+    ...[...new Set([...speechIds, ...(savedStt ? [savedStt] : [])])].map((id) => new Option(id, id)),
   );
-  sel.value = saved;
-  if (ids.length === 0) return " · no speech model";
-  if (saved === "" && views.or?.cleanup.provider === "custom") {
-    sel.value = ids[0];
-    if (await cuApply("custom", false)) return ` · speech model ${ids[0]} set`;
-    sel.value = "";
-  }
-  return ` · ${ids.length} speech model${ids.length === 1 ? "" : "s"}`;
+  sel.value = savedStt || (speechIds[0] ?? "");
+  const changed = model !== savedModel || sel.value !== savedStt;
+  if (changed && views.or?.cleanup.provider === "custom" && !(await cuApply("custom", false))) return "";
+  const speech = speechIds.length === 0 ? " · no speech model" : ` · speech model ${sel.value}`;
+  return `${model ? ` · cleans with ${model}` : ""}${speech}`;
 }
 
 async function orTestCleanup(): Promise<void> {
@@ -1070,7 +1074,7 @@ async function pickModelNow(id: string, paraphrase: boolean): Promise<void> {
 function wire(): void {
   // The dialogs are opened from the Speech to text and AI cleanup pages too: a
   // modal inside a hidden page root would never show, so they live on <body>.
-  for (const id of ["or_stt_consent_dlg", "cu_stt_consent_dlg", "or_cleanup_consent_dlg", "cu_consent_dlg", "or_confirm", "or_picker"]) {
+  for (const id of ["or_stt_consent_dlg", "or_cleanup_consent_dlg", "or_confirm", "or_picker"]) {
     document.body.append($<HTMLDialogElement>(id));
   }
   $<HTMLButtonElement>("or_notice_ok").addEventListener("click", () =>
@@ -1135,14 +1139,26 @@ function wire(): void {
   for (const id of ["cu_base_url", "cu_model", "cu_stt_model"]) {
     $<HTMLElement>(id).addEventListener("change", () => void cuChanged(provider()));
   }
+  $<HTMLSelectElement>("cu_model_sel").addEventListener("change", () => {
+    const v = $<HTMLSelectElement>("cu_model_sel").value;
+    const input = $<HTMLInputElement>("cu_model");
+    if (v === OTHER_MODEL) {
+      input.hidden = false;
+      input.focus();
+      return;
+    }
+    input.value = v;
+    input.hidden = true;
+    void cuChanged(provider());
+  });
   $<HTMLInputElement>("cu_base_url").addEventListener("input", () => {
+    addressEdited = true;
     $<HTMLElement>("cu_http_warn").hidden = !/^\s*http:\/\//i.test($<HTMLInputElement>("cu_base_url").value);
     void showNormalisedUrl();
   });
   $<HTMLButtonElement>("cu_key_save").addEventListener("click", () => void cuSaveKey());
   $<HTMLButtonElement>("cu_key_clear").addEventListener("click", () => void cuClearKey());
-  $<HTMLButtonElement>("cu_models_load").addEventListener("click", () => void cuModels("cu_models_out", true));
-  $<HTMLButtonElement>("cu_test").addEventListener("click", () => void cuModels("cu_test_out", false));
+  $<HTMLButtonElement>("cu_test").addEventListener("click", () => void cuModels("cu_test_out"));
 
   $<HTMLInputElement>("or_budget").addEventListener("change", () => void orBudgetChanged());
   $<HTMLButtonElement>("or_reset_usage").addEventListener("click", () =>

@@ -93,6 +93,9 @@ test("selection when the step opens follows the saved settings", () => {
   assert.equal(initialCleanup({ ...base, engines: withEngine(D36, "server", false) }, true), "rules");
   assert.equal(initialCleanup({ ...base, aiLevel: false }, true), "rules");
   assert.equal(initialCleanup({ ...base, cloudAllow: true }, true), "cloud");
+  // D121: the cloud cleaner on with the own AI server as provider is its own option.
+  assert.equal(initialCleanup({ ...base, cloudAllow: true, provider: "custom" }, true), "own");
+  assert.equal(initialCleanup({ ...base, cloudAllow: true, provider: "openrouter" }, true), "cloud");
 });
 
 test("Cloud cleanup says what is missing before it can start", () => {

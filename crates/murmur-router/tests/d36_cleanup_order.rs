@@ -86,6 +86,8 @@ struct Server {
     translate: Mutex<bool>,
     /// D98: the models its hello names (empty: an older server).
     models: Mutex<ServerModels>,
+    /// D121: `hello_ok.ai_server`.
+    ai_server: Mutex<String>,
     hello_known: Mutex<bool>,
     /// `Some(llm)`: the hello of an older connection, still cached until
     /// the next connection (`warm`, `clean`, a session) renews it.
@@ -106,6 +108,7 @@ impl Server {
             summary: Mutex::new(true),
             translate: Mutex::new(true),
             models: Mutex::new(ServerModels::default()),
+            ai_server: Mutex::new(String::new()),
             hello_known: Mutex::new(true),
             old_hello: Mutex::new(None),
             warms: AtomicUsize::new(0),
@@ -206,6 +209,7 @@ impl Backend for Server {
             .chain((llm && *self.translate.lock().unwrap()).then(|| FEATURE_TRANSLATE.into()))
             .collect(),
             models: Box::new(self.models.lock().unwrap().clone()),
+            ai_server: self.ai_server.lock().unwrap().clone(),
             ..Default::default()
         })
     }
@@ -464,6 +468,19 @@ fn status_names_the_server_cleanup_model() {
     assert_eq!(
         k.router.cleanup_status().server_llm_model.as_deref(),
         Some("qwen-1.5b")
+    );
+}
+
+/// D121: the status carries the AI server the server recommends; none
+/// when its hello names none.
+#[test]
+fn status_carries_the_recommended_ai_server() {
+    let k = rig(cfg(&[L, S, C]));
+    assert_eq!(k.router.cleanup_status().server_ai_url, None);
+    *k.server.ai_server.lock().unwrap() = "http://ai.example.lan:4000".into();
+    assert_eq!(
+        k.router.cleanup_status().server_ai_url.as_deref(),
+        Some("http://ai.example.lan:4000")
     );
 }
 

@@ -118,6 +118,12 @@ pub struct HelloOk {
     /// Boxed: keeps [`ServerMsg`] small (clippy `large_enum_variant`).
     #[serde(skip_serializing_if = "no_models")]
     pub models: Box<ServerModels>,
+    /// The OpenAI-compatible AI server the operator recommends for AI
+    /// cleanup (additive, 2026-12-01, D121; `ai_url` in the server config).
+    /// Only an address: a client prefills its own-AI-server field with it
+    /// and never sends a key through this server. Omitted when not set.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ai_server: String,
 }
 
 /// One model a server runs (D98).
