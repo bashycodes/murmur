@@ -51,6 +51,7 @@
     "allow-model-delete",
     "allow-transforms-reset",
     "allow-transform-try",
+    "allow-voice-action-try",
     "allow-hotkey-capture-start",
     "allow-hotkey-capture-stop",
     "allow-dev-get",

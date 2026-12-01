@@ -649,7 +649,7 @@ fn ask_marked(
 
 /// One bounded call: the raw answer, or the error (`timeout` names the
 /// command's whole budget in the pill).
-fn ask_once(
+pub(crate) fn ask_once(
     cl: &Arc<dyn Cleaner>,
     prompt: CleanPrompt,
     deadline: Instant,

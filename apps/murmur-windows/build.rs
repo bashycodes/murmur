@@ -68,6 +68,7 @@ fn main() {
             "model_delete",
             "transforms_reset",
             "transform_try",
+            "voice_action_try",
             "hotkey_capture_start",
             "hotkey_capture_stop",
             "dev_get",

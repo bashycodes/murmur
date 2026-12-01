@@ -3,9 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   actionStatus,
+  fieldsText,
   fromLinear,
   looksLikeUrl,
   newActionId,
+  parseFields,
   redactUrl,
   summary,
   toLinear,
@@ -17,6 +19,7 @@ const linear = (over = {}) => ({
   name: "Send",
   enabled: true,
   chord: "Ctrl+Alt+W",
+  ai: null,
   primary: hook("https://hooks.example.com/in"),
   also: null,
   ...over,
@@ -122,7 +125,7 @@ test("a shape the editor can't draw opens read-only", () => {
   const wake = { ...fromLinear(linear(), { id: "va_2" }), trigger: { kind: "wake_word", phrase: "hey" } };
   assert.equal(toLinear(wake), null);
   const a = fromLinear(linear(), { id: "va_1" });
-  const chained = { ...a, steps: [{ ...a.steps[0], kind: "interpret", next: ["x"] }, { id: "x", kind: "paste", next: [] }] };
+  const chained = { ...a, steps: [{ ...a.steps[0], kind: "teleport", next: ["x"] }, { id: "x", kind: "paste", next: [] }] };
   assert.equal(toLinear(chained), null);
   assert.equal(toLinear({ ...a, entry: [] }), null);
   assert.match(summary(chained), /elsewhere/);
@@ -149,4 +152,36 @@ test("new ids are unique", () => {
   const id = newActionId(["va_0000"], () => seq.shift());
   assert.match(id, /^va_[0-9a-z]{4}$/);
   assert.notEqual(id, "va_0000");
+});
+
+test("an AI step comes first and its fields edge to both sinks", () => {
+  const ai = { prompt: " A task. ", fields: [{ name: "title" }, { name: "due", hint: "YYYY-MM-DD or null" }] };
+  const l = linear({ ai, also: PASTE });
+  const a = fromLinear(l, { id: "va_t1" });
+  assert.deepEqual(a.entry, ["ai"]);
+  assert.deepEqual(a.steps[0], {
+    id: "ai",
+    kind: "interpret",
+    prompt: "A task.",
+    fields: [{ name: "title" }, { name: "due", hint: "YYYY-MM-DD or null" }],
+    next: ["send", "also"],
+  });
+  assert.equal(a.steps.length, 3);
+  assert.deepEqual(toLinear(a), { ...l, ai: { ...ai, prompt: "A task." } });
+  assert.equal(summary(a), "AI reads title, due, then Webhook https://hooks.example.com/in + Paste where you are");
+  assert.match(actionStatus(l).text, /AI reads the fields, then the text is sent to/);
+  // Switching it off drops the step; the sinks keep their ids.
+  const b = fromLinear({ ...toLinear(a), ai: null }, a);
+  assert.deepEqual(b.entry, ["send", "also"]);
+  assert.equal(b.steps.length, 2);
+  // No fields, or two with one name: not ready.
+  assert.equal(actionStatus(linear({ ai: { prompt: "", fields: [] } })).ready, false);
+  assert.equal(actionStatus(linear({ ai: { prompt: "", fields: [{ name: "a" }, { name: "a" }] } })).ready, false);
+});
+
+test("the fields box reads one field per line with an optional hint", () => {
+  const f = parseFields(" title \n\ndue: YYYY-MM-DD or null; where");
+  assert.deepEqual(f, [{ name: "title" }, { name: "due", hint: "YYYY-MM-DD or null" }, { name: "where" }]);
+  assert.equal(fieldsText(f), "title\ndue: YYYY-MM-DD or null\nwhere");
+  assert.deepEqual(parseFields(fieldsText(f)), f);
 });

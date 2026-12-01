@@ -433,6 +433,19 @@ pub trait CoreApi: Send + Sync {
         murmur_core::transform::run_transform(None, instruction, text, source, timeout)
             .map_err(|e| e.to_string())
     }
+    /// Voice actions' AI step: read `fields` out of a dictation's `text`
+    /// following `instruction`, on the transforms' route, blocking up to
+    /// `timeout`. Default: no LLM available.
+    fn interpret(
+        &self,
+        instruction: &str,
+        fields: &[murmur_core::actions::Field],
+        text: &str,
+        timeout: std::time::Duration,
+    ) -> Result<serde_json::Map<String, serde_json::Value>, murmur_core::actions::InterpretError>
+    {
+        murmur_core::actions::run_interpret(None, instruction, fields, today(), text, timeout)
+    }
     /// D90: clean and translate a dictation (`req`) with the cleanup route,
     /// off-device first (`murmur_core::translate`), blocking up to
     /// `timeout`. `Ok` = the translation to paste, `Err` = why not (its
@@ -444,6 +457,11 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<murmur_core::translate::Translation, murmur_core::translate::TranslateError> {
         translate_on(None, req, timeout)
     }
+}
+
+/// The user's local date, for an AI step's "tomorrow".
+pub fn today() -> murmur_core::insights::LocalDate {
+    crate::insights::local_date(crate::history::now_ms())
 }
 
 /// [`CoreApi::translate`] on `cleaner` (`None` = no AI): the one place the
@@ -482,6 +500,12 @@ struct StubState {
     /// triples it was asked.
     transform_reply: Option<Result<String, String>>,
     transforms: Vec<(String, String, murmur_core::transform::Source)>,
+    /// Scripted AI-step answer (the LLM's raw reply, `Err` = its failure)
+    /// and the texts it was asked about.
+    interpret_reply: Option<Result<String, murmur_core::actions::InterpretError>>,
+    interprets: Vec<String>,
+    /// How long the scripted AI step takes.
+    interpret_delay: std::time::Duration,
     /// Scripted translation answer (text, on-device) and every request.
     translate_reply: Option<Result<(String, bool), murmur_core::translate::TranslateError>>,
     translations: Vec<murmur_core::translate::Request>,
@@ -554,6 +578,21 @@ impl StubCore {
         self.inner.lock().unwrap().transforms.clone()
     }
 
+    /// Script what the LLM answers an AI step (parsed as the real one is).
+    pub fn set_interpret_reply(&self, reply: Result<&str, murmur_core::actions::InterpretError>) {
+        self.inner.lock().unwrap().interpret_reply = Some(reply.map(str::to_string));
+    }
+
+    /// Make the scripted AI step take `d`.
+    pub fn set_interpret_delay(&self, d: std::time::Duration) {
+        self.inner.lock().unwrap().interpret_delay = d;
+    }
+
+    /// The text of every `interpret()` call.
+    pub fn interprets(&self) -> Vec<String> {
+        self.inner.lock().unwrap().interprets.clone()
+    }
+
     /// Script what `translate()` answers: the text, and whether only the
     /// on-device model could (its target is the request's).
     pub fn set_translate_reply(
@@ -585,6 +624,9 @@ impl CoreApi for StubCore {
             commands: old.commands,
             transform_reply: old.transform_reply,
             transforms: old.transforms,
+            interpret_reply: old.interpret_reply,
+            interprets: old.interprets,
+            interpret_delay: old.interpret_delay,
             translate_reply: old.translate_reply,
             translations: old.translations,
             ..StubState::default()
@@ -683,6 +725,27 @@ impl CoreApi for StubCore {
             None => murmur_core::transform::run_transform(None, instruction, text, source, timeout)
                 .map_err(|e| e.to_string()),
         }
+    }
+
+    fn interpret(
+        &self,
+        _instruction: &str,
+        fields: &[murmur_core::actions::Field],
+        text: &str,
+        _timeout: std::time::Duration,
+    ) -> Result<serde_json::Map<String, serde_json::Value>, murmur_core::actions::InterpretError>
+    {
+        use murmur_core::actions::{parse_interpret, InterpretError};
+        let (reply, delay) = {
+            let mut s = self.inner.lock().unwrap();
+            s.interprets.push(text.to_string());
+            (s.interpret_reply.clone(), s.interpret_delay)
+        };
+        std::thread::sleep(delay);
+        let raw = reply.unwrap_or(Err(InterpretError::Command(
+            murmur_core::command::CommandError::NoLlm,
+        )))?;
+        parse_interpret(&raw, fields).ok_or(InterpretError::NotJson { raw })
     }
 
     fn translate(

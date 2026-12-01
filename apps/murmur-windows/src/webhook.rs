@@ -110,13 +110,20 @@ pub fn redact(url: &str) -> String {
 }
 
 /// The body for `text` (cleaned) and `raw`, dictated into `app`, sent at
-/// `now_ms` (Unix ms): the action's envelope.
-pub fn body(text: &str, raw: &str, app: &str, now_ms: u64) -> String {
+/// `now_ms` (Unix ms), with an AI step's `fields`: the action's envelope.
+pub fn body(
+    text: &str,
+    raw: &str,
+    app: &str,
+    now_ms: u64,
+    fields: Option<serde_json::Map<String, serde_json::Value>>,
+) -> String {
     murmur_core::actions::Envelope {
         text: text.into(),
         raw: raw.into(),
         app: app.into(),
         time: crate::debug_log::iso8601_ms(now_ms),
+        fields,
     }
     .to_json()
 }
@@ -246,6 +253,7 @@ mod tests {
             "hello there",
             "notepad.exe",
             1_790_000_000_123,
+            None,
         );
         // D105's body, byte for byte (what a migrated action sends).
         assert_eq!(
@@ -316,7 +324,7 @@ mod tests {
     #[test]
     fn posts_the_json_body_to_a_local_server() {
         let (url, h) = mock("200 OK", Duration::ZERO);
-        let b = body("Hi.", "hi", "notepad.exe", 0);
+        let b = body("Hi.", "hi", "notepad.exe", 0, None);
         assert_eq!(post(&url, &b), Ok(200));
         let req = h.join().unwrap();
         assert!(
@@ -389,7 +397,7 @@ mod tests {
             .parse()
             .unwrap();
         let url = format!("http://hooks.example.com:{}/in?token=abc", addr.port());
-        let b = body("Hi.", "hi", "notepad.exe", 0);
+        let b = body("Hi.", "hi", "notepad.exe", 0, None);
         let r = post_with(&url, &b, &|c| c.resolve("hooks.example.com", addr));
         assert_eq!(r, Ok(204));
         let req = h.join().unwrap();
