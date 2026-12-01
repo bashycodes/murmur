@@ -93,8 +93,8 @@ app, press a shortcut, and the AI rewrites it in place. **Polish** makes
 it clearer and shorter. **Prompt Builder** turns a rough request into a
 well-structured prompt for an AI assistant. You can add your own
 transforms ("Make it friendlier"), and set one to run on every dictation.
-*How:* left sidebar **Transforms → Opt in to Transforms** (off by default).
-Then **Win+Shift+Q** runs Polish, **Win+Shift+W** runs Prompt Builder, and
+*How:* on for everyone, nothing to turn on (the left sidebar's
+**Transforms** page edits them). **Win+Shift+Q** runs Polish, **Win+Shift+W** runs Prompt Builder, and
 **Win+Alt+O** shows what the last transform changed.
 
 **Command Mode** (Both). Select text and say what to do with it: "make it

@@ -1465,13 +1465,14 @@ impl Controller {
     /// back as `CommandFinished` and is pasted over the selection. Nothing
     /// selected = the "Select text to transform" notice, nothing pasted.
     fn run_transform(&self, session: SessionId, index: u8) {
-        let item = {
-            let p = self.prefs.read().unwrap();
-            p.transforms
-                .enabled
-                .then(|| p.transforms.items.get(usize::from(index)).cloned())
-                .flatten()
-        };
+        let item = self
+            .prefs
+            .read()
+            .unwrap()
+            .transforms
+            .items
+            .get(usize::from(index))
+            .cloned();
         let Some(item) = item else {
             let _ = self.tx.send(Input::CommandFinished {
                 session,
@@ -2774,12 +2775,6 @@ mod tests {
         );
     }
 
-    fn transforms_on() -> Prefs {
-        let mut p = Prefs::default();
-        p.transforms.enabled = true;
-        p
-    }
-
     fn transform_rig(selection: Result<Option<String>, String>, prefs: Prefs) -> Rig {
         let fake = Fake::default();
         *fake.selection.lock().unwrap() = Some(selection);
@@ -2796,7 +2791,7 @@ mod tests {
     fn the_selection_is_read_without_use_text_on_screen() {
         let prefs = Prefs {
             use_ax_context: false,
-            ..transforms_on()
+            ..Prefs::default()
         };
         let mut r = transform_rig(Ok(Some("teh draft".into())), prefs.clone());
         r.core.set_transform_reply(Ok("The draft.".into()));
@@ -2829,7 +2824,7 @@ mod tests {
 
     #[test]
     fn transform_shortcut_rewrites_the_selection_records_it_and_views_it() {
-        let mut r = transform_rig(Ok(Some("teh draft".into())), transforms_on());
+        let mut r = transform_rig(Ok(Some("teh draft".into())), Prefs::default());
         r.core.set_transform_reply(Ok("The draft.".into()));
         r.at(0, Input::Hotkey(HotkeyAction::Transform(0)));
         assert!(r.c.dictating_flag().load(Ordering::SeqCst));
@@ -2871,7 +2866,7 @@ mod tests {
 
     #[test]
     fn transform_with_nothing_selected_says_so_and_pastes_nothing() {
-        let mut r = transform_rig(Ok(Some("  ".into())), transforms_on());
+        let mut r = transform_rig(Ok(Some("  ".into())), Prefs::default());
         r.at(0, Input::Hotkey(HotkeyAction::Transform(1)));
         r.pump(); // CommandFinished(Err)
         let log = r.fake.log();
@@ -2892,7 +2887,7 @@ mod tests {
     }
 
     fn auto_prefs() -> Prefs {
-        let mut p = transforms_on();
+        let mut p = Prefs::default();
         p.transforms.auto_apply = Some(murmur_core::transform::POLISH.into());
         p
     }
@@ -3203,23 +3198,6 @@ mod tests {
             assert_eq!(pastes, ["paste [stub: 1.0 s of audio]"], "typed as said");
             assert!(log.iter().any(|l| l.contains(want)), "{want}: {log:?}");
         }
-    }
-
-    #[test]
-    fn auto_apply_needs_the_opt_in() {
-        let mut p = auto_prefs();
-        p.transforms.enabled = false;
-        let mut r = transform_rig(Ok(None), p);
-        r.at(0, Input::Hotkey(HotkeyAction::PttDown));
-        r.fake.feed_audio(&[1000; 16_000]);
-        r.at(1000, Input::Hotkey(HotkeyAction::PttUp));
-        r.pump(); // Committed -> Paste
-        r.pump(); // PasteFinished
-        assert!(r.core.transforms().is_empty());
-        assert!(r
-            .fake
-            .log()
-            .contains(&"paste [stub: 1.0 s of audio]".to_string()));
     }
 
     #[test]

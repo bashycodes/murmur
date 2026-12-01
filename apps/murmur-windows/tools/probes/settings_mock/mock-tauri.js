@@ -21,7 +21,7 @@
     asr_engine: "whisper", parakeet_model_dir: null, hebrew_model: "zipformer", model_source: "server", spoken_cleanup: true,
     theme: "system", onboarded: true,
     transforms: {
-      enabled: false, auto_apply: null, view_changes: "Win+Alt+O",
+      auto_apply: null, view_changes: "Win+Alt+O",
       items: [
         { transform: { id: "polish", name: "Polish", description: "Clearer, tighter wording", instruction: "Rewrite the text so it reads clearly and concisely. Keep the meaning, the language and the voice." }, shortcut: "Win+Shift+Q" },
         { transform: { id: "prompt_engineer", name: "Prompt Builder", description: "Turns a rough ask into a clear prompt", instruction: "Turn the text into a clear, specific prompt for an AI assistant." }, shortcut: "Win+Shift+W" },

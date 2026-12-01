@@ -4,6 +4,7 @@ Source: design artboard `docs/design/app-design/PageTransforms.dc.html`. Built o
 
 ## Behaviour
 - Master "Opt in" toggle (default off): when off, no transform chords are registered and auto-apply never runs.
+  *Retired by D120: Transforms is always on and the toggle is gone.*
 - A transform = {name, description, instruction, shortcut}. Built-ins: **Polish** (improve clarity and conciseness) and
   **Prompt Builder** (turns a rough ask into a clear prompt), in our own wording. Users can create/edit/delete;
   "Reset to defaults" restores built-ins and keeps custom ones.

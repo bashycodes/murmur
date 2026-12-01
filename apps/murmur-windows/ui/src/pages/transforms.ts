@@ -1,5 +1,5 @@
 // Transforms page (PageTransforms.dc.html, docs/proposals/transforms.md):
-// the master "Opt in", the "view changes" keys, the auto-apply choice and
+// the "view changes" keys, the auto-apply choice and
 // the saved transforms (built-ins Polish and Prompt Builder plus the
 // user's own), each with its shortcut. Everything is `prefs.transforms`
 // (src/transforms.rs), saved through prefsStore; "Reset to defaults" is
@@ -10,7 +10,6 @@ import { $, askDialog, el } from "../lib/dom.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
 import { invoke } from "../lib/ipc.js";
 import { firstFreeChord } from "../lib/free-chord.js";
-import { optOutMarkup, wireOptOut } from "../lib/opt-out-lock.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
 import { prefsStore, type Prefs, type TransformItem, type TransformPrefs } from "../lib/prefs-store.js";
 import type { Page } from "../lib/router.js";
@@ -27,27 +26,15 @@ const MAX_INSTRUCTION = 2000;
 
 const REFRESH_ICON = "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7";
 
-/** Opted out: the page below the header is locked, saved transforms kept. */
-const LOCK = optOutMarkup(
-  "tf",
-  "Transforms",
-  "Your transforms are kept, but no shortcut works and nothing is applied after dictation.",
-);
-let applyLock: (on: boolean) => void = () => {};
-
 const TEMPLATE = `
 <div class="lw-page lw-tf">
   <div class="lw-page-head lw-tf-head">
     <h1 class="fl-page-title">Transforms</h1>
     <span class="fl-badge fl-badge-dark">Beta</span>
     <span class="lw-tf-grow"></span>
-    <label class="lw-tf-optin" for="tf_enabled">Opt in</label>
-    <input type="checkbox" role="switch" class="fl-toggle" id="tf_enabled" aria-label="Opt in to Transforms" />
     <span class="fl-kbd-group lw-tf-view" id="tf_view" title="Opens Home with the last transform's before and after"><span id="tf_view_keys"></span><span class="fl-kbd-text">shows the last before and after</span></span>
   </div>
 
-  ${LOCK.banner}
-  ${LOCK.open}
   <div class="fl-banner fl-banner-mist">
     <h3 class="fl-banner-title">Rewrite selected text in any app</h3>
     <p class="fl-banner-body">Select text in any app, press a shortcut, and it's rewritten in place. <span id="tf_engines"></span></p>
@@ -58,7 +45,7 @@ const TEMPLATE = `
   </div>
 
   <div class="fl-row lw-tf-auto">
-    <div class="fl-row-text"><div class="fl-row-title">Apply after every dictation</div><div class="fl-row-desc" id="tf_auto_desc">Pass each dictation through the chosen transform before it is pasted.</div></div>
+    <div class="fl-row-text"><div class="fl-row-title">Apply after every dictation</div><div class="fl-row-desc">Pass each dictation through the chosen transform before it is pasted.</div></div>
     <select class="fl-select lw-tf-auto-pick" id="tf_auto_pick" aria-label="Transform to apply after dictation"></select>
     <input type="checkbox" role="switch" class="fl-toggle" id="tf_auto" aria-label="Auto apply after dictation" />
   </div>
@@ -70,7 +57,6 @@ const TEMPLATE = `
   </div>
 
   <div class="lw-tf-grid" id="tf_grid"></div>
-  ${LOCK.close}
   <p class="fl-help"><span id="tf_status" role="status"></span></p>
 
   <dialog id="tf_edit_dlg" class="fl-dialog lw-tf-dialog" aria-labelledby="tf_edit_title">
@@ -117,7 +103,7 @@ const TEMPLATE = `
   </dialog>
 </div>`;
 
-const DEFAULTS: TransformPrefs = { enabled: false, auto_apply: null, view_changes: "Win+Alt+O", items: [] };
+const DEFAULTS: TransformPrefs = { auto_apply: null, view_changes: "Win+Alt+O", items: [] };
 
 function current(): TransformPrefs {
   return prefsStore.get()?.transforms ?? DEFAULTS;
@@ -192,8 +178,6 @@ function card(item: TransformItem): HTMLElement {
 
 function render(p: Prefs): void {
   const t = p.transforms ?? DEFAULTS;
-  $<HTMLInputElement>("tf_enabled").checked = t.enabled;
-  applyLock(t.enabled);
   $<HTMLElement>("tf_view_keys").replaceChildren(...keys(t.view_changes));
   $<HTMLElement>("tf_view").hidden = !t.view_changes;
 
@@ -204,11 +188,8 @@ function render(p: Prefs): void {
   pick.value = t.items.some((i) => i.transform.id === keep) ? keep : (t.items[0]?.transform.id ?? "");
   const auto = $<HTMLInputElement>("tf_auto");
   auto.checked = t.auto_apply !== null && t.items.some((i) => i.transform.id === t.auto_apply);
-  auto.disabled = !t.enabled || t.items.length === 0;
+  auto.disabled = t.items.length === 0;
   pick.disabled = !auto.checked || auto.disabled;
-  $<HTMLElement>("tf_auto_desc").textContent = t.enabled
-    ? "Pass each dictation through the chosen transform before it is pasted."
-    : "Pass each dictation through the chosen transform before it is pasted. Opt in to Transforms first.";
 
   const grid = $<HTMLElement>("tf_grid");
   const own = el("button", "lw-tf-card lw-tf-own");
@@ -402,18 +383,11 @@ export const transformsPage: Page = {
   area: "main",
   template: TEMPLATE,
   init(): void {
-    // The opt-in switch and the off banner's button turn it on the same way.
-    const setEnabled = (on: boolean): void =>
-      void save({ ...current(), enabled: on }, on ? "Transforms on: the shortcuts work in any app" : "Transforms off");
-    applyLock = wireOptOut("tf", (id) => $(id), { turnOn: () => setEnabled(true), switchId: "tf_enabled" });
     prefsStore.subscribe(render);
     prefsStore.subscribe(renderEngines);
     views.onDev(renderEngines);
     views.onOr(renderEngines);
 
-    $<HTMLInputElement>("tf_enabled").addEventListener("change", (e) => {
-      setEnabled((e.target as HTMLInputElement).checked);
-    });
     $<HTMLInputElement>("tf_auto").addEventListener("change", (e) => {
       const on = (e.target as HTMLInputElement).checked;
       const id = $<HTMLSelectElement>("tf_auto_pick").value || null;

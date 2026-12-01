@@ -1,5 +1,5 @@
-//! Transforms settings (docs/proposals/transforms.md): the master opt-in,
-//! the auto-apply choice, the "view changes" shortcut and the saved
+//! Transforms settings (docs/proposals/transforms.md): the auto-apply
+//! choice, the "view changes" shortcut and the saved
 //! transforms with their shortcuts. Stored in `prefs.json` as
 //! `transforms`; the instructions themselves run through
 //! `murmur_core::transform`.
@@ -19,19 +19,20 @@ pub struct Item {
     pub shortcut: Option<Chord>,
 }
 
-/// `prefs.transforms`.
+/// `prefs.transforms`. Always on (D120).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TransformPrefs {
-    /// Master "Opt in" (off by default): when off no transform shortcut
-    /// is registered and auto-apply never runs.
-    pub enabled: bool,
     /// Transform id run on every dictation before it is pasted.
     pub auto_apply: Option<String>,
     /// Opens Home with the last transform's before / after.
     #[serde(deserialize_with = "crate::hotkeys::chord::optional_chord")]
     pub view_changes: Option<Chord>,
     pub items: Vec<Item>,
+    /// The retired opt-in (D120), read from an older file and never saved:
+    /// `false` there clears `auto_apply` once ([`Self::normalize`]).
+    #[serde(rename = "enabled", skip_serializing)]
+    retired_enabled: Option<bool>,
 }
 
 /// Win+Alt+`c` ("view changes" is Win+Alt+O).
@@ -71,20 +72,17 @@ pub fn default_items() -> Vec<Item> {
 impl Default for TransformPrefs {
     fn default() -> Self {
         TransformPrefs {
-            enabled: false,
             auto_apply: None,
             view_changes: Some(win_alt('O')),
             items: default_items(),
+            retired_enabled: None,
         }
     }
 }
 
 impl TransformPrefs {
-    /// Auto-apply runs: Transforms is on and the chosen transform exists.
+    /// Auto-apply runs: the chosen transform exists.
     pub fn auto_apply_item(&self) -> Option<&Item> {
-        if !self.enabled {
-            return None;
-        }
         let id = self.auto_apply.as_deref()?;
         self.items.iter().find(|i| i.transform.id == id)
     }
@@ -102,11 +100,8 @@ impl TransformPrefs {
     }
 
     /// The chords to register: one per item (in order) and the view
-    /// chord, all empty while Transforms is off.
+    /// chord.
     pub fn chords(&self) -> (Vec<Option<Chord>>, Option<Chord>) {
-        if !self.enabled {
-            return (Vec::new(), None);
-        }
         (
             self.items.iter().map(|i| i.shortcut.clone()).collect(),
             self.view_changes.clone(),
@@ -142,8 +137,13 @@ impl TransformPrefs {
     }
 
     /// Tidy a loaded or submitted list: trimmed text, an id for every item
-    /// (unique), an auto-apply choice that exists.
+    /// (unique), an auto-apply choice that exists; an auto apply picked
+    /// while Transforms was off (D120) is dropped, so it never starts on
+    /// upgrade.
     pub fn normalize(&mut self) {
+        if self.retired_enabled.take() == Some(false) {
+            self.auto_apply = None;
+        }
         let mut seen: Vec<String> = Vec::new();
         for (n, it) in self.items.iter_mut().enumerate() {
             let t = &mut it.transform;
@@ -260,9 +260,8 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_off_with_the_builtins_on_win_shift_q_w() {
+    fn defaults_have_the_builtins_on_win_shift_q_w() {
         let t = TransformPrefs::default();
-        assert!(!t.enabled);
         assert_eq!(t.auto_apply, None);
         assert_eq!(t.view_changes.as_ref().unwrap().to_string(), "Win+Alt+O");
         let names: Vec<_> = t.items.iter().map(|i| i.transform.name.as_str()).collect();
@@ -274,15 +273,12 @@ mod tests {
             .collect();
         assert_eq!(keys, ["Win+Shift+Q", "Win+Shift+W"]);
         assert_eq!(t.validate(), Ok(()));
-        assert_eq!(t.chords(), (Vec::new(), None), "off: nothing registered");
     }
 
     #[test]
-    fn chords_follow_the_items_when_enabled() {
-        let mut t = TransformPrefs {
-            enabled: true,
-            ..TransformPrefs::default()
-        };
+    fn chords_follow_the_items() {
+        let mut t = TransformPrefs::default();
+        assert_eq!(t.chords().0.len(), 2, "on with no opt-in step");
         t.items.push(custom("x", "X", None));
         let (items, view) = t.chords();
         assert_eq!(items.len(), 3);
@@ -291,13 +287,11 @@ mod tests {
     }
 
     #[test]
-    fn auto_apply_needs_the_opt_in_and_an_existing_transform() {
+    fn auto_apply_needs_an_existing_transform() {
         let mut t = TransformPrefs {
             auto_apply: Some(core::POLISH.into()),
             ..TransformPrefs::default()
         };
-        assert!(t.auto_apply_item().is_none(), "off");
-        t.enabled = true;
         assert_eq!(t.auto_apply_item().unwrap().transform.name, "Polish");
         t.auto_apply = Some("gone".into());
         assert!(t.auto_apply_item().is_none());
@@ -363,7 +357,6 @@ mod tests {
     #[test]
     fn serde_shape_and_missing_fields() {
         let t: TransformPrefs = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
-        assert!(t.enabled);
         assert_eq!(
             t.items,
             default_items(),
@@ -377,5 +370,30 @@ mod tests {
         assert_eq!(j["items"][0]["shortcut"], "Win+Shift+Q");
         assert_eq!(j["view_changes"], "Win+Alt+O");
         assert_eq!(j["auto_apply"], serde_json::Value::Null);
+        assert!(
+            j.get("enabled").is_none(),
+            "the retired opt-in is not saved"
+        );
+    }
+
+    #[test]
+    fn a_saved_opt_out_keeps_the_transforms_but_clears_auto_apply() {
+        let old = |enabled: bool| {
+            let j = format!(
+                r#"{{"enabled":{enabled},"auto_apply":"mine","items":[
+                {{"transform":{{"id":"mine","name":"Mine","description":"","instruction":"do it"}},
+                 "shortcut":"Win+Shift+E"}}]}}"#
+            );
+            let mut t: TransformPrefs = serde_json::from_str(&j).unwrap();
+            t.normalize();
+            t
+        };
+        let t = old(false);
+        assert_eq!(t.items, [custom("mine", "Mine", Some("Win+Shift+E"))]);
+        assert_eq!(t.chords().0, [Some("Win+Shift+E".parse().unwrap())]);
+        assert_eq!(t.auto_apply, None, "never starts rewriting dictations");
+        let t = old(true);
+        assert_eq!(t.auto_apply_item().unwrap().transform.id, "mine");
+        assert!(serde_json::to_value(&t).unwrap().get("enabled").is_none());
     }
 }

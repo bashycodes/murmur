@@ -18,7 +18,6 @@
 .lw-tf-head { gap: 12px; }
 .lw-tf-head > .fl-page-title { flex: none; }
 .lw-tf-grow { flex: 1; }
-.lw-tf-optin { font: 550 15px/20px var(--font-sans); cursor: pointer; }
 .lw-tf-view .fl-kbd-text { margin-left: 8px; }
 
 .lw-tf-auto.fl-row { border-top: 0; padding: 0; gap: 12px; }
