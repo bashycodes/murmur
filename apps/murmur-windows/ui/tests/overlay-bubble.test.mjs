@@ -3,7 +3,7 @@
 // built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bubbleFor } from "../dist/lib/overlay-bubble.js";
+import { bubbleFor, READING_CHARS } from "../dist/lib/overlay-bubble.js";
 
 test("an answer is a card without a fix link", () => {
   const text = "It asks the server team to move the meeting.\nNothing else.";
@@ -25,4 +25,17 @@ test("states without a message have no bubble of their own", () => {
     assert.equal(bubbleFor({ state }), null, state);
   }
   assert.equal(bubbleFor({ state: "answer", message: "" }), null);
+});
+
+test("read aloud shows the start of the selection, on one line", () => {
+  assert.deepEqual(bubbleFor({ state: "speaking", message: " The meeting\nmoved  to Friday. " }), {
+    text: "Reading aloud: The meeting moved to Friday.",
+    kind: "speaking",
+    fix: null,
+  });
+  const long = bubbleFor({ state: "speaking", message: "word ".repeat(100) });
+  assert.ok(long.text.startsWith("Reading aloud: word word"));
+  assert.ok(long.text.endsWith("…"));
+  assert.ok(long.text.length <= "Reading aloud: ".length + READING_CHARS + 1);
+  assert.equal(bubbleFor({ state: "speaking", message: "" }), null);
 });

@@ -4,8 +4,18 @@
 import { fixFor, type Fix } from "./fix-for.js";
 
 /** error / notice: a dot + one message; answer: Command Mode's answer to
- *  a question about the selection, a multi-line card (nothing was pasted). */
-export type BubbleKind = "error" | "notice" | "answer";
+ *  a question about the selection, a multi-line card (nothing was pasted);
+ *  speaking: the selection being read aloud, with a Stop button. */
+export type BubbleKind = "error" | "notice" | "answer" | "speaking";
+
+/** How much of the selection the "Reading aloud" bubble shows. */
+export const READING_CHARS = 80;
+
+/** "Reading aloud: " and the start of `text` on one line. */
+export function reading(text: string): string {
+  const t = text.trim().replace(/\s+/g, " ");
+  return `Reading aloud: ${t.length > READING_CHARS ? `${t.slice(0, READING_CHARS).trimEnd()}…` : t}`;
+}
 
 export interface Bubble {
   text: string;
@@ -21,6 +31,7 @@ export function bubbleFor(s: { state: string; message?: string }): Bubble | null
   const text = s.message ?? "";
   if (!text) return null;
   if (s.state === "answer") return { text, kind: "answer", fix: null };
+  if (s.state === "speaking") return { text: reading(text), kind: "speaking", fix: null };
   if (s.state === "error" || s.state === "notice") return { text, kind: s.state, fix: fixFor(text) };
   return null;
 }

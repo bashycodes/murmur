@@ -47,5 +47,6 @@ pub mod sounds;
 pub mod suggestions;
 pub mod team_dictionary;
 pub mod transforms;
+pub mod tts;
 pub mod voice_actions;
 pub mod webhook;

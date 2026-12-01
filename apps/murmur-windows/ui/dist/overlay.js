@@ -6,7 +6,8 @@
 // (0..1, ~every 150 ms), `dictation:preview`, `dictation:route`,
 // `dictation:live-route`, `dictation:max-warning` (ms left).
 // Command Mode's answer to a question (`answer`) shows as a card in the
-// bubble; nothing was pasted. Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
+// bubble; nothing was pasted. Read aloud (`speaking`) shows the start of
+// the selection with a Stop link (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
 // the settings page that fixes them (`overlay_action` open_settings). The
 // window is click-through, so the page reports the link's box
 // (`overlay_action` link_rect, null once it is gone) and src/overlay.rs
@@ -99,8 +100,9 @@ function setBubble(text, kind) {
     else
         delete preview.dataset.kind;
     const fix = kind === "error" || kind === "notice" ? fixFor(text) : null;
-    previewFix.hidden = !fix;
-    previewFix.textContent = fix?.label ?? "";
+    const stop = kind === "speaking";
+    previewFix.hidden = !fix && !stop;
+    previewFix.textContent = stop ? "Stop" : (fix?.label ?? "");
     if (fix)
         previewFix.dataset.page = fix.page;
     else
@@ -179,6 +181,8 @@ previewFix.addEventListener("mousedown", (e) => {
     const page = previewFix.dataset.page;
     if (page)
         void overlayInvoke("overlay_action", { action: "open_settings", page });
+    else if (pillState === "speaking")
+        void overlayInvoke("overlay_action", { action: "cancel" });
 });
 // The live transcript only shows while recording. A late clear ("") after
 // the recording ended must not blank an error / notice bubble that is up.
@@ -248,7 +252,7 @@ void listen("dictation:route", (e) => {
 // notice survives the switch to resting/pasted and expires after 4 s.
 function showCloudNotice() {
     // Not over an error: a notice landing just after it would replace it unread.
-    if (!noticeText || isActive() || pillState === "error")
+    if (!noticeText || isActive() || pillState === "error" || pillState === "speaking")
         return;
     if (Date.now() >= noticeUntil) {
         if (previewText.textContent === noticeText) {

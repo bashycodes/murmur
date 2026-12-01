@@ -152,7 +152,9 @@ function historyRow(h) {
             meta.append(el("span", "fl-badge fl-badge-brandLight", `Transform: ${h.transform}`));
         if (h.edited)
             meta.append(el("span", "fl-badge fl-badge-light", "You corrected it"));
-        if (h.pasted === null)
+        if (h.spoken)
+            meta.append(el("span", "fl-badge fl-badge-light", "Read aloud"));
+        else if (h.pasted === null)
             meta.append(el("span", "fl-badge fl-badge-destructive", "Not pasted"));
         body.append(meta);
     }

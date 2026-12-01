@@ -119,6 +119,8 @@ struct WinPlatform {
     ducker: Ducker,
     /// Last state sent to the pill (the hover watcher reads it).
     overlay_state: Arc<Mutex<OverlayState>>,
+    /// Read aloud: the system voice.
+    tts: crate::tts::Tts,
 }
 
 impl Platform for WinPlatform {
@@ -227,6 +229,14 @@ impl Platform for WinPlatform {
 
     fn engine_badge(&self, badge: &crate::router_adapter::Badge) {
         let _ = self.app.emit_to(OVERLAY, "dictation:route", Some(badge));
+    }
+
+    fn speak(&self, text: &str, lang: &str, done: crate::controller::SpeechDone) {
+        self.tts.speak(text, lang, done);
+    }
+
+    fn stop_speech(&self) {
+        self.tts.stop();
     }
 
     fn focus_target(&self) -> Option<paste::FocusTarget> {
@@ -4277,6 +4287,7 @@ pub fn run() {
                 capture: Mutex::new(None),
                 ducker: Ducker::spawn(),
                 overlay_state,
+                tts: crate::tts::Tts::default(),
             });
             // Local engine (client builds): load in the background; the
             // tray notice tracks it. Server-only builds have no model slot.

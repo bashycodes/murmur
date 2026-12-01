@@ -2,7 +2,8 @@
 //!
 //! Schema:
 //! `history(id, ts, app, url, raw, formatted, pasted, edited, duration, words, lang)`,
-//! plus `kind` / `original` for Command Mode rows, `route` (where the
+//! plus `kind` / `original` for Command Mode rows (`kind` `spoken` = a
+//! selection read aloud), `route` (where the
 //! speech was turned into text) and `transform` (the transform applied),
 //! all added in place to older databases.
 //!
@@ -51,6 +52,9 @@ pub struct Entry {
     /// A Command Mode row: `raw` = the spoken instruction, `formatted` /
     /// `pasted` = the AI result, `original` = the selection it replaced.
     pub command: bool,
+    /// A Command Mode row that read the selection aloud (`formatted` = the
+    /// selection; nothing pasted).
+    pub spoken: bool,
     /// Command Mode: the selected text before the rewrite (`None` = the
     /// result was generated at the cursor).
     pub original: Option<String>,
@@ -178,8 +182,11 @@ const COLUMNS: &str =
 
 /// `history.kind` of a Command Mode row (`''` = a dictation).
 const KIND_COMMAND: &str = "command";
+/// `history.kind` of a Command Mode row that read the selection aloud.
+const KIND_SPOKEN: &str = "spoken";
 
 fn row_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
+    let kind: String = row.get(11)?;
     Ok(Entry {
         id: row.get(0)?,
         ts: row.get(1)?,
@@ -192,7 +199,8 @@ fn row_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
         duration_ms: row.get(8)?,
         words: row.get(9)?,
         lang: row.get(10)?,
-        command: row.get::<_, String>(11)? == KIND_COMMAND,
+        command: kind == KIND_COMMAND || kind == KIND_SPOKEN,
+        spoken: kind == KIND_SPOKEN,
         original: row.get(12)?,
         route: row.get(13)?,
         transform: row.get(14)?,
@@ -559,7 +567,11 @@ impl History {
                 e.duration_ms,
                 e.words,
                 e.lang,
-                if e.command { KIND_COMMAND } else { "" },
+                match (e.command, e.spoken) {
+                    (true, true) => KIND_SPOKEN,
+                    (true, false) => KIND_COMMAND,
+                    _ => "",
+                },
                 e.original,
                 e.route,
                 e.transform
