@@ -77,10 +77,9 @@ class CallsUiTest {
         assertChooser(t)
     }
 
-    /** On-device builds offer the picker; remote (no local engine) says why it can't. */
+    /** The list offers the audio picker. */
     private fun assertChooser(t: List<String>) {
-        if (app.caps.local) assertTrue(t.toString(), CallsActivity.CHOOSE in t && "Hebrew" in t && "English" in t)
-        else assertTrue(t.toString(), CallsActivity.CHOOSE !in t && t.any { it.startsWith("This build has no on-device speech engine") })
+        assertTrue(t.toString(), CallsActivity.CHOOSE in t && "Hebrew" in t && "English" in t)
     }
 
     @Test fun emptyListSaysWhatToDo() {
@@ -119,7 +118,6 @@ class CallsUiTest {
     }
 
     @Test fun chooseOpensTheAudioPickerAndThePickStartsTheService() {
-        org.junit.Assume.assumeTrue("remote has no on-device engine", app.caps.local)
         val a = await(list(), "No transcripts yet")
         button(a, CallsActivity.CHOOSE).performClick()
         val pick = shadowOf(a).nextStartedActivityForResult
@@ -167,7 +165,6 @@ class CallsUiTest {
     }
 
     @Test fun turningItOnAsksForAudioAccessFirst() {
-        org.junit.Assume.assumeTrue("remote has no on-device engine", app.caps.local)
         withQueue { q, _ ->
             val a = await(list(), CallsActivity.AUTO)
             rowTitled(a, CallsActivity.AUTO).performClick(); idle()
@@ -182,7 +179,6 @@ class CallsUiTest {
     }
 
     @Test fun deniedAccessLeavesItOff() {
-        org.junit.Assume.assumeTrue("remote has no on-device engine", app.caps.local)
         withQueue { q, _ ->
             val a = await(list(), CallsActivity.AUTO)
             rowTitled(a, CallsActivity.AUTO).performClick(); idle()
@@ -194,7 +190,6 @@ class CallsUiTest {
     }
 
     @Test fun failuresAreShownAndCanBeTriedAgain() {
-        org.junit.Assume.assumeTrue("remote has no on-device engine", app.caps.local)
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
         withQueue { q, idx ->
             q.enable()

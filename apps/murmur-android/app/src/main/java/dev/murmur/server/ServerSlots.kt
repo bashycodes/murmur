@@ -183,17 +183,15 @@ object ServerSlots {
     private fun Slot.hebrew() = this == Slot.HEBREW_ZIPFORMER || this == Slot.HEBREW_PARAKEET
 
     /**
-     * The slot and files of [m], or why it can't be used in this build ([local] = the build has
-     * on-device engines). [all] = the server's whole listing (where a Hebrew model's language-ID
+     * The slot and files of [m], or why it can't be used. [all] = the server's whole listing (where a Hebrew model's language-ID
      * extra may come from).
      */
-    fun plan(m: LibraryModel, dirs: ModelDirs, local: Boolean, all: List<LibraryModel> = emptyList()): Result<Plan> = runCatching {
-        val p = planModel(m, dirs, local)
+    fun plan(m: LibraryModel, dirs: ModelDirs, all: List<LibraryModel> = emptyList()): Result<Plan> = runCatching {
+        val p = planModel(m, dirs)
         if (p.slot.hebrew()) p.copy(fetches = p.fetches + lidExtra(m, all, dirs)) else p
     }
 
-    private fun planModel(m: LibraryModel, dirs: ModelDirs, local: Boolean): Plan {
-        if (!local) error("this build has no on-device engine (it dictates on your server)")
+    private fun planModel(m: LibraryModel, dirs: ModelDirs): Plan {
         ServerCatalog.entry(m.catalogueId)?.let { e ->
             for (p in e.pins) {
                 val s = m.files.firstOrNull { it.name == p.name } ?: error("the server's copy has no ${p.name}")

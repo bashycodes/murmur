@@ -20,10 +20,10 @@ class CleanupOrderTest {
 
     private val now = 1_792_540_800_000L
 
-    private fun store(kv: MemKV, caps: BuildCaps = BuildCaps.ALL) = DevStore(kv, caps, SecretVault("t", FakeVaultKeys()))
+    private fun store(kv: MemKV) = DevStore(kv, SecretVault("t", FakeVaultKeys()))
 
     @Test fun defaultIsPhoneThenServerThenCloudWithTheCloudOff() {
-        val d = DevSettings.defaults(BuildCaps.ALL)
+        val d = DevSettings.defaults()
         assertEquals(listOf(LOCAL, SERVER, CLOUD), d.cleanupOrder)
         assertTrue(d.cleanupOn(LOCAL)); assertTrue(d.cleanupOn(SERVER)); assertFalse(d.cleanupOn(CLOUD))
         assertEquals(d, store(MemKV()).load())
@@ -87,18 +87,18 @@ class CleanupOrderTest {
     }
 
     @Test fun routerJsonAlwaysCarriesTheWholeOrderWithTheOffEntries() {
-        val s = CloudPage.enableCleanup(DevSettings.defaults(BuildCaps.ALL), now)
+        val s = CloudPage.enableCleanup(DevSettings.defaults(), now)
             .copy(cleanupOrder = listOf(SERVER, CLOUD, LOCAL)).withCleanup(LOCAL, false)
-        val j = JSONObject(s.routerConfigFor(BuildCaps.ALL))
+        val j = JSONObject(s.routerConfig())
         assertEquals("[\"server\",\"cloud\",\"local\"]", j.getJSONArray("cleanup_order").toString())
         assertEquals("[\"local\"]", j.getJSONArray("cleanup_off").toString())
         assertTrue(j.getBoolean("allow_cloud_cleanup"))
         // The cloud switched off: in `cleanup_off`, and `allow_cloud_cleanup` false.
-        val noCloud = JSONObject(CloudPage.disableCleanup(s).routerConfigFor(BuildCaps.ALL))
+        val noCloud = JSONObject(CloudPage.disableCleanup(s).routerConfig())
         assertEquals("[\"cloud\",\"local\"]", noCloud.getJSONArray("cleanup_off").toString())
         assertFalse(noCloud.getBoolean("allow_cloud_cleanup"))
         // Everything off is still the whole list (not the empty, pre-D36 order).
-        val allOff = JSONObject(CloudPage.disableCleanup(s).withCleanup(SERVER, false).routerConfigFor(BuildCaps.ALL))
+        val allOff = JSONObject(CloudPage.disableCleanup(s).withCleanup(SERVER, false).routerConfig())
         assertEquals(3, allOff.getJSONArray("cleanup_order").length()); assertEquals(3, allOff.getJSONArray("cleanup_off").length())
         // …and parses back to the same settings.
         assertEquals(s, DevSettings.fromRouterConfigJson(s.toRouterConfigJson().toString()))
@@ -106,27 +106,22 @@ class CleanupOrderTest {
     }
 
     @Test fun anEngineOffThePhoneRunsTheLlmStepWithThePhoneAiOff() {
-        val caps = BuildCaps.ALL
-        val d = DevSettings.defaults(caps)
-        assertFalse("no server set up", d.effective(caps).offPhoneCleanup)
+        val d = DevSettings.defaults()
+        assertFalse("no server set up", d.effective().offPhoneCleanup)
         val server = d.copy(host = "100.64.0.10")
-        assertTrue(server.effective(caps).offPhoneCleanup)
-        assertFalse(server.withCleanup(SERVER, false).effective(caps).offPhoneCleanup)
-        assertFalse("a local build has no server", server.effective(BuildCaps.LOCAL).offPhoneCleanup)
-        assertTrue(CloudPage.enableCleanup(d, now).effective(caps).offPhoneCleanup)
+        assertTrue(server.effective().offPhoneCleanup)
+        assertFalse(server.withCleanup(SERVER, false).effective().offPhoneCleanup)
+        assertTrue(CloudPage.enableCleanup(d, now).effective().offPhoneCleanup)
         val st = Settings(llmEnabled = false)
-        assertEquals(CleanupLevel.MEDIUM, st.toSessionConfig(emptyList(), cloudCleanup = server.effective(caps).offPhoneCleanup).cleanupLevel)
+        assertEquals(CleanupLevel.MEDIUM, st.toSessionConfig(emptyList(), cloudCleanup = server.effective().offPhoneCleanup).cleanupLevel)
     }
 
     @Test fun pageListsThisBuildsEnginesAndMovesThemPastHiddenOnes() {
-        val d = DevSettings.defaults(BuildCaps.ALL)
-        assertEquals(listOf(LOCAL, SERVER, CLOUD), CleanupEngines.engines(d, BuildCaps.ALL))
-        assertEquals(listOf(SERVER, CLOUD), CleanupEngines.engines(d, BuildCaps.REMOTE))
-        assertEquals(listOf(LOCAL), CleanupEngines.engines(d, BuildCaps.LOCAL))
-        assertEquals(listOf(SERVER, LOCAL, CLOUD), CleanupEngines.reorder(d, BuildCaps.ALL, SERVER, -1))
-        assertEquals(listOf(LOCAL, SERVER, CLOUD), CleanupEngines.reorder(d, BuildCaps.ALL, LOCAL, -1))
+        val d = DevSettings.defaults()
+        assertEquals(listOf(LOCAL, SERVER, CLOUD), CleanupEngines.engines(d))
+        assertEquals(listOf(SERVER, LOCAL, CLOUD), CleanupEngines.reorder(d, SERVER, -1))
+        assertEquals(listOf(LOCAL, SERVER, CLOUD), CleanupEngines.reorder(d, LOCAL, -1))
         // Remote: the phone keeps its stored place.
-        assertEquals(listOf(LOCAL, CLOUD, SERVER), CleanupEngines.reorder(d, BuildCaps.REMOTE, CLOUD, -1))
         // The phone's switch is also the on-device AI.
         assertFalse(CleanupEngines.on(d, Settings(llmEnabled = false), LOCAL))
         assertTrue(CleanupEngines.on(d, Settings(llmEnabled = true), LOCAL))
@@ -135,26 +130,24 @@ class CleanupOrderTest {
     }
 
     @Test fun rowStatusLines() {
-        val caps = BuildCaps.ALL
         val m = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
         assertEquals("No model imported", CleanupEngines.phoneLine(true, null, null))
         assertEquals("qwen2.5-1.5b · loaded", CleanupEngines.phoneLine(true, m, true))
         assertEquals("qwen2.5-1.5b · loading…", CleanupEngines.phoneLine(true, m, null))
         assertEquals("qwen2.5-1.5b · failed to load", CleanupEngines.phoneLine(true, m, false))
         assertEquals("qwen2.5-1.5b · off, tap to use it", CleanupEngines.phoneLine(false, m, true))
-        val d = DevSettings.defaults(caps)
+        val d = DevSettings.defaults()
         val set = d.copy(host = "100.64.0.10")
-        assertEquals("Not set up", CleanupEngines.serverLine(d, caps, true))
-        assertEquals("Not in this build", CleanupEngines.serverLine(set, BuildCaps.LOCAL, true))
-        assertEquals("Ready · has an AI model", CleanupEngines.serverLine(set, caps, true))
+        assertEquals("Not set up", CleanupEngines.serverLine(d, true))
+        assertEquals("Ready · has an AI model", CleanupEngines.serverLine(set, true))
         // D98: a ready server names its model; an older one (none) reads as before; a model never hides a down server.
         val qwen = ServerModelNames(cleanup = ServerModelName("qwen2.5-1.5b-instruct-q4_k_m", "Qwen 2.5 1.5B (cleanup)"))
-        assertEquals("Ready · Qwen 2.5 1.5B (cleanup)", CleanupEngines.serverLine(set, caps, true, server = qwen))
-        assertEquals("Not reachable", CleanupEngines.serverLine(set, caps, true, circuitOpen = true, server = qwen))
-        assertEquals("Connected · no AI model on the server", CleanupEngines.serverLine(set, caps, false, server = qwen))
-        assertEquals("Connected · no AI model on the server", CleanupEngines.serverLine(set, caps, false))
-        assertEquals("Not checked yet", CleanupEngines.serverLine(set, caps, null))
-        assertEquals("Not reachable", CleanupEngines.serverLine(set, caps, true, circuitOpen = true))
+        assertEquals("Ready · Qwen 2.5 1.5B (cleanup)", CleanupEngines.serverLine(set, true, server = qwen))
+        assertEquals("Not reachable", CleanupEngines.serverLine(set, true, circuitOpen = true, server = qwen))
+        assertEquals("Connected · no AI model on the server", CleanupEngines.serverLine(set, false, server = qwen))
+        assertEquals("Connected · no AI model on the server", CleanupEngines.serverLine(set, false))
+        assertEquals("Not checked yet", CleanupEngines.serverLine(set, null))
+        assertEquals("Not reachable", CleanupEngines.serverLine(set, true, circuitOpen = true))
         assertEquals("OpenRouter · Sends text · asks first", CleanupEngines.cloudLine(d, hasKey = false))
         val on = CloudPage.enableCleanup(d, now)
         assertEquals("OpenRouter · Sends text · llama-3.3-70b-instruct · no key", CleanupEngines.cloudLine(on, hasKey = false))
@@ -163,10 +156,9 @@ class CleanupOrderTest {
 
     @Test fun serverRowFallsBackToTheHealthProbeBeforeTheCleanupConnectionsHello() {
         // Test connection passed, no dictation yet (cleanup_status has no hello): not "not connected".
-        val caps = BuildCaps.ALL
-        val set = DevSettings.defaults(caps).copy(host = "100.64.0.10")
+        val set = DevSettings.defaults().copy(host = "100.64.0.10")
         fun line(h: HealthReport?, checking: Boolean = false, serverLlm: Boolean? = null, circuit: Boolean = false) =
-            CleanupEngines.serverLine(set, caps, serverLlm, circuit, h, checking)
+            CleanupEngines.serverLine(set, serverLlm, circuit, h, checking)
         assertEquals("Ready · has an AI model", line(HealthReport(ok = true, llm = true)))
         assertEquals("Connected · no AI model on the server", line(HealthReport(ok = true, llm = false)))
         assertEquals("Connected", line(HealthReport(ok = true)))
@@ -181,11 +173,11 @@ class CleanupOrderTest {
         assertEquals("Not reachable", line(HealthReport(ok = false, error = "connect_failed"), serverLlm = true))
         assertEquals("Not reachable", line(HealthReport(ok = false, error = "connect_failed"), serverLlm = false))
         // Not set up stays that, whatever was probed.
-        assertEquals("Not set up", CleanupEngines.serverLine(DevSettings.defaults(caps), caps, null, h = HealthReport(ok = true)))
+        assertEquals("Not set up", CleanupEngines.serverLine(DevSettings.defaults(), null, h = HealthReport(ok = true)))
     }
 
     @Test fun theFirstCleanupModelSwitchesThePhoneEngineOn() {
-        val d = DevSettings.defaults(BuildCaps.ALL)
+        val d = DevSettings.defaults()
         // Fresh install: the phone first in the order, but the on-device AI off.
         val off = Settings(llmEnabled = false)
         assertFalse(CleanupEngines.on(d, off, LOCAL))
@@ -221,7 +213,7 @@ class CleanupOrderTest {
             val s = store(kv).load()
             assertEquals("case $i", serverOn, s.cleanupOn(SERVER))
             assertEquals("case $i", SERVER, s.cleanupOrder[s.cleanupOrder.indexOf(LOCAL) + 1])
-            val router = JSONObject(s.routerConfigFor(BuildCaps.ALL))
+            val router = JSONObject(s.routerConfig())
             val off = router.getJSONArray("cleanup_off").let { a -> (0 until a.length()).map { a.getString(it) } }
             assertEquals("case $i", !serverOn, "server" in off)
             // Once only: turning the phone AI on later doesn't change it.
@@ -237,7 +229,7 @@ class CleanupOrderTest {
     }
 
     @Test fun cloudEngineIsCloudAndItsLineNamesTheProvider() {
-        val d = DevSettings.defaults(BuildCaps.ALL)
+        val d = DevSettings.defaults()
         assertEquals("Cloud", CleanupEngines.name(CLOUD))
         assertEquals("Clean up in the cloud", CleanupEngines.useLabel(CLOUD))
         val cc = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = "gpt-4o-mini")
@@ -252,7 +244,7 @@ class CleanupOrderTest {
     @Test fun anUnusableLiteLlmSaysCloudCleanupIsOff() {
         // Custom selected, then its model cleared: the router gets OpenRouter without cleanup
         // consent; the order row must say so, never "OpenRouter".
-        val d = DevSettings.defaults(BuildCaps.ALL)
+        val d = DevSettings.defaults()
         val cc = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = "", consentHost = "10.0.0.5", consentAtMs = 1)
         val c = d.copy(cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = cc), allowCloudCleanup = true)
         assertTrue(c.cloud.customNotSetUp)

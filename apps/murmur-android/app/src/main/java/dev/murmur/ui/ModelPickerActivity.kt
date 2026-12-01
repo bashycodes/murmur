@@ -51,7 +51,6 @@ class ModelPickerActivity : Activity() {
         use = intent.getStringExtra(EXTRA_USE)?.let { w -> Use.entries.firstOrNull { it.wire == w } } ?: Use.STT
         title = if (use == Use.STT) "Speech-to-text model" else "Cleanup model"
         ui = DevUi(this)
-        if (!app.caps.cloud) { finish(); return }
         runCatching { NativeMurmurCore.setCloudCacheDir(cacheDir.path) }
         render()
         reload()

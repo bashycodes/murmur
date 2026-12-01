@@ -362,11 +362,6 @@ class EngineHolderTest {
         gates["he"] = CountDownLatch(1)
         h.ensureLoaded()
         waitFor("hebrew build") { "he" in built }
-        if (!app.caps.local) {
-            assertNull("remote flavour: no phone model, the start is refused as before", h.loadWait())
-            gates["he"]!!.countDown()
-            return
-        }
         assertEquals(EngineHolder.HEBREW_LOADING, h.loadWait()!!.label)
         gates["he"]!!.countDown()
         waitFor("ready") { h.state.value is EngineHolder.State.Ready }
@@ -380,7 +375,6 @@ class EngineHolderTest {
     }
 
     @Test fun aDictationWaitingForTheLoadGetsThePhoneEngineOnceLoaded() {
-        assumeTrue(app.caps.local)
         gates["he"] = CountDownLatch(1)
         val h = holder()
         h.ensureLoaded()
@@ -395,7 +389,6 @@ class EngineHolderTest {
     }
 
     @Test fun aLanguageSwitchDuringTheWaitHandsOverTheModelLoadedLast() {
-        assumeTrue(app.caps.local)
         gates["he"] = CountDownLatch(1)
         gates["default"] = CountDownLatch(1)
         val h = holder()
@@ -419,7 +412,6 @@ class EngineHolderTest {
      * pre-D58 way a mid-recording switch changed the result; D58's stop read then agrees).
      */
     @Test fun keyboardSwitchedWhileARecordingWaitsGetsTheNewLanguagesModel() {
-        assumeTrue(app.caps.local)
         want = LoadSet.Default
         gates["default"] = CountDownLatch(1)
         gates["he"] = CountDownLatch(1)
@@ -438,7 +430,6 @@ class EngineHolderTest {
     }
 
     @Test fun aFailedLoadFailsTheWait() {
-        assumeTrue(app.caps.local)
         gates["he"] = CountDownLatch(1)
         failing += "he"
         val h = holder()
@@ -451,7 +442,6 @@ class EngineHolderTest {
     }
 
     @Test fun aPlannedPhoneModelThatDidNotLoadFailsTheWaitInsteadOfUsingTheServer() {
-        assumeTrue(app.caps.local)
         gates["x"] = CountDownLatch(1)
         // The router opened with the server only: the phone model the plan wanted failed to load.
         val h = holderBuilding { EngineHolder.State.Ready(FakeMurmurCore("x"), "server", clientNote = "No speech model imported.", localPlanned = true) }
@@ -463,7 +453,6 @@ class EngineHolderTest {
     }
 
     @Test fun theOnDemandRouteWaitsForTheRouterAndStartsOnItsNormalRoute() {
-        assumeTrue(app.caps.local)
         gates["x"] = CountDownLatch(1)
         // D24 keep warm off, server first: no phone model loads before the router opens.
         val core = FakeMurmurCore("x")
@@ -479,7 +468,6 @@ class EngineHolderTest {
     }
 
     @Test fun aWaitGivesUpAfterRepeatedUnloads() {
-        assumeTrue(app.caps.local)
         // Every load ends unloaded (e.g. low memory): the wait restarts it a bounded number of times.
         val h = holderBuilding { EngineHolder.State.NotLoaded }
         gates["x"] = CountDownLatch(1)

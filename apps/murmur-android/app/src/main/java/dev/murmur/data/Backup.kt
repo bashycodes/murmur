@@ -90,7 +90,7 @@ object Backup {
         val history: List<HistoryRow>? = null,
     )
 
-    data class Meta(val appVersion: String, val platform: String, val flavor: String, val created: String)
+    data class Meta(val appVersion: String, val platform: String, val created: String)
 
     sealed class Parsed {
         data class Ok(val meta: Meta, val data: Data) : Parsed()
@@ -117,7 +117,6 @@ object Backup {
             .put("version", VERSION)
             .put("app_version", meta.appVersion)
             .put("platform", meta.platform)
-            .put("flavor", meta.flavor)
             .put("created", meta.created)
             .put("data", data)
             .toString(1)
@@ -170,7 +169,6 @@ object Backup {
             val meta = Meta(
                 appVersion = root.optString("app_version", "unknown"),
                 platform = root.optString("platform", "unknown"),
-                flavor = root.optString("flavor", ""),
                 created = root.optString("created", ""),
             )
             Parsed.Ok(meta, decodeData(d))
@@ -252,7 +250,7 @@ object Backup {
     /** "12 notes · 340 dictations · 25 dictionary words · 3 snippets · …" lines. */
     fun summary(meta: Meta, d: Data): List<String> = buildList {
         val created = meta.created.ifEmpty { "an unknown date" }
-        add("Made $created by Murmur ${meta.appVersion} (${meta.platform}${if (meta.flavor.isNotEmpty()) ", ${meta.flavor}" else ""}).")
+        add("Made $created by Murmur ${meta.appVersion} (${meta.platform}).")
         d.notes?.let { add(count(it.size, "note")) }
         d.history?.let { add(count(it.size, "dictation") + " in History") }
         d.dictionary?.let { dict ->

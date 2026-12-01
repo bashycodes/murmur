@@ -682,7 +682,7 @@ class MurmurService : Service() {
             return dev.murmur.data.LlmOutcome.offReason(
                 phoneOn = dev.murmur.data.CleanupEngines.on(d, s, dev.murmur.data.DevSettings.CleanupRoute.LOCAL),
                 phone = ready?.llm,
-                offPhone = d.effective(app.caps).offPhoneCleanup,
+                offPhone = d.effective().offPhoneCleanup,
             )
         }
 
@@ -698,7 +698,7 @@ class MurmurService : Service() {
                 val t = dev.murmur.debug.DebugRedact.apply(
                     trace.copy(
                         insert = trace.insert.copy(steps = steps), engine = engine, model = model,
-                        routeOrder = runCatching { app.dev.load().routeOrderWire(app.caps) }.getOrNull(),
+                        routeOrder = runCatching { app.dev.load().routeOrderWire() }.getOrNull(),
                         languageSource = trace.languageSource ?: languageSource.takeIf { trace.language != null },
                         llmOff = trace.llmOff ?: llmOffReason(trace, ready),
                         llmProvider = trace.llmProvider ?: trace.llmEngine?.takeIf { it == "cloud" }
@@ -736,7 +736,7 @@ class MurmurService : Service() {
         override fun sessionConfig() = app.settings.load().let {
             // D28 / D36: an engine off the phone (OpenRouter, your server) may clean even with the
             // on-device AI off; the router re-checks consent, key, circuit, budget and the server's LLM per call.
-            val cloudCleanup = app.dev.load().effective(app.caps).offPhoneCleanup
+            val cloudCleanup = app.dev.load().effective().offPhoneCleanup
             // D37: read the keyboard now, at dictation start; the source goes on the debug line.
             // D113: Automatic sends no language off the phone; decided once per dictation.
             val offPhone = app.dictationGoesOffPhone()

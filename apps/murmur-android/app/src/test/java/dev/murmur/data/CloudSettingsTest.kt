@@ -169,8 +169,8 @@ class CloudSettingsTest {
         val kv = MemKV()
         val fake = FakeVaultKeys()
         val keys = CloudKeyStore(kv) { id -> SecretVault(SecretVault.cloudAlias(id), fake) }
-        val store = DevStore(kv, BuildCaps.ALL, SecretVault("murmur_dev_token", fake))
-        val s = CloudPage.enableCleanup(CloudPage.enableStt(DevSettings.defaults(BuildCaps.ALL), now), now)
+        val store = DevStore(kv, SecretVault("murmur_dev_token", fake))
+        val s = CloudPage.enableCleanup(CloudPage.enableStt(DevSettings.defaults(), now), now)
             .let { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = 3.0)) }
         store.save(s)
         keys.set(OpenRouter.ID, " $key ")
@@ -196,20 +196,15 @@ class CloudSettingsTest {
         assertEquals(key, keys.get(OpenRouter.ID))
     }
 
-    @Test fun storeKeepsCleanupFieldsAndALocalBuildMasksThem() {
+    @Test fun storeKeepsCleanupFields() {
         val kv = MemKV(); val fake = FakeVaultKeys()
-        val s = CloudPage.enableCleanup(DevSettings.defaults(BuildCaps.ALL), now)
+        val s = CloudPage.enableCleanup(DevSettings.defaults(), now)
             .copy(cleanupOrder = listOf(DevSettings.CleanupRoute.CLOUD, DevSettings.CleanupRoute.SERVER, DevSettings.CleanupRoute.LOCAL))
             .withCleanup(DevSettings.CleanupRoute.SERVER, false)
-        DevStore(kv, BuildCaps.ALL, SecretVault("t", fake)).save(s)
-        val back = DevStore(kv, BuildCaps.ALL, SecretVault("t", fake)).load()
+        DevStore(kv, SecretVault("t", fake)).save(s)
+        val back = DevStore(kv, SecretVault("t", fake)).load()
         assertEquals(s.cleanupOrder, back.cleanupOrder); assertEquals(setOf(DevSettings.CleanupRoute.SERVER), back.cleanupOff)
         assertTrue(back.allowCloudCleanup)
-        val local = DevStore(kv, BuildCaps.LOCAL, SecretVault("t", fake)).load()
-        assertFalse(local.allowCloudCleanup)
-        // …and a local build's router JSON carries no cloud field at all (C2).
-        val j = JSONObject(local.routerConfigFor(BuildCaps.LOCAL))
-        for (k in listOf("cloud", "allow_cloud", "allow_cloud_cleanup", "cleanup_order", "order")) assertFalse(k, j.has(k))
     }
 
     // ---- D52 custom cleanup server ----

@@ -2,7 +2,6 @@ package dev.murmur.data
 
 import dev.murmur.core.CleanupLevel
 import dev.murmur.data.DevSettings.CleanupRoute
-import dev.murmur.data.ShellPages.Dest
 import dev.murmur.data.ShellPages.Dot
 import dev.murmur.data.ShellPages.Extra
 import dev.murmur.data.ShellPages.RouteKind
@@ -84,120 +83,108 @@ class ShellPagesTest {
         assertEquals("", ShellPages.missing(SetupChecklist.rows(after)))
     }
 
-    private val speechPage = Dest.Page(SettingsPages.Page.SPEECH)
-    private val cleanupPage = Dest.Page(SettingsPages.Page.CLEANUP)
+    private val speechPage = SettingsPages.Page.SPEECH
+    private val cleanupPage = SettingsPages.Page.CLEANUP
 
     @Test fun engineLinesAndDots() {
-        val caps = BuildCaps.ALL
-        val base = DevSettings.defaults(caps)
+        val base = DevSettings.defaults()
         val server = base.copy(host = "100.64.0.10")
         assertEquals(
             ShellPages.EngineLine("Speech to text", "Your server, then this phone", Dot.OK, speechPage),
-            ShellPages.speechLine(server, caps, phoneReady = true),
+            ShellPages.speechLine(server, phoneReady = true),
         )
-        assertEquals(Dot.CLOUD, ShellPages.speechLine(CloudPage.enableStt(server, NOW), caps, true).dot)
-        assertEquals(Dot.BAD, ShellPages.speechLine(server.copy(allowServer = false, allowClient = false), caps, true).dot)
-        assertEquals("Speech to text: This phone · server not set up", ShellPages.speechLine(base, caps, true).description)
+        assertEquals(Dot.CLOUD, ShellPages.speechLine(CloudPage.enableStt(server, NOW), true).dot)
+        assertEquals(Dot.BAD, ShellPages.speechLine(server.copy(allowServer = false, allowClient = false), true).dot)
+        assertEquals("Speech to text: This phone · server not set up", ShellPages.speechLine(base, true).description)
 
         val ai = Settings(llmEnabled = true)
         val cloudFirst = CloudPage.enableCleanup(base, NOW).copy(cleanupOrder = listOf(CleanupRoute.CLOUD, CleanupRoute.LOCAL, CleanupRoute.SERVER))
-        val cloud = ShellPages.cleanupLine(ai, cloudFirst, caps)
+        val cloud = ShellPages.cleanupLine(ai, cloudFirst)
         assertEquals("Medium · Cloud, then this phone, then rules" to Dot.CLOUD, cloud.text to cloud.dot)
         // The dot is the first engine's: the phone first, the cloud only as a fallback.
-        val phoneFirst = ShellPages.cleanupLine(ai, CloudPage.enableCleanup(base, NOW), caps)
+        val phoneFirst = ShellPages.cleanupLine(ai, CloudPage.enableCleanup(base, NOW))
         assertEquals("Medium · This phone, then cloud, then rules" to Dot.OK, phoneFirst.text to phoneFirst.dot)
-        assertEquals("Medium · This phone, then rules" to Dot.OK, ShellPages.cleanupLine(ai, base, caps).let { it.text to it.dot })
-        // remote builds have no on-device LLM, whatever the stored switch says.
-        assertEquals("Rules only" to Dot.OFF, ShellPages.cleanupLine(ai, base.effective(BuildCaps.REMOTE), BuildCaps.REMOTE).let { it.text to it.dot })
-        assertEquals("Off" to Dot.OFF, ShellPages.cleanupLine(Settings(spokenCleanup = false), base, caps).let { it.text to it.dot })
+        assertEquals("Medium · This phone, then rules" to Dot.OK, ShellPages.cleanupLine(ai, base).let { it.text to it.dot })
+        assertEquals("Off" to Dot.OFF, ShellPages.cleanupLine(Settings(spokenCleanup = false), base).let { it.text to it.dot })
         // The phone's model is off for the router when its cleanup switch is off.
-        assertEquals("Rules only", ShellPages.cleanupLine(ai, base.withCleanup(CleanupRoute.LOCAL, false), caps).text)
+        assertEquals("Rules only", ShellPages.cleanupLine(ai, base.withCleanup(CleanupRoute.LOCAL, false)).text)
     }
 
-    private val serverOnly = DevSettings.defaults(BuildCaps.ALL).copy(host = "100.64.0.10").withCleanup(CleanupRoute.LOCAL, false)
+    private val serverOnly = DevSettings.defaults().copy(host = "100.64.0.10").withCleanup(CleanupRoute.LOCAL, false)
 
     @Test fun serverOnlyCleanupShowsAsOn() {
         // Owner report: AI cleanup only on your server, everything else off -> the drawer said "Off".
-        val line = ShellPages.cleanupLine(Settings(llmEnabled = false), serverOnly, BuildCaps.ALL)
+        val line = ShellPages.cleanupLine(Settings(llmEnabled = false), serverOnly)
         assertEquals("Medium · Your server, then rules" to Dot.OK, line.text to line.dot)
-        assertEquals("Medium · Your server, then rules", ShellPages.cleanupLine(Settings(), serverOnly, BuildCaps.ALL, serverLlm = true).text)
+        assertEquals("Medium · Your server, then rules", ShellPages.cleanupLine(Settings(), serverOnly, serverLlm = true).text)
         // A server that is not set up, or known to have no AI model, cleans nothing.
-        assertEquals("Rules only", ShellPages.cleanupLine(Settings(), serverOnly.copy(host = ""), BuildCaps.ALL).text)
-        assertEquals("Rules only", ShellPages.cleanupLine(Settings(), serverOnly, BuildCaps.ALL, serverLlm = false).text)
+        assertEquals("Rules only", ShellPages.cleanupLine(Settings(), serverOnly.copy(host = "")).text)
+        assertEquals("Rules only", ShellPages.cleanupLine(Settings(), serverOnly, serverLlm = false).text)
     }
 
     @Test fun storedLevelNoneStillCleansOnTheServer() {
         // NONE is never picked since D27: with an engine off the phone it runs as MEDIUM, so the line stays on.
         val s = Settings(llmEnabled = false, cleanup = CleanupLevel.NONE)
         assertEquals(CleanupLevel.MEDIUM, s.cleanupFor(serverOnly.offPhoneCleanup))
-        assertEquals("Medium · Your server, then rules", ShellPages.cleanupLine(s, serverOnly, BuildCaps.ALL).text)
+        assertEquals("Medium · Your server, then rules", ShellPages.cleanupLine(s, serverOnly).text)
         // The phone's AI switch off: the phone is not named, whatever the build.
-        assertEquals("Rules only", ShellPages.cleanupLine(s, DevSettings.defaults(BuildCaps.ALL), BuildCaps.ALL).text)
+        assertEquals("Rules only", ShellPages.cleanupLine(s, DevSettings.defaults()).text)
     }
 
     @Test fun drawerCleanupLineMatchesTheSettingsRow() {
         // Owner report: drawer "Off · formatting rules only" while Settings said "Light · Your server, then rules".
-        val caps = BuildCaps.ALL
-        val base = DevSettings.defaults(caps)
+        val base = DevSettings.defaults()
         val ds = listOf(base, serverOnly, CloudPage.enableCleanup(serverOnly, NOW), base.withCleanup(CleanupRoute.SERVER, false))
         val ss = listOf(Settings(), Settings(llmEnabled = true), Settings(spokenCleanup = false), Settings(cleanup = CleanupLevel.HIGH, llmEnabled = true))
-        for (d in ds) for (s in ss) for (llm in listOf(null, true, false)) for (c in listOf(caps, BuildCaps.LOCAL, BuildCaps.REMOTE)) {
-            val e = d.effective(c)
-            assertEquals("$d $s $llm $c", SettingsSummary.cleanupRow(s, e, c, llm), ShellPages.cleanupLine(s, e, c, llm).text)
+        for (d in ds) for (s in ss) for (llm in listOf(null, true, false)) {
+            val e = d.effective()
+            assertEquals("$d $s $llm", SettingsSummary.cleanupRow(s, e, llm), ShellPages.cleanupLine(s, e, llm).text)
         }
     }
 
     @Test fun freshInstallSpeechLineIsNotGreen() {
         // Owner report: no server, no phone model -> "Server first → Phone" with a green dot.
-        val line = ShellPages.speechLine(DevSettings.defaults(BuildCaps.ALL), BuildCaps.ALL, phoneReady = false)
+        val line = ShellPages.speechLine(DevSettings.defaults(), phoneReady = false)
         assertEquals("Not set up: add your server or import a speech model" to Dot.BAD, line.text to line.dot)
         // Green once one engine can run.
-        assertEquals(Dot.OK, ShellPages.speechLine(DevSettings.defaults(BuildCaps.ALL), BuildCaps.ALL, phoneReady = true).dot)
-        assertEquals(Dot.OK, ShellPages.speechLine(serverOnly, BuildCaps.ALL, phoneReady = false).dot)
+        assertEquals(Dot.OK, ShellPages.speechLine(DevSettings.defaults(), phoneReady = true).dot)
+        assertEquals(Dot.OK, ShellPages.speechLine(serverOnly, phoneReady = false).dot)
     }
 
     @Test fun drawerSpeechLineMatchesTheSettingsRow() {
         // Owner report: drawer "Phone first → Server" while Settings said "This phone, then your server".
-        val base = DevSettings.defaults(BuildCaps.ALL)
+        val base = DevSettings.defaults()
         val ds = listOf(
             base, serverOnly, base.copy(host = "100.64.0.10", routeOrder = listOf(DevSettings.Route.CLIENT, DevSettings.Route.SERVER)),
             CloudPage.enableStt(serverOnly, NOW), base.copy(allowServer = false, allowClient = false),
         )
-        for (d in ds) for (ready in listOf(true, false)) for (c in listOf(BuildCaps.ALL, BuildCaps.LOCAL, BuildCaps.REMOTE)) {
-            assertEquals("$d $ready $c", SettingsSummary.speech(d, c, ready), ShellPages.speechLine(d, c, ready).text)
+        for (d in ds) for (ready in listOf(true, false)) {
+            assertEquals("$d $ready", SettingsSummary.speech(d, ready), ShellPages.speechLine(d, ready).text)
         }
     }
 
     @Test fun drawerEngineLinesOpenTheirOwnSettingsPage() {
         // Owner report: both lines opened Developer settings.
-        assertEquals(speechPage, ShellPages.speechLine(DevSettings.defaults(BuildCaps.ALL), BuildCaps.ALL, true).dest)
+        assertEquals(speechPage, ShellPages.speechLine(DevSettings.defaults(), true).page)
         assertEquals("Speech to text", SettingsPages.TITLES.getValue(SettingsPages.Page.SPEECH))
-        assertEquals(cleanupPage, ShellPages.cleanupLine(Settings(), serverOnly, BuildCaps.ALL).dest)
+        assertEquals(cleanupPage, ShellPages.cleanupLine(Settings(), serverOnly).page)
         assertEquals("AI cleanup", SettingsPages.TITLES.getValue(SettingsPages.Page.CLEANUP))
-        // `remote` has no AI cleanup page: OpenRouter's, the Settings hub's AI cleanup row opens the same.
-        assertEquals(Dest.Cloud, ShellPages.cleanupLine(Settings(), serverOnly.effective(BuildCaps.REMOTE), BuildCaps.REMOTE).dest)
-        assertEquals(Dest.Cloud, ShellPages.cleanupDest(BuildCaps.REMOTE))
-        assertEquals(cleanupPage, ShellPages.cleanupDest(BuildCaps.LOCAL))
     }
 
     @Test fun customServerOnlyCleanupShowsAsOnAndNamesIt() {
         FakeCustomAddress.install()
-        val base = DevSettings.defaults(BuildCaps.ALL)
+        val base = DevSettings.defaults()
         val custom = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = "gpt-4o-mini")
         val s = CloudPage.enableCleanup(base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = custom)), NOW)
             .withCleanup(CleanupRoute.LOCAL, false).withCleanup(CleanupRoute.SERVER, false)
-        val line = ShellPages.cleanupLine(Settings(), s, BuildCaps.ALL)
+        val line = ShellPages.cleanupLine(Settings(), s)
         assertEquals("Medium · Cloud, then rules" to Dot.CLOUD, line.text to line.dot)
         // Not usable (no model): sends nothing, so it is off, never "OpenRouter".
         val broken = CloudPage.withCustom(s) { copy(model = "") }
-        assertEquals("Rules only", ShellPages.cleanupLine(Settings(), broken, BuildCaps.ALL).text)
+        assertEquals("Rules only", ShellPages.cleanupLine(Settings(), broken).text)
     }
 
-    @Test fun drawerExtrasOnlyWhereTheyExist() {
-        val all = ShellPages.extras(local = true, developer = true)
-        assertEquals(Extra.entries.toList(), all)
-        val remote = ShellPages.extras(local = false, developer = false)
-        assertEquals(Extra.entries.filter { it != Extra.SPEECH_MODEL && it != Extra.CALLS && it != Extra.DEVELOPER }, remote)
+    @Test fun versionLine() {
         assertEquals("Murmur 0.6.0", ShellPages.versionLine("0.6.0"))
     }
 

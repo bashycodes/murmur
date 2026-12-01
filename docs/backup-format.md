@@ -21,7 +21,6 @@ goes (Storage Access Framework, no storage permission).
   "version": 1,
   "app_version": "0.7.1",
   "platform": "android",
-  "flavor": "hybrid",
   "created": "2026-10-29T10:00:00+02:00",
   "data": {
     "settings":          { "<key>": { "type": "string", "value": "he" } },
@@ -83,4 +82,5 @@ re-imports models.
    restored, which a second restore of the same file completes.
 
 A new section or field is a compatible change (old readers ignore it). A
-change old readers would misread bumps `version`.
+change old readers would misread bumps `version`. Files from before D123
+(one Android build) also carry a build `flavor` field; readers ignore it.

@@ -61,8 +61,8 @@ class ShellUiTest {
         )) assertTrue("$want in $t", want in t)
         assertTrue(ShellPages.versionLine(AppVersion.current.version) in t)
         val app = MurmurApp.of(a)
-        assertEquals(app.caps.local, "Speech model" in t)
-        assertEquals(app.dev.visible, "Developer settings" in t)
+        assertTrue("Speech model" in t)
+        assertTrue("Developer settings" in t)
         // Nothing granted under Robolectric: mic, overlay, a11y, battery, notifications.
         assertTrue(t.toString(), "5 to fix" in t)
         assertEquals(
@@ -108,23 +108,16 @@ class ShellUiTest {
         walk(a.window.decorView).first { it.isClickable && it.contentDescription?.startsWith("$label: ") == true }
 
     @Test fun drawerEngineLinesOpenTheirSettingsPage() {
-        // Owner report: both lines opened Developer settings. Runs in every flavor: the remote
-        // build has no AI cleanup page, so its line opens the Cloud page instead.
+        // Owner report: both lines opened Developer settings.
         val a = launch()
-        val cleanup = ShellPages.cleanupDest(MurmurApp.of(a).caps) ?: ShellPages.Dest.Page(SettingsPages.Page.HUB)
-        val want = mapOf("Speech to text" to ShellPages.Dest.Page(SettingsPages.Page.SPEECH), "AI cleanup" to cleanup)
+        val want = mapOf("Speech to text" to SettingsPages.Page.SPEECH, "AI cleanup" to SettingsPages.Page.CLEANUP)
         for ((label, dest) in want) {
             openDrawer(a)
             engineLine(a, label).performClick()
             val i = shadowOf(a).nextStartedActivity
-            when (dest) {
-                is ShellPages.Dest.Page -> {
-                    assertEquals(label, SettingsActivity::class.java.name, i.component?.className)
-                    assertEquals(label, dest.page.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
-                    assertEquals(label, SettingsPages.TITLES.getValue(dest.page))
-                }
-                ShellPages.Dest.Cloud -> assertEquals(label, CloudActivity::class.java.name, i.component?.className)
-            }
+            assertEquals(label, SettingsActivity::class.java.name, i.component?.className)
+            assertEquals(label, dest.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
+            assertEquals(label, SettingsPages.TITLES.getValue(dest))
             assertFalse(a.frame.drawerOpen)
         }
     }

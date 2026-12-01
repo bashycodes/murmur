@@ -70,11 +70,11 @@ data class DevSettings(
 
     enum class Prefer(val wire: String) { SERVER("server"), CLIENT("client") }
 
-    /** A dictation route. [needsNetwork] routes exist only in flavours with `remote` capability. */
+    /** A dictation route. */
     enum class Route(val wire: String, val needsNetwork: Boolean) {
         SERVER("server", true),
         CLIENT("client", false),
-        /** D18: only in builds with `BuildCaps.cloud`; only in the order once the user put it there. */
+        /** D18: only in the order once the user put it there. */
         CLOUD("cloud", true),
     }
 
@@ -86,21 +86,12 @@ data class DevSettings(
     fun oneCloudProvider(): DevSettings = if (allowCloud && !cloud.sttAvailable) copy(allowCloud = false) else this
 
     /**
-     * Toggles AND build capability (§1.3 "effective flags"). TLS is as the user set it: plain
-     * `ws://` to the user's own server is allowed at any address (D111).
-     * A build without the cloud client sends the router no cloud settings at all (C2). D78: no
-     * cloud speech while LiteLLM is the Cloud provider ([oneCloudProvider]).
+     * What the router runs with (§1.3 "effective flags"). TLS is as the user set it: plain
+     * `ws://` to the user's own server is allowed at any address (D111). D78: no cloud speech
+     * while LiteLLM is the Cloud provider ([oneCloudProvider]). Since D123 that is the only rule, but
+     * the ~30 router-facing call sites keep this name so a future rule lands in one place.
      */
-    fun effective(caps: BuildCaps) = copy(
-        allowServer = allowServer && caps.remote,
-        allowClient = allowClient && caps.local,
-        allowCloud = oneCloudProvider().allowCloud && caps.cloud,
-        routeOrder = if (caps.cloud) routeOrder else routeOrder - Route.CLOUD,
-        cloud = if (caps.cloud) cloud else CloudSettings(),
-        allowCloudCleanup = allowCloudCleanup && caps.cloud,
-        cleanupOrder = cleanupOrder.filter { cleanupAvailable(it, caps) },
-        cleanupOff = cleanupOff.filter { cleanupAvailable(it, caps) }.toSet(),
-    )
+    fun effective() = oneCloudProvider()
 
     /** Cloud cleanup is on and in the order (the router still checks consent, key, circuit and budget per call). */
     val cloudCleanupRouted: Boolean get() = allowCloudCleanup && CleanupRoute.CLOUD in cleanupOrder
@@ -126,10 +117,10 @@ data class DevSettings(
         get() = cloudRouted && routeOrder.firstOrNull { it == Route.CLOUD || (it == Route.SERVER && allowServer) || (it == Route.CLIENT && allowClient) } == Route.CLOUD
 
     /**
-     * Debug log `route_order` (2026-10-24): the routes the router may take for this build, in
+     * Debug log `route_order` (2026-10-24): the routes the router may take, in
      * try order (`client,server` = phone first). "" = none on.
      */
-    fun routeOrderWire(caps: BuildCaps): String = effective(caps).let { e ->
+    fun routeOrderWire(): String = effective().let { e ->
         e.routeOrder.filter {
             when (it) {
                 Route.SERVER -> e.allowServer
@@ -176,8 +167,8 @@ data class DevSettings(
         if (Route.CLOUD in routeOrder) put("order", org.json.JSONArray(routeOrder.map { it.wire }))
     }
 
-    /** What the router gets: effective toggles for this build (a local build never asks for a server). */
-    fun routerConfigFor(caps: BuildCaps): String = effective(caps).toRouterConfigJson().toString()
+    /** What the router gets: the [effective] settings. */
+    fun routerConfig(): String = effective().toRouterConfigJson().toString()
 
     /** Never print the token. */
     override fun toString(): String =
@@ -220,13 +211,6 @@ data class DevSettings(
         /** D36 default: the phone's AI, then your server, then OpenRouter (off until the user opts in). */
         val DEFAULT_CLEANUP_ORDER = listOf(CleanupRoute.LOCAL, CleanupRoute.SERVER, CleanupRoute.CLOUD)
 
-        /** The engines this build can clean with (phone: `local`, server: `remote`, OpenRouter: `cloud`). */
-        fun cleanupAvailable(r: CleanupRoute, caps: BuildCaps) = when (r) {
-            CleanupRoute.LOCAL -> caps.local
-            CleanupRoute.SERVER -> caps.remote
-            CleanupRoute.CLOUD -> caps.cloud
-        }
-
         /**
          * D36: a stored or received order made whole. Empty = the default. A pre-D36 order
          * (`cloud,local`, `local,cloud`, `cloud`) keeps cloud vs phone as the user had them; the
@@ -260,13 +244,13 @@ data class DevSettings(
         /** §3.1 step 4: enabling the cloud puts it first, keeping the previous server / client order. */
         fun withCloudFirst(order: List<Route>) = listOf(Route.CLOUD) + (order - Route.CLOUD)
 
-        /** §5 defaults: server on in hybrid/remote builds, client on in local/hybrid builds. */
-        fun defaults(caps: BuildCaps) = DevSettings(allowServer = caps.remote, allowClient = caps.local)
+        /** §5 defaults: server and client on. */
+        fun defaults() = DevSettings(allowServer = true, allowClient = true)
 
         /** Parses `RouterConfig` JSON (serde defaults for missing keys, like `#[serde(default)]`). */
-        fun fromRouterConfigJson(json: String, caps: BuildCaps = BuildCaps.ALL): DevSettings {
+        fun fromRouterConfigJson(json: String): DevSettings {
             val o = JSONObject(json)
-            val d = defaults(caps)
+            val d = defaults()
             val s = o.optJSONObject("server") ?: JSONObject()
             val order = o.optJSONArray("order")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
             fun routes(k: String) = o.optJSONArray(k)?.let { a -> parseCleanupOrder((0 until a.length()).joinToString(",") { a.optString(it) }) }.orEmpty()
@@ -292,26 +276,6 @@ data class DevSettings(
                 cleanupOff = cleanup.off,
             )
         }
-    }
-}
-
-/**
- * Engine capabilities: phone engine ([local]), the user's server ([remote]) and, D18, the
- * third-party STT client ([cloud]). The app has one build (D123), so [current] is always [ALL];
- * the other combinations stay for the native library check (MainActivity) and for logic tests.
- */
-data class BuildCaps(val local: Boolean, val remote: Boolean, val cloud: Boolean = remote) {
-    val flavor: String get() = when {
-        local && remote -> "hybrid"
-        remote -> "remote"
-        else -> "local"
-    }
-
-    companion object {
-        val ALL = BuildCaps(local = true, remote = true)
-        val LOCAL = BuildCaps(local = true, remote = false, cloud = false)
-        val REMOTE = BuildCaps(local = false, remote = true)
-        fun current() = ALL
     }
 }
 
@@ -452,7 +416,7 @@ object DevSettingsForm {
     const val CLOUD_NOT_IN_ORDER = "Cloud allowed but not in the route order: it will not be used."
     const val NO_TOKEN = "No token: a server with auth (the default) will reject the connection."
 
-    fun validate(i: Input, caps: BuildCaps): Result {
+    fun validate(i: Input): Result {
         val errors = LinkedHashMap<Field, String>()
         val warnings = ArrayList<String>()
         val hostRaw = i.host.trim()
@@ -475,10 +439,10 @@ object DevSettingsForm {
         val ct = num(Field.CONNECT_TIMEOUT, i.connectTimeoutMs, 100, 10_000, "Connect timeout (ms)")
         val cb = num(Field.COMMIT_TIMEOUT, i.commitTimeoutBaseMs, 500, 60_000, "Commit timeout (ms)")
         val ttl = num(Field.HEALTH_TTL, i.healthTtlS, 5, 600, "Health cache (s)")
-        val allowServer = i.allowServer && caps.remote
-        val allowClient = i.allowClient && caps.local
-        val allowCloud = i.allowCloud && caps.cloud
-        val order = if (caps.cloud) i.routeOrder else i.routeOrder - DevSettings.Route.CLOUD
+        val allowServer = i.allowServer
+        val allowClient = i.allowClient
+        val allowCloud = i.allowCloud
+        val order = i.routeOrder
         val cloudRouted = allowCloud && DevSettings.Route.CLOUD in order
         if (!allowServer && !allowClient && !cloudRouted) warnings += BOTH_OFF
         if (allowCloud) {
@@ -493,35 +457,10 @@ object DevSettingsForm {
             allowServer = allowServer, allowClient = allowClient, host = host, port = port!!.toInt(),
             tls = i.tls, tlsPinSha256 = if (i.tls) pin else "", token = token, connectTimeoutMs = ct!!, commitTimeoutBaseMs = cb!!,
             healthTtlS = ttl!!, keepLocalWarm = i.keepLocalWarm, showEngineBadge = i.showEngineBadge,
-            // A build without the cloud keeps the stored providers / order untouched (prefs survive a
-            // flavour switch); effective() strips them from what the router sees.
             allowCloud = allowCloud, routeOrder = i.routeOrder,
             cloud = i.cloud, allowCloudCleanup = i.allowCloudCleanup, cleanupOrder = i.cleanupOrder, cleanupOff = i.cleanupOff,
         ) else null
         return Result(settings, errors, warnings)
-    }
-}
-
-/** §5 "Access": visible in builds with `remote`; client-only builds unlock with 7 taps on the version row. */
-class DevUnlock(private val now: () -> Long, private val taps: Int = TAPS, private val gapMs: Long = 3_000) {
-    private var count = 0
-    private var last = Long.MIN_VALUE / 2
-
-    /** Returns true on the tap that unlocks. */
-    fun tap(): Boolean {
-        val t = now()
-        count = if (t - last <= gapMs) count + 1 else 1
-        last = t
-        if (count >= taps) { count = 0; return true }
-        return false
-    }
-
-    /** Taps still needed (for "n more taps" toasts after the 3rd). */
-    val remaining: Int get() = taps - count
-
-    companion object {
-        const val TAPS = 7
-        fun visible(caps: BuildCaps, unlocked: Boolean) = caps.remote || unlocked
     }
 }
 

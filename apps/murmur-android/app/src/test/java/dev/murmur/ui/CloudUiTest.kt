@@ -35,7 +35,6 @@ class CloudUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
-    @Before fun cloudBuild() = assumeTrue(app.caps.cloud)
 
     private fun launch() = Robolectric.buildActivity(CloudActivity::class.java, Intent(ctx, CloudActivity::class.java)).setup().visible().get()
 

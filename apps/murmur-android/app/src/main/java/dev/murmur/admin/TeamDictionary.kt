@@ -3,7 +3,6 @@ package dev.murmur.admin
 import android.content.Context
 import dev.murmur.core.BlockingCalls
 import dev.murmur.core.DictEntry
-import dev.murmur.data.BuildCaps
 import dev.murmur.data.DevSettings
 import org.json.JSONObject
 import java.io.File
@@ -88,16 +87,16 @@ object TeamDictionary {
     )
 
     /** A network build with a saved server address and key (as on Windows; any key reads). */
-    fun available(caps: BuildCaps, s: DevSettings) = caps.remote && s.serverConfigured && s.token.isNotBlank()
+    fun available(s: DevSettings) = s.serverConfigured && s.token.isNotBlank()
 
     /** The client for the saved settings, or null without a server. Tests replace it. */
     @Volatile var factory: (Context) -> TeamDictionaryApi? = { ctx ->
         val app = dev.murmur.MurmurApp.of(ctx)
-        clientFor(app.caps, app.dev.load(), File(ctx.filesDir, CACHE_FILE))
+        clientFor(app.dev.load(), File(ctx.filesDir, CACHE_FILE))
     }
 
-    fun clientFor(caps: BuildCaps, s: DevSettings, cache: File): TeamDictionaryApi? =
-        if (available(caps, s)) NativeTeamDictionaryApi(s.toServerConfigJson().toString(), cache.path) else null
+    fun clientFor(s: DevSettings, cache: File): TeamDictionaryApi? =
+        if (available(s)) NativeTeamDictionaryApi(s.toServerConfigJson().toString(), cache.path) else null
 
     /**
      * Local check before an add (the server has the final say). Characters are code points, as

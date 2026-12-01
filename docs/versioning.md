@@ -66,7 +66,7 @@ Where it is shown:
 |---|---|
 | Android main screen | `Version 0.2.0 · 1a2b3c4` + `Native engine: murmur-ffi 0.2.0+1a2b3c4` |
 | Android Developer → Build (hub and Status page) | `Version: 0.2.0 (200) · build 1a2b3c4` |
-| Android Settings → About row (7 taps unlock Developer settings) | `Version 0.2.0 · 1a2b3c4` (`AppVersion.current.label()`, same as the main screen) |
+| Android Settings → About row | `Version 0.2.0 · 1a2b3c4` (`AppVersion.current.label()`, same as the main screen) |
 | Windows Settings About row (`version_row`) | `Murmur 0.2.0 · 1a2b3c4` |
 | Windows Developer build line | `Murmur 0.2.0+1a2b3c4 · client + server · ASR … · proto 1 · core 0.2.0` |
 | murmur-server | `ready` log line `version=0.2.0+1a2b3c4`; `hello_ok.server` / `/v1/health` `murmur-server 0.2.0+1a2b3c4` (shown by every client's Test connection) |

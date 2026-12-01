@@ -86,24 +86,8 @@ object ShellPages {
     /** Status dot of an engine line: green = on the phone / your server, glow = cloud, grey = off, red = disabled or not set up. */
     enum class Dot { OK, CLOUD, OFF, BAD }
 
-    /** Where a drawer line opens: a Settings page, or the Cloud page (`remote`'s only AI cleanup, D28). */
-    sealed interface Dest {
-        data class Page(val page: SettingsPages.Page) : Dest
-        data object Cloud : Dest
-    }
-
-    /**
-     * Where AI cleanup is set: its Settings page where the build has one, else the Cloud page
-     * where the build has the cloud, else none (no row on the Settings hub). One answer for the
-     * Settings hub's row and the drawer's line, so they cannot open different screens.
-     */
-    fun cleanupDest(caps: BuildCaps): Dest? = when {
-        SettingsPages.visible(SettingsPages.Page.CLEANUP, caps) -> Dest.Page(SettingsPages.Page.CLEANUP)
-        caps.cloud -> Dest.Cloud
-        else -> null
-    }
-
-    data class EngineLine(val label: String, val text: String, val dot: Dot, val dest: Dest) {
+    /** A drawer engine line; tapping it opens Settings at [page]. */
+    data class EngineLine(val label: String, val text: String, val dot: Dot, val page: SettingsPages.Page) {
         /** One TalkBack phrase. */
         val description: String get() = "$label: $text"
     }
@@ -113,13 +97,13 @@ object ShellPages {
      * ([SettingsSummary.speech]), so the two never disagree. The dot is the first engine's that can
      * run; red when none can (all off, or on but not set up). Opens Settings → Speech to text.
      */
-    fun speechLine(d: DevSettings, caps: BuildCaps, phoneReady: Boolean, server: ServerModelNames = ServerModelNames()): EngineLine {
-        val dot = when (SpeechEngines.planned(d, caps, phoneReady).firstOrNull()) {
+    fun speechLine(d: DevSettings, phoneReady: Boolean, server: ServerModelNames = ServerModelNames()): EngineLine {
+        val dot = when (SpeechEngines.planned(d, phoneReady).firstOrNull()) {
             null -> Dot.BAD
             DevSettings.Route.CLOUD -> Dot.CLOUD
             else -> Dot.OK
         }
-        return EngineLine("Speech to text", SettingsSummary.speech(d, caps, phoneReady, server), dot, Dest.Page(SettingsPages.Page.SPEECH))
+        return EngineLine("Speech to text", SettingsSummary.speech(d, phoneReady, server), dot, SettingsPages.Page.SPEECH)
     }
 
     /**
@@ -127,14 +111,14 @@ object ShellPages {
      * ([SettingsSummary.cleanupRow], [d] = the effective settings, [serverLlm] from `cleanup_status`),
      * so the two never disagree. The dot is the first engine's; grey when no AI engine runs.
      */
-    fun cleanupLine(s: Settings, d: DevSettings, caps: BuildCaps, serverLlm: Boolean? = null, server: ServerModelNames = ServerModelNames()): EngineLine {
-        val plan = CleanupEngines.plannedFor(s, d, caps, serverLlm)
+    fun cleanupLine(s: Settings, d: DevSettings, serverLlm: Boolean? = null, server: ServerModelNames = ServerModelNames()): EngineLine {
+        val plan = CleanupEngines.plannedFor(s, d, serverLlm)
         val dot = when (plan.firstOrNull()) {
             null -> Dot.OFF
             DevSettings.CleanupRoute.CLOUD -> Dot.CLOUD
             else -> Dot.OK
         }
-        return EngineLine("AI cleanup", SettingsSummary.cleanupRow(s, d, caps, serverLlm, server), dot, cleanupDest(caps) ?: Dest.Page(SettingsPages.Page.HUB))
+        return EngineLine("AI cleanup", SettingsSummary.cleanupRow(s, d, serverLlm, server), dot, SettingsPages.Page.CLEANUP)
     }
 
     /**
@@ -152,14 +136,6 @@ object ShellPages {
         STOP_BUBBLE("Stop bubble", "Hides it until you start it again"),
         SPEECH_MODEL("Speech model", "Import an on-device model"),
         DEVELOPER("Developer settings", "Engines, server"),
-    }
-
-    fun extras(local: Boolean, developer: Boolean): List<Extra> = Extra.entries.filter {
-        when (it) {
-            Extra.SPEECH_MODEL, Extra.CALLS -> local
-            Extra.DEVELOPER -> developer
-            else -> true
-        }
     }
 
     // ---- Home ----

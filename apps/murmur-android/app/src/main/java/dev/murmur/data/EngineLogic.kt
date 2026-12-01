@@ -380,18 +380,18 @@ object EngineRoute {
     )
 
     /** Load local models at startup? (§1.3 `keep_local_warm`: also when the server is preferred.) */
-    fun needsLocal(eff: DevSettings, caps: BuildCaps): Boolean =
-        caps.local && eff.allowClient && (eff.keepLocalWarm || !eff.allowServer || eff.prefer == DevSettings.Prefer.CLIENT)
+    fun needsLocal(eff: DevSettings): Boolean =
+        eff.allowClient && (eff.keepLocalWarm || !eff.allowServer || eff.prefer == DevSettings.Prefer.CLIENT)
 
-    fun plan(local: EnginePlan.Plan, dev: DevSettings, caps: BuildCaps): Plan {
+    fun plan(local: EnginePlan.Plan, dev: DevSettings): Plan {
         if (local is EnginePlan.Plan.Mock) return Plan.Mock
-        val eff = dev.effective(caps)
+        val eff = dev.effective()
         if (eff.bothOff) {
             return Plan.Unavailable(RouterErrors.userMessage("no_engine_enabled", ""), "no_engine_enabled")
         }
         val json = eff.toRouterConfigJson().toString()
-        if (!needsLocal(eff, caps)) {
-            val client = caps.local && eff.allowClient
+        if (!needsLocal(eff)) {
+            val client = eff.allowClient
             val onDemand = (local as? EnginePlan.Plan.Native)?.takeIf { client }
             val note = (local as? EnginePlan.Plan.Missing)?.message?.takeIf { client }
             return Plan.Routed(null, note, json, eff, onDemand)

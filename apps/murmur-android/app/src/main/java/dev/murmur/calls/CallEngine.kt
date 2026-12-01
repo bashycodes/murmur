@@ -22,12 +22,6 @@ import java.io.File
  * selected engine), without the LLM: chunks are transcribed raw, with the dictionary.
  */
 object CallEngine {
-    /** Why this build / phone can't transcribe calls, or null when it can. */
-    fun unavailable(app: MurmurApp): String? = when {
-        !app.caps.local -> "This build has no on-device speech engine, so it can't transcribe recordings."
-        else -> null
-    }
-
     fun plan(app: MurmurApp, language: String): EnginePlan.Plan {
         val s = app.settings.load().copy(llmEnabled = false, mockEngine = false)
         val hebrew = app.engine.hebrewLanguageModel()
@@ -48,7 +42,6 @@ object CallEngine {
 
     /** Blocking (model load): the job's engine + meeting transcriber. @throws CoreException */
     fun open(app: MurmurApp, language: String, loader: MurmurCoreLoader = NativeMurmurCore): MeetingJob {
-        unavailable(app)?.let { throw CoreException(it) }
         runCatching { android.system.Os.setenv("TMPDIR", app.cacheDir.path, true) }
         val p = when (val plan = plan(app, language)) {
             is EnginePlan.Plan.Native -> plan

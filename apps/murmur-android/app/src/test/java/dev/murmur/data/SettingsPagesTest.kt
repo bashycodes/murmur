@@ -15,24 +15,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The main Settings hub + sub-pages: flavour visibility, form drafts / save gating, immediate effects, row subtitles. */
+/** The main Settings hub + sub-pages: form drafts / save gating, immediate effects, row subtitles. */
 class SettingsPagesTest {
     private val s = Settings()
-
-    // ---- pages per flavour (docs/hybrid-architecture.md §1.4: remote hides model import / LLM) ----
-
-    @Test fun remoteFlavourHidesOnDeviceEngineAndAiCleanup() {
-        val remote = SettingsPages.visiblePages(BuildCaps.REMOTE)
-        assertFalse(Page.ENGINE in remote)
-        assertFalse(Page.CLEANUP in remote)
-        for (p in listOf(Page.LANGUAGE, Page.STYLE, Page.APP_STYLES, Page.SPEECH, Page.TIMING, Page.BUBBLE, Page.APPS, Page.HISTORY)) assertTrue("$p", p in remote)
-    }
-
-    @Test fun localAndHybridShowEveryPage() {
-        for (caps in listOf(BuildCaps.LOCAL, BuildCaps.ALL)) {
-            assertEquals(Page.entries.filter { it != Page.HUB }, SettingsPages.visiblePages(caps))
-        }
-    }
 
     @Test fun onlyPagesWithTypedFieldsHaveSave() {
         // The rule: typed fields → Save (+ discard prompt); switches / choices → apply at once.
@@ -231,41 +216,36 @@ class SettingsPagesTest {
 
     // ---- Models / Connections rows ----
 
-    private val dev = DevSettings.defaults(BuildCaps.ALL).copy(host = "100.64.0.10", token = "tok_0123456789abcdef")
+    private val dev = DevSettings.defaults().copy(host = "100.64.0.10", token = "tok_0123456789abcdef")
 
     @Test fun speechToTextRowListsTheEnginesThatAreOnInOrder() {
-        val caps = BuildCaps.ALL
-        assertEquals("Your server, then this phone", SettingsSummary.speech(dev, caps, phoneReady = true))
-        assertEquals("This phone, then your server", SettingsSummary.speech(dev.copy(routeOrder = listOf(DevSettings.Route.CLIENT, DevSettings.Route.SERVER)), caps, true))
-        assertEquals("This phone only", SettingsSummary.speech(dev.copy(allowServer = false), caps, true))
-        assertEquals("Off: no engine is on", SettingsSummary.speech(dev.copy(allowServer = false, allowClient = false), caps, true))
-        assertEquals("Cloud, then your server, then this phone", SettingsSummary.speech(CloudPage.enableStt(dev, 1), caps, true))
+        assertEquals("Your server, then this phone", SettingsSummary.speech(dev, phoneReady = true))
+        assertEquals("This phone, then your server", SettingsSummary.speech(dev.copy(routeOrder = listOf(DevSettings.Route.CLIENT, DevSettings.Route.SERVER)), true))
+        assertEquals("This phone only", SettingsSummary.speech(dev.copy(allowServer = false), true))
+        assertEquals("Off: no engine is on", SettingsSummary.speech(dev.copy(allowServer = false, allowClient = false), true))
+        assertEquals("Cloud, then your server, then this phone", SettingsSummary.speech(CloudPage.enableStt(dev, 1), true))
         // A build without the server sees only the phone, whatever is stored.
-        assertEquals("This phone only", SettingsSummary.speech(dev, BuildCaps.LOCAL, true))
     }
 
     @Test fun speechToTextRowNamesOnlyEnginesThatCanRun() {
         // Owner report: fresh install, no server, no phone model -> the drawer said "Server first → Phone".
-        val caps = BuildCaps.ALL
-        val fresh = DevSettings.defaults(caps)
-        assertEquals("Not set up: add your server or import a speech model", SettingsSummary.speech(fresh, caps, phoneReady = false))
-        assertEquals("Not set up: add your server", SettingsSummary.speech(fresh.copy(allowClient = false), caps, false))
+        val fresh = DevSettings.defaults()
+        assertEquals("Not set up: add your server or import a speech model", SettingsSummary.speech(fresh, phoneReady = false))
+        assertEquals("Not set up: add your server", SettingsSummary.speech(fresh.copy(allowClient = false), false))
         // The cloud counts once consented.
         val cloudNoConsent = fresh.copy(allowCloud = true, routeOrder = DevSettings.withCloudFirst(fresh.routeOrder))
-        assertEquals("Not set up: allow OpenRouter, add your server or import a speech model", SettingsSummary.speech(cloudNoConsent, caps, false))
+        assertEquals("Not set up: allow OpenRouter, add your server or import a speech model", SettingsSummary.speech(cloudNoConsent, false))
     }
 
     @Test fun speechToTextRowShowsEnginesThatAreOnButCannotRun() {
         // Review: an engine switched on but not set up is named, not dropped.
-        val caps = BuildCaps.ALL
-        val fresh = DevSettings.defaults(caps)
-        assertEquals("This phone · server not set up", SettingsSummary.speech(fresh, caps, phoneReady = true))
-        assertEquals("Your server · no phone model", SettingsSummary.speech(dev, caps, phoneReady = false))
-        assertEquals("Cloud · server not set up · no phone model", SettingsSummary.speech(CloudPage.enableStt(fresh, 1), caps, false))
+        val fresh = DevSettings.defaults()
+        assertEquals("This phone · server not set up", SettingsSummary.speech(fresh, phoneReady = true))
+        assertEquals("Your server · no phone model", SettingsSummary.speech(dev, phoneReady = false))
+        assertEquals("Cloud · server not set up · no phone model", SettingsSummary.speech(CloudPage.enableStt(fresh, 1), false))
         val cloudNoConsent = dev.copy(allowCloud = true, routeOrder = DevSettings.withCloudFirst(dev.routeOrder))
-        assertEquals("Your server, then this phone · OpenRouter not allowed", SettingsSummary.speech(cloudNoConsent, caps, true))
+        assertEquals("Your server, then this phone · OpenRouter not allowed", SettingsSummary.speech(cloudNoConsent, true))
         // A build without the server never names it.
-        assertEquals("This phone only", SettingsSummary.speech(fresh, BuildCaps.LOCAL, true))
     }
 
     @Test fun phoneIsReadyWhenWhatItLoadsIsInstalled() {
@@ -284,26 +264,24 @@ class SettingsPagesTest {
     }
 
     @Test fun aiCleanupRowNamesStrengthEnginesAndRules() {
-        val caps = BuildCaps.ALL
         val r = DevSettings.CleanupRoute.entries
         val noServer = dev.withCleanup(DevSettings.CleanupRoute.SERVER, false)
-        assertEquals("Rules only", SettingsSummary.cleanupRow(s, noServer, caps))
-        assertEquals("Off", SettingsSummary.cleanupRow(s.copy(spokenCleanup = false), noServer, caps))
-        assertEquals("Medium · This phone, then rules", SettingsSummary.cleanupRow(s.copy(llmEnabled = true), noServer, caps))
+        assertEquals("Rules only", SettingsSummary.cleanupRow(s, noServer))
+        assertEquals("Off", SettingsSummary.cleanupRow(s.copy(spokenCleanup = false), noServer))
+        assertEquals("Medium · This phone, then rules", SettingsSummary.cleanupRow(s.copy(llmEnabled = true), noServer))
         val cloud = CloudPage.enableCleanup(noServer, 1).copy(cleanupOrder = listOf(r[2], r[0], r[1]))
-        assertEquals("Medium · Cloud, then rules", SettingsSummary.cleanupRow(s.copy(cleanup = CleanupLevel.MEDIUM), cloud, caps))
-        assertEquals("High · Cloud, then this phone, then rules", SettingsSummary.cleanupRow(s.copy(llmEnabled = true, cleanup = CleanupLevel.HIGH), cloud, caps))
-        assertEquals("Medium · This phone, then cloud", SettingsSummary.cleanupRow(s.copy(llmEnabled = true, spokenCleanup = false), cloud.copy(cleanupOrder = DevSettings.DEFAULT_CLEANUP_ORDER), caps))
+        assertEquals("Medium · Cloud, then rules", SettingsSummary.cleanupRow(s.copy(cleanup = CleanupLevel.MEDIUM), cloud))
+        assertEquals("High · Cloud, then this phone, then rules", SettingsSummary.cleanupRow(s.copy(llmEnabled = true, cleanup = CleanupLevel.HIGH), cloud))
+        assertEquals("Medium · This phone, then cloud", SettingsSummary.cleanupRow(s.copy(llmEnabled = true, spokenCleanup = false), cloud.copy(cleanupOrder = DevSettings.DEFAULT_CLEANUP_ORDER)))
         // No consent recorded: the cloud is not used, so not named.
-        assertEquals("Rules only", SettingsSummary.cleanupRow(s, noServer.copy(allowCloudCleanup = true), caps))
+        assertEquals("Rules only", SettingsSummary.cleanupRow(s, noServer.copy(allowCloudCleanup = true)))
         // D36: your server (on by default) cleans even with the phone's AI off; named only once set up.
-        assertEquals("Medium · Your server, then rules", SettingsSummary.cleanupRow(s, dev, caps))
-        assertEquals("Medium · This phone, then your server, then rules", SettingsSummary.cleanupRow(s.copy(llmEnabled = true), dev, caps))
-        assertEquals("Rules only", SettingsSummary.cleanupRow(s, DevSettings.defaults(caps), caps))
-        assertEquals("Rules only", SettingsSummary.cleanupRow(s, dev.effective(BuildCaps.LOCAL), BuildCaps.LOCAL))
+        assertEquals("Medium · Your server, then rules", SettingsSummary.cleanupRow(s, dev))
+        assertEquals("Medium · This phone, then your server, then rules", SettingsSummary.cleanupRow(s.copy(llmEnabled = true), dev))
+        assertEquals("Rules only", SettingsSummary.cleanupRow(s, DevSettings.defaults()))
         // A server known to have no AI model is skipped by the router, so not named.
-        assertEquals("Rules only", SettingsSummary.cleanupRow(s, dev, caps, serverLlm = false))
-        assertEquals("Medium · Your server, then rules", SettingsSummary.cleanupRow(s, dev, caps, serverLlm = true))
+        assertEquals("Rules only", SettingsSummary.cleanupRow(s, dev, serverLlm = false))
+        assertEquals("Medium · Your server, then rules", SettingsSummary.cleanupRow(s, dev, serverLlm = true))
     }
 
     @Test fun aiCleanupRowNamesLiteLlmOnlyWhenUsable() {
@@ -311,24 +289,22 @@ class SettingsPagesTest {
         val noServer = dev.withCleanup(DevSettings.CleanupRoute.SERVER, false)
         val custom = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = "gpt-4o-mini")
         val on = CloudPage.enableCleanup(noServer.copy(cloud = noServer.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = custom)), 1)
-        assertEquals("Medium · Cloud, then rules", SettingsSummary.cleanupRow(s, on, BuildCaps.ALL))
+        assertEquals("Medium · Cloud, then rules", SettingsSummary.cleanupRow(s, on))
         // D52: not set up (no model) sends nothing: neither named nor counted as an engine off the phone.
         val broken = CloudPage.withCustom(on) { copy(model = "") }
         assertTrue(broken.cloud.customNotSetUp)
-        assertEquals("Rules only", SettingsSummary.cleanupRow(s, broken, BuildCaps.ALL))
+        assertEquals("Rules only", SettingsSummary.cleanupRow(s, broken))
         assertFalse(broken.offPhoneCleanup)
     }
 
     @Test fun serverRowFromTheLastHealthProbe() {
-        val caps = BuildCaps.ALL
         val ok = HealthReport(ok = true, rttMs = Rtt(30, 41, 60))
-        assertEquals("Connected · 41 ms", SettingsSummary.server(dev, caps, ok))
-        assertEquals("Not reachable", SettingsSummary.server(dev, caps, HealthReport(ok = false, error = "connect_failed")))
-        assertEquals("Checking…", SettingsSummary.server(dev, caps, null, checking = true))
-        assertEquals("Not checked yet", SettingsSummary.server(dev, caps, null))
-        assertEquals("Not set up", SettingsSummary.server(DevSettings.defaults(caps), caps, ok))
-        assertEquals("Off · 100.64.0.10", SettingsSummary.server(dev.copy(allowServer = false), caps, ok))
-        assertEquals("Not in this build", SettingsSummary.server(dev, BuildCaps.LOCAL, ok))
+        assertEquals("Connected · 41 ms", SettingsSummary.server(dev, ok))
+        assertEquals("Not reachable", SettingsSummary.server(dev, HealthReport(ok = false, error = "connect_failed")))
+        assertEquals("Checking…", SettingsSummary.server(dev, null, checking = true))
+        assertEquals("Not checked yet", SettingsSummary.server(dev, null))
+        assertEquals("Not set up", SettingsSummary.server(DevSettings.defaults(), ok))
+        assertEquals("Off · 100.64.0.10", SettingsSummary.server(dev.copy(allowServer = false), ok))
     }
 
     /**
@@ -337,18 +313,17 @@ class SettingsPagesTest {
      * names none and reads as before.
      */
     @Test fun serverRowsNameTheServersModels() {
-        val caps = BuildCaps.ALL
         val newer = RouterJson.decodeHealth(requireNotNull(javaClass.classLoader!!.getResource("health_ok_models.json")).readText())
         val older = newer.copy(models = ServerModelNames())
         val models = newer.serverModelNames()
         val speech = "parakeet-unified-en-0.6b-int8 · Hebrew: Hebrew (zipformer)"
-        assertEquals("Connected · 4 ms · $speech", SettingsSummary.serverEngine(dev, caps, newer))
-        assertEquals("Connected · 4 ms", SettingsSummary.serverEngine(dev, caps, older))
-        assertEquals("Not reachable", SettingsSummary.serverEngine(dev, caps, newer.copy(ok = false)))
-        assertEquals("Your server · $speech, then this phone", SettingsSummary.speech(dev, caps, true, models))
+        assertEquals("Connected · 4 ms · $speech", SettingsSummary.serverEngine(dev, newer))
+        assertEquals("Connected · 4 ms", SettingsSummary.serverEngine(dev, older))
+        assertEquals("Not reachable", SettingsSummary.serverEngine(dev, newer.copy(ok = false)))
+        assertEquals("Your server · $speech, then this phone", SettingsSummary.speech(dev, true, models))
         assertEquals("This phone, then your server · $speech",
-            SettingsSummary.speech(dev.copy(routeOrder = listOf(DevSettings.Route.CLIENT, DevSettings.Route.SERVER)), caps, true, models))
-        assertEquals("Your server, then this phone", SettingsSummary.speech(dev, caps, true, older.serverModelNames()))
+            SettingsSummary.speech(dev.copy(routeOrder = listOf(DevSettings.Route.CLIENT, DevSettings.Route.SERVER)), true, models))
+        assertEquals("Your server, then this phone", SettingsSummary.speech(dev, true, older.serverModelNames()))
         // A language with no known name keeps its code.
         assertEquals("fr: whisper-fr", ServerModelNames(languages = mapOf("fr" to ServerModelName("whisper-fr"))).speechLabel())
         // Cleanup: the router's hello (cleanup_status) ahead of the probe's; none from an older server or a failed probe.
@@ -356,16 +331,16 @@ class SettingsPagesTest {
         assertEquals("Gemma 3 12B", newer.serverModelNames("Gemma 3 12B").cleanupLabel())
         assertNull(older.serverModelNames().cleanupLabel())
         assertNull(newer.copy(ok = false).serverModelNames().cleanupLabel())
-        assertEquals("Medium · Your server · Qwen 2.5 1.5B (cleanup), then rules", SettingsSummary.cleanupRow(s, dev, caps, true, models))
-        assertEquals("Medium · Your server, then rules", SettingsSummary.cleanupRow(s, dev, caps, true, older.serverModelNames()))
+        assertEquals("Medium · Your server · Qwen 2.5 1.5B (cleanup), then rules", SettingsSummary.cleanupRow(s, dev, true, models))
+        assertEquals("Medium · Your server, then rules", SettingsSummary.cleanupRow(s, dev, true, older.serverModelNames()))
         // The drawer's Engines card shows the same text.
-        assertEquals("Your server · $speech, then this phone", ShellPages.speechLine(dev, caps, true, models).text)
-        assertEquals("Medium · Your server · Qwen 2.5 1.5B (cleanup), then rules", ShellPages.cleanupLine(s, dev, caps, true, models).text)
+        assertEquals("Your server · $speech, then this phone", ShellPages.speechLine(dev, true, models).text)
+        assertEquals("Medium · Your server · Qwen 2.5 1.5B (cleanup), then rules", ShellPages.cleanupLine(s, dev, true, models).text)
     }
 
     @Test fun cloudRowNamesTheProviderKeyAndThisMonthsCost() {
         FakeCustomAddress.install()
-        val d = DevSettings.defaults(BuildCaps.ALL)
+        val d = DevSettings.defaults()
         val u = CloudUsage("2026-10", listOf(CloudUsage.ProviderUsage("openrouter", costUsd = 0.30), CloudUsage.ProviderUsage("openrouter", costUsd = 0.12, purpose = CloudUsage.PURPOSE_CLEANUP)))
         assertEquals("OpenRouter · key saved · \$0.42 this month", SettingsSummary.cloud(d, true, u))
         assertEquals("OpenRouter · no key · \$0 this month", SettingsSummary.cloud(d, false, CloudUsage()))
@@ -380,7 +355,7 @@ class SettingsPagesTest {
     }
 
     @Test fun cloudSpeechRowIsNotAvailableWithLiteLlm() {
-        val d = DevSettings.defaults(BuildCaps.ALL)
+        val d = DevSettings.defaults()
         assertEquals("Sends audio · asks first", SettingsSummary.cloudEngine(d, hasKey = true))
         val ll = CloudPage.withProvider(CloudPage.enableStt(d, 1), CleanupProvider.CUSTOM)
         assertEquals("Not available", SettingsSummary.cloudEngine(ll, hasKey = true))
@@ -419,15 +394,10 @@ class SettingsPagesTest {
     }
 
     @Test fun hubWarnings() {
-        assertTrue(SettingsSummary.warnings(s, BuildCaps.ALL, whisper = "w", parakeet = null, llm = null).isEmpty())
+        assertTrue(SettingsSummary.warnings(s, parakeet = null, llm = null).isEmpty())
         assertEquals(
             listOf(SettingsSummary.WARN_MOCK, SettingsSummary.WARN_NO_PARAKEET, SettingsSummary.WARN_NO_LLM),
-            SettingsSummary.warnings(s.copy(mockEngine = true, llmEnabled = true, asrEngine = AsrEngine.PARAKEET), BuildCaps.LOCAL, whisper = "w", parakeet = null, llm = null),
+            SettingsSummary.warnings(s.copy(mockEngine = true, llmEnabled = true, asrEngine = AsrEngine.PARAKEET), parakeet = null, llm = null),
         )
-        assertEquals(listOf(SettingsSummary.WARN_NO_WHISPER), SettingsSummary.warnings(s, BuildCaps.LOCAL, whisper = null, parakeet = null, llm = null))
-        // remote: no on-device engine or LLM, so none of their warnings.
-        assertTrue(SettingsSummary.warnings(s.copy(llmEnabled = true, asrEngine = AsrEngine.PARAKEET), BuildCaps.REMOTE, null, null, null).isEmpty())
-        // hybrid without a whisper file: the server does the work, so no whisper warning.
-        assertTrue(SettingsSummary.warnings(s, BuildCaps.ALL, whisper = null, parakeet = null, llm = null).isEmpty())
     }
 }

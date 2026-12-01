@@ -23,7 +23,7 @@ class CloudMigrationTest {
         val kv = MemKV()
         val fake = FakeVaultKeys()
         val keys = CloudKeyStore(kv) { id -> SecretVault(SecretVault.cloudAlias(id), fake) }
-        val store = DevStore(kv, BuildCaps.ALL, SecretVault("murmur_dev_token", fake))
+        val store = DevStore(kv, SecretVault("murmur_dev_token", fake))
     }
 
     /** What a D18 build left in the `dev` prefs for [v1]: the raw `cloud`, toggles, order, a key per provider, usage. */

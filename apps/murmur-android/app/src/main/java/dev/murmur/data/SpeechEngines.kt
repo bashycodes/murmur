@@ -19,19 +19,19 @@ object SpeechEngines {
         is LoadSet.Language, LoadSet.Both -> true
     }
 
-    /** The engines switched on in this build, in try order ([d] = the stored settings). */
-    fun on(d: DevSettings, caps: BuildCaps): List<Route> {
-        val e = d.effective(caps)
-        return DevPages.engines(e, caps).filter { DevPages.engineOn(e, it) }
+    /** The engines switched on, in try order ([d] = the stored settings). */
+    fun on(d: DevSettings): List<Route> {
+        val e = d.effective()
+        return DevPages.engines(e).filter { DevPages.engineOn(e, it) }
     }
 
     /**
      * The engines a dictation will try, in order: switched on and able to run ([phoneReady] for the
      * phone, a server address for your server, consent for the cloud). Empty = dictation cannot work yet.
      */
-    fun planned(d: DevSettings, caps: BuildCaps, phoneReady: Boolean): List<Route> {
-        val e = d.effective(caps)
-        return on(d, caps).filter {
+    fun planned(d: DevSettings, phoneReady: Boolean): List<Route> {
+        val e = d.effective()
+        return on(d).filter {
             when (it) {
                 Route.SERVER -> e.serverConfigured
                 Route.CLIENT -> phoneReady

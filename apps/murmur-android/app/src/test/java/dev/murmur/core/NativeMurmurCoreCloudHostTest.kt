@@ -1,6 +1,5 @@
 package dev.murmur.core
 
-import dev.murmur.data.BuildCaps
 import dev.murmur.data.CloudCatalog
 import dev.murmur.data.CloudKeyStore
 import dev.murmur.data.CloudMigration
@@ -47,7 +46,7 @@ class NativeMurmurCoreCloudHostTest {
         // The full shell path through the real native: keys moved, prefs schema 2.
         val kv = dev.murmur.data.MemKV(); val fake = dev.murmur.data.FakeVaultKeys()
         val keys = CloudKeyStore(kv) { id -> SecretVault(SecretVault.cloudAlias(id), fake) }
-        val store = DevStore(kv, BuildCaps.ALL, SecretVault("t", fake))
+        val store = DevStore(kv, SecretVault("t", fake))
         val v1 = JSONObject(fixture("migration/mixed_groq_active.v1.json"))
         kv.edit { putString("cloud", v1.getJSONObject("cloud").toString()); putBoolean("allow_cloud", true); putString("route_order", "cloud,server,client") }
         keys.set("openrouter-1", "sk-or-LEAKCHECK-0123456789"); keys.set("groq-1", "gsk-LEAKCHECK-0123456789")
@@ -75,11 +74,10 @@ class NativeMurmurCoreCloudHostTest {
 
     @Test fun routerWithBothUsesButNoKeyRefusesUpFront() {
         requireCloudLib()
-        val caps = BuildCaps(local = true, remote = true, cloud = true)
         val dev = CloudPage.enableCleanup(
             CloudPage.enableStt(DevSettings(allowServer = false, allowClient = true), 1), 1,
         ).copy(cleanupOrder = listOf(DevSettings.CleanupRoute.CLOUD, DevSettings.CleanupRoute.LOCAL, DevSettings.CleanupRoute.SERVER))
-        val plan = EngineRoute.plan(EnginePlan.Plan.Native(ModelConfig(asrPath = "", threads = 2), EnginePlan.LlmStatus.Off), dev, caps) as EngineRoute.Plan.Routed
+        val plan = EngineRoute.plan(EnginePlan.Plan.Native(ModelConfig(asrPath = "", threads = 2), EnginePlan.LlmStatus.Off), dev) as EngineRoute.Plan.Routed
         assertTrue(plan.routerConfigJson, plan.routerConfigJson.contains("\"cleanup_order\":[\"cloud\",\"local\",\"server\"]"))
         val loader = MurmurCoreLoader { NativeMurmurCore.loadModels(it.copy(mockText = "local words btw")) }
         val a = EngineRoute.assemble(plan, loader, NativeMurmurCore.routerOpener)
