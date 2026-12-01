@@ -375,7 +375,11 @@ pub async fn serve(cfg: Config, listeners: Vec<TcpListener>) -> Result<ServerHan
 async fn accept_loop(l: TcpListener, app: Router, state: Arc<AppState>, tls: Acceptor) {
     let mut kill = state.kill.clone();
     loop {
+        // `biased`: once killed, a connection waiting in the queue is
+        // refused, never served (an unbiased select picks either at random).
         let (tcp, peer) = tokio::select! {
+            biased;
+            _ = kill.changed() => return,
             r = l.accept() => match r {
                 Ok(x) => x,
                 Err(e) => {
@@ -384,7 +388,6 @@ async fn accept_loop(l: TcpListener, app: Router, state: Arc<AppState>, tls: Acc
                     continue;
                 }
             },
-            _ = kill.changed() => return,
         };
         let Some(slot) = state.take_slot(peer.ip()) else {
             tracing::debug!(%peer, "rejected: connection limit");
@@ -414,14 +417,15 @@ async fn accept_loop(l: TcpListener, app: Router, state: Arc<AppState>, tls: Acc
             #[cfg(feature = "tls")]
             if let Some(acc) = tls {
                 let s = tokio::select! {
+                    biased;
+                    _ = kill.changed() => return,
                     r = tokio::time::timeout(handshake, acc.accept(tcp)) => match r {
                         Ok(Ok(s)) => s,
                         _ => return,
                     },
-                    _ = kill.changed() => return,
                 };
                 let conn = builder.serve_connection_with_upgrades(TokioIo::new(s), svc);
-                tokio::select! { _ = conn => {}, _ = kill.changed() => {} }
+                tokio::select! { biased; _ = kill.changed() => {}, _ = conn => {} }
                 return;
             }
             #[cfg(not(feature = "tls"))]
@@ -430,14 +434,15 @@ async fn accept_loop(l: TcpListener, app: Router, state: Arc<AppState>, tls: Acc
             // a peer that sends nothing at all is dropped here.
             let mut byte = [0u8; 1];
             let first = tokio::select! {
-                r = tokio::time::timeout(handshake, tcp.peek(&mut byte)) => r,
+                biased;
                 _ = kill.changed() => return,
+                r = tokio::time::timeout(handshake, tcp.peek(&mut byte)) => r,
             };
             if !matches!(first, Ok(Ok(n)) if n > 0) {
                 return;
             }
             let conn = builder.serve_connection_with_upgrades(TokioIo::new(tcp), svc);
-            tokio::select! { _ = conn => {}, _ = kill.changed() => {} }
+            tokio::select! { biased; _ = kill.changed() => {}, _ = conn => {} }
         });
     }
 }

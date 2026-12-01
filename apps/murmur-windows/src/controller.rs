@@ -2938,10 +2938,13 @@ mod tests {
 
     /// Command Mode with `selection` selected: chord, 1 s of speech,
     /// release; returns the rig after the commit (instruction known).
-    fn command_rig(selection: Result<Option<String>, String>) -> Rig {
+    /// `script` sets the core's answer (and the re-read selection) before
+    /// the command thread can read them.
+    fn command_rig(selection: Result<Option<String>, String>, script: impl FnOnce(&Rig)) -> Rig {
         let fake = Fake::default();
         *fake.selection.lock().unwrap() = Some(selection);
         let mut r = rig(fake, Prefs::default());
+        script(&r);
         r.c =
             r.c.with_history(Arc::new(Mutex::new(History::open_in_memory().unwrap())));
         r.at(0, Input::Hotkey(HotkeyAction::CommandDown));
@@ -2963,10 +2966,10 @@ mod tests {
 
     #[test]
     fn command_mode_rewrites_the_selection_and_records_it() {
-        let mut r = command_rig(Ok(Some("cant come tmrw".into())));
-        r.core
-            .set_command_reply(Ok("I won't be able to come tomorrow.".into()));
-        // (the reply is read when the command runs, after the commit)
+        let mut r = command_rig(Ok(Some("cant come tmrw".into())), |r| {
+            r.core
+                .set_command_reply(Ok("I won't be able to come tomorrow.".into()))
+        });
         r.pump(); // CommandFinished -> Paste
         r.pump(); // PasteFinished
         let log = r.fake.log();
@@ -3505,9 +3508,10 @@ mod tests {
 
     #[test]
     fn command_mode_reads_the_selection_again_before_replacing_it() {
-        let mut r = command_rig(Ok(Some("cant come tmrw".into())));
-        r.core
-            .set_command_reply(Ok("I can't come tomorrow.".into()));
+        let mut r = command_rig(Ok(Some("cant come tmrw".into())), |r| {
+            r.core
+                .set_command_reply(Ok("I can't come tomorrow.".into()))
+        });
         r.pump(); // CommandFinished -> Paste
         r.pump();
         let log = r.fake.log();
@@ -3523,10 +3527,11 @@ mod tests {
             Ok(None),
             Err("no access".to_string()),
         ] {
-            let mut r = command_rig(Ok(Some("cant come tmrw".into())));
-            *r.fake.reselection.lock().unwrap() = Some(now.clone());
-            r.core
-                .set_command_reply(Ok("I can't come tomorrow.".into()));
+            let mut r = command_rig(Ok(Some("cant come tmrw".into())), |r| {
+                *r.fake.reselection.lock().unwrap() = Some(now.clone());
+                r.core
+                    .set_command_reply(Ok("I can't come tomorrow.".into()))
+            });
             r.pump(); // CommandFinished(Err)
             let log = r.fake.log();
             assert!(
@@ -3543,9 +3548,10 @@ mod tests {
 
     #[test]
     fn a_question_about_the_selection_shows_the_answer_card_and_pastes_nothing() {
-        let mut r = command_rig(Ok(Some("cant come tmrw".into())));
-        r.core
-            .set_command_answer("It says they cannot come tomorrow.");
+        let mut r = command_rig(Ok(Some("cant come tmrw".into())), |r| {
+            r.core
+                .set_command_answer("It says they cannot come tomorrow.")
+        });
         r.pump(); // CommandAnswered
         let log = r.fake.log();
         assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
@@ -3586,8 +3592,7 @@ mod tests {
 
     /// Command Mode asked to read `READ_ME` aloud; the voice is speaking.
     fn speaking_rig() -> Rig {
-        let mut r = command_rig(Ok(Some(READ_ME.into())));
-        r.core.set_command_speak("en");
+        let mut r = command_rig(Ok(Some(READ_ME.into())), |r| r.core.set_command_speak("en"));
         r.pump(); // CommandSpeak
         assert!(matches!(r.c.machine().phase(), Phase::Speaking { .. }));
         r
@@ -3704,8 +3709,7 @@ mod tests {
         r.at(3000, Input::Hotkey(HotkeyAction::CommandDown));
         r.fake.feed_audio(&[1000; 16_000]);
         r.at(4000, Input::Hotkey(HotkeyAction::CommandUp));
-        r.pump(); // Committed -> Effect::Command
-        r.core.set_command_speak("en");
+        r.pump(); // Committed -> Effect::Command (still scripted to speak)
         r.pump(); // CommandSpeak
         let Phase::Speaking { session } = *r.c.machine().phase() else {
             panic!("{:?}", r.c.machine().phase());
@@ -3773,9 +3777,10 @@ mod tests {
 
     #[test]
     fn paste_last_skips_an_answer() {
-        let mut r = command_rig(Ok(Some("cant come tmrw".into())));
-        r.core
-            .set_command_answer("It says they cannot come tomorrow.");
+        let mut r = command_rig(Ok(Some("cant come tmrw".into())), |r| {
+            r.core
+                .set_command_answer("It says they cannot come tomorrow.")
+        });
         r.pump(); // CommandAnswered
         assert!(history_latest(&r).unwrap().answered);
         add_older_dictation(&r, "Lunch at noon.");
@@ -3785,8 +3790,7 @@ mod tests {
 
     #[test]
     fn read_aloud_with_nothing_selected_is_a_notice() {
-        let mut r = command_rig(Ok(None));
-        r.core.set_command_speak("en");
+        let mut r = command_rig(Ok(None), |r| r.core.set_command_speak("en"));
         r.pump(); // CommandFinished(Err)
         let log = r.fake.log();
         assert!(!log
@@ -3820,8 +3824,9 @@ mod tests {
 
     #[test]
     fn command_mode_without_a_selection_generates_at_the_cursor() {
-        let mut r = command_rig(Ok(None));
-        r.core.set_command_reply(Ok("Dear team,".into()));
+        let mut r = command_rig(Ok(None), |r| {
+            r.core.set_command_reply(Ok("Dear team,".into()))
+        });
         r.pump();
         r.pump();
         assert_eq!(r.core.commands()[0].1, None);
@@ -3831,7 +3836,7 @@ mod tests {
 
     #[test]
     fn command_mode_without_an_llm_pastes_nothing_and_errors() {
-        let mut r = command_rig(Ok(Some("keep me".into())));
+        let mut r = command_rig(Ok(Some("keep me".into())), |_| {});
         r.pump(); // CommandFinished(Err)
         assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
         let log = r.fake.log();
@@ -3846,8 +3851,9 @@ mod tests {
 
     #[test]
     fn command_mode_selection_failure_touches_nothing() {
-        let mut r = command_rig(Err("no access".into()));
-        r.core.set_command_reply(Ok("never".into()));
+        let mut r = command_rig(Err("no access".into()), |r| {
+            r.core.set_command_reply(Ok("never".into()))
+        });
         r.pump();
         assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
         assert!(!r.fake.log().iter().any(|l| l.starts_with("paste")));
