@@ -6,7 +6,8 @@
 // (0..1, ~every 150 ms), `dictation:preview`, `dictation:route`,
 // `dictation:live-route`, `dictation:max-warning` (ms left).
 // Command Mode's answer to a question (`answer`) shows as a card in the
-// bubble; nothing was pasted. Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
+// bubble; nothing was pasted. Read aloud (`speaking`) shows the start of
+// the selection with a Stop link (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
 // the settings page that fixes them (`overlay_action` open_settings). The
 // window is click-through, so the page reports the link's box
 // (`overlay_action` link_rect, null once it is gone) and src/overlay.rs
@@ -26,7 +27,8 @@ type OverlayState =
   | { state: "command_processing" }
   | { state: "error"; message: string }
   | { state: "notice"; message: string }
-  | { state: "answer"; message: string };
+  | { state: "answer"; message: string }
+  | { state: "speaking"; message: string };
 
 // Bar heights (px) from the artboard's waveform; the mic level scales them.
 const PROFILE = [6, 10, 16, 12, 20, 14, 8, 18, 22, 12, 9, 16, 11, 6, 14, 10, 7, 5];
@@ -118,8 +120,9 @@ function setBubble(text: string, kind?: BubbleKind): void {
   if (kind) preview.dataset.kind = kind;
   else delete preview.dataset.kind;
   const fix = kind === "error" || kind === "notice" ? fixFor(text) : null;
-  previewFix.hidden = !fix;
-  previewFix.textContent = fix?.label ?? "";
+  const stop = kind === "speaking";
+  previewFix.hidden = !fix && !stop;
+  previewFix.textContent = stop ? "Stop" : (fix?.label ?? "");
   if (fix) previewFix.dataset.page = fix.page;
   else delete previewFix.dataset.page;
   scheduleLinkHit();
@@ -199,6 +202,7 @@ previewFix.addEventListener("mousedown", (e) => {
   e.preventDefault();
   const page = previewFix.dataset.page;
   if (page) void overlayInvoke("overlay_action", { action: "open_settings", page });
+  else if (pillState === "speaking") void overlayInvoke("overlay_action", { action: "cancel" });
 });
 
 // The live transcript only shows while recording. A late clear ("") after
@@ -275,7 +279,7 @@ void listen<Badge | null>("dictation:route", (e) => {
 // notice survives the switch to resting/pasted and expires after 4 s.
 function showCloudNotice(): void {
   // Not over an error: a notice landing just after it would replace it unread.
-  if (!noticeText || isActive() || pillState === "error") return;
+  if (!noticeText || isActive() || pillState === "error" || pillState === "speaking") return;
   if (Date.now() >= noticeUntil) {
     if (previewText.textContent === noticeText) {
       preview.classList.remove("visible");

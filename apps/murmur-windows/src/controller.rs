@@ -135,7 +135,18 @@ pub trait Platform: Send + Sync + 'static {
     /// D90: show an engine badge (and its notice) on the Murmur bar, as
     /// the router does after a dictation (`dictation:route`).
     fn engine_badge(&self, _badge: &crate::router_adapter::Badge) {}
+    /// Read aloud: speak `text` with the system voice for BCP-47 `lang`
+    /// (`""` or no such voice = the default one). Returns at once; `done`
+    /// runs when it ended or failed (maybe also after `stop_speech`).
+    fn speak(&self, _text: &str, _lang: &str, done: SpeechDone) {
+        done(Err("Read aloud is not available".into()));
+    }
+    /// Silence the voice now. Blocking (briefly): the mic opens after it.
+    fn stop_speech(&self) {}
 }
+
+/// Called once when a read-aloud voice ended (`Err` = why it failed).
+pub type SpeechDone = Box<dyn FnOnce(Result<(), String>) + Send>;
 
 /// Longest wait for the selection capture (UIA timeout + Ctrl+C wait).
 const SELECTION_WAIT: Duration = Duration::from_secs(3);
@@ -151,6 +162,8 @@ struct CommandInfo {
     result: Option<String>,
     /// A transform shortcut session: the transform's name.
     transform: Option<String>,
+    /// Read aloud: the language of the selection (BCP-47).
+    lang: Option<String>,
 }
 
 /// A dictation passed through the auto-apply transform.
@@ -435,10 +448,12 @@ impl Controller {
         }
         match &input {
             Input::Hotkey(HotkeyAction::PasteLast) => {
+                self.stop_speaking();
                 self.paste_last();
                 return;
             }
             Input::Hotkey(HotkeyAction::CopyLast) => {
+                self.stop_speaking();
                 self.copy_last();
                 return;
             }
@@ -533,6 +548,16 @@ impl Controller {
                     self.debug_emit(*session, outcome::ANSWERED, None);
                 }
                 self.record_answer(*session, answer);
+            }
+            Input::CommandSpeak {
+                session,
+                text,
+                lang,
+            } if self.current_session() == Some(*session) => {
+                if self.debug_on() {
+                    self.debug_emit(*session, outcome::SPOKEN, None);
+                }
+                self.record_spoken(*session, text, lang);
             }
             _ => {}
         }
@@ -703,6 +728,24 @@ impl Controller {
         );
     }
 
+    /// History row of a selection read aloud: the selection as the
+    /// result, nothing pasted.
+    fn record_spoken(&self, session: SessionId, text: &str, lang: &str) {
+        let Some(info) = self.take_session(session) else {
+            return;
+        };
+        let Some(mut cmd) = info.command else { return };
+        cmd.result = Some(text.to_string());
+        cmd.lang = Some(lang.to_string()).filter(|l| !l.is_empty());
+        self.record_command(
+            cmd,
+            info.context,
+            &info.samples,
+            info.result.as_ref(),
+            &Err(SPOKEN.to_string()),
+        );
+    }
+
     /// Remove a finished session's facts, once its field snapshot is done.
     fn take_session(&self, session: SessionId) -> Option<SessionInfo> {
         // The row needs the app: a field snapshot still running under load
@@ -780,6 +823,8 @@ impl Controller {
                 words,
                 lang: r.language.clone(),
                 command: false,
+                spoken: false,
+                answered: false,
                 original: info.applied.as_ref().map(|a| a.original.clone()),
                 route: result_route(&r),
                 transform: info.applied.as_ref().map(|a| a.name.clone()),
@@ -828,8 +873,11 @@ impl Controller {
     ) {
         let Some(result) = cmd.result else { return };
         let plain = crate::paste::plain_text(&result);
-        // An answer is not text to paste again ("paste last transcript").
-        if paste.as_ref().err().map(String::as_str) != Some(ANSWERED) {
+        // An answer or a reading is not text to paste again ("paste last
+        // transcript").
+        let spoken = paste.as_ref().err().map(String::as_str) == Some(SPOKEN);
+        let answered = paste.as_ref().err().map(String::as_str) == Some(ANSWERED);
+        if !spoken && !answered {
             *self.shared.last_text.lock().unwrap() = Some(plain.clone());
         }
         let Some(h) = &self.history else { return };
@@ -845,8 +893,11 @@ impl Controller {
             edited: None,
             duration_ms: (samples.load(Ordering::Relaxed) / 16) as i64,
             words: history::word_count(&plain),
-            lang: r.and_then(|r| r.language.clone()),
+            // A reading: the language of the text read, not the instruction.
+            lang: cmd.lang.or_else(|| r.and_then(|r| r.language.clone())),
             command: true,
+            spoken,
+            answered,
             original: cmd.original,
             route: r.and_then(result_route),
             transform: cmd.transform,
@@ -935,12 +986,27 @@ impl Controller {
         }
     }
 
+    /// Paste-last / copy-last while reading aloud: silence the voice
+    /// first (the machine never sees these shortcuts).
+    fn stop_speaking(&mut self) {
+        if matches!(self.machine.phase(), Phase::Speaking { .. }) {
+            let now = (self.clock)();
+            for e in self
+                .machine
+                .handle(Input::Hotkey(HotkeyAction::Cancel), now)
+            {
+                self.execute(e);
+            }
+        }
+    }
+
     /// Last transcript: history first (survives restarts), else memory.
+    /// Answers and readings were never text to insert: skipped.
     fn last_text(&self) -> Option<String> {
         let retention = self.prefs.read().unwrap().retention;
         let mut text = self.shared.last_text.lock().unwrap().clone();
         if let Some(h) = &self.history {
-            if let Ok(Some(e)) = h.lock().unwrap().latest(retention, history::now_ms()) {
+            if let Ok(Some(e)) = h.lock().unwrap().latest_text(retention, history::now_ms()) {
                 text = Some(e.best_text().to_string());
             }
         }
@@ -1300,6 +1366,19 @@ impl Controller {
                 self.platform.max_duration_warning(remaining_ms)
             }
             Effect::Overlay(st) => self.platform.overlay(&st),
+            Effect::Speak {
+                session,
+                text,
+                lang,
+            } => {
+                let tx = self.tx.clone();
+                let done: SpeechDone = Box::new(move |r| {
+                    let error = r.err();
+                    let _ = tx.send(Input::SpeechFinished { session, error });
+                });
+                self.platform.speak(&text, &lang, done);
+            }
+            Effect::StopSpeech => self.platform.stop_speech(),
         }
     }
 
@@ -1477,16 +1556,25 @@ impl Controller {
                 ) {
                     cmd.result = Some(text.clone());
                 }
-                r
+                r.map(|out| (out, sel))
             });
             let _ = tx.send(match result {
-                Ok(CommandOutput::Answer(answer)) => Input::CommandAnswered { session, answer },
-                // shortcut: read aloud is not yet on Windows, so it is a notice and nothing is written; add a player to speak the selection.
-                Ok(CommandOutput::Speak { .. }) => Input::CommandFinished {
+                Ok((CommandOutput::Answer(answer), _)) => {
+                    Input::CommandAnswered { session, answer }
+                }
+                // Read aloud speaks the selection itself, never a reply.
+                Ok((CommandOutput::Speak { lang }, Some(text))) if !text.trim().is_empty() => {
+                    Input::CommandSpeak {
+                        session,
+                        text,
+                        lang,
+                    }
+                }
+                Ok((CommandOutput::Speak { .. }, _)) => Input::CommandFinished {
                     session,
-                    result: Err(crate::dictation::READ_ALOUD_NOT_ON_WINDOWS.into()),
+                    result: Err(crate::dictation::READ_ALOUD_NO_SELECTION.into()),
                 },
-                Ok(CommandOutput::Text(text)) => Input::CommandFinished {
+                Ok((CommandOutput::Text(text), _)) => Input::CommandFinished {
                     session,
                     result: Ok(text),
                 },
@@ -2140,6 +2228,8 @@ pub const SELECTION_CHANGED: &str = "Selection changed: text left unchanged";
 
 /// The "paste" outcome of a Command Mode answer: shown, never pasted.
 pub const ANSWERED: &str = "answered";
+/// History "paste" outcome of a selection read aloud (nothing pasted).
+pub const SPOKEN: &str = "spoken";
 
 /// Command Mode, before a rewrite replaces `original` (the selection the
 /// command ran on): `read_now` reads the selection again, and anything
@@ -2546,6 +2636,8 @@ mod tests {
         keyboard: Mutex<Option<String>>,
         /// D90: the installed keyboard languages.
         layouts: Vec<String>,
+        /// Read aloud: the running voice's `done`.
+        speech_done: Mutex<Option<SpeechDone>>,
     }
 
     impl Fake {
@@ -2676,6 +2768,13 @@ mod tests {
         }
         fn retry_finished(&self, row: i64, result: &Result<(), String>) {
             self.push(format!("retry {row} {result:?}"));
+        }
+        fn speak(&self, text: &str, lang: &str, done: SpeechDone) {
+            self.push(format!("speak {lang} {text}"));
+            *self.speech_done.lock().unwrap() = Some(done);
+        }
+        fn stop_speech(&self) {
+            self.push("stop speech");
         }
     }
 
@@ -3481,6 +3580,226 @@ mod tests {
             r.fake.log().last().map(String::as_str),
             Some("overlay Resting")
         );
+    }
+
+    const READ_ME: &str = "The meeting moved to Friday.";
+
+    /// Command Mode asked to read `READ_ME` aloud; the voice is speaking.
+    fn speaking_rig() -> Rig {
+        let mut r = command_rig(Ok(Some(READ_ME.into())));
+        r.core.set_command_speak("en");
+        r.pump(); // CommandSpeak
+        assert!(matches!(r.c.machine().phase(), Phase::Speaking { .. }));
+        r
+    }
+
+    #[test]
+    fn read_aloud_speaks_the_selection_and_writes_nothing() {
+        let mut r = speaking_rig();
+        let log = r.fake.log();
+        assert!(log.contains(&format!("speak en {READ_ME}")), "{log:?}");
+        assert!(
+            log.contains(&format!("overlay Speaking {{ message: {READ_ME:?} }}")),
+            "{log:?}"
+        );
+        assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+        let reads = log.iter().filter(|l| *l == "capture selection").count();
+        assert_eq!(reads, 1, "nothing is replaced, so nothing is re-read");
+        let e = history_latest(&r).expect("history row of the reading");
+        assert!(e.command && e.spoken && !e.answered);
+        assert_eq!(e.lang.as_deref(), Some("en"), "the language read");
+        assert_eq!(e.original.as_deref(), Some(READ_ME));
+        assert_eq!(e.formatted.as_deref(), Some(READ_ME), "what was read");
+        assert_eq!(e.pasted, None, "nothing was written");
+        assert_eq!(*r.c.shared.last_text.lock().unwrap(), None);
+        // The voice ends on its own: back to rest.
+        let done = r.fake.speech_done.lock().unwrap().take().unwrap();
+        done(Ok(()));
+        r.pump(); // SpeechFinished
+        assert_eq!(r.c.machine().phase(), &Phase::Idle);
+        assert_eq!(
+            r.fake.log().last().map(String::as_str),
+            Some("overlay Resting")
+        );
+        assert!(!r.fake.log().iter().any(|l| l.starts_with("paste")));
+    }
+
+    #[test]
+    fn esc_or_the_stop_button_silences_the_voice() {
+        // The card's Stop button sends the same Cancel as Esc
+        // (`overlay_action` cancel).
+        let mut r = speaking_rig();
+        r.at(2000, Input::Hotkey(HotkeyAction::Cancel));
+        assert_eq!(r.c.machine().phase(), &Phase::Idle);
+        let log = r.fake.log();
+        assert_eq!(log[log.len() - 2..], ["stop speech", "overlay Resting"]);
+    }
+
+    #[test]
+    fn a_new_dictation_stops_the_voice_before_the_mic_opens() {
+        for key in [
+            HotkeyAction::PttDown,
+            HotkeyAction::HandsFreeToggle,
+            HotkeyAction::CommandDown,
+        ] {
+            let mut r = speaking_rig();
+            let before = r.fake.log().len();
+            r.at(2000, Input::Hotkey(key));
+            r.wait_config(2); // the new session started
+            let log = r.fake.log()[before..].to_vec();
+            assert_eq!(
+                log.first().map(String::as_str),
+                Some("stop speech"),
+                "{key:?} {log:?}"
+            );
+            assert!(
+                log.contains(&"capture start".to_string()),
+                "{key:?} {log:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_voice_action_shortcut_stops_the_voice_before_the_mic_opens() {
+        let mut r = speaking_rig();
+        let before = r.fake.log().len();
+        r.at(2000, Input::Hotkey(HotkeyAction::ActionDown(0)));
+        r.wait_config(2); // the action's recording started
+        let log = r.fake.log()[before..].to_vec();
+        assert_eq!(
+            log.first().map(String::as_str),
+            Some("stop speech"),
+            "{log:?}"
+        );
+        assert!(log.contains(&"capture start".to_string()), "{log:?}");
+    }
+
+    #[test]
+    fn a_transform_shortcut_stops_the_voice_before_it_reads_the_selection() {
+        let mut r = speaking_rig();
+        let before = r.fake.log().len();
+        r.at(2000, Input::Hotkey(HotkeyAction::Transform(0)));
+        for _ in 0..400 {
+            if r.fake.log()[before..]
+                .iter()
+                .any(|l| l == "capture selection")
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let log = r.fake.log()[before..].to_vec();
+        assert_eq!(
+            log.first().map(String::as_str),
+            Some("stop speech"),
+            "{log:?}"
+        );
+        assert!(log.contains(&"capture selection".to_string()), "{log:?}");
+    }
+
+    #[test]
+    fn a_second_reading_replaces_the_first_and_its_late_end_is_ignored() {
+        let mut r = speaking_rig();
+        let first_done = r.fake.speech_done.lock().unwrap().take().unwrap();
+        r.at(3000, Input::Hotkey(HotkeyAction::CommandDown));
+        r.fake.feed_audio(&[1000; 16_000]);
+        r.at(4000, Input::Hotkey(HotkeyAction::CommandUp));
+        r.pump(); // Committed -> Effect::Command
+        r.core.set_command_speak("en");
+        r.pump(); // CommandSpeak
+        let Phase::Speaking { session } = *r.c.machine().phase() else {
+            panic!("{:?}", r.c.machine().phase());
+        };
+        let log = r.fake.log();
+        assert_eq!(log.iter().filter(|l| l.starts_with("speak ")).count(), 2);
+        assert!(log.contains(&"stop speech".to_string()), "{log:?}");
+        // The first voice's end arrives late: the second keeps speaking.
+        first_done(Ok(()));
+        r.pump(); // SpeechFinished of the first
+        assert_eq!(r.c.machine().phase(), &Phase::Speaking { session });
+        let done = r.fake.speech_done.lock().unwrap().take().unwrap();
+        done(Ok(()));
+        r.pump();
+        assert_eq!(r.c.machine().phase(), &Phase::Idle);
+    }
+
+    /// An older dictation in History, then `r`'s newest row.
+    fn add_older_dictation(r: &Rig, text: &str) {
+        let ts = history::now_ms() - 60_000;
+        let e = history::Entry {
+            ts,
+            raw: text.into(),
+            pasted: Some(text.into()),
+            ..Default::default()
+        };
+        let h = r.c.history.as_ref().unwrap().lock().unwrap();
+        h.record(&e, crate::prefs::Retention::Keep, ts).unwrap();
+    }
+
+    fn wait_paste(r: &Rig) -> Vec<String> {
+        for _ in 0..400 {
+            let pastes: Vec<String> = r
+                .fake
+                .log()
+                .into_iter()
+                .filter(|l| l.starts_with("paste"))
+                .collect();
+            if !pastes.is_empty() {
+                return pastes;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("no paste: {:?}", r.fake.log());
+    }
+
+    #[test]
+    fn paste_last_stops_the_voice_and_skips_the_reading() {
+        let mut r = speaking_rig();
+        add_older_dictation(&r, "Lunch at noon.");
+        let before = r.fake.log().len();
+        r.at(2000, Input::Hotkey(HotkeyAction::PasteLast));
+        assert_eq!(r.fake.log()[before], "stop speech");
+        assert_eq!(r.c.machine().phase(), &Phase::Idle);
+        assert_eq!(wait_paste(&r), ["paste Lunch at noon."]);
+    }
+
+    #[test]
+    fn copy_last_stops_the_voice() {
+        let mut r = speaking_rig();
+        let before = r.fake.log().len();
+        r.at(2000, Input::Hotkey(HotkeyAction::CopyLast));
+        assert_eq!(r.fake.log()[before], "stop speech");
+    }
+
+    #[test]
+    fn paste_last_skips_an_answer() {
+        let mut r = command_rig(Ok(Some("cant come tmrw".into())));
+        r.core
+            .set_command_answer("It says they cannot come tomorrow.");
+        r.pump(); // CommandAnswered
+        assert!(history_latest(&r).unwrap().answered);
+        add_older_dictation(&r, "Lunch at noon.");
+        r.at(2000, Input::Hotkey(HotkeyAction::PasteLast));
+        assert_eq!(wait_paste(&r), ["paste Lunch at noon."]);
+    }
+
+    #[test]
+    fn read_aloud_with_nothing_selected_is_a_notice() {
+        let mut r = command_rig(Ok(None));
+        r.core.set_command_speak("en");
+        r.pump(); // CommandFinished(Err)
+        let log = r.fake.log();
+        assert!(!log
+            .iter()
+            .any(|l| l.starts_with("speak") || l.starts_with("paste")));
+        assert!(
+            log.contains(&format!(
+                "overlay Notice {{ message: {:?} }}",
+                crate::dictation::READ_ALOUD_NO_SELECTION
+            )),
+            "{log:?}"
+        );
+        assert!(!log.contains(&"play Error".to_string()));
     }
 
     #[test]

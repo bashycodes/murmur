@@ -7,6 +7,11 @@
 //! comes back (`Input::CommandFinished`); a failure pastes nothing. An
 //! instruction that asks a question about the selection comes back as
 //! `Input::CommandAnswered`: the answer card shows it and nothing is pasted.
+//! One that asks to read the selection aloud comes back as
+//! `Input::CommandSpeak`: the system voice speaks the selection itself
+//! (`Effect::Speak`) under a "Reading aloud" card until it ends
+//! (`Input::SpeechFinished`), Esc or any new shortcut (`Effect::StopSpeech`
+//! first, so the mic never records the voice). Nothing is pasted.
 //!
 //! Transforms (docs/proposals/transforms.md): a transform shortcut goes
 //! straight from rest to processing (`Effect::Transform`; nothing is
@@ -99,6 +104,11 @@ pub enum Phase {
         since_ms: u64,
         linger_ms: u64,
     },
+    /// Command Mode reads the selection aloud until `SpeechFinished`, Esc
+    /// or a new shortcut. Nothing was pasted.
+    Speaking {
+        session: SessionId,
+    },
 }
 
 /// Visual state of the overlay pill (the five states that matter).
@@ -123,6 +133,11 @@ pub enum OverlayState {
     /// Command Mode's answer to a question about the selection, in a card
     /// above the pill (the selection is untouched).
     Answer {
+        message: String,
+    },
+    /// Read aloud: the selection being spoken (the card shows its start
+    /// and a Stop button).
+    Speaking {
         message: String,
     },
 }
@@ -190,6 +205,20 @@ pub enum Input {
     CommandAnswered {
         session: SessionId,
         answer: String,
+    },
+    /// A Command Mode instruction asked to read the selection aloud:
+    /// `text` is the selection itself (never the AI's reply), `lang` its
+    /// BCP-47 tag (`""` = unknown).
+    CommandSpeak {
+        session: SessionId,
+        text: String,
+        lang: String,
+    },
+    /// The voice of `session` ended on its own (`error` = why it could
+    /// not speak).
+    SpeechFinished {
+        session: SessionId,
+        error: Option<String>,
     },
     /// D90: a translation ran on a dictation's `original` text: the
     /// translated text, or the notice that says why there is none
@@ -273,6 +302,15 @@ pub enum Effect {
         index: u8,
         text: String,
     },
+    /// Speak `text` with the system voice for `lang` (returns at once;
+    /// reply = `SpeechFinished`).
+    Speak {
+        session: SessionId,
+        text: String,
+        lang: String,
+    },
+    /// Silence the voice now (before anything else starts).
+    StopSpeech,
     /// Max-duration about to be reached (overlay hint).
     MaxDurationWarning {
         remaining_ms: u64,
@@ -371,9 +409,9 @@ pub const READ_CHARS_PER_SEC: u64 = 15;
 /// Pill text of a transform shortcut pressed with nothing selected.
 pub const TRANSFORM_NO_SELECTION: &str = "Select text to transform";
 
-/// Pill text when Command Mode is asked to read the selection aloud: the
-/// Android app can, Windows cannot yet. A notice, not an error.
-pub const READ_ALOUD_NOT_ON_WINDOWS: &str = "Read aloud is not yet on Windows";
+/// Pill text when Command Mode is asked to read aloud with nothing
+/// selected. A notice, not an error.
+pub const READ_ALOUD_NO_SELECTION: &str = "Select text to read aloud";
 
 /// Notice after an auto-apply transform failed and the untransformed text
 /// was pasted.
@@ -475,6 +513,7 @@ impl Dictation {
             Phase::Idle | Phase::Pasted { .. } | Phase::Error { .. } | Phase::Answer { .. } => {
                 self.handle_resting(input, now_ms)
             }
+            Phase::Speaking { session } => self.handle_speaking(session, input, now_ms),
             Phase::Listening(l) => self.handle_listening(l, input, now_ms),
             Phase::Processing {
                 session,
@@ -619,6 +658,31 @@ impl Dictation {
                 vec![Effect::Overlay(OverlayState::Resting)]
             }
             _ => Vec::new(),
+        }
+    }
+
+    /// Read aloud: it ends on its own, on Esc, or when any shortcut starts
+    /// something new (the voice stops before the mic opens).
+    fn handle_speaking(&mut self, session: SessionId, input: Input, now_ms: u64) -> Vec<Effect> {
+        match input {
+            Input::SpeechFinished { session: s, error } if s == session => match error {
+                None => {
+                    self.phase = Phase::Idle;
+                    vec![Effect::Overlay(OverlayState::Resting)]
+                }
+                Some(message) => self.fail(message, now_ms),
+            },
+            Input::Hotkey(HotkeyAction::Cancel) => {
+                self.phase = Phase::Idle;
+                vec![Effect::StopSpeech, Effect::Overlay(OverlayState::Resting)]
+            }
+            input => {
+                let mut fx = self.handle_resting(input, now_ms);
+                if !matches!(self.phase, Phase::Speaking { .. }) {
+                    fx.insert(0, Effect::StopSpeech);
+                }
+                fx
+            }
         }
     }
 
@@ -790,7 +854,7 @@ impl Dictation {
                     Ok(text) => vec![Effect::Paste { session, text }],
                     Err(message)
                         if message == TRANSFORM_NO_SELECTION
-                            || message == READ_ALOUD_NOT_ON_WINDOWS =>
+                            || message == READ_ALOUD_NO_SELECTION =>
                     {
                         self.notice(message, now_ms)
                     }
@@ -803,6 +867,23 @@ impl Dictation {
                     linger_ms: self.policy.answer_linger_ms(&answer),
                 };
                 vec![Effect::Overlay(OverlayState::Answer { message: answer })]
+            }
+            Input::CommandSpeak {
+                session: s,
+                text,
+                lang,
+            } if s == session && command => {
+                self.phase = Phase::Speaking { session };
+                vec![
+                    Effect::Overlay(OverlayState::Speaking {
+                        message: text.clone(),
+                    }),
+                    Effect::Speak {
+                        session,
+                        text,
+                        lang,
+                    },
+                ]
             }
             Input::Committed {
                 session: s,
@@ -2283,22 +2364,127 @@ mod tests {
     }
 
     #[test]
-    fn read_aloud_is_a_notice_not_an_error() {
+    fn read_aloud_with_nothing_selected_is_a_notice_not_an_error() {
         let mut d = d();
         let s = transform_session(&hk(&mut d, Transform(0), 0));
         let fx = d.handle(
             Input::CommandFinished {
                 session: s,
-                result: Err(READ_ALOUD_NOT_ON_WINDOWS.into()),
+                result: Err(READ_ALOUD_NO_SELECTION.into()),
             },
             100,
         );
         assert_eq!(
             fx,
             vec![Effect::Overlay(OverlayState::Notice {
-                message: READ_ALOUD_NOT_ON_WINDOWS.into()
+                message: READ_ALOUD_NO_SELECTION.into()
             })]
         );
+    }
+
+    fn speaking(d: &mut Dictation) -> SessionId {
+        let s = transform_session(&hk(d, Transform(0), 0));
+        let fx = d.handle(
+            Input::CommandSpeak {
+                session: s,
+                text: "The meeting moved to Friday.".into(),
+                lang: "en".into(),
+            },
+            100,
+        );
+        assert_eq!(
+            fx,
+            vec![
+                Effect::Overlay(OverlayState::Speaking {
+                    message: "The meeting moved to Friday.".into()
+                }),
+                Effect::Speak {
+                    session: s,
+                    text: "The meeting moved to Friday.".into(),
+                    lang: "en".into()
+                }
+            ]
+        );
+        assert_eq!(d.phase(), &Phase::Speaking { session: s });
+        assert!(
+            !d.is_active(),
+            "Esc reaches the app, like on the answer card"
+        );
+        s
+    }
+
+    #[test]
+    fn read_aloud_speaks_until_it_ends_and_pastes_nothing() {
+        let mut d = d();
+        let s = speaking(&mut d);
+        // Ticks don't end it, however long the text.
+        assert!(d.handle(Input::Tick, 600_000).is_empty());
+        // A stale end (an older voice) is ignored.
+        let stale = Input::SpeechFinished {
+            session: s + 99,
+            error: None,
+        };
+        assert!(d.handle(stale, 600_100).is_empty());
+        let fx = d.handle(
+            Input::SpeechFinished {
+                session: s,
+                error: None,
+            },
+            600_200,
+        );
+        assert_eq!(fx, vec![Effect::Overlay(OverlayState::Resting)]);
+        assert_eq!(d.phase(), &Phase::Idle);
+    }
+
+    #[test]
+    fn a_voice_that_fails_is_an_error() {
+        let mut d = d();
+        let s = speaking(&mut d);
+        let fx = d.handle(
+            Input::SpeechFinished {
+                session: s,
+                error: Some("No voice for that language".into()),
+            },
+            200,
+        );
+        assert!(fx.contains(&Effect::Overlay(OverlayState::Error {
+            message: "No voice for that language".into()
+        })));
+    }
+
+    #[test]
+    fn esc_or_stop_silences_the_voice() {
+        let mut d = d();
+        speaking(&mut d);
+        assert_eq!(
+            hk(&mut d, Cancel, 200),
+            vec![Effect::StopSpeech, Effect::Overlay(OverlayState::Resting)]
+        );
+        assert_eq!(d.phase(), &Phase::Idle);
+    }
+
+    #[test]
+    fn any_new_shortcut_stops_the_voice_before_the_mic_opens() {
+        for key in [
+            PttDown,
+            HandsFreeToggle,
+            CommandDown,
+            TranslateDown,
+            ActionDown(0),
+            Transform(1),
+        ] {
+            let mut d = d();
+            speaking(&mut d);
+            let fx = hk(&mut d, key, 200);
+            assert_eq!(fx.first(), Some(&Effect::StopSpeech), "{key:?}");
+            assert_eq!(fx.iter().filter(|e| **e == Effect::StopSpeech).count(), 1);
+            assert!(!matches!(d.phase(), Phase::Speaking { .. }), "{key:?}");
+        }
+        // A key that starts nothing keeps it speaking.
+        let mut d = d();
+        speaking(&mut d);
+        assert!(hk(&mut d, PttUp, 200).is_empty());
+        assert!(matches!(d.phase(), Phase::Speaking { .. }));
     }
 
     #[test]

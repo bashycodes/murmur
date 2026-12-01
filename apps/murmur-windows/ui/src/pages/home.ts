@@ -35,6 +35,8 @@ interface HistoryItem {
   route: Route | null;
   /** A Command Mode or transform-shortcut row (the text is all AI). */
   command?: boolean;
+  /** A Command Mode row that read the selection aloud (nothing pasted). */
+  spoken?: boolean;
   /** The text before the AI rewrote it (a selection, or the dictation
    *  before an auto-applied transform). */
   original?: string | null;
@@ -187,7 +189,8 @@ function historyRow(h: HistoryItem): HTMLElement {
     const meta = el("div", "lw-hist-meta");
     if (h.transform) meta.append(el("span", "fl-badge fl-badge-brandLight", `Transform: ${h.transform}`));
     if (h.edited) meta.append(el("span", "fl-badge fl-badge-light", "You corrected it"));
-    if (h.pasted === null) meta.append(el("span", "fl-badge fl-badge-destructive", "Not pasted"));
+    if (h.spoken) meta.append(el("span", "fl-badge fl-badge-light", "Read aloud"));
+    else if (h.pasted === null) meta.append(el("span", "fl-badge fl-badge-destructive", "Not pasted"));
     body.append(meta);
   }
   let changes: HTMLElement | null = null;

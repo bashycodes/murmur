@@ -140,6 +140,12 @@ windows = { version = "0.58", features = [
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
+  # Read aloud (tts.rs): the system voice, played through a MediaPlayer.
+  "Foundation_Collections",
+  "Media_Core",
+  "Media_Playback",
+  "Media_SpeechSynthesis",
+  "Storage_Streams",
 ] }
 
 [dev-dependencies]

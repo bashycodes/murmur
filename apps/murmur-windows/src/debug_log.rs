@@ -58,6 +58,8 @@ pub mod outcome {
     pub const ACTION_DONE: &str = "action_done";
     /// A voice action ran and a sink failed (a webhook POST, its paste).
     pub const ACTION_FAILED: &str = "action_failed";
+    /// Read aloud: the selection was spoken, nothing inserted.
+    pub const SPOKEN: &str = "spoken";
 }
 
 /// `insert`: `{"outcome": …, "steps": […]}`. Steps = the paste plan that

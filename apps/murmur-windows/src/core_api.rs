@@ -531,6 +531,14 @@ impl StubCore {
         ));
     }
 
+    /// Script `command()` to ask for the selection read aloud in `lang`.
+    pub fn set_command_speak(&self, lang: &str) {
+        self.inner.lock().unwrap().command_reply =
+            Some(Ok(murmur_core::command::CommandOutput::Speak {
+                lang: lang.into(),
+            }));
+    }
+
     /// (instruction, selection) of every `command()` call.
     pub fn commands(&self) -> Vec<(String, Option<String>)> {
         self.inner.lock().unwrap().commands.clone()
