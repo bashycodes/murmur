@@ -204,6 +204,10 @@ internal class CleanupPage(
                 android.widget.Toast.makeText(activity, "Add your OpenRouter API key on the Cloud page: nothing is sent without one.", android.widget.Toast.LENGTH_LONG).show()
             }
         }
+        if (CloudPage.cleanupBlockedByKey(s, app.cloudKeys.has(dev.murmur.data.LiteLLM.ID))) {
+            android.widget.Toast.makeText(activity, CloudPage.KEY_FOR_ANOTHER_ADDRESS, android.widget.Toast.LENGTH_LONG).show()
+            refresh(); return
+        }
         if (!CloudPage.cleanupNeedsConsent(s)) { go(); return }
         val (title, body, button) = CloudText.cleanupConsent(s.cloud)
         ui.confirm(title, body, button, onYes = go, onNo = { refresh() })

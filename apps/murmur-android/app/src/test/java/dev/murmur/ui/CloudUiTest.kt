@@ -243,4 +243,41 @@ class CloudUiTest {
         assertTrue("Zero-retention only" in texts(a))
         UiTestKit.assertTouchTargets(a, "picker")
     }
+
+    // ---- D121: the own AI server ----
+
+    @Test fun permissionsOpensTheOwnServerSetup() {
+        val p = Robolectric.buildActivity(PermissionsActivity::class.java).setup().get()
+        rowTitled(p, PermissionsActivity.OWN_AI_SERVER).performClick()
+        val next = org.robolectric.Shadows.shadowOf(p).nextStartedActivity
+        assertTrue(next.getBooleanExtra(CloudActivity.EXTRA_OWN_SERVER, false))
+        val a = Robolectric.buildActivity(CloudActivity::class.java, next).setup().visible().get()
+        assertTrue(app.dev.load().cloud.customProvider)
+        val t = texts(a)
+        for (want in listOf("YOUR LITELLM PROXY", "Address", "API key (optional)", "Test connection")) assertTrue("$want in $t", want in t)
+        assertFalse("a key is saved only by a good test", "Save key" in t)
+    }
+
+    @Test fun anOpenRouterUseIsNotSwitchedByTheOwnServerEntry() {
+        app.dev.saveCloud(allowCloud = true, cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1)))
+        Robolectric.buildActivity(CloudActivity::class.java, Intent(ctx, CloudActivity::class.java).putExtra(CloudActivity.EXTRA_OWN_SERVER, true)).setup()
+        assertFalse(app.dev.load().cloud.customProvider); assertTrue(app.dev.load().allowCloud)
+    }
+
+    @Test fun ownServerCleanupAsksNoConsent() {
+        val prev = dev.murmur.data.LiteLLM.check
+        dev.murmur.data.FakeCustomAddress.install()
+        try {
+            app.dev.saveCloud(cloud = app.dev.load().cloud.copy(
+                cleanupProvider = dev.murmur.data.CleanupProvider.CUSTOM,
+                customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m"),
+            ))
+            val a = launch()
+            rowTitled(a, CloudActivity.CLEANUP_SWITCH).performClick(); idle()
+            assertNull("no dialog", ShadowAlertDialog.getLatestAlertDialog())
+            val s = app.dev.load()
+            assertTrue(s.allowCloudCleanup); assertTrue(s.cloud.cleanupConsentOk)
+            assertEquals("10.0.0.5", s.cloud.customCleanup.consentHost)
+        } finally { dev.murmur.data.LiteLLM.check = prev }
+    }
 }

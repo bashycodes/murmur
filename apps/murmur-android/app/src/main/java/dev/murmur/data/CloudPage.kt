@@ -15,8 +15,20 @@ import dev.murmur.data.DevSettings.Route
 object CloudPage {
     /** Speech-to-text needs the consent dialog first. */
     fun sttNeedsConsent(s: DevSettings) = !s.cloud.stt.consentOk
-    /** D52: the selected provider's own consent (a custom server's is bound to its host). */
-    fun cleanupNeedsConsent(s: DevSettings) = !s.cloud.cleanupConsentOk
+    /**
+     * Only OpenRouter asks before text is sent. D121: the user's own server asks nothing (its
+     * address is the consent, recorded by [enableCleanup] / [useOwnServer]) unless
+     * [cleanupBlockedByKey].
+     */
+    fun cleanupNeedsConsent(s: DevSettings) = !s.cloud.customProvider && !s.cloud.cleanup.consentOk
+
+    /**
+     * D121: the own server has no consent for its address while a key is saved: the key is bound
+     * to the host it was typed (and tested) with, so the address is never consent then. Cleanup
+     * stays off and the page asks for this server's key ([KEY_FOR_ANOTHER_ADDRESS]).
+     */
+    fun cleanupBlockedByKey(s: DevSettings, keySaved: Boolean) =
+        s.cloud.customProvider && keySaved && !s.cloud.customCleanup.consentOk
 
     /** D78: cloud speech exists only with OpenRouter as the Cloud provider. */
     fun sttAvailable(s: DevSettings) = s.cloud.sttAvailable
@@ -72,6 +84,55 @@ object CloudPage {
 
     fun disableCleanup(s: DevSettings) = s.copy(allowCloudCleanup = false)
 
+    // ---- D121: the user's own AI server, set up with an address, a key and Test connection ----
+
+    /** The saved key is not sent to another address (the router would not lend it there either). */
+    const val KEY_FOR_ANOTHER_ADDRESS = "Type this server's API key: the saved one is for another address."
+
+    /**
+     * The address field's new value, or null to leave it as the user left it: once they edited it
+     * on this page (even to empty) nothing replaces it. Otherwise the saved address, else the one
+     * their Murmur server recommends ([dev.murmur.core.CleanupStatus.serverAiUrl]), which is saved
+     * only by a good Test connection.
+     */
+    fun ownAddressValue(saved: String, edited: Boolean, recommended: String?): String? =
+        if (edited) null else saved.ifBlank { recommended?.trim().orEmpty() }
+
+    /**
+     * A test without a typed key while the saved key is bound to another host: nothing is sent
+     * ([KEY_FOR_ANOTHER_ADDRESS]). The router's `saved_key_allowed_for` rule, said before the call
+     * instead of as a 401.
+     */
+    fun savedKeyWithheld(typedKey: String?, keySaved: Boolean, c: CustomCleanupSettings, baseUrl: String): Boolean =
+        typedKey.isNullOrBlank() && keySaved && !(c.consentOk && LiteLLM.host(baseUrl).equals(c.consentHost, ignoreCase = true))
+
+    /** Ids that are not chat models: speech, embeddings, images, moderation (Windows' own-ai-server.ts). */
+    private val NOT_CHAT = Regex("embed|whisper|transcri|tts|speech|audio|rerank|moderation|dall-?e|image|vision-only", RegexOption.IGNORE_CASE)
+
+    /** The cleanup model to preselect: the saved one while listed (or nothing is listed), else the first chat model, else the first id. */
+    fun pickCleanupModel(ids: List<String>, saved: String): String =
+        if (saved.isNotEmpty() && (ids.isEmpty() || saved in ids)) saved
+        else ids.firstOrNull { !NOT_CHAT.containsMatchIn(it) } ?: ids.firstOrNull().orEmpty()
+
+    /**
+     * After a good Test connection of [url] (normalised; the caller has checked [savedKeyWithheld],
+     * and saves a typed key with this): the address saved, consent recorded for its host (the
+     * typed address is the consent; a typed key is bound to it), the model preselected from [ids],
+     * the own server picked. When it first becomes ready, the cloud cleaner moves first in the D36
+     * order and is switched on; the other engines keep their order after it as fallbacks. Later
+     * tests keep the user's order and switch.
+     */
+    fun useOwnServer(s: DevSettings, url: String, ids: List<String>, nowMs: Long): DevSettings {
+        val wasReady = s.cloud.customProvider && s.cloud.customCleanup.ready
+        val c = s.cloud.customCleanup.copy(baseUrl = url, model = pickCleanupModel(ids, s.cloud.customCleanup.model))
+        val next = withProvider(s, CleanupProvider.CUSTOM).let { it.copy(cloud = it.cloud.copy(customCleanup = if (c.consentOk) c else c.withConsent(nowMs))) }
+        if (wasReady || !next.cloud.customCleanup.ready) return next
+        return next.copy(
+            allowCloudCleanup = true,
+            cleanupOrder = listOf(DevSettings.CleanupRoute.CLOUD) + DevSettings.fullCleanupOrder(s.cleanupOrder).filter { it != DevSettings.CleanupRoute.CLOUD },
+        )
+    }
+
     /** Picker choice for one use. [sttPath] (STT only): auto | transcriptions | chat_audio. */
     fun withModel(s: DevSettings, use: CloudCatalog.Use, id: String, sttPath: String = "auto"): DevSettings {
         val m = id.trim()
@@ -102,7 +163,10 @@ object CloudPage {
 
     /** The cleanup consent line of the selected provider. */
     fun cleanupConsentLine(c: CloudSettings, date: (Long) -> String): String =
-        if (c.customProvider) consentLine(c.customCleanup.consentAtMs, c.customCleanup.consentOk, "cleanup", date, c.customCleanup.host)
+        if (c.customProvider) {
+            if (c.customCleanup.consentOk) consentLine(c.customCleanup.consentAtMs, true, "cleanup", date, c.customCleanup.host)
+            else "Not needed for your own server" // D121
+        }
         else consentLine(c.cleanup.consentAtMs, c.cleanup.consentOk, "cleanup", date)
 
     /** One line for the Cloud page's two uses: "Speech on · Cleanup on (llama-3.3-70b-instruct)". */

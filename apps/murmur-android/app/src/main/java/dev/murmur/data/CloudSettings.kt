@@ -430,7 +430,8 @@ object CloudText {
 
     /** The page's first line (D78): one provider; nothing is sent until a use is turned on. */
     const val INTRO = "Bigger models that run somewhere else. Pick one provider: OpenRouter (openrouter.ai) or your own " +
-        "LiteLLM proxy. Nothing leaves this phone until you turn on speech-to-text or text cleanup below, each with its own consent."
+        "LiteLLM proxy. Nothing goes to OpenRouter until you turn on speech-to-text or text cleanup below, each with its own consent. " +
+        "Your own server needs no consent: Test connection with its address (and key) and cleanup uses it."
 
     /** D78 provider switch: what each provider is and what it does here. */
     const val OPENROUTER_DESC = "openrouter.ai: hundreds of models from many companies. Pay per use with your own key."
@@ -474,24 +475,14 @@ object CloudText {
             "dictated into. Used for on-device and cloud dictations; your server uses its own AI. You can turn this off at any time."
     const val CLEANUP_CONSENT_BUTTON = "Send text to OpenRouter"
 
-    /** D52: the consent of a custom server names the typed host, not OpenRouter. */
-    fun customConsentTitle(host: String) = "Send dictated text to $host?"
-    fun customConsentBody(cc: CustomCleanupSettings, c: CleanupSettings): String =
-        "After each dictation, the text (and your dictionary words) is sent to your LiteLLM proxy at ${cc.host}. Your " +
-            "voice is not sent: LiteLLM is used for AI cleanup only.\n\nWhat is sent: " + cleanupSends(c) + "." +
-            (if (!cc.https) "\n\n$HTTP_WARNING" else "") +
-            "\n\nPassword fields are never dictated into. You can turn this off at any time."
-    const val CUSTOM_CONSENT_BUTTON = "Send text to this server"
-
-    /** Shown under an http:// base URL and in its consent. */
+    /** Shown under an http:// base URL. */
     const val HTTP_WARNING = "This address uses http://: the key and the dictated text are sent unencrypted."
     const val CUSTOM_STT_NOTE = "Your proxy has no speech model here, so speech stays on this phone and your server. " +
         "Pick OpenRouter to send speech to the cloud."
 
-    /** The consent dialog of the selected provider: (title, body, button). */
+    /** OpenRouter's cleanup consent dialog: (title, body, button). D121: the user's own server has none. */
     fun cleanupConsent(s: CloudSettings): Triple<String, String, String> =
-        if (s.customProvider) Triple(customConsentTitle(s.customCleanup.host), customConsentBody(s.customCleanup, s.cleanup), CUSTOM_CONSENT_BUTTON)
-        else Triple(CLEANUP_CONSENT_TITLE, cleanupConsentBody(s.cleanup), CLEANUP_CONSENT_BUTTON)
+        Triple(CLEANUP_CONSENT_TITLE, cleanupConsentBody(s.cleanup), CLEANUP_CONSENT_BUTTON)
 
     /** "Load models" / "Test connection" result: the count, or the error's hint and the server's message. */
     fun customModelsLine(m: dev.murmur.core.CustomModels): String = when {

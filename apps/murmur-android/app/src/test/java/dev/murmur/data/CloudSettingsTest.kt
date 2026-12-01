@@ -335,13 +335,7 @@ class CloudSettingsTest {
 
     @Test fun customWordingNamesTheHost() {
         val c = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = custom)
-        val (title, body, button) = CloudText.cleanupConsent(c)
-        assertEquals("Send dictated text to 10.0.0.5?", title)
-        assertTrue(body, body.contains("10.0.0.5") && body.contains(CloudText.HTTP_WARNING) && body.contains("AI cleanup only"))
-        assertFalse(body, body.contains("openrouter.ai"))
-        assertEquals(CloudText.CUSTOM_CONSENT_BUTTON, button)
-        val tls = CloudText.cleanupConsent(c.copy(customCleanup = custom.copy(baseUrl = "https://10.0.0.5/v1"))).second
-        assertFalse(tls.contains(CloudText.HTTP_WARNING))
+        // D121: only OpenRouter has a cleanup consent dialog.
         assertEquals(CloudText.CLEANUP_CONSENT_TITLE, CloudText.cleanupConsent(CloudSettings()).first)
         assertEquals("LiteLLM (10.0.0.5)", c.cleanupProviderName)
         assertEquals(LiteLLM.NOT_SET_UP, CloudSettings(cleanupProvider = CleanupProvider.CUSTOM).cleanupProviderName)

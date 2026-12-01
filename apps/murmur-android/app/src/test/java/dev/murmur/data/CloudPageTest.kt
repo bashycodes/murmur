@@ -204,15 +204,16 @@ class CloudPageTest {
 
     @Test fun customConsentIsItsOwnAndFollowsTheHost() {
         val s = base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server))
-        assertTrue(CloudPage.cleanupNeedsConsent(s))
+        assertFalse("D121: no dialog for the own server", CloudPage.cleanupNeedsConsent(s))
         val on = CloudPage.enableCleanup(s, now)
         assertTrue(on.allowCloudCleanup); assertTrue(on.cloud.cleanupConsentOk)
         assertEquals("10.0.0.5", on.cloud.customCleanup.consentHost)
         assertFalse("OpenRouter's consent is untouched", on.cloud.cleanup.consentOk)
         assertTrue(on.offPhoneCleanup)
         val moved = CloudPage.withCustom(on) { copy(baseUrl = "http://10.0.0.9:4000") }
-        assertTrue(CloudPage.cleanupNeedsConsent(moved)); assertFalse(moved.offPhoneCleanup)
+        assertFalse(moved.cloud.cleanupConsentOk); assertFalse(moved.offPhoneCleanup)
         assertEquals("Given on D for 10.0.0.5", CloudPage.cleanupConsentLine(on.cloud) { "D" })
+        assertEquals("Not needed for your own server", CloudPage.cleanupConsentLine(moved.cloud) { "D" })
         assertEquals("Given on D for openrouter.ai", CloudPage.cleanupConsentLine(CloudPage.enableCleanup(base, now).cloud) { "D" })
     }
 
@@ -231,5 +232,65 @@ class CloudPageTest {
         assertEquals("Speech off · Cleanup off (LiteLLM not set up)", CloudPage.settingsSummary(broken, hasKey = true))
         assertNull(line(broken, phoneAi = false))
         assertFalse(CloudPage.settingsSummary(broken, hasKey = true).contains("OpenRouter"))
+    }
+
+    // ---- D121: the own AI server without consent, set up by Test connection ----
+
+    @Test fun ownServerNeedsNoConsentUnlessItsSavedKeyIsForAnotherAddress() {
+        val s = base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server))
+        assertFalse(CloudPage.cleanupBlockedByKey(s, keySaved = false))
+        assertTrue("a saved key is bound to its host: the address is no consent", CloudPage.cleanupBlockedByKey(s, keySaved = true))
+        val bound = CloudPage.withCustom(s) { withConsent(now) }
+        assertFalse(CloudPage.cleanupBlockedByKey(bound, keySaved = true))
+        assertTrue("OpenRouter keeps its dialog", CloudPage.cleanupNeedsConsent(base))
+        assertFalse(CloudPage.cleanupBlockedByKey(base, keySaved = true))
+    }
+
+    @Test fun theSavedKeyGoesOnlyToTheAddressItWasTypedWith() {
+        val bound = server.withConsent(now)
+        assertFalse(CloudPage.savedKeyWithheld(null, keySaved = true, bound, "http://10.0.0.5:4000"))
+        assertTrue(CloudPage.savedKeyWithheld(null, keySaved = true, bound, "http://10.0.0.9:4000"))
+        assertTrue(CloudPage.savedKeyWithheld("  ", keySaved = true, bound, "http://10.0.0.9:4000"))
+        assertFalse("a typed key goes with the test", CloudPage.savedKeyWithheld("sk-new", keySaved = true, bound, "http://10.0.0.9:4000"))
+        assertFalse("no saved key: nothing to withhold", CloudPage.savedKeyWithheld(null, keySaved = false, bound, "http://10.0.0.9:4000"))
+        assertTrue("a key never consented anywhere is withheld", CloudPage.savedKeyWithheld(null, keySaved = true, server, "http://10.0.0.5:4000"))
+    }
+
+    @Test fun theRecommendedAddressOnlyPrefillsAndNeverOverwrites() {
+        assertEquals("http://ai.example.lan:4000", CloudPage.ownAddressValue("", edited = false, recommended = " http://ai.example.lan:4000 "))
+        assertEquals("the saved address wins", server.baseUrl, CloudPage.ownAddressValue(server.baseUrl, edited = false, recommended = "http://ai.example.lan:4000"))
+        assertNull("edited (even to empty): never refilled", CloudPage.ownAddressValue("", edited = true, recommended = "http://ai.example.lan:4000"))
+        assertEquals("", CloudPage.ownAddressValue("", edited = false, recommended = null))
+    }
+
+    @Test fun theCleanupModelIsPreselected() {
+        assertEquals("llama3", CloudPage.pickCleanupModel(listOf("whisper-1", "text-embedding-3", "llama3", "qwen"), ""))
+        assertEquals("qwen", CloudPage.pickCleanupModel(listOf("llama3", "qwen"), "qwen"))
+        assertEquals("llama3", CloudPage.pickCleanupModel(listOf("llama3"), "gone"))
+        assertEquals("whisper-1", CloudPage.pickCleanupModel(listOf("whisper-1"), ""))
+        assertEquals("kept when the server lists none", "qwen", CloudPage.pickCleanupModel(emptyList(), "qwen"))
+        assertEquals("", CloudPage.pickCleanupModel(emptyList(), ""))
+    }
+
+    @Test fun aGoodTestSavesTheServerAndPutsItFirstOnce() {
+        val sttOn = CloudPage.enableStt(base, now)
+        val used = CloudPage.useOwnServer(sttOn, "http://10.0.0.5:4000/v1", listOf("whisper-1", "llama3"), now)
+        val c = used.cloud.customCleanup
+        assertTrue(used.cloud.customProvider); assertEquals("llama3", c.model); assertTrue(c.consentOk)
+        assertEquals("10.0.0.5", c.consentHost)
+        assertTrue(used.allowCloudCleanup); assertTrue(used.cloudCleanupRouted)
+        assertEquals(CleanupRoute.CLOUD, used.cleanupOrder.first())
+        assertEquals("the others keep their order after it", DevSettings.fullCleanupOrder(base.cleanupOrder).filter { it != CleanupRoute.CLOUD }, used.cleanupOrder.drop(1))
+        assertFalse("D78: one provider, cloud speech off", used.allowCloud)
+        assertFalse(CloudPage.cleanupNeedsConsent(used))
+        // Later tests keep the user's order and switch.
+        val mine = used.copy(cleanupOrder = used.cleanupOrder.reversed(), allowCloudCleanup = false)
+        val again = CloudPage.useOwnServer(mine, "http://10.0.0.5:4000/v1", listOf("llama3"), now + 1)
+        assertEquals(mine.cleanupOrder, again.cleanupOrder); assertFalse(again.allowCloudCleanup)
+        assertEquals("consent time kept for the same host", now, again.cloud.customCleanup.consentAtMs)
+        // No model listed: saved, not ready, cleanup untouched.
+        val empty = CloudPage.useOwnServer(base, "http://10.0.0.5:4000/v1", emptyList(), now)
+        assertTrue(empty.cloud.customNotSetUp); assertFalse(empty.allowCloudCleanup)
+        assertEquals("http://10.0.0.5:4000/v1", empty.cloud.customCleanup.baseUrl)
     }
 }
