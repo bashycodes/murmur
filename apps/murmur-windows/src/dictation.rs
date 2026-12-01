@@ -891,6 +891,8 @@ impl Dictation {
 
     fn begin(&mut self, mode: Mode, now_ms: u64) -> Vec<Effect> {
         self.busy_tap = BusyTap::default();
+        // A POST still out from an earlier dictation no longer owns the pill.
+        self.webhook_sending = None;
         let session = self.next_session;
         self.next_session += 1;
         self.phase = Phase::Listening(Listening {
@@ -918,6 +920,7 @@ impl Dictation {
 
     /// A transform shortcut: no recording, straight to processing.
     fn begin_transform(&mut self, index: u8, now_ms: u64) -> Vec<Effect> {
+        self.webhook_sending = None;
         let session = self.next_session;
         self.next_session += 1;
         self.phase = Phase::Processing {
@@ -991,7 +994,11 @@ impl Dictation {
             return fx;
         }
         let Some(message) = outcome.failure() else {
-            // Dropped before it went out: nothing to say.
+            // Dropped before it went out: nothing to say, and an error
+            // already up (the timeout's) keeps its hold.
+            if matches!(self.phase, Phase::Error { .. }) {
+                return Vec::new();
+            }
             self.phase = Phase::Idle;
             return vec![Effect::Overlay(OverlayState::Resting)];
         };
@@ -1418,6 +1425,134 @@ mod tests {
             d.handle(Input::Tick, t2 + 4000),
             vec![Effect::Overlay(OverlayState::Resting)]
         );
+    }
+
+    /// Every late or idle input that is not a new dictation or Esc: none
+    /// may rest the bar before the error's hold is over.
+    #[test]
+    fn late_and_idle_updates_cannot_cut_an_error_short() {
+        let mut d = d();
+        let s = session_of(&hk(&mut d, PttDown, 0));
+        let t = 10;
+        d.handle(
+            Input::StartFailed {
+                session: s,
+                message: "Microphone unavailable".into(),
+            },
+            t,
+        );
+        let late = [
+            Input::Tick,
+            Input::Hotkey(PttUp),
+            Input::Hotkey(PttAborted),
+            Input::Hotkey(CommandUp),
+            Input::Hotkey(TranslateUp),
+            Input::Hotkey(WebhookUp),
+            Input::Finish,
+            Input::Committed {
+                session: s,
+                outcome: CommitOutcome::Empty,
+            },
+            Input::PasteFinished {
+                session: s,
+                result: Ok(()),
+            },
+            Input::CommandFinished {
+                session: s,
+                result: Ok("x".into()),
+            },
+            Input::StartFailed {
+                session: s,
+                message: "late".into(),
+            },
+        ];
+        for (i, input) in late.into_iter().enumerate() {
+            let fx = d.handle(input.clone(), t + 300 + i as u64 * 100);
+            assert!(fx.is_empty(), "{input:?} -> {fx:?}");
+        }
+        assert!(matches!(d.phase(), Phase::Error { .. }));
+        assert!(d.handle(Input::Tick, t + 3999).is_empty());
+        assert_eq!(
+            d.handle(Input::Tick, t + 4000),
+            vec![Effect::Overlay(OverlayState::Resting)]
+        );
+    }
+
+    /// A webhook POST dropped after its dictation already timed out says
+    /// nothing; it used to rest the bar at once, wiping the timeout error.
+    #[test]
+    fn a_dropped_webhook_after_a_timeout_keeps_the_timeout_error() {
+        let mut d = d();
+        let s = sent_to_webhook(&mut d);
+        d.handle(
+            Input::Committed {
+                session: s,
+                outcome: CommitOutcome::Text("words".into()),
+            },
+            1100,
+        );
+        let limit = d.policy().processing_timeout_ms;
+        let t = 1000 + limit;
+        let fx = d.handle(Input::Tick, t);
+        assert!(fx.contains(&Effect::Overlay(OverlayState::Error {
+            message: "Webhook timed out".into()
+        })));
+        let fx = d.handle(
+            Input::WebhookFinished {
+                session: s,
+                outcome: crate::webhook::Outcome::Cancelled,
+            },
+            t + 300,
+        );
+        assert!(fx.is_empty(), "{fx:?}");
+        assert!(matches!(d.phase(), Phase::Error { .. }));
+        assert_eq!(
+            d.handle(Input::Tick, t + 4000),
+            vec![Effect::Overlay(OverlayState::Resting)]
+        );
+    }
+
+    /// The same late drop after a newer dictation: it must not wipe that
+    /// dictation's answer card (begin() lets go of the old POST).
+    #[test]
+    fn a_dropped_webhook_after_a_newer_answer_keeps_the_card() {
+        let mut d = d();
+        let s = sent_to_webhook(&mut d);
+        d.handle(
+            Input::Committed {
+                session: s,
+                outcome: CommitOutcome::Text("words".into()),
+            },
+            1100,
+        );
+        let t = 1000 + d.policy().processing_timeout_ms;
+        d.handle(Input::Tick, t);
+        let c = session_of(&hk(&mut d, CommandDown, t + 500));
+        hk(&mut d, CommandUp, t + 1500);
+        d.handle(
+            Input::Committed {
+                session: c,
+                outcome: CommitOutcome::Text("explain this".into()),
+            },
+            t + 1600,
+        );
+        d.handle(
+            Input::CommandAnswered {
+                session: c,
+                answer: "An answer.".into(),
+            },
+            t + 1700,
+        );
+        assert!(matches!(d.phase(), Phase::Answer { .. }));
+        let fx = d.handle(
+            Input::WebhookFinished {
+                session: s,
+                outcome: crate::webhook::Outcome::Cancelled,
+            },
+            t + 1800,
+        );
+        assert!(fx.is_empty(), "{fx:?}");
+        assert!(matches!(d.phase(), Phase::Answer { .. }));
     }
 
     #[test]
