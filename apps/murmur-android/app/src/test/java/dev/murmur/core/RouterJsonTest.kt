@@ -136,6 +136,10 @@ class RouterJsonTest {
         assertEquals("whisper-small", m.speech!!.name); assertNull(m.cleanup)
         assertNull(RouterJson.decodeCleanupStatus("{}").serverLlmModel)
         assertEquals("Qwen 2.5 1.5B", RouterJson.decodeCleanupStatus("""{"server_llm_model":"Qwen 2.5 1.5B"}""").serverLlmModel)
+        // D121: the AI server the Murmur server recommends (additive; absent or empty = none).
+        assertEquals("http://ai.example.lan:4000", RouterJson.decodeCleanupStatus("""{"server_ai_url":"http://ai.example.lan:4000"}""").serverAiUrl)
+        assertNull(RouterJson.decodeCleanupStatus("""{"server_ai_url":""}""").serverAiUrl)
+        assertNull(RouterJson.decodeCleanupStatus("{}").serverAiUrl)
     }
 
     /** D28 `nativeCleanupStatus` (`cleanup_status.json`) and its status line. */

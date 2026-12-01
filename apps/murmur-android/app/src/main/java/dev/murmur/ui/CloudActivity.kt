@@ -32,17 +32,18 @@ import kotlin.concurrent.thread
  * D78 "Cloud": the one page for online models (D28 replaced the D18 provider list), in the app
  * design's look (top bar, cards; desktop SettingsOpenRouter.dc.html "Settings · Cloud" adapted to
  * the phone). Reached from Settings → Connections "Cloud" and from Developer settings.
- *   PROVIDER         OpenRouter | LiteLLM switch (one provider at a time, [CloudPage.withProvider]),
+ *   PROVIDER         OpenRouter | your own AI server switch (one provider at a time, [CloudPage.withProvider]),
  *                    what each one is and offers
  *   API KEY          OpenRouter: SecretField (never in the a11y tree), Paste / Clear, Save, Check key
  *   PRIVACY          OpenRouter: zero-retention providers only, deny data collection (confirm to turn off)
- *   YOUR LITELLM PROXY  LiteLLM (D52 server): address, optional key, Test connection (fills the
- *                    model list), model, time limit
+ *   YOUR OWN AI SERVER  D52/D96 server (OpenAI-compatible, e.g. LiteLLM): address (prefilled with the one the Murmur server
+ *                    recommends, D121), optional key, Test connection (saves both, picks the
+ *                    model, starts cleanup on it), model, time limit. No consent dialog for it
  *   SPEECH-TO-TEXT   opt-in + its consent dialog, model → picker, language, dictionary; Test.
- *                    "Not available" with LiteLLM (cleanup only)
+ *                    "Not available" with your own AI server (cleanup only)
  *   TEXT CLEANUP     opt-in + the provider's own consent dialog, model → picker, provider choice,
  *                    time limit, what is sent (PromptScope), live status
- *   USAGE            this month's cost (total / speech / cleanup), requests, budget, reset; the proxy's line
+ *   USAGE            this month's cost (total / speech / cleanup), requests, budget, reset; your own server's line
  * Every change applies at once (store + live router), like the old consent dialog did.
  */
 class CloudActivity : Activity() {
@@ -60,8 +61,24 @@ class CloudActivity : Activity() {
     private lateinit var providerResult: DevUi.Result
     private lateinit var testResult: DevUi.Result
     private lateinit var customKeyField: EditText
+    private lateinit var customUrlField: DevUi.FieldRow
+    /** D121: the user typed in the address field on this page: nothing refills it. */
+    private var addressEdited = false
     private lateinit var customResult: DevUi.Result
-    /** The proxy's models from the last Test connection (the Model row picks from them). */
+    /**
+     * D121: opened from Permissions / Home to set up the own AI server: its card is shown as if
+     * picked ([shown]); nothing is saved until a good test (or turning cleanup on with it shown).
+     */
+    private var previewOwn = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    /** D121: the server's recommended address can arrive after the page opened (its first hello). */
+    private val prefillPoll = object : Runnable {
+        override fun run() {
+            if (!addressEdited && customUrlField.text.isEmpty()) prefill(app.dev.load().cloud.customCleanup.baseUrl)
+            main.postDelayed(this, 2_000)
+        }
+    }
+    /** The own server's models from the last Test connection (the Model row picks from them). */
     private var proxyModels: List<String> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +87,8 @@ class CloudActivity : Activity() {
         ui = DevUi(this)
         if (!caps.cloud) { renderNotInBuild(); return }
         app.migrateCloud()
+        // D121 (Permissions / Home → "Your own AI server"): show its card, unless an OpenRouter use is on.
+        previewOwn = intent.getBooleanExtra(EXTRA_OWN_SERVER, false) && app.dev.load().let { !it.allowCloud && !it.allowCloudCleanup }
         render()
         refresh()
         // §2.2: the page opening is one of the two moments the catalogue may be fetched (24 h cache).
@@ -79,14 +98,24 @@ class CloudActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        if (caps.cloud) main.postDelayed(prefillPoll, 2_000)
     }
+
+    override fun onPause() {
+        main.removeCallbacks(prefillPoll)
+        super.onPause()
+    }
+
+    /** What the page shows: the saved settings, with the own server picked while [previewOwn]. */
+    private fun shown(s: DevSettings = app.dev.load()) =
+        if (previewOwn && !s.cloud.customProvider) CloudPage.withProvider(s, CleanupProvider.CUSTOM) else s
 
     /** The page under the design's top bar (back, "Cloud"). */
     private fun page(build: LinearLayout.() -> Unit) = with(ui) {
         screen(header = { topBar(TITLE, DevUi.TopNav.BACK, onNav = ::finish) }, build = build)
     }
 
-    private fun refresh() { val s = app.dev.load(); for (r in refreshers) r(s) }
+    private fun refresh() { val s = shown(); for (r in refreshers) r(s) }
 
     private fun renderNotInBuild() = with(ui) {
         page {
@@ -104,7 +133,7 @@ class CloudActivity : Activity() {
     }
 
     private fun render() = with(ui) {
-        val s0 = app.dev.load()
+        val s0 = shown()
         page {
             noticeBanner()
             note(CloudText.INTRO)
@@ -196,7 +225,7 @@ class CloudActivity : Activity() {
             on.onChange { v -> if (!quiet) onStt(on, v) }
             dict.onChange { v -> if (!quiet) change { CloudPage.withStt(it) { copy(sendDictionary = v) } } }
             refreshers += { s ->
-                // D78: LiteLLM does cleanup only; the switch stays off and says why.
+                // D78: the own server does cleanup only; the switch stays off and says why.
                 val available = CloudPage.sttAvailable(s)
                 quietly { on.isChecked = s.allowCloud && available; dict.isChecked = s.cloud.stt.sendDictionary }
                 on.isEnabled = available
@@ -227,7 +256,7 @@ class CloudActivity : Activity() {
             refreshers += { s ->
                 val custom = s.cloud.customProvider
                 quietly { on.isChecked = s.allowCloudCleanup }
-                // LiteLLM's model and time limit are in its own card above.
+                // The own server's model and time limit are in its own card above.
                 for (row in listOf(model, sort, timeout)) row.view.visibility = if (custom) View.GONE else View.VISIBLE
                 model.setSubtitle(CloudCatalog.modelSummary(s.cloud.cleanup.model))
                 sort.setSubtitle(CloudInput.sortName(s.cloud.cleanup.sort))
@@ -256,31 +285,38 @@ class CloudActivity : Activity() {
         note("Which engine cleans first (this phone, your server or the cloud) is set in Settings → AI cleanup. About half of dictations need no AI and send nothing.")
     }
 
-    /** D52/D78: the user's LiteLLM proxy (or vLLM, Ollama, … any OpenAI-compatible server), for cleanup only. */
+    /**
+     * D52/D78/D96: the user's own AI server (LiteLLM, vLLM, Ollama, … any OpenAI-compatible server), for cleanup only.
+     * D121: address + key + Test connection is the whole setup; nothing is saved until a test passes.
+     */
     private fun LinearLayout.customCard() = with(ui) {
-        val label = sectionLabel("YOUR LITELLM PROXY")
+        val label = sectionLabel("YOUR OWN AI SERVER")
         val box = card {
             val notSetUp = note(LiteLLM.NOT_SET_UP, color = p.danger)
-            val url = navRow(R.drawable.ic_dev_route, "Address") { editCustomUrl() }
-            note("Any OpenAI-compatible server works. ${LiteLLM.URL_HINT}")
-            val http = note(CloudText.HTTP_WARNING, color = p.danger)
+            var http: TextView? = null
+            customUrlField = fieldRow(
+                "Address", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+                "Any OpenAI-compatible server works. ${LiteLLM.URL_HINT}", hint = URL_EXAMPLE,
+            ) {
+                if (!quiet) addressEdited = true
+                http?.visibility = if (customUrlField.text.trim().startsWith("http://", ignoreCase = true)) View.VISIBLE else View.GONE
+            }
+            http = note(CloudText.HTTP_WARNING, color = p.danger).apply { visibility = View.GONE }
             val keyLine = infoRow("Stored key")
-            customKeyField = secretRow(
-                "API key (optional)", "", "Only if your proxy asks for one (e.g. a LiteLLM virtual key). Stored only Keystore-sealed on this phone, sent only to this address.",
-                "proxy key", onEdit = {}, clearLabel = "Clear", onClear = { confirmClearCustomKey() },
-            ).edit
-            chipRow(
-                chip("Save key") { saveCustomKey() }.apply { contentDescription = "Save the proxy key" },
-                chip("Test connection") { testCustom() }.apply { contentDescription = "Test the connection to your proxy and load its models" },
+            val key = secretRow(
+                "API key (optional)", "", "Only if your server asks for one (e.g. a LiteLLM virtual key). Saved once Test connection succeeds, Keystore-sealed on this phone, sent only to this address.",
+                "server key", onEdit = {}, clearLabel = "Clear", onClear = { confirmClearCustomKey() },
             )
+            customKeyField = key.edit
+            imeChain(customUrlField, key)
+            chipRow(chip("Test connection") { testCustom() }.apply { contentDescription = "Test the connection to your own AI server, save it and use it for cleanup" })
             val model = navRow(R.drawable.ic_set_sparkle, "Model") { pickCustomModel() }
             val timeout = navRow(R.drawable.ic_set_timer, "Time limit") { editCustomTimeout() }
             refreshers += { s ->
                 val cloud = s.cloud
                 val c = cloud.customCleanup
                 notSetUp.visibility = if (cloud.customNotSetUp) View.VISIBLE else View.GONE
-                url.setSubtitle(c.baseUrl.ifEmpty { "Not set: e.g. http://192.168.1.20:4000" })
-                http.visibility = if (c.baseUrl.isNotEmpty() && !c.https) View.VISIBLE else View.GONE
+                prefill(c.baseUrl)
                 keyLine.text = app.cloudKeys.masked(LiteLLM.ID)
                 model.setSubtitle(c.model.ifEmpty { if (proxyModels.isEmpty()) "Not set: Test connection loads the list" else "Not set: pick one of ${proxyModels.size}" })
                 timeout.setSubtitle("${c.timeoutMs} ms, then the text is pasted without it")
@@ -288,6 +324,12 @@ class CloudActivity : Activity() {
         }
         customResult = result()
         onlyFor(CleanupProvider.CUSTOM, label, box)
+    }
+
+    /** The address field from the saved or recommended address ([CloudPage.ownAddressValue]); a non-blocking status read. */
+    private fun prefill(saved: String) {
+        val recommended = app.engine.router()?.cleanupStatus()?.serverAiUrl
+        CloudPage.ownAddressValue(saved, addressEdited, recommended)?.let { v -> if (customUrlField.text != v) quietly { customUrlField.text = v } }
     }
 
     // ---- changes ----
@@ -308,7 +350,7 @@ class CloudActivity : Activity() {
     private fun onStt(row: DevUi.ToggleRow, on: Boolean) {
         if (!on) { change(CloudPage::disableStt); return }
         val s = app.dev.load()
-        // D78: the switch is disabled with LiteLLM; a stale tap still says why instead of turning it on.
+        // D78: the switch is disabled with the own server; a stale tap still says why instead of turning it on.
         if (!CloudPage.sttAvailable(s)) { quietly { row.isChecked = false }; providerResult.show(CloudText.LITELLM_NO_STT, Tone.WARN); return }
         val enable = { change { CloudPage.enableStt(it, System.currentTimeMillis()) }; refreshCatalog(); warnNoKey() }
         if (!CloudPage.sttNeedsConsent(s)) { enable(); return }
@@ -318,76 +360,80 @@ class CloudActivity : Activity() {
 
     private fun onCleanup(row: DevUi.ToggleRow, on: Boolean) {
         if (!on) { change(CloudPage::disableCleanup); return }
-        val s = app.dev.load()
+        val s = shown()
         if (s.cloud.customNotSetUp) {
-            // Nothing to consent to yet: the proxy's host is not known.
             quietly { row.isChecked = false }
             customResult.show((CloudPage.customMissing(s.cloud.customCleanup) ?: "Check the time limit") + " above, then turn cleanup on.", Tone.WARN)
             return
         }
+        if (keyElsewhere(s) { quietly { row.isChecked = false } }) return
         val enable = {
-            change { CloudPage.enableCleanup(it, System.currentTimeMillis()) }
+            // Turning cleanup on with the own server shown picks it (D121 preview).
+            change { CloudPage.enableCleanup(shown(it), System.currentTimeMillis()) }
             if (!app.dev.load().cloud.customProvider) { refreshCatalog(); warnNoKey() }
         }
         if (!CloudPage.cleanupNeedsConsent(s)) { enable(); return }
-        val (title, body, button) = CloudText.cleanupConsent(s.cloud)
+        val (title, body, button) = CloudText.cleanupConsent(s.cloud.cleanup)
         ui.confirm(title, body, button, onYes = enable, onNo = { quietly { row.isChecked = false } })
     }
 
     /**
-     * D52: after the provider or the proxy's host changed while cleanup is on, the new
-     * destination's consent is asked; declining turns cleanup off. A proxy that is not set up has
-     * no host to ask for yet.
+     * D52: after the provider changed while cleanup is on, OpenRouter's consent is asked; declining
+     * turns cleanup off. D121: the own server's is implied, unless its saved key is for another
+     * address (cleanup off, and the page asks for this server's key).
      */
     private fun askConsentIfNeeded() {
         val s = app.dev.load()
-        if (!s.allowCloudCleanup || s.cloud.customNotSetUp || !CloudPage.cleanupNeedsConsent(s)) return
-        val (title, body, button) = CloudText.cleanupConsent(s.cloud)
+        if (!s.allowCloudCleanup || s.cloud.customNotSetUp || s.cloud.cleanupConsentOk) return
+        if (s.cloud.customProvider) {
+            if (!keyElsewhere(s) { change(CloudPage::disableCleanup) }) change { CloudPage.enableCleanup(it, System.currentTimeMillis()) }
+            return
+        }
+        val (title, body, button) = CloudText.cleanupConsent(s.cloud.cleanup)
         ui.confirm(title, body, button,
             onYes = { change { CloudPage.enableCleanup(it, System.currentTimeMillis()) } },
             onNo = { change(CloudPage::disableCleanup) })
+    }
+
+    /** D121: the own server's saved key is for another address: [off] keeps cleanup off and the page says why. */
+    private fun keyElsewhere(s: DevSettings, off: () -> Unit): Boolean {
+        val line = CloudPage.keyElsewhere(s, app.cloudKeys.has(LiteLLM.ID)) ?: return false
+        off(); customResult.show(line, Tone.WARN)
+        return true
     }
 
     private fun warnNoKey() {
         if (!app.cloudKeys.has(OpenRouter.ID)) keyResult.show("Add your OpenRouter API key above: nothing is sent without one.", Tone.WARN)
     }
 
-    // ---- provider (D78) and the LiteLLM proxy (D52) ----
+    // ---- provider (D78) and the user's own AI server (D52) ----
 
     private fun selectProvider(p: CleanupProvider) {
+        val shownBefore = shown()
+        previewOwn = false
         val cur = app.dev.load()
-        if (cur.cloud.cleanupProvider == p) return
+        if (cur.cloud.cleanupProvider == p) { if (shownBefore.cloud.cleanupProvider != p) refresh(); return }
         val next = CloudPage.withProvider(cur, p)
         change { next }
         providerResult.show(if (cur.allowCloud && !next.allowCloud) CloudText.LITELLM_STT_OFF_NOTICE else "", Tone.WARN)
         customResult.show(
-            if (next.cloud.customNotSetUp) (CloudPage.customMissing(next.cloud.customCleanup) ?: "Check the time limit") + " below; cleanup uses the proxy once its address and model are set."
+            if (next.cloud.customNotSetUp) (CloudPage.customMissing(next.cloud.customCleanup) ?: "Check the time limit") + " below; cleanup uses your own AI server once its address and model are set."
             else "",
             Tone.WARN,
         )
         askConsentIfNeeded()
     }
 
-    /** A proxy field changed: re-ask a voided consent. */
+    /** An own-server field changed: re-check the consent. */
     private fun customChanged(f: (DevSettings) -> DevSettings) {
         change(f)
         if (!app.dev.load().cloud.customNotSetUp) customResult.show("")
         if (app.dev.load().cloud.customProvider) askConsentIfNeeded()
     }
 
-    private fun editCustomUrl() = textDialog(
-        "Proxy address", app.dev.load().cloud.customCleanup.baseUrl, "http://192.168.1.20:4000", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-        "The OpenAI-compatible API root. ${LiteLLM.URL_HINT} Consent is for this host only.",
-        { CloudInput.baseUrl(it).error },
-    ) { raw ->
-        val v = CloudInput.baseUrl(raw).value!!
-        if (v != app.dev.load().cloud.customCleanup.baseUrl) proxyModels = emptyList()
-        customChanged { CloudPage.withCustom(it) { copy(baseUrl = v) } }
-    }
-
     private fun editCustomModel() = textDialog(
         "Model", app.dev.load().cloud.customCleanup.model, "gpt-4o-mini", InputType.TYPE_CLASS_TEXT,
-        "As your proxy lists it (Test connection loads the list).", { CloudInput.customModel(it).error },
+        "As your server lists it (Test connection loads the list).", { CloudInput.customModel(it).error },
     ) { raw -> val v = CloudInput.customModel(raw).value!!; customChanged { CloudPage.withCustom(it) { copy(model = v) } } }
 
     /** The Model row: the list from the last Test connection (and typing one), else typing. */
@@ -413,23 +459,9 @@ class CloudActivity : Activity() {
         { CloudInput.customTimeout(it).error },
     ) { raw -> val v = CloudInput.customTimeout(raw).value!!; customChanged { CloudPage.withCustom(it) { copy(timeoutMs = v) } } }
 
-    private fun saveCustomKey() {
-        val k = customKeyField.text.toString().trim()
-        if (k.isEmpty()) { customResult.show("Paste the key first.", Tone.BAD); return }
-        try {
-            app.cloudKeys.set(LiteLLM.ID, k)
-        } catch (e: Exception) {
-            customResult.show("Could not store the key on this phone (${e.javaClass.simpleName}).", Tone.BAD); return
-        }
-        app.engine.setCloudKey(k, LiteLLM.ID)
-        customKeyField.setText("")
-        customResult.show("Key saved on this phone.", Tone.OK)
-        refresh()
-    }
-
     private fun confirmClearCustomKey() {
         if (!app.cloudKeys.has(LiteLLM.ID)) { customKeyField.setText(""); return }
-        ui.confirm("Delete the proxy key?", "Removes your LiteLLM proxy's key from this phone. Requests then go without one.", "Delete", onYes = {
+        ui.confirm("Delete the server key?", "Removes your own AI server's key from this phone. Requests then go without one.", "Delete", onYes = {
             app.cloudKeys.remove(LiteLLM.ID)
             app.engine.setCloudKey(null, LiteLLM.ID)
             customKeyField.setText("")
@@ -439,28 +471,63 @@ class CloudActivity : Activity() {
     }
 
     /**
-     * Test connection: `GET {base}/models` off the main thread with the typed key only (the router
-     * lends the stored one just for the consented host). The list it returns fills the Model row;
-     * with no model picked yet, the list opens right away.
+     * D121 Test connection: `GET {base}/models` off the main thread with the typed key, else the
+     * stored one only for its own host (the router lends it; another host gets
+     * [CloudPage.KEY_FOR_ANOTHER_ADDRESS] and no request). When it answers, the address and a typed
+     * key are saved and the model picked from its list ([CloudPage.useOwnServer]): no other step.
      */
     private fun testCustom() {
-        val url = app.dev.load().cloud.customCleanup.baseUrl
-        if (url.isEmpty()) { customResult.show("Set the proxy address first.", Tone.BAD); return }
+        val parsed = CloudInput.baseUrl(customUrlField.text)
+        val url = parsed.value ?: run { customUrlField.setError(parsed.error); return }
+        customUrlField.setError(null)
         val typed = dev.murmur.data.CustomModelsKey.typedOnly(customKeyField.text.toString())
-        customResult.show("Connecting to your proxy…")
+        if (CloudPage.savedKeyWithheld(typed, app.cloudKeys.has(LiteLLM.ID), app.dev.load().cloud.customCleanup, url)) {
+            customResult.show(CloudPage.KEY_FOR_ANOTHER_ADDRESS, Tone.WARN); return
+        }
+        customResult.show("Connecting to your own AI server…")
         thread(name = "custom-models") {
             val m = runCatching { app.engine.customCleanupModels(url, typed) }
                 .getOrElse { dev.murmur.core.CustomModels(error = "error", message = it.javaClass.simpleName) }
             m.error?.let { app.debugLog.event("custom_models", "error=$it") }
-            runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                customResult.show(CloudText.customModelsLine(m), if (m.error != null) Tone.BAD else if (m.models.isEmpty()) Tone.WARN else Tone.OK)
-                if (m.error != null) return@runOnUiThread
-                proxyModels = m.models
-                refresh()
-                if (m.models.isNotEmpty() && app.dev.load().cloud.customCleanup.model.isEmpty()) pickCustomModel()
-            }
+            runOnUiThread { if (!isFinishing) ownServerTested(url, typed, m) }
         }
+    }
+
+    /**
+     * A test answered. On success, and only while the field still holds the tested address, the
+     * address, model and order are saved and a typed key bound to it, in the order
+     * [CloudPage.bindKeyInOrder] gives (never one host's key with another's address).
+     */
+    private fun ownServerTested(url: String, typed: String?, m: dev.murmur.core.CustomModels) {
+        val line = CloudText.customModelsLine(m)
+        customResult.show(line, if (m.error != null) Tone.BAD else if (m.models.isEmpty()) Tone.WARN else Tone.OK)
+        if (m.error != null) return
+        if (CloudInput.baseUrl(customUrlField.text).value != url) {
+            customResult.show("$line. The address was changed during the test: tap Test connection again to use it.", Tone.WARN); return
+        }
+        proxyModels = m.models
+        addressEdited = false
+        val before = app.dev.load()
+        try {
+            CloudPage.bindKeyInOrder(typed, ::setOwnKey) { change { CloudPage.useOwnServer(it, url, m.models, System.currentTimeMillis()) } }
+        } catch (e: Exception) {
+            customResult.show("Could not store the key on this phone (${e.javaClass.simpleName}).", Tone.BAD); return
+        }
+        if (typed != null) customKeyField.setText("")
+        previewOwn = false
+        val now = app.dev.load()
+        providerResult.show(if (before.allowCloud && !now.allowCloud) CloudText.LITELLM_STT_OFF_NOTICE else "", Tone.WARN)
+        refresh()
+        when {
+            now.cloud.customNotSetUp -> pickCustomModel()
+            now.cloudCleanupRouted -> customResult.show("$line. Cleanup uses ${now.cloud.customCleanup.model}.", Tone.OK)
+        }
+    }
+
+    /** The own server's key in the Keystore and the live router; null removes it. */
+    private fun setOwnKey(k: String?) {
+        if (k == null) app.cloudKeys.remove(LiteLLM.ID) else app.cloudKeys.set(LiteLLM.ID, k)
+        app.engine.setCloudKey(k, LiteLLM.ID)
     }
 
     /** Turning a privacy guard off asks first; turning it on never does. */
@@ -545,7 +612,7 @@ class CloudActivity : Activity() {
 
     private fun editBudget() = textDialog(
         "Monthly budget (USD)", CloudInput.budgetText(app.dev.load().cloud.monthlyBudgetUsd), "5",
-        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "Empty = none. OpenRouter speech and cleanup share it; your proxy is not counted.",
+        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "Empty = none. OpenRouter speech and cleanup share it; your own AI server is not counted.",
         { CloudInput.budget(it).error },
     ) { raw -> val v = CloudInput.budget(raw).value; change { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = v)) } }
 
@@ -595,6 +662,9 @@ class CloudActivity : Activity() {
     companion object {
         /** D78: the umbrella name; the provider is named only in the switch and its fields. */
         const val TITLE = SettingsSummary.CLOUD
+        /** D121: opened from Permissions or Home to set up the user's own AI server (its card shown, nothing saved). */
+        const val EXTRA_OWN_SERVER = "own_server"
+        private const val URL_EXAMPLE = "http://ai.example.lan:4000"
         const val STT_SWITCH = "Use the cloud for speech"
         /** The cleanup switch keeps one title whichever provider is picked. */
         const val CLEANUP_SWITCH = "Use the cloud for cleanup"
@@ -602,7 +672,8 @@ class CloudActivity : Activity() {
         private const val TYPE_MODEL = "Type a model id…"
         /** The switch's segments, in order. */
         val PROVIDERS = listOf(CleanupProvider.OPENROUTER to OpenRouter.NAME, CleanupProvider.CUSTOM to LiteLLM.NAME)
-        fun open(ctx: Context) = ctx.startActivity(Intent(ctx, CloudActivity::class.java))
+        fun open(ctx: Context, ownServer: Boolean = false) =
+            ctx.startActivity(Intent(ctx, CloudActivity::class.java).putExtra(EXTRA_OWN_SERVER, ownServer))
         private fun String.cap() = replaceFirstChar { it.uppercase() }
     }
 }

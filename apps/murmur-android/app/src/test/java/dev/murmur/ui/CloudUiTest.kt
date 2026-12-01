@@ -46,7 +46,7 @@ class CloudUiTest {
         val a = launch()
         val t = texts(a)
         for (want in listOf(
-            "PROVIDER", "OpenRouter", "LiteLLM", "API KEY", "PRIVACY", "SPEECH-TO-TEXT", "TEXT CLEANUP", "WHAT CLEANUP SENDS", "USAGE",
+            "PROVIDER", "OpenRouter", "Your own AI server", "API KEY", "PRIVACY", "SPEECH-TO-TEXT", "TEXT CLEANUP", "WHAT CLEANUP SENDS", "USAGE",
             "Stored key", "Show", "Paste", "Clear", "Save key", "Check key",
             "Zero-retention providers only", "Deny data collection", CloudActivity.STT_SWITCH, CloudActivity.CLEANUP_SWITCH,
             "Model", "Send text around the cursor", "Send on-screen words", "Send app name", "Monthly budget", "Reset counters",
@@ -181,13 +181,13 @@ class CloudUiTest {
         app.dev.saveCloud(allowCloud = true, cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1)))
         val a = launch()
         assertTrue(switchOf(a, CloudActivity.STT_SWITCH).isChecked)
-        assertFalse("proxy fields hidden for OpenRouter", "YOUR LITELLM PROXY" in texts(a))
-        segment(a, "LiteLLM").performClick(); idle()
+        assertFalse("proxy fields hidden for OpenRouter", "YOUR OWN AI SERVER" in texts(a))
+        segment(a, "Your own AI server").performClick(); idle()
         val s = app.dev.load()
         assertTrue(s.cloud.customProvider); assertFalse(s.allowCloud)
         assertTrue("OpenRouter's speech consent is kept", s.cloud.stt.consentOk)
         val t = texts(a)
-        for (want in listOf("YOUR LITELLM PROXY", "Address", "API key (optional)", "Test connection", "Model", "Time limit",
+        for (want in listOf("YOUR OWN AI SERVER", "Address", "API key (optional)", "Test connection", "Model", "Time limit",
             dev.murmur.data.CloudText.LITELLM_DESC, dev.murmur.data.CloudText.LITELLM_OFFERS, dev.murmur.data.CloudText.LITELLM_STT_OFF_NOTICE,
             dev.murmur.data.CloudText.STT_NOT_AVAILABLE)) assertTrue("$want in $t", want in t)
         for (gone in listOf("API KEY", "PRIVACY", "Test speech-to-text", "Load models")) assertFalse(gone, gone in t)
@@ -242,5 +242,58 @@ class CloudUiTest {
         zdr.performClick(); idle()
         assertTrue("Zero-retention only" in texts(a))
         UiTestKit.assertTouchTargets(a, "picker")
+    }
+
+    // ---- D121: the own AI server ----
+
+    @Test fun permissionsOpensTheOwnServerSetup() {
+        val p = Robolectric.buildActivity(PermissionsActivity::class.java).setup().get()
+        rowTitled(p, PermissionsActivity.OWN_AI_SERVER).performClick()
+        val next = org.robolectric.Shadows.shadowOf(p).nextStartedActivity
+        assertTrue(next.getBooleanExtra(CloudActivity.EXTRA_OWN_SERVER, false))
+        val a = Robolectric.buildActivity(CloudActivity::class.java, next).setup().visible().get()
+        assertFalse("the card is only shown: nothing saved before a good test", app.dev.load().cloud.customProvider)
+        val t = texts(a)
+        for (want in listOf("YOUR OWN AI SERVER", "Address", "API key (optional)", "Test connection")) assertTrue("$want in $t", want in t)
+        assertFalse("a key is saved only by a good test", "Save key" in t)
+    }
+
+    @Test fun anOpenRouterUseIsNotSwitchedByTheOwnServerEntry() {
+        app.dev.saveCloud(allowCloud = true, cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1)))
+        Robolectric.buildActivity(CloudActivity::class.java, Intent(ctx, CloudActivity::class.java).putExtra(CloudActivity.EXTRA_OWN_SERVER, true)).setup()
+        assertFalse(app.dev.load().cloud.customProvider); assertTrue(app.dev.load().allowCloud)
+    }
+
+    @Test fun ownServerCleanupAsksNoConsent() {
+        val prev = dev.murmur.data.LiteLLM.check
+        dev.murmur.data.FakeCustomAddress.install()
+        try {
+            app.dev.saveCloud(cloud = app.dev.load().cloud.copy(
+                cleanupProvider = dev.murmur.data.CleanupProvider.CUSTOM,
+                customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m"),
+            ))
+            val a = launch()
+            rowTitled(a, CloudActivity.CLEANUP_SWITCH).performClick(); idle()
+            assertNull("no dialog", ShadowAlertDialog.getLatestAlertDialog())
+            val s = app.dev.load()
+            assertTrue(s.allowCloudCleanup); assertTrue(s.cloud.cleanupConsentOk)
+            assertEquals("10.0.0.5", s.cloud.customCleanup.consentHost)
+        } finally { dev.murmur.data.LiteLLM.check = prev }
+    }
+
+    @Test fun oldOwnServerSettingsGetTheirConsentOnLoad() {
+        val prev = dev.murmur.data.LiteLLM.check
+        dev.murmur.data.FakeCustomAddress.install()
+        try {
+            val cloud = app.dev.load().cloud.copy(
+                cleanupProvider = dev.murmur.data.CleanupProvider.CUSTOM,
+                customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m"),
+            )
+            ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).edit()
+                .putString("cloud", cloud.toJson().toString()).commit()
+            assertFalse(app.dev.load().cloud.cleanupConsentOk)
+            app.migrateCloud()
+            assertTrue(app.dev.load().cloud.cleanupConsentOk)
+        } finally { dev.murmur.data.LiteLLM.check = prev }
     }
 }

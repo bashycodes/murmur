@@ -83,6 +83,10 @@ class PermissionsActivity : Activity() {
             }
             if (featured != null) featuredCard(featured)
             for (r in rows) if (r !== featured) card { stateRow(null, r.title, r.subtitle, r.state, tone(r), r.action) { act(r.item) } }
+            // D121: the optional own-AI-server step (address, key, Test connection on the Cloud page).
+            if (app.caps.cloud) card {
+                navRow(R.drawable.ic_set_sparkle, OWN_AI_SERVER, OWN_AI_SERVER_DESC) { CloudActivity.open(this@PermissionsActivity, ownServer = true) }
+            }
             val oem = OemGuidance.forManufacturer(Build.MANUFACTURER)
             card {
                 val ex = expandRow(R.drawable.ic_scr_phone, "Keep it running: ${oem.title}", "Phone-specific steps so Android doesn't stop Murmur", oemOpen) {
@@ -223,6 +227,9 @@ class PermissionsActivity : Activity() {
 
     companion object {
         fun intent(c: Context) = Intent(c, PermissionsActivity::class.java)
+
+        const val OWN_AI_SERVER = "Your own AI server"
+        const val OWN_AI_SERVER_DESC = "Optional: AI cleanup on your own OpenAI-compatible server (e.g. LiteLLM). Its address and key, then Test connection."
 
         private fun granted(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 

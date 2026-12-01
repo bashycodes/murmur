@@ -337,6 +337,11 @@ class DevStore(private val kv: KeyValue, private val caps: BuildCaps, private va
         get() = kv.getBoolean(DEBUG_LOG, false)
         set(v) = kv.edit { putBoolean(DEBUG_LOG, v) }
 
+    /** D121: the Home card "Set up AI cleanup" was dismissed. */
+    var setupCleanupDismissed: Boolean
+        get() = kv.getBoolean("setup_cleanup_dismissed", false)
+        set(v) = kv.edit { putBoolean("setup_cleanup_dismissed", v) }
+
     /**
      * "Keep last dictation audio (debug)", default off: the last few dictations' 16 kHz PCM as WAV
      * in app-private `files/debug/audio/` (never for protected targets), deleted after 72 h.

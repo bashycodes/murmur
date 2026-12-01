@@ -127,6 +127,15 @@ object CloudMigration {
         return r
     }
 
+    /** D121 on every load: [CloudPage.implyOwnServerConsent]. True when something changed. */
+    fun implyOwnServerConsent(store: DevStore, keySaved: Boolean, nowMs: Long): Boolean {
+        val s = store.load()
+        val next = CloudPage.implyOwnServerConsent(s, keySaved, nowMs)
+        if (next == s) return false
+        store.saveCloud(cloud = next.cloud)
+        return true
+    }
+
     /**
      * D78, on every load: one Cloud provider at a time. Settings saved before D78 may pair LiteLLM
      * cleanup with OpenRouter speech; cloud speech is then turned off (its consent kept) and the

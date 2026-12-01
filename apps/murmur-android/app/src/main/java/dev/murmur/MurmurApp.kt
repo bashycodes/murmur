@@ -336,6 +336,9 @@ class MurmurApp : Application() {
             }
         }
         if (runCatching { CloudMigration.fixOneProvider(dev) }.getOrDefault(false)) debugLog.event("cloud_one_provider", "cloud_stt=off")
+        if (runCatching { CloudMigration.implyOwnServerConsent(dev, cloudKeys.has(LiteLLM.ID), System.currentTimeMillis()) }.getOrDefault(false)) {
+            debugLog.event("own_server_consent", "implied")
+        }
     }
 
     /** Server token + the stored OpenRouter and custom-server keys (runs on the debug-log thread, never throws). */

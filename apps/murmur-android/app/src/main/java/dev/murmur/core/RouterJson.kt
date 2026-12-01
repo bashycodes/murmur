@@ -109,6 +109,8 @@ data class CleanupStatus(
     val serverCircuit: CircuitStatus? = null,
     /** D98: the server's cleanup model (its title, else its id); null = not known yet or an older server. */
     val serverLlmModel: String? = null,
+    /** D121: the AI server address the Murmur server recommends (`hello_ok.ai_server`); only prefills the Cloud page. */
+    val serverAiUrl: String? = null,
     /** D52: "openrouter" | "custom" (the cloud cleanup route's service). */
     val provider: String = "openrouter",
     /** D52: the custom server's host; "" for OpenRouter. */
@@ -277,6 +279,7 @@ object RouterJson {
             serverLlm = o.optBoolOrNull("server_llm"),
             serverCircuit = o.optJSONObject("server_circuit")?.let(::circuitOf),
             serverLlmModel = o.optStringOrNull("server_llm_model")?.takeIf { it.isNotEmpty() },
+            serverAiUrl = o.optStringOrNull("server_ai_url")?.takeIf { it.isNotBlank() },
             provider = o.optString("provider", "openrouter").ifEmpty { "openrouter" },
             host = o.optString("host"),
         )
