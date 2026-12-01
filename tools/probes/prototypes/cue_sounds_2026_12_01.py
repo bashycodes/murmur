@@ -10,7 +10,10 @@ third-party samples):
   bell     glassy bell: inharmonic partials (2.0, 2.76, 5.4, 8.93), long decays
   pop      warm bubble: near-pure sine with a fast upward pitch glide
 
-plus `current`, a port of today's Windows recipe for comparison.
+plus `current`, a port of today's Windows recipe for comparison. The owner
+ranked pop > marimba > current > bell, so four pop variants follow, each moving
+along one axis: pop_soft, pop_wood, pop_bright, pop_drop. The listening page
+shows only pop (base) and those variants.
 
 Each set is a small data table meant to be ported as-is to Rust and Kotlin:
   VOICE: partials (freq ratio, amplitude, decay seconds), attack ms, optional
@@ -42,6 +45,16 @@ F3, GS3, A3, B3 = 174.61, 207.65, 220.00, 246.94
 D4, G4, B4 = 293.66, 392.00, 493.88
 C5, D5, E5, G5, GS5, B5 = 523.25, 587.33, 659.26, 783.99, 830.61, 987.77
 C6, E6 = 1046.50, 1318.51
+CS4, E4, A4, CS5, A5, CS6 = 277.18, 329.63, 440.00, 554.37, 880.00, 1108.73
+
+# G major: fifth up / down, triad, small high pop, low falling third
+POP_CUES = {
+    "start": {"ms": 220, "peak_db": -8, "notes": [(0, G4, 0.8), (90, D5, 1.0)]},
+    "stop": {"ms": 220, "peak_db": -8, "notes": [(0, D5, 1.0), (90, G4, 0.8)]},
+    "lock": {"ms": 260, "peak_db": -8, "notes": [(0, G4, 0.7), (60, B4, 0.8), (120, D5, 1.0)]},
+    "paste": {"ms": 120, "peak_db": -12, "notes": [(0, G5, 1.0)]},
+    "error": {"ms": 360, "peak_db": -10, "notes": [(0, D4, 1.0), (140, B3, 0.9)]},
+}
 
 SETS = {
     "marimba": {
@@ -77,12 +90,50 @@ SETS = {
             "attack_ms": 2,
             "glide": (0.35, 0.025),  # pitch rises 35% with a 25 ms time constant
         },
-        "cues": {  # G major: fifth up / down, triad, small high pop, low falling third
-            "start": {"ms": 220, "peak_db": -8, "notes": [(0, G4, 0.8), (90, D5, 1.0)]},
-            "stop": {"ms": 220, "peak_db": -8, "notes": [(0, D5, 1.0), (90, G4, 0.8)]},
-            "lock": {"ms": 260, "peak_db": -8, "notes": [(0, G4, 0.7), (60, B4, 0.8), (120, D5, 1.0)]},
-            "paste": {"ms": 120, "peak_db": -12, "notes": [(0, G5, 1.0)]},
-            "error": {"ms": 360, "peak_db": -10, "notes": [(0, D4, 1.0), (140, B3, 0.9)]},
+        "cues": POP_CUES,
+    },
+    "pop_soft": {  # rounder: weaker octave, slower attack, half the glide
+        "voice": {
+            "partials": [(1.0, 1.0, 0.08), (2.0, 0.04, 0.03)],
+            "attack_ms": 6,
+            "glide": (0.15, 0.03),
+        },
+        "cues": {c: {**cue, "peak_db": cue["peak_db"] - 2} for c, cue in POP_CUES.items()},
+    },
+    "pop_wood": {  # pop plus a quiet marimba-style 3.93x partial for body
+        "voice": {
+            "partials": [(1.0, 1.0, 0.08), (2.0, 0.08, 0.03), (3.93, 0.15, 0.03)],
+            "attack_ms": 3,
+            "glide": (0.25, 0.025),
+        },
+        "cues": POP_CUES,
+    },
+    "pop_bright": {  # A major, about a fifth higher, quicker decay
+        "voice": {
+            "partials": [(1.0, 1.0, 0.045), (2.0, 0.15, 0.02)],
+            "attack_ms": 2,
+            "glide": (0.30, 0.02),
+        },
+        "cues": {
+            "start": {"ms": 180, "peak_db": -9, "notes": [(0, E5, 0.8), (70, A5, 1.0)]},
+            "stop": {"ms": 180, "peak_db": -9, "notes": [(0, A5, 1.0), (70, E5, 0.8)]},
+            "lock": {"ms": 220, "peak_db": -9, "notes": [(0, A5, 0.7), (50, CS6, 0.8), (100, E6, 0.9)]},
+            "paste": {"ms": 100, "peak_db": -13, "notes": [(0, E6, 1.0)]},
+            "error": {"ms": 320, "peak_db": -10, "notes": [(0, E4, 1.0), (130, CS4, 0.9)]},
+        },
+    },
+    "pop_drop": {  # water drop: pitch nearly doubles in ~10 ms, very short
+        "voice": {
+            "partials": [(1.0, 1.0, 0.035), (2.0, 0.06, 0.015)],
+            "attack_ms": 1.5,
+            "glide": (0.9, 0.01),
+        },
+        "cues": {
+            "start": {"ms": 170, "peak_db": -8, "notes": [(0, G4, 0.8), (70, D5, 1.0)]},
+            "stop": {"ms": 170, "peak_db": -8, "notes": [(0, D5, 1.0), (70, G4, 0.8)]},
+            "lock": {"ms": 200, "peak_db": -8, "notes": [(0, G4, 0.7), (45, B4, 0.8), (90, D5, 1.0)]},
+            "paste": {"ms": 90, "peak_db": -12, "notes": [(0, G5, 1.0)]},
+            "error": {"ms": 280, "peak_db": -10, "notes": [(0, D4, 1.0), (120, B3, 0.9)]},
         },
     },
 }
@@ -167,24 +218,25 @@ h1{font-size:1.3rem;margin:0 0 4px}p.sub{color:var(--muted);margin:0 0 16px}
 button{flex:1 1 90px;min-height:44px;border-radius:8px;border:1px solid var(--accent);background:transparent;
 color:var(--accent);font:inherit;cursor:pointer}
 button:hover,button:focus-visible{background:var(--accent);color:var(--card)}
-.card.current{border-style:dashed}
 """
 
-DESCRIPTIONS = {
-    "marimba": "Soft marimba: wooden bar, fundamental plus ~4x and ~9x overtones, quick decay. C major.",
-    "bell": "Glassy bell: inharmonic partials with long ring, brighter and higher. E major.",
-    "pop": "Warm pop: near-pure sine with a fast upward pitch glide, like a bubble. G major.",
-    "current": "Current Windows cues (660/880 Hz sine steps), for comparison.",
+# Sets on the listening page: (title, one-line description).
+PAGE_SETS = {
+    "pop": ("Pop (base)", "The pick so far: a near-pure tone that bends up quickly, like a bubble."),
+    "pop_soft": ("Pop soft", "Rounder and a little quieter: gentler start, less bend, almost no overtone."),
+    "pop_wood": ("Pop wood", "Pop with a faint marimba knock underneath for more body."),
+    "pop_bright": ("Pop bright", "Higher notes and a quicker fade, lighter and airier."),
+    "pop_drop": ("Pop drop", "A water drop: a sharp upward bend and a very short ring."),
 }
 
 
 def page(rendered):
     parts = ["<title>Murmur Cue Sounds</title>", f"<style>{PAGE_STYLE}</style>", '<main class="page">',
              "<h1>Murmur cue sounds</h1>",
-             '<p class="sub">Three candidate sets, all synthesised. Tap a cue to play it.</p>']
-    for name, cues in rendered.items():
-        cls = "card current" if name == "current" else "card"
-        parts.append(f'<section class="{cls}"><h2>{name.capitalize()}</h2><p>{DESCRIPTIONS[name]}</p><div class="cues">')
+             '<p class="sub">Pop and four variants, all synthesised. Tap a cue to play it.</p>']
+    for name, (title, desc) in PAGE_SETS.items():
+        cues = rendered[name]
+        parts.append(f'<section class="card"><h2>{title}</h2><p>{desc}</p><div class="cues">')
         for cue, pcm in cues.items():
             uri = "data:audio/wav;base64," + base64.b64encode(wav_bytes(pcm)).decode()
             aid = f"a-{name}-{cue}"
