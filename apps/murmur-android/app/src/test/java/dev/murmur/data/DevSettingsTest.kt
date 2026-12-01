@@ -182,6 +182,39 @@ class DevSettingsTest {
         assertFalse("clearing the token removes the ciphertext", kv.contains("server.token_sealed"))
     }
 
+    /** D126: old prefs (no key) keep today's route; a choice persists, survives the Developer form, and the default removes the key. */
+    @Test fun commandRouteDefaultsToCleanupAndPersists() {
+        val kv = MemKV()
+        kv.edit { putString("server.host", "203.0.113.5") }
+        val store = DevStore(kv, RotBox)
+        assertEquals(DevSettings.CommandRoute.CLEANUP, store.load().commandRoute)
+        assertFalse(store.load().toRouterConfigJson().has("command_route"))
+        store.saveCommandRoute(DevSettings.CommandRoute.OWN_SERVER)
+        assertEquals("own_server", kv.m[DevStore.COMMAND_ROUTE])
+        val s = store.load()
+        assertEquals(DevSettings.CommandRoute.OWN_SERVER, s.commandRoute)
+        assertEquals("own_server", org.json.JSONObject(s.routerConfig()).getString("command_route"))
+        // The Developer page's Save rewrites every field: the route passes through it.
+        store.save(DevSettingsForm.validate(DevSettingsForm.Input.of(s)).settings!!)
+        assertEquals(DevSettings.CommandRoute.OWN_SERVER, store.load().commandRoute)
+        store.saveCommandRoute(DevSettings.CommandRoute.CLEANUP)
+        assertFalse(kv.contains(DevStore.COMMAND_ROUTE))
+        // A newer build's value reads as the default.
+        kv.edit { putString(DevStore.COMMAND_ROUTE, "robot") }
+        assertEquals(DevSettings.CommandRoute.CLEANUP, store.load().commandRoute)
+    }
+
+    /** D126: OpenRouter only with its cleanup consent; the own AI server and the rest need none (D121). */
+    @Test fun commandRouteOpenRouterNeedsItsConsent() {
+        val d = DevSettings.defaults()
+        assertEquals(DevSettings.COMMAND_OPENROUTER_NO_CONSENT, d.commandRouteRefusal(DevSettings.CommandRoute.OPENROUTER))
+        for (r in listOf(DevSettings.CommandRoute.CLEANUP, DevSettings.CommandRoute.OWN_SERVER, DevSettings.CommandRoute.LOCAL)) {
+            assertNull(r.wire, d.commandRouteRefusal(r))
+        }
+        val consented = d.copy(cloud = CloudSettings(cleanup = CleanupSettings().withConsent(1_792_540_900_000)))
+        assertNull(consented.commandRouteRefusal(DevSettings.CommandRoute.OPENROUTER))
+    }
+
     /** D68: no override by default (the dictionary decides); an override persists and clears. */
     @Test fun parakeetDecodingOverrideDefaultsUnsetAndPersists() {
         val kv = MemKV()

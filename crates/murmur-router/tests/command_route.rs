@@ -315,3 +315,33 @@ fn voice_action_ai_steps_reach_openrouter_only_with_its_consent() {
     ask(&k);
     assert_eq!(k.calls(), (0, 0, 0));
 }
+
+/// Android's seam: `fixtures/router_config_command.json` is what the phone
+/// sends for "cleanup on the server, commands on the own AI server"
+/// (Android `RouterJsonTest`); `Router::command` is what `nativeCommand`
+/// runs.
+#[test]
+fn android_config_sends_commands_to_the_own_server_only() {
+    let json = include_str!("../fixtures/router_config_command.json");
+    let k = rig(serde_json::from_str(json).unwrap());
+    let out = k
+        .router
+        .command("write a short greeting", None, T, "this phone");
+    assert_eq!(
+        out,
+        Ok(murmur_core::command::CommandOutput::Text(OWN_OUT.into()))
+    );
+    assert_eq!(k.calls(), (0, 1, 0), "own AI server only");
+}
+
+#[test]
+fn android_names_this_phone_when_its_model_is_off() {
+    let k = rig(server_cleans_cfg(CommandRoute::Local));
+    let e = k
+        .router
+        .command("make it formal", Some("see you there"), T, "this phone")
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("the AI model on this phone"), "{e}");
+    assert_eq!(k.calls(), (0, 0, 0));
+}

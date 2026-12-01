@@ -59,7 +59,32 @@ fn configs() -> Vec<(&'static str, RouterConfig)> {
                 ..Default::default()
             },
         ),
+        ("router_config_command", command_config()),
     ]
+}
+
+/// D126: the server cleans dictation (this device and the cloud switched
+/// off), commands go to the user's own AI server (set up, no consent
+/// recorded: D121) while OpenRouter stays the Cloud provider. Android's
+/// `RouterJsonTest` serialises to it; `tests/command_route.rs` runs it.
+fn command_config() -> RouterConfig {
+    let mut c = RouterConfig {
+        server: server(),
+        cleanup_order: vec![
+            CleanupRoute::Server,
+            CleanupRoute::Local,
+            CleanupRoute::Cloud,
+        ],
+        cleanup_off: vec![CleanupRoute::Local, CleanupRoute::Cloud],
+        command_route: CommandRoute::OwnServer,
+        ..Default::default()
+    };
+    c.cloud.custom_cleanup = CustomCleanupConfig {
+        base_url: "http://ai.example:4000".into(),
+        model: "example-chat-model".into(),
+        ..Default::default()
+    };
+    c
 }
 
 /// D18/D28: a hybrid config with OpenRouter STT and cloud cleanup enabled
@@ -565,7 +590,7 @@ fn every_fixture_parses_and_round_trips() {
         assert_eq!(back, v, "{name}");
         n += 1;
     }
-    assert_eq!(n, 27);
+    assert_eq!(n, 28);
 }
 
 #[test]

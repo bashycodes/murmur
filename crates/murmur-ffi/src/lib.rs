@@ -747,7 +747,7 @@ pub mod json_api {
     pub fn command(h: &MurmurHandle, instruction: &str, selected: Option<&str>) -> String {
         let timeout = murmur_core::command::DEFAULT_TIMEOUT;
         let r = match h {
-            MurmurHandle::Router(r) => r.command(instruction, selected, timeout),
+            MurmurHandle::Router(r) => r.command(instruction, selected, timeout, "this phone"),
             MurmurHandle::Core(c) => {
                 murmur_core::command::run(c.cleaner(), instruction, selected, timeout)
             }
