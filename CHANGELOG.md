@@ -20,6 +20,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - **Android: "read this to me".** Select text, tap ✎ and say "read this to me" (in any language): the phone reads the selected text aloud with a voice installed on the phone, never an online one. The bubble shows "Reading aloud" with a Stop button, and starting a new dictation or command stops it first. The text in the field never changes, and History lists it as spoken. With nothing selected it says "Select text to read aloud". Read aloud is not yet on Windows: there it shows a notice and changes nothing.
 
+### Changed
+
+- **Your own AI server is now listed above Cloud.** In Windows setup ("Polish what you say?"), Windows Settings → AI provider and the Android Cloud page, your own AI server comes before Cloud (OpenRouter). Only the order changed: what starts selected and what each choice does stay the same.
+
 ### Fixed
 
 - **Windows: an error on the Murmur bar can no longer be wiped away early.** An error stays at least 4 s, until you press Esc, or until you start a new dictation. Two late messages could still cut it short: a "fell back" cloud notice that arrived just after the error replaced it, and a webhook that was dropped after its dictation had already timed out put the bar back to rest at once.

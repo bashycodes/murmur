@@ -221,8 +221,8 @@ const cleanup = stepPanel("cleanup", 4, `
       ${cleanupOption("rules", "Rules only", 'Instant. Punctuation, numbers and "scratch that" by fixed rules. No model needed.')}
       ${cleanupOption("pc", "On this PC", "A small AI model on this PC. Private, adds about a second. One download of about 1 GB.")}
       ${cleanupOption("server", "Your server", "Your server's AI model cleans the text. Nothing to download here, and the text goes only to your server.")}
-      ${cleanupOption("cloud", "Cloud", "A large online AI model through OpenRouter. Best quality. Sends text, never audio.")}
       ${cleanupOption("own", "Your own AI server", "An OpenAI-compatible server you run, such as LiteLLM. Sends text to that address only.")}
+      ${cleanupOption("cloud", "Cloud", "A large online AI model through OpenRouter. Best quality. Sends text, never audio.")}
       <div class="lw-ob-llm" id="ob_llm_detail" hidden>
         ${source("cleanup")}
         <div class="fl-group">
