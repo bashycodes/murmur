@@ -13,107 +13,85 @@ use std::path::{Path, PathBuf};
 
 pub const RATE: u32 = 22_050;
 
-/// One tone segment: frequency sweep `f0 → f1` over `ms`.
-#[derive(Debug, Clone, Copy)]
-struct Seg {
-    f0: f32,
-    f1: f32,
-    ms: u32,
-}
+// "Pop soft" cue set: a near-pure tone that bends up a little, like a soft
+// bubble. The numbers are the recipe table the cue-candidate probe
+// rendered (see the parity test below).
 
-fn recipe(s: Sound) -> (&'static [Seg], f32) {
-    const START: &[Seg] = &[
-        Seg {
-            f0: 660.0,
-            f1: 660.0,
-            ms: 60,
-        },
-        Seg {
-            f0: 880.0,
-            f1: 880.0,
-            ms: 80,
-        },
-    ];
-    const STOP: &[Seg] = &[
-        Seg {
-            f0: 880.0,
-            f1: 880.0,
-            ms: 60,
-        },
-        Seg {
-            f0: 660.0,
-            f1: 660.0,
-            ms: 80,
-        },
-    ];
-    const LOCK: &[Seg] = &[
-        Seg {
-            f0: 660.0,
-            f1: 660.0,
-            ms: 50,
-        },
-        Seg {
-            f0: 880.0,
-            f1: 880.0,
-            ms: 50,
-        },
-        Seg {
-            f0: 1320.0,
-            f1: 1320.0,
-            ms: 80,
-        },
-    ];
-    const PASTE: &[Seg] = &[Seg {
-        f0: 1400.0,
-        f1: 1000.0,
-        ms: 45,
-    }];
-    const ERROR: &[Seg] = &[
-        Seg {
-            f0: 300.0,
-            f1: 220.0,
-            ms: 140,
-        },
-        Seg {
-            f0: 220.0,
-            f1: 180.0,
-            ms: 160,
-        },
-    ];
+/// Partials of one note: (frequency ratio, amplitude, decay seconds).
+const PARTIALS: [(f64, f64, f64); 2] = [(1.0, 1.0, 0.08), (2.0, 0.04, 0.03)];
+const ATTACK_MS: u32 = 6;
+/// Pitch glide: the fundamental rises by this fraction...
+const GLIDE: f64 = 0.15;
+/// ...with this time constant (seconds).
+const GLIDE_TAU: f64 = 0.03;
+/// Raised-cosine fade over the end of every cue.
+const FADE_MS: u32 = 30;
+
+/// A cue: total ms, peak dBFS, notes (onset ms, Hz, gain).
+type Cue = (u32, f64, &'static [(u32, f64, f64)]);
+
+// Equal-tempered pitches (Hz), G major.
+const B3: f64 = 246.94;
+const D4: f64 = 293.66;
+const G4: f64 = 392.00;
+const B4: f64 = 493.88;
+const D5: f64 = 587.33;
+const G5: f64 = 783.99;
+
+fn recipe(s: Sound) -> Cue {
     match s {
-        Sound::Start => (START, 0.30),
-        Sound::Stop => (STOP, 0.30),
-        Sound::Lock => (LOCK, 0.30),
-        Sound::Paste => (PASTE, 0.20),
-        Sound::Error => (ERROR, 0.35),
+        // fifth up / down, rising triad, one small high pop, low falling third
+        Sound::Start => (220, -10.0, &[(0, G4, 0.8), (90, D5, 1.0)]),
+        Sound::Stop => (220, -10.0, &[(0, D5, 1.0), (90, G4, 0.8)]),
+        Sound::Lock => (260, -10.0, &[(0, G4, 0.7), (60, B4, 0.8), (120, D5, 1.0)]),
+        Sound::Paste => (120, -14.0, &[(0, G5, 1.0)]),
+        Sound::Error => (360, -12.0, &[(0, D4, 1.0), (140, B3, 0.9)]),
     }
 }
 
-/// Mono PCM16 samples for a cue (each segment gets a 5 ms raised-cosine
-/// fade in/out so there are no clicks).
-pub fn samples(s: Sound) -> Vec<i16> {
-    let (segs, amp) = recipe(s);
-    let mut out = Vec::new();
-    let mut phase = 0.0f32;
-    for seg in segs {
-        let n = (RATE * seg.ms / 1000) as usize;
-        let fade = ((RATE as usize * 5) / 1000).min(n / 2).max(1);
-        for i in 0..n {
-            let t = i as f32 / n as f32;
-            let f = seg.f0 + (seg.f1 - seg.f0) * t;
-            phase += 2.0 * std::f32::consts::PI * f / RATE as f32;
-            let env = if i < fade {
-                0.5 - 0.5 * (std::f32::consts::PI * i as f32 / fade as f32).cos()
-            } else if i >= n - fade {
-                let k = (n - 1 - i) as f32;
-                0.5 - 0.5 * (std::f32::consts::PI * k / fade as f32).cos()
-            } else {
-                1.0
-            };
-            out.push((phase.sin() * amp * env * 32767.0) as i16);
+/// 0 → 1 over `n` samples (sample 0 is exactly 0).
+fn raised_cos(i: usize, n: usize) -> f64 {
+    0.5 - 0.5 * (std::f64::consts::PI * i as f64 / n.max(1) as f64).cos()
+}
+
+const fn ms_to_n(ms: u32) -> usize {
+    (RATE * ms / 1000) as usize
+}
+
+/// Adds `gain` × one note at `f` Hz into `out`, starting at its sample 0.
+fn add_note(out: &mut [f64], f: f64, gain: f64) {
+    let na = ms_to_n(ATTACK_MS);
+    let mut phase = 0.0f64;
+    for (i, o) in out.iter_mut().enumerate() {
+        let t = i as f64 / RATE as f64;
+        let mut v: f64 = PARTIALS
+            .iter()
+            .map(|&(r, a, d)| a * (r * phase).sin() * (-t / d).exp())
+            .sum();
+        if i < na {
+            v *= raised_cos(i, na);
         }
+        *o += gain * v;
+        let inst = f * (1.0 + GLIDE * (1.0 - (-t / GLIDE_TAU).exp()));
+        phase += 2.0 * std::f64::consts::PI * inst / RATE as f64;
     }
-    out
+}
+
+/// Mono PCM16 samples for a cue.
+pub fn samples(s: Sound) -> Vec<i16> {
+    let (ms, peak_db, notes) = recipe(s);
+    let n = ms_to_n(ms);
+    let mut x = vec![0.0f64; n];
+    for &(onset, f, gain) in notes {
+        add_note(&mut x[ms_to_n(onset)..], f, gain);
+    }
+    let nf = ms_to_n(FADE_MS);
+    for k in 0..nf {
+        x[n - 1 - k] *= raised_cos(k, nf);
+    }
+    let peak = x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    let scale = 10f64.powf(peak_db / 20.0) / peak * 32767.0;
+    x.iter().map(|v| (v * scale).round() as i16).collect()
 }
 
 /// RIFF/WAVE PCM16 mono container.
@@ -289,25 +267,56 @@ mod tests {
 
     #[test]
     fn durations_match_recipes() {
-        assert_eq!(
-            samples(Sound::Start).len(),
-            (RATE * 60 / 1000 + RATE * 80 / 1000) as usize
-        );
-        assert_eq!(samples(Sound::Paste).len(), (RATE * 45 / 1000) as usize);
+        assert_eq!(samples(Sound::Start).len(), (RATE * 220 / 1000) as usize);
+        assert_eq!(samples(Sound::Paste).len(), (RATE * 120 / 1000) as usize);
     }
 
     #[test]
-    fn cues_are_short_bounded_and_click_free() {
+    fn cues_are_short_quiet_and_click_free() {
         for s in ALL {
             let p = samples(s);
+            let max_ms = if s == Sound::Error { 400 } else { 300 };
             assert!(
-                !p.is_empty() && p.len() < RATE as usize / 2,
-                "{s:?} < 500 ms"
+                !p.is_empty() && p.len() <= (RATE * max_ms / 1000) as usize,
+                "{s:?} <= {max_ms} ms"
             );
             let peak = p.iter().map(|x| x.unsigned_abs()).max().unwrap();
-            assert!(peak <= (0.35 * 32767.0) as u16 + 1, "{s:?} peak {peak}");
-            assert!(p[0].unsigned_abs() < 200, "{s:?} starts silent");
-            assert!(p.last().unwrap().unsigned_abs() < 200, "{s:?} ends silent");
+            let peak_db = 20.0 * (peak as f64 / 32768.0).log10();
+            assert!(peak_db <= -6.0, "{s:?} peak {peak_db:.2} dBFS");
+            assert!(p[0].unsigned_abs() <= 1, "{s:?} starts silent");
+            assert!(p.last().unwrap().unsigned_abs() <= 1, "{s:?} ends silent");
+        }
+    }
+
+    /// (samples, peak, RMS, zero crossings) per cue, rendered by the
+    /// cue-candidate probe (Python/numpy, "pop_soft" set). Zero crossings
+    /// catch a wrong pitch, which peak and RMS would not.
+    const REFERENCE: [(Sound, usize, u16, f64, usize); 5] = [
+        (Sound::Start, 4851, 10362, 3225.52, 248),
+        (Sound::Stop, 4851, 10362, 3910.03, 232),
+        (Sound::Lock, 5733, 10362, 3415.76, 296),
+        (Sound::Paste, 2646, 6538, 2616.28, 208),
+        (Sound::Error, 7938, 8231, 2666.45, 214),
+    ];
+
+    #[test]
+    fn cues_match_the_reference_render() {
+        for (s, len, peak, rms, zc) in REFERENCE {
+            let p = samples(s);
+            assert_eq!(p.len(), len, "{s:?} length");
+            let got_peak = p.iter().map(|x| x.unsigned_abs()).max().unwrap();
+            assert!(
+                got_peak.abs_diff(peak) <= 1,
+                "{s:?} peak {got_peak} vs {peak}"
+            );
+            let got_rms =
+                (p.iter().map(|&x| (x as f64).powi(2)).sum::<f64>() / p.len() as f64).sqrt();
+            assert!((got_rms - rms).abs() <= 0.5, "{s:?} rms {got_rms} vs {rms}");
+            let got_zc = p.windows(2).filter(|w| (w[0] < 0) != (w[1] < 0)).count();
+            assert!(
+                got_zc.abs_diff(zc) <= 2,
+                "{s:?} zero crossings {got_zc} vs {zc}"
+            );
         }
     }
 
