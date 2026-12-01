@@ -81,3 +81,7 @@ required-features = ["parakeet", "wav"]
 [[example]]
 name = "vad_gate"
 required-features = ["wav"]
+
+[[example]]
+name = "speak_eval"
+required-features = ["llm"]
