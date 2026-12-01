@@ -19,7 +19,9 @@ fn build_matrix_gate_passes() {
     eprintln!("{text}{}", String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success(), "build matrix gate failed:\n{text}");
     assert!(text.contains("ok    murmur-router has no network deps"));
-    assert!(text.contains("ok    murmur-ffi jni,whisper (client-only features) has no network deps"));
+    assert!(
+        text.contains("ok    murmur-ffi jni,whisper (client-only features) has no network deps")
+    );
 }
 
 /// The gate would see a network crate if one were there.
