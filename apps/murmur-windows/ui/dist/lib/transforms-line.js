@@ -8,12 +8,30 @@
 // wanted, this PC's loaded model answers even with its switch off. Pure,
 // tested in tests/transforms-line.test.mjs against the router's cases.
 import { cloudRouteInSentence } from "./provider-names.js";
+/** D126: the own AI server (address and model; D121: no consent, unless a saved key binds it
+ *  to another host) or OpenRouter (consent, key) is set up, whatever the Cloud provider switch
+ *  says (router `command_cloud`). */
+export function commandCloudReady(or, command) {
+    if (!or?.supported)
+        return false;
+    const cu = or.cleanup.custom;
+    if (command === "own_server")
+        return !!cu?.base_url && !!cu.model && (!!cu.consent || !cu.key?.set);
+    if (command === "openrouter")
+        return or.cleanup.consent && or.key.set;
+    return false;
+}
 /** `allow_cloud_cleanup` in a build with cloud cleanup. */
 export function cloudCleanupAllowed(or) {
     return !!or?.supported && !!or.cleanup.allow;
 }
 /** The engines a transform runs on, in order (router `command_cleaner`). */
 export function transformEngines(t) {
+    // D126: one chosen engine, never another (router `command_cloud`).
+    if (t.command === "local")
+        return t.local ? ["local"] : [];
+    if (t.command === "own_server" || t.command === "openrouter")
+        return t.commandReady ? ["cloud"] : [];
     // legacy_plan's order: the cleanup order without the server and switched-off engines.
     const order = t.engines.filter((e) => e.route !== "server" && e.enabled).map((e) => e.route);
     const wanted = t.cloudAllowed && order.includes("cloud");
@@ -25,8 +43,13 @@ export function transformEngines(t) {
 }
 /** The banner sentence. */
 export function transformsEngineLine(t) {
-    const names = transformEngines(t).map((r) => (r === "cloud" ? cloudRouteInSentence(t.provider) : "this PC"));
+    const cloud = t.command === "own_server" ? "custom" : t.command === "openrouter" ? "openrouter" : t.provider;
+    const names = transformEngines(t).map((r) => (r === "cloud" ? cloudRouteInSentence(cloud) : "this PC"));
     const serverNote = t.server ? " Your server doesn't run transforms." : "";
+    if (names.length === 0 && t.command && t.command !== "cleanup") {
+        const chosen = { local: "this PC", own_server: "your own AI server", openrouter: "OpenRouter" }[t.command];
+        return `Set to ${chosen}, which isn't set up: choose another engine under AI cleanup.${serverNote}`;
+    }
     if (names.length === 0) {
         return `Needs an AI model on this PC or ${cloudRouteInSentence(t.provider)}: turn one on under AI cleanup.${serverNote}`;
     }

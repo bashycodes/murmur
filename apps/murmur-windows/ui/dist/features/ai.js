@@ -219,6 +219,21 @@ async function saveEngines(list) {
         renderEngines();
     }
 }
+/** D126: who runs commands and transforms; a refusal (no consent) shows next to it. */
+async function saveCommandRoute() {
+    const route = $("cmd_route").value;
+    try {
+        showOr(await invoke("dev_command_route_set", { route }));
+        $("cmd_route_msg").textContent = "";
+    }
+    catch (e) {
+        setStatus("cmd_route_msg", String(e), false);
+        showCommandRoute();
+    }
+}
+function showCommandRoute() {
+    $("cmd_route").value = views.or?.cleanup.command_route ?? "cleanup";
+}
 /** Swap with the next shown engine up or down. */
 function moveEngine(r, dir) {
     const list = moveShown(engines().map((e) => ({ ...e })), (e) => e.route, available, r, dir);
@@ -349,6 +364,7 @@ export const ai = {
         $("llm_enabled").addEventListener("change", renderEngines);
         $("llm_timeout_ms").addEventListener("change", timeoutPicked);
         $("aieng_server_on").addEventListener("change", serverToggled);
+        $("cmd_route").addEventListener("change", () => void saveCommandRoute());
         onMove($("ai_routes"), "cleanup", moveEngine);
         const level = $("cleanup_level");
         for (const b of document.querySelectorAll("#level_seg [data-level]")) {
@@ -371,6 +387,7 @@ export const ai = {
         views.onOr(() => {
             showTimeoutNote();
             renderEngines();
+            showCommandRoute();
         });
         views.onDev(renderEngines);
         prefsStore.subscribe(fill);

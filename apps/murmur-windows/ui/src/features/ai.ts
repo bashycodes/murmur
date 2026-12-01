@@ -14,7 +14,7 @@ import { moveShown, onMove, rankRows } from "../lib/ranked-list.js";
 import type { Feature } from "../lib/router.js";
 import { withEngine } from "../lib/cleanup-order.js";
 import { cloudTimeout, noAiLevel, rulesAfterLevel, seconds, serverCleanupLine, skippedWarning, timeoutNote } from "../lib/model-pages.js";
-import type { CleanupEngine, CleanupRoute, CleanupStatus, CloudProvider, OrView } from "../lib/types.js";
+import type { CleanupEngine, CleanupRoute, CleanupStatus, CloudProvider, CommandRoute, OrView } from "../lib/types.js";
 import { views } from "../lib/views.js";
 import { cleanupTarget, setCloudTimeouts, showOr } from "./openrouter.js";
 import { providerModelLabel } from "../lib/provider-names.js";
@@ -230,6 +230,22 @@ async function saveEngines(list: CleanupEngine[]): Promise<void> {
   }
 }
 
+/** D126: who runs commands and transforms; a refusal (no consent) shows next to it. */
+async function saveCommandRoute(): Promise<void> {
+  const route = $<HTMLSelectElement>("cmd_route").value as CommandRoute;
+  try {
+    showOr(await invoke<OrView>("dev_command_route_set", { route }));
+    $<HTMLElement>("cmd_route_msg").textContent = "";
+  } catch (e) {
+    setStatus("cmd_route_msg", String(e), false);
+    showCommandRoute();
+  }
+}
+
+function showCommandRoute(): void {
+  $<HTMLSelectElement>("cmd_route").value = views.or?.cleanup.command_route ?? "cleanup";
+}
+
 /** Swap with the next shown engine up or down. */
 function moveEngine(r: CleanupRoute, dir: -1 | 1): void {
   const list = moveShown(engines().map((e) => ({ ...e })), (e: CleanupEngine) => e.route, available, r, dir);
@@ -370,6 +386,7 @@ export const ai: Feature = {
     $<HTMLInputElement>("llm_enabled").addEventListener("change", renderEngines);
     $<HTMLSelectElement>("llm_timeout_ms").addEventListener("change", timeoutPicked);
     $<HTMLInputElement>("aieng_server_on").addEventListener("change", serverToggled);
+    $<HTMLSelectElement>("cmd_route").addEventListener("change", () => void saveCommandRoute());
     onMove<CleanupRoute>($<HTMLElement>("ai_routes"), "cleanup", moveEngine);
     const level = $<HTMLSelectElement>("cleanup_level");
     for (const b of document.querySelectorAll<HTMLButtonElement>("#level_seg [data-level]")) {
@@ -391,6 +408,7 @@ export const ai: Feature = {
     views.onOr(() => {
       showTimeoutNote();
       renderEngines();
+      showCommandRoute();
     });
     views.onDev(renderEngines);
     prefsStore.subscribe(fill);

@@ -38,7 +38,7 @@
 //! until the user edits the meeting list.
 
 use murmur_core::config::ParakeetDecoding;
-use murmur_router::{CleanupRoute, CloudConfig, MigrationReport};
+use murmur_router::{CleanupRoute, CloudConfig, CommandRoute, MigrationReport};
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
@@ -224,6 +224,10 @@ pub struct DevSettings {
     /// Empty (missing in the file) = dictation's order and switches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub meeting_routes: Vec<MeetingRoute>,
+    /// D126: who runs Command Mode and transforms (router
+    /// `command_route`). Missing in the file = the cleanup order.
+    #[serde(default, skip_serializing_if = "CommandRoute::is_default")]
+    pub command_route: CommandRoute,
     /// Pre-D36 `allow_cloud_cleanup`: read by the migration, never written.
     #[serde(rename = "allow_cloud_cleanup", skip_serializing)]
     pub legacy_allow_cloud_cleanup: bool,
@@ -267,6 +271,7 @@ impl DevSettings {
             cloud: CloudConfig::default(),
             cleanup_engines: DEFAULT_CLEANUP.to_vec(),
             meeting_routes: Vec::new(),
+            command_route: CommandRoute::Cleanup,
             legacy_allow_cloud_cleanup: false,
             legacy_cleanup_order: Vec::new(),
             cloud_notice: None,
@@ -283,6 +288,7 @@ impl DevSettings {
         self.cloud = saved.cloud.clone();
         self.cleanup_engines = saved.cleanup();
         self.meeting_routes = saved.meeting_routes.clone();
+        self.command_route = saved.command_route;
         self.legacy_allow_cloud_cleanup = false;
         self.legacy_cleanup_order = Vec::new();
         self.cloud_notice = saved.cloud_notice.clone();
@@ -584,6 +590,10 @@ impl DevSettings {
             .collect();
         if !off.is_empty() {
             j["cleanup_off"] = serde_json::to_value(off).expect("cleanup off serialises");
+        }
+        if !self.command_route.is_default() {
+            j["command_route"] =
+                serde_json::to_value(self.command_route).expect("command route serialises");
         }
         // D18: cloud fields only in builds with the cloud client, and (like
         // the router's own serialisation) only while not default, so the
@@ -919,6 +929,7 @@ impl DevForm {
             cloud: CloudConfig::default(),
             cleanup_engines: DEFAULT_CLEANUP.to_vec(),
             meeting_routes: Vec::new(),
+            command_route: CommandRoute::Cleanup,
             legacy_allow_cloud_cleanup: false,
             legacy_cleanup_order: Vec::new(),
             cloud_notice: None,
@@ -1463,6 +1474,31 @@ mod tests {
         cfg.validate().unwrap();
         assert!(cfg.cloud_cleanup_wanted());
         assert!(cfg.cloud.openrouter.stt.consent_ok() && cfg.cloud.openrouter.cleanup.consent_ok());
+    }
+
+    #[test]
+    fn command_route_defaults_for_old_files_and_reaches_the_router() {
+        // D126: a file from before has no `command_route`.
+        let d: DevSettings = serde_json::from_str(r#"{"allow_server":true}"#).unwrap();
+        assert_eq!(d.command_route, CommandRoute::Cleanup);
+        assert!(serde_json::to_value(&d)
+            .unwrap()
+            .get("command_route")
+            .is_none());
+        assert!(d
+            .router_config_json(BOTH, "")
+            .get("command_route")
+            .is_none());
+        let mut on = DevSettings::for_build(BOTH);
+        on.command_route = CommandRoute::OwnServer;
+        let j = on.router_config_json(BOTH, "");
+        assert_eq!(j["command_route"], "own_server");
+        let cfg: murmur_router::RouterConfig = serde_json::from_value(j).unwrap();
+        assert_eq!(cfg.command_route, CommandRoute::OwnServer);
+        // A Developer form save keeps it.
+        let mut form = DevSettings::for_build(BOTH);
+        form.keep_cloud(&on);
+        assert_eq!(form.command_route, CommandRoute::OwnServer);
     }
 
     #[test]
