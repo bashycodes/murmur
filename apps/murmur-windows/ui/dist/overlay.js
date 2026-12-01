@@ -16,7 +16,7 @@
 // `overlay:shown` (show number) is acked with `overlay_action` painted.
 // Loaded as an ES module (overlay.html), like settings.js.
 import { fixFor } from "./lib/fix-for.js";
-import { bubbleFor, reading } from "./lib/overlay-bubble.js";
+import { bubbleFor } from "./lib/overlay-bubble.js";
 // Bar heights (px) from the artboard's waveform; the mic level scales them.
 const PROFILE = [6, 10, 16, 12, 20, 14, 8, 18, 22, 12, 9, 16, 11, 6, 14, 10, 7, 5];
 const GAIN = 5; // --level = min(1, 5 * v) for dictation
@@ -37,9 +37,6 @@ let pillState = "resting";
 // Cloud failure notice (see `showCloudNotice`); declared before the first apply().
 let noticeText = "";
 let noticeUntil = 0;
-// Read aloud: the selection being read, and whether Pause holds it.
-let speakingText = "";
-let speechPaused = false;
 let target = 0;
 let v = 0;
 function isActive() {
@@ -61,8 +58,6 @@ function apply(s) {
                 ? "processing"
                 : s.state;
     pill.dataset.state = pillState;
-    speakingText = s.state === "speaking" ? s.message : "";
-    speechPaused = false;
     if (s.state === "active_command" || s.state === "command_processing") {
         pill.dataset.command = "on";
     }
@@ -81,7 +76,7 @@ function apply(s) {
     // a command's answer show in the bubble above the pill for as long as
     // the pill lingers.
     if (bubble) {
-        setBubble(bubble.text, bubble.kind);
+        setBubble(bubble.text, bubble.kind, bubble.pause);
         preview.classList.add("visible");
     }
     else {
@@ -99,7 +94,7 @@ function apply(s) {
 /** Bubble text; `kind` error / notice adds the dot and, when a settings
  *  page can fix it, the link; answer makes it a card. Live transcript
  *  passes no kind. */
-function setBubble(text, kind) {
+function setBubble(text, kind, pause) {
     previewText.textContent = text;
     if (kind)
         preview.dataset.kind = kind;
@@ -111,17 +106,18 @@ function setBubble(text, kind) {
     previewFix.textContent = fix?.label ?? "";
     // One link box (the click-through hit area) holding both reading controls.
     if (stop)
-        previewFix.replaceChildren(control("pause", speechPaused ? "Resume" : "Pause"), " · ", control("cancel", "Stop"));
+        previewFix.replaceChildren(control(pause ?? "pause"), " · ", control("cancel"));
     if (fix)
         previewFix.dataset.page = fix.page;
     else
         delete previewFix.dataset.page;
     scheduleLinkHit();
 }
-function control(action, label) {
+const CONTROL_LABELS = { pause: "Pause", resume: "Resume", cancel: "Stop" };
+function control(action) {
     const c = document.createElement("span");
     c.dataset.action = action;
-    c.textContent = label;
+    c.textContent = CONTROL_LABELS[action] ?? action;
     return c;
 }
 function showPreview(text) {
@@ -197,14 +193,10 @@ previewFix.addEventListener("mousedown", (e) => {
     if (page)
         void overlayInvoke("overlay_action", { action: "open_settings", page });
     else if (pillState === "speaking") {
+        // Pause / resume / cancel; the next status redraws the card.
         const action = e.target.closest("[data-action]")?.dataset.action;
-        if (action === "cancel")
+        if (action)
             void overlayInvoke("overlay_action", { action });
-        if (action !== "pause")
-            return;
-        speechPaused = !speechPaused;
-        void overlayInvoke("overlay_action", { action: speechPaused ? "pause" : "resume" });
-        setBubble(reading(speakingText, speechPaused ? "Paused" : "Reading aloud"), "speaking");
     }
 });
 // The live transcript only shows while recording. A late clear ("") after

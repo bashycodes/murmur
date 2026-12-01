@@ -104,9 +104,11 @@ class SpeechPlayer(private val context: Context) {
 
         /**
          * [text] as sentences of at most [max] chars (blank ones dropped); a longer sentence is cut at
-         * its last space under [max], else hard (never inside a surrogate pair).
+         * its last whitespace under [max], else hard (never inside a surrogate pair, so at [max] 1 a
+         * chunk may be one code point of 2 chars).
          */
-        fun chunks(text: String, max: Int): List<String> {
+        fun chunks(text: String, maxChars: Int): List<String> {
+            val max = maxChars.coerceAtLeast(1)
             val out = mutableListOf<String>()
             val it = BreakIterator.getSentenceInstance(Locale.ROOT).apply { setText(text) }
             var start = it.first()
@@ -114,8 +116,9 @@ class SpeechPlayer(private val context: Context) {
             while (end != BreakIterator.DONE) {
                 var s = text.substring(start, end).trim()
                 while (s.length > max) {
-                    var cut = s.lastIndexOf(' ', max).takeIf { it > 0 } ?: max
-                    if (Character.isHighSurrogate(s[cut - 1])) cut--
+                    var cut = (max downTo 1).firstOrNull { Character.isWhitespace(s[it]) } ?: max
+                    // Keep a surrogate pair whole; at max 1 that chunk is one code point (2 chars) so the loop moves on.
+                    if (Character.isHighSurrogate(s[cut - 1])) cut = if (cut > 1) cut - 1 else cut + 1
                     out += s.substring(0, cut).trim()
                     s = s.substring(cut).trim()
                 }

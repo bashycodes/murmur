@@ -3605,7 +3605,9 @@ mod tests {
         let log = r.fake.log();
         assert!(log.contains(&format!("speak en {READ_ME}")), "{log:?}");
         assert!(
-            log.contains(&format!("overlay Speaking {{ message: {READ_ME:?} }}")),
+            log.contains(&format!(
+                "overlay Speaking {{ message: {READ_ME:?}, paused: false }}"
+            )),
             "{log:?}"
         );
         assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
@@ -3640,9 +3642,15 @@ mod tests {
         r.at(2000, Input::PauseSpeech { paused: true });
         r.at(2100, Input::PauseSpeech { paused: false });
         let log = r.fake.log();
+        let card = |paused| format!("overlay Speaking {{ message: {long:?}, paused: {paused} }}");
         assert_eq!(
-            log[log.len() - 2..],
-            ["pause speech true", "pause speech false"]
+            log[log.len() - 4..],
+            [
+                "pause speech true".to_string(),
+                card(true),
+                "pause speech false".to_string(),
+                card(false)
+            ]
         );
         assert!(matches!(r.c.machine().phase(), Phase::Speaking { .. }));
     }
@@ -3730,7 +3738,7 @@ mod tests {
         r.pump(); // Committed -> Effect::Command
         r.core.set_command_speak("en");
         r.pump(); // CommandSpeak
-        let Phase::Speaking { session } = *r.c.machine().phase() else {
+        let Phase::Speaking { session, .. } = *r.c.machine().phase() else {
             panic!("{:?}", r.c.machine().phase());
         };
         let log = r.fake.log();
@@ -3739,7 +3747,9 @@ mod tests {
         // The first voice's end arrives late: the second keeps speaking.
         first_done(Ok(()));
         r.pump(); // SpeechFinished of the first
-        assert_eq!(r.c.machine().phase(), &Phase::Speaking { session });
+        assert!(
+            matches!(r.c.machine().phase(), Phase::Speaking { session: s, .. } if *s == session)
+        );
         let done = r.fake.speech_done.lock().unwrap().take().unwrap();
         done(Ok(()));
         r.pump();

@@ -56,6 +56,11 @@ class SpeechPlayerTest {
         assertEquals(solid, hard.joinToString(""))
     }
 
+    @Test fun aTinyMaximumStillEndsAndKeepsPairsWhole() {
+        assertEquals(listOf("a", "😀", "b"), SpeechPlayer.chunks("a😀b", 1))
+        assertEquals(listOf("ab", "cd"), SpeechPlayer.chunks("ab\tcd", 3))
+    }
+
     @Test fun nothingToReadIsNoChunks() {
         assertEquals(emptyList<String>(), SpeechPlayer.chunks("", 3999))
         assertEquals(emptyList<String>(), SpeechPlayer.chunks(" \n ", 3999))

@@ -23,15 +23,22 @@ export interface Bubble {
   /** The settings page that fixes it; never on an answer (its text is the
    *  AI's, not ours, so "server" in it means nothing). */
   fix: Fix | null;
+  /** Read aloud: the card's Pause / Resume control (the status says
+   *  whether the voice is held; the page keeps no state of its own). */
+  pause?: "pause" | "resume";
 }
 
 /** The bubble of a pill state; null = none of its own (the live transcript
  *  or a cloud notice may use the bubble then). */
-export function bubbleFor(s: { state: string; message?: string }): Bubble | null {
+export function bubbleFor(s: { state: string; message?: string; paused?: boolean }): Bubble | null {
   const text = s.message ?? "";
   if (!text) return null;
   if (s.state === "answer") return { text, kind: "answer", fix: null };
-  if (s.state === "speaking") return { text: reading(text), kind: "speaking", fix: null };
+  if (s.state === "speaking") {
+    return s.paused
+      ? { text: reading(text, "Paused"), kind: "speaking", fix: null, pause: "resume" }
+      : { text: reading(text), kind: "speaking", fix: null, pause: "pause" };
+  }
   if (s.state === "error" || s.state === "notice") return { text, kind: s.state, fix: fixFor(text) };
   return null;
 }

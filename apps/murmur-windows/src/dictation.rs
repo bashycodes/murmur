@@ -106,9 +106,12 @@ pub enum Phase {
         linger_ms: u64,
     },
     /// Command Mode reads the selection aloud until `SpeechFinished`, Esc
-    /// or a new shortcut. Nothing was pasted.
+    /// or a new shortcut. Nothing was pasted. `message` is the selection
+    /// (the card shows it again on Pause / Resume).
     Speaking {
         session: SessionId,
+        message: String,
+        paused: bool,
     },
 }
 
@@ -136,10 +139,11 @@ pub enum OverlayState {
     Answer {
         message: String,
     },
-    /// Read aloud: the selection being spoken (the card shows its start
-    /// and a Stop button).
+    /// Read aloud: the selection being spoken (the card shows its start,
+    /// Pause / Resume and Stop); `paused` = held, the card offers Resume.
     Speaking {
         message: String,
+        paused: bool,
     },
 }
 
@@ -522,7 +526,7 @@ impl Dictation {
             Phase::Idle | Phase::Pasted { .. } | Phase::Error { .. } | Phase::Answer { .. } => {
                 self.handle_resting(input, now_ms)
             }
-            Phase::Speaking { session } => self.handle_speaking(session, input, now_ms),
+            Phase::Speaking { session, .. } => self.handle_speaking(session, input, now_ms),
             Phase::Listening(l) => self.handle_listening(l, input, now_ms),
             Phase::Processing {
                 session,
@@ -681,7 +685,22 @@ impl Dictation {
                 }
                 Some(message) => self.fail(message, now_ms),
             },
-            Input::PauseSpeech { paused } => vec![Effect::PauseSpeech { paused }],
+            Input::PauseSpeech { paused } => {
+                let Phase::Speaking {
+                    message,
+                    paused: held,
+                    ..
+                } = &mut self.phase
+                else {
+                    return Vec::new();
+                };
+                *held = paused;
+                let message = message.clone();
+                vec![
+                    Effect::PauseSpeech { paused },
+                    Effect::Overlay(OverlayState::Speaking { message, paused }),
+                ]
+            }
             Input::Hotkey(HotkeyAction::Cancel) => {
                 self.phase = Phase::Idle;
                 vec![Effect::StopSpeech, Effect::Overlay(OverlayState::Resting)]
@@ -883,10 +902,15 @@ impl Dictation {
                 text,
                 lang,
             } if s == session && command => {
-                self.phase = Phase::Speaking { session };
+                self.phase = Phase::Speaking {
+                    session,
+                    message: text.clone(),
+                    paused: false,
+                };
                 vec![
                     Effect::Overlay(OverlayState::Speaking {
                         message: text.clone(),
+                        paused: false,
                     }),
                     Effect::Speak {
                         session,
@@ -2406,7 +2430,8 @@ mod tests {
             fx,
             vec![
                 Effect::Overlay(OverlayState::Speaking {
-                    message: "The meeting moved to Friday.".into()
+                    message: "The meeting moved to Friday.".into(),
+                    paused: false
                 }),
                 Effect::Speak {
                     session: s,
@@ -2415,7 +2440,9 @@ mod tests {
                 }
             ]
         );
-        assert_eq!(d.phase(), &Phase::Speaking { session: s });
+        assert!(
+            matches!(d.phase(), Phase::Speaking { session, paused: false, .. } if *session == s)
+        );
         assert!(
             !d.is_active(),
             "Esc reaches the app, like on the answer card"
@@ -2479,8 +2506,26 @@ mod tests {
         let s = speaking(&mut d);
         for paused in [true, false, true] {
             let fx = d.handle(Input::PauseSpeech { paused }, 200);
-            assert_eq!(fx, vec![Effect::PauseSpeech { paused }]);
-            assert_eq!(d.phase(), &Phase::Speaking { session: s });
+            // The bar is told too: Rust holds the paused state, the card
+            // only shows it ("Paused:" + Resume).
+            assert_eq!(
+                fx,
+                vec![
+                    Effect::PauseSpeech { paused },
+                    Effect::Overlay(OverlayState::Speaking {
+                        message: "The meeting moved to Friday.".into(),
+                        paused
+                    })
+                ]
+            );
+            assert_eq!(
+                d.phase(),
+                &Phase::Speaking {
+                    session: s,
+                    message: "The meeting moved to Friday.".into(),
+                    paused
+                }
+            );
         }
         // Paused, Esc and a new shortcut still stop it first.
         assert_eq!(

@@ -16,8 +16,11 @@ export function bubbleFor(s) {
         return null;
     if (s.state === "answer")
         return { text, kind: "answer", fix: null };
-    if (s.state === "speaking")
-        return { text: reading(text), kind: "speaking", fix: null };
+    if (s.state === "speaking") {
+        return s.paused
+            ? { text: reading(text, "Paused"), kind: "speaking", fix: null, pause: "resume" }
+            : { text: reading(text), kind: "speaking", fix: null, pause: "pause" };
+    }
     if (s.state === "error" || s.state === "notice")
         return { text, kind: s.state, fix: fixFor(text) };
     return null;

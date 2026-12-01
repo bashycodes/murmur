@@ -17,7 +17,7 @@
 // Loaded as an ES module (overlay.html), like settings.js.
 
 import { fixFor } from "./lib/fix-for.js";
-import { bubbleFor, reading, type BubbleKind } from "./lib/overlay-bubble.js";
+import { bubbleFor, type Bubble, type BubbleKind } from "./lib/overlay-bubble.js";
 
 type OverlayState =
   | { state: "resting" }
@@ -29,7 +29,7 @@ type OverlayState =
   | { state: "error"; message: string }
   | { state: "notice"; message: string }
   | { state: "answer"; message: string }
-  | { state: "speaking"; message: string };
+  | { state: "speaking"; message: string; paused: boolean };
 
 // Bar heights (px) from the artboard's waveform; the mic level scales them.
 const PROFILE = [6, 10, 16, 12, 20, 14, 8, 18, 22, 12, 9, 16, 11, 6, 14, 10, 7, 5];
@@ -57,9 +57,6 @@ let pillState: PillState = "resting";
 // Cloud failure notice (see `showCloudNotice`); declared before the first apply().
 let noticeText = "";
 let noticeUntil = 0;
-// Read aloud: the selection being read, and whether Pause holds it.
-let speakingText = "";
-let speechPaused = false;
 let target = 0;
 let v = 0;
 
@@ -84,8 +81,6 @@ function apply(s: OverlayState): void {
         ? "processing"
         : s.state;
   pill.dataset.state = pillState;
-  speakingText = s.state === "speaking" ? s.message : "";
-  speechPaused = false;
   if (s.state === "active_command" || s.state === "command_processing") {
     pill.dataset.command = "on";
   } else {
@@ -103,7 +98,7 @@ function apply(s: OverlayState): void {
   // a command's answer show in the bubble above the pill for as long as
   // the pill lingers.
   if (bubble) {
-    setBubble(bubble.text, bubble.kind);
+    setBubble(bubble.text, bubble.kind, bubble.pause);
     preview.classList.add("visible");
   } else {
     delete preview.dataset.kind;
@@ -121,7 +116,7 @@ function apply(s: OverlayState): void {
 /** Bubble text; `kind` error / notice adds the dot and, when a settings
  *  page can fix it, the link; answer makes it a card. Live transcript
  *  passes no kind. */
-function setBubble(text: string, kind?: BubbleKind): void {
+function setBubble(text: string, kind?: BubbleKind, pause?: Bubble["pause"]): void {
   previewText.textContent = text;
   if (kind) preview.dataset.kind = kind;
   else delete preview.dataset.kind;
@@ -130,16 +125,17 @@ function setBubble(text: string, kind?: BubbleKind): void {
   previewFix.hidden = !fix && !stop;
   previewFix.textContent = fix?.label ?? "";
   // One link box (the click-through hit area) holding both reading controls.
-  if (stop) previewFix.replaceChildren(control("pause", speechPaused ? "Resume" : "Pause"), " · ", control("cancel", "Stop"));
+  if (stop) previewFix.replaceChildren(control(pause ?? "pause"), " · ", control("cancel"));
   if (fix) previewFix.dataset.page = fix.page;
   else delete previewFix.dataset.page;
   scheduleLinkHit();
 }
 
-function control(action: string, label: string): HTMLSpanElement {
+const CONTROL_LABELS: Record<string, string> = { pause: "Pause", resume: "Resume", cancel: "Stop" };
+function control(action: string): HTMLSpanElement {
   const c = document.createElement("span");
   c.dataset.action = action;
-  c.textContent = label;
+  c.textContent = CONTROL_LABELS[action] ?? action;
   return c;
 }
 
@@ -218,12 +214,9 @@ previewFix.addEventListener("mousedown", (e) => {
   const page = previewFix.dataset.page;
   if (page) void overlayInvoke("overlay_action", { action: "open_settings", page });
   else if (pillState === "speaking") {
+    // Pause / resume / cancel; the next status redraws the card.
     const action = (e.target as HTMLElement).closest<HTMLElement>("[data-action]")?.dataset.action;
-    if (action === "cancel") void overlayInvoke("overlay_action", { action });
-    if (action !== "pause") return;
-    speechPaused = !speechPaused;
-    void overlayInvoke("overlay_action", { action: speechPaused ? "pause" : "resume" });
-    setBubble(reading(speakingText, speechPaused ? "Paused" : "Reading aloud"), "speaking");
+    if (action) void overlayInvoke("overlay_action", { action });
   }
 });
 
