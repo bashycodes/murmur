@@ -472,6 +472,8 @@ fn save_prefs(app: &AppHandle, state: &AppState, mut prefs: Prefs) -> Result<(),
     prefs.prefs_rev = crate::prefs::PREFS_REV;
     prefs.dictionary = crate::dictionary::normalize(prefs.dictionary);
     prefs.transforms.normalize();
+    // Rev 10: a page or an older build may still send D105's webhook fields.
+    prefs.take_legacy_webhook();
     prefs.validate()?;
     prefs.save(&state.path).map_err(|e| e.to_string())?;
     if let Some(h) = state.hook.lock().unwrap().as_ref() {

@@ -27,9 +27,10 @@ Each rule comes from a problem a review caught before merge.
   Windows typing that host is both consents, recorded for it by
   `imply_own_server_consent`, unless a key is saved: the key stays bound
   to the host it was typed and tested with; the router still checks them),
-  and (D105) the
-  Windows webhook: setting its URL, which the user typed, and its own
-  shortcut is the consent for what Settings says is sent there.
+  and (D105, D124) the
+  webhook of a Windows voice action: its URL, which the user typed, and the
+  action's own shortcut are the consent for what Settings says is sent
+  there.
 
 ## Shared code
 

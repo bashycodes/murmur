@@ -6,6 +6,7 @@
 
 import { invoke } from "./ipc.js";
 import type { ModelSource } from "./model-source.js";
+import type { VoiceActions } from "./voice-actions.js";
 
 export interface DictEntry {
   word: string;
@@ -26,8 +27,6 @@ export interface Prefs {
     scratchpad?: string;
     new_note?: string;
     meeting?: string;
-    /** D105: hold to send the dictation to `webhook_url` instead of pasting it. */
-    webhook?: string;
   };
   microphone: string | null;
   languages: string[];
@@ -35,8 +34,6 @@ export interface Prefs {
   keyboard_language?: boolean;
   /** D90: the Translate shortcut's language ("" = the other keyboard language). */
   translate_to?: string;
-  /** D105: where the webhook shortcut's dictations are POSTed ("" = none). */
-  webhook_url?: string;
   enable_sounds: boolean;
   mute_audio_while_dictating: boolean;
   launch_at_login: boolean;
@@ -77,6 +74,8 @@ export interface Prefs {
   /** First-run setup finished or skipped (false only on a fresh install). */
   onboarded?: boolean;
   transforms?: TransformPrefs;
+  /** Voice actions (lib/voice-actions.ts); older backends: absent. */
+  voice_actions?: VoiceActions;
   [k: string]: unknown;
 }
 

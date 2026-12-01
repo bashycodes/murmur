@@ -1,9 +1,9 @@
-//! Send to webhook (D105): a dictation made with the webhook shortcut is
-//! POSTed as JSON to the URL set in Settings instead of being pasted.
+//! The webhook sink of a voice action (D105): the dictation is POSTed as
+//! JSON to the URL the action holds.
 //!
-//! Consent (D105, like D52): the user typed the URL and set the shortcut,
-//! and Settings says what is sent there; that is the consent for this
-//! route, which bypasses the router's cloud gate.
+//! Consent (D105, like D52): the user typed the URL and set the action's
+//! shortcut, and Settings says what is sent there; that is the consent for
+//! this route, which bypasses the router's cloud gate.
 //!
 //! Addresses (D116, like the user's own server since D111): `https://` or
 //! plain `http://`, to any address, with no opt-in. The URL is the user's
@@ -14,7 +14,6 @@
 //! user config, not a secret, but its query string may carry a token:
 //! messages and logs only ever show [`redact`]ed URLs.
 
-use serde::Serialize;
 use std::time::Duration;
 
 /// The whole request (connect, send, answer) gives up after this.
@@ -28,19 +27,6 @@ pub const SENT: &str = "Sent to webhook";
 /// Overlay text when Esc came too late: the request had already gone out.
 pub const ALREADY_SENT: &str = "Already sent to webhook";
 
-/// The JSON body: `{text, raw, app, time}`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Payload {
-    /// The cleaned text (what would have been pasted).
-    pub text: String,
-    /// The transcript before cleanup.
-    pub raw: String,
-    /// The foreground app the dictation targeted (exe name, `""` unknown).
-    pub app: String,
-    /// When the dictation was sent, ISO 8601 UTC.
-    pub time: String,
-}
-
 /// Why a send failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
@@ -50,38 +36,14 @@ pub enum Failure {
     Other(String),
 }
 
-/// What became of one webhook send (`Input::WebhookFinished`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome {
-    /// A 2xx answer.
-    Sent,
-    /// A non-2xx answer.
-    Status(u16),
-    /// No answer (connection, timeout, bad URL).
-    Error(String),
-    /// Esc came before the request went out: nothing was sent.
-    Cancelled,
-}
-
-impl Outcome {
-    /// The pill text of a failure (`Webhook failed (HTTP 500)`); `None`
-    /// for a send or a cancel.
-    pub fn failure(&self) -> Option<String> {
-        match self {
-            Outcome::Status(code) => Some(format!("Webhook failed (HTTP {code})")),
-            Outcome::Error(why) => Some(format!("Webhook failed: {why}")),
-            Outcome::Sent | Outcome::Cancelled => None,
-        }
-    }
-}
-
-impl From<Result<u16, Failure>> for Outcome {
-    fn from(r: Result<u16, Failure>) -> Self {
-        match r {
-            Ok(_) => Outcome::Sent,
-            Err(Failure::Status(code)) => Outcome::Status(code),
-            Err(Failure::Other(why)) => Outcome::Error(why),
-        }
+/// A send as the action's report has it: a 2xx is done, anything else
+/// fails with the pill's text (`Webhook failed (HTTP 500)`).
+pub fn outcome(r: Result<u16, Failure>) -> crate::voice_actions::Outcome {
+    use crate::voice_actions::Outcome;
+    match r {
+        Ok(_) => Outcome::Done,
+        Err(Failure::Status(code)) => Outcome::Failed(format!("Webhook failed (HTTP {code})")),
+        Err(Failure::Other(why)) => Outcome::Failed(format!("Webhook failed: {why}")),
     }
 }
 
@@ -148,15 +110,15 @@ pub fn redact(url: &str) -> String {
 }
 
 /// The body for `text` (cleaned) and `raw`, dictated into `app`, sent at
-/// `now_ms` (Unix ms).
+/// `now_ms` (Unix ms): the action's envelope.
 pub fn body(text: &str, raw: &str, app: &str, now_ms: u64) -> String {
-    let p = Payload {
+    murmur_core::actions::Envelope {
         text: text.into(),
         raw: raw.into(),
         app: app.into(),
         time: crate::debug_log::iso8601_ms(now_ms),
-    };
-    serde_json::to_string(&p).expect("strings always serialize")
+    }
+    .to_json()
 }
 
 /// POST `body` (JSON) to `url`: `Ok(status)` on a 2xx answer.
@@ -285,30 +247,25 @@ mod tests {
             "notepad.exe",
             1_790_000_000_123,
         );
-        let v: serde_json::Value = serde_json::from_str(&b).unwrap();
-        assert_eq!(v["text"], "Hello there.");
-        assert_eq!(v["raw"], "hello there");
-        assert_eq!(v["app"], "notepad.exe");
-        assert_eq!(v["time"], "2026-09-21T14:13:20.123Z");
+        // D105's body, byte for byte (what a migrated action sends).
+        assert_eq!(
+            b,
+            r#"{"text":"Hello there.","raw":"hello there","app":"notepad.exe","time":"2026-09-21T14:13:20.123Z"}"#
+        );
     }
 
     #[test]
     fn outcomes_name_the_http_status() {
+        use crate::voice_actions::Outcome;
         assert_eq!(
-            Outcome::from(Err(Failure::Status(503)))
-                .failure()
-                .as_deref(),
-            Some("Webhook failed (HTTP 503)")
+            outcome(Err(Failure::Status(503))),
+            Outcome::Failed("Webhook failed (HTTP 503)".into())
         );
         assert_eq!(
-            Outcome::from(Err(Failure::Other("could not connect".into())))
-                .failure()
-                .as_deref(),
-            Some("Webhook failed: could not connect")
+            outcome(Err(Failure::Other("could not connect".into()))),
+            Outcome::Failed("Webhook failed: could not connect".into())
         );
-        assert_eq!(Outcome::from(Ok(204)), Outcome::Sent);
-        assert_eq!(Outcome::Sent.failure(), None);
-        assert_eq!(Outcome::Cancelled.failure(), None);
+        assert_eq!(outcome(Ok(204)), Outcome::Done);
     }
 
     /// A one-request HTTP server on loopback: answers `status`, after

@@ -347,14 +347,20 @@ pub struct Bindings {
         deserialize_with = "optional_chord"
     )]
     pub meeting: Option<Chord>,
-    /// Hold to dictate text that is POSTed to the webhook URL instead of
-    /// pasted (D105). Unset by default; registered only while a webhook
-    /// URL is set too (`Prefs::hotkey_bindings`).
+    /// The webhook shortcut of D105, read from an older file only: the
+    /// settings migration moves it into a voice action and clears it
+    /// (`Prefs::take_legacy_webhook`). Never installed.
     #[serde(
+        rename = "webhook",
         skip_serializing_if = "Option::is_none",
         deserialize_with = "optional_chord"
     )]
-    pub webhook: Option<Chord>,
+    pub legacy_webhook: Option<Chord>,
+    /// Voice actions: one entry per saved action, in its order (`None` =
+    /// not installed). Not saved here (the actions own them,
+    /// `Prefs::hotkey_bindings`).
+    #[serde(skip)]
+    pub actions: Vec<Option<Chord>>,
     /// Transforms (docs/proposals/transforms.md): one entry per saved
     /// transform, in its order (`None` = no shortcut). Not saved here (the
     /// transforms own them, `Prefs::hotkey_bindings`).
@@ -386,7 +392,8 @@ impl Default for Bindings {
             scratchpad: None,
             new_note: None,
             meeting: None,
-            webhook: None,
+            legacy_webhook: None,
+            actions: Vec::new(),
             command: Chord::new([Key::Ctrl, Key::Win, Key::Alt]),
             translate: Chord::new([Key::Ctrl, Key::Win, Key::Shift]),
             transforms: Vec::new(),
@@ -430,11 +437,11 @@ pub enum HotkeyAction {
     TranslateDown,
     /// Translate chord released (after a `TranslateDown`).
     TranslateUp,
-    /// Webhook chord became fully held (D105; supersedes a push-to-talk
-    /// that started on the way).
-    WebhookDown,
-    /// Webhook chord released (after a `WebhookDown`).
-    WebhookUp,
+    /// The shortcut of the voice action at this index became fully held
+    /// (supersedes a push-to-talk that started on the way).
+    ActionDown(u8),
+    /// That voice action's shortcut was released (after its `ActionDown`).
+    ActionUp(u8),
     /// The shortcut of the transform at this index was pressed.
     Transform(u8),
     /// Transforms' "view changes" shortcut was pressed.
@@ -478,8 +485,9 @@ pub struct ChordMatcher {
     command_active: bool,
     /// The Translate chord fired and none of its keys was released yet.
     translate_active: bool,
-    /// The webhook chord fired and none of its keys was released yet.
-    webhook_active: bool,
+    /// The voice action whose chord fired and none of its keys was
+    /// released yet.
+    action_active: Option<u8>,
     /// Keys whose key-down we swallowed: their key-up must be swallowed
     /// too, so it outlives [`reset`](Self::reset) (the app never saw the
     /// key go down). Only [`forget`](Self::forget) clears it: after missed
@@ -506,7 +514,7 @@ impl ChordMatcher {
             ptt_active: false,
             command_active: false,
             translate_active: false,
-            webhook_active: false,
+            action_active: None,
             swallowed: BTreeSet::new(),
             needs_mask: BTreeSet::new(),
             altgr_ctrl: false,
@@ -618,8 +626,10 @@ impl ChordMatcher {
         if b == self.bindings {
             return Vec::new();
         }
-        let held =
-            self.ptt_active || self.command_active || self.translate_active || self.webhook_active;
+        let held = self.ptt_active
+            || self.command_active
+            || self.translate_active
+            || self.action_active.is_some();
         self.bindings = b;
         self.reset();
         if held {
@@ -636,7 +646,7 @@ impl ChordMatcher {
         self.ptt_active = false;
         self.command_active = false;
         self.translate_active = false;
-        self.webhook_active = false;
+        self.action_active = None;
         self.needs_mask.clear();
         self.altgr_ctrl = false;
     }
@@ -739,16 +749,11 @@ impl ChordMatcher {
                 if !ev.key.is_modifier() {
                     d.suppress = true;
                 }
-            } else if self
-                .bindings
-                .webhook
-                .as_ref()
-                .is_some_and(|c| self.newly_matches(c, ev.key))
-            {
-                // Webhook supersedes a PTT that started on the way.
+            } else if let Some(i) = self.action_fired(ev.key) {
+                // A voice action supersedes a PTT that started on the way.
                 self.ptt_active = false;
-                self.webhook_active = true;
-                d.actions.push(HotkeyAction::WebhookDown);
+                self.action_active = Some(i);
+                d.actions.push(HotkeyAction::ActionDown(i));
                 self.chord_fired();
                 // A chord may hold both layout-switch keys (as Translate's).
                 for k in self.pressed.iter().copied() {
@@ -838,7 +843,7 @@ impl ChordMatcher {
                 && !self.bindings.hands_free.covers(ev.key)
                 && !self.bindings.command.covers(ev.key)
                 && !self.bindings.translate.covers(ev.key)
-                && !self.webhook_covers(ev.key)
+                && !self.action_covers(None, ev.key)
             {
                 self.ptt_active = false;
                 d.actions.push(HotkeyAction::PttAborted);
@@ -848,8 +853,11 @@ impl ChordMatcher {
             } else if self.translate_active && !self.bindings.translate.covers(ev.key) {
                 self.translate_active = false;
                 d.actions.push(HotkeyAction::PttAborted);
-            } else if self.webhook_active && !self.webhook_covers(ev.key) {
-                self.webhook_active = false;
+            } else if self
+                .action_active
+                .is_some_and(|i| !self.action_covers(Some(i), ev.key))
+            {
+                self.action_active = None;
                 d.actions.push(HotkeyAction::PttAborted);
             }
             if ev.key == Key::RAlt && self.swallows_right_alt() {
@@ -880,9 +888,12 @@ impl ChordMatcher {
                 self.translate_active = false;
                 d.actions.push(HotkeyAction::TranslateUp);
             }
-            if self.webhook_active && self.webhook_covers(ev.key) {
-                self.webhook_active = false;
-                d.actions.push(HotkeyAction::WebhookUp);
+            if let Some(i) = self
+                .action_active
+                .filter(|i| self.action_covers(Some(*i), ev.key))
+            {
+                self.action_active = None;
+                d.actions.push(HotkeyAction::ActionUp(i));
             }
             // A swallowed key-up needs no mask: the app never saw it down.
             let mask = self.needs_mask.remove(&ev.key);
@@ -895,12 +906,24 @@ impl ChordMatcher {
         d
     }
 
-    /// `key` belongs to the webhook chord (none set = no key does).
-    fn webhook_covers(&self, key: Key) -> bool {
+    /// `key` belongs to voice action `i`'s chord (`None` = any action's).
+    fn action_covers(&self, i: Option<u8>, key: Key) -> bool {
         self.bindings
-            .webhook
-            .as_ref()
-            .is_some_and(|c| c.covers(key))
+            .actions
+            .iter()
+            .enumerate()
+            .filter(|(n, _)| i.is_none_or(|i| *n == usize::from(i)))
+            .any(|(_, c)| c.as_ref().is_some_and(|c| c.covers(key)))
+    }
+
+    /// Index of the voice action whose shortcut `key` just completed.
+    fn action_fired(&self, key: Key) -> Option<u8> {
+        self.bindings
+            .actions
+            .iter()
+            .take(usize::from(u8::MAX) + 1)
+            .position(|c| c.as_ref().is_some_and(|c| self.newly_matches(c, key)))
+            .map(|i| i as u8)
     }
 
     /// Index of the transform whose shortcut `key` just completed.
@@ -1040,11 +1063,15 @@ mod tests {
         }
     }
 
-    fn webhook_matcher(chord: &str) -> ChordMatcher {
+    fn action_matcher(chords: &[&str]) -> ChordMatcher {
         ChordMatcher::new(Bindings {
-            webhook: Some(chord.parse().unwrap()),
+            actions: chords.iter().map(|c| Some(c.parse().unwrap())).collect(),
             ..Bindings::default()
         })
+    }
+
+    fn webhook_matcher(chord: &str) -> ChordMatcher {
+        action_matcher(&[chord])
     }
 
     #[test]
@@ -1057,10 +1084,10 @@ mod tests {
         );
         assert!(d.is_empty());
         let down = m.handle(KeyEvent::down(w), false);
-        assert_eq!(down.actions, vec![WebhookDown]);
+        assert_eq!(down.actions, vec![ActionDown(0)]);
         assert!(down.suppress, "W must not reach the app");
         let up = m.handle(KeyEvent::up(w), false);
-        assert_eq!(up.actions, vec![WebhookUp]);
+        assert_eq!(up.actions, vec![ActionUp(0)]);
         assert!(
             feed(&mut m, &[KeyEvent::up(Key::LAlt), KeyEvent::up(Key::LCtrl)]).is_empty(),
             "one release only"
@@ -1073,10 +1100,10 @@ mod tests {
         let mut m = webhook_matcher("Right Alt+W");
         let w = Key::Vk(b'W' as u16);
         let a = feed(&mut m, &[KeyEvent::down(Key::RAlt), KeyEvent::down(w)]);
-        assert_eq!(a, vec![PttDown, WebhookDown]);
+        assert_eq!(a, vec![PttDown, ActionDown(0)]);
         assert_eq!(
             m.handle(KeyEvent::up(Key::RAlt), false).actions,
-            vec![WebhookUp]
+            vec![ActionUp(0)]
         );
         m.handle(KeyEvent::up(w), false);
         // Held, then a key outside the chord: an OS shortcut, not dictation.
@@ -1104,7 +1131,37 @@ mod tests {
                 KeyEvent::down(Key::Vk(b'W' as u16)),
             ],
         );
-        assert!(!a.contains(&WebhookDown));
+        assert!(!a.iter().any(|a| matches!(a, ActionDown(_))));
+    }
+
+    #[test]
+    fn two_voice_actions_fire_with_their_own_index() {
+        let mut m = action_matcher(&["Ctrl+Alt+W", "Ctrl+Alt+Q"]);
+        for (letter, i) in [(b'Q', 1), (b'W', 0)] {
+            let k = Key::Vk(letter as u16);
+            let a = feed(
+                &mut m,
+                &[
+                    KeyEvent::down(Key::LCtrl),
+                    KeyEvent::down(Key::LAlt),
+                    KeyEvent::down(k),
+                ],
+            );
+            assert_eq!(a, vec![ActionDown(i)]);
+            assert_eq!(m.handle(KeyEvent::up(k), false).actions, vec![ActionUp(i)]);
+            feed(&mut m, &[KeyEvent::up(Key::LAlt), KeyEvent::up(Key::LCtrl)]);
+        }
+        // Another action's letter while one is held is a foreign key.
+        feed(
+            &mut m,
+            &[
+                KeyEvent::down(Key::LCtrl),
+                KeyEvent::down(Key::LAlt),
+                KeyEvent::down(Key::Vk(b'W' as u16)),
+            ],
+        );
+        let q = m.handle(KeyEvent::down(Key::Vk(b'Q' as u16)), false);
+        assert_eq!(q.actions, vec![PttAborted]);
     }
 
     #[test]

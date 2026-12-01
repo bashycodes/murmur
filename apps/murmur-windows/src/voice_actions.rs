@@ -1,0 +1,288 @@
+//! Voice actions on Windows: the shared model (`murmur_core::actions`)
+//! with this shell's shortcuts, URL check and run report. Stored in
+//! `prefs.json` as `voice_actions`. They replace the single webhook setting
+//! of D105, which the settings migration turns into one action
+//! ([`from_legacy_webhook`]).
+//!
+//! A held action shortcut records and cleans up like push-to-talk; on
+//! release the action's sinks get the dictation (`Effect::RunAction`,
+//! controller `run_action`) and the bar reports each sink ([`Report`]).
+
+use crate::hotkeys::Chord;
+use murmur_core::actions::{Action, StepKind, Trigger, VoiceActions};
+
+/// The parsed hold shortcut of `a` (`None` = none or unreadable).
+pub fn chord(a: &Action) -> Option<Chord> {
+    let c = a.trigger.chord().trim();
+    (!c.is_empty()).then(|| c.parse().ok()).flatten()
+}
+
+/// `a`'s shortcut is installed: on, with a shortcut, and every sink runs in
+/// this build.
+pub fn installed(a: &Action) -> bool {
+    let webhook = a
+        .steps
+        .iter()
+        .any(|s| matches!(s.kind, StepKind::Webhook { .. }));
+    a.enabled
+        && a.runnable()
+        && !a.sinks().is_empty()
+        && (crate::webhook::CAN_WEBHOOK || !webhook)
+        && chord(a).is_some()
+}
+
+/// The chords to register: one per action, in order (`None` = not installed).
+pub fn chords(v: &VoiceActions) -> Vec<Option<Chord>> {
+    v.items
+        .iter()
+        .map(|a| installed(a).then(|| chord(a)).flatten())
+        .collect()
+}
+
+/// Every action's shortcut, on or off, for the clash check across all
+/// shortcuts.
+pub fn all_chords(v: &VoiceActions) -> Vec<Chord> {
+    v.items.iter().filter_map(chord).collect()
+}
+
+/// The shape (`murmur_core`), then what this shell checks: each shortcut and
+/// URL that is set; an action that is on needs a shortcut and a URL on each
+/// webhook step, in a build that can send. Clashes with other shortcuts
+/// are `Prefs::validate`'s.
+pub fn validate(v: &VoiceActions) -> Result<(), String> {
+    v.validate()?;
+    for a in &v.items {
+        let name = a.name.trim();
+        let c = a.trigger.chord().trim();
+        if !c.is_empty() {
+            Chord::parse_validated(c, false)
+                .map_err(|e| format!("voice action \"{name}\" shortcut: {e}"))?;
+        } else if a.enabled {
+            return Err(format!("voice action \"{name}\" needs a shortcut"));
+        }
+        for s in &a.steps {
+            let StepKind::Webhook { url } = &s.kind else {
+                continue;
+            };
+            if url.trim().is_empty() {
+                if a.enabled {
+                    return Err(format!("voice action \"{name}\" needs a webhook URL"));
+                }
+                continue;
+            }
+            if !crate::webhook::CAN_WEBHOOK {
+                return Err(format!(
+                    "voice action \"{name}\": this build cannot send to a webhook"
+                ));
+            }
+            crate::webhook::check_url(url).map_err(|e| format!("voice action \"{name}\": {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Id of the action the D105 webhook setting becomes.
+pub const MIGRATED_ID: &str = "va_webhook";
+
+/// The D105 webhook setting as one voice action: on only when both the URL
+/// and the shortcut were set (D105 installed it only then); `None` when
+/// neither was.
+pub fn from_legacy_webhook(url: &str, chord: Option<&Chord>) -> Option<Action> {
+    let url = url.trim();
+    if url.is_empty() && chord.is_none() {
+        return None;
+    }
+    Some(Action {
+        id: MIGRATED_ID.into(),
+        name: "Send to webhook".into(),
+        enabled: !url.is_empty() && chord.is_some(),
+        template: "webhook".into(),
+        trigger: Trigger::Hold {
+            chord: chord.map(Chord::to_string).unwrap_or_default(),
+        },
+        entry: vec!["webhook".into()],
+        layout: Default::default(),
+        steps: vec![murmur_core::actions::Step {
+            id: "webhook".into(),
+            kind: StepKind::Webhook { url: url.into() },
+            next: Vec::new(),
+        }],
+    })
+}
+
+/// A sink of a run, as the report names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sink {
+    Paste,
+    Webhook,
+}
+
+/// What became of one sink.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Done,
+    /// The bar's text (`Webhook failed (HTTP 500)`, a paste error).
+    Failed(String),
+    /// Esc came before it started: nothing happened.
+    Cancelled,
+}
+
+/// One run of an action: each sink's outcome, primary first
+/// (`Input::ActionFinished`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Report(pub Vec<(Sink, Outcome)>);
+
+/// Bar text of a pasted sink.
+pub const PASTED: &str = "Pasted";
+
+impl Report {
+    /// The bar's text, every sink in order (`Sent to webhook · Pasted`),
+    /// and whether any failed; `None` when nothing ran. `late` = the
+    /// dictation already ended (Esc, the timeout) when the report came.
+    pub fn pill(&self, late: bool) -> Option<(String, bool)> {
+        let parts: Vec<String> = self
+            .0
+            .iter()
+            .filter_map(|(sink, o)| match (sink, o) {
+                (_, Outcome::Cancelled) => None,
+                (_, Outcome::Failed(m)) => Some(m.clone()),
+                (Sink::Paste, Outcome::Done) => Some(PASTED.into()),
+                (Sink::Webhook, Outcome::Done) if late => Some(crate::webhook::ALREADY_SENT.into()),
+                (Sink::Webhook, Outcome::Done) => Some(crate::webhook::SENT.into()),
+            })
+            .collect();
+        let failed = self.0.iter().any(|(_, o)| matches!(o, Outcome::Failed(_)));
+        (!parts.is_empty()).then(|| (parts.join(" · "), failed))
+    }
+
+    /// Nothing ran (every sink was dropped before it started).
+    pub fn cancelled(&self) -> bool {
+        self.0.iter().all(|(_, o)| *o == Outcome::Cancelled)
+    }
+
+    /// The paste sink's outcome, if the action has one.
+    pub fn paste(&self) -> Option<&Outcome> {
+        self.0
+            .iter()
+            .find(|(s, _)| *s == Sink::Paste)
+            .map(|(_, o)| o)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn linear(id: &str, chord: &str, sinks: &[StepKind]) -> Action {
+        let steps: Vec<_> = sinks
+            .iter()
+            .enumerate()
+            .map(|(i, k)| murmur_core::actions::Step {
+                id: format!("s{i}"),
+                kind: k.clone(),
+                next: Vec::new(),
+            })
+            .collect();
+        Action {
+            id: id.into(),
+            name: id.into(),
+            enabled: true,
+            template: String::new(),
+            trigger: Trigger::Hold {
+                chord: chord.into(),
+            },
+            entry: steps.iter().map(|s| s.id.clone()).collect(),
+            layout: Default::default(),
+            steps,
+        }
+    }
+
+    fn hook() -> StepKind {
+        StepKind::Webhook {
+            url: "https://hooks.example.com/in".into(),
+        }
+    }
+
+    #[test]
+    fn only_complete_actions_are_installed() {
+        let mut v = VoiceActions::default();
+        v.items.push(linear("a", "Ctrl+Alt+P", &[StepKind::Paste]));
+        v.items.push(linear("b", "", &[StepKind::Paste]));
+        let mut off = linear("c", "Ctrl+Alt+C", &[StepKind::Paste]);
+        off.enabled = false;
+        v.items.push(off);
+        v.items.push(linear("d", "Ctrl+Alt+W", &[hook()]));
+        let c = chords(&v);
+        assert_eq!(c[0].as_ref().unwrap().to_string(), "Ctrl+Alt+P");
+        assert!(c[1].is_none() && c[2].is_none());
+        assert_eq!(c[3].is_some(), crate::webhook::CAN_WEBHOOK);
+        assert_eq!(
+            all_chords(&v).len(),
+            3,
+            "an action that is off still holds its keys"
+        );
+    }
+
+    #[test]
+    fn an_action_that_is_on_needs_a_shortcut_and_a_url() {
+        let check = |a: Action| {
+            validate(&VoiceActions {
+                items: vec![a],
+                ..Default::default()
+            })
+        };
+        assert!(check(linear("a", "", &[StepKind::Paste]))
+            .unwrap_err()
+            .contains("needs a shortcut"));
+        let empty = StepKind::Webhook { url: " ".into() };
+        assert!(
+            check(linear("a", "Ctrl+Alt+W", std::slice::from_ref(&empty)))
+                .unwrap_err()
+                .contains("needs a webhook URL")
+        );
+        let mut off = linear("a", "", &[empty]);
+        off.enabled = false;
+        assert_eq!(check(off), Ok(()), "an incomplete action may be saved off");
+        assert!(check(linear("a", "Q", &[StepKind::Paste]))
+            .unwrap_err()
+            .contains("shortcut"));
+        let bad = StepKind::Webhook {
+            url: "ftp://hooks.example.com/in?token=s3cret".into(),
+        };
+        let e = check(linear("a", "Ctrl+Alt+W", &[bad])).unwrap_err();
+        assert!(!e.contains("s3cret"), "{e}");
+        assert_eq!(
+            check(linear("a", "Ctrl+Alt+W", &[hook(), StepKind::Paste])).is_ok(),
+            crate::webhook::CAN_WEBHOOK
+        );
+    }
+
+    #[test]
+    fn the_report_names_every_sink() {
+        let r = Report(vec![
+            (Sink::Webhook, Outcome::Done),
+            (Sink::Paste, Outcome::Done),
+        ]);
+        assert_eq!(
+            r.pill(false),
+            Some(("Sent to webhook · Pasted".into(), false))
+        );
+        assert_eq!(
+            r.pill(true),
+            Some(("Already sent to webhook · Pasted".into(), false))
+        );
+        let r = Report(vec![
+            (
+                Sink::Webhook,
+                Outcome::Failed("Webhook failed (HTTP 500)".into()),
+            ),
+            (Sink::Paste, Outcome::Done),
+        ]);
+        assert_eq!(
+            r.pill(false),
+            Some(("Webhook failed (HTTP 500) · Pasted".into(), true))
+        );
+        let r = Report(vec![(Sink::Webhook, Outcome::Cancelled)]);
+        assert!(r.cancelled() && r.pill(false).is_none() && r.paste().is_none());
+    }
+}
