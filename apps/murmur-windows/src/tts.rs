@@ -86,7 +86,7 @@ mod win {
     use windows::Foundation::TypedEventHandler;
     use windows::Media::Core::MediaSource;
     use windows::Media::Playback::MediaPlayer;
-    use windows::Media::SpeechSynthesis::SpeechSynthesizer;
+    use windows::Media::SpeechSynthesis::{SpeechSynthesizer, VoiceInformation};
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
     /// `done`, callable from either player event, runs once.
@@ -141,20 +141,26 @@ mod win {
     /// The installed voices (none when Windows can't list them).
     pub fn voices() -> Vec<super::VoiceInfo> {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let list = || -> windows::core::Result<Vec<super::VoiceInfo>> {
-            let all = SpeechSynthesizer::AllVoices()?;
-            (0..all.Size()?)
-                .map(|i| {
-                    let v = all.GetAt(i)?;
-                    Ok(super::VoiceInfo {
-                        id: v.Id()?.to_string(),
-                        name: v.DisplayName()?.to_string(),
-                        lang: v.Language()?.to_string(),
-                    })
-                })
-                .collect()
-        };
-        list().unwrap_or_default()
+        installed()
+            .map(|v| v.into_iter().map(|(info, _)| info).collect())
+            .unwrap_or_default()
+    }
+
+    /// One listing of the installed voices: each with its WinRT object, so
+    /// a choice made on the list is applied to that same voice.
+    fn installed() -> windows::core::Result<Vec<(super::VoiceInfo, VoiceInformation)>> {
+        let all = SpeechSynthesizer::AllVoices()?;
+        (0..all.Size()?)
+            .map(|i| {
+                let v = all.GetAt(i)?;
+                let info = super::VoiceInfo {
+                    id: v.Id()?.to_string(),
+                    name: v.DisplayName()?.to_string(),
+                    lang: v.Language()?.to_string(),
+                };
+                Ok((info, v))
+            })
+            .collect()
     }
 
     impl Tts {
@@ -217,8 +223,10 @@ mod win {
         lang: &str,
         voice: &str,
     ) -> windows::core::Result<()> {
-        if let (Some(i), _) = super::choose_voice(&voices(), voice, lang) {
-            synth.SetVoice(&SpeechSynthesizer::AllVoices()?.GetAt(i as u32)?)?;
+        let mut all = installed()?;
+        let infos: Vec<super::VoiceInfo> = all.iter().map(|(info, _)| info.clone()).collect();
+        if let (Some(i), _) = super::choose_voice(&infos, voice, lang) {
+            synth.SetVoice(&all.swap_remove(i).1)?;
         }
         Ok(())
     }

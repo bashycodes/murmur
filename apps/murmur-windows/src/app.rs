@@ -2059,9 +2059,10 @@ fn list_microphones() -> Vec<String> {
     capture::list_input_devices()
 }
 
-/// Settings → Read aloud: the installed voices.
+/// Settings → Read aloud: the installed voices (async: listing them can
+/// take a moment, so it runs off the main thread).
 #[tauri::command]
-fn list_voices() -> Vec<crate::tts::VoiceInfo> {
+async fn list_voices() -> Vec<crate::tts::VoiceInfo> {
     crate::tts::voices()
 }
 

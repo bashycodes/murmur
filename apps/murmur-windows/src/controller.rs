@@ -1379,17 +1379,15 @@ impl Controller {
                 session,
                 text,
                 lang,
+                voice,
             } => {
                 let tx = self.tx.clone();
                 let done: SpeechDone = Box::new(move |r| {
                     let error = r.err();
                     let _ = tx.send(Input::SpeechFinished { session, error });
                 });
-                let (voice, speed) = {
-                    let p = self.prefs.read().unwrap();
-                    (p.read_aloud_voice.clone(), p.read_aloud_speed)
-                };
-                let rate = crate::tts::speaking_rate(speed);
+                // The voice came with the command (read once, with its notice).
+                let rate = crate::tts::speaking_rate(self.prefs.read().unwrap().read_aloud_speed);
                 self.platform.speak(&text, &lang, &voice, rate, done);
             }
             Effect::StopSpeech => self.platform.stop_speech(),
@@ -1585,6 +1583,7 @@ impl Controller {
                         session,
                         text,
                         lang,
+                        voice,
                         notice,
                     }
                 }

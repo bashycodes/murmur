@@ -79,7 +79,7 @@ function fill(prefs) {
     setValue("translate", prefs.shortcuts.translate ?? "Ctrl+Win+Shift");
     pick("translate_to", prefs.translate_to ?? "", (v) => v);
     pick("read_aloud_speed", String(prefs.read_aloud_speed ?? 1), (v) => `${v}×`);
-    pick("read_aloud_voice", prefs.read_aloud_voice ?? "", (v) => v);
+    pick("read_aloud_voice", prefs.read_aloud_voice ?? "", () => "Not installed now: reads as Automatic");
     setValue("cancel", prefs.shortcuts.cancel);
     setValue("paste_last", prefs.shortcuts.paste_last);
     setValue("copy_last", prefs.shortcuts.copy_last);

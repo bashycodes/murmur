@@ -218,12 +218,14 @@ pub enum Input {
     },
     /// A Command Mode instruction asked to read the selection aloud:
     /// `text` is the selection itself (never the AI's reply), `lang` its
-    /// BCP-47 tag (`""` = unknown); `notice` = no voice for it is
-    /// installed (the default voice reads, the card says so).
+    /// BCP-47 tag (`""` = unknown); `voice` = the saved voice's id (""
+    /// = automatic); `notice` = no voice for it is installed (the default
+    /// voice reads, the card says so).
     CommandSpeak {
         session: SessionId,
         text: String,
         lang: String,
+        voice: String,
         notice: Option<String>,
     },
     /// The voice of `session` ended on its own (`error` = why it could
@@ -318,12 +320,13 @@ pub enum Effect {
         index: u8,
         text: String,
     },
-    /// Speak `text` with the system voice for `lang` (returns at once;
-    /// reply = `SpeechFinished`).
+    /// Speak `text` with `voice` (an id, "" = the system voice for
+    /// `lang`; returns at once; reply = `SpeechFinished`).
     Speak {
         session: SessionId,
         text: String,
         lang: String,
+        voice: String,
     },
     /// Silence the voice now (before anything else starts).
     StopSpeech,
@@ -913,6 +916,7 @@ impl Dictation {
                 session: s,
                 text,
                 lang,
+                voice,
                 notice,
             } if s == session && command => {
                 self.phase = Phase::Speaking {
@@ -931,6 +935,7 @@ impl Dictation {
                         session,
                         text,
                         lang,
+                        voice,
                     },
                 ]
             }
@@ -2441,6 +2446,7 @@ mod tests {
                 session: s,
                 text: "synthetic".into(),
                 lang: "he".into(),
+                voice: String::new(),
                 notice: notice.clone(),
             },
             100,
@@ -2465,6 +2471,7 @@ mod tests {
                 session: s,
                 text: "The meeting moved to Friday.".into(),
                 lang: "en".into(),
+                voice: String::new(),
                 notice: None,
             },
             100,
@@ -2480,7 +2487,8 @@ mod tests {
                 Effect::Speak {
                     session: s,
                     text: "The meeting moved to Friday.".into(),
-                    lang: "en".into()
+                    lang: "en".into(),
+                    voice: String::new()
                 }
             ]
         );
