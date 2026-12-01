@@ -30,6 +30,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - **Windows: an error on the Murmur bar can no longer be wiped away early.** An error stays at least 4 s, until you press Esc, or until you start a new dictation. Two late messages could still cut it short: a "fell back" cloud notice that arrived just after the error replaced it, and a webhook that was dropped after its dictation had already timed out put the bar back to rest at once.
 - **Windows: a failed "paste last transcript" no longer leaves its error on the bar for good.** Like every other error, it now stays at least 4 s (longer for a long message) and then goes away, Esc closes it, and starting a dictation replaces it at once. Before, it stayed until your next dictation.
+- **Windows: the developer debug log records the right style when the app is slow to read the text field.** A dictation's line could be written before the field snapshot finished, and then showed the "other" style. A pasted, sent or answered dictation's line now waits for the snapshot, which its History row already did, so it adds no extra delay.
 
 ## [1.9.0] - 2026-12-01
 
