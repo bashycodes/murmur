@@ -152,7 +152,7 @@ class MurmurService : Service() {
             loadWait = { app.engine.loadWait() },
         )
         presence = BubblePresence(scope) { app.settings.load().shrinkBubble }
-        overlay = BubbleOverlay(this, app.settings.bubblePosition, BubbleListener(), ::snoozeDrop)
+        overlay = BubbleOverlay(this, app.settings.bubblePosition, BubbleListener(), ::snoozeDrop) { e, m -> app.debugLog.event(e, m) }
         app.engine.ensureLoaded()
         scope.launch { app.fieldFocus.collect { controller.onFieldFocusChanged(it != null) } }
         scope.launch {
@@ -175,12 +175,14 @@ class MurmurService : Service() {
                 Look(r, scale, dot, cmd, own)
             }
             combine(controller.state, controller.level, showCopy, presence.presence, repairAndLook) { s, l, c, p, look ->
+                val hidden = presence.hidden(s, look.ownScreen)
+                noteHidden(s, hidden)
                 BubbleUi(
-                    s, c && s == DictationState.Ready, l, minimized = p.minimized, repair = look.repair, visible = presence.visible(s, look.ownScreen),
+                    s, c && s == DictationState.Ready, l, minimized = p.minimized, repair = look.repair, visible = hidden == null,
                     scale = look.scale, dot = look.dot, showCommand = look.command.command && s == DictationState.Ready,
                     showTranslate = look.command.translate && s == DictationState.Ready,
                 )
-            }.collect { if (::overlay.isInitialized) { overlay.render(it); noteHidden(it) } }
+            }.collect { if (::overlay.isInitialized) overlay.render(it) }
         }
         scope.launch {
             combine(controller.state, controller.partial, controller.hint, presence.presence, controller.route) { s, p, h, _, r ->
@@ -824,19 +826,14 @@ class MurmurService : Service() {
     /** D113: [MurmurApp.dictationGoesOffPhone] at the current dictation's start. */
     @Volatile private var sessionOffPhone: Boolean = false
 
-    private var hiddenWhy: String? = null
+    private var hiddenWhy: BubblePresence.Hidden? = null
 
-    /** Debug log, once per change: why a Ready bubble (a field is focused) is not on screen. No text content. */
-    private fun noteHidden(ui: BubbleUi) {
-        val why = when {
-            ui.state != DictationState.Ready -> null
-            !ui.visible -> if (presence.presence.value.snoozed) "snoozed" else "own_screen"
-            !overlay.windowAttached -> "window_detached"
-            else -> null
-        }
-        if (why == hiddenWhy) return
-        hiddenWhy = why
-        if (why != null) app.debugLog.event("bubble_hidden", "why=$why")
+    /** Debug log, once per change: why a Ready bubble (a field is focused) is not shown. No text content. */
+    private fun noteHidden(s: DictationState, why: BubblePresence.Hidden?) {
+        val w = why.takeIf { s == DictationState.Ready }
+        if (w == hiddenWhy) return
+        hiddenWhy = w
+        if (w != null) app.debugLog.event("bubble_hidden", "why=${w.name.lowercase()}")
     }
 
     /** Repair, bubble look settings, Command Mode's ✎ and "our screen is in front" (one flow, so the bubble combine stays at five inputs). */

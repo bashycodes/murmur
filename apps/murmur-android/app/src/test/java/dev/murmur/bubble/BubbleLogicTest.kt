@@ -175,30 +175,17 @@ class WindowAttachmentTest {
     private var held = false // the window manager holds the view
     private var laidOut = false
     private var addThrows: RuntimeException? = null
+    private var clock = 0L
     private val w = WindowAttachment(
-        add = { addThrows?.let { throw it }; check(!held) { "already added" }; held = true },
+        add = {
+            addThrows?.let { throw it }
+            check(!held) { "View x has already been added to the window manager." }
+            held = true
+        },
         remove = { require(held) { "not attached" }; held = false; laidOut = false },
         laidOut = { laidOut },
+        now = { clock },
     )
-
-    @Test fun alreadyAddedKeepsTheStateTrue() {
-        w.attach(); assertTrue(w.attached)
-        // Held but not laid out yet (or lost its surface): before, a re-add threw, attached went
-        // false and every later update and watchdog tick skipped the window for good.
-        w.ensure()
-        assertTrue(w.attached)
-        assertTrue(held)
-    }
-
-    @Test fun aRejectedAddIsRetriedByTheWatchdog() {
-        addThrows = RuntimeException("bad token")
-        w.attach(); assertFalse(w.attached); assertFalse(held)
-        addThrows = null
-        repeat(WindowAttachment.MISSING_TICKS - 1) { w.tick(visible = true) }
-        assertFalse(w.attached)
-        w.tick(visible = true)
-        assertTrue(w.attached); assertTrue(held)
-    }
 
     @Test fun anAddThatThrowsAlreadyAddedCountsAsAttached() {
         held = true // the window manager kept it although we lost track
@@ -206,17 +193,52 @@ class WindowAttachmentTest {
         assertTrue(w.attached)
     }
 
+    @Test fun anyOtherIllegalStateIsNotAttached() {
+        addThrows = IllegalStateException("window manager is gone")
+        w.attach()
+        assertFalse(w.attached)
+    }
+
+    @Test fun aRejectedAddIsRetriedByTheWatchdog() {
+        addThrows = RuntimeException("bad token")
+        w.attach(); assertFalse(w.attached); assertFalse(held)
+        addThrows = null
+        assertEquals(WindowAttachment.Tick.LOST, w.tick(visible = true))
+        repeat(WindowAttachment.MISSING_TICKS - 2) { assertEquals(WindowAttachment.Tick.STILL_LOST, w.tick(visible = true)) }
+        assertFalse(w.attached)
+        assertEquals(WindowAttachment.Tick.READDED, w.tick(visible = true))
+        assertTrue(w.attached); assertTrue(held)
+    }
+
+    @Test fun ensureLeavesAJustAddedWindowAlone() {
+        w.attach() // added, not laid out yet
+        clock += WindowAttachment.ADD_GRACE_MS - 1
+        assertFalse(w.ensure())
+        assertTrue(w.attached); assertTrue(held)
+    }
+
+    @Test fun ensureReAddsAWindowHeldButNeverShown() {
+        w.attach()
+        clock += WindowAttachment.ADD_GRACE_MS
+        // Before, the re-add threw "already added", attached went false and every later
+        // update and watchdog tick skipped the window for good.
+        assertTrue(w.ensure())
+        assertTrue(w.attached); assertTrue(held)
+    }
+
     @Test fun aDroppedWindowIsReAddedAfterThreeTicks() {
         w.attach(); laidOut = true
-        w.tick(visible = true); assertTrue(held)
+        assertEquals(WindowAttachment.Tick.OK, w.tick(visible = true))
         held = false; laidOut = false // the system dropped the window
-        repeat(WindowAttachment.MISSING_TICKS) { w.tick(visible = true) }
+        clock += 15_000
+        repeat(WindowAttachment.MISSING_TICKS - 1) { w.tick(visible = true) }
+        assertEquals(WindowAttachment.Tick.READDED, w.tick(visible = true))
         assertTrue(w.attached); assertTrue(held)
     }
 
     @Test fun anInvisibleBubbleIsNotReAdded() {
         w.attach(); held = false
-        repeat(WindowAttachment.MISSING_TICKS * 2) { w.tick(visible = false) }
+        repeat(WindowAttachment.MISSING_TICKS * 2) { assertEquals(WindowAttachment.Tick.OK, w.tick(visible = false)) }
         assertFalse(held)
     }
 

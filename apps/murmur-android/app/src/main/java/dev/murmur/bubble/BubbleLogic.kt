@@ -157,28 +157,41 @@ class BubblePositioner(
 /**
  * Whether the window manager holds the bubble window, kept true to it whatever `addView` /
  * `removeView` throw, so updates and the watchdog keep working. [add] / [remove] are the
- * window-manager calls; [laidOut] = `View.isAttachedToWindow`.
+ * window-manager calls; [laidOut] = `View.isAttachedToWindow`; [now] a monotonic clock in ms.
  */
 class WindowAttachment(
     private val add: () -> Unit,
     private val remove: () -> Unit,
     private val laidOut: () -> Boolean,
+    private val now: () -> Long,
 ) {
     companion object {
         /** Watchdog ticks (15 s each) a visible bubble may be missing before it is re-added. */
         const val MISSING_TICKS = 3
+        /** A window added this recently may simply not be laid out yet: [ensure] leaves it alone. */
+        const val ADD_GRACE_MS = 15_000L
     }
+
+    /** What one watchdog [tick] found. */
+    enum class Tick { OK, LOST, STILL_LOST, READDED }
 
     var attached = false; private set
     private var missing = 0
+    private var addedAt = Long.MIN_VALUE / 2
 
     fun attach() { if (!attached) tryAdd() }
 
-    /** Re-add a window the system dropped: one held but never laid out is removed first. */
-    fun ensure() {
-        if (laidOut()) { attached = true; return }
-        if (attached) runCatching(remove)
-        tryAdd()
+    /**
+     * Re-add a window the system dropped: one held but never laid out is removed first, unless it
+     * was added within [ADD_GRACE_MS]. True = it was re-added.
+     */
+    fun ensure(): Boolean {
+        if (laidOut()) { attached = true; return false }
+        if (attached) {
+            if (now() - addedAt < ADD_GRACE_MS) return false
+            runCatching(remove)
+        }
+        return tryAdd()
     }
 
     /** Always tries the removal: a window we lost track of must not outlive us. */
@@ -189,19 +202,25 @@ class WindowAttachment(
     }
 
     /** One watchdog tick: a visible bubble not on screen for [MISSING_TICKS] ticks is re-added. */
-    fun tick(visible: Boolean) {
-        if (!visible || laidOut()) { missing = 0; return }
-        if (++missing >= MISSING_TICKS) { missing = 0; ensure() }
+    fun tick(visible: Boolean): Tick {
+        if (!visible || laidOut()) { missing = 0; return Tick.OK }
+        missing++
+        if (missing < MISSING_TICKS) return if (missing == 1) Tick.LOST else Tick.STILL_LOST
+        missing = 0
+        if (attached) runCatching(remove) // past the grace: held but never shown
+        return if (tryAdd()) Tick.READDED else Tick.STILL_LOST
     }
 
-    private fun tryAdd() {
+    private fun tryAdd(): Boolean {
         attached = try {
-            add(); true
-        } catch (_: IllegalStateException) {
-            true // "already added": the window manager still holds it
+            add(); addedAt = now(); true
+        } catch (e: IllegalStateException) {
+            // WindowManagerGlobal: "View … has already been added to the window manager."
+            e.message?.contains("already been added") == true
         } catch (_: RuntimeException) {
             false // BadTokenException, no overlay permission: the watchdog tries again
         }
+        return attached
     }
 }
 
