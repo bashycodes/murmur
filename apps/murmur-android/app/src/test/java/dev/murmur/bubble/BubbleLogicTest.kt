@@ -277,28 +277,48 @@ class WaveformTest {
     }
 }
 
-class KeyboardAvoidTest {
-    private val screenH = 2000
+class BubbleKeyboardTest {
+    private val store = object : BubblePositioner.Store {
+        override fun load(): BubblePositioner.Saved? = null
+        override fun save(s: BubblePositioner.Saved) = Unit
+    }
     private val h = 150
-    private val gap = 20
+    private val gap = BubblePositioner.KEYBOARD_GAP_DP // density 1, scale 1
 
-    @Test fun noKeyboardKeepsTheSavedSpot() = assertEquals(1700, KeyboardAvoid.shownY(screenH, 1700, h, null, gap))
+    /** A 1000x[screenH] px screen at density 1 with the keyboard's top edge at [top]. */
+    private fun p(top: Int?, screenH: Int = 2000) = BubblePositioner(1000, screenH, 1f, store, keyboardTop = top)
+
+    @Test fun noKeyboardKeepsTheSavedSpot() = assertEquals(1700, p(null).shownY(1700, h))
 
     @Test fun aBubbleUnderTheKeyboardSitsFullyAboveIt() {
-        val y = KeyboardAvoid.shownY(screenH, 1700, h, 1200, gap)
-        assertEquals(1030, y)
+        val y = p(1200).shownY(1700, h)
+        assertEquals(1200 - gap - h, y)
         assertTrue(y + h <= 1200)
     }
 
-    @Test fun aBubbleOverlappingTheKeyboardTopIsLiftedToo() = assertEquals(1030, KeyboardAvoid.shownY(screenH, 1100, h, 1200, gap))
+    @Test fun aBubbleOverlappingTheKeyboardTopIsLiftedToo() = assertEquals(1200 - gap - h, p(1200).shownY(1100, h))
 
     @Test fun aBubbleAlreadyAboveTheKeyboardStaysPut() {
-        assertEquals(300, KeyboardAvoid.shownY(screenH, 300, h, 1200, gap))
-        assertEquals(1030, KeyboardAvoid.shownY(screenH, 1030, h, 1200, gap))
+        assertEquals(300, p(1200).shownY(300, h))
+        assertEquals(1200 - gap - h, p(1200).shownY(1200 - gap - h, h))
     }
 
-    @Test fun aTinyScreenClampsToTheTop() = assertEquals(0, KeyboardAvoid.shownY(300, 200, h, 100, gap))
+    @Test fun aTinyScreenClampsToTheTop() = assertEquals(0, p(150, screenH = 300).shownY(200, h))
 
-    @Test fun aKeyboardTopBelowTheScreenIsClampedToIt() =
-        assertEquals(screenH - gap - h, KeyboardAvoid.shownY(screenH, 1900, h, 2400, gap))
+    @Test fun aKeyboardTopBelowTheScreenIsClampedToIt() = assertEquals(2000 - gap - h, p(2400).shownY(1900, h))
+
+    @Test fun anImplausiblyHighKeyboardTopIsIgnored() {
+        assertEquals(1700, p(0).shownY(1700, h)) // full-height IME window
+        assertEquals(1700, p(700).shownY(1700, h)) // floating keyboard above 40% of the screen
+        assertEquals(800 - gap - h, p(800).shownY(1700, h)) // exactly 40%: a real keyboard
+    }
+
+    @Test fun aDragStaysAboveTheKeyboardSoItIsDrawnWhereItIs() {
+        val c = p(1200).clampDrag(500, 1900, h, h, aboveKeyboard = true)
+        assertEquals(1200 - gap - h, c.y)
+        assertEquals(c.y, p(1200).shownY(c.y, h))
+    }
+
+    @Test fun aResizeClampIgnoresTheKeyboardSoTheRestingSpotStays() =
+        assertEquals(1700, p(1200).clampDrag(500, 1700, h, h).y)
 }

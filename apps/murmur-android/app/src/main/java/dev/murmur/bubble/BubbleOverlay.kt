@@ -84,19 +84,15 @@ class BubbleOverlay(
      */
     private val windowParams = WindowManager.LayoutParams()
     private fun win(): WindowManager.LayoutParams = windowParams.apply {
-        copyFrom(params); x = params.x - shadowPad; y = shownY() - shadowPad
+        // Drawn lifted above the keyboard; params keeps the resting spot, so the saved anchor is untouched.
+        copyFrom(params); x = params.x - shadowPad; y = positioner().shownY(params.y, bubbleH()) - shadowPad
     }
+
+    /** The bubble's drawn top, as last laid out by [win]. */
+    private fun drawnY() = windowParams.y + shadowPad
 
     /** Keyboard's top edge in screen px (null = no keyboard), from the accessibility service. */
     private var keyboardTop: Int? = null
-
-    /**
-     * Where the bubble is drawn: [params] lifted 8dp clear of the keyboard ([KeyboardAvoid]);
-     * [params] keeps the resting spot, so the saved anchor is untouched.
-     */
-    private fun shownY() = KeyboardAvoid.shownY(
-        context.resources.displayMetrics.heightPixels, params.y, bubbleH(), keyboardTop, (8 * density).toInt(),
-    )
 
     /** The keyboard opened, closed or resized: lift the bubble above it, or put it back. */
     fun setKeyboardTop(top: Int?) {
@@ -107,7 +103,7 @@ class BubbleOverlay(
 
     private fun positioner(): BubblePositioner {
         val m = context.resources.displayMetrics
-        return BubblePositioner(m.widthPixels, m.heightPixels, m.density, positionStore, view.ui.scale)
+        return BubblePositioner(m.widthPixels, m.heightPixels, m.density, positionStore, view.ui.scale, keyboardTop)
     }
 
     private fun bubbleW() = (BubbleGeometry.widthDp(view.ui) * density).toInt()
@@ -194,7 +190,7 @@ class BubbleOverlay(
     }
 
     private fun moveBy(dx: Float, dy: Float) {
-        val c = positioner().clampDrag((params.x + dx).toInt(), (params.y + dy).toInt(), bubbleW(), bubbleH())
+        val c = positioner().clampDrag((params.x + dx).toInt(), (params.y + dy).toInt(), bubbleW(), bubbleH(), aboveKeyboard = true)
         params.x = c.x; params.y = c.y
         update()
         if (target.shown) target.setNear(snoozeGeometry().isNear(centerX(), centerY()))
@@ -212,7 +208,7 @@ class BubbleOverlay(
     private val showTarget = Runnable { if (dragFromReady) target.show(snoozeGeometry()) }
 
     private fun dragStarted() {
-        params.y = shownY() // the drag moves the bubble from where it is drawn, not from under the keyboard
+        params.y = drawnY() // the drag moves the bubble from where it is drawn, not from under the keyboard
         dragFromReady = view.ui.state == DictationState.Ready && !view.ui.repair
         if (dragFromReady) main.postDelayed(showTarget, SnoozeTarget.SHOW_AFTER_DRAG_MS)
     }
@@ -252,7 +248,7 @@ class BubbleOverlay(
     private fun placePreview() {
         val m = context.resources.displayMetrics
         val p = PreviewPlacement.place(
-            params.x, shownY(), bubbleW(), bubbleH(), preview.measuredHeight(m.widthPixels),
+            params.x, drawnY(), bubbleW(), bubbleH(), preview.measuredHeight(m.widthPixels),
             m.widthPixels, (10 * density).toInt(), (24 * density).toInt(),
         )
         preview.moveTo(p)
