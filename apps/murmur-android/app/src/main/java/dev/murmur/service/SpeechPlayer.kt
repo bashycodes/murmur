@@ -6,22 +6,31 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import java.text.BreakIterator
 import java.util.Locale
 
 /**
  * Read aloud on the system TextToSpeech, only with a voice installed on the phone: a voice that
  * needs the network would send the text off the device. One text at a time; [speak] replaces
- * what is playing. Main thread.
+ * what is playing. The text is queued as sentence chunks under the engine's maximum, so a long
+ * selection is read fully and [pause] / resume go on from the sentence that was playing. Main thread.
  */
 class SpeechPlayer(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var done: ((String?) -> Unit)? = null
+    private var parts: List<String> = emptyList()
+    /** The chunk playing, where a resume starts again. */
+    private var at = 0
+    private var ready = false
+    private var paused = false
 
     /** Speak [text] in [lang] (BCP-47, "" = the engine's default language); [done] as `Host.speak`. */
     fun speak(text: String, lang: String, done: (String?) -> Unit) {
         stop()
         this.done = done
+        parts = chunks(text, TextToSpeech.getMaxSpeechInputLength())
+        at = 0
         var up = false
         lateinit var engine: TextToSpeech
         // shortcut: rebinds TTS each read, reuse one engine if start lag is noticeable.
@@ -34,17 +43,40 @@ class SpeechPlayer(private val context: Context) {
             } ?: return@TextToSpeech finish(engine, noVoice(lang))
             engine.voice = voice
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) = Unit
-                override fun onDone(utteranceId: String?) { main.post { finish(engine, null) } }
+                override fun onStart(utteranceId: String?) {
+                    val i = utteranceId?.removePrefix(UTTERANCE)?.toIntOrNull() ?: return
+                    main.post { if (tts === engine) at = i }
+                }
+                override fun onDone(utteranceId: String?) {
+                    if (utteranceId == UTTERANCE + parts.lastIndex) main.post { finish(engine, null) }
+                }
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) { main.post { finish(engine, FAILED) } }
                 override fun onError(utteranceId: String?, errorCode: Int) { main.post { finish(engine, FAILED) } }
             })
-            if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE) != TextToSpeech.SUCCESS) finish(engine, FAILED)
+            ready = true
+            if (!paused) queue(engine)
         }
         tts = engine
         // An engine that never binds would leave the card up: give up after INIT_TIMEOUT_MS.
         main.postDelayed({ if (!up) finish(engine, UNAVAILABLE) }, INIT_TIMEOUT_MS)
+    }
+
+    /** Pause ([hold]) or go on from the start of the chunk that was playing; TextToSpeech has no pause of its own. */
+    fun pause(hold: Boolean) {
+        val t = tts ?: return
+        paused = hold
+        if (!ready) return
+        if (hold) runCatching { t.stop() } else queue(t)
+    }
+
+    /** Queue the chunks from [at] on, each its own utterance ("id + index"). */
+    private fun queue(t: TextToSpeech) {
+        if (parts.isEmpty()) return finish(t, null)
+        for (i in at until parts.size) {
+            val mode = if (i == at) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            if (t.speak(parts[i], mode, null, UTTERANCE + i) != TextToSpeech.SUCCESS) return finish(t, FAILED)
+        }
     }
 
     /** Silence it now; its `done` is never called. */
@@ -52,6 +84,8 @@ class SpeechPlayer(private val context: Context) {
         val t = tts ?: return
         tts = null
         done = null
+        ready = false
+        paused = false
         runCatching { t.stop(); t.shutdown() }
     }
 
@@ -67,6 +101,30 @@ class SpeechPlayer(private val context: Context) {
         private const val INIT_TIMEOUT_MS = 5_000L
         const val UNAVAILABLE = "Read aloud: no text-to-speech engine on this phone"
         const val FAILED = "Read aloud stopped: the voice failed"
+
+        /**
+         * [text] as sentences of at most [max] chars (blank ones dropped); a longer sentence is cut at
+         * its last space under [max], else hard (never inside a surrogate pair).
+         */
+        fun chunks(text: String, max: Int): List<String> {
+            val out = mutableListOf<String>()
+            val it = BreakIterator.getSentenceInstance(Locale.ROOT).apply { setText(text) }
+            var start = it.first()
+            var end = it.next()
+            while (end != BreakIterator.DONE) {
+                var s = text.substring(start, end).trim()
+                while (s.length > max) {
+                    var cut = s.lastIndexOf(' ', max).takeIf { it > 0 } ?: max
+                    if (Character.isHighSurrogate(s[cut - 1])) cut--
+                    out += s.substring(0, cut).trim()
+                    s = s.substring(cut).trim()
+                }
+                if (s.isNotEmpty()) out += s
+                start = end
+                end = it.next()
+            }
+            return out
+        }
 
         fun noVoice(lang: String): String {
             val name = Locale.forLanguageTag(lang).getDisplayLanguage(Locale.ENGLISH).ifEmpty { "this language" }

@@ -3,10 +3,10 @@
 import { fixFor } from "./fix-for.js";
 /** How much of the selection the "Reading aloud" bubble shows. */
 export const READING_CHARS = 80;
-/** "Reading aloud: " and the start of `text` on one line. */
-export function reading(text) {
+/** `lead` ("Reading aloud", or "Paused") and the start of `text` on one line. */
+export function reading(text, lead = "Reading aloud") {
     const t = text.trim().replace(/\s+/g, " ");
-    return `Reading aloud: ${t.length > READING_CHARS ? `${t.slice(0, READING_CHARS).trimEnd()}…` : t}`;
+    return `${lead}: ${t.length > READING_CHARS ? `${t.slice(0, READING_CHARS).trimEnd()}…` : t}`;
 }
 /** The bubble of a pill state; null = none of its own (the live transcript
  *  or a cloud notice may use the bubble then). */

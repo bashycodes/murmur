@@ -7,7 +7,8 @@
 // `dictation:live-route`, `dictation:max-warning` (ms left).
 // Command Mode's answer to a question (`answer`) shows as a card in the
 // bubble; nothing was pasted. Read aloud (`speaking`) shows the start of
-// the selection with a Stop link (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
+// the selection with Pause / Resume (`overlay_action` pause / resume) and
+// Stop (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
 // the settings page that fixes them (`overlay_action` open_settings). The
 // window is click-through, so the page reports the link's box
 // (`overlay_action` link_rect, null once it is gone) and src/overlay.rs
@@ -16,7 +17,7 @@
 // Loaded as an ES module (overlay.html), like settings.js.
 
 import { fixFor } from "./lib/fix-for.js";
-import { bubbleFor, type BubbleKind } from "./lib/overlay-bubble.js";
+import { bubbleFor, reading, type BubbleKind } from "./lib/overlay-bubble.js";
 
 type OverlayState =
   | { state: "resting" }
@@ -56,6 +57,9 @@ let pillState: PillState = "resting";
 // Cloud failure notice (see `showCloudNotice`); declared before the first apply().
 let noticeText = "";
 let noticeUntil = 0;
+// Read aloud: the selection being read, and whether Pause holds it.
+let speakingText = "";
+let speechPaused = false;
 let target = 0;
 let v = 0;
 
@@ -80,6 +84,8 @@ function apply(s: OverlayState): void {
         ? "processing"
         : s.state;
   pill.dataset.state = pillState;
+  speakingText = s.state === "speaking" ? s.message : "";
+  speechPaused = false;
   if (s.state === "active_command" || s.state === "command_processing") {
     pill.dataset.command = "on";
   } else {
@@ -122,10 +128,19 @@ function setBubble(text: string, kind?: BubbleKind): void {
   const fix = kind === "error" || kind === "notice" ? fixFor(text) : null;
   const stop = kind === "speaking";
   previewFix.hidden = !fix && !stop;
-  previewFix.textContent = stop ? "Stop" : (fix?.label ?? "");
+  previewFix.textContent = fix?.label ?? "";
+  // One link box (the click-through hit area) holding both reading controls.
+  if (stop) previewFix.replaceChildren(control("pause", speechPaused ? "Resume" : "Pause"), " · ", control("cancel", "Stop"));
   if (fix) previewFix.dataset.page = fix.page;
   else delete previewFix.dataset.page;
   scheduleLinkHit();
+}
+
+function control(action: string, label: string): HTMLSpanElement {
+  const c = document.createElement("span");
+  c.dataset.action = action;
+  c.textContent = label;
+  return c;
 }
 
 function showPreview(text: string): void {
@@ -202,7 +217,14 @@ previewFix.addEventListener("mousedown", (e) => {
   e.preventDefault();
   const page = previewFix.dataset.page;
   if (page) void overlayInvoke("overlay_action", { action: "open_settings", page });
-  else if (pillState === "speaking") void overlayInvoke("overlay_action", { action: "cancel" });
+  else if (pillState === "speaking") {
+    const action = (e.target as HTMLElement).closest<HTMLElement>("[data-action]")?.dataset.action;
+    if (action === "cancel") void overlayInvoke("overlay_action", { action });
+    if (action !== "pause") return;
+    speechPaused = !speechPaused;
+    void overlayInvoke("overlay_action", { action: speechPaused ? "pause" : "resume" });
+    setBubble(reading(speakingText, speechPaused ? "Paused" : "Reading aloud"), "speaking");
+  }
 });
 
 // The live transcript only shows while recording. A late clear ("") after

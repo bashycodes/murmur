@@ -1,6 +1,7 @@
 //! Read aloud (Command Mode): the system voice speaks the selection.
 //! Windows: WinRT `SpeechSynthesizer` → `MediaPlayer`, on this PC, nothing
-//! downloaded. The controller reaches it through `Platform::speak` /
+//! downloaded. The whole selection becomes one stream (no length cap, so a
+//! long one is read fully); Pause / Resume hold that player where it is. The controller reaches it through `Platform::speak` /
 //! `Platform::stop_speech` (tests fake those), so only the voice choice
 //! here is pure.
 
@@ -50,11 +51,14 @@ mod win {
         /// it was stopped never plays.
         generation: u64,
         player: Option<MediaPlayer>,
+        /// Paused: a voice still being synthesised waits for Resume.
+        paused: bool,
     }
 
     impl Slot {
         fn silence(&mut self) {
             self.generation += 1;
+            self.paused = false;
             if let Some(p) = self.player.take() {
                 let _ = p.Pause();
                 let _ = p.Close();
@@ -109,6 +113,15 @@ mod win {
                 });
             if let Err(e) = spawned {
                 finish(Err(format!("Couldn't read aloud: {e}")));
+            }
+        }
+
+        /// Hold the voice where it is (`paused`) or go on from there.
+        pub fn pause(&self, paused: bool) {
+            let mut s = self.slot.lock().unwrap();
+            s.paused = paused;
+            if let Some(p) = &s.player {
+                let _ = if paused { p.Pause() } else { p.Play() };
             }
         }
 
@@ -170,7 +183,9 @@ mod win {
             let _ = player.Close();
             return Ok(());
         }
-        player.Play()?;
+        if !s.paused {
+            player.Play()?;
+        }
         s.player = Some(player);
         Ok(())
     }

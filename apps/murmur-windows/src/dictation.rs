@@ -11,7 +11,8 @@
 //! `Input::CommandSpeak`: the system voice speaks the selection itself
 //! (`Effect::Speak`) under a "Reading aloud" card until it ends
 //! (`Input::SpeechFinished`), Esc or any new shortcut (`Effect::StopSpeech`
-//! first, so the mic never records the voice). Nothing is pasted.
+//! first, so the mic never records the voice). The card's Pause / Resume
+//! holds it (`Input::PauseSpeech` → `Effect::PauseSpeech`). Nothing is pasted.
 //!
 //! Transforms (docs/proposals/transforms.md): a transform shortcut goes
 //! straight from rest to processing (`Effect::Transform`; nothing is
@@ -220,6 +221,10 @@ pub enum Input {
         session: SessionId,
         error: Option<String>,
     },
+    /// The reading card's Pause (`paused`) or Resume.
+    PauseSpeech {
+        paused: bool,
+    },
     /// D90: a translation ran on a dictation's `original` text: the
     /// translated text, or the notice that says why there is none
     /// (`TranslateError::notice`).
@@ -311,6 +316,10 @@ pub enum Effect {
     },
     /// Silence the voice now (before anything else starts).
     StopSpeech,
+    /// Hold the voice where it is (`paused`) or go on from there.
+    PauseSpeech {
+        paused: bool,
+    },
     /// Max-duration about to be reached (overlay hint).
     MaxDurationWarning {
         remaining_ms: u64,
@@ -672,6 +681,7 @@ impl Dictation {
                 }
                 Some(message) => self.fail(message, now_ms),
             },
+            Input::PauseSpeech { paused } => vec![Effect::PauseSpeech { paused }],
             Input::Hotkey(HotkeyAction::Cancel) => {
                 self.phase = Phase::Idle;
                 vec![Effect::StopSpeech, Effect::Overlay(OverlayState::Resting)]
@@ -2461,6 +2471,30 @@ mod tests {
             vec![Effect::StopSpeech, Effect::Overlay(OverlayState::Resting)]
         );
         assert_eq!(d.phase(), &Phase::Idle);
+    }
+
+    #[test]
+    fn pause_and_resume_hold_the_voice_and_the_card() {
+        let mut d = d();
+        let s = speaking(&mut d);
+        for paused in [true, false, true] {
+            let fx = d.handle(Input::PauseSpeech { paused }, 200);
+            assert_eq!(fx, vec![Effect::PauseSpeech { paused }]);
+            assert_eq!(d.phase(), &Phase::Speaking { session: s });
+        }
+        // Paused, Esc and a new shortcut still stop it first.
+        assert_eq!(
+            hk(&mut d, Cancel, 300),
+            vec![Effect::StopSpeech, Effect::Overlay(OverlayState::Resting)]
+        );
+        speaking(&mut d);
+        d.handle(Input::PauseSpeech { paused: true }, 400);
+        assert_eq!(hk(&mut d, PttDown, 500).first(), Some(&Effect::StopSpeech));
+        // Nothing reading: a late Pause does nothing.
+        let mut idle = self::d();
+        assert!(idle
+            .handle(Input::PauseSpeech { paused: true }, 0)
+            .is_empty());
     }
 
     #[test]

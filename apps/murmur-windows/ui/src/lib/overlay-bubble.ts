@@ -5,16 +5,16 @@ import { fixFor, type Fix } from "./fix-for.js";
 
 /** error / notice: a dot + one message; answer: Command Mode's answer to
  *  a question about the selection, a multi-line card (nothing was pasted);
- *  speaking: the selection being read aloud, with a Stop button. */
+ *  speaking: the selection being read aloud, with Pause / Resume and Stop. */
 export type BubbleKind = "error" | "notice" | "answer" | "speaking";
 
 /** How much of the selection the "Reading aloud" bubble shows. */
 export const READING_CHARS = 80;
 
-/** "Reading aloud: " and the start of `text` on one line. */
-export function reading(text: string): string {
+/** `lead` ("Reading aloud", or "Paused") and the start of `text` on one line. */
+export function reading(text: string, lead = "Reading aloud"): string {
   const t = text.trim().replace(/\s+/g, " ");
-  return `Reading aloud: ${t.length > READING_CHARS ? `${t.slice(0, READING_CHARS).trimEnd()}…` : t}`;
+  return `${lead}: ${t.length > READING_CHARS ? `${t.slice(0, READING_CHARS).trimEnd()}…` : t}`;
 }
 
 export interface Bubble {

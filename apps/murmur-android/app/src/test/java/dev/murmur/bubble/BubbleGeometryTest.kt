@@ -6,6 +6,7 @@ import dev.murmur.bubble.BubbleButton.DISMISS
 import dev.murmur.bubble.BubbleButton.DONE
 import dev.murmur.bubble.BubbleButton.MAIN
 import dev.murmur.bubble.BubbleButton.PASTE
+import dev.murmur.bubble.BubbleButton.PAUSE
 import dev.murmur.session.DictationState
 import dev.murmur.session.DictationState.ErrorKind
 import org.junit.Assert.assertEquals
@@ -108,6 +109,13 @@ class BubbleGeometryTest {
         assertEquals(DISMISS, hit(answer, 90f))
         val buttons = BubbleGeometry.slots(answer, 116f, 56f, { it }).map { it.button }
         assertEquals(listOf(COPY, DISMISS), buttons)
+    }
+
+    @Test fun readingAloudOffersPauseThenStop() {
+        val reading = BubbleUi(DictationState.Error(ErrorKind.Speaking("Hello there.", paused = true)))
+        assertEquals(116f to 56f, size(reading))
+        assertEquals(PAUSE, hit(reading, 30f))
+        assertEquals(DISMISS, hit(reading, 90f))
     }
 
     @Test fun at150PercentButtonsGrowWithTheBubble() {
