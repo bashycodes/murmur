@@ -10,6 +10,7 @@ use murmur_core::asr::MockAsr;
 use murmur_core::config::{FieldContext, SessionConfig};
 use murmur_core::MurmurCore;
 use murmur_protocol::{code, ClientMsg, Hello, ServerMsg};
+use murmur_server::Config;
 use tokio_tungstenite::tungstenite::Message;
 
 const TEXT: &str = "um so zephyr is great press enter";
@@ -54,6 +55,35 @@ async fn hello_ok_describes_the_server() {
     assert_eq!(h.workers, 1);
     assert_eq!(h.busy, 0);
     assert!(!h.llm);
+}
+
+/// D120: the configured AI server address reaches clients in `hello_ok`
+/// and `/v1/health`; without one the key is absent. Never a token.
+#[tokio::test(flavor = "multi_thread")]
+async fn hello_ok_advertises_the_recommended_ai_server() {
+    let s = start(mock_cfg(TEXT)).await;
+    let mut ws = connect(s.addr(), Some(TOKEN)).await.unwrap();
+    assert_eq!(hello(&mut ws).await.ai_server, "");
+    let (_, body) = http_get(s.addr(), "/v1/health", Some(TOKEN)).await;
+    assert!(!body.contains("ai_server"), "{body}");
+
+    let s = start(Config {
+        ai_url: Some("http://ai.example.lan:4000".into()),
+        ..mock_cfg(TEXT)
+    })
+    .await;
+    let mut ws = connect(s.addr(), Some(TOKEN)).await.unwrap();
+    assert_eq!(hello(&mut ws).await.ai_server, "http://ai.example.lan:4000");
+    let (code, body) = http_get(s.addr(), "/v1/health", Some(TOKEN)).await;
+    assert_eq!(code, 200);
+    assert!(
+        body.contains(r#""ai_server":"http://ai.example.lan:4000""#),
+        "{body}"
+    );
+    assert!(
+        !body.contains(TOKEN),
+        "the token never travels in the hello"
+    );
 }
 
 /// The server answers with the one subprotocol it speaks.

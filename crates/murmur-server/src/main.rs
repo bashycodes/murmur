@@ -87,6 +87,7 @@ fn load_unchecked(a: &Args) -> Result<Config, String> {
         c.state_dir = Some(SYSTEM_STATE_DIR.into());
     }
     c.apply_whisper_lib_env(std::env::var("MURMUR_WHISPER_LIB").ok());
+    c.apply_ai_url_env(std::env::var("MURMUR_AI_URL").ok());
     Ok(c)
 }
 

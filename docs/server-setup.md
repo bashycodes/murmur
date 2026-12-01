@@ -96,6 +96,24 @@ the same `docker run` with the new version. With Compose:
 (with a pinned `MURMUR_IMAGE`, change the version first). Keys stay in
 `murmur_data`; models stay in your folder.
 
+## Recommend an AI server
+
+If you also run an OpenAI-compatible AI server (a LiteLLM proxy, for
+example), the server can name it to the apps: Windows' setup and Settings →
+AI provider then fill its address into "Your own AI server" for you. Only
+the address travels; each user still types their own key in the app, and
+the key never passes through murmur-server (D120).
+
+```sh
+docker run … -e MURMUR_AI_URL=http://ai.example.lan:4000 …
+```
+
+With Compose, set `MURMUR_AI_URL` in the environment or `.env`. Without
+Docker, put `ai_url = "http://ai.example.lan:4000"` at the top of
+`config.toml` (it wins over the environment). The address must start with
+`http://` or `https://` and must not carry a user name or password. An
+address the user already typed or saved is never replaced.
+
 ## Safety
 
 * `-p 0.0.0.0:7313:7313` opens the port on every IPv4 address of the
