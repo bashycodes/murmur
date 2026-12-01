@@ -60,6 +60,8 @@ class SettingsStore(context: Context) {
         theme = AppTheme.fromKey(sp.getString(ThemeDefault.key, null)),
         readAloudSpeed = sp.getFloat("read_aloud_speed", 1f),
         readAloudVoice = sp.getString("read_aloud_voice", null).orEmpty(),
+        readAloudServerModel = sp.getString("read_aloud_server_model", null).orEmpty(),
+        readAloudServerVoice = sp.getString("read_aloud_server_voice", null).orEmpty(),
     )
 
     /** D27: nothing stored (every install before 0.3) = the [dev.murmur.core.Styles] defaults. */
@@ -126,6 +128,8 @@ class SettingsStore(context: Context) {
             .putBoolean("keep_both_languages", s.keepBothLanguages)
             .putFloat("read_aloud_speed", s.readAloudSpeed)
             .putString("read_aloud_voice", s.readAloudVoice)
+            .putString("read_aloud_server_model", s.readAloudServerModel)
+            .putString("read_aloud_server_voice", s.readAloudServerVoice)
             .apply()
         _bubbleScale.value = s.bubbleScale
         _shrinkToDot.value = s.shrinkToDot

@@ -504,3 +504,50 @@ fn the_production_config_never_names_a_base_url() {
     assert!(!j.contains("base_url"), "{j}");
     assert_eq!(murmur_cloud::BASE_URL, "https://openrouter.ai/api/v1");
 }
+
+/// Read aloud with the own AI server's voice: the text goes only to that
+/// server (OpenRouter, set up with key and consent, gets nothing), as
+/// OpenAI's `/audio/speech` with the Reading speed; a server that is down
+/// answers within a second, so the system voice can read instead.
+#[test]
+fn read_aloud_audio_goes_only_to_the_own_server() {
+    use murmur_windows::core_api::CoreApi;
+    const TEXT: &str = "A synthetic sentence to read aloud.";
+    let (openrouter, _g) = mock(ok_reply());
+    let own = MockServer::fixed(Reply {
+        status: 200,
+        headers: vec![("Content-Type".into(), "audio/mpeg".into())],
+        body: b"synthetic-mp3".to_vec(),
+        delay: Duration::ZERO,
+        chunks: Vec::new(),
+    });
+    let mut d = dev(true, true, vec![Route::Cloud, Route::Client], true);
+    d.cloud.openrouter.cleanup.consent_host = "openrouter.ai".into();
+    d.cloud.openrouter.cleanup.consent_at_ms = 1;
+    let r = rig(&d, &*keyed());
+    assert_eq!(r.router.read_aloud_audio(TEXT, "tts-1", "alloy", 1.5), None);
+
+    let mut c = r.router.router().config();
+    c.cloud.custom_cleanup.base_url = own.url("");
+    r.router.router().update_config(c.clone());
+    let audio = r.router.read_aloud_audio(TEXT, "tts-1", "alloy", 1.5);
+    assert_eq!(audio, Some(Ok(b"synthetic-mp3".to_vec())));
+    let req = &own.requests()[0];
+    assert_eq!(req.path(), "/v1/audio/speech");
+    assert_eq!(req.json()["input"], TEXT);
+    assert_eq!(req.json()["speed"], 1.5);
+
+    let closed = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    c.cloud.custom_cleanup.base_url = format!("http://{closed}");
+    r.router.router().update_config(c);
+    let t0 = Instant::now();
+    assert!(matches!(
+        r.router.read_aloud_audio(TEXT, "tts-1", "alloy", 1.0),
+        Some(Err(_))
+    ));
+    assert!(t0.elapsed() < Duration::from_secs(1), "{:?}", t0.elapsed());
+    assert_eq!(openrouter.count(), 0, "never OpenRouter");
+}

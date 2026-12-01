@@ -3,7 +3,9 @@
 //! downloaded. The whole selection becomes one stream (no length cap, so a
 //! long one is read fully); Pause / Resume hold that player where it is. The controller reaches it through `Platform::speak` /
 //! `Platform::stop_speech` (tests fake those), so only the voice choice
-//! and the speaking rate here are pure.
+//! and the speaking rate here are pure. With the own AI server's speech
+//! model set, the controller fetches its MP3 and `play_audio` plays it
+//! through the same player (the system voice reads when that fails).
 
 use serde::Serialize;
 
@@ -87,6 +89,7 @@ mod win {
     use windows::Media::Core::MediaSource;
     use windows::Media::Playback::MediaPlayer;
     use windows::Media::SpeechSynthesis::{SpeechSynthesizer, VoiceInformation};
+    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
     /// `done`, callable from either player event, runs once.
@@ -167,6 +170,43 @@ mod win {
         /// Speak `text` (synthesised on a worker thread) with `voice` (an
         /// id, "" = by `lang`) at SpeakingRate `rate`; returns at once.
         pub fn speak(&self, text: &str, lang: &str, voice: &str, rate: f64, done: SpeechDone) {
+            let (text, lang, voice) = (text.to_string(), lang.to_string(), voice.to_string());
+            self.begin(done, move |slot, generation, f| {
+                let synth = SpeechSynthesizer::new()?;
+                let _ = choose_voice(&synth, &lang, &voice);
+                // The seam the Reading speed test covers (`speaking_rate`).
+                let _ = synth.Options().and_then(|o| o.SetSpeakingRate(rate));
+                let stream = synth
+                    .SynthesizeTextToStreamAsync(&HSTRING::from(text))?
+                    .get()?;
+                let source = MediaSource::CreateFromStream(&stream, &stream.ContentType()?)?;
+                play(slot, generation, &source, f)
+            });
+        }
+
+        /// Play `audio` (MP3 from the own AI server) like [`Self::speak`].
+        pub fn play_audio(&self, audio: Vec<u8>, done: SpeechDone) {
+            self.begin(done, move |slot, generation, f| {
+                let stream = InMemoryRandomAccessStream::new()?;
+                let w = DataWriter::CreateDataWriter(&stream)?;
+                w.WriteBytes(&audio)?;
+                w.StoreAsync()?.get()?;
+                w.DetachStream()?;
+                stream.Seek(0)?;
+                let source = MediaSource::CreateFromStream(&stream, &HSTRING::from("audio/mpeg"))?;
+                play(slot, generation, &source, f)
+            });
+        }
+
+        /// Silence the last voice and run `job` (which makes and starts the
+        /// player) on a worker thread; returns at once.
+        fn begin(
+            &self,
+            done: SpeechDone,
+            job: impl FnOnce(&Arc<Mutex<Slot>>, u64, Finish) -> windows::core::Result<()>
+                + Send
+                + 'static,
+        ) {
             let generation = {
                 let mut s = self.slot.lock().unwrap();
                 s.silence();
@@ -178,12 +218,7 @@ mod win {
                     f(r)
                 }
             });
-            let (slot, text, lang, voice) = (
-                self.slot.clone(),
-                text.to_string(),
-                lang.to_string(),
-                voice.to_string(),
-            );
+            let slot = self.slot.clone();
             let f = finish.clone();
             let spawned = std::thread::Builder::new()
                 .name("murmur-tts".into())
@@ -191,7 +226,7 @@ mod win {
                     // No CoUninitialize: the player outlives this thread
                     // and needs the multithreaded apartment kept alive.
                     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-                    if let Err(e) = play(&slot, generation, &text, &lang, &voice, rate, f.clone()) {
+                    if let Err(e) = job(&slot, generation, f.clone()) {
                         f(Err(why(&e)));
                     }
                 });
@@ -231,26 +266,15 @@ mod win {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Play `source` as the voice of `generation` (unless stopped since).
     fn play(
         slot: &Arc<Mutex<Slot>>,
         generation: u64,
-        text: &str,
-        lang: &str,
-        voice: &str,
-        rate: f64,
+        source: &MediaSource,
         finish: Finish,
     ) -> windows::core::Result<()> {
-        let synth = SpeechSynthesizer::new()?;
-        let _ = choose_voice(&synth, lang, voice);
-        // The seam the Reading speed test covers (`speaking_rate`).
-        let _ = synth.Options().and_then(|o| o.SetSpeakingRate(rate));
-        let stream = synth
-            .SynthesizeTextToStreamAsync(&HSTRING::from(text))?
-            .get()?;
-        let source = MediaSource::CreateFromStream(&stream, &stream.ContentType()?)?;
         let player = MediaPlayer::new()?;
-        player.SetSource(&source)?;
+        player.SetSource(source)?;
         let (f, s) = (finish.clone(), slot.clone());
         player.MediaEnded(&TypedEventHandler::new(move |_, _| {
             s.lock().unwrap().ended(generation);

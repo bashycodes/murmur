@@ -1041,6 +1041,38 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeCustomCleanup
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }
 
+/// Read aloud on the user's own AI server (blocking): the MP3, or null
+/// (no own server, or it failed: the shell reads with the system voice).
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeOwnServerSpeech(
+    mut env: JNIEnv,
+    _c: JClass,
+    h: jlong,
+    text: JString,
+    model: JString,
+    voice: JString,
+    speed: jni::sys::jfloat,
+) -> jni::sys::jbyteArray {
+    let args = guard(None, || {
+        Some((
+            opt_jstr(&mut env, &text).unwrap_or_default(),
+            opt_jstr(&mut env, &model).unwrap_or_default(),
+            opt_jstr(&mut env, &voice).unwrap_or_default(),
+        ))
+    });
+    let audio = guard(None, || {
+        let (t, m, v) = args?;
+        json_api::own_server_speech(handle(h), &t, &m, &v, speed)
+    });
+    guard(std::ptr::null_mut(), || match audio {
+        Some(a) => env
+            .byte_array_from_slice(&a)
+            .map(|a| a.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    })
+}
+
 // ---- D44/D46 meeting transcription (JNI_CONTRACT.md "Meeting transcription") --
 // A job owns its engine handle (`nativeMeetingOpen` takes it over), so it never
 // shares a session with the shell's dictation engine. `push` / `finish` block

@@ -203,6 +203,10 @@ pub struct Prefs {
     /// Read aloud's voice: an installed voice's id, "" = automatic by the
     /// selection's language.
     pub read_aloud_voice: String,
+    /// Read aloud on the own AI server: its speech model ("" = off, the
+    /// system voice reads) and voice ("" = the server's default).
+    pub read_aloud_server_model: String,
+    pub read_aloud_server_voice: String,
     /// D105's webhook URL, read from an older file only: moved into a
     /// voice action and cleared ([`Prefs::take_legacy_webhook`]).
     #[serde(rename = "webhook_url", skip_serializing_if = "String::is_empty")]
@@ -343,6 +347,8 @@ impl Default for Prefs {
             translate_to: String::new(),
             read_aloud_speed: 1.0,
             read_aloud_voice: String::new(),
+            read_aloud_server_model: String::new(),
+            read_aloud_server_voice: String::new(),
             legacy_webhook_url: String::new(),
             enable_sounds: true,
             mute_audio_while_dictating: true,
@@ -2081,13 +2087,30 @@ mod tests {
             (old.read_aloud_speed, old.read_aloud_voice.as_str()),
             (1.0, "")
         );
+        assert_eq!(
+            (
+                old.read_aloud_server_model.as_str(),
+                old.read_aloud_server_voice.as_str()
+            ),
+            ("", ""),
+            "the own AI server's voice is off by default"
+        );
         let mut p = Prefs::default();
         p.read_aloud_speed = 1.5;
         p.read_aloud_voice = "voice-he-IL".into();
+        p.read_aloud_server_model = "tts-1".into();
+        p.read_aloud_server_voice = "alloy".into();
         let q: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(
             (q.read_aloud_speed, q.read_aloud_voice.as_str()),
             (1.5, "voice-he-IL")
+        );
+        assert_eq!(
+            (
+                q.read_aloud_server_model.as_str(),
+                q.read_aloud_server_voice.as_str()
+            ),
+            ("tts-1", "alloy")
         );
     }
 

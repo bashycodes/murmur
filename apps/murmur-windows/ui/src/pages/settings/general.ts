@@ -122,6 +122,16 @@ ${group(
       "Voice",
       "Automatic reads each selection with a voice for its language. Only voices installed on this PC are used.",
       `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs" aria-label="Voice"><option value="">Automatic by language</option></select>`,
+    ) +
+    row(
+      "Your own AI server's speech model",
+      "Optional: read aloud with a voice from your own AI server (Settings → AI provider). Empty = the voice on this PC, which also reads whenever the server fails.",
+      `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" aria-label="Own AI server speech model" />`,
+    ) +
+    row(
+      "Server voice",
+      "A voice that model offers. Empty = the server's default.",
+      `<input id="read_aloud_server_voice" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="alloy" aria-label="Own AI server voice" />`,
     ),
 )}
 ${group(

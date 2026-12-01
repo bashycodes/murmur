@@ -101,6 +101,8 @@ function fill(prefs: Prefs): void {
   pick("translate_to", prefs.translate_to ?? "", (v) => v);
   pick("read_aloud_speed", String(prefs.read_aloud_speed ?? 1), (v) => `${v}×`);
   pick("read_aloud_voice", prefs.read_aloud_voice ?? "", () => "Not installed now: reads as Automatic");
+  $<HTMLInputElement>("read_aloud_server_model").value = prefs.read_aloud_server_model ?? "";
+  $<HTMLInputElement>("read_aloud_server_voice").value = prefs.read_aloud_server_voice ?? "";
   setValue("cancel", prefs.shortcuts.cancel);
   setValue("paste_last", prefs.shortcuts.paste_last);
   setValue("copy_last", prefs.shortcuts.copy_last);
@@ -388,6 +390,8 @@ export function collectGeneral(): Partial<Prefs> {
   next.translate_to = $<HTMLSelectElement>("translate_to").value;
   next.read_aloud_speed = parseFloat($<HTMLSelectElement>("read_aloud_speed").value) || 1;
   next.read_aloud_voice = $<HTMLSelectElement>("read_aloud_voice").value;
+  next.read_aloud_server_model = $<HTMLInputElement>("read_aloud_server_model").value.trim();
+  next.read_aloud_server_voice = $<HTMLInputElement>("read_aloud_server_voice").value.trim();
   next.languages = $<HTMLInputElement>("languages")
     .value.split(",")
     .map((s) => s.trim())

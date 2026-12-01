@@ -385,6 +385,68 @@ pub fn speech_like(ids: &[String]) -> Vec<String> {
     out
 }
 
+/// Read aloud on the own server: connect budget. A server that is down
+/// falls back to the system voice within a second.
+pub const SPEECH_CONNECT: Duration = Duration::from_millis(700);
+/// Read aloud on the own server: the whole call (synthesis included).
+pub const SPEECH_TIMEOUT: Duration = Duration::from_secs(30);
+/// Cap on the audio body (MP3).
+const SPEECH_BODY_CAP: usize = 32 * 1024 * 1024;
+
+/// Read aloud: `POST {base}/audio/speech` (OpenAI's shape) on the user's
+/// own server, `base` its API root (`Router::own_server_speech`). `voice`
+/// "" = the server's default (field left out); `speed` 1.0 = normal.
+/// The MP3 bytes, or why not (the caller falls back to the system voice).
+/// shortcut: one request for the whole text; OpenAI caps `input` at 4096
+/// chars, so a longer selection falls back on such servers; chunk it if
+/// users hit that.
+pub fn speech(
+    base: &str,
+    key: Option<&SecretString>,
+    model: &str,
+    voice: &str,
+    text: &str,
+    speed: f32,
+) -> Result<Vec<u8>, CloudError> {
+    use std::io::Read;
+    if !valid_custom_model_id(model.trim()) {
+        return Err(CloudError::BadRequest {
+            status: 0,
+            code: Some("bad_model_id".into()),
+        });
+    }
+    let mut body = json!({
+        "model": model.trim(),
+        "input": text,
+        "response_format": "mp3",
+        "speed": speed,
+    });
+    if !voice.trim().is_empty() {
+        body["voice"] = json!(voice.trim());
+    }
+    let rb = client(SPEECH_CONNECT)
+        .post(format!("{}/audio/speech", base.trim_end_matches('/')))
+        .json(&body);
+    let resp = http::send(auth(rb, key), Instant::now() + SPEECH_TIMEOUT)?;
+    // A 2xx JSON answer is an error the server reported as success.
+    if resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|t| t.contains("json"))
+    {
+        return Err(CloudError::Malformed);
+    }
+    let mut audio = Vec::new();
+    resp.take(SPEECH_BODY_CAP as u64 + 1)
+        .read_to_end(&mut audio)
+        .map_err(|_| CloudError::Malformed)?;
+    if audio.is_empty() || audio.len() > SPEECH_BODY_CAP {
+        return Err(CloudError::Malformed);
+    }
+    Ok(audio)
+}
+
 /// The fixed sentence "Test cleanup" sends (never user text).
 pub const TEST_SAMPLE: &str =
     "um so i think we should uh meet on tuesday no wait wednesday at three";
