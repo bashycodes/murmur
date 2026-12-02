@@ -115,7 +115,7 @@ class HistoryStoreTest {
         s.close()
     }
 
-    /** D131: the detail page's fields round-trip; a retry replaces what it cannot vouch for. */
+    /** D131: the detail page's fields round-trip; a retry saves its own models, level and style. */
     @Test fun detailsRoundTripAndARetryRefreshesThem() {
         val s = HistoryStore(ctx)
         val row = HistoryRow(
@@ -128,11 +128,12 @@ class HistoryStoreTest {
             dev.murmur.core.CommitStatus.RAW_TRANSCRIPT, asrText = "see you", finalText = "see you", language = "en",
             route = dev.murmur.core.RouteInfo("cloud", model = "example/speech-3"),
         )
-        s.applyRetry(id, r, 12L)
+        s.applyRetry(id, r, 12L, level = "high", style = "formal")
         val after = s.row(id)!!
         assertEquals("example/speech-3", after.sttModel)
         assertNull("no AI text was used", after.llmModel)
-        assertNull("not known for a retry", after.cleanupLevel)
+        assertEquals("the retry's own settings", "high" to "formal", after.cleanupLevel to after.style)
+        assertEquals("same rule as Windows", HistoryPages.NOT_USED, HistoryPages.cleanupModel(after))
         s.close()
     }
 

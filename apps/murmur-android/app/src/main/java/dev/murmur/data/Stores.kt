@@ -506,8 +506,9 @@ class HistoryStore(
      * only), the new text becomes the next version and the row's text. Returns the row as it
      * was and the new version's number, or null when the row is gone.
      */
-    fun applyRetry(id: Long, r: dev.murmur.core.CommitResult, now: Long = System.currentTimeMillis()): Pair<HistoryRow, Int>? =
-        addVersion(id, now) { RetryLogic.retried(it, r) }
+    fun applyRetry(
+        id: Long, r: dev.murmur.core.CommitResult, now: Long = System.currentTimeMillis(), level: String? = null, style: String? = null,
+    ): Pair<HistoryRow, Int>? = addVersion(id, now) { RetryLogic.retried(it, r, level, style) }
 
     /**
      * D68: the user corrected row [id]'s text to [text]. Kept like a retry (D35): version 0 holds

@@ -267,6 +267,8 @@ struct SessionInfo {
     logged: bool,
     /// D27: the session's styles (debug log `style`, with `context`).
     styles: crate::core_api::Styles,
+    /// D131: the cleanup level the session was started with (History details).
+    level: Option<crate::core_api::CleanupLevel>,
     /// Command Mode session (`None` = a dictation).
     command: Option<CommandInfo>,
     /// The voice action's id, read when its keys went down (`""` = no
@@ -892,7 +894,7 @@ impl Controller {
                 transform: info.applied.as_ref().map(|a| a.name.clone()),
                 details: result_details(
                     &r,
-                    Some(self.prefs.read().unwrap().cleanup_level),
+                    info.level,
                     Some(crate::context::style_for(
                         &info.styles,
                         info.context.as_ref(),
@@ -971,8 +973,12 @@ impl Controller {
             original: cmd.original,
             route: r.and_then(result_route),
             transform: cmd.transform,
-            // The instruction's transcription; the command's own AI call is not reported.
-            details: r.map(|r| result_details(r, None, None)).unwrap_or_default(),
+            // The instruction's speech model only: its timing would leave out
+            // the command's own AI call, so none is kept.
+            details: history::Details {
+                total_ms: None,
+                ..r.map(|r| result_details(r, None, None)).unwrap_or_default()
+            },
         };
         let retention = self.prefs.read().unwrap().retention;
         if let Err(e) = h.lock().unwrap().record(&entry, retention, entry.ts) {
@@ -1191,6 +1197,7 @@ impl Controller {
                         target: self.platform.focus_target(),
                         silence: silence.clone(),
                         styles: prefs.styles.clone(),
+                        level: Some(cfg.cleanup_level),
                         command: command.then(CommandInfo::default),
                         audio: keep_audio.clone(),
                         language: cfg.languages.first().cloned(),

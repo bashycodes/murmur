@@ -19,16 +19,18 @@ function kind(h) {
         return h.transform ? `Transform: ${h.transform}` : "Command Mode";
     return h.transform ? `Dictation, then transform: ${h.transform}` : "Dictation";
 }
-/** No AI model named: none ran when the row was recorded with a level and has no AI text. */
+export const NOT_USED = "Not used";
+/** Same rule as Android: the model whose text was used; NOT_USED when the row was
+ *  recorded with a level and has no AI text; else NOT_RECORDED. */
 function cleanupModel(h) {
     if (h.llm_model)
         return h.llm_model;
-    return h.level && !h.command && h.formatted == null ? "Not used" : NOT_RECORDED;
+    return h.level && !h.command && h.formatted == null ? NOT_USED : NOT_RECORDED;
 }
 /** [label, value] rows; `route` = where speech ran, already named (null = unknown). */
 export function detailRows(h, route, locales) {
     const app = (h.app ?? "").replace(/\.exe$/i, "");
-    return [
+    const rows = [
         ["Type", kind(h)],
         ["When", new Date(h.ts).toLocaleString(locales ?? [], { dateStyle: "medium", timeStyle: "short" })],
         ["App", app ? (h.url ? `${app} (${h.url})` : app) : NOT_RECORDED],
@@ -43,4 +45,6 @@ export function detailRows(h, route, locales) {
         ["Processing time", h.total_ms ? `${h.total_ms} ms` : NOT_RECORDED],
         ["Pasted", h.pasted === undefined ? NOT_RECORDED : h.pasted === null ? "No" : "Yes"],
     ];
+    // A command's timing would cover only its instruction, not the AI call: none is kept.
+    return h.command ? rows.filter(([k]) => k !== "Processing time") : rows;
 }

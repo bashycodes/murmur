@@ -2,7 +2,7 @@
 // recorded show "Not recorded" and never throw. Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { detailRows, NOT_RECORDED } from "../dist/lib/history-details.js";
+import { detailRows, NOT_RECORDED, NOT_USED } from "../dist/lib/history-details.js";
 
 const TS = new Date(2026, 10, 3, 14, 5).getTime();
 const value = (rows, label) => rows.find(([k]) => k === label)?.[1];
@@ -65,7 +65,10 @@ test("a recorded row names everything", () => {
 });
 
 test("no AI text on a recorded row: cleanup was not used; Command Mode kinds", () => {
-  assert.equal(value(detailRows({ ts: TS, level: "light", formatted: null }, null), "AI cleanup model"), "Not used");
+  assert.equal(value(detailRows({ ts: TS, level: "light", formatted: null }, null), "AI cleanup model"), NOT_USED);
+  // Cleaned, but no model named: unknown, not "not used" (same rule as Android).
+  assert.equal(value(detailRows({ ts: TS, level: "light", formatted: "Hi." }, null), "AI cleanup model"), NOT_RECORDED);
+  assert.equal(value(detailRows({ ts: TS, command: true, total_ms: 300 }, null), "Processing time"), undefined, "commands hide it");
   assert.equal(value(detailRows({ ts: TS, command: true, spoken: true }, null), "Type"), "Command Mode (read aloud)");
   assert.equal(value(detailRows({ ts: TS, command: true, transform: "Polish" }, null), "Type"), "Transform: Polish");
 });
