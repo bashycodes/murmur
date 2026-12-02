@@ -57,15 +57,15 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
         let c = a.trigger.chord().trim();
         if !c.is_empty() {
             Chord::parse_validated(c, false)
-                .map_err(|e| format!("voice action \"{name}\" shortcut: {e}"))?;
+                .map_err(|e| format!("plugin \"{name}\" shortcut: {e}"))?;
         } else if a.enabled {
-            return Err(format!("voice action \"{name}\" needs a shortcut"));
+            return Err(format!("plugin \"{name}\" needs a shortcut"));
         }
         for s in &a.steps {
             if let StepKind::Interpret { fields, .. } = &s.kind {
                 if fields.is_empty() && a.enabled {
                     return Err(format!(
-                        "voice action \"{name}\": list the fields its AI step reads"
+                        "plugin \"{name}\": list the fields its AI step reads"
                     ));
                 }
                 continue;
@@ -73,11 +73,11 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
             if let StepKind::Script { path } = &s.kind {
                 if path.trim().is_empty() {
                     if a.enabled {
-                        return Err(format!("voice action \"{name}\" needs a script"));
+                        return Err(format!("plugin \"{name}\" needs a script"));
                     }
                 } else if !std::path::Path::new(path.trim()).is_absolute() {
                     return Err(format!(
-                        "voice action \"{name}\": choose the script with Browse (it needs its full path)"
+                        "plugin \"{name}\": choose the script with Browse (it needs its full path)"
                     ));
                 }
                 continue;
@@ -87,16 +87,16 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
             };
             if url.trim().is_empty() {
                 if a.enabled {
-                    return Err(format!("voice action \"{name}\" needs a webhook URL"));
+                    return Err(format!("plugin \"{name}\" needs a webhook URL"));
                 }
                 continue;
             }
             if !crate::webhook::CAN_WEBHOOK {
                 return Err(format!(
-                    "voice action \"{name}\": this build cannot send to a webhook"
+                    "plugin \"{name}\": this build cannot send to a webhook"
                 ));
             }
-            crate::webhook::check_url(url).map_err(|e| format!("voice action \"{name}\": {e}"))?;
+            crate::webhook::check_url(url).map_err(|e| format!("plugin \"{name}\": {e}"))?;
         }
     }
     Ok(())

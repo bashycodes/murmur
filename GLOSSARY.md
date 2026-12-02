@@ -16,9 +16,9 @@ _Avoid_: decode while speaking, transcribe while I speak (old setting names), st
 The language-model step that turns a transcript into finished text: punctuation, sentence and paragraph breaks, spoken commands such as "quote unquote" or "in parentheses", quotation marks, hyphens, numbers, self-corrections, lists, tone and light edits (dropping fillers, short trims, unit abbreviations), all in one pass.
 _Avoid_: post-processing, formatting rules, LLM cleanup, spoken commands (as a separate stage)
 
-**Voice action**:
-A saved "hold these keys, speak, let go" shortcut that sends the cleaned-up dictation where the user chose: pasted where they are, to a webhook, or both at once (Windows, D124). Stored as a small graph of steps so a node editor can open it later. It replaced the single webhook setting of D105.
-_Avoid_: webhook shortcut, send to webhook (as a setting), recipe
+**Plugin**:
+A saved "hold these keys, speak, let go" shortcut that sends the cleaned-up dictation where the user chose: pasted where they are, to a webhook, or both at once (Windows, D124). Stored as a small graph of steps so a node editor can open it later. It replaced the single webhook setting of D105. Called a voice action until D132; code and the `voice_actions` prefs key keep that name.
+_Avoid_: voice action (in the UI), webhook shortcut, send to webhook (as a setting), recipe
 
 **Keyboard language**:
 The language setting (Android `keyboard`, Windows "Keyboard language" on; the default from D37 until Automatic replaced it, D113) that makes a dictation use the language of the keyboard active when the recording stops (D58): a keyboard switched mid-recording changes the language, and the whole recording is transcribed again in it. The start keyboard only opens the live session (D37).

@@ -1,4 +1,5 @@
-// Settings → Voice actions: the saved actions (a list) and an editor with
+// Plugins (a main page; the code keeps its old voice_action names): the
+// saved actions (a list) and an editor with
 // the trigger (a hold shortcut), an optional AI step that reads fields out
 // of the dictation (with a preview, `voice_action_try`) and where the
 // dictation goes ("Send to", plus at most one "Also send to"). Everything is `prefs.voice_actions`
@@ -9,7 +10,6 @@ import { pickPath } from "../../features/models.js";
 import { $, el } from "../../lib/dom.js";
 import { invoke } from "../../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../../lib/keycapture.js";
-import { heading } from "../../lib/markup.js";
 import { prefsStore } from "../../lib/prefs-store.js";
 import { GALLERY, galleryFull, initGallery } from "./voice-action-gallery.js";
 import { initTestTab, showTestTab, TEST_PANE, TEST_TABS } from "./voice-action-test.js";
@@ -25,16 +25,18 @@ const SCRIPT_FILES = [
     { name: "All files", pattern: "*.*" },
 ];
 const TEMPLATE = `
-${heading("Voice actions", "Hold an action's shortcut, speak and let go: the cleaned-up dictation goes where the action says, instead of (or as well as) being pasted.")}
+<div class="lw-page">
+<div class="lw-page-head"><h1 class="fl-page-title">Plugins</h1></div>
+<p class="lw-intro">Hold a plugin's shortcut, speak and let go: the cleaned-up dictation goes where the plugin says, instead of (or as well as) being pasted.</p>
 <section class="lw-section">
   <div class="fl-group" id="va_list"></div>
   <p class="fl-help lw-group-help"><span id="va_status" role="status"></span></p>
-  <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new">New voice action</button>
+  <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new">New plugin</button>
 </section>
 ${GALLERY}
 
 <dialog id="va_dlg" class="fl-dialog lw-tf-dialog" aria-labelledby="va_title">
-  <h3 id="va_title">New voice action</h3>
+  <h3 id="va_title">New plugin</h3>
   ${TEST_TABS}
   <div id="va_edit_pane" role="tabpanel">
   <label class="lw-tf-field"><span>Name</span>
@@ -80,7 +82,8 @@ print("Got", len(d["text"].split()), "words")</pre></div>
     <button type="button" class="fl-btn fl-btn-secondary" id="va_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-primary" id="va_save">Save</button>
   </div>
-</dialog>`;
+</dialog>
+</div>`;
 const EMPTY = { v: 1, items: [] };
 function current() {
     return prefsStore.get()?.voice_actions ?? EMPTY;
@@ -144,11 +147,11 @@ function render(p) {
     const list = $("va_list");
     list.replaceChildren(...(items.length
         ? items.map(listRow)
-        : [el("div", "fl-row", "No voice actions yet. Make one to send a dictation to a webhook or a script, or to paste and send it at once.")]));
+        : [el("div", "fl-row", "No plugins yet. Make one to send a dictation to a webhook or a script, or to paste and send it at once.")]));
     const full = items.length >= MAX_ACTIONS;
     const nb = $("va_new");
     nb.disabled = full;
-    nb.title = full ? `At most ${MAX_ACTIONS} voice actions` : "";
+    nb.title = full ? `At most ${MAX_ACTIONS} plugins` : "";
     galleryFull(full);
 }
 // ------------------------------------------------------------ editor
@@ -211,7 +214,7 @@ function open(id, card) {
         also: null,
     };
     const readOnly = !!a && !toLinear(a);
-    $("va_title").textContent = a ? "Edit voice action" : "New voice action";
+    $("va_title").textContent = a ? "Edit plugin" : "New plugin";
     $("va_name").value = l.name;
     $("va_chord").value = l.chord;
     $("va_ai_on").checked = !!l.ai;
@@ -351,8 +354,8 @@ function stopRecording() {
     stopCapture();
 }
 export const settingsVoiceActionsPage = {
-    id: "settings-voice-actions",
-    area: "settings",
+    id: "plugins",
+    area: "main",
     template: TEMPLATE,
     init() {
         initGallery((l, template) => open(null, { l, template }), (msg) => say(msg, false));

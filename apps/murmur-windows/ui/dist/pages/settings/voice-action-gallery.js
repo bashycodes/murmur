@@ -1,4 +1,4 @@
-// Settings → Voice actions: the template gallery (lib/voice-action-templates.ts).
+// The Plugins page: the template gallery (lib/voice-action-templates.ts).
 // A card copies its starter script, if any (`voice_action_template`),
 // and hands the pre-filled editor view to the page's editor.
 import { $, el } from "../../lib/dom.js";
@@ -27,7 +27,7 @@ export function initGallery(pick, fail) {
         return b;
     }));
 }
-/** No new action fits: the cards are off like "New voice action". */
+/** No new action fits: the cards are off like "New plugin". */
 export function galleryFull(full) {
     for (const b of $("va_gallery").querySelectorAll("button"))
         b.disabled = full;

@@ -1,4 +1,4 @@
-// The voice action gallery's cards (Settings → Voice actions): what each
+// The plugin gallery's cards (the Plugins page): what each
 // one pre-fills in the editor. Pure, so tests/voice-actions.test.mjs can
 // run it. A card with a `script` has its starter script copied to
 // %APPDATA%\Murmur\actions first (src/action_templates.rs, never

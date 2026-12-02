@@ -23,6 +23,9 @@ export interface Feature {
   shown?(page: string, opened: boolean): void;
 }
 
+/** Pages that moved: old ids (links, tray tabs) open the new page. */
+export const MOVED: Record<string, string> = { "settings-voice-actions": "plugins" };
+
 const pages = new Map<string, Page>();
 let active = "";
 const navListeners: ((id: string, prev: string) => void)[] = [];
@@ -45,6 +48,7 @@ export const router = {
     navListeners.push(l);
   },
   go(id: string): void {
+    id = MOVED[id] ?? id;
     if (!pages.has(id)) return;
     const prev = active;
     const opened = id !== prev;

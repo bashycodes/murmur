@@ -324,33 +324,33 @@ impl Action {
     fn check(&self) -> Result<(), String> {
         let name = self.name.trim();
         if name.is_empty() {
-            return Err("every voice action needs a name".into());
+            return Err("every plugin needs a name".into());
         }
         if name.chars().count() > MAX_NAME_CHARS {
             return Err(format!(
-                "voice action \"{name}\": name is longer than {MAX_NAME_CHARS} characters"
+                "plugin \"{name}\": name is longer than {MAX_NAME_CHARS} characters"
             ));
         }
         let ids: Vec<&str> = self.steps.iter().map(|s| s.id.as_str()).collect();
         if ids.iter().any(|i| i.trim().is_empty()) {
-            return Err(format!("voice action \"{name}\": a step has no id"));
+            return Err(format!("plugin \"{name}\": a step has no id"));
         }
         if ids
             .iter()
             .enumerate()
             .any(|(i, a)| ids[i + 1..].contains(a))
         {
-            return Err(format!("voice action \"{name}\": two steps share an id"));
+            return Err(format!("plugin \"{name}\": two steps share an id"));
         }
         if self.steps.is_empty() || self.entry.is_empty() {
-            return Err(format!("voice action \"{name}\": choose where to send it"));
+            return Err(format!("plugin \"{name}\": choose where to send it"));
         }
         let edges = self
             .entry
             .iter()
             .chain(self.steps.iter().flat_map(|s| &s.next));
         if let Some(e) = edges.into_iter().find(|e| !ids.contains(&e.as_str())) {
-            return Err(format!("voice action \"{name}\": no step \"{e}\""));
+            return Err(format!("plugin \"{name}\": no step \"{e}\""));
         }
         if self
             .steps
@@ -358,7 +358,7 @@ impl Action {
             .any(|s| s.kind.is_sink() && !s.next.is_empty())
         {
             return Err(format!(
-                "voice action \"{name}\": a paste, webhook or script step must be the last one"
+                "plugin \"{name}\": a paste, webhook or script step must be the last one"
             ));
         }
         let ai: Vec<&Step> = self
@@ -367,17 +367,17 @@ impl Action {
             .filter(|s| matches!(s.kind, StepKind::Interpret { .. }))
             .collect();
         if ai.len() > 1 {
-            return Err(format!("voice action \"{name}\": at most one AI step"));
+            return Err(format!("plugin \"{name}\": at most one AI step"));
         }
         if let Some((s, (_, fields))) = ai.first().zip(self.interpret()) {
             if s.next.is_empty() {
-                return Err(format!("voice action \"{name}\": choose where to send it"));
+                return Err(format!("plugin \"{name}\": choose where to send it"));
             }
             let prompt = self.interpret().map_or("", |(p, _)| p);
-            check_interpret(prompt, fields).map_err(|e| format!("voice action \"{name}\": {e}"))?;
+            check_interpret(prompt, fields).map_err(|e| format!("plugin \"{name}\": {e}"))?;
         }
         if self.has_cycle() {
-            return Err(format!("voice action \"{name}\": its steps form a loop"));
+            return Err(format!("plugin \"{name}\": its steps form a loop"));
         }
         // The same paste, webhook or script twice would run it twice.
         let sinks = self.sinks();
@@ -387,7 +387,7 @@ impl Action {
             .any(|(i, a)| sinks[i + 1..].iter().any(|b| same_sink(&a.kind, &b.kind)))
         {
             return Err(format!(
-                "voice action \"{name}\": it sends to the same place twice"
+                "plugin \"{name}\": it sends to the same place twice"
             ));
         }
         Ok(())
@@ -432,18 +432,18 @@ impl VoiceActions {
     /// leaves, no loops. Shortcuts and URLs are the shell's to check.
     pub fn validate(&self) -> Result<(), String> {
         if self.items.len() > MAX_ACTIONS {
-            return Err(format!("at most {MAX_ACTIONS} voice actions"));
+            return Err(format!("at most {MAX_ACTIONS} plugins"));
         }
         let ids: Vec<&str> = self.items.iter().map(|a| a.id.as_str()).collect();
         if ids.iter().any(|i| i.trim().is_empty()) {
-            return Err("every voice action needs an id".into());
+            return Err("every plugin needs an id".into());
         }
         if ids
             .iter()
             .enumerate()
             .any(|(i, a)| ids[i + 1..].contains(a))
         {
-            return Err("two voice actions share an id".into());
+            return Err("two plugins share an id".into());
         }
         self.items.iter().try_for_each(Action::check)
     }
@@ -840,7 +840,7 @@ mod tests {
             items: vec![a.clone(), a],
             ..Default::default()
         };
-        assert_eq!(dup.validate().unwrap_err(), "two voice actions share an id");
+        assert_eq!(dup.validate().unwrap_err(), "two plugins share an id");
         let many = VoiceActions {
             items: (0..=MAX_ACTIONS)
                 .map(|i| Action {

@@ -1,4 +1,4 @@
-// The voice action editor's Test tab, its pure part: the step results the
+// The plugin editor's Test tab, its pure part: the step results the
 // backend reports (`voice-action:steps`, src/action_run.rs) and how a
 // retry folds into the rows on screen.
 

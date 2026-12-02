@@ -81,7 +81,7 @@ export interface Prefs {
   /** First-run setup finished or skipped (false only on a fresh install). */
   onboarded?: boolean;
   transforms?: TransformPrefs;
-  /** Voice actions (lib/voice-actions.ts); older backends: absent. */
+  /** Plugins (lib/voice-actions.ts); older backends: absent. */
   voice_actions?: VoiceActions;
   [k: string]: unknown;
 }
