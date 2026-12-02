@@ -217,16 +217,14 @@ class SpeechPlayer(private val context: Context) : ReadAloud.Voice {
             "ar" to "هكذا يقرأ هذا الصوت نصك.",
         )
 
-        private fun base(l: Locale): String = Settings.voiceLanguage(l)
-
         /**
          * The [offline] voice for [lang] ("" or not a language = [default]'s language, else the phone's): the default
          * voice when it speaks that language, then one with the exact tag, then any; null = none.
          */
         fun <V> pick(lang: String, voices: List<V>, default: V?, locale: (V) -> Locale, offline: (V) -> Boolean): V? {
-            val asked = base(Locale.forLanguageTag(lang))
-            val want = if (asked.isEmpty() || asked == "und") base(default?.let(locale) ?: Locale.getDefault()) else asked
-            val same = voices.filter { offline(it) && base(locale(it)) == want }
+            val asked = Settings.voiceLanguage(Locale.forLanguageTag(lang))
+            val want = if (asked.isEmpty() || asked == "und") Settings.voiceLanguage(default?.let(locale) ?: Locale.getDefault()) else asked
+            val same = voices.filter { offline(it) && Settings.voiceLanguage(locale(it)) == want }
             return same.firstOrNull { it == default }
                 ?: same.firstOrNull { locale(it).toLanguageTag().equals(lang, ignoreCase = true) }
                 ?: same.firstOrNull()

@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.MediaDataSource
 import android.media.MediaPlayer
 import dev.murmur.data.Settings
+import java.util.Locale
 
 /**
  * Read aloud: with the own AI server's speech model set, its voice ([fetch], blocking, on [background]) played by
@@ -38,7 +39,7 @@ class ReadAloud(
     fun speak(text: String, lang: String, s: Settings, notice: (String) -> Unit, done: (String?) -> Unit) {
         stop()
         val t = turn
-        val chosen = s.readAloudVoices[Settings.voiceLanguage(java.util.Locale.forLanguageTag(lang))].orEmpty()
+        val chosen = s.readAloudVoices[Settings.voiceLanguage(Locale.forLanguageTag(lang))].orEmpty()
         val phone = { system.speak(text, lang, s.readAloudSpeed, chosen, notice, done) }
         val model = s.readAloudServerModel.trim()
         if (model.isEmpty()) return phone()

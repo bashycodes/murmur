@@ -159,12 +159,16 @@ data class Settings(
         /**
          * The one voice saved before voices were per language, under its own language: voice names start
          * with their tag ("en-us-x-iol-local").
-         * shortcut: a name that starts with no language tag is dropped (reads as Automatic); look the voice up if one shows up.
+         * shortcut: a name whose first part is not an ISO 639 language ("Carmit", "hebrew") is dropped and reads as
+         * Automatic; look the voice up in the engine if such names turn up.
          */
         fun migrateVoice(old: String): Map<String, String> {
             val name = old.trim()
-            val lang = voiceLanguage(java.util.Locale.forLanguageTag(name))
-            return if (name.isEmpty() || lang.isEmpty() || lang == "und") emptyMap() else mapOf(lang to name)
+            val tag = java.util.Locale.forLanguageTag(name)
+            val lang = voiceLanguage(tag)
+            val iso = java.util.Locale.getISOLanguages().toSet()
+            // Java's old codes: a JDK may list either iw or he.
+            return if (lang.isNotEmpty() && (lang in iso || tag.language in iso)) mapOf(lang to name) else emptyMap()
         }
 
         /** [SessionConfig.languages] for an effective [language]: unset / "auto" = detect (empty). */

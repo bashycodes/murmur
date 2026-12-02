@@ -403,8 +403,10 @@ class SettingsPagesTest {
 
     @Test fun readAloudLanguagesAreEnglishHebrewTheChosenTheKeyboardsAndTheSavedOnes() {
         assertEquals(listOf("en", "he"), SettingsPages.readAloudLanguages(Settings(), emptyList()))
-        assertEquals("Automatic / Keyboard / Phone language add no row", listOf("en", "he"),
+        assertEquals("Automatic / Keyboard add no row", listOf("en", "he"),
             SettingsPages.readAloudLanguages(Settings(language = Settings.LANGUAGE_KEYBOARD), emptyList()))
+        assertEquals("Phone language = the device's", listOf("en", "he", "it"),
+            SettingsPages.readAloudLanguages(Settings(language = Settings.LANGUAGE_UNSET), emptyList(), phone = "it"))
         assertEquals(
             listOf("en", "he", "fr", "de", "es"),
             SettingsPages.readAloudLanguages(Settings(language = "fr", readAloudVoices = mapOf("es" to "es-es-x-local")), listOf("iw", "de", "fr")),
@@ -427,5 +429,6 @@ class SettingsPagesTest {
         assertEquals("Java's old Hebrew code", mapOf("he" to "iw-il-x-local"), Settings.migrateVoice("iw-il-x-local"))
         assertEquals(emptyMap<String, String>(), Settings.migrateVoice(""))
         assertEquals("no tag: Automatic", emptyMap<String, String>(), Settings.migrateVoice("Voice 7!"))
+        for (n in listOf("Carmit", "Ava", "hebrew")) assertEquals("$n is no language", emptyMap<String, String>(), Settings.migrateVoice(n))
     }
 }

@@ -3,6 +3,7 @@ package dev.murmur.data
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.CleanupLevel
 import dev.murmur.core.ServerModelNames
+import java.util.Locale
 
 /**
  * Main Settings is a hub with focused sub-pages (ui/SettingsActivity), like Developer settings.
@@ -49,12 +50,16 @@ object SettingsPages {
 
     /**
      * Read aloud's language rows ([Settings.voiceLanguage] keys): English, Hebrew, the language chosen on the
-     * Language page, the [keyboard] languages, then any with a saved voice; each once.
+     * Language page (Phone language = [phone], the device's), the [keyboard] languages, then any with a saved voice; each once.
      */
-    fun readAloudLanguages(s: Settings, keyboard: List<String>): List<String> {
-        val chosen = s.language.takeIf { it != Settings.LANGUAGE_AUTO && it != Settings.LANGUAGE_KEYBOARD && it != Settings.LANGUAGE_UNSET }
+    fun readAloudLanguages(s: Settings, keyboard: List<String>, phone: String = Locale.getDefault().language): List<String> {
+        val chosen = when (s.language) {
+            Settings.LANGUAGE_AUTO, Settings.LANGUAGE_KEYBOARD -> null
+            Settings.LANGUAGE_UNSET -> phone
+            else -> s.language
+        }
         return (listOf("en", "he") + listOfNotNull(chosen) + keyboard + s.readAloudVoices.keys)
-            .map { Settings.voiceLanguage(java.util.Locale.forLanguageTag(it)) }
+            .map { Settings.voiceLanguage(Locale.forLanguageTag(it)) }
             .filter { it.isNotEmpty() && it != "und" }
             .distinct()
     }
@@ -223,7 +228,7 @@ object SettingsSummary {
 
     private fun seconds(ms: Int): String {
         val v = ms / 1000.0
-        return if (ms % 1000 == 0) "${ms / 1000}" else String.format(java.util.Locale.ROOT, "%.1f", v).trimEnd('0').trimEnd('.')
+        return if (ms % 1000 == 0) "${ms / 1000}" else String.format(Locale.ROOT, "%.1f", v).trimEnd('0').trimEnd('.')
     }
 
     /** Timing and limits row (AndroidSettings.dc.html): "Stops after a 2 s pause · 5 min max". */
@@ -239,7 +244,7 @@ object SettingsSummary {
     ).joinToString(" · ")
 
     /** Reading speed as shown: "1×", "1.25×". */
-    fun speed(x: Float): String = "%.2f".format(java.util.Locale.ROOT, x).trimEnd('0').trimEnd('.') + "×"
+    fun speed(x: Float): String = "%.2f".format(Locale.ROOT, x).trimEnd('0').trimEnd('.') + "×"
 
     /** Read aloud row: the speed, then whose voice reads ("1× · voice set for Hebrew", "1.5× · your server's voice first"). */
     fun readAloud(s: Settings, rate: Float): String = speed(rate) + " · " + when {

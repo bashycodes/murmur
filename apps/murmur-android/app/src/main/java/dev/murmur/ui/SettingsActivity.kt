@@ -81,7 +81,7 @@ class SettingsActivity : Activity() {
     private var status: (() -> Unit)? = null
     private var speech: SpeechPage? = null
     private var cleanupEngines: CleanupPage? = null
-    /** The Voice page's play-sample player, stopped when the page goes. */
+    /** The Voice page's play-sample player, stopped when the page is left (onPause). */
     private var sampler: SpeechPlayer? = null
     /** The router's last server health probe (Your server row, Speech to text, AI cleanup's Engines). */
     private var health: HealthReport? = null
@@ -122,7 +122,6 @@ class SettingsActivity : Activity() {
 
     override fun onDestroy() {
         backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
-        sampler?.stop()
         super.onDestroy()
     }
 
@@ -140,6 +139,7 @@ class SettingsActivity : Activity() {
 
     override fun onPause() {
         main.removeCallbacks(poll)
+        sampler?.stop()
         super.onPause()
     }
 
@@ -802,7 +802,7 @@ class SettingsActivity : Activity() {
     /** The [EXTRA_LANG] language's offline voices, Automatic first; each with a play-sample button at the Reading speed. */
     private fun renderVoice() = with(ui) {
         val lang = voiceLang()
-        val player = SpeechPlayer(this@SettingsActivity).also { sampler = it }
+        val player = SpeechPlayer(applicationContext).also { sampler = it }
         fun play(name: String) = player.speak(SpeechPlayer.sample(lang), lang, app.settings.load().readAloudSpeed, name, notice = {}) { error ->
             if (error != null && !isDestroyed) Toast.makeText(this@SettingsActivity, error, Toast.LENGTH_SHORT).show()
         }
