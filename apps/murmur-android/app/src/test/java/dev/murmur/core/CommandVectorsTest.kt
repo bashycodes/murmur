@@ -43,7 +43,7 @@ class CommandVectorsTest {
         val all = setOf(
             CommandOutcome.NO_INSTRUCTION, CommandOutcome.SELECTION_TOO_LONG, CommandOutcome.NO_LLM,
             CommandOutcome.SELECTION_NOT_ALLOWED, CommandOutcome.TIMEOUT, CommandOutcome.EMPTY,
-            CommandOutcome.LANGUAGE_CHANGED, CommandOutcome.BACKEND,
+            CommandOutcome.LANGUAGE_CHANGED, CommandOutcome.BACKEND, CommandOutcome.UNAVAILABLE,
         )
         assertEquals("the Kotlin kind constants are the core's", all, kinds)
         assertTrue("an answer to a question has a vector", answers > 0)

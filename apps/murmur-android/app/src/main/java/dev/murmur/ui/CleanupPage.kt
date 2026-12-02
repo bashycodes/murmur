@@ -212,6 +212,38 @@ internal class CleanupPage(
         ui.confirm(title, body, button, onYes = go, onNo = { refresh() })
     }
 
+    /**
+     * D126: who runs Command Mode (Windows' "Commands and transforms use"; the phone has no
+     * transforms, and translation keeps the cleanup order, so the section says "Commands"). Applies
+     * at once; OpenRouter only with its cleanup consent ([DevSettings.commandRouteRefusal]).
+     */
+    fun renderCommandRoute(col: LinearLayout) = with(ui) {
+        col.sectionLabel("COMMANDS")
+        col.card {
+            lateinit var group: DevUi.ChoiceGroup<DevSettings.CommandRoute>
+            group = choiceRows(
+                listOf(
+                    DevUi.Choice(DevSettings.CommandRoute.CLEANUP, "Same as cleanup", "The engines above, without your server"),
+                    DevUi.Choice(DevSettings.CommandRoute.OWN_SERVER, "Your own AI server"),
+                    DevUi.Choice(DevSettings.CommandRoute.OPENROUTER, "Cloud · OpenRouter"),
+                    DevUi.Choice(DevSettings.CommandRoute.LOCAL, "This phone"),
+                ),
+                app.dev.load().commandRoute,
+            ) { r ->
+                val d = app.dev.load()
+                val why = d.commandRouteRefusal(r)
+                if (why != null) {
+                    android.widget.Toast.makeText(activity, why, android.widget.Toast.LENGTH_LONG).show()
+                    group.select(d.commandRoute)
+                } else {
+                    app.dev.saveCommandRoute(r)
+                    app.engine.applyDevSettings(app.dev.load())
+                }
+            }
+        }
+        col.note("Which AI runs Command Mode. Dictation cleanup and translation keep the order above; your server never runs commands.")
+    }
+
     private fun move(r: CleanupRoute, dir: Int) {
         val d = app.dev.load()
         saveCleanup(d.copy(cleanupOrder = CleanupEngines.reorder(d, r, dir)))

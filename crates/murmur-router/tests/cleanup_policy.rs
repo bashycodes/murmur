@@ -844,7 +844,11 @@ fn router_command_uses_the_local_engines_llm() {
         ..cfg()
     });
     assert_eq!(
-        text(k.router.command("make it shorter", Some("a long text"), T)).as_deref(),
+        text(
+            k.router
+                .command("make it shorter", Some("a long text"), T, "this phone")
+        )
+        .as_deref(),
         Ok(LOCAL_OUT)
     );
     assert_eq!((k.cloud.calls(), local_calls(&k)), (0, 1));
@@ -854,7 +858,7 @@ fn router_command_uses_the_local_engines_llm() {
     assert_eq!(
         text(
             k.router
-                .command("make it shorter", Some("SELECTEDSECRET"), T)
+                .command("make it shorter", Some("SELECTEDSECRET"), T, "this phone")
         )
         .as_deref(),
         Ok(LOCAL_OUT)
@@ -868,13 +872,19 @@ fn router_command_uses_the_local_engines_llm() {
     };
     let k = rig_opts(no_cloud, true, false, true);
     assert_eq!(
-        text(k.router.command("make it shorter", Some("x"), T)),
+        text(
+            k.router
+                .command("make it shorter", Some("x"), T, "this phone")
+        ),
         Err(CommandError::NoLlm)
     );
     // No local LLM, cloud only, a selection without surrounding-text consent.
     let k = rig_opts(cfg(), true, false, true);
     assert_eq!(
-        text(k.router.command("make it shorter", Some("x"), T)),
+        text(
+            k.router
+                .command("make it shorter", Some("x"), T, "this phone")
+        ),
         Err(CommandError::SelectionNotAllowed {
             to: Some("OpenRouter".into())
         })
@@ -882,7 +892,7 @@ fn router_command_uses_the_local_engines_llm() {
     assert_eq!(k.cloud.calls(), 0);
     // ... while generating at the cursor may use the cloud.
     assert_eq!(
-        text(k.router.command("write hello", None, T)).as_deref(),
+        text(k.router.command("write hello", None, T, "this phone")).as_deref(),
         Ok(CLOUD_OUT)
     );
 }

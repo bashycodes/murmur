@@ -27,6 +27,8 @@ class BackupTest {
             "server.host" to Backup.Pref.Str("192.168.1.5"),
             "server.port" to Backup.Pref.Int64(8765),
             "allow_cloud" to Backup.Pref.Bool(true),
+            // D126: Commands and transforms use (not a secret: backed up and restored).
+            DevStore.COMMAND_ROUTE to Backup.Pref.Str("own_server"),
         ),
         dictionary = listOf(DictEntry("Kubernetes"), DictEntry("brb", "be right back", isSnippet = true)),
         suggestions = Suggestions(listOf(Suggestion("Zelda", "zelda", "com.chat", 5L, 2)), listOf("teh")),
@@ -155,7 +157,7 @@ class BackupTest {
 
     @Test fun summaryCountsWhatWillBeReplaced() {
         val s = Backup.summary(meta, full).joinToString("\n")
-        for (want in listOf("0.7.1", "3 notes", "2 dictations in History", "1 dictionary word · 1 snippet", "1 learned-word suggestion", "Insights for 1 day", "Settings (8 values)")) {
+        for (want in listOf("0.7.1", "3 notes", "2 dictations in History", "1 dictionary word · 1 snippet", "1 learned-word suggestion", "Insights for 1 day", "Settings (9 values)")) {
             assertTrue("$want in $s", want in s)
         }
     }

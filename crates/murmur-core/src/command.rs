@@ -69,6 +69,11 @@ pub enum CommandError {
     LanguageChanged,
     #[error("AI failed: {0}")]
     Backend(String),
+    /// D126: the engine Settings chose for commands can't run now; the
+    /// sentence says why and what to do (`Router::command_unavailable`),
+    /// shown as is. No other engine was tried.
+    #[error("{0}")]
+    Unavailable(String),
 }
 
 impl CommandError {
@@ -84,6 +89,7 @@ impl CommandError {
             CommandError::Empty => "empty",
             CommandError::LanguageChanged => "language_changed",
             CommandError::Backend(_) => "backend",
+            CommandError::Unavailable(_) => "unavailable",
         }
     }
 }

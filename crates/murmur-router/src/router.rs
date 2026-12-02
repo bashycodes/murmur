@@ -1271,15 +1271,22 @@ impl Router {
     /// applies the cleanup route (cloud first / local first, consent,
     /// budget, and the `send_surrounding_text` gate for a selection). A
     /// cold on-demand engine (D24) is loaded only when nothing else could
-    /// answer. The server route never runs commands. Blocking (LLM call,
-    /// bounded by `timeout`, plus a possible model load). Additive.
+    /// answer. The server route never runs commands. D126: an engine
+    /// `command_route` names that can't run is [`Self::command_unavailable`]'s
+    /// sentence (`this_device` = what the shell calls itself, "this phone"),
+    /// never another engine. Blocking (LLM call, bounded by `timeout`, plus
+    /// a possible model load).
     pub fn command(
         &self,
         instruction: &str,
         selected: Option<&str>,
         timeout: std::time::Duration,
+        this_device: &str,
     ) -> Result<murmur_core::command::CommandOutput, murmur_core::command::CommandError> {
         let base = self.one_off_llm(instruction, |b| self.command_cleaner(b));
+        if let Some(why) = self.command_unavailable(base.is_some(), this_device) {
+            return Err(murmur_core::command::CommandError::Unavailable(why));
+        }
         murmur_core::command::run(self.command_cleaner(base), instruction, selected, timeout)
     }
 

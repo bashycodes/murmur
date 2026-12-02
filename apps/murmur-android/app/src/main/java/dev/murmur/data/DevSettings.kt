@@ -48,7 +48,26 @@ data class DevSettings(
     val cleanupOrder: List<CleanupRoute> = DEFAULT_CLEANUP_ORDER,
     /** D36: the local / server entries switched off (they keep their place). The cloud's switch is [allowCloudCleanup]. */
     val cleanupOff: Set<CleanupRoute> = emptySet(),
+    /** D126: who runs Command Mode and transforms (router `command_route`). */
+    val commandRoute: CommandRoute = CommandRoute.CLEANUP,
 ) {
+    /** `murmur_router::CommandRoute`. Never the server. */
+    enum class CommandRoute(val wire: String) {
+        CLEANUP("cleanup"), OWN_SERVER("own_server"), OPENROUTER("openrouter"), LOCAL("local");
+
+        companion object {
+            /** Missing or unknown (a newer build's) = [CLEANUP], like the router's `serde(other)`. */
+            fun fromWire(w: String?) = entries.firstOrNull { it.wire == w } ?: CLEANUP
+        }
+    }
+
+    /**
+     * D126: why [r] can't be chosen now, or null. OpenRouter needs the consent it already has for
+     * cleanup; the own AI server needs none (D121; the router keeps a saved key on its host).
+     */
+    fun commandRouteRefusal(r: CommandRoute): String? =
+        if (r == CommandRoute.OPENROUTER && !cloud.cleanup.consentOk) COMMAND_OPENROUTER_NO_CONSENT else null
+
     /** `murmur_router::CleanupRoute`. */
     enum class CleanupRoute(val wire: String) { LOCAL("local"), SERVER("server"), CLOUD("cloud") }
 
@@ -165,6 +184,8 @@ data class DevSettings(
             put("cleanup_off", org.json.JSONArray(cleanupOrder.filter { !cleanupOn(it) }.map { it.wire }))
         }
         if (Route.CLOUD in routeOrder) put("order", org.json.JSONArray(routeOrder.map { it.wire }))
+        // Omitted while default, like the router's `skip_serializing_if`.
+        if (commandRoute != CommandRoute.CLEANUP) put("command_route", commandRoute.wire)
     }
 
     /** What the router gets: the [effective] settings. */
@@ -189,6 +210,7 @@ data class DevSettings(
         }
 
         const val DEFAULT_PORT = 7313
+        const val COMMAND_OPENROUTER_NO_CONSENT = "Turn on OpenRouter for AI cleanup once to give it permission, then choose it here"
         const val MIN_TOKEN_LEN = 16
         val DEFAULT_ORDER = listOf(Route.SERVER, Route.CLIENT)
 
@@ -274,6 +296,7 @@ data class DevSettings(
                 allowCloudCleanup = cleanup.cloudOn,
                 cleanupOrder = cleanup.order,
                 cleanupOff = cleanup.off,
+                commandRoute = CommandRoute.fromWire(o.optString("command_route")),
             )
         }
     }
@@ -391,12 +414,13 @@ object DevSettingsForm {
         val allowCloudCleanup: Boolean = false,
         val cleanupOrder: List<DevSettings.CleanupRoute> = DevSettings.DEFAULT_CLEANUP_ORDER,
         val cleanupOff: Set<DevSettings.CleanupRoute> = emptySet(),
+        val commandRoute: DevSettings.CommandRoute = DevSettings.CommandRoute.CLEANUP,
     ) {
         companion object {
             fun of(s: DevSettings) = Input(
                 s.allowServer, s.allowClient, s.routeOrder, s.host, s.port.toString(), s.tls, s.tlsPinSha256, s.token,
                 s.connectTimeoutMs.toString(), s.commitTimeoutBaseMs.toString(), s.healthTtlS.toString(), s.keepLocalWarm, s.showEngineBadge,
-                s.allowCloud, s.cloud, s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff,
+                s.allowCloud, s.cloud, s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff, s.commandRoute,
             )
         }
     }
@@ -459,6 +483,7 @@ object DevSettingsForm {
             healthTtlS = ttl!!, keepLocalWarm = i.keepLocalWarm, showEngineBadge = i.showEngineBadge,
             allowCloud = allowCloud, routeOrder = i.routeOrder,
             cloud = i.cloud, allowCloudCleanup = i.allowCloudCleanup, cleanupOrder = i.cleanupOrder, cleanupOff = i.cleanupOff,
+            commandRoute = i.commandRoute,
         ) else null
         return Result(settings, errors, warnings)
     }

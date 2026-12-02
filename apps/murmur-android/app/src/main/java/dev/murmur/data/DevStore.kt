@@ -207,6 +207,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
             allowCloudCleanup = cleanup.cloudOn,
             cleanupOrder = cleanup.order,
             cleanupOff = cleanup.off,
+            commandRoute = DevSettings.CommandRoute.fromWire(kv.getString(COMMAND_ROUTE)),
         )
     }
 
@@ -261,7 +262,15 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         putBoolean("allow_cloud", s.oneCloudProvider().allowCloud)
         putString("cloud", if (s.cloud.isDefault) null else s.cloud.toJson().toString())
         putCleanup(s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff)
+        putCommandRoute(s.commandRoute)
     }
+
+    /** D126: Settings → AI cleanup → Commands (applies at once). */
+    fun saveCommandRoute(r: DevSettings.CommandRoute) = kv.edit { putCommandRoute(r) }
+
+    /** Missing = the default, so old files and backups read unchanged. */
+    private fun KeyValue.Editor.putCommandRoute(r: DevSettings.CommandRoute) =
+        if (r == DevSettings.CommandRoute.CLEANUP) remove(COMMAND_ROUTE) else putString(COMMAND_ROUTE, r.wire)
 
     /** D36: the full order, the switched-off entries (cloud included, for a reader of this file) and the cloud's switch. */
     private fun KeyValue.Editor.putCleanup(allowCloudCleanup: Boolean, order: List<DevSettings.CleanupRoute>, off: Set<DevSettings.CleanupRoute>) {
@@ -363,6 +372,8 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         /** D36: `cleanup_order` entries switched off (csv). */
         const val CLEANUP_OFF = "cleanup_off"
         const val CLOUD_NOTICE = "cloud_notice"
+        /** D126: [DevSettings.CommandRoute] wire value; missing = cleanup. */
+        const val COMMAND_ROUTE = "command_route"
         /** Between [addCloudNotice]'s notices: one paragraph each in the banner. */
         const val NOTICE_SEP = "\n\n"
         const val DEBUG_LOG = "debug_log"

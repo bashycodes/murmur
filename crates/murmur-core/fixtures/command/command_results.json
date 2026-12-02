@@ -64,6 +64,10 @@
     {
       "input": {"err": "backend", "detail": "auth_failed"},
       "json": {"ok": false, "kind": "backend", "error": "AI failed: auth_failed"}
+    },
+    {
+      "input": {"err": "unavailable", "detail": "Commands are set to your own AI server, which isn't set up."},
+      "json": {"ok": false, "kind": "unavailable", "error": "Commands are set to your own AI server, which isn't set up."}
     }
   ],
   "_replies_comment": "How command::run classifies an AI reply to a Command Mode instruction about `selected` (checked by the murmur-core unit test replies_classify_as_the_fixture_says). `want` is the result_json of the outcome.",

@@ -87,6 +87,27 @@ class RouterJsonTest {
         assertEquals(DevSettings.Prefer.SERVER, s.prefer)
     }
 
+    /**
+     * D126: cleanup on the server only, commands on the own AI server (OpenRouter still the Cloud
+     * provider) serialise to exactly `router_config_command.json`, which the router's
+     * `tests/command_route.rs` runs: the command reaches the own AI server and nothing else.
+     * The phone writes `allow_cloud` / `allow_cloud_cleanup` = false where the router omits them.
+     */
+    @Test fun devSettingsSerialiseToTheCommandRouteFixture() {
+        val s = DevSettings.defaults().copy(
+            host = "100.64.0.10", token = "dev-token-0123456789abcdef",
+            cleanupOrder = listOf(DevSettings.CleanupRoute.SERVER, DevSettings.CleanupRoute.LOCAL, DevSettings.CleanupRoute.CLOUD),
+            cleanupOff = setOf(DevSettings.CleanupRoute.LOCAL),
+            cloud = CloudSettings(customCleanup = dev.murmur.data.CustomCleanupSettings(baseUrl = "http://ai.example:4000", model = "example-chat-model")),
+            commandRoute = DevSettings.CommandRoute.OWN_SERVER,
+        )
+        val j = s.toRouterConfigJson()
+        assertFalse(j.getBoolean("allow_cloud")); assertFalse(j.getBoolean("allow_cloud_cleanup"))
+        j.remove("allow_cloud"); j.remove("allow_cloud_cleanup")
+        assertSameJson(fixture("router_config_command.json"), j)
+        assertEquals(s, DevSettings.fromRouterConfigJson(fixture("router_config_command.json")))
+    }
+
     @Test fun cloudFixturesDecode() {
         assertEquals(CloudCapabilities(true, listOf("openrouter")), RouterJson.decodeCloudCapabilities(fixture("cloud_capabilities.json")))
         val h = RouterJson.decodeHealth(fixture("health_cloud_ok.json"))
