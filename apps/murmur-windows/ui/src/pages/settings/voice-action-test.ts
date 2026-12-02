@@ -22,7 +22,7 @@ export const TEST_PANE = `
     <p class="lw-tf-hint">Tests the saved action. Type a sample, or hold the action's shortcut and speak: its steps show here.</p>
     <label class="lw-tf-field"><span>Sample</span>
       <textarea class="fl-input" id="vat_text" rows="2">remind me to water the plants tomorrow morning</textarea></label>
-    <label class="lw-tf-field"><span><input type="checkbox" id="vat_dry" checked /> Dry run: stop before sending, running or pasting</span></label>
+    <label class="lw-tf-field"><span><input type="checkbox" id="vat_dry" checked /> Dry run: asks the AI but sends, runs or pastes nothing</span></label>
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="vat_run">Run test</button>
     <p class="lw-tf-err" id="vat_err" role="alert"></p>
     <div id="vat_steps" aria-live="polite"></div>
@@ -31,6 +31,15 @@ export const TEST_PANE = `
 /** The saved action under test (`null` = a new one, not testable yet). */
 let testing: string | null = null;
 let shown: StepResult[] = [];
+/** A run or retry is out: its buttons wait for the report (a second click
+ *  would send again). */
+let running = false;
+
+function setRunning(on: boolean): void {
+  running = on;
+  $<HTMLButtonElement>("vat_run").disabled = on;
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#vat_steps button")) b.disabled = on;
+}
 
 function selectTab(test: boolean): void {
   for (const t of document.querySelectorAll<HTMLButtonElement>("#vat_tabs .fl-tab")) {
@@ -59,8 +68,11 @@ function render(): void {
       text.append(pre("Input", s.input));
       row.append(text);
       if (s.id) {
-        const b = el("button", "fl-btn fl-btn-secondary fl-btn-sm", "Retry this step");
+        const dry = $<HTMLInputElement>("vat_dry").checked;
+        const b = el("button", "fl-btn fl-btn-secondary fl-btn-sm", dry ? "Retry this step" : "Retry this step: sends again");
         b.type = "button";
+        b.disabled = running;
+        b.title = dry ? "Dry run: nothing is sent" : "Not a dry run: a webhook or script step really sends or runs again";
         b.addEventListener("click", () => void run(s.id, s.input));
         const ctl = el("div", "fl-row-control");
         ctl.append(b);
@@ -73,17 +85,19 @@ function render(): void {
 
 /** A whole run on the sample (`step` null), or one step on `text`. */
 async function run(step: string | null, text: string): Promise<void> {
-  if (!testing) return;
+  if (!testing || running) return;
   const err = $<HTMLElement>("vat_err");
   err.textContent = "";
   if (!step) {
     shown = [];
     $<HTMLElement>("vat_steps").replaceChildren(el("p", "lw-tf-hint", "Running…"));
   }
+  setRunning(true);
   try {
     await invoke("voice_action_test", { id: testing, text, dryRun: $<HTMLInputElement>("vat_dry").checked, step });
   } catch (e) {
     err.textContent = String(e);
+    setRunning(false);
     if (!step) render();
   }
 }
@@ -92,6 +106,7 @@ async function run(step: string | null, text: string): Promise<void> {
 export function showTestTab(id: string | null): void {
   testing = id;
   shown = [];
+  setRunning(false);
   render();
   $<HTMLElement>("vat_err").textContent = "";
   $<HTMLElement>("vat_tabs").hidden = !id;
@@ -102,11 +117,13 @@ export function initTestTab(): void {
   for (const t of document.querySelectorAll<HTMLButtonElement>("#vat_tabs .fl-tab")) {
     t.addEventListener("click", () => selectTab(t.dataset.tab === "test"));
   }
+  $<HTMLInputElement>("vat_dry").addEventListener("change", render);
   $<HTMLButtonElement>("vat_run").addEventListener("click", () => void run(null, $<HTMLTextAreaElement>("vat_text").value));
   void onEvent<{ id: string; steps: StepResult[]; retry: boolean }>("voice-action:steps", (e) => {
     const { id, steps, retry } = e.payload;
     if (id !== testing || !$<HTMLDialogElement>("va_dlg").open) return;
     shown = mergeSteps(shown, steps, retry);
+    setRunning(false);
     render();
   });
 }

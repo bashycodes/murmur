@@ -307,6 +307,10 @@ struct Shared {
     last_text: Mutex<Option<String>>,
     /// A history retry is running (one at a time).
     retrying: AtomicBool,
+    /// A Test tab run is running (one at a time).
+    testing: AtomicBool,
+    /// Esc during a Test tab run: its runner's cancel flag.
+    test_cancel: Arc<AtomicBool>,
 }
 
 pub struct Controller {
@@ -471,6 +475,10 @@ impl Controller {
             // thread got to it (it may have been busy opening the mic).
             now = now.min(at_ms);
             input = Input::Hotkey(action);
+        }
+        if input == Input::Hotkey(HotkeyAction::Cancel) {
+            // Esc stops a Test tab run like a held one (none: no effect).
+            self.shared.test_cancel.store(true, Ordering::SeqCst);
         }
         if input == Input::Hotkey(HotkeyAction::NewNote) {
             // New note, then hands-free into it, unless already dictating
@@ -2032,21 +2040,32 @@ impl Controller {
             .iter()
             .find(|a| a.id == id)
             .cloned();
-        let Some(action) = action.filter(|a| a.runnable()) else {
-            let gone = StepResult {
+        let refuse = |why: &str| {
+            let r = StepResult {
                 id: String::new(),
                 ok: false,
                 ms: 0,
                 input: text.into(),
                 output: String::new(),
-                error: Some(ACTION_GONE.into()),
+                error: Some(why.into()),
             };
-            return self.platform.action_steps(id, &[gone], step.is_some());
+            self.platform.action_steps(id, &[r], step.is_some());
         };
-        let runner = self.action_runner(Arc::default());
-        let platform = self.platform.clone();
+        let Some(action) = action.filter(|a| a.runnable()) else {
+            return refuse(ACTION_GONE);
+        };
+        if self.machine.is_active() {
+            return refuse(TEST_BUSY);
+        }
+        // A second click would POST or run the script twice.
+        if self.shared.testing.swap(true, Ordering::SeqCst) {
+            return refuse(TEST_RUNNING);
+        }
+        self.shared.test_cancel.store(false, Ordering::SeqCst);
+        let runner = self.action_runner(self.shared.test_cancel.clone());
+        let (platform, shared) = (self.platform.clone(), self.shared.clone());
         let (text, step) = (text.to_string(), step.map(str::to_string));
-        let _ = std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("murmur-action-test".into())
             .spawn(move || {
                 let steps = match &step {
@@ -2061,8 +2080,13 @@ impl Controller {
                         runner.run(&action, &d, None, dry_run).1
                     }
                 };
+                shared.testing.store(false, Ordering::SeqCst);
                 platform.action_steps(&action.id, &steps, step.is_some());
             });
+        if let Err(e) = spawned {
+            self.shared.testing.store(false, Ordering::SeqCst);
+            refuse(&e.to_string());
+        }
     }
 
     /// "View changes": Home with the last transform's row expanded.
@@ -2095,6 +2119,10 @@ pub const ACTION_FAILED: &str = "Voice action failed";
 pub const RETRY_GONE: &str = "The recording of this dictation is no longer kept";
 /// Retry refused while a dictation runs (the engine serves one at a time).
 pub const RETRY_BUSY: &str = "Finish the dictation first, then retry";
+/// A Test tab run refused while a dictation or action runs.
+pub const TEST_BUSY: &str = "Finish the dictation first, then test";
+/// A second Test tab run while one runs.
+pub const TEST_RUNNING: &str = "A test is already running";
 /// A second retry while one runs.
 pub const RETRY_RUNNING: &str = "A retry is already running";
 /// The retry heard nothing this time.
@@ -3578,6 +3606,36 @@ mod tests {
         test_run(&mut r, false, Some("nope"), "x");
         let (_, steps) = wait_steps(&r, 3);
         assert_eq!(steps[0]["error"], crate::action_run::STEP_GONE);
+    }
+
+    #[test]
+    fn a_second_test_is_refused_while_one_runs_and_esc_stops_it() {
+        let (mut r, sent, spawned) = test_tab_rig();
+        r.core.set_interpret_delay(Duration::from_millis(300));
+        test_run(&mut r, false, None, "water the plants");
+        test_run(&mut r, false, Some("hook"), r#"{"text":"x"}"#);
+        let (_, steps) = wait_steps(&r, 1);
+        assert_eq!(steps[0]["error"], TEST_RUNNING);
+        r.at(10, Input::Hotkey(HotkeyAction::Cancel));
+        let (_, steps) = wait_steps(&r, 2);
+        assert_eq!(steps.len(), 1, "no sink after Esc: {steps:?}");
+        assert_eq!(steps[0]["output"], crate::action_run::NOT_RUN);
+        assert!(sent.lock().unwrap().is_empty() && spawned.lock().unwrap().is_empty());
+        // Done: the next test runs.
+        r.core.set_interpret_delay(Duration::ZERO);
+        test_run(&mut r, true, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 3);
+        assert_eq!(steps.len(), 4);
+    }
+
+    #[test]
+    fn a_test_is_refused_while_dictating() {
+        let (mut r, sent, _) = test_tab_rig();
+        r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
+        test_run(&mut r, false, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 1);
+        assert_eq!(steps[0]["error"], TEST_BUSY);
+        assert!(r.core.interprets().is_empty() && sent.lock().unwrap().is_empty());
     }
 
     #[test]
