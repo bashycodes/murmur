@@ -850,3 +850,75 @@ details.defaults summary {
   opacity: 0.55;
   cursor: default;
 }
+/* Settings search (lib/settings-search.ts): the field, its suggestions and
+   the brief highlight on the row it jumps to. */
+.lw-search {
+  margin-bottom: 4px;
+}
+.lw-search-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 6px 10px;
+  font-size: 14px;
+}
+.lw-search-input:focus-visible {
+  outline: 2px solid var(--foreground);
+}
+/* In the flow under the field: the nav scrolls, so a popup would be clipped. */
+.lw-search-list,
+.lw-search-empty {
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--popover);
+}
+.lw-search-empty {
+  padding: 10px 12px;
+  color: var(--foreground-tertiary);
+  font-size: 14px;
+}
+.lw-search-opt {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+}
+.lw-search-opt:hover,
+.lw-search-opt[aria-selected="true"] {
+  background: var(--background-secondary);
+}
+.lw-search-opt[aria-selected="true"] {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+.lw-search-page {
+  color: var(--foreground-tertiary);
+  font-size: 12px;
+}
+.lw-search-hit {
+  border-radius: 8px;
+  animation: lw-search-hit 1.5s ease-out;
+}
+@keyframes lw-search-hit {
+  0%,
+  40% {
+    background: var(--bubble);
+    box-shadow: 0 0 0 2px var(--selected-border);
+  }
+  100% {
+    background: transparent;
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No fade: a still outline for the same 1.5 s (the class is removed then). */
+  .lw-search-hit {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--selected-border);
+  }
+}

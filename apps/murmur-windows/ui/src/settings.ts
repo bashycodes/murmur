@@ -18,6 +18,7 @@ import { ICON, iconEl } from "./lib/icons.js";
 import { onEvent } from "./lib/ipc.js";
 import { prefsStore, type Prefs } from "./lib/prefs-store.js";
 import { router, type Feature, type Page } from "./lib/router.js";
+import { mountSettingsSearch } from "./lib/settings-search.js";
 import { teamStore } from "./lib/team-store.js";
 import { followSystemTheme } from "./lib/theme.js";
 import { views } from "./lib/views.js";
@@ -238,6 +239,13 @@ function applyNeeds(): void {
 buildNav();
 mountPages();
 applyNeeds();
+mountSettingsSearch(
+  $<HTMLElement>("settings_nav"),
+  PAGES,
+  (id) => router.go(id),
+  (id) => document.getElementById(`page_${id}`),
+  () => windowState().settingsOpen && !windowState().dialogOpen,
+);
 
 for (const b of document.querySelectorAll<HTMLButtonElement>(".lw-sidebar [data-page], #settings_nav [data-page]")) {
   b.addEventListener("click", () => go(b.dataset.page ?? "home"));
