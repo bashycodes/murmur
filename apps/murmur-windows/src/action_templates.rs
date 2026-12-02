@@ -185,9 +185,14 @@ shutil.which = lambda name, *a, **k: "claude-stub" if name == "claude" else None
         assert!(ok, "{err}");
         assert_eq!(out, "Noted in notes.md");
         let note = std::fs::read_to_string(&notes).unwrap();
+        // One line, in the platform's line ending (CRLF on Windows).
+        let lines: Vec<_> = note.lines().collect();
         assert!(
-            note.starts_with("- ") && note.ends_with(" buy oat milk tomorrow, put it on errands\n"),
-            "{note}"
+            note.ends_with('\n')
+                && lines.len() == 1
+                && lines[0].starts_with("- ")
+                && lines[0].ends_with(" buy oat milk tomorrow, put it on errands"),
+            "{note:?}"
         );
 
         let (ok, out, err) = smoke(
