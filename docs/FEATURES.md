@@ -48,12 +48,12 @@ the target at the bottom of the screen to hide it for 10 minutes. Shake
 the phone to bring it back sooner, or to show a hidden bubble for a few
 seconds.
 *How:* drag it down to snooze. Shaking is on by default: *Settings →
-Bubble, commands & read aloud → Shake to restore*.
+Bubble & commands → Shake to restore*.
 
 **A smaller bubble while you're not using it** (Android). After a few idle
 seconds the bubble shrinks, down to a small dot if you like. You can also
 change its size.
-*How:* *Settings → Bubble, commands & read aloud* (Shrink, Shrink to a dot, size 75–150%).
+*How:* *Settings → Bubble & commands* (Shrink, Shrink to a dot, size 75–150%).
 
 **Launcher shortcuts for notes** (Android). Long-press the Murmur icon to
 dictate straight into a **New note** or the **Quick note**.
@@ -104,7 +104,7 @@ shows in a card, and your text is left alone. With nothing selected, what
 you say is written new at the cursor (Android: only with Command Mode set
 to *Always*).
 *How:* Windows: hold **Ctrl+Win+Alt** and speak. Android: tap ✎ next to
-the bubble; *Settings → Bubble, commands & read aloud → Command Mode* sets when ✎ shows. You need
+the bubble; *Settings → Bubble & commands → Command Mode* sets when ✎ shows. You need
 AI cleanup on the device or in the cloud; your server is not used for
 Command Mode. The cloud is used only if you allow it to get the text
 around the cursor (Windows: *AI cleanup → Advanced → Also send to the
@@ -179,7 +179,7 @@ comes out as Hebrew and Hebrew as English.
 *How:* Windows: hold **Ctrl+Win+Shift**. The target language is under
 *Settings → General → Translate into*. Android: tap ⇄ next to the bubble.
 It shows while two or more keyboard languages are on; see *Settings →
-Bubble, commands & read aloud → Translate*. It works best with your server or the cloud; the
+Bubble & commands → Translate*. It works best with your server or the cloud; the
 on-device model translates poorly. English into Hebrew needs the cloud or a
 stronger model on your server: the server's default 1.5B model can't do it
 reliably. When one AI's answer isn't fully in the target language, Murmur
@@ -228,7 +228,7 @@ your audio once, after you stop, so it transcribes everything then.
 **Live preview** (Both). Shows the words next to the Murmur bar or the
 bubble as you speak.
 *How:* this is off by default. Windows: *Settings → General → Live
-preview*. Android: *Settings → Bubble, commands & read aloud → Live preview*.
+preview*. Android: *Settings → Bubble & commands → Live preview*.
 
 ## Notes and recordings
 

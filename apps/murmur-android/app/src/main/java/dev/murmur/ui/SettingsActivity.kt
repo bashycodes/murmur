@@ -59,7 +59,9 @@ import kotlin.math.roundToInt
  *   engine    whisper / Parakeet, model imports, from Speech to text           (not in `remote`)
  *   cleanup   cleanup engines in try order (D36, [CleanupPage]), GGUF model, strength (not in `remote`)
  *   timing    hands-free stop after silence, session limit                               [Save]
- *   bubble    live preview, shrink to a dot, shake to restore, bubble size, Command Mode
+ *   bubble    live preview, shrink to a dot, shake to restore, bubble size, Command Mode, Translate
+ *   read_aloud  Reading speed, a voice per language, the own AI server's voice
+ *   voice     one language's offline voices with a play-sample button ([EXTRA_LANG]), from Read aloud
  *   apps      excluded apps (package names)                                              [Save]
  *   history   retention (asks before deleting)
  * The design's "Bubble opacity" and "Use what's on screen" rows are left out: no such settings.
@@ -79,6 +81,8 @@ class SettingsActivity : Activity() {
     private var status: (() -> Unit)? = null
     private var speech: SpeechPage? = null
     private var cleanupEngines: CleanupPage? = null
+    /** The Voice page's play-sample player, stopped when the page goes. */
+    private var sampler: SpeechPlayer? = null
     /** The router's last server health probe (Your server row, Speech to text, AI cleanup's Engines). */
     private var health: HealthReport? = null
     private var checking = false
@@ -91,7 +95,7 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         page = intent.getStringExtra(EXTRA_PAGE)?.let { n -> Page.entries.firstOrNull { it.name == n } } ?: Page.HUB
         ui = DevUi(this)
-        title = SettingsPages.TITLES.getValue(page)
+        title = if (page == Page.VOICE) "${LanguageDefault.name(voiceLang())} voice" else SettingsPages.TITLES.getValue(page)
         if (SettingsPages.hasForm(page)) draft = SettingsDraft.of(app.settings.load(), page)
         when (page) {
             Page.HUB -> renderHub()
@@ -103,6 +107,8 @@ class SettingsActivity : Activity() {
             Page.CLEANUP -> renderCleanup()
             Page.TIMING -> renderTiming()
             Page.BUBBLE -> renderBubble()
+            Page.READ_ALOUD -> renderReadAloud()
+            Page.VOICE -> renderVoice()
             Page.APPS -> renderApps()
             Page.HISTORY -> renderHistory()
         }
@@ -116,6 +122,7 @@ class SettingsActivity : Activity() {
 
     override fun onDestroy() {
         backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        sampler?.stop()
         super.onDestroy()
     }
 
@@ -150,8 +157,8 @@ class SettingsActivity : Activity() {
     private fun page(build: LinearLayout.() -> Unit): LinearLayout = with(ui) {
         screen(header = {
             val bar = topBar(
-                SettingsPages.TITLES.getValue(page), DevUi.TopNav.BACK, onNav = ::onBack,
-                actions = if (draft != null) listOf(DevUi.TopAction(R.drawable.ic_lw_check, "Save ${SettingsPages.TITLES.getValue(page)}") { onSave() }) else emptyList(),
+                title.toString(), DevUi.TopNav.BACK, onNav = ::onBack,
+                actions = if (draft != null) listOf(DevUi.TopAction(R.drawable.ic_lw_check, "Save $title") { onSave() }) else emptyList(),
             )
             saveButton = bar.actions.firstOrNull()
         }, build = build)
@@ -301,6 +308,7 @@ class SettingsActivity : Activity() {
             val language = rowCard(SettingsPages.TITLES.getValue(Page.LANGUAGE)) { open(Page.LANGUAGE) }
             val style = rowCard("Writing style") { open(Page.STYLE) }
             val bubble = rowCard(SettingsPages.TITLES.getValue(Page.BUBBLE)) { open(Page.BUBBLE) }
+            val readAloud = rowCard(SettingsPages.TITLES.getValue(Page.READ_ALOUD)) { open(Page.READ_ALOUD) }
             val apps = rowCard("Excluded apps") { open(Page.APPS) }
             val timing = rowCard("Timing and limits") { open(Page.TIMING) }
 
@@ -344,6 +352,7 @@ class SettingsActivity : Activity() {
                 language.setSubtitle(SettingsSummary.language(s, app.effectiveLanguage(s)))
                 style.setSubtitle(dev.murmur.data.WritingStyle.summary(s))
                 bubble.setSubtitle(SettingsSummary.bubble(s))
+                readAloud.setSubtitle(SettingsSummary.readAloud(s, SpeechPlayer.rate(s.readAloudSpeed)))
                 apps.setSubtitle(SettingsSummary.apps(s))
                 timing.setSubtitle(SettingsSummary.timing(s))
                 val st = if (d.serverConfigured) app.engine.router()?.cleanupStatus() else null
@@ -718,43 +727,6 @@ class SettingsActivity : Activity() {
                 ) { v -> applyNow { copy(commandButton = v) } }
             }
             note("Command Mode uses the engine set under AI cleanup → Commands (by default the cleanup engines); a cloud engine gets a selection only when \"send text around the cursor\" is on. Never in password, sensitive or banking fields.")
-            sectionLabel("READ ALOUD")
-            card {
-                sliderRow(
-                    "Reading speed", "How fast \"read this to me\" reads the selection",
-                    min = 50, max = 200, step = 25, value = (SpeechPlayer.rate(s.readAloudSpeed) * 100).roundToInt(),
-                ) { "%.2f".format(java.util.Locale.ROOT, it / 100f).trimEnd('0').trimEnd('.') + "×" }
-                    .onChange { pct -> applyNow { copy(readAloudSpeed = pct / 100f) } }
-            }
-            val voices = card { }
-            fun voiceRows(installed: List<Pair<String, java.util.Locale>>) {
-                voices.removeAllViews()
-                val current = app.settings.load().readAloudVoice
-                val saved = current.takeIf { v -> v.isNotEmpty() && installed.none { it.first == v } }
-                voices.choiceRows(
-                    listOf(DevUi.Choice("", "Automatic by language", "A voice for the selection's language; the default voice when none is installed")) +
-                        installed.map { (name, l) -> DevUi.Choice(name, l.getDisplayName(java.util.Locale.ENGLISH), name) } +
-                        listOfNotNull(saved?.let { DevUi.Choice(it, it, "Not installed now: reads as Automatic") }),
-                    current,
-                ) { v -> applyNow { copy(readAloudVoice = v) } }
-            }
-            voiceRows(emptyList())
-            SpeechPlayer.installedVoices(this@SettingsActivity) { if (!isDestroyed) voiceRows(it) }
-            note("Only voices installed on the phone read aloud; a voice that needs the internet is never used.")
-            card {
-                lateinit var model: DevUi.FieldRow
-                lateinit var voice: DevUi.FieldRow
-                model = fieldRow(
-                    "Your own AI server's speech model", s.readAloudServerModel, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "Optional: read aloud with a voice from your own AI server (Settings → Cloud). Empty = the phone's voice, which also reads whenever the server fails.",
-                    hint = "tts-1",
-                ) { applyNow { copy(readAloudServerModel = model.text.trim()) } }
-                voice = fieldRow(
-                    "Server voice", s.readAloudServerVoice, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "A voice that model offers; most servers need one. Empty = the server's default, if it has one.", hint = "alloy",
-                ) { applyNow { copy(readAloudServerVoice = voice.text.trim()) } }
-                imeChain(model, voice)
-            }
             sectionLabel("TRANSLATE")
             card {
                 // D90: unset = on while two or more keyboard languages are enabled; a flip makes it explicit.
@@ -780,6 +752,88 @@ class SettingsActivity : Activity() {
             note("Drag the bubble onto the target at the bottom of the screen to snooze it for 10 minutes. Changes apply at once.")
         }
     }
+
+    // =====================================================================================
+    // Read aloud, and one language's voice
+    // =====================================================================================
+
+    private fun renderReadAloud() = with(ui) {
+        val s = app.settings.load()
+        page {
+            card {
+                sliderRow(
+                    "Reading speed", "How fast \"read this to me\" reads the selection",
+                    min = 50, max = 200, step = 25, value = (SpeechPlayer.rate(s.readAloudSpeed) * 100).roundToInt(),
+                ) { SettingsSummary.speed(it / 100f) }
+                    .onChange { pct -> applyNow { copy(readAloudSpeed = pct / 100f) } }
+            }
+            sectionLabel("VOICE PER LANGUAGE")
+            val rows = card { }
+            note("The voice for the selection's language reads it; Automatic picks one for that language. Only voices installed on the phone read aloud; a voice that needs the internet is never used.")
+            var labels = emptyMap<String, String>()
+            refreshers += {
+                rows.removeAllViews()
+                val n = app.settings.load()
+                for (lang in SettingsPages.readAloudLanguages(n, app.keyboardLanguages())) {
+                    val v = n.readAloudVoices[lang]
+                    rows.navRow(null, LanguageDefault.name(lang), v?.let { labels[it] ?: it } ?: "Automatic") { openVoice(lang) }
+                }
+            }
+            SpeechPlayer.installedVoices(this@SettingsActivity) { if (!isDestroyed) { labels = SpeechPlayer.labels(it); refresh() } }
+            sectionLabel("YOUR OWN AI SERVER")
+            card {
+                lateinit var model: DevUi.FieldRow
+                lateinit var voice: DevUi.FieldRow
+                model = fieldRow(
+                    "Your own AI server's speech model", s.readAloudServerModel, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    help = "Optional: read aloud with a voice from your own AI server (Settings → Cloud). Empty = the phone's voice, which also reads whenever the server fails.",
+                    hint = "tts-1",
+                ) { applyNow { copy(readAloudServerModel = model.text.trim()) } }
+                voice = fieldRow(
+                    "Server voice", s.readAloudServerVoice, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    help = "A voice that model offers; most servers need one. Empty = the server's default, if it has one.", hint = "alloy",
+                ) { applyNow { copy(readAloudServerVoice = voice.text.trim()) } }
+                imeChain(model, voice)
+            }
+            note("Changes apply at once.")
+        }
+    }
+
+    /** The [EXTRA_LANG] language's offline voices, Automatic first; each with a play-sample button at the Reading speed. */
+    private fun renderVoice() = with(ui) {
+        val lang = voiceLang()
+        val player = SpeechPlayer(this@SettingsActivity).also { sampler = it }
+        fun play(name: String) = player.speak(SpeechPlayer.sample(lang), lang, app.settings.load().readAloudSpeed, name, notice = {}) { error ->
+            if (error != null && !isDestroyed) Toast.makeText(this@SettingsActivity, error, Toast.LENGTH_SHORT).show()
+        }
+        fun playButton(name: String, label: String) = iconButton(R.drawable.ic_scr_play, "Play a sample of $label") { play(name) }
+        page {
+            val list = card { }
+            val empty = note("").apply { visibility = View.GONE }
+            fun rows(installed: List<SpeechPlayer.Installed>) {
+                list.removeAllViews()
+                val mine = installed.filter { Settings.voiceLanguage(it.locale) == lang }
+                val labels = SpeechPlayer.labels(mine)
+                val current = app.settings.load().readAloudVoices[lang].orEmpty()
+                val missing = current.takeIf { c -> c.isNotEmpty() && mine.none { it.name == c } }
+                val choices = listOf(DevUi.Choice("", "Automatic", "A ${LanguageDefault.name(lang)} voice the phone picks")) +
+                    mine.map { DevUi.Choice(it.name, labels.getValue(it.name), it.name) } +
+                    listOfNotNull(missing?.let { DevUi.Choice(it, it, "Not installed now: reads as Automatic") })
+                list.choiceRows(choices, current, trailing = { name -> playButton(name, if (name.isEmpty()) "Automatic" else labels[name] ?: name) }) { v ->
+                    applyNow { copy(readAloudVoices = if (v.isEmpty()) readAloudVoices - lang else readAloudVoices + (lang to v)) }
+                }
+                empty.text = "No ${LanguageDefault.name(lang)} voice is installed on this phone. Add one in Android Settings → Text-to-speech output → the engine's settings → Install voice data."
+                empty.visibility = if (mine.isEmpty()) View.VISIBLE else View.GONE
+            }
+            rows(emptyList())
+            SpeechPlayer.installedVoices(this@SettingsActivity) { if (!isDestroyed) rows(it) }
+            note("▶ plays a short sample at your Reading speed. Changes apply at once.")
+        }
+    }
+
+    private fun voiceLang(): String = intent.getStringExtra(EXTRA_LANG).orEmpty()
+
+    private fun openVoice(lang: String) = startActivity(intent(this, Page.VOICE).putExtra(EXTRA_LANG, lang))
 
     // =====================================================================================
     // Excluded apps (Save)
@@ -847,6 +901,8 @@ class SettingsActivity : Activity() {
 
     companion object {
         const val EXTRA_PAGE = "page"
+        /** The Voice page's language (a [Settings.voiceLanguage] key). */
+        const val EXTRA_LANG = "lang"
         private const val REQ_BACKUP_EXPORT = 30
         private const val REQ_BACKUP_IMPORT = 31
 

@@ -21,8 +21,10 @@ object SettingsPages {
      * [STYLE] = Writing style (D27); [APP_STYLES] = its per-app bucket list, opened from [STYLE] (not a hub row).
      * [SPEECH] = Speech to text (AndroidSpeech.dc.html: ranked engines, the phone's model); [ENGINE]
      * = the on-device engine choice and model imports, opened from [SPEECH] (not a hub row).
+     * [READ_ALOUD] = Reading speed, a voice per language and the own AI server's voice; [VOICE] = one
+     * language's voice picker, opened from [READ_ALOUD] (not a hub row).
      */
-    enum class Page { HUB, LANGUAGE, STYLE, APP_STYLES, SPEECH, ENGINE, CLEANUP, TIMING, BUBBLE, APPS, HISTORY }
+    enum class Page { HUB, LANGUAGE, STYLE, APP_STYLES, SPEECH, ENGINE, CLEANUP, TIMING, BUBBLE, READ_ALOUD, VOICE, APPS, HISTORY }
 
     enum class Field { ENDPOINT, CAP, DENYLIST }
 
@@ -34,7 +36,7 @@ object SettingsPages {
     val TITLES = mapOf(
         Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.STYLE to "Writing style", Page.APP_STYLES to "Style per app", Page.SPEECH to "Speech to text",
         Page.ENGINE to "Model on this phone", Page.CLEANUP to "AI cleanup",
-        Page.TIMING to "Timing & limits", Page.BUBBLE to "Bubble, commands & read aloud", Page.APPS to "Excluded apps", Page.HISTORY to "History",
+        Page.TIMING to "Timing & limits", Page.BUBBLE to "Bubble & commands", Page.READ_ALOUD to "Read aloud", Page.VOICE to "Voice", Page.APPS to "Excluded apps", Page.HISTORY to "History",
     )
 
     /** Whisper language codes offered in the picker, after Automatic, Keyboard language and Phone language ([languageChoices]). */
@@ -44,6 +46,18 @@ object SettingsPages {
         "ru" to "Russian", "uk" to "Ukrainian", "pl" to "Polish", "tr" to "Turkish", "hi" to "Hindi",
         "zh" to "Chinese", "ja" to "Japanese", "ko" to "Korean",
     )
+
+    /**
+     * Read aloud's language rows ([Settings.voiceLanguage] keys): English, Hebrew, the language chosen on the
+     * Language page, the [keyboard] languages, then any with a saved voice; each once.
+     */
+    fun readAloudLanguages(s: Settings, keyboard: List<String>): List<String> {
+        val chosen = s.language.takeIf { it != Settings.LANGUAGE_AUTO && it != Settings.LANGUAGE_KEYBOARD && it != Settings.LANGUAGE_UNSET }
+        return (listOf("en", "he") + listOfNotNull(chosen) + keyboard + s.readAloudVoices.keys)
+            .map { Settings.voiceLanguage(java.util.Locale.forLanguageTag(it)) }
+            .filter { it.isNotEmpty() && it != "und" }
+            .distinct()
+    }
 
     /** Picker entries; a stored code not in the short list (set elsewhere) is shown as an extra entry and kept. */
     fun languageChoices(stored: String, phoneLanguage: String, keyboardLanguage: String? = null): List<Pair<String, String>> {
@@ -223,6 +237,16 @@ object SettingsSummary {
         if (!s.shrinkBubble) null else if (s.shrinkToDot) "shrinks to a dot" else "shrinks when idle",
         if (s.shakeToReveal) "shake to restore" else null,
     ).joinToString(" · ")
+
+    /** Reading speed as shown: "1×", "1.25×". */
+    fun speed(x: Float): String = "%.2f".format(java.util.Locale.ROOT, x).trimEnd('0').trimEnd('.') + "×"
+
+    /** Read aloud row: the speed, then whose voice reads ("1× · voice set for Hebrew", "1.5× · your server's voice first"). */
+    fun readAloud(s: Settings, rate: Float): String = speed(rate) + " · " + when {
+        s.readAloudServerModel.isNotBlank() -> "your server's voice first"
+        s.readAloudVoices.isEmpty() -> "automatic voices"
+        else -> "voice set for " + Prose.list(s.readAloudVoices.keys.sorted().map(LanguageDefault::name), "and")
+    }
 
     /** The "Bubble size" slider's value: 75..150 in steps of 5. */
     fun bubbleSizePercent(scale: Float): Int = kotlin.math.round(Settings.bubbleScaleOf(scale) * 100f).toInt()

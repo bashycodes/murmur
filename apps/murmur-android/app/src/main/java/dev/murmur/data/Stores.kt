@@ -59,7 +59,9 @@ class SettingsStore(context: Context) {
         keepBothLanguages = sp.getBoolean("keep_both_languages", false),
         theme = AppTheme.fromKey(sp.getString(ThemeDefault.key, null)),
         readAloudSpeed = sp.getFloat("read_aloud_speed", 1f),
-        readAloudVoice = sp.getString("read_aloud_voice", null).orEmpty(),
+        // Until saved per language (and in an older backup), the one "read_aloud_voice" moves under its language.
+        readAloudVoices = sp.getString("read_aloud_voices", null)?.let(Settings::parseVoices)
+            ?: Settings.migrateVoice(sp.getString("read_aloud_voice", null).orEmpty()),
         readAloudServerModel = sp.getString("read_aloud_server_model", null).orEmpty(),
         readAloudServerVoice = sp.getString("read_aloud_server_voice", null).orEmpty(),
     )
@@ -127,7 +129,8 @@ class SettingsStore(context: Context) {
             .putBoolean("learn_from_edits", s.learnFromEdits)
             .putBoolean("keep_both_languages", s.keepBothLanguages)
             .putFloat("read_aloud_speed", s.readAloudSpeed)
-            .putString("read_aloud_voice", s.readAloudVoice)
+            .putString("read_aloud_voices", Settings.formatVoices(s.readAloudVoices))
+            .remove("read_aloud_voice")
             .putString("read_aloud_server_model", s.readAloudServerModel)
             .putString("read_aloud_server_voice", s.readAloudServerVoice)
             .apply()

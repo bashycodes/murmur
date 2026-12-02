@@ -6,6 +6,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import dev.murmur.data.Settings
 import java.text.BreakIterator
 import java.util.Locale
 
@@ -100,6 +101,9 @@ class SpeechPlayer(private val context: Context) : ReadAloud.Voice {
         d?.invoke(error)
     }
 
+    /** An installed voice: its name (the id Settings stores), language and [Voice.getQuality]. */
+    data class Installed(val name: String, val locale: Locale, val quality: Int = Voice.QUALITY_NORMAL)
+
     companion object {
         private const val UTTERANCE = "murmur-read-aloud"
         private const val INIT_TIMEOUT_MS = 5_000L
@@ -164,26 +168,56 @@ class SpeechPlayer(private val context: Context) : ReadAloud.Voice {
             return if (lang.isBlank()) null to false else pick("", voices, default, locale, offline) to true
         }
 
-        /** The installed voices' names and languages, sorted, on the main thread ([onReady]; empty = none or no engine). */
-        fun installedVoices(context: Context, onReady: (List<Pair<String, Locale>>) -> Unit) {
+        /** The installed voices, sorted by name, on the main thread ([onReady]; empty = none or no engine). */
+        fun installedVoices(context: Context, onReady: (List<Installed>) -> Unit) {
             val main = Handler(Looper.getMainLooper())
             lateinit var engine: TextToSpeech
             engine = TextToSpeech(context.applicationContext) { status ->
                 val list = if (status == TextToSpeech.SUCCESS) {
-                    runCatching { engine.voices.orEmpty().filter(::offline).map { it.name to it.locale }.sortedBy { it.first } }.getOrDefault(emptyList())
+                    runCatching { engine.voices.orEmpty().filter(::offline).map { Installed(it.name, it.locale, it.quality) }.sortedBy { it.name } }.getOrDefault(emptyList())
                 } else emptyList()
                 runCatching { engine.shutdown() }
                 main.post { onReady(list) }
             }
         }
 
-        /** Java's old codes for Hebrew, Indonesian and Yiddish: voices may report either. */
-        private fun base(l: Locale): String = when (val c = l.language.lowercase()) {
-            "iw" -> "he"
-            "in" -> "id"
-            "ji" -> "yi"
-            else -> c
+        /**
+         * Friendly names for [voices] (sorted by name): "English (US) · Voice 3 · high quality", numbered within
+         * each locale; "Voice N" is left out when the locale has one voice.
+         */
+        fun labels(voices: List<Installed>): Map<String, String> {
+            val byLocale = voices.groupBy { it.locale.toLanguageTag() }
+            return voices.associate { v ->
+                val same = byLocale.getValue(v.locale.toLanguageTag())
+                val place = v.locale.getDisplayLanguage(Locale.ENGLISH).ifEmpty { v.locale.toLanguageTag() } +
+                    (v.locale.country.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: "")
+                v.name to listOfNotNull(place, if (same.size > 1) "Voice ${same.indexOf(v) + 1}" else null, qualityName(v.quality)).joinToString(" · ")
+            }
         }
+
+        private fun qualityName(q: Int): String? = when {
+            q >= Voice.QUALITY_VERY_HIGH -> "very high quality"
+            q >= Voice.QUALITY_HIGH -> "high quality"
+            q <= Voice.QUALITY_LOW -> "low quality"
+            else -> null
+        }
+
+        /** The play-sample sentence for language [lang] (a [Settings.voiceLanguage] key); English for one not listed. */
+        fun sample(lang: String): String = SAMPLES[lang] ?: SAMPLES.getValue("en")
+
+        private val SAMPLES = mapOf(
+            "en" to "This is how this voice reads your text.",
+            "he" to "כך הקול הזה קורא את הטקסט שלך.",
+            "es" to "Así es como esta voz lee tu texto.",
+            "fr" to "Voici comment cette voix lit votre texte.",
+            "de" to "So liest diese Stimme deinen Text vor.",
+            "it" to "Ecco come questa voce legge il tuo testo.",
+            "pt" to "É assim que esta voz lê o seu texto.",
+            "ru" to "Так этот голос читает ваш текст.",
+            "ar" to "هكذا يقرأ هذا الصوت نصك.",
+        )
+
+        private fun base(l: Locale): String = Settings.voiceLanguage(l)
 
         /**
          * The [offline] voice for [lang] ("" or not a language = [default]'s language, else the phone's): the default

@@ -101,6 +101,25 @@ class SpeechPlayerTest {
         assertEquals(emptyList<String>(), SpeechPlayer.chunks(" \n ", 3999))
     }
 
+    @Test fun voicesGetFriendlyNamesNumberedWithinTheirLocale() {
+        val us = Locale.forLanguageTag("en-US")
+        val labels = SpeechPlayer.labels(
+            listOf(
+                SpeechPlayer.Installed("en-us-x-iob-local", us, 400),
+                SpeechPlayer.Installed("en-us-x-iol-local", us, 300),
+                SpeechPlayer.Installed("he-il-x-heb-local", Locale.forLanguageTag("he-IL"), 500),
+            ),
+        )
+        assertEquals("English (US) · Voice 1 · high quality", labels["en-us-x-iob-local"])
+        assertEquals("English (US) · Voice 2", labels["en-us-x-iol-local"])
+        assertEquals("one voice in its locale: no number", "Hebrew (IL) · very high quality", labels["he-il-x-heb-local"])
+    }
+
+    @Test fun aSampleSentenceInTheLanguageElseEnglish() {
+        assertTrue(SpeechPlayer.sample("he").any { it in 'א'..'ת' })
+        assertEquals(SpeechPlayer.sample("en"), SpeechPlayer.sample("xx"))
+    }
+
     @Test fun noLanguageUsesTheDefaultVoicesLanguage() {
         assertEquals(V("fr-FR"), pick("", listOf(V("en-US"), V("fr-FR")), default = V("fr-CA", offline = false)))
     }

@@ -38,7 +38,8 @@ class ReadAloud(
     fun speak(text: String, lang: String, s: Settings, notice: (String) -> Unit, done: (String?) -> Unit) {
         stop()
         val t = turn
-        val phone = { system.speak(text, lang, s.readAloudSpeed, s.readAloudVoice, notice, done) }
+        val chosen = s.readAloudVoices[Settings.voiceLanguage(java.util.Locale.forLanguageTag(lang))].orEmpty()
+        val phone = { system.speak(text, lang, s.readAloudSpeed, chosen, notice, done) }
         val model = s.readAloudServerModel.trim()
         if (model.isEmpty()) return phone()
         val speed = SpeechPlayer.rate(s.readAloudSpeed)

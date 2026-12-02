@@ -11,10 +11,11 @@ class ReadAloudTest {
     private var audioDone: ((String?) -> Unit)? = null
     private var reply: ByteArray? = MP3
     private val jobs = ArrayDeque<() -> Unit>()
+    private val voices = mutableListOf<String>()
 
     private val system = object : ReadAloud.Voice {
         override fun speak(text: String, lang: String, speed: Float, voiceName: String, notice: (String) -> Unit, done: (String?) -> Unit) {
-            log += "phone $lang $text $speed"
+            log += "phone $lang $text $speed"; voices += voiceName
         }
         override fun pause(hold: Boolean) { log += "phone pause $hold" }
         override fun stop() = Unit
@@ -60,6 +61,12 @@ class ReadAloudTest {
         runJobs()
         audioDone!!(SpeechPlayer.FAILED)
         assertEquals(listOf("play synthetic-mp3", "phone en $TEXT 2.0"), log.filter { !it.startsWith("fetch") && !it.contains("pause") })
+    }
+
+    @Test fun thePhoneReadsWithTheVoiceSavedForTheSelectionsLanguageElseAutomatic() {
+        val s = Settings(readAloudVoices = mapOf("he" to "he-il-x-heb-local", "en" to "en-gb-x-local"))
+        for (lang in listOf("he", "iw-IL", "en-US", "de", "")) read.speak(TEXT, lang, s, {}) {}
+        assertEquals(listOf("he-il-x-heb-local", "he-il-x-heb-local", "en-gb-x-local", "", ""), voices)
     }
 
     @Test fun stopBeforeTheAnswerPlaysNothing() {

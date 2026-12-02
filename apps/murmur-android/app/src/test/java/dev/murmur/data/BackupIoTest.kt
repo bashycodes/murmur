@@ -32,7 +32,7 @@ class BackupIoTest {
         app.settings.save(
             app.settings.load().copy(
                 language = "he", capMinutes = 9, bubbleScale = 1.25f, userDenylist = setOf("com.bank"),
-                readAloudSpeed = 1.5f, readAloudVoice = "he-il-x-local", readAloudServerModel = "tts-1", readAloudServerVoice = "alloy",
+                readAloudSpeed = 1.5f, readAloudVoices = mapOf("he" to "he-il-x-local", "en" to "en-us-x-local"), readAloudServerModel = "tts-1", readAloudServerVoice = "alloy",
             ),
         )
         app.settings.modelPath = "/data/models/ggml.bin"
@@ -64,13 +64,24 @@ class BackupIoTest {
 
     @Test fun readAloudSettingsDefaultForOldSettingsAndSurviveARestart() {
         // Settings saved before read aloud had them: no keys, so the defaults.
-        prefs(Backup.SETTINGS_PREFS).edit().putString("language", "he").remove("read_aloud_speed").remove("read_aloud_voice").commit()
+        prefs(Backup.SETTINGS_PREFS).edit().putString("language", "he").remove("read_aloud_speed").remove("read_aloud_voice").remove("read_aloud_voices").commit()
         val old = SettingsStore(app).load()
-        assertEquals(1f to "", old.readAloudSpeed to old.readAloudVoice)
+        assertEquals(1f to emptyMap<String, String>(), old.readAloudSpeed to old.readAloudVoices)
         assertEquals("own AI server voice off by default", "" to "", old.readAloudServerModel to old.readAloudServerVoice)
-        app.settings.save(old.copy(readAloudSpeed = 2f, readAloudVoice = "en-us-x-local"))
+        app.settings.save(old.copy(readAloudSpeed = 2f, readAloudVoices = mapOf("en" to "en-us-x-local", "he" to "he-il-x-local")))
         val again = SettingsStore(app).load()
-        assertEquals(2f to "en-us-x-local", again.readAloudSpeed to again.readAloudVoice)
+        assertEquals(2f to mapOf("en" to "en-us-x-local", "he" to "he-il-x-local"), again.readAloudSpeed to again.readAloudVoices)
+    }
+
+    @Test fun theOneSavedVoiceMovesUnderItsLanguage() {
+        // Settings (or a backup) from before voices were per language: one "read_aloud_voice".
+        prefs(Backup.SETTINGS_PREFS).edit().remove("read_aloud_voices").putString("read_aloud_voice", "he-il-x-local").commit()
+        assertEquals(mapOf("he" to "he-il-x-local"), SettingsStore(app).load().readAloudVoices)
+        app.settings.save(app.settings.load())
+        assertFalse("the old key goes once saved", prefs(Backup.SETTINGS_PREFS).contains("read_aloud_voice"))
+        assertEquals(mapOf("he" to "he-il-x-local"), SettingsStore(app).load().readAloudVoices)
+        app.settings.save(app.settings.load().copy(readAloudVoices = emptyMap()))
+        assertEquals("Automatic everywhere stays so", emptyMap<String, String>(), SettingsStore(app).load().readAloudVoices)
     }
 
     @Test fun restoreReplacesDataAndKeepsThisInstallsSecretsAndModels() {
@@ -79,7 +90,7 @@ class BackupIoTest {
         val text = BackupIo(app).export()
 
         // The data changes after the backup ("a version that wipes my data" or just more use).
-        app.settings.save(app.settings.load().copy(language = "fr", capMinutes = 2, readAloudSpeed = 1f, readAloudVoice = "", readAloudServerModel = "", readAloudServerVoice = ""))
+        app.settings.save(app.settings.load().copy(language = "fr", capMinutes = 2, readAloudSpeed = 1f, readAloudVoices = emptyMap(), readAloudServerModel = "", readAloudServerVoice = ""))
         app.dictionary.replaceAll(listOf(DictEntry("other")))
         app.suggestions.update { Suggestions() }
         app.documents.delete("n1-test")
@@ -95,7 +106,7 @@ class BackupIoTest {
         assertEquals("he", s.language)
         assertEquals(9, s.capMinutes)
         assertEquals(1.25f, s.bubbleScale)
-        assertEquals("read aloud speed and voice come back", 1.5f to "he-il-x-local", s.readAloudSpeed to s.readAloudVoice)
+        assertEquals("read aloud speed and voices come back", 1.5f to mapOf("he" to "he-il-x-local", "en" to "en-us-x-local"), s.readAloudSpeed to s.readAloudVoices)
         assertEquals("own AI server voice comes back", "tts-1" to "alloy", s.readAloudServerModel to s.readAloudServerVoice)
         assertEquals(1.25f, app.settings.bubbleScale.value) // the running bubble sees it
         assertEquals(setOf("com.bank"), s.userDenylist)
