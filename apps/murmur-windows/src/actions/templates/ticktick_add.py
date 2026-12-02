@@ -6,9 +6,11 @@
 # Windows' environment variables, then restart Murmur). The action's AI step
 # reads `title`, `due` (YYYY-MM-DD) and `list` out of the dictation; they
 # come as JSON on stdin with the text. Without a list it goes to the Inbox.
+import datetime
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 
 API = "https://api.ticktick.com/open/v1"
@@ -21,8 +23,13 @@ def call(method, path, body=None):
         data=None if body is None else json.dumps(body).encode("utf-8"),
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=8) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        sys.exit(f"TickTick said {e.code} {e.reason}")
+    except urllib.error.URLError as e:
+        sys.exit(f"Couldn't reach TickTick: {e.reason}")
 
 
 d = json.load(sys.stdin)
@@ -32,7 +39,12 @@ if not token:
 f = d.get("fields") or {}
 task = {"title": f.get("title") or d["text"]}
 if f.get("due"):
-    task.update(dueDate=f["due"] + "T00:00:00+0000", isAllDay=True)
+    try:
+        # Local midnight of that day, with this PC's offset on that date.
+        day = datetime.datetime.strptime(f["due"], "%Y-%m-%d").astimezone()
+    except ValueError:
+        sys.exit(f"The due date isn't YYYY-MM-DD: {f['due']}")
+    task.update(dueDate=day.strftime("%Y-%m-%dT%H:%M:%S%z"), isAllDay=True)
 where = "Inbox"
 if f.get("list"):
     want = f["list"].strip().lower()

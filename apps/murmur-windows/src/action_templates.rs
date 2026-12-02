@@ -93,7 +93,7 @@ mod tests {
     /// TickTick's API answers from here, `claude` is never started; every
     /// call is logged to `MURMUR_SMOKE_LOG` as one JSON line.
     const STUB: &str = r#"
-import io, json, os, shutil, socket, subprocess, urllib.request
+import io, json, os, shutil, socket, subprocess, urllib.error, urllib.request
 
 def log(**k):
     with open(os.environ["MURMUR_SMOKE_LOG"], "a", encoding="utf-8") as f:
@@ -108,6 +108,10 @@ socket.create_connection = no_network
 def urlopen(req, timeout=None):
     log(kind="http", method=req.get_method(), url=req.full_url,
         auth=req.get_header("Authorization"), body=json.loads(req.data) if req.data else None)
+    if req.get_header("Authorization") == "Bearer tok_refused":
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO())
+    if req.get_header("Authorization") == "Bearer tok_offline":
+        raise urllib.error.URLError("no route to host")
     if req.full_url.endswith("/project"):
         return io.BytesIO(json.dumps([{"id": "p_synthetic", "name": "Errands"}]).encode())
     return io.BytesIO(b'{"id": "t_synthetic"}')
@@ -200,6 +204,15 @@ shutil.which = lambda name, *a, **k: "claude-stub" if name == "claude" else None
 
         let (ok, _, err) = smoke(&d, "ticktick_add.py", &body, &[("TICKTICK_TOKEN", "")]);
         assert!(!ok && err.contains("Set TICKTICK_TOKEN"), "{err}");
+        // A refused or unreachable API: one line, no traceback.
+        for (tok, says) in [
+            ("tok_refused", "TickTick said 401 Unauthorized"),
+            ("tok_offline", "Couldn't reach TickTick: no route to host"),
+        ] {
+            let (ok, _, err) = smoke(&d, "ticktick_add.py", &body, &[("TICKTICK_TOKEN", tok)]);
+            assert!(!ok && err.trim() == says, "{err}");
+        }
+        let _ = logged(&d);
         let (ok, out, err) = smoke(
             &d,
             "ticktick_add.py",
@@ -212,9 +225,17 @@ shutil.which = lambda name, *a, **k: "claude-stub" if name == "claude" else None
         assert_eq!(calls.len(), 2, "{calls:?}");
         assert_eq!(calls[1]["url"], "https://api.ticktick.com/open/v1/task");
         assert_eq!(calls[1]["auth"], "Bearer tok_synthetic");
+        // Local midnight with this PC's offset, e.g. `+0200`.
+        let due = calls[1]["body"]["dueDate"].as_str().unwrap().to_string();
+        assert!(
+            due.starts_with("2030-01-02T00:00:00")
+                && due.len() == 24
+                && due[19..].starts_with(['+', '-']),
+            "{due}"
+        );
         assert_eq!(
             calls[1]["body"],
-            serde_json::json!({"title": "Buy oat milk", "dueDate": "2030-01-02T00:00:00+0000", "isAllDay": true, "projectId": "p_synthetic"})
+            serde_json::json!({"title": "Buy oat milk", "dueDate": due, "isAllDay": true, "projectId": "p_synthetic"})
         );
         let _ = std::fs::remove_dir_all(&d);
     }
