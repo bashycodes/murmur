@@ -185,3 +185,27 @@ test("the fields box reads one field per line with an optional hint", () => {
   assert.equal(fieldsText(f), "title\ndue: YYYY-MM-DD or null\nwhere");
   assert.deepEqual(parseFields(fieldsText(f)), f);
 });
+
+test("each gallery card pre-fills an editor view the editor can save", async () => {
+  const { CARDS, prefill } = await import("../dist/lib/voice-action-templates.js");
+  assert.deepEqual(
+    CARDS.map((c) => c.id),
+    ["ticktick", "agent", "webhook", "script", "notes", "blank"],
+  );
+  for (const c of CARDS) {
+    const l = prefill(c, c.script ? `C:\\Actions\\${c.script}` : "");
+    assert.equal(l.chord, "", c.id);
+    assert.equal(l.enabled, true, c.id);
+    const saved = fromLinear(l, { id: "va_t1", template: c.id });
+    assert.equal(saved.template, c.id);
+    assert.deepEqual(toLinear(saved), l, c.id);
+  }
+  const by = Object.fromEntries(CARDS.map((c) => [c.id, prefill(c, "C:\\Actions\\x.py")]));
+  assert.deepEqual(by.ticktick.primary, { kind: "script", url: "", path: "C:\\Actions\\x.py" });
+  assert.deepEqual(by.ticktick.ai.fields.map((f) => f.name), ["title", "due", "list"]);
+  assert.equal(by.agent.name, "Start Claude agent");
+  assert.deepEqual(by.webhook.primary, { kind: "webhook", url: "" });
+  assert.equal(actionStatus(by.webhook).text, "Off until you set a URL.");
+  assert.deepEqual(by.blank, { name: "", enabled: true, chord: "", ai: null, primary: PASTE, also: null });
+  assert.equal(actionStatus(by.notes).text, "Off until you set a shortcut.");
+});

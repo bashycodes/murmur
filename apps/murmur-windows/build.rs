@@ -69,6 +69,7 @@ fn main() {
             "transforms_reset",
             "transform_try",
             "voice_action_try",
+            "voice_action_template",
             "hotkey_capture_start",
             "hotkey_capture_stop",
             "dev_get",

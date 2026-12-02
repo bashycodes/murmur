@@ -1,0 +1,49 @@
+// The voice action gallery's cards (Settings → Voice actions): what each
+// one pre-fills in the editor. Pure, so tests/voice-actions.test.mjs can
+// run it. A card with a `script` has its starter script copied to
+// %APPDATA%\Murmur\actions first (src/action_templates.rs, never
+// overwritten); the editor gets that copy's path. No card sets a shortcut.
+
+import type { AiStep, Linear } from "./voice-actions.js";
+
+export interface Card {
+  /** Stored as the action's `template`. */
+  id: string;
+  title: string;
+  desc: string;
+  /** A bundled script (src/actions/templates/) the action runs. */
+  script?: string;
+  /** Where it sends when it runs no script. */
+  sink?: "webhook" | "paste";
+  ai?: AiStep;
+}
+
+export const CARDS: Card[] = [
+  {
+    id: "ticktick",
+    title: "TickTick task",
+    desc: "AI reads a title, due date and list; your script adds the task. Needs TICKTICK_TOKEN.",
+    script: "ticktick_add.py",
+    ai: {
+      prompt: "A task for my to-do list.",
+      fields: [{ name: "title" }, { name: "due", hint: "YYYY-MM-DD or null" }, { name: "list", hint: "list name or null" }],
+    },
+  },
+  { id: "agent", title: "Start Claude agent", desc: "Starts claude -p with what you say, in MURMUR_AGENT_DIR.", script: "start_agent.py" },
+  { id: "webhook", title: "Send to webhook", desc: "POSTs the dictation as JSON to a URL you set.", sink: "webhook" },
+  { id: "script", title: "Python script", desc: "A starter script that gets the dictation as JSON.", script: "example.py" },
+  { id: "notes", title: "Notes file", desc: "Appends each dictation to the file in MURMUR_NOTES_FILE.", script: "append_note.py" },
+  { id: "blank", title: "Blank", desc: "Pastes where you are; change it to anything.", sink: "paste" },
+];
+
+/** The editor's pre-fill for `card`; `path` = its script's copy. */
+export function prefill(card: Card, path = ""): Linear {
+  return {
+    name: card.id === "blank" ? "" : card.title,
+    enabled: true,
+    chord: "",
+    ai: card.ai ? { prompt: card.ai.prompt, fields: card.ai.fields.map((f) => ({ ...f })) } : null,
+    primary: card.script ? { kind: "script", url: "", path } : { kind: card.sink ?? "paste", url: "" },
+    also: null,
+  };
+}

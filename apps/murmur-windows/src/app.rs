@@ -1925,6 +1925,17 @@ async fn transform_try(app: AppHandle, id: String, text: String) -> Result<Strin
     .map_err(|e| e.to_string())?
 }
 
+/// A gallery card's starter script: copied to `%APPDATA%\Murmur\actions`
+/// once (never overwritten); its full path for the editor.
+#[tauri::command]
+fn voice_action_template(
+    state: tauri::State<'_, AppState>,
+    name: String,
+) -> Result<String, String> {
+    let dir = crate::action_templates::dir(state.appdata.as_deref());
+    crate::action_templates::install(&dir, &name).map(|p| p.display().to_string())
+}
+
 /// The voice action editor's AI step "Preview": the fields `prompt` reads
 /// out of `text` typed in the page, on the route a dictation would use.
 /// Nothing is sent or recorded. A non-JSON answer is shown as it came.
@@ -4179,6 +4190,7 @@ pub fn run() {
             transforms_reset,
             transform_try,
             voice_action_try,
+            voice_action_template,
             hotkey_capture_start,
             hotkey_capture_stop,
             dev_get,

@@ -16,7 +16,9 @@
 //!   `MURMUR_ACTION_NAME` and `PYTHONUTF8=1`. No Murmur secret is passed.
 //! * [`TIMEOUT`]: then the whole tree is killed (a Job object with
 //!   `KILL_ON_JOB_CLOSE`; a process group elsewhere). Whatever the script
-//!   left running is killed when it exits too.
+//!   left running is killed when it exits too, except a child started
+//!   with `CREATE_BREAKAWAY_FROM_JOB` ([`JOB_LIMITS`], D129): the job
+//!   cleans up a hung tree, it is no security boundary.
 //! * Bar ([`outcome`]): exit 0 → the first line it printed; otherwise
 //!   `Script failed (exit N): <first stderr line>`. At most [`CAP`] bytes
 //!   of each stream are kept, the rest is drained.
@@ -41,6 +43,12 @@ pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub const CREATE_SUSPENDED: u32 = 0x0000_0004;
 /// The flags the child is created with.
 pub const CREATION_FLAGS: u32 = CREATE_NO_WINDOW | CREATE_SUSPENDED;
+
+/// The Job object's limit flags: `KILL_ON_JOB_CLOSE` (closing it kills the
+/// tree) | `BREAKAWAY_OK` (a child the script starts with
+/// `CREATE_BREAKAWAY_FROM_JOB` may outlive it, as the "Start Claude agent"
+/// template does; D129). Others stay in the job.
+pub const JOB_LIMITS: u32 = 0x2000 | 0x0800;
 
 /// Bytes kept of stdout and of stderr each.
 pub const CAP: usize = 64 * 1024;
@@ -281,8 +289,8 @@ impl Drop for Tree {
     }
 }
 
-/// The child's Job object: `KILL_ON_JOB_CLOSE`, so closing it kills the
-/// whole tree.
+/// The child's Job object ([`JOB_LIMITS`]): closing it kills the whole
+/// tree, but for children that asked to break away.
 #[cfg(windows)]
 struct Tree(windows::Win32::Foundation::HANDLE);
 
@@ -295,15 +303,14 @@ impl Tree {
         use windows::Win32::Foundation::HANDLE;
         use windows::Win32::System::JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT,
         };
         // SAFETY: Win32 calls on a handle we own (closed in Drop) and the
         // live child's process handle.
         unsafe {
             let job = Tree(CreateJobObjectW(None, None).map_err(|e| e.to_string())?);
             let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT(JOB_LIMITS);
             SetInformationJobObject(
                 job.0,
                 JobObjectExtendedLimitInformation,
@@ -382,6 +389,22 @@ mod tests {
         // CREATE_NO_WINDOW | CREATE_SUSPENDED, nothing else (no
         // DETACHED_PROCESS: that would lose the pipes).
         assert_eq!(CREATION_FLAGS, 0x0800_0004);
+    }
+
+    #[test]
+    fn the_job_kills_the_tree_but_lets_a_detached_child_break_away() {
+        // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_BREAKAWAY_OK.
+        assert_eq!(JOB_LIMITS, 0x2000 | 0x0800);
+        #[cfg(windows)]
+        {
+            use windows::Win32::System::JobObjects::{
+                JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            };
+            assert_eq!(
+                JOB_LIMITS,
+                (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK).0
+            );
+        }
     }
 
     #[test]
