@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- **Android: read-aloud settings are easier to find.** The Settings row that opened the bubble page was called "Bubble size", although that page also holds Command mode and Read aloud (Reading speed, Voice, your own server's speech). The row and the page are now called "Bubble, commands & read aloud".
+
 ## [1.10.0] - 2026-12-02
 
 ### Added

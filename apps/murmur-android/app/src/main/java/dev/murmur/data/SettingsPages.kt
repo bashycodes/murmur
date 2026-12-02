@@ -34,7 +34,7 @@ object SettingsPages {
     val TITLES = mapOf(
         Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.STYLE to "Writing style", Page.APP_STYLES to "Style per app", Page.SPEECH to "Speech to text",
         Page.ENGINE to "Model on this phone", Page.CLEANUP to "AI cleanup",
-        Page.TIMING to "Timing & limits", Page.BUBBLE to "Bubble", Page.APPS to "Excluded apps", Page.HISTORY to "History",
+        Page.TIMING to "Timing & limits", Page.BUBBLE to "Bubble, commands & read aloud", Page.APPS to "Excluded apps", Page.HISTORY to "History",
     )
 
     /** Whisper language codes offered in the picker, after Automatic, Keyboard language and Phone language ([languageChoices]). */
@@ -216,7 +216,7 @@ object SettingsSummary {
     fun timing(s: Settings): String =
         (if (s.endpointSilenceMs > 0) "Stops after a ${seconds(s.endpointSilenceMs)} s pause" else "Stops when you tap") + " · ${s.capMinutes} min max"
 
-    /** Bubble size row: the size first ("100%"), then what else the Bubble page has on. */
+    /** Bubble row: the size first ("100%"), then what else the Bubble page has on. */
     fun bubble(s: Settings): String = listOfNotNull(
         "${bubbleSizePercent(s.bubbleScale)}%",
         if (s.livePreview) "live preview" else null,
