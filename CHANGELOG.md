@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-02
+
 ### Added
 
 - **Windows: voice actions.** Settings → Voice actions lists actions you make yourself: hold an action's shortcut, speak and let go, and the cleaned-up dictation is pasted where you are, sent to a webhook, or both at once ("Also send to"). Each action has its own shortcut, so several can sit side by side; the bar says what each part did ("Sent to webhook · Pasted"). The webhook setting that was under General moves here: your URL and shortcut become one action, switched on if both were set. Going back to an older version afterwards loses that webhook setting (D124).
@@ -1608,7 +1610,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/bashycodes/murmur/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/bashycodes/murmur/compare/v1.8.1...v1.9.0
 [1.8.1]: https://github.com/bashycodes/murmur/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/bashycodes/murmur/compare/v1.7.1...v1.8.0
