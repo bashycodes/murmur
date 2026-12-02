@@ -70,6 +70,7 @@ fn main() {
             "transform_try",
             "voice_action_try",
             "voice_action_template",
+            "voice_action_test",
             "hotkey_capture_start",
             "hotkey_capture_stop",
             "dev_get",

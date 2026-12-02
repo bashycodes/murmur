@@ -317,6 +317,14 @@ impl Platform for WinPlatform {
         );
     }
 
+    fn action_steps(&self, action: &str, steps: &[crate::voice_actions::StepResult], retry: bool) {
+        let _ = self.app.emit_to(
+            SETTINGS,
+            "voice-action:steps",
+            serde_json::json!({ "id": action, "steps": steps, "retry": retry }),
+        );
+    }
+
     fn insights_changed(&self) {
         let _ = self.app.emit_to(SETTINGS, "insights:changed", ());
     }
@@ -1970,6 +1978,31 @@ async fn voice_action_try(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The voice action editor's Test tab: run saved action `id` on typed
+/// `text` (no speech-to-text or cleanup), or retry its step `step` on
+/// `text`; `dry_run` stops before the sinks. Returns at once;
+/// `voice-action:steps` {id, steps, retry} reports the steps.
+#[tauri::command]
+fn voice_action_test(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    text: String,
+    dry_run: bool,
+    step: Option<String>,
+) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Err("Type some sample text".into());
+    }
+    let tx = state.input.get().ok_or("dictation is not running yet")?;
+    tx.send(Input::ActionTest {
+        id,
+        text,
+        dry_run,
+        step,
+    })
+    .map_err(|_| "dictation is not running".to_string())
 }
 
 fn model_ready(state: &AppState) -> bool {
@@ -4191,6 +4224,7 @@ pub fn run() {
             transform_try,
             voice_action_try,
             voice_action_template,
+            voice_action_test,
             hotkey_capture_start,
             hotkey_capture_stop,
             dev_get,

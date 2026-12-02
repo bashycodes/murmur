@@ -53,6 +53,7 @@
     "allow-transform-try",
     "allow-voice-action-try",
     "allow-voice-action-template",
+    "allow-voice-action-test",
     "allow-hotkey-capture-start",
     "allow-hotkey-capture-stop",
     "allow-dev-get",
