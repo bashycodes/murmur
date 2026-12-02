@@ -2,6 +2,7 @@
 // Fields: features/general.ts (prefs).
 
 import { group, heading, row, select } from "../../lib/markup.js";
+import { PROVIDER_PAGE } from "../../lib/provider-names.js";
 import type { Page } from "../../lib/router.js";
 
 export const settingsReadAloudPage: Page = {
@@ -34,7 +35,7 @@ ${group(
   "Your own AI server",
   row(
     "Speech model",
-    "Optional: read aloud with a voice from your own AI server (Settings → AI provider). Empty = the voice on this PC, which also reads whenever the server fails.",
+    `Optional: read aloud with a voice from your own AI server (<button type="button" class="lw-link" data-go="settings-openrouter">${PROVIDER_PAGE}</button>). Empty = the voice on this PC, which also reads whenever the server fails.`,
     `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" aria-label="Own AI server speech model" />`,
   ) +
     row(

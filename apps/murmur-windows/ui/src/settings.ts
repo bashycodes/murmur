@@ -101,10 +101,10 @@ const SETTINGS_NAV: [string, NavItem[], string?][] = [
   [
     "Settings",
     [
-      { page: "settings-dictation", label: "Dictation", icon: ICON.dictation },
+      { page: "settings-dictation", label: "Dictation", icon: ICON.notetaker },
       { page: "settings-shortcuts", label: "Shortcuts", icon: ICON.general },
-      { page: "settings-read-aloud", label: "Read aloud", icon: "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12" },
       { page: "settings-voice-actions", label: "Voice actions", icon: "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 11 5.7M16 19h6M19 16l3 3-3 3" },
+      { page: "settings-read-aloud", label: "Read aloud", icon: "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12" },
       { page: "settings-app", label: "Appearance and app", icon: ICON.system },
       { page: "settings-privacy", label: "Data and privacy", icon: ICON.privacy },
     ],

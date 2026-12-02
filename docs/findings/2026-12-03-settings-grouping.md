@@ -21,7 +21,7 @@ id and its `data-save` target, so saved prefs are untouched.
 | Theme, Keep the Murmur bar on screen, Show which engine was used | General / System → App settings | **Appearance and app** → Appearance | What Murmur looks like on screen. |
 | Start when you sign in, Run setup again | System / General → Setup | **Appearance and app** → Start and setup | How Murmur starts and is set up. |
 
-Sidebar, Settings section: Dictation, Shortcuts, Read aloud, Voice actions,
+Sidebar, Settings section: Dictation, Shortcuts, Voice actions, Read aloud,
 Appearance and app, Data and privacy. Dictation is the page Settings opens on.
 
 **Links.** Page ids `settings-general` and `settings-system` are gone. "Set
