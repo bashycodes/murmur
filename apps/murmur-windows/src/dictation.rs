@@ -265,6 +265,15 @@ pub enum Input {
     Retry {
         row: i64,
     },
+    /// The voice action editor's Test tab: run saved action `id` on typed
+    /// `text`, or retry its step `step` alone on `text` (that step's
+    /// input). The controller handles it; the machine ignores it.
+    ActionTest {
+        id: String,
+        text: String,
+        dry_run: bool,
+        step: Option<String>,
+    },
     /// Paste-last (re-insert the last transcript) failed: shown as an
     /// error while resting; dropped if a dictation started meanwhile.
     PasteLastFailed {

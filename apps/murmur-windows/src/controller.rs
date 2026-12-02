@@ -6,6 +6,7 @@
 //! UIA snapshot) runs on short-lived worker threads and reports back through
 //! the same input channel, so the loop itself never blocks.
 
+use crate::action_run::{Dictated, PasteJob, Runner};
 use crate::audio::LevelMeter;
 use crate::context::{build_field_context, RawSnapshot};
 use crate::core_api::{to_outcome, CommitResult, CommitStatus, CoreApi, FieldContext, PasteKey};
@@ -32,6 +33,13 @@ pub type CaptureError = Box<dyn Fn(String) + Send + Sync>;
 /// a voice action's webhook sink.
 pub type WebhookSend =
     Arc<dyn Fn(&str, &str) -> Result<u16, crate::webhook::Failure> + Send + Sync>;
+/// Runs a voice action's script with the envelope on stdin and extra env
+/// (`action_script::run`; tests fake it).
+pub type ScriptRun = Arc<
+    dyn Fn(&std::path::Path, &str, &[(&str, &str)]) -> Result<crate::action_script::Run, String>
+        + Send
+        + Sync,
+>;
 
 /// Everything OS-specific the controller needs.
 pub trait Platform: Send + Sync + 'static {
@@ -122,6 +130,16 @@ pub trait Platform: Send + Sync + 'static {
     /// A history retry ended: `Ok` = row `row` holds a new version, `Err`
     /// = why not (shown on Home). Any thread.
     fn retry_finished(&self, _row: i64, _result: &Result<(), String>) {}
+    /// Voice action `action` ran (a held shortcut or a Test tab run): each
+    /// step's result for the editor's Test tab. `retry` = one step again,
+    /// which replaces that step's row. Any thread.
+    fn action_steps(
+        &self,
+        _action: &str,
+        _steps: &[crate::voice_actions::StepResult],
+        _retry: bool,
+    ) {
+    }
     /// D37: the language of the foreground window's keyboard layout
     /// (`he`, `en`, …), `None` when unknown. Cheap; any thread.
     fn keyboard_language(&self) -> Option<String> {
@@ -322,6 +340,8 @@ pub struct Controller {
     cancel_outcome: &'static str,
     /// D105: a voice action's webhook sink sends with it.
     webhook_send: WebhookSend,
+    /// A voice action's script sink runs with it.
+    script_run: ScriptRun,
 }
 
 impl Controller {
@@ -354,12 +374,19 @@ impl Controller {
             debug: None,
             cancel_outcome: outcome::CANCELLED,
             webhook_send: Arc::new(crate::webhook::post),
+            script_run: Arc::new(crate::action_script::run),
         }
     }
 
     /// Replace the webhook sender (tests: a fake server).
     pub fn with_webhook_sender(mut self, send: WebhookSend) -> Self {
         self.webhook_send = send;
+        self
+    }
+
+    /// Replace the script runner (tests: a fake that never spawns).
+    pub fn with_script_runner(mut self, run: ScriptRun) -> Self {
+        self.script_run = run;
         self
     }
 
@@ -483,6 +510,15 @@ impl Controller {
             }
             Input::Retry { row } => {
                 self.retry(*row);
+                return;
+            }
+            Input::ActionTest {
+                id,
+                text,
+                dry_run,
+                step,
+            } => {
+                self.test_action(id, text, *dry_run, step.as_deref());
                 return;
             }
             Input::PasteFinished { session, result } => {
@@ -1893,7 +1929,6 @@ impl Controller {
     /// stays in History).
     fn run_action(&self, session: SessionId, text: String, prefs: Prefs) {
         use crate::voice_actions::{Outcome, Report, Sink};
-        use murmur_core::actions::{InterpretError, StepKind};
         let (cancelled, snapshot, id) = {
             let mut g = self.shared.sessions.lock().unwrap();
             match g.get_mut(&session) {
@@ -1910,33 +1945,23 @@ impl Controller {
                 None => (Arc::default(), None, None),
             }
         };
-        let action = id.and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id));
-        let action_id = action.map(|a| a.id.clone()).unwrap_or_default();
-        let action_name = action.map(|a| a.name.clone()).unwrap_or_default();
-        let sinks: Vec<(Sink, StepKind)> = action
-            .filter(|a| a.runnable())
-            .map(|a| {
-                a.sinks()
-                    .into_iter()
-                    .filter_map(|s| Some((Sink::of(&s.kind)?, s.kind.clone())))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let ai = action
-            .and_then(|a| a.interpret())
-            .map(|(p, f)| (p.to_string(), f.to_vec()));
-        if sinks.is_empty() {
+        let action = id
+            .and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id))
+            .filter(|a| a.runnable() && a.sinks().iter().any(|s| Sink::of(&s.kind).is_some()))
+            .cloned();
+        let Some(action) = action else {
             // Deleted or changed while it was held: say so, never run
             // another action or nothing in silence.
             let report = Report(vec![(Sink::Action, Outcome::Failed(ACTION_GONE.into()))]);
             let _ = self.tx.send(Input::ActionFinished { session, report });
             return;
-        }
+        };
         // Built here (it reads the session); runs on the paste sink's thread.
-        let mut paste = sinks
+        let paste = action
+            .sinks()
             .iter()
-            .any(|(s, _)| *s == Sink::Paste)
-            .then(|| self.paste_job(session, &text, prefs.clone()));
+            .any(|s| matches!(s.kind, murmur_core::actions::StepKind::Paste))
+            .then(|| -> PasteJob { Box::new(self.paste_job(session, &text, prefs.clone())) });
         let shared = self.shared.clone();
         let read = move || {
             // The app comes from the field snapshot, which may still run.
@@ -1959,126 +1984,85 @@ impl Controller {
                         .or_else(|| i.target.as_ref().map(|t| t.exe.to_ascii_lowercase()))
                 })
                 .unwrap_or_default();
-            (cleaned, raw.to_string(), app)
+            Dictated {
+                text: cleaned,
+                raw: raw.to_string(),
+                app,
+                now_ms: crate::debug_log::now_unix_ms(),
+            }
         };
-        let core = self.core.clone();
-        let send = self.webhook_send.clone();
-        let tx = self.tx.clone();
-        let debug = self.debug.clone();
+        let runner = self.action_runner(cancelled);
+        let (tx, platform) = (self.tx.clone(), self.platform.clone());
         let spawned = std::thread::Builder::new()
             .name("murmur-action".into())
             .spawn(move || {
-                let (cleaned, raw, app) = read();
-                let now = crate::debug_log::now_unix_ms();
-                let fields = match ai {
-                    None => None,
-                    Some((prompt, fields)) => {
-                        // On its own thread, so Esc stops the wait at once
-                        // (the answer, if it still comes, is dropped).
-                        let (done, answer) = std::sync::mpsc::channel();
-                        let (core, text) = (core.clone(), cleaned.clone());
-                        let _ = std::thread::Builder::new()
-                            .name("murmur-action-ai".into())
-                            .spawn(move || {
-                                let _ = done.send(core.interpret(
-                                    &prompt,
-                                    &fields,
-                                    &text,
-                                    murmur_core::actions::INTERPRET_TIMEOUT,
-                                ));
-                            });
-                        let r = loop {
-                            if cancelled.load(Ordering::SeqCst) {
-                                break None;
-                            }
-                            match answer.recv_timeout(AI_POLL) {
-                                Ok(r) => break Some(r),
-                                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                                Err(_) => {
-                                    break Some(Err(InterpretError::Unavailable(
-                                        ACTION_FAILED.into(),
-                                    )))
-                                }
-                            }
-                        };
-                        match r {
-                            Some(Ok(f)) if !cancelled.load(Ordering::SeqCst) => Some(f),
-                            Some(Err(e)) if !cancelled.load(Ordering::SeqCst) => {
-                                let m = crate::openrouter::windows_destination_names(e.to_string());
-                                if let Some(d) = &debug {
-                                    d.event("action", &m);
-                                }
-                                let report = Report(vec![(Sink::Action, Outcome::Failed(m))]);
-                                let _ = tx.send(Input::ActionFinished { session, report });
-                                return;
-                            }
-                            // Esc: nothing is sent and nothing more is said,
-                            // but the text stays in History (not a
-                            // "cancelled" report, which would drop it).
-                            _ => {
-                                let report = Report(vec![(Sink::Action, Outcome::Done)]);
-                                let _ = tx.send(Input::ActionFinished { session, report });
-                                return;
-                            }
-                        }
-                    }
-                };
-                let body = crate::webhook::body(&cleaned, &raw, &app, now, fields);
-                let report = std::thread::scope(|sc| {
-                    let runs: Vec<_> = sinks
-                        .iter()
-                        .map(|(_, k)| {
-                            let (body, send, cancelled, debug, action_id, action_name) =
-                                (&body, &send, &cancelled, &debug, &action_id, &action_name);
-                            let job = matches!(k, StepKind::Paste).then(|| paste.take()).flatten();
-                            sc.spawn(move || match k {
-                                StepKind::Paste => match job.map(|j| j()) {
-                                    Some(Ok(())) => Outcome::Done,
-                                    Some(Err(m)) if m != PASTE_CANCELLED => Outcome::Failed(m),
-                                    _ => Outcome::Cancelled,
-                                },
-                                StepKind::Webhook { url } => {
-                                    if cancelled.load(Ordering::SeqCst) {
-                                        return Outcome::Cancelled;
-                                    }
-                                    let o = crate::webhook::outcome(send(url.trim(), body));
-                                    if let (Some(d), Outcome::Failed(m)) = (debug, &o) {
-                                        // Never the full URL: its query may hold a token.
-                                        d.event(
-                                            "webhook",
-                                            &format!("{m} ({})", crate::webhook::redact(url)),
-                                        );
-                                    }
-                                    o
-                                }
-                                StepKind::Script { path } if !cancelled.load(Ordering::SeqCst) => {
-                                    let env = [
-                                        ("MURMUR_ACTION_ID", action_id.as_str()),
-                                        ("MURMUR_ACTION_NAME", action_name.as_str()),
-                                    ];
-                                    let path = std::path::Path::new(path.trim());
-                                    crate::action_script::outcome(crate::action_script::run(
-                                        path, body, &env,
-                                    ))
-                                }
-                                StepKind::Script { .. }
-                                | StepKind::Interpret { .. }
-                                | StepKind::Unknown => Outcome::Cancelled,
-                            })
-                        })
-                        .collect();
-                    let outcomes = runs.into_iter().map(|h| {
-                        h.join()
-                            .unwrap_or_else(|_| Outcome::Failed(ACTION_FAILED.into()))
-                    });
-                    Report(sinks.iter().map(|(s, _)| *s).zip(outcomes).collect())
-                });
+                let (report, steps) = runner.run(&action, &read(), paste, false);
                 let _ = tx.send(Input::ActionFinished { session, report });
+                // An open Test tab shows how the held shortcut's run went.
+                platform.action_steps(&action.id, &steps, false);
             });
         if let Err(e) = spawned {
             let report = Report(vec![(Sink::Action, Outcome::Failed(e.to_string()))]);
             let _ = self.tx.send(Input::ActionFinished { session, report });
         }
+    }
+
+    fn action_runner(&self, cancelled: Arc<AtomicBool>) -> Runner {
+        Runner {
+            core: self.core.clone(),
+            send: self.webhook_send.clone(),
+            script: self.script_run.clone(),
+            cancelled,
+            debug: self.debug.clone(),
+        }
+    }
+
+    /// The editor's Test tab: run saved action `id` on typed `text` (no
+    /// speech-to-text, no cleanup, never pasted), or with `step` retry
+    /// that step alone on `text` (its input). `dry_run` stops before the
+    /// sinks. Off-thread; `Platform::action_steps` reports the steps.
+    fn test_action(&self, id: &str, text: &str, dry_run: bool, step: Option<&str>) {
+        use crate::voice_actions::StepResult;
+        let action = self
+            .prefs
+            .read()
+            .unwrap()
+            .voice_actions
+            .items
+            .iter()
+            .find(|a| a.id == id)
+            .cloned();
+        let Some(action) = action.filter(|a| a.runnable()) else {
+            let gone = StepResult {
+                id: String::new(),
+                ok: false,
+                ms: 0,
+                input: text.into(),
+                output: String::new(),
+                error: Some(ACTION_GONE.into()),
+            };
+            return self.platform.action_steps(id, &[gone], step.is_some());
+        };
+        let runner = self.action_runner(Arc::default());
+        let platform = self.platform.clone();
+        let (text, step) = (text.to_string(), step.map(str::to_string));
+        let _ = std::thread::Builder::new()
+            .name("murmur-action-test".into())
+            .spawn(move || {
+                let steps = match &step {
+                    Some(s) => vec![runner.retry(&action, s, &text, dry_run)],
+                    None => {
+                        let d = Dictated {
+                            text: text.clone(),
+                            raw: text,
+                            app: String::new(),
+                            now_ms: crate::debug_log::now_unix_ms(),
+                        };
+                        runner.run(&action, &d, None, dry_run).1
+                    }
+                };
+                platform.action_steps(&action.id, &steps, step.is_some());
+            });
     }
 
     /// "View changes": Home with the last transform's row expanded.
@@ -2107,8 +2091,6 @@ pub const ACTION_GONE: &str = "Voice action was removed or changed; nothing sent
 /// A voice action's sink that stopped unexpectedly.
 pub const ACTION_FAILED: &str = "Voice action failed";
 
-/// How often an action waiting for its AI step looks for an Esc.
-const AI_POLL: Duration = Duration::from_millis(25);
 /// The recording of a history row is no longer kept.
 pub const RETRY_GONE: &str = "The recording of this dictation is no longer kept";
 /// Retry refused while a dictation runs (the engine serves one at a time).
@@ -2852,6 +2834,15 @@ mod tests {
         fn retry_finished(&self, row: i64, result: &Result<(), String>) {
             self.push(format!("retry {row} {result:?}"));
         }
+        fn action_steps(
+            &self,
+            action: &str,
+            steps: &[crate::voice_actions::StepResult],
+            retry: bool,
+        ) {
+            let steps = serde_json::to_string(steps).unwrap();
+            self.push(format!("steps {action} {retry} {steps}"));
+        }
         fn speak(&self, text: &str, lang: &str, voice: &str, rate: f64, done: SpeechDone) {
             self.push(format!("speak {lang} {text}"));
             self.push(format!("voice {voice:?} rate {rate}"));
@@ -3437,6 +3428,168 @@ mod tests {
         )
         .unwrap()];
         action_rig(prefs, Ok(200))
+    }
+
+    // ---- the editor's Test tab ----
+
+    type Spawned = Arc<Mutex<Vec<String>>>;
+
+    /// An AI step, a webhook, a script and a paste; the script runs in a
+    /// fake that records each envelope and prints two lines.
+    fn test_tab_rig() -> (Rig, Sent, Spawned) {
+        let mut prefs = Prefs::default();
+        prefs.voice_actions.items = vec![serde_json::from_str(
+            r#"{"id":"va_t","name":"Task","enabled":true,
+                "trigger":{"kind":"hold","chord":"Ctrl+Alt+T"},"entry":["ai"],
+                "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
+                          "fields":[{"name":"title"}],"next":["hook","run","paste"]},
+                         {"id":"hook","kind":"webhook","url":"https://hooks.example.com/t"},
+                         {"id":"run","kind":"script","path":"/actions/add.py"},
+                         {"id":"paste","kind":"paste"}]}"#,
+        )
+        .unwrap()];
+        let (mut r, sent) = action_rig(prefs, Ok(200));
+        let spawned: Spawned = Arc::default();
+        let log = spawned.clone();
+        r.c = r.c.with_script_runner(Arc::new(
+            move |_: &std::path::Path, body: &str, _: &[(&str, &str)]| {
+                #[cfg(unix)]
+                use std::os::unix::process::ExitStatusExt;
+                #[cfg(windows)]
+                use std::os::windows::process::ExitStatusExt;
+                log.lock().unwrap().push(body.into());
+                Ok::<_, String>(crate::action_script::Run {
+                    status: Some(std::process::ExitStatus::from_raw(0)),
+                    stdout: "Added\nid 7\n".into(),
+                    stderr: String::new(),
+                })
+            },
+        ));
+        r.core
+            .set_interpret_reply(Ok(r#"{"title":"Water the plants"}"#));
+        (r, sent, spawned)
+    }
+
+    /// The Test tab's `n`-th report (1-based): (retry, steps).
+    fn wait_steps(r: &Rig, n: usize) -> (bool, Vec<serde_json::Value>) {
+        for _ in 0..400 {
+            let got: Vec<String> = r
+                .fake
+                .log()
+                .into_iter()
+                .filter(|l| l.starts_with("steps "))
+                .collect();
+            if let Some(l) = got.get(n - 1) {
+                let mut parts = l.splitn(4, ' ').skip(1);
+                assert_eq!(parts.next(), Some("va_t"));
+                let retry = parts.next() == Some("true");
+                return (retry, serde_json::from_str(parts.next().unwrap()).unwrap());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("no steps report {n}");
+    }
+
+    fn test_run(r: &mut Rig, dry_run: bool, step: Option<&str>, text: &str) {
+        r.c.handle(Input::ActionTest {
+            id: "va_t".into(),
+            text: text.into(),
+            dry_run,
+            step: step.map(Into::into),
+        });
+    }
+
+    #[test]
+    fn a_typed_test_runs_every_step_and_reports_each() {
+        let (mut r, sent, spawned) = test_tab_rig();
+        test_run(&mut r, false, None, "water the plants");
+        let (retry, steps) = wait_steps(&r, 1);
+        assert!(!retry);
+        let ids: Vec<_> = steps.iter().map(|s| s["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["ai", "hook", "run", "paste"]);
+        assert!(
+            steps
+                .iter()
+                .all(|s| s["ok"] == true && s["error"].is_null()),
+            "{steps:?}"
+        );
+        // Typed text skips speech-to-text and cleanup: the AI gets it as is.
+        assert_eq!(r.core.interprets(), ["water the plants"]);
+        assert_eq!(steps[0]["input"], "water the plants");
+        assert_eq!(steps[0]["output"], r#"{"title":"Water the plants"}"#);
+        let body: serde_json::Value =
+            serde_json::from_str(steps[1]["input"].as_str().unwrap()).unwrap();
+        assert_eq!(body["text"], "water the plants");
+        assert_eq!(body["fields"]["title"], "Water the plants");
+        assert_eq!(steps[1]["output"], crate::webhook::SENT);
+        assert_eq!(
+            steps[2]["output"], "Added\nid 7",
+            "the script's whole output"
+        );
+        assert_eq!(steps[3]["output"], crate::action_run::NOT_PASTED);
+        assert_eq!(sent.lock().unwrap().len(), 1);
+        assert_eq!(spawned.lock().unwrap().len(), 1);
+        let log = r.fake.log();
+        assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+        assert!(history_latest(&r).is_none(), "a test is not a dictation");
+    }
+
+    #[test]
+    fn a_dry_run_stops_before_the_sinks() {
+        let (mut r, sent, spawned) = test_tab_rig();
+        test_run(&mut r, true, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 1);
+        assert_eq!(steps.len(), 4);
+        assert_eq!(
+            steps[0]["output"], r#"{"title":"Water the plants"}"#,
+            "the AI step runs"
+        );
+        for s in &steps[1..] {
+            assert_eq!(s["output"], crate::action_run::DRY_RUN);
+            assert!(
+                s["input"].as_str().unwrap().contains("Water the plants"),
+                "{s:?}"
+            );
+        }
+        assert!(sent.lock().unwrap().is_empty(), "no POST");
+        assert!(spawned.lock().unwrap().is_empty(), "no spawn");
+        // A retried sink in a dry run is not sent either.
+        test_run(&mut r, true, Some("run"), r#"{"text":"x"}"#);
+        let (retry, steps) = wait_steps(&r, 2);
+        assert!(retry);
+        assert_eq!(steps[0]["output"], crate::action_run::DRY_RUN);
+        assert!(sent.lock().unwrap().is_empty() && spawned.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn retry_runs_one_step_on_its_input() {
+        let (mut r, sent, spawned) = test_tab_rig();
+        test_run(&mut r, false, Some("run"), r#"{"text":"again"}"#);
+        let (retry, steps) = wait_steps(&r, 1);
+        assert!(retry);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0]["id"], "run");
+        assert_eq!(spawned.lock().unwrap().as_slice(), [r#"{"text":"again"}"#]);
+        assert!(sent.lock().unwrap().is_empty(), "only that step");
+        test_run(&mut r, false, Some("ai"), "call the vet");
+        let (_, steps) = wait_steps(&r, 2);
+        assert_eq!(steps[0]["id"], "ai");
+        assert_eq!(r.core.interprets(), ["call the vet"]);
+        test_run(&mut r, false, Some("nope"), "x");
+        let (_, steps) = wait_steps(&r, 3);
+        assert_eq!(steps[0]["error"], crate::action_run::STEP_GONE);
+    }
+
+    #[test]
+    fn holding_the_actions_keys_reports_its_steps_to_the_test_tab() {
+        let (mut r, _, _) = test_tab_rig();
+        dictate_to_webhook(&mut r);
+        let (retry, steps) = wait_steps(&r, 1);
+        assert!(!retry);
+        let ids: Vec<_> = steps.iter().map(|s| s["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["ai", "hook", "run", "paste"]);
+        assert_eq!(steps[0]["input"], "[stub: 1.0 s of audio]");
+        assert_eq!(steps[3]["output"], crate::voice_actions::PASTED);
     }
 
     #[test]

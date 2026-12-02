@@ -14,6 +14,7 @@ import { heading } from "../../lib/markup.js";
 import { prefsStore, type Prefs } from "../../lib/prefs-store.js";
 import type { Page } from "../../lib/router.js";
 import { GALLERY, galleryFull, initGallery } from "./voice-action-gallery.js";
+import { initTestTab, showTestTab, TEST_PANE, TEST_TABS } from "./voice-action-test.js";
 import {
   actionStatus,
   fieldsText,
@@ -58,6 +59,8 @@ ${GALLERY}
 
 <dialog id="va_dlg" class="fl-dialog lw-tf-dialog" aria-labelledby="va_title">
   <h3 id="va_title">New voice action</h3>
+  ${TEST_TABS}
+  <div id="va_edit_pane" role="tabpanel">
   <label class="lw-tf-field"><span>Name</span>
     <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
   <div class="lw-tf-field"><label for="va_chord">Trigger: hold these keys</label>
@@ -93,6 +96,8 @@ print("Got", len(d["text"].split()), "words")</pre></div>
   <label class="lw-tf-field"><span><input type="checkbox" id="va_enabled" /> On</span></label>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
   <p class="lw-tf-hint" id="va_readonly" hidden>This action has steps this editor can't show yet. You can switch it on or off, or delete it.</p>
+  </div>
+  ${TEST_PANE}
   <p class="lw-tf-err" id="va_err" role="alert"></p>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-destructive lw-tf-del" id="va_delete">Delete</button>
@@ -263,6 +268,7 @@ function open(id: string | null, card?: { l: Linear; template: string }): void {
   $<HTMLElement>("va_delete").hidden = !a;
   $<HTMLElement>("va_err").textContent = "";
   refreshEditor();
+  showTestTab(editing);
   $<HTMLDialogElement>("va_dlg").showModal();
   $<HTMLInputElement>("va_name").focus();
 }
@@ -390,6 +396,7 @@ export const settingsVoiceActionsPage: Page = {
   init(): void {
     initGallery((l, template) => open(null, { l, template }), (msg) => say(msg, false));
     prefsStore.subscribe(render);
+    initTestTab();
     $<HTMLButtonElement>("va_new").addEventListener("click", () => open(null));
     $<HTMLButtonElement>("va_save").addEventListener("click", () => void saveEditor());
     $<HTMLButtonElement>("va_cancel").addEventListener("click", () => $<HTMLDialogElement>("va_dlg").close());

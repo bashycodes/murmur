@@ -194,6 +194,19 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Report(pub Vec<(Sink, Outcome)>);
 
+/// One step of a run as the editor's Test tab shows it (`action_run`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct StepResult {
+    pub id: String,
+    pub ok: bool,
+    pub ms: u64,
+    /// The text (AI step) or the envelope JSON (a sink) it got.
+    pub input: String,
+    /// The fields, a script's whole output, what the bar would say.
+    pub output: String,
+    pub error: Option<String>,
+}
+
 /// Bar text of a pasted sink.
 pub const PASTED: &str = "Pasted";
 
