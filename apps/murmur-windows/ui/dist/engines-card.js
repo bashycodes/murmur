@@ -73,7 +73,7 @@ function cleanupLabel() {
     if (!p)
         return ["", DOT.off];
     if (p.cleanup_level === "none")
-        return [p.spoken_cleanup ? "Formatting rules only" : "Off (verbatim)", DOT.off];
+        return ["Formatting rules only", DOT.off];
     const or = views.or;
     const dv = views.dev;
     // D36: the first engine of the cleanup order that is on (and, for the

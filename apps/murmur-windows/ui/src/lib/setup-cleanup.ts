@@ -71,7 +71,7 @@ export interface SavedCleanup {
   cloudAllow: boolean;
   /** The Cloud provider behind `cloudAllow` (D121: `custom` is the `own` option). */
   provider?: CloudProvider;
-  /** The cleanup level is not "none" (Rules only / Verbatim). */
+  /** The cleanup level is not "none" (Rules only). */
   aiLevel: boolean;
   /** This PC's switch (the `llm_enabled` pref). */
   llmEnabled: boolean;

@@ -19,6 +19,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Changed
 
 - **Android: Read aloud has its own Settings page, with a voice per language.** Settings → Read aloud holds the Reading speed, a voice for each language (English, Hebrew, your dictation and keyboard languages) and your own AI server's voice. Each language opens a list of only its voices, with readable names such as "English (US) · Voice 3 · high quality" and Automatic first; ▶ plays a short sample at your Reading speed. Read aloud uses the voice for the selection's language, else Automatic. A voice you chose before moves to its language, and backups carry the new setting. The Bubble page is now "Bubble & commands".
+- **Windows: the Verbatim cleanup level is gone.** Settings → AI cleanup now offers Rules only, Light, Medium and High. If you had Verbatim picked, Murmur switches you to Rules only once, so punctuation, numbers and spoken commands are tidied by the fixed rules on your PC (still no AI).
 
 ## [1.10.1] - 2026-12-02
 

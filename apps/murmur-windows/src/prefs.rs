@@ -18,7 +18,8 @@ pub const FILE_NAME: &str = "prefs.json";
 /// * 2 (D24): the server connect timeout default went 800 → 2500 ms.
 /// * 3 (D27): chat styles default to casual, the LLM budget 1500 → 3000 ms,
 ///   and cleanup "None" became "No AI" (formatting rules still run): a
-///   stored None moves to Verbatim, `raw_mode` to No AI ([`Prefs::migrate`]).
+///   stored None moved to Verbatim (formatting off; gone since rev 11),
+///   `raw_mode` to No AI ([`Prefs::migrate`]).
 /// * 4 (D37): the language followed the keyboard layout by default:
 ///   `keyboard_language` turned on for "Detect automatically" (empty
 ///   `languages`); a language the user chose stays. Since D113 Automatic
@@ -46,7 +47,9 @@ pub const FILE_NAME: &str = "prefs.json";
 ///   `webhook_url` or `shortcuts.webhook` becomes one voice action and both
 ///   are cleared ([`Prefs::take_legacy_webhook`]; it runs on every load
 ///   and save, so a webhook set again after a downgrade moves too).
-pub const PREFS_REV: u32 = 10;
+/// * 11 (D130): the Verbatim level is gone: a saved `none` with
+///   `spoken_cleanup` off becomes Rules only (`spoken_cleanup` on).
+pub const PREFS_REV: u32 = 11;
 
 /// The learn-from-edits re-read interval before D110 (rev ≤ 6).
 const OLD_LEARN_POLL_MS: u64 = 1_000;
@@ -228,7 +231,7 @@ pub struct Prefs {
     pub onboarded: bool,
     /// Read the focused field via UIA (local only; never leaves the machine).
     pub use_ax_context: bool,
-    /// AI cleanup strength; `None` = "No AI" / "Verbatim". A fresh install
+    /// AI cleanup strength; `None` = "Rules only" (no AI). A fresh install
     /// starts at Medium (it was Light). The field has been in `Prefs` since
     /// the first `prefs.json`, and `save` writes every field, so every file a
     /// released version wrote holds it: a saved level, Light included, stays.
@@ -461,8 +464,9 @@ impl Prefs {
         if self.prefs_rev < 3 {
             // D27. Untouched old defaults move to the new ones; anything the
             // user chose stays. Behaviour the user had is kept: "None —
-            // exactly what you said" was verbatim (now `spoken_cleanup`
-            // off), `raw_mode` only ever skipped the LLM (now "No AI").
+            // exactly what you said" was verbatim (then `spoken_cleanup`
+            // off; rev 11 turns it into Rules only, rules on), `raw_mode`
+            // only ever skipped the LLM (now "No AI").
             if self.llm_timeout_ms == OLD_LLM_TIMEOUT_MS {
                 self.llm_timeout_ms = DEFAULT_LLM_TIMEOUT_MS;
             }
@@ -529,6 +533,11 @@ impl Prefs {
             // empty), so they go too.
             self.keyboard_language = false;
             self.languages.clear();
+        }
+        if self.prefs_rev < 11 && self.cleanup_level == CleanupLevel::None {
+            // D130: Verbatim (none with the rules off) is gone; Rules only
+            // always runs the formatting rules.
+            self.spoken_cleanup = true;
         }
         self.take_legacy_webhook();
         // Never lower it: a file a newer build wrote keeps its revision, so
@@ -1714,11 +1723,11 @@ mod tests {
 
     #[test]
     fn d27_migration_keeps_what_none_and_raw_mode_did() {
-        // "None — exactly what you said" was verbatim: now spoken_cleanup off.
+        // "None — exactly what you said" became Verbatim, which D130 folds
+        // into Rules only: formatting on.
         let (p, _) = load_str("mig27-none", r#"{"prefs_rev":2,"cleanup_level":"none"}"#);
         assert_eq!(p.cleanup_level, CleanupLevel::None);
-        assert!(!p.spoken_cleanup);
-        assert!(!p.session_config().spoken_cleanup);
+        assert!(p.spoken_cleanup);
         // raw_mode only ever skipped the LLM: now "No AI", formatting on.
         let (p, _) = load_str(
             "mig27-raw",
@@ -1733,6 +1742,33 @@ mod tests {
             &format!(r#"{{"prefs_rev":{PREFS_REV},"cleanup_level":"none"}}"#),
         );
         assert!(p.spoken_cleanup);
+    }
+
+    #[test]
+    fn d130_migration_turns_verbatim_into_rules_only() {
+        let verbatim = r#""cleanup_level":"none","spoken_cleanup":false"#;
+        let (p, _) = load_str(
+            "mig130-verbatim",
+            &format!(r#"{{"prefs_rev":10,{verbatim}}}"#),
+        );
+        assert_eq!(
+            (p.cleanup_level, p.spoken_cleanup),
+            (CleanupLevel::None, true)
+        );
+        assert!(p.session_config().spoken_cleanup);
+        assert_eq!(p.prefs_rev, PREFS_REV);
+        // An AI level keeps the Advanced choice of rules off.
+        let (p, _) = load_str(
+            "mig130-light",
+            r#"{"prefs_rev":10,"cleanup_level":"light","spoken_cleanup":false}"#,
+        );
+        assert!(!p.spoken_cleanup);
+        // It runs once: a rev-11 file is left as it is.
+        let (p, _) = load_str(
+            "mig130-new",
+            &format!(r#"{{"prefs_rev":{PREFS_REV},{verbatim}}}"#),
+        );
+        assert!(!p.spoken_cleanup);
     }
 
     #[test]

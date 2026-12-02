@@ -4,6 +4,7 @@
 // Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   cloudTimeout,
   llmModelChip,
@@ -65,21 +66,31 @@ test("cleanup chip: In use or Installed for a model here; none while downloading
 
 test("warning: an AI engine on at a level without AI is skipped", () => {
   assert.equal(skippedWarning("none", "Rules only", true), "AI engines are skipped at Rules only.");
-  assert.equal(skippedWarning("verbatim", "Verbatim", true), "AI engines are skipped at Verbatim.");
   assert.equal(skippedWarning("none", "Rules only", false), "");
   for (const l of ["light", "medium", "high"]) assert.equal(skippedWarning(l, l, true), "");
 });
 
-test("formatting rules follow the level (D27)", () => {
-  assert.equal(rulesAfterLevel("verbatim", "light", true), false);
-  assert.equal(rulesAfterLevel("none", "verbatim", false), true);
-  // Regression: leaving Verbatim for an AI level left the rules off.
-  assert.equal(rulesAfterLevel("light", "verbatim", false), true);
-  // Between AI levels the Advanced switch is kept, off or on.
-  assert.equal(rulesAfterLevel("high", "light", false), false);
-  assert.equal(rulesAfterLevel("medium", "high", true), true);
-  // Rules only with the rules off would read back as Verbatim.
-  assert.equal(rulesAfterLevel("none", "light", false), true);
+test("formatting rules follow the level (D27, D130)", () => {
+  // At AI levels the Advanced switch is kept, off or on.
+  assert.equal(rulesAfterLevel("high", false), false);
+  assert.equal(rulesAfterLevel("medium", true), true);
+  // Rules only always runs the rules (no Verbatim since D130).
+  assert.equal(rulesAfterLevel("none", false), true);
+});
+
+test("saving Rules only never keeps a hidden Verbatim (D130)", () => {
+  // collectAi saves spoken_cleanup = rulesAfterLevel(level, switch): a file
+  // with none + rules off (a downgrade, a hand edit) saves with the rules on.
+  assert.equal(rulesAfterLevel("none", false), true);
+  const ai = readFileSync(new URL("../src/features/ai.ts", import.meta.url), "utf8");
+  assert.match(ai, /next\.spoken_cleanup = rulesAfterLevel\(level, /);
+});
+
+test("AI cleanup offers no Verbatim level (D130)", () => {
+  const page = readFileSync(new URL("../src/pages/settings/cleanup.ts", import.meta.url), "utf8");
+  assert.deepEqual([...page.matchAll(/data-level="(\w+)"/g)].map((m) => m[1]), ["none", "light", "medium", "high"]);
+  const select = page.slice(page.indexOf('id="cleanup_level"'), page.indexOf("</select>", page.indexOf('id="cleanup_level"')));
+  assert.deepEqual([...select.matchAll(/<option value="(\w+)"/g)].map((m) => m[1]), ["none", "light", "medium", "high"]);
 });
 
 test("one Give up after: the cloud gets the same time within its provider's range", () => {

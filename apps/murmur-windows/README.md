@@ -345,13 +345,13 @@ Settings → AI cleanup:
   saves nothing else).
 * **Cleanup level** *Rules only* (was "None — exactly
   what you said"; since D27 the core still formats at `none`), Light /
-  Medium / High, or *Verbatim* = `cleanup_level: none` + formatting rules
-  (`spoken_cleanup`) off; leaving Verbatim turns the rules back on. At Light /
-  Medium / High, Advanced → *Formatting rules first* decides whether the rules
-  run before the AI. Migration
-  (`prefs_rev` 3): a stored None becomes Verbatim (what it did before); the
-  old "Raw mode" box, which only ever skipped the LLM, becomes No AI and is
-  gone from the UI.
+  Medium / High. Rules only always runs the formatting rules
+  (`spoken_cleanup`); at Light / Medium / High, Advanced → *Formatting rules
+  first* decides whether the rules run before the AI. Migration
+  (`prefs_rev` 3): the old "Raw mode" box, which only ever skipped the LLM,
+  becomes No AI and is gone from the UI. The *Verbatim* level (none with the
+  rules off) is gone since D130: `prefs_rev` 11 turns the rules back on, so a
+  saved Verbatim opens as Rules only.
 * **Writing style** per bucket (Personal chats / Work chats / Email /
   Everything else: Formal, Casual, Very casual, Excited, each with an example
   line). Defaults: chats casual (no final period), email and everything else
@@ -413,7 +413,7 @@ before the paste.
 | `src/context/` | Truncation, password suppression, app kind and style bucket from murmur-core `app_groups` (`crates/murmur-core/data/app-groups.json`, pure); `uia.rs` = UI Automation snapshot with a 300 ms timeout, and `UiaFieldReader` (re-reads the pasted-into control, `CompareElements` for focus) |
 | `src/ducking/` | Mute plan and restore rule (pure); `win.rs` = WASAPI sessions on an MTA thread |
 | `src/sounds.rs` | Synthesised cue WAVs (pure), optional user overrides from `%APPDATA%\Murmur\sounds`, played with `PlaySoundW(SND_MEMORY)` |
-| `src/prefs.rs` | `%APPDATA%\Murmur\prefs.json`: tolerant load, atomic save, validation, `prefs_rev` migration (rev 1, D22: a stored hands-free auto-stop of exactly 2000 ms, the old default, becomes 1500 once; rev 3, D27: LLM budget 1500 → 3000, all-formal styles → chats casual, None → Verbatim, raw mode → No AI; later saves keep any value) |
+| `src/prefs.rs` | `%APPDATA%\Murmur\prefs.json`: tolerant load, atomic save, validation, `prefs_rev` migration (rev 1, D22: a stored hands-free auto-stop of exactly 2000 ms, the old default, becomes 1500 once; rev 3, D27: LLM budget 1500 → 3000, all-formal styles → chats casual, raw mode → No AI; rev 11, D130: Verbatim → Rules only; later saves keep any value) |
 | `src/core_api.rs` | Core API seam (shell types) plus `StubCore` for tests |
 | `src/core_adapter.rs` | `CoreApi` on `murmur_core::MurmurCore`: two-phase background load (whisper engine, then the optional `murmur_llm` cleaner, composed with `MurmurCore::from_engines`), `ModelStatus` / `LlmStatus`, shell→core type mapping |
 | `src/history.rs` | Local SQLite history (`history.sqlite`, no audio), keep / 24 h / never retention; list/search/get/delete/clear/set_edited for the History tab |
@@ -609,7 +609,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] The NSIS installer built with `--config tauri.llm.conf.json` puts `murmur_llm.dll` beside `Murmur.exe`, and AI cleanup loads on a PC without Rust/VS (only the VC++ redistributable).
 - [ ] Per-app styles: defaults → a WhatsApp / Slack dictation ends without a final period, Outlook keeps it; with Personal = Very casual and AI cleanup on, WhatsApp gives lowercase without a final period; Email stays formal.
 - [ ] Style per app: dictate into Notepad, open AI cleanup → *Add* lists Notepad; add it as Personal → Save → a Notepad dictation ends without a final period. An old prefs.json with `app_buckets` opens as rows and saves back with the same keys; adding the same app twice says "Already in the list".
-- [ ] Cleanup level: an old prefs.json with `"cleanup_level":"none"` opens as *Verbatim* with Auto-format unticked; choosing *No AI* ticks Auto-format again; "comma" then becomes ",".
+- [ ] Cleanup level: an old prefs.json with `"cleanup_level":"none","spoken_cleanup":false` opens as *Rules only*; "comma" then becomes ",".
 - [ ] Debug log line has `"style":"casual"` for WhatsApp and `"llm"` (`llm_skipped_clean` with AI on and an already clean dictation).
 - [ ] Insights tab: after a dictation the numbers and today's bar update without reopening; Delete all in History leaves them; Reset stats (confirm) zeroes them; a first start with existing History shows its totals.
 - [ ] History tab: search filters, Copy, Re-paste (Settings hides, text lands in the previously focused app), Delete, Delete all (second click), retention change prunes.

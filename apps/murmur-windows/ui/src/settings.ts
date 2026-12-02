@@ -248,7 +248,7 @@ let statusTimer = 0;
 /** A prefs field changed: save every prefs field the settings pages show. */
 async function savePrefs(): Promise<void> {
   if (!prefsStore.get()) return;
-  // AI last: Verbatim switches Auto-format (a general field) off.
+  // AI last: Rules only switches the formatting rules (a general field) on.
   const patch: Partial<Prefs> = { ...collectGeneral(), ...collectAi() };
   try {
     await prefsStore.save(patch);
