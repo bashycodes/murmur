@@ -328,6 +328,8 @@ export function collectAi(): Partial<Prefs> {
   next.llm_enabled = $<HTMLInputElement>("llm_enabled").checked;
   const level = $<HTMLSelectElement>("cleanup_level").value;
   next.cleanup_level = level;
+  // D130: never re-save a hidden Verbatim (none with the rules off).
+  next.spoken_cleanup = rulesAfterLevel(level, $<HTMLInputElement>("spoken_cleanup").checked);
   // Raw mode only ever skipped the LLM; "No AI" says that now (D27).
   next.raw_mode = false;
   next.llm_model_path = $<HTMLInputElement>("llm_model_path").value.trim() || null;

@@ -78,6 +78,14 @@ test("formatting rules follow the level (D27, D130)", () => {
   assert.equal(rulesAfterLevel("none", false), true);
 });
 
+test("saving Rules only never keeps a hidden Verbatim (D130)", () => {
+  // collectAi saves spoken_cleanup = rulesAfterLevel(level, switch): a file
+  // with none + rules off (a downgrade, a hand edit) saves with the rules on.
+  assert.equal(rulesAfterLevel("none", false), true);
+  const ai = readFileSync(new URL("../src/features/ai.ts", import.meta.url), "utf8");
+  assert.match(ai, /next\.spoken_cleanup = rulesAfterLevel\(level, /);
+});
+
 test("AI cleanup offers no Verbatim level (D130)", () => {
   const page = readFileSync(new URL("../src/pages/settings/cleanup.ts", import.meta.url), "utf8");
   assert.deepEqual([...page.matchAll(/data-level="(\w+)"/g)].map((m) => m[1]), ["none", "light", "medium", "high"]);

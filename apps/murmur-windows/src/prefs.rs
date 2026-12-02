@@ -464,8 +464,9 @@ impl Prefs {
         if self.prefs_rev < 3 {
             // D27. Untouched old defaults move to the new ones; anything the
             // user chose stays. Behaviour the user had is kept: "None —
-            // exactly what you said" was verbatim (now `spoken_cleanup`
-            // off), `raw_mode` only ever skipped the LLM (now "No AI").
+            // exactly what you said" was verbatim (then `spoken_cleanup`
+            // off; rev 11 turns it into Rules only, rules on), `raw_mode`
+            // only ever skipped the LLM (now "No AI").
             if self.llm_timeout_ms == OLD_LLM_TIMEOUT_MS {
                 self.llm_timeout_ms = DEFAULT_LLM_TIMEOUT_MS;
             }
@@ -1746,8 +1747,14 @@ mod tests {
     #[test]
     fn d130_migration_turns_verbatim_into_rules_only() {
         let verbatim = r#""cleanup_level":"none","spoken_cleanup":false"#;
-        let (p, _) = load_str("mig130-verbatim", &format!(r#"{{"prefs_rev":10,{verbatim}}}"#));
-        assert_eq!((p.cleanup_level, p.spoken_cleanup), (CleanupLevel::None, true));
+        let (p, _) = load_str(
+            "mig130-verbatim",
+            &format!(r#"{{"prefs_rev":10,{verbatim}}}"#),
+        );
+        assert_eq!(
+            (p.cleanup_level, p.spoken_cleanup),
+            (CleanupLevel::None, true)
+        );
         assert!(p.session_config().spoken_cleanup);
         assert_eq!(p.prefs_rev, PREFS_REV);
         // An AI level keeps the Advanced choice of rules off.
@@ -1757,7 +1764,10 @@ mod tests {
         );
         assert!(!p.spoken_cleanup);
         // It runs once: a rev-11 file is left as it is.
-        let (p, _) = load_str("mig130-new", &format!(r#"{{"prefs_rev":{PREFS_REV},{verbatim}}}"#));
+        let (p, _) = load_str(
+            "mig130-new",
+            &format!(r#"{{"prefs_rev":{PREFS_REV},{verbatim}}}"#),
+        );
         assert!(!p.spoken_cleanup);
     }
 
