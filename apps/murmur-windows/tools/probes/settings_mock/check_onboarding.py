@@ -16,7 +16,7 @@ consent only, details later in Settings → AI provider), then the
 practice box (a
 dictation result arrives through dev:route), changes the shortcut and
 finishes. Asserts what reached dev_set / dev_or_set_* / set_prefs, that
-Finish saves onboarded = true and that Settings → General → Run setup
+Finish saves onboarded = true and that Settings → Appearance and app → Run setup
 opens it again. Re-run walks (D95): Continue through every step changing
 nothing leaves prefs, the developer form and the cloud settings as they
 were and says so before Finish; changing cleanup from Your server to Rules
@@ -276,7 +276,7 @@ def walk(pg, scheme):
     check(tag + "finish closes setup", not pg.is_visible("#onboarding") and prefs(pg)["onboarded"] is True)
     check(tag + "settings pages refilled", pg.input_value("#ptt") == "Ctrl+Win", pg.input_value("#ptt"))
 
-    pg.evaluate("window.__goPage('settings-general')")
+    pg.evaluate("window.__goPage('settings-app')")
     pg.wait_for_timeout(200)
     pg.click("#run_setup")
     pg.wait_for_timeout(300)
@@ -301,7 +301,7 @@ def summary(pg):
 def rerun_open(pg, query=""):
     pg.goto(f"http://127.0.0.1:{port}/settings.html{query}")
     pg.wait_for_timeout(600)
-    pg.evaluate("window.__goPage('settings-general')")
+    pg.evaluate("window.__goPage('settings-app')")
     pg.wait_for_timeout(200)
     before = state(pg)
     pg.click("#run_setup")

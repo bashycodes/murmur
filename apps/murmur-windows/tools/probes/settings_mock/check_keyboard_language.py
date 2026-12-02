@@ -3,7 +3,7 @@
 Probe (Playwright + its bundled Chromium):
     python3 tools/probes/settings_mock/serve.py 8765 &
     python3 tools/probes/settings_mock/check_keyboard_language.py [port]
-Settings -> General -> Languages: Keyboard language is the first entry and
+Settings -> Dictation -> Languages: Keyboard language is the first entry and
 the default; the line says what the layout is now (English / Hebrew /
 unknown) and re-reads it when the window gets the focus; a Hebrew layout
 without a Hebrew model shows the download hint; picking another entry saves
@@ -38,7 +38,7 @@ def open_general(b, scheme, layout):
         pg.add_init_script(f"window.__keyboardLanguage = {layout};")
     pg.goto(f"http://127.0.0.1:{port}/settings.html")
     pg.wait_for_timeout(500)
-    pg.evaluate("window.__goPage('settings-general')")
+    pg.evaluate("window.__goPage('settings-dictation')")
     pg.wait_for_timeout(300)
     return pg
 

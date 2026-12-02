@@ -3,7 +3,7 @@
 Probe (Playwright + its bundled Chromium):
     python3 tools/probes/settings_mock/serve.py 8765 &
     python3 tools/probes/settings_mock/check_hebrew.py [port]
-Settings -> General: the language picker offers Hebrew; choosing it with no
+Settings -> Dictation: the language picker offers Hebrew; choosing it with no
 Hebrew model downloaded shows the hint that links to Speech to text. There:
 the Hebrew model row (Zipformer recommended / Parakeet Hebrew / None), the
 CC-BY-4.0 credit, Download -> confirm dialog -> done makes it the Hebrew
@@ -41,7 +41,7 @@ with sync_playwright() as p:
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto(f"http://127.0.0.1:{port}/settings.html")
         pg.wait_for_timeout(500)
-        pg.evaluate("window.__goPage('settings-general')")
+        pg.evaluate("window.__goPage('settings-dictation')")
         pg.wait_for_timeout(200)
         opts = pg.eval_on_selector_all("#language_pick option", "os => os.map(o => [o.value, o.textContent])")
         check(tag + "picker offers Hebrew", ["he", "Hebrew"] in opts and opts[0] == ["keyboard", "Keyboard language"] and ["", "Detect automatically"] in opts, str(opts))
@@ -80,7 +80,7 @@ with sync_playwright() as p:
         check(tag + "Hebrew model ready", "Ready for Hebrew" in st and not pg.is_visible("#he_download"), st)
         if scheme == "light":
             pg.locator("#he_row").screenshot(path=str(out / "he-speech-ready.png"))
-        pg.evaluate("window.__goPage('settings-general')")
+        pg.evaluate("window.__goPage('settings-dictation')")
         pg.wait_for_timeout(200)
         check(tag + "hint gone once downloaded", not pg.is_visible("#languages_hebrew"))
         pg.evaluate("(window.__goPage('settings-speech'), document.querySelectorAll('details.lw-fold').forEach(d => d.open = true))")
@@ -93,7 +93,7 @@ with sync_playwright() as p:
         pg.wait_for_timeout(300)
         st = pg.inner_text("#he_status")
         check(tag + "None: Hebrew uses the default model", prefs(pg)["hebrew_model"] == "none" and "This PC model" in st and not pg.is_visible("#he_download") and not pg.is_visible("#he_credit"), st)
-        pg.evaluate("window.__goPage('settings-general')")
+        pg.evaluate("window.__goPage('settings-dictation')")
         pg.wait_for_timeout(100)
         check(tag + "hint back with no Hebrew model", pg.is_visible("#languages_hebrew"))
         # Other languages: the codes field.

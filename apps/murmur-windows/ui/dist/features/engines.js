@@ -618,7 +618,7 @@ export const engines = {
         $("dev_lock").addEventListener("click", () => void devCall("dev_unlock", { unlocked: false }, "Developer settings locked", "status").then((v) => {
             if (v) {
                 views.setDev(v);
-                router.go("settings-general");
+                router.go("settings-dictation");
             }
         }));
         $("dev_token_show").addEventListener("click", () => {

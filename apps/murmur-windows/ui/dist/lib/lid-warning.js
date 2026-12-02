@@ -1,4 +1,4 @@
-// Settings → General → Languages: the warning when auto-detect has a Hebrew
+// Settings → Dictation → Languages: the warning when auto-detect has a Hebrew
 // model but no language-ID model (D34: without `ggml-tiny-q5_1.bin`
 // auto-detect never routes to the Hebrew model, so it stays English).
 // Pure, so tests/lid-warning.test.mjs can run it.

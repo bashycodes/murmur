@@ -9,7 +9,7 @@ Checks the list (date, duration, app, failed status), opening a transcript
 with Me / Others turns, copy, delete (after the confirm dialog), start and
 stop from the page with the live indicator, the meeting detection setting
 (D48: off by default, saved to prefs), and the meeting shortcut row in
-Settings -> General. Exits non-zero on the first failed check. Optional
+Settings -> Shortcuts. Exits non-zero on the first failed check. Optional
 second argument: a path for a screenshot of the open transcript.
 """
 import sys
@@ -94,9 +94,9 @@ with sync_playwright() as p:
     check(saved == "ask", f"detection saved: {saved!r}")
 
     # The shortcut row.
-    pg.evaluate("window.__goPage('settings-general')")
+    pg.evaluate("window.__goPage('settings-shortcuts')")
     pg.wait_for_timeout(200)
-    check(pg.locator("#meeting").count() == 1, "meeting shortcut field in General")
+    check(pg.locator("#meeting").count() == 1, "meeting shortcut field in Shortcuts")
     check(errors == [], f"no page errors {errors}")
     b.close()
 print("MEETINGS PAGE CHECK PASSED")

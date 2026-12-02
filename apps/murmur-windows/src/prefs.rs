@@ -124,7 +124,7 @@ pub enum Retention {
     Never,
 }
 
-/// App colour scheme (design: Settings → General → Appearance). `system`
+/// App colour scheme (design: Settings → Appearance and app). `system`
 /// follows the Windows light/dark setting. A fresh install starts Dark
 /// (D104; it was System).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

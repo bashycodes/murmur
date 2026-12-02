@@ -27,16 +27,18 @@ import { insightsPage } from "./pages/insights.js";
 import { meetingsPage } from "./pages/meetings.js";
 import { NOTETAKER_ENABLED, notetakerPage } from "./pages/notetaker.js";
 import { scratchpadPage } from "./pages/scratchpad.js";
+import { settingsAppPage } from "./pages/settings/app.js";
 import { settingsCleanupPage } from "./pages/settings/cleanup.js";
 import { settingsDeveloperPage } from "./pages/settings/developer.js";
-import { settingsGeneralPage } from "./pages/settings/general.js";
+import { settingsDictationPage } from "./pages/settings/dictation.js";
 import { adminStore, settingsKeysPage } from "./pages/settings/keys.js";
 import { settingsOpenrouterPage } from "./pages/settings/openrouter.js";
 import { settingsPrivacyPage } from "./pages/settings/privacy.js";
+import { settingsReadAloudPage } from "./pages/settings/read-aloud.js";
 import { PROVIDER_PAGE } from "./lib/provider-names.js";
 import { settingsServerPage } from "./pages/settings/server.js";
 import { settingsSpeechPage } from "./pages/settings/speech.js";
-import { settingsSystemPage } from "./pages/settings/system.js";
+import { settingsShortcutsPage } from "./pages/settings/shortcuts.js";
 import { settingsVoiceActionsPage } from "./pages/settings/voice-actions.js";
 import { stylePage } from "./pages/style.js";
 import { transformsPage } from "./pages/transforms.js";
@@ -51,9 +53,11 @@ const PAGES = [
     scratchpadPage,
     // D51: the Notetaker is hidden behind its preview page unless switched on.
     NOTETAKER_ENABLED ? meetingsPage : notetakerPage,
-    settingsGeneralPage,
+    settingsDictationPage,
+    settingsShortcutsPage,
+    settingsReadAloudPage,
     settingsVoiceActionsPage,
-    settingsSystemPage,
+    settingsAppPage,
     settingsPrivacyPage,
     settingsSpeechPage,
     settingsCleanupPage,
@@ -79,9 +83,11 @@ const SETTINGS_NAV = [
     [
         "Settings",
         [
-            { page: "settings-general", label: "General", icon: ICON.general },
+            { page: "settings-dictation", label: "Dictation", icon: ICON.dictation },
+            { page: "settings-shortcuts", label: "Shortcuts", icon: ICON.general },
+            { page: "settings-read-aloud", label: "Read aloud", icon: "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12" },
             { page: "settings-voice-actions", label: "Voice actions", icon: "M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 11 5.7M16 19h6M19 16l3 3-3 3" },
-            { page: "settings-system", label: "System", icon: ICON.system },
+            { page: "settings-app", label: "Appearance and app", icon: ICON.system },
             { page: "settings-privacy", label: "Data and privacy", icon: ICON.privacy },
         ],
     ],
@@ -106,7 +112,7 @@ const SETTINGS_NAV = [
 ];
 /** Old tray / event tab names -> pages (the tray still sends `settings:tab`). */
 const OLD_TABS = {
-    general: "settings-general",
+    general: "settings-dictation",
     ai: "settings-cleanup",
     history: "home",
     insights: "insights",
@@ -171,7 +177,7 @@ function mountPages() {
 }
 // ------------------------------------------------------------ navigation
 let lastMain = "home";
-let lastSettings = "settings-general";
+let lastSettings = "settings-dictation";
 function showPage(area, id) {
     for (const r of document.querySelectorAll("[data-page-root]")) {
         const p = PAGES.find((x) => x.id === r.dataset.pageRoot);
@@ -343,7 +349,7 @@ router.onNavigate((id, prev) => {
     for (const f of FEATURES)
         f.shown?.(id, id !== prev);
 });
-// First-run setup: over the shell until finished; Settings → General can
+// First-run setup: over the shell until finished; Settings → Appearance and app can
 // run it again. Finishing reloads every page's state from the backend.
 onboarding.init(() => void load());
 document.addEventListener("click", (e) => {

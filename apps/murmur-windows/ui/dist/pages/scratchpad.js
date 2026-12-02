@@ -19,7 +19,7 @@ const TEMPLATE = `
     <span class="fl-badge fl-badge-dark">Beta</span>
     <span class="lw-sp-grow"></span>
     <span class="fl-kbd-group" id="sp_keys" hidden title="Opens the Quick note from any app"></span>
-    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="sp_shortcut" data-go="settings-general">Set a shortcut</button>
+    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="sp_shortcut" data-go="settings-shortcuts">Set a shortcut</button>
   </div>
 
   <div class="fl-banner fl-banner-amber">
@@ -155,7 +155,7 @@ function showShortcut(p) {
     const b = $("sp_shortcut");
     b.textContent = keys.length ? "Change" : "Set a shortcut";
     b.className = keys.length ? "fl-btn fl-btn-ghost fl-btn-sm" : "fl-btn fl-btn-secondary fl-btn-sm";
-    b.title = keys.length ? "Settings › General › Shortcuts" : "Open the Scratchpad from any app";
+    b.title = keys.length ? "Settings › Shortcuts" : "Open the Scratchpad from any app";
 }
 export const scratchpadPage = {
     id: "scratchpad",

@@ -1,7 +1,7 @@
 // Keys that work only while the Murmur window has focus: the page listens
 // for them, not the keyboard hook, so they never take a key from another
-// app (the global shortcuts are in Settings → General, src/hotkeys/).
-/** Shown in Settings → General, as keycaps. */
+// app (the global shortcuts are in Settings → Shortcuts, src/hotkeys/).
+/** Shown in Settings → Shortcuts, as keycaps. */
 export const OPEN_SETTINGS_KEYS = ["Ctrl", ","];
 /** Ctrl+, and nothing else. The comma key by its place too, so a layout
  *  whose comma key types another letter (Hebrew: ת) still matches. */

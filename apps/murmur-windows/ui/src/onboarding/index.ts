@@ -1,6 +1,6 @@
 // First-run setup (docs/design/app-design/Onboard*.dc.html): a full-window
 // overlay over the app shell, shown while prefs.onboarded is false or when
-// the user asks for it again (Settings → General). Five steps: welcome,
+// the user asks for it again (Settings → Appearance and app). Five steps: welcome,
 // where speech runs, the speech model, AI cleanup, try it. Each step saves
 // its choice with the existing commands when the user presses Continue
 // (dev_set through the dev store, prefs through the prefs store,

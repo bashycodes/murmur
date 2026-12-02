@@ -13,7 +13,7 @@ from playwright.sync_api import sync_playwright
 
 HERE = pathlib.Path(__file__).resolve().parent
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
-pages = sys.argv[2:] or ["home", "settings-general"]
+pages = sys.argv[2:] or ["home", "settings-dictation"]
 out = HERE / "shots"
 out.mkdir(exist_ok=True)
 
