@@ -38,7 +38,7 @@ def nxt(pg, wait=300):
 def run_setup(pg, query):
     pg.goto(f"http://127.0.0.1:{port}/settings.html{query}")
     pg.wait_for_timeout(600)
-    pg.evaluate("window.__goPage('settings-general')")
+    pg.evaluate("window.__goPage('settings-app')")
     pg.wait_for_timeout(200)
     pg.click("#run_setup")
     pg.wait_for_timeout(400)

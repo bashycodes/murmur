@@ -1,6 +1,6 @@
 // Keys that work only while the Murmur window has focus: the page listens
 // for them, not the keyboard hook, so they never take a key from another
-// app (the global shortcuts are in Settings → General, src/hotkeys/).
+// app (the global shortcuts are in Settings → Shortcuts, src/hotkeys/).
 
 /** The keydown fields the match reads (a KeyboardEvent has them all). */
 export interface KeyPress {
@@ -12,7 +12,7 @@ export interface KeyPress {
   metaKey: boolean;
 }
 
-/** Shown in Settings → General, as keycaps. */
+/** Shown in Settings → Shortcuts, as keycaps. */
 export const OPEN_SETTINGS_KEYS = ["Ctrl", ","];
 
 /** Ctrl+, and nothing else. The comma key by its place too, so a layout

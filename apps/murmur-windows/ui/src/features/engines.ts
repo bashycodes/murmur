@@ -631,7 +631,7 @@ export const engines: Feature = {
       void devCall<DevView>("dev_unlock", { unlocked: false }, "Developer settings locked", "status").then((v) => {
         if (v) {
           views.setDev(v);
-          router.go("settings-general");
+          router.go("settings-dictation");
         }
       }),
     );

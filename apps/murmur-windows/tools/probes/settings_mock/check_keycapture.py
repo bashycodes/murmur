@@ -3,7 +3,7 @@
 Probe (Playwright + its bundled Chromium):
     python3 tools/probes/settings_mock/serve.py 8765 &
     python3 tools/probes/settings_mock/check_keycapture.py [port]
-Settings → General: Change starts a recording (hotkey_capture_start,
+Settings → Shortcuts: Change starts a recording (hotkey_capture_start,
 "Press keys… Esc to cancel", Cancel, Type instead); the simulated hook
 event (window.__capture) saves the chord through set_prefs; Esc and the
 10 s timeout keep the old one; a chord the validation refuses shows the
@@ -43,7 +43,7 @@ with sync_playwright() as p:
     keys = lambda id: pg.eval_on_selector_all(f"#{id}_view kbd", "ks => ks.map(k => k.textContent)")
     box = lambda id: f".lw-edit[data-edit={id}]"
 
-    pg.evaluate("window.__goPage('settings-general')")
+    pg.evaluate("window.__goPage('settings-shortcuts')")
     pg.wait_for_timeout(200)
     check("ptt keycaps (D57 default Right Alt)", keys("ptt") == ["Right Alt"], keys("ptt"))
 

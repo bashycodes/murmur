@@ -21,7 +21,7 @@ const TEMPLATE = `
     <span class="fl-badge fl-badge-dark">Beta</span>
     <span class="lw-mt-grow"></span>
     <span class="fl-kbd-group" id="mt_keys" hidden title="Starts and stops a recording from any app"></span>
-    <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_shortcut" data-go="settings-general">Set a shortcut</button>
+    <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_shortcut" data-go="settings-shortcuts">Set a shortcut</button>
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="mt_toggle">Start recording</button>
   </div>
 

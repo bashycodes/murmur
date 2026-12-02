@@ -7,7 +7,7 @@ the ones you probably won't find by yourself. It is not a full manual.
 
 Each entry says which app has it: **Windows**, **Android** or **Both**.
 Settings paths use the labels you see in the app. Shortcuts are the
-defaults; you can change them all in Windows under *Settings → General →
+defaults; you can change them all in Windows under *Settings →
 Shortcuts*.
 
 ## Hotkeys and gestures
@@ -119,8 +119,8 @@ such as "my calendar link" → the link.
 so they are heard and spelled your way. With "heard as", a word that is
 often misheard is always replaced. If you fix a word right after a
 dictation, Murmur suggests adding it. Nothing is added until you say so.
-*How:* Windows: sidebar **Dictionary**, and *Settings → General → Learn
-from my corrections*. Android: *Dictionary*, and *Settings → Data &
+*How:* Windows: sidebar **Dictionary**, and *Settings → Dictation →
+Learn from my corrections*. Android: *Dictionary*, and *Settings → Data &
 privacy → Learn from my edits*. Both are on by default. You can import and
 export the list as JSON.
 
@@ -177,7 +177,7 @@ typed, cleaned up, in another. By default the other language is your
 second keyboard language, so with English and Hebrew keyboards, English
 comes out as Hebrew and Hebrew as English.
 *How:* Windows: hold **Ctrl+Win+Shift**. The target language is under
-*Settings → General → Translate into*. Android: tap ⇄ next to the bubble.
+*Settings → Shortcuts → Translate into*. Android: tap ⇄ next to the bubble.
 It shows while two or more keyboard languages are on; see *Settings →
 Bubble & commands → Translate*. It works best with your server or the cloud; the
 on-device model translates poorly. English into Hebrew needs the cloud or a
@@ -194,13 +194,13 @@ model (`ggml-tiny-q5_1.bin`, imported with it or downloaded with it from
 your server); switching to the other language's model then reloads it,
 unless both are kept loaded. Without that file a Hebrew keyboard picks the
 Hebrew model when one is imported.
-*How:* this is the default (*Automatic* under *Settings → General →
+*How:* this is the default (*Automatic* under *Settings → Dictation →
 Languages* on Windows, and *Settings → Language* on Android).
 
 **The language follows your keyboard** (Both). Murmur uses the language of
 the keyboard that is active when you stop speaking. Switch the keyboard to
 Hebrew halfway through and the whole dictation is transcribed as Hebrew.
-*How:* pick *Keyboard language* under *Settings → General → Languages* on
+*How:* pick *Keyboard language* under *Settings → Dictation → Languages* on
 Windows, or *Settings → Language* on Android.
 
 **A separate Hebrew model** (Both). Hebrew dictations go to their own
@@ -215,7 +215,7 @@ removes the wait when you switch, at the cost of about 1 GB of memory.
 a pause you choose (for example 1.5 seconds of silence). Off by default: a
 hands-free dictation runs until you stop it. Holding a key or the bubble is
 never cut off.
-*How:* Windows: *Settings → General → Hands-free stops after*. Android:
+*How:* Windows: *Settings → Dictation → Hands-free stops after*. Android:
 *Settings → Timing and limits → Stop after silence (ms)*. "Never" (Windows) or
 0 (Android) turns it off.
 
@@ -227,14 +227,14 @@ your audio once, after you stop, so it transcribes everything then.
 
 **Live preview** (Both). Shows the words next to the Murmur bar or the
 bubble as you speak.
-*How:* this is off by default. Windows: *Settings → General → Live
+*How:* this is off by default. Windows: *Settings → Dictation → Live
 preview*. Android: *Settings → Bubble & commands → Live preview*.
 
 ## Notes and recordings
 
 **Scratchpad and notes** (Windows). Notes you dictate and keep on this PC.
 One shortcut makes a new note and starts a hands-free dictation into it.
-*How:* sidebar **Scratchpad**, or tray **Notes…**. *Settings → General*
+*How:* sidebar **Scratchpad**, or tray **Notes…**. *Settings → Shortcuts*
 has shortcuts for **Open Scratchpad** and **New note and dictate**; neither
 has one by default.
 
@@ -350,7 +350,7 @@ and the engine badge.
 
 **Run setup again** (Windows). Go through setup again and keep your
 current choices; before Finish it tells you what will change.
-*How:* *Settings → General → Run setup*.
+*How:* *Settings → Appearance and app → Run setup*.
 
 **Server debug capture** (murmur-server). When a dictation through the
 server comes out wrong, the server can keep the audio so you can replay

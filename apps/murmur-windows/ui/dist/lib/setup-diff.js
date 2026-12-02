@@ -1,4 +1,4 @@
-// Re-running setup (Settings → General → Run setup): what the saved settings
+// Re-running setup (Settings → Appearance and app → Run setup): what the saved settings
 // say for each choice setup can change, and the one line before Finish that
 // says what Finish leaves changed ("Cleanup: Your server → Rules only") with
 // Keep / Change (UX review on 1.3.0: a re-run used to replace a working

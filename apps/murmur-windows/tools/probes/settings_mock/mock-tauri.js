@@ -979,7 +979,7 @@
   };
 })();
 // Old tab names -> page ids (the app shell's data-page values).
-const OLD_TABS = { general: "settings-general", ai: "settings-cleanup", history: "home", developer: "settings-developer", openrouter: "settings-openrouter" };
+const OLD_TABS = { general: "settings-dictation", ai: "settings-cleanup", history: "home", developer: "settings-developer", openrouter: "settings-openrouter" };
 window.__goPage = (id) => document.querySelector(`[data-page="${OLD_TABS[id] ?? id}"]`)?.click();
 // ?tab=home / ?tab=settings-speech etc.: open that page once the page has booted (screenshots).
 window.addEventListener("load", () => {

@@ -16,7 +16,7 @@ network code at all.
 
 ## Shortcuts
 
-Settings → General → Shortcuts takes keys joined with `+`: Ctrl, Win, Alt,
+Settings → Shortcuts takes keys joined with `+`: Ctrl, Win, Alt,
 Shift, Space, Esc, A–Z, 0–9, F1–F24, Enter, Tab. At most 3 keys, at least one
 modifier (the cancel key may be a single key).
 
@@ -52,7 +52,7 @@ a shortcut that needs Ctrl never fires on AltGr alone.
 ## Scratchpad and Notes
 
 Tray → **Scratchpad…** (or the optional *Open Scratchpad* shortcut, unset by
-default, Settings → General → Shortcuts) opens the Quick note (id
+default, Settings → Shortcuts) opens the Quick note (id
 `scratchpad`). Dictate into it like any app: the transcript is pasted at the
 caret, style bucket *Other*. Learn-from-edits never watches our own windows
 and they are not recorded as recent apps. The text is written 750 ms after
@@ -370,7 +370,7 @@ Settings → AI cleanup:
 
 ## Command Mode
 
-Select text, **hold Ctrl+Win+Alt** (the default; Settings → General →
+Select text, **hold Ctrl+Win+Alt** (the default; Settings →
 Shortcuts → *Command Mode*), say what to do ("make this more formal",
 "translate to Spanish", "turn this into bullet points") and release. The
 pill turns orange while it listens and while the AI works; the answer
@@ -524,7 +524,7 @@ More info → Run anyway.
 - [ ] (1 min) Hold Right Alt in Notepad, say "testing one two three", release → the text is pasted; the line above the pill said "Transcribing via server…" (hybrid, server up) or "Transcribing via this PC…".
 - [ ] (1 min) Stop the server (or disconnect the VPN), dictate again → still pasted; the line says "Transcribing via this PC… (server unreachable)"; Developer → Active engine row = client, fallback `connect_failed`.
 - [ ] (1 min) Start the server again; hold Right Alt, stop the server while speaking, keep talking, release → the whole sentence pastes and the line switched to "this PC" mid-dictation.
-- [ ] (1 min) Hands-free: Ctrl+Win+Space, speak, then stay silent → on a fresh install it keeps listening until you press the shortcut again (D104: "Never" is the default). Set Settings → General → "Hands-free stops after" to 1.5 seconds and repeat → it stops and pastes by itself after ~1.5 s of silence. Push-to-talk never stops on silence.
+- [ ] (1 min) Hands-free: Ctrl+Win+Space, speak, then stay silent → on a fresh install it keeps listening until you press the shortcut again (D104: "Never" is the default). Set Settings → Dictation → "Hands-free stops after" to 1.5 seconds and repeat → it stops and pastes by itself after ~1.5 s of silence. Push-to-talk never stops on silence.
 - [ ] (1 min) Esc while the pill is processing → nothing is pasted, no error pill; the next dictation works at once (the server is not left busy).
 - [ ] (1 min) Dictate, and while it is processing Alt+Tab to another window → nothing is typed there; the pill says "the focus moved…", Ctrl+V pastes the text. Dictate into a normal field and tab into a password box before it finishes → nothing is pasted or copied.
 - [ ] (1 min) Copy something, dictate → afterwards Ctrl+V gives your original clipboard. Press Shift+Alt+Z twice quickly → still your original clipboard afterwards. Shift+Alt+X then Win+V → the transcript is **not** in clipboard history.
@@ -621,7 +621,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] Dictionary editor: add/edit/delete rows, snippet with a multi-line body, Save; export writes `Downloads\murmur-dictionary.json`; importing that file (merge) changes nothing; importing the Android app's export works.
 - [ ] Dictating into silence shows "No speech heard" above the pill for ~1.5 s, with no error sound.
 - [ ] (2 min) Live transcription (D22, always on since D114): dictate ~30 s with pauses → text appears ≈ 0.5-1 s after release; the debug line shows `segments` ≥ 2 and `pre_asr_ms` > 0. Settings → Speech to text has no switch for it. With the cloud engine first, the same dictation shows `segments` 0 (one upload at release).
-- [ ] Settings → General: "Auto-format punctuation, fillers and corrections" off → "comma" stays a word; Engine = Parakeet with the model folder in `models\` (parakeet build) → tray shows the folder name and jfk-style speech pastes.
+- [ ] Settings → AI cleanup: Light, "Formatting rules first" off → the AI gets "comma" as a word, not ","; Engine = Parakeet with the model folder in `models\` (parakeet build) → tray shows the folder name and jfk-style speech pastes.
 
 - [ ] Debug log: Developer → tick "Debug log (includes transcripts)", dictate into Notepad → the count says 1 entry, Open log folder shows `dictations.jsonl` with `"mode":"hold"`, `"insert":{"outcome":"inserted",…}`, `"target":"notepad.exe"`; stop the server and dictate (server-first) → `"fallback":"connect_failed"`; untick → the delete prompt appears, Delete → the file is gone; dictate again → no file.
 
@@ -655,7 +655,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] Clear key → next dictation still pastes (local), bubble "Cloud STT failed (set a key and accept the consent); used this PC".
 - [ ] Monthly budget below this month's cost → "Cloud STT failed (monthly budget reached); used this PC"; cleanup falls back to this PC / the formatted text.
 - [ ] Quit and restart: usage counters and the key are unchanged.
-- [ ] Notetaker hidden (D51): the tray has no meeting line, the sidebar's Notetaker shows the "Coming later" page, General has no meeting shortcut row, Speech to text has no Meetings group. The two Meetings checks below need it switched on.
+- [ ] Notetaker hidden (D51): the tray has no meeting line, the sidebar's Notetaker shows the "Coming later" page, Shortcuts has no meeting shortcut row, Speech to text has no Meetings group. The two Meetings checks below need it switched on.
 - [ ] Meetings: in a call, tray "Start meeting recording" → the Murmur bar shows "Recording meeting · 0:0x"; speak, let the other side speak; tray "■ Stop meeting recording" → the Meetings page shows "Transcribing… n%", then Me / Others turns in order. Dictate (Right Alt) during the transcription: it pastes as fast as usual.
 - [ ] Meetings with nothing playing: the Others track stays silent, the transcript is Me only with the "No sound from the PC" note. After a 4th meeting only the newest 3 have `.wav` files in `%APPDATA%\Murmur\meetings\`.
 

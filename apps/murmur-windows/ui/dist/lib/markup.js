@@ -24,3 +24,9 @@ export function toggle(id, label, attrs = "") {
 export function heading(title, intro = "") {
     return `<h2 class="fl-modal-title${intro ? " has-intro" : ""}">${title}</h2>${intro ? `<p class="lw-intro">${intro}</p>` : ""}`;
 }
+/** A `<select>` saved to prefs; `options` are [value, label] pairs. */
+export function select(id, options, cls = "lw-w160") {
+    return `<select id="${id}" class="fl-select ${cls}" data-save="prefs">${options
+        .map(([v, l]) => `<option value="${v}">${l}</option>`)
+        .join("")}</select>`;
+}

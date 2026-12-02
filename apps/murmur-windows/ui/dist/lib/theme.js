@@ -1,5 +1,5 @@
 // Light or dark: the single class .lw-dark on <html> switches every token
-// (theme.css). The `theme` pref (Settings → General → Theme) picks
+// (theme.css). The `theme` pref (Settings → Appearance and app → Theme) picks
 // "light", "dark" or "system"; "system" follows Windows' app mode live
 // through prefers-color-scheme. The last choice is remembered in
 // localStorage so the window does not flash light before prefs load.

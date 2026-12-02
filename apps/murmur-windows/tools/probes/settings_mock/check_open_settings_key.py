@@ -4,7 +4,7 @@ Probe (Playwright + its bundled Chromium):
     python3 tools/probes/settings_mock/serve.py 8765 &
     python3 tools/probes/settings_mock/check_open_settings_key.py [port] [screenshot.png]
 From the main window Ctrl+, opens Settings on the last settings page, again
-does nothing, Esc closes it, Ctrl+Shift+, does nothing, Settings → General
+does nothing, Esc closes it, Ctrl+Shift+, does nothing, Settings → Shortcuts
 lists the key, and it does nothing under first-run setup (?onboard=1).
 Exits non-zero on a failed check.
 """
@@ -37,17 +37,17 @@ with sync_playwright() as p:
     check("Ctrl+Shift+, does nothing", not open_())
     pg.keyboard.press("Control+Comma")
     check("Ctrl+, opens Settings", open_())
-    check("on General", pg.is_visible("#page_settings-general"))
-    pg.click("#settings_nav [data-page=settings-system]")
+    check("on Dictation", pg.is_visible("#page_settings-dictation"))
+    pg.click("#settings_nav [data-page=settings-app]")
     pg.keyboard.press("Control+Comma")
-    check("Ctrl+, again stays on the page", open_() and pg.is_visible("#page_settings-system"))
+    check("Ctrl+, again stays on the page", open_() and pg.is_visible("#page_settings-app"))
     pg.keyboard.press("Escape")
     check("Esc closes", not open_() and pg.is_visible("#page_dictionary"))
     pg.keyboard.press("Control+Comma")
-    check("reopens on the last settings page", pg.is_visible("#page_settings-system"))
-    pg.click("#settings_nav [data-page=settings-general]")
+    check("reopens on the last settings page", pg.is_visible("#page_settings-app"))
+    pg.click("#settings_nav [data-page=settings-shortcuts]")
     keys = pg.inner_text("#open_settings_keys")
-    check(f"General lists the key ({keys!r})", "Ctrl" in keys and "," in keys)
+    check(f"Shortcuts lists the key ({keys!r})", "Ctrl" in keys and "," in keys)
     if shot:
         pg.locator(".lw-section:has(#open_settings_keys)").screenshot(path=shot)
     # First-run setup over the shell: Ctrl+, must not open Settings under it.
