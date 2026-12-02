@@ -6,14 +6,14 @@
 // (src/voice_actions.rs), saved through prefsStore; the model and the
 // linear editor's view of it are lib/voice-actions.ts. An action of a
 // shape this editor can't draw opens read-only.
-import { pickPath } from "../../features/models.js";
-import { $, el } from "../../lib/dom.js";
-import { invoke } from "../../lib/ipc.js";
-import { captureChord, RECORDING_TEXT, stopCapture } from "../../lib/keycapture.js";
-import { prefsStore } from "../../lib/prefs-store.js";
-import { GALLERY, galleryFull, initGallery } from "./voice-action-gallery.js";
-import { initTestTab, showTestTab, TEST_PANE, TEST_TABS } from "./voice-action-test.js";
-import { actionStatus, fieldsText, fromLinear, MAX_ACTIONS, MAX_NAME, newActionId, parseFields, sameSink, summary, toLinear, } from "../../lib/voice-actions.js";
+import { pickPath } from "../features/models.js";
+import { $, el } from "../lib/dom.js";
+import { invoke } from "../lib/ipc.js";
+import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
+import { prefsStore } from "../lib/prefs-store.js";
+import { GALLERY, galleryFull, initGallery } from "./settings/voice-action-gallery.js";
+import { initTestTab, showTestTab, TEST_PANE, TEST_TABS } from "./settings/voice-action-test.js";
+import { actionStatus, fieldsText, fromLinear, MAX_ACTIONS, MAX_NAME, newActionId, parseFields, sameSink, summary, toLinear, } from "../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
 const scriptRow = (id) => `
   <div class="lw-tf-field" id="${id}_row"><label for="${id}">Script</label>
@@ -353,7 +353,7 @@ function stopRecording() {
     showRecording(false);
     stopCapture();
 }
-export const settingsVoiceActionsPage = {
+export const pluginsPage = {
     id: "plugins",
     area: "main",
     template: TEMPLATE,

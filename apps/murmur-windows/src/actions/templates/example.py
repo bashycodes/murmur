@@ -1,4 +1,4 @@
-# A Murmur voice action script (a copy of Murmur's "Python script" template;
+# A Murmur plugin script (a copy of Murmur's "Python script" template;
 # yours to edit, Murmur never overwrites it).
 #
 # Murmur runs it with the dictation as JSON on stdin: text, raw, app, time

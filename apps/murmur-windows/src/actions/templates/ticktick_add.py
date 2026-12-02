@@ -1,4 +1,4 @@
-# A Murmur voice action script (a copy of Murmur's "TickTick task" template;
+# A Murmur plugin script (a copy of Murmur's "TickTick task" template;
 # yours to edit, Murmur never overwrites it).
 #
 # Adds a task through TickTick's Open API (developer.ticktick.com) with the

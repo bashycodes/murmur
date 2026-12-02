@@ -20,12 +20,14 @@ import { router } from "./lib/router.js";
 import { teamStore } from "./lib/team-store.js";
 import { followSystemTheme } from "./lib/theme.js";
 import { views } from "./lib/views.js";
+import { MAIN_NAV, SETTINGS_NAV } from "./nav.js";
 import { onboarding } from "./onboarding/index.js";
 import { dictionaryPage, snippetsPage } from "./pages/dictionary.js";
 import { homePage } from "./pages/home.js";
 import { insightsPage } from "./pages/insights.js";
 import { meetingsPage } from "./pages/meetings.js";
 import { NOTETAKER_ENABLED, notetakerPage } from "./pages/notetaker.js";
+import { pluginsPage } from "./pages/plugins.js";
 import { scratchpadPage } from "./pages/scratchpad.js";
 import { settingsAppPage } from "./pages/settings/app.js";
 import { settingsCleanupPage } from "./pages/settings/cleanup.js";
@@ -35,11 +37,9 @@ import { adminStore, settingsKeysPage } from "./pages/settings/keys.js";
 import { settingsOpenrouterPage } from "./pages/settings/openrouter.js";
 import { settingsPrivacyPage } from "./pages/settings/privacy.js";
 import { settingsReadAloudPage } from "./pages/settings/read-aloud.js";
-import { PROVIDER_PAGE } from "./lib/provider-names.js";
 import { settingsServerPage } from "./pages/settings/server.js";
 import { settingsSpeechPage } from "./pages/settings/speech.js";
 import { settingsShortcutsPage } from "./pages/settings/shortcuts.js";
-import { settingsVoiceActionsPage } from "./pages/settings/voice-actions.js";
 import { stylePage } from "./pages/style.js";
 import { transformsPage } from "./pages/transforms.js";
 followSystemTheme();
@@ -49,7 +49,7 @@ const PAGES = [
     dictionaryPage,
     snippetsPage,
     stylePage,
-    settingsVoiceActionsPage,
+    pluginsPage,
     transformsPage,
     scratchpadPage,
     // D51: the Notetaker is hidden behind its preview page unless switched on.
@@ -67,49 +67,6 @@ const PAGES = [
     settingsDeveloperPage,
 ];
 const FEATURES = [general, ai, engines, openrouter, modelsFeature, modelFolderFeature];
-const MAIN_NAV = [
-    { page: "home", label: "Dictation", icon: ICON.dictation },
-    NOTETAKER_ENABLED
-        ? { page: "meetings", label: "Meetings", icon: ICON.notetaker }
-        : { page: "notetaker", label: "Notetaker", icon: ICON.notetaker, later: true },
-    { page: "insights", label: "Insights", icon: ICON.insights },
-    { page: "dictionary", label: "Dictionary", icon: ICON.dictionary, badge: "sugg_badge" },
-    { page: "snippets", label: "Snippets", icon: ICON.snippets },
-    { page: "style", label: "Style", icon: ICON.style },
-    { page: "plugins", label: "Plugins", icon: ICON.plugins },
-    { page: "transforms", label: "Transforms", icon: ICON.cleanup },
-    { page: "scratchpad", label: "Scratchpad", icon: "M5 4h14v16H5zM8.5 9h7M8.5 13h4" },
-];
-const SETTINGS_NAV = [
-    [
-        "Settings",
-        [
-            { page: "settings-dictation", label: "Dictation", icon: ICON.notetaker },
-            { page: "settings-shortcuts", label: "Shortcuts", icon: ICON.general },
-            { page: "settings-read-aloud", label: "Read aloud", icon: "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12" },
-            { page: "settings-app", label: "Appearance and app", icon: ICON.system },
-            { page: "settings-privacy", label: "Data and privacy", icon: ICON.privacy },
-        ],
-    ],
-    [
-        "Models",
-        [
-            { page: "settings-speech", label: "Speech to text", icon: ICON.dictation },
-            { page: "settings-cleanup", label: "AI cleanup", icon: ICON.cleanup },
-        ],
-    ],
-    [
-        "Connections",
-        [
-            { page: "settings-server", label: "Your server", icon: ICON.server, id: "tab_server" },
-            // D39: only when this app's server token is an admin key.
-            { page: "settings-keys", label: "Users & keys", icon: ICON.keys, id: "tab_keys" },
-            { page: "settings-openrouter", label: PROVIDER_PAGE, icon: ICON.cloud, id: "tab_openrouter", badge: "or_badge" },
-        ],
-        "nav_connections",
-    ],
-    ["Developer", [{ page: "settings-developer", label: "Developer", icon: ICON.developer, id: "tab_developer" }], "nav_developer"],
-];
 /** Old tray / event tab names -> pages (the tray still sends `settings:tab`). */
 const OLD_TABS = {
     general: "settings-dictation",

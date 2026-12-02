@@ -251,6 +251,46 @@ impl Report {
 mod tests {
     use super::*;
 
+    #[test]
+    fn no_user_facing_message_says_the_old_name() {
+        // D132: the UI calls them plugins; code names keep the old words.
+        let old = concat!("voice", " action");
+        for (file, src) in [
+            ("voice_actions.rs", include_str!("voice_actions.rs")),
+            ("controller.rs", include_str!("controller.rs")),
+            ("dictation.rs", include_str!("dictation.rs")),
+            ("app.rs", include_str!("app.rs")),
+            ("action_run.rs", include_str!("action_run.rs")),
+            ("action_script.rs", include_str!("action_script.rs")),
+            ("action_templates.rs", include_str!("action_templates.rs")),
+            ("webhook.rs", include_str!("webhook.rs")),
+            (
+                "murmur-core actions.rs",
+                include_str!("../../../crates/murmur-core/src/actions.rs"),
+            ),
+        ] {
+            for (n, line) in src.lines().enumerate() {
+                let code = line.trim_start();
+                if code.starts_with("//") {
+                    continue;
+                }
+                assert!(
+                    !code.to_lowercase().contains(old),
+                    "{file}:{}: {line}",
+                    n + 1
+                );
+            }
+        }
+        for m in [
+            crate::controller::ACTION_NOT_PASTED,
+            crate::controller::ACTION_GONE,
+            crate::controller::ACTION_FAILED,
+            crate::dictation::ACTION_TIMED_OUT,
+        ] {
+            assert!(!m.to_lowercase().contains(old), "{m}");
+        }
+    }
+
     fn linear(id: &str, chord: &str, sinks: &[StepKind]) -> Action {
         let steps: Vec<_> = sinks
             .iter()

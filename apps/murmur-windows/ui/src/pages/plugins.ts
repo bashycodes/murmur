@@ -7,14 +7,14 @@
 // linear editor's view of it are lib/voice-actions.ts. An action of a
 // shape this editor can't draw opens read-only.
 
-import { pickPath } from "../../features/models.js";
-import { $, el } from "../../lib/dom.js";
-import { invoke } from "../../lib/ipc.js";
-import { captureChord, RECORDING_TEXT, stopCapture } from "../../lib/keycapture.js";
-import { prefsStore, type Prefs } from "../../lib/prefs-store.js";
-import type { Page } from "../../lib/router.js";
-import { GALLERY, galleryFull, initGallery } from "./voice-action-gallery.js";
-import { initTestTab, showTestTab, TEST_PANE, TEST_TABS } from "./voice-action-test.js";
+import { pickPath } from "../features/models.js";
+import { $, el } from "../lib/dom.js";
+import { invoke } from "../lib/ipc.js";
+import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
+import { prefsStore, type Prefs } from "../lib/prefs-store.js";
+import type { Page } from "../lib/router.js";
+import { GALLERY, galleryFull, initGallery } from "./settings/voice-action-gallery.js";
+import { initTestTab, showTestTab, TEST_PANE, TEST_TABS } from "./settings/voice-action-test.js";
 import {
   actionStatus,
   fieldsText,
@@ -30,7 +30,7 @@ import {
   type Sink,
   type VoiceAction,
   type VoiceActions,
-} from "../../lib/voice-actions.js";
+} from "../lib/voice-actions.js";
 
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
 
@@ -389,7 +389,7 @@ function stopRecording(): void {
   stopCapture();
 }
 
-export const settingsVoiceActionsPage: Page = {
+export const pluginsPage: Page = {
   id: "plugins",
   area: "main",
   template: TEMPLATE,
