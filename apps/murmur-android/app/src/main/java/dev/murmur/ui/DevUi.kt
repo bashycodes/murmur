@@ -424,7 +424,8 @@ internal class DevUi(val activity: Activity) {
             set(on) { field = on; for ((_, r) in rows) { r.first.isEnabled = on; r.second.isEnabled = on; r.first.alpha = if (on) 1f else 0.5f } }
     }
 
-    fun <T> LinearLayout.choiceRows(choices: List<Choice<T>>, selected: T, onPick: (T) -> Unit): ChoiceGroup<T> {
+    /** [trailing]: a view at a row's end (a button of its own, e.g. play a sample), or none. */
+    fun <T> LinearLayout.choiceRows(choices: List<Choice<T>>, selected: T, trailing: ((T) -> View?)? = null, onPick: (T) -> Unit): ChoiceGroup<T> {
         val built = ArrayList<Pair<T, Pair<View, android.widget.RadioButton>>>()
         lateinit var group: ChoiceGroup<T>
         for (c in choices) {
@@ -440,6 +441,7 @@ internal class DevUi(val activity: Activity) {
                 setOnClickListener { group.pick(c.value) }
                 addView(rb, LinearLayout.LayoutParams(dp(48), dp(48)))
                 addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+                trailing?.invoke(c.value)?.let(::addView)
                 accessibilityDelegate = object : View.AccessibilityDelegate() {
                     override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                         super.onInitializeAccessibilityNodeInfo(host, info)

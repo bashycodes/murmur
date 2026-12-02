@@ -113,8 +113,11 @@ data class Settings(
     val theme: AppTheme = AppTheme.DARK,
     /** Read aloud's Reading speed, 0.5-2.0 (1 = normal; held to that range when read, [dev.murmur.service.SpeechPlayer.rate]). */
     val readAloudSpeed: Float = 1f,
-    /** Read aloud's voice: an installed voice's name; "" = automatic by the selection's language. */
-    val readAloudVoice: String = "",
+    /**
+     * Read aloud's voice per language: a [voiceLanguage] key ("en", "he") → an installed voice's name.
+     * A language without one reads with the automatic voice for the selection's language.
+     */
+    val readAloudVoices: Map<String, String> = emptyMap(),
     /** Read aloud on the own AI server: its speech model ("" = off, the phone's voice reads) and voice ("" = its default). */
     val readAloudServerModel: String = "",
     val readAloudServerVoice: String = "",
@@ -136,6 +139,37 @@ data class Settings(
 
         /** D37 "Keyboard language": the active keyboard's language (D58: the one active when the recording stops), else the phone's. */
         const val LANGUAGE_KEYBOARD = "keyboard"
+
+        /** A [readAloudVoices] key for a voice's or a selection's locale: its language, Java's old iw / in / ji as he / id / yi. */
+        fun voiceLanguage(l: java.util.Locale): String = when (val c = l.language.lowercase()) {
+            "iw" -> "he"
+            "in" -> "id"
+            "ji" -> "yi"
+            else -> c
+        }
+
+        /** [readAloudVoices] as stored: one "en=voice name" per line. */
+        fun formatVoices(m: Map<String, String>): String = m.toSortedMap().entries.joinToString("\n") { "${it.key}=${it.value}" }
+
+        fun parseVoices(s: String): Map<String, String> = s.lines().mapNotNull { l ->
+            val parts = l.split('=', limit = 2).map { it.trim() }
+            if (parts.size != 2 || parts[0].isEmpty() || parts[1].isEmpty()) null else parts[0] to parts[1]
+        }.toMap()
+
+        /**
+         * The one voice saved before voices were per language, under its own language: voice names start
+         * with their tag ("en-us-x-iol-local").
+         * shortcut: a name whose first part is not an ISO 639 language ("Carmit", "hebrew") is dropped and reads as
+         * Automatic; look the voice up in the engine if such names turn up.
+         */
+        fun migrateVoice(old: String): Map<String, String> {
+            val name = old.trim()
+            val tag = java.util.Locale.forLanguageTag(name)
+            val lang = voiceLanguage(tag)
+            val iso = java.util.Locale.getISOLanguages().toSet()
+            // Java's old codes: a JDK may list either iw or he.
+            return if (lang.isNotEmpty() && (lang in iso || tag.language in iso)) mapOf(lang to name) else emptyMap()
+        }
 
         /** [SessionConfig.languages] for an effective [language]: unset / "auto" = detect (empty). */
         fun sessionLanguages(language: String): List<String> =

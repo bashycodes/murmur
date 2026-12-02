@@ -400,4 +400,35 @@ class SettingsPagesTest {
             SettingsSummary.warnings(s.copy(mockEngine = true, llmEnabled = true, asrEngine = AsrEngine.PARAKEET), parakeet = null, llm = null),
         )
     }
+
+    @Test fun readAloudLanguagesAreEnglishHebrewTheChosenTheKeyboardsAndTheSavedOnes() {
+        assertEquals(listOf("en", "he"), SettingsPages.readAloudLanguages(Settings(), emptyList()))
+        assertEquals("Automatic / Keyboard add no row", listOf("en", "he"),
+            SettingsPages.readAloudLanguages(Settings(language = Settings.LANGUAGE_KEYBOARD), emptyList()))
+        assertEquals("Phone language = the device's", listOf("en", "he", "it"),
+            SettingsPages.readAloudLanguages(Settings(language = Settings.LANGUAGE_UNSET), emptyList(), phone = "it"))
+        assertEquals(
+            listOf("en", "he", "fr", "de", "es"),
+            SettingsPages.readAloudLanguages(Settings(language = "fr", readAloudVoices = mapOf("es" to "es-es-x-local")), listOf("iw", "de", "fr")),
+        )
+    }
+
+    @Test fun readAloudRowSaysTheSpeedAndWhoseVoiceReads() {
+        assertEquals("1× · automatic voices", SettingsSummary.readAloud(Settings(), 1f))
+        assertEquals("1.25× · voice set for English and Hebrew",
+            SettingsSummary.readAloud(Settings(readAloudVoices = mapOf("he" to "h", "en" to "e")), 1.25f))
+        assertEquals("0.5× · your server's voice first", SettingsSummary.readAloud(Settings(readAloudServerModel = "tts-1"), 0.5f))
+    }
+
+    @Test fun readAloudVoicesStoreAndTheOldOneVoiceMigrates() {
+        val m = mapOf("he" to "he-il-x-heb-local", "en" to "en-us-x-iol-local")
+        assertEquals("en=en-us-x-iol-local\nhe=he-il-x-heb-local", Settings.formatVoices(m))
+        assertEquals(m, Settings.parseVoices(Settings.formatVoices(m)))
+        assertEquals(emptyMap<String, String>(), Settings.parseVoices("\n=x\nfr=\nbroken"))
+        assertEquals(mapOf("en" to "en-us-x-iol-local"), Settings.migrateVoice("en-us-x-iol-local"))
+        assertEquals("Java's old Hebrew code", mapOf("he" to "iw-il-x-local"), Settings.migrateVoice("iw-il-x-local"))
+        assertEquals(emptyMap<String, String>(), Settings.migrateVoice(""))
+        assertEquals("no tag: Automatic", emptyMap<String, String>(), Settings.migrateVoice("Voice 7!"))
+        for (n in listOf("Carmit", "Ava", "hebrew")) assertEquals("$n is no language", emptyMap<String, String>(), Settings.migrateVoice(n))
+    }
 }

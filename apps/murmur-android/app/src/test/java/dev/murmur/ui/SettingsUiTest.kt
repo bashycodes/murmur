@@ -52,7 +52,7 @@ class SettingsUiTest {
         val t = texts(a)
         // AndroidSettings.dc.html: General / Models / Connections / Data & privacy.
         for (want in listOf("General", "Models", "Data & privacy", "Advanced", "About", "Language", "Writing style", "Chats casual · Email formal",
-            "Bubble, commands & read aloud", "Excluded apps", "Timing and limits", "Speech to text", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
+            "Bubble & commands", "Read aloud", "1× · automatic voices", "Excluded apps", "Timing and limits", "Speech to text", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
             assertTrue(want, want in t)
         }
         // Omitted on purpose: no opacity setting, no screen reading; the Bubble row names its read-aloud and command sections.
@@ -96,8 +96,8 @@ class SettingsUiTest {
         assertTrue("Banking apps" in t)
         assertTrue("Until you delete it. Stored only on this phone." in t)
         assertTrue("D104: a fresh install never auto-ends", t.any { it.startsWith("Stops when you tap") })
-        val row = rowTitled(a, "Bubble, commands & read aloud")
-        assertTrue(row.contentDescription.toString(), row.contentDescription.startsWith("Bubble, commands & read aloud, 100%"))
+        val row = rowTitled(a, "Bubble & commands")
+        assertTrue(row.contentDescription.toString(), row.contentDescription.startsWith("Bubble & commands, 100%"))
     }
 
     @Test fun debugLogRowAppliesAtOnce() {
@@ -113,7 +113,7 @@ class SettingsUiTest {
     }
 
     @Test fun everyTouchTargetIsAtLeast48dp() {
-        for (p in listOf(Page.HUB, Page.SPEECH, Page.LANGUAGE, Page.STYLE, Page.APP_STYLES, Page.TIMING, Page.BUBBLE, Page.APPS, Page.HISTORY, Page.ENGINE, Page.CLEANUP)) {
+        for (p in listOf(Page.HUB, Page.SPEECH, Page.LANGUAGE, Page.STYLE, Page.APP_STYLES, Page.TIMING, Page.BUBBLE, Page.READ_ALOUD, Page.APPS, Page.HISTORY, Page.ENGINE, Page.CLEANUP)) {
             val a = launch(p)
             for (v in walk(a.window.decorView).filter { it.isClickable && it.visibility == View.VISIBLE && !(it is TextView && it.isTextSelectable && it !is EditText) }) {
                 val h = maxOf(v.minimumHeight, v.height)
@@ -158,8 +158,8 @@ class SettingsUiTest {
         app.settings.save(app.settings.load().copy(bubbleScale = 1f))
     }
 
-    @Test fun readAloudSpeedAndVoiceApplyAtOnce() {
-        val a = launch(Page.BUBBLE)
+    @Test fun readAloudHasItsOwnPageWithASpeedAndAVoicePerLanguage() {
+        val a = launch(Page.READ_ALOUD)
         val app = MurmurApp.of(a)
         val bar = walk(a.window.decorView).filterIsInstance<android.widget.SeekBar>().first { it.contentDescription == "Reading speed" }
         assertTrue(texts(a).toString(), "1×" in texts(a))
@@ -168,8 +168,37 @@ class SettingsUiTest {
         assertTrue("2×" in texts(a))
         shadowOf(bar).onSeekBarChangeListener.onProgressChanged(bar, bar.min, true)
         assertEquals(0.5f, app.settings.load().readAloudSpeed)
-        assertTrue("Automatic by language" in texts(a))
+        assertEquals("English, Automatic", rowTitled(a, "English").contentDescription)
+        assertEquals("Hebrew, Automatic", rowTitled(a, "Hebrew").contentDescription)
+        assertTrue("Your own AI server's speech model" in texts(a))
+        rowTitled(a, "Hebrew").performClick()
+        val next = shadowOf(a).nextStartedActivity
+        assertEquals(Page.VOICE.name, next.getStringExtra(SettingsActivity.EXTRA_PAGE))
+        assertEquals("he", next.getStringExtra(SettingsActivity.EXTRA_LANG))
         app.settings.save(app.settings.load().copy(readAloudSpeed = 1f))
+    }
+
+    @Test fun theBubblePageKeepsOnlyTheBubbleAndCommands() {
+        val t = texts(launch(Page.BUBBLE))
+        assertTrue("Bubble & commands" in t)
+        for (gone in listOf("Reading speed", "READ ALOUD", "Your own AI server's speech model")) assertFalse(gone, gone in t)
+    }
+
+    @Test fun theVoicePageListsAutomaticFirstWithASampleAndSavesPerLanguage() {
+        val app = MurmurApp.of(launch())
+        app.settings.save(app.settings.load().copy(readAloudVoices = mapOf("he" to "he-il-x-gone-local", "en" to "en-us-x-iol-local")))
+        val a = Robolectric.buildActivity(
+            SettingsActivity::class.java, SettingsActivity.intent(androidx_ctx(), Page.VOICE).putExtra(SettingsActivity.EXTRA_LANG, "he"),
+        ).setup().get()
+        val t = texts(a)
+        assertTrue(t.toString(), "Hebrew voice" in t)
+        assertTrue("Automatic first", t.indexOf("Automatic") in 0 until t.indexOf("Not installed now: reads as Automatic"))
+        val play = walk(a.window.decorView).filterIsInstance<android.widget.ImageButton>().map { it.contentDescription.toString() }
+        assertTrue(play.toString(), "Play a sample of Automatic" in play)
+        walk(a.window.decorView).filterIsInstance<android.widget.ImageButton>().first { it.contentDescription == "Play a sample of Automatic" }.performClick()
+        rowTitled(a, "Automatic").performClick()
+        assertEquals("only this language's voice changes", mapOf("en" to "en-us-x-iol-local"), app.settings.load().readAloudVoices)
+        app.settings.save(app.settings.load().copy(readAloudVoices = emptyMap()))
     }
 
     @Test fun shrinkToADotSitsUnderShrinkBubbleAndNeedsIt() {
