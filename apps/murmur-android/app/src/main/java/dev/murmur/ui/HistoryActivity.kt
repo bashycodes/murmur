@@ -39,7 +39,8 @@ import kotlin.concurrent.thread
  *           details, except a dictation that never reached its field ("Not inserted — tap to
  *           copy"), which copies; Clear all in the top bar
  *   detail  full text (+ raw transcript when it differs), when / app / result / per-stage
- *           timings (the device latency checklist in INSTALL.md reads them), Copy, Retry, earlier
+ *           timings (the device latency checklist in INSTALL.md reads them), how it was made
+ *           (D131: models, level, style, language; "Not recorded" on old rows), Copy, Retry, earlier
  *           versions, Delete
  * Same [dev.murmur.data.HistoryStore] calls as before (purge on open, recent, delete, clear).
  */
@@ -270,6 +271,7 @@ class HistoryActivity : Activity() {
                 infoRow("Result", listOfNotNull(HistoryPages.badge(r), dev.murmur.data.LlmOutcome.label(r.fallbackReason)).joinToString(" · "))
                 infoRow("Inserted", if (r.inserted) "Yes" else "No")
                 HistoryPages.timings(r).takeIf { it.isNotEmpty() }?.let { infoRow("Timings", it) }
+                for ((k, v) in HistoryPages.details(r)) infoRow(k, v)
             }
             action("Delete dictation", DevUi.Style.DANGER) { delete(r) { finish() } }
         }

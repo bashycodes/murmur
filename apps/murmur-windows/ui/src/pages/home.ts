@@ -3,12 +3,13 @@
 // re-paste, delete, undo AI edit = use the raw ASR text instead of the
 // cleaned one; retry = re-transcribe the kept recording with today's
 // settings, with numbered pills to view earlier versions; a pill per row
-// for where speech ran) and the stats rail
+// for where speech ran; Details = how it was made, D131) and the stats rail
 // (Insights counts, where speech ran this week, OpenRouter spend).
 // Retention lives in Settings → Data and privacy.
 
 import { $, el, setStatus } from "../lib/dom.js";
 import { money } from "../lib/format.js";
+import { detailRows, type DetailsRow } from "../lib/history-details.js";
 import { ICON, iconEl } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
@@ -17,7 +18,7 @@ import { providerOf } from "../lib/provider-names.js";
 import { views } from "../lib/views.js";
 import { routeLabel, ROUTES, routeShare, type InsightsView, type Route } from "./insights.js";
 
-interface HistoryItem {
+interface HistoryItem extends DetailsRow {
   id: number;
   ts: number;
   app: string;
@@ -227,6 +228,18 @@ function historyRow(h: HistoryItem): HTMLElement {
       }),
     );
   }
+  const info = el("dl", "lw-details");
+  info.hidden = true;
+  for (const [k, v] of detailRows(h, h.route ? routeLabel(h.route, providerOf(views.or)) : null)) {
+    info.append(el("dt", undefined, k), el("dd", undefined, v));
+  }
+  body.append(info);
+  const infoBtn = iconButton("Details", ICON.info, () => {
+    info.hidden = !info.hidden;
+    infoBtn.setAttribute("aria-expanded", String(!info.hidden));
+  });
+  infoBtn.setAttribute("aria-expanded", "false");
+  actions.append(infoBtn);
   if (h.ai_edited) {
     const undo = el("div", "lw-undo");
     undo.hidden = true;

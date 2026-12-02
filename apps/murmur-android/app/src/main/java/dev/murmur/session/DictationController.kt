@@ -449,6 +449,10 @@ class DictationController(
     @Volatile private var liveFrames = 0L
     private val meter = LevelMeter()
     private var traceStart: TraceStart? = null
+    /** D131 History details: the style sent for the current (or last) dictation's app. */
+    val sessionStyle: String? get() = traceStart?.style
+    /** D131 History details: the cleanup level the current (or last) dictation was sent with. */
+    val sessionLevel: String? get() = startCfg?.cleanupLevel?.wire
     /** "Keep last dictation audio (debug)" or D35 Retry: this dictation's PCM; null when neither keeps it. */
     private var capture: PcmCapture? = null
     /** The [capture] is for the debug log (else only for Retry). */

@@ -44,7 +44,7 @@ goes (Storage Access Framework, no storage permission).
 | `learn_suggestions` | `files/learn_suggestions.json` | as stored |
 | `insights` | `files/insights.json` | the Insights file shape shared with Windows (`crates/murmur-core/src/insights.rs`) |
 | `notes` | `files/notes/` (`<id>.txt` + `index.json`; includes the Scratchpad / Quick note, id `scratchpad`) | id (`[a-z0-9][a-z0-9_-]{0,63}`), text, pinned, created/updated epoch ms |
-| `history` | `history.db` table `history` (v4 columns), oldest first | one object per row; row ids are not kept |
+| `history` | `history.db` table `history` (v4 columns, plus `transform` / `transformed` (v6) and `stt_model` / `llm_model` / `cleanup_level` / `style` / `language` (v7, D131); missing or null = not recorded), oldest first | one object per row; row ids are not kept |
 
 Preference keys are the stores' own keys, so the meaning of a key is defined
 by the app version that wrote it; app migrations (e.g. the endpoint default)

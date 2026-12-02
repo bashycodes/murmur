@@ -294,6 +294,17 @@ data class HistoryRow(
      */
     val transform: String? = null,
     val transformed: String? = null,
+    /**
+     * v7 (D131), the detail page's "how it was made"; null = saved before v7 (or not reported).
+     * [sttModel]: the speech model the result named (cloud speech only). [llmModel]: the AI cleanup
+     * model whose text was used. [cleanupLevel] / [style]: the wire names sent with the dictation.
+     * [language]: the transcript's language.
+     */
+    val sttModel: String? = null,
+    val llmModel: String? = null,
+    val cleanupLevel: String? = null,
+    val style: String? = null,
+    val language: String? = null,
 ) {
     val isCommand: Boolean get() = status == COMMAND
     /** Command Mode read the selection aloud ([commandOriginal]); there is no result text. */
@@ -329,7 +340,7 @@ object HistoryHygiene {
 class HistoryStore(
     context: Context,
     val audio: RetryAudioStore = RetryAudioStore(File(context.filesDir, "retry_audio")),
-) : SQLiteOpenHelper(context, "history.db", null, 6) {
+) : SQLiteOpenHelper(context, "history.db", null, 7) {
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.rawQuery(HistoryHygiene.ON_OPEN, null).use { it.moveToFirst() }
@@ -356,6 +367,12 @@ class HistoryStore(
         addV4Columns(db)
         addV5(db)
         addV6(db)
+        addV7(db)
+    }
+
+    /** v7 (D131): how the dictation was made, for the detail page. */
+    private fun addV7(db: SQLiteDatabase) {
+        for (c in listOf("stt_model", "llm_model", "cleanup_level", "style", "language")) db.execSQL("ALTER TABLE history ADD COLUMN $c TEXT")
     }
 
     /** v6 (D90): the applied transform (the translation) beside the dictation. */
@@ -395,6 +412,7 @@ class HistoryStore(
         if (oldVersion < 4) addV4Columns(db)
         if (oldVersion < 5) addV5(db)
         if (oldVersion < 6) addV6(db)
+        if (oldVersion < 7) addV7(db)
     }
 
     /** The new row's id, or null when [retention] saves nothing (or the insert failed). */
@@ -414,6 +432,8 @@ class HistoryStore(
         put("command_original", row.commandOriginal)
         put("app_category", row.appCategory)
         put("transform", row.transform); put("transformed", row.transformed)
+        put("stt_model", row.sttModel); put("llm_model", row.llmModel); put("cleanup_level", row.cleanupLevel)
+        put("style", row.style); put("language", row.language)
     }
 
     fun purge(retention: Retention, now: Long = System.currentTimeMillis()) {
@@ -549,6 +569,11 @@ class HistoryStore(
                         appCategory = c.getString(c.getColumnIndexOrThrow("app_category")),
                         transform = c.getString(c.getColumnIndexOrThrow("transform")),
                         transformed = c.getString(c.getColumnIndexOrThrow("transformed")),
+                        sttModel = c.getString(c.getColumnIndexOrThrow("stt_model")),
+                        llmModel = c.getString(c.getColumnIndexOrThrow("llm_model")),
+                        cleanupLevel = c.getString(c.getColumnIndexOrThrow("cleanup_level")),
+                        style = c.getString(c.getColumnIndexOrThrow("style")),
+                        language = c.getString(c.getColumnIndexOrThrow("language")),
                     ),
                 )
             }

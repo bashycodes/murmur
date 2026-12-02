@@ -3,6 +3,7 @@ package dev.murmur.ui
 import android.app.Activity
 import android.content.Intent
 import dev.murmur.MurmurApp
+import dev.murmur.data.HistoryPages
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.Retention
 import dev.murmur.data.SettingsPages
@@ -115,6 +116,33 @@ class HistoryUiTest {
         settle(a) { it.isFinishing }
         assertTrue(a.isFinishing)
         assertTrue(app.history.recent().isEmpty())
+    }
+
+    /** D131: an old row (saved before the details were recorded) shows "Not recorded", never fails. */
+    @Test fun detailOfAnOldRowSaysNotRecorded() {
+        add("Saved long ago")
+        val id = app.history.recent().first().id
+        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val t = texts(a)
+        for (want in listOf("Type", "Dictation", "Speech model", "AI cleanup model", "Cleanup level", "Style", "Language", "Words", "3")) {
+            assertTrue(want, want in t)
+        }
+        assertTrue(t.toString(), t.count { it == HistoryPages.NOT_RECORDED } >= 6)
+    }
+
+    /** D131: a recorded row names its models, level and style. */
+    @Test fun detailNamesModelsLevelAndStyle() {
+        app.history.add(
+            HistoryRow(
+                0, System.currentTimeMillis(), "com.example.chat", "FORMATTED", "hi there", "Hi there.", true, 900, route = "cloud",
+                sttModel = "example/speech-1", llmModel = "example/cleanup-2", cleanupLevel = "high", style = "very_casual", language = "en",
+            ),
+            Retention.KEEP,
+        )
+        val id = app.history.recent().first().id
+        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val t = texts(a)
+        for (want in listOf("Cloud", "example/speech-1", "example/cleanup-2", "High", "Very casual", "en")) assertTrue(want, want in t)
     }
 
     /** The insert outcome and route that fix/route-order records show on the detail page. */

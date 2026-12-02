@@ -630,6 +630,8 @@ class MurmurService : Service() {
                 fallbackReason = result.fallbackReason, asrMs = t.asrMs, llmMs = t.llmMs, totalMs = t.totalMs,
                 insertOutcome = outcome, route = result.route?.engine, appCategory = recording?.appCategory,
                 transform = result.applied?.name, transformed = result.applied?.text,
+                sttModel = dev.murmur.data.RetryLogic.sttModel(result), llmModel = dev.murmur.data.RetryLogic.llmModel(result),
+                cleanupLevel = controller.sessionLevel, style = controller.sessionStyle, language = result.language,
             )
             // D35: never from a password / sensitive field, a banking or denylisted app, or a protected target.
             val keep = recording?.takeIf {

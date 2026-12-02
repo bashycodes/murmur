@@ -566,6 +566,27 @@ button.model.current {
 .lw-undo .lw-hist-note {
   margin: 0;
 }
+/* History row Details (D131): label / value grid. */
+.lw-details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--background-tertiary);
+  font-size: 13px;
+}
+.lw-details[hidden] {
+  display: none;
+}
+.lw-details dt {
+  color: var(--foreground-tertiary);
+}
+.lw-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .lw-undo-actions {
   display: flex;
   gap: 8px;

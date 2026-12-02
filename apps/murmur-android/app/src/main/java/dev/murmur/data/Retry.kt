@@ -126,7 +126,17 @@ object RetryLogic {
         asrMs = r.timings.asrMs, llmMs = r.timings.llmMs, totalMs = r.timings.totalMs,
         // D90: the new text was not translated; the old translation no longer belongs to it.
         transform = null, transformed = null,
+        // D131: made with today's settings; the level and style it was sent with are not known here.
+        sttModel = RetryLogic.sttModel(r), llmModel = RetryLogic.llmModel(r), language = r.language,
+        cleanupLevel = null, style = null,
     )
+
+    /** D131: the speech model a result names (cloud speech only; the phone and your server name none). */
+    fun sttModel(r: CommitResult): String? = r.route?.takeIf { it.engine == "cloud" }?.model
+
+    /** D131: the AI cleanup model whose text was used. */
+    fun llmModel(r: CommitResult): String? =
+        if (r.status == CommitStatus.FORMATTED) r.route?.llmModel ?: r.llm?.model else null
 
     /** Version 0 of a row retried for the first time: its text as it was. */
     fun original(row: HistoryRow) = HistoryVersion(0, row.createdAt, row.status, row.asrText, row.finalText, row.route)
