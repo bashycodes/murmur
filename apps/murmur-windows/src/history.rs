@@ -1144,7 +1144,12 @@ mod tests {
                 "kind",
                 "original",
                 "route",
-                "transform"
+                "transform",
+                "stt_model",
+                "llm_model",
+                "level",
+                "style",
+                "total_ms"
             ]
         );
     }
