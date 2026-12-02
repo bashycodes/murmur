@@ -3,7 +3,7 @@
 // `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isOpenSettings, shouldOpenSettings } from "../dist/lib/app-keys.js";
+import { isFindKey, isOpenSettings, shouldFocusSearch, shouldOpenSettings } from "../dist/lib/app-keys.js";
 
 const press = (over = {}) => ({
   key: ",",
@@ -44,4 +44,21 @@ test("does nothing when Settings is already open, or setup or a dialog is over t
   assert.equal(shouldOpenSettings(press(), { ...idle, settingsOpen: true }), false);
   assert.equal(shouldOpenSettings(press(), { ...idle, onboardingOpen: true }), false);
   assert.equal(shouldOpenSettings(press(), { ...idle, dialogOpen: true }), false);
+});
+
+const find = (over = {}) => ({ key: "f", code: "KeyF", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false, ...over });
+
+test("Ctrl+F matches, also by its place on a Hebrew layout", () => {
+  assert.equal(isFindKey(find()), true);
+  assert.equal(isFindKey(find({ key: "כ" })), true);
+  assert.equal(isFindKey(find({ ctrlKey: false })), false);
+  assert.equal(isFindKey(find({ shiftKey: true })), false);
+});
+
+test("Ctrl+F focuses the search only while Settings is open and nothing is over it", () => {
+  const open = { ...idle, settingsOpen: true };
+  assert.equal(shouldFocusSearch(find(), open), true);
+  assert.equal(shouldFocusSearch(find(), idle), false);
+  assert.equal(shouldFocusSearch(find(), { ...open, onboardingOpen: true }), false);
+  assert.equal(shouldFocusSearch(find(), { ...open, dialogOpen: true }), false);
 });

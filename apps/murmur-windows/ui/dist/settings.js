@@ -11,7 +11,7 @@ import { collectGeneral, general } from "./features/general.js";
 import { modelFolderFeature } from "./features/model-folder.js";
 import { modelsFeature } from "./features/models.js";
 import { openrouter } from "./features/openrouter.js";
-import { shouldOpenSettings } from "./lib/app-keys.js";
+import { shouldFocusSearch, shouldOpenSettings } from "./lib/app-keys.js";
 import { $, el, html, setStatus } from "./lib/dom.js";
 import { ICON, iconEl } from "./lib/icons.js";
 import { onEvent } from "./lib/ipc.js";
@@ -234,7 +234,7 @@ function applyNeeds() {
 buildNav();
 mountPages();
 applyNeeds();
-mountSettingsSearch($("settings_nav"), PAGES, (id) => router.go(id), (id) => document.getElementById(`page_${id}`), () => windowState().settingsOpen && !windowState().dialogOpen);
+mountSettingsSearch($("settings_nav"), PAGES, (id) => router.go(id), (id) => document.getElementById(`page_${id}`), (e) => shouldFocusSearch(e, windowState()));
 for (const b of document.querySelectorAll(".lw-sidebar [data-page], #settings_nav [data-page]")) {
     b.addEventListener("click", () => go(b.dataset.page ?? "home"));
 }

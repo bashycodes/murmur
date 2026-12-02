@@ -12,7 +12,7 @@ import { collectGeneral, general } from "./features/general.js";
 import { modelFolderFeature } from "./features/model-folder.js";
 import { modelsFeature } from "./features/models.js";
 import { openrouter } from "./features/openrouter.js";
-import { shouldOpenSettings, type WindowState } from "./lib/app-keys.js";
+import { shouldFocusSearch, shouldOpenSettings, type WindowState } from "./lib/app-keys.js";
 import { $, el, html, setStatus } from "./lib/dom.js";
 import { ICON, iconEl } from "./lib/icons.js";
 import { onEvent } from "./lib/ipc.js";
@@ -244,7 +244,7 @@ mountSettingsSearch(
   PAGES,
   (id) => router.go(id),
   (id) => document.getElementById(`page_${id}`),
-  () => windowState().settingsOpen && !windowState().dialogOpen,
+  (e) => shouldFocusSearch(e, windowState()),
 );
 
 for (const b of document.querySelectorAll<HTMLButtonElement>(".lw-sidebar [data-page], #settings_nav [data-page]")) {

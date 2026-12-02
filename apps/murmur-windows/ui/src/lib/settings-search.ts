@@ -1,8 +1,8 @@
 // The search field at the top of the Settings sidebar: type, pick a
 // suggestion, and the page opens with that setting scrolled into view and
-// briefly highlighted. The index is read from the settings pages' own
-// templates (each row's title and help text), so it can't drift from what
-// the pages show.
+// briefly highlighted. The index is read once from the mounted settings
+// pages (each row's title and help text, as the DOM shows them), so it
+// can't drift from what the pages show.
 
 import type { Page } from "./router.js";
 
@@ -13,6 +13,8 @@ export interface SearchEntry {
   /** The row's title, as the page shows it. */
   label: string;
   help: string;
+  /** The row on the mounted page (found once, at mount). */
+  row: HTMLElement;
   /** Folded label, help, synonyms and page title, for matching. */
   hay: string;
   foldedLabel: string;
@@ -55,37 +57,36 @@ export function fold(s: string): string {
     .trim();
 }
 
-const decode = (s: string): string =>
-  s.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, e: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", nbsp: " " })[e] ?? "");
-
-/** Text of a fragment of page markup without the parts filled at run time
- *  (elements with an id: a model name, a host); same rule as staticText. */
-function markupText(m: string): string {
-  const noDynamic = m.replace(/<(\w+)[^>]*\sid="[^"]*"[^>]*>[\s\S]*?<\/\1>/g, "");
-  return decode(noDynamic.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+/** Text of a node without the parts filled at run time (elements with an
+ *  id: a model name, a host). The DOM has already decoded entities. */
+export function staticText(n: Node): string {
+  if (n.nodeType === 3) return n.nodeValue ?? "";
+  if (n.nodeType !== 1 || (n as Element).id) return "";
+  return [...n.childNodes].map(staticText).join("");
 }
 
-/** One entry per titled row on every settings page (a title repeated on one
- *  page is indexed once: the jump goes to its first row). */
-export function buildIndex(pages: Page[]): SearchEntry[] {
+const textOf = (n: Node | null): string => (n ? staticText(n).replace(/\s+/g, " ").trim() : "");
+
+/** One entry per titled row on every mounted settings page (a title
+ *  repeated on one page is indexed once: the jump goes to its first row). */
+export function buildIndex(pages: { id: string; root: ParentNode }[]): SearchEntry[] {
   const out: SearchEntry[] = [];
-  for (const p of pages) {
-    if (p.area !== "settings" || SKIP.has(p.id)) continue;
-    const pageTitle = markupText(/<h2[^>]*>([\s\S]*?)<\/h2>/.exec(p.template)?.[1] ?? p.id);
+  for (const { id, root } of pages) {
+    if (SKIP.has(id)) continue;
+    const pageTitle = textOf(root.querySelector("h2")) || id;
     const seen = new Set<string>();
-    const parts = p.template.split(/class="fl-row-title"[^>]*>/).slice(1);
-    for (const part of parts) {
-      const label = markupText(part.slice(0, part.indexOf("</div>")));
+    for (const row of root.querySelectorAll<HTMLElement>(".fl-row")) {
+      const label = textOf(row.querySelector(".fl-row-title"));
       if (!label || seen.has(label)) continue;
       seen.add(label);
-      const desc = /^[\s\S]*?<\/div>\s*<div class="fl-row-desc"[^>]*>([\s\S]*?)<\/div>/.exec(part);
-      const help = desc ? markupText(desc[1]) : "";
-      const extra = `${SYNONYMS[label] ?? ""} ${SYNONYMS[p.id] ?? ""}`;
+      const help = textOf(row.querySelector(".fl-row-desc"));
+      const extra = `${SYNONYMS[label] ?? ""} ${SYNONYMS[id] ?? ""}`;
       out.push({
-        page: p.id,
+        page: id,
         pageTitle,
         label,
         help,
+        row,
         foldedLabel: fold(label),
         hay: fold(`${label} ${help} ${extra} ${pageTitle}`),
       });
@@ -123,28 +124,7 @@ export function moveActive(active: number, count: number, key: string): number |
   return null;
 }
 
-/** Ctrl+F (by the key's place too, so a Hebrew layout's כ matches). */
-export function isFindKey(e: { key: string; code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }): boolean {
-  return e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && (e.code === "KeyF" || e.key.toLowerCase() === "f");
-}
-
 // ------------------------------------------------------------ the jump
-
-/** Text of a row title without its run-time parts (elements with an id). */
-export function staticText(n: Node): string {
-  if (n.nodeType === 3) return n.nodeValue ?? "";
-  if (n.nodeType !== 1 || (n as Element).id) return "";
-  return [...n.childNodes].map(staticText).join("");
-}
-
-/** The first row on a page root whose title reads `label`. */
-export function findRow(root: ParentNode, label: string): HTMLElement | null {
-  for (const r of root.querySelectorAll<HTMLElement>(".fl-row")) {
-    const t = r.querySelector(".fl-row-title");
-    if (t && staticText(t).replace(/\s+/g, " ").trim() === label) return r;
-  }
-  return null;
-}
 
 /** Hidden by its build or state (inside `root`, which itself may be hidden). */
 export function hiddenIn(e: HTMLElement, root: HTMLElement): boolean {
@@ -154,30 +134,63 @@ export function hiddenIn(e: HTMLElement, root: HTMLElement): boolean {
 
 export const HIGHLIGHT_MS = 1500;
 
+export interface Timers {
+  wait: (fn: () => void, ms: number) => number;
+  clear: (id: number) => void;
+  /** Runs `fn` after the next paint. */
+  frame: (fn: () => void) => void;
+}
+
+const browserTimers = (): Timers => ({
+  wait: (fn, ms) => window.setTimeout(fn, ms),
+  clear: (id) => window.clearTimeout(id),
+  frame: (fn) => requestAnimationFrame(fn),
+});
+
+let hit: { row: HTMLElement; timer: number } | null = null;
+
 /** Opens the row's Advanced fold, scrolls it into view and highlights it
- *  for HIGHLIGHT_MS (the CSS keeps it still under reduced motion). */
-export function reveal(row: HTMLElement, reducedMotion: boolean, wait: typeof setTimeout = setTimeout): void {
-  const fold = row.closest("details");
-  if (fold) fold.open = true;
-  row.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
-  row.classList.remove("lw-search-hit");
+ *  for HIGHLIGHT_MS (the CSS keeps it still under reduced motion). A new
+ *  jump ends the previous highlight first. */
+export function reveal(row: HTMLElement, reducedMotion: boolean, t: Timers = browserTimers()): void {
+  if (hit) {
+    t.clear(hit.timer);
+    hit.row.classList.remove("lw-search-hit");
+  }
+  const details = row.closest("details");
+  if (details) details.open = true;
+  const scroll = (): void => row.scrollIntoView({ block: "center", behavior: reducedMotion ? "auto" : "smooth" });
+  scroll();
+  // Again after the next paint: the page that just opened may still be laying out.
+  t.frame(scroll);
   void row.offsetWidth; // restart the animation on a second jump to the same row
   row.classList.add("lw-search-hit");
-  wait(() => row.classList.remove("lw-search-hit"), HIGHLIGHT_MS);
+  const timer = t.wait(() => {
+    row.classList.remove("lw-search-hit");
+    hit = null;
+  }, HIGHLIGHT_MS);
+  hit = { row, timer };
 }
 
 // ------------------------------------------------------------ the field
 
-/** Puts the search field at the top of `nav`. `open(page)` shows a
- *  settings page; `pageRoot(page)` is its mounted container. */
+/** Puts the search field at the top of `nav`, indexing the settings pages
+ *  already mounted (`pageRoot(page)` is a page's container). `open(page)`
+ *  shows a settings page; `focusKey(e)` says whether a keydown focuses the
+ *  field (lib/app-keys.ts: shouldFocusSearch). */
 export function mountSettingsSearch(
   nav: HTMLElement,
   pages: Page[],
   open: (page: string) => void,
   pageRoot: (page: string) => HTMLElement | null,
-  settingsOpen: () => boolean,
+  focusKey: (e: KeyboardEvent) => boolean,
 ): void {
-  const index = buildIndex(pages);
+  const roots = new Map<string, HTMLElement>();
+  for (const p of pages) {
+    const r = p.area === "settings" ? pageRoot(p.id) : null;
+    if (r) roots.set(p.id, r);
+  }
+  const index = buildIndex([...roots].map(([id, root]) => ({ id, root })));
   const box = document.createElement("div");
   box.className = "lw-search";
   box.innerHTML =
@@ -189,7 +202,7 @@ export function mountSettingsSearch(
   const input = box.querySelector("input")!;
   const list = box.querySelector("ul")!;
   const empty = box.querySelector<HTMLElement>(".lw-search-empty")!;
-  let shown: { e: SearchEntry; row: HTMLElement }[] = [];
+  let shown: SearchEntry[] = [];
   let active = -1;
 
   const navHidden = (page: string): boolean =>
@@ -208,14 +221,12 @@ export function mountSettingsSearch(
     const q = input.value;
     shown = [];
     for (const e of search(index, q)) {
-      const root = pageRoot(e.page);
-      const row = root && findRow(root, e.label);
       // Only what this build and state show (a hidden page or row is skipped).
-      if (row && root && !hiddenIn(row, root) && !navHidden(e.page)) shown.push({ e, row });
+      if (e.row.isConnected && !hiddenIn(e.row, roots.get(e.page)!) && !navHidden(e.page)) shown.push(e);
       if (shown.length === MAX_SUGGESTIONS) break;
     }
     list.replaceChildren(
-      ...shown.map(({ e }, i) => {
+      ...shown.map((e, i) => {
         const li = document.createElement("li");
         li.id = `settings_search_${i}`;
         li.className = "lw-search-opt";
@@ -245,11 +256,11 @@ export function mountSettingsSearch(
   }
 
   function pick(i: number): void {
-    const hit = shown[i];
-    if (!hit) return;
+    const e = shown[i];
+    if (!e) return;
     clear();
-    open(hit.e.page);
-    reveal(hit.row, matchMedia("(prefers-reduced-motion: reduce)").matches);
+    open(e.page);
+    reveal(e.row, matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
 
   input.addEventListener("input", render);
@@ -276,7 +287,7 @@ export function mountSettingsSearch(
     if (input.value) render();
   });
   document.addEventListener("keydown", (e) => {
-    if (!isFindKey(e) || !settingsOpen()) return;
+    if (!focusKey(e)) return;
     e.preventDefault();
     input.focus();
     input.select();

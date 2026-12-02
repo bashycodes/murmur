@@ -4,20 +4,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
-  buildIndex, findRow, fold, hiddenIn, HIGHLIGHT_MS, isFindKey, MAX_SUGGESTIONS, moveActive, reveal, search, SYNONYMS,
+  buildIndex, fold, hiddenIn, HIGHLIGHT_MS, MAX_SUGGESTIONS, moveActive, reveal, search, staticText, SYNONYMS,
 } from "../dist/lib/settings-search.js";
 
-const dir = new URL("../dist/pages/settings/", import.meta.url);
-const PAGES = [];
-for (const f of readdirSync(dir)) {
-  for (const v of Object.values(await import(new URL(f, dir)))) if (v?.template && v.area === "settings") PAGES.push(v);
-}
-const INDEX = buildIndex(PAGES);
-
-// A small element tree from a template, enough for findRow and hiddenIn
-// (class selectors, ids, the hidden attribute, text): the same markup the
-// app mounts, parsed independently of the index builder.
+// A small element tree from a template, standing in for the mounted page
+// (class and tag selectors, ids, the hidden attribute, text with entities
+// decoded as the browser does). buildIndex reads it as it reads the DOM.
+const ENTITY = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
+const decode = (s) =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) =>
+    e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENTITY[e] ?? m);
 const VOID = new Set(["input", "br", "img", "hr", "meta", "link", "source", "wbr"]);
 function parse(markup) {
   const make = (tag, attrs, parent) => {
@@ -26,9 +24,9 @@ function parse(markup) {
       nodeType: 1, tag, id: /\sid="([^"]*)"/.exec(attrs)?.[1] ?? "", hidden: /\shidden\b/.test(attrs),
       cls, childNodes: [], parentElement: parent,
       querySelectorAll(sel) {
-        const want = sel.slice(1);
+        const is = sel.startsWith(".") ? (c) => c.cls.includes(sel.slice(1)) : (c) => c.tag === sel;
         const out = [];
-        const walk = (x) => x.childNodes.forEach((c) => c.nodeType === 1 && (c.cls.includes(want) && out.push(c), walk(c)));
+        const walk = (x) => x.childNodes.forEach((c) => c.nodeType === 1 && (is(c) && out.push(c), walk(c)));
         walk(this);
         return out;
       },
@@ -49,16 +47,33 @@ function parse(markup) {
       const n = make(m[1].toLowerCase(), m[2], cur);
       cur.childNodes.push(n);
       if (!VOID.has(n.tag) && !tok.endsWith("/>")) cur = n;
-    } else cur.childNodes.push({ nodeType: 3, nodeValue: tok, childNodes: [] });
+    } else cur.childNodes.push({ nodeType: 3, nodeValue: decode(tok), childNodes: [] });
   }
   return root;
 }
 
+const dir = new URL("../dist/pages/settings/", import.meta.url);
+const PAGES = [];
+const TREES = new Map();
+for (const f of readdirSync(fileURLToPath(dir))) {
+  for (const v of Object.values(await import(new URL(f, dir).href))) {
+    if (v?.template && v.area === "settings") {
+      PAGES.push(v);
+      TREES.set(v.id, parse(v.template));
+    }
+  }
+}
+const INDEX = buildIndex([...TREES].map(([id, root]) => ({ id, root })));
+const within = (n, root) => {
+  for (; n; n = n.parentElement) if (n === root) return true;
+  return false;
+};
+
 test("every indexed entry resolves to a row on its page", () => {
   assert.ok(INDEX.length > 50, `only ${INDEX.length} entries`);
   for (const e of INDEX) {
-    const page = PAGES.find((p) => p.id === e.page);
-    assert.ok(findRow(parse(page.template), e.label), `${e.page}: ${e.label}`);
+    assert.ok(within(e.row, TREES.get(e.page)), `${e.page}: ${e.label}`);
+    assert.equal(staticText(e.row.querySelector(".fl-row-title")).replace(/\s+/g, " ").trim(), e.label);
   }
 });
 
@@ -97,9 +112,8 @@ test("no match and an empty query give nothing", () => {
 
 test("Hebrew-safe folding: niqqud and final letters", () => {
   assert.equal(fold("שָׁלוֹם"), fold("שלומ"));
-  const idx = buildIndex([
-    { id: "x", area: "settings", template: `<h2>הגדרות</h2><div class="fl-row"><div class="fl-row-text"><div class="fl-row-title">מצב כהה</div></div></div>` },
-  ]);
+  const root = parse(`<h2>הגדרות</h2><div class="fl-row"><div class="fl-row-text"><div class="fl-row-title">מצב כהה</div></div></div>`);
+  const idx = buildIndex([{ id: "x", root }]);
   assert.equal(search(idx, "מצב")[0].label, "מצב כהה");
   assert.equal(search(idx, "הגדרות").length, 1);
   assert.equal(fold("İSTANBUL I"), fold("i̇stanbul i"));
@@ -115,39 +129,68 @@ test("arrow keys move through the suggestions and wrap", () => {
   assert.equal(moveActive(-1, 0, "ArrowDown"), null);
 });
 
-test("Ctrl+F, also by key place on a Hebrew layout", () => {
-  const k = { key: "f", code: "KeyF", ctrlKey: true, altKey: false, shiftKey: false, metaKey: false };
-  assert.ok(isFindKey(k));
-  assert.ok(isFindKey({ ...k, key: "כ" }));
-  assert.ok(!isFindKey({ ...k, ctrlKey: false }));
-  assert.ok(!isFindKey({ ...k, shiftKey: true }));
+test("entities in a title read as the browser shows them", () => {
+  const root = parse(`<h2>A &amp; B</h2><div class="fl-row"><div class="fl-row-title">Users &amp; keys <span id="x">dyn</span></div></div>`);
+  const [e] = buildIndex([{ id: "y", root }]);
+  assert.equal(e.label, "Users & keys");
+  assert.equal(e.pageTitle, "A & B");
 });
 
 test("a row in a hidden part of its page counts as hidden", () => {
   const root = parse(`<div hidden><div class="fl-row"><div class="fl-row-title">A</div></div></div><div class="fl-row"><div class="fl-row-title">B</div></div>`);
-  assert.ok(hiddenIn(findRow(root, "A"), root));
-  assert.ok(!hiddenIn(findRow(root, "B"), root));
+  const [a, b] = buildIndex([{ id: "z", root }]);
+  assert.ok(hiddenIn(a.row, root));
+  assert.ok(!hiddenIn(b.row, root));
 });
 
-test("the jump opens the fold, scrolls the row into view and highlights it briefly", () => {
-  const fold = { open: false };
+function fakeRow(details = null) {
   const classes = new Set();
   const scrolls = [];
-  const row = {
-    closest: (s) => (s === "details" ? fold : null),
+  return {
+    classes,
+    scrolls,
+    closest: (sel) => (sel === "details" ? details : null),
     scrollIntoView: (o) => scrolls.push(o),
     classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) },
     offsetWidth: 0,
   };
-  let later;
-  reveal(row, false, (fn, ms) => (later = [fn, ms]));
-  assert.equal(fold.open, true);
-  assert.deepEqual(scrolls, [{ block: "center", behavior: "smooth" }]);
-  assert.ok(classes.has("lw-search-hit"));
-  assert.equal(later[1], HIGHLIGHT_MS);
-  later[0]();
-  assert.ok(!classes.has("lw-search-hit"));
+}
+function fakeTimers() {
+  const t = { waits: [], cleared: [], frames: [], next: 1 };
+  t.wait = (fn, ms) => (t.waits.push({ fn, ms, id: t.next }), t.next++);
+  t.clear = (id) => t.cleared.push(id);
+  t.frame = (fn) => t.frames.push(fn);
+  return t;
+}
 
-  reveal(row, true, () => {});
-  assert.equal(scrolls[1].behavior, "auto");
+test("the jump opens the fold, scrolls the row into view (again after a frame) and highlights it briefly", () => {
+  const details = { open: false };
+  const row = fakeRow(details);
+  const t = fakeTimers();
+  reveal(row, false, t);
+  assert.equal(details.open, true);
+  assert.deepEqual(row.scrolls, [{ block: "center", behavior: "smooth" }]);
+  t.frames[0]();
+  assert.equal(row.scrolls.length, 2);
+  assert.ok(row.classes.has("lw-search-hit"));
+  assert.equal(t.waits[0].ms, HIGHLIGHT_MS);
+  t.waits[0].fn();
+  assert.ok(!row.classes.has("lw-search-hit"));
+
+  const still = fakeRow();
+  reveal(still, true, t);
+  assert.equal(still.scrolls[0].behavior, "auto");
+});
+
+test("a new jump clears the previous highlight and its timer", () => {
+  const t = fakeTimers();
+  const first = fakeRow();
+  const second = fakeRow();
+  reveal(first, false, t);
+  const firstTimer = t.waits.at(-1).id;
+  reveal(second, false, t);
+  assert.ok(t.cleared.includes(firstTimer));
+  assert.ok(!first.classes.has("lw-search-hit"));
+  assert.ok(second.classes.has("lw-search-hit"));
+  t.waits.at(-1).fn();
 });

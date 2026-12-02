@@ -36,3 +36,15 @@ export interface WindowState {
 export function shouldOpenSettings(e: KeyPress, w: WindowState): boolean {
   return isOpenSettings(e) && !w.settingsOpen && !w.onboardingOpen && !w.dialogOpen;
 }
+
+/** Ctrl+F, by the key's place too (a Hebrew layout's כ key). */
+export function isFindKey(e: KeyPress): boolean {
+  if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return false;
+  return e.code === "KeyF" || e.key.toLowerCase() === "f";
+}
+
+/** Ctrl+F focuses the Settings search while Settings is open, unless
+ *  setup or a dialog sits over it (same gate as Esc and Ctrl+,). */
+export function shouldFocusSearch(e: KeyPress, w: WindowState): boolean {
+  return isFindKey(e) && w.settingsOpen && !w.onboardingOpen && !w.dialogOpen;
+}
