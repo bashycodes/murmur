@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-02
+
 ### Fixed
 
 - **Android: read-aloud settings are easier to find.** The Settings row that opened the bubble page was called "Bubble size", although that page also holds Command mode and Read aloud (Reading speed, Voice, your own server's speech). The row and the page are now called "Bubble, commands & read aloud".
@@ -1614,7 +1616,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.10.1...HEAD
+[1.10.1]: https://github.com/bashycodes/murmur/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/bashycodes/murmur/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/bashycodes/murmur/compare/v1.8.1...v1.9.0
 [1.8.1]: https://github.com/bashycodes/murmur/compare/v1.8.0...v1.8.1
