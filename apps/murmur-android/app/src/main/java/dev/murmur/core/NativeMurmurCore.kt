@@ -431,6 +431,15 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
 
         private val NO_ADDRESS = dev.murmur.data.CustomAddress(error = "error", message = "not in this build's native library")
 
+        /**
+         * Read aloud on the own AI server: [text] as the sentence chunks it is sent in, one request each (pure, not
+         * blocking). A library without it sends the whole text as one chunk.
+         */
+        fun readAloudChunks(text: String): List<String> {
+            if (loadLibrary() !is LibraryState.Loaded) return listOf(text)
+            return try { nativeReadAloudChunks(text).split('\n').filter { it.isNotEmpty() } } catch (e: UnsatisfiedLinkError) { listOf(text) }
+        }
+
         /** A library without D52 (rebuild the native libs). */
         private val NO_CUSTOM = CustomModels(error = "error", message = "not in this build's native library")
 
@@ -505,6 +514,8 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativeCustomCleanupModels(handle: Long, baseUrl: String, key: String?): String
         /** Read aloud (JNI_CONTRACT.md "OpenRouter"): the own AI server's MP3, or null. Blocking. */
         @JvmStatic external fun nativeOwnServerSpeech(handle: Long, text: String, model: String, voice: String, speed: Float): ByteArray?
+        /** Read aloud (JNI_CONTRACT.md "OpenRouter"): the own server's sentence chunks, one per line; pure. */
+        @JvmStatic external fun nativeReadAloudChunks(text: String): String
         /** D52 (JNI_CONTRACT.md "OpenRouter"): `{"url","host","model_ok"}` or `{"error","message","model_ok"}`; pure. */
         @JvmStatic external fun nativeCustomCleanupAddress(baseUrl: String, model: String): String
 

@@ -1455,40 +1455,16 @@ impl Controller {
                     self.platform.speak(&text, &lang, &voice, rate, done);
                     return;
                 }
-                // The own AI server's voice; any failure reads with the
-                // system voice instead.
-                let (core, platform, turns) = (
-                    self.core.clone(),
-                    self.platform.clone(),
-                    self.speech_turn.clone(),
-                );
-                std::thread::spawn(move || {
-                    let audio = core.read_aloud_audio(&text, &model, &server_voice, rate as f32);
-                    let t = turns.lock().unwrap();
-                    if t.0 != turn {
-                        return; // stopped, or another read began
-                    }
-                    match audio {
-                        Some(Ok(audio)) => {
-                            // Audio that can't be played reads with the system
-                            // voice too, unless stopped since (busy lock = a
-                            // stop or a call from right here: just report it).
-                            let (p, turns) = (platform.clone(), turns.clone());
-                            let done: SpeechDone = Box::new(move |r| {
-                                let live = turns.try_lock().is_ok_and(|t| t.0 == turn);
-                                match r {
-                                    Err(_) if live => p.speak(&text, &lang, &voice, rate, done),
-                                    r => done(r),
-                                }
-                            });
-                            platform.play_audio(audio, done)
-                        }
-                        _ => platform.speak(&text, &lang, &voice, rate, done),
-                    }
-                    if t.1 {
-                        platform.pause_speech(true);
-                    }
-                });
+                // The own AI server's voice, sentence chunk by chunk.
+                let reading = OwnVoiceReading {
+                    core: self.core.clone(),
+                    platform: self.platform.clone(),
+                    turns: self.speech_turn.clone(),
+                    turn,
+                    model,
+                    server_voice,
+                };
+                std::thread::spawn(move || reading.run(text, lang, voice, rate, done));
             }
             Effect::StopSpeech => {
                 let mut t = self.speech_turn.lock().unwrap();
@@ -2190,6 +2166,102 @@ pub const TEST_RUNNING: &str = "A test is already running";
 pub const RETRY_RUNNING: &str = "A retry is already running";
 /// The retry heard nothing this time.
 pub const RETRY_EMPTY: &str = "No speech found in the recording with these settings";
+
+/// Read aloud with the own AI server's voice, one sentence chunk
+/// (`murmur_core::read_aloud::chunks`) per request: chunk `n + 1` is
+/// fetched while chunk `n` plays, and they play in order. With nothing
+/// played yet (the first chunk failed, or its audio won't play) the system
+/// voice reads the whole text; a later failure ends the reading with its
+/// error. A new turn (Esc, another read) drops what arrives and asks for
+/// nothing more.
+struct OwnVoiceReading {
+    core: Arc<dyn CoreApi>,
+    platform: Arc<dyn Platform>,
+    /// `Controller::speech_turn`: (turn, paused).
+    turns: Arc<Mutex<(u64, bool)>>,
+    turn: u64,
+    model: String,
+    server_voice: String,
+}
+
+impl OwnVoiceReading {
+    fn live(&self) -> bool {
+        self.turns.lock().unwrap().0 == self.turn
+    }
+
+    /// Blocking: run it on its own thread.
+    fn run(self, text: String, lang: String, voice: String, rate: f64, done: SpeechDone) {
+        let mut parts = murmur_core::read_aloud::chunks(&text);
+        if parts.is_empty() {
+            parts.push(text.clone());
+        }
+        let n = parts.len();
+        // Rendezvous: the fetcher hands chunk `i` over only once chunk
+        // `i - 1` ended, so it is never more than one ahead.
+        let (tx, rx) = std::sync::mpsc::sync_channel(0);
+        let (core, turns, turn) = (self.core.clone(), self.turns.clone(), self.turn);
+        let (model, server_voice) = (self.model.clone(), self.server_voice.clone());
+        std::thread::spawn(move || {
+            for part in parts {
+                if turns.lock().unwrap().0 != turn {
+                    return;
+                }
+                let audio = core.read_aloud_audio(&part, &model, &server_voice, rate as f32);
+                let ok = matches!(audio, Some(Ok(_)));
+                if tx.send(audio).is_err() || !ok {
+                    return;
+                }
+            }
+        });
+        let system = |done: SpeechDone| self.platform.speak(&text, &lang, &voice, rate, done);
+        for (i, audio) in rx.iter().enumerate() {
+            let end_rx = {
+                let t = self.turns.lock().unwrap();
+                if t.0 != self.turn {
+                    return; // stopped, or another read began
+                }
+                let audio = match audio {
+                    Some(Ok(audio)) => audio,
+                    Some(Err(e)) if i > 0 => return done(Err(e)),
+                    _ if i > 0 => return done(Err("Couldn't read aloud".into())),
+                    _ => {
+                        system(done);
+                        if t.1 {
+                            self.platform.pause_speech(true);
+                        }
+                        return;
+                    }
+                };
+                let (end_tx, end_rx) = std::sync::mpsc::channel();
+                let end: SpeechDone = Box::new(move |r| {
+                    let _ = end_tx.send(r);
+                });
+                self.platform.play_audio(audio, end);
+                if t.1 {
+                    self.platform.pause_speech(true);
+                }
+                end_rx
+            };
+            // Stop never calls the player's done: check the turn now and then.
+            let ended = loop {
+                match end_rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(r) => break r,
+                    Err(RecvTimeoutError::Timeout) if self.live() => {}
+                    Err(_) => return,
+                }
+            };
+            if !self.live() {
+                return;
+            }
+            match ended {
+                Err(_) if i == 0 => return system(done),
+                Err(e) => return done(Err(e)),
+                Ok(()) if i + 1 == n => return done(Ok(())),
+                Ok(()) => {}
+            }
+        }
+    }
+}
 
 /// `history_audio.bucket` of a style bucket.
 fn bucket_name(b: crate::core_api::StyleBucket) -> &'static str {
@@ -4171,7 +4243,108 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20)); // the worker lets go
         let done = r.fake.speech_done.lock().unwrap().take().unwrap();
         done(Err("Couldn't read aloud".into()));
-        assert!(r.fake.log().contains(&format!("speak en {READ_ME}")));
+        let speak = format!("speak en {READ_ME}");
+        assert!(logged_within(&r, &speak, Duration::from_secs(1)));
+    }
+
+    const SENTENCES: &str = "The first synthetic line. Is this the second? Yes, the third!";
+
+    /// Wait (≤ 2 s) for the fake player's done, then hand it `r`.
+    fn end_audio(r: &Rig, result: Result<(), String>) {
+        let end = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some(done) = r.fake.speech_done.lock().unwrap().take() {
+                return done(result);
+            }
+            assert!(std::time::Instant::now() < end, "nothing played");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Read `SENTENCES` with the own server answering `replies` in turn.
+    fn chunked_rig(replies: Vec<Result<Vec<u8>, String>>) -> Rig {
+        let mut r = command_rig(Ok(Some(SENTENCES.into())), |r| {
+            r.core.set_command_speak("en");
+            r.core.queue_speech_replies(replies);
+            r.c.prefs.write().unwrap().read_aloud_server_model = "tts-1".into();
+        });
+        r.pump(); // CommandSpeak
+        r
+    }
+
+    #[test]
+    fn the_own_server_reads_sentence_by_sentence_one_ahead_in_order() {
+        let replies = ["one", "two", "three"].map(|a| Ok(a.as_bytes().to_vec()));
+        let mut r = chunked_rig(replies.to_vec());
+        assert!(logged_within(&r, "play audio one", Duration::from_secs(2)));
+        // The second chunk is asked for while the first plays, not the third.
+        let end = std::time::Instant::now() + Duration::from_secs(2);
+        while r.core.speech_texts().len() < 2 && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(
+            r.core.speech_texts(),
+            ["The first synthetic line.", "Is this the second?"]
+        );
+        end_audio(&r, Ok(()));
+        assert!(logged_within(&r, "play audio two", Duration::from_secs(2)));
+        end_audio(&r, Ok(()));
+        assert!(logged_within(
+            &r,
+            "play audio three",
+            Duration::from_secs(2)
+        ));
+        assert_eq!(r.core.speech_texts().len(), 3);
+        end_audio(&r, Ok(()));
+        r.pump(); // SpeechFinished
+        assert_eq!(r.c.machine().phase(), &Phase::Idle);
+        let plays: Vec<_> = r
+            .fake
+            .log()
+            .into_iter()
+            .filter(|l| l.starts_with("play audio") || l.starts_with("speak "))
+            .collect();
+        assert_eq!(
+            plays,
+            ["play audio one", "play audio two", "play audio three"]
+        );
+    }
+
+    #[test]
+    fn a_later_chunk_failing_stops_the_reading_with_its_error() {
+        let replies = vec![Ok(b"one".to_vec()), Err("the server timed out".into())];
+        let mut r = chunked_rig(replies);
+        assert!(logged_within(&r, "play audio one", Duration::from_secs(2)));
+        end_audio(&r, Ok(()));
+        r.pump(); // SpeechFinished with the error
+        assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
+        let log = r.fake.log();
+        assert!(
+            log.iter().any(|l| l.contains("the server timed out")),
+            "the error notice: {log:?}"
+        );
+        assert!(
+            !log.iter()
+                .any(|l| l.starts_with("speak ") || l == "play audio three"),
+            "no silent skip, no second voice: {log:?}"
+        );
+        assert_eq!(
+            r.core.speech_texts().len(),
+            2,
+            "nothing asked after the failure"
+        );
+    }
+
+    #[test]
+    fn stop_while_a_chunk_plays_asks_for_nothing_more() {
+        let replies = ["one", "two", "three"].map(|a| Ok(a.as_bytes().to_vec()));
+        let mut r = chunked_rig(replies.to_vec());
+        assert!(logged_within(&r, "play audio one", Duration::from_secs(2)));
+        r.at(2000, Input::Hotkey(HotkeyAction::Cancel));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(r.core.speech_texts().len() <= 2);
+        assert!(!r.fake.log().iter().any(|l| l == "play audio two"));
     }
 
     #[test]

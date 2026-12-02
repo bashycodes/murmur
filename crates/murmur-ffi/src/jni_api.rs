@@ -1073,6 +1073,22 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeOwnServerSpee
     })
 }
 
+/// Read aloud on the own AI server: `text` as its sentence chunks
+/// (`murmur_core::read_aloud::chunks`), one per line (no chunk holds a
+/// line break). Pure, no handle.
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeReadAloudChunks(
+    mut env: JNIEnv,
+    _c: JClass,
+    text: JString,
+) -> jstring {
+    let t = guard(None, || opt_jstr(&mut env, &text)).unwrap_or_default();
+    let r = guard(String::new(), || {
+        murmur_core::read_aloud::chunks(&t).join("\n")
+    });
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
 // ---- D44/D46 meeting transcription (JNI_CONTRACT.md "Meeting transcription") --
 // A job owns its engine handle (`nativeMeetingOpen` takes it over), so it never
 // shares a session with the shell's dictation engine. `push` / `finish` block
