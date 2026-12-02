@@ -26,6 +26,7 @@ pub mod model_fit;
 pub mod parakeet;
 pub mod paste;
 pub mod postprocess;
+pub mod read_aloud;
 pub mod recital;
 pub mod screen_names;
 pub mod script_lock;

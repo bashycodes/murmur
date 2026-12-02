@@ -43,6 +43,7 @@ import dev.murmur.bubble.BubbleView
 import dev.murmur.bubble.ErrorTap
 import dev.murmur.core.CommitResult
 import dev.murmur.core.FieldContext
+import dev.murmur.core.NativeMurmurCore
 import dev.murmur.data.HistoryRow
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.session.DictationController
@@ -567,7 +568,7 @@ class MurmurService : Service() {
     /** Read aloud (Command Mode "read this to me"): the own AI server's voice when set, else the system voice, offline voices only. */
     private val speech by lazy {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
-        ReadAloud(SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, { kotlin.concurrent.thread(name = "read-aloud") { it() } }, { main.post(it) })
+        ReadAloud(SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, { NativeMurmurCore.readAloudChunks(it) }, { kotlin.concurrent.thread(name = "read-aloud") { it() } }, { main.post(it) })
     }
 
     private inner class Host : DictationController.Host {

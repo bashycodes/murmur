@@ -399,9 +399,8 @@ const SPEECH_BODY_CAP: usize = 32 * 1024 * 1024;
 /// own server, `base` its API root (`Router::own_server_speech`). `voice`
 /// "" = the server's default (field left out); `speed` 1.0 = normal.
 /// The MP3 bytes, or why not (the caller falls back to the system voice).
-/// shortcut: one request for the whole text; OpenAI caps `input` at 4096
-/// chars, so a longer selection falls back on such servers; chunk it if
-/// users hit that.
+/// Callers send one sentence chunk at a time (`murmur_core::read_aloud`),
+/// so [`SPEECH_TIMEOUT`] applies per chunk.
 pub fn speech(
     base: &str,
     key: Option<&SecretString>,

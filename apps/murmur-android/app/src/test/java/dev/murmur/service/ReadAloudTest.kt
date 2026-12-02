@@ -10,6 +10,8 @@ class ReadAloudTest {
     private val log = mutableListOf<String>()
     private var audioDone: ((String?) -> Unit)? = null
     private var reply: ByteArray? = MP3
+    /** The server's answer for one chunk. */
+    private var answer: (String) -> ByteArray? = { reply }
     private val jobs = ArrayDeque<() -> Unit>()
     private val voices = mutableListOf<String>()
 
@@ -27,7 +29,8 @@ class ReadAloudTest {
     }
     private val read = ReadAloud(
         system, audio,
-        fetch = { text, model, voice, speed -> log += "fetch $model $voice $speed $text"; reply },
+        fetch = { text, model, voice, speed -> log += "fetch $model $voice $speed $text"; answer(text) },
+        split = { it.split('|') },
         background = { jobs += it }, main = { jobs += it },
     )
     private val own = Settings(readAloudSpeed = 2f, readAloudServerModel = " tts-1 ", readAloudServerVoice = "alloy")
@@ -82,6 +85,74 @@ class ReadAloudTest {
         log.clear()
         runJobs()
         assertEquals(listOf("play synthetic-mp3", "audio pause true"), log.filter { !it.startsWith("fetch") && !it.startsWith("phone") })
+    }
+
+    /** Read "one|two|three" (the fake split's three chunks); each chunk's audio is "mp3-<chunk>". */
+    private fun speakChunks(done: (String?) -> Unit = {}) {
+        answer = { "mp3-$it".toByteArray() }
+        read.speak("one|two|three", "en", own, {}, done)
+    }
+    private fun plays() = log.filter { it.startsWith("play") || it.startsWith("phone en") }
+    private fun fetches() = log.filter { it.startsWith("fetch") }.map { it.substringAfterLast(' ') }
+
+    @Test fun theOwnServerReadsChunkByChunkOneAheadInOrder() {
+        var ended: String? = "not yet"
+        speakChunks { ended = it }
+        runJobs()
+        assertEquals(listOf("play mp3-one"), plays())
+        assertEquals("the next chunk is asked for while one plays, no more", listOf("one", "two"), fetches())
+        audioDone!!(null)
+        runJobs()
+        assertEquals(listOf("one", "two", "three"), fetches())
+        audioDone!!(null)
+        assertEquals("not yet", ended)
+        audioDone!!(null)
+        assertEquals(listOf("play mp3-one", "play mp3-two", "play mp3-three"), plays())
+        assertEquals(null, ended)
+    }
+
+    @Test fun aChunkThatArrivesLatePlaysWhenItComes() {
+        speakChunks()
+        jobs.removeFirst()() // fetch one
+        jobs.removeFirst()() // play one, ask for two
+        audioDone!!(null) // one ends before two is in
+        assertEquals(listOf("play mp3-one"), plays())
+        runJobs()
+        assertEquals(listOf("play mp3-one", "play mp3-two"), plays())
+    }
+
+    @Test fun aLaterChunkFailingStopsWithTheErrorNoticeAndNoSkip() {
+        var ended: String? = "not yet"
+        speakChunks { ended = it }
+        answer = { if (it == "two") null else "mp3-$it".toByteArray() }
+        runJobs()
+        assertEquals("not yet", ended)
+        audioDone!!(null)
+        assertEquals(SpeechPlayer.FAILED, ended)
+        runJobs()
+        assertEquals(listOf("play mp3-one"), plays())
+        assertEquals(listOf("one", "two"), fetches())
+    }
+
+    @Test fun aLaterChunksAudioFailingStopsWithItsErrorNotThePhone() {
+        var ended: String? = "not yet"
+        speakChunks { ended = it }
+        runJobs()
+        audioDone!!(null)
+        runJobs()
+        audioDone!!("bad audio")
+        assertEquals("bad audio", ended)
+        assertEquals(listOf("play mp3-one", "play mp3-two"), plays())
+    }
+
+    @Test fun stopAsksForNothingMoreAndPlaysNothingMore() {
+        speakChunks()
+        runJobs()
+        audioDone!!(null) // two plays, three is queued to be fetched
+        read.stop()
+        runJobs()
+        assertEquals(listOf("one", "two"), fetches())
+        assertEquals(listOf("play mp3-one", "play mp3-two"), plays())
     }
 
     private companion object {

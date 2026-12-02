@@ -524,6 +524,8 @@ struct StubState {
     translations: Vec<murmur_core::translate::Request>,
     /// Scripted own-server read aloud answer, after a delay.
     speech_reply: Option<(Result<Vec<u8>, String>, std::time::Duration)>,
+    speech_replies: std::collections::VecDeque<Result<Vec<u8>, String>>,
+    speech_texts: Vec<String>,
 }
 
 impl StubCore {
@@ -628,6 +630,17 @@ impl StubCore {
     pub fn set_speech_reply(&self, reply: Result<Vec<u8>, String>, after: std::time::Duration) {
         self.inner.lock().unwrap().speech_reply = Some((reply, after));
     }
+
+    /// Script the next `read_aloud_audio()` answers, one per call, before
+    /// the [`Self::set_speech_reply`] one.
+    pub fn queue_speech_replies(&self, replies: Vec<Result<Vec<u8>, String>>) {
+        self.inner.lock().unwrap().speech_replies.extend(replies);
+    }
+
+    /// Every text `read_aloud_audio()` was asked for, in order.
+    pub fn speech_texts(&self) -> Vec<String> {
+        self.inner.lock().unwrap().speech_texts.clone()
+    }
 }
 
 impl CoreApi for StubCore {
@@ -651,6 +664,8 @@ impl CoreApi for StubCore {
             translate_reply: old.translate_reply,
             translations: old.translations,
             speech_reply: old.speech_reply,
+            speech_replies: old.speech_replies,
+            speech_texts: old.speech_texts,
             ..StubState::default()
         };
         Ok(())
@@ -712,12 +727,18 @@ impl CoreApi for StubCore {
 
     fn read_aloud_audio(
         &self,
-        _text: &str,
+        text: &str,
         _model: &str,
         _voice: &str,
         _speed: f32,
     ) -> Option<Result<Vec<u8>, String>> {
-        let (reply, after) = self.inner.lock().unwrap().speech_reply.clone()?;
+        let mut s = self.inner.lock().unwrap();
+        s.speech_texts.push(text.to_string());
+        if let Some(reply) = s.speech_replies.pop_front() {
+            return Some(reply);
+        }
+        let (reply, after) = s.speech_reply.clone()?;
+        drop(s);
         std::thread::sleep(after);
         Some(reply)
     }

@@ -18,6 +18,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
+- **Read aloud with your own server's voice starts sooner and reads long text.** Windows and Android send the selection one sentence at a time (at most about 300 characters, split at a comma or space when longer) and play each as it arrives, asking for the next sentence while one plays. A slow server no longer times out on a long selection. If a later sentence fails, reading stops with the usual error; Esc or Stop asks for nothing more. Phone and PC voices are unchanged.
+
 - **Android: Read aloud has its own Settings page, with a voice per language.** Settings → Read aloud holds the Reading speed, a voice for each language (English, Hebrew, your dictation and keyboard languages) and your own AI server's voice. Each language opens a list of only its voices, with readable names such as "English (US) · Voice 3 · high quality" and Automatic first; ▶ plays a short sample at your Reading speed. Read aloud uses the voice for the selection's language, else Automatic. A voice you chose before moves to its language, and backups carry the new setting. The Bubble page is now "Bubble & commands".
 
 ## [1.10.1] - 2026-12-02
