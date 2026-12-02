@@ -52,11 +52,11 @@ class SettingsUiTest {
         val t = texts(a)
         // AndroidSettings.dc.html: General / Models / Connections / Data & privacy.
         for (want in listOf("General", "Models", "Data & privacy", "Advanced", "About", "Language", "Writing style", "Chats casual · Email formal",
-            "Bubble size", "Excluded apps", "Timing and limits", "Speech to text", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
+            "Bubble, commands & read aloud", "Excluded apps", "Timing and limits", "Speech to text", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
             assertTrue(want, want in t)
         }
-        // Omitted on purpose: no opacity setting, no screen reading.
-        for (gone in listOf("Bubble opacity", "Use what's on screen")) assertFalse(gone, gone in t)
+        // Omitted on purpose: no opacity setting, no screen reading; the Bubble row names its read-aloud and command sections.
+        for (gone in listOf("Bubble opacity", "Use what's on screen", "Bubble size")) assertFalse(gone, gone in t)
         assertTrue("AI cleanup" in t)
         for (want in listOf("Connections", "Your server", CloudActivity.TITLE, "Developer settings")) assertTrue(want, want in t)
         assertTrue(t.any { it.startsWith("Version ") && "(" !in it })
@@ -96,8 +96,8 @@ class SettingsUiTest {
         assertTrue("Banking apps" in t)
         assertTrue("Until you delete it. Stored only on this phone." in t)
         assertTrue("D104: a fresh install never auto-ends", t.any { it.startsWith("Stops when you tap") })
-        val row = rowTitled(a, "Bubble size")
-        assertTrue(row.contentDescription.toString(), row.contentDescription.startsWith("Bubble size, 100%"))
+        val row = rowTitled(a, "Bubble, commands & read aloud")
+        assertTrue(row.contentDescription.toString(), row.contentDescription.startsWith("Bubble, commands & read aloud, 100%"))
     }
 
     @Test fun debugLogRowAppliesAtOnce() {

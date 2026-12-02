@@ -300,7 +300,7 @@ class SettingsActivity : Activity() {
             sectionLabel("General")
             val language = rowCard(SettingsPages.TITLES.getValue(Page.LANGUAGE)) { open(Page.LANGUAGE) }
             val style = rowCard("Writing style") { open(Page.STYLE) }
-            val bubble = rowCard("Bubble size") { open(Page.BUBBLE) }
+            val bubble = rowCard(SettingsPages.TITLES.getValue(Page.BUBBLE)) { open(Page.BUBBLE) }
             val apps = rowCard("Excluded apps") { open(Page.APPS) }
             val timing = rowCard("Timing and limits") { open(Page.TIMING) }
 
