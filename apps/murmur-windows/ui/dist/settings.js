@@ -230,7 +230,7 @@ let statusTimer = 0;
 async function savePrefs() {
     if (!prefsStore.get())
         return;
-    // AI last: Verbatim switches Auto-format (a general field) off.
+    // AI last: Rules only switches the formatting rules (a general field) on.
     const patch = { ...collectGeneral(), ...collectAi() };
     try {
         await prefsStore.save(patch);

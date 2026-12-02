@@ -17,11 +17,6 @@ import { cleanupTarget, setCloudTimeouts, showOr } from "./openrouter.js";
 import { providerModelLabel } from "../lib/provider-names.js";
 /** What each cleanup level does (D27), with the design's example of what is pasted. */
 const LEVELS = {
-    verbatim: [
-        "Verbatim",
-        "Exactly what you said. No punctuation or fixes.",
-        "um so the meeting is on tuesday no wait thursday at 3 and uh bring the the slides",
-    ],
     none: [
         "Rules only",
         'Punctuation, fillers, numbers and "scratch that" are handled by fixed rules on this PC. No AI model runs.',
@@ -244,10 +239,6 @@ function serverToggled() {
     const on = $("aieng_server_on").checked;
     void saveEngines(withEngine(engines(), "server", on));
 }
-/** D27: cleanup "None" = No AI (formatting still runs); Verbatim = Auto-format off too. */
-function cleanupChoice(p) {
-    return p.cleanup_level === "none" && !p.spoken_cleanup ? "verbatim" : p.cleanup_level;
-}
 /** The warning under the engines (an AI engine is on at a level without AI)
  *  and the formatting rules switch, which only means something at an AI level. */
 function showLevelState() {
@@ -291,8 +282,7 @@ function showTimeoutNote() {
 }
 function fill(p) {
     $("llm_enabled").checked = Boolean(p.llm_enabled);
-    $("cleanup_level").value = cleanupChoice(p);
-    shownLevel = cleanupChoice(p);
+    $("cleanup_level").value = p.cleanup_level;
     showLevel();
     setField("llm_model_path", p.llm_model_path ?? "");
     setField("llm_lib_path", p.llm_lib_path ?? "");
@@ -300,8 +290,6 @@ function fill(p) {
     showTimeoutNote();
     renderEngines();
 }
-/** The level before the one being picked (the formatting rules follow the move, D27). */
-let shownLevel = "";
 /** Select `value` in a preset list, adding it as a choice when it is not a preset. */
 function ensureOption(id, value, label) {
     const sel = $(id);
@@ -318,14 +306,12 @@ function setField(id, v) {
         i.value = v;
 }
 /** The prefs fields this module owns. Runs after general's collect,
- *  so Verbatim can switch Auto-format off. */
+ *  so Rules only can switch the formatting rules back on. */
 export function collectAi() {
     const next = {};
     next.llm_enabled = $("llm_enabled").checked;
     const level = $("cleanup_level").value;
-    next.cleanup_level = level === "verbatim" ? "none" : level;
-    if (level === "verbatim")
-        next.spoken_cleanup = false;
+    next.cleanup_level = level;
     // Raw mode only ever skipped the LLM; "No AI" says that now (D27).
     next.raw_mode = false;
     next.llm_model_path = $("llm_model_path").value.trim() || null;
@@ -376,12 +362,11 @@ export const ai = {
                 level.dispatchEvent(new Event("change", { bubbles: true }));
             });
         }
-        // D27: Verbatim is Rules only with the formatting rules off, so the
-        // rules switch follows the level (it is shown only at the AI levels).
+        // D130: Rules only always runs the formatting rules (the switch is
+        // shown only at the AI levels).
         level.addEventListener("change", () => {
             const fmt = $("spoken_cleanup");
-            fmt.checked = rulesAfterLevel(level.value, shownLevel, fmt.checked);
-            shownLevel = level.value;
+            fmt.checked = rulesAfterLevel(level.value, fmt.checked);
         });
         level.addEventListener("change", showLevel);
         views.onOr(() => {

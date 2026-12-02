@@ -9,7 +9,7 @@ status badge), default this PC -> your server -> OpenRouter (off). Moving a
 row saves the whole order (dev_cleanup_set_engines), the server switch keeps
 its place when off, OpenRouter is switched with its consent dialog and keeps
 its place, the server's badge follows cleanup_status.server_llm, and the old
-order select is gone. At Rules only / Verbatim with an AI engine on, the
+order select is gone. At Rules only with an AI engine on, the
 page warns "AI engines are skipped at …"; at an AI level it doesn't. The one
 Advanced "Give up after" also sets the cloud's limit. Writes shots/cleanup-order-*.png (gitignored).
 """

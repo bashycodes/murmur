@@ -68,8 +68,8 @@ export function llmModelChip(o: { installed: boolean; inUse: boolean; busy: bool
   return o.inUse ? { text: "In use", kind: "success", download: false } : { text: "Installed", kind: "light", download: false };
 }
 
-/** Levels that run no AI model (D27): Verbatim and Rules only. */
-export const noAiLevel = (level: string): boolean => level === "verbatim" || level === "none";
+/** The level that runs no AI model (D27): Rules only. */
+export const noAiLevel = (level: string): boolean => level === "none";
 
 /** The inline warning under the cleanup order: an AI engine is on but the level runs no AI. */
 export function skippedWarning(level: string, levelName: string, aiEngineOn: boolean): string {
@@ -77,14 +77,11 @@ export function skippedWarning(level: string, levelName: string, aiEngineOn: boo
 }
 
 /**
- * `spoken_cleanup` after the level changed from `prev` to `next` (D27):
- * Verbatim turns the formatting rules off, Rules only and leaving Verbatim
- * turn them on, and a move between AI levels keeps the Advanced choice.
+ * `spoken_cleanup` after the level changed to `next` (D27, D130): Rules
+ * only turns the formatting rules on, and an AI level keeps the Advanced choice.
  */
-export function rulesAfterLevel(next: string, prev: string, rules: boolean): boolean {
-  if (next === "verbatim") return false;
-  if (next === "none" || prev === "verbatim") return true;
-  return rules;
+export function rulesAfterLevel(next: string, rules: boolean): boolean {
+  return next === "none" || rules;
 }
 
 /** The backend's accepted cloud cleanup limits (murmur-router CLEANUP_TIMEOUT_RANGE_MS, CUSTOM_…). */

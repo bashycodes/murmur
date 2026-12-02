@@ -25,14 +25,12 @@ ${heading("AI cleanup", `Fixes punctuation, filler words and self-corrections. T
   <h3 class="fl-group-title">How much to change</h3>
   <div class="fl-group lw-pad">
     <div class="lw-seg" role="radiogroup" aria-label="Cleanup level" id="level_seg">
-      <button type="button" role="radio" data-level="verbatim">Verbatim</button>
       <button type="button" role="radio" data-level="none">Rules only</button>
       <button type="button" role="radio" data-level="light">Light</button>
       <button type="button" role="radio" data-level="medium">Medium</button>
       <button type="button" role="radio" data-level="high">High</button>
     </div>
     <select id="cleanup_level" data-save="prefs" hidden>
-      <option value="verbatim">Verbatim</option>
       <option value="none">Rules only</option>
       <option value="light">Light</option>
       <option value="medium">Medium</option>
