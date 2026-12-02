@@ -786,6 +786,10 @@ class EngineHolder(
         return router()?.customCleanupModels(baseUrl, typed) ?: NativeMurmurCore.customCleanupModels(baseUrl, typed)
     }
 
+    /** Read aloud blocking (off the main thread): the own AI server's MP3 of [text], or null (none, or it failed). */
+    fun ownServerSpeech(text: String, model: String, voice: String, speed: Float): ByteArray? =
+        runCatching { router()?.ownServerSpeech(text, model, voice, speed) }.getOrNull()
+
     /** Persist the router's cloud counters (after a cloud dictation, and on Reset counters). */
     fun persistCloudUsage() {
         router()?.cloudUsageJson()?.let { app.dev.cloudUsageJson = it }

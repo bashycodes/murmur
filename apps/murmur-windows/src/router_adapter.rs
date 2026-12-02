@@ -881,6 +881,23 @@ impl CoreApi for RouterAdapter {
             .collect()
     }
 
+    /// Only the own AI server (D121 key binding, `Router::own_server_speech`):
+    /// never OpenRouter, never murmur-server.
+    #[cfg(feature = "cloud")]
+    fn read_aloud_audio(
+        &self,
+        text: &str,
+        model: &str,
+        voice: &str,
+        speed: f32,
+    ) -> Option<Result<Vec<u8>, String>> {
+        let (base, key) = self.router.own_server_speech()?;
+        Some(
+            murmur_cloud::custom::speech(&base, key.as_ref(), model, voice, text, speed)
+                .map_err(|e| murmur_cloud::custom::describe(&e)),
+        )
+    }
+
     /// Command Mode on its route ([`Self::command_cleaner_for`]). The server
     /// route never runs commands.
     fn command(

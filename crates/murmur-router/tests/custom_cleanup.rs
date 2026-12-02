@@ -503,3 +503,41 @@ fn custom_server_gets_cursor_context_when_its_switch_is_on() {
         assert!(sent.contains(x), "{x} missing: {sent}");
     }
 }
+
+/// Read aloud on the own AI server (D121): no consent needed without a
+/// key; a saved key only to the host it was tested on; never OpenRouter.
+#[test]
+fn own_server_speech_follows_the_key_binding() {
+    let k = rig(custom_cfg(), None);
+    let target = || {
+        k.router
+            .own_server_speech()
+            .map(|(base, key)| (base, key.map(|k| k.expose().to_string())))
+    };
+    let mut c = k.router.config();
+    c.cloud.custom_cleanup.consent_at_ms = 0;
+    k.router.update_config(c.clone());
+    assert_eq!(target(), Some(("http://10.0.0.5:4000/v1".into(), None)));
+    // A saved key without a consent for this host: nothing is sent.
+    k.router
+        .set_cloud_key("custom", Some(SecretString::new(CUSTOM_KEY)));
+    assert_eq!(target(), None);
+    c.cloud.custom_cleanup.consent_at_ms = 1_792_540_900_000;
+    k.router.update_config(c.clone());
+    assert_eq!(
+        target(),
+        Some(("http://10.0.0.5:4000/v1".into(), Some(CUSTOM_KEY.into())))
+    );
+    // OpenRouter chosen, own-server address left over: nothing is sent.
+    let mut or = c.clone();
+    or.cloud.provider = CloudProvider::OpenRouter;
+    k.router.update_config(or);
+    assert_eq!(target(), None, "provider is OpenRouter");
+    c.cloud.custom_cleanup.base_url = "https://openrouter.ai/api".into();
+    c.cloud.custom_cleanup.consent_host = "openrouter.ai".into();
+    k.router.update_config(c);
+    assert_eq!(target(), None, "never OpenRouter");
+    // No address: off.
+    let k = rig(RouterConfig::default(), None);
+    assert!(k.router.own_server_speech().is_none());
+}

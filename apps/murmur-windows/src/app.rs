@@ -242,6 +242,10 @@ impl Platform for WinPlatform {
         self.tts.speak(text, lang, voice, rate, done);
     }
 
+    fn play_audio(&self, audio: Vec<u8>, done: crate::controller::SpeechDone) {
+        self.tts.play_audio(audio, done);
+    }
+
     fn voices(&self) -> Vec<crate::tts::VoiceInfo> {
         crate::tts::voices()
     }

@@ -80,6 +80,8 @@ function fill(prefs) {
     pick("translate_to", prefs.translate_to ?? "", (v) => v);
     pick("read_aloud_speed", String(prefs.read_aloud_speed ?? 1), (v) => `${v}×`);
     pick("read_aloud_voice", prefs.read_aloud_voice ?? "", () => "Not installed now: reads as Automatic");
+    $("read_aloud_server_model").value = prefs.read_aloud_server_model ?? "";
+    $("read_aloud_server_voice").value = prefs.read_aloud_server_voice ?? "";
     setValue("cancel", prefs.shortcuts.cancel);
     setValue("paste_last", prefs.shortcuts.paste_last);
     setValue("copy_last", prefs.shortcuts.copy_last);
@@ -382,6 +384,8 @@ export function collectGeneral() {
     next.translate_to = $("translate_to").value;
     next.read_aloud_speed = parseFloat($("read_aloud_speed").value) || 1;
     next.read_aloud_voice = $("read_aloud_voice").value;
+    next.read_aloud_server_model = $("read_aloud_server_model").value.trim();
+    next.read_aloud_server_voice = $("read_aloud_server_voice").value.trim();
     next.languages = $("languages")
         .value.split(",")
         .map((s) => s.trim())

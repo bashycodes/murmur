@@ -406,6 +406,19 @@ pub trait CoreApi: Send + Sync {
     fn commit(&self) -> CommitResult;
     fn cancel(&self);
     fn learn_edit(&self, pasted: &str, edited: &str) -> Vec<LearnCandidate>;
+    /// Read aloud on the user's own AI server: `text` as MP3 from its
+    /// speech `model` with `voice` at `speed`. `None` = no own server here
+    /// (or its key is bound to another host); `Err` = it failed. Blocking
+    /// (connect ≤ 1 s). Default: none.
+    fn read_aloud_audio(
+        &self,
+        _text: &str,
+        _model: &str,
+        _voice: &str,
+        _speed: f32,
+    ) -> Option<Result<Vec<u8>, String>> {
+        None
+    }
     /// Command Mode: run the spoken `instruction` on `selected` (`None` =
     /// write new text) with the cleanup LLM route (`murmur_core::command`),
     /// blocking up to `timeout`. `Ok` = the text to paste or the answer to
@@ -509,6 +522,8 @@ struct StubState {
     /// Scripted translation answer (text, on-device) and every request.
     translate_reply: Option<Result<(String, bool), murmur_core::translate::TranslateError>>,
     translations: Vec<murmur_core::translate::Request>,
+    /// Scripted own-server read aloud answer, after a delay.
+    speech_reply: Option<(Result<Vec<u8>, String>, std::time::Duration)>,
 }
 
 impl StubCore {
@@ -607,6 +622,12 @@ impl StubCore {
     pub fn translations(&self) -> Vec<murmur_core::translate::Request> {
         self.inner.lock().unwrap().translations.clone()
     }
+
+    /// Script what `read_aloud_audio()` answers, `after` a delay (`None`
+    /// stays: no own AI server).
+    pub fn set_speech_reply(&self, reply: Result<Vec<u8>, String>, after: std::time::Duration) {
+        self.inner.lock().unwrap().speech_reply = Some((reply, after));
+    }
 }
 
 impl CoreApi for StubCore {
@@ -629,6 +650,7 @@ impl CoreApi for StubCore {
             interpret_delay: old.interpret_delay,
             translate_reply: old.translate_reply,
             translations: old.translations,
+            speech_reply: old.speech_reply,
             ..StubState::default()
         };
         Ok(())
@@ -686,6 +708,18 @@ impl CoreApi for StubCore {
 
     fn learn_edit(&self, _pasted: &str, _edited: &str) -> Vec<LearnCandidate> {
         Vec::new()
+    }
+
+    fn read_aloud_audio(
+        &self,
+        _text: &str,
+        _model: &str,
+        _voice: &str,
+        _speed: f32,
+    ) -> Option<Result<Vec<u8>, String>> {
+        let (reply, after) = self.inner.lock().unwrap().speech_reply.clone()?;
+        std::thread::sleep(after);
+        Some(reply)
     }
 
     fn command(

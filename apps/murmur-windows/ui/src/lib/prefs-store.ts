@@ -38,6 +38,9 @@ export interface Prefs {
   read_aloud_speed?: number;
   /** Read aloud: an installed voice's id ("" = automatic by language). */
   read_aloud_voice?: string;
+  /** Read aloud on the own AI server: its speech model ("" = off) and voice ("" = its default). */
+  read_aloud_server_model?: string;
+  read_aloud_server_voice?: string;
   enable_sounds: boolean;
   mute_audio_while_dictating: boolean;
   launch_at_login: boolean;

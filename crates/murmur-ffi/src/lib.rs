@@ -664,6 +664,31 @@ pub mod json_api {
         }
     }
 
+    /// Read aloud on the user's own AI server, blocking (connect ≤ 1 s):
+    /// `text` as MP3 from its speech `model` and `voice` at `speed`
+    /// (`murmur_cloud::custom::speech`), sent only where
+    /// `Router::own_server_speech` allows (D121 key binding; never
+    /// OpenRouter). `None` = no own server here, or it failed: the shell
+    /// reads with the system voice.
+    pub fn own_server_speech(
+        h: Option<&MurmurHandle>,
+        text: &str,
+        model: &str,
+        voice: &str,
+        speed: f32,
+    ) -> Option<Vec<u8>> {
+        #[cfg(feature = "cloud")]
+        {
+            let (base, key) = h?.router()?.own_server_speech()?;
+            murmur_cloud::custom::speech(&base, key.as_ref(), model, voice, text, speed).ok()
+        }
+        #[cfg(not(feature = "cloud"))]
+        {
+            let _ = (h, text, model, voice, speed);
+            None
+        }
+    }
+
     /// D52: the custom server address as the router sees it —
     /// `{"url": normalised API root, "host": canonical host}` or
     /// `{"error": "bad_base_url", "message": why}` — plus `"model_ok"`

@@ -1425,6 +1425,30 @@ impl Router {
         f(key.as_ref().filter(|k| !k.is_empty()))
     }
 
+    /// Read aloud through the user's own AI server: its API root and the
+    /// key to send, or `None` (the AI provider is not the own server, this
+    /// build has no own-server support, no usable address, or a saved key
+    /// bound to another host). D121 as for commands: no consent asked, the typed
+    /// address is it, except that a saved key goes only to the host it was
+    /// tested on. Never OpenRouter. Additive.
+    pub fn own_server_speech(&self) -> Option<(String, Option<SecretString>)> {
+        let st = self.state.lk();
+        // A leftover address must not get the text while OpenRouter is chosen.
+        if st.cfg.cloud.provider != CloudProvider::LiteLlm || self.custom_cleanup_factory.is_none()
+        {
+            return None;
+        }
+        let c = &st.cfg.cloud.custom_cleanup;
+        let base = c.api_base().ok()?;
+        if c.host().eq_ignore_ascii_case(crate::cloud::OPENROUTER_HOST) {
+            return None;
+        }
+        match st.custom_key.clone().filter(|k| !k.is_empty()) {
+            Some(k) => c.consent_ok().then_some((base, Some(k))),
+            None => Some((base, None)),
+        }
+    }
+
     /// Whether a key is set for `provider_id` (`"openrouter"` or its
     /// migrated legacy id). Additive.
     pub fn has_cloud_key(&self, provider_id: &str) -> bool {

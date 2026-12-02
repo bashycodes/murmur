@@ -15,7 +15,7 @@ import java.util.Locale
  * what is playing. The text is queued as sentence chunks under the engine's maximum, so a long
  * selection is read fully and [pause] / resume go on from the sentence that was playing. Main thread.
  */
-class SpeechPlayer(private val context: Context) {
+class SpeechPlayer(private val context: Context) : ReadAloud.Voice {
     private val main = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var done: ((String?) -> Unit)? = null
@@ -29,7 +29,7 @@ class SpeechPlayer(private val context: Context) {
      * Speak [text] in [lang] (BCP-47, "" = the engine's default language) at Reading speed [speed], with the
      * installed voice named [voiceName] ("" = by [lang], [choose]); [notice] and [done] as `Host.speak`.
      */
-    fun speak(text: String, lang: String, speed: Float, voiceName: String, notice: (String) -> Unit, done: (String?) -> Unit) {
+    override fun speak(text: String, lang: String, speed: Float, voiceName: String, notice: (String) -> Unit, done: (String?) -> Unit) {
         stop()
         this.done = done
         parts = chunks(text, TextToSpeech.getMaxSpeechInputLength())
@@ -67,7 +67,7 @@ class SpeechPlayer(private val context: Context) {
     }
 
     /** Pause ([hold]) or go on from the start of the chunk that was playing; TextToSpeech has no pause of its own. */
-    fun pause(hold: Boolean) {
+    override fun pause(hold: Boolean) {
         val t = tts ?: return
         paused = hold
         if (!ready) return
@@ -84,7 +84,7 @@ class SpeechPlayer(private val context: Context) {
     }
 
     /** Silence it now; its `done` is never called. */
-    fun stop() {
+    override fun stop() {
         val t = tts ?: return
         tts = null
         done = null

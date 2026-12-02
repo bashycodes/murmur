@@ -115,6 +115,9 @@ data class Settings(
     val readAloudSpeed: Float = 1f,
     /** Read aloud's voice: an installed voice's name; "" = automatic by the selection's language. */
     val readAloudVoice: String = "",
+    /** Read aloud on the own AI server: its speech model ("" = off, the phone's voice reads) and voice ("" = its default). */
+    val readAloudServerModel: String = "",
+    val readAloudServerVoice: String = "",
 ) {
     /** D37 / D58: the dictation language follows the keyboard (read at the start and again at the stop). */
     val followsKeyboard: Boolean get() = language == LANGUAGE_KEYBOARD

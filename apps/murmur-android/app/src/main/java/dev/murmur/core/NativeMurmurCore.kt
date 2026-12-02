@@ -156,6 +156,17 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         }
     }
 
+    /**
+     * Read aloud blocking (connect ≤ 1 s): [text] as MP3 from the own AI server's speech [model] and [voice] at
+     * [speed]; the router sends it only there (its key only to the host it was tested on, never OpenRouter).
+     * null = no own server, or it failed (the system voice reads).
+     */
+    fun ownServerSpeech(text: String, model: String, voice: String, speed: Float): ByteArray? {
+        BlockingCalls.check("nativeOwnServerSpeech")
+        return if (!isRouter) null
+        else lease.use({ null }) { h -> try { nativeOwnServerSpeech(h, text, model, voice, speed) } catch (e: UnsatisfiedLinkError) { null } }
+    }
+
     override fun pushAudio(pcm: ShortArray, length: Int): Boolean =
         lease.use({ false }) { h -> nativePushAudio(h, pcm, length) }
 
@@ -492,6 +503,8 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativeCloudKeyInfo(handle: Long): String
         /** D52 (JNI_CONTRACT.md "OpenRouter"): never null; handle 0 = no router. */
         @JvmStatic external fun nativeCustomCleanupModels(handle: Long, baseUrl: String, key: String?): String
+        /** Read aloud (JNI_CONTRACT.md "OpenRouter"): the own AI server's MP3, or null. Blocking. */
+        @JvmStatic external fun nativeOwnServerSpeech(handle: Long, text: String, model: String, voice: String, speed: Float): ByteArray?
         /** D52 (JNI_CONTRACT.md "OpenRouter"): `{"url","host","model_ok"}` or `{"error","message","model_ok"}`; pure. */
         @JvmStatic external fun nativeCustomCleanupAddress(baseUrl: String, model: String): String
 

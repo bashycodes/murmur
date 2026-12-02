@@ -161,6 +161,11 @@ pub trait Platform: Send + Sync + 'static {
     fn speak(&self, _text: &str, _lang: &str, _voice: &str, _rate: f64, done: SpeechDone) {
         done(Err("Read aloud is not available".into()));
     }
+    /// Read aloud: play `audio` (MP3 from the user's own AI server) like
+    /// `speak` plays the system voice: Pause / Resume / Stop reach it.
+    fn play_audio(&self, _audio: Vec<u8>, done: SpeechDone) {
+        done(Err("Read aloud is not available".into()));
+    }
     /// Read aloud: the installed voices. Blocking (briefly); any thread.
     fn voices(&self) -> Vec<crate::tts::VoiceInfo> {
         Vec::new()
@@ -346,6 +351,9 @@ pub struct Controller {
     webhook_send: WebhookSend,
     /// A voice action's script sink runs with it.
     script_run: ScriptRun,
+    /// Read aloud on the own AI server: (turn, paused). Stop or a new read
+    /// bumps the turn, so audio that arrives after it never plays.
+    speech_turn: Arc<Mutex<(u64, bool)>>,
 }
 
 impl Controller {
@@ -379,6 +387,7 @@ impl Controller {
             cancel_outcome: outcome::CANCELLED,
             webhook_send: Arc::new(crate::webhook::post),
             script_run: Arc::new(crate::action_script::run),
+            speech_turn: Arc::default(),
         }
     }
 
@@ -1431,11 +1440,65 @@ impl Controller {
                     let _ = tx.send(Input::SpeechFinished { session, error });
                 });
                 // The voice came with the command (read once, with its notice).
-                let rate = crate::tts::speaking_rate(self.prefs.read().unwrap().read_aloud_speed);
-                self.platform.speak(&text, &lang, &voice, rate, done);
+                let (speed, model, server_voice) = {
+                    let p = self.prefs.read().unwrap();
+                    let m = p.read_aloud_server_model.trim().to_string();
+                    (p.read_aloud_speed, m, p.read_aloud_server_voice.clone())
+                };
+                let rate = crate::tts::speaking_rate(speed);
+                let turn = {
+                    let mut t = self.speech_turn.lock().unwrap();
+                    *t = (t.0 + 1, false);
+                    t.0
+                };
+                if model.is_empty() {
+                    self.platform.speak(&text, &lang, &voice, rate, done);
+                    return;
+                }
+                // The own AI server's voice; any failure reads with the
+                // system voice instead.
+                let (core, platform, turns) = (
+                    self.core.clone(),
+                    self.platform.clone(),
+                    self.speech_turn.clone(),
+                );
+                std::thread::spawn(move || {
+                    let audio = core.read_aloud_audio(&text, &model, &server_voice, rate as f32);
+                    let t = turns.lock().unwrap();
+                    if t.0 != turn {
+                        return; // stopped, or another read began
+                    }
+                    match audio {
+                        Some(Ok(audio)) => {
+                            // Audio that can't be played reads with the system
+                            // voice too, unless stopped since (busy lock = a
+                            // stop or a call from right here: just report it).
+                            let (p, turns) = (platform.clone(), turns.clone());
+                            let done: SpeechDone = Box::new(move |r| {
+                                let live = turns.try_lock().is_ok_and(|t| t.0 == turn);
+                                match r {
+                                    Err(_) if live => p.speak(&text, &lang, &voice, rate, done),
+                                    r => done(r),
+                                }
+                            });
+                            platform.play_audio(audio, done)
+                        }
+                        _ => platform.speak(&text, &lang, &voice, rate, done),
+                    }
+                    if t.1 {
+                        platform.pause_speech(true);
+                    }
+                });
             }
-            Effect::StopSpeech => self.platform.stop_speech(),
-            Effect::PauseSpeech { paused } => self.platform.pause_speech(paused),
+            Effect::StopSpeech => {
+                let mut t = self.speech_turn.lock().unwrap();
+                t.0 += 1;
+                self.platform.stop_speech();
+            }
+            Effect::PauseSpeech { paused } => {
+                self.speech_turn.lock().unwrap().1 = paused;
+                self.platform.pause_speech(paused);
+            }
         }
     }
 
@@ -2876,6 +2939,10 @@ mod tests {
             self.push(format!("voice {voice:?} rate {rate}"));
             *self.speech_done.lock().unwrap() = Some(done);
         }
+        fn play_audio(&self, audio: Vec<u8>, done: SpeechDone) {
+            self.push(format!("play audio {}", String::from_utf8_lossy(&audio)));
+            *self.speech_done.lock().unwrap() = Some(done);
+        }
         fn voices(&self) -> Vec<crate::tts::VoiceInfo> {
             ["en-US", "de-DE"]
                 .map(|l| crate::tts::VoiceInfo {
@@ -4045,6 +4112,92 @@ mod tests {
         let log = r.fake.log();
         assert!(
             log.contains(&"voice \"voice-de-DE\" rate 2".to_string()),
+            "{log:?}"
+        );
+    }
+
+    /// Read aloud with the own AI server's voice set: its reply (after
+    /// `after`) is what the fake core answers.
+    fn own_voice_rig(reply: Result<Vec<u8>, String>, after: Duration) -> Rig {
+        let mut r = command_rig(Ok(Some(READ_ME.into())), |r| {
+            r.core.set_command_speak("en");
+            r.core.set_speech_reply(reply, after);
+            r.c.prefs.write().unwrap().read_aloud_server_model = "tts-1".into();
+        });
+        r.pump(); // CommandSpeak
+        r
+    }
+
+    /// Wait (≤ `within`) until the fake logged `line`.
+    fn logged_within(r: &Rig, line: &str, within: Duration) -> bool {
+        let end = std::time::Instant::now() + within;
+        while std::time::Instant::now() < end {
+            if r.fake.log().iter().any(|l| l == line) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+
+    #[test]
+    fn the_own_server_voice_plays_its_audio() {
+        let r = own_voice_rig(Ok(b"synthetic-mp3".to_vec()), Duration::ZERO);
+        assert!(logged_within(
+            &r,
+            "play audio synthetic-mp3",
+            Duration::from_secs(2)
+        ));
+        let log = r.fake.log();
+        assert!(!log.iter().any(|l| l.starts_with("speak ")), "{log:?}");
+    }
+
+    #[test]
+    fn the_own_server_failing_reads_with_the_system_voice() {
+        let r = own_voice_rig(Err("cannot reach the server".into()), Duration::ZERO);
+        let speak = format!("speak en {READ_ME}");
+        assert!(logged_within(&r, &speak, Duration::from_secs(1)));
+        assert!(!r.fake.log().iter().any(|l| l.starts_with("play audio")));
+    }
+
+    #[test]
+    fn audio_that_cannot_play_reads_with_the_system_voice() {
+        let r = own_voice_rig(Ok(b"not-mp3".to_vec()), Duration::ZERO);
+        assert!(logged_within(
+            &r,
+            "play audio not-mp3",
+            Duration::from_secs(2)
+        ));
+        std::thread::sleep(Duration::from_millis(20)); // the worker lets go
+        let done = r.fake.speech_done.lock().unwrap().take().unwrap();
+        done(Err("Couldn't read aloud".into()));
+        assert!(r.fake.log().contains(&format!("speak en {READ_ME}")));
+    }
+
+    #[test]
+    fn stop_before_the_own_server_answers_plays_nothing() {
+        let mut r = own_voice_rig(Ok(b"late".to_vec()), Duration::from_millis(150));
+        r.at(2000, Input::Hotkey(HotkeyAction::Cancel));
+        std::thread::sleep(Duration::from_millis(400));
+        let log = r.fake.log();
+        assert!(log.contains(&"stop speech".to_string()), "{log:?}");
+        assert!(
+            !log.iter()
+                .any(|l| l.starts_with("play audio") || l.starts_with("speak ")),
+            "{log:?}"
+        );
+    }
+
+    #[test]
+    fn pause_before_the_own_server_answers_holds_its_audio() {
+        let mut r = own_voice_rig(Ok(b"held".to_vec()), Duration::from_millis(150));
+        r.at(2000, Input::PauseSpeech { paused: true });
+        assert!(logged_within(&r, "play audio held", Duration::from_secs(2)));
+        std::thread::sleep(Duration::from_millis(50));
+        let log = r.fake.log();
+        assert_eq!(
+            log[log.len() - 2..],
+            ["play audio held", "pause speech true"],
             "{log:?}"
         );
     }

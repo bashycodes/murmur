@@ -564,14 +564,15 @@ class MurmurService : Service() {
     /** S16: sensitive clip, taken off the clipboard again after a minute (or once the text is inserted). */
     private fun copySensitive(text: String) = app.clipboard.copy(text)
 
-    /** Read aloud (Command Mode "read this to me"): the system voice, offline voices only. */
-    private val speech = SpeechPlayer(this)
+    /** Read aloud (Command Mode "read this to me"): the own AI server's voice when set, else the system voice, offline voices only. */
+    private val speech by lazy {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        ReadAloud(SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, { kotlin.concurrent.thread(name = "read-aloud") { it() } }, { main.post(it) })
+    }
 
     private inner class Host : DictationController.Host {
-        override fun speak(text: String, lang: String, notice: (String) -> Unit, done: (error: String?) -> Unit) {
-            val s = app.settings.load()
-            speech.speak(text, lang, s.readAloudSpeed, s.readAloudVoice, notice, done)
-        }
+        override fun speak(text: String, lang: String, notice: (String) -> Unit, done: (error: String?) -> Unit) =
+            speech.speak(text, lang, app.settings.load(), notice, done)
         override fun stopSpeaking() = speech.stop()
         override fun pauseSpeaking(paused: Boolean) = speech.pause(paused)
 

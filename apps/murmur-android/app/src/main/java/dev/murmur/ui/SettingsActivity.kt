@@ -741,6 +741,20 @@ class SettingsActivity : Activity() {
             voiceRows(emptyList())
             SpeechPlayer.installedVoices(this@SettingsActivity) { if (!isDestroyed) voiceRows(it) }
             note("Only voices installed on the phone read aloud; a voice that needs the internet is never used.")
+            card {
+                lateinit var model: DevUi.FieldRow
+                lateinit var voice: DevUi.FieldRow
+                model = fieldRow(
+                    "Your own AI server's speech model", s.readAloudServerModel, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    help = "Optional: read aloud with a voice from your own AI server (Settings → Cloud). Empty = the phone's voice, which also reads whenever the server fails.",
+                    hint = "tts-1",
+                ) { applyNow { copy(readAloudServerModel = model.text.trim()) } }
+                voice = fieldRow(
+                    "Server voice", s.readAloudServerVoice, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    help = "A voice that model offers; most servers need one. Empty = the server's default, if it has one.", hint = "alloy",
+                ) { applyNow { copy(readAloudServerVoice = voice.text.trim()) } }
+                imeChain(model, voice)
+            }
             sectionLabel("TRANSLATE")
             card {
                 // D90: unset = on while two or more keyboard languages are enabled; a flip makes it explicit.
