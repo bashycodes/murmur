@@ -6,7 +6,8 @@
 // the trigger's edges) so a node editor can load the same actions later.
 // This editor draws only one shape: the trigger, an optional AI step that
 // reads fields out of the dictation, then one sink (D133: one output per
-// plugin). Any other shape opens read-only (`toLinear` returns null) and is saved back untouched.
+// plugin). Any other shape opens read-only (`toLinear` returns null) and
+// is saved back untouched.
 /** Most actions (`murmur_core::actions::MAX_ACTIONS`; the backend checks again). */
 export const MAX_ACTIONS = 20;
 export const MAX_NAME = 40;

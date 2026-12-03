@@ -22,7 +22,8 @@ use crate::cleanup::{CleanPrompt, Cleaner};
 use crate::command::CommandError;
 use crate::insights::LocalDate;
 
-/// Most voice actions a user can keep (as many as transforms).
+/// Most voice actions the editor lets a user add (as many as transforms).
+/// Not checked on load or save: a migrated list may hold more (D133).
 pub const MAX_ACTIONS: usize = 20;
 
 /// Longest action name (the list shows it on one line).
@@ -319,20 +320,63 @@ impl Action {
         None
     }
 
-    /// A copy without the sinks other than step `keep`, and the edges to
-    /// them.
-    fn keeping(&self, keep: &str) -> Action {
-        let gone = |id: &String| {
-            self.step(id)
-                .is_some_and(|s| s.kind.is_sink() && s.id != keep)
-        };
+    /// Its paste, webhook and script steps, reachable or not.
+    fn sink_steps(&self) -> impl Iterator<Item = &Step> + '_ {
+        self.steps.iter().filter(|s| s.kind.is_sink())
+    }
+
+    /// A copy with only step `keep` and the steps that lead to it; the
+    /// trigger's edges and each `next` keep only those. An output nothing
+    /// reaches becomes the sole entry.
+    fn only(&self, keep: &str) -> Action {
+        let mut kept: Vec<&str> = vec![keep];
+        loop {
+            let more: Vec<&str> = self
+                .steps
+                .iter()
+                .filter(|s| !kept.contains(&s.id.as_str()))
+                .filter(|s| s.next.iter().any(|n| kept.contains(&n.as_str())))
+                .map(|s| s.id.as_str())
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            kept.extend(more);
+        }
         let mut a = self.clone();
-        a.steps.retain(|s| !gone(&s.id));
-        a.entry.retain(|e| !gone(e));
+        a.steps.retain(|s| kept.contains(&s.id.as_str()));
+        a.entry.retain(|e| kept.contains(&e.as_str()));
+        if a.entry.is_empty() {
+            a.entry.push(keep.to_string());
+        }
         for s in &mut a.steps {
-            s.next.retain(|n| !gone(n));
+            s.next.retain(|n| kept.contains(&n.as_str()));
         }
         a
+    }
+
+    /// The D133 copy of this action for its extra output `s`: only the
+    /// steps that lead to it, named after it, off, with no shortcut.
+    fn copy_for(&self, s: &Step, id: String) -> Action {
+        let label = match s.kind {
+            StepKind::Webhook { .. } => " (webhook)",
+            StepKind::Script { .. } => " (script)",
+            _ => " (paste)",
+        };
+        let name: String = self
+            .name
+            .trim()
+            .chars()
+            .take(MAX_NAME_CHARS - label.len())
+            .collect();
+        let mut c = self.only(&s.id);
+        c.id = id;
+        c.name = format!("{}{label}", name.trim_end());
+        c.enabled = false;
+        if let Trigger::Hold { chord } = &mut c.trigger {
+            chord.clear();
+        }
+        c
     }
 
     /// The shape problem of this action, if any (see [`VoiceActions::validate`]).
@@ -395,7 +439,7 @@ impl Action {
             return Err(format!("plugin \"{name}\": its steps form a loop"));
         }
         // D133: one output per plugin.
-        if self.steps.iter().filter(|s| s.kind.is_sink()).count() > 1 {
+        if self.sink_steps().count() > 1 {
             return Err(format!(
                 "plugin \"{name}\": a plugin sends to one place (paste, webhook or script)"
             ));
@@ -425,13 +469,11 @@ impl Action {
 }
 
 impl VoiceActions {
-    /// The graph's shape: at most [`MAX_ACTIONS`], unique action ids, a
-    /// name on each, unique step ids, every edge resolves, one sink and it
-    /// is a leaf, no loops. Shortcuts and URLs are the shell's to check.
+    /// The graph's shape: unique action ids, a name on each, unique step
+    /// ids, every edge resolves, one sink and it is a leaf, no loops. The
+    /// count is not checked (see [`MAX_ACTIONS`]). Shortcuts and URLs are
+    /// the shell's to check.
     pub fn validate(&self) -> Result<(), String> {
-        if self.items.len() > MAX_ACTIONS {
-            return Err(format!("at most {MAX_ACTIONS} plugins"));
-        }
         let ids: Vec<&str> = self.items.iter().map(|a| a.id.as_str()).collect();
         if ids.iter().any(|i| i.trim().is_empty()) {
             return Err("every plugin needs an id".into());
@@ -449,55 +491,40 @@ impl VoiceActions {
     /// D133 migration for a file saved with several sinks per action: each
     /// keeps its first sink ([`Action::sink`]), and every other sink
     /// becomes a copy of it right after, named "<name> (webhook)", switched
-    /// off, with no shortcut. Ids are `<action id>_<step id>`, so a load
-    /// that is not saved gives the same result next time. With the list
-    /// full the rest are dropped (a save would fail), as D105's webhook is.
+    /// off, with no shortcut. Each keeps only the steps that lead to its
+    /// sink, so every result is valid. Ids are `<action id>_<step id>`, so
+    /// a load that is not saved gives the same result next time. Nothing is
+    /// dropped, even past [`MAX_ACTIONS`].
     pub fn split_sinks(&mut self) {
-        let mut room = MAX_ACTIONS.saturating_sub(self.items.len());
         let mut taken: Vec<String> = self.items.iter().map(|a| a.id.clone()).collect();
         let mut out = Vec::with_capacity(self.items.len());
         for a in std::mem::take(&mut self.items) {
-            if a.steps.iter().filter(|s| s.kind.is_sink()).count() < 2 {
+            if a.sink_steps().count() < 2 {
                 out.push(a);
                 continue;
             }
-            let sinks: Vec<&Step> = a.steps.iter().filter(|s| s.kind.is_sink()).collect();
-            let first = a.sink().unwrap_or(sinks[0]).id.clone();
-            let mut copies = Vec::new();
-            for s in sinks.iter().filter(|s| s.id != first) {
-                if room == 0 {
-                    break;
-                }
-                room -= 1;
-                let mut c = a.keeping(&s.id);
-                let base = format!("{}_{}", a.id, s.id);
-                c.id = base.clone();
-                let mut k = 2;
-                while taken.contains(&c.id) {
-                    c.id = format!("{base}_{k}");
-                    k += 1;
-                }
-                taken.push(c.id.clone());
-                let label = match s.kind {
-                    StepKind::Webhook { .. } => " (webhook)",
-                    StepKind::Script { .. } => " (script)",
-                    _ => " (paste)",
-                };
-                let max = MAX_NAME_CHARS - label.len();
-                let name: String = a.name.trim().chars().take(max).collect();
-                c.name = format!("{}{label}", name.trim_end());
-                c.enabled = false;
-                if let Trigger::Hold { chord } = &mut c.trigger {
-                    chord.clear();
-                }
-                copies.push(c);
+            let sinks: Vec<&Step> = a.sink_steps().collect();
+            let first = a.sink().unwrap_or(sinks[0]);
+            out.push(a.only(&first.id));
+            for s in sinks.iter().filter(|s| s.id != first.id) {
+                let id = unique_id(format!("{}_{}", a.id, s.id), &mut taken);
+                out.push(a.copy_for(s, id));
             }
-            let kept = a.keeping(&first);
-            out.push(kept);
-            out.extend(copies);
         }
         self.items = out;
     }
+}
+
+/// `base`, or `base_2`, `base_3` … when `taken` has it; then taken.
+fn unique_id(base: String, taken: &mut Vec<String>) -> String {
+    let mut id = base.clone();
+    let mut k = 2;
+    while taken.contains(&id) {
+        id = format!("{base}_{k}");
+        k += 1;
+    }
+    taken.push(id.clone());
+    id
 }
 
 /// What every sink gets: `{text, raw, app, time}`, in this order (the
@@ -909,7 +936,8 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        assert!(many.validate().unwrap_err().contains("at most 20"));
+        // D133: the count is the editor's to limit, never a load's or save's.
+        assert_eq!(many.validate(), Ok(()));
     }
 
     #[test]
@@ -970,17 +998,80 @@ mod tests {
         assert_eq!(v.items[1].name.chars().count(), MAX_NAME_CHARS);
         assert!(v.items[1].name.ends_with(" (script)"));
 
-        // A full list drops what doesn't fit, so a save still works.
+        // A full list still gets every copy: nothing is dropped, and the
+        // longer list saves.
         let mut v: VoiceActions = serde_json::from_str(saved).unwrap();
         let plain = v.items[1].clone();
-        v.items.extend((3..MAX_ACTIONS).map(|i| Action {
+        v.items.extend((3..=MAX_ACTIONS).map(|i| Action {
             id: format!("va_{i}"),
             ..plain.clone()
         }));
         v.split_sinks();
-        assert_eq!(v.items.len(), MAX_ACTIONS);
+        assert_eq!(v.items.len(), MAX_ACTIONS + 2);
         assert_eq!(v.items[1].id, "va_1_run");
+        assert_eq!(v.items[2].id, "va_1_p");
         assert_eq!(v.validate(), Ok(()));
+    }
+
+    /// Split `json` (one action) and check every result is a valid plugin
+    /// with one sink; returns them.
+    fn split_one(json: &str) -> Vec<Action> {
+        let mut v = VoiceActions {
+            items: vec![action(json)],
+            ..Default::default()
+        };
+        v.split_sinks();
+        assert_eq!(v.validate(), Ok(()), "{v:?}");
+        for a in &v.items {
+            assert_eq!(a.sink_steps().count(), 1, "{a:?}");
+            assert!(a.sink().is_some(), "{a:?}");
+        }
+        v.items
+    }
+
+    #[test]
+    fn each_split_plugin_keeps_only_the_steps_that_lead_to_its_sink() {
+        // The trigger goes to the AI step and straight to a paste; the AI
+        // step goes to a webhook.
+        let out = split_one(
+            r#"{"id":"va_1","name":"Mixed","enabled":true,
+                "trigger":{"kind":"hold","chord":"Ctrl+Alt+M"},"entry":["ai","paste"],
+                "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
+                          "fields":[{"name":"title"}],"next":["hook"]},
+                         {"id":"hook","kind":"webhook","url":"https://hooks.example.com/in"},
+                         {"id":"paste","kind":"paste"}]}"#,
+        );
+        let [first, hook] = &out[..] else {
+            panic!("{out:?}")
+        };
+        // Breadth first, the paste is reached first: it keeps the keys.
+        assert_eq!(first.entry, ["paste"]);
+        assert_eq!(first.steps.len(), 1);
+        assert!(first.enabled && first.trigger.chord() == "Ctrl+Alt+M");
+        assert_eq!(hook.id, "va_1_hook");
+        assert_eq!(hook.name, "Mixed (webhook)");
+        assert_eq!(hook.entry, ["ai"]);
+        assert_eq!(hook.steps[0].next, ["hook"]);
+        assert_eq!(hook.steps.len(), 2);
+        assert!(!hook.enabled && hook.trigger.chord().is_empty());
+    }
+
+    #[test]
+    fn a_sink_nothing_reaches_becomes_its_own_plugin_entry() {
+        let out = split_one(
+            r#"{"id":"va_1","name":"Odd","enabled":true,
+                "trigger":{"kind":"hold","chord":"Ctrl+Alt+O"},"entry":["hook"],
+                "steps":[{"id":"hook","kind":"webhook","url":"https://hooks.example.com/in"},
+                         {"id":"run","kind":"script","path":"C:\\tools\\add.py"}]}"#,
+        );
+        let [first, run] = &out[..] else {
+            panic!("{out:?}")
+        };
+        assert_eq!(first.entry, ["hook"]);
+        assert_eq!(first.steps.len(), 1);
+        assert_eq!(run.name, "Odd (script)");
+        assert_eq!(run.entry, ["run"]);
+        assert_eq!(run.steps.len(), 1);
     }
 
     #[test]
