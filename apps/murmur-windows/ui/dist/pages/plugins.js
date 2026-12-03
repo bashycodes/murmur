@@ -1,14 +1,13 @@
 // Plugins (a main page; the code keeps its old voice_action names): the
-// saved plugins (a list, each with its graph) and the editor. Everything is
+// saved plugins (one chip each, which opens the editor), "New plugin" (the
+// template picker, settings/plugin-picker.ts) and the editor. Everything is
 // `prefs.voice_actions` (src/voice_actions.rs), saved through prefsStore;
 // the model and the editor's pure commands are lib/voice-actions.ts.
 //
-// Each list row shows the plugin as a graph (`graphView`): the trigger and
+// The editor draws the plugin as a graph (`graphView`): the trigger and
 // Speech to text (fixed, never stored), then the steps and their edges. A
-// step can be moved there (drag, or focus it and use the arrow keys); its
-// new integer {x, y} is saved to `layout`.
-//
-// The editor is the same graph, editable: "+ Add step" adds the AI step or
+// step can be moved (drag, or focus it and use the arrow keys); its new
+// integer {x, y} goes to `layout`. "+ Add step" adds the AI step or
 // the output (one of each at most), a selected node's fields and edges
 // ("Goes to") are in the inspector beside it, and Save stores the whole
 // plugin. Any shape core accepts opens here.
@@ -24,8 +23,8 @@ import { invoke, onEvent } from "../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { Serial } from "../lib/serial.js";
-import { GALLERY, galleryFull, initGallery } from "./settings/voice-action-gallery.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, editStep, ensureLayout, FIXED, fieldsText, fromLinear, graphEdges, isSinkKind, layoutPoint, layoutSaver, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, removeStep, stepLabel, STT_NODE, summary, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, editStep, ensureLayout, FIXED, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, pluginChip, removeStep, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
@@ -37,11 +36,12 @@ const TEMPLATE = `
 <div class="lw-page-head"><h1 class="fl-page-title">Plugins</h1></div>
 <p class="lw-intro">Hold a plugin's shortcut, speak and let go: the cleaned-up dictation goes where the plugin says, instead of (or as well as) being pasted.</p>
 <section class="lw-section">
-  <div class="fl-group" id="va_list"></div>
+  <div class="lw-plugin-chips" id="va_list" role="group" aria-label="Your plugins"></div>
   <p class="fl-help lw-group-help"><span id="va_status" role="status"></span></p>
-  <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new">New plugin</button>
+  <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new" aria-describedby="va_full">New plugin</button>
+  <span class="fl-help" id="va_full" hidden>At most ${MAX_ACTIONS} plugins: delete one to add another.</span>
 </section>
-${GALLERY}
+${PICKER}
 
 <dialog id="va_dlg" class="fl-dialog lw-tf-dialog lw-pge-dialog" aria-labelledby="va_title">
   <h3 id="va_title">New plugin</h3>
@@ -175,48 +175,46 @@ function keys(combo) {
         .filter(Boolean)
         .map((k) => el("kbd", "fl-kbd", k));
 }
-function listRow(a) {
-    const r = el("div", "fl-row");
-    const text = el("div", "fl-row-text");
-    text.append(el("div", "fl-row-title", a.name), el("div", "fl-row-desc", summary(a)));
-    const ctl = el("div", "fl-row-control");
-    const k = el("span", "fl-kbd-group");
-    const ks = keys(a.trigger.chord ?? "");
-    k.replaceChildren(...(ks.length ? ks : [el("span", "fl-kbd-text", "No shortcut")]));
-    const on = el("input", "fl-toggle");
-    on.type = "checkbox";
-    on.setAttribute("role", "switch");
-    on.setAttribute("aria-label", `${a.name} on`);
-    on.checked = a.enabled;
-    on.addEventListener("change", () => {
-        const checked = on.checked;
-        void saveFrom((items) => items.map((x) => (x.id === a.id ? { ...x, enabled: checked } : x)), checked ? `${a.name} is on` : `${a.name} is off`);
+/** One chip per saved plugin: a button (name, shortcut, output type, what
+ *  it still needs) that `edit` opens, and its on switch beside it, which
+ *  `toggle` saves at once. */
+export function chips(items, edit, toggle) {
+    return items.map((a) => {
+        const c = pluginChip(a);
+        const b = el("button", "lw-plugin-chip-open");
+        b.type = "button";
+        b.setAttribute("aria-label", c.label);
+        const k = el("span", "fl-kbd-group");
+        const ks = keys(c.chord);
+        k.append(...(ks.length ? ks : [el("span", "lw-plugin-chip-meta", "No shortcut")]));
+        b.append(el("span", "lw-plugin-chip-name", c.name), k, el("span", "lw-plugin-chip-meta", c.output));
+        if (c.needs)
+            b.append(el("span", "lw-plugin-chip-needs", c.needs));
+        b.addEventListener("click", () => edit(a.id));
+        const on = el("input", "fl-toggle");
+        on.type = "checkbox";
+        on.setAttribute("role", "switch");
+        on.setAttribute("aria-label", `${a.name} on`);
+        on.checked = c.on;
+        on.addEventListener("change", () => toggle(a, on.checked));
+        const chip = el("span", "lw-plugin-chip");
+        chip.append(b, on);
+        return chip;
     });
-    const edit = el("button", "fl-btn fl-btn-secondary fl-btn-sm", "Edit");
-    edit.type = "button";
-    edit.addEventListener("click", () => open(a.id));
-    ctl.append(k, edit, on);
-    r.append(text, ctl);
-    return r;
+}
+/** A chip's switch: save `a` on or off at once, after any save before it. */
+function setOn(a, on) {
+    void saveFrom((items) => items.map((x) => (x.id === a.id ? { ...x, enabled: on } : x)), on ? `${a.name} is on` : `${a.name} is off`);
 }
 // ------------------------------------------------------------ graph view
 /** Room around the nodes inside the canvas. */
 const PAD = 16;
-/** The node to focus again after a save re-renders the list (`action/step`). */
-let refocus = "";
 const ARROWS = {
     ArrowLeft: { x: -1, y: 0 },
     ArrowRight: { x: 1, y: 0 },
     ArrowUp: { x: 0, y: -1 },
     ArrowDown: { x: 0, y: 1 },
 };
-/** Layout saves, one at a time, each from what the one before saved. */
-const saveLayout = layoutSaver(() => current().items, (items) => save(items, "Layout saved"), writes);
-/** Save step `step`'s new position in action `id`'s layout (if it moved). */
-function moveStep(id, step, p) {
-    refocus = `${id}/${step}`;
-    void saveLayout(id, step, p);
-}
 /** Drag `n` with the pointer: `to` gets each integer position (never
  *  negative), `done` the last one when the button is let go. */
 function dragNode(n, at, to, done) {
@@ -283,34 +281,31 @@ function graphView(a, o) {
         const n = el("div", "lw-pg-node", text);
         n.tabIndex = 0;
         n.dataset.key = `${a.id}/${id}`;
-        const sel = o.select ? id === o.selected : undefined;
+        const sel = id === o.selected;
         const b = o.badges?.get(id);
         if (b) {
             const t = el("span", `lw-pg-badge ${b.ok === null ? "" : b.ok ? "is-ok" : "is-fail"}`, b.text);
             t.title = b.text;
             n.append(t);
         }
-        // The badge in words too: a role=img/button node reads only its label.
+        // The badge in words too: a button node reads only its label.
         for (const [k, v] of Object.entries(nodeAria(id, b ? `${label}. Test: ${b.text}` : label, sel)))
             n.setAttribute(k, v);
-        n.classList.toggle("is-selected", !!sel);
-        if (o.select) {
-            const pick = o.select;
-            n.addEventListener("click", () => pick(id));
-            n.addEventListener("keydown", (e) => {
-                if (e.key !== "Enter" && e.key !== " ")
-                    return;
-                e.preventDefault();
-                pick(id);
-            });
-        }
+        n.classList.toggle("is-selected", sel);
+        n.addEventListener("click", () => o.select(id));
+        n.addEventListener("keydown", (e) => {
+            if (e.key !== "Enter" && e.key !== " ")
+                return;
+            e.preventDefault();
+            o.select(id);
+        });
         nodes.set(id, n);
         plane.append(n);
         return n;
     };
     node(TRIGGER_NODE, triggerLabel(a), `Trigger: ${triggerLabel(a)}`).classList.add("is-fixed");
     node(STT_NODE, "Speech to text", "Speech to text").classList.add("is-fixed");
-    const how = o.select ? "Enter selects it; drag it, or use the arrow keys, to move it." : "Drag it, or use the arrow keys, to move it.";
+    const how = "Enter selects it; drag it, or use the arrow keys, to move it.";
     for (const s of laid.steps) {
         const n = node(s.id, stepLabel(s), `${stepLabel(s)}. ${how}`);
         n.classList.add("is-step");
@@ -341,18 +336,12 @@ function graphView(a, o) {
 }
 function render(p) {
     const items = (p.voice_actions ?? EMPTY).items;
-    const list = $("va_list");
-    list.replaceChildren(...(items.length
-        ? items.flatMap((a) => [listRow(a), graphView(a, { move: (step, at) => moveStep(a.id, step, at) })])
-        : [el("div", "fl-row", "No plugins yet. Make one to send a dictation to a webhook or a script, or to paste and send it at once.")]));
+    $("va_list").replaceChildren(...(items.length
+        ? chips(items, open, setOn)
+        : [el("p", "fl-help", "No plugins yet. Make one to send a dictation to a webhook or a script, or to paste and send it at once.")]));
     const full = items.length >= MAX_ACTIONS;
-    const nb = $("va_new");
-    nb.disabled = full;
-    nb.title = full ? `At most ${MAX_ACTIONS} plugins` : "";
-    galleryFull(full);
-    const back = refocus ? list.querySelector(`[data-key="${CSS.escape(refocus)}"]`) : null;
-    refocus = "";
-    back?.focus();
+    $("va_new").disabled = full;
+    $("va_full").hidden = !full;
 }
 // ------------------------------------------------------------ editor
 /** The saved plugin being edited (null = a new one). */
@@ -510,12 +499,12 @@ async function pickScript() {
         console.error("pick_path", e);
     }
 }
-/** Edit action `id`, or a new one (pre-filled by a gallery card). */
-function open(id, card) {
+/** Edit action `id`, or a new one (`start`: a picked template's graph). */
+function open(id, start = blankAction) {
     const a = id ? current().items.find((x) => x.id === id) : undefined;
     editing = a?.id ?? null;
     const fresh = newActionId(current().items.map((x) => x.id));
-    draft = ensureLayout(a ? structuredClone(a) : card ? fromLinear(card.l, { id: fresh, template: card.template }) : blankAction(fresh));
+    draft = ensureLayout(a ? structuredClone(a) : start(fresh));
     $("va_title").textContent = a ? "Edit plugin" : "New plugin";
     $("va_name").value = draft.name;
     const hold = draft.trigger.kind === "hold";
@@ -753,7 +742,7 @@ export const pluginsPage = {
     area: "main",
     template: TEMPLATE,
     init() {
-        initGallery((l, template) => open(null, { l, template }), (msg) => say(msg, false));
+        initPicker((start) => open(null, start));
         prefsStore.subscribe(render);
         listen("va_test", "click", () => void runTest(null));
         listen("va_test_dry", "change", showResult);
@@ -771,7 +760,7 @@ export const pluginsPage = {
             drawGraph();
             showInspector();
         });
-        listen("va_new", "click", () => open(null));
+        listen("va_new", "click", openPicker);
         listen("va_save", "click", () => void saveEditor());
         listen("va_cancel", "click", () => void closeEditor());
         // Esc: closes the Add step menu first; then the editor, asking first

@@ -1,9 +1,11 @@
-// The plugin gallery's cards (the Plugins page): what each
-// one pre-fills in the editor. Pure, so tests/voice-actions.test.mjs can
-// run it. A card with a `script` has its starter script copied to
+// The plugin templates ("New plugin" picker on the Plugins page): the graph
+// each one opens the editor with. Pure, so tests/voice-actions.test.mjs can
+// run it. A template with a `script` has its starter script copied to
 // %APPDATA%\Murmur\actions first (src/action_templates.rs, never
-// overwritten); the editor gets that copy's path. No card sets a shortcut.
+// overwritten); the editor gets that copy's path. None sets a shortcut.
+import { ensureLayout, fromLinear } from "./voice-actions.js";
 export const CARDS = [
+    { id: "blank", title: "Blank", desc: "Pastes where you are; change it to anything.", sink: "paste" },
     {
         id: "ticktick",
         title: "TickTick task",
@@ -18,7 +20,6 @@ export const CARDS = [
     { id: "webhook", title: "Send to webhook", desc: "POSTs the dictation as JSON to a URL you set.", sink: "webhook" },
     { id: "script", title: "Python script", desc: "A starter script that gets the dictation as JSON.", script: "example.py" },
     { id: "notes", title: "Notes file", desc: "Appends each dictation to the file in MURMUR_NOTES_FILE.", script: "append_note.py" },
-    { id: "blank", title: "Blank", desc: "Pastes where you are; change it to anything.", sink: "paste" },
 ];
 /** The editor's pre-fill for `card`; `path` = its script's copy. */
 export function prefill(card, path = "") {
@@ -29,4 +30,8 @@ export function prefill(card, path = "") {
         ai: card.ai ? { prompt: card.ai.prompt, fields: card.ai.fields.map((f) => ({ ...f })) } : null,
         primary: card.script ? { kind: "script", url: "", path } : { kind: card.sink ?? "paste", url: "" },
     };
+}
+/** The graph a new plugin `id` from `card` opens with (laid out). */
+export function templateAction(card, path, id) {
+    return ensureLayout(fromLinear(prefill(card, path), { id, template: card.id }));
 }

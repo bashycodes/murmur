@@ -15,13 +15,11 @@ import {
   FIXED,
   graphEdges,
   layoutPoint,
-  layoutSaver,
   moveTo,
   nodeAria,
   overlaps,
   removeStep,
   STT_NODE,
-  summary,
   tidyAction,
   TRIGGER_NODE,
 } from "../dist/lib/voice-actions.js";
@@ -88,42 +86,14 @@ test("ensureLayout: steps go in columns by depth; a broken position is redone, o
   assert.deepEqual(d.layout, FIXTURES.laidOut.layout, "dropped even when every step has a place");
 });
 
-test("graph nodes: fixed ones are pictures, steps are movable buttons", () => {
-  assert.deepEqual(nodeAria(TRIGGER_NODE, "Trigger: Hold Ctrl+Alt+W"), { role: "img", "aria-label": "Trigger: Hold Ctrl+Alt+W" });
-  assert.equal(nodeAria(STT_NODE, "Speech to text").role, "img");
-  const step = nodeAria("send", "Paste where you are");
-  assert.equal(step.role, "button");
-  assert.equal(step["aria-roledescription"], "plugin step");
-  assert.equal(step["aria-label"], "Paste where you are");
-});
-
 test("moveTo: null when the step is already there", () => {
   const a = FIXTURES.laidOut;
   assert.equal(moveTo(a, "send", { x: 500, y: 10 }), null);
   assert.deepEqual(moveTo(a, "send", { x: 8, y: 300 }).layout.send, { x: 8, y: 300 });
 });
 
-test("layoutSaver: two quick moves both persist; an unmoved step saves nothing", async () => {
-  let stored = [FIXTURES.laidOut];
-  let puts = 0;
-  const save = layoutSaver(
-    () => stored,
-    async (items) => {
-      puts++;
-      await new Promise((r) => setTimeout(r, 20));
-      stored = items;
-    },
-  );
-  const [one, two] = await Promise.all([save("va_1", "send", { x: 8, y: 300 }), save("va_1", "also", { x: 600, y: 400 })]);
-  assert.deepEqual([one, two], [true, true]);
-  assert.deepEqual(stored[0].layout, { send: { x: 8, y: 300 }, also: { x: 600, y: 400 } });
-  assert.equal(await save("va_1", "also", { x: 600, y: 400 }), false);
-  assert.equal(puts, 2);
-});
-
 test("a newer app's shape is a graph, not a placeholder", () => {
   const a = FIXTURES.unknown;
-  assert.doesNotMatch(summary(a), /elsewhere/i);
   assert.deepEqual(graphEdges(a), [
     [TRIGGER_NODE, STT_NODE],
     [STT_NODE, "tp"],
@@ -278,6 +248,7 @@ test("editor nodes: every node is a toggle button", () => {
   assert.deepEqual(nodeAria(TRIGGER_NODE, "Trigger", true), { role: "button", "aria-label": "Trigger", "aria-pressed": "true" });
   assert.equal(nodeAria("send", "Paste", false)["aria-pressed"], "false");
   assert.equal(nodeAria("send", "Paste", false)["aria-roledescription"], "plugin step");
+  assert.equal(nodeAria(STT_NODE, "Speech to text", false)["aria-roledescription"], undefined);
 });
 
 // Each breaks one rule of core's `Action::check` (actions.rs), in its order.

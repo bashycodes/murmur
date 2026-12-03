@@ -1,4 +1,4 @@
-/* Plugins page (ui/src/pages/plugins.ts): each plugin's graph. HTML nodes
+/* Plugins page (ui/src/pages/plugins.ts): the editor's graph. HTML nodes
    (NODE_W x NODE_H in lib/voice-actions.ts) over one SVG layer for the
    edges; the box scrolls to pan. Colours are theme.css tokens. */
 
@@ -45,3 +45,16 @@ dialog.lw-pge-dialog { width: min(920px, calc(100vw - 48px)); }
 .lw-pge-test .fl-input { flex: 1 1 200px; }
 .lw-pge-test label { font: 400 13px/18px var(--font-sans); }
 #va_result_body { display: flex; flex-direction: column; gap: 6px; }
+/* The saved plugins (one chip each, a button that opens the editor) and the
+   "New plugin" template picker. */
+.lw-plugin-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.lw-plugin-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px 0 0; border-radius: 9999px; border: 1px solid var(--border); background: var(--card); }
+.lw-plugin-chip-open { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px 4px 12px; border: 0; border-radius: 9999px; background: none; color: var(--foreground); font: 500 13px/18px var(--font-sans); text-align: left; cursor: pointer; }
+.lw-plugin-chip-open:hover, .lw-pick-card:hover { background: var(--background-secondary); }
+.lw-plugin-chip-open:focus-visible, .lw-pick-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.lw-plugin-chip-name { font-weight: 600; }
+.lw-plugin-chip-meta { color: var(--foreground-tertiary); }
+.lw-plugin-chip-needs { color: var(--destructive); }
+#va_full:not([hidden]) { display: inline-block; margin-left: 8px; }
+.lw-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.lw-pick-card { border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }

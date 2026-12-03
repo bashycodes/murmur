@@ -1,6 +1,6 @@
-//! The starter scripts of the voice action gallery (Settings → Voice
-//! actions → a template card). They are bundled into the app; picking a
-//! card copies its script to `%APPDATA%\Murmur\actions\` once and never
+//! The starter scripts of the plugin templates (Plugins → New plugin →
+//! a template). They are bundled into the app; picking a
+//! template copies its script to `%APPDATA%\Murmur\actions\` once and never
 //! overwrites it, so the copy is the user's to edit. Each reads the action's
 //! envelope with `json.load(sys.stdin)` (src/action_script.rs runs it).
 
@@ -86,6 +86,22 @@ mod tests {
         assert_eq!(install(&d, "example.py").unwrap(), p);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "print('mine')\n");
         assert!(install(&d, "../evil.py").is_err());
+        let _ = std::fs::remove_dir_all(d.parent().unwrap());
+    }
+
+    #[test]
+    fn picking_any_template_again_keeps_the_users_edits() {
+        let d = tmpdir("every").join("actions");
+        for (name, _) in SCRIPTS {
+            let p = install(&d, name).unwrap();
+            std::fs::write(&p, "print('mine')\n").unwrap();
+            assert_eq!(install(&d, name).unwrap(), p);
+            assert_eq!(
+                std::fs::read_to_string(&p).unwrap(),
+                "print('mine')\n",
+                "{name}"
+            );
+        }
         let _ = std::fs::remove_dir_all(d.parent().unwrap());
     }
 
