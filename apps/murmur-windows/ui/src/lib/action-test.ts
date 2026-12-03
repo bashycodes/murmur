@@ -1,6 +1,8 @@
-// The plugin editor's Test tab, its pure part: the step results the
-// backend reports (`voice-action:steps`, src/action_run.rs) and how a
-// retry folds into the rows on screen.
+// A test run on the plugin editor's graph, its pure part: the step results
+// the backend reports (`voice-action:steps`, src/action_run.rs), how a
+// retry folds into them, and the badge each result puts on its node.
+
+import { STT_NODE, TRIGGER_NODE } from "./voice-actions.js";
 
 /** One step of a run (`StepResult` in src/voice_actions.rs). */
 export interface StepResult {
@@ -13,8 +15,14 @@ export interface StepResult {
   error: string | null;
 }
 
-/** A run's steps on screen after a report: a retry replaces its step's row
- *  (or adds it), anything else is a new run. */
+/** A node's badge: `ok` null is neither (Speech to text). */
+export interface Badge {
+  ok: boolean | null;
+  text: string;
+}
+
+/** A run's steps after a report: a retry replaces its step's result (or
+ *  adds it), anything else is a new run. */
 export function mergeSteps(shown: StepResult[], steps: StepResult[], retry: boolean): StepResult[] {
   if (!retry) return steps;
   const out = [...shown];
@@ -26,9 +34,58 @@ export function mergeSteps(shown: StepResult[], steps: StepResult[], retry: bool
   return out;
 }
 
-/** A row's heading: `hook · ok · 120 ms`. */
-export function stepHeading(s: StepResult): string {
-  return `${s.id || "action"} · ${s.ok ? "ok" : "failed"} · ${s.ms} ms`;
+/** The node a result belongs to: its step, or the trigger (the plugin)
+ *  for a refused run, which has no step id. */
+export function resultNode(s: StepResult): string {
+  return s.id || TRIGGER_NODE;
+}
+
+function jsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const v: unknown = JSON.parse(text);
+    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+  } catch {
+    // not JSON
+  }
+  return null;
+}
+
+/** The node badges for `steps`: one per result (`ok · 120 ms`), plus
+ *  Speech to text's: what was heard when `spoken`, else "skipped". */
+export function nodeBadges(steps: StepResult[], spoken: boolean): Map<string, Badge> {
+  const out = new Map<string, Badge>();
+  for (const s of steps) out.set(resultNode(s), { ok: s.ok, text: `${s.ok ? "ok" : "failed"} · ${s.ms} ms` });
+  const first = steps.find((s) => s.id);
+  if (first) {
+    // The first step got the dictation: the text itself, or a sink's envelope.
+    const env = jsonObject(first.input);
+    const heard = typeof env?.text === "string" ? env.text : first.input;
+    out.set(STT_NODE, { ok: null, text: spoken ? `“${heard}”` : "skipped" });
+  }
+  return out;
+}
+
+/** What "Retry" gives step `id`: what it got, except that a sink's
+ *  envelope takes the fields of the latest earlier result (a retried AI
+ *  step). `null` when it has no result. */
+export function retryInput(shown: StepResult[], id: string): string | null {
+  const at = shown.findIndex((s) => s.id === id);
+  if (at < 0) return null;
+  const input = shown[at].input;
+  const env = jsonObject(input);
+  if (!env || !("fields" in env)) return input;
+  for (const s of shown.slice(0, at).reverse()) {
+    const fields = s.ok ? jsonObject(s.output) : null;
+    if (fields) return JSON.stringify({ ...env, fields });
+  }
+  return input;
+}
+
+/** The live region's line for a finished run. */
+export function runSummary(steps: StepResult[], name: (id: string) => string): string {
+  const bad = steps.find((s) => !s.ok);
+  if (bad) return `Test failed${bad.id ? ` at ${name(bad.id)}` : ""}: ${bad.error ?? "no reason given"}`;
+  return `Test passed: ${steps.length} ${steps.length === 1 ? "step" : "steps"} ok`;
 }
 
 /** JSON shown indented, anything else as it came. */

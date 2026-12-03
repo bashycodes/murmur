@@ -130,8 +130,8 @@ pub trait Platform: Send + Sync + 'static {
     /// A history retry ended: `Ok` = row `row` holds a new version, `Err`
     /// = why not (shown on Home). Any thread.
     fn retry_finished(&self, _row: i64, _result: &Result<(), String>) {}
-    /// Voice action `action` ran (a held shortcut or a Test tab run): each
-    /// step's result for the editor's Test tab. `retry` = one step again,
+    /// Voice action `action` ran (a held shortcut or an editor Test run): each
+    /// step's result for the editor's Test run. `retry` = one step again,
     /// which replaces that step's row. Any thread.
     fn action_steps(
         &self,
@@ -314,9 +314,9 @@ struct Shared {
     last_text: Mutex<Option<String>>,
     /// A history retry is running (one at a time).
     retrying: AtomicBool,
-    /// A Test tab run is running (one at a time).
+    /// An editor Test run is running (one at a time).
     testing: AtomicBool,
-    /// Esc during a Test tab run: its runner's cancel flag.
+    /// Esc during an editor Test run: its runner's cancel flag.
     test_cancel: Arc<AtomicBool>,
 }
 
@@ -488,7 +488,7 @@ impl Controller {
             input = Input::Hotkey(action);
         }
         if input == Input::Hotkey(HotkeyAction::Cancel) {
-            // Esc stops a Test tab run like a held one (none: no effect).
+            // Esc stops an editor Test run like a held one (none: no effect).
             self.shared.test_cancel.store(true, Ordering::SeqCst);
         }
         if input == Input::Hotkey(HotkeyAction::NewNote) {
@@ -2061,7 +2061,7 @@ impl Controller {
             .spawn(move || {
                 let (report, steps) = runner.run(&action, &read(), paste, false);
                 let _ = tx.send(Input::ActionFinished { session, report });
-                // An open Test tab shows how the held shortcut's run went.
+                // An open plugin editor shows how the held shortcut's run went.
                 platform.action_steps(&action.id, &steps, false);
             });
         if let Err(e) = spawned {
@@ -2080,7 +2080,7 @@ impl Controller {
         }
     }
 
-    /// The editor's Test tab: run saved action `id` on typed `text` (no
+    /// The editor's Test run: run saved action `id` on typed `text` (no
     /// speech-to-text, no cleanup, never pasted), or with `step` retry
     /// that step alone on `text` (its input). `dry_run` stops before the
     /// sinks. Off-thread; `Platform::action_steps` reports the steps.
@@ -2174,9 +2174,9 @@ pub const ACTION_FAILED: &str = "Plugin failed";
 pub const RETRY_GONE: &str = "The recording of this dictation is no longer kept";
 /// Retry refused while a dictation runs (the engine serves one at a time).
 pub const RETRY_BUSY: &str = "Finish the dictation first, then retry";
-/// A Test tab run refused while a dictation or action runs.
+/// An editor Test run refused while a dictation or action runs.
 pub const TEST_BUSY: &str = "Finish the dictation first, then test";
-/// A second Test tab run while one runs.
+/// A second Test run while one runs.
 pub const TEST_RUNNING: &str = "A test is already running";
 /// A second retry while one runs.
 pub const RETRY_RUNNING: &str = "A retry is already running";
@@ -3644,7 +3644,7 @@ mod tests {
         action_rig(prefs, Ok(200))
     }
 
-    // ---- the editor's Test tab ----
+    // ---- the editor's Test run ----
 
     type Spawned = Arc<Mutex<Vec<String>>>;
 
@@ -3682,7 +3682,7 @@ mod tests {
         (r, sent, spawned)
     }
 
-    /// The Test tab's `n`-th report (1-based): (retry, steps).
+    /// The Test run's `n`-th report (1-based): (retry, steps).
     fn wait_steps(r: &Rig, n: usize) -> (bool, Vec<serde_json::Value>) {
         for _ in 0..400 {
             let got: Vec<String> = r

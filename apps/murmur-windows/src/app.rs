@@ -1984,7 +1984,7 @@ async fn voice_action_try(
     .map_err(|e| e.to_string())?
 }
 
-/// The voice action editor's Test tab: run saved action `id` on typed
+/// The plugin editor's Test run: run saved action `id` on typed
 /// `text` (no speech-to-text or cleanup), or retry its step `step` on
 /// `text`; `dry_run` stops before the sinks. Returns at once;
 /// `voice-action:steps` {id, steps, retry} reports the steps.

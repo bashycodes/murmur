@@ -194,7 +194,7 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Report(pub Vec<(Sink, Outcome)>);
 
-/// One step of a run as the editor's Test tab shows it (`action_run`).
+/// One step of a run as the editor's Test run shows it (`action_run`).
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct StepResult {
     pub id: String,

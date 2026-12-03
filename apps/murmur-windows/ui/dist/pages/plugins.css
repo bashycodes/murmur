@@ -32,3 +32,16 @@ dialog.lw-pge-dialog { width: min(920px, calc(100vw - 48px)); }
 .lw-pge-edge { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; font: 400 13px/18px var(--font-sans); }
 .lw-pge-why { flex-basis: 100%; padding-left: 24px; font-size: 12px; }
 #va_line.err { color: var(--destructive); }
+
+/* A test run on the editor's graph (lib/action-test.ts): a badge per node
+   with its result in words; colour only repeats what the text says. */
+.lw-pg-badge { position: absolute; right: 6px; bottom: 3px; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 999px; background: var(--background-secondary); color: var(--foreground-secondary); font: 500 11px/16px var(--font-sans); animation: lw-pg-badge-in .2s ease; }
+.lw-pg-badge.is-ok { color: var(--success); }
+.lw-pg-badge.is-fail { color: var(--destructive); }
+.lw-pg-node:has(.lw-pg-badge) { align-items: flex-start; padding-top: 8px; }
+@keyframes lw-pg-badge-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .lw-pg-badge { animation: none; } }
+.lw-pge-test { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.lw-pge-test .fl-input { flex: 1 1 200px; }
+.lw-pge-test label { font: 400 13px/18px var(--font-sans); }
+#va_result_body { display: flex; flex-direction: column; gap: 6px; }
