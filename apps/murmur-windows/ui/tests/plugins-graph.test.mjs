@@ -86,15 +86,6 @@ test("ensureLayout: steps go in columns by depth; a broken position is redone, o
   assert.deepEqual(d.layout, FIXTURES.laidOut.layout, "dropped even when every step has a place");
 });
 
-test("graph nodes: fixed ones are pictures, steps are movable buttons", () => {
-  assert.deepEqual(nodeAria(TRIGGER_NODE, "Trigger: Hold Ctrl+Alt+W"), { role: "img", "aria-label": "Trigger: Hold Ctrl+Alt+W" });
-  assert.equal(nodeAria(STT_NODE, "Speech to text").role, "img");
-  const step = nodeAria("send", "Paste where you are");
-  assert.equal(step.role, "button");
-  assert.equal(step["aria-roledescription"], "plugin step");
-  assert.equal(step["aria-label"], "Paste where you are");
-});
-
 test("moveTo: null when the step is already there", () => {
   const a = FIXTURES.laidOut;
   assert.equal(moveTo(a, "send", { x: 500, y: 10 }), null);
@@ -257,6 +248,7 @@ test("editor nodes: every node is a toggle button", () => {
   assert.deepEqual(nodeAria(TRIGGER_NODE, "Trigger", true), { role: "button", "aria-label": "Trigger", "aria-pressed": "true" });
   assert.equal(nodeAria("send", "Paste", false)["aria-pressed"], "false");
   assert.equal(nodeAria("send", "Paste", false)["aria-roledescription"], "plugin step");
+  assert.equal(nodeAria(STT_NODE, "Speech to text", false)["aria-roledescription"], undefined);
 });
 
 // Each breaks one rule of core's `Action::check` (actions.rs), in its order.

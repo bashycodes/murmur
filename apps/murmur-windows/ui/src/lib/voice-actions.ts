@@ -328,17 +328,15 @@ export function moveTo(a: VoiceAction, step: string, p: Point): VoiceAction | nu
   return { ...laid, layout: { ...laid.layout, [step]: { x: p.x, y: p.y } } };
 }
 
-/** A graph node's role and label. On the page the fixed nodes are
- *  pictures and a step is a button that can be moved; in the editor
- *  (`selected` given) every node is a toggle button that selects it. */
-export function nodeAria(id: string, label: string, selected?: boolean): Record<string, string> {
+/** A graph node's role and label in the editor: every node is a toggle
+ *  button that selects it; a step can also be moved. */
+export function nodeAria(id: string, label: string, selected: boolean): Record<string, string> {
   const fixed = id === TRIGGER_NODE || id === STT_NODE;
-  if (fixed && selected === undefined) return { role: "img", "aria-label": label };
   return {
     role: "button",
     ...(fixed ? {} : { "aria-roledescription": "plugin step" }),
     "aria-label": label,
-    ...(selected === undefined ? {} : { "aria-pressed": String(selected) }),
+    "aria-pressed": String(selected),
   };
 }
 

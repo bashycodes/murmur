@@ -281,34 +281,31 @@ function graphView(a, o) {
         const n = el("div", "lw-pg-node", text);
         n.tabIndex = 0;
         n.dataset.key = `${a.id}/${id}`;
-        const sel = o.select ? id === o.selected : undefined;
+        const sel = id === o.selected;
         const b = o.badges?.get(id);
         if (b) {
             const t = el("span", `lw-pg-badge ${b.ok === null ? "" : b.ok ? "is-ok" : "is-fail"}`, b.text);
             t.title = b.text;
             n.append(t);
         }
-        // The badge in words too: a role=img/button node reads only its label.
+        // The badge in words too: a button node reads only its label.
         for (const [k, v] of Object.entries(nodeAria(id, b ? `${label}. Test: ${b.text}` : label, sel)))
             n.setAttribute(k, v);
-        n.classList.toggle("is-selected", !!sel);
-        if (o.select) {
-            const pick = o.select;
-            n.addEventListener("click", () => pick(id));
-            n.addEventListener("keydown", (e) => {
-                if (e.key !== "Enter" && e.key !== " ")
-                    return;
-                e.preventDefault();
-                pick(id);
-            });
-        }
+        n.classList.toggle("is-selected", sel);
+        n.addEventListener("click", () => o.select(id));
+        n.addEventListener("keydown", (e) => {
+            if (e.key !== "Enter" && e.key !== " ")
+                return;
+            e.preventDefault();
+            o.select(id);
+        });
         nodes.set(id, n);
         plane.append(n);
         return n;
     };
     node(TRIGGER_NODE, triggerLabel(a), `Trigger: ${triggerLabel(a)}`).classList.add("is-fixed");
     node(STT_NODE, "Speech to text", "Speech to text").classList.add("is-fixed");
-    const how = o.select ? "Enter selects it; drag it, or use the arrow keys, to move it." : "Drag it, or use the arrow keys, to move it.";
+    const how = "Enter selects it; drag it, or use the arrow keys, to move it.";
     for (const s of laid.steps) {
         const n = node(s.id, stepLabel(s), `${stepLabel(s)}. ${how}`);
         n.classList.add("is-step");
