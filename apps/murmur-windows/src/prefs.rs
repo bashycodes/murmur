@@ -1340,6 +1340,7 @@ mod tests {
         assert_eq!(o, LoadOutcome::Loaded);
         assert_eq!(q.voice_actions, p.voice_actions);
         let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(tmpdir("plugins-layout-a"));
     }
 
     #[test]

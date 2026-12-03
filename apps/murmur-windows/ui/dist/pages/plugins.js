@@ -18,7 +18,7 @@ import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js"
 import { prefsStore } from "../lib/prefs-store.js";
 import { GALLERY, galleryFull, initGallery } from "./settings/voice-action-gallery.js";
 import { initTestTab, showTestTab, TEST_PANE, TEST_TABS } from "./settings/voice-action-test.js";
-import { actionStatus, ensureLayout, FIXED, fieldsText, fromLinear, graphEdges, layoutPoint, MAX_ACTIONS, MAX_NAME, newActionId, NODE_H, NODE_W, parseFields, stepLabel, STT_NODE, summary, toLinear, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, ensureLayout, FIXED, fieldsText, fromLinear, graphEdges, layoutPoint, layoutSaver, nodeAria, MAX_ACTIONS, MAX_NAME, newActionId, NODE_H, NODE_W, parseFields, stepLabel, STT_NODE, summary, toLinear, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
 const scriptRow = (id) => `
   <div class="lw-tf-field" id="${id}_row"><label for="${id}">Script</label>
@@ -153,16 +153,39 @@ const ARROWS = {
     ArrowUp: { x: 0, y: -1 },
     ArrowDown: { x: 0, y: 1 },
 };
-/** Save step `step`'s new position in action `id`'s layout. */
+/** Layout saves, one at a time, each from what the one before saved. */
+const saveLayout = layoutSaver(() => current().items, (items) => save(items, "Layout saved"));
+/** Save step `step`'s new position in action `id`'s layout (if it moved). */
 function moveStep(id, step, p) {
     refocus = `${id}/${step}`;
-    const items = current().items.map((x) => {
-        if (x.id !== id)
-            return x;
-        const laid = ensureLayout(x);
-        return { ...laid, layout: { ...laid.layout, [step]: p } };
+    void saveLayout(id, step, p);
+}
+/** Drag `n` with the pointer: `to` gets each integer position (never
+ *  negative), `done` the last one when the button is let go. */
+function dragNode(n, at, to, done) {
+    n.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0)
+            return;
+        const from = at();
+        const [sx, sy] = [e.clientX, e.clientY];
+        let last = from;
+        n.setPointerCapture(e.pointerId);
+        n.classList.add("is-dragging");
+        const move = (m) => {
+            last = { x: Math.max(0, Math.round(from.x + m.clientX - sx)), y: Math.max(0, Math.round(from.y + m.clientY - sy)) };
+            to(last);
+        };
+        const up = () => {
+            n.removeEventListener("pointermove", move);
+            n.removeEventListener("pointerup", up);
+            n.removeEventListener("pointercancel", up);
+            n.classList.remove("is-dragging");
+            done(last);
+        };
+        n.addEventListener("pointermove", move);
+        n.addEventListener("pointerup", up);
+        n.addEventListener("pointercancel", up);
     });
-    void save(items, "Layout saved");
 }
 /** `a` as a graph: HTML nodes over one SVG layer for the edges; the box
  *  scrolls to pan (no zoom). */
@@ -203,7 +226,8 @@ function graphView(a) {
         const n = el("div", "lw-pg-node", text);
         n.tabIndex = 0;
         n.dataset.key = `${a.id}/${id}`;
-        n.setAttribute("aria-label", label);
+        for (const [k, v] of Object.entries(nodeAria(id, label)))
+            n.setAttribute(k, v);
         nodes.set(id, n);
         plane.append(n);
         return n;
@@ -213,32 +237,10 @@ function graphView(a) {
     for (const s of laid.steps) {
         const n = node(s.id, stepLabel(s), `${stepLabel(s)}. Drag it, or use the arrow keys, to move it.`);
         n.classList.add("is-step");
-        n.addEventListener("pointerdown", (e) => {
-            if (e.button !== 0)
-                return;
-            const from = pos.get(s.id);
-            const [sx, sy] = [e.clientX, e.clientY];
-            let moved = false;
-            n.setPointerCapture(e.pointerId);
-            n.classList.add("is-dragging");
-            const move = (m) => {
-                const p = { x: Math.max(0, Math.round(from.x + m.clientX - sx)), y: Math.max(0, Math.round(from.y + m.clientY - sy)) };
-                moved || (moved = p.x !== from.x || p.y !== from.y);
-                pos.set(s.id, p);
-                draw();
-            };
-            const up = () => {
-                n.removeEventListener("pointermove", move);
-                n.removeEventListener("pointerup", up);
-                n.removeEventListener("pointercancel", up);
-                n.classList.remove("is-dragging");
-                if (moved)
-                    moveStep(a.id, s.id, pos.get(s.id));
-            };
-            n.addEventListener("pointermove", move);
-            n.addEventListener("pointerup", up);
-            n.addEventListener("pointercancel", up);
-        });
+        dragNode(n, () => pos.get(s.id), (p) => {
+            pos.set(s.id, p);
+            draw();
+        }, (p) => moveStep(a.id, s.id, p));
         // Arrow keys move it (Shift: further); saved when the key is let go.
         n.addEventListener("keydown", (e) => {
             const d = ARROWS[e.key];

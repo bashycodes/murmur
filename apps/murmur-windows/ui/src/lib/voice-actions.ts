@@ -9,6 +9,8 @@
 // plugin). Any other shape opens read-only (`toLinear` returns null) and
 // is saved back untouched.
 
+import { Serial } from "./serial.js";
+
 /** One step (`murmur_core::actions::Step`); unknown keys are kept. */
 export interface ActionStep {
   id: string;
@@ -208,7 +210,7 @@ export function sinkLabel(s: Sink): string {
 /** One line for the list: where the action sends. */
 export function summary(a: VoiceAction): string {
   const l = toLinear(a);
-  if (!l) return `Steps: ${a.steps.map(stepLabel).join(", ") || "none"}`;
+  if (!l) return a.steps.length === 1 ? "1 step, shown below" : `${a.steps.length} steps, shown below`;
   const sink = sinkLabel(l.primary);
   return l.ai ? `AI reads ${l.ai.fields.map((f) => f.name).join(", ") || "fields"}, then ${sink}` : sink;
 }
@@ -280,17 +282,21 @@ function depths(a: VoiceAction): Map<string, number> {
 
 /** `a` with an integer {x, y} in `layout` for every step that has none
  *  (or a broken one): in its column, in the first row free of other nodes.
- *  Nothing else changes; an action already laid out comes back as is. */
+ *  Entries of steps that are gone are dropped. Nothing else changes; an
+ *  action already laid out comes back as is. */
 export function ensureLayout(a: VoiceAction): VoiceAction {
-  const layout: Record<string, unknown> = { ...(a.layout ?? {}) };
+  const old = a.layout ?? {};
+  const layout: Record<string, unknown> = {};
   const placed: Point[] = Object.values(FIXED);
   const missing: ActionStep[] = [];
   for (const s of a.steps) {
-    const p = layoutPoint(layout[s.id]);
-    if (p) placed.push(p);
-    else missing.push(s);
+    const p = layoutPoint(old[s.id]);
+    if (p) {
+      placed.push(p);
+      layout[s.id] = old[s.id];
+    } else missing.push(s);
   }
-  if (!missing.length) return a;
+  if (!missing.length && Object.keys(old).length === Object.keys(layout).length) return a;
   const d = depths(a);
   for (const s of missing) {
     const p = { x: (2 + (d.get(s.id) ?? 0)) * COL_W, y: 0 };
@@ -299,6 +305,43 @@ export function ensureLayout(a: VoiceAction): VoiceAction {
     layout[s.id] = p;
   }
   return { ...a, layout };
+}
+
+/** `a` with step `step` at `p`, or null when it is there already. */
+export function moveTo(a: VoiceAction, step: string, p: Point): VoiceAction | null {
+  const laid = ensureLayout(a);
+  const at = layoutPoint(laid.layout?.[step]);
+  if (at && at.x === p.x && at.y === p.y) return null;
+  return { ...laid, layout: { ...laid.layout, [step]: { x: p.x, y: p.y } } };
+}
+
+/** Saves of moved steps, one at a time: each reads `get()` when its turn
+ *  comes, so a second quick move builds on what the first saved. Resolves
+ *  to whether anything moved (an unmoved step saves nothing). */
+export function layoutSaver(
+  get: () => VoiceAction[],
+  put: (items: VoiceAction[]) => Promise<unknown>,
+): (id: string, step: string, p: Point) => Promise<boolean> {
+  const turns = new Serial();
+  return (id, step, p) =>
+    turns.run(async () => {
+      let moved = false;
+      const items = get().map((x) => {
+        const m = x.id === id ? moveTo(x, step, p) : null;
+        moved ||= !!m;
+        return m ?? x;
+      });
+      if (moved) await put(items);
+      return moved;
+    });
+}
+
+/** A graph node's role and label: the fixed nodes are pictures, a step
+ *  is a button that can be moved. */
+export function nodeAria(id: string, label: string): Record<string, string> {
+  return id === TRIGGER_NODE || id === STT_NODE
+    ? { role: "img", "aria-label": label }
+    : { role: "button", "aria-roledescription": "plugin step", "aria-label": label };
 }
 
 /** What a step does, in a few words (an unknown kind says so). */

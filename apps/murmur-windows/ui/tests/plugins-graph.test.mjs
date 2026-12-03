@@ -1,7 +1,20 @@
 // Plugins: the graph view's layout (D124's `layout`). Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ensureLayout, FIXED, graphEdges, layoutPoint, overlaps, STT_NODE, summary, toLinear, TRIGGER_NODE } from "../dist/lib/voice-actions.js";
+import {
+  ensureLayout,
+  FIXED,
+  graphEdges,
+  layoutPoint,
+  layoutSaver,
+  moveTo,
+  nodeAria,
+  overlaps,
+  STT_NODE,
+  summary,
+  toLinear,
+  TRIGGER_NODE,
+} from "../dist/lib/voice-actions.js";
 
 const act = (steps, entry = [steps[0].id], over = {}) => ({
   id: "va_1",
@@ -60,7 +73,42 @@ test("ensureLayout: steps go in columns by depth; a broken position is redone, o
   const c = ensureLayout({ ...FIXTURES.laidOut, layout: { send: { x: 500, y: 10 }, also: { x: 1.5, y: "a" }, gone: { x: 1, y: 1 } } });
   assert.deepEqual(c.layout.send, { x: 500, y: 10 });
   assert.ok(layoutPoint(c.layout.also) && !overlaps(c.layout.also, c.layout.send));
-  assert.deepEqual(c.layout.gone, { x: 1, y: 1 }, "unknown keys are kept");
+  assert.deepEqual(Object.keys(c.layout).sort(), ["also", "send"], "a deleted step's entry is dropped");
+  const d = ensureLayout({ ...FIXTURES.laidOut, layout: { ...FIXTURES.laidOut.layout, gone: { x: 1, y: 1 } } });
+  assert.deepEqual(d.layout, FIXTURES.laidOut.layout, "dropped even when every step has a place");
+});
+
+test("graph nodes: fixed ones are pictures, steps are movable buttons", () => {
+  assert.deepEqual(nodeAria(TRIGGER_NODE, "Trigger: Hold Ctrl+Alt+W"), { role: "img", "aria-label": "Trigger: Hold Ctrl+Alt+W" });
+  assert.equal(nodeAria(STT_NODE, "Speech to text").role, "img");
+  const step = nodeAria("send", "Paste where you are");
+  assert.equal(step.role, "button");
+  assert.equal(step["aria-roledescription"], "plugin step");
+  assert.equal(step["aria-label"], "Paste where you are");
+});
+
+test("moveTo: null when the step is already there", () => {
+  const a = FIXTURES.laidOut;
+  assert.equal(moveTo(a, "send", { x: 500, y: 10 }), null);
+  assert.deepEqual(moveTo(a, "send", { x: 8, y: 300 }).layout.send, { x: 8, y: 300 });
+});
+
+test("layoutSaver: two quick moves both persist; an unmoved step saves nothing", async () => {
+  let stored = [FIXTURES.laidOut];
+  let puts = 0;
+  const save = layoutSaver(
+    () => stored,
+    async (items) => {
+      puts++;
+      await new Promise((r) => setTimeout(r, 20));
+      stored = items;
+    },
+  );
+  const [one, two] = await Promise.all([save("va_1", "send", { x: 8, y: 300 }), save("va_1", "also", { x: 600, y: 400 })]);
+  assert.deepEqual([one, two], [true, true]);
+  assert.deepEqual(stored[0].layout, { send: { x: 8, y: 300 }, also: { x: 600, y: 400 } });
+  assert.equal(await save("va_1", "also", { x: 600, y: 400 }), false);
+  assert.equal(puts, 2);
 });
 
 test("a shape the form can't draw is a graph, not a placeholder", () => {
