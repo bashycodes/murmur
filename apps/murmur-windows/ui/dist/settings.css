@@ -604,14 +604,6 @@ p.diff ins {
 }
 
 /* Insights */
-.lw-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 12px;
-}
-.lw-cards-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
 .fl-metric small {
   font: 400 15px/20px var(--font-sans);
   color: var(--foreground-tertiary);
@@ -834,21 +826,6 @@ details.defaults summary {
 }
 .lw-hist-actions:has(.lw-retry.is-busy) {
   opacity: 1;
-}
-/* Voice actions: the template gallery's cards (buttons). */
-.lw-va-card {
-  border: 0;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.lw-va-card:hover:not(:disabled) {
-  background: var(--background-secondary);
-}
-.lw-va-card:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 /* Settings search (lib/settings-search.ts): the field, its suggestions and
    the brief highlight on the row it jumps to. */

@@ -9,8 +9,6 @@
 // accepts; its commands refuse what validate would: a second output
 // (D133), a second AI step (D127), a loop, or an edge out of the output.
 
-import { Serial } from "./serial.js";
-
 /** One step (`murmur_core::actions::Step`); unknown keys are kept. */
 export interface ActionStep {
   id: string;
@@ -71,7 +69,7 @@ export interface Sink {
   path?: string;
 }
 
-/** A gallery card's pre-fill (lib/voice-action-templates.ts), made into
+/** A template's pre-fill (lib/voice-action-templates.ts), made into
  *  an action by `fromLinear`. */
 export interface Linear {
   name: string;
@@ -200,15 +198,17 @@ function sinkOf(s: ActionStep): Sink {
   return { kind: s.kind as SinkKind, url: s.url ?? "", path: s.path };
 }
 
-/** One line for the list: where the action sends. */
-export function summary(a: VoiceAction): string {
-  const ai = a.steps.find((s) => s.kind === "interpret");
-  const sinks = a.steps.filter((s) => isSinkKind(s.kind));
-  if (a.trigger.kind !== "hold" || sinks.length !== 1 || a.steps.length !== sinks.length + (ai ? 1 : 0)) {
-    return a.steps.length === 1 ? "1 step, shown below" : `${a.steps.length} steps, shown below`;
-  }
-  const sink = sinkLabel(sinkOf(sinks[0]));
-  return ai ? `AI reads ${(ai.fields ?? []).map((f) => f.name).join(", ") || "fields"}, then ${sink}` : sink;
+const OUTPUT: Record<SinkKind, string> = { paste: "Paste", webhook: "Webhook", script: "Script" };
+
+/** A saved plugin's chip on the Plugins page: its name, shortcut, on/off
+ *  and output type, and the label a screen reader reads for it. */
+export function pluginChip(a: VoiceAction): { name: string; chord: string; on: boolean; output: string; label: string } {
+  const out = a.steps.find((s) => isSinkKind(s.kind));
+  const output = out ? OUTPUT[out.kind as SinkKind] : "No output yet";
+  const chord = a.trigger.kind === "hold" ? (a.trigger.chord ?? "").trim() : "";
+  const shortcut = a.trigger.kind === "hold" ? chord || "no shortcut" : triggerLabel(a);
+  const label = `Edit ${a.name}: ${shortcut}, ${a.enabled ? "on" : "off"}, output ${output}`;
+  return { name: a.name, chord, on: a.enabled, output, label };
 }
 
 /** The line under the editor: what is missing, or what happens. */
@@ -316,28 +316,6 @@ export function moveTo(a: VoiceAction, step: string, p: Point): VoiceAction | nu
   const at = layoutPoint(laid.layout?.[step]);
   if (at && at.x === p.x && at.y === p.y) return null;
   return { ...laid, layout: { ...laid.layout, [step]: { x: p.x, y: p.y } } };
-}
-
-/** Saves of moved steps, one at a time (in `turns`, which the page's
- *  other saves share): each reads `get()` when its turn comes, so a second
- *  quick move builds on what the first saved. Resolves to whether anything
- *  moved (an unmoved step saves nothing). */
-export function layoutSaver(
-  get: () => VoiceAction[],
-  put: (items: VoiceAction[]) => Promise<unknown>,
-  turns = new Serial(),
-): (id: string, step: string, p: Point) => Promise<boolean> {
-  return (id, step, p) =>
-    turns.run(async () => {
-      let moved = false;
-      const items = get().map((x) => {
-        const m = x.id === id ? moveTo(x, step, p) : null;
-        moved ||= !!m;
-        return m ?? x;
-      });
-      if (moved) await put(items);
-      return moved;
-    });
 }
 
 /** A graph node's role and label. On the page the fixed nodes are

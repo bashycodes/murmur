@@ -3,13 +3,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   actionStatus as statusOf,
+  draftProblem,
+  ensureLayout,
   fieldsText,
   fromLinear,
   looksLikeUrl,
   newActionId,
   parseFields,
   redactUrl,
-  summary,
+  pluginChip,
+  tidyAction,
 } from "../dist/lib/voice-actions.js";
 
 const hook = (url) => ({ kind: "webhook", url });
@@ -73,7 +76,7 @@ test("the editor round-trips its one sink as the trigger's edge", () => {
   assert.equal(a.id, "va_ab12");
   assert.equal(a.template, "webhook");
   assert.deepEqual(a.layout, { send: { x: 1 } }, "a graph editor's positions stay");
-  assert.equal(summary(a), "Webhook https://hooks.example.com/in");
+  assert.equal(pluginChip(a).output, "Webhook");
 });
 
 test("an edit keeps step ids, layout and keys a newer build added", () => {
@@ -107,13 +110,13 @@ test("an edit keeps step ids, layout and keys a newer build added", () => {
   assert.equal(c.entry[0], "ai_2");
 });
 
-test("a newer app's step or trigger: counted in the list, never 'ready'", () => {
+test("a newer app's step or trigger: on its chip, never 'ready'", () => {
   const a = fromLinear(linear(), { id: "va_1" });
   const chained = { ...a, steps: [{ ...a.steps[0], kind: "teleport", next: ["x"] }, { id: "x", kind: "paste", next: [] }] };
-  assert.equal(summary(chained), "2 steps, shown below");
+  assert.equal(pluginChip(chained).output, "Paste");
   assert.equal(statusOf(chained).ready, false);
   const wake = { ...a, trigger: { kind: "wake_word", phrase: "hey" } };
-  assert.equal(summary(wake), "1 step, shown below");
+  assert.match(pluginChip(wake).label, /wake_word/);
   assert.equal(statusOf(wake).ready, false);
   assert.equal(statusOf({ ...a, steps: [], entry: [] }).text, "Off until you add an output: + Add step.");
 });
@@ -123,7 +126,7 @@ test("a script sink keeps its full path and says what it runs", () => {
   const l = linear({ primary: script("C:\\Tools\\note.py") });
   const a = fromLinear(l, { id: "va_s1" });
   assert.deepEqual(a.steps[0], { id: "send", kind: "script", path: "C:\\Tools\\note.py", next: [] });
-  assert.equal(summary(a), "Script note.py");
+  assert.equal(pluginChip(a).output, "Script");
   assert.match(actionStatus(l).text, /given to note\.py and not pasted/);
   assert.deepEqual(actionStatus(linear({ primary: script(" ") })), { ready: false, text: "Off until you choose a script." });
   // Switching a script to a webhook drops its path.
@@ -151,7 +154,6 @@ test("an AI step comes first and its fields edge to the sink", () => {
     next: ["send"],
   });
   assert.equal(a.steps.length, 2);
-  assert.equal(summary(a), "AI reads title, due, then Webhook https://hooks.example.com/in");
   assert.match(actionStatus(l).text, /AI reads the fields, then the text is sent to/);
   // Switching it off drops the step; the sinks keep their ids.
   const b = fromLinear({ ...l, ai: null }, a);
@@ -169,18 +171,23 @@ test("the fields box reads one field per line with an optional hint", () => {
   assert.deepEqual(parseFields(fieldsText(f)), f);
 });
 
-test("each gallery card pre-fills an editor view the editor can save", async () => {
-  const { CARDS, prefill } = await import("../dist/lib/voice-action-templates.js");
+test("each template opens a laid-out graph core would save", async () => {
+  const { CARDS, prefill, templateAction } = await import("../dist/lib/voice-action-templates.js");
   assert.deepEqual(
     CARDS.map((c) => c.id),
-    ["ticktick", "agent", "webhook", "script", "notes", "blank"],
+    ["blank", "ticktick", "agent", "webhook", "script", "notes"],
   );
   for (const c of CARDS) {
     const l = prefill(c, c.script ? `C:\\Actions\\${c.script}` : "");
     assert.equal(l.chord, "", c.id);
     assert.equal(l.enabled, true, c.id);
-    const saved = fromLinear(l, { id: "va_t1", template: c.id });
+    const saved = templateAction(c, c.script ? `C:\\Actions\\${c.script}` : "", "va_t1");
     assert.equal(saved.template, c.id);
+    assert.deepEqual(ensureLayout(saved), saved, `${c.id} is laid out`);
+    // Blank leaves the name to the user; that is all it lacks.
+    const named = c.id === "blank" ? { ...saved, name: "Sample" } : saved;
+    assert.equal(draftProblem(tidyAction(named)), null, c.id);
+    if (c.id === "blank") assert.equal(draftProblem(saved), "Give the plugin a name.");
     const outs = saved.steps.filter((s) => ["paste", "webhook", "script"].includes(s.kind));
     assert.deepEqual(outs.map((s) => s.kind), [l.primary.kind], c.id);
     assert.equal(saved.steps.length, l.ai ? 2 : 1, c.id);

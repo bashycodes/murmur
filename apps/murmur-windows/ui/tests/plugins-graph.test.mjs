@@ -15,13 +15,11 @@ import {
   FIXED,
   graphEdges,
   layoutPoint,
-  layoutSaver,
   moveTo,
   nodeAria,
   overlaps,
   removeStep,
   STT_NODE,
-  summary,
   tidyAction,
   TRIGGER_NODE,
 } from "../dist/lib/voice-actions.js";
@@ -103,27 +101,8 @@ test("moveTo: null when the step is already there", () => {
   assert.deepEqual(moveTo(a, "send", { x: 8, y: 300 }).layout.send, { x: 8, y: 300 });
 });
 
-test("layoutSaver: two quick moves both persist; an unmoved step saves nothing", async () => {
-  let stored = [FIXTURES.laidOut];
-  let puts = 0;
-  const save = layoutSaver(
-    () => stored,
-    async (items) => {
-      puts++;
-      await new Promise((r) => setTimeout(r, 20));
-      stored = items;
-    },
-  );
-  const [one, two] = await Promise.all([save("va_1", "send", { x: 8, y: 300 }), save("va_1", "also", { x: 600, y: 400 })]);
-  assert.deepEqual([one, two], [true, true]);
-  assert.deepEqual(stored[0].layout, { send: { x: 8, y: 300 }, also: { x: 600, y: 400 } });
-  assert.equal(await save("va_1", "also", { x: 600, y: 400 }), false);
-  assert.equal(puts, 2);
-});
-
 test("a newer app's shape is a graph, not a placeholder", () => {
   const a = FIXTURES.unknown;
-  assert.doesNotMatch(summary(a), /elsewhere/i);
   assert.deepEqual(graphEdges(a), [
     [TRIGGER_NODE, STT_NODE],
     [STT_NODE, "tp"],
