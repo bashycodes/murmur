@@ -302,3 +302,11 @@ test("draftProblem: null for every shape core accepts, a reason for every one it
   assert.match(draftProblem(disconnect(VALID.paste, STT_NODE, "send")), /Speech to text/);
   assert.match(draftProblem(blankAction("va_b")), /name/);
 });
+
+test("fitScale: shrinks a wide graph to the box, never enlarges, 1 before layout", async () => {
+  const { fitScale } = await import("../dist/lib/voice-actions.js");
+  assert.equal(fitScale(912, 651), 651 / 912);
+  assert.equal(fitScale(400, 651), 1);
+  assert.equal(fitScale(912, 0), 1);
+  assert.equal(fitScale(0, 651), 1);
+});

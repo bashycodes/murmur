@@ -48,6 +48,7 @@ import {
   editStep,
   ensureLayout,
   FIXED,
+  fitScale,
   fieldsText,
   graphEdges,
   isSinkKind,
@@ -283,17 +284,19 @@ const ARROWS: Record<string, Point> = {
 };
 
 /** Drag `n` with the pointer: `to` gets each integer position (never
- *  negative), `done` the last one when the button is let go. */
-function dragNode(n: HTMLElement, at: () => Point, to: (p: Point) => void, done: (p: Point) => void): void {
+ *  negative), `done` the last one when the button is let go. `scale` is the
+ *  graph's fit, so the node follows the pointer. */
+function dragNode(n: HTMLElement, at: () => Point, scale: () => number, to: (p: Point) => void, done: (p: Point) => void): void {
   n.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     const from = at();
+    const k = scale();
     const [sx, sy] = [e.clientX, e.clientY];
     let last = from;
     n.setPointerCapture(e.pointerId);
     n.classList.add("is-dragging");
     const move = (m: PointerEvent): void => {
-      last = { x: Math.max(0, Math.round(from.x + m.clientX - sx)), y: Math.max(0, Math.round(from.y + m.clientY - sy)) };
+      last = { x: Math.max(0, Math.round(from.x + (m.clientX - sx) / k)), y: Math.max(0, Math.round(from.y + (m.clientY - sy) / k)) };
       to(last);
     };
     const up = (): void => {
@@ -319,8 +322,9 @@ interface GraphOpts {
   badges?: Map<string, Badge>;
 }
 
-/** `a` as a graph: HTML nodes over one SVG layer for the edges; the box
- *  scrolls to pan (no zoom). */
+/** `a` as a graph: HTML nodes over one SVG layer for the edges, scaled
+ *  down (never up) to fit the box's width; refitted when the box resizes
+ *  and when a drag ends (not during one, so the node follows the pointer). */
 function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
   const laid = ensureLayout(a);
   const pos = new Map<string, Point>(Object.entries(FIXED).map(([k, p]) => [k, { ...p }]));
@@ -328,10 +332,13 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
   const box = el("div", "lw-pg");
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", `${a.name || "New plugin"}: steps`);
+  const fit = el("div", "lw-pg-fit");
   const plane = el("div", "lw-pg-plane");
   const lines = svg("svg", { class: "lw-pg-edges", "aria-hidden": "true" });
   const nodes = new Map<string, HTMLElement>();
   const edges = graphEdges(a);
+  let scale = 1;
+  let dragging = false;
 
   const draw = (): void => {
     const all = [...pos.values()];
@@ -339,6 +346,15 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
     const h = Math.max(...all.map((p) => p.y)) + NODE_H + 2 * PAD;
     plane.style.width = `${w}px`;
     plane.style.height = `${h}px`;
+    // Frozen while dragging: a refit or re-centring would move the node
+    // away from the pointer.
+    if (!dragging) {
+      scale = fitScale(w, box.clientWidth);
+      // A transform keeps the plane's layout size: `fit` takes the scaled one.
+      plane.style.transform = `scale(${scale})`;
+      fit.style.width = `${w * scale}px`;
+      fit.style.height = `${h * scale}px`;
+    }
     lines.setAttribute("width", String(w));
     lines.setAttribute("height", String(h));
     for (const [id, n] of nodes) {
@@ -390,11 +406,17 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
     dragNode(
       n,
       () => pos.get(s.id)!,
+      () => scale,
       (p) => {
+        dragging = true;
         pos.set(s.id, p);
         draw();
       },
-      (p) => o.move(s.id, p),
+      (p) => {
+        dragging = false;
+        draw();
+        o.move(s.id, p);
+      },
     );
     // Arrow keys move it (Shift: further); saved when the key is let go.
     n.addEventListener("keydown", (e) => {
@@ -412,7 +434,9 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
   }
   plane.prepend(lines);
   draw();
-  box.append(plane);
+  fit.append(plane);
+  box.append(fit);
+  new ResizeObserver(draw).observe(box);
   return box;
 }
 

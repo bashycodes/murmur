@@ -3,7 +3,8 @@
    edges; the box scrolls to pan. Colours are theme.css tokens. */
 
 .lw-pg { overflow: auto; max-height: 280px; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); }
-.lw-pg-plane { position: relative; }
+.lw-pg-fit { flex: none; margin: auto; }
+.lw-pg-plane { position: relative; transform-origin: 0 0; }
 .lw-pg-edges { position: absolute; inset: 0; pointer-events: none; }
 .lw-pg-edges path { fill: none; stroke: var(--foreground-tertiary); stroke-width: 1.5; }
 .lw-pg-node { position: absolute; box-sizing: border-box; width: 184px; height: 56px; display: flex; align-items: center; padding: 0 12px; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--foreground); font: 500 13px/16px var(--font-sans); box-shadow: var(--shadow-lg); transition: box-shadow .15s ease; }
@@ -17,17 +18,19 @@
 
 /* The editor: a full view of the Plugins page (not a dialog, whose 480px
    cap squeezed the graph to ~135px), the whole panel wide. The graph and
-   "+ Add step" beside an inspector for the selected node; the graph takes
-   the window's height. */
+   "+ Add step" beside an inspector for the selected node. */
 .lw-pge-page { display: flex; flex-direction: column; gap: 12px; }
 .lw-pge-page > .lw-page-head > .fl-page-title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lw-pge-page > p:empty { display: none; }
 .lw-pge { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 @media (max-width: 900px) { .lw-pge { grid-template-columns: minmax(0, 1fr); } }
-.lw-pge .lw-pg { height: max(320px, calc(100vh - 380px)); max-height: none; margin-bottom: 8px; }
+/* Fitted to the width (fitScale), so no sideways scroll; as tall as the
+   graph, centred in at least 220px. */
+.lw-pge .lw-pg { display: flex; min-height: 220px; max-height: none; margin-bottom: 8px; }
 .lw-pge-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .lw-pge-menu { display: flex; flex-wrap: wrap; gap: 6px; }
 .lw-pge-insp { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: var(--background-secondary); }
+.lw-pge-insp pre { max-width: 100%; overflow-x: auto; }
 .lw-pge-insp h4 { margin: 0; font: 600 16px/22px var(--font-sans); }
 .lw-pge-sect { display: flex; flex-direction: column; gap: 12px; }
 .lw-pge-insp [hidden], .lw-pge-menu[hidden] { display: none; }

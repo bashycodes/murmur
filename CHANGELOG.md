@@ -18,7 +18,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
-- **Windows: the plugin editor is its own page, no longer squished.** Opening a plugin used to show its graph in a dialog capped at 480 px, which left the graph about 135 px wide. Now the editor replaces the plugin list inside the main window, with "← Plugins" (or Esc) to go back, Save and Delete at the top, and the graph using the panel's width and the window's height.
+- **Windows: the plugin editor is its own page, no longer squished.** Opening a plugin used to show its graph in a dialog capped at 480 px, which left the graph about 135 px wide. Now the editor replaces the plugin list inside the main window, with "← Plugins" (or Esc) to go back, Save and Delete at the top. The graph shrinks to fit the panel's width, so every step shows without scrolling sideways, and is only as tall as it needs to be.
 
 ## [1.11.1] - 2026-12-03
 

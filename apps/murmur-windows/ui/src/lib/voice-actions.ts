@@ -270,6 +270,12 @@ export interface Point {
 
 export const FIXED: Record<string, Point> = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: COL_W, y: 0 } };
 
+/** The scale (at most 1) that fits a graph `width` px wide into a box
+ *  `room` px wide; 1 while the box isn't laid out yet. */
+export function fitScale(width: number, room: number): number {
+  return room > 0 && width > 0 ? Math.min(1, room / width) : 1;
+}
+
 /** A stored position, or null when it isn't integer {x, y}. */
 export function layoutPoint(v: unknown): Point | null {
   const p = v as Partial<Point> | null;

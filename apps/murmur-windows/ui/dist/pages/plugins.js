@@ -25,7 +25,7 @@ import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js"
 import { prefsStore } from "../lib/prefs-store.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, editStep, ensureLayout, FIXED, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, pluginChip, removeStep, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, editStep, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, pluginChip, removeStep, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
@@ -217,18 +217,20 @@ const ARROWS = {
     ArrowDown: { x: 0, y: 1 },
 };
 /** Drag `n` with the pointer: `to` gets each integer position (never
- *  negative), `done` the last one when the button is let go. */
-function dragNode(n, at, to, done) {
+ *  negative), `done` the last one when the button is let go. `scale` is the
+ *  graph's fit, so the node follows the pointer. */
+function dragNode(n, at, scale, to, done) {
     n.addEventListener("pointerdown", (e) => {
         if (e.button !== 0)
             return;
         const from = at();
+        const k = scale();
         const [sx, sy] = [e.clientX, e.clientY];
         let last = from;
         n.setPointerCapture(e.pointerId);
         n.classList.add("is-dragging");
         const move = (m) => {
-            last = { x: Math.max(0, Math.round(from.x + m.clientX - sx)), y: Math.max(0, Math.round(from.y + m.clientY - sy)) };
+            last = { x: Math.max(0, Math.round(from.x + (m.clientX - sx) / k)), y: Math.max(0, Math.round(from.y + (m.clientY - sy) / k)) };
             to(last);
         };
         const up = () => {
@@ -243,8 +245,9 @@ function dragNode(n, at, to, done) {
         n.addEventListener("pointercancel", up);
     });
 }
-/** `a` as a graph: HTML nodes over one SVG layer for the edges; the box
- *  scrolls to pan (no zoom). */
+/** `a` as a graph: HTML nodes over one SVG layer for the edges, scaled
+ *  down (never up) to fit the box's width; refitted when the box resizes
+ *  and when a drag ends (not during one, so the node follows the pointer). */
 function graphView(a, o) {
     const laid = ensureLayout(a);
     const pos = new Map(Object.entries(FIXED).map(([k, p]) => [k, { ...p }]));
@@ -253,16 +256,28 @@ function graphView(a, o) {
     const box = el("div", "lw-pg");
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", `${a.name || "New plugin"}: steps`);
+    const fit = el("div", "lw-pg-fit");
     const plane = el("div", "lw-pg-plane");
     const lines = svg("svg", { class: "lw-pg-edges", "aria-hidden": "true" });
     const nodes = new Map();
     const edges = graphEdges(a);
+    let scale = 1;
+    let dragging = false;
     const draw = () => {
         const all = [...pos.values()];
         const w = Math.max(...all.map((p) => p.x)) + NODE_W + 2 * PAD;
         const h = Math.max(...all.map((p) => p.y)) + NODE_H + 2 * PAD;
         plane.style.width = `${w}px`;
         plane.style.height = `${h}px`;
+        // Frozen while dragging: a refit or re-centring would move the node
+        // away from the pointer.
+        if (!dragging) {
+            scale = fitScale(w, box.clientWidth);
+            // A transform keeps the plane's layout size: `fit` takes the scaled one.
+            plane.style.transform = `scale(${scale})`;
+            fit.style.width = `${w * scale}px`;
+            fit.style.height = `${h * scale}px`;
+        }
         lines.setAttribute("width", String(w));
         lines.setAttribute("height", String(h));
         for (const [id, n] of nodes) {
@@ -310,10 +325,15 @@ function graphView(a, o) {
     for (const s of laid.steps) {
         const n = node(s.id, stepLabel(s), `${stepLabel(s)}. ${how}`);
         n.classList.add("is-step");
-        dragNode(n, () => pos.get(s.id), (p) => {
+        dragNode(n, () => pos.get(s.id), () => scale, (p) => {
+            dragging = true;
             pos.set(s.id, p);
             draw();
-        }, (p) => o.move(s.id, p));
+        }, (p) => {
+            dragging = false;
+            draw();
+            o.move(s.id, p);
+        });
         // Arrow keys move it (Shift: further); saved when the key is let go.
         n.addEventListener("keydown", (e) => {
             const d = ARROWS[e.key];
@@ -332,7 +352,9 @@ function graphView(a, o) {
     }
     plane.prepend(lines);
     draw();
-    box.append(plane);
+    fit.append(plane);
+    box.append(fit);
+    new ResizeObserver(draw).observe(box);
     return box;
 }
 function render(p) {
