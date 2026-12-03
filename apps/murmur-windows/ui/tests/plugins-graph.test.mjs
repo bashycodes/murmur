@@ -310,3 +310,20 @@ test("fitScale: shrinks a wide graph to the box, never enlarges, 1 before layout
   assert.equal(fitScale(912, 0), 1);
   assert.equal(fitScale(0, 651), 1);
 });
+
+test("dragTo: the pointer's move divided by the scale, rounded, never negative", async () => {
+  const { dragTo } = await import("../dist/lib/voice-actions.js");
+  assert.deepEqual(dragTo({ x: 100, y: 50 }, 30, -20, 1), { x: 130, y: 30 });
+  assert.deepEqual(dragTo({ x: 100, y: 50 }, 30, 20, 0.5), { x: 160, y: 90 });
+  assert.deepEqual(dragTo({ x: 10, y: 10 }, -60, -60, 0.75), { x: 0, y: 0 });
+});
+
+test("staleEdit: Save refuses when the saved plugin was deleted or changed since it was opened", async () => {
+  const { staleEdit } = await import("../dist/lib/voice-actions.js");
+  const a = blankAction("va_s1");
+  const opened = JSON.stringify(a);
+  assert.equal(staleEdit(null, [], null), null, "a new plugin");
+  assert.equal(staleEdit(opened, [a], "va_s1"), null);
+  assert.match(staleEdit(opened, [], "va_s1"), /deleted/);
+  assert.match(staleEdit(opened, [{ ...a, enabled: !a.enabled }], "va_s1"), /changed/);
+});

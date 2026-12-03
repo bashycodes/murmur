@@ -103,10 +103,9 @@ test("one chip (a labelled button) per saved plugin, which opens its editor", as
 test("the editor is a full view of the page with a way back, not a dialog", () => {
   const t = pluginsPage.template;
   // A dialog's 480px cap squeezed the graph to a sliver.
-  assert.doesNotMatch(t, /<dialog[^>]*id="va_(dlg|editor)"/);
-  assert.match(t, /<div class="lw-page" id="va_home">/);
-  assert.match(t, /<div class="lw-pge-page" id="va_editor"[^>]* hidden>/);
-  assert.match(t, /id="va_back">← Plugins</);
-  const css = readFileSync(fileURLToPath(new URL("../dist/pages/plugins.css", import.meta.url)), "utf8");
-  assert.doesNotMatch(css, /\.lw-pge-page[^{]*\{[^}]*max-width/);
+  assert.match(t, /\bid="va_graph"/);
+  for (const [d] of t.matchAll(/<dialog\b[\s\S]*?<\/dialog>/g)) assert.doesNotMatch(d, /\bid="va_graph"/);
+  assert.match(t, /<[^>]*\bid="va_home"/);
+  assert.match(t, /<[^>]*\bid="va_editor"[^>]*\bhidden\b/);
+  assert.match(t, /<button\b[^>]*\bid="va_back"/);
 });

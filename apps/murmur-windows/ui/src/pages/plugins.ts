@@ -34,7 +34,7 @@ import {
 import { invoke, onEvent } from "../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
 import { prefsStore, type Prefs } from "../lib/prefs-store.js";
-import type { Page } from "../lib/router.js";
+import { router, type Page } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
 import {
@@ -46,6 +46,7 @@ import {
   draftProblem,
   edgeChoices,
   editStep,
+  dragTo,
   ensureLayout,
   FIXED,
   fitScale,
@@ -63,6 +64,7 @@ import {
   parseFields,
   pluginChip,
   removeStep,
+  staleEdit,
   stepLabel,
   STT_NODE,
   tidyAction,
@@ -186,6 +188,15 @@ print("Got", len(d["text"].split()), "words")</pre></div>
     <button type="button" class="fl-btn fl-btn-secondary" id="va_discard_cancel">Keep editing</button>
     <button type="button" class="fl-btn fl-btn-destructive" id="va_discard_ok">Discard</button>
   </div>
+</dialog>
+
+<dialog id="va_del_dlg" class="fl-dialog" aria-labelledby="va_del_title">
+  <h3 id="va_del_title">Delete this plugin?</h3>
+  <p id="va_del_text"></p>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="va_del_cancel">Cancel</button>
+    <button type="button" class="fl-btn fl-btn-destructive" id="va_del_ok">Delete</button>
+  </div>
 </dialog>`;
 
 const EMPTY: VoiceActions = { v: 1, items: [] };
@@ -296,7 +307,7 @@ function dragNode(n: HTMLElement, at: () => Point, scale: () => number, to: (p: 
     n.setPointerCapture(e.pointerId);
     n.classList.add("is-dragging");
     const move = (m: PointerEvent): void => {
-      last = { x: Math.max(0, Math.round(from.x + (m.clientX - sx) / k)), y: Math.max(0, Math.round(from.y + (m.clientY - sy) / k)) };
+      last = dragTo(from, m.clientX - sx, m.clientY - sy, k);
       to(last);
     };
     const up = (): void => {
@@ -311,6 +322,9 @@ function dragNode(n: HTMLElement, at: () => Point, scale: () => number, to: (p: 
     n.addEventListener("pointercancel", up);
   });
 }
+
+/** Refits the graph on screen when its box resizes. */
+let graphFit: ResizeObserver | undefined;
 
 interface GraphOpts {
   /** A step was let go at `p` (drag, or an arrow key let go). */
@@ -436,7 +450,10 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
   draw();
   fit.append(plane);
   box.append(fit);
-  new ResizeObserver(draw).observe(box);
+  // One graph on screen: the replaced one's observer goes with it.
+  graphFit?.disconnect();
+  graphFit = new ResizeObserver(draw);
+  graphFit.observe(box);
   return box;
 }
 
@@ -462,6 +479,8 @@ let draft: VoiceAction = blankAction("");
 let sel = TRIGGER_NODE;
 /** The draft as opened (JSON), to tell whether closing loses changes. */
 let pristine = "";
+/** The saved plugin as opened (JSON), to tell whether it changed since. */
+let openedAs: string | null = null;
 /** Each output step's URL and path from before a kind switch, so switching
  *  back while the editor is open brings them back (never saved). */
 const kindStash = new Map<string, { url?: string; path?: string }>();
@@ -623,6 +642,7 @@ async function pickScript(): Promise<void> {
 function open(id: string | null, start: (id: string) => VoiceAction = blankAction): void {
   const a = id ? current().items.find((x) => x.id === id) : undefined;
   editing = a?.id ?? null;
+  openedAs = a ? JSON.stringify(a) : null;
   const fresh = newActionId(current().items.map((x) => x.id));
   draft = ensureLayout(a ? structuredClone(a) : start(fresh));
   $<HTMLElement>("va_title").textContent = a ? "Edit plugin" : "New plugin";
@@ -713,6 +733,11 @@ async function saveEditor(): Promise<void> {
     refuse(broken);
     return;
   }
+  const stale = staleEdit(openedAs, current().items, editing);
+  if (stale) {
+    refuse(stale);
+    return;
+  }
   const isNew = !editing;
   const problem = await saveFrom(
     (items) => (items.some((x) => x.id === a.id) ? items.map((x) => (x.id === a.id ? a : x)) : [...items, a]),
@@ -727,6 +752,8 @@ async function saveEditor(): Promise<void> {
 
 async function deleteEditing(): Promise<void> {
   const gone = current().items.find((x) => x.id === editing);
+  $<HTMLElement>("va_del_text").textContent = `${gone?.name || "This plugin"} and its shortcut are removed. This can't be undone.`;
+  if (!(await askDialog("va_del_dlg", "va_del_ok", "va_del_cancel"))) return;
   const problem = await saveFrom((items) => items.filter((x) => x.id !== editing), `Deleted ${gone?.name ?? ""}`.trim());
   if (problem) {
     refuse(problem);
@@ -899,10 +926,12 @@ export const pluginsPage: Page = {
     listen("va_new", "click", openPicker);
     listen("va_save", "click", () => void saveEditor());
     listen("va_back", "click", () => void closeEditor());
-    // Esc: closes the Add step menu first; then the editor, asking first
-    // when that loses changes.
-    $<HTMLElement>("va_editor").addEventListener("keydown", (e) => {
+    // Esc (wherever focus is, while the editor is on screen and no dialog
+    // is open): closes the Add step menu first; then the editor, asking
+    // first when that loses changes.
+    document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (router.active() !== "plugins" || $<HTMLElement>("va_editor").hidden || document.querySelector("dialog[open]")) return;
       e.preventDefault();
       if (!$<HTMLElement>("va_add_menu").hidden) {
         setAddMenu(false);
@@ -910,6 +939,11 @@ export const pluginsPage: Page = {
       } else void closeEditor();
     });
     listen("va_delete", "click", () => void deleteEditing());
+    // Leaving the page keeps the draft (it is there on coming back), but
+    // not a chord recording.
+    router.onNavigate((id, prev) => {
+      if (prev === "plugins" && id !== "plugins") stopRecording();
+    });
     listen("va_chord_rec", "click", () => void recordChord());
     listen("va_ai_try", "click", () => void previewAi());
     listen("va_path_pick", "click", () => void pickScript());
