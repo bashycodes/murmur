@@ -8,7 +8,7 @@ export const ICON = {
   dictionary: "M6 3h12v18H6zM9.5 8h5M9.5 12h5",
   snippets:
     "M6 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM6 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM8 7.5L20 18M8 16.5L20 6",
-  plugins: "M5 7h4a2 2 0 0 1 4 0h4v4a2 2 0 0 1 0 4v4H5z",
+  plugins: "M4 4h7v7H4zM4 13h7v7H4zM13 13h7v7h-7zM16.5 3.5l3.5 3.5-3.5 3.5-3.5-3.5z",
   style: "M3 7V5h10v2M8 5v14M6 19h4M14 12v-1h7v1M17.5 11v8M16 19h3",
   settings:
     "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1",

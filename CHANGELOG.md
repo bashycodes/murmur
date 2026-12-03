@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: the Plugins icon is now a set of blocks.
+
 ## [1.11.0] - 2026-12-03
 
 ### Added
