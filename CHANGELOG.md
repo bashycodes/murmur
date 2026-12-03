@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-03
+
 - Windows: the Plugins icon is now a set of blocks.
 
 ## [1.11.0] - 2026-12-03
@@ -1640,7 +1642,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.11.1...HEAD
+[1.11.1]: https://github.com/bashycodes/murmur/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/bashycodes/murmur/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/bashycodes/murmur/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/bashycodes/murmur/compare/v1.9.0...v1.10.0
