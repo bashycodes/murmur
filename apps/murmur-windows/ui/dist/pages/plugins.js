@@ -13,14 +13,14 @@
 // ("Goes to") are in the inspector beside it, and Save stores the whole
 // plugin. Any shape core accepts opens here.
 import { pickPath } from "../features/models.js";
-import { $, el, svg } from "../lib/dom.js";
+import { $, askDialog, el, svg } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { Serial } from "../lib/serial.js";
 import { GALLERY, galleryFull, initGallery } from "./settings/voice-action-gallery.js";
 import { initTestTab, showTestTab, TEST_PANE, TEST_TABS } from "./settings/voice-action-test.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, edgeChoices, editStep, ensureLayout, FIXED, fieldsText, fromLinear, graphEdges, isSinkKind, layoutPoint, layoutSaver, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, removeStep, stepLabel, STT_NODE, summary, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, editStep, ensureLayout, FIXED, fieldsText, fromLinear, graphEdges, isSinkKind, layoutPoint, layoutSaver, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, removeStep, stepLabel, STT_NODE, summary, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
@@ -109,6 +109,15 @@ print("Got", len(d["text"].split()), "words")</pre></div>
     <button type="button" class="fl-btn fl-btn-destructive lw-tf-del" id="va_delete">Delete</button>
     <button type="button" class="fl-btn fl-btn-secondary" id="va_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-primary" id="va_save">Save</button>
+  </div>
+</dialog>
+
+<dialog id="va_discard" class="fl-dialog" aria-labelledby="va_discard_title">
+  <h3 id="va_discard_title">Discard your changes?</h3>
+  <p>The changes to this plugin are not saved.</p>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="va_discard_cancel">Keep editing</button>
+    <button type="button" class="fl-btn fl-btn-destructive" id="va_discard_ok">Discard</button>
   </div>
 </dialog>
 </div>`;
@@ -331,6 +340,11 @@ let editing = null;
 let draft = blankAction("");
 /** The selected node: TRIGGER_NODE (the plugin), STT_NODE or a step id. */
 let sel = TRIGGER_NODE;
+/** The draft as opened (JSON), to tell whether closing loses changes. */
+let pristine = "";
+/** Each output step's URL and path from before a kind switch, so switching
+ *  back while the dialog is open brings them back (never saved). */
+const kindStash = new Map();
 function selStep() {
     return draft.steps.find((s) => s.id === sel);
 }
@@ -351,7 +365,12 @@ function drawGraph() {
     }));
     if (had)
         box.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus();
-    $("va_line").textContent = actionStatus(draft).text;
+    // A draft may break core's rules while it is being built; Save waits.
+    const problem = draftProblem(tidyAction(draft));
+    const line = $("va_line");
+    line.textContent = problem ?? actionStatus(draft).text;
+    line.classList.toggle("err", !!problem);
+    $("va_save").disabled = !!problem;
 }
 function select(id) {
     sel = id;
@@ -390,14 +409,21 @@ function showInspector() {
         return t ? stepLabel(t) : id;
     };
     $("va_next").replaceChildren(...(sink || sel === TRIGGER_NODE ? [] : edgeChoices(draft, sel)).map((c) => {
-        const row = el("label", "lw-pge-edge");
+        const row = el("div", "lw-pge-edge");
         const box = el("input");
         box.type = "checkbox";
+        box.id = `va_next_${c.id}`;
         box.checked = c.on;
         box.dataset.to = c.id;
-        if (c.refused)
-            box.title = c.refused;
-        row.append(box, el("span", "", label(c.id)));
+        const name = el("label", "", label(c.id));
+        name.htmlFor = box.id;
+        row.append(box, name);
+        if (c.refused) {
+            const why = el("span", "lw-tf-hint lw-pge-why", c.refused);
+            why.id = `${box.id}_why`;
+            box.setAttribute("aria-describedby", why.id);
+            row.append(why);
+        }
         return row;
     }), ...(draft.steps.length > (sel === STT_NODE ? 0 : 1) ? [] : [el("p", "lw-tf-hint", "No other step yet: + Add step.")]));
 }
@@ -419,6 +445,9 @@ function toggleEdge(box) {
         refuse();
     }
     drawGraph();
+    // The other boxes' reasons depend on the edges: redraw them, keep focus.
+    showInspector();
+    document.getElementById(box.id)?.focus();
 }
 function setAddMenu(open) {
     $("va_add_menu").hidden = !open;
@@ -475,9 +504,28 @@ function open(id, card) {
     sel = TRIGGER_NODE;
     drawGraph();
     showInspector();
+    kindStash.clear();
+    pristine = JSON.stringify(draft);
     showTestTab(editing);
     $("va_dlg").showModal();
     $("va_name").focus();
+}
+/** Cancel or Esc: close, asking first when that loses changes. */
+async function closeEditor() {
+    if (JSON.stringify(draft) !== pristine && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel")))
+        return;
+    $("va_dlg").close();
+}
+/** The selected output becomes `kind`; its URL or path from before a
+ *  switch away comes back. */
+function switchKind(kind) {
+    const s = selStep();
+    if (!s)
+        return;
+    const kept = { ...kindStash.get(sel), ...(s.url !== undefined ? { url: s.url } : {}), ...(s.path !== undefined ? { path: s.path } : {}) };
+    kindStash.set(sel, kept);
+    edit({ kind, ...(kind === "webhook" ? { url: kept.url ?? "" } : kind === "script" ? { path: kept.path ?? "" } : {}) });
+    showInspector();
 }
 /** "Preview": the fields the selected AI step reads out of the sample text. */
 async function previewAi() {
@@ -513,10 +561,9 @@ async function previewAi() {
 }
 async function saveEditor() {
     const a = ensureLayout(tidyAction(draft));
-    if (!a.name) {
-        refuse("Give the plugin a name.");
-        select(TRIGGER_NODE);
-        $("va_name").focus();
+    const broken = draftProblem(a);
+    if (broken) {
+        refuse(broken);
         return;
     }
     const isNew = !editing;
@@ -582,7 +629,7 @@ function stopRecording() {
     stopCapture();
 }
 /** `id`'s `type` events call `then` with the element. */
-function on(id, type, then) {
+function listen(id, type, then) {
     const t = $(id);
     t.addEventListener(type, () => then(t));
 }
@@ -594,15 +641,26 @@ export const pluginsPage = {
         initGallery((l, template) => open(null, { l, template }), (msg) => say(msg, false));
         prefsStore.subscribe(render);
         initTestTab();
-        on("va_new", "click", () => open(null));
-        on("va_save", "click", () => void saveEditor());
-        on("va_cancel", "click", () => $("va_dlg").close());
-        on("va_delete", "click", () => void deleteEditing());
-        on("va_chord_rec", "click", () => void recordChord());
-        on("va_ai_try", "click", () => void previewAi());
-        on("va_path_pick", "click", () => void pickScript());
-        on("va_dlg", "close", stopRecording);
-        on("va_add", "click", () => setAddMenu($("va_add_menu").hidden));
+        listen("va_new", "click", () => open(null));
+        listen("va_save", "click", () => void saveEditor());
+        listen("va_cancel", "click", () => void closeEditor());
+        // Esc: closes the Add step menu first; then the editor, asking first
+        // when that loses changes.
+        $("va_dlg").addEventListener("cancel", (e) => {
+            e.preventDefault();
+            if (!$("va_add_menu").hidden) {
+                setAddMenu(false);
+                $("va_add").focus();
+            }
+            else
+                void closeEditor();
+        });
+        listen("va_delete", "click", () => void deleteEditing());
+        listen("va_chord_rec", "click", () => void recordChord());
+        listen("va_ai_try", "click", () => void previewAi());
+        listen("va_path_pick", "click", () => void pickScript());
+        listen("va_dlg", "close", stopRecording);
+        listen("va_add", "click", () => setAddMenu($("va_add_menu").hidden));
         for (const b of $("va_add_menu").querySelectorAll("button")) {
             b.addEventListener("click", () => add(b.dataset.kind));
         }
@@ -615,26 +673,24 @@ export const pluginsPage = {
             const i = bs.indexOf(document.activeElement);
             bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus();
         });
-        on("va_name", "input", (t) => {
+        listen("va_name", "input", (t) => {
             draft = { ...draft, name: t.value };
             drawGraph();
         });
-        on("va_chord", "input", (t) => {
+        listen("va_chord", "input", (t) => {
             stopRecording();
             setChord(t.value);
         });
-        on("va_enabled", "change", (t) => {
+        listen("va_enabled", "change", (t) => {
             draft = { ...draft, enabled: t.checked };
             drawGraph();
         });
-        on("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
-        on("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value) }));
-        on("va_url", "input", (t) => edit({ url: t.value }));
-        on("va_kind", "change", (t) => {
-            edit({ kind: t.value, ...(t.value === "webhook" ? { url: "" } : t.value === "script" ? { path: "" } : {}) });
-            showInspector();
-        });
-        on("va_step_del", "click", () => {
+        listen("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
+        listen("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value) }));
+        listen("va_url", "input", (t) => edit({ url: t.value }));
+        listen("va_kind", "change", (t) => switchKind(t.value));
+        listen("va_step_del", "click", () => {
+            kindStash.delete(sel);
             draft = removeStep(draft, sel);
             select(TRIGGER_NODE);
             $("va_graph").querySelector(`[data-key="${CSS.escape(`${draft.id}/${TRIGGER_NODE}`)}"]`)?.focus();

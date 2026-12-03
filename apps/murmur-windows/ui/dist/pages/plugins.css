@@ -29,4 +29,6 @@ dialog.lw-pge-dialog { width: min(920px, calc(100vw - 48px)); }
 .lw-pge-insp [hidden], .lw-pge-menu[hidden] { display: none; }
 .lw-pge-next { margin: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
 .lw-pge-next legend { padding: 0 4px; font: 550 13px/18px var(--font-sans); }
-.lw-pge-edge { display: flex; gap: 8px; align-items: center; font: 400 13px/18px var(--font-sans); }
+.lw-pge-edge { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; font: 400 13px/18px var(--font-sans); }
+.lw-pge-why { flex-basis: 100%; padding-left: 24px; font-size: 12px; }
+#va_line.err { color: var(--destructive); }

@@ -487,6 +487,50 @@ export function editStep(a: VoiceAction, id: string, patch: Partial<ActionStep>)
   };
 }
 
+/** Limits of an AI step (`murmur_core::actions`: MAX_PROMPT_CHARS,
+ *  MAX_FIELDS, MAX_FIELD_NAME_CHARS). */
+export const MAX_PROMPT = 2000;
+export const MAX_FIELDS = 20;
+export const MAX_FIELD_NAME = 100;
+
+const chars = (s: string): number => [...s].length;
+
+/** Why core's `Action::check` would refuse `a` (as `tidyAction` saves it),
+ *  in a few words; null when it would save. Mirrors every rule there, in
+ *  its order. (Unique plugin ids, the one list-wide rule, is the page's:
+ *  `newActionId`.) The editor lets a draft break these mid-way and keeps
+ *  Save off until this is null. */
+export function draftProblem(a: VoiceAction): string | null {
+  const name = a.name.trim();
+  if (!a.id.trim()) return "The plugin has no id.";
+  if (!name) return "Give the plugin a name.";
+  if (chars(name) > MAX_NAME) return `The name is longer than ${MAX_NAME} characters.`;
+  const ids = a.steps.map((s) => s.id);
+  if (ids.some((i) => !i.trim())) return "A step has no id.";
+  if (new Set(ids).size < ids.length) return "Two steps share an id.";
+  if (!a.steps.length) return "Add an output: + Add step.";
+  if (!a.entry.length) return "Speech to text needs a step to go to: select it and tick one under Goes to.";
+  if (![...a.entry, ...a.steps.flatMap((s) => s.next ?? [])].every((id) => ids.includes(id))) return "A step leads to a step that is gone.";
+  if (a.steps.some((s) => isSinkKind(s.kind) && (s.next ?? []).length)) return "The output must be the last step.";
+  const ai = a.steps.filter((s) => s.kind === "interpret");
+  if (ai.length > 1) return "A plugin has at most one AI step.";
+  if (ai[0]) {
+    const fields = ai[0].fields ?? [];
+    const names = fields.map((f) => f.name.trim());
+    if (!(ai[0].next ?? []).length) return "The AI step needs somewhere to send its result: add an output.";
+    if (chars(ai[0].prompt ?? "") > MAX_PROMPT) return `The AI step's text is longer than ${MAX_PROMPT} characters.`;
+    if (fields.length > MAX_FIELDS) return `The AI step reads at most ${MAX_FIELDS} fields.`;
+    if (names.some((n) => !n)) return "A field has no name.";
+    if (fields.some((f) => chars(f.name.trim()) > MAX_FIELD_NAME || chars((f.hint ?? "").trim()) > MAX_FIELD_NAME)) {
+      return `A field's name or hint is longer than ${MAX_FIELD_NAME} characters.`;
+    }
+    if (new Set(names).size < names.length) return "Two fields share a name.";
+  }
+  if (a.steps.some((s) => (s.next ?? []).some((n) => reaches(a, n, s.id)))) return "The steps form a loop.";
+  if (a.steps.filter((s) => isSinkKind(s.kind)).length > 1) return "A plugin sends to one place: keep one output.";
+  return null;
+}
+
 /** `a` as saved: the name, shortcut, URL, path, prompt and fields trimmed. */
 export function tidyAction(a: VoiceAction): VoiceAction {
   const t = (v: unknown): unknown => (typeof v === "string" ? v.trim() : v);

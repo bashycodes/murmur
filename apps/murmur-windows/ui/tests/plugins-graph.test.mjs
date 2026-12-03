@@ -8,6 +8,7 @@ import {
   blankAction,
   connect,
   disconnect,
+  draftProblem,
   edgeChoices,
   editStep,
   ensureLayout,
@@ -141,6 +142,7 @@ function shapeOk(a) {
   if (![...a.entry, ...a.steps.flatMap((s) => s.next ?? [])].every((id) => ids.includes(id))) return false;
   if (a.steps.some((s) => SINK_KINDS.includes(s.kind) && (s.next ?? []).length)) return false;
   if (a.steps.filter((s) => s.kind === "interpret").length > 1) return false;
+  if (a.steps.some((s) => s.kind === "interpret" && !(s.next ?? []).length)) return false;
   if (a.steps.filter((s) => SINK_KINDS.includes(s.kind)).length > 1) return false;
   const state = new Map();
   const loop = (id) => {
@@ -199,7 +201,8 @@ for (const [name, a] of Object.entries(VALID)) {
       assert.equal(e.steps.find((x) => x.id === s.id)[Object.keys(patch)[0]], Object.values(patch)[0]);
       const r = removeStep(a, s.id);
       assert.ok(!r.steps.some((x) => x.id === s.id));
-      assert.ok(!r.steps.length || !r.entry.length || shapeOk(r), `removing ${s.id}`);
+      // A draft may break the rules mid-way; Save then waits (draftProblem).
+      assert.equal(draftProblem(r) === null, shapeOk(r), `removing ${s.id}: ${draftProblem(r)}`);
     }
     // No pair of nodes can be joined into a shape core refuses.
     for (const from of [STT_NODE, ...a.steps.map((s) => s.id)]) {
@@ -275,4 +278,56 @@ test("editor nodes: every node is a toggle button", () => {
   assert.deepEqual(nodeAria(TRIGGER_NODE, "Trigger", true), { role: "button", "aria-label": "Trigger", "aria-pressed": "true" });
   assert.equal(nodeAria("send", "Paste", false)["aria-pressed"], "false");
   assert.equal(nodeAria("send", "Paste", false)["aria-roledescription"], "plugin step");
+});
+
+// Each breaks one rule of core's `Action::check` (actions.rs), in its order.
+const PASTE_ONLY = [sink("send", "paste")];
+const REJECTED = {
+  noName: act(PASTE_ONLY, ["send"], { name: "  " }),
+  longName: act(PASTE_ONLY, ["send"], { name: "x".repeat(41) }),
+  emptyStepId: act([sink(" ", "paste")], [" "]),
+  twoStepsOneId: act([sink("send", "paste"), { id: "send", kind: "teleport", next: [] }], ["send"]),
+  noSteps: act([{ id: "x", kind: "paste" }], [], { steps: [] }),
+  noEntry: act(PASTE_ONLY, []),
+  danglingEdge: act([ai("ai", ["gone"]), sink("send", "paste")], ["ai"]),
+  outputNotLast: act([sink("send", "paste", { next: ["tp"] }), { id: "tp", kind: "teleport", next: [] }], ["send"]),
+  twoAi: act([ai("ai", ["ai2"]), ai("ai2", ["send"]), sink("send", "paste")], ["ai"]),
+  aiLeadsNowhere: act([ai("ai", [])], ["ai"]),
+  longPrompt: act([ai("ai", ["send"], { prompt: "x".repeat(2001) }), sink("send", "paste")], ["ai"]),
+  tooManyFields: act(
+    [ai("ai", ["send"], { fields: Array.from({ length: 21 }, (_, i) => ({ name: `f${i}` })) }), sink("send", "paste")],
+    ["ai"],
+  ),
+  unnamedField: act([ai("ai", ["send"], { fields: [{ name: " " }] }), sink("send", "paste")], ["ai"]),
+  longHint: act([ai("ai", ["send"], { fields: [{ name: "a", hint: "x".repeat(101) }] }), sink("send", "paste")], ["ai"]),
+  sameField: act([ai("ai", ["send"], { fields: [{ name: "a" }, { name: " a" }] }), sink("send", "paste")], ["ai"]),
+  loop: act(
+    [
+      { id: "a", kind: "teleport", next: ["b"] },
+      { id: "b", kind: "teleport", next: ["a", "send"] },
+      sink("send", "paste"),
+    ],
+    ["a"],
+  ),
+  twoOutputs: act([sink("send", "paste"), sink("also", "webhook", { url: "https://hooks.example.com/in" })], ["send", "also"]),
+};
+
+test("draftProblem: null for every shape core accepts, a reason for every one it refuses", () => {
+  for (const [name, a] of Object.entries(VALID)) assert.equal(draftProblem(a), null, name);
+  for (const [name, a] of Object.entries(REJECTED)) {
+    const why = draftProblem(a);
+    assert.equal(typeof why, "string", name);
+    assert.ok(why.length > 0 && why.length < 100, `${name}: ${why}`);
+  }
+  assert.match(draftProblem(REJECTED.aiLeadsNowhere), /AI step needs somewhere/);
+  assert.match(draftProblem(REJECTED.noSteps), /Add an output/);
+  assert.match(draftProblem(REJECTED.noEntry), /Speech to text/);
+  // The paths the review found: a blank plugin with only an AI step, and
+  // removing the output or unticking the AI step's only edge.
+  const aiOnly = addStep(blankAction("va_b"), "interpret");
+  assert.match(draftProblem({ ...aiOnly, name: "A" }), /AI step needs somewhere/);
+  assert.match(draftProblem(removeStep(VALID.aiWebhook, "send")), /AI step needs somewhere/);
+  assert.match(draftProblem(disconnect(VALID.aiWebhook, "ai", "send")), /AI step needs somewhere/);
+  assert.match(draftProblem(disconnect(VALID.paste, STT_NODE, "send")), /Speech to text/);
+  assert.match(draftProblem(blankAction("va_b")), /name/);
 });
