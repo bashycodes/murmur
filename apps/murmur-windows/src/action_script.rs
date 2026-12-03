@@ -132,6 +132,16 @@ fn powershell(system_root: Option<&OsStr>) -> PathBuf {
 /// Run `script` with `body` on stdin and `env` added to the user's
 /// environment, for at most [`TIMEOUT`].
 pub fn run(script: &Path, body: &str, env: &[(&str, &str)]) -> Result<Run, String> {
+    run_within(script, body, env, TIMEOUT)
+}
+
+/// [`run`] with another timeout (tests on a slow CI runner).
+fn run_within(
+    script: &Path,
+    body: &str,
+    env: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<Run, String> {
     if !script.is_absolute() || !script.is_file() {
         return Err(format!("{} was not found", script.display()));
     }
@@ -143,7 +153,7 @@ pub fn run(script: &Path, body: &str, env: &[(&str, &str)]) -> Result<Run, Strin
     if let Some(dir) = script.parent() {
         cmd.current_dir(dir);
     }
-    run_command(cmd, body, TIMEOUT)
+    run_command(cmd, body, timeout)
 }
 
 /// Spawn `cmd` in its own job / process group, write `body` to its stdin
@@ -372,6 +382,19 @@ impl Drop for Tree {
         }
     }
 }
+
+/// Tests that start a real interpreter take this lock and wait up to
+/// [`TEST_TIMEOUT`]: four cold starts side by side on a loaded CI runner
+/// have taken longer than [`TIMEOUT`] before the first line ran.
+#[cfg(test)]
+pub(crate) fn one_interpreter_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+pub(crate) const TEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[cfg(test)]
 mod tests {
@@ -668,7 +691,13 @@ mod tests {
             0,
             None,
         );
-        let o = outcome(run(&s, &body, &[("MURMUR_ACTION_ID", "va_x1")]));
+        let _one = one_interpreter_at_a_time();
+        let o = outcome(run_within(
+            &s,
+            &body,
+            &[("MURMUR_ACTION_ID", "va_x1")],
+            TEST_TIMEOUT,
+        ));
         assert_eq!(run_ok(o), "Saved it");
         assert_eq!(std::fs::read_to_string(d.join("got.json")).unwrap(), body);
         assert_eq!(
@@ -687,8 +716,9 @@ mod tests {
             "bad.ps1",
             "Write-Output 'not this'\n[Console]::Error.WriteLine('no token set')\nexit 3\n",
         );
+        let _one = one_interpreter_at_a_time();
         assert_eq!(
-            failed(outcome(run(&s, "{}", &[]))),
+            failed(outcome(run_within(&s, "{}", &[], TEST_TIMEOUT))),
             "Script failed (exit 3): no token set"
         );
         let _ = std::fs::remove_dir_all(&d);
@@ -705,15 +735,19 @@ mod tests {
         let s = ps1(
             &d,
             "slow.ps1",
-            "$p = Start-Process -PassThru -WindowStyle Hidden ping -ArgumentList '-n','60','127.0.0.1'\n\
-             [IO.File]::WriteAllText(\"$PWD\\gc.pid\", \"$($p.Id)\")\nStart-Sleep 60\n",
+            "$p = Start-Process -PassThru -WindowStyle Hidden ping -ArgumentList '-n','600','127.0.0.1'\n\
+             [IO.File]::WriteAllText(\"$PWD\\gc.pid\", \"$($p.Id)\")\nStart-Sleep 600\n",
         );
+        // Long enough for a cold PowerShell to start the grandchild; both
+        // would sleep far longer.
+        let kill_at = Duration::from_secs(20);
+        let _one = one_interpreter_at_a_time();
         let t = Instant::now();
-        let r = run(&s, "{}", &[]).unwrap();
+        let r = run_within(&s, "{}", &[], kill_at).unwrap();
         let took = t.elapsed();
         assert!(r.status.is_none(), "{r:?}");
         assert!(
-            took >= TIMEOUT && took < TIMEOUT + Duration::from_secs(3),
+            took >= kill_at && took < kill_at + Duration::from_secs(3),
             "{took:?}"
         );
         let gc: u32 = std::fs::read_to_string(d.join("gc.pid"))
