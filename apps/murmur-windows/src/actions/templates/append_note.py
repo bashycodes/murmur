@@ -1,4 +1,4 @@
-# A Murmur voice action script (a copy of Murmur's "Notes file" template;
+# A Murmur plugin script (a copy of Murmur's "Notes file" template;
 # yours to edit, Murmur never overwrites it).
 #
 # Appends "- <time> <text>" to the file named by the MURMUR_NOTES_FILE

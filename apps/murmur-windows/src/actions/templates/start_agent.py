@@ -1,4 +1,4 @@
-# A Murmur voice action script (a copy of Murmur's "Start Claude agent"
+# A Murmur plugin script (a copy of Murmur's "Start Claude agent"
 # template; yours to edit, Murmur never overwrites it).
 #
 # Starts `claude -p` in the folder named by the MURMUR_AGENT_DIR environment

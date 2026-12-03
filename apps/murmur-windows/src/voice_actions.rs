@@ -57,15 +57,15 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
         let c = a.trigger.chord().trim();
         if !c.is_empty() {
             Chord::parse_validated(c, false)
-                .map_err(|e| format!("voice action \"{name}\" shortcut: {e}"))?;
+                .map_err(|e| format!("plugin \"{name}\" shortcut: {e}"))?;
         } else if a.enabled {
-            return Err(format!("voice action \"{name}\" needs a shortcut"));
+            return Err(format!("plugin \"{name}\" needs a shortcut"));
         }
         for s in &a.steps {
             if let StepKind::Interpret { fields, .. } = &s.kind {
                 if fields.is_empty() && a.enabled {
                     return Err(format!(
-                        "voice action \"{name}\": list the fields its AI step reads"
+                        "plugin \"{name}\": list the fields its AI step reads"
                     ));
                 }
                 continue;
@@ -73,11 +73,11 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
             if let StepKind::Script { path } = &s.kind {
                 if path.trim().is_empty() {
                     if a.enabled {
-                        return Err(format!("voice action \"{name}\" needs a script"));
+                        return Err(format!("plugin \"{name}\" needs a script"));
                     }
                 } else if !std::path::Path::new(path.trim()).is_absolute() {
                     return Err(format!(
-                        "voice action \"{name}\": choose the script with Browse (it needs its full path)"
+                        "plugin \"{name}\": choose the script with Browse (it needs its full path)"
                     ));
                 }
                 continue;
@@ -87,16 +87,16 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
             };
             if url.trim().is_empty() {
                 if a.enabled {
-                    return Err(format!("voice action \"{name}\" needs a webhook URL"));
+                    return Err(format!("plugin \"{name}\" needs a webhook URL"));
                 }
                 continue;
             }
             if !crate::webhook::CAN_WEBHOOK {
                 return Err(format!(
-                    "voice action \"{name}\": this build cannot send to a webhook"
+                    "plugin \"{name}\": this build cannot send to a webhook"
                 ));
             }
-            crate::webhook::check_url(url).map_err(|e| format!("voice action \"{name}\": {e}"))?;
+            crate::webhook::check_url(url).map_err(|e| format!("plugin \"{name}\": {e}"))?;
         }
     }
     Ok(())
@@ -250,6 +250,46 @@ impl Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_user_facing_message_says_the_old_name() {
+        // D132: the UI calls them plugins; code names keep the old words.
+        let old = concat!("voice", " action");
+        for (file, src) in [
+            ("voice_actions.rs", include_str!("voice_actions.rs")),
+            ("controller.rs", include_str!("controller.rs")),
+            ("dictation.rs", include_str!("dictation.rs")),
+            ("app.rs", include_str!("app.rs")),
+            ("action_run.rs", include_str!("action_run.rs")),
+            ("action_script.rs", include_str!("action_script.rs")),
+            ("action_templates.rs", include_str!("action_templates.rs")),
+            ("webhook.rs", include_str!("webhook.rs")),
+            (
+                "murmur-core actions.rs",
+                include_str!("../../../crates/murmur-core/src/actions.rs"),
+            ),
+        ] {
+            for (n, line) in src.lines().enumerate() {
+                let code = line.trim_start();
+                if code.starts_with("//") {
+                    continue;
+                }
+                assert!(
+                    !code.to_lowercase().contains(old),
+                    "{file}:{}: {line}",
+                    n + 1
+                );
+            }
+        }
+        for m in [
+            crate::controller::ACTION_NOT_PASTED,
+            crate::controller::ACTION_GONE,
+            crate::controller::ACTION_FAILED,
+            crate::dictation::ACTION_TIMED_OUT,
+        ] {
+            assert!(!m.to_lowercase().contains(old), "{m}");
+        }
+    }
 
     fn linear(id: &str, chord: &str, sinks: &[StepKind]) -> Action {
         let steps: Vec<_> = sinks

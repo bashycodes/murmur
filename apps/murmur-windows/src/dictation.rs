@@ -450,7 +450,7 @@ pub const READ_ALOUD_NO_SELECTION: &str = "Select text to read aloud";
 pub const TRANSFORM_SKIPPED: &str = "Transform skipped";
 
 /// Pill text of the processing timeout once a voice action is running.
-pub const ACTION_TIMED_OUT: &str = "Voice action timed out";
+pub const ACTION_TIMED_OUT: &str = "Plugin timed out";
 
 /// D90: notice after a translation failed for no more specific reason
 /// and the untranslated text was pasted (the core's

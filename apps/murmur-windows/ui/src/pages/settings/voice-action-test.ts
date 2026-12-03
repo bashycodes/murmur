@@ -1,4 +1,4 @@
-// The voice action editor's Test tab: run the saved action on typed text
+// The plugin editor's Test tab: run the saved action on typed text
 // (no speech-to-text or cleanup) or hold its shortcut and speak, and see
 // each step: what it got, what it gave, how long it took. A dry run stops
 // before anything is sent; "Retry this step" runs one step again on what

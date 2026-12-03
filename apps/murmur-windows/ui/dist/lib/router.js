@@ -1,6 +1,8 @@
 // Which page is on screen. Every page renders its own static template once
 // at boot into an empty container the shell made for it; the router only
 // shows one page and tells it so.
+/** Pages that moved: old ids (links, tray tabs) open the new page. */
+export const MOVED = { "settings-voice-actions": "plugins" };
 const pages = new Map();
 let active = "";
 const navListeners = [];
@@ -22,6 +24,7 @@ export const router = {
         navListeners.push(l);
     },
     go(id) {
+        id = MOVED[id] ?? id;
         if (!pages.has(id))
             return;
         const prev = active;

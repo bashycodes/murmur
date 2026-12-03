@@ -1,4 +1,4 @@
-// Voice actions (Settings → Voice actions): the stored model
+// Plugins (the Plugins page; code keeps the old voice-action names): the stored model
 // (`murmur_core::actions`, src/voice_actions.rs) and the linear editor's
 // view of it. Pure, so tests/voice-actions.test.mjs can run it.
 //

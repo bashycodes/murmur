@@ -1288,6 +1288,32 @@ mod tests {
     }
 
     #[test]
+    fn a_file_with_plugins_saves_back_unchanged() {
+        // D132 renamed voice actions to Plugins in the UI only: the stored
+        // `voice_actions` block (and the whole file) must not change.
+        let fixture = r#"{"v":1,"items":[{"id":"va_1","name":"Run","enabled":true,
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+R"},"entry":["s","p"],
+            "steps":[{"id":"s","kind":"script","path":"C:\\tools\\note.py","next":[]},
+                     {"id":"p","kind":"paste","next":[]}]}]}"#;
+        let (p, _) = load_str(
+            "plugins-a",
+            &format!(r#"{{"prefs_rev":{PREFS_REV},"voice_actions":{fixture}}}"#),
+        );
+        let d = tmpdir("plugins-b");
+        let path = d.join(FILE_NAME);
+        p.save(&path).unwrap();
+        let first = std::fs::read(&path).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&first).unwrap();
+        let want: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        assert_eq!(saved["voice_actions"], want);
+        let (q, o) = Prefs::load(&path);
+        assert_eq!(o, LoadOutcome::Loaded);
+        q.save(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), first, "byte-identical");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn d113_automatic_is_the_default_and_saved_choices_stay() {
         let fresh = Prefs::default();
         assert!(

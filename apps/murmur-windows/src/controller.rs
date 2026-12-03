@@ -2165,11 +2165,11 @@ impl Controller {
 pub const TRANSLATED_ON_DEVICE: &str = "Translated on this PC: lower quality";
 /// The "paste" outcome of a dictation a voice action sent elsewhere: its
 /// History row has no pasted text and no edit is watched.
-pub const ACTION_NOT_PASTED: &str = "Sent by a voice action, not pasted";
+pub const ACTION_NOT_PASTED: &str = "Sent by a plugin, not pasted";
 /// Bar text when the held action was deleted or changed before release.
-pub const ACTION_GONE: &str = "Voice action was removed or changed; nothing sent";
+pub const ACTION_GONE: &str = "Plugin was removed or changed; nothing sent";
 /// A voice action's sink that stopped unexpectedly.
-pub const ACTION_FAILED: &str = "Voice action failed";
+pub const ACTION_FAILED: &str = "Plugin failed";
 
 /// The recording of a history row is no longer kept.
 pub const RETRY_GONE: &str = "The recording of this dictation is no longer kept";
