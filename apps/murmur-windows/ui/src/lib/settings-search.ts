@@ -23,9 +23,6 @@ export interface SearchEntry {
 /** Most suggestions shown at once. */
 export const MAX_SUGGESTIONS = 8;
 
-/** Not indexed: moving out of Settings. */
-const SKIP = new Set(["settings-voice-actions"]);
-
 /** Other words people use, keyed by page id (every row of the page) or by
  *  a row's label. tests/settings-search.test.mjs checks every key exists. */
 export const SYNONYMS: Record<string, string> = {
@@ -72,7 +69,6 @@ const textOf = (n: Node | null): string => (n ? staticText(n).replace(/\s+/g, " 
 export function buildIndex(pages: { id: string; root: ParentNode }[]): SearchEntry[] {
   const out: SearchEntry[] = [];
   for (const { id, root } of pages) {
-    if (SKIP.has(id)) continue;
     const pageTitle = textOf(root.querySelector("h2")) || id;
     const seen = new Set<string>();
     for (const row of root.querySelectorAll<HTMLElement>(".fl-row")) {

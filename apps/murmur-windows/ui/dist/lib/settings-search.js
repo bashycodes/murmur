@@ -5,8 +5,6 @@
 // can't drift from what the pages show.
 /** Most suggestions shown at once. */
 export const MAX_SUGGESTIONS = 8;
-/** Not indexed: moving out of Settings. */
-const SKIP = new Set(["settings-voice-actions"]);
 /** Other words people use, keyed by page id (every row of the page) or by
  *  a row's label. tests/settings-search.test.mjs checks every key exists. */
 export const SYNONYMS = {
@@ -51,8 +49,6 @@ const textOf = (n) => (n ? staticText(n).replace(/\s+/g, " ").trim() : "");
 export function buildIndex(pages) {
     const out = [];
     for (const { id, root } of pages) {
-        if (SKIP.has(id))
-            continue;
         const pageTitle = textOf(root.querySelector("h2")) || id;
         const seen = new Set();
         for (const row of root.querySelectorAll(".fl-row")) {

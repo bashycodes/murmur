@@ -77,9 +77,8 @@ test("every indexed entry resolves to a row on its page", () => {
   }
 });
 
-test("pages are named by their heading; voice actions are not indexed", () => {
+test("pages are named by their heading; untitled rows are skipped", () => {
   assert.equal(INDEX.find((e) => e.label === "Microphone").pageTitle, "Dictation");
-  assert.ok(!INDEX.some((e) => e.page === "settings-voice-actions"));
   assert.ok(!INDEX.some((e) => e.label === ""));
 });
 
