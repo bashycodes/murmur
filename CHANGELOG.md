@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.11.2] - 2026-12-03
+
 - Windows: a plugin's editor is its own page in the main window instead of a small dialog that squeezed its graph. "← Plugins" or Esc goes back; leaving for another page keeps unsaved changes for when you come back. Delete asks first, and Save refuses if the plugin was changed or deleted elsewhere meanwhile.
 - Windows: a plugin's graph shrinks to fit the editor's width, so every step shows without scrolling sideways, and the box is only as tall as the graph.
 
@@ -1645,7 +1647,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.11.1...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.11.2...HEAD
+[1.11.2]: https://github.com/bashycodes/murmur/compare/v1.11.1...v1.11.2
 [1.11.1]: https://github.com/bashycodes/murmur/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/bashycodes/murmur/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/bashycodes/murmur/compare/v1.10.0...v1.10.1
