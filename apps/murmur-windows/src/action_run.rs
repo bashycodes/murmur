@@ -1,6 +1,6 @@
 //! A voice action's steps on one dictation: the AI step first, then its
 //! one sink (D133) on the envelope. A held shortcut runs them (controller
-//! `run_action`), and so does the editor's Test tab (`Input::ActionTest`),
+//! `run_action`), and so does the editor's Test run (`Input::ActionTest`),
 //! which may stop before the sinks (a dry run) or retry one step. Either
 //! way each step leaves a [`StepResult`] for that tab.
 
@@ -26,7 +26,7 @@ const AI_POLL: Duration = Duration::from_millis(25);
 
 /// A dry run's sink: what it would get, never sent.
 pub const DRY_RUN: &str = "Dry run: not sent";
-/// A paste sink in a Test tab run: it would paste into Settings.
+/// A paste sink in an editor Test run: it would paste into Settings.
 pub const NOT_PASTED: &str = "Not pasted in a test";
 /// A sink dropped by Esc before it started.
 pub const NOT_RUN: &str = "Not run";

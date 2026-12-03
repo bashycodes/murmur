@@ -1,8 +1,9 @@
-// The plugin editor's Test tab, its pure part: the step results the
-// backend reports (`voice-action:steps`, src/action_run.rs) and how a
-// retry folds into the rows on screen.
-/** A run's steps on screen after a report: a retry replaces its step's row
- *  (or adds it), anything else is a new run. */
+// A test run on the plugin editor's graph, its pure part: the step results
+// the backend reports (`voice-action:steps`, src/action_run.rs), how a
+// retry folds into them, and the badge each result puts on its node.
+import { STT_NODE, TRIGGER_NODE } from "./voice-actions.js";
+/** A run's steps after a report: a retry replaces its step's result (or
+ *  adds it), anything else is a new run. */
 export function mergeSteps(shown, steps, retry) {
     if (!retry)
         return steps;
@@ -16,9 +17,65 @@ export function mergeSteps(shown, steps, retry) {
     }
     return out;
 }
-/** A row's heading: `hook · ok · 120 ms`. */
-export function stepHeading(s) {
-    return `${s.id || "action"} · ${s.ok ? "ok" : "failed"} · ${s.ms} ms`;
+/** The node a result belongs to: its step, or the trigger (the plugin)
+ *  for a refused run, which has no step id. */
+export function resultNode(s) {
+    return s.id || TRIGGER_NODE;
+}
+function jsonObject(text) {
+    try {
+        const v = JSON.parse(text);
+        if (v && typeof v === "object" && !Array.isArray(v))
+            return v;
+    }
+    catch {
+        // not JSON
+    }
+    return null;
+}
+/** The node badges for `steps`: one per result (`ok · 120 ms`), plus
+ *  Speech to text's: the raw transcript of a spoken run, else "skipped". */
+export function nodeBadges(steps, source) {
+    const out = new Map();
+    for (const s of steps)
+        out.set(resultNode(s), { ok: s.ok, text: `${s.ok ? "ok" : "failed"} · ${s.ms} ms` });
+    const first = steps.find((s) => s.id);
+    if (!first)
+        return out;
+    if (source === "typed") {
+        out.set(STT_NODE, { ok: null, text: "skipped" });
+        return out;
+    }
+    // A sink's envelope carries the raw transcript. shortcut: when the AI step
+    // failed no sink ran, so this falls back to the cleaned text it got.
+    const raw = steps.map((s) => jsonObject(s.input)?.raw).find((r) => typeof r === "string");
+    out.set(STT_NODE, { ok: null, text: `“${typeof raw === "string" ? raw : first.input}”` });
+    return out;
+}
+/** What "Retry" gives step `id`: what it got, except that a sink's
+ *  envelope takes the fields of the latest earlier result (a retried AI
+ *  step). `null` when it has no result. */
+export function retryInput(shown, id) {
+    const at = shown.findIndex((s) => s.id === id);
+    if (at < 0)
+        return null;
+    const input = shown[at].input;
+    const env = jsonObject(input);
+    if (!env || !("fields" in env))
+        return input;
+    for (const s of shown.slice(0, at).reverse()) {
+        const fields = s.ok ? jsonObject(s.output) : null;
+        if (fields)
+            return JSON.stringify({ ...env, fields });
+    }
+    return input;
+}
+/** The live region's line for a finished run. */
+export function runSummary(steps, name) {
+    const bad = steps.find((s) => !s.ok);
+    if (bad)
+        return `Test failed${bad.id ? ` at ${name(bad.id)}` : ""}: ${bad.error ?? "no reason given"}`;
+    return `Test passed: ${steps.length} ${steps.length === 1 ? "step" : "steps"} ok`;
 }
 /** JSON shown indented, anything else as it came. */
 export function pretty(text) {

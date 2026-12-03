@@ -265,7 +265,7 @@ pub enum Input {
     Retry {
         row: i64,
     },
-    /// The voice action editor's Test tab: run saved action `id` on typed
+    /// The plugin editor's Test run: run saved action `id` on typed
     /// `text`, or retry its step `step` alone on `text` (that step's
     /// input). The controller handles it; the machine ignores it.
     ActionTest {
