@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: the search field in Settings is full width again, with its suggestions in a readable list under it instead of two narrow columns side by side.
+
 ## [1.11.2] - 2026-12-03
 
 - Windows: a plugin's editor is its own page in the main window instead of a small dialog that squeezed its graph. "← Plugins" or Esc goes back; leaving for another page keeps unsaved changes for when you come back. Delete asks first, and Save refuses if the plugin was changed or deleted elsewhere meanwhile.

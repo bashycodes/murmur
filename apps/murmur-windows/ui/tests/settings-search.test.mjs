@@ -3,7 +3,8 @@
 // the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   buildIndex, fold, hiddenIn, HIGHLIGHT_MS, MAX_SUGGESTIONS, moveActive, reveal, search, staticText, SYNONYMS,
@@ -192,4 +193,16 @@ test("a new jump clears the previous highlight and its timer", () => {
   assert.ok(!first.classes.has("lw-search-hit"));
   assert.ok(second.classes.has("lw-search-hit"));
   t.waits.at(-1).fn();
+});
+
+test("the search box's class is its own: no other page's styles reach it", () => {
+  // A shared class once pulled in the History search's flex row and squeezed
+  // the field and its suggestions into two narrow columns.
+  const SRC = fileURLToPath(new URL("../src/", import.meta.url));
+  const cls = /box\.className = "([^"]+)"/.exec(readFileSync(join(SRC, "lib/settings-search.ts"), "utf8"))[1];
+  const used = new RegExp(`class="[^"]*(?<![\\w-])${cls}(?![\\w-])`);
+  const others = readdirSync(SRC, { recursive: true })
+    .filter((f) => f.endsWith(".ts") && !f.endsWith("settings-search.ts"))
+    .filter((f) => used.test(readFileSync(join(SRC, f), "utf8")));
+  assert.deepEqual(others, []);
 });
