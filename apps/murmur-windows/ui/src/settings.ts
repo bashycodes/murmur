@@ -12,12 +12,13 @@ import { collectGeneral, general } from "./features/general.js";
 import { modelFolderFeature } from "./features/model-folder.js";
 import { modelsFeature } from "./features/models.js";
 import { openrouter } from "./features/openrouter.js";
-import { shouldOpenSettings, type WindowState } from "./lib/app-keys.js";
+import { shouldFocusSearch, shouldOpenSettings, type WindowState } from "./lib/app-keys.js";
 import { $, el, html, setStatus } from "./lib/dom.js";
 import { ICON, iconEl } from "./lib/icons.js";
 import { onEvent } from "./lib/ipc.js";
 import { prefsStore, type Prefs } from "./lib/prefs-store.js";
 import { router, type Feature, type Page } from "./lib/router.js";
+import { mountSettingsSearch } from "./lib/settings-search.js";
 import { teamStore } from "./lib/team-store.js";
 import { followSystemTheme } from "./lib/theme.js";
 import { views } from "./lib/views.js";
@@ -238,6 +239,13 @@ function applyNeeds(): void {
 buildNav();
 mountPages();
 applyNeeds();
+mountSettingsSearch(
+  $<HTMLElement>("settings_nav"),
+  PAGES,
+  (id) => router.go(id),
+  (id) => document.getElementById(`page_${id}`),
+  (e) => shouldFocusSearch(e, windowState()),
+);
 
 for (const b of document.querySelectorAll<HTMLButtonElement>(".lw-sidebar [data-page], #settings_nav [data-page]")) {
   b.addEventListener("click", () => go(b.dataset.page ?? "home"));

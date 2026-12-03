@@ -38,6 +38,10 @@ recording.
 *How:* **Ctrl+,** while a Murmur window is focused. It only works there,
 so it never takes a key away from another app.
 
+**Search the settings** (Windows). Type in the field at the top of the
+Settings sidebar and pick a match: its page opens at that setting.
+*How:* **Ctrl+F** while Settings is open, then the arrow keys and Enter.
+
 **Hold the bubble to talk** (Android). Tapping the bubble starts a
 hands-free dictation. Pressing and holding it records only while you hold,
 like a walkie-talkie, and sends when you let go.

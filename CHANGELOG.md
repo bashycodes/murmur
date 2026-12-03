@@ -20,6 +20,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - **History shows how each dictation was made (Windows, Android).** On Windows, each row on the main page has a Details (ⓘ) button that opens a panel. On Android, a dictation's details page has new rows. Both show the type (dictation, Command Mode, transform), where speech ran, the speech model, the AI cleanup model, the cleanup level, the style, the language, the word count and, on Windows, the app, the audio length and the processing time. These are saved with every new dictation. Older dictations, and values an engine doesn't report (this PC and your server don't name their speech model), show "Not recorded". A retry saves the details of the new version. Android backups carry the new fields (D131).
 
+- **Windows: search the settings.** A search field sits at the top of the Settings sidebar (Ctrl+F jumps to it while Settings is open). Type part of a setting's name, its description or a common word for it ("hotkey", "microphone", "dark mode") and up to 8 matches show with their page. Pick one with a click or the arrow keys and Enter: its page opens, scrolled to the setting, which is highlighted for a moment (without animation when Windows asks for reduced motion). Esc clears the search. Settings hidden in your build are not suggested.
+
 ### Changed
 
 - **Windows: voice actions are now Plugins, in the main side panel.** They moved out of Settings to their own page next to Style, with a puzzle-piece icon. The editor, your saved plugins and their shortcuts are unchanged; old links to the page still open it.
