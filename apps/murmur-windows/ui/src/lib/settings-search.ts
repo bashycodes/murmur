@@ -188,7 +188,7 @@ export function mountSettingsSearch(
   }
   const index = buildIndex([...roots].map(([id, root]) => ({ id, root })));
   const box = document.createElement("div");
-  box.className = "lw-search";
+  box.className = "lw-settings-search";
   box.innerHTML =
     `<input id="settings_search" class="fl-input lw-search-input" type="search" placeholder="Search settings" autocomplete="off" spellcheck="false"` +
     ` role="combobox" aria-label="Search settings" aria-autocomplete="list" aria-expanded="false" aria-controls="settings_search_list" />` +

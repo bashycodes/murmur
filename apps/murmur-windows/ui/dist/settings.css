@@ -829,7 +829,7 @@ details.defaults summary {
 }
 /* Settings search (lib/settings-search.ts): the field, its suggestions and
    the brief highlight on the row it jumps to. */
-.lw-search {
+.lw-settings-search {
   margin-bottom: 4px;
 }
 .lw-search-input {
