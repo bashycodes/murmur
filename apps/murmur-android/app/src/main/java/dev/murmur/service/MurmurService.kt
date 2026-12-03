@@ -529,7 +529,7 @@ class MurmurService : Service() {
                         is dev.murmur.session.RetryOutcome.Failed -> out.message
                         is dev.murmur.session.RetryOutcome.Done -> withContext(Dispatchers.IO) {
                             val r = out.result
-                            val applied = runCatching { app.history.applyRetry(id, r) }.getOrNull()
+                            val applied = runCatching { app.history.applyRetry(id, r, level = out.level, style = out.style) }.getOrNull()
                             if (applied == null) dev.murmur.data.RetryLogic.GONE
                             else {
                                 val (old, _) = applied
@@ -618,7 +618,13 @@ class MurmurService : Service() {
 
         override fun keepRetryAudio(): Boolean = app.settings.load().let { it.retryAudioKeep > 0 && it.retention.stores }
 
-        override fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?, recording: dev.murmur.session.Recording?) {
+        override fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?, recording: dev.murmur.session.Recording?) =
+            recordHistory(result, inserted, appId, outcome, recording, null, null)
+
+        override fun recordHistory(
+            result: CommitResult, inserted: Boolean, appId: String?, outcome: String?, recording: dev.murmur.session.Recording?,
+            level: String?, style: String?,
+        ) {
             app.lastRoute.value = dev.murmur.data.LastDictation.of(result, System.currentTimeMillis())
             // D18 / D28: persist this month's cloud counters (speech or cleanup). A cloud failover shows in the live route label.
             if (result.route?.engine == "cloud" || result.route?.llmEngine == "cloud") scope.launch(Dispatchers.IO) { runCatching { app.engine.persistCloudUsage() } }
@@ -630,6 +636,8 @@ class MurmurService : Service() {
                 fallbackReason = result.fallbackReason, asrMs = t.asrMs, llmMs = t.llmMs, totalMs = t.totalMs,
                 insertOutcome = outcome, route = result.route?.engine, appCategory = recording?.appCategory,
                 transform = result.applied?.name, transformed = result.applied?.text,
+                sttModel = dev.murmur.data.RetryLogic.sttModel(result), llmModel = dev.murmur.data.RetryLogic.llmModel(result),
+                cleanupLevel = level, style = style, language = result.language,
             )
             // D35: never from a password / sensitive field, a banking or denylisted app, or a protected target.
             val keep = recording?.takeIf {

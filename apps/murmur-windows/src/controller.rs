@@ -267,6 +267,8 @@ struct SessionInfo {
     logged: bool,
     /// D27: the session's styles (debug log `style`, with `context`).
     styles: crate::core_api::Styles,
+    /// D131: the cleanup level the session was started with (History details).
+    level: Option<crate::core_api::CleanupLevel>,
     /// Command Mode session (`None` = a dictation).
     command: Option<CommandInfo>,
     /// The voice action's id, read when its keys went down (`""` = no
@@ -890,6 +892,14 @@ impl Controller {
                 original: info.applied.as_ref().map(|a| a.original.clone()),
                 route: result_route(&r),
                 transform: info.applied.as_ref().map(|a| a.name.clone()),
+                details: result_details(
+                    &r,
+                    info.level,
+                    Some(crate::context::style_for(
+                        &info.styles,
+                        info.context.as_ref(),
+                    )),
+                ),
             };
             let (retention, keep) = {
                 let p = self.prefs.read().unwrap();
@@ -963,6 +973,12 @@ impl Controller {
             original: cmd.original,
             route: r.and_then(result_route),
             transform: cmd.transform,
+            // The instruction's speech model only: its timing would leave out
+            // the command's own AI call, so none is kept.
+            details: history::Details {
+                total_ms: None,
+                ..r.map(|r| result_details(r, None, None)).unwrap_or_default()
+            },
         };
         let retention = self.prefs.read().unwrap().retention;
         if let Err(e) = h.lock().unwrap().record(&entry, retention, entry.ts) {
@@ -1181,6 +1197,7 @@ impl Controller {
                         target: self.platform.focus_target(),
                         silence: silence.clone(),
                         styles: prefs.styles.clone(),
+                        level: Some(cfg.cleanup_level),
                         command: command.then(CommandInfo::default),
                         audio: keep_audio.clone(),
                         language: cfg.languages.first().cloned(),
@@ -2404,6 +2421,10 @@ fn run_retry(
     let ctx = prefs
         .use_ax_context
         .then(|| retry_context(&entry, rec.bucket.as_deref(), &prefs, own_exe));
+    let (level, style) = (
+        cfg.cleanup_level,
+        crate::context::style_for(&cfg.styles, ctx.as_ref()).to_string(),
+    );
     let (_, r) = replay_recording(core, cfg, ctx, &rec.pcm, &|| false)?;
     match r.status {
         CommitStatus::Error => {
@@ -2430,6 +2451,7 @@ fn run_retry(
         transform,
         lang: r.language.clone(),
         route: result_route(&r),
+        details: result_details(&r, Some(level), Some(&style)),
     };
     let applied = h
         .lock()
@@ -2523,6 +2545,35 @@ fn result_route(r: &CommitResult) -> Option<String> {
         .as_ref()
         .and_then(|x| history::route_label(&x.engine))
         .map(String::from)
+}
+
+/// D131: the History details of a result made with `level` and `style`
+/// (`None` = not a dictation setting, e.g. a command's instruction).
+fn result_details(
+    r: &CommitResult,
+    level: Option<crate::core_api::CleanupLevel>,
+    style: Option<&str>,
+) -> history::Details {
+    let route = r.route.as_ref();
+    history::Details {
+        // This PC and your server do not name their speech model.
+        stt_model: route
+            .filter(|x| x.engine == "cloud")
+            .and_then(|x| x.model.clone()),
+        // Only the model whose text was used.
+        llm_model: (r.status == CommitStatus::Formatted)
+            .then(|| {
+                route
+                    .and_then(|x| x.llm_model.clone())
+                    .or_else(|| r.llm.as_ref()?.model.clone())
+            })
+            .flatten(),
+        level: level
+            .and_then(|l| serde_json::to_value(l).ok())
+            .and_then(|v| v.as_str().map(String::from)),
+        style: style.map(String::from),
+        total_ms: (r.timings.total_ms > 0).then_some(r.timings.total_ms as i64),
+    }
 }
 
 /// The debug line of a session (schema: [`crate::debug_log::Entry`]).

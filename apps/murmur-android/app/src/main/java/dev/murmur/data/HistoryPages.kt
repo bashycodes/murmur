@@ -109,6 +109,41 @@ object HistoryPages {
         LlmOutcome.label(r.fallbackReason)?.let { add(it) }
     }.joinToString(" · ")
 
+    const val NOT_RECORDED = "Not recorded"
+
+    private val LEVELS = mapOf("none" to "None", "light" to "Light", "medium" to "Medium", "high" to "High")
+    private val STYLES = mapOf("formal" to "Formal", "casual" to "Casual", "very_casual" to "Very casual", "excited" to "Excited")
+
+    /**
+     * D131: the detail page's "how it was made" rows. Rows saved before v7 (or values the result
+     * did not report) read [NOT_RECORDED].
+     */
+    fun details(r: HistoryRow): List<Pair<String, String>> {
+        return listOf(
+            "Type" to when {
+                r.isCommand -> "Command Mode"
+                r.transform != null -> "Dictation, then ${r.transform}"
+                else -> "Dictation"
+            },
+            "Speech ran on" to (routeLabel(r) ?: NOT_RECORDED),
+            "Speech model" to (r.sttModel ?: NOT_RECORDED),
+            "AI cleanup model" to cleanupModel(r),
+            "Cleanup level" to (r.cleanupLevel?.let { LEVELS[it] ?: it } ?: NOT_RECORDED),
+            "Style" to (r.style?.let { STYLES[it] ?: it } ?: NOT_RECORDED),
+            "Language" to (r.language ?: NOT_RECORDED),
+            "Words" to Insights.words(HistoryView.text(r, raw = false)).toString(),
+        )
+    }
+
+    /**
+     * D131, same rule as Windows: the model whose text was used; "Not used" when the row was
+     * recorded with a level and the text is not AI cleaned; else [NOT_RECORDED].
+     */
+    fun cleanupModel(r: HistoryRow): String = r.llmModel
+        ?: if (r.cleanupLevel != null && !r.isCommand && r.status != dev.murmur.core.CommitStatus.FORMATTED.name) NOT_USED else NOT_RECORDED
+
+    const val NOT_USED = "Not used"
+
     fun summary(count: Int): String = when (count) {
         0 -> "No dictations saved"
         1 -> "1 dictation"

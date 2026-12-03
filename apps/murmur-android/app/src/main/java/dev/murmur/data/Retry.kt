@@ -120,13 +120,24 @@ object RetryLogic {
      * [old] after a retry produced [r]: the new texts, route and timings; when, where, how it was
      * inserted and the recording length stay the original's.
      */
-    fun retried(old: HistoryRow, r: CommitResult): HistoryRow = old.copy(
+    /** D131: [level] / [style] = the wire names the retry was sent with (null = not known). */
+    fun retried(old: HistoryRow, r: CommitResult, level: String? = null, style: String? = null): HistoryRow = old.copy(
         status = r.status.name, asrText = r.asrText, finalText = r.historyText,
         fallbackReason = r.fallbackReason, route = r.route?.engine,
         asrMs = r.timings.asrMs, llmMs = r.timings.llmMs, totalMs = r.timings.totalMs,
         // D90: the new text was not translated; the old translation no longer belongs to it.
         transform = null, transformed = null,
+        // D131: made with today's settings.
+        sttModel = sttModel(r), llmModel = llmModel(r), language = r.language,
+        cleanupLevel = level, style = style,
     )
+
+    /** D131: the speech model a result names (cloud speech only; the phone and your server name none). */
+    fun sttModel(r: CommitResult): String? = r.route?.takeIf { it.engine == "cloud" }?.model
+
+    /** D131: the AI cleanup model whose text was used. */
+    fun llmModel(r: CommitResult): String? =
+        if (r.status == CommitStatus.FORMATTED) r.route?.llmModel ?: r.llm?.model else null
 
     /** Version 0 of a row retried for the first time: its text as it was. */
     fun original(row: HistoryRow) = HistoryVersion(0, row.createdAt, row.status, row.asrText, row.finalText, row.route)

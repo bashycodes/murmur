@@ -115,6 +115,28 @@ class HistoryStoreTest {
         s.close()
     }
 
+    /** D131: the detail page's fields round-trip; a retry saves its own models, level and style. */
+    @Test fun detailsRoundTripAndARetryRefreshesThem() {
+        val s = HistoryStore(ctx)
+        val row = HistoryRow(
+            0, 11L, "com.example.chat", "FORMATTED", "see you at the station", "See you at the station.", true, 1_200,
+            sttModel = "example/speech-1", llmModel = "example/cleanup-2", cleanupLevel = "medium", style = "casual", language = "en",
+        )
+        val id = s.add(row, Retention.KEEP)!!
+        assertEquals(row.copy(id = id), s.row(id))
+        val r = dev.murmur.core.CommitResult(
+            dev.murmur.core.CommitStatus.RAW_TRANSCRIPT, asrText = "see you", finalText = "see you", language = "en",
+            route = dev.murmur.core.RouteInfo("cloud", model = "example/speech-3"),
+        )
+        s.applyRetry(id, r, 12L, level = "high", style = "formal")
+        val after = s.row(id)!!
+        assertEquals("example/speech-3", after.sttModel)
+        assertNull("no AI text was used", after.llmModel)
+        assertEquals("the retry's own settings", "high" to "formal", after.cleanupLevel to after.style)
+        assertEquals("same rule as Windows", HistoryPages.NOT_USED, HistoryPages.cleanupModel(after))
+        s.close()
+    }
+
     @Test fun v3FileUpgradesToV4() {
         ctx.deleteDatabase(NAME)
         val f = ctx.getDatabasePath(NAME).also { it.parentFile?.mkdirs() }
@@ -135,6 +157,7 @@ class HistoryStoreTest {
         assertEquals("local", old.route)
         assertNull(old.commandOriginal)
         assertEquals(false, old.isCommand)
+        assertNull("D131 fields: not recorded", old.sttModel ?: old.llmModel ?: old.cleanupLevel ?: old.style ?: old.language)
         s.close()
     }
 

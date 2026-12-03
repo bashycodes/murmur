@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Added
+
+- **History shows how each dictation was made (Windows, Android).** On Windows, each row on the main page has a Details (ⓘ) button that opens a panel. On Android, a dictation's details page has new rows. Both show the type (dictation, Command Mode, transform), where speech ran, the speech model, the AI cleanup model, the cleanup level, the style, the language, the word count and, on Windows, the app, the audio length and the processing time. These are saved with every new dictation. Older dictations, and values an engine doesn't report (this PC and your server don't name their speech model), show "Not recorded". A retry saves the details of the new version. Android backups carry the new fields (D131).
+
 ### Changed
 
 - **Read aloud with your own server's voice starts sooner and reads long text.** Windows and Android send the selection one sentence at a time (at most about 300 characters, split at a comma or space when longer) and play each as it arrives, asking for the next sentence while one plays. A slow server no longer times out on a long selection. If a later sentence fails, reading stops with the usual error; Esc or Stop asks for nothing more. Phone and PC voices are unchanged.

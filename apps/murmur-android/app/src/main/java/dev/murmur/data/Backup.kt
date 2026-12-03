@@ -145,6 +145,9 @@ object Backup {
         .put("insert_outcome", r.insertOutcome ?: JSONObject.NULL).put("route", r.route ?: JSONObject.NULL)
         .put("command_original", r.commandOriginal ?: JSONObject.NULL)
         .put("transform", r.transform ?: JSONObject.NULL).put("transformed", r.transformed ?: JSONObject.NULL)
+        .put("stt_model", r.sttModel ?: JSONObject.NULL).put("llm_model", r.llmModel ?: JSONObject.NULL)
+        .put("cleanup_level", r.cleanupLevel ?: JSONObject.NULL).put("style", r.style ?: JSONObject.NULL)
+        .put("language", r.language ?: JSONObject.NULL)
 
     // ---- decode (everything is checked before anything is written) ----
 
@@ -239,6 +242,8 @@ object Backup {
                 asrMs = o.optLong("asr_ms"), llmMs = o.optLong("llm_ms"), totalMs = o.optLong("total_ms"),
                 insertOutcome = str("insert_outcome"), route = str("route"), commandOriginal = str("command_original"),
                 transform = str("transform"), transformed = str("transformed"),
+                sttModel = str("stt_model"), llmModel = str("llm_model"), cleanupLevel = str("cleanup_level"),
+                style = str("style"), language = str("language"),
             )
         } catch (x: JSONException) {
             throw Bad("history entry ${i + 1} is malformed")

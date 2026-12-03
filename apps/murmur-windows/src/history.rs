@@ -5,7 +5,8 @@
 //! plus `kind` / `original` for Command Mode rows (`kind` `spoken` = a
 //! selection read aloud, `answer` = a question answered), `route` (where the
 //! speech was turned into text) and `transform` (the transform applied),
-//! all added in place to older databases.
+//! and the details panel's `stt_model` / `llm_model` / `level` / `style` /
+//! `total_ms` (D131), all added in place to older databases.
 //!
 //! Retry (0.11.0, DECISIONS D35): the 16 kHz mono audio of the newest
 //! dictations only (`retry_audio_keep`, default 20; never a password
@@ -69,6 +70,26 @@ pub struct Entry {
     /// shortcut row (`command`, `original` = the selection) or a dictation
     /// passed through auto-apply (`original` = the dictation before it).
     pub transform: Option<String>,
+    /// What the details panel shows beyond the above (D131).
+    #[serde(flatten)]
+    pub details: Details,
+}
+
+/// How a row was made, for the details panel (D131). Every field is
+/// `None` on rows from before the columns ("Not recorded").
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
+pub struct Details {
+    /// The speech model the result named (cloud speech only; `None` for
+    /// this PC / your server, which do not report one).
+    pub stt_model: Option<String>,
+    /// The AI cleanup model the result named (`None` = no AI cleanup ran).
+    pub llm_model: Option<String>,
+    /// The cleanup level setting (`none` / `light` / `medium` / `high`).
+    pub level: Option<String>,
+    /// The writing style sent for the app (`formal`, `casual`, …).
+    pub style: Option<String>,
+    /// Release → text ready, in ms.
+    pub total_ms: Option<i64>,
 }
 
 /// History / Insights name of a router engine (`RouteInfo.engine`):
@@ -136,6 +157,8 @@ pub struct Retried {
     pub transform: Option<(String, String)>,
     pub lang: Option<String>,
     pub route: Option<String>,
+    /// How the retry was made (D131).
+    pub details: Details,
 }
 
 /// A kept recording (`history_audio`).
@@ -181,7 +204,7 @@ fn pcm_from_bytes(b: &[u8]) -> Vec<i16> {
 }
 
 const COLUMNS: &str =
-    "id, ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform";
+    "id, ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform, stt_model, llm_model, level, style, total_ms";
 
 /// `history.kind` of a Command Mode row (`''` = a dictation).
 const KIND_COMMAND: &str = "command";
@@ -210,6 +233,13 @@ fn row_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
         original: row.get(12)?,
         route: row.get(13)?,
         transform: row.get(14)?,
+        details: Details {
+            stt_model: row.get(15)?,
+            llm_model: row.get(16)?,
+            level: row.get(17)?,
+            style: row.get(18)?,
+            total_ms: row.get(19)?,
+        },
     })
 }
 
@@ -327,6 +357,11 @@ impl History {
             ("original", "TEXT"),
             ("route", "TEXT"),
             ("transform", "TEXT"),
+            ("stt_model", "TEXT"),
+            ("llm_model", "TEXT"),
+            ("level", "TEXT"),
+            ("style", "TEXT"),
+            ("total_ms", "INTEGER"),
         ] {
             let has = conn
                 .prepare("SELECT 1 FROM pragma_table_info('history') WHERE name = ?1")?
@@ -491,6 +526,7 @@ impl History {
             words: word_count(r.formatted.as_deref().unwrap_or(&r.raw)),
             lang: r.lang.clone(),
             route: r.route.clone(),
+            details: r.details.clone(),
             transform: r.transform.as_ref().map(|(n, _)| n.clone()),
             original: r
                 .transform
@@ -525,7 +561,8 @@ impl History {
         insert(&new, n, now)?;
         tx.execute(
             "UPDATE history SET raw = ?2, formatted = ?3, pasted = ?4, edited = NULL,
-               words = ?5, lang = ?6, route = ?7, transform = ?8, original = ?9
+               words = ?5, lang = ?6, route = ?7, transform = ?8, original = ?9,
+               stt_model = ?10, llm_model = ?11, level = ?12, style = ?13, total_ms = ?14
              WHERE id = ?1",
             params![
                 id,
@@ -536,7 +573,12 @@ impl History {
                 new.lang,
                 new.route,
                 new.transform,
-                new.original
+                new.original,
+                new.details.stt_model,
+                new.details.llm_model,
+                new.details.level,
+                new.details.style,
+                new.details.total_ms
             ],
         )?;
         tx.commit()?;
@@ -560,8 +602,9 @@ impl History {
         }
         self.conn.execute(
             "INSERT INTO history
-               (ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+               (ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform,
+                stt_model, llm_model, level, style, total_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
             params![
                 e.ts,
                 e.app,
@@ -581,7 +624,12 @@ impl History {
                 },
                 e.original,
                 e.route,
-                e.transform
+                e.transform,
+                e.details.stt_model,
+                e.details.llm_model,
+                e.details.level,
+                e.details.style,
+                e.details.total_ms
             ],
         )?;
         Ok(Some(self.conn.last_insert_rowid()))
@@ -862,6 +910,44 @@ mod tests {
     }
 
     #[test]
+    fn details_round_trip_and_follow_a_retry() {
+        let mut h = History::open_in_memory().unwrap();
+        let details = Details {
+            stt_model: Some("example/speech-1".into()),
+            llm_model: Some("example/cleanup-2".into()),
+            level: Some("medium".into()),
+            style: Some("casual".into()),
+            total_ms: Some(640),
+        };
+        let e = Entry {
+            details: details.clone(),
+            ..entry(4, "see you at the station")
+        };
+        let id = h.record(&e, Retention::Keep, 10).unwrap().unwrap();
+        assert_eq!(h.get(id).unwrap().unwrap(), Entry { id, ..e });
+        // The UI reads the flattened names.
+        let json = serde_json::to_value(Item::from(h.get(id).unwrap().unwrap())).unwrap();
+        assert_eq!(json["llm_model"], "example/cleanup-2");
+        assert_eq!(json["total_ms"], 640);
+        // A retry is made with today's settings: its details replace the old ones.
+        let retried = Details {
+            level: Some("high".into()),
+            ..Details::default()
+        };
+        h.apply_retry(
+            id,
+            &Retried {
+                raw: "see you at the station".into(),
+                details: retried.clone(),
+                ..Retried::default()
+            },
+            20,
+        )
+        .unwrap();
+        assert_eq!(h.get(id).unwrap().unwrap().details, retried);
+    }
+
+    #[test]
     fn command_rows_keep_instruction_original_and_result() {
         let h = History::open_in_memory().unwrap();
         let e = Entry {
@@ -1058,7 +1144,12 @@ mod tests {
                 "kind",
                 "original",
                 "route",
-                "transform"
+                "transform",
+                "stt_model",
+                "llm_model",
+                "level",
+                "style",
+                "total_ms"
             ]
         );
     }
@@ -1287,6 +1378,7 @@ mod tests {
         }
         let mut h = History::open(&path).unwrap();
         let old = h.latest(Retention::Keep, 2).unwrap().unwrap();
+        assert_eq!(old.details, Details::default(), "old rows: not recorded");
         let item = h.item(old.clone()).unwrap();
         assert!(
             !item.has_audio && item.versions.is_empty(),

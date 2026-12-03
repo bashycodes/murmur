@@ -93,7 +93,8 @@ class LoadedEngine(val core: MurmurCore, val phoneOnly: Boolean)
 
 /** D35: what History's "Retry with current settings" produced. */
 sealed interface RetryOutcome {
-    data class Done(val result: CommitResult) : RetryOutcome
+    /** D131: [level] / [style] = the wire names the retry was sent with. */
+    data class Done(val result: CommitResult, val level: String? = null, val style: String? = null) : RetryOutcome
     data class Failed(val message: String) : RetryOutcome
 }
 
@@ -205,6 +206,10 @@ class DictationController(
          */
         fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?, recording: Recording?) =
             recordHistory(result, inserted, appId, outcome)
+
+        /** D131: [recordHistory] with the cleanup [level] and [style] (wire names) the dictation was sent with. */
+        fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?, recording: Recording?, level: String?, style: String?) =
+            recordHistory(result, inserted, appId, outcome, recording)
 
         /** D35: keep this dictation's recording for Retry (read at record start). */
         fun keepRetryAudio(): Boolean = false
@@ -754,7 +759,7 @@ class DictationController(
                 return RetryOutcome.Failed(routed ?: dev.murmur.data.RetryLogic.failure(r)!!)
             }
             dev.murmur.data.RetryLogic.failure(r)?.let { return RetryOutcome.Failed(it) }
-            return RetryOutcome.Done(r)
+            return RetryOutcome.Done(r, cfg.cleanupLevel.wire, cfg.styles.forCategory(ctx?.appCategory ?: "other").wire)
         } finally {
             retrying = false
         }
@@ -1019,7 +1024,7 @@ class DictationController(
             val recording = lw.recording
                 ?: capture?.take()?.takeIf { captureRetry && it.isNotEmpty() }?.let { Recording(it, sessionContext?.appCategory) }
             runCatching {
-                host.recordHistory(CommitResult(CommitStatus.ERROR, error = msg), false, sessionAppId, InsertOutcome.ERROR, recording)
+                host.recordHistory(CommitResult(CommitStatus.ERROR, error = msg), false, sessionAppId, InsertOutcome.ERROR, recording, startCfg?.cleanupLevel?.wire, traceStart?.style)
             }
         }
         session = null
@@ -1074,6 +1079,9 @@ class DictationController(
         val live = _route.value
         val pcm = kept?.takeIf { captureDebug }
         val recording = kept?.takeIf { captureRetry && it.isNotEmpty() }?.let { Recording(it, sessionContext?.appCategory) }
+        // D131 History details: what this dictation was sent with.
+        val sentLevel = begun?.cleanupLevel?.wire
+        val sentStyle = traceStart?.style
         // D24 routing details for the trace, read on the commit thread right after the commit
         // (never on the caller's thread: logging must not block dictation).
         var diag: RouteDiag? = null
@@ -1124,7 +1132,7 @@ class DictationController(
                 } catch (e: CoreException) {
                     if (generation != gen) return null
                     val msg = RouterErrors.userMessage(e.kind, e.message ?: "start failed")
-                    if (cmd == null) host.recordHistory(CommitResult(CommitStatus.ERROR, error = msg), false, appId, InsertOutcome.ERROR, recording)
+                    if (cmd == null) host.recordHistory(CommitResult(CommitStatus.ERROR, error = msg), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
                     _route.value = null
                     _state.value = DictationState.Error(DictationState.ErrorKind.EngineUnavailable(msg))
                     done(InsertOutcome.START_FAILED, error = msg)
@@ -1195,7 +1203,7 @@ class DictationController(
                 return@launch
             }
             if (result.status == CommitStatus.ERROR) {
-                if (cmd == null) host.recordHistory(result, false, appId, InsertOutcome.ERROR, recording)
+                if (cmd == null) host.recordHistory(result, false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
                 val routed = routerFailure(result)?.let {
                     withClientNote(it, commitKind(result), runCatching { host.clientFallbackNote() }.getOrNull())
                 }
@@ -1208,7 +1216,7 @@ class DictationController(
             // core-p1: paste `segments` (text runs + Break/Tab/Enter) instead of final_text + press_enter.
             val plan = result.pastePlan()
             if (result.status == CommitStatus.EMPTY || plan.none { it is PasteSegment.Text && it.text.isNotBlank() }) {
-                if (cmd == null) host.recordHistory(result, false, appId, InsertOutcome.EMPTY, recording)
+                if (cmd == null) host.recordHistory(result, false, appId, InsertOutcome.EMPTY, recording, sentLevel, sentStyle)
                 host.feedback(FeedbackEvent.NoSpeech)
                 showHint(if (result.emptyReason == "only_filler") DictationHint.OnlyFiller else DictationHint.NoSpeechDetected)
                 _state.value = restingState()
@@ -1231,7 +1239,7 @@ class DictationController(
                     val text = typed.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
                     val outcome = if (protected) InsertOutcome.TARGET_PROTECTED else InsertOutcome.TARGET_CHANGED
                     // D35: never keep a recording meant for a protected field.
-                    host.recordHistory(res, false, appId, outcome, recording.takeIf { !protected })
+                    host.recordHistory(res, false, appId, outcome, recording.takeIf { !protected }, sentLevel, sentStyle)
                     notInserted(res, text, outcome)
                     _state.value = DictationState.Error(DictationState.ErrorKind.FailedToPaste(text))
                     done(outcome, res)
@@ -1240,7 +1248,7 @@ class DictationController(
             }
             val unpasted = paste(typed)
             val inserted = unpasted == null
-            host.recordHistory(res, inserted, appId, if (inserted) InsertOutcome.INSERTED else InsertOutcome.PASTE_FAILED, recording)
+            host.recordHistory(res, inserted, appId, if (inserted) InsertOutcome.INSERTED else InsertOutcome.PASTE_FAILED, recording, sentLevel, sentStyle)
             if (!inserted) notInserted(res, unpasted!!, InsertOutcome.PASTE_FAILED)
             // D90: a translation is the AI's wording: nothing to learn from.
             else if (!wasTranslated) try {

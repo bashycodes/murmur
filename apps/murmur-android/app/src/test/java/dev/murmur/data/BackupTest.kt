@@ -73,6 +73,30 @@ class BackupTest {
         assertEquals(full, back.data)
     }
 
+    /** D131: the five History details keys export and import back. */
+    @Test fun historyDetailsRoundTrip() {
+        val row = HistoryRow(
+            0, 300, "com.chat", "FORMATTED", "see you soon", "See you soon.", true, 900,
+            sttModel = "example/speech-1", llmModel = "example/cleanup-2", cleanupLevel = "medium", style = "casual", language = "en",
+        )
+        val text = Backup.encode(meta, Backup.Data(history = listOf(row)))
+        val o = JSONObject(text).getJSONObject("data").getJSONArray("history").getJSONObject(0)
+        for (k in listOf("stt_model", "llm_model", "cleanup_level", "style", "language")) assertTrue(k, o.has(k))
+        assertEquals(listOf(row), ok(text).data.history)
+    }
+
+    /** D131: a backup made before the details keys imports with them all null ("Not recorded"). */
+    @Test fun anOldBackupWithoutHistoryDetailsImportsNulls() {
+        val o = JSONObject(Backup.encode(meta, full))
+        val rows = o.getJSONObject("data").getJSONArray("history")
+        for (i in 0 until rows.length()) {
+            for (k in listOf("stt_model", "llm_model", "cleanup_level", "style", "language")) rows.getJSONObject(i).remove(k)
+        }
+        val back = ok(o.toString()).data.history!!
+        assertEquals(full.history, back)
+        for (r in back) assertNull(r.sttModel ?: r.llmModel ?: r.cleanupLevel ?: r.style ?: r.language)
+    }
+
     @Test fun missingSectionsStayNullSoRestoreLeavesThemAlone() {
         val back = ok(Backup.encode(meta, Backup.Data(notes = emptyList())))
         assertEquals(emptyList<Note>(), back.data.notes)
