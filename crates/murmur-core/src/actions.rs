@@ -1,16 +1,16 @@
 //! Voice actions: a shortcut held while speaking sends the dictation
-//! somewhere other than (or as well as) the paste. Stored in the shells'
+//! somewhere: a paste, a webhook or a script. Stored in the shells'
 //! settings as `voice_actions`; platform-neutral so every shell, and a
 //! future node-graph editor, reads the same JSON.
 //!
 //! The model is a small graph: `steps` are nodes, each step's `next` lists
 //! its out-edges, and `entry` lists the trigger's out-edges (the roots).
-//! "Also send to" is a second edge from the same parent: the sinks fan out
-//! from one [`Envelope`] and run independently. `layout` is reserved for a
-//! graph editor's node positions and is kept as it is.
+//! An action has exactly one sink (D133): trigger, optional AI step, one
+//! output. `layout` is reserved for a graph editor's node positions and is
+//! kept as it is.
 //!
 //! The shells own the shortcut syntax, the URL check and running the
-//! sinks; [`VoiceActions::validate`] checks only the graph's shape.
+//! sink; [`VoiceActions::validate`] checks only the graph's shape.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -299,13 +299,12 @@ impl Action {
         })
     }
 
-    /// The sinks reached from `entry`, breadth first, each once: the
-    /// primary sink before the "also" one.
-    pub fn sinks(&self) -> Vec<&Step> {
+    /// The first sink reached from `entry`, breadth first (`check` allows
+    /// one, D133).
+    pub fn sink(&self) -> Option<&Step> {
         let mut queue: std::collections::VecDeque<&str> =
             self.entry.iter().map(String::as_str).collect();
         let mut seen: Vec<&str> = Vec::new();
-        let mut out = Vec::new();
         while let Some(id) = queue.pop_front() {
             if seen.contains(&id) {
                 continue;
@@ -313,11 +312,27 @@ impl Action {
             seen.push(id);
             let Some(s) = self.step(id) else { continue };
             if s.kind.is_sink() {
-                out.push(s);
+                return Some(s);
             }
             queue.extend(s.next.iter().map(String::as_str));
         }
-        out
+        None
+    }
+
+    /// A copy without the sinks other than step `keep`, and the edges to
+    /// them.
+    fn keeping(&self, keep: &str) -> Action {
+        let gone = |id: &String| {
+            self.step(id)
+                .is_some_and(|s| s.kind.is_sink() && s.id != keep)
+        };
+        let mut a = self.clone();
+        a.steps.retain(|s| !gone(&s.id));
+        a.entry.retain(|e| !gone(e));
+        for s in &mut a.steps {
+            s.next.retain(|n| !gone(n));
+        }
+        a
     }
 
     /// The shape problem of this action, if any (see [`VoiceActions::validate`]).
@@ -379,15 +394,10 @@ impl Action {
         if self.has_cycle() {
             return Err(format!("plugin \"{name}\": its steps form a loop"));
         }
-        // The same paste, webhook or script twice would run it twice.
-        let sinks = self.sinks();
-        if sinks
-            .iter()
-            .enumerate()
-            .any(|(i, a)| sinks[i + 1..].iter().any(|b| same_sink(&a.kind, &b.kind)))
-        {
+        // D133: one output per plugin.
+        if self.steps.iter().filter(|s| s.kind.is_sink()).count() > 1 {
             return Err(format!(
-                "plugin \"{name}\": it sends to the same place twice"
+                "plugin \"{name}\": a plugin sends to one place (paste, webhook or script)"
             ));
         }
         Ok(())
@@ -414,22 +424,10 @@ impl Action {
     }
 }
 
-fn same_sink(a: &StepKind, b: &StepKind) -> bool {
-    match (a, b) {
-        (StepKind::Paste, StepKind::Paste) => true,
-        (StepKind::Webhook { url: x }, StepKind::Webhook { url: y }) => x.trim() == y.trim(),
-        // Windows paths: case does not matter.
-        (StepKind::Script { path: x }, StepKind::Script { path: y }) => {
-            x.trim().eq_ignore_ascii_case(y.trim())
-        }
-        _ => false,
-    }
-}
-
 impl VoiceActions {
     /// The graph's shape: at most [`MAX_ACTIONS`], unique action ids, a
-    /// name on each, unique step ids, every edge resolves, sinks are
-    /// leaves, no loops. Shortcuts and URLs are the shell's to check.
+    /// name on each, unique step ids, every edge resolves, one sink and it
+    /// is a leaf, no loops. Shortcuts and URLs are the shell's to check.
     pub fn validate(&self) -> Result<(), String> {
         if self.items.len() > MAX_ACTIONS {
             return Err(format!("at most {MAX_ACTIONS} plugins"));
@@ -446,6 +444,59 @@ impl VoiceActions {
             return Err("two plugins share an id".into());
         }
         self.items.iter().try_for_each(Action::check)
+    }
+
+    /// D133 migration for a file saved with several sinks per action: each
+    /// keeps its first sink ([`Action::sink`]), and every other sink
+    /// becomes a copy of it right after, named "<name> (webhook)", switched
+    /// off, with no shortcut. Ids are `<action id>_<step id>`, so a load
+    /// that is not saved gives the same result next time. With the list
+    /// full the rest are dropped (a save would fail), as D105's webhook is.
+    pub fn split_sinks(&mut self) {
+        let mut room = MAX_ACTIONS.saturating_sub(self.items.len());
+        let mut taken: Vec<String> = self.items.iter().map(|a| a.id.clone()).collect();
+        let mut out = Vec::with_capacity(self.items.len());
+        for a in std::mem::take(&mut self.items) {
+            if a.steps.iter().filter(|s| s.kind.is_sink()).count() < 2 {
+                out.push(a);
+                continue;
+            }
+            let sinks: Vec<&Step> = a.steps.iter().filter(|s| s.kind.is_sink()).collect();
+            let first = a.sink().unwrap_or(sinks[0]).id.clone();
+            let mut copies = Vec::new();
+            for s in sinks.iter().filter(|s| s.id != first) {
+                if room == 0 {
+                    break;
+                }
+                room -= 1;
+                let mut c = a.keeping(&s.id);
+                let base = format!("{}_{}", a.id, s.id);
+                c.id = base.clone();
+                let mut k = 2;
+                while taken.contains(&c.id) {
+                    c.id = format!("{base}_{k}");
+                    k += 1;
+                }
+                taken.push(c.id.clone());
+                let label = match s.kind {
+                    StepKind::Webhook { .. } => " (webhook)",
+                    StepKind::Script { .. } => " (script)",
+                    _ => " (paste)",
+                };
+                let max = MAX_NAME_CHARS - label.len();
+                let name: String = a.name.trim().chars().take(max).collect();
+                c.name = format!("{}{label}", name.trim_end());
+                c.enabled = false;
+                if let Trigger::Hold { chord } = &mut c.trigger {
+                    chord.clear();
+                }
+                copies.push(c);
+            }
+            let kept = a.keeping(&first);
+            out.push(kept);
+            out.extend(copies);
+        }
+        self.items = out;
     }
 }
 
@@ -700,17 +751,24 @@ mod tests {
         serde_json::from_str(json).unwrap()
     }
 
-    const TWO_SINKS: &str = r#"{"id":"va_1","name":"Send","enabled":true,
-        "trigger":{"kind":"hold","chord":"Ctrl+Alt+W"},"entry":["hook","paste"],
-        "steps":[{"id":"hook","kind":"webhook","url":"https://hooks.example.com/in","next":[]},
-                 {"id":"paste","kind":"paste"}]}"#;
+    const ONE_SINK: &str = r#"{"id":"va_1","name":"Send","enabled":true,
+        "trigger":{"kind":"hold","chord":"Ctrl+Alt+W"},"entry":["hook"],
+        "steps":[{"id":"hook","kind":"webhook","url":"https://hooks.example.com/in","next":[]}]}"#;
+
+    fn step(id: &str, kind: StepKind) -> Step {
+        Step {
+            id: id.into(),
+            kind,
+            next: Vec::new(),
+            extra: Map::new(),
+        }
+    }
 
     #[test]
-    fn round_trips_and_lists_sinks_primary_first() {
-        let a = action(TWO_SINKS);
+    fn round_trips_and_finds_its_sink() {
+        let a = action(ONE_SINK);
         assert_eq!(a.trigger.chord(), "Ctrl+Alt+W");
-        let ids: Vec<&str> = a.sinks().iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["hook", "paste"]);
+        assert_eq!(a.sink().map(|s| s.id.as_str()), Some("hook"));
         let back: Action = serde_json::from_str(&serde_json::to_string(&a).unwrap()).unwrap();
         assert_eq!(back, a);
         let all = VoiceActions {
@@ -723,24 +781,19 @@ mod tests {
     #[test]
     fn a_script_step_round_trips_and_is_a_sink() {
         let saved = r#"{"id":"va_1","name":"Run","enabled":true,
-            "trigger":{"kind":"hold","chord":"Ctrl+Alt+R"},"entry":["s","p"],
-            "steps":[{"id":"s","kind":"script","path":"C:\\tools\\note.py","next":[]},
-                     {"id":"p","kind":"paste","next":[]}]}"#;
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+R"},"entry":["s"],
+            "steps":[{"id":"s","kind":"script","path":"C:\\tools\\note.py","next":[]}]}"#;
         let a = action(saved);
         assert!(
             matches!(&a.steps[0].kind, StepKind::Script { path } if path == "C:\\tools\\note.py")
         );
         assert!(a.runnable() && a.steps[0].kind.is_sink() && a.steps[0].extra.is_empty());
         same_json(&serde_json::to_string(&a).unwrap(), saved);
-        let mut twice = a.clone();
-        twice.steps[1].kind = StepKind::Script {
-            path: "c:\\TOOLS\\note.py".into(),
-        };
         let v = VoiceActions {
-            items: vec![twice],
+            items: vec![a],
             ..Default::default()
         };
-        assert!(v.validate().unwrap_err().contains("same place twice"));
+        assert_eq!(v.validate(), Ok(()));
         // A path that isn't text is a newer build's shape: kept, not run.
         let odd = action(
             r#"{"id":"va_1","name":"Run","trigger":{"kind":"hold","chord":""},
@@ -751,7 +804,7 @@ mod tests {
 
     #[test]
     fn a_graph_editors_layout_survives_a_round_trip() {
-        let mut a = action(TWO_SINKS);
+        let mut a = action(ONE_SINK);
         a.layout
             .insert("hook".into(), serde_json::json!({"x": 10, "y": 20}));
         let s = serde_json::to_string(&a).unwrap();
@@ -767,7 +820,7 @@ mod tests {
         );
         assert_eq!(a.steps[0].kind, StepKind::Unknown);
         assert!(!a.runnable());
-        assert!(a.sinks().is_empty());
+        assert!(a.sink().is_none());
     }
 
     fn same_json(a: &str, b: &str) {
@@ -806,7 +859,7 @@ mod tests {
     #[test]
     fn bad_shapes_are_refused() {
         let check = |f: &dyn Fn(&mut Action)| {
-            let mut a = action(TWO_SINKS);
+            let mut a = action(ONE_SINK);
             f(&mut a);
             VoiceActions {
                 items: vec![a],
@@ -817,25 +870,31 @@ mod tests {
         };
         assert!(check(&|a| a.name = " ".into()).contains("name"));
         assert!(check(&|a| a.name = "x".repeat(41)).contains("longer"));
-        assert!(check(&|a| a.steps[1].id = "hook".into()).contains("share an id"));
+        assert!(check(&|a| a.steps.push(step("hook", StepKind::Unknown))).contains("share an id"));
         assert!(check(&|a| a.entry = vec!["nope".into()]).contains("no step \"nope\""));
         assert!(check(&|a| a.entry.clear()).contains("where to send"));
-        assert!(check(&|a| a.steps[0].next = vec!["paste".into()]).contains("last one"));
-        assert!(check(&|a| a.steps[0].kind = StepKind::Paste).contains("same place twice"));
-        assert!(check(&|a| a.steps[1].kind = StepKind::Webhook {
-            url: " https://hooks.example.com/in".into()
+        assert!(check(&|a| {
+            a.steps.push(step("x", StepKind::Unknown));
+            a.steps[0].next = vec!["x".into()];
         })
-        .contains("same place twice"));
+        .contains("last one"));
+        // D133: one output, even a second one nothing reaches.
+        assert!(check(&|a| {
+            a.steps.push(step("p", StepKind::Paste));
+            a.entry.push("p".into());
+        })
+        .contains("one place"));
+        assert!(check(&|a| a.steps.push(step("p", StepKind::Paste))).contains("one place"));
         // A loop needs non-sink steps: two unknowns pointing at each other.
         assert!(check(&|a| {
             a.steps[0].kind = StepKind::Unknown;
-            a.steps[1].kind = StepKind::Unknown;
-            a.steps[0].next = vec!["paste".into()];
+            a.steps.push(step("x", StepKind::Unknown));
+            a.steps[0].next = vec!["x".into()];
             a.steps[1].next = vec!["hook".into()];
         })
         .contains("loop"));
 
-        let a = action(TWO_SINKS);
+        let a = action(ONE_SINK);
         let dup = VoiceActions {
             items: vec![a.clone(), a],
             ..Default::default()
@@ -845,12 +904,83 @@ mod tests {
             items: (0..=MAX_ACTIONS)
                 .map(|i| Action {
                     id: format!("va_{i}"),
-                    ..action(TWO_SINKS)
+                    ..action(ONE_SINK)
                 })
                 .collect(),
             ..Default::default()
         };
         assert!(many.validate().unwrap_err().contains("at most 20"));
+    }
+
+    #[test]
+    fn several_sinks_split_into_one_plugin_each_switched_off_without_keys() {
+        let saved = r#"{"v":1,"items":[
+            {"id":"va_1","name":"Task","enabled":true,"colour":"teal",
+             "trigger":{"kind":"hold","chord":"Ctrl+Alt+T"},"entry":["ai"],
+             "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
+                       "fields":[{"name":"title"}],"next":["hook","run","p"]},
+                      {"id":"hook","kind":"webhook","url":"https://hooks.example.com/in"},
+                      {"id":"run","kind":"script","path":"C:\\tools\\add.py"},
+                      {"id":"p","kind":"paste"}]},
+            {"id":"va_2","name":"Plain","enabled":true,
+             "trigger":{"kind":"hold","chord":"Ctrl+Alt+P"},"entry":["p"],
+             "steps":[{"id":"p","kind":"paste"}]}]}"#;
+        let mut v: VoiceActions = serde_json::from_str(saved).unwrap();
+        v.split_sinks();
+        assert_eq!(v.validate(), Ok(()));
+        let ids: Vec<&str> = v.items.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["va_1", "va_1_run", "va_1_p", "va_2"]);
+        let [first, run, p, plain] = &v.items[..] else {
+            panic!("{v:?}")
+        };
+        // The first keeps its keys and its first output.
+        assert!(first.enabled && first.trigger.chord() == "Ctrl+Alt+T");
+        assert_eq!(first.sink().map(|s| s.id.as_str()), Some("hook"));
+        assert_eq!(first.steps[0].next, ["hook"]);
+        assert_eq!(first.steps.len(), 2);
+        // Each copy: the same AI step and one other output, off, no keys.
+        assert_eq!(run.name, "Task (script)");
+        assert_eq!(p.name, "Task (paste)");
+        for c in [run, p] {
+            assert!(!c.enabled && c.trigger.chord().is_empty());
+            assert_eq!(c.interpret(), first.interpret());
+            assert_eq!(c.extra["colour"], "teal");
+            assert_eq!(c.steps.len(), 2);
+        }
+        assert!(
+            matches!(&run.sink().unwrap().kind, StepKind::Script { path } if path.ends_with("add.py"))
+        );
+        assert_eq!(p.sink().unwrap().kind, StepKind::Paste);
+        assert_eq!(
+            plain,
+            &serde_json::from_str::<VoiceActions>(saved).unwrap().items[1]
+        );
+        // One-shot: a split file splits no further.
+        let again = v.clone();
+        v.split_sinks();
+        assert_eq!(v, again);
+
+        // A long name stays within the limit; a taken id gets a suffix.
+        let mut v: VoiceActions = serde_json::from_str(saved).unwrap();
+        v.items[0].name = "x".repeat(MAX_NAME_CHARS);
+        v.items[1].id = "va_1_run".into();
+        v.split_sinks();
+        assert_eq!(v.validate(), Ok(()));
+        assert_eq!(v.items[1].id, "va_1_run_2");
+        assert_eq!(v.items[1].name.chars().count(), MAX_NAME_CHARS);
+        assert!(v.items[1].name.ends_with(" (script)"));
+
+        // A full list drops what doesn't fit, so a save still works.
+        let mut v: VoiceActions = serde_json::from_str(saved).unwrap();
+        let plain = v.items[1].clone();
+        v.items.extend((3..MAX_ACTIONS).map(|i| Action {
+            id: format!("va_{i}"),
+            ..plain.clone()
+        }));
+        v.split_sinks();
+        assert_eq!(v.items.len(), MAX_ACTIONS);
+        assert_eq!(v.items[1].id, "va_1_run");
+        assert_eq!(v.validate(), Ok(()));
     }
 
     #[test]
@@ -911,7 +1041,7 @@ mod tests {
         assert_eq!(prompt, "A task.");
         assert_eq!(f, fields(&[("title", ""), ("due", "YYYY-MM-DD or null")]));
         assert!(a.runnable() && !a.steps[0].kind.is_sink());
-        assert_eq!(a.sinks().len(), 1);
+        assert_eq!(a.sink().map(|s| s.id.as_str()), Some("hook"));
         same_json(&serde_json::to_string(&a).unwrap(), AI_STEP);
         let ok = VoiceActions {
             items: vec![a],

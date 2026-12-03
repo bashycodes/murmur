@@ -28,6 +28,5 @@ export function prefill(card, path = "") {
         chord: "",
         ai: card.ai ? { prompt: card.ai.prompt, fields: card.ai.fields.map((f) => ({ ...f })) } : null,
         primary: card.script ? { kind: "script", url: "", path } : { kind: card.sink ?? "paste", url: "" },
-        also: null,
     };
 }

@@ -22,6 +22,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
+- **Windows: a plugin sends to one place.** The editor no longer has "Also send to": each plugin pastes, calls a webhook or runs a script. A plugin you saved with two outputs keeps the first; each other output becomes its own plugin named "<name> (webhook)", "(script)" or "(paste)", switched off and without a shortcut, so nothing is lost (D133).
 - **Windows: voice actions are now Plugins, in the main side panel.** They moved out of Settings to their own page next to Style, with a puzzle-piece icon. The editor, your saved plugins and their shortcuts are unchanged; old links to the page still open it.
 - **Read aloud with your own server's voice starts sooner and reads long text.** Windows and Android send the selection one sentence at a time (at most about 300 characters, split at a comma or space when longer) and play each as it arrives, asking for the next sentence while one plays. A slow server no longer times out on a long selection. If a later sentence fails, reading stops with the usual error; Esc or Stop asks for nothing more. Phone and PC voices are unchanged.
 
