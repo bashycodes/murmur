@@ -156,7 +156,7 @@ shutil.which = lambda name, *a, **k: "claude-stub" if name == "claude" else None
             .env("PYTHONUTF8", "1")
             .env("MURMUR_SMOKE_LOG", d.join("log.jsonl"))
             .envs(env.iter().copied());
-        let r = crate::action_script::run_command(cmd, body, crate::action_script::TIMEOUT)
+        let r = crate::action_script::run_command(cmd, body, crate::action_script::TEST_TIMEOUT)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let ok = r.status.is_some_and(|s| s.success());
         (ok, r.stdout.trim().to_string(), r.stderr)
@@ -173,6 +173,7 @@ shutil.which = lambda name, *a, **k: "claude-stub" if name == "claude" else None
     /// The CI smoke test of every bundled script (needs Python on PATH).
     #[test]
     fn each_bundled_script_runs_on_a_sample_envelope() {
+        let _one = crate::action_script::one_interpreter_at_a_time();
         let d = tmpdir("smoke");
         std::fs::create_dir_all(d.join("stub")).unwrap();
         std::fs::write(d.join("stub").join("sitecustomize.py"), STUB).unwrap();
