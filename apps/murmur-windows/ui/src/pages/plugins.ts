@@ -1,6 +1,7 @@
 // Plugins (a main page; the code keeps its old voice_action names): the
 // saved plugins (one chip each, which opens the editor), "New plugin" (the
-// template picker, settings/plugin-picker.ts) and the editor. Everything is
+// template picker, settings/plugin-picker.ts) and the editor, a full view
+// of the page in place of the list (← Plugins goes back). Everything is
 // `prefs.voice_actions` (src/voice_actions.rs), saved through prefsStore;
 // the model and the editor's pure commands are lib/voice-actions.ts.
 //
@@ -82,7 +83,7 @@ const SCRIPT_FILES = [
 ];
 
 const TEMPLATE = `
-<div class="lw-page">
+<div class="lw-page" id="va_home">
 <div class="lw-page-head"><h1 class="fl-page-title">Plugins</h1></div>
 <p class="lw-intro">Hold a plugin's shortcut, speak and let go: the cleaned-up dictation goes where the plugin says, instead of (or as well as) being pasted.</p>
 <section class="lw-section">
@@ -92,9 +93,17 @@ const TEMPLATE = `
   <span class="fl-help" id="va_full" hidden>At most ${MAX_ACTIONS} plugins: delete one to add another.</span>
 </section>
 ${PICKER}
+</div>
 
-<dialog id="va_dlg" class="fl-dialog lw-tf-dialog lw-pge-dialog" aria-labelledby="va_title">
-  <h3 id="va_title">New plugin</h3>
+<div class="lw-pge-page" id="va_editor" role="region" aria-labelledby="va_title" hidden>
+  <div class="lw-page-head">
+    <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="va_back">← Plugins</button>
+    <h1 class="fl-page-title" id="va_title">New plugin</h1>
+    <button type="button" class="fl-btn fl-btn-destructive fl-btn-sm" id="va_delete">Delete</button>
+    <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_save">Save</button>
+  </div>
+  <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
+  <p class="lw-tf-err" id="va_err" role="alert"></p>
   <div class="lw-pge">
     <div class="lw-pge-canvas">
       <div id="va_graph"></div>
@@ -167,14 +176,7 @@ print("Got", len(d["text"].split()), "words")</pre></div>
       </section>
     </aside>
   </div>
-  <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
-  <p class="lw-tf-err" id="va_err" role="alert"></p>
-  <div class="lw-dialog-actions">
-    <button type="button" class="fl-btn fl-btn-destructive lw-tf-del" id="va_delete">Delete</button>
-    <button type="button" class="fl-btn fl-btn-secondary" id="va_cancel">Cancel</button>
-    <button type="button" class="fl-btn fl-btn-primary" id="va_save">Save</button>
-  </div>
-</dialog>
+</div>
 
 <dialog id="va_discard" class="fl-dialog" aria-labelledby="va_discard_title">
   <h3 id="va_discard_title">Discard your changes?</h3>
@@ -183,8 +185,7 @@ print("Got", len(d["text"].split()), "words")</pre></div>
     <button type="button" class="fl-btn fl-btn-secondary" id="va_discard_cancel">Keep editing</button>
     <button type="button" class="fl-btn fl-btn-destructive" id="va_discard_ok">Discard</button>
   </div>
-</dialog>
-</div>`;
+</dialog>`;
 
 const EMPTY: VoiceActions = { v: 1, items: [] };
 
@@ -438,7 +439,7 @@ let sel = TRIGGER_NODE;
 /** The draft as opened (JSON), to tell whether closing loses changes. */
 let pristine = "";
 /** Each output step's URL and path from before a kind switch, so switching
- *  back while the dialog is open brings them back (never saved). */
+ *  back while the editor is open brings them back (never saved). */
 const kindStash = new Map<string, { url?: string; path?: string }>();
 
 function selStep(): ActionStep | undefined {
@@ -619,14 +620,25 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   drawGraph();
   showInspector();
   kindStash.clear();
-  $<HTMLDialogElement>("va_dlg").showModal();
+  showEditor(true);
   $<HTMLInputElement>("va_name").focus();
 }
 
-/** Cancel or Esc: close, asking first when that loses changes. */
+/** The editor in place of the list (or back), at the top of the page. */
+function showEditor(on: boolean): void {
+  $<HTMLElement>("va_home").hidden = on;
+  $<HTMLElement>("va_editor").hidden = !on;
+  $<HTMLElement>("va_editor").closest(".lw-main")?.scrollTo(0, 0);
+  if (!on) {
+    stopRecording();
+    $<HTMLElement>("va_new").focus();
+  }
+}
+
+/** ← Plugins or Esc: back to the list, asking first when that loses changes. */
 async function closeEditor(): Promise<void> {
   if (JSON.stringify(draft) !== pristine && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel"))) return;
-  $<HTMLDialogElement>("va_dlg").close();
+  showEditor(false);
 }
 
 /** The selected output becomes `kind`; its URL or path from before a
@@ -686,7 +698,7 @@ async function saveEditor(): Promise<void> {
     refuse(problem);
     return;
   }
-  $<HTMLDialogElement>("va_dlg").close();
+  showEditor(false);
 }
 
 async function deleteEditing(): Promise<void> {
@@ -696,7 +708,7 @@ async function deleteEditing(): Promise<void> {
     refuse(problem);
     return;
   }
-  $<HTMLDialogElement>("va_dlg").close();
+  showEditor(false);
 }
 
 // ------------------------------------------------------------ test run
@@ -851,7 +863,7 @@ export const pluginsPage: Page = {
     listen("va_test_dry", "change", showResult);
     void onEvent<{ id: string; steps: StepResult[]; retry: boolean; source: RunSource }>("voice-action:steps", (e) => {
       const { id, steps, retry } = e.payload;
-      if (id !== editing || !$<HTMLDialogElement>("va_dlg").open) return;
+      if (id !== editing || $<HTMLElement>("va_editor").hidden) return;
       if (!retry) source = e.payload.source;
       shown = mergeSteps(shown, steps, retry);
       // A held shortcut's report doesn't end a typed run still out.
@@ -862,10 +874,11 @@ export const pluginsPage: Page = {
     });
     listen("va_new", "click", openPicker);
     listen("va_save", "click", () => void saveEditor());
-    listen("va_cancel", "click", () => void closeEditor());
+    listen("va_back", "click", () => void closeEditor());
     // Esc: closes the Add step menu first; then the editor, asking first
     // when that loses changes.
-    $<HTMLDialogElement>("va_dlg").addEventListener("cancel", (e) => {
+    $<HTMLElement>("va_editor").addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
       if (!$<HTMLElement>("va_add_menu").hidden) {
         setAddMenu(false);
@@ -876,7 +889,6 @@ export const pluginsPage: Page = {
     listen("va_chord_rec", "click", () => void recordChord());
     listen("va_ai_try", "click", () => void previewAi());
     listen("va_path_pick", "click", () => void pickScript());
-    listen("va_dlg", "close", stopRecording);
     listen("va_add", "click", () => setAddMenu($<HTMLElement>("va_add_menu").hidden));
     for (const b of $<HTMLElement>("va_add_menu").querySelectorAll<HTMLButtonElement>("button")) {
       b.addEventListener("click", () => add(b.dataset.kind as NewStep));
