@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-03
+
 ### Added
 
 - **History shows how each dictation was made (Windows, Android).** On Windows, each row on the main page has a Details (ⓘ) button that opens a panel. On Android, a dictation's details page has new rows. Both show the type (dictation, Command Mode, transform), where speech ran, the speech model, the AI cleanup model, the cleanup level, the style, the language, the word count and, on Windows, the app, the audio length and the processing time. These are saved with every new dictation. Older dictations, and values an engine doesn't report (this PC and your server don't name their speech model), show "Not recorded". A retry saves the details of the new version. Android backups carry the new fields (D131).
@@ -1636,7 +1638,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.10.1...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/bashycodes/murmur/compare/v1.10.1...v1.11.0
 [1.10.1]: https://github.com/bashycodes/murmur/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/bashycodes/murmur/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/bashycodes/murmur/compare/v1.8.1...v1.9.0
