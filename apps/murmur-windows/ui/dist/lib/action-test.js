@@ -34,18 +34,22 @@ function jsonObject(text) {
     return null;
 }
 /** The node badges for `steps`: one per result (`ok · 120 ms`), plus
- *  Speech to text's: what was heard when `spoken`, else "skipped". */
-export function nodeBadges(steps, spoken) {
+ *  Speech to text's: the raw transcript of a spoken run, else "skipped". */
+export function nodeBadges(steps, source) {
     const out = new Map();
     for (const s of steps)
         out.set(resultNode(s), { ok: s.ok, text: `${s.ok ? "ok" : "failed"} · ${s.ms} ms` });
     const first = steps.find((s) => s.id);
-    if (first) {
-        // The first step got the dictation: the text itself, or a sink's envelope.
-        const env = jsonObject(first.input);
-        const heard = typeof env?.text === "string" ? env.text : first.input;
-        out.set(STT_NODE, { ok: null, text: spoken ? `“${heard}”` : "skipped" });
+    if (!first)
+        return out;
+    if (source === "typed") {
+        out.set(STT_NODE, { ok: null, text: "skipped" });
+        return out;
     }
+    // A sink's envelope carries the raw transcript. shortcut: when the AI step
+    // failed no sink ran, so this falls back to the cleaned text it got.
+    const raw = steps.map((s) => jsonObject(s.input)?.raw).find((r) => typeof r === "string");
+    out.set(STT_NODE, { ok: null, text: `“${typeof raw === "string" ? raw : first.input}”` });
     return out;
 }
 /** What "Retry" gives step `id`: what it got, except that a sink's

@@ -207,6 +207,22 @@ pub struct StepResult {
     pub error: Option<String>,
 }
 
+/// The `voice-action:steps` event: `source` says whether a held shortcut
+/// ("spoken") or a typed test ran, so the editor never guesses from order.
+pub fn steps_payload(
+    action: &str,
+    steps: &[StepResult],
+    retry: bool,
+    spoken: bool,
+) -> serde_json::Value {
+    serde_json::json!({
+        "id": action,
+        "steps": steps,
+        "retry": retry,
+        "source": if spoken { "spoken" } else { "typed" },
+    })
+}
+
 /// Bar text of a pasted sink.
 pub const PASTED: &str = "Pasted";
 
@@ -250,6 +266,24 @@ impl Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_steps_event_carries_its_source() {
+        let s = StepResult {
+            id: "ai".into(),
+            ok: true,
+            ms: 3,
+            input: "hi".into(),
+            output: String::new(),
+            error: None,
+        };
+        let p = steps_payload("va_1", std::slice::from_ref(&s), false, true);
+        assert_eq!(p["id"], "va_1");
+        assert_eq!(p["retry"], false);
+        assert_eq!(p["source"], "spoken");
+        assert_eq!(p["steps"][0]["id"], "ai");
+        assert_eq!(steps_payload("va_1", &[], true, false)["source"], "typed");
+    }
 
     #[test]
     fn no_user_facing_message_says_the_old_name() {

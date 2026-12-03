@@ -321,11 +321,17 @@ impl Platform for WinPlatform {
         );
     }
 
-    fn action_steps(&self, action: &str, steps: &[crate::voice_actions::StepResult], retry: bool) {
+    fn action_steps(
+        &self,
+        action: &str,
+        steps: &[crate::voice_actions::StepResult],
+        retry: bool,
+        spoken: bool,
+    ) {
         let _ = self.app.emit_to(
             SETTINGS,
             "voice-action:steps",
-            serde_json::json!({ "id": action, "steps": steps, "retry": retry }),
+            crate::voice_actions::steps_payload(action, steps, retry, spoken),
         );
     }
 

@@ -19,7 +19,7 @@
 // the selected node's result and "Retry this step".
 import { pickPath } from "../features/models.js";
 import { $, askDialog, el, svg } from "../lib/dom.js";
-import { mergeSteps, nodeBadges, pretty, resultNode, retryInput, runSummary } from "../lib/action-test.js";
+import { mergeSteps, nodeBadges, pretty, resultNode, retryInput, runSummary, } from "../lib/action-test.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
 import { prefsStore } from "../lib/prefs-store.js";
@@ -59,12 +59,14 @@ ${GALLERY}
       </div>
       <p class="lw-tf-hint">Select a box to edit it in the panel. Drag a step, or use the arrow keys, to move it.</p>
       <div class="lw-pge-test" role="group" aria-label="Test the saved plugin">
-        <input class="fl-input" id="va_test_text" aria-label="Sample to test with" value="remind me to water the plants tomorrow morning" />
+        <textarea class="fl-input" id="va_test_text" rows="2" aria-label="Sample to test with">remind me to water the plants tomorrow morning</textarea>
         <label><input type="checkbox" id="va_test_dry" checked /> Dry run</label>
-        <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_hint">Test</button>
+        <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test</button>
       </div>
+      <p class="lw-tf-hint" id="va_test_why"></p>
       <p class="lw-tf-hint" id="va_test_hint">Tests the saved plugin on the sample, or hold its shortcut and speak; each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
       <p class="lw-tf-hint" id="va_test_status" role="status" aria-live="polite"></p>
+      <p class="lw-tf-err" id="va_test_err" role="alert"></p>
     </div>
     <aside class="lw-pge-insp" aria-labelledby="va_insp_title">
       <h4 id="va_insp_title">Plugin</h4>
@@ -378,9 +380,10 @@ function drawGraph() {
     box.replaceChildren(graphView(draft, {
         selected: sel,
         select,
-        badges: nodeBadges(shown, spoken),
+        badges: nodeBadges(shown, source),
         move: (step, p) => {
             draft = moveTo(draft, step, p) ?? draft;
+            setTesting(testing);
         },
     }));
     if (had)
@@ -391,6 +394,7 @@ function drawGraph() {
     line.textContent = problem ?? actionStatus(draft).text;
     line.classList.toggle("err", !!problem);
     $("va_save").disabled = !!problem;
+    setTesting(testing);
 }
 function select(id) {
     sel = id;
@@ -523,14 +527,14 @@ function open(id, card) {
     setAddMenu(false);
     refuse();
     sel = TRIGGER_NODE;
+    pristine = JSON.stringify(draft);
     shown = [];
-    spoken = typedOut = false;
-    setTesting(false);
-    $("va_test_status").textContent = "";
+    source = "typed";
+    testing = false;
+    announce("");
     drawGraph();
     showInspector();
     kindStash.clear();
-    pristine = JSON.stringify(draft);
     $("va_dlg").showModal();
     $("va_name").focus();
 }
@@ -610,10 +614,8 @@ async function deleteEditing() {
 // ------------------------------------------------------------ test run
 /** The last test's results, shown as badges on the graph. */
 let shown = [];
-/** That run came from the held shortcut (Speech to text heard it). */
-let spoken = false;
-/** A typed run is out: its report is not a spoken one. */
-let typedOut = false;
+/** Who ran the shown results (the backend says, never guessed). */
+let source = "typed";
 /** A run or retry is out: its buttons wait for the report (a second click
  *  would send again). */
 let testing = false;
@@ -621,15 +623,25 @@ function stepName(id) {
     const s = draft.steps.find((x) => x.id === id);
     return s ? stepLabel(s) : id;
 }
+/** A finished run's line: a failure goes to the alert, else the status. */
+function announce(text, failed = false) {
+    $("va_test_status").textContent = failed ? "" : text;
+    $("va_test_err").textContent = failed ? text : "";
+}
+/** Why Test can't run now: it tests the saved plugin, so the graph must be it. */
+function untestable() {
+    return !editing ? "Save the plugin to test it." : JSON.stringify(draft) !== pristine ? "Save to test your changes." : "";
+}
 function setTesting(on) {
     testing = on;
+    const why = untestable();
     const b = $("va_test");
-    b.disabled = on || !editing;
-    b.title = editing ? "" : "Save the plugin first";
+    b.disabled = on || !!why;
+    $("va_test_why").textContent = why;
     b.textContent = on ? "Testing…" : "Test";
     const r = document.getElementById("va_retry");
     if (r)
-        r.disabled = on;
+        r.disabled = on || !!why;
 }
 function details(label, text) {
     const d = el("details");
@@ -638,7 +650,7 @@ function details(label, text) {
 }
 /** The panel's "Last test" for the selected node, with Retry for a step. */
 function showResult() {
-    const badge = nodeBadges(shown, spoken).get(sel);
+    const badge = nodeBadges(shown, source).get(sel);
     const r = shown.find((s) => resultNode(s) === sel);
     $("va_result").hidden = !badge;
     if (!badge)
@@ -655,7 +667,7 @@ function showResult() {
         const b = el("button", "fl-btn fl-btn-secondary fl-btn-sm", dry ? "Retry this step" : "Retry this step: sends again");
         b.type = "button";
         b.id = "va_retry";
-        b.disabled = testing;
+        b.disabled = testing || !!untestable();
         b.title = dry ? "Dry run: nothing is sent" : "Not a dry run: a webhook or script step really sends or runs again";
         const id = r.id;
         b.addEventListener("click", () => void runTest(id));
@@ -666,17 +678,14 @@ function showResult() {
 /** Test the saved plugin on the sample (`step` null), or retry one step
  *  on what the earlier steps gave it. */
 async function runTest(step) {
-    if (!editing || testing)
+    if (!editing || testing || untestable())
         return;
     const text = step ? retryInput(shown, step) : $("va_test_text").value;
     if (text === null)
         return;
-    const status = $("va_test_status");
-    status.textContent = step ? `Retrying ${stepName(step)}…` : "Testing…";
+    announce(step ? `Retrying ${stepName(step)}…` : "Testing…");
     if (!step) {
         shown = [];
-        spoken = false;
-        typedOut = true;
         drawGraph();
         showInspector();
     }
@@ -685,9 +694,8 @@ async function runTest(step) {
         await invoke("voice_action_test", { id: editing, text, dryRun: $("va_test_dry").checked, step });
     }
     catch (e) {
-        typedOut = false;
         setTesting(false);
-        status.textContent = `Test failed: ${String(e)}`;
+        announce(`Test failed: ${String(e)}`, true);
     }
 }
 // "Press keys": the keyboard hook records the chord (lib/keycapture.ts).
@@ -753,14 +761,13 @@ export const pluginsPage = {
             const { id, steps, retry } = e.payload;
             if (id !== editing || !$("va_dlg").open)
                 return;
-            if (!retry) {
-                // Not our typed run: the held shortcut, spoken.
-                spoken = !typedOut;
-                typedOut = false;
-            }
+            if (!retry)
+                source = e.payload.source;
             shown = mergeSteps(shown, steps, retry);
-            setTesting(false);
-            $("va_test_status").textContent = runSummary(steps, stepName);
+            // A held shortcut's report doesn't end a typed run still out.
+            if (e.payload.source === "typed")
+                setTesting(false);
+            announce(runSummary(steps, stepName), steps.some((s) => !s.ok));
             drawGraph();
             showInspector();
         });

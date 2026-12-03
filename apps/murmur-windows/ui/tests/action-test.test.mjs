@@ -6,7 +6,7 @@ import { mergeSteps, nodeBadges, pretty, retryInput, runSummary } from "../dist/
 import { STT_NODE, TRIGGER_NODE } from "../dist/lib/voice-actions.js";
 
 const step = (id, over = {}) => ({ id, ok: true, ms: 5, input: "in", output: "out", error: null, ...over });
-const env = (fields) => JSON.stringify({ text: "water the plants", raw: "water the plants", app: "", time: "t", fields });
+const env = (fields) => JSON.stringify({ text: "Water the plants.", raw: "water the plants", app: "", time: "t", fields });
 
 test("a new run replaces the results, a retry only its own", () => {
   const run = [step("ai"), step("hook", { ok: false, error: "Webhook failed (HTTP 500)" })];
@@ -17,19 +17,20 @@ test("a new run replaces the results, a retry only its own", () => {
 });
 
 test("each step result is one node badge, with text as well as ok/failed", () => {
-  const run = [step("ai", { input: "water the plants", ms: 120 }), step("hook", { ok: false, ms: 40, input: env({ title: "x" }) })];
-  const typed = nodeBadges(run, false);
+  const run = [step("ai", { input: "Water the plants.", ms: 120 }), step("hook", { ok: false, ms: 40, input: env({ title: "x" }) })];
+  const typed = nodeBadges(run, "typed");
   assert.deepEqual(typed.get("ai"), { ok: true, text: "ok · 120 ms" });
   assert.deepEqual(typed.get("hook"), { ok: false, text: "failed · 40 ms" });
   assert.deepEqual(typed.get(STT_NODE), { ok: null, text: "skipped" }, "a typed test skips speech to text");
   assert.equal(typed.size, run.length + 1, "one badge per result, plus speech to text");
-  assert.equal(nodeBadges(run, true).get(STT_NODE).text, "“water the plants”", "a spoken test shows what was heard");
-  // No AI step: the sink got the envelope, whose text is what was heard.
-  assert.equal(nodeBadges([step("hook", { input: env(undefined) })], true).get(STT_NODE).text, "“water the plants”");
+  assert.equal(nodeBadges(run, "spoken").get(STT_NODE).text, "“water the plants”", "a spoken test shows the raw transcript");
+  assert.equal(nodeBadges([step("hook", { input: env(undefined) })], "spoken").get(STT_NODE).text, "“water the plants”");
+  // The AI step failed, so no envelope: the cleaned text it got.
+  assert.equal(nodeBadges([step("ai", { ok: false, input: "Water the plants." })], "spoken").get(STT_NODE).text, "“Water the plants.”");
   // A refused run has no step id: the plugin (trigger) carries it, nothing ran.
-  const refused = nodeBadges([step("", { ok: false, ms: 0, error: "busy" })], false);
+  const refused = nodeBadges([step("", { ok: false, ms: 0, error: "busy" })], "typed");
   assert.deepEqual([...refused.keys()], [TRIGGER_NODE]);
-  assert.equal(nodeBadges([], false).size, 0);
+  assert.equal(nodeBadges([], "spoken").size, 0);
 });
 
 test("a retry reuses the earlier steps' outputs", () => {
