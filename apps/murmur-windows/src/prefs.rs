@@ -540,6 +540,9 @@ impl Prefs {
             self.spoken_cleanup = true;
         }
         self.take_legacy_webhook();
+        // D133: one output per plugin. Not tied to a revision: a page or an
+        // older build may save several again; one-shot once saved.
+        self.voice_actions.split_sinks();
         // Never lower it: a file a newer build wrote keeps its revision, so
         // after a downgrade and upgrade the newer migrations don't run again.
         self.prefs_rev = self.prefs_rev.max(PREFS_REV);
@@ -549,8 +552,8 @@ impl Prefs {
     /// only when both were set, as D105 installed it only then) and are
     /// cleared, so a downgrade loses the webhook. Idempotent, and not tied
     /// to a revision: a page or an older build may send them again. A
-    /// shortcut another one took meanwhile is dropped (the action is off);
-    /// with the list full the webhook is dropped (a save would fail).
+    /// shortcut another one took meanwhile is dropped (the action is off).
+    /// Kept even past `MAX_ACTIONS`, the editor's limit only (D133).
     pub fn take_legacy_webhook(&mut self) {
         let url = std::mem::take(&mut self.legacy_webhook_url);
         let chord = self.shortcuts.legacy_webhook.take();
@@ -558,9 +561,6 @@ impl Prefs {
         let Some(mut a) = crate::voice_actions::from_legacy_webhook(&url, chord.as_ref()) else {
             return;
         };
-        if self.voice_actions.items.len() >= murmur_core::actions::MAX_ACTIONS {
-            return;
-        }
         let taken: Vec<&str> = self
             .voice_actions
             .items
@@ -1292,9 +1292,8 @@ mod tests {
         // D132 renamed voice actions to Plugins in the UI only: the stored
         // `voice_actions` block (and the whole file) must not change.
         let fixture = r#"{"v":1,"items":[{"id":"va_1","name":"Run","enabled":true,
-            "trigger":{"kind":"hold","chord":"Ctrl+Alt+R"},"entry":["s","p"],
-            "steps":[{"id":"s","kind":"script","path":"C:\\tools\\note.py","next":[]},
-                     {"id":"p","kind":"paste","next":[]}]}]}"#;
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+R"},"entry":["s"],
+            "steps":[{"id":"s","kind":"script","path":"C:\\tools\\note.py","next":[]}]}]}"#;
         let (p, _) = load_str(
             "plugins-a",
             &format!(r#"{{"prefs_rev":{PREFS_REV},"voice_actions":{fixture}}}"#),
@@ -1968,8 +1967,8 @@ mod tests {
         assert!(a.enabled);
         assert_eq!(a.trigger.chord(), "Ctrl+Alt+W");
         assert_eq!(
-            a.sinks().iter().map(|s| &s.kind).collect::<Vec<_>>(),
-            [&murmur_core::actions::StepKind::Webhook { url: url.into() }]
+            a.sink().map(|s| &s.kind),
+            Some(&murmur_core::actions::StepKind::Webhook { url: url.into() })
         );
         assert_eq!(p.validate().is_ok(), crate::webhook::CAN_WEBHOOK);
         let b = p.hotkey_bindings();
@@ -2041,7 +2040,7 @@ mod tests {
     }
 
     #[test]
-    fn a_d105_webhook_never_overfills_the_list_or_loses_its_keys_to_an_old_clash() {
+    fn a_d105_webhook_is_kept_past_the_limit_and_never_loses_its_keys_to_an_old_clash() {
         let mut p = Prefs::default();
         p.voice_actions.items = (0..murmur_core::actions::MAX_ACTIONS)
             .map(|i| {
@@ -2057,7 +2056,8 @@ mod tests {
         p.take_legacy_webhook();
         assert_eq!(
             p.voice_actions.items.len(),
-            murmur_core::actions::MAX_ACTIONS
+            murmur_core::actions::MAX_ACTIONS + 1,
+            "never dropped (D133)"
         );
         assert!(p.legacy_webhook_url.is_empty() && p.shortcuts.legacy_webhook.is_none());
         assert!(p.voice_actions.validate().is_ok(), "a save still works");

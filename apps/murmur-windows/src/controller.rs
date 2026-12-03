@@ -1983,9 +1983,9 @@ impl Controller {
     }
 
     /// Run the session's voice action on a dictation (off-thread) instead of
-    /// pasting it: its sinks get one envelope and run side by side, and the
-    /// report comes back as `ActionFinished`. A webhook gets one attempt
-    /// (`webhook::TIMEOUT`), no retry (D105). A sink not started when Esc
+    /// pasting it: its one sink gets the envelope, and the report comes
+    /// back as `ActionFinished`. A webhook gets one attempt
+    /// (`webhook::TIMEOUT`), no retry (D105). The sink not started when Esc
     /// comes is dropped (`Outcome::Cancelled`), like a paste not yet
     /// started; a POST already out runs to its real outcome, which is
     /// reported. An AI step runs first and puts its fields in the
@@ -2011,7 +2011,7 @@ impl Controller {
         };
         let action = id
             .and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id))
-            .filter(|a| a.runnable() && a.sinks().iter().any(|s| Sink::of(&s.kind).is_some()))
+            .filter(|a| a.runnable() && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some()))
             .cloned();
         let Some(action) = action else {
             // Deleted or changed while it was held: say so, never run
@@ -2022,9 +2022,8 @@ impl Controller {
         };
         // Built here (it reads the session); runs on the paste sink's thread.
         let paste = action
-            .sinks()
-            .iter()
-            .any(|s| matches!(s.kind, murmur_core::actions::StepKind::Paste))
+            .sink()
+            .is_some_and(|s| matches!(s.kind, murmur_core::actions::StepKind::Paste))
             .then(|| -> PasteJob { Box::new(self.paste_job(session, &text, prefs.clone())) });
         let shared = self.shared.clone();
         let read = move || {
@@ -3520,22 +3519,21 @@ mod tests {
     }
 
     #[test]
-    fn the_primary_and_the_also_sink_both_run_and_the_bar_names_both() {
+    fn a_paste_plugin_pastes_and_the_bar_says_so() {
         let mut prefs = Prefs::default();
         prefs.voice_actions.items = vec![serde_json::from_str(
-            r#"{"id":"va_1","name":"Both","enabled":true,
-                "trigger":{"kind":"hold","chord":"Ctrl+Alt+B"},"entry":["hook","paste"],
-                "steps":[{"id":"hook","kind":"webhook","url":"https://hooks.example.com/b"},
-                         {"id":"paste","kind":"paste"}]}"#,
+            r#"{"id":"va_1","name":"Paste","enabled":true,
+                "trigger":{"kind":"hold","chord":"Ctrl+Alt+B"},"entry":["paste"],
+                "steps":[{"id":"paste","kind":"paste"}]}"#,
         )
         .unwrap()];
         let (mut r, sent) = action_rig(prefs, Ok(200));
         dictate_to_webhook(&mut r);
-        assert_eq!(sent.lock().unwrap().len(), 1);
+        assert!(sent.lock().unwrap().is_empty());
         let log = r.fake.log();
         assert!(log.iter().any(|l| l.starts_with("paste")), "{log:?}");
         assert!(
-            log.iter().any(|l| l.contains("Sent to webhook · Pasted")),
+            log.iter().any(|l| l.contains(crate::voice_actions::PASTED)),
             "{log:?}"
         );
         let e = history_latest(&r).expect("kept in History");
@@ -3632,17 +3630,15 @@ mod tests {
         assert_eq!(r.c.last_text().as_deref(), Some("[stub: 1.0 s of audio]"));
     }
 
-    /// One action: an AI step asking for `title` and `due`, then a webhook
-    /// and a paste.
+    /// One action: an AI step asking for `title` and `due`, then a webhook.
     fn ai_rig() -> (Rig, Sent) {
         let mut prefs = Prefs::default();
         prefs.voice_actions.items = vec![serde_json::from_str(
             r#"{"id":"va_1","name":"Task","enabled":true,
                 "trigger":{"kind":"hold","chord":"Ctrl+Alt+T"},"entry":["ai"],
                 "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
-                          "fields":[{"name":"title"},{"name":"due"}],"next":["hook","paste"]},
-                         {"id":"hook","kind":"webhook","url":"https://hooks.example.com/t"},
-                         {"id":"paste","kind":"paste"}]}"#,
+                          "fields":[{"name":"title"},{"name":"due"}],"next":["hook"]},
+                         {"id":"hook","kind":"webhook","url":"https://hooks.example.com/t"}]}"#,
         )
         .unwrap()];
         action_rig(prefs, Ok(200))
@@ -3652,18 +3648,16 @@ mod tests {
 
     type Spawned = Arc<Mutex<Vec<String>>>;
 
-    /// An AI step, a webhook, a script and a paste; the script runs in a
-    /// fake that records each envelope and prints two lines.
+    /// An AI step and a script; the script runs in a fake that records
+    /// each envelope and prints two lines.
     fn test_tab_rig() -> (Rig, Sent, Spawned) {
         let mut prefs = Prefs::default();
         prefs.voice_actions.items = vec![serde_json::from_str(
             r#"{"id":"va_t","name":"Task","enabled":true,
                 "trigger":{"kind":"hold","chord":"Ctrl+Alt+T"},"entry":["ai"],
                 "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
-                          "fields":[{"name":"title"}],"next":["hook","run","paste"]},
-                         {"id":"hook","kind":"webhook","url":"https://hooks.example.com/t"},
-                         {"id":"run","kind":"script","path":"/actions/add.py"},
-                         {"id":"paste","kind":"paste"}]}"#,
+                          "fields":[{"name":"title"}],"next":["run"]},
+                         {"id":"run","kind":"script","path":"/actions/add.py"}]}"#,
         )
         .unwrap()];
         let (mut r, sent) = action_rig(prefs, Ok(200));
@@ -3724,7 +3718,7 @@ mod tests {
         let (retry, steps) = wait_steps(&r, 1);
         assert!(!retry);
         let ids: Vec<_> = steps.iter().map(|s| s["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["ai", "hook", "run", "paste"]);
+        assert_eq!(ids, ["ai", "run"]);
         assert!(
             steps
                 .iter()
@@ -3739,13 +3733,11 @@ mod tests {
             serde_json::from_str(steps[1]["input"].as_str().unwrap()).unwrap();
         assert_eq!(body["text"], "water the plants");
         assert_eq!(body["fields"]["title"], "Water the plants");
-        assert_eq!(steps[1]["output"], crate::webhook::SENT);
         assert_eq!(
-            steps[2]["output"], "Added\nid 7",
+            steps[1]["output"], "Added\nid 7",
             "the script's whole output"
         );
-        assert_eq!(steps[3]["output"], crate::action_run::NOT_PASTED);
-        assert_eq!(sent.lock().unwrap().len(), 1);
+        assert!(sent.lock().unwrap().is_empty());
         assert_eq!(spawned.lock().unwrap().len(), 1);
         let log = r.fake.log();
         assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
@@ -3757,7 +3749,7 @@ mod tests {
         let (mut r, sent, spawned) = test_tab_rig();
         test_run(&mut r, true, None, "water the plants");
         let (_, steps) = wait_steps(&r, 1);
-        assert_eq!(steps.len(), 4);
+        assert_eq!(steps.len(), 2);
         assert_eq!(
             steps[0]["output"], r#"{"title":"Water the plants"}"#,
             "the AI step runs"
@@ -3803,7 +3795,7 @@ mod tests {
         let (mut r, sent, spawned) = test_tab_rig();
         r.core.set_interpret_delay(Duration::from_millis(300));
         test_run(&mut r, false, None, "water the plants");
-        test_run(&mut r, false, Some("hook"), r#"{"text":"x"}"#);
+        test_run(&mut r, false, Some("run"), r#"{"text":"x"}"#);
         let (_, steps) = wait_steps(&r, 1);
         assert_eq!(steps[0]["error"], TEST_RUNNING);
         r.at(10, Input::Hotkey(HotkeyAction::Cancel));
@@ -3815,7 +3807,7 @@ mod tests {
         r.core.set_interpret_delay(Duration::ZERO);
         test_run(&mut r, true, None, "water the plants");
         let (_, steps) = wait_steps(&r, 3);
-        assert_eq!(steps.len(), 4);
+        assert_eq!(steps.len(), 2);
     }
 
     #[test]
@@ -3835,9 +3827,9 @@ mod tests {
         let (retry, steps) = wait_steps(&r, 1);
         assert!(!retry);
         let ids: Vec<_> = steps.iter().map(|s| s["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["ai", "hook", "run", "paste"]);
+        assert_eq!(ids, ["ai", "run"]);
         assert_eq!(steps[0]["input"], "[stub: 1.0 s of audio]");
-        assert_eq!(steps[3]["output"], crate::voice_actions::PASTED);
+        assert_eq!(steps[1]["output"], "Added\nid 7");
     }
 
     #[test]
@@ -3856,7 +3848,7 @@ mod tests {
         );
         assert_eq!(v["text"], "[stub: 1.0 s of audio]");
         let log = r.fake.log();
-        assert!(log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+        assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
     }
 
     #[test]

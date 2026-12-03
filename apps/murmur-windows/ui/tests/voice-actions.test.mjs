@@ -21,7 +21,6 @@ const linear = (over = {}) => ({
   chord: "Ctrl+Alt+W",
   ai: null,
   primary: hook("https://hooks.example.com/in"),
-  also: null,
   ...over,
 });
 
@@ -39,12 +38,9 @@ test("off until the URL and the shortcut are set", () => {
   assert.match(s.text, /https:\/\/hooks\.example\.com\/in and not pasted/);
 });
 
-test("the status names both sinks, and a paste is not 'not pasted'", () => {
-  const s = actionStatus(linear({ also: PASTE }));
-  assert.equal(
-    s.text,
-    "On: hold Ctrl+Alt+W, speak and let go. The text is sent to https://hooks.example.com/in and pasted where you are.",
-  );
+test("the status names the sink, and a paste is not 'not pasted'", () => {
+  const s = actionStatus(linear({ primary: PASTE }));
+  assert.equal(s.text, "On: hold Ctrl+Alt+W, speak and let go. The text is pasted where you are.");
 });
 
 test("the status never shows the query string", () => {
@@ -67,19 +63,16 @@ test("a URL without http(s):// is flagged before any save", () => {
   assert.equal(actionStatus(linear({ primary: hook("http://hooks.example.com/in") })).ready, true);
 });
 
-test("the editor round-trips a primary and an also sink as two edges of the trigger", () => {
-  const l = linear({ also: PASTE });
+test("the editor round-trips its one sink as the trigger's edge", () => {
+  const l = linear();
   const a = fromLinear(l, { id: "va_ab12", template: "webhook", layout: { send: { x: 1 } } });
-  assert.deepEqual(a.entry, ["send", "also"]);
-  assert.deepEqual(a.steps, [
-    { id: "send", kind: "webhook", url: "https://hooks.example.com/in", next: [] },
-    { id: "also", kind: "paste", next: [] },
-  ]);
+  assert.deepEqual(a.entry, ["send"]);
+  assert.deepEqual(a.steps, [{ id: "send", kind: "webhook", url: "https://hooks.example.com/in", next: [] }]);
   assert.equal(a.id, "va_ab12");
   assert.equal(a.template, "webhook");
   assert.deepEqual(a.layout, { send: { x: 1 } }, "a graph editor's positions stay");
   assert.deepEqual(toLinear(a), l);
-  assert.equal(summary(a), "Webhook https://hooks.example.com/in + Paste where you are");
+  assert.equal(summary(a), "Webhook https://hooks.example.com/in");
 });
 
 test("an edit keeps step ids, layout and keys a newer build added", () => {
@@ -94,8 +87,8 @@ test("an edit keeps step ids, layout and keys a newer build added", () => {
     steps: [{ id: "n1", kind: "webhook", url: "https://hooks.example.com/in", headers: { "X-Example": "1" }, next: [] }],
   };
   const l = toLinear(saved);
-  const a = fromLinear({ ...l, primary: hook("https://hooks.example.com/new"), also: PASTE }, saved);
-  assert.deepEqual(a.entry, ["n1", "also"]);
+  const a = fromLinear({ ...l, primary: hook("https://hooks.example.com/new") }, saved);
+  assert.deepEqual(a.entry, ["n1"]);
   assert.deepEqual(a.steps[0], {
     id: "n1",
     kind: "webhook",
@@ -109,16 +102,8 @@ test("an edit keeps step ids, layout and keys a newer build added", () => {
   const b = fromLinear({ ...l, primary: PASTE }, saved);
   assert.deepEqual(b.steps, [{ id: "n1", kind: "paste", next: [] }]);
   // A new step never takes an id in use.
-  const c = fromLinear({ ...l, also: PASTE }, { ...saved, steps: [...saved.steps, { id: "also", kind: "x" }] });
-  assert.equal(c.entry[1], "also_2");
-});
-
-test("the same place twice is refused", () => {
-  assert.equal(actionStatus(linear({ primary: PASTE, also: PASTE })).ready, false);
-  const twice = actionStatus(linear({ also: hook(" https://hooks.example.com/in") }));
-  assert.equal(twice.ready, false);
-  assert.match(twice.text, /same as/);
-  assert.equal(actionStatus(linear({ also: hook("https://hooks.example.com/other") })).ready, true);
+  const c = fromLinear({ ...l, ai: { prompt: "", fields: [{ name: "a" }] } }, { ...saved, steps: [...saved.steps, { id: "ai", kind: "x" }] });
+  assert.equal(c.entry[0], "ai_2");
 });
 
 test("a shape the editor can't draw opens read-only", () => {
@@ -128,20 +113,21 @@ test("a shape the editor can't draw opens read-only", () => {
   const chained = { ...a, steps: [{ ...a.steps[0], kind: "teleport", next: ["x"] }, { id: "x", kind: "paste", next: [] }] };
   assert.equal(toLinear(chained), null);
   assert.equal(toLinear({ ...a, entry: [] }), null);
+  // D133: two outputs are not a shape this editor draws.
+  const two = { ...a, entry: ["send", "p"], steps: [...a.steps, { id: "p", kind: "paste", next: [] }] };
+  assert.equal(toLinear(two), null);
   assert.match(summary(chained), /elsewhere/);
 });
 
 test("a script sink keeps its full path and says what it runs", () => {
   const script = (path) => ({ kind: "script", url: "", path });
-  const l = linear({ primary: script("C:\\Tools\\note.py"), also: PASTE });
+  const l = linear({ primary: script("C:\\Tools\\note.py") });
   const a = fromLinear(l, { id: "va_s1" });
   assert.deepEqual(a.steps[0], { id: "send", kind: "script", path: "C:\\Tools\\note.py", next: [] });
   assert.deepEqual(toLinear(a), l);
-  assert.equal(summary(a), "Script note.py + Paste where you are");
-  assert.match(actionStatus(l).text, /given to note\.py and pasted where you are/);
+  assert.equal(summary(a), "Script note.py");
+  assert.match(actionStatus(l).text, /given to note\.py and not pasted/);
   assert.deepEqual(actionStatus(linear({ primary: script(" ") })), { ready: false, text: "Off until you choose a script." });
-  // The same file twice (Windows paths ignore case) is refused.
-  assert.equal(actionStatus(linear({ primary: script("C:\\Tools\\note.py"), also: script("c:\\tools\\NOTE.py") })).ready, false);
   // Switching a script to a webhook drops its path.
   const b = fromLinear({ ...l, primary: hook("https://hooks.example.com/in") }, a);
   assert.deepEqual(b.steps[0], { id: "send", kind: "webhook", url: "https://hooks.example.com/in", next: [] });
@@ -154,9 +140,9 @@ test("new ids are unique", () => {
   assert.notEqual(id, "va_0000");
 });
 
-test("an AI step comes first and its fields edge to both sinks", () => {
+test("an AI step comes first and its fields edge to the sink", () => {
   const ai = { prompt: " A task. ", fields: [{ name: "title" }, { name: "due", hint: "YYYY-MM-DD or null" }] };
-  const l = linear({ ai, also: PASTE });
+  const l = linear({ ai });
   const a = fromLinear(l, { id: "va_t1" });
   assert.deepEqual(a.entry, ["ai"]);
   assert.deepEqual(a.steps[0], {
@@ -164,16 +150,16 @@ test("an AI step comes first and its fields edge to both sinks", () => {
     kind: "interpret",
     prompt: "A task.",
     fields: [{ name: "title" }, { name: "due", hint: "YYYY-MM-DD or null" }],
-    next: ["send", "also"],
+    next: ["send"],
   });
-  assert.equal(a.steps.length, 3);
+  assert.equal(a.steps.length, 2);
   assert.deepEqual(toLinear(a), { ...l, ai: { ...ai, prompt: "A task." } });
-  assert.equal(summary(a), "AI reads title, due, then Webhook https://hooks.example.com/in + Paste where you are");
+  assert.equal(summary(a), "AI reads title, due, then Webhook https://hooks.example.com/in");
   assert.match(actionStatus(l).text, /AI reads the fields, then the text is sent to/);
   // Switching it off drops the step; the sinks keep their ids.
   const b = fromLinear({ ...toLinear(a), ai: null }, a);
-  assert.deepEqual(b.entry, ["send", "also"]);
-  assert.equal(b.steps.length, 2);
+  assert.deepEqual(b.entry, ["send"]);
+  assert.equal(b.steps.length, 1);
   // No fields, or two with one name: not ready.
   assert.equal(actionStatus(linear({ ai: { prompt: "", fields: [] } })).ready, false);
   assert.equal(actionStatus(linear({ ai: { prompt: "", fields: [{ name: "a" }, { name: "a" }] } })).ready, false);
@@ -206,6 +192,6 @@ test("each gallery card pre-fills an editor view the editor can save", async () 
   assert.equal(by.agent.name, "Start Claude agent");
   assert.deepEqual(by.webhook.primary, { kind: "webhook", url: "" });
   assert.equal(actionStatus(by.webhook).text, "Off until you set a URL.");
-  assert.deepEqual(by.blank, { name: "", enabled: true, chord: "", ai: null, primary: PASTE, also: null });
+  assert.deepEqual(by.blank, { name: "", enabled: true, chord: "", ai: null, primary: PASTE });
   assert.equal(actionStatus(by.notes).text, "Off until you set a shortcut.");
 });

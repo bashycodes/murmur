@@ -5,8 +5,8 @@
 //! ([`from_legacy_webhook`]).
 //!
 //! A held action shortcut records and cleans up like push-to-talk; on
-//! release the action's sinks get the dictation (`Effect::RunAction`,
-//! controller `run_action`) and the bar reports each sink ([`Report`]).
+//! release the action's sink gets the dictation (`Effect::RunAction`,
+//! controller `run_action`) and the bar reports it ([`Report`]).
 
 use crate::hotkeys::Chord;
 use murmur_core::actions::{Action, StepKind, Trigger, VoiceActions};
@@ -17,7 +17,7 @@ pub fn chord(a: &Action) -> Option<Chord> {
     (!c.is_empty()).then(|| c.parse().ok()).flatten()
 }
 
-/// `a`'s shortcut is installed: on, with a shortcut, and every sink runs in
+/// `a`'s shortcut is installed: on, with a shortcut, and its sink runs in
 /// this build.
 pub fn installed(a: &Action) -> bool {
     let webhook = a
@@ -26,7 +26,7 @@ pub fn installed(a: &Action) -> bool {
         .any(|s| matches!(s.kind, StepKind::Webhook { .. }));
     a.enabled
         && a.runnable()
-        && !a.sinks().is_empty()
+        && a.sink().is_some()
         && (crate::webhook::CAN_WEBHOOK || !webhook)
         && chord(a).is_some()
 }
@@ -372,9 +372,13 @@ mod tests {
         let e = check(linear("a", "Ctrl+Alt+W", &[bad])).unwrap_err();
         assert!(!e.contains("s3cret"), "{e}");
         assert_eq!(
-            check(linear("a", "Ctrl+Alt+W", &[hook(), StepKind::Paste])).is_ok(),
+            check(linear("a", "Ctrl+Alt+W", &[hook()])).is_ok(),
             crate::webhook::CAN_WEBHOOK
         );
+        // D133: one output per plugin.
+        assert!(check(linear("a", "Ctrl+Alt+W", &[hook(), StepKind::Paste]))
+            .unwrap_err()
+            .contains("one place"));
     }
 
     #[test]

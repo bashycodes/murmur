@@ -5,9 +5,9 @@
 // The stored model is a graph (steps with ids and `next` edges, `entry` =
 // the trigger's edges) so a node editor can load the same actions later.
 // This editor draws only one shape: the trigger, an optional AI step that
-// reads fields out of the dictation, then a primary sink and at most one
-// "also" sink, both sent the same dictation. Any other shape
-// opens read-only (`toLinear` returns null) and is saved back untouched.
+// reads fields out of the dictation, then one sink (D133: one output per
+// plugin). Any other shape opens read-only (`toLinear` returns null) and
+// is saved back untouched.
 /** Most actions (`murmur_core::actions::MAX_ACTIONS`; the backend checks again). */
 export const MAX_ACTIONS = 20;
 export const MAX_NAME = 40;
@@ -22,18 +22,14 @@ export function toLinear(a) {
     const aiStep = first?.kind === "interpret" ? first : undefined;
     const ids = aiStep ? (aiStep.next ?? []) : a.entry;
     const n = ids.length;
-    if (n < 1 || n > 2 || a.steps.length !== n + (aiStep ? 1 : 0))
+    if (n !== 1 || a.steps.length !== n + (aiStep ? 1 : 0))
         return null;
-    const sinks = ids.map((id) => a.steps.find((s) => s.id === id));
-    if (!sinks.every(isSink))
+    const s = a.steps.find((x) => x.id === ids[0]);
+    if (!isSink(s))
         return null;
-    const [p, also] = sinks.map((s) => ({
-        kind: s.kind,
-        url: s.url ?? "",
-        ...(s.kind === "script" ? { path: s.path ?? "" } : {}),
-    }));
+    const p = { kind: s.kind, url: s.url ?? "", ...(s.kind === "script" ? { path: s.path ?? "" } : {}) };
     const ai = aiStep ? { prompt: aiStep.prompt ?? "", fields: (aiStep.fields ?? []).map((f) => ({ ...f })) } : null;
-    return { name: a.name, enabled: a.enabled, chord: a.trigger.chord ?? "", ai, primary: p, also: also ?? null };
+    return { name: a.name, enabled: a.enabled, chord: a.trigger.chord ?? "", ai, primary: p };
 }
 /** The fields box's text: one field per line, `name: hint`. */
 export function fieldsText(fields) {
@@ -76,8 +72,7 @@ export function fromLinear(l, base) {
         taken.push(id);
         return id;
     };
-    const sinks = [l.primary, ...(l.also ? [l.also] : [])];
-    const steps = sinks.map((s, i) => step(s, old[i], old[i]?.id ?? fresh(i ? "also" : "send")));
+    const steps = [step(l.primary, old[0], old[0]?.id ?? fresh("send"))];
     const entry = steps.map((s) => s.id);
     if (l.ai) {
         const ai = {
@@ -107,14 +102,6 @@ export function fromLinear(l, base) {
         entry,
         steps,
     };
-}
-/** Two sinks that would paste twice, POST to one URL or run one script twice. */
-export function sameSink(a, b) {
-    if (a.kind !== b.kind)
-        return false;
-    if (a.kind === "script")
-        return (a.path ?? "").trim().toLowerCase() === (b.path ?? "").trim().toLowerCase();
-    return a.kind === "paste" || a.url.trim() === b.url.trim();
 }
 /** The file name of a script path (Windows or / separators). */
 export function fileName(path) {
@@ -153,21 +140,17 @@ export function summary(a) {
     const l = toLinear(a);
     if (!l)
         return "Made elsewhere: open it to see its steps";
-    const sinks = [l.primary, ...(l.also ? [l.also] : [])].map(sinkLabel).join(" + ");
-    return l.ai ? `AI reads ${l.ai.fields.map((f) => f.name).join(", ") || "fields"}, then ${sinks}` : sinks;
+    const sink = sinkLabel(l.primary);
+    return l.ai ? `AI reads ${l.ai.fields.map((f) => f.name).join(", ") || "fields"}, then ${sink}` : sink;
 }
 /** The line under the editor: what is missing, or what happens. */
 export function actionStatus(l) {
-    const sinks = [l.primary, ...(l.also ? [l.also] : [])];
-    if (l.also && sameSink(l.primary, l.also)) {
-        return { ready: false, text: "“Also send to” is the same as “Send to”: pick another place or nothing." };
-    }
-    const bad = sinks.find((s) => s.kind === "webhook" && s.url.trim() && !looksLikeUrl(s.url));
-    if (bad)
+    const s = l.primary;
+    if (s.kind === "webhook" && s.url.trim() && !looksLikeUrl(s.url))
         return { ready: false, text: "The URL must start with https:// or http://." };
-    if (sinks.some((s) => s.kind === "webhook" && !s.url.trim()))
+    if (s.kind === "webhook" && !s.url.trim())
         return { ready: false, text: "Off until you set a URL." };
-    if (sinks.some((s) => s.kind === "script" && !s.path?.trim()))
+    if (s.kind === "script" && !s.path?.trim())
         return { ready: false, text: "Off until you choose a script." };
     if (l.ai && !l.ai.fields.length)
         return { ready: false, text: "Off until you list the fields for the AI step." };
@@ -179,10 +162,10 @@ export function actionStatus(l) {
         return { ready: false, text: "Off until you set a shortcut." };
     if (!l.enabled)
         return { ready: false, text: "Switched off." };
-    const where = sinks.map((s) => s.kind === "paste" ? "pasted where you are" : s.kind === "script" ? `given to ${fileName(s.path ?? "")}` : `sent to ${redactUrl(s.url)}`);
-    const pasted = sinks.some((s) => s.kind === "paste");
+    const where = s.kind === "paste" ? "pasted where you are" : s.kind === "script" ? `given to ${fileName(s.path ?? "")}` : `sent to ${redactUrl(s.url)}`;
+    const pasted = s.kind === "paste";
     return {
         ready: true,
-        text: `On: hold ${k}, speak and let go. ${l.ai ? "AI reads the fields, then the text is" : "The text is"} ${where.join(" and ")}${pasted ? "" : " and not pasted"}.`,
+        text: `On: hold ${k}, speak and let go. ${l.ai ? "AI reads the fields, then the text is" : "The text is"} ${where}${pasted ? "" : " and not pasted"}.`,
     };
 }

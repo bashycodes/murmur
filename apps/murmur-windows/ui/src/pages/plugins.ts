@@ -2,7 +2,7 @@
 // saved actions (a list) and an editor with
 // the trigger (a hold shortcut), an optional AI step that reads fields out
 // of the dictation (with a preview, `voice_action_try`) and where the
-// dictation goes ("Send to", plus at most one "Also send to"). Everything is `prefs.voice_actions`
+// dictation goes ("Send to": one output per plugin, D133). Everything is `prefs.voice_actions`
 // (src/voice_actions.rs), saved through prefsStore; the model and the
 // linear editor's view of it are lib/voice-actions.ts. An action of a
 // shape this editor can't draw opens read-only.
@@ -23,7 +23,6 @@ import {
   MAX_NAME,
   newActionId,
   parseFields,
-  sameSink,
   summary,
   toLinear,
   type Linear,
@@ -82,11 +81,6 @@ ${GALLERY}
   <label class="lw-tf-field" id="va_primary_url_row"><span>Webhook URL</span>
     <input class="fl-input lw-mono-input" id="va_primary_url" spellcheck="false" placeholder="https://hooks.example.com/…" /></label>
   ${scriptRow("va_primary_path")}
-  <label class="lw-tf-field"><span>Also send to <em>(optional)</em></span>
-    <select class="fl-select" id="va_also"><option value="">Nothing else</option>${SINKS}</select></label>
-  <label class="lw-tf-field" id="va_also_url_row"><span>Webhook URL</span>
-    <input class="fl-input lw-mono-input" id="va_also_url" spellcheck="false" placeholder="https://hooks.example.com/…" /></label>
-  ${scriptRow("va_also_path")}
   <p class="lw-tf-hint" id="va_hook_hint">A webhook gets the cleaned text, the raw transcript, the app you were in and the time, as JSON. https:// or http://; with http:// it crosses the network unencrypted.</p>
   <div class="lw-tf-hint" id="va_script_hint"><p>Runs with your permissions. It gets the dictation as JSON (text, raw, app, time) on its input, never as arguments; the first line it prints shows on the bar (its first error line if it fails). Stopped after 10 s. Keep keys in environment variables. For example, in Python:</p>
     <pre class="lw-mono">import json, sys
@@ -189,7 +183,7 @@ let editing: string | null = null;
 /** A new action's gallery card (`template`), if it came from one. */
 let fromCard = "";
 
-function sinkOf(kind: string, at: "va_primary" | "va_also"): Sink {
+function sinkOf(kind: string, at: "va_primary"): Sink {
   const k = kind === "webhook" || kind === "script" ? kind : "paste";
   return { kind: k, url: $<HTMLInputElement>(`${at}_url`).value, path: $<HTMLInputElement>(`${at}_path`).value };
 }
@@ -207,7 +201,6 @@ async function pickScript(at: string): Promise<void> {
 }
 
 function readEditor(): Linear {
-  const also = $<HTMLSelectElement>("va_also").value;
   return {
     name: $<HTMLInputElement>("va_name").value,
     enabled: $<HTMLInputElement>("va_enabled").checked,
@@ -216,7 +209,6 @@ function readEditor(): Linear {
       ? { prompt: $<HTMLTextAreaElement>("va_ai_prompt").value, fields: parseFields($<HTMLTextAreaElement>("va_ai_fields").value) }
       : null,
     primary: sinkOf($<HTMLSelectElement>("va_primary").value, "va_primary"),
-    also: also ? sinkOf(also, "va_also") : null,
   };
 }
 
@@ -225,11 +217,9 @@ function refreshEditor(): void {
   const l = readEditor();
   $<HTMLElement>("va_ai_card").hidden = !l.ai;
   $<HTMLElement>("va_primary_url_row").hidden = l.primary.kind !== "webhook";
-  $<HTMLElement>("va_also_url_row").hidden = l.also?.kind !== "webhook";
-  $<HTMLElement>("va_hook_hint").hidden = l.primary.kind !== "webhook" && l.also?.kind !== "webhook";
+  $<HTMLElement>("va_hook_hint").hidden = l.primary.kind !== "webhook";
   $<HTMLElement>("va_primary_path_row").hidden = l.primary.kind !== "script";
-  $<HTMLElement>("va_also_path_row").hidden = l.also?.kind !== "script";
-  $<HTMLElement>("va_script_hint").hidden = l.primary.kind !== "script" && l.also?.kind !== "script";
+  $<HTMLElement>("va_script_hint").hidden = l.primary.kind !== "script";
   $<HTMLElement>("va_line").textContent = actionStatus(l).text;
 }
 
@@ -244,7 +234,6 @@ function open(id: string | null, card?: { l: Linear; template: string }): void {
     chord: a?.trigger.chord ?? "",
     ai: null,
     primary: { kind: "paste", url: "" },
-    also: null,
   };
   const readOnly = !!a && !toLinear(a);
   $<HTMLElement>("va_title").textContent = a ? "Edit plugin" : "New plugin";
@@ -256,12 +245,9 @@ function open(id: string | null, card?: { l: Linear; template: string }): void {
   $<HTMLElement>("va_ai_out").hidden = true;
   $<HTMLSelectElement>("va_primary").value = l.primary.kind;
   $<HTMLInputElement>("va_primary_url").value = l.primary.kind === "webhook" ? l.primary.url : "";
-  $<HTMLSelectElement>("va_also").value = l.also?.kind ?? "";
-  $<HTMLInputElement>("va_also_url").value = l.also?.kind === "webhook" ? l.also.url : "";
   $<HTMLInputElement>("va_primary_path").value = l.primary.kind === "script" ? (l.primary.path ?? "") : "";
-  $<HTMLInputElement>("va_also_path").value = l.also?.kind === "script" ? (l.also.path ?? "") : "";
   $<HTMLInputElement>("va_enabled").checked = l.enabled;
-  for (const f of ["va_name", "va_chord", "va_chord_rec", "va_ai_on", "va_ai_prompt", "va_ai_fields", "va_primary", "va_primary_url", "va_primary_path_pick", "va_also", "va_also_url", "va_also_path_pick"]) {
+  for (const f of ["va_name", "va_chord", "va_chord_rec", "va_ai_on", "va_ai_prompt", "va_ai_fields", "va_primary", "va_primary_url", "va_primary_path_pick"]) {
     ($<HTMLElement>(f) as HTMLInputElement).disabled = readOnly;
   }
   $<HTMLElement>("va_readonly").hidden = !readOnly;
@@ -308,11 +294,6 @@ async function saveEditor(): Promise<void> {
   if (!l.name.trim()) {
     err.textContent = "Give the action a name.";
     $<HTMLInputElement>("va_name").focus();
-    return;
-  }
-  if (l.also && sameSink(l.primary, l.also)) {
-    err.textContent = actionStatus(l).text;
-    $<HTMLSelectElement>("va_also").focus();
     return;
   }
   const items = current().items.map((x) => structuredClone(x));
@@ -404,10 +385,9 @@ export const pluginsPage: Page = {
     $<HTMLButtonElement>("va_chord_rec").addEventListener("click", () => void recordChord());
     $<HTMLButtonElement>("va_ai_try").addEventListener("click", () => void previewAi());
     $<HTMLButtonElement>("va_primary_path_pick").addEventListener("click", () => void pickScript("va_primary"));
-    $<HTMLButtonElement>("va_also_path_pick").addEventListener("click", () => void pickScript("va_also"));
     $<HTMLInputElement>("va_chord").addEventListener("input", stopRecording);
     $<HTMLDialogElement>("va_dlg").addEventListener("close", stopRecording);
-    for (const id of ["va_chord", "va_ai_on", "va_ai_fields", "va_primary", "va_primary_url", "va_also", "va_also_url", "va_enabled"]) {
+    for (const id of ["va_chord", "va_ai_on", "va_ai_fields", "va_primary", "va_primary_url", "va_enabled"]) {
       $<HTMLElement>(id).addEventListener("input", refreshEditor);
       $<HTMLElement>(id).addEventListener("change", refreshEditor);
     }

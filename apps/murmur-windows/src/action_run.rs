@@ -1,5 +1,5 @@
-//! A voice action's steps on one dictation: the AI step first, then every
-//! sink side by side on one envelope. A held shortcut runs them (controller
+//! A voice action's steps on one dictation: the AI step first, then its
+//! one sink (D133) on the envelope. A held shortcut runs them (controller
 //! `run_action`), and so does the editor's Test tab (`Input::ActionTest`),
 //! which may stop before the sinks (a dry run) or retry one step. Either
 //! way each step leaves a [`StepResult`] for that tab.
@@ -54,13 +54,13 @@ pub struct Runner {
 impl Runner {
     /// Run `a` on `d`. When the AI step fails no sink runs and the report
     /// says why; after an Esc there it is `(Action, Done)` (nothing sent,
-    /// the text stays in History). `dry_run` stops before the sinks.
+    /// the text stays in History). `dry_run` stops before the sink.
     /// `paste` is the paste sink's job (`None` = a test: not pasted).
     pub fn run(
         &self,
         a: &Action,
         d: &Dictated,
-        mut paste: Option<PasteJob>,
+        paste: Option<PasteJob>,
         dry_run: bool,
     ) -> (Report, Vec<StepResult>) {
         let mut steps = Vec::new();
@@ -83,44 +83,27 @@ impl Runner {
             }
         };
         let body = crate::webhook::body(&d.text, &d.raw, &d.app, d.now_ms, fields);
-        let sinks: Vec<(Sink, &Step)> = a
-            .sinks()
-            .into_iter()
-            .filter_map(|s| Some((Sink::of(&s.kind)?, s)))
-            .collect();
+        let Some((kind, s)) = a.sink().and_then(|s| Some((Sink::of(&s.kind)?, s))) else {
+            return (Report::default(), steps);
+        };
         if dry_run {
-            steps.extend(sinks.iter().map(|(_, s)| dry(s, &body)));
+            steps.push(dry(s, &body));
             return (Report::default(), steps);
         }
-        let ran: Vec<(Outcome, StepResult)> = std::thread::scope(|sc| {
-            let runs: Vec<_> = sinks
-                .iter()
-                .map(|(_, s)| {
-                    let job = matches!(s.kind, StepKind::Paste)
-                        .then(|| paste.take())
-                        .flatten();
-                    let body = &body;
-                    sc.spawn(move || self.sink(a, s, body, job))
+        let job = paste.filter(|_| matches!(s.kind, StepKind::Paste));
+        let body = &body;
+        // Its own thread, so a panic in it is reported, not lost.
+        let (o, r) = std::thread::scope(|sc| {
+            sc.spawn(move || self.sink(a, s, body, job))
+                .join()
+                .unwrap_or_else(|_| {
+                    let o = Outcome::Failed(ACTION_FAILED.into());
+                    let r = result(&s.id, body, Instant::now(), Sink::Action, &o, None);
+                    (o, r)
                 })
-                .collect();
-            runs.into_iter()
-                .zip(&sinks)
-                .map(|(h, (_, s))| {
-                    h.join().unwrap_or_else(|_| {
-                        let o = Outcome::Failed(ACTION_FAILED.into());
-                        let r = result(&s.id, &body, Instant::now(), Sink::Action, &o, None);
-                        (o, r)
-                    })
-                })
-                .collect()
         });
-        let report = sinks
-            .iter()
-            .map(|(k, _)| *k)
-            .zip(ran.iter().map(|(o, _)| o.clone()));
-        let report = Report(report.collect());
-        steps.extend(ran.into_iter().map(|(_, r)| r));
-        (report, steps)
+        steps.push(r);
+        (Report(vec![(kind, o)]), steps)
     }
 
     /// "Retry this step": step `id` of `a` alone on `input` (the text for
