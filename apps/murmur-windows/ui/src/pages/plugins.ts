@@ -6,9 +6,14 @@
 // (src/voice_actions.rs), saved through prefsStore; the model and the
 // linear editor's view of it are lib/voice-actions.ts. An action of a
 // shape this editor can't draw opens read-only.
+//
+// Each list row also shows the plugin as a graph (`graphView`): the
+// trigger and Speech to text (fixed, never stored), then the steps and
+// their edges. Read-only, but a step can be moved (drag, or focus it and
+// use the arrow keys); its new integer {x, y} is saved to `layout`.
 
 import { pickPath } from "../features/models.js";
-import { $, el } from "../lib/dom.js";
+import { $, el, svg } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
 import { prefsStore, type Prefs } from "../lib/prefs-store.js";
@@ -17,15 +22,26 @@ import { GALLERY, galleryFull, initGallery } from "./settings/voice-action-galle
 import { initTestTab, showTestTab, TEST_PANE, TEST_TABS } from "./settings/voice-action-test.js";
 import {
   actionStatus,
+  ensureLayout,
+  FIXED,
   fieldsText,
   fromLinear,
+  graphEdges,
+  layoutPoint,
   MAX_ACTIONS,
   MAX_NAME,
   newActionId,
+  NODE_H,
+  NODE_W,
   parseFields,
+  stepLabel,
+  STT_NODE,
   summary,
   toLinear,
+  TRIGGER_NODE,
+  triggerLabel,
   type Linear,
+  type Point,
   type Sink,
   type VoiceAction,
   type VoiceActions,
@@ -88,7 +104,7 @@ d = json.load(sys.stdin)
 print("Got", len(d["text"].split()), "words")</pre></div>
   <label class="lw-tf-field"><span><input type="checkbox" id="va_enabled" /> On</span></label>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
-  <p class="lw-tf-hint" id="va_readonly" hidden>This action has steps this editor can't show yet. You can switch it on or off, or delete it.</p>
+  <p class="lw-tf-hint" id="va_readonly" hidden>This plugin's steps are shown in its graph on the page; this form can't change them yet. You can switch it on or off, or delete it.</p>
   </div>
   ${TEST_PANE}
   <p class="lw-tf-err" id="va_err" role="alert"></p>
@@ -162,12 +178,132 @@ function listRow(a: VoiceAction): HTMLElement {
   return r;
 }
 
+// ------------------------------------------------------------ graph view
+
+/** Room around the nodes inside the canvas. */
+const PAD = 16;
+/** The node to focus again after a save re-renders the list (`action/step`). */
+let refocus = "";
+const ARROWS: Record<string, Point> = {
+  ArrowLeft: { x: -1, y: 0 },
+  ArrowRight: { x: 1, y: 0 },
+  ArrowUp: { x: 0, y: -1 },
+  ArrowDown: { x: 0, y: 1 },
+};
+
+/** Save step `step`'s new position in action `id`'s layout. */
+function moveStep(id: string, step: string, p: Point): void {
+  refocus = `${id}/${step}`;
+  const items = current().items.map((x) => {
+    if (x.id !== id) return x;
+    const laid = ensureLayout(x);
+    return { ...laid, layout: { ...laid.layout, [step]: p } };
+  });
+  void save(items, "Layout saved");
+}
+
+/** `a` as a graph: HTML nodes over one SVG layer for the edges; the box
+ *  scrolls to pan (no zoom). */
+function graphView(a: VoiceAction): HTMLElement {
+  const laid = ensureLayout(a);
+  const pos = new Map<string, Point>(Object.entries(FIXED).map(([k, p]) => [k, { ...p }]));
+  for (const s of laid.steps) pos.set(s.id, layoutPoint(laid.layout?.[s.id]) ?? { x: 0, y: 0 });
+  const box = el("div", "lw-pg");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", `${a.name}: steps`);
+  const plane = el("div", "lw-pg-plane");
+  const lines = svg("svg", { class: "lw-pg-edges", "aria-hidden": "true" });
+  const nodes = new Map<string, HTMLElement>();
+  const edges = graphEdges(a);
+
+  const draw = (): void => {
+    const all = [...pos.values()];
+    const w = Math.max(...all.map((p) => p.x)) + NODE_W + 2 * PAD;
+    const h = Math.max(...all.map((p) => p.y)) + NODE_H + 2 * PAD;
+    plane.style.width = `${w}px`;
+    plane.style.height = `${h}px`;
+    lines.setAttribute("width", String(w));
+    lines.setAttribute("height", String(h));
+    for (const [id, n] of nodes) {
+      const p = pos.get(id)!;
+      n.style.left = `${p.x + PAD}px`;
+      n.style.top = `${p.y + PAD}px`;
+    }
+    lines.replaceChildren(
+      ...edges.map(([f, t]) => {
+        const p = pos.get(f)!;
+        const q = pos.get(t)!;
+        const [x1, y1, x2, y2] = [p.x + NODE_W + PAD, p.y + NODE_H / 2 + PAD, q.x + PAD, q.y + NODE_H / 2 + PAD];
+        const c = Math.max(40, Math.abs(x2 - x1) / 2);
+        return svg("path", { d: `M${x1} ${y1} C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}` });
+      }),
+    );
+  };
+
+  const node = (id: string, text: string, label: string): HTMLElement => {
+    const n = el("div", "lw-pg-node", text);
+    n.tabIndex = 0;
+    n.dataset.key = `${a.id}/${id}`;
+    n.setAttribute("aria-label", label);
+    nodes.set(id, n);
+    plane.append(n);
+    return n;
+  };
+  node(TRIGGER_NODE, triggerLabel(a), `Trigger: ${triggerLabel(a)}`).classList.add("is-fixed");
+  node(STT_NODE, "Speech to text", "Speech to text").classList.add("is-fixed");
+  for (const s of laid.steps) {
+    const n = node(s.id, stepLabel(s), `${stepLabel(s)}. Drag it, or use the arrow keys, to move it.`);
+    n.classList.add("is-step");
+    n.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const from = pos.get(s.id)!;
+      const [sx, sy] = [e.clientX, e.clientY];
+      let moved = false;
+      n.setPointerCapture(e.pointerId);
+      n.classList.add("is-dragging");
+      const move = (m: PointerEvent): void => {
+        const p = { x: Math.max(0, Math.round(from.x + m.clientX - sx)), y: Math.max(0, Math.round(from.y + m.clientY - sy)) };
+        moved ||= p.x !== from.x || p.y !== from.y;
+        pos.set(s.id, p);
+        draw();
+      };
+      const up = (): void => {
+        n.removeEventListener("pointermove", move);
+        n.removeEventListener("pointerup", up);
+        n.removeEventListener("pointercancel", up);
+        n.classList.remove("is-dragging");
+        if (moved) moveStep(a.id, s.id, pos.get(s.id)!);
+      };
+      n.addEventListener("pointermove", move);
+      n.addEventListener("pointerup", up);
+      n.addEventListener("pointercancel", up);
+    });
+    // Arrow keys move it (Shift: further); saved when the key is let go.
+    n.addEventListener("keydown", (e) => {
+      const d = ARROWS[e.key];
+      if (!d) return;
+      e.preventDefault();
+      const k = e.shiftKey ? 40 : 8;
+      const p = pos.get(s.id)!;
+      pos.set(s.id, { x: Math.max(0, p.x + d.x * k), y: Math.max(0, p.y + d.y * k) });
+      draw();
+    });
+    n.addEventListener("keyup", (e) => {
+      if (ARROWS[e.key]) moveStep(a.id, s.id, pos.get(s.id)!);
+    });
+  }
+  plane.prepend(lines);
+  draw();
+  box.append(plane);
+  return box;
+}
+
 function render(p: Prefs): void {
   const items = (p.voice_actions ?? EMPTY).items;
   const list = $<HTMLElement>("va_list");
   list.replaceChildren(
     ...(items.length
-      ? items.map(listRow)
+      ? items.flatMap((a) => [listRow(a), graphView(a)])
       : [el("div", "fl-row", "No plugins yet. Make one to send a dictation to a webhook or a script, or to paste and send it at once.")]),
   );
   const full = items.length >= MAX_ACTIONS;
@@ -175,6 +311,9 @@ function render(p: Prefs): void {
   nb.disabled = full;
   nb.title = full ? `At most ${MAX_ACTIONS} plugins` : "";
   galleryFull(full);
+  const back = refocus ? list.querySelector<HTMLElement>(`[data-key="${CSS.escape(refocus)}"]`) : null;
+  refocus = "";
+  back?.focus();
 }
 
 // ------------------------------------------------------------ editor
@@ -303,9 +442,9 @@ async function saveEditor(): Promise<void> {
     // Read-only shape: only the switch changes.
     base.enabled = l.enabled;
   } else if (base) {
-    items[at] = fromLinear(l, base);
+    items[at] = ensureLayout(fromLinear(l, base));
   } else {
-    items.push(fromLinear(l, { id: newActionId(items.map((x) => x.id)), ...(fromCard ? { template: fromCard } : {}) }));
+    items.push(ensureLayout(fromLinear(l, { id: newActionId(items.map((x) => x.id)), ...(fromCard ? { template: fromCard } : {}) })));
   }
   const problem = await save(items, base ? "Saved" : `Added ${l.name.trim()}`);
   if (problem) {

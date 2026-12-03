@@ -139,7 +139,7 @@ export function sinkLabel(s) {
 export function summary(a) {
     const l = toLinear(a);
     if (!l)
-        return "Made elsewhere: open it to see its steps";
+        return `Steps: ${a.steps.map(stepLabel).join(", ") || "none"}`;
     const sink = sinkLabel(l.primary);
     return l.ai ? `AI reads ${l.ai.fields.map((f) => f.name).join(", ") || "fields"}, then ${sink}` : sink;
 }
@@ -168,4 +168,89 @@ export function actionStatus(l) {
         ready: true,
         text: `On: hold ${k}, speak and let go. ${l.ai ? "AI reads the fields, then the text is" : "The text is"} ${where}${pasted ? "" : " and not pasted"}.`,
     };
+}
+// ------------------------------------------------------------ graph view
+// The Plugins page draws each action as a graph (pages/plugins.ts). Two
+// fixed nodes come first and are never stored: the trigger and Speech to
+// text. Each step's position is `layout[step id]` = integer {x, y}, the
+// node's top-left corner in pixels.
+export const NODE_W = 184;
+export const NODE_H = 56;
+export const COL_W = 232;
+export const ROW_H = 80;
+/** The fixed nodes' ids; `@` never starts a step id (`va_`, `send`, …). */
+export const TRIGGER_NODE = "@trigger";
+export const STT_NODE = "@stt";
+export const FIXED = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: COL_W, y: 0 } };
+/** A stored position, or null when it isn't integer {x, y}. */
+export function layoutPoint(v) {
+    const p = v;
+    return p && typeof p === "object" && Number.isInteger(p.x) && Number.isInteger(p.y) ? { x: p.x, y: p.y } : null;
+}
+/** Two nodes at `a` and `b` would cover each other. */
+export function overlaps(a, b) {
+    return Math.abs(a.x - b.x) < NODE_W && Math.abs(a.y - b.y) < NODE_H;
+}
+/** Each step's column: its longest path from the trigger (unreachable = 0;
+ *  a cycle stops after as many waves as there are steps). */
+function depths(a) {
+    const d = new Map();
+    let wave = a.entry;
+    for (let k = 0; wave.length && k <= a.steps.length; k++) {
+        for (const id of wave)
+            d.set(id, k);
+        wave = [...new Set(wave.flatMap((id) => a.steps.find((s) => s.id === id)?.next ?? []))];
+    }
+    return d;
+}
+/** `a` with an integer {x, y} in `layout` for every step that has none
+ *  (or a broken one): in its column, in the first row free of other nodes.
+ *  Nothing else changes; an action already laid out comes back as is. */
+export function ensureLayout(a) {
+    const layout = { ...(a.layout ?? {}) };
+    const placed = Object.values(FIXED);
+    const missing = [];
+    for (const s of a.steps) {
+        const p = layoutPoint(layout[s.id]);
+        if (p)
+            placed.push(p);
+        else
+            missing.push(s);
+    }
+    if (!missing.length)
+        return a;
+    const d = depths(a);
+    for (const s of missing) {
+        const p = { x: (2 + (d.get(s.id) ?? 0)) * COL_W, y: 0 };
+        while (placed.some((q) => overlaps(p, q)))
+            p.y += ROW_H;
+        placed.push(p);
+        layout[s.id] = p;
+    }
+    return { ...a, layout };
+}
+/** What a step does, in a few words (an unknown kind says so). */
+export function stepLabel(s) {
+    if (s.kind === "interpret")
+        return `AI reads ${(s.fields ?? []).map((f) => f.name).join(", ") || "fields"}`;
+    if (s.kind === "paste" || s.kind === "webhook" || s.kind === "script") {
+        return sinkLabel({ kind: s.kind, url: s.url ?? "", path: s.path });
+    }
+    return `Step “${s.kind}” (newer app)`;
+}
+/** The trigger node's text. */
+export function triggerLabel(a) {
+    if (a.trigger.kind !== "hold")
+        return `Trigger “${a.trigger.kind}” (newer app)`;
+    return a.trigger.chord?.trim() ? `Hold ${a.trigger.chord.trim()}` : "Hold (no shortcut yet)";
+}
+/** The graph's edges [from, to], fixed nodes included; an edge to a step
+ *  that doesn't exist is left out. */
+export function graphEdges(a) {
+    const ids = new Set(a.steps.map((s) => s.id));
+    return [
+        [TRIGGER_NODE, STT_NODE],
+        ...a.entry.filter((id) => ids.has(id)).map((id) => [STT_NODE, id]),
+        ...a.steps.flatMap((s) => (s.next ?? []).filter((id) => ids.has(id)).map((id) => [s.id, id])),
+    ];
 }

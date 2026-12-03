@@ -1313,6 +1313,36 @@ mod tests {
     }
 
     #[test]
+    fn a_plugins_graph_layout_round_trips() {
+        // The Plugins page saves each step's integer {x, y} in `layout`
+        // (D124); prefs must load and save it unchanged.
+        let fixture = r#"{"v":1,"items":[{"id":"va_1","name":"Run","enabled":true,
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+R"},"entry":["s","p"],
+            "layout":{"s":{"x":464,"y":0},"p":{"x":464,"y":80}},
+            "steps":[{"id":"s","kind":"script","path":"C:\\tools\\note.py","next":[]},
+                     {"id":"p","kind":"paste","next":[]}]}]}"#;
+        let (p, _) = load_str(
+            "plugins-layout-a",
+            &format!(r#"{{"prefs_rev":{PREFS_REV},"voice_actions":{fixture}}}"#),
+        );
+        assert_eq!(
+            p.voice_actions.items[0].layout["p"],
+            serde_json::json!({"x": 464, "y": 80})
+        );
+        let d = tmpdir("plugins-layout-b");
+        let path = d.join(FILE_NAME);
+        p.save(&path).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let want: serde_json::Value = serde_json::from_str(fixture).unwrap();
+        assert_eq!(saved["voice_actions"], want);
+        let (q, o) = Prefs::load(&path);
+        assert_eq!(o, LoadOutcome::Loaded);
+        assert_eq!(q.voice_actions, p.voice_actions);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn d113_automatic_is_the_default_and_saved_choices_stay() {
         let fresh = Prefs::default();
         assert!(
