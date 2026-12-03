@@ -9,6 +9,8 @@
 // plugin). Any other shape opens read-only (`toLinear` returns null) and
 // is saved back untouched.
 
+import { Serial } from "./serial.js";
+
 /** One step (`murmur_core::actions::Step`); unknown keys are kept. */
 export interface ActionStep {
   id: string;
@@ -208,7 +210,7 @@ export function sinkLabel(s: Sink): string {
 /** One line for the list: where the action sends. */
 export function summary(a: VoiceAction): string {
   const l = toLinear(a);
-  if (!l) return "Made elsewhere: open it to see its steps";
+  if (!l) return a.steps.length === 1 ? "1 step, shown below" : `${a.steps.length} steps, shown below`;
   const sink = sinkLabel(l.primary);
   return l.ai ? `AI reads ${l.ai.fields.map((f) => f.name).join(", ") || "fields"}, then ${sink}` : sink;
 }
@@ -232,4 +234,138 @@ export function actionStatus(l: Linear): { ready: boolean; text: string } {
     ready: true,
     text: `On: hold ${k}, speak and let go. ${l.ai ? "AI reads the fields, then the text is" : "The text is"} ${where}${pasted ? "" : " and not pasted"}.`,
   };
+}
+
+// ------------------------------------------------------------ graph view
+// The Plugins page draws each action as a graph (pages/plugins.ts). Two
+// fixed nodes come first and are never stored: the trigger and Speech to
+// text. Each step's position is `layout[step id]` = integer {x, y}, the
+// node's top-left corner in pixels.
+
+export const NODE_W = 184;
+export const NODE_H = 56;
+export const COL_W = 232;
+export const ROW_H = 80;
+/** The fixed nodes' ids; `@` never starts a step id (`va_`, `send`, …). */
+export const TRIGGER_NODE = "@trigger";
+export const STT_NODE = "@stt";
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export const FIXED: Record<string, Point> = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: COL_W, y: 0 } };
+
+/** A stored position, or null when it isn't integer {x, y}. */
+export function layoutPoint(v: unknown): Point | null {
+  const p = v as Partial<Point> | null;
+  return p && typeof p === "object" && Number.isInteger(p.x) && Number.isInteger(p.y) ? { x: p.x!, y: p.y! } : null;
+}
+
+/** Two nodes at `a` and `b` would cover each other. */
+export function overlaps(a: Point, b: Point): boolean {
+  return Math.abs(a.x - b.x) < NODE_W && Math.abs(a.y - b.y) < NODE_H;
+}
+
+/** Each step's column: its longest path from the trigger (unreachable = 0;
+ *  a cycle stops after as many waves as there are steps). */
+function depths(a: VoiceAction): Map<string, number> {
+  const d = new Map<string, number>();
+  let wave = a.entry;
+  for (let k = 0; wave.length && k <= a.steps.length; k++) {
+    for (const id of wave) d.set(id, k);
+    wave = [...new Set(wave.flatMap((id) => a.steps.find((s) => s.id === id)?.next ?? []))];
+  }
+  return d;
+}
+
+/** `a` with an integer {x, y} in `layout` for every step that has none
+ *  (or a broken one): in its column, in the first row free of other nodes.
+ *  Entries of steps that are gone are dropped. Nothing else changes; an
+ *  action already laid out comes back as is. */
+export function ensureLayout(a: VoiceAction): VoiceAction {
+  const old = a.layout ?? {};
+  const layout: Record<string, unknown> = {};
+  const placed: Point[] = Object.values(FIXED);
+  const missing: ActionStep[] = [];
+  for (const s of a.steps) {
+    const p = layoutPoint(old[s.id]);
+    if (p) {
+      placed.push(p);
+      layout[s.id] = old[s.id];
+    } else missing.push(s);
+  }
+  if (!missing.length && Object.keys(old).length === Object.keys(layout).length) return a;
+  const d = depths(a);
+  for (const s of missing) {
+    const p = { x: (2 + (d.get(s.id) ?? 0)) * COL_W, y: 0 };
+    while (placed.some((q) => overlaps(p, q))) p.y += ROW_H;
+    placed.push(p);
+    layout[s.id] = p;
+  }
+  return { ...a, layout };
+}
+
+/** `a` with step `step` at `p`, or null when it is there already. */
+export function moveTo(a: VoiceAction, step: string, p: Point): VoiceAction | null {
+  const laid = ensureLayout(a);
+  const at = layoutPoint(laid.layout?.[step]);
+  if (at && at.x === p.x && at.y === p.y) return null;
+  return { ...laid, layout: { ...laid.layout, [step]: { x: p.x, y: p.y } } };
+}
+
+/** Saves of moved steps, one at a time: each reads `get()` when its turn
+ *  comes, so a second quick move builds on what the first saved. Resolves
+ *  to whether anything moved (an unmoved step saves nothing). */
+export function layoutSaver(
+  get: () => VoiceAction[],
+  put: (items: VoiceAction[]) => Promise<unknown>,
+): (id: string, step: string, p: Point) => Promise<boolean> {
+  const turns = new Serial();
+  return (id, step, p) =>
+    turns.run(async () => {
+      let moved = false;
+      const items = get().map((x) => {
+        const m = x.id === id ? moveTo(x, step, p) : null;
+        moved ||= !!m;
+        return m ?? x;
+      });
+      if (moved) await put(items);
+      return moved;
+    });
+}
+
+/** A graph node's role and label: the fixed nodes are pictures, a step
+ *  is a button that can be moved. */
+export function nodeAria(id: string, label: string): Record<string, string> {
+  return id === TRIGGER_NODE || id === STT_NODE
+    ? { role: "img", "aria-label": label }
+    : { role: "button", "aria-roledescription": "plugin step", "aria-label": label };
+}
+
+/** What a step does, in a few words (an unknown kind says so). */
+export function stepLabel(s: ActionStep): string {
+  if (s.kind === "interpret") return `AI reads ${(s.fields ?? []).map((f) => f.name).join(", ") || "fields"}`;
+  if (s.kind === "paste" || s.kind === "webhook" || s.kind === "script") {
+    return sinkLabel({ kind: s.kind, url: s.url ?? "", path: s.path });
+  }
+  return `Step “${s.kind}” (newer app)`;
+}
+
+/** The trigger node's text. */
+export function triggerLabel(a: VoiceAction): string {
+  if (a.trigger.kind !== "hold") return `Trigger “${a.trigger.kind}” (newer app)`;
+  return a.trigger.chord?.trim() ? `Hold ${a.trigger.chord.trim()}` : "Hold (no shortcut yet)";
+}
+
+/** The graph's edges [from, to], fixed nodes included; an edge to a step
+ *  that doesn't exist is left out. */
+export function graphEdges(a: VoiceAction): [string, string][] {
+  const ids = new Set(a.steps.map((s) => s.id));
+  return [
+    [TRIGGER_NODE, STT_NODE],
+    ...a.entry.filter((id) => ids.has(id)).map((id): [string, string] => [STT_NODE, id]),
+    ...a.steps.flatMap((s) => (s.next ?? []).filter((id) => ids.has(id)).map((id): [string, string] => [s.id, id])),
+  ];
 }

@@ -116,7 +116,7 @@ test("a shape the editor can't draw opens read-only", () => {
   // D133: two outputs are not a shape this editor draws.
   const two = { ...a, entry: ["send", "p"], steps: [...a.steps, { id: "p", kind: "paste", next: [] }] };
   assert.equal(toLinear(two), null);
-  assert.match(summary(chained), /elsewhere/);
+  assert.equal(summary(chained), "2 steps, shown below");
 });
 
 test("a script sink keeps its full path and says what it runs", () => {

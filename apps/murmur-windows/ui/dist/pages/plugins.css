@@ -1,0 +1,14 @@
+/* Plugins page (ui/src/pages/plugins.ts): each plugin's graph. HTML nodes
+   (NODE_W x NODE_H in lib/voice-actions.ts) over one SVG layer for the
+   edges; the box scrolls to pan. Colours are theme.css tokens. */
+
+.lw-pg { overflow: auto; max-height: 280px; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); }
+.lw-pg-plane { position: relative; }
+.lw-pg-edges { position: absolute; inset: 0; pointer-events: none; }
+.lw-pg-edges path { fill: none; stroke: var(--foreground-tertiary); stroke-width: 1.5; }
+.lw-pg-node { position: absolute; box-sizing: border-box; width: 184px; height: 56px; display: flex; align-items: center; padding: 0 12px; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--foreground); font: 500 13px/16px var(--font-sans); box-shadow: var(--shadow-lg); transition: box-shadow .15s ease; }
+.lw-pg-node.is-fixed { background: var(--background-secondary); color: var(--foreground-tertiary); box-shadow: none; }
+.lw-pg-node.is-step { cursor: grab; touch-action: none; user-select: none; }
+.lw-pg-node.is-dragging { cursor: grabbing; box-shadow: var(--shadow-xl); z-index: 1; }
+.lw-pg-node:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .lw-pg-node { transition: none; } }
