@@ -1,7 +1,15 @@
-// Plugins: the graph view's layout (D124's `layout`). Runs on the built dist: `npm test`.
+// Plugins: the graph view's layout (D124's `layout`) and the graph
+// editor's commands. Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  actionStatus,
+  addStep,
+  blankAction,
+  connect,
+  disconnect,
+  edgeChoices,
+  editStep,
   ensureLayout,
   FIXED,
   graphEdges,
@@ -10,9 +18,10 @@ import {
   moveTo,
   nodeAria,
   overlaps,
+  removeStep,
   STT_NODE,
   summary,
-  toLinear,
+  tidyAction,
   TRIGGER_NODE,
 } from "../dist/lib/voice-actions.js";
 
@@ -111,13 +120,159 @@ test("layoutSaver: two quick moves both persist; an unmoved step saves nothing",
   assert.equal(puts, 2);
 });
 
-test("a shape the form can't draw is a graph, not a placeholder", () => {
+test("a newer app's shape is a graph, not a placeholder", () => {
   const a = FIXTURES.unknown;
-  assert.equal(toLinear(a), null);
   assert.doesNotMatch(summary(a), /elsewhere/i);
   assert.deepEqual(graphEdges(a), [
     [TRIGGER_NODE, STT_NODE],
     [STT_NODE, "tp"],
     ["tp", "send"],
   ]);
+});
+
+// ------------------------------------------------------------ editor
+
+const SINK_KINDS = ["paste", "webhook", "script"];
+
+/** The shape rules of core's `Action::check` (crates/murmur-core/src/actions.rs). */
+function shapeOk(a) {
+  const ids = a.steps.map((s) => s.id);
+  if (!a.steps.length || !a.entry.length || new Set(ids).size < ids.length) return false;
+  if (![...a.entry, ...a.steps.flatMap((s) => s.next ?? [])].every((id) => ids.includes(id))) return false;
+  if (a.steps.some((s) => SINK_KINDS.includes(s.kind) && (s.next ?? []).length)) return false;
+  if (a.steps.filter((s) => s.kind === "interpret").length > 1) return false;
+  if (a.steps.filter((s) => SINK_KINDS.includes(s.kind)).length > 1) return false;
+  const state = new Map();
+  const loop = (id) => {
+    if (state.get(id) === 1) return true;
+    if (state.get(id) === 2) return false;
+    state.set(id, 1);
+    const hit = (a.steps.find((s) => s.id === id)?.next ?? []).some(loop);
+    state.set(id, 2);
+    return hit;
+  };
+  return !ids.some(loop);
+}
+
+const ai = (id, next, more = {}) => ({ id, kind: "interpret", prompt: "A task.", fields: [{ name: "title" }], next, ...more });
+
+/** Every kind of shape core accepts. */
+const VALID = {
+  paste: FIXTURES.paste,
+  webhook: FIXTURES.webhook,
+  script: FIXTURES.script,
+  aiWebhook: act([ai("ai", ["send"]), sink("send", "webhook", { url: "https://hooks.example.com/in" })], ["ai"]),
+  newerTrigger: FIXTURES.unknown,
+  bothFromStt: act([ai("ai", ["send"]), sink("send", "paste")], ["ai", "send"]),
+  chain: act(
+    [ai("ai", ["tp"]), { id: "tp", kind: "teleport", next: ["send"] }, sink("send", "script", { path: "C:\\tools\\b.py" })],
+    ["ai"],
+  ),
+  noOutput: act([{ id: "tp", kind: "teleport", next: [] }]),
+  unreachable: act([sink("send", "paste"), { id: "tp", kind: "teleport", next: ["send"] }], ["send"]),
+  extraKeys: act([sink("n1", "webhook", { url: "https://hooks.example.com/in", headers: { "X-Example": "1" } })], ["n1"], {
+    colour: "teal",
+    layout: { n1: { x: 500, y: 10 } },
+  }),
+};
+
+const sorted = (a) => ({ entry: [...a.entry].sort(), next: a.steps.map((s) => [s.id, [...(s.next ?? [])].sort()]) });
+
+for (const [name, a] of Object.entries(VALID)) {
+  test(`editor: ${name} opens fully editable`, () => {
+    assert.ok(shapeOk(a), "the fixture is a shape core accepts");
+    const before = structuredClone(a);
+    // Every edge is a ticked "Goes to" box; unticking and ticking it again
+    // gives the same graph.
+    for (const [from, to] of graphEdges(a).filter(([f]) => f !== TRIGGER_NODE)) {
+      const c = edgeChoices(a, from).find((x) => x.id === to);
+      assert.ok(c?.on, `${from} → ${to} shown`);
+      const back = connect(disconnect(a, from, to), from, to);
+      assert.notEqual(typeof back, "string", `${from} → ${to} can be added back`);
+      assert.deepEqual(sorted(back), sorted(a));
+    }
+    // Every step's fields can be changed, and every step removed, without
+    // breaking the shape rules (bar leaving it empty).
+    for (const s of a.steps) {
+      const patch = s.kind === "interpret" ? { prompt: "Other." } : s.kind === "webhook" ? { url: "https://hooks.example.com/b" } : { path: "C:\\x.py" };
+      const e = editStep(a, s.id, patch);
+      assert.equal(e.steps.find((x) => x.id === s.id)[Object.keys(patch)[0]], Object.values(patch)[0]);
+      const r = removeStep(a, s.id);
+      assert.ok(!r.steps.some((x) => x.id === s.id));
+      assert.ok(!r.steps.length || !r.entry.length || shapeOk(r), `removing ${s.id}`);
+    }
+    // No pair of nodes can be joined into a shape core refuses.
+    for (const from of [STT_NODE, ...a.steps.map((s) => s.id)]) {
+      for (const to of a.steps.map((s) => s.id)) {
+        const r = connect(a, from, to);
+        assert.ok(typeof r === "string" || shapeOk(r), `${from} → ${to}`);
+      }
+    }
+    // An output can be added only when there is none; same for the AI step.
+    for (const kind of ["interpret", ...SINK_KINDS]) {
+      const r = addStep(a, kind);
+      const has = a.steps.some((s) => (kind === "interpret" ? s.kind === "interpret" : SINK_KINDS.includes(s.kind)));
+      assert.equal(typeof r === "string", has, `${kind}`);
+      if (typeof r !== "string") assert.ok(shapeOk(r), `adding ${kind}`);
+    }
+    assert.deepEqual(a, before, "commands never change their input");
+  });
+}
+
+test("editor: a second output or a second AI step is refused with a reason", () => {
+  assert.match(addStep(VALID.aiWebhook, "paste"), /one place/);
+  assert.match(addStep(VALID.aiWebhook, "script"), /one place/);
+  assert.match(addStep(VALID.aiWebhook, "interpret"), /one AI step/);
+});
+
+test("editor: loops are refused, and the output gets no out-edge", () => {
+  const a = VALID.chain;
+  assert.equal(connect(a, "send", "ai"), "The output is the last step: nothing comes after it.");
+  assert.equal(connect(a, "tp", "ai"), "That would make a loop.");
+  assert.equal(connect(a, "ai", "ai"), "That would make a loop.");
+  assert.equal(connect(a, "ai", "send").steps[0].next.join(), "tp,send", "a shortcut past a step is fine");
+  assert.deepEqual(connect(a, STT_NODE, "tp").entry, ["ai", "tp"]);
+  const box = edgeChoices(a, "tp").find((c) => c.id === "ai");
+  assert.deepEqual(box, { id: "ai", on: false, refused: "That would make a loop." });
+});
+
+test("editor: trigger → AI → webhook from a blank plugin, with the command layer the keys drive", () => {
+  // New plugin; + Add step → AI reads fields; + Add step → Output: webhook.
+  let a = blankAction("va_k1");
+  a = addStep(a, "interpret");
+  a = addStep(a, "webhook");
+  a = editStep(a, "send", { url: "https://hooks.example.com/in" });
+  a = editStep(a, "ai", { fields: [{ name: "title" }] });
+  a = { ...a, name: " Tasks ", trigger: { kind: "hold", chord: "Ctrl+Alt+T " } };
+  a = tidyAction(a);
+  assert.deepEqual(graphEdges(a), [
+    [TRIGGER_NODE, STT_NODE],
+    [STT_NODE, "ai"],
+    ["ai", "send"],
+  ]);
+  assert.ok(shapeOk(a));
+  assert.equal(a.name, "Tasks");
+  assert.equal(actionStatus(a).ready, true, actionStatus(a).text);
+  assert.ok(Object.values(a.layout).every((p) => Number.isInteger(p.x) && Number.isInteger(p.y)), "integer layout");
+  // The other order: the AI step goes in front of the output.
+  const b = addStep(addStep(blankAction("va_k2"), "webhook"), "interpret");
+  assert.deepEqual(graphEdges(b).slice(1), [
+    [STT_NODE, "ai"],
+    ["ai", "send"],
+  ]);
+  // Deleting the AI step joins speech to text to the output again.
+  assert.deepEqual(removeStep(b, "ai").entry, ["send"]);
+  assert.deepEqual(Object.keys(removeStep(b, "ai").layout), ["send"]);
+});
+
+test("editor: an output that changes kind drops the old URL or path; other keys stay", () => {
+  const e = editStep(VALID.extraKeys, "n1", { kind: "script", path: "" });
+  assert.deepEqual(e.steps[0], { id: "n1", kind: "script", path: "", headers: { "X-Example": "1" }, next: [] });
+  assert.equal(e.colour, "teal");
+});
+
+test("editor nodes: every node is a toggle button", () => {
+  assert.deepEqual(nodeAria(TRIGGER_NODE, "Trigger", true), { role: "button", "aria-label": "Trigger", "aria-pressed": "true" });
+  assert.equal(nodeAria("send", "Paste", false)["aria-pressed"], "false");
+  assert.equal(nodeAria("send", "Paste", false)["aria-roledescription"], "plugin step");
 });

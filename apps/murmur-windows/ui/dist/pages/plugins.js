@@ -1,29 +1,27 @@
 // Plugins (a main page; the code keeps its old voice_action names): the
-// saved actions (a list) and an editor with
-// the trigger (a hold shortcut), an optional AI step that reads fields out
-// of the dictation (with a preview, `voice_action_try`) and where the
-// dictation goes ("Send to": one output per plugin, D133). Everything is `prefs.voice_actions`
-// (src/voice_actions.rs), saved through prefsStore; the model and the
-// linear editor's view of it are lib/voice-actions.ts. An action of a
-// shape this editor can't draw opens read-only.
+// saved plugins (a list, each with its graph) and the editor. Everything is
+// `prefs.voice_actions` (src/voice_actions.rs), saved through prefsStore;
+// the model and the editor's pure commands are lib/voice-actions.ts.
 //
-// Each list row also shows the plugin as a graph (`graphView`): the
-// trigger and Speech to text (fixed, never stored), then the steps and
-// their edges. Read-only, but a step can be moved (drag, or focus it and
-// use the arrow keys); its new integer {x, y} is saved to `layout`.
+// Each list row shows the plugin as a graph (`graphView`): the trigger and
+// Speech to text (fixed, never stored), then the steps and their edges. A
+// step can be moved there (drag, or focus it and use the arrow keys); its
+// new integer {x, y} is saved to `layout`.
+//
+// The editor is the same graph, editable: "+ Add step" adds the AI step or
+// the output (one of each at most), a selected node's fields and edges
+// ("Goes to") are in the inspector beside it, and Save stores the whole
+// plugin. Any shape core accepts opens here.
 import { pickPath } from "../features/models.js";
 import { $, el, svg } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
 import { prefsStore } from "../lib/prefs-store.js";
+import { Serial } from "../lib/serial.js";
 import { GALLERY, galleryFull, initGallery } from "./settings/voice-action-gallery.js";
 import { initTestTab, showTestTab, TEST_PANE, TEST_TABS } from "./settings/voice-action-test.js";
-import { actionStatus, ensureLayout, FIXED, fieldsText, fromLinear, graphEdges, layoutPoint, layoutSaver, nodeAria, MAX_ACTIONS, MAX_NAME, newActionId, NODE_H, NODE_W, parseFields, stepLabel, STT_NODE, summary, toLinear, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, edgeChoices, editStep, ensureLayout, FIXED, fieldsText, fromLinear, graphEdges, isSinkKind, layoutPoint, layoutSaver, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, removeStep, stepLabel, STT_NODE, summary, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
-const scriptRow = (id) => `
-  <div class="lw-tf-field" id="${id}_row"><label for="${id}">Script</label>
-    <span class="lw-tf-keyrow"><input class="fl-input lw-mono-input" id="${id}" readonly placeholder="No file chosen" />
-    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="${id}_pick">Browse</button></span></div>`;
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
     { name: "Programs and scripts", pattern: "*.exe;*.py;*.ps1;*.js;*.bat;*.cmd" },
@@ -40,40 +38,70 @@ const TEMPLATE = `
 </section>
 ${GALLERY}
 
-<dialog id="va_dlg" class="fl-dialog lw-tf-dialog" aria-labelledby="va_title">
+<dialog id="va_dlg" class="fl-dialog lw-tf-dialog lw-pge-dialog" aria-labelledby="va_title">
   <h3 id="va_title">New plugin</h3>
   ${TEST_TABS}
   <div id="va_edit_pane" role="tabpanel">
-  <label class="lw-tf-field"><span>Name</span>
-    <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
-  <div class="lw-tf-field"><label for="va_chord">Trigger: hold these keys</label>
-    <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Ctrl+Alt+W" spellcheck="false" />
-    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_chord_rec">Press keys</button></span></div>
-  <label class="lw-tf-field"><span><input type="checkbox" id="va_ai_on" /> Read fields with AI first <em>(optional)</em></span></label>
-  <div id="va_ai_card">
-    <label class="lw-tf-field"><span>What it is</span>
-      <textarea class="fl-input" id="va_ai_prompt" rows="2" placeholder="A task for my to-do list."></textarea></label>
-    <label class="lw-tf-field"><span>Fields, one per line (name: what it looks like)</span>
-      <textarea class="fl-input lw-mono-input" id="va_ai_fields" rows="3" spellcheck="false" placeholder="title&#10;due: YYYY-MM-DD or null"></textarea></label>
-    <p class="lw-tf-hint">The AI engine for commands and transforms reads the fields out of the cleaned text; they are sent as <code>fields</code> next to the text. If it can't, nothing is sent and the text stays in History.</p>
-    <div class="lw-tf-field"><label for="va_ai_sample">Preview with</label>
-      <span class="lw-tf-keyrow"><input class="fl-input" id="va_ai_sample" value="remind me to water the plants tomorrow morning" />
-      <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_ai_try">Preview</button></span></div>
-    <pre class="lw-mono" id="va_ai_out" aria-live="polite" hidden></pre>
-  </div>
-  <label class="lw-tf-field"><span>Send to</span>
-    <select class="fl-select" id="va_primary">${SINKS}</select></label>
-  <label class="lw-tf-field" id="va_primary_url_row"><span>Webhook URL</span>
-    <input class="fl-input lw-mono-input" id="va_primary_url" spellcheck="false" placeholder="https://hooks.example.com/…" /></label>
-  ${scriptRow("va_primary_path")}
-  <p class="lw-tf-hint" id="va_hook_hint">A webhook gets the cleaned text, the raw transcript, the app you were in and the time, as JSON. https:// or http://; with http:// it crosses the network unencrypted.</p>
-  <div class="lw-tf-hint" id="va_script_hint"><p>Runs with your permissions. It gets the dictation as JSON (text, raw, app, time) on its input, never as arguments; the first line it prints shows on the bar (its first error line if it fails). Stopped after 10 s. Keep keys in environment variables. For example, in Python:</p>
-    <pre class="lw-mono">import json, sys
+  <div class="lw-pge">
+    <div class="lw-pge-canvas">
+      <div id="va_graph"></div>
+      <div class="lw-pge-tools">
+        <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_add" aria-expanded="false" aria-controls="va_add_menu">+ Add step</button>
+        <div class="lw-pge-menu" id="va_add_menu" role="group" aria-label="Add a step" hidden>
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="interpret">AI reads fields</button>
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="paste">Output: paste</button>
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="webhook">Output: webhook</button>
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="script">Output: script</button>
+        </div>
+      </div>
+      <p class="lw-tf-hint">Select a box to edit it in the panel. Drag a step, or use the arrow keys, to move it.</p>
+    </div>
+    <aside class="lw-pge-insp" aria-labelledby="va_insp_title">
+      <h4 id="va_insp_title">Plugin</h4>
+      <div id="va_insp_plugin" class="lw-pge-sect">
+        <label class="lw-tf-field"><span>Name</span>
+          <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
+        <div class="lw-tf-field"><label for="va_chord">Trigger: hold these keys</label>
+          <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Ctrl+Alt+W" spellcheck="false" />
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_chord_rec">Press keys</button></span></div>
+        <label class="lw-tf-field"><span><input type="checkbox" id="va_enabled" /> On</span></label>
+      </div>
+      <p class="lw-tf-hint" id="va_stt_hint">The dictation, cleaned up as usual. The steps it goes to get it first.</p>
+      <label class="lw-tf-field" id="va_kind_row"><span>Send to</span>
+        <select class="fl-select" id="va_kind">${SINKS}</select></label>
+      <div id="va_ai_card" class="lw-pge-sect">
+        <label class="lw-tf-field"><span>What it is</span>
+          <textarea class="fl-input" id="va_ai_prompt" rows="2" placeholder="A task for my to-do list."></textarea></label>
+        <label class="lw-tf-field"><span>Fields, one per line (name: what it looks like)</span>
+          <textarea class="fl-input lw-mono-input" id="va_ai_fields" rows="3" spellcheck="false" placeholder="title&#10;due: YYYY-MM-DD or null"></textarea></label>
+        <p class="lw-tf-hint">The AI engine for commands and transforms reads the fields out of the cleaned text; they are sent as <code>fields</code> next to the text. If it can't, nothing is sent and the text stays in History.</p>
+        <div class="lw-tf-field"><label for="va_ai_sample">Preview with</label>
+          <span class="lw-tf-keyrow"><input class="fl-input" id="va_ai_sample" value="remind me to water the plants tomorrow morning" />
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_ai_try">Preview</button></span></div>
+        <pre class="lw-mono" id="va_ai_out" aria-live="polite" hidden></pre>
+      </div>
+      <div id="va_hook_card" class="lw-pge-sect">
+        <label class="lw-tf-field"><span>Webhook URL</span>
+          <input class="fl-input lw-mono-input" id="va_url" spellcheck="false" placeholder="https://hooks.example.com/…" /></label>
+        <p class="lw-tf-hint">A webhook gets the cleaned text, the raw transcript, the app you were in and the time, as JSON. https:// or http://; with http:// it crosses the network unencrypted.</p>
+      </div>
+      <div id="va_script_card" class="lw-pge-sect">
+        <div class="lw-tf-field"><label for="va_path">Script</label>
+          <span class="lw-tf-keyrow"><input class="fl-input lw-mono-input" id="va_path" readonly placeholder="No file chosen" />
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_path_pick">Browse</button></span></div>
+        <div class="lw-tf-hint"><p>Runs with your permissions. It gets the dictation as JSON (text, raw, app, time) on its input, never as arguments; the first line it prints shows on the bar (its first error line if it fails). Stopped after 10 s. Keep keys in environment variables. For example, in Python:</p>
+          <pre class="lw-mono">import json, sys
 d = json.load(sys.stdin)
 print("Got", len(d["text"].split()), "words")</pre></div>
-  <label class="lw-tf-field"><span><input type="checkbox" id="va_enabled" /> On</span></label>
+      </div>
+      <p class="lw-tf-hint" id="va_paste_hint">Pastes the text where you are, as a dictation does.</p>
+      <p class="lw-tf-hint" id="va_unknown_hint">A newer version of the app made this step. You can connect, move or delete it here, but it only runs there.</p>
+      <fieldset class="lw-pge-next" id="va_next_box"><legend>Goes to</legend><div id="va_next"></div></fieldset>
+      <p class="lw-tf-hint" id="va_last_hint">The output is the last step: nothing comes after it.</p>
+      <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_step_del">Delete step</button>
+    </aside>
+  </div>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
-  <p class="lw-tf-hint" id="va_readonly" hidden>This plugin's steps are shown in its graph on the page; this form can't change them yet. You can switch it on or off, or delete it.</p>
   </div>
   ${TEST_PANE}
   <p class="lw-tf-err" id="va_err" role="alert"></p>
@@ -97,6 +125,8 @@ function say(text, ok = true) {
     if (ok)
         statusTimer = setTimeout(() => (s.textContent = ""), 3000);
 }
+/** The page's saves, one at a time (layout moves, switches, the editor). */
+const writes = new Serial();
 /** Save the whole `voice_actions` block; returns the backend's error, if any. */
 async function save(items, okText = "Saved") {
     try {
@@ -110,6 +140,10 @@ async function save(items, okText = "Saved") {
         render(prefsStore.get());
         return msg;
     }
+}
+/** Queue a save of `change(current items)`, after any save before it. */
+function saveFrom(change, okText) {
+    return writes.run(() => save(change(current().items), okText));
 }
 function keys(combo) {
     return combo
@@ -132,8 +166,8 @@ function listRow(a) {
     on.setAttribute("aria-label", `${a.name} on`);
     on.checked = a.enabled;
     on.addEventListener("change", () => {
-        const items = current().items.map((x) => (x.id === a.id ? { ...x, enabled: on.checked } : x));
-        void save(items, on.checked ? `${a.name} is on` : `${a.name} is off`);
+        const checked = on.checked;
+        void saveFrom((items) => items.map((x) => (x.id === a.id ? { ...x, enabled: checked } : x)), checked ? `${a.name} is on` : `${a.name} is off`);
     });
     const edit = el("button", "fl-btn fl-btn-secondary fl-btn-sm", "Edit");
     edit.type = "button";
@@ -154,7 +188,7 @@ const ARROWS = {
     ArrowDown: { x: 0, y: 1 },
 };
 /** Layout saves, one at a time, each from what the one before saved. */
-const saveLayout = layoutSaver(() => current().items, (items) => save(items, "Layout saved"));
+const saveLayout = layoutSaver(() => current().items, (items) => save(items, "Layout saved"), writes);
 /** Save step `step`'s new position in action `id`'s layout (if it moved). */
 function moveStep(id, step, p) {
     refocus = `${id}/${step}`;
@@ -189,14 +223,14 @@ function dragNode(n, at, to, done) {
 }
 /** `a` as a graph: HTML nodes over one SVG layer for the edges; the box
  *  scrolls to pan (no zoom). */
-function graphView(a) {
+function graphView(a, o) {
     const laid = ensureLayout(a);
     const pos = new Map(Object.entries(FIXED).map(([k, p]) => [k, { ...p }]));
     for (const s of laid.steps)
         pos.set(s.id, layoutPoint(laid.layout?.[s.id]) ?? { x: 0, y: 0 });
     const box = el("div", "lw-pg");
     box.setAttribute("role", "group");
-    box.setAttribute("aria-label", `${a.name}: steps`);
+    box.setAttribute("aria-label", `${a.name || "New plugin"}: steps`);
     const plane = el("div", "lw-pg-plane");
     const lines = svg("svg", { class: "lw-pg-edges", "aria-hidden": "true" });
     const nodes = new Map();
@@ -226,21 +260,34 @@ function graphView(a) {
         const n = el("div", "lw-pg-node", text);
         n.tabIndex = 0;
         n.dataset.key = `${a.id}/${id}`;
-        for (const [k, v] of Object.entries(nodeAria(id, label)))
+        const sel = o.select ? id === o.selected : undefined;
+        for (const [k, v] of Object.entries(nodeAria(id, label, sel)))
             n.setAttribute(k, v);
+        n.classList.toggle("is-selected", !!sel);
+        if (o.select) {
+            const pick = o.select;
+            n.addEventListener("click", () => pick(id));
+            n.addEventListener("keydown", (e) => {
+                if (e.key !== "Enter" && e.key !== " ")
+                    return;
+                e.preventDefault();
+                pick(id);
+            });
+        }
         nodes.set(id, n);
         plane.append(n);
         return n;
     };
     node(TRIGGER_NODE, triggerLabel(a), `Trigger: ${triggerLabel(a)}`).classList.add("is-fixed");
     node(STT_NODE, "Speech to text", "Speech to text").classList.add("is-fixed");
+    const how = o.select ? "Enter selects it; drag it, or use the arrow keys, to move it." : "Drag it, or use the arrow keys, to move it.";
     for (const s of laid.steps) {
-        const n = node(s.id, stepLabel(s), `${stepLabel(s)}. Drag it, or use the arrow keys, to move it.`);
+        const n = node(s.id, stepLabel(s), `${stepLabel(s)}. ${how}`);
         n.classList.add("is-step");
         dragNode(n, () => pos.get(s.id), (p) => {
             pos.set(s.id, p);
             draw();
-        }, (p) => moveStep(a.id, s.id, p));
+        }, (p) => o.move(s.id, p));
         // Arrow keys move it (Shift: further); saved when the key is let go.
         n.addEventListener("keydown", (e) => {
             const d = ARROWS[e.key];
@@ -254,7 +301,7 @@ function graphView(a) {
         });
         n.addEventListener("keyup", (e) => {
             if (ARROWS[e.key])
-                moveStep(a.id, s.id, pos.get(s.id));
+                o.move(s.id, pos.get(s.id));
         });
     }
     plane.prepend(lines);
@@ -266,7 +313,7 @@ function render(p) {
     const items = (p.voice_actions ?? EMPTY).items;
     const list = $("va_list");
     list.replaceChildren(...(items.length
-        ? items.flatMap((a) => [listRow(a), graphView(a)])
+        ? items.flatMap((a) => [listRow(a), graphView(a, { move: (step, at) => moveStep(a.id, step, at) })])
         : [el("div", "fl-row", "No plugins yet. Make one to send a dictation to a webhook or a script, or to paste and send it at once.")]));
     const full = items.length >= MAX_ACTIONS;
     const nb = $("va_new");
@@ -278,92 +325,171 @@ function render(p) {
     back?.focus();
 }
 // ------------------------------------------------------------ editor
+/** The saved plugin being edited (null = a new one). */
 let editing = null;
-/** A new action's gallery card (`template`), if it came from one. */
-let fromCard = "";
-function sinkOf(kind, at) {
-    const k = kind === "webhook" || kind === "script" ? kind : "paste";
-    return { kind: k, url: $(`${at}_url`).value, path: $(`${at}_path`).value };
+/** What the editor shows; saved as a whole by Save. */
+let draft = blankAction("");
+/** The selected node: TRIGGER_NODE (the plugin), STT_NODE or a step id. */
+let sel = TRIGGER_NODE;
+function selStep() {
+    return draft.steps.find((s) => s.id === sel);
+}
+/** Say why the editor refused (or clear it). */
+function refuse(why = "") {
+    $("va_err").textContent = why;
+}
+/** Redraw the graph and the line under it; keeps focus on the node it was on. */
+function drawGraph() {
+    const had = document.activeElement?.dataset?.key;
+    const box = $("va_graph");
+    box.replaceChildren(graphView(draft, {
+        selected: sel,
+        select,
+        move: (step, p) => {
+            draft = moveTo(draft, step, p) ?? draft;
+        },
+    }));
+    if (had)
+        box.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus();
+    $("va_line").textContent = actionStatus(draft).text;
+}
+function select(id) {
+    sel = id;
+    refuse();
+    drawGraph();
+    showInspector();
+}
+/** Fill the panel for the selected node. */
+function showInspector() {
+    const s = selStep();
+    const kind = s?.kind ?? "";
+    const sink = !!s && isSinkKind(kind);
+    $("va_insp_title").textContent = sel === TRIGGER_NODE ? "Plugin" : sel === STT_NODE ? "Speech to text" : s ? stepLabel(s) : "";
+    $("va_insp_plugin").hidden = sel !== TRIGGER_NODE;
+    $("va_stt_hint").hidden = sel !== STT_NODE;
+    $("va_kind_row").hidden = !sink;
+    $("va_ai_card").hidden = kind !== "interpret";
+    $("va_hook_card").hidden = kind !== "webhook";
+    $("va_script_card").hidden = kind !== "script";
+    $("va_paste_hint").hidden = kind !== "paste";
+    $("va_unknown_hint").hidden = !s || sink || kind === "interpret";
+    $("va_last_hint").hidden = !sink;
+    $("va_step_del").hidden = !s;
+    $("va_next_box").hidden = sink || sel === TRIGGER_NODE;
+    if (sink)
+        $("va_kind").value = kind;
+    if (kind === "interpret") {
+        $("va_ai_prompt").value = s?.prompt ?? "";
+        $("va_ai_fields").value = fieldsText(s?.fields ?? []);
+        $("va_ai_out").hidden = true;
+    }
+    $("va_url").value = s?.url ?? "";
+    $("va_path").value = s?.path ?? "";
+    const label = (id) => {
+        const t = draft.steps.find((x) => x.id === id);
+        return t ? stepLabel(t) : id;
+    };
+    $("va_next").replaceChildren(...(sink || sel === TRIGGER_NODE ? [] : edgeChoices(draft, sel)).map((c) => {
+        const row = el("label", "lw-pge-edge");
+        const box = el("input");
+        box.type = "checkbox";
+        box.checked = c.on;
+        box.dataset.to = c.id;
+        if (c.refused)
+            box.title = c.refused;
+        row.append(box, el("span", "", label(c.id)));
+        return row;
+    }), ...(draft.steps.length > (sel === STT_NODE ? 0 : 1) ? [] : [el("p", "lw-tf-hint", "No other step yet: + Add step.")]));
+}
+/** A "Goes to" box changed: add or drop that edge. */
+function toggleEdge(box) {
+    const to = box.dataset.to ?? "";
+    if (!box.checked) {
+        draft = disconnect(draft, sel, to);
+        refuse();
+    }
+    else {
+        const r = connect(draft, sel, to);
+        if (typeof r === "string") {
+            box.checked = false;
+            refuse(r);
+            return;
+        }
+        draft = r;
+        refuse();
+    }
+    drawGraph();
+}
+function setAddMenu(open) {
+    $("va_add_menu").hidden = !open;
+    $("va_add").setAttribute("aria-expanded", String(open));
+    if (open)
+        $("va_add_menu").querySelector("button")?.focus();
+}
+/** "+ Add step" → a kind: added, wired in and selected; or why not. */
+function add(kind) {
+    const r = addStep(draft, kind);
+    if (typeof r === "string") {
+        refuse(r);
+        return;
+    }
+    draft = r;
+    setAddMenu(false);
+    select(r.steps[r.steps.length - 1].id);
+    $("va_graph").querySelector(`[data-key="${CSS.escape(`${draft.id}/${sel}`)}"]`)?.focus();
+}
+/** The selected step's fields changed. */
+function edit(patch) {
+    draft = editStep(draft, sel, patch);
+    drawGraph();
 }
 /** "Browse": the picked file is the script (stored with its full path). */
-async function pickScript(at) {
+async function pickScript() {
     try {
         const p = await pickPath("file", "Choose the script to run", SCRIPT_FILES);
         if (!p)
             return;
-        $(`${at}_path`).value = p;
-        refreshEditor();
+        $("va_path").value = p;
+        edit({ path: p });
     }
     catch (e) {
         console.error("pick_path", e);
     }
 }
-function readEditor() {
-    return {
-        name: $("va_name").value,
-        enabled: $("va_enabled").checked,
-        chord: $("va_chord").value,
-        ai: $("va_ai_on").checked
-            ? { prompt: $("va_ai_prompt").value, fields: parseFields($("va_ai_fields").value) }
-            : null,
-        primary: sinkOf($("va_primary").value, "va_primary"),
-    };
-}
-/** Show the URL fields a webhook needs, and the line that says what happens. */
-function refreshEditor() {
-    const l = readEditor();
-    $("va_ai_card").hidden = !l.ai;
-    $("va_primary_url_row").hidden = l.primary.kind !== "webhook";
-    $("va_hook_hint").hidden = l.primary.kind !== "webhook";
-    $("va_primary_path_row").hidden = l.primary.kind !== "script";
-    $("va_script_hint").hidden = l.primary.kind !== "script";
-    $("va_line").textContent = actionStatus(l).text;
-}
 /** Edit action `id`, or a new one (pre-filled by a gallery card). */
 function open(id, card) {
     const a = id ? current().items.find((x) => x.id === id) : undefined;
     editing = a?.id ?? null;
-    fromCard = a ? "" : (card?.template ?? "");
-    const l = (a && toLinear(a)) ?? card?.l ?? {
-        name: a?.name ?? "",
-        enabled: a?.enabled ?? true,
-        chord: a?.trigger.chord ?? "",
-        ai: null,
-        primary: { kind: "paste", url: "" },
-    };
-    const readOnly = !!a && !toLinear(a);
+    const fresh = newActionId(current().items.map((x) => x.id));
+    draft = ensureLayout(a ? structuredClone(a) : card ? fromLinear(card.l, { id: fresh, template: card.template }) : blankAction(fresh));
     $("va_title").textContent = a ? "Edit plugin" : "New plugin";
-    $("va_name").value = l.name;
-    $("va_chord").value = l.chord;
-    $("va_ai_on").checked = !!l.ai;
-    $("va_ai_prompt").value = l.ai?.prompt ?? "";
-    $("va_ai_fields").value = fieldsText(l.ai?.fields ?? []);
-    $("va_ai_out").hidden = true;
-    $("va_primary").value = l.primary.kind;
-    $("va_primary_url").value = l.primary.kind === "webhook" ? l.primary.url : "";
-    $("va_primary_path").value = l.primary.kind === "script" ? (l.primary.path ?? "") : "";
-    $("va_enabled").checked = l.enabled;
-    for (const f of ["va_name", "va_chord", "va_chord_rec", "va_ai_on", "va_ai_prompt", "va_ai_fields", "va_primary", "va_primary_url", "va_primary_path_pick"]) {
-        $(f).disabled = readOnly;
-    }
-    $("va_readonly").hidden = !readOnly;
+    $("va_name").value = draft.name;
+    const hold = draft.trigger.kind === "hold";
+    $("va_chord").value = hold ? (draft.trigger.chord ?? "") : triggerLabel(draft);
+    $("va_chord").disabled = !hold;
+    $("va_chord_rec").disabled = !hold;
+    $("va_enabled").checked = draft.enabled;
     $("va_delete").hidden = !a;
-    $("va_err").textContent = "";
-    refreshEditor();
+    setAddMenu(false);
+    refuse();
+    sel = TRIGGER_NODE;
+    drawGraph();
+    showInspector();
     showTestTab(editing);
     $("va_dlg").showModal();
     $("va_name").focus();
 }
-/** "Preview": the fields the AI step reads out of the sample text. */
+/** "Preview": the fields the selected AI step reads out of the sample text. */
 async function previewAi() {
-    const ai = readEditor().ai;
+    const ai = selStep();
     const out = $("va_ai_out");
     const btn = $("va_ai_try");
-    if (!ai)
+    if (ai?.kind !== "interpret")
         return;
+    const fields = ai.fields ?? [];
     out.hidden = false;
     out.classList.remove("err");
-    if (!ai.fields.length) {
+    if (!fields.length) {
         out.textContent = "List at least one field.";
         return;
     }
@@ -371,8 +497,8 @@ async function previewAi() {
     btn.disabled = true;
     try {
         const f = await invoke("voice_action_try", {
-            prompt: ai.prompt,
-            fields: ai.fields.map((x) => ({ name: x.name, hint: x.hint ?? "" })),
+            prompt: ai.prompt ?? "",
+            fields: fields.map((x) => ({ name: x.name, hint: x.hint ?? "" })),
             text: $("va_ai_sample").value,
         });
         out.textContent = JSON.stringify(f, null, 2);
@@ -386,38 +512,26 @@ async function previewAi() {
     }
 }
 async function saveEditor() {
-    const err = $("va_err");
-    const l = readEditor();
-    if (!l.name.trim()) {
-        err.textContent = "Give the action a name.";
+    const a = ensureLayout(tidyAction(draft));
+    if (!a.name) {
+        refuse("Give the plugin a name.");
+        select(TRIGGER_NODE);
         $("va_name").focus();
         return;
     }
-    const items = current().items.map((x) => structuredClone(x));
-    const at = items.findIndex((x) => x.id === editing);
-    const base = items[at];
-    if (base && !toLinear(base)) {
-        // Read-only shape: only the switch changes.
-        base.enabled = l.enabled;
-    }
-    else if (base) {
-        items[at] = ensureLayout(fromLinear(l, base));
-    }
-    else {
-        items.push(ensureLayout(fromLinear(l, { id: newActionId(items.map((x) => x.id)), ...(fromCard ? { template: fromCard } : {}) })));
-    }
-    const problem = await save(items, base ? "Saved" : `Added ${l.name.trim()}`);
+    const isNew = !editing;
+    const problem = await saveFrom((items) => (items.some((x) => x.id === a.id) ? items.map((x) => (x.id === a.id ? a : x)) : [...items, a]), isNew ? `Added ${a.name}` : "Saved");
     if (problem) {
-        err.textContent = problem;
+        refuse(problem);
         return;
     }
     $("va_dlg").close();
 }
 async function deleteEditing() {
     const gone = current().items.find((x) => x.id === editing);
-    const problem = await save(current().items.filter((x) => x.id !== editing), `Deleted ${gone?.name ?? ""}`.trim());
+    const problem = await saveFrom((items) => items.filter((x) => x.id !== editing), `Deleted ${gone?.name ?? ""}`.trim());
     if (problem) {
-        $("va_err").textContent = problem;
+        refuse(problem);
         return;
     }
     $("va_dlg").close();
@@ -430,6 +544,10 @@ function showRecording(on) {
     input.placeholder = on ? RECORDING_TEXT : "Ctrl+Alt+W";
     input.classList.toggle("is-recording", on);
     $("va_chord_rec").textContent = on ? "Stop" : "Press keys";
+}
+function setChord(chord) {
+    draft = { ...draft, trigger: { ...draft.trigger, chord } };
+    drawGraph();
 }
 async function recordChord() {
     const input = $("va_chord");
@@ -453,15 +571,20 @@ async function recordChord() {
     else {
         input.value = before;
         if (r.message)
-            $("va_err").textContent = r.message;
+            refuse(r.message);
     }
-    refreshEditor();
+    setChord(input.value);
 }
 function stopRecording() {
     if (!recording)
         return;
     showRecording(false);
     stopCapture();
+}
+/** `id`'s `type` events call `then` with the element. */
+function on(id, type, then) {
+    const t = $(id);
+    t.addEventListener(type, () => then(t));
 }
 export const pluginsPage = {
     id: "plugins",
@@ -471,19 +594,52 @@ export const pluginsPage = {
         initGallery((l, template) => open(null, { l, template }), (msg) => say(msg, false));
         prefsStore.subscribe(render);
         initTestTab();
-        $("va_new").addEventListener("click", () => open(null));
-        $("va_save").addEventListener("click", () => void saveEditor());
-        $("va_cancel").addEventListener("click", () => $("va_dlg").close());
-        $("va_delete").addEventListener("click", () => void deleteEditing());
-        $("va_chord_rec").addEventListener("click", () => void recordChord());
-        $("va_ai_try").addEventListener("click", () => void previewAi());
-        $("va_primary_path_pick").addEventListener("click", () => void pickScript("va_primary"));
-        $("va_chord").addEventListener("input", stopRecording);
-        $("va_dlg").addEventListener("close", stopRecording);
-        for (const id of ["va_chord", "va_ai_on", "va_ai_fields", "va_primary", "va_primary_url", "va_enabled"]) {
-            $(id).addEventListener("input", refreshEditor);
-            $(id).addEventListener("change", refreshEditor);
+        on("va_new", "click", () => open(null));
+        on("va_save", "click", () => void saveEditor());
+        on("va_cancel", "click", () => $("va_dlg").close());
+        on("va_delete", "click", () => void deleteEditing());
+        on("va_chord_rec", "click", () => void recordChord());
+        on("va_ai_try", "click", () => void previewAi());
+        on("va_path_pick", "click", () => void pickScript());
+        on("va_dlg", "close", stopRecording);
+        on("va_add", "click", () => setAddMenu($("va_add_menu").hidden));
+        for (const b of $("va_add_menu").querySelectorAll("button")) {
+            b.addEventListener("click", () => add(b.dataset.kind));
         }
+        // Up/Down move between the menu's choices.
+        $("va_add_menu").addEventListener("keydown", (e) => {
+            if (e.key !== "ArrowDown" && e.key !== "ArrowUp")
+                return;
+            e.preventDefault();
+            const bs = [...$("va_add_menu").querySelectorAll("button")];
+            const i = bs.indexOf(document.activeElement);
+            bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus();
+        });
+        on("va_name", "input", (t) => {
+            draft = { ...draft, name: t.value };
+            drawGraph();
+        });
+        on("va_chord", "input", (t) => {
+            stopRecording();
+            setChord(t.value);
+        });
+        on("va_enabled", "change", (t) => {
+            draft = { ...draft, enabled: t.checked };
+            drawGraph();
+        });
+        on("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
+        on("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value) }));
+        on("va_url", "input", (t) => edit({ url: t.value }));
+        on("va_kind", "change", (t) => {
+            edit({ kind: t.value, ...(t.value === "webhook" ? { url: "" } : t.value === "script" ? { path: "" } : {}) });
+            showInspector();
+        });
+        on("va_step_del", "click", () => {
+            draft = removeStep(draft, sel);
+            select(TRIGGER_NODE);
+            $("va_graph").querySelector(`[data-key="${CSS.escape(`${draft.id}/${TRIGGER_NODE}`)}"]`)?.focus();
+        });
+        $("va_next").addEventListener("change", (e) => toggleEdge(e.target));
         const p = prefsStore.get();
         if (p)
             render(p);

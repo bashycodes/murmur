@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  actionStatus,
+  actionStatus as statusOf,
   fieldsText,
   fromLinear,
   looksLikeUrl,
@@ -10,11 +10,13 @@ import {
   parseFields,
   redactUrl,
   summary,
-  toLinear,
 } from "../dist/lib/voice-actions.js";
 
 const hook = (url) => ({ kind: "webhook", url });
 const PASTE = { kind: "paste", url: "" };
+// The status reads the stored action; these tests build it from the
+// gallery's pre-fill shape (`fromLinear`).
+const actionStatus = (l) => statusOf(fromLinear(l, { id: "va_1" }));
 const linear = (over = {}) => ({
   name: "Send",
   enabled: true,
@@ -71,7 +73,6 @@ test("the editor round-trips its one sink as the trigger's edge", () => {
   assert.equal(a.id, "va_ab12");
   assert.equal(a.template, "webhook");
   assert.deepEqual(a.layout, { send: { x: 1 } }, "a graph editor's positions stay");
-  assert.deepEqual(toLinear(a), l);
   assert.equal(summary(a), "Webhook https://hooks.example.com/in");
 });
 
@@ -86,7 +87,7 @@ test("an edit keeps step ids, layout and keys a newer build added", () => {
     layout: { n1: { x: 5, y: 6 } },
     steps: [{ id: "n1", kind: "webhook", url: "https://hooks.example.com/in", headers: { "X-Example": "1" }, next: [] }],
   };
-  const l = toLinear(saved);
+  const l = linear();
   const a = fromLinear({ ...l, primary: hook("https://hooks.example.com/new") }, saved);
   assert.deepEqual(a.entry, ["n1"]);
   assert.deepEqual(a.steps[0], {
@@ -106,17 +107,15 @@ test("an edit keeps step ids, layout and keys a newer build added", () => {
   assert.equal(c.entry[0], "ai_2");
 });
 
-test("a shape the editor can't draw opens read-only", () => {
-  const wake = { ...fromLinear(linear(), { id: "va_2" }), trigger: { kind: "wake_word", phrase: "hey" } };
-  assert.equal(toLinear(wake), null);
+test("a newer app's step or trigger: counted in the list, never 'ready'", () => {
   const a = fromLinear(linear(), { id: "va_1" });
   const chained = { ...a, steps: [{ ...a.steps[0], kind: "teleport", next: ["x"] }, { id: "x", kind: "paste", next: [] }] };
-  assert.equal(toLinear(chained), null);
-  assert.equal(toLinear({ ...a, entry: [] }), null);
-  // D133: two outputs are not a shape this editor draws.
-  const two = { ...a, entry: ["send", "p"], steps: [...a.steps, { id: "p", kind: "paste", next: [] }] };
-  assert.equal(toLinear(two), null);
   assert.equal(summary(chained), "2 steps, shown below");
+  assert.equal(statusOf(chained).ready, false);
+  const wake = { ...a, trigger: { kind: "wake_word", phrase: "hey" } };
+  assert.equal(summary(wake), "1 step, shown below");
+  assert.equal(statusOf(wake).ready, false);
+  assert.equal(statusOf({ ...a, steps: [], entry: [] }).text, "Off until you add an output: + Add step.");
 });
 
 test("a script sink keeps its full path and says what it runs", () => {
@@ -124,7 +123,6 @@ test("a script sink keeps its full path and says what it runs", () => {
   const l = linear({ primary: script("C:\\Tools\\note.py") });
   const a = fromLinear(l, { id: "va_s1" });
   assert.deepEqual(a.steps[0], { id: "send", kind: "script", path: "C:\\Tools\\note.py", next: [] });
-  assert.deepEqual(toLinear(a), l);
   assert.equal(summary(a), "Script note.py");
   assert.match(actionStatus(l).text, /given to note\.py and not pasted/);
   assert.deepEqual(actionStatus(linear({ primary: script(" ") })), { ready: false, text: "Off until you choose a script." });
@@ -153,11 +151,10 @@ test("an AI step comes first and its fields edge to the sink", () => {
     next: ["send"],
   });
   assert.equal(a.steps.length, 2);
-  assert.deepEqual(toLinear(a), { ...l, ai: { ...ai, prompt: "A task." } });
   assert.equal(summary(a), "AI reads title, due, then Webhook https://hooks.example.com/in");
   assert.match(actionStatus(l).text, /AI reads the fields, then the text is sent to/);
   // Switching it off drops the step; the sinks keep their ids.
-  const b = fromLinear({ ...toLinear(a), ai: null }, a);
+  const b = fromLinear({ ...l, ai: null }, a);
   assert.deepEqual(b.entry, ["send"]);
   assert.equal(b.steps.length, 1);
   // No fields, or two with one name: not ready.
@@ -184,7 +181,9 @@ test("each gallery card pre-fills an editor view the editor can save", async () 
     assert.equal(l.enabled, true, c.id);
     const saved = fromLinear(l, { id: "va_t1", template: c.id });
     assert.equal(saved.template, c.id);
-    assert.deepEqual(toLinear(saved), l, c.id);
+    const outs = saved.steps.filter((s) => ["paste", "webhook", "script"].includes(s.kind));
+    assert.deepEqual(outs.map((s) => s.kind), [l.primary.kind], c.id);
+    assert.equal(saved.steps.length, l.ai ? 2 : 1, c.id);
   }
   const by = Object.fromEntries(CARDS.map((c) => [c.id, prefill(c, "C:\\Actions\\x.py")]));
   assert.deepEqual(by.ticktick.primary, { kind: "script", url: "", path: "C:\\Actions\\x.py" });

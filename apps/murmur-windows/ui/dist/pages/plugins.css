@@ -11,4 +11,22 @@
 .lw-pg-node.is-step { cursor: grab; touch-action: none; user-select: none; }
 .lw-pg-node.is-dragging { cursor: grabbing; box-shadow: var(--shadow-xl); z-index: 1; }
 .lw-pg-node:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.lw-pg-node.is-fixed[role="button"] { cursor: pointer; }
+.lw-pg-node.is-selected { border: 2px solid var(--ring); padding: 0 11px; }
 @media (prefers-reduced-motion: reduce) { .lw-pg-node { transition: none; } }
+
+/* The editor (the plugin dialog's Edit tab): the graph and "+ Add step"
+   beside an inspector for the selected node. */
+dialog.lw-pge-dialog { width: min(920px, calc(100vw - 48px)); }
+.lw-pge { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+@media (max-width: 760px) { .lw-pge { grid-template-columns: minmax(0, 1fr); } }
+.lw-pge .lw-pg { max-height: 360px; min-height: 160px; margin-bottom: 8px; }
+.lw-pge-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lw-pge-menu { display: flex; flex-wrap: wrap; gap: 6px; }
+.lw-pge-insp { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: var(--background-secondary); }
+.lw-pge-insp h4 { margin: 0; font: 600 16px/22px var(--font-sans); }
+.lw-pge-sect { display: flex; flex-direction: column; gap: 12px; }
+.lw-pge-insp [hidden], .lw-pge-menu[hidden] { display: none; }
+.lw-pge-next { margin: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.lw-pge-next legend { padding: 0 4px; font: 550 13px/18px var(--font-sans); }
+.lw-pge-edge { display: flex; gap: 8px; align-items: center; font: 400 13px/18px var(--font-sans); }
