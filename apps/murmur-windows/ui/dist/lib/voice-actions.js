@@ -1,37 +1,17 @@
 // Plugins (the Plugins page; code keeps the old voice-action names): the stored model
-// (`murmur_core::actions`, src/voice_actions.rs) and the linear editor's
-// view of it. Pure, so tests/voice-actions.test.mjs can run it.
+// (`murmur_core::actions`, src/voice_actions.rs), the graph editor's pure
+// commands (add, connect, disconnect, remove, edit a step) and the graph
+// view's layout. Pure, so tests/voice-actions.test.mjs and
+// tests/plugins-graph.test.mjs can run it.
 //
-// The stored model is a graph (steps with ids and `next` edges, `entry` =
-// the trigger's edges) so a node editor can load the same actions later.
-// This editor draws only one shape: the trigger, an optional AI step that
-// reads fields out of the dictation, then one sink (D133: one output per
-// plugin). Any other shape opens read-only (`toLinear` returns null) and
-// is saved back untouched.
+// The stored model is a graph: steps with ids and `next` edges, `entry` =
+// the trigger's edges. The editor edits any shape core's `validate`
+// accepts; its commands refuse what validate would: a second output
+// (D133), a second AI step (D127), a loop, or an edge out of the output.
 import { Serial } from "./serial.js";
 /** Most actions (`murmur_core::actions::MAX_ACTIONS`; the backend checks again). */
 export const MAX_ACTIONS = 20;
 export const MAX_NAME = 40;
-function isSink(s) {
-    return !!s && ["paste", "webhook", "script"].includes(s.kind) && (s.next ?? []).length === 0;
-}
-/** The editor's view of `a`, or null when it is a shape the editor can't draw. */
-export function toLinear(a) {
-    if (a.trigger.kind !== "hold")
-        return null;
-    const first = a.entry.length === 1 ? a.steps.find((s) => s.id === a.entry[0]) : undefined;
-    const aiStep = first?.kind === "interpret" ? first : undefined;
-    const ids = aiStep ? (aiStep.next ?? []) : a.entry;
-    const n = ids.length;
-    if (n !== 1 || a.steps.length !== n + (aiStep ? 1 : 0))
-        return null;
-    const s = a.steps.find((x) => x.id === ids[0]);
-    if (!isSink(s))
-        return null;
-    const p = { kind: s.kind, url: s.url ?? "", ...(s.kind === "script" ? { path: s.path ?? "" } : {}) };
-    const ai = aiStep ? { prompt: aiStep.prompt ?? "", fields: (aiStep.fields ?? []).map((f) => ({ ...f })) } : null;
-    return { name: a.name, enabled: a.enabled, chord: a.trigger.chord ?? "", ai, primary: p };
-}
 /** The fields box's text: one field per line, `name: hint`. */
 export function fieldsText(fields) {
     return fields.map((f) => (f.hint?.trim() ? `${f.name}: ${f.hint.trim()}` : f.name)).join("\n");
@@ -136,38 +116,57 @@ export function sinkLabel(s) {
         return s.path?.trim() ? `Script ${fileName(s.path)}` : "Script (no file yet)";
     return s.url.trim() ? `Webhook ${redactUrl(s.url)}` : "Webhook (no URL yet)";
 }
+const SINK_KINDS = ["paste", "webhook", "script"];
+/** A paste, webhook or script step: the plugin's output, always last. */
+export function isSinkKind(kind) {
+    return SINK_KINDS.includes(kind);
+}
+function sinkOf(s) {
+    return { kind: s.kind, url: s.url ?? "", path: s.path };
+}
 /** One line for the list: where the action sends. */
 export function summary(a) {
-    const l = toLinear(a);
-    if (!l)
+    const ai = a.steps.find((s) => s.kind === "interpret");
+    const sinks = a.steps.filter((s) => isSinkKind(s.kind));
+    if (a.trigger.kind !== "hold" || sinks.length !== 1 || a.steps.length !== sinks.length + (ai ? 1 : 0)) {
         return a.steps.length === 1 ? "1 step, shown below" : `${a.steps.length} steps, shown below`;
-    const sink = sinkLabel(l.primary);
-    return l.ai ? `AI reads ${l.ai.fields.map((f) => f.name).join(", ") || "fields"}, then ${sink}` : sink;
+    }
+    const sink = sinkLabel(sinkOf(sinks[0]));
+    return ai ? `AI reads ${(ai.fields ?? []).map((f) => f.name).join(", ") || "fields"}, then ${sink}` : sink;
 }
 /** The line under the editor: what is missing, or what happens. */
-export function actionStatus(l) {
-    const s = l.primary;
+export function actionStatus(a) {
+    if (a.trigger.kind !== "hold")
+        return { ready: false, text: "Its trigger needs a newer version of the app." };
+    const out = a.steps.find((x) => isSinkKind(x.kind));
+    if (!out)
+        return { ready: false, text: "Off until you add an output: + Add step." };
+    const s = sinkOf(out);
     if (s.kind === "webhook" && s.url.trim() && !looksLikeUrl(s.url))
         return { ready: false, text: "The URL must start with https:// or http://." };
     if (s.kind === "webhook" && !s.url.trim())
         return { ready: false, text: "Off until you set a URL." };
     if (s.kind === "script" && !s.path?.trim())
         return { ready: false, text: "Off until you choose a script." };
-    if (l.ai && !l.ai.fields.length)
+    const ai = a.steps.find((x) => x.kind === "interpret");
+    if (ai && !(ai.fields ?? []).length)
         return { ready: false, text: "Off until you list the fields for the AI step." };
-    const names = l.ai?.fields.map((f) => f.name) ?? [];
+    const names = (ai?.fields ?? []).map((f) => f.name);
     if (new Set(names).size < names.length)
         return { ready: false, text: "Two fields share a name." };
-    const k = l.chord.trim();
+    if (a.steps.some((x) => x.kind !== "interpret" && !isSinkKind(x.kind))) {
+        return { ready: false, text: "A step needs a newer version of the app." };
+    }
+    const k = (a.trigger.chord ?? "").trim();
     if (!k)
         return { ready: false, text: "Off until you set a shortcut." };
-    if (!l.enabled)
+    if (!a.enabled)
         return { ready: false, text: "Switched off." };
     const where = s.kind === "paste" ? "pasted where you are" : s.kind === "script" ? `given to ${fileName(s.path ?? "")}` : `sent to ${redactUrl(s.url)}`;
     const pasted = s.kind === "paste";
     return {
         ready: true,
-        text: `On: hold ${k}, speak and let go. ${l.ai ? "AI reads the fields, then the text is" : "The text is"} ${where}${pasted ? "" : " and not pasted"}.`,
+        text: `On: hold ${k}, speak and let go. ${ai ? "AI reads the fields, then the text is" : "The text is"} ${where}${pasted ? "" : " and not pasted"}.`,
     };
 }
 // ------------------------------------------------------------ graph view
@@ -242,11 +241,11 @@ export function moveTo(a, step, p) {
         return null;
     return { ...laid, layout: { ...laid.layout, [step]: { x: p.x, y: p.y } } };
 }
-/** Saves of moved steps, one at a time: each reads `get()` when its turn
- *  comes, so a second quick move builds on what the first saved. Resolves
- *  to whether anything moved (an unmoved step saves nothing). */
-export function layoutSaver(get, put) {
-    const turns = new Serial();
+/** Saves of moved steps, one at a time (in `turns`, which the page's
+ *  other saves share): each reads `get()` when its turn comes, so a second
+ *  quick move builds on what the first saved. Resolves to whether anything
+ *  moved (an unmoved step saves nothing). */
+export function layoutSaver(get, put, turns = new Serial()) {
     return (id, step, p) => turns.run(async () => {
         let moved = false;
         const items = get().map((x) => {
@@ -259,12 +258,19 @@ export function layoutSaver(get, put) {
         return moved;
     });
 }
-/** A graph node's role and label: the fixed nodes are pictures, a step
- *  is a button that can be moved. */
-export function nodeAria(id, label) {
-    return id === TRIGGER_NODE || id === STT_NODE
-        ? { role: "img", "aria-label": label }
-        : { role: "button", "aria-roledescription": "plugin step", "aria-label": label };
+/** A graph node's role and label. On the page the fixed nodes are
+ *  pictures and a step is a button that can be moved; in the editor
+ *  (`selected` given) every node is a toggle button that selects it. */
+export function nodeAria(id, label, selected) {
+    const fixed = id === TRIGGER_NODE || id === STT_NODE;
+    if (fixed && selected === undefined)
+        return { role: "img", "aria-label": label };
+    return {
+        role: "button",
+        ...(fixed ? {} : { "aria-roledescription": "plugin step" }),
+        "aria-label": label,
+        ...(selected === undefined ? {} : { "aria-pressed": String(selected) }),
+    };
 }
 /** What a step does, in a few words (an unknown kind says so). */
 export function stepLabel(s) {
@@ -290,4 +296,194 @@ export function graphEdges(a) {
         ...a.entry.filter((id) => ids.has(id)).map((id) => [STT_NODE, id]),
         ...a.steps.flatMap((s) => (s.next ?? []).filter((id) => ids.has(id)).map((id) => [s.id, id])),
     ];
+}
+/** An action with no steps yet ("New plugin"). */
+export function blankAction(id) {
+    return { id, name: "", enabled: true, trigger: { kind: "hold", chord: "" }, entry: [], steps: [] };
+}
+/** `want`, or `want_2`, `want_3` … when a step has it. */
+function freeStepId(a, want) {
+    let id = want;
+    for (let k = 2; a.steps.some((s) => s.id === id); k++)
+        id = `${want}_${k}`;
+    return id;
+}
+/** `a` with a new `kind` step (last in `steps`), wired in: an AI step goes
+ *  first (speech to text → AI → what speech to text fed before), the
+ *  output after the first step that leads nowhere yet, or straight after
+ *  speech to text when nothing does. */
+export function addStep(a, kind) {
+    if (kind === "interpret" && a.steps.some((s) => s.kind === "interpret"))
+        return "A plugin has at most one AI step.";
+    if (isSinkKind(kind) && a.steps.some((s) => isSinkKind(s.kind))) {
+        return "A plugin sends to one place: change or delete its output instead.";
+    }
+    const id = freeStepId(a, kind === "interpret" ? "ai" : "send");
+    if (kind === "interpret") {
+        const ai = { id, kind, prompt: "", fields: [], next: [...a.entry] };
+        return ensureLayout({ ...a, entry: [id], steps: [...a.steps, ai] });
+    }
+    const out = { id, kind, ...(kind === "webhook" ? { url: "" } : kind === "script" ? { path: "" } : {}), next: [] };
+    const tail = a.steps.find((s) => !(s.next ?? []).length);
+    const steps = a.steps.map((s) => (s === tail ? { ...s, next: [id] } : s));
+    return ensureLayout({ ...a, entry: tail ? a.entry : [...a.entry, id], steps: [...steps, out] });
+}
+/** Step `to` can be reached from step `from` along `next` edges. */
+function reaches(a, from, to) {
+    const seen = new Set();
+    const todo = [from];
+    while (todo.length) {
+        const id = todo.pop();
+        if (id === to)
+            return true;
+        if (seen.has(id))
+            continue;
+        seen.add(id);
+        todo.push(...(a.steps.find((s) => s.id === id)?.next ?? []));
+    }
+    return false;
+}
+/** `a` with an edge `from` → `to` (as is when it has one). */
+export function connect(a, from, to) {
+    const src = a.steps.find((s) => s.id === from);
+    if ((from !== STT_NODE && !src) || !a.steps.some((s) => s.id === to))
+        return "That step is gone.";
+    if (src && isSinkKind(src.kind))
+        return "The output is the last step: nothing comes after it.";
+    if (from === to || reaches(a, to, from))
+        return "That would make a loop.";
+    if (!src)
+        return a.entry.includes(to) ? a : { ...a, entry: [...a.entry, to] };
+    if ((src.next ?? []).includes(to))
+        return a;
+    return { ...a, steps: a.steps.map((s) => (s === src ? { ...s, next: [...(s.next ?? []), to] } : s)) };
+}
+/** `a` without the edge `from` → `to`. */
+export function disconnect(a, from, to) {
+    if (from === STT_NODE)
+        return { ...a, entry: a.entry.filter((id) => id !== to) };
+    return { ...a, steps: a.steps.map((s) => (s.id === from ? { ...s, next: (s.next ?? []).filter((id) => id !== to) } : s)) };
+}
+/** `a` without step `id`; what led to it now leads where it led (so
+ *  removing the AI step of trigger → AI → webhook leaves trigger → webhook). */
+export function removeStep(a, id) {
+    const gone = a.steps.find((s) => s.id === id);
+    if (!gone)
+        return a;
+    const bypass = (ids) => ids.includes(id) ? [...new Set(ids.flatMap((x) => (x === id ? (gone.next ?? []) : [x])))] : ids;
+    const out = {
+        ...a,
+        entry: bypass(a.entry),
+        steps: a.steps.filter((s) => s !== gone).map((s) => (s.next?.includes(id) ? { ...s, next: bypass(s.next) } : s)),
+    };
+    if (a.layout) {
+        out.layout = { ...a.layout };
+        delete out.layout[id];
+    }
+    return out;
+}
+/** `a` with step `id`'s fields set from `patch`. An output that changes
+ *  kind (paste / webhook / script) drops the old kind's URL or path. */
+export function editStep(a, id, patch) {
+    return {
+        ...a,
+        steps: a.steps.map((s) => {
+            if (s.id !== id)
+                return s;
+            const base = { ...s };
+            if (patch.kind && patch.kind !== s.kind) {
+                delete base.url;
+                delete base.path;
+            }
+            return { ...base, ...patch, id };
+        }),
+    };
+}
+/** Limits of an AI step (`murmur_core::actions`: MAX_PROMPT_CHARS,
+ *  MAX_FIELDS, MAX_FIELD_NAME_CHARS). */
+export const MAX_PROMPT = 2000;
+export const MAX_FIELDS = 20;
+export const MAX_FIELD_NAME = 100;
+const chars = (s) => [...s].length;
+/** Why core's `Action::check` would refuse `a` (as `tidyAction` saves it),
+ *  in a few words; null when it would save. Mirrors every rule there, in
+ *  its order. (Unique plugin ids, the one list-wide rule, is the page's:
+ *  `newActionId`.) The editor lets a draft break these mid-way and keeps
+ *  Save off until this is null. */
+export function draftProblem(a) {
+    const name = a.name.trim();
+    if (!a.id.trim())
+        return "The plugin has no id.";
+    if (!name)
+        return "Give the plugin a name.";
+    if (chars(name) > MAX_NAME)
+        return `The name is longer than ${MAX_NAME} characters.`;
+    const ids = a.steps.map((s) => s.id);
+    if (ids.some((i) => !i.trim()))
+        return "A step has no id.";
+    if (new Set(ids).size < ids.length)
+        return "Two steps share an id.";
+    if (!a.steps.length)
+        return "Add an output: + Add step.";
+    if (!a.entry.length)
+        return "Speech to text needs a step to go to: select it and tick one under Goes to.";
+    if (![...a.entry, ...a.steps.flatMap((s) => s.next ?? [])].every((id) => ids.includes(id)))
+        return "A step leads to a step that is gone.";
+    if (a.steps.some((s) => isSinkKind(s.kind) && (s.next ?? []).length))
+        return "The output must be the last step.";
+    const ai = a.steps.filter((s) => s.kind === "interpret");
+    if (ai.length > 1)
+        return "A plugin has at most one AI step.";
+    if (ai[0]) {
+        const fields = ai[0].fields ?? [];
+        const names = fields.map((f) => f.name.trim());
+        if (!(ai[0].next ?? []).length)
+            return "The AI step needs somewhere to send its result: add an output.";
+        if (chars(ai[0].prompt ?? "") > MAX_PROMPT)
+            return `The AI step's text is longer than ${MAX_PROMPT} characters.`;
+        if (fields.length > MAX_FIELDS)
+            return `The AI step reads at most ${MAX_FIELDS} fields.`;
+        if (names.some((n) => !n))
+            return "A field has no name.";
+        if (fields.some((f) => chars(f.name.trim()) > MAX_FIELD_NAME || chars((f.hint ?? "").trim()) > MAX_FIELD_NAME)) {
+            return `A field's name or hint is longer than ${MAX_FIELD_NAME} characters.`;
+        }
+        if (new Set(names).size < names.length)
+            return "Two fields share a name.";
+    }
+    if (a.steps.some((s) => (s.next ?? []).some((n) => reaches(a, n, s.id))))
+        return "The steps form a loop.";
+    if (a.steps.filter((s) => isSinkKind(s.kind)).length > 1)
+        return "A plugin sends to one place: keep one output.";
+    return null;
+}
+/** `a` as saved: the name, shortcut, URL, path, prompt and fields trimmed. */
+export function tidyAction(a) {
+    const t = (v) => (typeof v === "string" ? v.trim() : v);
+    return {
+        ...a,
+        name: a.name.trim(),
+        trigger: a.trigger.kind === "hold" ? { ...a.trigger, chord: (a.trigger.chord ?? "").trim() } : a.trigger,
+        steps: a.steps.map((s) => {
+            const out = { ...s };
+            for (const k of ["url", "path", "prompt"])
+                if (k in out)
+                    out[k] = t(out[k]);
+            if (s.fields)
+                out.fields = s.fields.map((f) => (f.hint?.trim() ? { name: f.name.trim(), hint: f.hint.trim() } : { name: f.name.trim() }));
+            return out;
+        }),
+    };
+}
+/** The editor's "Goes to" boxes for node `from`: every other step, ticked
+ *  when the edge is there, with the reason when it can't be added. */
+export function edgeChoices(a, from) {
+    const has = from === STT_NODE ? a.entry : (a.steps.find((s) => s.id === from)?.next ?? []);
+    return a.steps
+        .filter((s) => s.id !== from)
+        .map((s) => {
+        const on = has.includes(s.id);
+        const r = on ? a : connect(a, from, s.id);
+        return { id: s.id, on, refused: typeof r === "string" ? r : "" };
+    });
 }
