@@ -200,15 +200,25 @@ function sinkOf(s: ActionStep): Sink {
 
 const OUTPUT: Record<SinkKind, string> = { paste: "Paste", webhook: "Webhook", script: "Script" };
 
-/** A saved plugin's chip on the Plugins page: its name, shortcut, on/off
- *  and output type, and the label a screen reader reads for it. */
-export function pluginChip(a: VoiceAction): { name: string; chord: string; on: boolean; output: string; label: string } {
+/** A saved plugin's chip on the Plugins page: its name, shortcut, on/off,
+ *  output type, what keeps it from running (`needs`, "" when nothing but
+ *  its switch does) and the label a screen reader reads for its button. */
+export function pluginChip(a: VoiceAction): {
+  name: string;
+  chord: string;
+  on: boolean;
+  output: string;
+  needs: string;
+  label: string;
+} {
   const out = a.steps.find((s) => isSinkKind(s.kind));
   const output = out ? OUTPUT[out.kind as SinkKind] : "No output yet";
   const chord = a.trigger.kind === "hold" ? (a.trigger.chord ?? "").trim() : "";
   const shortcut = a.trigger.kind === "hold" ? chord || "no shortcut" : triggerLabel(a);
-  const label = `Edit ${a.name}: ${shortcut}, ${a.enabled ? "on" : "off"}, output ${output}`;
-  return { name: a.name, chord, on: a.enabled, output, label };
+  const st = actionStatus({ ...a, enabled: true });
+  const needs = st.ready ? "" : st.text;
+  const label = `Edit ${a.name}: ${shortcut}, output ${output}${needs ? `. ${needs}` : ""}`;
+  return { name: a.name, chord, on: a.enabled, output, needs, label };
 }
 
 /** The line under the editor: what is missing, or what happens. */

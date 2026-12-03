@@ -69,18 +69,32 @@ test("one chip (a labelled button) per saved plugin, which opens its editor", as
     plugin("va_b2", "Hook", "", false, "webhook"),
     plugin("va_c3", "Paste", "Ctrl+Alt+P", true, "paste"),
   ];
+  items[0].steps[0].path = "C:\\Actions\\note.py";
+  items[1].steps[0].url = "https://hooks.example.com/in";
   const opened = [];
+  const toggled = [];
   try {
-    const bs = chips(items, (id) => opened.push(id));
-    assert.equal(bs.length, items.length);
-    assert.ok(bs.every((b) => b.tag === "button" && b.type === "button"));
-    assert.equal(bs[0].attrs["aria-label"], "Edit Notes: Ctrl+Alt+N, on, output Script");
-    assert.equal(bs[1].attrs["aria-label"], "Edit Hook: no shortcut, off, output Webhook");
+    const cs = chips(items, (id) => opened.push(id), (a, on) => toggled.push([a.id, on]));
+    assert.equal(cs.length, items.length);
+    // Each chip: a button that opens the editor, and a switch beside it (not inside).
+    const bs = cs.map((c) => c.kids[0]);
+    const sw = cs.map((c) => c.kids[1]);
+    assert.ok(bs.every((b) => b.tag === "button" && b.type === "button" && !b.kids.some((k) => k.tag === "input")));
+    assert.ok(sw.every((s) => s.tag === "input" && s.type === "checkbox" && s.attrs.role === "switch"));
+    assert.deepEqual(sw.map((s) => s.checked), [true, false, true]);
+    assert.equal(sw[1].attrs["aria-label"], "Hook on");
+    assert.equal(bs[0].attrs["aria-label"], "Edit Notes: Ctrl+Alt+N, output Script");
+    assert.equal(bs[1].attrs["aria-label"], "Edit Hook: no shortcut, output Webhook. Off until you set a shortcut.");
     const text = (n) => n.textContent + n.kids.map(text).join("");
-    assert.equal(text(bs[0]), "NotesCtrlAltNOnScript");
-    assert.equal(text(bs[1]), "HookNo shortcutOffWebhook");
+    assert.equal(text(bs[0]), "NotesCtrlAltNScript");
+    // Not ready: said in words, not only by colour.
+    assert.equal(text(bs[1]), "HookNo shortcutWebhookOff until you set a shortcut.");
     bs[2].on.click();
     assert.deepEqual(opened, ["va_c3"]);
+    sw[1].checked = true;
+    sw[1].on.change();
+    assert.deepEqual(toggled, [["va_b2", true]]);
+    assert.deepEqual(opened, ["va_c3"], "the switch doesn't open the editor");
   } finally {
     delete globalThis.document;
   }
