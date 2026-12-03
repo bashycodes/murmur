@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.11.3] - 2026-12-03
+
 - Windows: the search field in Settings is full width again, with its suggestions in a readable list under it instead of two narrow columns side by side.
 
 ## [1.11.2] - 2026-12-03
@@ -1649,7 +1651,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.11.2...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.11.3...HEAD
+[1.11.3]: https://github.com/bashycodes/murmur/compare/v1.11.2...v1.11.3
 [1.11.2]: https://github.com/bashycodes/murmur/compare/v1.11.1...v1.11.2
 [1.11.1]: https://github.com/bashycodes/murmur/compare/v1.11.0...v1.11.1
 [1.11.0]: https://github.com/bashycodes/murmur/compare/v1.10.1...v1.11.0
