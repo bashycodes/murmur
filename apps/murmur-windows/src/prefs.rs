@@ -1315,18 +1315,19 @@ mod tests {
     #[test]
     fn a_plugins_graph_layout_round_trips() {
         // The Plugins page saves each step's integer {x, y} in `layout`
-        // (D124); prefs must load and save it unchanged.
+        // (D124); prefs must load and save it unchanged. One output (D133),
+        // so the split migration leaves the plugin alone.
         let fixture = r#"{"v":1,"items":[{"id":"va_1","name":"Run","enabled":true,
-            "trigger":{"kind":"hold","chord":"Ctrl+Alt+R"},"entry":["s","p"],
-            "layout":{"s":{"x":464,"y":0},"p":{"x":464,"y":80}},
-            "steps":[{"id":"s","kind":"script","path":"C:\\tools\\note.py","next":[]},
-                     {"id":"p","kind":"paste","next":[]}]}]}"#;
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+R"},"entry":["s"],
+            "layout":{"s":{"x":464,"y":80}},
+            "steps":[{"id":"s","kind":"script","path":"C:\\tools\\note.py","next":[]}]}]}"#;
         let (p, _) = load_str(
             "plugins-layout-a",
             &format!(r#"{{"prefs_rev":{PREFS_REV},"voice_actions":{fixture}}}"#),
         );
+        assert_eq!(p.voice_actions.items.len(), 1);
         assert_eq!(
-            p.voice_actions.items[0].layout["p"],
+            p.voice_actions.items[0].layout["s"],
             serde_json::json!({"x": 464, "y": 80})
         );
         let d = tmpdir("plugins-layout-b");
