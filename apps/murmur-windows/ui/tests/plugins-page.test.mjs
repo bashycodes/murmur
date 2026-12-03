@@ -99,3 +99,13 @@ test("one chip (a labelled button) per saved plugin, which opens its editor", as
     delete globalThis.document;
   }
 });
+
+test("the editor is a full view of the page with a way back, not a dialog", () => {
+  const t = pluginsPage.template;
+  // A dialog's 480px cap squeezed the graph to a sliver.
+  assert.match(t, /\bid="va_graph"/);
+  for (const [d] of t.matchAll(/<dialog\b[\s\S]*?<\/dialog>/g)) assert.doesNotMatch(d, /\bid="va_graph"/);
+  assert.match(t, /<[^>]*\bid="va_home"/);
+  assert.match(t, /<[^>]*\bid="va_editor"[^>]*\bhidden\b/);
+  assert.match(t, /<button\b[^>]*\bid="va_back"/);
+});

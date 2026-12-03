@@ -1,6 +1,7 @@
 // Plugins (a main page; the code keeps its old voice_action names): the
 // saved plugins (one chip each, which opens the editor), "New plugin" (the
-// template picker, settings/plugin-picker.ts) and the editor. Everything is
+// template picker, settings/plugin-picker.ts) and the editor, a full view
+// of the page in place of the list (← Plugins goes back). Everything is
 // `prefs.voice_actions` (src/voice_actions.rs), saved through prefsStore;
 // the model and the editor's pure commands are lib/voice-actions.ts.
 //
@@ -22,9 +23,10 @@ import { mergeSteps, nodeBadges, pretty, resultNode, retryInput, runSummary, } f
 import { invoke, onEvent } from "../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
 import { prefsStore } from "../lib/prefs-store.js";
+import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, editStep, ensureLayout, FIXED, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, pluginChip, removeStep, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, pluginChip, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
@@ -32,7 +34,7 @@ const SCRIPT_FILES = [
     { name: "All files", pattern: "*.*" },
 ];
 const TEMPLATE = `
-<div class="lw-page">
+<div class="lw-page" id="va_home">
 <div class="lw-page-head"><h1 class="fl-page-title">Plugins</h1></div>
 <p class="lw-intro">Hold a plugin's shortcut, speak and let go: the cleaned-up dictation goes where the plugin says, instead of (or as well as) being pasted.</p>
 <section class="lw-section">
@@ -42,9 +44,17 @@ const TEMPLATE = `
   <span class="fl-help" id="va_full" hidden>At most ${MAX_ACTIONS} plugins: delete one to add another.</span>
 </section>
 ${PICKER}
+</div>
 
-<dialog id="va_dlg" class="fl-dialog lw-tf-dialog lw-pge-dialog" aria-labelledby="va_title">
-  <h3 id="va_title">New plugin</h3>
+<div class="lw-pge-page" id="va_editor" role="region" aria-labelledby="va_title" hidden>
+  <div class="lw-page-head">
+    <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="va_back">← Plugins</button>
+    <h1 class="fl-page-title" id="va_title">New plugin</h1>
+    <button type="button" class="fl-btn fl-btn-destructive fl-btn-sm" id="va_delete">Delete</button>
+    <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_save">Save</button>
+  </div>
+  <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
+  <p class="lw-tf-err" id="va_err" role="alert"></p>
   <div class="lw-pge">
     <div class="lw-pge-canvas">
       <div id="va_graph"></div>
@@ -117,14 +127,7 @@ print("Got", len(d["text"].split()), "words")</pre></div>
       </section>
     </aside>
   </div>
-  <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
-  <p class="lw-tf-err" id="va_err" role="alert"></p>
-  <div class="lw-dialog-actions">
-    <button type="button" class="fl-btn fl-btn-destructive lw-tf-del" id="va_delete">Delete</button>
-    <button type="button" class="fl-btn fl-btn-secondary" id="va_cancel">Cancel</button>
-    <button type="button" class="fl-btn fl-btn-primary" id="va_save">Save</button>
-  </div>
-</dialog>
+</div>
 
 <dialog id="va_discard" class="fl-dialog" aria-labelledby="va_discard_title">
   <h3 id="va_discard_title">Discard your changes?</h3>
@@ -134,7 +137,15 @@ print("Got", len(d["text"].split()), "words")</pre></div>
     <button type="button" class="fl-btn fl-btn-destructive" id="va_discard_ok">Discard</button>
   </div>
 </dialog>
-</div>`;
+
+<dialog id="va_del_dlg" class="fl-dialog" aria-labelledby="va_del_title">
+  <h3 id="va_del_title">Delete this plugin?</h3>
+  <p id="va_del_text"></p>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="va_del_cancel">Cancel</button>
+    <button type="button" class="fl-btn fl-btn-destructive" id="va_del_ok">Delete</button>
+  </div>
+</dialog>`;
 const EMPTY = { v: 1, items: [] };
 function current() {
     return prefsStore.get()?.voice_actions ?? EMPTY;
@@ -216,18 +227,20 @@ const ARROWS = {
     ArrowDown: { x: 0, y: 1 },
 };
 /** Drag `n` with the pointer: `to` gets each integer position (never
- *  negative), `done` the last one when the button is let go. */
-function dragNode(n, at, to, done) {
+ *  negative), `done` the last one when the button is let go. `scale` is the
+ *  graph's fit, so the node follows the pointer. */
+function dragNode(n, at, scale, to, done) {
     n.addEventListener("pointerdown", (e) => {
         if (e.button !== 0)
             return;
         const from = at();
+        const k = scale();
         const [sx, sy] = [e.clientX, e.clientY];
         let last = from;
         n.setPointerCapture(e.pointerId);
         n.classList.add("is-dragging");
         const move = (m) => {
-            last = { x: Math.max(0, Math.round(from.x + m.clientX - sx)), y: Math.max(0, Math.round(from.y + m.clientY - sy)) };
+            last = dragTo(from, m.clientX - sx, m.clientY - sy, k);
             to(last);
         };
         const up = () => {
@@ -242,8 +255,11 @@ function dragNode(n, at, to, done) {
         n.addEventListener("pointercancel", up);
     });
 }
-/** `a` as a graph: HTML nodes over one SVG layer for the edges; the box
- *  scrolls to pan (no zoom). */
+/** Refits the graph on screen when its box resizes. */
+let graphFit;
+/** `a` as a graph: HTML nodes over one SVG layer for the edges, scaled
+ *  down (never up) to fit the box's width; refitted when the box resizes
+ *  and when a drag ends (not during one, so the node follows the pointer). */
 function graphView(a, o) {
     const laid = ensureLayout(a);
     const pos = new Map(Object.entries(FIXED).map(([k, p]) => [k, { ...p }]));
@@ -252,16 +268,28 @@ function graphView(a, o) {
     const box = el("div", "lw-pg");
     box.setAttribute("role", "group");
     box.setAttribute("aria-label", `${a.name || "New plugin"}: steps`);
+    const fit = el("div", "lw-pg-fit");
     const plane = el("div", "lw-pg-plane");
     const lines = svg("svg", { class: "lw-pg-edges", "aria-hidden": "true" });
     const nodes = new Map();
     const edges = graphEdges(a);
+    let scale = 1;
+    let dragging = false;
     const draw = () => {
         const all = [...pos.values()];
         const w = Math.max(...all.map((p) => p.x)) + NODE_W + 2 * PAD;
         const h = Math.max(...all.map((p) => p.y)) + NODE_H + 2 * PAD;
         plane.style.width = `${w}px`;
         plane.style.height = `${h}px`;
+        // Frozen while dragging: a refit or re-centring would move the node
+        // away from the pointer.
+        if (!dragging) {
+            scale = fitScale(w, box.clientWidth);
+            // A transform keeps the plane's layout size: `fit` takes the scaled one.
+            plane.style.transform = `scale(${scale})`;
+            fit.style.width = `${w * scale}px`;
+            fit.style.height = `${h * scale}px`;
+        }
         lines.setAttribute("width", String(w));
         lines.setAttribute("height", String(h));
         for (const [id, n] of nodes) {
@@ -309,10 +337,15 @@ function graphView(a, o) {
     for (const s of laid.steps) {
         const n = node(s.id, stepLabel(s), `${stepLabel(s)}. ${how}`);
         n.classList.add("is-step");
-        dragNode(n, () => pos.get(s.id), (p) => {
+        dragNode(n, () => pos.get(s.id), () => scale, (p) => {
+            dragging = true;
             pos.set(s.id, p);
             draw();
-        }, (p) => o.move(s.id, p));
+        }, (p) => {
+            dragging = false;
+            draw();
+            o.move(s.id, p);
+        });
         // Arrow keys move it (Shift: further); saved when the key is let go.
         n.addEventListener("keydown", (e) => {
             const d = ARROWS[e.key];
@@ -331,7 +364,12 @@ function graphView(a, o) {
     }
     plane.prepend(lines);
     draw();
-    box.append(plane);
+    fit.append(plane);
+    box.append(fit);
+    // One graph on screen: the replaced one's observer goes with it.
+    graphFit?.disconnect();
+    graphFit = new ResizeObserver(draw);
+    graphFit.observe(box);
     return box;
 }
 function render(p) {
@@ -352,8 +390,10 @@ let draft = blankAction("");
 let sel = TRIGGER_NODE;
 /** The draft as opened (JSON), to tell whether closing loses changes. */
 let pristine = "";
+/** The saved plugin as opened (JSON), to tell whether it changed since. */
+let openedAs = null;
 /** Each output step's URL and path from before a kind switch, so switching
- *  back while the dialog is open brings them back (never saved). */
+ *  back while the editor is open brings them back (never saved). */
 const kindStash = new Map();
 function selStep() {
     return draft.steps.find((s) => s.id === sel);
@@ -503,6 +543,7 @@ async function pickScript() {
 function open(id, start = blankAction) {
     const a = id ? current().items.find((x) => x.id === id) : undefined;
     editing = a?.id ?? null;
+    openedAs = a ? JSON.stringify(a) : null;
     const fresh = newActionId(current().items.map((x) => x.id));
     draft = ensureLayout(a ? structuredClone(a) : start(fresh));
     $("va_title").textContent = a ? "Edit plugin" : "New plugin";
@@ -524,14 +565,24 @@ function open(id, start = blankAction) {
     drawGraph();
     showInspector();
     kindStash.clear();
-    $("va_dlg").showModal();
+    showEditor(true);
     $("va_name").focus();
 }
-/** Cancel or Esc: close, asking first when that loses changes. */
+/** The editor in place of the list (or back), at the top of the page. */
+function showEditor(on) {
+    $("va_home").hidden = on;
+    $("va_editor").hidden = !on;
+    $("va_editor").closest(".lw-main")?.scrollTo(0, 0);
+    if (!on) {
+        stopRecording();
+        $("va_new").focus();
+    }
+}
+/** ← Plugins or Esc: back to the list, asking first when that loses changes. */
 async function closeEditor() {
     if (JSON.stringify(draft) !== pristine && !(await askDialog("va_discard", "va_discard_ok", "va_discard_cancel")))
         return;
-    $("va_dlg").close();
+    showEditor(false);
 }
 /** The selected output becomes `kind`; its URL or path from before a
  *  switch away comes back. */
@@ -583,22 +634,30 @@ async function saveEditor() {
         refuse(broken);
         return;
     }
+    const stale = staleEdit(openedAs, current().items, editing);
+    if (stale) {
+        refuse(stale);
+        return;
+    }
     const isNew = !editing;
     const problem = await saveFrom((items) => (items.some((x) => x.id === a.id) ? items.map((x) => (x.id === a.id ? a : x)) : [...items, a]), isNew ? `Added ${a.name}` : "Saved");
     if (problem) {
         refuse(problem);
         return;
     }
-    $("va_dlg").close();
+    showEditor(false);
 }
 async function deleteEditing() {
     const gone = current().items.find((x) => x.id === editing);
+    $("va_del_text").textContent = `${gone?.name || "This plugin"} and its shortcut are removed. This can't be undone.`;
+    if (!(await askDialog("va_del_dlg", "va_del_ok", "va_del_cancel")))
+        return;
     const problem = await saveFrom((items) => items.filter((x) => x.id !== editing), `Deleted ${gone?.name ?? ""}`.trim());
     if (problem) {
         refuse(problem);
         return;
     }
-    $("va_dlg").close();
+    showEditor(false);
 }
 // ------------------------------------------------------------ test run
 /** The last test's results, shown as badges on the graph. */
@@ -748,7 +807,7 @@ export const pluginsPage = {
         listen("va_test_dry", "change", showResult);
         void onEvent("voice-action:steps", (e) => {
             const { id, steps, retry } = e.payload;
-            if (id !== editing || !$("va_dlg").open)
+            if (id !== editing || $("va_editor").hidden)
                 return;
             if (!retry)
                 source = e.payload.source;
@@ -762,10 +821,15 @@ export const pluginsPage = {
         });
         listen("va_new", "click", openPicker);
         listen("va_save", "click", () => void saveEditor());
-        listen("va_cancel", "click", () => void closeEditor());
-        // Esc: closes the Add step menu first; then the editor, asking first
-        // when that loses changes.
-        $("va_dlg").addEventListener("cancel", (e) => {
+        listen("va_back", "click", () => void closeEditor());
+        // Esc (wherever focus is, while the editor is on screen and no dialog
+        // is open): closes the Add step menu first; then the editor, asking
+        // first when that loses changes.
+        document.addEventListener("keydown", (e) => {
+            if (e.key !== "Escape" || e.defaultPrevented)
+                return;
+            if (router.active() !== "plugins" || $("va_editor").hidden || document.querySelector("dialog[open]"))
+                return;
             e.preventDefault();
             if (!$("va_add_menu").hidden) {
                 setAddMenu(false);
@@ -775,10 +839,15 @@ export const pluginsPage = {
                 void closeEditor();
         });
         listen("va_delete", "click", () => void deleteEditing());
+        // Leaving the page keeps the draft (it is there on coming back), but
+        // not a chord recording.
+        router.onNavigate((id, prev) => {
+            if (prev === "plugins" && id !== "plugins")
+                stopRecording();
+        });
         listen("va_chord_rec", "click", () => void recordChord());
         listen("va_ai_try", "click", () => void previewAi());
         listen("va_path_pick", "click", () => void pickScript());
-        listen("va_dlg", "close", stopRecording);
         listen("va_add", "click", () => setAddMenu($("va_add_menu").hidden));
         for (const b of $("va_add_menu").querySelectorAll("button")) {
             b.addEventListener("click", () => add(b.dataset.kind));

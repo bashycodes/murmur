@@ -16,6 +16,9 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: a plugin's editor is its own page in the main window instead of a small dialog that squeezed its graph. "← Plugins" or Esc goes back; leaving for another page keeps unsaved changes for when you come back. Delete asks first, and Save refuses if the plugin was changed or deleted elsewhere meanwhile.
+- Windows: a plugin's graph shrinks to fit the editor's width, so every step shows without scrolling sideways, and the box is only as tall as the graph.
+
 ## [1.11.1] - 2026-12-03
 
 - Windows: the Plugins icon is now a set of blocks.

@@ -185,6 +185,27 @@ export const ROW_H = 80;
 export const TRIGGER_NODE = "@trigger";
 export const STT_NODE = "@stt";
 export const FIXED = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: COL_W, y: 0 } };
+/** The scale (at most 1) that fits a graph `width` px wide into a box
+ *  `room` px wide; 1 while the box isn't laid out yet. */
+export function fitScale(width, room) {
+    return room > 0 && width > 0 ? Math.min(1, room / width) : 1;
+}
+/** Where a node dragged from `from` lands after the pointer moved (dx, dy)
+ *  screen px over a graph drawn at `scale`: integer, never negative. */
+export function dragTo(from, dx, dy, scale) {
+    return { x: Math.max(0, Math.round(from.x + dx / scale)), y: Math.max(0, Math.round(from.y + dy / scale)) };
+}
+/** Why Save must not store the editor's plugin `id` (null = a new one):
+ *  the saved one is gone, or no longer what the editor opened (`openedAs`,
+ *  its JSON then). Null when saving is safe. */
+export function staleEdit(openedAs, items, id) {
+    if (!id)
+        return null;
+    const now = items.find((x) => x.id === id);
+    if (!now)
+        return "This plugin was deleted while you were editing it.";
+    return JSON.stringify(now) === openedAs ? null : "This plugin changed since you opened it: go back and open it again.";
+}
 /** A stored position, or null when it isn't integer {x, y}. */
 export function layoutPoint(v) {
     const p = v;
