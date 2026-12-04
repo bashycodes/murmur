@@ -66,11 +66,11 @@ threads = 4            # 4 on the i7-6700: oversubscribing hyperthreads is far s
 
 # [tts]                # Read aloud for the apps (D137; needs the `tts` build feature)
 # path = "/var/lib/murmur-server/models/supertonic-3-int8"  # tools/fetch-models.sh --supertonic
-# threads = 4          # CPU threads per reading (0 = 4)
+# threads = 2          # CPU threads per reading (0 = 2; dictation keeps the rest)
 # steps = 5            # denoising steps (0 = 5; more = slower, a little cleaner)
 
 [log]
-level = "info"        # RUST_LOG overrides; dependencies are capped at info either way
+level = "info"         # RUST_LOG overrides; dependencies are capped at info either way
 log_text = false       # true prints transcripts at debug level (startup warns)
 
 # [debug]              # beta replay tool; off unless capture = true (startup warns)
