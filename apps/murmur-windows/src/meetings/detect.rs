@@ -13,9 +13,9 @@
 //! * **Audio session** (WASAPI, per process): an *active* capture session
 //!   (the microphone) of the client = a call; an active render session of
 //!   the client only keeps a call alive (a chat ping plays sound too).
-//!   Once a call has shown its meeting window, only the window or helper
-//!   keeps it alive: Zoom stays open after the call with sound streams
-//!   running (`docs/findings/2026-12-04-notetaker-zoom-call-end.md`).
+//!   Once a call has shown its meeting window, sound alone no longer keeps
+//!   it alive (the window, helper or microphone do): Zoom stays open after
+//!   the call with its speaker stream running (`docs/findings/2026-12-04-notetaker-zoom-call-end.md`).
 //!
 //! The pure part ([`classify`], [`Detector`], [`AutoDetect`]) runs on
 //! [`Snapshot`]s, so the tests replay synthetic signal fixtures
@@ -269,8 +269,8 @@ pub struct Detector {
     streak: Option<(App, u32, u32)>,
     misses: u32,
     /// This call has shown its meeting window / helper: from then on only
-    /// those keep it going. Zoom stays open after a call with its sound
-    /// stream still running, which must not hold the call open.
+    /// those or the microphone keep it going. Zoom stays open after a call
+    /// with its speaker stream still running, which must not hold it open.
     by_window: bool,
 }
 
@@ -323,7 +323,7 @@ impl Detector {
                 }
                 let level = seen.iter().filter(|s| s.app == app).map(|s| s.level).max();
                 self.by_window |= level == Some(Level::Meeting);
-                let on = level.is_some_and(|l| !self.by_window || l == Level::Meeting);
+                let on = level.is_some_and(|l| !self.by_window || l >= Level::Mic);
                 if on {
                     self.misses = 0;
                     return out;

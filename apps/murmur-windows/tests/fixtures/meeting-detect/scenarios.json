@@ -78,6 +78,16 @@
       ]
     },
     {
+      "name": "zoom meeting window hidden (mini window) with the mic on keeps the call; the end still stops it",
+      "mode": "auto",
+      "steps": [
+        { "look": "zoom_meeting", "times": 2, "expect": ["start:Zoom"] },
+        { "look": "zoom_meeting_mini_window", "times": 20, "expect": [], "recording": true },
+        { "look": "zoom_meeting", "times": 2, "expect": [] },
+        { "look": "zoom_after_meeting", "times": 4, "expect": ["stop:m1"], "recording": false }
+      ]
+    },
+    {
       "name": "a second zoom call right after the first is recorded too",
       "mode": "auto",
       "steps": [

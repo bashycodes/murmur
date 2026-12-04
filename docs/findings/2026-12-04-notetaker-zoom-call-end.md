@@ -39,17 +39,22 @@ with no Zoom audio at all, which is why the tests didn't catch it.
 ## Fix
 
 Once a call has shown its meeting window or helper (`ZPContentViewWndClass`,
-`ZPFloatToolbarClass`, `CptHost.exe`), only those keep it going. Audio of any Zoom process no
-longer holds it open: whatever stream the leftover meeting process keeps, the call ends 4 looks
-after the meeting window goes. Mute keeps the meeting window. Screen sharing swaps it for the
-share toolbar and `CptHost.exe`. A gap of under 4 looks is still tolerated. Calls with no
+`ZPFloatToolbarClass`, `CptHost.exe`), the speaker stream (and a bare leftover process) no
+longer keeps it going. The meeting window, the share helpers or Zoom's microphone still do, so a
+view that hides the meeting window (floating mini video, immersive or docked layouts) keeps a
+live call while the mic is captured. Mute keeps the meeting window. Screen sharing swaps it for
+the share toolbar and `CptHost.exe`. A gap of under 4 looks is still tolerated. Calls with no
 window signal (Webex, Jabber, a Zoom window class we don't know) keep the old rule: the
 microphone or sound keeps them going. A recording the user started by hand is still never
 stopped by detection.
 
+**Trade-off:** a Zoom call in a view without a known meeting window, with the mic closed (muted
+in a client that stops capture on mute), has only its speaker stream left and ends after about
+12 s. Zoom is expected to keep capturing while muted, but this is unverified.
+
 Regression scenarios in `tests/fixtures/meeting-detect/scenarios.json`, run with the new
 `zoom_after_meeting` signal (Zoom on its home screen, a second `zoom.exe`, speaker stream
-active): the call ends and stops the recording, a 30 s mute and a share don't, a second call
+active): the call ends and stops the recording, a mini-window view with the mic on, a 30 s mute and a share don't, a second call
 right after is asked about / recorded again, a recording started by hand is left alone.
 
 **Still unconfirmed:** which stream stayed active was inferred, not observed. The next real call
