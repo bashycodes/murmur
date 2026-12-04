@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: MobaXterm (installed or portable) is a terminal in the Code style group, so dictation there gets the Code style and stays on one line.
+
 ## [1.12.0] - 2026-12-04
 
 - Windows: a plugin can show its result in a pop-up instead of pasting or sending it: the cleaned text, or with an AI step its fields as `name: value` lines, with Copy and Close (Esc closes). In the editor a dry run shows the text on the node instead of opening the window.
