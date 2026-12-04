@@ -91,11 +91,6 @@ const TEMPLATE = `
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="mt_toggle">Start recording</button>
   </div>
 
-  <div class="fl-banner fl-banner-mist" id="mt_beta">
-    <h3 class="fl-banner-title">Meetings is in beta</h3>
-    <p class="fl-banner-body">It's new, so expect rough edges. Feedback is welcome.</p>
-  </div>
-
   <div class="lw-mt-live" id="mt_live" role="status" hidden>
     <span class="lw-mt-dot" id="mt_dot"></span>
     <span id="mt_live_text"></span>
@@ -255,7 +250,7 @@ function showLive(): void {
     liveTimer = setInterval(tick, 1000);
   } else if (view.transcribing) {
     const more = view.queued ? ` (${view.queued} more waiting)` : "";
-    text.textContent = `Transcribing a meeting… ${Math.round(view.transcribing.percent)}%${more}. Dictation keeps priority.`;
+    text.textContent = `Transcribing a meeting… ${Math.round(view.transcribing.percent)}%${more}.`;
   }
   live.hidden = !rec && !view.transcribing;
   const warn = $<HTMLElement>("mt_warn");
@@ -326,7 +321,7 @@ function summaryBy(engine: string): string {
 
 /** What the summary box says about its state ("" when it just shows it). */
 export function summaryState(s: MeetingSummary | undefined, running: boolean): string {
-  if (running) return "Writing the summary… Dictation keeps priority.";
+  if (running) return "Writing the summary…";
   // Transcribed before summaries existed (or with them off): offer one.
   if (!s) return "No summary yet";
   if (s.status === "pending") return "Waiting to be summarised";

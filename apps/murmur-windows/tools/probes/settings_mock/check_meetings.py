@@ -11,7 +11,7 @@ arrow keys, each tab's scroll kept, Copy summary, summary in progress,
 failed and none yet), copy, delete (after the confirm dialog), start and
 stop from the page with the live indicator, the meeting detection setting
 (D48: off by default, saved to prefs), and the meeting shortcut row in
-Settings -> Shortcuts, the Beta badge and banner (D136) and the empty
+Settings -> Shortcuts, the Beta badges (D136) and the empty
 page of a fresh install (?meetings=0). Exits non-zero on the first failed check. Writes
 shots/meeting-{transcript,summary,list,empty}-{light,dark}.png (gitignored).
 """
@@ -43,7 +43,6 @@ with sync_playwright() as p:
     nav.click()
     pg.wait_for_timeout(200)
     check(pg.is_visible("#page_meetings"), "Meetings page shown")
-    check(pg.is_visible("#mt_beta") and "beta" in pg.inner_text("#mt_beta"), "Beta banner")
     for scheme in ("light", "dark"):
         pg.emulate_media(color_scheme=scheme)
         pg.mouse.move(0, 0)
@@ -202,7 +201,7 @@ with sync_playwright() as p:
     pg.click('.lw-sidebar [data-page="meetings"]')
     pg.wait_for_timeout(200)
     check(pg.locator("#mt_list .lw-mt-row").count() == 0, "no meetings listed")
-    check(pg.is_visible("#mt_empty") and pg.is_visible("#mt_beta"), "empty page with the Beta banner")
+    check(pg.is_visible("#mt_empty"), "empty page")
     for scheme in ("light", "dark"):
         pg.emulate_media(color_scheme=scheme)
         pg.mouse.move(0, 0)

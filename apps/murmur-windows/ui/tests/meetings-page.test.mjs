@@ -1,5 +1,5 @@
 // The Notetaker ships as Beta (D136): the Meetings page is in the sidebar
-// with a Beta badge, the page carries a Beta banner, and call detection
+// with a Beta badge, the page heading carries one too, and call detection
 // starts at "Do nothing". Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,9 +15,8 @@ test("Meetings is in the sidebar, marked Beta", () => {
   assert.ok(!item.later);
 });
 
-test("the Meetings page shows a Beta badge and banner", () => {
+test("the Meetings page heading shows a Beta badge", () => {
   assert.match(meetingsPage.template, /fl-badge[^"]*">Beta</);
-  assert.match(meetingsPage.template, /id="mt_beta"/);
 });
 
 test("call detection starts at Do nothing", () => {
