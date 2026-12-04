@@ -51,7 +51,7 @@ const FIXTURES = {
     trigger: { kind: "wake_word", phrase: "hey there" },
   }),
   laidOut: act([sink("send", "paste"), sink("also", "script", { path: "C:\\tools\\b.py" })], ["send", "also"], {
-    layout: { send: { x: 500, y: 10 }, also: { x: 500, y: 120 } },
+    layout: { send: { x: 500, y: 10 }, also: { x: 500, y: 200 } },
   }),
 };
 
@@ -328,11 +328,39 @@ test("staleEdit: Save refuses when the saved plugin was deleted or changed since
   assert.match(staleEdit(opened, [{ ...a, enabled: !a.enabled }], "va_s1"), /changed/);
 });
 
-test("edgePath: right side's middle to the left side's middle, curve at least 40px", async () => {
-  const { edgePath, NODE_W, NODE_H } = await import("../dist/lib/voice-actions.js");
-  const y = NODE_H / 2;
-  assert.equal(edgePath({ x: 0, y: 0 }, { x: 400, y: 0 }), `M${NODE_W} ${y} C${NODE_W + 100} ${y} 300 ${y} 400 ${y}`);
-  assert.equal(edgePath({ x: 0, y: 0 }, { x: NODE_W, y: 10 }), `M${NODE_W} ${y} C${NODE_W + 40} ${y} ${NODE_W - 40} ${y + 10} ${NODE_W} ${y + 10}`);
+test("edgePath: right side's middle to the left side's middle (measured heights); a backward one loops out 40px", async () => {
+  const { edgePath, NODE_W } = await import("../dist/lib/voice-actions.js");
+  assert.equal(edgePath({ x: 0, y: 0 }, 100, { x: 400, y: 0 }, 60), `M${NODE_W} 50 C${NODE_W + 100} 50 300 30 400 30`);
+  assert.equal(edgePath({ x: 0, y: 0 }, 100, { x: NODE_W, y: 10 }, 80), `M${NODE_W} 50 C${NODE_W + 40} 50 ${NODE_W - 40} 50 ${NODE_W} 50`);
+  // Trigger → Speech to text: bottom middle to top middle.
+  const mid = NODE_W / 2;
+  assert.equal(edgePath({ x: 0, y: 0 }, 100, { x: 0, y: 180 }, 90, true), `M${mid} 100 C${mid} 140 ${mid} 140 ${mid} 180`);
+});
+
+test("ensureLayout: trigger over Speech to text, the AI step centred in the middle column, the output on the right", async () => {
+  const { COL_W, NODE_H } = await import("../dist/lib/voice-actions.js");
+  const a = ensureLayout(VALID.aiWebhook);
+  assert.equal(FIXED[TRIGGER_NODE].x, FIXED[STT_NODE].x);
+  assert.ok(FIXED[STT_NODE].y > FIXED[TRIGGER_NODE].y);
+  assert.deepEqual([a.layout.ai.x, a.layout.send.x], [COL_W, 2 * COL_W]);
+  // Centred on the first column: trigger top to Speech to text bottom.
+  assert.equal(a.layout.ai.y + NODE_H / 2, (FIXED[STT_NODE].y + NODE_H) / 2);
+});
+
+test("ensureLayout: the old automatic layout (never moved) is redone; a moved one stays", async () => {
+  const { oldAutoLayout } = await import("../dist/lib/voice-actions.js");
+  const old = { ...VALID.aiWebhook, layout: { ai: { x: 464, y: 0 }, send: { x: 696, y: 0 } } };
+  assert.equal(oldAutoLayout(old.layout), true);
+  assert.deepEqual(ensureLayout(old).layout, ensureLayout({ ...old, layout: undefined }).layout);
+  const moved = { ...old, layout: { ai: { x: 464, y: 0 }, send: { x: 700, y: 30 } } };
+  assert.equal(oldAutoLayout(moved.layout), false);
+  assert.equal(ensureLayout(moved), moved);
+  assert.equal(oldAutoLayout(ensureLayout(old).layout), false, "the new layout is never taken for the old one");
+});
+
+test("scriptRunner: what runs the file, by its extension", async () => {
+  const { scriptRunner } = await import("../dist/lib/voice-actions.js");
+  assert.deepEqual(["C:\\a\\b.PY", "x.ps1", "x.js", "x.exe", ""].map(scriptRunner), ["Python", "PowerShell", "Node.js", "", ""]);
 });
 
 test("alsoSend: every edge after a node's first is dashed", async () => {

@@ -16,7 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
-- Windows: the Plugins editor's graph is restyled as a node graph: a dotted board, cards that show each step's kind, name and details (the trigger's keys, the AI step's fields), ports and curved edges, with the selected step and its edges in purple and a dashed line where the text is also sent. "+ Add step" and "Test run" sit on the board, the panel beside it names the selected step, and the saved plugins' chips are slimmer pills.
+- Windows: the Plugins editor's graph is restyled as a node graph on a dotted board as tall as the window: the trigger with Speech to text under it, the AI step in the middle and the output on the right, at full size. Cards show each step's kind, name and details (the trigger's keys; the AI step's fields; a webhook's URL, method and what counts as success; a script's path, interpreter and timeout), with ports, curved edges, the selected step and its edges in purple and a dashed line where the text is also sent. A plugin still in the old automatic layout is laid out anew; one whose steps were moved keeps its places. "+ Add step", "Test run", the test sample and Dry run sit along the bottom of the board, the panel beside it names the selected step, and the saved plugins' chips are slimmer pills.
 
 ## [1.11.3] - 2026-12-03
 

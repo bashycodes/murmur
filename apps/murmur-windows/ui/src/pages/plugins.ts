@@ -67,6 +67,7 @@ import {
   parseFields,
   pluginChip,
   redactUrl,
+  scriptRunner,
   removeStep,
   staleEdit,
   stepLabel,
@@ -117,19 +118,17 @@ ${PICKER}
         <div id="va_graph"></div>
         <div class="lw-pge-tools">
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_add" aria-expanded="false" aria-controls="va_add_menu">+ Add step</button>
-          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test run</button>
           <div class="lw-pge-menu" id="va_add_menu" role="group" aria-label="Add a step" hidden>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="interpret">AI reads fields</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="paste">Output: paste</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="webhook">Output: webhook</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="script">Output: script</button>
           </div>
-          <p class="lw-pge-hint">Select a box to edit it. Drag a step, or use the arrow keys, to move it. Dashed line = also send.</p>
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test run</button>
+          <input class="fl-input lw-pge-sample" id="va_test_text" aria-label="Sample to test with" value="remind me to water the plants tomorrow morning" />
+          <label class="lw-pge-dry"><input type="checkbox" id="va_test_dry" checked /> Dry run</label>
+          <p class="lw-pge-hint">Drag a step, or use the arrow keys, to move it. Dashed line = also send.</p>
         </div>
-      </div>
-      <div class="lw-pge-test" role="group" aria-label="Test the saved plugin">
-        <textarea class="fl-input" id="va_test_text" rows="2" aria-label="Sample to test with">remind me to water the plants tomorrow morning</textarea>
-        <label><input type="checkbox" id="va_test_dry" checked /> Dry run</label>
       </div>
       <p class="lw-tf-hint" id="va_test_why"></p>
       <p class="lw-tf-hint" id="va_test_hint">Test run tries the saved plugin on the sample, or hold its shortcut and speak; each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
@@ -293,7 +292,7 @@ function setOn(a: VoiceAction, on: boolean): void {
 // ------------------------------------------------------------ graph view
 
 /** Room around the nodes inside the canvas. */
-const PAD = 16;
+const PAD = 12;
 const ARROWS: Record<string, Point> = {
   ArrowLeft: { x: -1, y: 0 },
   ArrowRight: { x: 1, y: 0 },
@@ -343,18 +342,19 @@ interface GraphOpts {
   badges?: Map<string, Badge>;
 }
 
-/** A node card: its overline (what kind of node), title and one detail line. */
+/** A node card: its overline (what kind of node), title and detail rows. */
 function nodeBody(a: VoiceAction, id: string, s: ActionStep | undefined): HTMLElement[] {
-  const card = (over: string, title: string, detail?: HTMLElement): HTMLElement[] => {
+  const card = (over: string, title: string, ...detail: HTMLElement[]): HTMLElement[] => {
     const t = el("div", "lw-pg-title", title);
     t.title = title;
-    return [el("div", "lw-pg-over", over), t, ...(detail ? [detail] : [])];
+    return [el("div", "lw-pg-over", over), ...(title ? [t] : []), ...detail];
   };
   const row = (k: string, v: string): HTMLElement => {
     const r = el("div", "lw-pg-row");
     r.append(el("span", "", k), el("span", "", v));
     return r;
   };
+  const mono = (text: string): HTMLElement => el("div", "lw-pg-mono", text);
   if (id === TRIGGER_NODE) {
     if (a.trigger.kind !== "hold") return card("Trigger", triggerLabel(a));
     const k = el("div", "lw-pg-keys");
@@ -368,11 +368,26 @@ function nodeBody(a: VoiceAction, id: string, s: ActionStep | undefined): HTMLEl
     const f = el("div", "lw-pg-fields");
     const names = (s.fields ?? []).map((x) => x.name);
     f.append(...(names.length ? names.map((n) => el("span", "lw-pg-field", n)) : [el("span", "lw-pg-none", "No fields yet")]));
-    return card("Interpret with AI", "Read fields", f);
+    return card("Interpret with AI", "Read fields", f, row("Returns", "JSON"));
   }
   if (s.kind === "paste") return card("Output", "Paste where you are");
-  if (s.kind === "webhook") return card("Send to webhook", s.url?.trim() ? redactUrl(s.url) : "No URL yet", row("Sends", "JSON"));
-  if (s.kind === "script") return card("Run script", s.path?.trim() ? fileName(s.path) : "No file yet", row("Timeout", "10 s"));
+  // webhook.rs: POST JSON, a 2xx answer is success, 10 s timeout.
+  if (s.kind === "webhook") {
+    const url = s.url?.trim() ? mono(redactUrl(s.url)) : el("div", "lw-pg-none", "No URL yet");
+    return card("Send to webhook", "", url, row("Method", "POST JSON"), row("Success", "any 2xx, 10 s"));
+  }
+  // action_script.rs: the runner by extension, stopped after 10 s.
+  if (s.kind === "script") {
+    const path = s.path?.trim() ?? "";
+    const runner = scriptRunner(path);
+    return card(
+      "Run script",
+      path ? fileName(path) : "No file yet",
+      ...(path ? [mono(path)] : []),
+      ...(runner ? [row("Interpreter", runner)] : []),
+      row("Timeout", "10 s"),
+    );
+  }
   return card("Newer app", stepLabel(s));
 }
 
@@ -395,10 +410,11 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
   let scale = 1;
   let dragging = false;
 
+  // A card's height as drawn (NODE_H before it is on screen).
+  const tall = (id: string): number => nodes.get(id)?.offsetHeight || NODE_H;
   const draw = (): void => {
-    const all = [...pos.values()];
-    const w = Math.max(...all.map((p) => p.x)) + NODE_W + 2 * PAD;
-    const h = Math.max(...all.map((p) => p.y)) + NODE_H + 2 * PAD;
+    const w = Math.max(...[...pos.values()].map((p) => p.x)) + NODE_W + 2 * PAD;
+    const h = Math.max(...[...pos].map(([id, p]) => p.y + tall(id))) + 2 * PAD;
     plane.style.width = `${w}px`;
     plane.style.height = `${h}px`;
     // Frozen while dragging: a refit or re-centring would move the node
@@ -421,7 +437,7 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
     lines.replaceChildren(
       ...edges.map(([f, t], i) =>
         svg("path", {
-          d: edgePath(pad(pos.get(f)!), pad(pos.get(t)!)),
+          d: edgePath(pad(pos.get(f)!), tall(f), pad(pos.get(t)!), tall(t), f === TRIGGER_NODE),
           class: `${f === o.selected ? "is-selected" : ""} ${also[i] ? "is-also" : ""}`.trim(),
         }),
       ),
@@ -432,9 +448,11 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
     const n = el("div", "lw-pg-node");
     const s = laid.steps.find((x) => x.id === id);
     n.append(...nodeBody(a, id, s));
-    // In port on the left (not the trigger), out port on the right (not an output).
-    if (id !== TRIGGER_NODE) n.append(el("span", "lw-pg-port is-in"));
-    if (!s || !isSinkKind(s.kind)) n.append(el("span", "lw-pg-port is-out"));
+    // Ports: the trigger's out at its bottom, Speech to text's in at its
+    // top; a step's in on the left; out on the right (not an output).
+    if (id === TRIGGER_NODE) n.append(el("span", "lw-pg-port is-bottom"));
+    else n.append(el("span", `lw-pg-port ${id === STT_NODE ? "is-top" : "is-in"}`));
+    if (id !== TRIGGER_NODE && (!s || !isSinkKind(s.kind))) n.append(el("span", "lw-pg-port is-out"));
     n.tabIndex = 0;
     n.dataset.key = `${a.id}/${id}`;
     const sel = id === o.selected;
@@ -879,7 +897,7 @@ function showResult(): void {
  *  on what the earlier steps gave it. */
 async function runTest(step: string | null): Promise<void> {
   if (!editing || testing || untestable()) return;
-  const text = step ? retryInput(shown, step) : $<HTMLTextAreaElement>("va_test_text").value;
+  const text = step ? retryInput(shown, step) : $<HTMLInputElement>("va_test_text").value;
   if (text === null) return;
   announce(step ? `Retrying ${stepName(step)}…` : "Testing…");
   if (!step) {

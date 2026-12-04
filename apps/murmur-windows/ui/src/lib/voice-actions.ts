@@ -252,13 +252,14 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
 // ------------------------------------------------------------ graph view
 // The Plugins page draws each action as a graph (pages/plugins.ts). Two
 // fixed nodes come first and are never stored: the trigger and Speech to
-// text. Each step's position is `layout[step id]` = integer {x, y}, the
-// node's top-left corner in pixels.
+// text, under it. Each step's position is `layout[step id]` = integer
+// {x, y}, the node's top-left corner in pixels. Cards are NODE_W wide and as
+// tall as their content; the layout plans with NODE_H, a typical height.
 
 export const NODE_W = 200;
-export const NODE_H = 100;
-export const COL_W = 236;
-export const ROW_H = 124;
+export const NODE_H = 120;
+export const COL_W = 222;
+export const ROW_H = 180;
 /** The fixed nodes' ids; `@` never starts a step id (`va_`, `send`, …). */
 export const TRIGGER_NODE = "@trigger";
 export const STT_NODE = "@stt";
@@ -268,7 +269,10 @@ export interface Point {
   y: number;
 }
 
-export const FIXED: Record<string, Point> = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: COL_W, y: 0 } };
+export const FIXED: Record<string, Point> = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: 0, y: ROW_H } };
+/** The middle of the first column (trigger over Speech to text): the steps'
+ *  columns are centred on it. */
+const MID_Y = (ROW_H + NODE_H) / 2;
 
 /** The scale (at most 1) that fits a graph `width` px wide into a box
  *  `room` px wide; 1 while the box isn't laid out yet. */
@@ -282,12 +286,37 @@ export function dragTo(from: Point, dx: number, dy: number, scale: number): Poin
   return { x: Math.max(0, Math.round(from.x + dx / scale)), y: Math.max(0, Math.round(from.y + dy / scale)) };
 }
 
-/** The edge from a node at `p` to one at `q`: a cubic bezier from the
- *  middle of `p`'s right side to the middle of `q`'s left side. */
-export function edgePath(p: Point, q: Point): string {
-  const [x1, y1, x2, y2] = [p.x + NODE_W, p.y + NODE_H / 2, q.x, q.y + NODE_H / 2];
-  const c = Math.max(40, Math.abs(x2 - x1) / 2);
+/** The edge from a node at `p` (`hp` tall) to one at `q` (`hq` tall): a
+ *  cubic bezier from the middle of `p`'s right side to the middle of `q`'s
+ *  left side; `down` (trigger → Speech to text): from the middle of `p`'s
+ *  bottom to the middle of `q`'s top. */
+export function edgePath(p: Point, hp: number, q: Point, hq: number, down = false): string {
+  if (down) {
+    const [x1, y1, x2, y2] = [p.x + NODE_W / 2, p.y + hp, q.x + NODE_W / 2, q.y];
+    const c = Math.max(30, Math.abs(y2 - y1) / 2);
+    return `M${x1} ${y1} C${x1} ${y1 + c} ${x2} ${y2 - c} ${x2} ${y2}`;
+  }
+  const [x1, y1, x2, y2] = [p.x + NODE_W, p.y + hp / 2, q.x, q.y + hq / 2];
+  // A backward edge (target left of the source) loops out at least 40px; a
+  // forward one never overshoots the gap, which would kink it.
+  const c = Math.max(Math.abs(x2 - x1) / 2, x2 > x1 ? 0 : 40);
   return `M${x1} ${y1} C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}`;
+}
+
+/** What runs a script step's file (action_script.rs), or "" for a program. */
+export function scriptRunner(path: string): string {
+  const ext = path.trim().toLowerCase().split(".").pop();
+  return ext === "py" ? "Python" : ext === "ps1" ? "PowerShell" : ext === "js" ? "Node.js" : "";
+}
+
+/** The automatic layout before the node graph (a row of 184x56 nodes): steps at
+ *  x = (2 + column) * 232, y = row * 80. A plugin whose every step is on
+ *  that grid was never moved by hand, so it gets the current layout. */
+export function oldAutoLayout(layout: Record<string, unknown>): boolean {
+  return Object.values(layout).every((v) => {
+    const p = layoutPoint(v);
+    return !!p && p.x >= 464 && p.x % 232 === 0 && p.y % 80 === 0;
+  });
 }
 
 /** Per edge: true when it is not the first edge out of its node, i.e. the
@@ -335,11 +364,12 @@ function depths(a: VoiceAction): Map<string, number> {
 }
 
 /** `a` with an integer {x, y} in `layout` for every step that has none
- *  (or a broken one): in its column, in the first row free of other nodes.
- *  Entries of steps that are gone are dropped. Nothing else changes; an
- *  action already laid out comes back as is. */
+ *  (or a broken one, or all of them when they are the old automatic layout):
+ *  in its column, centred on the first column, in the first row free of
+ *  other nodes. Entries of steps that are gone are dropped. Nothing else
+ *  changes; an action already laid out comes back as is. */
 export function ensureLayout(a: VoiceAction): VoiceAction {
-  const old = a.layout ?? {};
+  const old = a.layout && !oldAutoLayout(a.layout) ? a.layout : {};
   const layout: Record<string, unknown> = {};
   const placed: Point[] = Object.values(FIXED);
   const missing: ActionStep[] = [];
@@ -352,8 +382,12 @@ export function ensureLayout(a: VoiceAction): VoiceAction {
   }
   if (!missing.length && Object.keys(old).length === Object.keys(layout).length) return a;
   const d = depths(a);
+  const col = (s: ActionStep): number => d.get(s.id) ?? 0;
   for (const s of missing) {
-    const p = { x: (2 + (d.get(s.id) ?? 0)) * COL_W, y: 0 };
+    // The column's new steps stacked ROW_H apart, the stack centred on MID_Y.
+    const same = missing.filter((x) => col(x) === col(s));
+    const top = MID_Y - NODE_H / 2 - ((same.length - 1) * ROW_H) / 2;
+    const p = { x: (1 + col(s)) * COL_W, y: Math.max(0, Math.round(top + same.indexOf(s) * ROW_H)) };
     while (placed.some((q) => overlaps(p, q))) p.y += ROW_H;
     placed.push(p);
     layout[s.id] = p;
