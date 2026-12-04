@@ -18,13 +18,15 @@
 .lw-pg-edges { position: absolute; inset: 0; pointer-events: none; }
 .lw-pg-edges path { fill: none; stroke: var(--pg-line); stroke-width: 2; }
 .lw-pg-edges path.is-selected { stroke: var(--pg-accent); }
-.lw-pg-edges path.is-also { stroke-dasharray: 5 4; }
 .lw-pg-node { position: absolute; box-sizing: border-box; width: 200px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--pg-node-border); border-radius: 12px; background: var(--card); color: var(--foreground); box-shadow: var(--shadow-lg); cursor: pointer; transition: box-shadow .15s ease; }
 .lw-pg-node.is-step { cursor: grab; touch-action: none; user-select: none; }
 .lw-pg-node.is-dragging { cursor: grabbing; box-shadow: var(--shadow-xl); z-index: 1; }
 .lw-pg-node:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .lw-pg-node.is-selected { border: 2px solid var(--pg-accent); padding: 11px; }
 .lw-pg-over, .lw-pge-over { font: 600 11px/16px var(--font-sans); letter-spacing: .075em; text-transform: uppercase; color: var(--pg-muted); }
+/* A test badge shares the overline's row: both shrink, each with an ellipsis. */
+.lw-pg-over { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lw-pg-over > span:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lw-pg-node.is-selected .lw-pg-over, .lw-pge-over { color: var(--pg-accent-ink); }
 .lw-pg-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px/20px var(--font-sans); }
 .lw-pg-row { display: flex; justify-content: space-between; gap: 8px; font: 400 13px/18px var(--font-sans); color: var(--pg-value); }
@@ -80,7 +82,7 @@
 
 /* A test run on the editor's graph (lib/action-test.ts): a badge per node
    with its result in words; colour only repeats what the text says. */
-.lw-pg-badge { position: absolute; right: 10px; top: 10px; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 999px; background: var(--background-secondary); color: var(--foreground-secondary); font: 500 11px/16px var(--font-sans); animation: lw-pg-badge-in .2s ease; }
+.lw-pg-badge { flex: 0 0 auto; margin-left: auto; max-width: 60%; min-width: 0; overflow: hidden; letter-spacing: normal; text-transform: none; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 999px; background: var(--background-secondary); color: var(--foreground-secondary); font: 500 11px/16px var(--font-sans); animation: lw-pg-badge-in .2s ease; }
 .lw-pg-badge.is-ok { color: var(--success); }
 .lw-pg-badge.is-fail { color: var(--destructive); }
 @keyframes lw-pg-badge-in { from { opacity: 0; } to { opacity: 1; } }

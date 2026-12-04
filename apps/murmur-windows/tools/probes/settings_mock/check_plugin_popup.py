@@ -80,6 +80,12 @@ with sync_playwright() as p:
         pg.wait_for_timeout(150)
         badge = node.locator(".lw-pg-badge")
         check(f"{scheme}: dry run text in the node's badge", badge.count() == 1 and "Water the plants" in badge.get_attribute("title"))
+        overlap = pg.evaluate(
+            """() => [...document.querySelectorAll('.lw-pg-badge')].some((b) => {
+                 const o = b.parentElement.querySelector('span').getBoundingClientRect(); const r = b.getBoundingClientRect();
+                 return b.parentElement.classList.contains('lw-pg-over') ? o.right > r.left : true; })"""
+        )
+        check(f"{scheme}: badges sit beside the overlines, never over them", not overlap)
         pg.screenshot(path=str(out / f"plugin-popup-editor-{scheme}.png"))
         pg.close()
 

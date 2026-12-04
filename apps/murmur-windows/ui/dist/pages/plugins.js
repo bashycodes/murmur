@@ -26,7 +26,7 @@ import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, alsoSend, edgeChoices, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, pluginChip, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, pluginChip, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option><option value="popup">${POPUP_LABEL}</option>`;
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
@@ -71,7 +71,7 @@ ${PICKER}
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test run</button>
           <input class="fl-input lw-pge-sample" id="va_test_text" aria-label="Sample to test with" value="remind me to water the plants tomorrow morning" />
           <label class="lw-pge-dry"><input type="checkbox" id="va_test_dry" checked /> Dry run</label>
-          <p class="lw-pge-hint">Drag a step, or use the arrow keys, to move it. Dashed line = also send.</p>
+          <p class="lw-pge-hint">Drag a step, or use the arrow keys, to move it.</p>
         </div>
       </div>
       <p class="lw-tf-hint" id="va_test_why"></p>
@@ -265,7 +265,11 @@ function nodeBody(a, id, s) {
     const card = (over, title, ...detail) => {
         const t = el("div", "lw-pg-title", title);
         t.title = title;
-        return [el("div", "lw-pg-over", over), ...(title ? [t] : []), ...detail];
+        // The overline's text in its own span, so a test badge beside it
+        // squeezes it (ellipsis) instead of covering it.
+        const o = el("div", "lw-pg-over");
+        o.append(el("span", "", over));
+        return [o, ...(title ? [t] : []), ...detail];
     };
     const row = (k, v) => {
         const r = el("div", "lw-pg-row");
@@ -324,7 +328,6 @@ function graphView(a, o) {
     const lines = svg("svg", { class: "lw-pg-edges", "aria-hidden": "true" });
     const nodes = new Map();
     const edges = graphEdges(a);
-    const also = alsoSend(edges);
     let scale = 1;
     let dragging = false;
     // A card's height as drawn (NODE_H before it is on screen).
@@ -353,7 +356,7 @@ function graphView(a, o) {
         const pad = (p) => ({ x: p.x + PAD, y: p.y + PAD });
         lines.replaceChildren(...edges.map(([f, t], i) => svg("path", {
             d: edgePath(pad(pos.get(f)), tall(f), pad(pos.get(t)), tall(t), f === TRIGGER_NODE),
-            class: `${f === o.selected ? "is-selected" : ""} ${also[i] ? "is-also" : ""}`.trim(),
+            class: f === o.selected ? "is-selected" : "",
         })));
     };
     const node = (id, label) => {
@@ -375,7 +378,7 @@ function graphView(a, o) {
         if (b) {
             const t = el("span", `lw-pg-badge ${b.ok === null ? "" : b.ok ? "is-ok" : "is-fail"}`, b.text);
             t.title = b.text;
-            n.append(t);
+            (n.querySelector(".lw-pg-over") ?? n).append(t);
         }
         // The badge in words too: a button node reads only its label.
         for (const [k, v] of Object.entries(nodeAria(id, b ? `${label}. Test: ${b.text}` : label, sel)))

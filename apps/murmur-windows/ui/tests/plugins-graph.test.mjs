@@ -383,12 +383,6 @@ test("scriptRunner: what runs the file, by its extension", async () => {
   assert.deepEqual(["C:\\a\\b.PY", "x.ps1", "x.js", "x.exe", ""].map(scriptRunner), ["Python", "PowerShell", "Node.js", "", ""]);
 });
 
-test("alsoSend: every edge after a node's first is dashed", async () => {
-  const { alsoSend } = await import("../dist/lib/voice-actions.js");
-  assert.deepEqual(alsoSend(graphEdges(FIXTURES.aiTwoSinks)), [false, false, false, true]);
-  assert.deepEqual(alsoSend(graphEdges(VALID.bothFromStt)), [false, false, true, false]);
-});
-
 test("pop-up output (D135): added like the others, named, ready without a URL or file", () => {
   let a = addStep(blankAction("va_p"), "interpret");
   a = addStep(a, "popup");

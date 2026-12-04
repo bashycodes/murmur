@@ -258,16 +258,6 @@ export function oldAutoLayout(a) {
         return !!at && at.x === p.x && at.y === p.y;
     });
 }
-/** Per edge: true when it is not the first edge out of its node, i.e. the
- *  text is "also sent" there (drawn dashed). */
-export function alsoSend(edges) {
-    const seen = new Set();
-    return edges.map(([f]) => {
-        const again = seen.has(f);
-        seen.add(f);
-        return again;
-    });
-}
 /** Why Save must not store the editor's plugin `id` (null = a new one):
  *  the saved one is gone, or no longer what the editor opened (`openedAs`,
  *  its JSON then). Null when saving is safe. */

@@ -44,7 +44,6 @@ import {
   connect,
   disconnect,
   draftProblem,
-  alsoSend,
   edgeChoices,
   edgePath,
   fileName,
@@ -129,7 +128,7 @@ ${PICKER}
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test run</button>
           <input class="fl-input lw-pge-sample" id="va_test_text" aria-label="Sample to test with" value="remind me to water the plants tomorrow morning" />
           <label class="lw-pge-dry"><input type="checkbox" id="va_test_dry" checked /> Dry run</label>
-          <p class="lw-pge-hint">Drag a step, or use the arrow keys, to move it. Dashed line = also send.</p>
+          <p class="lw-pge-hint">Drag a step, or use the arrow keys, to move it.</p>
         </div>
       </div>
       <p class="lw-tf-hint" id="va_test_why"></p>
@@ -350,7 +349,11 @@ function nodeBody(a: VoiceAction, id: string, s: ActionStep | undefined): HTMLEl
   const card = (over: string, title: string, ...detail: HTMLElement[]): HTMLElement[] => {
     const t = el("div", "lw-pg-title", title);
     t.title = title;
-    return [el("div", "lw-pg-over", over), ...(title ? [t] : []), ...detail];
+    // The overline's text in its own span, so a test badge beside it
+    // squeezes it (ellipsis) instead of covering it.
+    const o = el("div", "lw-pg-over");
+    o.append(el("span", "", over));
+    return [o, ...(title ? [t] : []), ...detail];
   };
   const row = (k: string, v: string): HTMLElement => {
     const r = el("div", "lw-pg-row");
@@ -410,7 +413,6 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
   const lines = svg("svg", { class: "lw-pg-edges", "aria-hidden": "true" });
   const nodes = new Map<string, HTMLElement>();
   const edges = graphEdges(a);
-  const also = alsoSend(edges);
   let scale = 1;
   let dragging = false;
 
@@ -442,7 +444,7 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
       ...edges.map(([f, t], i) =>
         svg("path", {
           d: edgePath(pad(pos.get(f)!), tall(f), pad(pos.get(t)!), tall(t), f === TRIGGER_NODE),
-          class: `${f === o.selected ? "is-selected" : ""} ${also[i] ? "is-also" : ""}`.trim(),
+          class: f === o.selected ? "is-selected" : "",
         }),
       ),
     );
@@ -464,7 +466,7 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
     if (b) {
       const t = el("span", `lw-pg-badge ${b.ok === null ? "" : b.ok ? "is-ok" : "is-fail"}`, b.text);
       t.title = b.text;
-      n.append(t);
+      (n.querySelector(".lw-pg-over") ?? n).append(t);
     }
     // The badge in words too: a button node reads only its label.
     for (const [k, v] of Object.entries(nodeAria(id, b ? `${label}. Test: ${b.text}` : label, sel))) n.setAttribute(k, v);
