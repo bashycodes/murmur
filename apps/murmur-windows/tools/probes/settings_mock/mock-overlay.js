@@ -1,6 +1,7 @@
-// Browser stand-in for window.__TAURI__ in ui/dist/overlay.html. Probe only:
+// Browser stand-in for window.__TAURI__ in ui/dist/overlay.html (and
+// meeting-prompt.html, which only invokes). Probe only:
 // window.__emit(event, payload) fires the backend events the overlay listens to;
-// overlay_action / overlay_theme calls are logged to window.__actions;
+// every invoke (overlay_action, overlay_theme, meeting_prompt_*) is logged to window.__actions;
 // overlay_theme answers window.__theme (set before load via an init script).
 (() => {
   const handlers = {};

@@ -3,7 +3,7 @@
 //! app's commands, the overlay window only `overlay_action` and
 //! `overlay_theme` (the theme pref, not `get_prefs`), the Scratchpad
 //! only its note commands plus `clipboard_copy` and closing itself, and
-//! the meeting prompt only its answer.
+//! the meeting prompt only its answer and its own size.
 
 /// The note editor's commands: only the Scratchpad / Notes window reads,
 /// writes, deletes or exports a note's text.
@@ -27,8 +27,8 @@ const SETTINGS_ONLY_NOTES: &[&str] = &["note_open"];
 /// (never all of `get_prefs`). No other window needs them.
 const OVERLAY_ONLY: &[&str] = &["overlay_action", "overlay_theme"];
 
-/// The "Record this meeting?" prompt (D48) may only answer itself.
-const PROMPT_ONLY: &[&str] = &["meeting_prompt_answer"];
+/// The "Record this meeting?" prompt (D48) may only answer and size itself.
+const PROMPT_ONLY: &[&str] = &["meeting_prompt_answer", "meeting_prompt_fit"];
 
 fn read(p: &str) -> String {
     std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(p)).unwrap()
@@ -137,7 +137,10 @@ fn meeting_prompt_may_only_answer() {
     let v: serde_json::Value =
         serde_json::from_str(&read("capabilities/meeting-prompt.json")).unwrap();
     assert_eq!(v["windows"], serde_json::json!(["meeting-prompt"]));
-    assert!(handler_commands().iter().any(|h| h == PROMPT_ONLY[0]));
+    let handlers = handler_commands();
+    for c in PROMPT_ONLY {
+        assert!(handlers.iter().any(|h| h == c), "{c} is not a command");
+    }
 }
 
 #[test]

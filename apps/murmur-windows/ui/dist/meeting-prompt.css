@@ -1,4 +1,7 @@
-/* "Record this meeting?" (D48): the whole 360x132 window is the card. */
+/* "Record this meeting?" (D48): the whole window is the card. The card
+   keeps its natural height, which meeting-prompt.ts reports so the window
+   takes it (meeting_prompt_fit): a fixed height cut the buttons off at
+   125-150% display scale. */
 html,
 body {
   margin: 0;
@@ -8,7 +11,7 @@ body {
 }
 .mp {
   box-sizing: border-box;
-  height: 100%;
+  min-height: 100%;
   padding: 14px 16px;
   border: 1px solid var(--border);
   display: flex;
@@ -25,9 +28,9 @@ body {
   margin: 0;
   font-size: 13px;
   color: var(--foreground-tertiary);
-  flex: 1;
 }
 .mp-actions {
+  margin-top: auto;
   display: flex;
   justify-content: flex-end;
   gap: 8px;

@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: the Notetaker's "Record this meeting?" window sizes itself to its text, so Not now and Record are no longer cut off at the bottom (for example at 125% or 150% display scale).
+
 ## [1.11.4] - 2026-12-04
 
 - Windows: inline links in Settings help text (Read aloud's "(AI provider).", Shortcuts' "Plugins.") stay on one line with their brackets and full stop instead of leaving them alone on the next line.

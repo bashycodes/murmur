@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, DeviceEventFilter, Emitter, Manager, PhysicalPosition, RunEvent, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, DeviceEventFilter, Emitter, LogicalSize, Manager, PhysicalPosition, RunEvent,
+    WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
@@ -901,6 +901,9 @@ fn setup_meeting_detection(app: &AppHandle, m: Arc<Meetings>) {
 }
 
 const MEETING_PROMPT: &str = "meeting-prompt";
+/// The prompt's width in logical px; its height is the page's
+/// (`meeting_prompt_fit`), 132 until the page has measured itself.
+const MEETING_PROMPT_WIDTH: f64 = 360.0;
 
 /// "Record this meeting?" (`meeting-prompt.html?app=Zoom`): a small
 /// always-on-top window at the bottom right of the work area that never
@@ -915,7 +918,7 @@ fn show_meeting_prompt(app: &AppHandle, which: Option<meetings::detect::App>) {
         let page = format!("meeting-prompt.html?app={}", which.label());
         let built = WebviewWindowBuilder::new(h, MEETING_PROMPT, WebviewUrl::App(page.into()))
             .title("Record this meeting? — Murmur")
-            .inner_size(360.0, 132.0)
+            .inner_size(MEETING_PROMPT_WIDTH, 132.0)
             .resizable(false)
             .decorations(false)
             .always_on_top(true)
@@ -966,6 +969,23 @@ fn position_corner(w: &WebviewWindow) {
         let y = wa.bottom - size.height as i32 - gap;
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
+}
+
+/// The prompt page's measured height (CSS px = logical px): the window
+/// takes it, so text and buttons fit at any display scale or font, and
+/// moves back into the corner. Clamped, so a bad value can't cover the screen.
+#[tauri::command]
+fn meeting_prompt_fit(window: WebviewWindow, height: f64) {
+    if window.label() != MEETING_PROMPT || !height.is_finite() {
+        return;
+    }
+    let height = height.clamp(80.0, 400.0);
+    post_to_main_thread(window.app_handle(), move |h| {
+        if let Some(w) = h.get_webview_window(MEETING_PROMPT) {
+            let _ = w.set_size(LogicalSize::new(MEETING_PROMPT_WIDTH, height));
+            position_corner(&w);
+        }
+    });
 }
 
 /// The prompt's buttons (and its timeout = `false`). Recording starts off
@@ -4293,7 +4313,8 @@ pub fn run() {
             meeting_delete,
             meeting_retry,
             meeting_summarise,
-            meeting_prompt_answer
+            meeting_prompt_answer,
+            meeting_prompt_fit
         ])
         .on_window_event(|window, event| {
             if window.label() == SETTINGS {

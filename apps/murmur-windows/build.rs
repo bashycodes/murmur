@@ -132,6 +132,7 @@ fn main() {
             "meeting_retry",
             "meeting_summarise",
             "meeting_prompt_answer",
+            "meeting_prompt_fit",
         ];
         tauri_build::try_build(
             tauri_build::Attributes::new()
