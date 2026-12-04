@@ -13,6 +13,9 @@
 //! * **Audio session** (WASAPI, per process): an *active* capture session
 //!   (the microphone) of the client = a call; an active render session of
 //!   the client only keeps a call alive (a chat ping plays sound too).
+//!   Once a call has shown its meeting window, only the window or helper
+//!   keeps it alive: Zoom stays open after the call with sound streams
+//!   running (`docs/findings/2026-12-04-notetaker-zoom-call-end.md`).
 //!
 //! The pure part ([`classify`], [`Detector`], [`AutoDetect`]) runs on
 //! [`Snapshot`]s, so the tests replay synthetic signal fixtures
@@ -265,6 +268,10 @@ pub struct Detector {
     /// Looks in a row the candidate (`app`, its best level) was seen.
     streak: Option<(App, u32, u32)>,
     misses: u32,
+    /// This call has shown its meeting window / helper: from then on only
+    /// those keep it going. Zoom stays open after a call with its sound
+    /// stream still running, which must not hold the call open.
+    by_window: bool,
 }
 
 impl Detector {
@@ -274,6 +281,7 @@ impl Detector {
             state: State::Idle,
             streak: None,
             misses: 0,
+            by_window: false,
         }
     }
 
@@ -313,7 +321,10 @@ impl Detector {
                         self.state = State::Ignoring(app);
                     }
                 }
-                if seen.iter().any(|s| s.app == app) {
+                let level = seen.iter().filter(|s| s.app == app).map(|s| s.level).max();
+                self.by_window |= level == Some(Level::Meeting);
+                let on = level.is_some_and(|l| !self.by_window || l == Level::Meeting);
+                if on {
                     self.misses = 0;
                     return out;
                 }
@@ -355,6 +366,7 @@ impl Detector {
         let app = best.app;
         self.streak = None;
         self.misses = 0;
+        self.by_window = meet > 0;
         if recording {
             self.state = State::Ignoring(app);
             return Vec::new();
@@ -385,6 +397,7 @@ impl Detector {
         self.state = State::Idle;
         self.streak = None;
         self.misses = 0;
+        self.by_window = false;
     }
 
     /// The user's answer to the prompt (closing it / its timeout = no).

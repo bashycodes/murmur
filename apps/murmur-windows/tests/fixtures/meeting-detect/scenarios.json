@@ -61,6 +61,42 @@
       ]
     },
     {
+      "name": "zoom ask: the call ends with zoom still open and its speaker stream running, the recording stops; a 30 s mute does not; the next call asks again",
+      "mode": "ask",
+      "steps": [
+        { "look": "zoom_meeting", "times": 2, "expect": ["prompt:Zoom"] },
+        { "answer": true, "expect": ["prompt:-", "start:Zoom"], "recording": true },
+        { "look": "zoom_meeting", "times": 5, "expect": [] },
+        { "look": "zoom_meeting_muted_quiet", "times": 10, "expect": [] },
+        { "look": "zoom_meeting_sharing", "times": 5, "expect": [] },
+        { "look": "zoom_after_meeting", "times": 3, "expect": [], "recording": true },
+        { "look": "zoom_after_meeting", "times": 1, "expect": ["stop:m1"], "recording": false },
+        { "look": "zoom_after_meeting", "times": 30, "expect": [] },
+        { "look": "zoom_meeting", "times": 2, "expect": ["prompt:Zoom"] },
+        { "answer": true, "expect": ["prompt:-", "start:Zoom"], "recording": true },
+        { "look": "zoom_after_meeting", "times": 4, "expect": ["stop:m2"], "recording": false }
+      ]
+    },
+    {
+      "name": "a second zoom call right after the first is recorded too",
+      "mode": "auto",
+      "steps": [
+        { "look": "zoom_meeting", "times": 2, "expect": ["start:Zoom"] },
+        { "look": "zoom_after_meeting", "times": 4, "expect": ["stop:m1"] },
+        { "look": "zoom_meeting", "times": 2, "expect": ["start:Zoom"], "recording": true },
+        { "look": "zoom_after_meeting", "times": 4, "expect": ["stop:m2"], "recording": false }
+      ]
+    },
+    {
+      "name": "a recording started by hand outlives a zoom call that ends with zoom still open",
+      "mode": "ask",
+      "steps": [
+        { "user": "start", "expect": [] },
+        { "look": "zoom_meeting", "times": 10, "expect": [] },
+        { "look": "zoom_after_meeting", "times": 10, "expect": [], "recording": true }
+      ]
+    },
+    {
       "name": "a short absence (window redrawn, stream restarted) does not stop",
       "mode": "auto",
       "steps": [
