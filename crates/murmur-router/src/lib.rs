@@ -30,7 +30,7 @@ pub use murmur_core::cleanup::{CleanUsage, PromptScope};
 pub use murmur_core::config::{FieldContext, SessionConfig};
 pub use murmur_core::learn::Candidate;
 pub use murmur_core::{CommitResult, CommitStatus, RouteInfo, SessionPoll};
-pub use router::Router;
+pub use router::{Router, ServerVoices};
 pub use server_clean::Clock;
 
 /// Default `ServerConfig::connect_timeout_ms` (D24). Was 800 ms, too tight

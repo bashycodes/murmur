@@ -18,7 +18,7 @@ pub mod supertonic;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -32,6 +32,15 @@ use crate::AppState;
 /// Longest `input`, in characters (OpenAI's limit).
 pub const MAX_INPUT_CHARS: usize = 4096;
 
+/// Syntheses at once: more get a 503, so Read aloud never fills the
+/// blocking pool dictation uses (and the model reads one at a time anyway).
+pub const MAX_SYNTHESES: usize = 2;
+
+/// A synthesis still running after this is answered with a 503. The
+/// blocking task cannot be cancelled: it finishes in the background and
+/// keeps its slot until then.
+pub const SYNTH_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// Synthesised audio.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Audio {
@@ -43,8 +52,8 @@ pub struct Audio {
 pub trait Voice: Send + Sync {
     /// Voice names, the default first.
     fn voices(&self) -> &[String];
-    /// Whether it reads `lang` (a base language such as `en`).
-    fn speaks(&self, lang: &str) -> bool;
+    /// The base languages it reads (`en`, `de`).
+    fn languages(&self) -> &[&'static str];
     /// Blocking. `voice` is one of [`Self::voices`]; `speed` 1.0 = normal.
     fn synthesize(&self, text: &str, voice: &str, lang: &str, speed: f32) -> Result<Audio, String>;
 }
@@ -56,7 +65,7 @@ pub struct TtsConfig {
     /// The Supertonic 3 folder (`tools/fetch-models.sh --supertonic`).
     /// Unset = no Read aloud.
     pub path: Option<PathBuf>,
-    /// CPU threads per synthesis (0 = 4).
+    /// CPU threads per synthesis (0 = 2, so dictation keeps the rest).
     pub threads: usize,
     /// Flow-matching steps (0 = 5, sherpa-onnx's default; more is slower
     /// and a little cleaner).
@@ -76,7 +85,7 @@ pub fn load(cfg: &TtsConfig) -> Result<Option<Arc<dyn Voice>>, String> {
     };
     #[cfg(feature = "tts")]
     {
-        let threads = if cfg.threads == 0 { 4 } else { cfg.threads };
+        let threads = if cfg.threads == 0 { 2 } else { cfg.threads };
         let steps = if cfg.steps == 0 { 5 } else { cfg.steps };
         let v = supertonic::Supertonic::load(path, threads, steps)
             .map_err(|e| format!("[tts] {}: {e}", path.display()))?;
@@ -106,10 +115,13 @@ impl Voice for Mock {
     fn voices(&self) -> &[String] {
         &self.voices
     }
-    fn speaks(&self, lang: &str) -> bool {
-        lang == "en"
+    fn languages(&self) -> &[&'static str] {
+        &["en"]
     }
     fn synthesize(&self, text: &str, _: &str, _: &str, _: f32) -> Result<Audio, String> {
+        if text.starts_with("[slow]") {
+            std::thread::sleep(Duration::from_millis(500));
+        }
         let n = text.chars().count() * 160;
         Ok(Audio {
             samples: (0..n).map(|i| (i as f32 * 0.1).sin() * 0.5).collect(),
@@ -230,7 +242,7 @@ async fn handler(
         .map(|l| l.trim().to_ascii_lowercase())
         .filter(|l| !l.is_empty())
         .unwrap_or_else(|| "en".into());
-    if !voice.speaks(&lang) {
+    if !voice.languages().contains(&lang.as_str()) {
         return error(
             StatusCode::BAD_REQUEST,
             "unsupported_language",
@@ -242,9 +254,30 @@ async fn handler(
         .filter(|s| s.is_finite())
         .unwrap_or(1.0)
         .clamp(0.5, 2.0);
+    let Ok(slot) = state.tts_slots.clone().try_acquire_owned() else {
+        let mut r = error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "busy",
+            "the voice is busy, try again shortly",
+        );
+        r.headers_mut()
+            .insert(header::RETRY_AFTER, header::HeaderValue::from_static("2"));
+        return r;
+    };
     let chars = text.chars().count();
     let t0 = Instant::now();
-    let r = tokio::task::spawn_blocking(move || voice.synthesize(&text, &name, &lang, speed)).await;
+    let job = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        voice.synthesize(&text, &name, &lang, speed)
+    });
+    let Ok(r) = tokio::time::timeout(SYNTH_TIMEOUT, job).await else {
+        tracing::warn!(%peer, chars, "read aloud timed out");
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "synthesis_timeout",
+            "the voice took too long",
+        );
+    };
     match r {
         Ok(Ok(a)) => {
             let secs = a.samples.len() as f32 / a.sample_rate.max(1) as f32;

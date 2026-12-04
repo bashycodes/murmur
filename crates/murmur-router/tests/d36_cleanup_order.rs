@@ -483,11 +483,19 @@ fn server_voices_need_the_tts_feature() {
     let k = rig(cfg(&[L, S, C]));
     *k.server.models.lock().unwrap() = ServerModels {
         voices: vec!["F1".into(), "M1".into()],
+        voice_languages: vec!["en".into()],
         ..Default::default()
     };
-    assert!(k.router.server_tts_voices().is_empty(), "no tts feature");
+    assert!(
+        k.router.server_tts_voices().names.is_empty(),
+        "no tts feature"
+    );
     *k.server.tts.lock().unwrap() = true;
-    assert_eq!(k.router.server_tts_voices(), ["F1", "M1"]);
+    let v = k.router.server_tts_voices();
+    assert_eq!(
+        (v.names, v.languages),
+        (vec!["F1".into(), "M1".into()], vec!["en".to_string()])
+    );
 }
 
 /// D121: the status carries the AI server the server recommends; none

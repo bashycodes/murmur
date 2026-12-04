@@ -37,6 +37,7 @@ const SESSION_GET_INPUT_NAME: usize = 36;
 const SESSION_GET_OUTPUT_NAME: usize = 37;
 const CREATE_TENSOR_WITH_DATA: usize = 49;
 const GET_TENSOR_MUTABLE_DATA: usize = 51;
+const GET_TENSOR_ELEMENT_TYPE: usize = 60;
 const GET_DIMENSIONS_COUNT: usize = 61;
 const GET_DIMENSIONS: usize = 62;
 const GET_TENSOR_TYPE_AND_SHAPE: usize = 65;
@@ -342,6 +343,17 @@ impl Session {
                 slot: RELEASE_TENSOR_TYPE_AND_SHAPE_INFO,
                 p: info,
             };
+            let mut ty = 0i32;
+            api.check(call!(
+                api,
+                GET_TENSOR_ELEMENT_TYPE,
+                fn(*mut c_void, *mut i32) -> Status,
+                info.p,
+                &mut ty
+            ))?;
+            if ty != TENSOR_FLOAT {
+                return Err(format!("the model's output is element type {ty}, not f32"));
+            }
             let mut n = 0usize;
             api.check(call!(
                 api,
@@ -368,6 +380,15 @@ impl Session {
                 out.p,
                 &mut p
             ))?;
+            if len == 0 {
+                return Ok(Tensor {
+                    shape,
+                    data: Vec::new(),
+                });
+            }
+            if p.is_null() {
+                return Err("the model's output has no data".into());
+            }
             let data = std::slice::from_raw_parts(p as *const f32, len).to_vec();
             Ok(Tensor { shape, data })
         }

@@ -115,7 +115,8 @@ additive core fields need no protocol change. The server never sets
   `server_hello_ok_ai_server.json`).
 * Read aloud (D137, additive): a server with a voice model lists `"tts"` in
   `hello_ok.features` and its voices in `hello_ok.models.voices` (the
-  default first, e.g. `["F1",…,"M5"]`). `POST /v1/audio/speech` (same port,
+  default first, e.g. `["F1",…,"M5"]`) and the base languages they read in
+  `hello_ok.models.voice_languages` (e.g. `["en","de",…]`). `POST /v1/audio/speech` (same port,
   TLS and bearer key as the stream) takes OpenAI's body: `input` (≤ 4096
   characters), optional `voice`, `speed` (held to 0.5–2) and
   `response_format` (only `"wav"`; `model` is ignored), plus Murmur's
@@ -124,7 +125,9 @@ additive core fields need no protocol change. The server never sets
   JSON `{"error":{"message","type","code"}}`: 400 `bad_json`,
   `empty_input`, `input_too_long`, `unknown_voice`, `unsupported_format`,
   `unsupported_language` (the voice does not speak it: the app reads with
-  its own voice); 404 `no_voice_model`; 500 `synthesis_failed`. Nothing is
+  its own voice); 404 `no_voice_model`; 503 `busy` (two readings already
+  run; `Retry-After`) or `synthesis_timeout` (over 120 s); 500
+  `synthesis_failed`. Nothing is
   stored or logged but sizes and timings.
 
 ### 3.1 Server limits

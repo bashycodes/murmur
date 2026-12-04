@@ -160,6 +160,10 @@ pub struct ServerModels {
     /// first (additive, D137). Empty without [`FEATURE_TTS`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub voices: Vec<String>,
+    /// The base languages (`en`, `de`) the voices read; the app reads any
+    /// other text with its own voice instead of asking (D137).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub voice_languages: Vec<String>,
 }
 
 impl ServerModel {

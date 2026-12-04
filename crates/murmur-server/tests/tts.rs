@@ -108,6 +108,7 @@ async fn hello_advertises_tts_and_its_voices_only_with_a_model() {
     let h = hello(&mut connect(s.addr(), Some(TOKEN)).await.unwrap()).await;
     assert!(h.features.iter().any(|f| f == murmur_protocol::FEATURE_TTS));
     assert_eq!(h.models.voices, ["F1", "M1"]);
+    assert_eq!(h.models.voice_languages, ["en"]);
 
     let s = start(mock_cfg("x")).await;
     let h = hello(&mut connect(s.addr(), Some(TOKEN)).await.unwrap()).await;
@@ -115,6 +116,38 @@ async fn hello_advertises_tts_and_its_voices_only_with_a_model() {
     assert!(h.models.voices.is_empty());
     let (st, _, b) = post(s.addr(), Some(TOKEN), r#"{"input":"Hi."}"#).await;
     assert_eq!(st, 404, "{}", String::from_utf8_lossy(&b));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_third_reading_at_once_is_told_to_retry() {
+    let s = start(with_voice()).await;
+    let body = r#"{"input":"[slow] Hello there."}"#;
+    let (a, b, c) = tokio::join!(
+        post(s.addr(), Some(TOKEN), body),
+        post(s.addr(), Some(TOKEN), body),
+        post(s.addr(), Some(TOKEN), body),
+    );
+    let mut st = [a.0, b.0, c.0];
+    st.sort();
+    assert_eq!(st, [200, 200, 503]);
+    let busy = [a, b, c].into_iter().find(|r| r.0 == 503).unwrap();
+    assert!(String::from_utf8_lossy(&busy.2).contains(r#""busy""#));
+    // The slots come back once the readings finish.
+    assert_eq!(post(s.addr(), Some(TOKEN), body).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_model_that_fails_to_load_leaves_dictation_running() {
+    let mut c = mock_cfg("x");
+    c.tts.path = Some("/nonexistent/voice-model".into());
+    let s = start(c).await;
+    let h = hello(&mut connect(s.addr(), Some(TOKEN)).await.unwrap()).await;
+    assert!(!h.features.iter().any(|f| f == murmur_protocol::FEATURE_TTS));
+    assert!(h.models.voices.is_empty());
+    assert_eq!(
+        post(s.addr(), Some(TOKEN), r#"{"input":"Hi."}"#).await.0,
+        404
+    );
 }
 
 /// Supertonic 3 for real: two sentences give a 44.1 kHz WAV of plausible

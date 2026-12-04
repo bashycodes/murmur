@@ -95,6 +95,18 @@ pub fn pieces(text: &str, max: usize) -> Vec<String> {
     out
 }
 
+/// Longest a piece may last: 0.4 s per character at `speed`, at most
+/// [`MAX_PIECE_SECS`]. Caps the predicted duration before the noise buffer
+/// (`latent_dim × frames`) is allocated, so a broken prediction cannot ask
+/// for gigabytes.
+pub fn cap_secs(secs: f32, chars: usize, speed: f32) -> f32 {
+    secs.min(chars as f32 * 0.4 / speed.max(0.1))
+        .min(MAX_PIECE_SECS)
+}
+
+/// See [`cap_secs`].
+pub const MAX_PIECE_SECS: f32 = 60.0;
+
 /// Split after `.`, `!` or `?` followed by white space.
 fn sentences(p: &str) -> Vec<&str> {
     let mut out = Vec::new();
@@ -337,6 +349,7 @@ mod engine {
             if !secs.is_finite() || secs <= 0.0 {
                 return Ok(Vec::new());
             }
+            let secs = cap_secs(secs, ids.len(), speed);
             let emb = by_name(
                 &self.enc,
                 vec![
@@ -394,8 +407,8 @@ mod engine {
             &self.voices
         }
 
-        fn speaks(&self, lang: &str) -> bool {
-            LANGUAGES.contains(&lang)
+        fn languages(&self) -> &[&'static str] {
+            &LANGUAGES
         }
 
         fn synthesize(
@@ -456,6 +469,14 @@ mod tests {
             pieces("No stop at the end", 300),
             vec!["No stop at the end"]
         );
+    }
+
+    #[test]
+    fn a_predicted_duration_is_capped_by_length_and_a_hard_max() {
+        assert_eq!(cap_secs(2.0, 30, 1.0), 2.0);
+        assert_eq!(cap_secs(1e9, 10, 1.0), 4.0);
+        assert_eq!(cap_secs(1e9, 10, 2.0), 2.0);
+        assert_eq!(cap_secs(1e9, 300, 0.5), MAX_PIECE_SECS);
     }
 
     #[test]
