@@ -50,6 +50,11 @@ class AppStylesTest {
         assertEquals("Used in terminals, code editors and AI chats", AppStyles.caption(Category.CODE))
     }
 
+    @Test fun oldOtherRowsOfCodeAppsAreDropped() {
+        val m = mapOf("com.termux" to Category.OTHER, "com.example.notes" to Category.OTHER, "com.openai.chatgpt" to Category.WORK)
+        assertEquals(mapOf("com.example.notes" to Category.OTHER, "com.openai.chatgpt" to Category.WORK), AppStyles.withoutOldCodeDefaults(m))
+    }
+
     @Test fun setMovesAndRemoveDeletes() {
         var m = AppStyles.set(emptyMap(), "com.google.android.gm", Category.EMAIL)
         m = AppStyles.set(m, "com.Slack", Category.PERSONAL)

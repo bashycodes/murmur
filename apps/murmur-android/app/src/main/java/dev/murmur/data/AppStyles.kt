@@ -61,6 +61,14 @@ object AppStyles {
 
     fun remove(overrides: Map<String, Category>, pkg: String): Map<String, Category> = overrides - pkg
 
+    /**
+     * D134, once: before the Code group a Code app's built-in group was Other, so an `other` row
+     * for it (as "Add app" preselects the built-in group) only matched the default. Dropped, the
+     * app joins Code.
+     */
+    fun withoutOldCodeDefaults(overrides: Map<String, Category>): Map<String, Category> =
+        overrides.filterNot { (pkg, c) -> c == Category.OTHER && AppCategorizer.categorize(pkg, null) == Category.CODE }
+
     // ---- Style tab (AndroidStyle.dc.html): the apps a group's style applies in ----
 
     /** The group dictation into [pkg] gets: the user's override, else the built-in list ([AppCategorizer]). */
