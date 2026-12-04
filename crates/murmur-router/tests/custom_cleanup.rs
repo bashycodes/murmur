@@ -373,43 +373,6 @@ fn saved_custom_key_is_lent_only_for_the_consented_host() {
     assert_eq!(lent("http://10.0.0.5:4000/v1"), None);
 }
 
-/// D78: Command Mode's refusal names the active Cloud provider and its
-/// host (D52 consent is bound to it), never OpenRouter while LiteLLM is on.
-#[test]
-fn command_refusal_names_the_active_cloud_provider() {
-    use murmur_core::command::{run, CommandError};
-    let refusal = |c: RouterConfig| {
-        let k = rig(c, None);
-        let r = run(
-            k.router.command_cleaner(None),
-            "make it formal",
-            Some("SELECTEDSECRET"),
-            std::time::Duration::from_secs(5),
-        );
-        assert_eq!((k.or.calls(), k.custom.calls()), (0, 0), "nothing sent");
-        r.unwrap_err()
-    };
-    let e = refusal(custom_cfg());
-    assert_eq!(
-        e,
-        CommandError::SelectionNotAllowed {
-            to: Some("LiteLLM (10.0.0.5)".into())
-        }
-    );
-    assert!(!e.to_string().contains("OpenRouter"), "{e}");
-
-    let mut or = custom_cfg();
-    or.cloud.provider = CloudProvider::OpenRouter;
-    or.cloud.openrouter.cleanup.consent_host = "openrouter.ai".into();
-    or.cloud.openrouter.cleanup.consent_at_ms = 1_792_540_900_000;
-    assert_eq!(
-        refusal(or),
-        CommandError::SelectionNotAllowed {
-            to: Some("OpenRouter".into())
-        }
-    );
-}
-
 // ---- the text around the cursor on the custom path --------------------------
 
 /// A custom cleaner that records each prompt and, like the real one
@@ -434,9 +397,8 @@ impl Cleaner for Recorder {
 
 /// Dictate into a field with text around the cursor on the custom server;
 /// returns the result and everything the server was sent.
-fn dictate_into_field(send_surrounding_text: bool) -> (CommitResult, String) {
-    let mut c = custom_cfg();
-    c.cloud.openrouter.cleanup.send_surrounding_text = send_surrounding_text;
+fn dictate_into_field() -> (CommitResult, String) {
+    let c = custom_cfg();
     let core = MurmurCore::from_engines(
         Arc::new(MockAsr::new(IN)),
         Some(Arc::new(Local) as Arc<dyn Cleaner>),
@@ -485,19 +447,8 @@ fn dictate_into_field(send_surrounding_text: bool) -> (CommitResult, String) {
 }
 
 #[test]
-fn custom_server_cleans_without_cursor_context_and_gets_none() {
-    let (r, sent) = dictate_into_field(false);
-    // Cleaned there (the text is then fitted to the field around the cursor).
-    assert_eq!(r.cleanup_route.as_deref(), Some("cloud"), "{r:?}");
-    assert!(sent.contains(IN), "the dictation is sent: {sent}");
-    for x in ["BEFORESECRET", "SELECTEDSECRET", "AFTERSECRET"] {
-        assert!(!sent.contains(x), "{x} reached the custom server");
-    }
-}
-
-#[test]
-fn custom_server_gets_cursor_context_when_its_switch_is_on() {
-    let (r, sent) = dictate_into_field(true);
+fn custom_server_gets_cursor_context() {
+    let (r, sent) = dictate_into_field();
     assert_eq!(r.cleanup_route.as_deref(), Some("cloud"), "{r:?}");
     for x in ["BEFORESECRET", "SELECTEDSECRET", "AFTERSECRET"] {
         assert!(sent.contains(x), "{x} missing: {sent}");

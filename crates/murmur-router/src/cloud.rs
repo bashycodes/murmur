@@ -275,8 +275,8 @@ impl CloudConfig {
         }
     }
 
-    /// What a cloud cleanup prompt may contain. One set of switches for
-    /// both providers (stored in `openrouter.cleanup`, its pre-D52 home).
+    /// What a cloud cleanup prompt may contain, the same for both
+    /// providers (D138: fixed, [`murmur_core::cleanup::PromptScope::CLOUD`]).
     pub fn cleanup_scope(&self) -> murmur_core::cleanup::PromptScope {
         self.openrouter.cleanup.scope()
     }
@@ -668,11 +668,6 @@ pub struct CleanupConfig {
     /// deterministic text.
     pub timeout_ms: u64,
     pub connect_timeout_ms: u64,
-    /// Prompt scope toggles (all off by default: only the transcript,
-    /// category/style and dictionary leave the device).
-    pub send_surrounding_text: bool,
-    pub send_screen_words: bool,
-    pub send_app_name: bool,
     /// Host the user consented to send dictated text to.
     pub consent_host: String,
     pub consent_at_ms: u64,
@@ -685,9 +680,6 @@ impl Default for CleanupConfig {
             sort: "latency".into(),
             timeout_ms: DEFAULT_CLEANUP_TIMEOUT_MS,
             connect_timeout_ms: 1500,
-            send_surrounding_text: false,
-            send_screen_words: false,
-            send_app_name: false,
             consent_host: String::new(),
             consent_at_ms: 0,
         }
@@ -750,12 +742,9 @@ impl CleanupConfig {
         consent_ok(&self.consent_host, self.consent_at_ms)
     }
 
+    /// Fixed (D138): the `send_*` switches an older file holds are ignored.
     pub fn scope(&self) -> murmur_core::cleanup::PromptScope {
-        murmur_core::cleanup::PromptScope {
-            surrounding_text: self.send_surrounding_text,
-            screen_words: self.send_screen_words,
-            app_id: self.send_app_name,
-        }
+        murmur_core::cleanup::PromptScope::CLOUD
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -1223,10 +1212,7 @@ mod tests {
         assert_eq!(o.stt.model, DEFAULT_STT_MODEL);
         assert_eq!(o.cleanup.model, DEFAULT_CLEANUP_MODEL);
         assert_eq!(o.cleanup.timeout_ms, 2500);
-        assert_eq!(
-            o.cleanup.scope(),
-            murmur_core::cleanup::PromptScope::MINIMAL
-        );
+        assert_eq!(o.cleanup.scope(), murmur_core::cleanup::PromptScope::CLOUD);
         assert!(!o.stt.consent_ok() && !o.cleanup.consent_ok());
         // Spec §2.6 JSON shape.
         let j = serde_json::to_value(&c).unwrap();

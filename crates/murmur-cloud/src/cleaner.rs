@@ -117,8 +117,7 @@ impl OpenRouterCleaner {
         self.info.as_ref()
     }
 
-    /// The prompt scope the user allowed (default: nothing beyond the
-    /// transcript, category, style and dictionary).
+    /// The prompt scope ([`CleanupSettings::scope`], fixed since D138).
     pub fn scope(&self) -> CleanupScope {
         self.settings.scope()
     }
