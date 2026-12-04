@@ -27,6 +27,9 @@ const SETTINGS_ONLY_NOTES: &[&str] = &["note_open"];
 /// (never all of `get_prefs`). No other window needs them.
 const OVERLAY_ONLY: &[&str] = &["overlay_action", "overlay_theme"];
 
+/// A plugin's pop-up (D135) sizes itself; it also copies and closes.
+const POPUP_ONLY: &[&str] = &["plugin_popup_fit"];
+
 /// The "Record this meeting?" prompt (D48) may only answer and size itself.
 const PROMPT_ONLY: &[&str] = &["meeting_prompt_answer", "meeting_prompt_fit"];
 
@@ -87,6 +90,7 @@ fn settings_gets_the_app_commands_but_not_the_overlay_click_or_note_text() {
             !OVERLAY_ONLY.contains(&c.as_str())
                 && !SCRATCHPAD_ONLY.contains(&c.as_str())
                 && !PROMPT_ONLY.contains(&c.as_str())
+                && !POPUP_ONLY.contains(&c.as_str())
         })
         .collect();
     want.sort();
@@ -153,4 +157,18 @@ fn every_note_command_has_one_owner_list() {
             .count();
         assert_eq!(n, 1, "{h} must be in exactly one note list");
     }
+}
+
+#[test]
+fn plugin_popup_may_only_copy_size_and_close_itself() {
+    let mut granted = permissions("capabilities/plugin-popup.json");
+    granted.sort();
+    assert_eq!(granted, ["clipboard_copy", "plugin_popup_fit"]);
+    let v: serde_json::Value =
+        serde_json::from_str(&read("capabilities/plugin-popup.json")).unwrap();
+    assert_eq!(v["windows"], serde_json::json!(["plugin-popup"]));
+    assert!(v["permissions"]
+        .as_array()
+        .unwrap()
+        .contains(&serde_json::json!("core:window:allow-close")));
 }

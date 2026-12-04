@@ -36,7 +36,7 @@ function step(s, old, id) {
         return { ...rest, id, kind: "webhook", url: s.url.trim(), next: [] };
     if (s.kind === "script")
         return { ...rest, id, kind: "script", path: (s.path ?? "").trim(), next: [] };
-    return { ...rest, id, kind: "paste", next: [] };
+    return { ...rest, id, kind: s.kind === "popup" ? "popup" : "paste", next: [] };
 }
 /** The stored action for an editor's `l`. Everything else of `base` stays:
  *  its id, template, layout, unknown keys, and each step's id (so a graph
@@ -111,19 +111,23 @@ export function looksLikeUrl(url) {
 export function sinkLabel(s) {
     if (s.kind === "paste")
         return "Paste where you are";
+    if (s.kind === "popup")
+        return POPUP_LABEL;
     if (s.kind === "script")
         return s.path?.trim() ? `Script ${fileName(s.path)}` : "Script (no file yet)";
     return s.url.trim() ? `Webhook ${redactUrl(s.url)}` : "Webhook (no URL yet)";
 }
-const SINK_KINDS = ["paste", "webhook", "script"];
-/** A paste, webhook or script step: the plugin's output, always last. */
+/** The pop-up output (D135), as the menu, the graph and the inspector name it. */
+export const POPUP_LABEL = "Show in a pop-up";
+const SINK_KINDS = ["paste", "webhook", "script", "popup"];
+/** A paste, webhook, script or pop-up step: the plugin's output, always last. */
 export function isSinkKind(kind) {
     return SINK_KINDS.includes(kind);
 }
 function sinkOf(s) {
     return { kind: s.kind, url: s.url ?? "", path: s.path };
 }
-const OUTPUT = { paste: "Paste", webhook: "Webhook", script: "Script" };
+const OUTPUT = { paste: "Paste", webhook: "Webhook", script: "Script", popup: "Pop-up" };
 /** A saved plugin's chip on the Plugins page: its name, shortcut, on/off,
  *  output type, what keeps it from running (`needs`, "" when nothing but
  *  its switch does) and the label a screen reader reads for its button. */
@@ -165,6 +169,10 @@ export function actionStatus(a) {
         return { ready: false, text: "Off until you set a shortcut." };
     if (!a.enabled)
         return { ready: false, text: "Switched off." };
+    if (s.kind === "popup") {
+        const what = ai ? "AI reads the fields; they are" : "The text is";
+        return { ready: true, text: `On: hold ${k}, speak and let go. ${what} shown in a pop-up, not typed or sent.` };
+    }
     const where = s.kind === "paste" ? "pasted where you are" : s.kind === "script" ? `given to ${fileName(s.path ?? "")}` : `sent to ${redactUrl(s.url)}`;
     const pasted = s.kind === "paste";
     return {
@@ -190,7 +198,7 @@ export const GAP = 24;
 export const TRIGGER_NODE = "@trigger";
 export const STT_NODE = "@stt";
 export const FIXED = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: 0, y: STT_Y } };
-const CARD_H = { [TRIGGER_NODE]: 100, [STT_NODE]: 96, interpret: 122, webhook: 140, script: 196, paste: 80 };
+const CARD_H = { [TRIGGER_NODE]: 100, [STT_NODE]: 96, interpret: 122, webhook: 140, script: 196, paste: 80, popup: 104 };
 /** A card's height as drawn (pages/plugins.ts), about: by node id for the
  *  fixed nodes, else by step kind; a script with a long path is the
  *  tallest. Only the layout uses it; edges use the measured height. */
@@ -353,7 +361,7 @@ export function nodeAria(id, label, selected) {
 export function stepLabel(s) {
     if (s.kind === "interpret")
         return `AI reads ${(s.fields ?? []).map((f) => f.name).join(", ") || "fields"}`;
-    if (s.kind === "paste" || s.kind === "webhook" || s.kind === "script") {
+    if (isSinkKind(s.kind)) {
         return sinkLabel({ kind: s.kind, url: s.url ?? "", path: s.path });
     }
     return `Step “${s.kind}” (newer app)`;

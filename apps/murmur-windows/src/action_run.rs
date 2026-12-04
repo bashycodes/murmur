@@ -15,6 +15,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Opens the pop-up sink's window with its text (`Platform::show_popup`).
+pub type PopupShow = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// A paste sink's work (the controller's `paste_job`).
 pub type PasteJob = Box<dyn FnOnce() -> Result<(), String> + Send>;
 
@@ -46,6 +49,7 @@ pub struct Runner {
     pub core: Arc<dyn CoreApi>,
     pub send: WebhookSend,
     pub script: ScriptRun,
+    pub popup: PopupShow,
     /// Esc: the AI wait ends and a sink not started yet is dropped.
     pub cancelled: Arc<AtomicBool>,
     pub debug: Option<Arc<DebugLog>>,
@@ -87,7 +91,7 @@ impl Runner {
             return (Report::default(), steps);
         };
         if dry_run {
-            steps.push(dry(s, &body));
+            steps.push(dry(a, s, &body));
             return (Report::default(), steps);
         }
         let job = paste.filter(|_| matches!(s.kind, StepKind::Paste));
@@ -113,7 +117,7 @@ impl Runner {
             Some((_, StepKind::Interpret { prompt, fields })) => {
                 self.interpret(id, prompt, fields, input).1
             }
-            Some((s, k)) if Sink::of(k).is_some() && dry_run => dry(s, input),
+            Some((s, k)) if Sink::of(k).is_some() && dry_run => dry(a, s, input),
             Some((s, k)) if Sink::of(k).is_some() => self.sink(a, s, input, None).1,
             _ => StepResult {
                 id: id.into(),
@@ -239,6 +243,10 @@ impl Runner {
                 }
                 crate::action_script::outcome(r)
             }
+            StepKind::Popup => {
+                (self.popup)(&crate::voice_actions::popup_text(a, body));
+                Outcome::Done
+            }
             StepKind::Interpret { .. } | StepKind::Unknown => Outcome::Cancelled,
         };
         let sink = Sink::of(&s.kind).unwrap_or(Sink::Action);
@@ -251,14 +259,19 @@ fn ms(t: Instant) -> u64 {
     u64::try_from(t.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// A dry run's row for sink `s`: the envelope it would get.
-fn dry(s: &Step, body: &str) -> StepResult {
+/// A dry run's row for sink `s`: the envelope it would get; a pop-up's
+/// row shows its text instead of opening it (D135).
+fn dry(a: &Action, s: &Step, body: &str) -> StepResult {
+    let output = match s.kind {
+        StepKind::Popup => crate::voice_actions::popup_text(a, body),
+        _ => DRY_RUN.into(),
+    };
     StepResult {
         id: s.id.clone(),
         ok: true,
         ms: 0,
         input: body.into(),
-        output: DRY_RUN.into(),
+        output,
         error: None,
     }
 }

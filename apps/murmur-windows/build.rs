@@ -133,6 +133,7 @@ fn main() {
             "meeting_summarise",
             "meeting_prompt_answer",
             "meeting_prompt_fit",
+            "plugin_popup_fit",
         ];
         tauri_build::try_build(
             tauri_build::Attributes::new()

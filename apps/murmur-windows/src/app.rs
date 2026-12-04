@@ -335,6 +335,10 @@ impl Platform for WinPlatform {
         );
     }
 
+    fn show_popup(&self, text: &str) {
+        show_plugin_popup(&self.app, text);
+    }
+
     fn insights_changed(&self) {
         let _ = self.app.emit_to(SETTINGS, "insights:changed", ());
     }
@@ -983,6 +987,63 @@ fn meeting_prompt_fit(window: WebviewWindow, height: f64) {
     post_to_main_thread(window.app_handle(), move |h| {
         if let Some(w) = h.get_webview_window(MEETING_PROMPT) {
             let _ = w.set_size(LogicalSize::new(MEETING_PROMPT_WIDTH, height));
+            position_corner(&w);
+        }
+    });
+}
+
+const PLUGIN_POPUP: &str = "plugin-popup";
+/// The pop-up's width in logical px; its height is the page's
+/// (`plugin_popup_fit`), 160 until the page has measured itself.
+const PLUGIN_POPUP_WIDTH: f64 = 420.0;
+
+/// A plugin's "Show in a pop-up" output (D135): `plugin-popup.html` with
+/// `text`, focused (so Esc and Copy work) and always on top in the bottom
+/// right corner, like the meeting prompt. A newer result replaces an open
+/// one. The text goes in as an init script, never in the URL.
+fn show_plugin_popup(app: &AppHandle, text: &str) {
+    let init = format!(
+        "window.__MURMUR_POPUP__ = {};",
+        serde_json::Value::String(text.to_string())
+    );
+    post_to_main_thread(app, move |h| {
+        if let Some(w) = h.get_webview_window(PLUGIN_POPUP) {
+            let _ = w.destroy();
+        }
+        let built =
+            WebviewWindowBuilder::new(h, PLUGIN_POPUP, WebviewUrl::App("plugin-popup.html".into()))
+                .title("Plugin result — Murmur")
+                .initialization_script(&init)
+                .inner_size(PLUGIN_POPUP_WIDTH, 160.0)
+                .resizable(false)
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .build();
+        match built {
+            Ok(w) => {
+                position_corner(&w);
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+            Err(e) => debug_log::event("plugin-popup", &e.to_string()),
+        }
+    });
+}
+
+/// The pop-up page's measured height: the window takes it (clamped, so
+/// long text scrolls inside instead of covering the screen) and moves back
+/// into the corner.
+#[tauri::command]
+fn plugin_popup_fit(window: WebviewWindow, height: f64) {
+    if window.label() != PLUGIN_POPUP || !height.is_finite() {
+        return;
+    }
+    let height = height.clamp(96.0, 480.0);
+    post_to_main_thread(window.app_handle(), move |h| {
+        if let Some(w) = h.get_webview_window(PLUGIN_POPUP) {
+            let _ = w.set_size(LogicalSize::new(PLUGIN_POPUP_WIDTH, height));
             position_corner(&w);
         }
     });
@@ -4314,7 +4375,8 @@ pub fn run() {
             meeting_retry,
             meeting_summarise,
             meeting_prompt_answer,
-            meeting_prompt_fit
+            meeting_prompt_fit,
+            plugin_popup_fit
         ])
         .on_window_event(|window, event| {
             if window.label() == SETTINGS {

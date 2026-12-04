@@ -161,6 +161,8 @@ pub enum Sink {
     Paste,
     Webhook,
     Script,
+    /// Shown in a pop-up (D135).
+    Popup,
     /// The action itself: gone, or it could not start.
     Action,
 }
@@ -172,6 +174,7 @@ impl Sink {
             StepKind::Paste => Some(Sink::Paste),
             StepKind::Webhook { .. } => Some(Sink::Webhook),
             StepKind::Script { .. } => Some(Sink::Script),
+            StepKind::Popup => Some(Sink::Popup),
             StepKind::Interpret { .. } | StepKind::Unknown => None,
         }
     }
@@ -225,6 +228,31 @@ pub fn steps_payload(
 
 /// Bar text of a pasted sink.
 pub const PASTED: &str = "Pasted";
+/// Bar text of a pop-up sink.
+pub const SHOWN: &str = "Shown in a pop-up";
+
+/// What a pop-up sink shows for envelope `body` (D135): with an AI step,
+/// its fields as `name: value` lines in the step's order (null = blank);
+/// else the cleaned text.
+pub fn popup_text(a: &Action, body: &str) -> String {
+    let env: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let text = env["text"].as_str().unwrap_or(body).to_string();
+    let (Some((_, fields)), Some(got)) = (a.interpret(), env["fields"].as_object()) else {
+        return text;
+    };
+    fields
+        .iter()
+        .map(|f| {
+            let v = match got.get(&f.name) {
+                Some(serde_json::Value::String(s)) => s.clone(),
+                Some(serde_json::Value::Null) | None => String::new(),
+                Some(v) => v.to_string(),
+            };
+            format!("{}: {v}", f.name)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 impl Report {
     /// The bar's text, every sink in order (`Sent to webhook · Pasted`),
@@ -241,6 +269,7 @@ impl Report {
                 (Sink::Webhook, Outcome::Done) if late => Some(crate::webhook::ALREADY_SENT.into()),
                 (Sink::Webhook, Outcome::Done) => Some(crate::webhook::SENT.into()),
                 (Sink::Script, Outcome::Done) => Some(crate::action_script::RAN.into()),
+                (Sink::Popup, Outcome::Done) => Some(SHOWN.into()),
                 (Sink::Action, Outcome::Done) => None,
             })
             .collect();

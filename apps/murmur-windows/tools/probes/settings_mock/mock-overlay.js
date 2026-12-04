@@ -1,5 +1,5 @@
 // Browser stand-in for window.__TAURI__ in ui/dist/overlay.html (and
-// meeting-prompt.html, which only invokes). Probe only:
+// meeting-prompt.html and plugin-popup.html, which only invoke and close). Probe only:
 // window.__emit(event, payload) fires the backend events the overlay listens to;
 // every invoke (overlay_action, overlay_theme, meeting_prompt_*) is logged to window.__actions;
 // overlay_theme answers window.__theme (set before load via an init script).
@@ -13,6 +13,9 @@
         (handlers[event] = handlers[event] || []).push(h);
         return () => {};
       },
+    },
+    window: {
+      getCurrentWindow: () => ({ close: async () => window.__actions.push({ cmd: "close", args: null }) }),
     },
     core: {
       invoke: async (cmd, args) => {

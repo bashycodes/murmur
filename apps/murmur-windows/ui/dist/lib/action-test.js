@@ -34,11 +34,15 @@ function jsonObject(text) {
     return null;
 }
 /** The node badges for `steps`: one per result (`ok · 120 ms`), plus
- *  Speech to text's: the raw transcript of a spoken run, else "skipped". */
-export function nodeBadges(steps, source) {
+ *  Speech to text's: the raw transcript of a spoken run, else "skipped".
+ *  A pop-up step (id in `popups`) that ran shows its text instead (D135:
+ *  a dry run opens no window, so this is where its text shows). */
+export function nodeBadges(steps, source, popups = new Set()) {
     const out = new Map();
-    for (const s of steps)
-        out.set(resultNode(s), { ok: s.ok, text: `${s.ok ? "ok" : "failed"} · ${s.ms} ms` });
+    for (const s of steps) {
+        const text = s.ok && popups.has(s.id) ? `“${s.output.replace(/\n/g, " · ")}”` : `${s.ok ? "ok" : "failed"} · ${s.ms} ms`;
+        out.set(resultNode(s), { ok: s.ok, text });
+    }
     const first = steps.find((s) => s.id);
     if (!first)
         return out;

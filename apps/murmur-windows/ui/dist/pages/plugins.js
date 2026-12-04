@@ -26,8 +26,8 @@ import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, alsoSend, edgeChoices, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, pluginChip, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
-const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option>`;
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, alsoSend, edgeChoices, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, pluginChip, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option><option value="popup">${POPUP_LABEL}</option>`;
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
     { name: "Programs and scripts", pattern: "*.exe;*.py;*.ps1;*.js;*.bat;*.cmd" },
@@ -66,6 +66,7 @@ ${PICKER}
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="paste">Output: paste</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="webhook">Output: webhook</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="script">Output: script</button>
+            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="popup">Output: pop-up</button>
           </div>
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test run</button>
           <input class="fl-input lw-pge-sample" id="va_test_text" aria-label="Sample to test with" value="remind me to water the plants tomorrow morning" />
@@ -118,6 +119,7 @@ d = json.load(sys.stdin)
 print("Got", len(d["text"].split()), "words")</pre></div>
       </div>
       <p class="lw-tf-hint" id="va_paste_hint">Pastes the text where you are, as a dictation does.</p>
+      <p class="lw-tf-hint" id="va_popup_hint">Shows the cleaned text in a small window, or with an AI step its fields as name: value lines. Nothing is typed or sent. Copy or close it; Esc closes it.</p>
       <p class="lw-tf-hint" id="va_unknown_hint">A newer version of the app made this step. You can connect, move or delete it here, but it only runs there.</p>
       <fieldset class="lw-pge-next" id="va_next_box"><legend>Goes to</legend><div id="va_next"></div></fieldset>
       <p class="lw-tf-hint" id="va_last_hint">The output is the last step: nothing comes after it.</p>
@@ -291,6 +293,8 @@ function nodeBody(a, id, s) {
     }
     if (s.kind === "paste")
         return card("Output", "Paste where you are");
+    if (s.kind === "popup")
+        return card("Output", POPUP_LABEL, row("Shows", a.steps.some((x) => x.kind === "interpret") ? "The fields" : "Cleaned text"));
     // webhook.rs: POST JSON, a 2xx answer is success, 10 s timeout.
     if (s.kind === "webhook") {
         const url = s.url?.trim() ? mono(redactUrl(s.url)) : el("div", "lw-pg-none", "No URL yet");
@@ -466,7 +470,7 @@ function drawGraph() {
     box.replaceChildren(graphView(draft, {
         selected: sel,
         select,
-        badges: nodeBadges(shown, source),
+        badges: nodeBadges(shown, source, popupIds()),
         move: (step, p) => {
             draft = moveTo(draft, step, p) ?? draft;
             setTesting(testing);
@@ -488,6 +492,10 @@ function select(id) {
     drawGraph();
     showInspector();
 }
+/** The draft's pop-up steps: their test badge shows the text (D135). */
+function popupIds() {
+    return new Set(draft.steps.filter((s) => s.kind === "popup").map((s) => s.id));
+}
 /** Fill the panel for the selected node. */
 function showInspector() {
     const s = selStep();
@@ -503,6 +511,7 @@ function showInspector() {
     $("va_hook_card").hidden = kind !== "webhook";
     $("va_script_card").hidden = kind !== "script";
     $("va_paste_hint").hidden = kind !== "paste";
+    $("va_popup_hint").hidden = kind !== "popup";
     $("va_unknown_hint").hidden = !s || sink || kind === "interpret";
     $("va_last_hint").hidden = !sink;
     $("va_step_del").hidden = !s;
@@ -757,7 +766,7 @@ function details(label, text) {
 }
 /** The panel's "Last test" for the selected node, with Retry for a step. */
 function showResult() {
-    const badge = nodeBadges(shown, source).get(sel);
+    const badge = nodeBadges(shown, source, popupIds()).get(sel);
     const r = shown.find((s) => resultNode(s) === sel);
     $("va_result").hidden = !badge;
     if (!badge)
