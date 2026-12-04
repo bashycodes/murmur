@@ -16,6 +16,14 @@ _Avoid_: decode while speaking, transcribe while I speak (old setting names), st
 The language-model step that turns a transcript into finished text: punctuation, sentence and paragraph breaks, spoken commands such as "quote unquote" or "in parentheses", quotation marks, hyphens, numbers, self-corrections, lists, tone and light edits (dropping fillers, short trims, unit abbreviations), all in one pass.
 _Avoid_: post-processing, formatting rules, LLM cleanup, spoken commands (as a separate stage)
 
+**Style group**:
+A set of apps that share one writing style for AI cleanup: Personal, Work, Email, Code or Other. The user can move any app to another group in Style per app.
+_Avoid_: bucket, app category (in the UI)
+
+**Code style**:
+The writing style of the Code style group: terminals, code editors and AI chats. It starts with a capital, drops only the final full stop, writes numbers as digits ("5.4") and technical names in their official spelling ("PyMongo"). Spoken symbols ("dash m", "slash", "pipe") become characters when the words read as a command or a path, as AI cleanup judges from context.
+_Avoid_: terminal mode, developer style, raw mode
+
 **Plugin**:
 A saved "hold these keys, speak, let go" shortcut that sends the cleaned-up dictation where the user chose: pasted where they are, to a webhook, or both at once (Windows, D124). Stored as a small graph of steps so a node editor can open it later. It replaced the single webhook setting of D105. Called a voice action until D132; code and the `voice_actions` prefs key keep that name.
 _Avoid_: voice action (in the UI), webhook shortcut, send to webhook (as a setting), recipe
