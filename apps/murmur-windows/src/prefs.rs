@@ -1836,6 +1836,7 @@ mod tests {
         p.app_buckets.insert("mychat".into(), StyleBucket::Personal);
         p.app_buckets
             .insert("mail.example.com".into(), StyleBucket::Email);
+        p.app_buckets.insert("myterm".into(), StyleBucket::Code);
         p.save(&path).unwrap();
         let (q, _) = Prefs::load(&path);
         assert_eq!(q.app_buckets, p.app_buckets);
