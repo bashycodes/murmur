@@ -881,7 +881,7 @@ impl CoreApi for RouterAdapter {
             .collect()
     }
 
-    fn server_voices(&self) -> Vec<String> {
+    fn server_voices(&self) -> murmur_router::ServerVoices {
         self.router.server_tts_voices()
     }
 

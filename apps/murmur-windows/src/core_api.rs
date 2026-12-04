@@ -422,10 +422,10 @@ pub trait CoreApi: Send + Sync {
         None
     }
     /// D137: the Read aloud voices the configured murmur-server offers
-    /// (its last hello lists `tts`), the default first; empty = none.
-    /// Cheap. Default: none.
-    fn server_voices(&self) -> Vec<String> {
-        Vec::new()
+    /// (its last hello lists `tts`), the default first, and the languages
+    /// they read; no names = none. Cheap. Default: none.
+    fn server_voices(&self) -> murmur_router::ServerVoices {
+        Default::default()
     }
     /// D137: `text` as a WAV from murmur-server's `voice` for BCP-47
     /// `lang` at `speed`. `None` = no server here; `Err` = it failed (or
@@ -548,7 +548,7 @@ struct StubState {
     speech_texts: Vec<String>,
     /// D137: the voices murmur-server offers, and every
     /// `server_speech_audio()` call as "voice lang".
-    server_voices: Vec<String>,
+    server_voices: murmur_router::ServerVoices,
     server_speech_calls: Vec<String>,
 }
 
@@ -661,10 +661,15 @@ impl StubCore {
         self.inner.lock().unwrap().speech_replies.extend(replies);
     }
 
-    /// D137: murmur-server offers these Read aloud voices; its answers
-    /// come from the same script as `read_aloud_audio()`.
-    pub fn set_server_voices(&self, voices: &[&str]) {
-        self.inner.lock().unwrap().server_voices = voices.iter().map(|v| v.to_string()).collect();
+    /// D137: murmur-server offers these Read aloud voices, reading
+    /// `languages`; its answers come from the same script as
+    /// `read_aloud_audio()`.
+    pub fn set_server_voices(&self, voices: &[&str], languages: &[&str]) {
+        let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
+        self.inner.lock().unwrap().server_voices = murmur_router::ServerVoices {
+            names: own(voices),
+            languages: own(languages),
+        };
     }
 
     /// Every `server_speech_audio()` call as "voice lang".
@@ -780,7 +785,7 @@ impl CoreApi for StubCore {
         Some(reply)
     }
 
-    fn server_voices(&self) -> Vec<String> {
+    fn server_voices(&self) -> murmur_router::ServerVoices {
         self.inner.lock().unwrap().server_voices.clone()
     }
 

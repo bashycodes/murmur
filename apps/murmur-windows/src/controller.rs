@@ -1472,23 +1472,34 @@ impl Controller {
                     *t = (t.0 + 1, false);
                     t.0
                 };
-                // D137: the own AI server's speech model, else
-                // murmur-server's voice, else this PC's.
+                // D137: see `tts::source`.
                 let core = self.core.clone();
-                let source = crate::tts::source(&voice, &model, &self.core.server_voices());
+                let server = self.core.server_voices();
+                let source = crate::tts::source(&voice, &model, &server.names);
+                let audio = |r: Option<Result<Vec<u8>, String>>| match r {
+                    Some(Ok(a)) => Chunk::Audio(a),
+                    _ => Chunk::Failed,
+                };
                 let fetch: Fetch = match source {
-                    crate::tts::Source::System => {
-                        self.platform.speak(&text, &lang, &voice, rate, done);
-                        return;
+                    crate::tts::Source::Server(v)
+                        if crate::tts::server_speaks(&server.languages, &lang) =>
+                    {
+                        let (lang, langs) = (lang.clone(), server.languages);
+                        Arc::new(move |part: &str| {
+                            // A Hebrew sentence in an English selection: here.
+                            let l = crate::tts::chunk_lang(part, &lang);
+                            if !crate::tts::server_speaks(&langs, &l) {
+                                return Chunk::Here(l);
+                            }
+                            audio(core.server_speech_audio(part, &v, &l, rate as f32))
+                        })
                     }
                     crate::tts::Source::OwnAiServer => Arc::new(move |part: &str| {
-                        core.read_aloud_audio(part, &model, &server_voice, rate as f32)
+                        audio(core.read_aloud_audio(part, &model, &server_voice, rate as f32))
                     }),
-                    crate::tts::Source::Server(v) => {
-                        let lang = lang.clone();
-                        Arc::new(move |part: &str| {
-                            core.server_speech_audio(part, &v, &lang, rate as f32)
-                        })
+                    _ => {
+                        self.platform.speak(&text, &lang, &voice, rate, done);
+                        return;
                     }
                 };
                 // Sentence chunk by chunk.
@@ -2204,8 +2215,16 @@ pub const RETRY_RUNNING: &str = "A retry is already running";
 /// The retry heard nothing this time.
 pub const RETRY_EMPTY: &str = "No speech found in the recording with these settings";
 
-/// One chunk's audio from a server voice (`None` = no such server here).
-type Fetch = Arc<dyn Fn(&str) -> Option<Result<Vec<u8>, String>> + Send + Sync>;
+/// One chunk from a server voice.
+enum Chunk {
+    Audio(Vec<u8>),
+    /// Not for the server's voice (this language): this PC reads it.
+    Here(String),
+    /// The server failed (or is gone): this PC reads the rest.
+    Failed,
+}
+
+type Fetch = Arc<dyn Fn(&str) -> Chunk + Send + Sync>;
 
 /// Read aloud with a server's voice (the own AI server's, or
 /// murmur-server's, D137), one sentence chunk
@@ -2239,42 +2258,50 @@ impl OwnVoiceReading {
         // `i - 1` ended, so it is never more than one ahead.
         let (tx, rx) = std::sync::mpsc::sync_channel(0);
         let (fetch, turns, turn) = (self.fetch.clone(), self.turns.clone(), self.turn);
+        let to_fetch = parts.clone();
         std::thread::spawn(move || {
-            for part in parts {
+            for part in to_fetch {
                 if turns.lock().unwrap().0 != turn {
                     return;
                 }
-                let audio = fetch(&part);
-                let ok = matches!(audio, Some(Ok(_)));
-                if tx.send(audio).is_err() || !ok {
+                let chunk = fetch(&part);
+                let failed = matches!(chunk, Chunk::Failed);
+                if tx.send(chunk).is_err() || failed {
                     return;
                 }
             }
         });
-        let system = |done: SpeechDone| self.platform.speak(&text, &lang, &voice, rate, done);
-        for (i, audio) in rx.iter().enumerate() {
+        // This PC's voice reads chunk `i` onwards (all of it from the start).
+        let rest = |i: usize, done: SpeechDone| {
+            let rest = if i == 0 {
+                text.clone()
+            } else {
+                parts[i..].join(" ")
+            };
+            self.platform.speak(&rest, &lang, &voice, rate, done)
+        };
+        for (i, chunk) in rx.iter().enumerate() {
+            let here = matches!(chunk, Chunk::Here(_));
             let end_rx = {
                 let t = self.turns.lock().unwrap();
                 if t.0 != self.turn {
                     return; // stopped, or another read began
                 }
-                let audio = match audio {
-                    Some(Ok(audio)) => audio,
-                    Some(Err(e)) if i > 0 => return done(Err(e)),
-                    _ if i > 0 => return done(Err("Couldn't read aloud".into())),
-                    _ => {
-                        system(done);
+                let (end_tx, end_rx) = std::sync::mpsc::channel();
+                let end: SpeechDone = Box::new(move |r| {
+                    let _ = end_tx.send(r);
+                });
+                match chunk {
+                    Chunk::Audio(audio) => self.platform.play_audio(audio, end),
+                    Chunk::Here(l) => self.platform.speak(&parts[i], &l, &voice, rate, end),
+                    Chunk::Failed => {
+                        rest(i, done);
                         if t.1 {
                             self.platform.pause_speech(true);
                         }
                         return;
                     }
-                };
-                let (end_tx, end_rx) = std::sync::mpsc::channel();
-                let end: SpeechDone = Box::new(move |r| {
-                    let _ = end_tx.send(r);
-                });
-                self.platform.play_audio(audio, end);
+                }
                 if t.1 {
                     self.platform.pause_speech(true);
                 }
@@ -2292,8 +2319,8 @@ impl OwnVoiceReading {
                 return;
             }
             match ended {
-                Err(_) if i == 0 => return system(done),
-                Err(e) => return done(Err(e)),
+                Err(e) if here => return done(Err(e)),
+                Err(_) => return rest(i, done),
                 Ok(()) if i + 1 == n => return done(Ok(())),
                 Ok(()) => {}
             }
@@ -4444,28 +4471,37 @@ mod tests {
     }
 
     #[test]
-    fn a_later_chunk_failing_stops_the_reading_with_its_error() {
+    fn a_later_chunk_failing_reads_the_rest_with_the_voice_of_this_pc() {
         let replies = vec![Ok(b"one".to_vec()), Err("the server timed out".into())];
-        let mut r = chunked_rig(replies);
+        let r = chunked_rig(replies);
         assert!(logged_within(&r, "play audio one", Duration::from_secs(2)));
         end_audio(&r, Ok(()));
-        r.pump(); // SpeechFinished with the error
-        assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
-        let log = r.fake.log();
-        assert!(
-            log.iter().any(|l| l.contains("the server timed out")),
-            "the error notice: {log:?}"
-        );
-        assert!(
-            !log.iter()
-                .any(|l| l.starts_with("speak ") || l == "play audio three"),
-            "no silent skip, no second voice: {log:?}"
-        );
+        assert!(logged_within(
+            &r,
+            "speak en Is this the second? Yes, the third!",
+            Duration::from_secs(2)
+        ));
         assert_eq!(
             r.core.speech_texts().len(),
             2,
             "nothing asked after the failure"
         );
+    }
+
+    #[test]
+    fn a_later_chunk_that_will_not_play_is_read_with_the_voice_of_this_pc() {
+        let replies = ["one", "two", "three"].map(|a| Ok(a.as_bytes().to_vec()));
+        let r = chunked_rig(replies.to_vec());
+        assert!(logged_within(&r, "play audio one", Duration::from_secs(2)));
+        end_audio(&r, Ok(()));
+        assert!(logged_within(&r, "play audio two", Duration::from_secs(2)));
+        end_audio(&r, Err("no audio device".into()));
+        assert!(logged_within(
+            &r,
+            "speak en Is this the second? Yes, the third!",
+            Duration::from_secs(2)
+        ));
+        assert!(!r.fake.log().iter().any(|l| l == "play audio three"));
     }
 
     #[test]
@@ -4484,7 +4520,7 @@ mod tests {
     fn server_voice_rig(voice: &str, replies: Vec<Result<Vec<u8>, String>>) -> Rig {
         let mut r = command_rig(Ok(Some(SENTENCES.into())), |r| {
             r.core.set_command_speak("en");
-            r.core.set_server_voices(&["F1", "M1"]);
+            r.core.set_server_voices(&["F1", "M1"], &["en", "de"]);
             r.core.queue_speech_replies(replies);
             r.c.prefs.write().unwrap().read_aloud_voice = voice.into();
         });
@@ -4521,6 +4557,41 @@ mod tests {
             "automatic = its default"
         );
         assert!(!r.fake.log().iter().any(|l| l.starts_with("play audio")));
+    }
+
+    #[test]
+    fn a_language_the_server_voice_lacks_is_read_here_without_asking() {
+        let mut r = command_rig(Ok(Some(READ_ME.into())), |r| {
+            r.core.set_command_speak("he");
+            r.core.set_server_voices(&["F1"], &["en"]);
+        });
+        r.pump(); // CommandSpeak
+        let speak = format!("speak he {READ_ME}");
+        assert!(logged_within(&r, &speak, Duration::from_secs(1)));
+        assert!(r.core.server_speech_calls().is_empty());
+    }
+
+    #[test]
+    fn a_hebrew_sentence_in_an_english_selection_is_read_here() {
+        let text = "The first synthetic line. \u{05e9}\u{05dc}\u{05d5}\u{05dd} \u{05e2}\u{05d5}\u{05dc}\u{05dd}. The last line.";
+        let mut r = command_rig(Ok(Some(text.into())), |r| {
+            r.core.set_command_speak("en");
+            r.core.set_server_voices(&["F1"], &["en"]);
+            r.core
+                .queue_speech_replies(vec![Ok(b"one".to_vec()), Ok(b"three".to_vec())]);
+        });
+        r.pump(); // CommandSpeak
+        assert!(logged_within(&r, "play audio one", Duration::from_secs(2)));
+        end_audio(&r, Ok(()));
+        let he = "speak he \u{05e9}\u{05dc}\u{05d5}\u{05dd} \u{05e2}\u{05d5}\u{05dc}\u{05dd}.";
+        assert!(logged_within(&r, he, Duration::from_secs(2)));
+        end_audio(&r, Ok(()));
+        assert!(logged_within(
+            &r,
+            "play audio three",
+            Duration::from_secs(2)
+        ));
+        assert_eq!(r.core.server_speech_calls(), ["F1 en", "F1 en"]);
     }
 
     #[test]

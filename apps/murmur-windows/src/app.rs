@@ -2240,7 +2240,7 @@ async fn list_voices(
     let server = state
         .router
         .get()
-        .map(|r| r.router().server_tts_voices())
+        .map(|r| r.router().server_tts_voices().names)
         .unwrap_or_default();
     let mut all = crate::tts::server_voice_infos(&server);
     all.extend(crate::tts::voices());

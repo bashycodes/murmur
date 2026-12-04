@@ -446,7 +446,7 @@ export const general = {
         $("parakeet_model_dir").placeholder = model.default_parakeet_dir;
         const mic = $("microphone");
         mic.replaceChildren(new Option("System default", ""), ...mics.map((m) => new Option(m, m)));
-        $("read_aloud_voice").replaceChildren(new Option("Automatic by language", ""), ...voices.map((v) => new Option(v.lang ? `${v.name} (${v.lang})` : v.name, v.id)));
+        $("read_aloud_voice").replaceChildren(new Option("Automatic", ""), new Option("This PC's voice (automatic)", "pc"), ...voices.map((v) => new Option(v.lang ? `${v.name} (${v.lang})` : v.name, v.id)));
         const p = prefsStore.get();
         if (p)
             fill(p);
