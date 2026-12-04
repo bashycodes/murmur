@@ -5,6 +5,8 @@ interface TauriEvent<T> {
 }
 
 interface Window {
+  /** The plugin pop-up's text (src/app.rs `show_plugin_popup`). */
+  __MURMUR_POPUP__?: string;
   __TAURI__: {
     core: {
       invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T>;

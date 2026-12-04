@@ -153,6 +153,9 @@ pub enum StepKind {
     /// Run the program or script at `path` (absolute) with the envelope as
     /// JSON on stdin; the shell picks the interpreter and the timeout.
     Script { path: String },
+    /// Show the result in a pop-up (the cleaned text, or the AI step's
+    /// fields as `name: value` lines); nothing is typed or sent (D135).
+    Popup,
     /// Ask the AI to pull `fields` out of the cleaned text, following
     /// `prompt` (may be blank); the steps after it get them as the
     /// envelope's `fields` ([`run_interpret`]).
@@ -193,6 +196,9 @@ impl Serialize for Step {
                 rest.insert("kind".into(), "webhook".into());
                 rest.insert("url".into(), url.as_str().into());
             }
+            StepKind::Popup => {
+                rest.insert("kind".into(), "popup".into());
+            }
             StepKind::Script { path } => {
                 rest.insert("kind".into(), "script".into());
                 rest.insert("path".into(), path.as_str().into());
@@ -228,6 +234,7 @@ impl<'de> Deserialize<'de> for Step {
         };
         let (kind, own) = match rest.get("kind").and_then(Value::as_str) {
             Some("paste") => (Some(StepKind::Paste), &[][..]),
+            Some("popup") => (Some(StepKind::Popup), &[][..]),
             Some("webhook") => (
                 field("url").map(|url| StepKind::Webhook { url }),
                 &["url"][..],
@@ -275,7 +282,7 @@ impl StepKind {
     pub fn is_sink(&self) -> bool {
         matches!(
             self,
-            StepKind::Paste | StepKind::Webhook { .. } | StepKind::Script { .. }
+            StepKind::Paste | StepKind::Webhook { .. } | StepKind::Script { .. } | StepKind::Popup
         )
     }
 }
@@ -361,6 +368,7 @@ impl Action {
         let label = match s.kind {
             StepKind::Webhook { .. } => " (webhook)",
             StepKind::Script { .. } => " (script)",
+            StepKind::Popup => " (pop-up)",
             _ => " (paste)",
         };
         let name: String = self
@@ -417,7 +425,7 @@ impl Action {
             .any(|s| s.kind.is_sink() && !s.next.is_empty())
         {
             return Err(format!(
-                "plugin \"{name}\": a paste, webhook or script step must be the last one"
+                "plugin \"{name}\": an output step must be the last one"
             ));
         }
         let ai: Vec<&Step> = self
@@ -441,7 +449,7 @@ impl Action {
         // D133: one output per plugin.
         if self.sink_steps().count() > 1 {
             return Err(format!(
-                "plugin \"{name}\": a plugin sends to one place (paste, webhook or script)"
+                "plugin \"{name}\": a plugin sends to one place (paste, webhook, script or pop-up)"
             ));
         }
         Ok(())
@@ -827,6 +835,45 @@ mod tests {
                 "entry":["s"],"steps":[{"id":"s","kind":"script","path":{"x":1}}]}"#,
         );
         assert_eq!(odd.steps[0].kind, StepKind::Unknown);
+    }
+
+    #[test]
+    fn a_popup_step_round_trips_and_is_the_one_sink() {
+        let saved = r#"{"id":"va_1","name":"Show","enabled":true,
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+V"},"entry":["ai"],
+            "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
+                      "fields":[{"name":"title"}],"next":["show"]},
+                     {"id":"show","kind":"popup","next":[]}]}"#;
+        let a = action(saved);
+        assert_eq!(a.steps[1].kind, StepKind::Popup);
+        assert!(a.runnable() && a.steps[1].kind.is_sink() && a.steps[1].extra.is_empty());
+        assert_eq!(a.sink().map(|s| s.id.as_str()), Some("show"));
+        same_json(&serde_json::to_string(&a).unwrap(), saved);
+        let ok = |a: &Action| {
+            VoiceActions {
+                items: vec![a.clone()],
+                ..Default::default()
+            }
+            .validate()
+        };
+        assert_eq!(ok(&a), Ok(()));
+        // Still one output (D133), and an output is the last step.
+        let mut two = a.clone();
+        two.steps.push(step("p", StepKind::Paste));
+        assert!(ok(&two).unwrap_err().contains("one place"));
+        let mut on = a.clone();
+        on.steps[1].next = vec!["ai".into()];
+        assert!(ok(&on).unwrap_err().contains("last one"));
+        // Reached second, the pop-up splits off as "<name> (pop-up)".
+        two.entry.insert(0, "p".into());
+        let mut v = VoiceActions {
+            items: vec![two],
+            ..Default::default()
+        };
+        v.split_sinks();
+        assert_eq!(v.items.len(), 2);
+        assert_eq!(v.items[1].name, "Show (pop-up)");
+        assert_eq!(v.items[1].sink().unwrap().kind, StepKind::Popup);
     }
 
     #[test]

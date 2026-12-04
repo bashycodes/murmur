@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "plugin-popup",
+  "description": "A plugin's \"Show in a pop-up\" output (D135): may copy its text, size itself to its content and close itself (nothing else).",
+  "windows": [
+    "plugin-popup"
+  ],
+  "permissions": [
+    "allow-clipboard-copy",
+    "allow-plugin-popup-fit",
+    "core:window:allow-close"
+  ]
+}

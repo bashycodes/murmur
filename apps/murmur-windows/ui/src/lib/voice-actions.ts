@@ -59,7 +59,7 @@ export interface VoiceActions {
 export const MAX_ACTIONS = 20;
 export const MAX_NAME = 40;
 
-export type SinkKind = "paste" | "webhook" | "script";
+export type SinkKind = "paste" | "webhook" | "script" | "popup";
 
 export interface Sink {
   kind: SinkKind;
@@ -105,7 +105,7 @@ function step(s: Sink, old: ActionStep | undefined, id: string): ActionStep {
   delete rest.path;
   if (s.kind === "webhook") return { ...rest, id, kind: "webhook", url: s.url.trim(), next: [] };
   if (s.kind === "script") return { ...rest, id, kind: "script", path: (s.path ?? "").trim(), next: [] };
-  return { ...rest, id, kind: "paste", next: [] };
+  return { ...rest, id, kind: s.kind === "popup" ? "popup" : "paste", next: [] };
 }
 
 /** The stored action for an editor's `l`. Everything else of `base` stays:
@@ -183,13 +183,17 @@ export function looksLikeUrl(url: string): boolean {
 /** Where one sink sends, in a few words. */
 export function sinkLabel(s: Sink): string {
   if (s.kind === "paste") return "Paste where you are";
+  if (s.kind === "popup") return POPUP_LABEL;
   if (s.kind === "script") return s.path?.trim() ? `Script ${fileName(s.path)}` : "Script (no file yet)";
   return s.url.trim() ? `Webhook ${redactUrl(s.url)}` : "Webhook (no URL yet)";
 }
 
-const SINK_KINDS: string[] = ["paste", "webhook", "script"];
+/** The pop-up output (D135), as the menu, the graph and the inspector name it. */
+export const POPUP_LABEL = "Show in a pop-up";
 
-/** A paste, webhook or script step: the plugin's output, always last. */
+const SINK_KINDS: string[] = ["paste", "webhook", "script", "popup"];
+
+/** A paste, webhook, script or pop-up step: the plugin's output, always last. */
 export function isSinkKind(kind: string): kind is SinkKind {
   return SINK_KINDS.includes(kind);
 }
@@ -198,7 +202,7 @@ function sinkOf(s: ActionStep): Sink {
   return { kind: s.kind as SinkKind, url: s.url ?? "", path: s.path };
 }
 
-const OUTPUT: Record<SinkKind, string> = { paste: "Paste", webhook: "Webhook", script: "Script" };
+const OUTPUT: Record<SinkKind, string> = { paste: "Paste", webhook: "Webhook", script: "Script", popup: "Pop-up" };
 
 /** A saved plugin's chip on the Plugins page: its name, shortcut, on/off,
  *  output type, what keeps it from running (`needs`, "" when nothing but
@@ -240,6 +244,10 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
   const k = (a.trigger.chord ?? "").trim();
   if (!k) return { ready: false, text: "Off until you set a shortcut." };
   if (!a.enabled) return { ready: false, text: "Switched off." };
+  if (s.kind === "popup") {
+    const what = ai ? "AI reads the fields; they are" : "The text is";
+    return { ready: true, text: `On: hold ${k}, speak and let go. ${what} shown in a pop-up, not typed or sent.` };
+  }
   const where =
     s.kind === "paste" ? "pasted where you are" : s.kind === "script" ? `given to ${fileName(s.path ?? "")}` : `sent to ${redactUrl(s.url)}`;
   const pasted = s.kind === "paste";
@@ -275,7 +283,7 @@ export interface Point {
 
 export const FIXED: Record<string, Point> = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: 0, y: STT_Y } };
 
-const CARD_H: Record<string, number> = { [TRIGGER_NODE]: 100, [STT_NODE]: 96, interpret: 122, webhook: 140, script: 196, paste: 80 };
+const CARD_H: Record<string, number> = { [TRIGGER_NODE]: 100, [STT_NODE]: 96, interpret: 122, webhook: 140, script: 196, paste: 80, popup: 104 };
 /** A card's height as drawn (pages/plugins.ts), about: by node id for the
  *  fixed nodes, else by step kind; a script with a long path is the
  *  tallest. Only the layout uses it; edges use the measured height. */
@@ -338,17 +346,6 @@ export function oldAutoLayout(a: VoiceAction): boolean {
     placed.push(p);
     const at = layoutPoint(a.layout?.[s.id]);
     return !!at && at.x === p.x && at.y === p.y;
-  });
-}
-
-/** Per edge: true when it is not the first edge out of its node, i.e. the
- *  text is "also sent" there (drawn dashed). */
-export function alsoSend(edges: [string, string][]): boolean[] {
-  const seen = new Set<string>();
-  return edges.map(([f]) => {
-    const again = seen.has(f);
-    seen.add(f);
-    return again;
   });
 }
 
@@ -443,7 +440,7 @@ export function nodeAria(id: string, label: string, selected: boolean): Record<s
 /** What a step does, in a few words (an unknown kind says so). */
 export function stepLabel(s: ActionStep): string {
   if (s.kind === "interpret") return `AI reads ${(s.fields ?? []).map((f) => f.name).join(", ") || "fields"}`;
-  if (s.kind === "paste" || s.kind === "webhook" || s.kind === "script") {
+  if (isSinkKind(s.kind)) {
     return sinkLabel({ kind: s.kind, url: s.url ?? "", path: s.path });
   }
   return `Step “${s.kind}” (newer app)`;

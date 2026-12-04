@@ -267,6 +267,17 @@
       ],
     };
   }
+  // ?plugins=popup: one plugin, trigger → AI → Show in a pop-up (check_plugin_popup.py).
+  if (new URLSearchParams(location.search).get("plugins") === "popup") {
+    prefs.voice_actions = {
+      v: 1,
+      items: [
+        { id: "va_p", name: "Read a task", enabled: true, trigger: { kind: "hold", chord: "Ctrl+Win+R" }, entry: ["ai"],
+          steps: [{ id: "ai", kind: "interpret", prompt: "A task.", fields: [{ name: "title" }, { name: "due" }], next: ["show"] },
+                  { id: "show", kind: "popup", next: [] }] },
+      ],
+    };
+  }
   const MODELS = "C:\\Users\\u\\AppData\\Roaming\\Murmur\\models\\";
   // ?whisper=turbo: a whisper file the user chose that is not whisper base,
   // on a PC whose speech runs on the server with this PC kept cold (D24

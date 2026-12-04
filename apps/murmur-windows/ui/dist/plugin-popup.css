@@ -1,0 +1,45 @@
+/* A plugin's pop-up (D135): the whole window is the card, like the meeting
+   prompt. plugin-popup.ts reports the card's natural height and the window
+   takes it (plugin_popup_fit, clamped); longer text scrolls in .pp-text. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--card);
+}
+.pp {
+  box-sizing: border-box;
+  min-height: 100%;
+  max-height: 100vh;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--foreground);
+}
+.pp-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground-tertiary);
+}
+.pp-text {
+  margin: 0;
+  min-height: 0;
+  max-height: 380px;
+  overflow-y: auto;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.pp-actions {
+  margin-top: auto;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

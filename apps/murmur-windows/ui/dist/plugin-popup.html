@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plugin result — Murmur</title>
+    <link rel="stylesheet" href="theme.css" />
+    <link rel="stylesheet" href="components.css" />
+    <link rel="stylesheet" href="plugin-popup.css" />
+  </head>
+  <body class="fl">
+    <!-- A plugin's "Show in a pop-up" output (D135, ui/src/plugin-popup.ts). -->
+    <main class="pp" role="dialog" aria-labelledby="pp-title" aria-describedby="pp-text">
+      <h1 id="pp-title" class="pp-title">Plugin result</h1>
+      <pre id="pp-text" class="pp-text" tabindex="0"></pre>
+      <div class="pp-actions">
+        <button type="button" id="pp-close" class="fl-btn fl-btn-secondary fl-btn-sm">Close</button>
+        <button type="button" id="pp-copy" class="fl-btn fl-btn-primary fl-btn-sm">Copy</button>
+      </div>
+    </main>
+    <script type="module" src="plugin-popup.js"></script>
+  </body>
+</html>

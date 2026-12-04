@@ -142,6 +142,8 @@ pub trait Platform: Send + Sync + 'static {
         _spoken: bool,
     ) {
     }
+    /// A plugin's pop-up output (D135): show `text` in its window. Any thread.
+    fn show_popup(&self, _text: &str) {}
     /// D37: the language of the foreground window's keyboard layout
     /// (`he`, `en`, …), `None` when unknown. Cheap; any thread.
     fn keyboard_language(&self) -> Option<String> {
@@ -2077,6 +2079,10 @@ impl Controller {
             core: self.core.clone(),
             send: self.webhook_send.clone(),
             script: self.script_run.clone(),
+            popup: {
+                let p = self.platform.clone();
+                Arc::new(move |t: &str| p.show_popup(t))
+            },
             cancelled,
             debug: self.debug.clone(),
         }
@@ -3059,6 +3065,9 @@ mod tests {
             let steps = serde_json::to_string(steps).unwrap();
             self.push(format!("steps {action} {retry} {spoken} {steps}"));
         }
+        fn show_popup(&self, text: &str) {
+            self.push(format!("popup {text}"));
+        }
         fn speak(&self, text: &str, lang: &str, voice: &str, rate: f64, done: SpeechDone) {
             self.push(format!("speak {lang} {text}"));
             self.push(format!("voice {voice:?} rate {rate}"));
@@ -3781,6 +3790,57 @@ mod tests {
         assert!(retry);
         assert_eq!(steps[0]["output"], crate::action_run::DRY_RUN);
         assert!(sent.lock().unwrap().is_empty() && spawned.lock().unwrap().is_empty());
+    }
+
+    /// `steps` (JSON) as plugin `va_t`, with the AI answering a title.
+    fn popup_rig(steps: &str, entry: &str) -> Rig {
+        let mut prefs = Prefs::default();
+        prefs.voice_actions.items = vec![serde_json::from_str(&format!(
+            r#"{{"id":"va_t","name":"Show","enabled":true,
+                "trigger":{{"kind":"hold","chord":"Ctrl+Alt+V"}},"entry":["{entry}"],
+                "steps":{steps}}}"#
+        ))
+        .unwrap()];
+        let (r, _) = action_rig(prefs, Ok(200));
+        r.core
+            .set_interpret_reply(Ok(r#"{"title":"Water the plants","due":null}"#));
+        r
+    }
+
+    fn popups(r: &Rig) -> Vec<String> {
+        r.fake
+            .log()
+            .into_iter()
+            .filter_map(|l| l.strip_prefix("popup ").map(Into::into))
+            .collect()
+    }
+
+    #[test]
+    fn a_popup_output_shows_the_fields_as_lines_and_a_dry_run_opens_nothing() {
+        let mut r = popup_rig(
+            r#"[{"id":"ai","kind":"interpret","prompt":"A task.",
+                 "fields":[{"name":"title"},{"name":"due"}],"next":["show"]},
+                {"id":"show","kind":"popup"}]"#,
+            "ai",
+        );
+        test_run(&mut r, true, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 1);
+        assert_eq!(steps[1]["output"], "title: Water the plants\ndue: ");
+        assert!(popups(&r).is_empty(), "a dry run opens no window");
+        test_run(&mut r, false, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 2);
+        assert_eq!(steps[1]["ok"], true);
+        assert_eq!(steps[1]["output"], crate::voice_actions::SHOWN);
+        assert_eq!(popups(&r), ["title: Water the plants\ndue: "]);
+        assert!(!r.fake.log().iter().any(|l| l.starts_with("paste")));
+    }
+
+    #[test]
+    fn a_popup_output_without_an_ai_step_shows_the_text() {
+        let mut r = popup_rig(r#"[{"id":"show","kind":"popup"}]"#, "show");
+        test_run(&mut r, false, None, "water the plants");
+        wait_steps(&r, 1);
+        assert_eq!(popups(&r), ["water the plants"]);
     }
 
     #[test]

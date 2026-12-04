@@ -1,6 +1,6 @@
 """Serve ui/dist with mock-tauri.js injected into settings.html (and
-mock-scratchpad.js into scratchpad.html, mock-overlay.js into overlay.html
-and meeting-prompt.html).
+mock-scratchpad.js into scratchpad.html, mock-overlay.js into overlay.html,
+meeting-prompt.html and plugin-popup.html).
 
 Probe for checking the settings window in a plain browser (no Tauri):
     python3 tools/probes/settings_mock/serve.py [port]
@@ -65,6 +65,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             body = html.replace(
                 '<script src="overlay.js">',
                 '<script src="mock-overlay.js"></script><script src="overlay.js">',
+            ).encode()
+            ctype = "text/html"
+        elif self.path.startswith("/plugin-popup.html"):
+            html = (DIST / "plugin-popup.html").read_text()
+            body = html.replace(
+                '<script type="module" src="plugin-popup.js">',
+                '<script src="mock-overlay.js"></script><script type="module" src="plugin-popup.js">',
             ).encode()
             ctype = "text/html"
         elif self.path.startswith("/meeting-prompt.html"):

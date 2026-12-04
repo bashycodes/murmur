@@ -105,7 +105,7 @@ test("a newer app's shape is a graph, not a placeholder", () => {
 
 // ------------------------------------------------------------ editor
 
-const SINK_KINDS = ["paste", "webhook", "script"];
+const SINK_KINDS = ["paste", "webhook", "script", "popup"];
 
 /** The shape rules of core's `Action::check` (crates/murmur-core/src/actions.rs). */
 function shapeOk(a) {
@@ -197,6 +197,7 @@ for (const [name, a] of Object.entries(VALID)) {
 test("editor: a second output or a second AI step is refused with a reason", () => {
   assert.match(addStep(VALID.aiWebhook, "paste"), /one place/);
   assert.match(addStep(VALID.aiWebhook, "script"), /one place/);
+  assert.match(addStep(VALID.aiWebhook, "popup"), /one place/);
   assert.match(addStep(VALID.aiWebhook, "interpret"), /one AI step/);
 });
 
@@ -382,8 +383,13 @@ test("scriptRunner: what runs the file, by its extension", async () => {
   assert.deepEqual(["C:\\a\\b.PY", "x.ps1", "x.js", "x.exe", ""].map(scriptRunner), ["Python", "PowerShell", "Node.js", "", ""]);
 });
 
-test("alsoSend: every edge after a node's first is dashed", async () => {
-  const { alsoSend } = await import("../dist/lib/voice-actions.js");
-  assert.deepEqual(alsoSend(graphEdges(FIXTURES.aiTwoSinks)), [false, false, false, true]);
-  assert.deepEqual(alsoSend(graphEdges(VALID.bothFromStt)), [false, false, true, false]);
+test("pop-up output (D135): added like the others, named, ready without a URL or file", () => {
+  let a = addStep(blankAction("va_p"), "interpret");
+  a = addStep(a, "popup");
+  const out = a.steps.find((s) => s.kind === "popup");
+  assert.deepEqual(Object.keys(out).sort(), ["id", "kind", "next"], "no URL or path");
+  assert.deepEqual(a.steps.find((s) => s.kind === "interpret").next, [out.id]);
+  assert.ok(cardHeight("popup") > cardHeight("paste"), "its card has a Shows row");
+  const st = actionStatus({ ...a, trigger: { kind: "hold", chord: "Ctrl+Alt+V" }, steps: a.steps.map((s) => (s.kind === "interpret" ? { ...s, fields: [{ name: "title" }] } : s)) });
+  assert.equal(st.text, "On: hold Ctrl+Alt+V, speak and let go. AI reads the fields; they are shown in a pop-up, not typed or sent.");
 });

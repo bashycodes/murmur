@@ -53,3 +53,12 @@ test("the live region's line and the JSON", () => {
   assert.equal(pretty("Added"), "Added");
   assert.equal(pretty("7"), "7");
 });
+
+test("a pop-up step's badge shows its text, on one line (D135)", () => {
+  const run = [step("ai", { ms: 120 }), step("show", { output: "title: Water the plants\ndue: " })];
+  const b = nodeBadges(run, "typed", new Set(["show"]));
+  assert.deepEqual(b.get("show"), { ok: true, text: "“title: Water the plants · due: ”" });
+  assert.equal(b.get("ai").text, "ok · 120 ms");
+  const failed = nodeBadges([step("show", { ok: false, ms: 3 })], "typed", new Set(["show"]));
+  assert.equal(failed.get("show").text, "failed · 3 ms");
+});
