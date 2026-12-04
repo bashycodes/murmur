@@ -64,5 +64,5 @@ ${group(
     ),
 )}
 <p class="fl-help lw-group-help" id="keys_help" hidden>Type the keys joined by +, e.g. <code>Ctrl+Win</code>. Keys: Ctrl, Win, Alt, Shift, Space, Esc, A–Z, 0–9, F1–F24. Ctrl/Alt/Shift match either side; Left Alt, Right Alt (also Left/Right Ctrl, Shift) match one side only, e.g. Right Alt (the push-to-talk default). Max 3 keys, at least one modifier. Empty = off (Scratchpad, New note${NOTETAKER_ENABLED ? ", meeting recording" : ""}). Enter saves, Esc cancels.</p>
-<p class="fl-help lw-group-help">Send a dictation to a webhook, or paste and send it at once: <button type="button" class="lw-link" data-go="plugins">Plugins</button>.</p>`,
+<p class="fl-help lw-group-help">Send a dictation to a webhook, or paste and send it at once: <span style="white-space:nowrap"><button type="button" class="lw-link" data-go="plugins">Plugins</button>.</span></p>`,
 };

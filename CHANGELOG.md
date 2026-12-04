@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: inline links in Settings help text (Read aloud's "(AI provider).", Shortcuts' "Plugins.") stay on one line with their brackets and full stop instead of leaving them alone on the next line.
+
 ## [1.11.3] - 2026-12-03
 
 - Windows: the search field in Settings is full width again, with its suggestions in a readable list under it instead of two narrow columns side by side.
