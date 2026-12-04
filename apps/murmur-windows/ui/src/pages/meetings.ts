@@ -6,7 +6,8 @@
 // events `meetings:changed` (src/meetings/mod.rs `View`). Meeting
 // detection (D48): `prefs.meeting_detection` = off / ask / auto. AI
 // summary + action items (D53): made after the transcript on the cleanup
-// order, `meeting_summarise` = Regenerate.
+// order, `meeting_summarise` = Regenerate. The open meeting shows two
+// tabs, Transcript (first) and Summary, each keeping its scroll position.
 
 import { $, askDialog, el } from "../lib/dom.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
@@ -122,15 +123,26 @@ const TEMPLATE = `
       <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_back">← All meetings</button>
       <span class="lw-mt-grow"></span>
       <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="mt_retry" hidden>Transcribe again</button>
-      <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="mt_copy">Copy transcript</button>
       <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_delete">Delete</button>
     </div>
     <h2 class="lw-mt-title" id="mt_title"></h2>
     <p class="lw-mt-sub" id="mt_sub"></p>
     <p class="lw-mt-note" id="mt_note" hidden></p>
-    <div class="lw-mt-summary" id="mt_summary" hidden>
+    <div class="fl-tabs">
+      <div class="fl-tabs-list" role="tablist" aria-label="Meeting" id="mt_tabs">
+        <button type="button" role="tab" class="fl-tab is-active" id="mt_tab_transcript" data-tab="transcript" aria-selected="true" aria-controls="mt_panel_transcript">Transcript</button>
+        <button type="button" role="tab" class="fl-tab" id="mt_tab_summary" data-tab="summary" aria-selected="false" aria-controls="mt_panel_summary" tabindex="-1">Summary</button>
+      </div>
+      <div class="fl-tabs-actions">
+        <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="mt_copy">Copy transcript</button>
+        <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="mt_copy_summary" hidden>Copy summary</button>
+      </div>
+    </div>
+    <div class="lw-mt-panel" role="tabpanel" id="mt_panel_transcript" aria-labelledby="mt_tab_transcript" tabindex="0">
+      <div class="lw-mt-turns" id="mt_turns"></div>
+    </div>
+    <div class="lw-mt-panel lw-mt-summary" role="tabpanel" id="mt_panel_summary" aria-labelledby="mt_tab_summary" tabindex="0" hidden>
       <div class="lw-mt-summary-head">
-        <h3 class="lw-mt-summary-title">Summary</h3>
         <span class="lw-mt-summary-by" id="mt_summary_by"></span>
         <span class="lw-mt-grow"></span>
         <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_regen">Regenerate</button>
@@ -140,7 +152,6 @@ const TEMPLATE = `
       <h4 class="lw-mt-summary-sub" id="mt_items_title" hidden>Action items</h4>
       <ul class="lw-mt-items" id="mt_items" dir="auto"></ul>
     </div>
-    <div class="lw-mt-turns" id="mt_turns"></div>
   </section>
 
   <p class="fl-help"><span id="mt_status" role="status"></span></p>
@@ -159,6 +170,13 @@ let view: MeetingView = { recording: null, transcribing: null, queued: 0, warnin
 let openId: string | null = null;
 let liveTimer = 0;
 let statusTimer = 0;
+
+type Tab = "transcript" | "summary";
+const TABS: Tab[] = ["transcript", "summary"];
+/** The open meeting's tab (Transcript first, owner's choice) and where
+ *  each tab was scrolled to, so switching back lands in the same place. */
+let tab: Tab = "transcript";
+let tabScroll: Record<Tab, number> = { transcript: 0, summary: 0 };
 
 /** 65_000 → "1:05", 3_725_000 → "1:02:05". */
 export function clock(ms: number): string {
@@ -311,13 +329,21 @@ export function summaryState(s: MeetingSummary | undefined, running: boolean): s
   return "";
 }
 
+/** Copy summary: the summary, then its action items, as plain text. */
+export function summaryCopyText(s: MeetingSummary): string {
+  const items = s.action_items.map((t) => `- ${t}`).join("\n");
+  return [s.text.trim(), items && `Action items:\n${items}`].filter(Boolean).join("\n\n");
+}
+
+let shownSummary: MeetingSummary | undefined;
+
 function showSummary(m: Meeting): void {
-  const box = $<HTMLElement>("mt_summary");
   const s = m.summary;
-  box.hidden = m.status !== "done";
-  if (box.hidden) return;
   const running = view.summarising === m.id;
-  const state = summaryState(s, running);
+  const done = m.status === "done";
+  shownSummary = done && !running && s?.status === "done" ? s : undefined;
+  $<HTMLButtonElement>("mt_copy_summary").disabled = !shownSummary;
+  const state = done ? summaryState(s, running) : "The summary is written once the transcript is ready.";
   const st = $<HTMLElement>("mt_summary_state");
   st.textContent = state;
   st.hidden = !state;
@@ -329,6 +355,7 @@ function showSummary(m: Meeting): void {
   $<HTMLElement>("mt_items").replaceChildren(...items.map((t) => el("li", "", t)));
   $<HTMLElement>("mt_items_title").hidden = items.length === 0;
   const btn = $<HTMLButtonElement>("mt_regen");
+  btn.hidden = !done;
   // Same command either way: `meeting_summarise` makes a first summary too.
   btn.textContent = s ? "Regenerate" : "Summarise";
   btn.disabled = running || s?.status === "pending";
@@ -382,9 +409,53 @@ function showDetail(m: Meeting): void {
   showSummary(m);
 }
 
+function scroller(): HTMLElement | null {
+  return $<HTMLElement>("mt_detail").closest<HTMLElement>(".lw-main");
+}
+
+function pickTab(next: Tab, focus = false): void {
+  const sc = scroller();
+  if (sc && next !== tab) tabScroll[tab] = sc.scrollTop;
+  tab = next;
+  for (const t of TABS) {
+    const on = t === tab;
+    const b = $<HTMLButtonElement>(`mt_tab_${t}`);
+    b.classList.toggle("is-active", on);
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
+    $<HTMLElement>(`mt_panel_${t}`).hidden = !on;
+  }
+  $<HTMLElement>("mt_copy").hidden = tab !== "transcript";
+  $<HTMLElement>("mt_copy_summary").hidden = tab !== "summary";
+  if (sc) sc.scrollTop = tabScroll[tab];
+  if (focus) $<HTMLElement>(`mt_tab_${tab}`).focus();
+}
+
+function wireTabs(): void {
+  const list = $<HTMLElement>("mt_tabs");
+  list.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-tab]");
+    if (b) pickTab(b.dataset.tab as Tab);
+  });
+  // ARIA tablist: arrows move along the tabs, Home / End to the ends.
+  list.addEventListener("keydown", (e) => {
+    const i = TABS.indexOf(tab);
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    pickTab(TABS[(to + TABS.length) % TABS.length], true);
+  });
+}
+
 async function openMeeting(id: string): Promise<void> {
   try {
     const m = await invoke<Meeting>("meeting_get", { id });
+    if (openId !== id) {
+      // Another meeting: start again on its Transcript, at the top.
+      tabScroll = { transcript: 0, summary: 0 };
+      tab = "transcript";
+      pickTab("transcript");
+    }
     openId = id;
     showDetail(m);
     $<HTMLElement>("mt_list_view").hidden = true;
@@ -405,6 +476,16 @@ function closeMeeting(): void {
 async function copy(id: string): Promise<void> {
   try {
     await invoke("meeting_copy", { id });
+    say("Copied");
+  } catch (e) {
+    say(String(e), false);
+  }
+}
+
+async function copySummary(): Promise<void> {
+  if (!shownSummary) return;
+  try {
+    await invoke("clipboard_copy", { text: summaryCopyText(shownSummary) });
     say("Copied");
   } catch (e) {
     say(String(e), false);
@@ -503,6 +584,8 @@ export const meetingsPage: Page = {
     $<HTMLButtonElement>("mt_delete").addEventListener("click", () => openId && void remove(openId));
     $<HTMLButtonElement>("mt_retry").addEventListener("click", () => openId && void retry(openId));
     $<HTMLButtonElement>("mt_regen").addEventListener("click", () => openId && void regenerate(openId));
+    $<HTMLButtonElement>("mt_copy_summary").addEventListener("click", () => void copySummary());
+    wireTabs();
     prefsStore.subscribe(showShortcut);
     prefsStore.subscribe(showDetect);
     $<HTMLSelectElement>("mt_detect").addEventListener("change", () => void saveDetect());

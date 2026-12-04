@@ -452,12 +452,16 @@
       { speaker: "me", start_ms: 1000, end_ms: 4000, text: "Thanks for joining, let's go over the release plan." },
       { speaker: "others", start_ms: 5200, end_ms: 9800, text: "Sounds good. The installer build is ready for testing." },
       { speaker: "me", start_ms: 12000, end_ms: 15000, text: "Great, I'll try it on the laptop tonight." },
-    ], summary: { v: 1, status: "done", text: "The release plan was reviewed; the installer build is ready for testing.", action_items: ["Me: try the installer on the laptop tonight"], language: "en", engine: "server", made_ms: now - 3500e3 } },
+    ], summary: { v: 1, status: "done", text: "The release plan was reviewed; the installer build is ready for testing.", action_items: ["Me: try the installer on the laptop tonight", "Others: share the test notes by Monday"], language: "en", engine: "server", made_ms: now - 3500e3 } },
     // Transcribed before summaries existed: the page offers "Summarise".
     { id: "m0", started_ms: now - 864e5, duration_ms: 300e3, app: null, status: "done", has_audio: false, routes: { local: 10 }, turns: [
       { speaker: "others", start_ms: 800, end_ms: 3600, text: "Can you send the budget sheet before Friday?" },
       { speaker: "me", start_ms: 4000, end_ms: 6000, text: "Sure, I'll send it tomorrow." },
     ] },
+    // The summary failed: the Summary tab says why and offers Regenerate.
+    { id: "m3", started_ms: now - 864e5 * 1.5, duration_ms: 95e3, app: "webex.exe", status: "done", has_audio: false, routes: { remote: 3 }, turns: [
+      { speaker: "me", start_ms: 500, end_ms: 2500, text: "Quick check on the office move date." },
+    ], summary: { v: 1, status: "failed", text: "", action_items: [], engine: "server", error: "the server did not answer", made_ms: now - 864e5 * 1.5 } },
     { id: "m1", started_ms: now - 864e5 * 2, duration_ms: 610e3, app: null, status: "failed", error: "speech model not found", has_audio: true, turns: [] },
   ];
   window.__opened = [];
@@ -586,7 +590,7 @@
     history_list: ({ query }) => history.filter((h) => !query || JSON.stringify(h).toLowerCase().includes(query.toLowerCase())),
     history_delete: ({ id }) => { history = history.filter((h) => h.id !== id); return true; },
     history_clear: () => { const n = history.length; history = []; return n; },
-    history_copy: () => {}, clipboard_copy: () => {},
+    history_copy: () => {}, clipboard_copy: ({ text }) => { window.__copied = text; },
     // Retry: a new version a moment later (row 3's second retry fails, to
     // show the error path), reported like the app does.
     history_retry: ({ id }) => {

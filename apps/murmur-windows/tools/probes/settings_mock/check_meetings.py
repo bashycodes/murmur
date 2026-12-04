@@ -6,18 +6,22 @@ Probe (Playwright + its bundled Chromium):
 The Notetaker is hidden in the release (D51), so this loads
 /notetaker-on/settings.html: serve.py flips the UI switch there.
 Checks the list (date, duration, app, failed status), opening a transcript
-with Me / Others turns, copy, delete (after the confirm dialog), start and
+with Me / Others turns, the Transcript / Summary tabs (Transcript first,
+arrow keys, each tab's scroll kept, Copy summary, summary in progress,
+failed and none yet), copy, delete (after the confirm dialog), start and
 stop from the page with the live indicator, the meeting detection setting
 (D48: off by default, saved to prefs), and the meeting shortcut row in
-Settings -> Shortcuts. Exits non-zero on the first failed check. Optional
-second argument: a path for a screenshot of the open transcript.
+Settings -> Shortcuts. Exits non-zero on the first failed check. Writes
+shots/meeting-{transcript,summary}-{light,dark}.png (gitignored).
 """
 import sys
+from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
 port = sys.argv[1] if len(sys.argv) > 1 else "8765"
-shot = sys.argv[2] if len(sys.argv) > 2 else None
+out = Path(__file__).parent / "shots"
+out.mkdir(exist_ok=True)
 
 
 def check(cond, what):
@@ -39,11 +43,11 @@ with sync_playwright() as p:
     pg.wait_for_timeout(200)
     check(pg.is_visible("#page_meetings"), "Meetings page shown")
     rows = pg.locator("#mt_list .lw-mt-row")
-    check(rows.count() == 3, f"three meetings listed ({rows.count()})")
+    check(rows.count() == 4, f"four meetings listed ({rows.count()})")
     first = rows.nth(0).inner_text()
     check("25 min" in first and "teams" in first, f"duration + app: {first!r}")
     check("Thanks for joining" in first, "preview line")
-    failed = rows.nth(2).inner_text()
+    failed = rows.nth(3).inner_text()
     check("Failed: speech model not found" in failed, f"failed status (oldest, last): {failed!r}")
     check(pg.locator('#mt_list [data-id="m1"] [aria-label="Transcribe again"]').count() == 1, "retry on a failed meeting")
 
@@ -56,8 +60,92 @@ with sync_playwright() as p:
     check(who == ["Me", "Others", "Me"], f"speakers in order: {who}")
     stamps = pg.eval_on_selector_all("#mt_turns .lw-mt-stamp", "els => els.map(e => e.textContent)")
     check(stamps == ["0:01", "0:05", "0:12"], f"stamps: {stamps}")
-    if shot:
-        pg.screenshot(path=shot, full_page=True)
+
+    # Tabs: Transcript first, an accessible tablist.
+    def tab_state():
+        return pg.eval_on_selector_all(
+            "#mt_tabs [role=tab]",
+            "els => els.map(e => [e.textContent, e.getAttribute('aria-selected'), e.tabIndex])",
+        )
+
+    check(tab_state() == [["Transcript", "true", 0], ["Summary", "false", -1]], f"opens on Transcript: {tab_state()}")
+    check(pg.is_visible("#mt_turns") and not pg.is_visible("#mt_panel_summary"), "transcript panel shown")
+    check(pg.is_visible("#mt_copy") and not pg.is_visible("#mt_copy_summary"), "Copy transcript on the Transcript tab")
+    check(pg.get_attribute("#mt_panel_summary", "aria-labelledby") == "mt_tab_summary", "panel labelled by its tab")
+    pg.click("#mt_tab_summary")
+    check(tab_state()[1][1] == "true" and pg.is_visible("#mt_panel_summary") and not pg.is_visible("#mt_turns"), "Summary tab by click")
+    check(pg.is_visible("#mt_copy_summary") and not pg.is_visible("#mt_copy"), "Copy summary on the Summary tab")
+    check(pg.inner_text("#mt_summary_by") == "by your server", f"by engine: {pg.inner_text('#mt_summary_by')!r}")
+    check(pg.locator("#mt_items li").count() == 2, "action items")
+    pg.click("#mt_copy_summary")
+    pg.wait_for_timeout(100)
+    want = ("The release plan was reviewed; the installer build is ready for testing.\n\nAction items:\n"
+            "- Me: try the installer on the laptop tonight\n- Others: share the test notes by Monday")
+    check(pg.evaluate("window.__copied") == want, f"copy summary: {pg.evaluate('window.__copied')!r}")
+    # Arrow keys move along the tabs and focus the new one.
+    pg.focus("#mt_tab_summary")
+    pg.keyboard.press("ArrowLeft")
+    check(tab_state()[0][1] == "true" and pg.evaluate("document.activeElement.id") == "mt_tab_transcript", "ArrowLeft to Transcript")
+    pg.keyboard.press("ArrowRight")
+    check(tab_state()[1][1] == "true" and pg.evaluate("document.activeElement.id") == "mt_tab_summary", "ArrowRight to Summary")
+    pg.keyboard.press("ArrowRight")
+    check(tab_state()[0][1] == "true", "ArrowRight wraps to Transcript")
+    # Each tab keeps its scroll position (a short window so the page scrolls).
+    pg.set_viewport_size({"width": 1280, "height": 360})
+    main = "document.querySelector('#page_meetings').closest('.lw-main')"
+    pg.evaluate(f"{main}.scrollTop = 120")
+    top = pg.evaluate(f"{main}.scrollTop")
+    check(top > 0, f"transcript scrolled ({top})")
+    pg.click("#mt_tab_summary")
+    pg.evaluate(f"{main}.scrollTop = 0")
+    pg.click("#mt_tab_transcript")
+    check(pg.evaluate(f"{main}.scrollTop") == top, "transcript scroll kept")
+    pg.set_viewport_size({"width": 1280, "height": 800})
+    # Summary in progress (Regenerate), then done again; the tab stays put.
+    pg.click("#mt_tab_summary")
+    pg.click("#mt_regen")
+    pg.wait_for_timeout(150)
+    check(pg.inner_text("#mt_summary_state").startswith("Writing the summary"), "in progress")
+    check(pg.is_disabled("#mt_regen") and pg.is_disabled("#mt_copy_summary"), "no Regenerate / Copy while writing")
+    pg.wait_for_timeout(900)
+    check(not pg.is_visible("#mt_summary_state") and not pg.is_disabled("#mt_copy_summary"), "done again")
+    check(tab_state()[1][1] == "true", "a refresh keeps the Summary tab")
+    for scheme in ("light", "dark"):
+        pg.emulate_media(color_scheme=scheme)
+        pg.click("#mt_tab_transcript")
+        pg.mouse.move(0, 0)
+        pg.wait_for_timeout(500)  # past the colour transitions
+        pg.screenshot(path=str(out / f"meeting-transcript-{scheme}.png"), full_page=True)
+        pg.click("#mt_tab_summary")
+        pg.mouse.move(0, 0)
+        pg.wait_for_timeout(500)
+        pg.screenshot(path=str(out / f"meeting-summary-{scheme}.png"), full_page=True)
+    pg.emulate_media(color_scheme="light")
+
+    # Failed summary: says why, offers Regenerate; another meeting opens on Transcript.
+    pg.click("#mt_back")
+    pg.wait_for_timeout(200)
+    pg.click('#mt_list [data-id="m3"] .lw-mt-open')
+    pg.wait_for_timeout(200)
+    check(tab_state()[0][1] == "true", "another meeting opens on Transcript")
+    pg.click("#mt_tab_summary")
+    check(pg.inner_text("#mt_summary_state") == "No summary: the server did not answer", "failed state")
+    check(pg.inner_text("#mt_regen") == "Regenerate" and not pg.is_disabled("#mt_regen"), "failed offers Regenerate")
+    check(pg.is_disabled("#mt_copy_summary"), "nothing to copy when failed")
+    # None yet: offers Summarise.
+    pg.click("#mt_back")
+    pg.wait_for_timeout(200)
+    pg.click('#mt_list [data-id="m0"] .lw-mt-open')
+    pg.wait_for_timeout(200)
+    pg.click("#mt_tab_summary")
+    check(pg.inner_text("#mt_summary_state") == "No summary yet", "none yet")
+    check(pg.inner_text("#mt_regen") == "Summarise", "none yet offers Summarise")
+    check(pg.is_disabled("#mt_copy_summary"), "nothing to copy yet")
+    pg.click("#mt_back")
+    pg.wait_for_timeout(200)
+    pg.click('#mt_list [data-id="m2"] .lw-mt-open')
+    pg.wait_for_timeout(200)
+
     pg.click("#mt_copy")
     pg.wait_for_timeout(100)
     copied = pg.evaluate("window.__copied") or ""
@@ -74,7 +162,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(100)
     pg.click("#mt_del_ok")
     pg.wait_for_timeout(200)
-    check(pg.is_visible("#mt_list_view") and rows.count() == 2, "deleted, back on the list")
+    check(pg.is_visible("#mt_list_view") and rows.count() == 3, "deleted, back on the list")
 
     # Start / stop from the page.
     pg.click("#mt_toggle")
@@ -84,7 +172,7 @@ with sync_playwright() as p:
     pg.click("#mt_toggle")
     pg.wait_for_timeout(200)
     check(pg.inner_text("#mt_toggle") == "Start recording", "stopped")
-    check(rows.count() == 3 and "Waiting to be transcribed" in rows.nth(0).inner_text(), "new meeting queued")
+    check(rows.count() == 4 and "Waiting to be transcribed" in rows.nth(0).inner_text(), "new meeting queued")
 
     # Meeting detection (D48): off by default, saved to prefs.
     check(pg.input_value("#mt_detect") == "off", "detection off by default")
