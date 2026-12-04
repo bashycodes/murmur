@@ -16,19 +16,16 @@ data class DevSettings(
      * flavours only) can slot in without reshaping settings, prefs or the UI.
      */
     val routeOrder: List<Route> = DEFAULT_ORDER,
+    /** As typed: an optional scheme (`https://` / `wss://` = TLS, `http://` / `ws://` / none = plain) + the host. */
     val host: String = "",
     val port: Int = DEFAULT_PORT,
-    val tls: Boolean = false,
     /** 64 lowercase hex chars (colons stripped), or "" for none. */
     val tlsPinSha256: String = "",
     /** Bearer token; never logged, never exported (lives in [TokenVault] at rest). */
     val token: String = "",
     val connectTimeoutMs: Long = DEFAULT_CONNECT_TIMEOUT_MS,
     val commitTimeoutBaseMs: Long = 3_000,
-    val healthTtlS: Long = 30,
     val keepLocalWarm: Boolean = true,
-    /** (ui) Show S / L on the bubble's preview line, red dot on fallback. */
-    val showEngineBadge: Boolean = false,
     /**
      * D18 (docs/cloud-stt.md): third-party cloud STT. Off by default; used only when this is on
      * AND [Route.CLOUD] is in [routeOrder] AND the active provider has consent and a key.
@@ -105,7 +102,7 @@ data class DevSettings(
     fun oneCloudProvider(): DevSettings = if (allowCloud && !cloud.sttAvailable) copy(allowCloud = false) else this
 
     /**
-     * What the router runs with (§1.3 "effective flags"). TLS is as the user set it: plain
+     * What the router runs with (§1.3 "effective flags"). TLS follows the Host field's scheme: plain
      * `ws://` to the user's own server is allowed at any address (D111). D78: no cloud speech
      * while LiteLLM is the Cloud provider ([oneCloudProvider]). Since D123 that is the only rule, but
      * the ~30 router-facing call sites keep this name so a future rule lands in one place.
@@ -153,15 +150,21 @@ data class DevSettings(
     val bothOff: Boolean get() = !allowServer && !allowClient && !cloudRouted
     val serverConfigured: Boolean get() = host.isNotBlank()
 
+    /** Encryption follows the scheme in [host] ([HostRules.tls]). */
+    val tls: Boolean get() = HostRules.tls(host)
+
+    /** [host] without its scheme or IPv6 brackets: what the router connects to. */
+    val bareHost: String get() = HostRules.bare(HostRules.withoutScheme(host))
+
     fun toServerConfigJson(): JSONObject = JSONObject().apply {
-        put("host", host)
+        put("host", bareHost)
         put("port", port)
         put("tls", tls)
         put("tls_pin_sha256", tlsPinSha256.ifEmpty { null } ?: JSONObject.NULL)
         put("token", token)
         put("connect_timeout_ms", connectTimeoutMs)
         put("commit_timeout_base_ms", commitTimeoutBaseMs)
-        put("health_ttl_s", healthTtlS)
+        put("health_ttl_s", HEALTH_TTL_S)
     }
 
     fun toRouterConfigJson(): JSONObject = JSONObject().apply {
@@ -194,7 +197,7 @@ data class DevSettings(
     /** Never print the token. */
     override fun toString(): String =
         "DevSettings(server=$allowServer client=$allowClient prefer=${prefer.wire} host=$host:$port tls=$tls " +
-            "pin=${tlsPinSha256.isNotEmpty()} token=${if (token.isEmpty()) "none" else "set"} timeouts=$connectTimeoutMs/$commitTimeoutBaseMs/$healthTtlS warm=$keepLocalWarm " +
+            "pin=${tlsPinSha256.isNotEmpty()} token=${if (token.isEmpty()) "none" else "set"} timeouts=$connectTimeoutMs/$commitTimeoutBaseMs warm=$keepLocalWarm " +
             "cloud=$allowCloud cleanup=${cleanupOrder.joinToString(",") { it.wire + if (cleanupOn(it)) "" else "(off)" }} order=${routeOrder.joinToString(",") { it.wire }})"
 
     companion object {
@@ -210,6 +213,8 @@ data class DevSettings(
         }
 
         const val DEFAULT_PORT = 7313
+        /** The router's health-probe cache; fixed, no longer a setting. */
+        const val HEALTH_TTL_S = 30L
         const val COMMAND_OPENROUTER_NO_CONSENT = "Turn on OpenRouter for AI cleanup once to give it permission, then choose it here"
         const val MIN_TOKEN_LEN = 16
         val DEFAULT_ORDER = listOf(Route.SERVER, Route.CLIENT)
@@ -282,14 +287,12 @@ data class DevSettings(
                 allowClient = o.optBoolean("allow_client", d.allowClient),
                 routeOrder = if (order.isNotEmpty()) parseOrder(order.joinToString(","))
                 else orderFor(Prefer.entries.firstOrNull { it.wire == o.optString("prefer") } ?: Prefer.SERVER),
-                host = s.optString("host", ""),
+                host = HostRules.withTls(s.optString("host", ""), s.optBoolean("tls", false)),
                 port = s.optInt("port", DEFAULT_PORT),
-                tls = s.optBoolean("tls", false),
                 tlsPinSha256 = if (s.isNull("tls_pin_sha256")) "" else s.optString("tls_pin_sha256"),
                 token = s.optString("token", ""),
                 connectTimeoutMs = s.optLong("connect_timeout_ms", DEFAULT_CONNECT_TIMEOUT_MS),
                 commitTimeoutBaseMs = s.optLong("commit_timeout_base_ms", 3_000),
-                healthTtlS = s.optLong("health_ttl_s", 30),
                 keepLocalWarm = o.optBoolean("keep_local_warm", true),
                 allowCloud = o.optBoolean("allow_cloud", false),
                 cloud = CloudSettings.fromJson(o.optJSONObject("cloud")),
@@ -308,18 +311,45 @@ data class DevSettings(
  * server: plain `ws://` goes to any address (D111).
  */
 object HostRules {
+    /** The Host field's optional scheme (any case) → TLS. */
+    private val SCHEMES = mapOf("https://" to true, "wss://" to true, "http://" to false, "ws://" to false)
+
+    private fun scheme(host: String): String? = SCHEMES.keys.firstOrNull { host.trim().startsWith(it, ignoreCase = true) }
+
+    /** `https://` or `wss://` = TLS; `http://`, `ws://` or no scheme = plain. */
+    fun tls(host: String): Boolean = scheme(host)?.let(SCHEMES::getValue) ?: false
+
+    fun withoutScheme(host: String): String = host.trim().let { h -> scheme(h)?.let { h.substring(it.length) } ?: h }
+
+    /** A bare [host] as the Host field stores it: `wss://` in front when [tls] (IPv6 in brackets). */
+    fun withTls(host: String, tls: Boolean): String = when {
+        !tls || host.isBlank() || scheme(host) != null -> host
+        bare(host).contains(':') -> "wss://[${bare(host)}]"
+        else -> "wss://${host.trim()}"
+    }
+
     fun bare(host: String): String {
         val h = host.trim()
         return if (h.startsWith("[") && h.endsWith("]")) h.substring(1, h.length - 1) else h
     }
 
-    /** Normalised host (trimmed; IPv6 without brackets), or an error message. */
+    /**
+     * Normalised Host field: an optional scheme (lowercased) + the trimmed host (IPv6 without
+     * brackets, or in brackets after a scheme), or an error message.
+     */
     fun validate(host: String): Result<String> {
+        val prefix = scheme(host)?.lowercase()
+        return validateBare(withoutScheme(host).removeSuffix("/")).map { h ->
+            if (prefix == null) h else prefix + if (h.contains(':')) "[$h]" else h
+        }
+    }
+
+    private fun validateBare(host: String): Result<String> {
         val h = host.trim()
         fun err(m: String) = Result.failure<String>(IllegalArgumentException(m))
         if (h.isEmpty()) return err("host is empty")
         if (h.any { it.isWhitespace() }) return err("host must not contain whitespace")
-        if (h.contains("://") || h.contains('/')) return err("enter the host only (no scheme or path)")
+        if (h.contains("://") || h.contains('/')) return err("enter the host only: https:// or http:// in front is fine, no path")
         val b = bare(h)
         if (b.contains(':')) return if (parseIpv6(b) != null) Result.success(b) else err("not a valid IPv6 address (and ports go in the port field)")
         if (b != h) return err("brackets are only for IPv6 addresses")
@@ -392,7 +422,7 @@ object HostRules {
  * disabled while [Result.errors] is non-empty; [Result.warnings] never block saving.
  */
 object DevSettingsForm {
-    enum class Field { HOST, PORT, PIN, TOKEN, CONNECT_TIMEOUT, COMMIT_TIMEOUT, HEALTH_TTL }
+    enum class Field { HOST, PORT, PIN, TOKEN, CONNECT_TIMEOUT, COMMIT_TIMEOUT }
 
     data class Input(
         val allowServer: Boolean,
@@ -400,14 +430,11 @@ object DevSettingsForm {
         val routeOrder: List<DevSettings.Route>,
         val host: String,
         val port: String,
-        val tls: Boolean,
         val pin: String,
         val token: String,
         val connectTimeoutMs: String,
         val commitTimeoutBaseMs: String,
-        val healthTtlS: String,
         val keepLocalWarm: Boolean,
-        val showEngineBadge: Boolean,
         /** The cloud part is edited on the Cloud page (applies at once); the form passes it through. */
         val allowCloud: Boolean = false,
         val cloud: CloudSettings = CloudSettings(),
@@ -418,8 +445,8 @@ object DevSettingsForm {
     ) {
         companion object {
             fun of(s: DevSettings) = Input(
-                s.allowServer, s.allowClient, s.routeOrder, s.host, s.port.toString(), s.tls, s.tlsPinSha256, s.token,
-                s.connectTimeoutMs.toString(), s.commitTimeoutBaseMs.toString(), s.healthTtlS.toString(), s.keepLocalWarm, s.showEngineBadge,
+                s.allowServer, s.allowClient, s.routeOrder, s.host, s.port.toString(), s.tlsPinSha256, s.token,
+                s.connectTimeoutMs.toString(), s.commitTimeoutBaseMs.toString(), s.keepLocalWarm,
                 s.allowCloud, s.cloud, s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff, s.commandRoute,
             )
         }
@@ -435,7 +462,7 @@ object DevSettingsForm {
 
     const val BOTH_OFF = "Dictation disabled: turn on Allow server or Allow client."
     const val NO_HOST = "Your server is on but has no address yet: dictation skips it and uses the next engine that is on, such as this phone."
-    const val PLAINTEXT = "Unencrypted (ws://): audio, text and the token cross the network as plain text. Turn on TLS if your server has it."
+    const val PLAINTEXT = "Unencrypted: audio, text and the token cross the network as plain text. Start the host with https:// if your server has TLS."
     const val CLOUD_NO_CONSENT = "Cloud speech-to-text is on but has no consent: it will be skipped (Cloud page)."
     const val CLOUD_NOT_IN_ORDER = "Cloud allowed but not in the route order: it will not be used."
     const val NO_TOKEN = "No token: a server with auth (the default) will reject the connection."
@@ -462,7 +489,6 @@ object DevSettingsForm {
         if (token.isNotEmpty() && token.length < DevSettings.MIN_TOKEN_LEN) errors[Field.TOKEN] = "Token must be at least ${DevSettings.MIN_TOKEN_LEN} characters"
         val ct = num(Field.CONNECT_TIMEOUT, i.connectTimeoutMs, 100, 10_000, "Connect timeout (ms)")
         val cb = num(Field.COMMIT_TIMEOUT, i.commitTimeoutBaseMs, 500, 60_000, "Commit timeout (ms)")
-        val ttl = num(Field.HEALTH_TTL, i.healthTtlS, 5, 600, "Health cache (s)")
         val allowServer = i.allowServer
         val allowClient = i.allowClient
         val allowCloud = i.allowCloud
@@ -475,12 +501,13 @@ object DevSettingsForm {
             CloudText.orderWarning(order)?.let { warnings += it }
         }
         if (allowServer && host.isEmpty() && Field.HOST !in errors) warnings += NO_HOST
-        if (allowServer && host.isNotEmpty() && !i.tls) warnings += PLAINTEXT
+        val tls = HostRules.tls(host)
+        if (allowServer && host.isNotEmpty() && !tls) warnings += PLAINTEXT
         if (allowServer && host.isNotEmpty() && token.isEmpty()) warnings += NO_TOKEN
         val settings = if (errors.isEmpty()) DevSettings(
             allowServer = allowServer, allowClient = allowClient, host = host, port = port!!.toInt(),
-            tls = i.tls, tlsPinSha256 = if (i.tls) pin else "", token = token, connectTimeoutMs = ct!!, commitTimeoutBaseMs = cb!!,
-            healthTtlS = ttl!!, keepLocalWarm = i.keepLocalWarm, showEngineBadge = i.showEngineBadge,
+            tlsPinSha256 = if (tls) pin else "", token = token, connectTimeoutMs = ct!!, commitTimeoutBaseMs = cb!!,
+            keepLocalWarm = i.keepLocalWarm,
             allowCloud = allowCloud, routeOrder = i.routeOrder,
             cloud = i.cloud, allowCloudCleanup = i.allowCloudCleanup, cleanupOrder = i.cleanupOrder, cleanupOff = i.cleanupOff,
             commandRoute = i.commandRoute,

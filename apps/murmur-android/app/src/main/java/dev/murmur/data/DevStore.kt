@@ -188,20 +188,18 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
             DevSettings.parseCleanupOrder(kv.getString(CLEANUP_ORDER)), DevSettings.parseCleanupOrder(kv.getString(CLEANUP_OFF)),
             kv.getBoolean(ALLOW_CLOUD_CLEANUP, false),
         )
+        migrateTlsToScheme()
         return DevSettings(
             allowServer = kv.getBoolean("allow_server", d.allowServer),
             allowClient = kv.getBoolean("allow_client", d.allowClient),
             routeOrder = kv.getString("route_order")?.let(DevSettings::parseOrder) ?: d.routeOrder,
-            host = kv.getString("server.host") ?: d.host,
+            host = kv.getString(HOST) ?: d.host,
             port = kv.getLong("server.port", d.port.toLong()).toInt(),
-            tls = kv.getBoolean("server.tls", d.tls),
             tlsPinSha256 = kv.getString("server.tls_pin_sha256") ?: "",
             token = kv.getString("server.token_sealed")?.let(box::open) ?: "",
             connectTimeoutMs = loadConnectTimeout(),
             commitTimeoutBaseMs = kv.getLong("server.commit_timeout_base_ms", d.commitTimeoutBaseMs),
-            healthTtlS = kv.getLong("server.health_ttl_s", d.healthTtlS),
             keepLocalWarm = kv.getBoolean("keep_local_warm", d.keepLocalWarm),
-            showEngineBadge = kv.getBoolean("show_engine_badge", d.showEngineBadge),
             allowCloud = kv.getBoolean("allow_cloud", false),
             cloud = kv.getString("cloud")?.let { runCatching { CloudSettings.fromJson(org.json.JSONObject(it)) }.getOrNull() } ?: CloudSettings(),
             allowCloudCleanup = cleanup.cloudOn,
@@ -243,21 +241,33 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         return v
     }
 
+    /**
+     * Once: the removed "Use TLS" switch moves into the Host field's scheme (`server.tls` true +
+     * a host without one → `wss://<host>`; false stays bare = plain), and the keys of the other
+     * removed settings (health cache, engine badge, Parakeet decoding) are dropped.
+     */
+    private fun migrateTlsToScheme() {
+        if (kv.getBoolean(TLS_SCHEME_MIGRATED, false)) return
+        val host = kv.getString(HOST)
+        kv.edit {
+            if (host != null) putString(HOST, HostRules.withTls(host, kv.getBoolean(OLD_TLS, false)))
+            for (k in listOf(OLD_TLS, "server.health_ttl_s", "show_engine_badge", "parakeet_decoding")) remove(k)
+            putBoolean(TLS_SCHEME_MIGRATED, true)
+        }
+    }
+
     fun save(s: DevSettings) = kv.edit {
         putBoolean(CONNECT_TIMEOUT_MIGRATED, true)
         putBoolean("allow_server", s.allowServer)
         putBoolean("allow_client", s.allowClient)
         putString("route_order", s.routeOrder.joinToString(",") { it.wire })
-        putString("server.host", s.host)
+        putString(HOST, s.host)
         putLong("server.port", s.port.toLong())
-        putBoolean("server.tls", s.tls)
         putString("server.tls_pin_sha256", s.tlsPinSha256)
         putString("server.token_sealed", if (s.token.isEmpty()) null else box.seal(s.token))
         putLong("server.connect_timeout_ms", s.connectTimeoutMs)
         putLong("server.commit_timeout_base_ms", s.commitTimeoutBaseMs)
-        putLong("server.health_ttl_s", s.healthTtlS)
         putBoolean("keep_local_warm", s.keepLocalWarm)
-        putBoolean("show_engine_badge", s.showEngineBadge)
         // D78: never cloud speech with LiteLLM as the Cloud provider.
         putBoolean("allow_cloud", s.oneCloudProvider().allowCloud)
         putString("cloud", if (s.cloud.isDefault) null else s.cloud.toJson().toString())
@@ -351,18 +361,13 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         get() = kv.getString(SERVER_ASR_MODEL)
         set(v) = kv.edit { putString(SERVER_ASR_MODEL, v) }
 
-    /**
-     * D22 / D68: a Developer override of the on-device Parakeet search mode; null (the default) =
-     * follow the dictionary ([EnginePlan.parakeetDecoding]: greedy while it is empty, beam with
-     * its words as hotwords once it has some, one recognizer either way).
-     */
-    var parakeetDecodingOverride: dev.murmur.core.ParakeetDecoding?
-        get() = dev.murmur.core.ParakeetDecoding.fromWire(kv.getString(PARAKEET_DECODING))
-        set(v) = kv.edit { if (v == null) remove(PARAKEET_DECODING) else putString(PARAKEET_DECODING, v.wire) }
-
     companion object {
-        const val PARAKEET_DECODING = "parakeet_decoding"
         const val FILE = "dev"
+        private const val HOST = "server.host"
+        /** The removed "Use TLS (wss)" switch; read once by [migrateTlsToScheme]. */
+        private const val OLD_TLS = "server.tls"
+        /** Set once [migrateTlsToScheme] ran. */
+        private const val TLS_SCHEME_MIGRATED = "tls_in_host_scheme"
         private const val CONNECT_TIMEOUT = "server.connect_timeout_ms"
         /** D24: set once the 800 → 2500 ms connect-timeout migration ran (or on any save). */
         private const val CONNECT_TIMEOUT_MIGRATED = "connect_timeout_default_2500"

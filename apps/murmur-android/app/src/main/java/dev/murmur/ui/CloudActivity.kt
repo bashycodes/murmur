@@ -257,18 +257,10 @@ class CloudActivity : Activity() {
         }
         sectionLabel("WHAT CLEANUP SENDS")
         card {
-            val always = note("")
-            val around = toggleRow("Send text around the cursor", "Up to 300 characters before and 150 after, and a selection", s0.cloud.cleanup.sendSurroundingText)
-            val screen = toggleRow("Send on-screen words", "Names and words visible in the app, up to 2000 characters. Also help speech recognition on your phone or server", s0.cloud.cleanup.sendScreenWords)
-            val appName = toggleRow("Send app name", "The app's package name, not just its kind", s0.cloud.cleanup.sendAppName)
-            around.onChange { v -> if (!quiet) change { CloudPage.withCleanup(it) { copy(sendSurroundingText = v) } } }
-            screen.onChange { v -> if (!quiet) change { CloudPage.withCleanup(it) { copy(sendScreenWords = v) } } }
-            appName.onChange { v -> if (!quiet) change { CloudPage.withCleanup(it) { copy(sendAppName = v) } } }
-            refreshers += { s ->
-                val c = s.cloud.cleanup
-                quietly { around.isChecked = c.sendSurroundingText; screen.isChecked = c.sendScreenWords; appName.isChecked = c.sendAppName }
-                always.text = "Sent with each cleanup: ${CloudText.cleanupSends(c)}."
-            }
+            note(
+                "Sent with each cleanup: ${CloudText.cleanupSends()}. The text around the cursor is up to 300 characters " +
+                    "before and 150 after, and a selection; the words on screen are up to 2000 characters. Never the app's name.",
+            )
         }
         note("Which engine cleans first (this phone, your server or the cloud) is set in Settings → AI cleanup. About half of dictations need no AI and send nothing.")
     }
@@ -361,7 +353,7 @@ class CloudActivity : Activity() {
             if (!app.dev.load().cloud.customProvider) { refreshCatalog(); warnNoKey() }
         }
         if (!CloudPage.cleanupNeedsConsent(s)) { enable(); return }
-        val (title, body, button) = CloudText.cleanupConsent(s.cloud.cleanup)
+        val (title, body, button) = CloudText.cleanupConsent()
         ui.confirm(title, body, button, onYes = enable, onNo = { quietly { row.isChecked = false } })
     }
 
@@ -377,7 +369,7 @@ class CloudActivity : Activity() {
             if (!keyElsewhere(s) { change(CloudPage::disableCleanup) }) change { CloudPage.enableCleanup(it, System.currentTimeMillis()) }
             return
         }
-        val (title, body, button) = CloudText.cleanupConsent(s.cloud.cleanup)
+        val (title, body, button) = CloudText.cleanupConsent()
         ui.confirm(title, body, button,
             onYes = { change { CloudPage.enableCleanup(it, System.currentTimeMillis()) } },
             onNo = { change(CloudPage::disableCleanup) })

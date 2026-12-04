@@ -1,36 +1,33 @@
 package dev.murmur.data
 
 import dev.murmur.core.DictEntry
-import dev.murmur.core.ParakeetDecoding
-import dev.murmur.core.ParakeetDecoding.AUTO
 import dev.murmur.core.ParakeetDecoding.BEAM
 import dev.murmur.core.ParakeetDecoding.GREEDY
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
-/** D68: the phone's Parakeet search follows the dictionary unless Developer settings override it. */
+/** D68: the phone's Parakeet search follows the dictionary (no Developer override any more). */
 class ParakeetDecodingTest {
-    private fun pick(override: ParakeetDecoding?, vararg d: DictEntry) = EnginePlan.parakeetDecoding(override, d.toList())
+    private fun pick(vararg d: DictEntry) = EnginePlan.parakeetDecoding(d.toList())
 
     @Test fun anEmptyDictionaryKeepsTodaysGreedyPath() {
-        assertEquals(GREEDY, pick(null))
-        assertEquals("snippets give no hotwords", GREEDY, pick(null, DictEntry("addr", "1 Example Road", isSnippet = true)))
-        assertEquals("a blank word gives no hotwords", GREEDY, pick(null, DictEntry("  ")))
+        assertEquals(GREEDY, pick())
+        assertEquals("snippets give no hotwords", GREEDY, pick(DictEntry("addr", "1 Example Road", isSnippet = true)))
+        assertEquals("a blank word gives no hotwords", GREEDY, pick(DictEntry("  ")))
     }
 
     @Test fun aDictionaryWordSwitchesToBeamSearch() {
-        assertEquals(BEAM, pick(null, DictEntry("Zorblax")))
-        assertEquals("a replacement's target is the hotword", BEAM, pick(null, DictEntry("zorb lax", "Zorblax")))
+        assertEquals(BEAM, pick(DictEntry("Zorblax")))
+        assertEquals("a replacement's target is the hotword", BEAM, pick(DictEntry("zorb lax", "Zorblax")))
     }
 
-    @Test fun aDeveloperOverrideWins() {
-        assertEquals(GREEDY, pick(GREEDY, DictEntry("Zorblax")))
-        assertEquals(AUTO, pick(AUTO))
-        assertEquals(BEAM, pick(BEAM))
-    }
-
-    @Test fun hebrewAndCallsStayGreedyUnlessOverridden() {
-        assertEquals(GREEDY, EnginePlan.fixedDecoding(null))
-        assertEquals(AUTO, EnginePlan.fixedDecoding(AUTO))
+    /** An override an older build stored is dropped on load and changes nothing. */
+    @Test fun aStoredOverrideIsIgnored() {
+        val kv = MemKV()
+        kv.edit { putString("parakeet_decoding", "greedy") }
+        DevStore(kv, SecretVault("t", FakeVaultKeys())).load()
+        assertFalse(kv.contains("parakeet_decoding"))
+        assertEquals(BEAM, pick(DictEntry("Zorblax")))
     }
 }

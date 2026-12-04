@@ -186,8 +186,8 @@ class MurmurService : Service() {
         }
         scope.launch {
             combine(controller.state, controller.partial, controller.hint, presence.presence, controller.route) { s, p, h, _, r ->
-                // D18 C7: "C" whenever the last dictation went to a cloud provider, even with the badge off.
-                val badge = dev.murmur.core.DevText.bubbleBadge(app.lastRoute.value?.result?.route, app.dev.load().showEngineBadge)
+                // D18 C7: "C" whenever the last dictation went to a cloud provider.
+                val badge = dev.murmur.core.DevText.bubbleBadge(app.lastRoute.value?.result?.route)
                 // Live route ("via phone | server | provider"), relabelled on failover.
                 val route = dev.murmur.bubble.RouteLabel.of(r) { id -> if (id == dev.murmur.data.OpenRouter.ID) dev.murmur.data.OpenRouter.NAME else null }
                 PreviewContent.line(s, p, h, app.settings.load().livePreview, badge, route)
@@ -744,7 +744,7 @@ class MurmurService : Service() {
 
         // "Writing style → Apps" overrides the built-in bucket of the target app (D27).
         override fun captureContext(): FieldContext? =
-            app.accessibility?.captureFieldContext(screenWords = app.dev.load().cloud.cleanup.sendScreenWords)
+            app.accessibility?.captureFieldContext()
                 ?.let { app.settings.load().withAppBucket(it) }
 
         override fun sessionConfig() = app.settings.load().let {

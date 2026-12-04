@@ -48,12 +48,15 @@ class CloudUiTest {
             "PROVIDER", "OpenRouter", "Your own AI server", "API KEY", "PRIVACY", "SPEECH-TO-TEXT", "TEXT CLEANUP", "WHAT CLEANUP SENDS", "USAGE",
             "Stored key", "Show", "Paste", "Clear", "Save key", "Check key",
             "Zero-retention providers only", "Deny data collection", CloudActivity.STT_SWITCH, CloudActivity.CLEANUP_SWITCH,
-            "Model", "Send text around the cursor", "Send on-screen words", "Send app name", "Monthly budget", "Reset counters",
+            "Model", "Monthly budget", "Reset counters",
             "Test speech-to-text", "this month", "speech", "cleanup",
         )) assertTrue(want, want in t)
         assertTrue(switchOf(a, "Zero-retention providers only").isChecked)
         assertTrue(switchOf(a, "Deny data collection").isChecked)
-        for (off in listOf(CloudActivity.STT_SWITCH, CloudActivity.CLEANUP_SWITCH, "Send text around the cursor", "Send on-screen words", "Send app name")) {
+        // The cleanup scope is fixed: no switches, a note says what is sent.
+        for (gone in listOf("Send text around the cursor", "Send on-screen words", "Send app name")) assertFalse(gone, gone in t)
+        assertTrue(t.any { it.startsWith("Sent with each cleanup: ") && it.contains("words on your screen") })
+        for (off in listOf(CloudActivity.STT_SWITCH, CloudActivity.CLEANUP_SWITCH)) {
             assertFalse(off, switchOf(a, off).isChecked)
         }
         assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_STT_MODEL) })

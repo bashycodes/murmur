@@ -12,14 +12,14 @@ import dev.murmur.data.DevSettingsForm.Input
  *
  * Which engines are on and their order moved to Settings → Speech to text (2026-10-30,
  * AndroidSpeech.dc.html): a ranked list whose switches and moves apply at once ([engines],
- * [engineOn], [withEngine], [reorder]). Developer keeps the engine extras on [Page.ENGINES].
+ * [engineOn], [withEngine], [reorder]). Developer keeps the engine test on [Page.ENGINES].
  */
 object DevPages {
     /** D28: the cloud has its own page (ui/CloudActivity), not a sub-page of this form. */
     enum class Page { HUB, ENGINES, SERVER, DEBUG, STATUS }
 
     private val SERVER_FIELDS = setOf(
-        Field.HOST, Field.PORT, Field.PIN, Field.TOKEN, Field.CONNECT_TIMEOUT, Field.COMMIT_TIMEOUT, Field.HEALTH_TTL,
+        Field.HOST, Field.PORT, Field.PIN, Field.TOKEN, Field.CONNECT_TIMEOUT, Field.COMMIT_TIMEOUT,
     )
 
     /** Form fields (with inline errors) shown on [p]. */
@@ -55,8 +55,8 @@ object DevPages {
     /** [base] with the inputs [p] edits taken from [edits]. The cloud part is never page-owned (Cloud page). */
     fun merge(base: Input, edits: Input, p: Page): Input = when (p) {
         Page.SERVER -> base.copy(
-            host = edits.host, port = edits.port, tls = edits.tls, pin = edits.pin, token = edits.token,
-            connectTimeoutMs = edits.connectTimeoutMs, commitTimeoutBaseMs = edits.commitTimeoutBaseMs, healthTtlS = edits.healthTtlS,
+            host = edits.host, port = edits.port, pin = edits.pin, token = edits.token,
+            connectTimeoutMs = edits.connectTimeoutMs, commitTimeoutBaseMs = edits.commitTimeoutBaseMs,
         )
         else -> base
     }
@@ -150,19 +150,19 @@ data class DevDraft(val saved: Input, val draft: Input, val page: DevPages.Page)
 
 /** Hub row subtitles and the status card: the current value at a glance. Never the token or a key. */
 object DevSummary {
-    private fun hostPort(s: DevSettings) = (if (s.host.contains(':')) "[${s.host}]" else s.host) + ":" + s.port
+    private fun hostPort(s: DevSettings) = (if (s.bareHost.contains(':')) "[${s.bareHost}]" else s.bareHost) + ":" + s.port
 
     fun server(s: DevSettings): String {
         if (!s.serverConfigured) return "Not set"
         if (!s.allowServer) return "Off · ${hostPort(s)}"
         val e = s.effective()
         return listOfNotNull(
-            hostPort(s), if (e.tls) "TLS" else "ws://", if (e.tls && s.tlsPinSha256.isNotEmpty()) "pinned" else null,
+            hostPort(s), if (e.tls) "TLS" else "unencrypted", if (e.tls && s.tlsPinSha256.isNotEmpty()) "pinned" else null,
             if (s.token.isEmpty()) "no token" else "token set",
         ).joinToString(" · ")
     }
 
-    fun timeouts(s: DevSettings) = "connect ${s.connectTimeoutMs} ms · commit ${s.commitTimeoutBaseMs} ms · health ${s.healthTtlS} s"
+    fun timeouts(s: DevSettings) = "connect ${s.connectTimeoutMs} ms · commit ${s.commitTimeoutBaseMs} ms"
 
     /** OpenRouter row: "Speech on · Cleanup off · budget $5.00" (+ "no key"). */
     fun cloud(s: DevSettings, hasKey: Boolean): String {
@@ -176,9 +176,6 @@ object DevSummary {
     }
 
     /** Engine options row: "Badge off · Parakeet greedy" ([parakeet] = decoding wire name, null without on-device). */
-    fun engineOptions(badge: Boolean, parakeet: String?) =
-        "Badge ${if (badge) "on" else "off"}" + (parakeet?.let { " · Parakeet $it" } ?: "")
-
     fun debug(log: Boolean, audio: Boolean) = "Log ${if (log) "on" else "off"} · audio ${if (audio) "kept" else "off"}"
 
     /** Status card: engine of the last dictation + the phone-side latency (client_ms), else total. */

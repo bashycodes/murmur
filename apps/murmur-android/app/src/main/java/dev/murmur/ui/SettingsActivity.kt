@@ -726,7 +726,7 @@ class SettingsActivity : Activity() {
                     s.commandButton,
                 ) { v -> applyNow { copy(commandButton = v) } }
             }
-            note("Command Mode uses the engine set under AI cleanup → Commands (by default the cleanup engines); a cloud engine gets a selection only when \"send text around the cursor\" is on. Never in password, sensitive or banking fields.")
+            note("Command Mode uses the engine set under AI cleanup → Commands (by default the cleanup engines); a cloud engine gets the selection only under its consent. Never in password, sensitive or banking fields.")
             sectionLabel("TRANSLATE")
             card {
                 // D90: unset = on while two or more keyboard languages are enabled; a flip makes it explicit.

@@ -74,7 +74,7 @@ interface MurmurCore {
     /**
      * Command Mode (2026-10-28, `nativeCommand`): rewrite [selected] as [instruction] says, or
      * (null / blank [selected]) write what it describes. Uses the AI cleanup route (on-device
-     * LLM, or OpenRouter only when "send text around the cursor" is on). **Blocking** (up to
+     * LLM, or OpenRouter under its consent). **Blocking** (up to
      * ~25 s): never on Main. Engines without it answer [CommandOutcome.noLlm].
      */
     fun command(instruction: String, selected: String?): CommandOutcome = CommandOutcome.noLlm

@@ -1,6 +1,5 @@
 package dev.murmur.data
 
-import dev.murmur.core.ParakeetDecoding
 import dev.murmur.data.DevSettingsForm.Field
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,7 +42,7 @@ class DevSettingsTest {
     }
 
     @Test fun invalidHosts() {
-        for (h in listOf("", "ws://x", "x/y", "a b", "192.168.01.2", "256.1.1.1", "1.2.3", "host:7313", "-a.com", "a-.com", "a..b", "a_b.com", "[desktop]",
+        for (h in listOf("", "ftp://x", "https://", "wss://x/y", "x/y", "a b", "192.168.01.2", "256.1.1.1", "1.2.3", "host:7313", "-a.com", "a-.com", "a..b", "a_b.com", "[desktop]",
             "1.2.3.4.5", "::1::", "12345::", "fe80::1%wlan0", ":::", "1:2:3:4:5:6:7:8:9", "a".repeat(64), List(5) { "a".repeat(60) }.joinToString(".") + ".com")) {
             assertTrue("'$h' should be invalid", HostRules.validate(h).isFailure)
         }
@@ -56,27 +55,48 @@ class DevSettingsTest {
     }
 
     @Test fun invalidHostBlocksSaveWithInlineError() {
-        val r = form { copy(host = "http://10.0.0.2:7313") }
+        val r = form { copy(host = "http://10.0.0.2/api") }
         assertFalse(r.canSave)
         assertNull(r.settings)
-        assertEquals("enter the host only (no scheme or path)", r.errors[Field.HOST])
+        assertEquals("enter the host only: https:// or http:// in front is fine, no path", r.errors[Field.HOST])
     }
 
     @Test fun ipv6IsStoredWithoutBrackets() = assertEquals("fd7a:115c:a1e0::5", form { copy(host = "[fd7a:115c:a1e0::5]") }.settings!!.host)
 
     // ---- TLS / pin / token / timeouts ----
 
-    /** D111: plain ws:// to any address, public ones included; TLS stays as the user set it. */
+    /** The Host field's scheme sets TLS (any case); the router still gets the bare host and a `tls` bool. */
+    @Test fun tlsFollowsTheHostScheme() {
+        for ((typed, stored, tls) in listOf(
+            Triple("https://box.example.com", "https://box.example.com", true),
+            Triple("WSS://203.0.113.5", "wss://203.0.113.5", true),
+            Triple("Https://[2001:db8::1]/", "https://[2001:db8::1]", true),
+            Triple("http://homeserver", "http://homeserver", false),
+            Triple("ws://100.64.0.10", "ws://100.64.0.10", false),
+            Triple("100.64.0.10", "100.64.0.10", false),
+        )) {
+            val s = form { copy(host = typed) }.settings!!
+            assertEquals(typed, stored, s.host)
+            assertEquals(typed, tls, s.tls)
+            assertEquals(typed, tls, HostRules.tls(typed))
+            val wire = org.json.JSONObject(s.routerConfig()).getJSONObject("server")
+            assertEquals(typed, HostRules.bare(HostRules.withoutScheme(typed).removeSuffix("/")), wire.getString("host"))
+            assertEquals(typed, tls, wire.getBoolean("tls"))
+        }
+    }
+
+    /** D111: plain ws:// to any address, public ones included; TLS only with a TLS scheme. */
     @Test fun publicHostKeepsTlsOff() {
         for (h in listOf("murmur.example.com", "203.0.113.5", "2001:db8::1", "100.64.0.10")) {
-            val r = form { copy(allowServer = true, host = h, tls = false, token = "x".repeat(16)) }
+            val r = form { copy(allowServer = true, host = h, token = "x".repeat(16)) }
             assertTrue(h, r.canSave)
             assertFalse(h, r.settings!!.tls)
             assertTrue(h, DevSettingsForm.PLAINTEXT in r.warnings)
             val wire = org.json.JSONObject(r.settings!!.routerConfig()).getJSONObject("server")
             assertFalse(h, wire.getBoolean("tls"))
         }
-        assertTrue("TLS still works", form { copy(host = "203.0.113.5", tls = true) }.settings!!.tls)
+        assertTrue("TLS still works", form { copy(host = "https://203.0.113.5") }.settings!!.tls)
+        assertFalse(DevSettingsForm.PLAINTEXT in form { copy(allowServer = true, host = "https://203.0.113.5") }.warnings)
     }
 
     /** Old prefs with a stray `server.allow_plaintext` key (D100's name) still load; the key is ignored. */
@@ -95,11 +115,11 @@ class DevSettingsTest {
 
     @Test fun pinIsEmptyOr64HexColonsStripped() {
         val hex = "3F:2A" + "9c0b7e4d1f6a8b5c2e9d0a7f4b1c6e3d8a5f2b9c0e7d4a1f6b3c8e5d2a9f"
-        val ok = form { copy(host = "10.0.0.2", tls = true, pin = hex) }
+        val ok = form { copy(host = "wss://10.0.0.2", pin = hex) }
         assertEquals("3f2a9c0b7e4d1f6a8b5c2e9d0a7f4b1c6e3d8a5f2b9c0e7d4a1f6b3c8e5d2a9f", ok.settings!!.tlsPinSha256)
-        assertTrue(Field.PIN in form { copy(tls = true, pin = "abc") }.errors)
-        assertTrue(Field.PIN in form { copy(tls = true, pin = "z".repeat(64)) }.errors)
-        assertEquals("pin only applies with TLS", "", form { copy(tls = false, pin = hex) }.settings!!.tlsPinSha256)
+        assertTrue(Field.PIN in form { copy(host = "https://h", pin = "abc") }.errors)
+        assertTrue(Field.PIN in form { copy(host = "https://h", pin = "z".repeat(64)) }.errors)
+        assertEquals("pin only applies with TLS", "", form { copy(host = "http://h", pin = hex) }.settings!!.tlsPinSha256)
     }
 
     @Test fun tokenEmptyOrAtLeast16() {
@@ -113,9 +133,16 @@ class DevSettingsTest {
         assertTrue(Field.CONNECT_TIMEOUT in form { copy(connectTimeoutMs = "10001") }.errors)
         assertTrue(Field.COMMIT_TIMEOUT in form { copy(commitTimeoutBaseMs = "499") }.errors)
         assertTrue(Field.COMMIT_TIMEOUT in form { copy(commitTimeoutBaseMs = "60001") }.errors)
-        assertTrue(Field.HEALTH_TTL in form { copy(healthTtlS = "4") }.errors)
-        assertTrue(Field.HEALTH_TTL in form { copy(healthTtlS = "601") }.errors)
-        assertTrue(form { copy(connectTimeoutMs = "100", commitTimeoutBaseMs = "60000", healthTtlS = "600") }.canSave)
+        assertTrue(form { copy(connectTimeoutMs = "100", commitTimeoutBaseMs = "60000") }.canSave)
+    }
+
+    /** The health cache is no longer a setting: always 30 s, whatever an old build stored. */
+    @Test fun healthTtlIsAlways30() {
+        val kv = MemKV()
+        kv.edit { putString("server.host", "203.0.113.5"); putLong("server.health_ttl_s", 120) }
+        val s = DevStore(kv, RotBox).load()
+        assertEquals(30L, org.json.JSONObject(s.routerConfig()).getJSONObject("server").getLong("health_ttl_s"))
+        assertFalse("the old key is dropped", kv.contains("server.health_ttl_s"))
     }
 
     // ---- toggles ----
@@ -170,9 +197,9 @@ class DevSettingsTest {
         val store = DevStore(kv, RotBox)
         assertEquals(DevSettings.defaults(), store.load())
         val s = DevSettings(
-            allowServer = true, allowClient = false, routeOrder = DevSettings.orderFor(DevSettings.Prefer.CLIENT), host = "fd7a:115c:a1e0::5", port = 9000,
-            tls = true, tlsPinSha256 = "a".repeat(64), token = "0123456789abcdef-tok", connectTimeoutMs = 1200,
-            commitTimeoutBaseMs = 5000, healthTtlS = 60, keepLocalWarm = false, showEngineBadge = true,
+            allowServer = true, allowClient = false, routeOrder = DevSettings.orderFor(DevSettings.Prefer.CLIENT), host = "wss://[fd7a:115c:a1e0::5]", port = 9000,
+            tlsPinSha256 = "a".repeat(64), token = "0123456789abcdef-tok", connectTimeoutMs = 1200,
+            commitTimeoutBaseMs = 5000, keepLocalWarm = false,
         )
         store.save(s)
         assertEquals(s, store.load())
@@ -215,15 +242,28 @@ class DevSettingsTest {
         assertNull(consented.commandRouteRefusal(DevSettings.CommandRoute.OPENROUTER))
     }
 
-    /** D68: no override by default (the dictionary decides); an override persists and clears. */
-    @Test fun parakeetDecodingOverrideDefaultsUnsetAndPersists() {
-        val kv = MemKV()
-        val store = DevStore(kv, RotBox)
-        assertNull(store.parakeetDecodingOverride)
-        store.parakeetDecodingOverride = ParakeetDecoding.AUTO
-        assertEquals(ParakeetDecoding.AUTO, DevStore(kv, RotBox).parakeetDecodingOverride)
-        store.parakeetDecodingOverride = null
-        assertNull(DevStore(kv, RotBox).parakeetDecodingOverride)
+    /** The "Use TLS" switch moves into the host's scheme, once; the other removed settings' keys go. */
+    @Test fun tlsSwitchMigratesToTheHostScheme() {
+        fun load(host: String?, tls: Boolean?): Pair<DevSettings, MemKV> {
+            val kv = MemKV()
+            kv.edit {
+                host?.let { putString("server.host", it) }
+                tls?.let { putBoolean("server.tls", it) }
+                putString("parakeet_decoding", "beam"); putBoolean("show_engine_badge", true)
+            }
+            return DevStore(kv, RotBox).load() to kv
+        }
+        val (on, kv) = load("203.0.113.5", true)
+        assertEquals("wss://203.0.113.5", on.host); assertTrue(on.tls)
+        for (k in listOf("server.tls", "parakeet_decoding", "show_engine_badge")) assertFalse(k, kv.contains(k))
+        assertEquals("wss://[2001:db8::1]", load("2001:db8::1", true).first.host)
+        assertEquals("off stays bare (plain)", "203.0.113.5", load("203.0.113.5", false).first.host)
+        assertEquals("a scheme is kept", "http://203.0.113.5", load("http://203.0.113.5", true).first.host)
+        assertEquals("no host stays empty", "", load(null, true).first.host)
+        // Idempotent: a later stray `server.tls` (or a second load) changes nothing.
+        kv.edit { putString("server.host", "homeserver"); putBoolean("server.tls", true) }
+        assertEquals("homeserver", DevStore(kv, RotBox).load().host)
+        assertEquals("homeserver", DevStore(kv, RotBox).load().host)
     }
 
     @Test fun debugLogDefaultsOffAndPersists() {
