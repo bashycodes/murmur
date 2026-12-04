@@ -85,7 +85,7 @@ class StyleTabUiTest {
         assertTrue(a.frame.navView(Tab.STYLE).isSelected)
         assertEquals(null, shadowOf(a).nextStartedActivity)
         val t = texts(a)
-        for (want in listOf("Personal", "Work", "Email", "Other", "Used when you dictate into chat apps for friends and family", "Formal", "Casual", "Very casual", "Capitals, lighter punctuation"))
+        for (want in listOf("Personal", "Work", "Email", "Code", "Other", "Used when you dictate into chat apps for friends and family", "Formal", "Casual", "Very casual", "Capitals, lighter punctuation"))
             assertTrue("$want in $t", want in t)
         assertTrue("English only" !in t.joinToString())
         assertEquals("Apps in Personal: WhatsApp", appRow(a)!!.contentDescription)
@@ -110,6 +110,17 @@ class StyleTabUiTest {
         assertTrue(formal.createAccessibilityNodeInfo().isChecked)
         assertEquals("Formal. Capitals, full punctuation. Example: Sounds good. See you at 7:30.", formal.contentDescription)
         assertFalse(card(a, "Casual").createAccessibilityNodeInfo().isChecked)
+    }
+
+    /** D134: the Code tab shows its one fixed style. */
+    @Test fun codeTabShowsTheCodeStyle() {
+        val (a, st) = launch()
+        tab(a, "Code").performClick()
+        idle()
+        assertEquals(Category.CODE, st.category)
+        assertTrue("Used in terminals, code editors and AI chats" in texts(a))
+        assertTrue(card(a, "Code").createAccessibilityNodeInfo().isChecked)
+        assertFalse("Formal" in texts(a))
     }
 
     @Test fun tappingAStyleCardSavesItForThatGroupOnly() {

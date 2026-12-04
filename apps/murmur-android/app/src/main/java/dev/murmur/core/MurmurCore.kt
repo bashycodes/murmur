@@ -287,7 +287,9 @@ enum class ParakeetDecoding(val wire: String) {
 enum class CleanupLevel(val wire: String) { NONE("none"), LIGHT("light"), MEDIUM("medium"), HIGH("high") }
 
 enum class Style(val wire: String) {
-    FORMAL("formal"), CASUAL("casual"), VERY_CASUAL("very_casual"), EXCITED("excited");
+    FORMAL("formal"), CASUAL("casual"), VERY_CASUAL("very_casual"), EXCITED("excited"),
+    /** The Code style group's fixed style (D134); not a user choice. */
+    CODE("code");
 
     companion object {
         fun fromWire(w: String?): Style? = entries.firstOrNull { it.wire == w }
@@ -309,6 +311,7 @@ data class Styles(
         "personal_chat" -> personal
         "work_chat" -> work
         "email" -> email
+        "code", "terminal", "ai_prompt" -> Style.CODE
         else -> other
     }
 }
@@ -401,7 +404,7 @@ data class SessionConfig(
 data class FieldContext(
     val appId: String = "",
     val urlHost: String = "",
-    /** email | work_chat | personal_chat | ai_prompt | terminal | document | other */
+    /** email | work_chat | personal_chat | ai_prompt | terminal | document | code | other */
     val appCategory: String = "other",
     val before: String = "",
     val selected: String = "",

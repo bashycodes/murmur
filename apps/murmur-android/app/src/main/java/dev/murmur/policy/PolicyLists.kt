@@ -180,4 +180,10 @@ object PolicyLists {
 
     /** Web versions of personal chat and social apps and their subdomains. */
     fun isPersonalHost(host: String?) = group("personal").host(host)
+
+    /** Code group (D134): terminals (Termux) and AI chat apps. */
+    fun isCodeApp(pkg: String?) = group("terminal").app(pkg) || group("ai").app(pkg)
+
+    /** Web AI chats (claude.ai, chatgpt.com, …). */
+    fun isCodeHost(host: String?) = group("ai").host(host)
 }

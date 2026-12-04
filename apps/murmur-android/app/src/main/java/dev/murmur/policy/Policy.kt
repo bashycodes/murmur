@@ -77,7 +77,7 @@ object BubbleVisibilityPolicy {
 /** Package / browser-host → style bucket (groups and rules in [PolicyLists]). */
 object AppCategorizer {
     enum class Category(val coreName: String) {
-        EMAIL("email"), WORK("work_chat"), PERSONAL("personal_chat"), OTHER("other")
+        EMAIL("email"), WORK("work_chat"), PERSONAL("personal_chat"), CODE("code"), OTHER("other")
     }
 
     fun categorize(packageName: String?, browserHost: String?): Category {
@@ -87,6 +87,7 @@ object AppCategorizer {
             PolicyLists.isPersonalApp(pkg) || PolicyLists.isPersonalHost(host) -> Category.PERSONAL
             PolicyLists.isEmailApp(pkg) || PolicyLists.isEmailHost(host) -> Category.EMAIL
             PolicyLists.isWorkApp(pkg) || PolicyLists.isWorkHost(host) -> Category.WORK
+            PolicyLists.isCodeApp(pkg) || PolicyLists.isCodeHost(host) -> Category.CODE
             else -> Category.OTHER
         }
     }

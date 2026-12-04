@@ -21,7 +21,7 @@ object AppStyles {
 
     /** The group choices, in page order (same titles as the Writing style sections, short form). */
     val GROUPS: List<Pair<Category, String>> = listOf(
-        Category.PERSONAL to "Personal", Category.WORK to "Work", Category.EMAIL to "Email", Category.OTHER to "Other",
+        Category.PERSONAL to "Personal", Category.WORK to "Work", Category.EMAIL to "Email", Category.CODE to "Code", Category.OTHER to "Other",
     )
 
     fun groupName(c: Category): String = GROUPS.first { it.first == c }.second
@@ -81,6 +81,7 @@ object AppStyles {
         Category.PERSONAL -> "Used when you dictate into chat apps for friends and family"
         Category.WORK -> "Used when you dictate into team chat apps"
         Category.EMAIL -> "Used when you dictate into email"
+        Category.CODE -> "Used in terminals, code editors and AI chats"
         Category.OTHER -> "Used in every other app"
     }
 

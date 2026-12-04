@@ -33,7 +33,8 @@ class WritingStyleTest {
         assertEquals(Style.VERY_CASUAL, s.forCategory("personal_chat"))
         assertEquals(Style.CASUAL, s.forCategory("work_chat"))
         assertEquals(Style.FORMAL, s.forCategory("email"))
-        for (c in listOf("other", "document", "ai_prompt", "terminal", "")) assertEquals(c, Style.EXCITED, s.forCategory(c))
+        for (c in listOf("other", "document", "")) assertEquals(c, Style.EXCITED, s.forCategory(c))
+        for (c in listOf("code", "ai_prompt", "terminal")) assertEquals(c, Style.CODE, s.forCategory(c))
     }
 
     @Test fun styleWireRoundTrips() {
@@ -51,11 +52,12 @@ class WritingStyleTest {
     }
 
     @Test fun overridesParseFormatAndReject() {
-        val ok = WritingStyle.parseOverrides(" com.example.chat = personal\n\norg.foo_bar.Baz=Work\ncom.x.mail = email \ncom.notes.app=other")
+        val ok = WritingStyle.parseOverrides(" com.example.chat = personal\n\norg.foo_bar.Baz=Work\ncom.x.mail = email \ncom.notes.app=other\ncom.example.term = code")
         assertEquals(
             mapOf(
                 "com.example.chat" to Category.PERSONAL, "org.foo_bar.Baz" to Category.WORK,
                 "com.x.mail" to Category.EMAIL, "com.notes.app" to Category.OTHER,
+                "com.example.term" to Category.CODE,
             ),
             ok.map,
         )
@@ -86,9 +88,19 @@ class WritingStyleTest {
     @Test fun everyBucketOffersFormalCasualVeryCasualWithAPreview() {
         assertEquals(listOf(Style.FORMAL, Style.CASUAL, Style.VERY_CASUAL), WritingStyle.CHOICES.map { it.style })
         for (c in WritingStyle.CHOICES) assertTrue(c.name, c.preview.isNotBlank())
-        assertEquals(listOf("Personal messages", "Work messages", "Email", "Other"), WritingStyle.BUCKETS.map { it.title })
+        assertEquals(listOf("Personal messages", "Work messages", "Email", "Code", "Other"), WritingStyle.BUCKETS.map { it.title })
         // A style the page does not offer (EXCITED, set elsewhere) is still shown as picked, not lost.
         assertEquals(listOf(Style.FORMAL, Style.CASUAL, Style.VERY_CASUAL, Style.EXCITED), WritingStyle.choicesFor(Style.EXCITED).map { it.style })
+    }
+
+    /** D134: the Code group has one fixed style, which a pick cannot change. */
+    @Test fun codeBucketHasOnlyTheCodeStyle() {
+        val b = WritingStyle.bucket(Category.CODE)
+        assertEquals(Style.CODE, b.get(Styles()))
+        assertEquals(Styles(), b.set(Styles(), Style.FORMAL))
+        assertEquals(listOf(Style.CODE), WritingStyle.choicesFor(Style.CODE).map { it.style })
+        assertEquals("Code", WritingStyle.name(Style.CODE))
+        for (c in listOf("code", "terminal", "ai_prompt")) assertEquals(c, Style.CODE, Styles().forCategory(c))
     }
 
     @Test fun bucketGetAndSet() {

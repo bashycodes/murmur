@@ -138,6 +138,13 @@ class AppCategorizerTest {
         // Outlook sits in the Office family but email wins.
         assertEquals(AppCategorizer.Category.EMAIL, AppCategorizer.categorize("com.microsoft.office.outlook", null))
     }
+    /** D134: terminals and AI chat apps (and AI chat sites) are the Code group. */
+    @Test fun terminalsAndAiChatsAreCode() {
+        for (pkg in listOf("com.termux", "com.anthropic.claude", "com.openai.chatgpt"))
+            assertEquals(pkg, AppCategorizer.Category.CODE, AppCategorizer.categorize(pkg, null))
+        assertEquals(AppCategorizer.Category.CODE, AppCategorizer.categorize("com.android.chrome", "claude.ai"))
+        assertEquals("code", AppCategorizer.Category.CODE.coreName)
+    }
     @Test fun coreCategoryNames() {
         assertEquals("email", AppCategorizer.Category.EMAIL.coreName)
         assertEquals("work_chat", AppCategorizer.Category.WORK.coreName)

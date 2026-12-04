@@ -282,7 +282,7 @@ class SettingsUiTest {
     @Test fun writingStylePageAppliesAtOnce() {
         val a = launch(Page.STYLE)
         val t = texts(a)
-        for (want in listOf("PERSONAL MESSAGES", "WORK MESSAGES", "EMAIL", "OTHER", "Style per app", "Built-in list only")) assertTrue(want, want in t)
+        for (want in listOf("PERSONAL MESSAGES", "WORK MESSAGES", "EMAIL", "CODE", "OTHER", "Style per app", "Built-in list only")) assertTrue(want, want in t)
         assertTrue(t.toString(), t.any { it.startsWith("“Sounds good. See you at 7:30”") })
         val app = MurmurApp.of(a)
         // Second "Very casual" row = Work messages (bucket order: personal, work, email, other).
