@@ -31,7 +31,7 @@
 /// unaffected. Re-enable with `true` here **and** `NOTETAKER_ENABLED` in
 /// `ui/src/pages/notetaker.ts` (`notetaker_switch_matches_the_ui` keeps
 /// the two equal).
-pub const NOTETAKER_ENABLED: bool = false;
+pub const NOTETAKER_ENABLED: bool = true;
 
 /// What a meeting command answers while the Notetaker is hidden.
 pub const NOTETAKER_OFF_MSG: &str = "The Notetaker is not available in this version";
