@@ -11,8 +11,9 @@ arrow keys, each tab's scroll kept, Copy summary, summary in progress,
 failed and none yet), copy, delete (after the confirm dialog), start and
 stop from the page with the live indicator, the meeting detection setting
 (D48: off by default, saved to prefs), and the meeting shortcut row in
-Settings -> Shortcuts. Exits non-zero on the first failed check. Writes
-shots/meeting-{transcript,summary}-{light,dark}.png (gitignored).
+Settings -> Shortcuts, the Beta badge and banner (D136) and the empty
+page of a fresh install (?meetings=0). Exits non-zero on the first failed check. Writes
+shots/meeting-{transcript,summary,list,empty}-{light,dark}.png (gitignored).
 """
 import sys
 from pathlib import Path
@@ -38,10 +39,17 @@ with sync_playwright() as p:
     pg.goto(f"http://127.0.0.1:{port}/notetaker-on/settings.html")
     pg.wait_for_timeout(300)
     nav = pg.locator('.lw-sidebar [data-page="meetings"]')
-    check(nav.inner_text().strip() == "Meetings", f"nav says Meetings: {nav.inner_text()!r}")
+    check(nav.inner_text().split() == ["Meetings", "Beta"], f"nav says Meetings + Beta: {nav.inner_text()!r}")
     nav.click()
     pg.wait_for_timeout(200)
     check(pg.is_visible("#page_meetings"), "Meetings page shown")
+    check(pg.is_visible("#mt_beta") and "beta" in pg.inner_text("#mt_beta"), "Beta banner")
+    for scheme in ("light", "dark"):
+        pg.emulate_media(color_scheme=scheme)
+        pg.mouse.move(0, 0)
+        pg.wait_for_timeout(500)
+        pg.screenshot(path=str(out / f"meeting-list-{scheme}.png"))
+    pg.emulate_media(color_scheme="light")
     rows = pg.locator("#mt_list .lw-mt-row")
     check(rows.count() == 4, f"four meetings listed ({rows.count()})")
     first = rows.nth(0).inner_text()
@@ -96,9 +104,10 @@ with sync_playwright() as p:
     pg.evaluate(f"{main}.scrollTop = 120")
     top = pg.evaluate(f"{main}.scrollTop")
     check(top > 0, f"transcript scrolled ({top})")
-    pg.click("#mt_tab_summary")
+    # Clicked in script: Playwright's click would scroll the tab into view first.
+    pg.evaluate("document.getElementById('mt_tab_summary').click()")
     pg.evaluate(f"{main}.scrollTop = 0")
-    pg.click("#mt_tab_transcript")
+    pg.evaluate("document.getElementById('mt_tab_transcript').click()")
     check(pg.evaluate(f"{main}.scrollTop") == top, "transcript scroll kept")
     pg.set_viewport_size({"width": 1280, "height": 800})
     # Summary in progress (Regenerate), then done again; the tab stays put.
@@ -185,6 +194,20 @@ with sync_playwright() as p:
     pg.evaluate("window.__goPage('settings-shortcuts')")
     pg.wait_for_timeout(200)
     check(pg.locator("#meeting").count() == 1, "meeting shortcut field in Shortcuts")
+    check(errors == [], f"no page errors {errors}")
+
+    # A fresh install: no meetings, the empty page.
+    pg.goto(f"http://127.0.0.1:{port}/notetaker-on/settings.html?meetings=0")
+    pg.wait_for_timeout(300)
+    pg.click('.lw-sidebar [data-page="meetings"]')
+    pg.wait_for_timeout(200)
+    check(pg.locator("#mt_list .lw-mt-row").count() == 0, "no meetings listed")
+    check(pg.is_visible("#mt_empty") and pg.is_visible("#mt_beta"), "empty page with the Beta banner")
+    for scheme in ("light", "dark"):
+        pg.emulate_media(color_scheme=scheme)
+        pg.mouse.move(0, 0)
+        pg.wait_for_timeout(500)
+        pg.screenshot(path=str(out / f"meeting-empty-{scheme}.png"))
     check(errors == [], f"no page errors {errors}")
     b.close()
 print("MEETINGS PAGE CHECK PASSED")

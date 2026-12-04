@@ -91,6 +91,11 @@ const TEMPLATE = `
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="mt_toggle">Start recording</button>
   </div>
 
+  <div class="fl-banner fl-banner-mist" id="mt_beta">
+    <h3 class="fl-banner-title">Meetings is in beta</h3>
+    <p class="fl-banner-body">It's new, so expect rough edges. Feedback is welcome.</p>
+  </div>
+
   <div class="lw-mt-live" id="mt_live" role="status" hidden>
     <span class="lw-mt-dot" id="mt_dot"></span>
     <span id="mt_live_text"></span>

@@ -96,6 +96,7 @@ function navButton(n: NavItem): HTMLButtonElement {
     badge.hidden = true;
     b.append(badge);
   }
+  if (n.beta) b.append(el("span", "fl-badge fl-badge-light", "Beta"));
   if (n.later) {
     b.disabled = !n.page;
     b.classList.add("is-later");

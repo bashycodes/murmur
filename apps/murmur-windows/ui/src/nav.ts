@@ -15,12 +15,14 @@ export interface NavItem {
   badge?: string;
   /** Not built yet: a "Later" badge (disabled unless it has a page). */
   later?: boolean;
+  /** Shipped but new: a "Beta" badge (D136). */
+  beta?: boolean;
 }
 
 export const MAIN_NAV: NavItem[] = [
   { page: "home", label: "Dictation", icon: ICON.dictation },
   NOTETAKER_ENABLED
-    ? { page: "meetings", label: "Meetings", icon: ICON.notetaker }
+    ? { page: "meetings", label: "Meetings", icon: ICON.notetaker, beta: true }
     : { page: "notetaker", label: "Notetaker", icon: ICON.notetaker, later: true },
   { page: "insights", label: "Insights", icon: ICON.insights },
   { page: "dictionary", label: "Dictionary", icon: ICON.dictionary, badge: "sugg_badge" },

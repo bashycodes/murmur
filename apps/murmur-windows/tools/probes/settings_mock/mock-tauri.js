@@ -464,6 +464,8 @@
     ], summary: { v: 1, status: "failed", text: "", action_items: [], engine: "server", error: "the server did not answer", made_ms: now - 864e5 * 1.5 } },
     { id: "m1", started_ms: now - 864e5 * 2, duration_ms: 610e3, app: null, status: "failed", error: "speech model not found", has_audio: true, turns: [] },
   ];
+  // ?meetings=0: a fresh install, nothing recorded yet (D136).
+  if (new URLSearchParams(location.search).get("meetings") === "0") meetings = [];
   window.__opened = [];
   const noteOrder = (a, b) => b.pinned - a.pinned || b.updated_ms - a.updated_ms || (a.id < b.id ? -1 : 1);
   const cmds = {
