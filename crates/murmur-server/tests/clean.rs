@@ -10,7 +10,9 @@ use murmur_core::asr::MockAsr;
 use murmur_core::cleanup::{CleanError, CleanPrompt, CleanRequest, Cleaner};
 use murmur_core::config::CleanupLevel;
 use murmur_core::MurmurCore;
-use murmur_protocol::{ClientMsg, ServerMsg, FEATURE_CLEAN, FEATURE_SUMMARY, MAX_CLEAN_TEXT_BYTES};
+use murmur_protocol::{
+    ClientMsg, ServerMsg, FEATURE_CLEAN, FEATURE_CODE, FEATURE_SUMMARY, MAX_CLEAN_TEXT_BYTES,
+};
 use murmur_server::{Pool, ServerHandle};
 
 /// Upper-cases the raw transcript after `delay`.
@@ -146,6 +148,8 @@ async fn no_llm_server_refuses() {
     let h = hello(&mut ws).await;
     assert!(!h.features.iter().any(|f| f == FEATURE_CLEAN));
     assert!(!h.features.iter().any(|f| f == FEATURE_SUMMARY));
+    // D134: any server reads the Code group's category and style.
+    assert!(h.features.iter().any(|f| f == FEATURE_CODE), "{h:?}");
     send(
         &mut ws,
         &ClientMsg::Clean {

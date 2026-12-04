@@ -39,9 +39,6 @@ pub enum CleanupLevel {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Style {
-    /// Default: period drop only in messaging apps (<= 2 sentences).
-    #[default]
-    Default,
     Formal,
     Casual,
     VeryCasual,
@@ -51,6 +48,12 @@ pub enum Style {
     /// (AI cleanup only). Not a user choice: [`Styles::for_category`] gives
     /// it to the code categories.
     Code,
+    /// Default: period drop only in messaging apps (<= 2 sentences).
+    /// Also what a style this build does not know reads as (serde's
+    /// `other` must be the last variant).
+    #[default]
+    #[serde(other)]
+    Default,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,7 +68,9 @@ pub enum AppCategory {
     /// The Code style group (D134) for an app the shell put there that is
     /// neither an AI app nor a terminal in the app groups.
     Code,
+    /// Also what a category this build does not know reads as.
     #[default]
+    #[serde(other)]
     Other,
 }
 
@@ -705,6 +710,15 @@ mod tests {
         let back: SessionConfig =
             serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
         assert_eq!(back, c);
+    }
+
+    #[test]
+    fn unknown_style_and_category_read_as_the_defaults() {
+        let c: FieldContext =
+            serde_json::from_str(r#"{"app_category":"from_a_newer_peer"}"#).unwrap();
+        assert_eq!(c.app_category, AppCategory::Other);
+        let s: Styles = serde_json::from_str(r#"{"work":"shouty","other":"code"}"#).unwrap();
+        assert_eq!((s.work, s.other), (Style::Default, Style::Code));
     }
 
     #[test]
