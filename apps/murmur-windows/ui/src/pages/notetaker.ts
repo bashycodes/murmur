@@ -1,5 +1,5 @@
 // Notetaker preview page (PageNotetaker.dc.html): the static "coming
-// later" page shown while the Notetaker is hidden (D51). The working
+// later" page shown while the Notetaker is hidden (D51; on since D136). The working
 // Meetings page (pages/meetings.ts) and the shell's recorder are kept;
 // NOTETAKER_ENABLED picks which one the app window shows.
 
@@ -10,7 +10,7 @@ import type { Page } from "../lib/router.js";
  *  in src/meetings/mod.rs (a Rust test checks this line). `false` = the
  *  preview page below, no Meetings page, no meeting shortcut row, no
  *  Meetings group under Speech to text. */
-export const NOTETAKER_ENABLED = false;
+export const NOTETAKER_ENABLED = true;
 
 const TEMPLATE = `
 <div class="lw-page lw-nt">

@@ -178,7 +178,7 @@ function showLive() {
     }
     else if (view.transcribing) {
         const more = view.queued ? ` (${view.queued} more waiting)` : "";
-        text.textContent = `Transcribing a meeting… ${Math.round(view.transcribing.percent)}%${more}. Dictation keeps priority.`;
+        text.textContent = `Transcribing a meeting… ${Math.round(view.transcribing.percent)}%${more}.`;
     }
     live.hidden = !rec && !view.transcribing;
     const warn = $("mt_warn");
@@ -249,7 +249,7 @@ function summaryBy(engine) {
 /** What the summary box says about its state ("" when it just shows it). */
 export function summaryState(s, running) {
     if (running)
-        return "Writing the summary… Dictation keeps priority.";
+        return "Writing the summary…";
     // Transcribed before summaries existed (or with them off): offer one.
     if (!s)
         return "No summary yet";

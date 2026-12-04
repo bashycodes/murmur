@@ -6,7 +6,7 @@ import { NOTETAKER_ENABLED } from "./pages/notetaker.js";
 export const MAIN_NAV = [
     { page: "home", label: "Dictation", icon: ICON.dictation },
     NOTETAKER_ENABLED
-        ? { page: "meetings", label: "Meetings", icon: ICON.notetaker }
+        ? { page: "meetings", label: "Meetings", icon: ICON.notetaker, beta: true }
         : { page: "notetaker", label: "Notetaker", icon: ICON.notetaker, later: true },
     { page: "insights", label: "Insights", icon: ICON.insights },
     { page: "dictionary", label: "Dictionary", icon: ICON.dictionary, badge: "sugg_badge" },
