@@ -400,7 +400,7 @@ fn cloud_off_is_todays_pipeline() {
 }
 
 #[test]
-fn no_ai_cleanup_for_raw_mode_level_none_terminals_and_snippets() {
+fn no_ai_cleanup_for_raw_mode_level_none_and_snippets() {
     let cloud = Arc::new(Fake::ok(AI).cloud());
     let core = core_with(RAW, &cloud, None);
     for cfg in [
@@ -416,6 +416,7 @@ fn no_ai_cleanup_for_raw_mode_level_none_terminals_and_snippets() {
         let r = dictate_cfg(&core, cfg);
         assert_eq!(r.cleanup_route, None);
     }
+    // D134: a terminal gets AI cleanup (the Code style).
     core.start_session(SessionConfig::default()).unwrap();
     core.set_context(FieldContext {
         app_category: AppCategory::Terminal,
@@ -424,7 +425,7 @@ fn no_ai_cleanup_for_raw_mode_level_none_terminals_and_snippets() {
     for c in speech(300).chunks(640) {
         core.push_audio(c);
     }
-    assert_eq!(core.commit().cleanup_route, None);
+    assert_eq!(core.commit().cleanup_route.as_deref(), Some("cloud"));
     // A whole-utterance snippet trigger is pasted as its expansion.
     let snip = core_with("my address", &cloud, None);
     let r = dictate_cfg(
@@ -437,7 +438,7 @@ fn no_ai_cleanup_for_raw_mode_level_none_terminals_and_snippets() {
         },
     );
     assert_eq!(r.cleanup_route, None);
-    assert_eq!(cloud.calls(), 0);
+    assert_eq!(cloud.calls(), 1, "only the terminal");
 }
 
 #[test]

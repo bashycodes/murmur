@@ -987,10 +987,10 @@ pub enum CleanOutcome {
     Fallback(FallbackReason),
 }
 
-/// The formatter is skipped for raw mode and terminals; level `none` is
-/// verbatim.
-pub fn should_run(cfg: &SessionConfig, cat: AppCategory) -> bool {
-    !cfg.raw_mode && cfg.cleanup_level != CleanupLevel::None && cat != AppCategory::Terminal
+/// The formatter is skipped for raw mode; level `none` is verbatim.
+/// Terminals get it too, in the Code style (D134).
+pub fn should_run(cfg: &SessionConfig) -> bool {
+    !cfg.raw_mode && cfg.cleanup_level != CleanupLevel::None
 }
 
 /// Words that mean the LLM may still have work after the deterministic
@@ -1163,8 +1163,20 @@ fn style_rule_for(s: Style, v: PromptVersion) -> Option<&'static str> {
         Style::Casual => Some("casual: sentence case, drop optional commas, final period optional"),
         Style::VeryCasual => Some("very casual: all lowercase, keep \"?\", no final period"),
         Style::Excited => Some("excited: turn enthusiastic statements and greetings into \"!\""),
+        Style::Code => Some(CODE_STYLE),
     }
 }
+
+/// The Code style group's STYLE line (D134), the same for every prompt
+/// version. A user-message line, so the cached prefix is unchanged.
+const CODE_STYLE: &str = "code: the text goes into a terminal, a code editor or an AI chat. Prose starts with a \
+capital letter; a command keeps its own case (\"git status\"). Keep full stops between sentences but end without \
+one. Write numbers as digits (\"two point one\" -> \"2.1\"). Spell technical names the official way (\"num pie\" \
+-> \"NumPy\", \"type script\" -> \"TypeScript\"). When the words read as a command, flag or path, write spoken \
+symbols as characters, with no spaces inside a flag or path: \"dash\" -> \"-\", \"dash dash\" -> \"--\", \
+\"slash\" -> \"/\", \"dot\" -> \".\", \"pipe\" -> \"|\", \"quote ... quote\" -> the words in double quotes \
+(\"ls dash la\" -> \"ls -la\"). In ordinary prose these words stay words (\"a dash of salt\", \"the pipe \
+burst\").";
 
 /// Worked examples (prompt v3 of the formatting-gap eval, plus one casual
 /// turn). Inputs are Parakeet-style (pause commas) or unpunctuated
@@ -1319,6 +1331,7 @@ fn category_name(c: AppCategory) -> &'static str {
         AppCategory::AiPrompt => "AI prompt",
         AppCategory::Terminal => "terminal",
         AppCategory::Document => "document",
+        AppCategory::Code => "code",
         AppCategory::Other => "other",
     }
 }
@@ -2396,15 +2409,46 @@ mod tests {
     }
 
     #[test]
-    fn llm_skipped_for_raw_none_and_terminal() {
+    fn llm_skipped_for_raw_and_none_only() {
         let mut c = SessionConfig::default();
-        assert!(should_run(&c, AppCategory::Other));
-        assert!(!should_run(&c, AppCategory::Terminal));
+        assert!(should_run(&c));
         c.cleanup_level = CleanupLevel::None;
-        assert!(!should_run(&c, AppCategory::Other));
+        assert!(!should_run(&c));
         c.cleanup_level = CleanupLevel::Light;
         c.raw_mode = true;
-        assert!(!should_run(&c, AppCategory::Other));
+        assert!(!should_run(&c));
+    }
+
+    #[test]
+    fn code_categories_get_the_code_style_line() {
+        let d = Dictionary::default();
+        for cat in [
+            AppCategory::Terminal,
+            AppCategory::AiPrompt,
+            AppCategory::Code,
+        ] {
+            let c = FieldContext {
+                app_category: cat,
+                ..Default::default()
+            };
+            let style = Styles::default().for_category(cat);
+            for v in [PromptVersion::V2, PromptVersion::V6] {
+                let p = build_prompt_versioned(
+                    "x",
+                    CleanupLevel::Light,
+                    style,
+                    &c,
+                    &d,
+                    PromptScope::FULL,
+                    v,
+                );
+                assert!(
+                    p.user.contains("STYLE: code: "),
+                    "{cat:?} {v:?}: {}",
+                    p.user
+                );
+            }
+        }
     }
 
     fn run(cl: Arc<dyn Cleaner>, asr: &str, timeout_ms: u64) -> CleanOutcome {

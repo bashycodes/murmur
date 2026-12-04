@@ -28,12 +28,21 @@ use apps::{AppInfo, AppType};
 use cursor::{Field, Proper};
 
 /// The category post-processing and AI cleanup use: the shell's own
-/// category when it sent one, else the app groups' (§9).
+/// category when it sent one, else the app groups' (§9). The Code style
+/// group (D134) is the shell's to decide, since the user can move apps in
+/// and out: `code` is refined to a listed terminal or AI app, and `other`
+/// never becomes one (a terminal the user moved to Other gets Other).
 pub fn effective_category(platform: Platform, ctx: &FieldContext) -> AppCategory {
-    if ctx.app_category != AppCategory::Other {
-        return ctx.app_category;
+    let listed = || classify(platform, ctx).category();
+    match ctx.app_category {
+        AppCategory::Code => Some(listed())
+            .filter(|c| c.is_code())
+            .unwrap_or(AppCategory::Code),
+        AppCategory::Other => Some(listed())
+            .filter(|c| !c.is_code())
+            .unwrap_or(AppCategory::Other),
+        c => c,
     }
-    classify(platform, ctx).category()
 }
 
 fn classify(platform: Platform, ctx: &FieldContext) -> AppInfo {
@@ -212,6 +221,30 @@ mod tests {
     use crate::dictionary::Dictionary;
 
     const PARCEL: &str = "The parcel arrived early.";
+
+    #[test]
+    fn the_code_group_is_the_shells_choice() {
+        let c = |app: &str, cat| FieldContext {
+            app_id: app.into(),
+            app_category: cat,
+            ..Default::default()
+        };
+        let eff = |p, app, cat| effective_category(p, &c(app, cat));
+        use AppCategory::*;
+        // In Code: a listed terminal / AI app keeps its finer category.
+        assert_eq!(eff(Platform::Windows, "pwsh", Code), Terminal);
+        assert_eq!(eff(Platform::Android, "com.termux", Code), Terminal);
+        assert_eq!(
+            eff(Platform::Android, "com.anthropic.claude", Code),
+            AiPrompt
+        );
+        assert_eq!(eff(Platform::Android, "com.example.notes", Code), Code);
+        // Moved to Other: the lists do not pull it back into Code.
+        assert_eq!(eff(Platform::Windows, "pwsh", Other), Other);
+        assert_eq!(eff(Platform::Android, "com.termux", Other), Other);
+        // Other groups still come from the lists.
+        assert_eq!(eff(Platform::Windows, "outlook", Other), Email);
+    }
 
     fn win() -> SessionConfig {
         SessionConfig::default()

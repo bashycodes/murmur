@@ -46,6 +46,11 @@ pub enum Style {
     Casual,
     VeryCasual,
     Excited,
+    /// The Code style group's style (D134): no final period, digits,
+    /// official technical names, spoken symbols as characters in commands
+    /// (AI cleanup only). Not a user choice: [`Styles::for_category`] gives
+    /// it to the code categories.
+    Code,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +62,9 @@ pub enum AppCategory {
     AiPrompt,
     Terminal,
     Document,
+    /// The Code style group (D134) for an app the shell put there that is
+    /// neither an AI app nor a terminal in the app groups.
+    Code,
     #[default]
     Other,
 }
@@ -64,6 +72,14 @@ pub enum AppCategory {
 impl AppCategory {
     pub fn is_chat(self) -> bool {
         matches!(self, AppCategory::WorkChat | AppCategory::PersonalChat)
+    }
+
+    /// In the Code style group (D134): terminals, code editors, AI chats.
+    pub fn is_code(self) -> bool {
+        matches!(
+            self,
+            AppCategory::Code | AppCategory::Terminal | AppCategory::AiPrompt
+        )
     }
 }
 
@@ -83,6 +99,7 @@ impl Styles {
             AppCategory::PersonalChat => self.personal,
             AppCategory::WorkChat => self.work,
             AppCategory::Email => self.email,
+            c if c.is_code() => Style::Code,
             _ => self.other,
         }
     }
@@ -713,7 +730,10 @@ mod tests {
         };
         assert_eq!(s.for_category(AppCategory::PersonalChat), Style::VeryCasual);
         assert_eq!(s.for_category(AppCategory::Email), Style::Default);
-        assert_eq!(s.for_category(AppCategory::Terminal), Style::Default);
+        assert_eq!(s.for_category(AppCategory::Terminal), Style::Code);
+        assert_eq!(s.for_category(AppCategory::AiPrompt), Style::Code);
+        assert_eq!(s.for_category(AppCategory::Code), Style::Code);
+        assert_eq!(s.for_category(AppCategory::Document), Style::Default);
     }
 
     #[test]

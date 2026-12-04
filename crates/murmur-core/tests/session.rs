@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use murmur_core::asr::{AsrEngine, AsrError, AsrOutput, AsrRequest, MockAsr};
 use murmur_core::cleanup::{CleanError, CleanPrompt, Cleaner};
-use murmur_core::config::{FieldContext, SessionConfig};
+use murmur_core::config::{AppCategory, FieldContext, SessionConfig};
 use murmur_core::dictionary::{DictEntry, Dictionary};
 use murmur_core::{CommitStatus, MurmurCore};
 
@@ -428,20 +428,21 @@ fn android_unknown_context_gets_no_trailing_space() {
 }
 
 #[test]
-fn terminal_skips_llm() {
+fn terminal_gets_ai_cleanup() {
+    // D134: terminals are in the Code style group, cleaned like any app.
     let asr = Arc::new(MockAsr::new("ls dash la"));
     let core =
         MurmurCore::from_engines(asr, Some(Arc::new(FixedCleaner("CHANGED", Duration::ZERO))));
     core.start_session(SessionConfig::default()).unwrap();
     core.set_context(FieldContext {
         app_id: "windowsterminal".into(),
+        app_category: AppCategory::Terminal,
         ..Default::default()
     });
     push_all(&core, &speech(300));
     let r = core.commit();
-    assert_eq!(r.status, CommitStatus::RawTranscript);
-    assert_eq!(r.fallback_reason, None, "skipped, not failed");
-    assert!(!r.final_text.contains("CHANGED"));
+    assert_eq!(r.status, CommitStatus::Formatted, "{r:?}");
+    assert!(r.final_text.contains("CHANGED"), "{r:?}");
 }
 
 #[test]

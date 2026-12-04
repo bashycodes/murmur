@@ -9,7 +9,7 @@ pub(super) fn punctuate(text: &str, style: Style, chat: bool, ctx: &FieldContext
         && match style {
             Style::Formal => false,
             Style::Casual => sentence_count(text) <= 10,
-            Style::VeryCasual => true,
+            Style::VeryCasual | Style::Code => true,
             Style::Default | Style::Excited => chat && sentence_count(text) <= 2,
         };
     match text.strip_suffix('.') {

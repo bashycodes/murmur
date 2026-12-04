@@ -116,7 +116,7 @@ fn replica(
     let mut fb = None;
     let mut llm_ms = 0;
     let mut raw_llm = None;
-    if let (true, Some(cl)) = (should_run(cfg, ctx.app_category), cl) {
+    if let (true, Some(cl)) = (should_run(cfg), cl) {
         let style = cfg.styles.for_category(ctx.app_category);
         let prompt = build_prompt(&text, cfg.cleanup_level, style, ctx, &cfg.dictionary);
         let t = Instant::now();
