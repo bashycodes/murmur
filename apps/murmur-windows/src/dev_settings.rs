@@ -199,7 +199,9 @@ fn split_scheme(host: &str) -> (bool, &str) {
         .iter()
         .find_map(|(p, tls)| {
             let n = p.len();
-            (host.len() >= n && host[..n].eq_ignore_ascii_case(p)).then(|| (*tls, &host[n..]))
+            host.get(..n)
+                .is_some_and(|h| h.eq_ignore_ascii_case(p))
+                .then(|| (*tls, &host[n..]))
         })
         .unwrap_or((false, host))
 }
@@ -586,7 +588,8 @@ impl DevSettings {
                 "host": s.bare_host(),
                 "port": s.port,
                 "tls": s.tls(),
-                "tls_pin_sha256": if s.tls_pin_sha256.is_empty() {
+                // A pin only means something on an encrypted connection.
+                "tls_pin_sha256": if s.tls_pin_sha256.is_empty() || !s.tls() {
                     serde_json::Value::Null
                 } else {
                     serde_json::Value::String(s.tls_pin_sha256.clone())
@@ -1296,6 +1299,38 @@ mod tests {
         let s = load(r#"{"host":"https://mybox","tls":true}"#);
         assert_eq!(s.host, "https://mybox", "a scheme is kept");
         assert_eq!(load(r#"{"host":"","tls":true}"#).host, "");
+        // Non-ASCII hosts must not panic when the scheme check cuts them.
+        let s = load(r#"{"host":"ab€","tls":true}"#);
+        assert_eq!((s.host.as_str(), s.tls()), ("wss://ab€", true));
+        let s = load("{\"host\":\"שרת\"}");
+        assert_eq!((s.bare_host(), s.tls()), ("שרת", false));
+    }
+
+    /// Typing a non-ASCII name is rejected, not a panic.
+    #[test]
+    fn non_ascii_hosts_are_rejected_without_panicking() {
+        for host in ["abc€", "שרת", "h€://x", "https://ש"] {
+            let mut f = form();
+            f.host = host.into();
+            assert_eq!(f.validate(BOTH).unwrap_err()[0].field, "host", "{host}");
+        }
+    }
+
+    /// A saved pin is not sent once the address no longer encrypts.
+    #[test]
+    fn a_pin_is_only_sent_over_tls() {
+        let mut f = form();
+        f.tls_pin_sha256 = "ab".repeat(32);
+        for (host, sent) in [
+            ("https://box.example.org", true),
+            ("http://box.example.org", false),
+        ] {
+            f.host = host.into();
+            let (s, _) = f.validate(BOTH).unwrap();
+            let pin =
+                &s.router_config_json(BOTH, "0123456789abcdef0123")["server"]["tls_pin_sha256"];
+            assert_eq!(pin.is_string(), sent, "{host}");
+        }
     }
 
     /// D100 saved `allow_plaintext`; D111 removed it. Old files still load.

@@ -85,12 +85,9 @@ pub fn is_builtin(id: &str) -> bool {
 /// Where the text comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// Text the user selected in another app: Command Mode's
-    /// surrounding-text gate applies (a cloud backend that may not see
-    /// surrounding text is replaced by the on-device model, else refused).
+    /// Text the user selected in another app.
     Selection,
-    /// A dictation's cleaned transcript: already in the cleanup scope the
-    /// user consented to, so the cleanup route is used as is.
+    /// A dictation's cleaned transcript.
     Dictation,
 }
 
@@ -118,11 +115,6 @@ impl std::fmt::Display for TransformError {
             TransformError::Command(CommandError::NoLlm) => write!(
                 f,
                 "Transforms need AI: turn on AI cleanup (local model) or cloud text cleanup"
-            ),
-            TransformError::Command(CommandError::SelectionNotAllowed { to }) => write!(
-                f,
-                "This transform would send the selection to {}: allow surrounding text there, or use a local AI model",
-                command::destination_or_cloud(to.as_deref())
             ),
             TransformError::Command(e) => e.fmt(f),
         }
@@ -190,12 +182,15 @@ pub fn build_prompt(instruction: &str, text: &str) -> CleanPrompt {
 
 /// Run `instruction` on `text` with `cleaner` (the dictation cleanup
 /// route; `None` = no LLM) under a hard `timeout`, and return the
-/// sanitised answer. See [`Source`] for the privacy gate.
+/// sanitised answer. Both [`Source`]s take the cleanup route as is (D138:
+/// every cleanup route may see surrounding text).
 pub fn run_transform(
     cleaner: Option<Arc<dyn Cleaner>>,
     instruction: &str,
     text: &str,
-    source: Source,
+    // shortcut: unused since D138 dropped the selection gate; drop it from
+    // the 30-odd call sites when they are next touched.
+    _source: Source,
     timeout: Duration,
 ) -> Result<String, TransformError> {
     if text.trim().is_empty() {
@@ -209,11 +204,9 @@ pub fn run_transform(
             max: command::MAX_SELECTION_CHARS,
         });
     }
-    let cl = match source {
-        Source::Selection => command::selection_route(cleaner, true),
-        Source::Dictation => cleaner.ok_or(CommandError::NoLlm),
-    }
-    .map_err(TransformError::Command)?;
+    let cl = cleaner
+        .ok_or(CommandError::NoLlm)
+        .map_err(TransformError::Command)?;
     let lock = script_lock::lock_for(text, instruction);
     command::ask(
         cl,
@@ -228,7 +221,7 @@ pub fn run_transform(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cleanup::{CleanError, PromptScope, RoutedCleaner};
+    use crate::cleanup::{CleanError, PromptScope};
     use std::sync::Mutex;
     use std::time::Instant;
 
@@ -377,49 +370,6 @@ mod tests {
             TransformError::NothingToTransform.to_string(),
             "Select text to transform"
         );
-    }
-
-    #[test]
-    fn a_selection_never_goes_to_a_cloud_route_that_forbids_surrounding_text() {
-        let cloud = Fake::new("cloud", PromptScope::MINIMAL);
-        let e = run_transform(dynamic(&cloud), "polish", "secret", Source::Selection, T);
-        // A backend that does not name its destination reads "the cloud".
-        assert_eq!(
-            e,
-            Err(TransformError::Command(CommandError::SelectionNotAllowed {
-                to: None
-            }))
-        );
-        assert!(e
-            .unwrap_err()
-            .to_string()
-            .starts_with("This transform would send the selection to the cloud:"));
-        assert_eq!(cloud.calls(), 0);
-        let local = Fake::new("local", PromptScope::FULL);
-        let routed: Arc<dyn Cleaner> = Arc::new(RoutedCleaner::new(
-            cloud.clone() as Arc<dyn Cleaner>,
-            Some(local.clone() as Arc<dyn Cleaner>),
-        ));
-        let r = run_transform(Some(routed), "polish", "secret", Source::Selection, T);
-        assert_eq!(r.as_deref(), Ok("local"));
-        assert_eq!(cloud.calls(), 0, "the selection stayed on the device");
-    }
-
-    #[test]
-    fn the_refusal_names_the_active_cloud_provider() {
-        let text = |to: &str| {
-            TransformError::Command(CommandError::SelectionNotAllowed {
-                to: Some(to.into()),
-            })
-            .to_string()
-        };
-        assert!(text("OpenRouter")
-            .starts_with("This transform would send the selection to OpenRouter:"));
-        let lite = text("LiteLLM (10.0.0.5)");
-        assert!(lite.starts_with("This transform would send the selection to LiteLLM (10.0.0.5):"));
-        assert!(!lite.contains("OpenRouter"));
-        let no_llm = TransformError::Command(CommandError::NoLlm).to_string();
-        assert!(!no_llm.contains("OpenRouter"), "{no_llm}");
     }
 
     #[test]

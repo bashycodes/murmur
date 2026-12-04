@@ -215,7 +215,7 @@ class DeveloperActivity : Activity() {
             card {
                 infoRow("Version", dev.murmur.data.AppVersion.current.detail())
                 infoRow("Native library", capabilitiesLine())
-                navRow(R.drawable.ic_dev_reset, "Reset to defaults", "Developer settings and the OpenRouter key", danger = true, chevron = false) { confirmResetDefaults() }
+                navRow(R.drawable.ic_dev_reset, "Reset to defaults", "Server, engine and OpenRouter key settings", danger = true, chevron = false) { confirmResetDefaults() }
             }
         }
     }
@@ -241,7 +241,7 @@ class DeveloperActivity : Activity() {
     }
 
     // =====================================================================================
-    // Engine options (engines + order: Settings → Speech to text)
+    // Engine test (engines + order: Settings → Speech to text)
     // =====================================================================================
 
     private var sessionResult: DevUi.Result? = null
@@ -628,7 +628,7 @@ class DeveloperActivity : Activity() {
 
     private fun confirmResetDefaults() {
         AlertDialog.Builder(this)
-            .setTitle("Reset Developer settings?")
+            .setTitle("Reset server & diagnostics settings?")
             .setMessage("Restores the default engines, server and timeouts, turns cloud speech-to-text and cleanup off, and deletes the OpenRouter and custom server API keys from this device.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Reset") { _, _ -> onResetDefaults() }
@@ -658,7 +658,7 @@ class DeveloperActivity : Activity() {
         private const val PROBE_ACTIVITY = "dev.murmur.probe.EnglishProbeActivity"
 
         val TITLES = mapOf(
-            Page.HUB to "Developer settings", Page.ENGINES to "Engine test", Page.SERVER to "Server",
+            Page.HUB to "Server & diagnostics", Page.ENGINES to "Engine test", Page.SERVER to "Server",
             Page.DEBUG to "Debug log & audio", Page.STATUS to "Status",
         )
 

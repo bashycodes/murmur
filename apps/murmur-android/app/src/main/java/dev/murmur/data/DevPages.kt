@@ -175,7 +175,7 @@ object DevSummary {
         ).joinToString(" · ")
     }
 
-    /** Engine options row: "Badge off · Parakeet greedy" ([parakeet] = decoding wire name, null without on-device). */
+    /** Debug row: "Log on · audio kept". */
     fun debug(log: Boolean, audio: Boolean) = "Log ${if (log) "on" else "off"} · audio ${if (audio) "kept" else "off"}"
 
     /** Status card: engine of the last dictation + the phone-side latency (client_ms), else total. */

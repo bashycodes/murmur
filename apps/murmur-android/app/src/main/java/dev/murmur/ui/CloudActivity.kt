@@ -170,7 +170,7 @@ class CloudActivity : Activity() {
                     budget.setSubtitle(s.cloud.monthlyBudgetUsd?.let { "${CloudText.usd(it)} per month for OpenRouter speech and cleanup together; both pause once it is reached" } ?: "None")
                 }
             }
-            note("The cloud's place among your server and the phone: Developer settings → Routing & engines.")
+            note("The cloud's place among your server and the phone: Server & diagnostics → Engine test.")
         }
         refreshers += { _ -> keyLine.text = app.cloudKeys.masked(OpenRouter.ID) }
     }

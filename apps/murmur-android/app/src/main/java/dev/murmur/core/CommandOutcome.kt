@@ -26,7 +26,6 @@ sealed interface CommandOutcome {
         const val NO_INSTRUCTION = "no_instruction"
         const val SELECTION_TOO_LONG = "selection_too_long"
         const val NO_LLM = "no_llm"
-        const val SELECTION_NOT_ALLOWED = "selection_not_allowed"
         const val TIMEOUT = "timeout"
         const val EMPTY = "empty"
         /** A Hebrew (non-Latin) selection came back in another script, retry included. */

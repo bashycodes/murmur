@@ -376,7 +376,7 @@ class SettingsActivity : Activity() {
 
             sectionLabel("Advanced")
             card {
-                navRow(null, "Developer settings", "Server, engine options, debug log, status") {
+                navRow(null, "Server & diagnostics", "Server, engine test, debug log, status") {
                     startActivity(Intent(this@SettingsActivity, DeveloperActivity::class.java))
                 }
                 val mock = toggleRow("Mock engine", "Inserts a fixed sentence; for testing without a model", app.settings.load().mockEngine)

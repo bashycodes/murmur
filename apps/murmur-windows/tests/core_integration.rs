@@ -502,7 +502,6 @@ fn real_parakeet_on_jfk_pastes_the_speech() {
     let st = a.load_now(&ModelSpec::Parakeet {
         dir,
         threads: Some(4),
-        decoding: murmur_core::config::ParakeetDecoding::Auto,
     });
     assert!(st.is_ready(), "{st:?}");
     let prefs = Prefs {

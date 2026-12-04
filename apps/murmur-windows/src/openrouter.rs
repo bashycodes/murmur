@@ -689,17 +689,6 @@ mod tests {
 
     #[test]
     fn d96_refusals_name_the_own_ai_server_not_litellm() {
-        let cmd = murmur_core::command::CommandError::SelectionNotAllowed {
-            to: Some("LiteLLM (10.0.0.5)".into()),
-        };
-        let m = windows_destination_names(cmd.to_string());
-        assert!(
-            m.starts_with(
-                "Command Mode would send the selection to your own AI server (10.0.0.5):"
-            ),
-            "{m}"
-        );
-        assert!(!m.contains("LiteLLM"), "{m}");
         assert_eq!(
             windows_destination_names("would send the selection to LiteLLM: x".into()),
             "would send the selection to your own AI server: x"

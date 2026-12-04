@@ -906,7 +906,7 @@ class DictationControllerTest {
         val c = controller(refusing)
         c.toggle(false)
         assertEquals(
-            DictationState.Error(ErrorKind.EngineUnavailable("Dictation disabled — enable server or client in Developer settings")),
+            DictationState.Error(ErrorKind.EngineUnavailable("Dictation disabled — enable server or client in Server & diagnostics")),
             c.state.value,
         )
         // C2: the mic opens before the (off-Main) start answers; a refused start closes it again.

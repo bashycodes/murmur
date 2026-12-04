@@ -135,7 +135,7 @@ object ShellPages {
         START_BUBBLE("Start / show bubble", "Shows the dictation bubble over other apps"),
         STOP_BUBBLE("Stop bubble", "Hides it until you start it again"),
         SPEECH_MODEL("Speech model", "Import an on-device model"),
-        DEVELOPER("Developer settings", "Engines, server"),
+        DEVELOPER("Server & diagnostics", "Server, engine test"),
     }
 
     // ---- Home ----

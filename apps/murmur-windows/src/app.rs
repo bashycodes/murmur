@@ -2361,18 +2361,11 @@ fn save_dev(app: &AppHandle, state: &AppState, mut dev: DevSettings) -> Result<(
     // Its own toggle (debug_log_set) owns it; a form save keeps it.
     dev.debug_log = prefs.developer.debug_log;
     dev.keep_cloud(&prefs.developer);
-    let before = prefs.clone();
     prefs.developer = dev;
     if let Some(r) = state.router.get() {
         r.apply(&prefs.developer)?;
     }
     prefs.save(&state.path).map_err(|e| e.to_string())?;
-    // Parakeet decoding lives here and changes the recognizer set.
-    if core_adapter::needs_reload(&before, &prefs) && want_local(&prefs) {
-        if let Some(core) = state.core.get() {
-            core.load(ModelSpec::from_prefs(&prefs, state.appdata.as_deref()));
-        }
-    }
     ensure_local(state, &prefs);
     sync_on_demand(state, &prefs);
     refresh_debug_secrets(state, &prefs.developer);

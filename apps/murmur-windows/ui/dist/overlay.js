@@ -224,9 +224,8 @@ void listen("audio:level", (e) => {
     if (target > 0)
         pill.dataset.mic = "active";
 });
-// Which engine served the last dictation: S = your server, L = this PC
-// (Developer setting "show engine badge"), C = a cloud provider (always,
-// D18 C7); red dot = it fell back. A cloud failure ("Cloud STT failed
+// Which engine served the last dictation, shown only for a cloud provider
+// (C, D18 C7) or a fallback (red dot; D138 removed the always-on badge). A cloud failure ("Cloud STT failed
 // (key rejected); used this PC") shows in the bubble above the pill.
 const badge = document.getElementById("engine-badge");
 let badgeTimer = 0;
