@@ -67,6 +67,24 @@
       { "exe": "zoom.exe", "flow": "render", "active": true }
     ]
   },
+  "zoom_after_meeting": {
+    "_about": "Zoom back on its home screen after a call: a second zoom.exe (the meeting process) stays running with its speaker stream still active; the microphone is closed.",
+    "processes": ["explorer.exe", "zoom.exe", "zoom.exe"],
+    "windows": [{ "exe": "zoom.exe", "class": "ZPPTMainFrmWndClassEx", "title": "Zoom Workplace" }],
+    "audio": [
+      { "exe": "zoom.exe", "flow": "render", "active": true },
+      { "exe": "zoom.exe", "flow": "capture", "active": false }
+    ]
+  },
+  "zoom_meeting_mini_window": {
+    "_about": "A live call in a view that hides the meeting window (floating mini video, docked in the main window): only the microphone shows the call.",
+    "processes": ["explorer.exe", "zoom.exe", "zoom.exe"],
+    "windows": [{ "exe": "zoom.exe", "class": "SomeMiniVideoClass", "title": "" }],
+    "audio": [
+      { "exe": "zoom.exe", "flow": "capture", "active": true },
+      { "exe": "zoom.exe", "flow": "render", "active": true }
+    ]
+  },
   "zoom_window_of_other_app": {
     "_about": "A window with Zoom's meeting class but owned by another exe does not count.",
     "processes": ["explorer.exe", "zoom.exe", "spoofer.exe"],

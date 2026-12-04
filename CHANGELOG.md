@@ -18,6 +18,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Windows: the Notetaker's "Record this meeting?" window sizes itself to its text, so Not now and Record are no longer cut off at the bottom (for example at 125% or 150% display scale).
 - Windows (Notetaker, still hidden): a meeting's page has two tabs, Transcript (opens first, with Copy transcript) and Summary (the summary and action items, who wrote it, Regenerate and a new Copy summary that copies both as plain text; says when the summary is being written, failed or not made yet). Arrow keys move between the tabs and each tab keeps its scroll position.
+- Windows: Notetaker (still hidden) stops a recording it started about 12 s after a Zoom call ends, even with Zoom still open on its home screen; before, Zoom's leftover sound stream kept the call going and the recording ran on.
 
 ## [1.11.4] - 2026-12-04
 
