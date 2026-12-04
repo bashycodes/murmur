@@ -253,6 +253,20 @@
     or.notice = null;
     modelStatus = { state: "missing", path: "C:\\Users\\u\\AppData\\Roaming\\Murmur\\models\\ggml-base.bin" };
   }
+  // ?plugins=1: two saved plugins (check_plugins_graph.py): trigger → AI →
+  // webhook, and one whose Speech to text also goes to its output.
+  if (new URLSearchParams(location.search).get("plugins") === "1") {
+    const ai = (next) => ({ id: "ai", kind: "interpret", prompt: "A task.", fields: [{ name: "title" }, { name: "due" }, { name: "list" }], next });
+    prefs.voice_actions = {
+      v: 1,
+      items: [
+        { id: "va_a", name: "Add a task", enabled: true, trigger: { kind: "hold", chord: "Ctrl+Win+T" }, entry: ["ai"],
+          steps: [ai(["send"]), { id: "send", kind: "webhook", url: "https://hooks.example.com/tasks", next: [] }] },
+        { id: "va_b", name: "Note and paste", enabled: false, trigger: { kind: "hold", chord: "Ctrl+Win+N" }, entry: ["ai", "send"],
+          steps: [ai(["send"]), { id: "send", kind: "script", path: "C:\\tools\\note.py", next: [] }] },
+      ],
+    };
+  }
   const MODELS = "C:\\Users\\u\\AppData\\Roaming\\Murmur\\models\\";
   // ?whisper=turbo: a whisper file the user chose that is not whisper base,
   // on a PC whose speech runs on the server with this PC kept cold (D24

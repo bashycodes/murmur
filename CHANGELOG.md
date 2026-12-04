@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: the Plugins editor's graph is restyled as a node graph: a dotted board, cards that show each step's kind, name and details (the trigger's keys, the AI step's fields), ports and curved edges, with the selected step and its edges in purple and a dashed line where the text is also sent. "+ Add step" and "Test run" sit on the board, the panel beside it names the selected step, and the saved plugins' chips are slimmer pills.
+
 ## [1.11.3] - 2026-12-03
 
 - Windows: the search field in Settings is full width again, with its suggestions in a readable list under it instead of two narrow columns side by side.

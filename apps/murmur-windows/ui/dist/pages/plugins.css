@@ -1,19 +1,42 @@
-/* Plugins page (ui/src/pages/plugins.ts): the editor's graph. HTML nodes
-   (NODE_W x NODE_H in lib/voice-actions.ts) over one SVG layer for the
-   edges; the box scrolls to pan. Colours are theme.css tokens. */
+/* Plugins page (ui/src/pages/plugins.ts): the editor's graph, a node
+   graph on a dotted board. HTML node cards (NODE_W x NODE_H in
+   lib/voice-actions.ts) over one SVG layer for the edges. Colours are
+   theme.css tokens; the few the theme lacks are the --pg-* below. */
 
-.lw-pg { overflow: auto; max-height: 280px; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--background); }
+.lw-pge {
+  --pg-dot: #d8d4c9; --pg-node-border: #e2ded3; --pg-muted: #63625f; --pg-value: var(--vast-900);
+  --pg-line: var(--sand-800); --pg-accent: var(--dawn-700); --pg-accent-ink: var(--dawn-800);
+  --pg-chip-bg: var(--dawn-200); --pg-chip-ink: var(--dawn-900); --pg-board: var(--sand-100);
+}
+:root.lw-dark .lw-pge {
+  --pg-dot: var(--vast-800); --pg-node-border: var(--vast-800); --pg-muted: var(--foreground-tertiary); --pg-value: var(--foreground-secondary);
+  --pg-line: var(--vast-600); --pg-accent-ink: var(--dawn-600); --pg-chip-bg: var(--bubble); --pg-chip-ink: var(--dawn-500); --pg-board: var(--background);
+}
+.lw-pg { overflow: auto; }
 .lw-pg-fit { flex: none; margin: auto; }
 .lw-pg-plane { position: relative; transform-origin: 0 0; }
 .lw-pg-edges { position: absolute; inset: 0; pointer-events: none; }
-.lw-pg-edges path { fill: none; stroke: var(--foreground-tertiary); stroke-width: 1.5; }
-.lw-pg-node { position: absolute; box-sizing: border-box; width: 184px; height: 56px; display: flex; align-items: center; padding: 0 12px; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--foreground); font: 500 13px/16px var(--font-sans); box-shadow: var(--shadow-lg); transition: box-shadow .15s ease; }
-.lw-pg-node.is-fixed { background: var(--background-secondary); color: var(--foreground-tertiary); box-shadow: none; }
+.lw-pg-edges path { fill: none; stroke: var(--pg-line); stroke-width: 2; }
+.lw-pg-edges path.is-selected { stroke: var(--pg-accent); }
+.lw-pg-edges path.is-also { stroke-dasharray: 5 4; }
+.lw-pg-node { position: absolute; box-sizing: border-box; width: 200px; height: 100px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--pg-node-border); border-radius: 12px; background: var(--card); color: var(--foreground); box-shadow: var(--shadow-lg); cursor: pointer; transition: box-shadow .15s ease; }
 .lw-pg-node.is-step { cursor: grab; touch-action: none; user-select: none; }
 .lw-pg-node.is-dragging { cursor: grabbing; box-shadow: var(--shadow-xl); z-index: 1; }
 .lw-pg-node:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.lw-pg-node.is-fixed[role="button"] { cursor: pointer; }
-.lw-pg-node.is-selected { border: 2px solid var(--ring); padding: 0 11px; }
+.lw-pg-node.is-selected { border: 2px solid var(--pg-accent); padding: 11px; }
+.lw-pg-over, .lw-pge-over { font: 600 11px/16px var(--font-sans); letter-spacing: .075em; text-transform: uppercase; color: var(--pg-muted); }
+.lw-pg-node.is-selected .lw-pg-over, .lw-pge-over { color: var(--pg-accent-ink); }
+.lw-pg-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 15px/20px var(--font-sans); }
+.lw-pg-row { display: flex; justify-content: space-between; gap: 8px; font: 400 13px/18px var(--font-sans); color: var(--pg-value); }
+.lw-pg-row span:first-child, .lw-pg-none { color: var(--pg-muted); font: 400 13px/18px var(--font-sans); }
+.lw-pg-keys { display: flex; gap: 4px; align-items: center; }
+.lw-pg-keys .fl-kbd { font-size: 13px; }
+.lw-pg-keys .fl-kbd + .fl-kbd { margin-left: 0; }
+.lw-pg-fields { display: flex; gap: 4px; overflow: hidden; height: 18px; flex-wrap: wrap; }
+.lw-pg-field { padding: 0 6px; border-radius: 4px; background: var(--pg-chip-bg); color: var(--pg-chip-ink); font: 12px/18px "Cascadia Mono", Consolas, ui-monospace, monospace; }
+.lw-pg-port { position: absolute; top: 50%; width: 10px; height: 10px; margin-top: -5px; box-sizing: border-box; border-radius: 50%; background: var(--card); border: 2px solid var(--pg-line); }
+.lw-pg-port.is-in { left: -6px; }
+.lw-pg-port.is-out { right: -6px; }
 @media (prefers-reduced-motion: reduce) { .lw-pg-node { transition: none; } }
 
 /* The editor: a full view of the Plugins page (not a dialog, whose 480px
@@ -22,16 +45,20 @@
 .lw-pge-page { display: flex; flex-direction: column; gap: 12px; }
 .lw-pge-page > .lw-page-head > .fl-page-title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lw-pge-page > p:empty { display: none; }
-.lw-pge { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.lw-pge { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 16px; align-items: start; }
 @media (max-width: 900px) { .lw-pge { grid-template-columns: minmax(0, 1fr); } }
-/* Fitted to the width (fitScale), so no sideways scroll; as tall as the
-   graph, centred in at least 220px. */
-.lw-pge .lw-pg { display: flex; min-height: 220px; max-height: none; margin-bottom: 8px; }
-.lw-pge-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* The board: the graph fitted to the width (fitScale), so no sideways
+   scroll; as tall as the graph, centred in at least 220px; its buttons and
+   hint along the bottom. */
+.lw-pge-board { margin-bottom: 8px; border: 1px solid var(--border); border-radius: 12px; background-color: var(--pg-board); background-image: radial-gradient(var(--pg-dot) 1px, transparent 1px); background-size: 16px 16px; }
+.lw-pge .lw-pg { display: flex; min-height: 220px; }
+.lw-pge-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 12px 12px; }
+.lw-pge-tools > .fl-btn { background: var(--card); border: 1px solid var(--pg-node-border); }
+.lw-pge-hint { margin: 0 0 0 auto; font: 400 12px/16px var(--font-sans); color: var(--pg-muted); }
 .lw-pge-menu { display: flex; flex-wrap: wrap; gap: 6px; }
-.lw-pge-insp { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: var(--background-secondary); }
+.lw-pge-insp { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: var(--background-tertiary); }
 .lw-pge-insp pre { max-width: 100%; overflow-x: auto; }
-.lw-pge-insp h4 { margin: 0; font: 600 16px/22px var(--font-sans); }
+.lw-pge-insp h4 { margin: 0; font: 600 18px/24px var(--font-sans); }
 .lw-pge-sect { display: flex; flex-direction: column; gap: 12px; }
 .lw-pge-insp [hidden], .lw-pge-menu[hidden] { display: none; }
 .lw-pge-next { margin: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
@@ -42,10 +69,9 @@
 
 /* A test run on the editor's graph (lib/action-test.ts): a badge per node
    with its result in words; colour only repeats what the text says. */
-.lw-pg-badge { position: absolute; right: 6px; bottom: 3px; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 999px; background: var(--background-secondary); color: var(--foreground-secondary); font: 500 11px/16px var(--font-sans); animation: lw-pg-badge-in .2s ease; }
+.lw-pg-badge { position: absolute; right: 10px; top: 10px; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 999px; background: var(--background-secondary); color: var(--foreground-secondary); font: 500 11px/16px var(--font-sans); animation: lw-pg-badge-in .2s ease; }
 .lw-pg-badge.is-ok { color: var(--success); }
 .lw-pg-badge.is-fail { color: var(--destructive); }
-.lw-pg-node:has(.lw-pg-badge) { align-items: flex-start; padding-top: 8px; }
 @keyframes lw-pg-badge-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .lw-pg-badge { animation: none; } }
 .lw-pge-test { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
@@ -55,8 +81,9 @@
 /* The saved plugins (one chip each, a button that opens the editor) and the
    "New plugin" template picker. */
 .lw-plugin-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.lw-plugin-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 12px 0 0; border-radius: 9999px; border: 1px solid var(--border); background: var(--card); }
-.lw-plugin-chip-open { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px 4px 12px; border: 0; border-radius: 9999px; background: none; color: var(--foreground); font: 500 13px/18px var(--font-sans); text-align: left; cursor: pointer; }
+.lw-plugin-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px 0 0; border-radius: 9999px; border: 1px solid var(--border); background: var(--card); }
+.lw-plugin-chip-open { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; padding: 2px 6px 2px 12px; border: 0; border-radius: 9999px; background: none; color: var(--foreground); font: 550 13px/20px var(--font-sans); text-align: left; cursor: pointer; }
+.lw-plugin-chip .fl-kbd { height: 20px; padding: 0 6px; font-size: 12px; }
 .lw-plugin-chip-open:hover, .lw-pick-card:hover { background: var(--background-secondary); }
 .lw-plugin-chip-open:focus-visible, .lw-pick-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .lw-plugin-chip-name { font-weight: 600; }

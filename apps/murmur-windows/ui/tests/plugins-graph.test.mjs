@@ -327,3 +327,16 @@ test("staleEdit: Save refuses when the saved plugin was deleted or changed since
   assert.match(staleEdit(opened, [], "va_s1"), /deleted/);
   assert.match(staleEdit(opened, [{ ...a, enabled: !a.enabled }], "va_s1"), /changed/);
 });
+
+test("edgePath: right side's middle to the left side's middle, curve at least 40px", async () => {
+  const { edgePath, NODE_W, NODE_H } = await import("../dist/lib/voice-actions.js");
+  const y = NODE_H / 2;
+  assert.equal(edgePath({ x: 0, y: 0 }, { x: 400, y: 0 }), `M${NODE_W} ${y} C${NODE_W + 100} ${y} 300 ${y} 400 ${y}`);
+  assert.equal(edgePath({ x: 0, y: 0 }, { x: NODE_W, y: 10 }), `M${NODE_W} ${y} C${NODE_W + 40} ${y} ${NODE_W - 40} ${y + 10} ${NODE_W} ${y + 10}`);
+});
+
+test("alsoSend: every edge after a node's first is dashed", async () => {
+  const { alsoSend } = await import("../dist/lib/voice-actions.js");
+  assert.deepEqual(alsoSend(graphEdges(FIXTURES.aiTwoSinks)), [false, false, false, true]);
+  assert.deepEqual(alsoSend(graphEdges(VALID.bothFromStt)), [false, false, true, false]);
+});

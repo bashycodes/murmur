@@ -44,7 +44,10 @@ import {
   connect,
   disconnect,
   draftProblem,
+  alsoSend,
   edgeChoices,
+  edgePath,
+  fileName,
   editStep,
   dragTo,
   ensureLayout,
@@ -63,6 +66,7 @@ import {
   NODE_W,
   parseFields,
   pluginChip,
+  redactUrl,
   removeStep,
   staleEdit,
   stepLabel,
@@ -109,29 +113,32 @@ ${PICKER}
   <p class="lw-tf-err" id="va_err" role="alert"></p>
   <div class="lw-pge">
     <div class="lw-pge-canvas">
-      <div id="va_graph"></div>
-      <div class="lw-pge-tools">
-        <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_add" aria-expanded="false" aria-controls="va_add_menu">+ Add step</button>
-        <div class="lw-pge-menu" id="va_add_menu" role="group" aria-label="Add a step" hidden>
-          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="interpret">AI reads fields</button>
-          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="paste">Output: paste</button>
-          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="webhook">Output: webhook</button>
-          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="script">Output: script</button>
+      <div class="lw-pge-board">
+        <div id="va_graph"></div>
+        <div class="lw-pge-tools">
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_add" aria-expanded="false" aria-controls="va_add_menu">+ Add step</button>
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test run</button>
+          <div class="lw-pge-menu" id="va_add_menu" role="group" aria-label="Add a step" hidden>
+            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="interpret">AI reads fields</button>
+            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="paste">Output: paste</button>
+            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="webhook">Output: webhook</button>
+            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="script">Output: script</button>
+          </div>
+          <p class="lw-pge-hint">Select a box to edit it. Drag a step, or use the arrow keys, to move it. Dashed line = also send.</p>
         </div>
       </div>
-      <p class="lw-tf-hint">Select a box to edit it in the panel. Drag a step, or use the arrow keys, to move it.</p>
       <div class="lw-pge-test" role="group" aria-label="Test the saved plugin">
         <textarea class="fl-input" id="va_test_text" rows="2" aria-label="Sample to test with">remind me to water the plants tomorrow morning</textarea>
         <label><input type="checkbox" id="va_test_dry" checked /> Dry run</label>
-        <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test</button>
       </div>
       <p class="lw-tf-hint" id="va_test_why"></p>
-      <p class="lw-tf-hint" id="va_test_hint">Tests the saved plugin on the sample, or hold its shortcut and speak; each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
+      <p class="lw-tf-hint" id="va_test_hint">Test run tries the saved plugin on the sample, or hold its shortcut and speak; each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
       <p class="lw-tf-hint" id="va_test_status" role="status" aria-live="polite"></p>
       <p class="lw-tf-err" id="va_test_err" role="alert"></p>
     </div>
     <aside class="lw-pge-insp" aria-labelledby="va_insp_title">
-      <h4 id="va_insp_title">Plugin</h4>
+      <div><div class="lw-pge-over">Selected step</div>
+      <h4 id="va_insp_title">Plugin</h4></div>
       <div id="va_insp_plugin" class="lw-pge-sect">
         <label class="lw-tf-field"><span>Name</span>
           <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
@@ -336,6 +343,39 @@ interface GraphOpts {
   badges?: Map<string, Badge>;
 }
 
+/** A node card: its overline (what kind of node), title and one detail line. */
+function nodeBody(a: VoiceAction, id: string, s: ActionStep | undefined): HTMLElement[] {
+  const card = (over: string, title: string, detail?: HTMLElement): HTMLElement[] => {
+    const t = el("div", "lw-pg-title", title);
+    t.title = title;
+    return [el("div", "lw-pg-over", over), t, ...(detail ? [detail] : [])];
+  };
+  const row = (k: string, v: string): HTMLElement => {
+    const r = el("div", "lw-pg-row");
+    r.append(el("span", "", k), el("span", "", v));
+    return r;
+  };
+  if (id === TRIGGER_NODE) {
+    if (a.trigger.kind !== "hold") return card("Trigger", triggerLabel(a));
+    const k = el("div", "lw-pg-keys");
+    const ks = keys(a.trigger.chord ?? "");
+    k.append(...(ks.length ? ks : [el("span", "lw-pg-none", "No shortcut yet")]));
+    return card("Trigger", "Hold a shortcut", k);
+  }
+  if (id === STT_NODE) return card("Speech to text", "Transcribe and clean up", row("Engine", "Same as dictation"));
+  if (!s) return [];
+  if (s.kind === "interpret") {
+    const f = el("div", "lw-pg-fields");
+    const names = (s.fields ?? []).map((x) => x.name);
+    f.append(...(names.length ? names.map((n) => el("span", "lw-pg-field", n)) : [el("span", "lw-pg-none", "No fields yet")]));
+    return card("Interpret with AI", "Read fields", f);
+  }
+  if (s.kind === "paste") return card("Output", "Paste where you are");
+  if (s.kind === "webhook") return card("Send to webhook", s.url?.trim() ? redactUrl(s.url) : "No URL yet", row("Sends", "JSON"));
+  if (s.kind === "script") return card("Run script", s.path?.trim() ? fileName(s.path) : "No file yet", row("Timeout", "10 s"));
+  return card("Newer app", stepLabel(s));
+}
+
 /** `a` as a graph: HTML nodes over one SVG layer for the edges, scaled
  *  down (never up) to fit the box's width; refitted when the box resizes
  *  and when a drag ends (not during one, so the node follows the pointer). */
@@ -351,6 +391,7 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
   const lines = svg("svg", { class: "lw-pg-edges", "aria-hidden": "true" });
   const nodes = new Map<string, HTMLElement>();
   const edges = graphEdges(a);
+  const also = alsoSend(edges);
   let scale = 1;
   let dragging = false;
 
@@ -376,19 +417,24 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
       n.style.left = `${p.x + PAD}px`;
       n.style.top = `${p.y + PAD}px`;
     }
+    const pad = (p: Point): Point => ({ x: p.x + PAD, y: p.y + PAD });
     lines.replaceChildren(
-      ...edges.map(([f, t]) => {
-        const p = pos.get(f)!;
-        const q = pos.get(t)!;
-        const [x1, y1, x2, y2] = [p.x + NODE_W + PAD, p.y + NODE_H / 2 + PAD, q.x + PAD, q.y + NODE_H / 2 + PAD];
-        const c = Math.max(40, Math.abs(x2 - x1) / 2);
-        return svg("path", { d: `M${x1} ${y1} C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}` });
-      }),
+      ...edges.map(([f, t], i) =>
+        svg("path", {
+          d: edgePath(pad(pos.get(f)!), pad(pos.get(t)!)),
+          class: `${f === o.selected ? "is-selected" : ""} ${also[i] ? "is-also" : ""}`.trim(),
+        }),
+      ),
     );
   };
 
-  const node = (id: string, text: string, label: string): HTMLElement => {
-    const n = el("div", "lw-pg-node", text);
+  const node = (id: string, label: string): HTMLElement => {
+    const n = el("div", "lw-pg-node");
+    const s = laid.steps.find((x) => x.id === id);
+    n.append(...nodeBody(a, id, s));
+    // In port on the left (not the trigger), out port on the right (not an output).
+    if (id !== TRIGGER_NODE) n.append(el("span", "lw-pg-port is-in"));
+    if (!s || !isSinkKind(s.kind)) n.append(el("span", "lw-pg-port is-out"));
     n.tabIndex = 0;
     n.dataset.key = `${a.id}/${id}`;
     const sel = id === o.selected;
@@ -411,11 +457,11 @@ function graphView(a: VoiceAction, o: GraphOpts): HTMLElement {
     plane.append(n);
     return n;
   };
-  node(TRIGGER_NODE, triggerLabel(a), `Trigger: ${triggerLabel(a)}`).classList.add("is-fixed");
-  node(STT_NODE, "Speech to text", "Speech to text").classList.add("is-fixed");
+  node(TRIGGER_NODE, `Trigger: ${triggerLabel(a)}`);
+  node(STT_NODE, "Speech to text");
   const how = "Enter selects it; drag it, or use the arrow keys, to move it.";
   for (const s of laid.steps) {
-    const n = node(s.id, stepLabel(s), `${stepLabel(s)}. ${how}`);
+    const n = node(s.id, `${stepLabel(s)}. ${how}`);
     n.classList.add("is-step");
     dragNode(
       n,
@@ -794,7 +840,7 @@ function setTesting(on: boolean): void {
   const b = $<HTMLButtonElement>("va_test");
   b.disabled = on || !!why;
   $<HTMLElement>("va_test_why").textContent = why;
-  b.textContent = on ? "Testing…" : "Test";
+  b.textContent = on ? "Testing…" : "Test run";
   const r = document.getElementById("va_retry") as HTMLButtonElement | null;
   if (r) r.disabled = on || !!why;
 }

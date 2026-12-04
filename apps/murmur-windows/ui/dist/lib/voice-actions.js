@@ -177,10 +177,10 @@ export function actionStatus(a) {
 // fixed nodes come first and are never stored: the trigger and Speech to
 // text. Each step's position is `layout[step id]` = integer {x, y}, the
 // node's top-left corner in pixels.
-export const NODE_W = 184;
-export const NODE_H = 56;
-export const COL_W = 232;
-export const ROW_H = 80;
+export const NODE_W = 200;
+export const NODE_H = 100;
+export const COL_W = 236;
+export const ROW_H = 124;
 /** The fixed nodes' ids; `@` never starts a step id (`va_`, `send`, …). */
 export const TRIGGER_NODE = "@trigger";
 export const STT_NODE = "@stt";
@@ -194,6 +194,23 @@ export function fitScale(width, room) {
  *  screen px over a graph drawn at `scale`: integer, never negative. */
 export function dragTo(from, dx, dy, scale) {
     return { x: Math.max(0, Math.round(from.x + dx / scale)), y: Math.max(0, Math.round(from.y + dy / scale)) };
+}
+/** The edge from a node at `p` to one at `q`: a cubic bezier from the
+ *  middle of `p`'s right side to the middle of `q`'s left side. */
+export function edgePath(p, q) {
+    const [x1, y1, x2, y2] = [p.x + NODE_W, p.y + NODE_H / 2, q.x, q.y + NODE_H / 2];
+    const c = Math.max(40, Math.abs(x2 - x1) / 2);
+    return `M${x1} ${y1} C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}`;
+}
+/** Per edge: true when it is not the first edge out of its node, i.e. the
+ *  text is "also sent" there (drawn dashed). */
+export function alsoSend(edges) {
+    const seen = new Set();
+    return edges.map(([f]) => {
+        const again = seen.has(f);
+        seen.add(f);
+        return again;
+    });
 }
 /** Why Save must not store the editor's plugin `id` (null = a new one):
  *  the saved one is gone, or no longer what the editor opened (`openedAs`,
