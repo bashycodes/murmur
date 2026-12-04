@@ -22,7 +22,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use murmur_core::config::{FieldContext, SessionConfig};
+use murmur_core::cleanup::CleanRequest;
+use murmur_core::config::{AppCategory, FieldContext, SessionConfig, Style};
 use murmur_core::{CommitResult, RouteInfo};
 use murmur_protocol::{code, encode_pcm, ClientMsg, MAX_FRAME_BYTES};
 use murmur_router::{
@@ -228,13 +229,11 @@ impl Backend for RemoteBackend {
     fn set_context(&self, ctx: &FieldContext) {
         let g = self.inner.session.lock().unwrap();
         if let Some(s) = g.as_ref() {
-            Self::send_ctl(
-                &s.conn,
-                &ClientMsg::Context {
-                    sid: s.sid,
-                    ctx: ctx.clone(),
-                },
-            );
+            let mut ctx = ctx.clone();
+            if !has_code(s.conn.hello()) {
+                ctx.app_category = without_code(ctx.app_category);
+            }
+            Self::send_ctl(&s.conn, &ClientMsg::Context { sid: s.sid, ctx });
         }
     }
 
@@ -379,7 +378,10 @@ impl Backend for RemoteBackend {
             });
         }
         let id = self.inner.next_clean.fetch_add(1, Ordering::Relaxed);
-        conn.clean(id, req, deadline)
+        if has_code(conn.hello()) {
+            return conn.clean(id, req, deadline);
+        }
+        conn.clean(id, &for_server_without_code(req), deadline)
     }
 
     fn session_failure(&self) -> Option<BackendError> {
@@ -414,6 +416,33 @@ pub(crate) fn clean_refusal(
     } else {
         None
     }
+}
+
+/// D134: the server reads the Code style group's category and style.
+fn has_code(hello: &murmur_protocol::HelloOk) -> bool {
+    hello
+        .features
+        .iter()
+        .any(|f| f == murmur_protocol::FEATURE_CODE)
+}
+
+/// For a server without [`murmur_protocol::FEATURE_CODE`], which rejects
+/// `code`: the category as before D134 (Terminal / AiPrompt kept).
+fn without_code(c: AppCategory) -> AppCategory {
+    match c {
+        AppCategory::Code => AppCategory::Other,
+        c => c,
+    }
+}
+
+/// `req` as a server without [`murmur_protocol::FEATURE_CODE`] reads it.
+fn for_server_without_code(req: &CleanRequest) -> CleanRequest {
+    let mut r = req.clone();
+    r.ctx.app_category = without_code(r.ctx.app_category);
+    if r.style == Style::Code {
+        r.style = Style::Default;
+    }
+    r
 }
 
 /// The checks before any socket exists: a host is set, and TLS is
@@ -475,6 +504,29 @@ mod tests {
         assert_eq!(clean_refusal(&hello(&[c]), &clean), None);
         assert_eq!(clean_refusal(&hello(&[c]), &notes), Some("no_summary"));
         assert_eq!(clean_refusal(&hello(&[c, s]), &notes), None);
+    }
+
+    #[test]
+    fn code_is_sent_only_to_a_server_that_reads_it() {
+        assert!(has_code(&hello(&[murmur_protocol::FEATURE_CODE])));
+        assert!(!has_code(&hello(&[murmur_protocol::FEATURE_CLEAN])));
+        let mut req = CleanRequest {
+            style: Style::Code,
+            ..Default::default()
+        };
+        req.ctx.app_category = AppCategory::Code;
+        let old = for_server_without_code(&req);
+        assert_eq!(
+            (old.style, old.ctx.app_category),
+            (Style::Default, AppCategory::Other)
+        );
+        req.ctx.app_category = AppCategory::Terminal;
+        req.style = Style::Casual;
+        let old = for_server_without_code(&req);
+        assert_eq!(
+            (old.style, old.ctx.app_category),
+            (Style::Casual, AppCategory::Terminal)
+        );
     }
 
     #[test]

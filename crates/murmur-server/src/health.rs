@@ -24,15 +24,19 @@ pub(crate) fn hello_ok(state: &AppState, proto: u32) -> murmur_protocol::HelloOk
         workers: state.pool.workers(),
         busy: state.pool.busy(),
         max_samples: state.cfg.max_session_samples() as u64,
-        features: std::iter::once(murmur_protocol::FEATURE_SEGMENTS)
-            // D36: text-only cleanup needs a loaded LLM.
-            .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_CLEAN))
-            // D53: meeting summary tasks ride on `clean`.
-            .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_SUMMARY))
-            // D90: and the translate task.
-            .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_TRANSLATE))
-            .map(String::from)
-            .collect(),
+        features: [
+            murmur_protocol::FEATURE_SEGMENTS,
+            murmur_protocol::FEATURE_CODE,
+        ]
+        .into_iter()
+        // D36: text-only cleanup needs a loaded LLM.
+        .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_CLEAN))
+        // D53: meeting summary tasks ride on `clean`.
+        .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_SUMMARY))
+        // D90: and the translate task.
+        .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_TRANSLATE))
+        .map(String::from)
+        .collect(),
         languages: state.pool.languages.keys().cloned().collect(),
         models: Box::new(state.models.clone()),
         // D121: the address only; a key never goes through this server.

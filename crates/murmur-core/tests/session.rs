@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use murmur_core::asr::{AsrEngine, AsrError, AsrOutput, AsrRequest, MockAsr};
 use murmur_core::cleanup::{CleanError, CleanPrompt, Cleaner};
-use murmur_core::config::{FieldContext, SessionConfig};
+use murmur_core::config::{AppCategory, FieldContext, SessionConfig};
 use murmur_core::dictionary::{DictEntry, Dictionary};
 use murmur_core::{CommitStatus, MurmurCore};
 
@@ -428,20 +428,67 @@ fn android_unknown_context_gets_no_trailing_space() {
 }
 
 #[test]
-fn terminal_skips_llm() {
+fn terminal_gets_ai_cleanup() {
+    // D134: terminals are in the Code style group, cleaned like any app.
     let asr = Arc::new(MockAsr::new("ls dash la"));
     let core =
         MurmurCore::from_engines(asr, Some(Arc::new(FixedCleaner("CHANGED", Duration::ZERO))));
     core.start_session(SessionConfig::default()).unwrap();
     core.set_context(FieldContext {
         app_id: "windowsterminal".into(),
+        app_category: AppCategory::Terminal,
         ..Default::default()
     });
     push_all(&core, &speech(300));
     let r = core.commit();
-    assert_eq!(r.status, CommitStatus::RawTranscript);
-    assert_eq!(r.fallback_reason, None, "skipped, not failed");
-    assert!(!r.final_text.contains("CHANGED"));
+    assert_eq!(r.status, CommitStatus::Formatted, "{r:?}");
+    assert!(r.final_text.contains("CHANGED"), "{r:?}");
+}
+
+/// D134: the Code style (no final full stop) needs AI cleanup; with it off
+/// or in raw mode a terminal keeps the stop, as before.
+#[test]
+fn code_style_drops_the_stop_only_after_ai_cleanup() {
+    let run = |cfg: SessionConfig, cleaner: bool| {
+        let asr = Arc::new(MockAsr::new("The build passed. Now run the tests again."));
+        let cl: Option<Arc<dyn Cleaner>> = cleaner.then(|| {
+            Arc::new(FixedCleaner(
+                "The build passed. Run the tests again.",
+                Duration::ZERO,
+            )) as Arc<dyn Cleaner>
+        });
+        let core = MurmurCore::from_engines(asr, cl);
+        core.start_session(cfg).unwrap();
+        core.set_context(FieldContext {
+            app_id: "pwsh".into(),
+            app_category: AppCategory::Terminal,
+            ..Default::default()
+        });
+        push_all(&core, &speech(300));
+        core.commit().final_text
+    };
+    let off = SessionConfig {
+        cleanup_level: murmur_core::config::CleanupLevel::None,
+        ..Default::default()
+    };
+    let raw = SessionConfig {
+        raw_mode: true,
+        ..Default::default()
+    };
+    assert!(run(off, true).trim_end().ends_with('.'), "cleanup off");
+    assert!(run(raw, true).trim_end().ends_with('.'), "raw mode");
+    let ai = run(
+        SessionConfig {
+            llm_skip_clean: false,
+            ..Default::default()
+        },
+        true,
+    );
+    assert_eq!(
+        ai.trim_end(),
+        "The build passed. Run the tests again",
+        "{ai:?}"
+    );
 }
 
 #[test]

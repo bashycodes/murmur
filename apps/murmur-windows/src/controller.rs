@@ -2294,6 +2294,7 @@ fn bucket_name(b: crate::core_api::StyleBucket) -> &'static str {
         StyleBucket::Personal => "personal",
         StyleBucket::Work => "work",
         StyleBucket::Email => "email",
+        StyleBucket::Code => "code",
         StyleBucket::Other => "other",
     }
 }
@@ -2317,6 +2318,7 @@ fn retry_context(
             Some("personal") => StyleBucket::Personal,
             Some("work") => StyleBucket::Work,
             Some("email") => StyleBucket::Email,
+            Some("code") => StyleBucket::Code,
             Some(_) => StyleBucket::Other,
             None => crate::context::classify(&e.app, url, ""),
         },

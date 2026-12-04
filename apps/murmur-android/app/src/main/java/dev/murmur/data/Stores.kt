@@ -8,6 +8,7 @@ import dev.murmur.bubble.BubblePositioner
 import dev.murmur.core.CleanupLevel
 import dev.murmur.core.CoreJson
 import dev.murmur.core.DictEntry
+import dev.murmur.policy.AppCategorizer.Category
 import java.io.File
 
 /** SharedPreferences-backed [Settings] + model path + bubble position. */
@@ -25,6 +26,8 @@ class SettingsStore(context: Context) {
         const val KEYBOARD_MIGRATED = "language_default_keyboard"
         /** D113: the default moved keyboard language -> Automatic; set once that ran (or on any save). */
         const val AUTO_MIGRATED = "language_default_auto"
+        /** D134: `other` rows of Code-group apps dropped ([AppStyles.withoutOldCodeDefaults]); set once that ran (or on any save). */
+        const val CODE_GROUP_MIGRATED = "app_buckets_code_group"
     }
 
     fun load(): Settings {
@@ -54,7 +57,7 @@ class SettingsStore(context: Context) {
         asrEngine = dev.murmur.core.AsrEngine.entries.firstOrNull { it.wire == sp.getString("asr_engine", null) } ?: dev.murmur.core.AsrEngine.WHISPER,
         endpointSilenceMs = EndpointDefault.load(kv),
         styles = loadStyles(),
-        appBuckets = WritingStyle.parseOverrides(sp.getString("app_buckets", null).orEmpty()).map,
+        appBuckets = loadAppBuckets(),
         learnFromEdits = sp.getBoolean("learn_from_edits", true),
         keepBothLanguages = sp.getBoolean("keep_both_languages", false),
         theme = AppTheme.fromKey(sp.getString(ThemeDefault.key, null)),
@@ -94,6 +97,14 @@ class SettingsStore(context: Context) {
         return v
     }
 
+    private fun loadAppBuckets(): Map<String, Category> {
+        val stored = WritingStyle.parseOverrides(sp.getString("app_buckets", null).orEmpty()).map
+        if (sp.getBoolean(CODE_GROUP_MIGRATED, false)) return stored
+        val v = AppStyles.withoutOldCodeDefaults(stored)
+        sp.edit().putBoolean(CODE_GROUP_MIGRATED, true).putString("app_buckets", WritingStyle.formatOverrides(v)).apply()
+        return v
+    }
+
     fun save(s: Settings) {
         sp.edit()
             .putString("language", s.language)
@@ -126,6 +137,7 @@ class SettingsStore(context: Context) {
             .putString("style_email", s.styles.email.wire)
             .putString("style_other", s.styles.other.wire)
             .putString("app_buckets", WritingStyle.formatOverrides(s.appBuckets))
+            .putBoolean(CODE_GROUP_MIGRATED, true)
             .putBoolean("learn_from_edits", s.learnFromEdits)
             .putBoolean("keep_both_languages", s.keepBothLanguages)
             .putFloat("read_aloud_speed", s.readAloudSpeed)

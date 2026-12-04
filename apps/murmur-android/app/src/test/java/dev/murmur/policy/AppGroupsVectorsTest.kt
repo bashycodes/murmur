@@ -30,6 +30,7 @@ class AppGroupsVectorsTest {
         AppCategorizer.Category.EMAIL -> "email"
         AppCategorizer.Category.WORK -> "work"
         AppCategorizer.Category.PERSONAL -> "personal"
+        AppCategorizer.Category.CODE -> "code"
         AppCategorizer.Category.OTHER -> "other"
     }
 

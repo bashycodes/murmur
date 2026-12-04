@@ -1981,7 +1981,7 @@ impl Worker {
         ctx.app_category = postprocess::effective_category(s.cfg.platform, &ctx);
         let mut transcript = key.1.clone().unwrap_or_default();
         s.prefilled = Some(key);
-        if !cleanup::should_run(&s.cfg, ctx.app_category) {
+        if !cleanup::should_run(&s.cfg) {
             return;
         }
         // The commit's prompt v2 carries the rules' text, not the raw
@@ -2505,7 +2505,7 @@ fn finish_text(
     // on-device LLM below run only when it cannot or its answer is
     // rejected. Without one, nothing here changes.
     let mut local_cleaner = cleaner.cloned();
-    let ai = (cleanup::should_run(cfg, ctx.app_category) && !snippet)
+    let ai = (cleanup::should_run(cfg) && !snippet)
         .then(|| cleaner.and_then(cleanup::ai_split))
         .flatten();
     if let Some((cloud, local)) = ai {
@@ -2573,7 +2573,7 @@ fn finish_text(
     if abort.load(Ordering::SeqCst) {
         return CommitResult::error("cancelled");
     }
-    let mut run_llm = cleanup::should_run(cfg, ctx.app_category) && !snippet;
+    let mut run_llm = cleanup::should_run(cfg) && !snippet;
     // D27's "already clean" skip is for the on-device LLM only (D43,
     // owner decision 2026-11-02): it damages tidy text, a server or cloud
     // model does not. A tidy dictation whose first ready cleaner is the
@@ -2661,7 +2661,8 @@ fn post(
     text: String,
 ) -> CommitResult {
     let t = Instant::now();
-    let post = postprocess::apply_with(&text, &r.asr_text, cfg, ctx, matcher);
+    let ai = r.status == CommitStatus::Formatted;
+    let post = postprocess::apply_with(&text, &r.asr_text, cfg, ctx, matcher, ai);
     r.timings.postprocess_ms = t.elapsed().as_millis() as u64;
     r.segments = paste::segments(&post.text, post.press_enter);
     r.plain_text = paste::plain_text(&post.text);

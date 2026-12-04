@@ -22,6 +22,7 @@ object WritingStyle {
         Bucket(Category.PERSONAL, "Personal messages", "WhatsApp, Messages, Telegram, Signal, Messenger, Discord, Instagram", { it.personal }, { s, v -> s.copy(personal = v) }),
         Bucket(Category.WORK, "Work messages", "Slack, Teams, Google Chat", { it.work }, { s, v -> s.copy(work = v) }),
         Bucket(Category.EMAIL, "Email", "Gmail, Outlook", { it.email }, { s, v -> s.copy(email = v) }),
+        Bucket(Category.CODE, "Code", "Termux, Claude, ChatGPT", { Style.CODE }, { s, _ -> s }),
         Bucket(Category.OTHER, "Other", "Notes, documents, browsers, everything else", { it.other }, { s, v -> s.copy(other = v) }),
     )
 
@@ -42,13 +43,20 @@ object WritingStyle {
 
     private val EXCITED = Choice(Style.EXCITED, "Excited", "Sounds good! See you at 7:30!", "More exclamation marks (AI cleanup)", "More exclamation marks")
 
+    /** The Code group's only style (D134). */
+    private val CODE = Choice(Style.CODE, "Code", "Fix the PyMongo import in 5.4", "No final period, digits, command symbols (AI cleanup)", "Commands and code names")
+
     /** The bucket of [c] (Style tab: one segment per bucket). */
     fun bucket(c: Category): Bucket = BUCKETS.first { it.category == c }
 
     /** [CHOICES], plus [current] when it is a core style this page does not offer (kept, not lost). */
-    fun choicesFor(current: Style): List<Choice> = if (CHOICES.any { it.style == current }) CHOICES else CHOICES + EXCITED
+    fun choicesFor(current: Style): List<Choice> = when {
+        current == Style.CODE -> listOf(CODE)
+        CHOICES.any { it.style == current } -> CHOICES
+        else -> CHOICES + EXCITED
+    }
 
-    fun name(s: Style): String = (CHOICES + EXCITED).first { it.style == s }.name
+    fun name(s: Style): String = (CHOICES + EXCITED + CODE).first { it.style == s }.name
 
     /** Hub row subtitle: "Chats casual · Email formal" (+ Other when it differs from Email, + overrides). */
     fun summary(s: Settings): String {
@@ -66,10 +74,10 @@ object WritingStyle {
         return parts.joinToString(" · ")
     }
 
-    // ---- per-app overrides: "com.example.app = personal|work|email|other", one per line ----
+    // ---- per-app overrides: "com.example.app = personal|work|email|code|other", one per line ----
 
     private val PACKAGE = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+""")
-    private val KEYS = mapOf("personal" to Category.PERSONAL, "work" to Category.WORK, "email" to Category.EMAIL, "other" to Category.OTHER)
+    private val KEYS = mapOf("personal" to Category.PERSONAL, "work" to Category.WORK, "email" to Category.EMAIL, "code" to Category.CODE, "other" to Category.OTHER)
 
     fun key(c: Category): String = KEYS.entries.first { it.value == c }.key
 
@@ -128,7 +136,7 @@ object LlmOutcome {
     const val OFF_NO_MODEL = "no_phone_model"
     /** [offReason]: the phone AI is on but its model failed to load. */
     const val OFF_FAILED = "phone_model_failed"
-    /** [offReason]: an engine is on but none could run (terminal app, snippet, server without an LLM, …). */
+    /** [offReason]: an engine is on but none could run (snippet, server without an LLM, …). */
     const val OFF_NONE_AVAILABLE = "no_engine_available"
 
     /**

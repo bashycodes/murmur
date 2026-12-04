@@ -1605,6 +1605,7 @@ pub fn to_core_category(kind: AppKind, bucket: StyleBucket) -> fc::AppCategory {
         (AppKind::Other, StyleBucket::Email) => fc::AppCategory::Email,
         (AppKind::Other, StyleBucket::Work) => fc::AppCategory::WorkChat,
         (AppKind::Other, StyleBucket::Personal) => fc::AppCategory::PersonalChat,
+        (AppKind::Other, StyleBucket::Code) => fc::AppCategory::Code,
         (AppKind::Other, StyleBucket::Other) => fc::AppCategory::Other,
     }
 }
@@ -1758,8 +1759,13 @@ mod tests {
             "browser tab-title fallback"
         );
         assert_eq!(
-            to_core_category(AppKind::Terminal, StyleBucket::Other),
+            to_core_category(AppKind::Terminal, StyleBucket::Code),
             fc::AppCategory::Terminal
+        );
+        assert_eq!(
+            to_core_category(AppKind::Other, StyleBucket::Code),
+            fc::AppCategory::Code,
+            "an app the user moved to Code"
         );
     }
 

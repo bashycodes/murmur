@@ -55,12 +55,13 @@ const TEMPLATE = `
     </details>
   </section>
 </div>`;
-const BUCKETS = ["personal", "work", "email", "other"];
+const BUCKETS = ["personal", "work", "email", "code", "other"];
 const BUCKET_NAMES = [...BUCKETS];
 const BUCKET_LABELS = {
     personal: "Personal",
     work: "Work",
     email: "Email",
+    code: "Code",
     other: "Other",
 };
 /** Tab label and banner line per group (PageStyle artboard). */
@@ -68,6 +69,7 @@ const TABS = {
     personal: { label: "Personal chats", banner: "Used when you dictate into chat apps for friends and family" },
     work: { label: "Work chats", banner: "Used when you dictate into team chat apps" },
     email: { label: "Email", banner: "Used when you dictate into email" },
+    code: { label: "Code", banner: "Used in terminals, code editors and AI chats" },
     other: { label: "Other", banner: "Used in every other app" },
 };
 /** The four backend styles (murmur-core `Style`). Casual drops optional
@@ -98,6 +100,13 @@ const OPTIONS = {
         sub: "More exclamations",
         sample: "Hey, are you free for lunch tomorrow? Let's do 12 if that works for you!",
     },
+    // The Code group's only style (D134, murmur-core `Style::Code`); never saved.
+    code: {
+        id: "code",
+        title: "Code",
+        sub: "No final period, digits, command symbols (AI cleanup)",
+        sample: "Fix the PyMongo import in 5.4",
+    },
 };
 /** Chats offer very casual, email and the rest offer excited (as in the
  *  design); a stored style outside a group's three still shows as a card. */
@@ -105,6 +114,7 @@ const GROUP_OPTIONS = {
     personal: ["formal", "casual", "very_casual"],
     work: ["formal", "casual", "very_casual"],
     email: ["formal", "casual", "excited"],
+    code: ["code"],
     other: ["formal", "casual", "excited"],
 };
 const TONES = ["lilac", "pink", "maroon", "maroon"];
@@ -114,7 +124,7 @@ let appRows = [];
 let styleChoices = { recent: [], defaults: [] };
 /** The group whose tab is open, and each group's style. */
 let tab = "personal";
-const picked = { personal: "formal", work: "formal", email: "formal", other: "formal" };
+const picked = { personal: "formal", work: "formal", email: "formal", code: "code", other: "formal" };
 /** Prefs spell styles "Very Casual" / "very_casual" / "veryCasual". */
 function styleId(v) {
     const k = (v ?? "").replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().replace(/[ -]/g, "_");
@@ -379,7 +389,8 @@ function addManualApp() {
 }
 function fill(p) {
     for (const b of BUCKETS)
-        picked[b] = styleId(p.styles?.[b]);
+        if (b !== "code")
+            picked[b] = styleId(p.styles?.[b]);
     renderOptions();
     fillAppRows(p.app_buckets);
 }
@@ -398,8 +409,9 @@ function collectStyle() {
     const app_buckets = {};
     for (const r of appRows)
         app_buckets[r.key] = r.bucket;
+    const { code: _fixed, ...styles } = picked;
     return {
-        styles: { ...picked },
+        styles,
         app_buckets,
     };
 }

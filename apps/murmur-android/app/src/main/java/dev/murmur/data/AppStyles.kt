@@ -21,7 +21,7 @@ object AppStyles {
 
     /** The group choices, in page order (same titles as the Writing style sections, short form). */
     val GROUPS: List<Pair<Category, String>> = listOf(
-        Category.PERSONAL to "Personal", Category.WORK to "Work", Category.EMAIL to "Email", Category.OTHER to "Other",
+        Category.PERSONAL to "Personal", Category.WORK to "Work", Category.EMAIL to "Email", Category.CODE to "Code", Category.OTHER to "Other",
     )
 
     fun groupName(c: Category): String = GROUPS.first { it.first == c }.second
@@ -61,6 +61,14 @@ object AppStyles {
 
     fun remove(overrides: Map<String, Category>, pkg: String): Map<String, Category> = overrides - pkg
 
+    /**
+     * D134, once: before the Code group a Code app's built-in group was Other, so an `other` row
+     * for it (as "Add app" preselects the built-in group) only matched the default. Dropped, the
+     * app joins Code.
+     */
+    fun withoutOldCodeDefaults(overrides: Map<String, Category>): Map<String, Category> =
+        overrides.filterNot { (pkg, c) -> c == Category.OTHER && AppCategorizer.categorize(pkg, null) == Category.CODE }
+
     // ---- Style tab (AndroidStyle.dc.html): the apps a group's style applies in ----
 
     /** The group dictation into [pkg] gets: the user's override, else the built-in list ([AppCategorizer]). */
@@ -81,6 +89,7 @@ object AppStyles {
         Category.PERSONAL -> "Used when you dictate into chat apps for friends and family"
         Category.WORK -> "Used when you dictate into team chat apps"
         Category.EMAIL -> "Used when you dictate into email"
+        Category.CODE -> "Used in terminals, code editors and AI chats"
         Category.OTHER -> "Used in every other app"
     }
 

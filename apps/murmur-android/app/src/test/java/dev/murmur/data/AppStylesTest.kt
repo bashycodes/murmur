@@ -45,7 +45,14 @@ class AppStylesTest {
         assertEquals(Category.EMAIL, AppStyles.suggested("com.google.android.gm"))
         assertEquals("Built-in: Email", AppStyles.builtIn("com.google.android.gm"))
         assertEquals(Category.OTHER, AppStyles.suggested("com.example.notes"))
-        assertEquals(listOf("Personal", "Work", "Email", "Other"), AppStyles.GROUPS.map { it.second })
+        assertEquals(listOf("Personal", "Work", "Email", "Code", "Other"), AppStyles.GROUPS.map { it.second })
+        assertEquals("Built-in: Code", AppStyles.builtIn("com.termux"))
+        assertEquals("Used in terminals, code editors and AI chats", AppStyles.caption(Category.CODE))
+    }
+
+    @Test fun oldOtherRowsOfCodeAppsAreDropped() {
+        val m = mapOf("com.termux" to Category.OTHER, "com.example.notes" to Category.OTHER, "com.openai.chatgpt" to Category.WORK)
+        assertEquals(mapOf("com.example.notes" to Category.OTHER, "com.openai.chatgpt" to Category.WORK), AppStyles.withoutOldCodeDefaults(m))
     }
 
     @Test fun setMovesAndRemoveDeletes() {

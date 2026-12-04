@@ -94,7 +94,7 @@ pub fn app_kind(exe: &str, host: Option<&str>) -> AppKind {
 }
 
 /// Built-in exe stems that land in a style bucket other than "other"
-/// (work chat, email, personal chat), sorted by stem. Shown read-only in
+/// (work chat, email, personal chat, code), sorted by stem. Shown read-only in
 /// the "Style per app" table so the user sees why an app is in a group.
 /// Host and macOS bundle-id entries are left out (anything with a dot).
 pub fn built_in_exe_buckets() -> Vec<(String, StyleBucket)> {
@@ -103,6 +103,8 @@ pub fn built_in_exe_buckets() -> Vec<(String, StyleBucket)> {
         .iter()
         .chain(windows_exact("email"))
         .chain(windows_exact("messaging"))
+        .chain(windows_exact("ai"))
+        .chain(windows_exact("terminal"))
         .filter(|s| !s.is_empty() && !s.contains('.'))
         .cloned()
         .collect();
@@ -123,26 +125,24 @@ const EMAIL_TITLES: &[&str] = &["gmail", "outlook", "proton mail"];
 const PERSONAL_TITLES: &[&str] = &["whatsapp", "messenger", "telegram"];
 
 /// Style bucket: work chat → work, email → email, other messaging →
-/// personal, everything else (AI apps, terminals, documents) → other.
+/// personal, AI apps and terminals → code (D134), documents → other.
 pub fn bucket_of(kind: AppKind) -> StyleBucket {
     match kind {
         AppKind::WorkMessaging => StyleBucket::Work,
         AppKind::Email => StyleBucket::Email,
         AppKind::Messaging => StyleBucket::Personal,
-        _ => StyleBucket::Other,
+        AppKind::Ai | AppKind::Terminal => StyleBucket::Code,
+        AppKind::Document | AppKind::Other => StyleBucket::Other,
     }
 }
 
 /// The bucket murmur-core picks the style by for `ctx` (mirrors
-/// `core_adapter::to_core_category`: the app kind wins, AI apps, terminals
-/// and documents use "other"). Debug log `style`.
+/// `core_adapter::to_core_category`: the app kind wins, documents use
+/// "other"). Debug log `style`.
 pub fn effective_bucket(ctx: &FieldContext) -> StyleBucket {
     match ctx.app_kind {
-        AppKind::Email => StyleBucket::Email,
-        AppKind::WorkMessaging => StyleBucket::Work,
-        AppKind::Messaging => StyleBucket::Personal,
-        AppKind::Ai | AppKind::Document | AppKind::Terminal => StyleBucket::Other,
         AppKind::Other => ctx.app_category,
+        k => bucket_of(k),
     }
 }
 
@@ -154,6 +154,8 @@ pub fn style_for<'a>(styles: &'a Styles, ctx: Option<&FieldContext>) -> &'a str 
         StyleBucket::Work => &styles.work,
         StyleBucket::Email => &styles.email,
         StyleBucket::Other => &styles.other,
+        // The Code group's fixed style (murmur-core `Style::Code`).
+        StyleBucket::Code => "code",
     }
 }
 
@@ -167,8 +169,8 @@ pub fn bucket_key(s: &str) -> String {
 
 /// "Style per app": the user's bucket for this exe or web host replaces the
 /// built-in one. The app kind follows it (the core prefers the kind), except
-/// that a move to "other" keeps an AI / terminal / document kind, whose
-/// formatting rules still apply.
+/// that a move to "code" keeps an AI / terminal kind and a move to "other"
+/// keeps a document kind, whose formatting rules still apply.
 pub fn apply_bucket_override(
     ctx: &mut FieldContext,
     map: &std::collections::BTreeMap<String, StyleBucket>,
@@ -193,8 +195,12 @@ pub fn apply_bucket_override(
         StyleBucket::Personal => AppKind::Messaging,
         StyleBucket::Work => AppKind::WorkMessaging,
         StyleBucket::Email => AppKind::Email,
+        StyleBucket::Code => match ctx.app_kind {
+            k @ (AppKind::Ai | AppKind::Terminal) => k,
+            _ => AppKind::Other,
+        },
         StyleBucket::Other => match ctx.app_kind {
-            k @ (AppKind::Ai | AppKind::Terminal | AppKind::Document) => k,
+            AppKind::Document => AppKind::Document,
             _ => AppKind::Other,
         },
     };
@@ -350,7 +356,8 @@ mod tests {
         assert_eq!(get("outlook"), Some(StyleBucket::Email));
         assert_eq!(get("olk"), Some(StyleBucket::Email));
         assert_eq!(get("whatsapp"), Some(StyleBucket::Personal));
-        assert_eq!(get("cursor"), None, "AI apps are 'other'");
+        assert_eq!(get("cursor"), Some(StyleBucket::Code), "AI apps are 'code'");
+        assert_eq!(get("pwsh"), Some(StyleBucket::Code), "terminals are 'code'");
         assert!(all.iter().all(|(k, _)| !k.contains('.')), "no hosts");
         let mut keys: Vec<&String> = all.iter().map(|(k, _)| k).collect();
         let n = keys.len();
@@ -374,6 +381,8 @@ mod tests {
             ("OUTLOOK.EXE", StyleBucket::Email),
             ("olk.exe", StyleBucket::Email),
             ("notepad.exe", StyleBucket::Other),
+            ("WindowsTerminal.exe", StyleBucket::Code),
+            ("Code.exe", StyleBucket::Code),
         ] {
             assert_eq!(effective_bucket(&ctx(exe, None)), want, "{exe}");
         }
@@ -384,6 +393,7 @@ mod tests {
             ("app.slack.com", StyleBucket::Work),
             ("mail.google.com", StyleBucket::Email),
             ("docs.google.com", StyleBucket::Other),
+            ("claude.ai", StyleBucket::Code),
         ] {
             assert_eq!(
                 effective_bucket(&ctx("chrome.exe", Some(host))),
@@ -401,9 +411,10 @@ mod tests {
         assert_eq!(style_for(&s, Some(&ctx("outlook.exe", None))), "formal");
         assert_eq!(
             style_for(&s, Some(&ctx("code.exe", None))),
-            "formal",
-            "AI app = other"
+            "code",
+            "AI app = code"
         );
+        assert_eq!(style_for(&s, Some(&ctx("pwsh.exe", None))), "code");
         assert_eq!(style_for(&s, None), "formal", "no context = other");
     }
 
@@ -414,6 +425,8 @@ mod tests {
         m.insert("www.mail.example.com".to_string(), StyleBucket::Email);
         m.insert("slack".to_string(), StyleBucket::Personal);
         m.insert("code".to_string(), StyleBucket::Other);
+        m.insert("pwsh".to_string(), StyleBucket::Code);
+        m.insert("mynotes".to_string(), StyleBucket::Code);
         let mut c = ctx("mychat.exe", None);
         apply_bucket_override(&mut c, &m);
         assert_eq!(effective_bucket(&c), StyleBucket::Work);
@@ -426,7 +439,17 @@ mod tests {
         assert_eq!(effective_bucket(&c), StyleBucket::Email);
         let mut c = ctx("code.exe", None);
         apply_bucket_override(&mut c, &m);
-        assert_eq!(c.app_kind, AppKind::Ai, "AI formatting kept");
+        assert_eq!(c.app_kind, AppKind::Other, "moved out of Code");
+        assert_eq!(effective_bucket(&c), StyleBucket::Other);
+        let mut c = ctx("pwsh.exe", None);
+        apply_bucket_override(&mut c, &m);
+        assert_eq!(c.app_kind, AppKind::Terminal, "terminal kind kept in Code");
+        let mut c = ctx("mynotes.exe", None);
+        apply_bucket_override(&mut c, &m);
+        assert_eq!(
+            (c.app_kind, effective_bucket(&c)),
+            (AppKind::Other, StyleBucket::Code)
+        );
         let mut c = ctx("notepad.exe", None);
         let before = c.clone();
         apply_bucket_override(&mut c, &m);
@@ -511,12 +534,9 @@ mod tests {
     }
 
     #[test]
-    fn terminals_and_ai_apps_use_other_style() {
-        assert_eq!(
-            classify("windowsterminal.exe", None, ""),
-            StyleBucket::Other
-        );
-        assert_eq!(classify("code.exe", None, ""), StyleBucket::Other);
+    fn terminals_and_ai_apps_use_code_style() {
+        assert_eq!(classify("windowsterminal.exe", None, ""), StyleBucket::Code);
+        assert_eq!(classify("code.exe", None, ""), StyleBucket::Code);
     }
 
     #[test]

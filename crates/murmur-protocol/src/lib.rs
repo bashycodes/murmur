@@ -193,6 +193,11 @@ pub const FEATURE_SUMMARY: &str = "summary";
 /// server would clean the text instead of translating it, so a client
 /// sends a translation only to a server that lists this.
 pub const FEATURE_TRANSLATE: &str = "translate";
+/// [`HelloOk::features`] value: the server reads the Code style group's
+/// `app_category: "code"` and `style: "code"` (D134). An older server
+/// rejects them as a bad request, so a client sends them only to a server
+/// that lists this (else `other` and the default style, as before D134).
+pub const FEATURE_CODE: &str = "code";
 
 /// Largest `text` a [`ClientMsg::Clean`] may carry (bytes).
 pub const MAX_CLEAN_TEXT_BYTES: usize = 32 * 1024;

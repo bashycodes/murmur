@@ -46,6 +46,8 @@ pub enum StyleBucket {
     Personal,
     Work,
     Email,
+    /// Terminals, code editors and AI chats (D134).
+    Code,
     #[default]
     Other,
 }

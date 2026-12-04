@@ -39,13 +39,21 @@ pub enum CleanupLevel {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Style {
-    /// Default: period drop only in messaging apps (<= 2 sentences).
-    #[default]
-    Default,
     Formal,
     Casual,
     VeryCasual,
     Excited,
+    /// The Code style group's style (D134): no final period, digits,
+    /// official technical names, spoken symbols as characters in commands
+    /// (AI cleanup only). Not a user choice: [`Styles::for_category`] gives
+    /// it to the code categories.
+    Code,
+    /// Default: period drop only in messaging apps (<= 2 sentences).
+    /// Also what a style this build does not know reads as (serde's
+    /// `other` must be the last variant).
+    #[default]
+    #[serde(other)]
+    Default,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,13 +65,26 @@ pub enum AppCategory {
     AiPrompt,
     Terminal,
     Document,
+    /// The Code style group (D134) for an app the shell put there that is
+    /// neither an AI app nor a terminal in the app groups.
+    Code,
+    /// Also what a category this build does not know reads as.
     #[default]
+    #[serde(other)]
     Other,
 }
 
 impl AppCategory {
     pub fn is_chat(self) -> bool {
         matches!(self, AppCategory::WorkChat | AppCategory::PersonalChat)
+    }
+
+    /// In the Code style group (D134): terminals, code editors, AI chats.
+    pub fn is_code(self) -> bool {
+        matches!(
+            self,
+            AppCategory::Code | AppCategory::Terminal | AppCategory::AiPrompt
+        )
     }
 }
 
@@ -83,6 +104,7 @@ impl Styles {
             AppCategory::PersonalChat => self.personal,
             AppCategory::WorkChat => self.work,
             AppCategory::Email => self.email,
+            c if c.is_code() => Style::Code,
             _ => self.other,
         }
     }
@@ -691,6 +713,15 @@ mod tests {
     }
 
     #[test]
+    fn unknown_style_and_category_read_as_the_defaults() {
+        let c: FieldContext =
+            serde_json::from_str(r#"{"app_category":"from_a_newer_peer"}"#).unwrap();
+        assert_eq!(c.app_category, AppCategory::Other);
+        let s: Styles = serde_json::from_str(r#"{"work":"shouty","other":"code"}"#).unwrap();
+        assert_eq!((s.work, s.other), (Style::Default, Style::Code));
+    }
+
+    #[test]
     fn session_config_parses_shell_json() {
         let c: SessionConfig = serde_json::from_str(
             r#"{"languages":["en"],"dictionary":[{"word":"zephyr","replacement":"Zephyr","isSnippet":false}],
@@ -713,7 +744,10 @@ mod tests {
         };
         assert_eq!(s.for_category(AppCategory::PersonalChat), Style::VeryCasual);
         assert_eq!(s.for_category(AppCategory::Email), Style::Default);
-        assert_eq!(s.for_category(AppCategory::Terminal), Style::Default);
+        assert_eq!(s.for_category(AppCategory::Terminal), Style::Code);
+        assert_eq!(s.for_category(AppCategory::AiPrompt), Style::Code);
+        assert_eq!(s.for_category(AppCategory::Code), Style::Code);
+        assert_eq!(s.for_category(AppCategory::Document), Style::Default);
     }
 
     #[test]

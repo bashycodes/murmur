@@ -145,6 +145,8 @@
     {"platform": "android", "bucket": "personal", "app": "com.android.chrome", "host": "signal.org"},
     {"platform": "android", "bucket": "email", "app": "com.android.chrome", "host": "www.icloud.com"},
     {"platform": "windows", "group": "ai", "app": "code - insiders", "expect": true},
+    {"platform": "windows", "group": "ai", "app": "rustrover64", "expect": true},
+    {"platform": "windows", "group": "ai", "app": "notepad++", "expect": false},
     {"platform": "windows", "group": "ai", "app": "Ollama", "expect": true},
     {"platform": "windows", "group": "ai", "host": "aistudio.google.com", "expect": true},
     {"platform": "windows", "group": "ai", "host": "bolt.new", "expect": true},
