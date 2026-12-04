@@ -73,7 +73,7 @@ ubuntu tar czf /b/murmur_data.tgz -C /data .`); the models are your folder.
 | variable | default | |
 |---|---|---|
 | `MURMUR_STT`, `MURMUR_HEBREW`, `MURMUR_LID`, `MURMUR_LLM` | (picked) | a model folder id to use instead of the default pick, or `none` (§3) |
-| `MURMUR_TTS` | `supertonic-3-int8` when that folder is there | the Read aloud voice folder (`[tts] path`, D137; `tools/fetch-models.sh --supertonic`), or `none` |
+| `MURMUR_TTS` | `supertonic-3-int8` | the Read aloud voice folder (`[tts] path`, D137), or `none`. The default is downloaded on first start (139 MB, SHA-pinned) when `/models` is writable. With a read-only `/models`, fetch it on the host: `MURMUR_MODELS_DIR=<models folder> tools/fetch-models.sh --supertonic` |
 | `MURMUR_AI_URL` | none | `ai_url`: an AI server the apps offer for AI cleanup (D121, see `docs/server-setup.md` §"Recommend an AI server") |
 | `MURMUR_THREADS` | CPUs, at most 4 | `[model] threads` |
 | `MURMUR_PORT` | `7313` | port inside the container |

@@ -26,6 +26,13 @@ esac
 echo "stub serve \$*"
 EOF
 chmod +x "$T/bin/murmur-server"
+# Stub voice download (D137): fails unless STUB_FETCH_OK, then a voice folder.
+cat >"$T/bin/fetch-models" <<'EOF'
+#!/bin/sh
+[ -n "${STUB_FETCH_OK:-}" ] || exit 1
+mkdir -p "$MURMUR_MODELS_DIR/supertonic-3-int8" && printf '{}' >"$MURMUR_MODELS_DIR/supertonic-3-int8/tts.json"
+EOF
+chmod +x "$T/bin/fetch-models"
 
 # model DIR ID KIND ENGINE [FILE]: a tagged model folder, as the colleague
 # bundle's library/ has them.
@@ -47,6 +54,7 @@ run() { # DATA [env...]: run the entrypoint, output in $T/out
     shift
     mkdir -p "$T/run"
     env -u MURMUR_CONFIG MURMUR_BIN="$T/bin/murmur-server" MURMUR_DATA="$data" MURMUR_MODELS_DIR="$M" \
+        MURMUR_FETCH_MODELS="$T/bin/fetch-models" \
         MURMUR_RUN_DIR="$T/run" MURMUR_KEY_POLL_S=0 "$@" \
         sh "$EP" >"$T/out" 2>&1
 }
@@ -119,8 +127,24 @@ run "$D" MURMUR_TTS=none || { cat "$T/out"; fail "MURMUR_TTS=none"; }
 ! grep -q '^\[tts\]' "$G" || fail "MURMUR_TTS=none not honoured"
 run "$D" MURMUR_TTS=missing && fail "a missing MURMUR_TTS folder accepted"
 grep -q "MURMUR_TTS=missing" "$T/out" || fail "missing MURMUR_TTS message"
+grep -q "^threads = 2" "$T/tts" || fail "tts threads"
 rm -r "$M/supertonic-3-int8"
-ok "tts: supertonic-3-int8 picked when present, MURMUR_TTS=none / missing"
+run "$D" || { cat "$T/out"; fail "a failed voice download stopped the start"; }
+grep -q "the voice download failed" "$T/out" || fail "failed download not logged"
+! grep -q '^\[tts\]' "$G" || fail "[tts] after a failed download"
+run "$D" STUB_FETCH_OK=1 || { cat "$T/out"; fail "voice download"; }
+grep -q '^\[tts\]' "$G" || fail "no [tts] after the download"
+rm -r "$M/supertonic-3-int8"
+run "$D" STUB_FETCH_OK=1 MURMUR_TTS=none || { cat "$T/out"; fail "MURMUR_TTS=none with a download"; }
+[ ! -e "$M/supertonic-3-int8" ] || fail "MURMUR_TTS=none downloaded"
+if [ "$(id -u)" != 0 ]; then # root writes anywhere
+    chmod a-w "$M"
+    run "$D" STUB_FETCH_OK=1 || { chmod u+w "$M"; cat "$T/out"; fail "read-only models"; }
+    chmod u+w "$M"
+    grep -q "is read-only; fetch it on the host" "$T/out" || fail "read-only hint"
+    [ ! -e "$M/supertonic-3-int8" ] || fail "downloaded into a read-only folder"
+fi
+ok "tts: supertonic-3-int8 picked when present, downloaded once when absent, MURMUR_TTS=none / missing"
 
 # 4. Own config in /data wins; the CLI uses it too.
 cp "$G" "$D/config.toml"

@@ -22,9 +22,12 @@
 # Without /data/config.toml the config is generated on every start from the
 # tagged folders in /models (pick_model below; MURMUR_STT / MURMUR_LLM /
 # MURMUR_HEBREW / MURMUR_LID name a folder or `none`). Read aloud (D137): the
-# Supertonic 3 folder MURMUR_TTS names (default supertonic-3-int8, from
-# `tools/fetch-models.sh --supertonic`; `none` = off) when it has tts.json. The key is never printed:
-# the log says how to read it (`docker exec … cat /data/admin.token`).
+# Supertonic 3 folder MURMUR_TTS names (default supertonic-3-int8; `none` =
+# off) when it has tts.json. The default one is downloaded on first start
+# (`tools/fetch-models.sh --supertonic`, SHA-pinned) when /models is
+# writable; a read-only /models gets a log line saying how to fetch it on the
+# host. The key is never printed: the log says how to read it
+# (`docker exec … cat /data/admin.token`).
 #
 # MURMUR_CONFIG set (e.g. the Helm chart's /etc/murmur-server/config.toml): that
 # config as is. Then, with no keys yet, the entrypoint waits until
@@ -46,6 +49,7 @@ DATA="${MURMUR_DATA:-/data}"
 MODELS="${MURMUR_MODELS_DIR:-/models}"
 RUN_DIR="${MURMUR_RUN_DIR:-/tmp}"
 PORT="${MURMUR_PORT:-7313}"
+FETCH_MODELS="${MURMUR_FETCH_MODELS:-/usr/local/bin/murmur-fetch-models}"
 # Container name in the hints printed to the log (the quick start's --name).
 NAME="${MURMUR_CONTAINER_NAME:-murmur-server}"
 GENERATED="$RUN_DIR/murmur-server.generated.toml"
@@ -120,6 +124,19 @@ pick_model() {
     return 0
 }
 
+# fetch_voice: D137's first start: the default Read aloud voice, once, into
+# $MODELS. Never fatal: without it the server runs without Read aloud.
+fetch_voice() {
+    local hint="fetch it on the host: MURMUR_MODELS_DIR=<your models folder> tools/fetch-models.sh --supertonic (MURMUR_TTS=none silences this)"
+    if [ ! -w "$MODELS" ]; then
+        say "Read aloud off: no voice in $MODELS/supertonic-3-int8 and $MODELS is read-only; $hint"
+        return 0
+    fi
+    say "Read aloud: downloading its voice once (139 MB, SHA-pinned) into $MODELS/supertonic-3-int8"
+    MURMUR_MODELS_DIR="$MODELS" "$FETCH_MODELS" --supertonic >&2 ||
+        say "Read aloud off: the voice download failed; restart to try again, or $hint"
+}
+
 # generate_config FILE: a config for the tagged models in $MODELS.
 generate_config() {
     [ -d "$MODELS" ] ||
@@ -136,6 +153,7 @@ generate_config() {
     [ -z "$llm" ] || llm_path="$(model_path "$llm")"
     [ -z "$he" ] || { he_engine="$(engine "$he")"; he_path="$(model_path "$he")"; }
     tts="${MURMUR_TTS:-supertonic-3-int8}"
+    [ "$tts" != supertonic-3-int8 ] || [ -f "$MODELS/$tts/tts.json" ] || fetch_voice
     if [ "$tts" = none ] || [ ! -f "$MODELS/$tts/tts.json" ]; then
         [ -z "${MURMUR_TTS:-}" ] || [ "$tts" = none ] ||
             die "MURMUR_TTS=$tts: no $MODELS/$tts/tts.json (tools/fetch-models.sh --supertonic)"
@@ -168,7 +186,7 @@ generate_config() {
             echo
             echo "[tts]"
             echo "path = \"$MODELS/$tts\""
-            echo "threads = $threads"
+            echo "threads = 2   # the rest stay with dictation"
         fi
         echo
         echo "[library]"
