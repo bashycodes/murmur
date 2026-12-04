@@ -1169,8 +1169,8 @@ fn style_rule_for(s: Style, v: PromptVersion) -> Option<&'static str> {
 
 /// The Code style group's STYLE line (D134), the same for every prompt
 /// version. A user-message line, so the cached prefix is unchanged.
-const CODE_STYLE: &str = "code: the text goes into a terminal, a code editor or an AI chat. Prose starts with a \
-capital letter; a command keeps its own case (\"git status\"). Keep full stops between sentences but end without \
+const CODE_STYLE: &str = "code: the text goes into a terminal, a code editor or an AI chat. Write one line: \
+no lists or line breaks unless the speaker says new line. Prose starts with a capital letter; a command keeps its own case (\"git status\"). Keep full stops between sentences but end without \
 one. Write numbers as digits (\"two point one\" -> \"2.1\"). Spell technical names the official way (\"num pie\" \
 -> \"NumPy\", \"type script\" -> \"TypeScript\"). When the words read as a command, flag or path, write spoken \
 symbols as characters, with no spaces inside a flag or path: \"dash\" -> \"-\", \"dash dash\" -> \"--\", \

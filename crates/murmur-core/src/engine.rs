@@ -2661,7 +2661,8 @@ fn post(
     text: String,
 ) -> CommitResult {
     let t = Instant::now();
-    let post = postprocess::apply_with(&text, &r.asr_text, cfg, ctx, matcher);
+    let ai = r.status == CommitStatus::Formatted;
+    let post = postprocess::apply_with(&text, &r.asr_text, cfg, ctx, matcher, ai);
     r.timings.postprocess_ms = t.elapsed().as_millis() as u64;
     r.segments = paste::segments(&post.text, post.press_enter);
     r.plain_text = paste::plain_text(&post.text);

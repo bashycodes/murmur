@@ -445,6 +445,52 @@ fn terminal_gets_ai_cleanup() {
     assert!(r.final_text.contains("CHANGED"), "{r:?}");
 }
 
+/// D134: the Code style (no final full stop) needs AI cleanup; with it off
+/// or in raw mode a terminal keeps the stop, as before.
+#[test]
+fn code_style_drops_the_stop_only_after_ai_cleanup() {
+    let run = |cfg: SessionConfig, cleaner: bool| {
+        let asr = Arc::new(MockAsr::new("The build passed. Now run the tests again."));
+        let cl: Option<Arc<dyn Cleaner>> = cleaner.then(|| {
+            Arc::new(FixedCleaner(
+                "The build passed. Run the tests again.",
+                Duration::ZERO,
+            )) as Arc<dyn Cleaner>
+        });
+        let core = MurmurCore::from_engines(asr, cl);
+        core.start_session(cfg).unwrap();
+        core.set_context(FieldContext {
+            app_id: "pwsh".into(),
+            app_category: AppCategory::Terminal,
+            ..Default::default()
+        });
+        push_all(&core, &speech(300));
+        core.commit().final_text
+    };
+    let off = SessionConfig {
+        cleanup_level: murmur_core::config::CleanupLevel::None,
+        ..Default::default()
+    };
+    let raw = SessionConfig {
+        raw_mode: true,
+        ..Default::default()
+    };
+    assert!(run(off, true).trim_end().ends_with('.'), "cleanup off");
+    assert!(run(raw, true).trim_end().ends_with('.'), "raw mode");
+    let ai = run(
+        SessionConfig {
+            llm_skip_clean: false,
+            ..Default::default()
+        },
+        true,
+    );
+    assert_eq!(
+        ai.trim_end(),
+        "The build passed. Run the tests again",
+        "{ai:?}"
+    );
+}
+
 #[test]
 fn commit_preempts_in_flight_partial() {
     // A partial decode that is running when the user releases must not add

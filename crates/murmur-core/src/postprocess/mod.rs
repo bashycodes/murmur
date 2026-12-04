@@ -45,6 +45,28 @@ pub fn effective_category(platform: Platform, ctx: &FieldContext) -> AppCategory
     }
 }
 
+/// The transcript asks for a line break ("new line", "new paragraph").
+fn spoke_new_line(raw_asr: &str) -> bool {
+    let words: Vec<String> = raw_asr
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    words.iter().any(|w| w == "newline")
+        || words
+            .windows(2)
+            .any(|p| p[0] == "new" && (p[1] == "line" || p[1] == "paragraph"))
+}
+
+/// `text` on one line: list markup and line breaks become single spaces.
+fn terminal_line(text: &str) -> String {
+    let mut t = text.to_string();
+    for tag in ["<ol>", "</ol>", "<ul>", "</ul>", "<li>", "</li>"] {
+        t = t.replace(tag, " ");
+    }
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn classify(platform: Platform, ctx: &FieldContext) -> AppInfo {
     apps::classify(platform, &ctx.app_id, &ctx.url_host)
 }
@@ -55,30 +77,46 @@ pub struct PostOutput {
     pub press_enter: bool,
 }
 
-/// [`apply_with`] with a matcher compiled from `cfg.dictionary`.
+/// [`apply_with`] with a matcher compiled from `cfg.dictionary`, for text
+/// AI cleanup formatted whenever the session runs it.
 pub fn apply(text: &str, raw_asr: &str, cfg: &SessionConfig, ctx: &FieldContext) -> PostOutput {
     let m = DictMatcher::new(&cfg.dictionary.entries, &[]);
-    apply_with(text, raw_asr, cfg, ctx, &m)
+    apply_with(text, raw_asr, cfg, ctx, &m, crate::cleanup::should_run(cfg))
 }
 
 /// Post-process the cleaned `text` of a dictation into `ctx`'s field.
+/// `ai`: AI cleanup formatted `text`. Without it the Code style (D134) does
+/// not apply: the app gets the Other group's style, as before D134.
 pub fn apply_with(
     text: &str,
     raw_asr: &str,
     cfg: &SessionConfig,
     ctx: &FieldContext,
     m: &DictMatcher,
+    ai: bool,
 ) -> PostOutput {
     if text.is_empty() {
         return PostOutput::default();
     }
+    let category = effective_category(cfg.platform, ctx);
+    // D134 safety rule: a line break pasted into a terminal runs the
+    // command early, so AI cleanup's lines and lists become one line
+    // there unless the speaker asked for a new line.
+    let one_line;
+    let text = if ai && category == AppCategory::Terminal && !spoke_new_line(raw_asr) {
+        one_line = terminal_line(text);
+        one_line.as_str()
+    } else {
+        text
+    };
     let run = Run {
         cfg,
         ctx,
         windows: cfg.platform == Platform::Windows,
-        style: cfg
-            .styles
-            .for_category(effective_category(cfg.platform, ctx)),
+        style: match cfg.styles.for_category(category) {
+            Style::Code if !ai => cfg.styles.other,
+            s => s,
+        },
         listed: classify(cfg.platform, ctx),
     };
     let snippet = if run.windows {
@@ -221,6 +259,38 @@ mod tests {
     use crate::dictionary::Dictionary;
 
     const PARCEL: &str = "The parcel arrived early.";
+
+    #[test]
+    fn terminals_get_one_line_unless_a_new_line_was_spoken() {
+        let ctx = FieldContext {
+            app_id: "pwsh".into(),
+            app_category: AppCategory::Terminal,
+            ..Default::default()
+        };
+        let cfg = win();
+        let m = DictMatcher::new(&[], &[]);
+        let ai = "git add .\ngit commit\n<ul><li>one</li><li>two</li></ul>";
+        let out = |raw: &str, ai_ran: bool| apply_with(ai, raw, &cfg, &ctx, &m, ai_ran).text;
+        assert_eq!(
+            out("git add dot git commit", true).trim_end(),
+            "git add . git commit one two"
+        );
+        assert!(out("git add dot new line git commit", true).contains('\n'));
+        assert!(
+            out("git add dot git commit", false).contains('\n'),
+            "rules text untouched"
+        );
+        let notes = FieldContext {
+            app_category: AppCategory::Code,
+            ..Default::default()
+        };
+        assert!(
+            apply_with(ai, "x", &cfg, &notes, &m, true)
+                .text
+                .contains('\n'),
+            "only terminals"
+        );
+    }
 
     #[test]
     fn the_code_group_is_the_shells_choice() {
