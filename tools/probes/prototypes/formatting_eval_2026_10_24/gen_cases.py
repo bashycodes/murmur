@@ -159,6 +159,10 @@ C = [
     ("cs4", "code", TERM, "The build passed. Now run the tests again.", "The build passed. Now run the tests again", []),
     ("cs5", "code", TERM, "cd slash var slash log", "cd /var/log", []),
     ("cs6", "code", TERM, "Cat app dot log pipe grep error.", "cat app.log | grep error", []),
+    # The same asks as typed in the ticket: lowercase, no final stop.
+    ("cs7", "code", TERM, "fix the pymongo import in five point four", "Fix the PyMongo import in 5.4", []),
+    ("cs8", "code", TERM, "git commit dash m quote fix the parser quote", 'git commit -m "fix the parser"', []),
+    ("cs9", "code", TERM, "add a dash of humour", "Add a dash of humour", []),
 ]
 
 

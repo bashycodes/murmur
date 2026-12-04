@@ -106,3 +106,6 @@
 {"id": "cs4", "category": "code", "app_id": "com.termux", "app_category": "code", "style": "code", "input": "The build passed. Now run the tests again.", "expected": "The build passed. Now run the tests again", "accept": []}
 {"id": "cs5", "category": "code", "app_id": "com.termux", "app_category": "code", "style": "code", "input": "cd slash var slash log", "expected": "cd /var/log", "accept": []}
 {"id": "cs6", "category": "code", "app_id": "com.termux", "app_category": "code", "style": "code", "input": "Cat app dot log pipe grep error.", "expected": "cat app.log | grep error", "accept": []}
+{"id": "cs7", "category": "code", "app_id": "com.termux", "app_category": "code", "style": "code", "input": "fix the pymongo import in five point four", "expected": "Fix the PyMongo import in 5.4", "accept": []}
+{"id": "cs8", "category": "code", "app_id": "com.termux", "app_category": "code", "style": "code", "input": "git commit dash m quote fix the parser quote", "expected": "git commit -m \"fix the parser\"", "accept": []}
+{"id": "cs9", "category": "code", "app_id": "com.termux", "app_category": "code", "style": "code", "input": "add a dash of humour", "expected": "Add a dash of humour", "accept": []}
