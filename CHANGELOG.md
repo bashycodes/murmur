@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.11.4] - 2026-12-04
+
 - Windows: inline links in Settings help text (Read aloud's "(AI provider).", Shortcuts' "Plugins.") stay on one line with their brackets and full stop instead of leaving them alone on the next line.
 - Windows: the Plugins editor's graph is restyled as a node graph on a dotted board that fills the editor's height: the trigger with Speech to text under it, the AI step in the middle and the output on the right, at full size. Cards show each step's kind, name and details (the trigger's keys; the AI step's fields; a webhook's URL, method and what counts as success; a script's path, interpreter and timeout), with ports, curved edges, the selected step and the edges out of it in purple and a dashed line where the text is also sent. A plugin still in the old automatic layout is laid out anew; one whose steps were moved keeps its places. "+ Add step", "Test run", the test sample and Dry run sit along the bottom of the board, the panel beside it names the selected step, and the saved plugins' chips are slimmer pills.
 
@@ -1654,7 +1656,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.11.3...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.11.4...HEAD
+[1.11.4]: https://github.com/bashycodes/murmur/compare/v1.11.3...v1.11.4
 [1.11.3]: https://github.com/bashycodes/murmur/compare/v1.11.2...v1.11.3
 [1.11.2]: https://github.com/bashycodes/murmur/compare/v1.11.1...v1.11.2
 [1.11.1]: https://github.com/bashycodes/murmur/compare/v1.11.0...v1.11.1
