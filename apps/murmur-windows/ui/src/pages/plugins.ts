@@ -136,7 +136,7 @@ ${PICKER}
       <p class="lw-tf-err" id="va_test_err" role="alert"></p>
     </div>
     <aside class="lw-pge-insp" aria-labelledby="va_insp_title">
-      <div><div class="lw-pge-over">Selected step</div>
+      <div><div class="lw-pge-over" id="va_insp_over">Selected step</div>
       <h4 id="va_insp_title">Plugin</h4></div>
       <div id="va_insp_plugin" class="lw-pge-sect">
         <label class="lw-tf-field"><span>Name</span>
@@ -596,6 +596,8 @@ function showInspector(): void {
   const kind = s?.kind ?? "";
   const sink = !!s && isSinkKind(kind);
   $<HTMLElement>("va_insp_title").textContent = sel === TRIGGER_NODE ? "Plugin" : sel === STT_NODE ? "Speech to text" : s ? stepLabel(s) : "";
+  // The plugin itself (trigger) or nothing selected: no "Selected step".
+  $<HTMLElement>("va_insp_over").hidden = sel === TRIGGER_NODE || !$<HTMLElement>("va_insp_title").textContent;
   $<HTMLElement>("va_insp_plugin").hidden = sel !== TRIGGER_NODE;
   $<HTMLElement>("va_stt_hint").hidden = sel !== STT_NODE;
   $<HTMLElement>("va_kind_row").hidden = !sink;

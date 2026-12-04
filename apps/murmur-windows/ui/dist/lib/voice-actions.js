@@ -177,18 +177,29 @@ export function actionStatus(a) {
 // fixed nodes come first and are never stored: the trigger and Speech to
 // text, under it. Each step's position is `layout[step id]` = integer
 // {x, y}, the node's top-left corner in pixels. Cards are NODE_W wide and as
-// tall as their content; the layout plans with NODE_H, a typical height.
+// tall as their content; the layout plans with cardHeight, an estimate per
+// kind, and NODE_H before a card is on screen.
 export const NODE_W = 200;
 export const NODE_H = 120;
 export const COL_W = 222;
-export const ROW_H = 180;
+/** Speech to text's top, under the trigger. */
+export const STT_Y = 180;
+/** Room between two cards stacked in a column. */
+export const GAP = 24;
 /** The fixed nodes' ids; `@` never starts a step id (`va_`, `send`, …). */
 export const TRIGGER_NODE = "@trigger";
 export const STT_NODE = "@stt";
-export const FIXED = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: 0, y: ROW_H } };
+export const FIXED = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: 0, y: STT_Y } };
+const CARD_H = { [TRIGGER_NODE]: 100, [STT_NODE]: 96, interpret: 122, webhook: 140, script: 196, paste: 80 };
+/** A card's height as drawn (pages/plugins.ts), about: by node id for the
+ *  fixed nodes, else by step kind; a script with a long path is the
+ *  tallest. Only the layout uses it; edges use the measured height. */
+export function cardHeight(idOrKind) {
+    return CARD_H[idOrKind] ?? 80;
+}
 /** The middle of the first column (trigger over Speech to text): the steps'
  *  columns are centred on it. */
-const MID_Y = (ROW_H + NODE_H) / 2;
+const MID_Y = (STT_Y + cardHeight(STT_NODE)) / 2;
 /** The scale (at most 1) that fits a graph `width` px wide into a box
  *  `room` px wide; 1 while the box isn't laid out yet. */
 export function fitScale(width, room) {
@@ -220,13 +231,23 @@ export function scriptRunner(path) {
     const ext = path.trim().toLowerCase().split(".").pop();
     return ext === "py" ? "Python" : ext === "ps1" ? "PowerShell" : ext === "js" ? "Node.js" : "";
 }
-/** The automatic layout before the node graph (a row of 184x56 nodes): steps at
- *  x = (2 + column) * 232, y = row * 80. A plugin whose every step is on
- *  that grid was never moved by hand, so it gets the current layout. */
-export function oldAutoLayout(layout) {
-    return Object.values(layout).every((v) => {
-        const p = layoutPoint(v);
-        return !!p && p.x >= 464 && p.x % 232 === 0 && p.y % 80 === 0;
+/** `a`'s stored layout is exactly what the automatic layout before the node
+ *  graph gave it (a row of 184x56 nodes after the trigger and Speech to
+ *  text, steps 232 apart by column, a clash moved 80 down): never moved by
+ *  hand, so it gets the current layout. */
+export function oldAutoLayout(a) {
+    const d = depths(a);
+    const placed = [
+        { x: 0, y: 0 },
+        { x: 232, y: 0 },
+    ];
+    return a.steps.every((s) => {
+        const p = { x: (2 + (d.get(s.id) ?? 0)) * 232, y: 0 };
+        while (placed.some((q) => Math.abs(p.x - q.x) < 184 && Math.abs(p.y - q.y) < 56))
+            p.y += 80;
+        placed.push(p);
+        const at = layoutPoint(a.layout?.[s.id]);
+        return !!at && at.x === p.x && at.y === p.y;
     });
 }
 /** Per edge: true when it is not the first edge out of its node, i.e. the
@@ -255,9 +276,9 @@ export function layoutPoint(v) {
     const p = v;
     return p && typeof p === "object" && Number.isInteger(p.x) && Number.isInteger(p.y) ? { x: p.x, y: p.y } : null;
 }
-/** Two nodes at `a` and `b` would cover each other. */
-export function overlaps(a, b) {
-    return Math.abs(a.x - b.x) < NODE_W && Math.abs(a.y - b.y) < NODE_H;
+/** Two cards at `a` (`ha` tall) and `b` (`hb` tall) would cover each other. */
+export function overlaps(a, b, ha = NODE_H, hb = NODE_H) {
+    return Math.abs(a.x - b.x) < NODE_W && a.y < b.y + hb && b.y < a.y + ha;
 }
 /** Each step's column: its longest path from the trigger (unreachable = 0;
  *  a cycle stops after as many waves as there are steps). */
@@ -277,14 +298,14 @@ function depths(a) {
  *  other nodes. Entries of steps that are gone are dropped. Nothing else
  *  changes; an action already laid out comes back as is. */
 export function ensureLayout(a) {
-    const old = a.layout && !oldAutoLayout(a.layout) ? a.layout : {};
+    const old = a.layout && !oldAutoLayout(a) ? a.layout : {};
     const layout = {};
-    const placed = Object.values(FIXED);
+    const placed = Object.entries(FIXED).map(([id, p]) => ({ ...p, h: cardHeight(id) }));
     const missing = [];
     for (const s of a.steps) {
         const p = layoutPoint(old[s.id]);
         if (p) {
-            placed.push(p);
+            placed.push({ ...p, h: cardHeight(s.kind) });
             layout[s.id] = old[s.id];
         }
         else
@@ -295,13 +316,16 @@ export function ensureLayout(a) {
     const d = depths(a);
     const col = (s) => d.get(s.id) ?? 0;
     for (const s of missing) {
-        // The column's new steps stacked ROW_H apart, the stack centred on MID_Y.
+        // The column's new steps stacked GAP apart, the stack centred on MID_Y;
+        // below any card already in the way.
         const same = missing.filter((x) => col(x) === col(s));
-        const top = MID_Y - NODE_H / 2 - ((same.length - 1) * ROW_H) / 2;
-        const p = { x: (1 + col(s)) * COL_W, y: Math.max(0, Math.round(top + same.indexOf(s) * ROW_H)) };
-        while (placed.some((q) => overlaps(p, q)))
-            p.y += ROW_H;
-        placed.push(p);
+        const stack = same.reduce((t, x) => t + cardHeight(x.kind), 0) + GAP * (same.length - 1);
+        const above = same.slice(0, same.indexOf(s)).reduce((t, x) => t + cardHeight(x.kind) + GAP, 0);
+        const h = cardHeight(s.kind);
+        const p = { x: (1 + col(s)) * COL_W, y: Math.max(0, Math.round(MID_Y - stack / 2 + above)) };
+        for (let q = placed.find((q) => overlaps(p, q, h, q.h)); q; q = placed.find((q) => overlaps(p, q, h, q.h)))
+            p.y = q.y + q.h + GAP;
+        placed.push({ ...p, h });
         layout[s.id] = p;
     }
     return { ...a, layout };

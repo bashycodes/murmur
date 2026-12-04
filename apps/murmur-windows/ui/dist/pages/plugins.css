@@ -46,15 +46,19 @@
 /* The editor: a full view of the Plugins page (not a dialog, whose 480px
    cap squeezed the graph to ~135px), the whole panel wide. The graph and
    "+ Add step" beside an inspector for the selected node. */
-.lw-pge-page { display: flex; flex-direction: column; gap: 12px; }
+/* The editor fills the main panel's height (the board takes what the head,
+   the lines and the help leave), and grows past it when the panel needs. */
+#page_plugins:not([hidden]):has(> .lw-pge-page:not([hidden])) { display: flex; flex-direction: column; min-height: 100%; }
+.lw-pge-page { flex: 1; display: flex; flex-direction: column; gap: 12px; }
 .lw-pge-page > .lw-page-head > .fl-page-title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lw-pge-page > p:empty { display: none; }
-.lw-pge { display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 16px; align-items: start; }
+.lw-pge-page > p:empty, .lw-pge-canvas > p:empty { display: none; }
+.lw-pge { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 16px; align-items: start; }
+.lw-pge-canvas { align-self: stretch; display: flex; flex-direction: column; }
 @media (max-width: 900px) { .lw-pge { grid-template-columns: minmax(0, 1fr); } }
 /* The board: as tall as the window allows; the graph fitted to the width
    (fitScale), so no sideways scroll, and scrolls down when taller; its
    buttons, the test sample and the hint along the bottom. */
-.lw-pge-board { display: flex; flex-direction: column; height: max(420px, calc(100vh - 250px)); margin-bottom: 8px; border: 1px solid var(--border); border-radius: 12px; background-color: var(--pg-board); background-image: radial-gradient(var(--pg-dot) 1px, transparent 1px); background-size: 16px 16px; }
+.lw-pge-board { display: flex; flex-direction: column; flex: 1; min-height: 420px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 12px; background-color: var(--pg-board); background-image: radial-gradient(var(--pg-dot) 1px, transparent 1px); background-size: 16px 16px; }
 #va_graph { flex: 1; min-height: 0; display: flex; }
 .lw-pge .lw-pg { flex: 1; display: flex; align-items: flex-start; padding-top: 4px; }
 .lw-pge-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 12px 12px; }
