@@ -44,7 +44,7 @@ fn tmp(tag: &str) -> PathBuf {
     ))
 }
 
-/// What the Developer tab sends on Save (`dev_set`): no OpenRouter fields.
+/// What the Your server page sends on Save (`dev_set`): no OpenRouter fields.
 fn ui_form() -> DevForm {
     serde_json::from_value(serde_json::json!({
         "allow_server": true,
@@ -52,15 +52,11 @@ fn ui_form() -> DevForm {
         "route_order": ["server", "client", "cloud"],
         "host": "100.64.0.10",
         "port": 7313,
-        "tls": false,
         "tls_pin_sha256": "",
         "token": "dev-token-0123456789abcdef",
         "connect_timeout_ms": 2500,
         "commit_timeout_base_ms": 3000,
-        "health_ttl_s": 30,
         "keep_local_warm": true,
-        "show_engine_badge": false,
-        "dev_unlocked": false,
     }))
     .unwrap()
 }
@@ -89,7 +85,6 @@ fn configured() -> (DevSettings, String) {
             order: Some(vec![CleanupRoute::Cloud, CleanupRoute::Local]),
             sort: "latency".into(),
             timeout_ms: 2500,
-            ..Default::default()
         },
         1_792_540_900_000,
     )
@@ -117,6 +112,9 @@ fn page_edits_map_to_the_router_cloud_fixture() {
     );
     assert!(j.get("cleanup_off").is_none());
     want.as_object_mut().unwrap().remove("cleanup_order");
+    // D138: no health TTL is sent; the router's default is the fixed 30 s.
+    let server = want["server"].as_object_mut().unwrap();
+    assert_eq!(server.remove("health_ttl_s"), Some(30.into()));
     j.as_object_mut().unwrap().remove("cleanup_order");
     assert_eq!(j, want);
     let cfg: RouterConfig = serde_json::from_value(dev.router_config_json(ALL, &token)).unwrap();

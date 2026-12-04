@@ -174,16 +174,14 @@ impl Chord {
     }
 
     /// Validation used for user-configured chords (at most 3 keys, at
-    /// least one modifier). `allow_single` permits a lone
-    /// non-modifier key (used for the cancel key, Esc).
-    pub fn parse_validated(s: &str, allow_single: bool) -> Result<Chord, ChordError> {
+    /// least one modifier).
+    pub fn parse_validated(s: &str) -> Result<Chord, ChordError> {
         let c: Chord = s.parse()?;
         if c.keys.len() > 3 {
             return Err(ChordError::TooManyKeys(c.keys.len()));
         }
         let has_mod = c.keys.iter().any(|k| k.is_modifier());
-        let single_ok = allow_single && c.keys.len() == 1;
-        if !(has_mod || single_ok) {
+        if !has_mod {
             return Err(ChordError::NoModifier);
         }
         Ok(c)
@@ -314,8 +312,6 @@ pub struct Bindings {
     pub ptt: Chord,
     /// Press to toggle hands-free (locked) dictation.
     pub hands_free: Chord,
-    /// Cancel the current dictation (only swallowed while dictating).
-    pub cancel: Chord,
     /// Re-insert the last transcript (default Shift+Alt+Z).
     pub paste_last: Chord,
     /// Put the last transcript on the clipboard (default Shift+Alt+X).
@@ -386,7 +382,6 @@ impl Default for Bindings {
         Bindings {
             ptt: Chord::new([Key::RAlt]),
             hands_free: Chord::new([Key::Ctrl, Key::Win, Key::Space]),
-            cancel: Chord::new([Key::Esc]),
             paste_last: Chord::new([Key::Shift, Key::Alt, Key::Vk(b'Z' as u16)]),
             copy_last: Chord::new([Key::Shift, Key::Alt, Key::Vk(b'X' as u16)]),
             scratchpad: None,
@@ -936,15 +931,10 @@ impl ChordMatcher {
             .map(|i| i as u8)
     }
 
-    /// A single-key cancel (Esc) fires regardless of other held keys; a
-    /// multi-key cancel chord must match exactly.
+    /// Esc cancels (fixed, D138), whatever other keys are held. A
+    /// `cancel` an older prefs file holds is ignored.
     fn is_cancel(&self, key: Key) -> bool {
-        let c = &self.bindings.cancel;
-        if c.keys().len() == 1 {
-            c.covers(key)
-        } else {
-            self.newly_matches(c, key)
-        }
+        key == Key::Esc
     }
 
     /// `key` just went down (it is in `pressed`) and completes chord `c`:
@@ -1320,8 +1310,8 @@ mod tests {
 
     #[test]
     fn side_key_alone_is_a_valid_shortcut() {
-        assert!(Chord::parse_validated("Right Alt", false).is_ok());
-        assert!(Chord::parse_validated("LCtrl+Space", false).is_ok());
+        assert!(Chord::parse_validated("Right Alt").is_ok());
+        assert!(Chord::parse_validated("LCtrl+Space").is_ok());
     }
 
     #[test]
@@ -2319,18 +2309,12 @@ mod tests {
             Err(ChordError::Duplicate(_))
         ));
         assert_eq!(
-            Chord::parse_validated("Ctrl+Win+Alt+Shift", false),
+            Chord::parse_validated("Ctrl+Win+Alt+Shift"),
             Err(ChordError::TooManyKeys(4))
         );
-        assert_eq!(
-            Chord::parse_validated("A", false),
-            Err(ChordError::NoModifier)
-        );
-        assert!(Chord::parse_validated("Esc", true).is_ok());
-        assert_eq!(
-            Chord::parse_validated("A+B", true),
-            Err(ChordError::NoModifier)
-        );
+        assert_eq!(Chord::parse_validated("A"), Err(ChordError::NoModifier));
+        assert!(Chord::parse_validated("Esc").is_err());
+        assert_eq!(Chord::parse_validated("A+B"), Err(ChordError::NoModifier));
     }
 
     #[test]
@@ -2338,11 +2322,23 @@ mod tests {
         let j = serde_json::to_string(&Bindings::default()).unwrap();
         assert_eq!(
             j,
-            r#"{"ptt":"Right Alt","hands_free":"Ctrl+Win+Space","cancel":"Esc","paste_last":"Alt+Shift+Z","copy_last":"Alt+Shift+X","command":"Ctrl+Win+Alt","translate":"Ctrl+Win+Shift"}"#
+            r#"{"ptt":"Right Alt","hands_free":"Ctrl+Win+Space","paste_last":"Alt+Shift+Z","copy_last":"Alt+Shift+X","command":"Ctrl+Win+Alt","translate":"Ctrl+Win+Shift"}"#
         );
-        let b: Bindings = serde_json::from_str(r#"{"ptt":"Ctrl+Shift"}"#).unwrap();
+        // An older file's `cancel` is ignored: Esc is fixed (D138).
+        let b: Bindings =
+            serde_json::from_str(r#"{"ptt":"Ctrl+Shift","cancel":"Ctrl+Q"}"#).unwrap();
         assert_eq!(b.ptt.to_string(), "Ctrl+Shift");
-        assert_eq!(b.cancel, Bindings::default().cancel);
+        let mut m = ChordMatcher::new(b);
+        assert_eq!(
+            m.handle(KeyEvent::down(Key::Esc), false).actions,
+            vec![Cancel]
+        );
+        m.handle(KeyEvent::up(Key::Esc), false);
+        m.handle(KeyEvent::down(Key::Ctrl), false);
+        assert!(m
+            .handle(KeyEvent::down(Key::Vk(b'Q' as u16)), false)
+            .actions
+            .is_empty());
     }
 
     #[test]

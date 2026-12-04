@@ -24,15 +24,12 @@ export interface ModelInfo {
   models_dir: string;
   llm: unknown;
   default_llm_path: string;
-  llm_plugin: string;
 }
 
 const BOOL_FIELDS = [
   "enable_sounds",
   "mute_audio_while_dictating",
   "launch_at_login",
-  "show_murmur_bar_always",
-  "use_ax_context",
   "restore_clipboard",
   "live_preview",
   "learn_from_edits",
@@ -103,7 +100,6 @@ function fill(prefs: Prefs): void {
   pick("read_aloud_voice", prefs.read_aloud_voice ?? "", () => "Not installed now: reads as Automatic");
   $<HTMLInputElement>("read_aloud_server_model").value = prefs.read_aloud_server_model ?? "";
   $<HTMLInputElement>("read_aloud_server_voice").value = prefs.read_aloud_server_voice ?? "";
-  setValue("cancel", prefs.shortcuts.cancel);
   setValue("paste_last", prefs.shortcuts.paste_last);
   setValue("copy_last", prefs.shortcuts.copy_last);
   setValue("scratchpad", prefs.shortcuts.scratchpad ?? "");
@@ -368,7 +364,6 @@ export function collectGeneral(): Partial<Prefs> {
       hands_free: $<HTMLInputElement>("hands_free").value.trim(),
       command: $<HTMLInputElement>("command").value.trim(),
       translate: $<HTMLInputElement>("translate").value.trim(),
-      cancel: $<HTMLInputElement>("cancel").value.trim(),
       paste_last: $<HTMLInputElement>("paste_last").value.trim(),
       copy_last: $<HTMLInputElement>("copy_last").value.trim(),
       scratchpad: $<HTMLInputElement>("scratchpad").value.trim(),

@@ -38,7 +38,7 @@ test("AI cleanup: the cloud card's controls are in the lock, the switch is not",
   locksControls(
     settingsCleanupPage.template,
     "or_cleanup_lock",
-    ["or_cleanup_change", "or_cleanup_sort", "or_cleanup_test", "or_cleanup_sel_on"],
+    ["or_cleanup_change", "or_cleanup_sort", "or_cleanup_test"],
     CLEANUP_SWITCH,
   );
 });

@@ -49,7 +49,6 @@ ${group(
         ["es", "Spanish"],
       ]),
     ) +
-    row("Cancel", "", key("cancel", "Cancel")) +
     row("Paste last dictation", "", key("paste_last", "Paste last dictation")) +
     row("Copy last dictation", "", key("copy_last", "Copy last dictation")) +
     row("Open Scratchpad", "", key("scratchpad", "Open Scratchpad")) +

@@ -9,17 +9,12 @@ export interface DevForm {
   route_order: Route[];
   host: string;
   port: number;
-  tls: boolean;
   tls_pin_sha256: string;
   token: string;
   token_saved?: boolean;
   connect_timeout_ms: number;
   commit_timeout_base_ms: number;
-  health_ttl_s: number;
   keep_local_warm: boolean;
-  show_engine_badge: boolean;
-  dev_unlocked: boolean;
-  parakeet_decoding: string;
 }
 
 export interface FieldError {
@@ -127,7 +122,6 @@ export interface DevView {
   form: DevForm;
   caps: { local: boolean; remote: boolean; cloud: boolean };
   capabilities: { local: boolean; remote: boolean; asr_engines: string[]; llm: boolean; proto: number; core_version: string };
-  visible: boolean;
   /** D26: `0.2.0`, `abc1234` / `abc1234-dirty` / `unknown`, `0.2.0+abc1234`. */
   version: string;
   build: string;
@@ -310,11 +304,8 @@ export interface OrView {
     model: string;
     sort: string;
     timeout_ms: number;
-    send_surrounding_text: boolean;
-    send_screen_words: boolean;
-    send_app_name: boolean;
     status: CleanupStatus;
-    /** D52: `allow`, the order and "Also send" are shared; the rest above is OpenRouter's. */
+    /** D52: `allow` and the order are shared; the rest above is OpenRouter's. */
     provider: CloudProvider;
     custom: CustomCleanupView;
     /** D126: missing in an older backend = "cleanup". */

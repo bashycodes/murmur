@@ -5,6 +5,7 @@
 
 import { $, askDialog, setStatus } from "../../lib/dom.js";
 import { serverCleanupOn } from "../../lib/cleanup-order.js";
+import { urlTls } from "../../lib/format.js";
 import { cloudLeaves, type LeaveRow, serverTextLeave } from "../../lib/privacy-rows.js";
 import { invoke, onEvent } from "../../lib/ipc.js";
 import { ICON, iconSvg } from "../../lib/icons.js";
@@ -130,11 +131,11 @@ function showLeaves(): void {
     const on = f.allow_server;
     badge("leave_server_badge", on);
     $<HTMLElement>("leave_server_desc").textContent = on
-      ? `${f.host || "No address set"}${f.tls ? ", encrypted" : ""}. Your own machine; audio goes nowhere else.`
+      ? `${f.host || "No address set"}${urlTls(f.host) ? ", encrypted" : ""}. Your own machine; audio goes nowhere else.`
       : "Off: speech is turned into text on this PC.";
     // D96: the text your server cleans (the D36 cleanup order's server engine).
     const engines = or?.cleanup.engines ?? [];
-    showLeave("leave_server_cleanup", serverTextLeave(serverCleanupOn(engines, f.host, remote, or?.cleanup.status.server_llm), f.host, f.tls));
+    showLeave("leave_server_cleanup", serverTextLeave(serverCleanupOn(engines, f.host, remote, or?.cleanup.status.server_llm), f.host, urlTls(f.host)));
   }
   if (cloud && or) {
     const rows = cloudLeaves(or);

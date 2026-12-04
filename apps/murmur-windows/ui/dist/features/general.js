@@ -15,8 +15,6 @@ const BOOL_FIELDS = [
     "enable_sounds",
     "mute_audio_while_dictating",
     "launch_at_login",
-    "show_murmur_bar_always",
-    "use_ax_context",
     "restore_clipboard",
     "live_preview",
     "learn_from_edits",
@@ -82,7 +80,6 @@ function fill(prefs) {
     pick("read_aloud_voice", prefs.read_aloud_voice ?? "", () => "Not installed now: reads as Automatic");
     $("read_aloud_server_model").value = prefs.read_aloud_server_model ?? "";
     $("read_aloud_server_voice").value = prefs.read_aloud_server_voice ?? "";
-    setValue("cancel", prefs.shortcuts.cancel);
     setValue("paste_last", prefs.shortcuts.paste_last);
     setValue("copy_last", prefs.shortcuts.copy_last);
     setValue("scratchpad", prefs.shortcuts.scratchpad ?? "");
@@ -360,7 +357,6 @@ export function collectGeneral() {
             hands_free: $("hands_free").value.trim(),
             command: $("command").value.trim(),
             translate: $("translate").value.trim(),
-            cancel: $("cancel").value.trim(),
             paste_last: $("paste_last").value.trim(),
             copy_last: $("copy_last").value.trim(),
             scratchpad: $("scratchpad").value.trim(),

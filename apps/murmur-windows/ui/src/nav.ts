@@ -61,5 +61,4 @@ export const SETTINGS_NAV: [string, NavItem[], string?][] = [
     ],
     "nav_connections",
   ],
-  ["Developer", [{ page: "settings-developer", label: "Developer", icon: ICON.developer, id: "tab_developer" }], "nav_developer"],
 ];

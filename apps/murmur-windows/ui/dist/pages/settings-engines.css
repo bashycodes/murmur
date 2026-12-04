@@ -163,21 +163,6 @@ details.lw-fold > summary:focus-visible {
 .lw-level-text {
   margin-top: 16px;
 }
-/* Label first, switch on the right, like every other row. */
-.lw-switch-stack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
-}
-.lw-small-switch {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font: 400 14px/20px var(--font-sans);
-  cursor: pointer;
-}
-
 /* ---- Your server ---- */
 
 .lw-row-extra {

@@ -134,12 +134,6 @@ ${advanced(
       toggle("dev_keep_local_warm", "Keep model loaded", `data-save="dev"`),
       `data-needs="remote"`,
     ) +
-    row(
-      "Use dictionary words when listening",
-      "Better at names; uses about 0.6 GB more memory.",
-      toggle("dev_parakeet_decoding", "Use dictionary words when listening"),
-      `data-needs="dev" id="dict_words_row"`,
-    ) +
     SOURCE_ROW +
     DOWNLOAD_ROW +
     FOLDER_ROW +

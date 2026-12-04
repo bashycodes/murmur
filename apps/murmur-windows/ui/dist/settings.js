@@ -6,7 +6,7 @@
 // save on change through the prefs store (the only caller of set_prefs).
 import { enginesCard } from "./engines-card.js";
 import { ai, collectAi } from "./features/ai.js";
-import { engines, versionTapped } from "./features/engines.js";
+import { engines } from "./features/engines.js";
 import { collectGeneral, general } from "./features/general.js";
 import { modelFolderFeature } from "./features/model-folder.js";
 import { modelsFeature } from "./features/models.js";
@@ -32,7 +32,6 @@ import { pluginsPage } from "./pages/plugins.js";
 import { scratchpadPage } from "./pages/scratchpad.js";
 import { settingsAppPage } from "./pages/settings/app.js";
 import { settingsCleanupPage } from "./pages/settings/cleanup.js";
-import { settingsDeveloperPage } from "./pages/settings/developer.js";
 import { settingsDictationPage } from "./pages/settings/dictation.js";
 import { adminStore, settingsKeysPage } from "./pages/settings/keys.js";
 import { settingsOpenrouterPage } from "./pages/settings/openrouter.js";
@@ -65,7 +64,6 @@ const PAGES = [
     settingsServerPage,
     settingsKeysPage,
     settingsOpenrouterPage,
-    settingsDeveloperPage,
 ];
 const FEATURES = [general, ai, engines, openrouter, modelsFeature, modelFolderFeature];
 /** Old tray / event tab names -> pages (the tray still sends `settings:tab`). */
@@ -76,7 +74,6 @@ const OLD_TABS = {
     insights: "insights",
     dictionary: "dictionary",
     openrouter: "settings-openrouter",
-    developer: "settings-developer",
 };
 function navButton(n) {
     const b = el("button", "fl-nav");
@@ -228,7 +225,6 @@ function applyNeeds() {
     if (!admin && router.active() === "settings-keys")
         router.go("settings-server");
     $("tab_openrouter").hidden = !views.or || (!views.or.supported && !views.or.notice);
-    $("nav_developer").hidden = !views.dev?.visible;
     $("nav_connections").hidden =
         $("tab_server").hidden && $("tab_openrouter").hidden;
 }
@@ -281,7 +277,6 @@ document.addEventListener("click", (e) => {
     if (t)
         router.go(t.dataset.go ?? "");
 });
-$("version_row").addEventListener("click", versionTapped);
 views.onDev((v) => {
     $("version_row").textContent = `Murmur ${v.version}`;
     applyNeeds();
