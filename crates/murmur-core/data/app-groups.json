@@ -162,7 +162,7 @@
       "hosts": { "suffixes": ["chatgpt.com", "chat.openai.com", "claude.ai", "gemini.google.com", "perplexity.ai"] }
     },
     "terminal": {
-      "about": "Terminals (murmur-core: no prose cleanup).",
+      "about": "Terminals (Code style group, D134; murmur-core: no lists, and AI cleanup's text kept on one line).",
       "apps": { "words": ["termux"] }
     }
   },
@@ -195,8 +195,8 @@
       }
     },
     "ai": {
-      "about": "AI assistants and AI code editors (AI prompt formatting; wins over terminal). Exe names are matched exactly; variants (Insiders builds) are listed.",
-      "apps": { "exact": ["chatgpt", "claude", "code", "cursor", "windsurf", "zed", "warp", "devenv", "idea64", "pycharm64", "code - insiders", "code-insiders", "copilot", "ollama", "ollama app", "lm studio", "perplexity"] },
+      "about": "AI assistants and code editors (Code style group, D134; wins over terminal). Exe names are matched exactly; variants (Insiders builds) are listed.",
+      "apps": { "exact": ["chatgpt", "claude", "code", "cursor", "windsurf", "zed", "warp", "devenv", "idea64", "pycharm64", "webstorm64", "rider64", "goland64", "clion64", "phpstorm64", "rustrover64", "datagrip64", "code - insiders", "code-insiders", "copilot", "ollama", "ollama app", "lm studio", "perplexity"] },
       "hosts": {
         "suffixes": ["chatgpt.com", "chat.openai.com", "claude.ai", "gemini.google.com", "perplexity.ai", "copilot.microsoft.com", "chat.deepseek.com", "grok.com", "notebooklm.google.com", "meta.ai", "aistudio.google.com", "replit.com", "v0.dev", "bolt.new"]
       }

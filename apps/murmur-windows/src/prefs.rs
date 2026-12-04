@@ -49,7 +49,11 @@ pub const FILE_NAME: &str = "prefs.json";
 ///   and save, so a webhook set again after a downgrade moves too).
 /// * 11 (D130): the Verbatim level is gone: a saved `none` with
 ///   `spoken_cleanup` off becomes Rules only (`spoken_cleanup` on).
-pub const PREFS_REV: u32 = 11;
+/// * 12 (D134): Style per app rows of `other` for an AI app or a terminal
+///   are dropped. Before D134 such a row (as "Add" from the recent apps
+///   stored it) kept the app's AI/terminal kind, so it only matched the
+///   built-in group; dropped, the app joins the Code group.
+pub const PREFS_REV: u32 = 12;
 
 /// The learn-from-edits re-read interval before D110 (rev ≤ 6).
 const OLD_LEARN_POLL_MS: u64 = 1_000;
@@ -538,6 +542,18 @@ impl Prefs {
             // D130: Verbatim (none with the rules off) is gone; Rules only
             // always runs the formatting rules.
             self.spoken_cleanup = true;
+        }
+        if self.prefs_rev < 12 {
+            use crate::core_api::AppKind;
+            self.app_buckets.retain(|k, b| {
+                let k = crate::context::bucket_key(k);
+                let kind = if k.contains('.') {
+                    crate::context::app_kind("", Some(&k))
+                } else {
+                    crate::context::app_kind(&k, None)
+                };
+                !(*b == StyleBucket::Other && matches!(kind, AppKind::Ai | AppKind::Terminal))
+            });
         }
         self.take_legacy_webhook();
         // D133: one output per plugin. Not tied to a revision: a page or an
@@ -1850,6 +1866,22 @@ mod tests {
         p.app_buckets.insert(" ".into(), StyleBucket::Work);
         assert!(p.validate().is_err());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn rev_12_drops_other_rows_of_ai_apps_and_terminals() {
+        let (p, _) = load_str(
+            "buckets-rev12",
+            r#"{"prefs_rev":11,"app_buckets":{"Code.exe":"other","pwsh":"other","claude.ai":"other","notepad":"other","cursor":"work","mychat":"personal"}}"#,
+        );
+        let keys: Vec<&str> = p.app_buckets.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["cursor", "mychat", "notepad"]);
+        // A file already at rev 12 keeps a deliberate move out of Code.
+        let (p, _) = load_str(
+            "buckets-rev12-kept",
+            &format!(r#"{{"prefs_rev":{PREFS_REV},"app_buckets":{{"pwsh":"other"}}}}"#),
+        );
+        assert_eq!(p.app_buckets["pwsh"], StyleBucket::Other);
     }
 
     #[test]
