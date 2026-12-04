@@ -108,6 +108,20 @@ grep -q "^asr_path = \"$M/zipformer-he-int8\"" "$G" || fail "turbo displaced the
 rm -r "$M/whisper-large-v3-turbo-q5_0" "$M/ivrit-whisper-large-v3-turbo-q5_0"
 ok "turbo: stock as MURMUR_STT, ivrit.ai as MURMUR_HEBREW; defaults unchanged"
 
+# 3d. D137: Read aloud from supertonic-3-int8 (untagged, found by tts.json).
+! grep -q '^\[tts\]' "$G" || fail "[tts] without a voice folder"
+mkdir -p "$M/supertonic-3-int8" && printf '{}' >"$M/supertonic-3-int8/tts.json"
+run "$D" || { cat "$T/out"; fail "tts pick"; }
+sed -n '/^\[tts\]/,/^$/p' "$G" >"$T/tts"
+grep -q "^path = \"$M/supertonic-3-int8\"" "$T/tts" || fail "tts path"
+grep -q "Read aloud supertonic-3-int8" "$T/out" || fail "tts pick not logged"
+run "$D" MURMUR_TTS=none || { cat "$T/out"; fail "MURMUR_TTS=none"; }
+! grep -q '^\[tts\]' "$G" || fail "MURMUR_TTS=none not honoured"
+run "$D" MURMUR_TTS=missing && fail "a missing MURMUR_TTS folder accepted"
+grep -q "MURMUR_TTS=missing" "$T/out" || fail "missing MURMUR_TTS message"
+rm -r "$M/supertonic-3-int8"
+ok "tts: supertonic-3-int8 picked when present, MURMUR_TTS=none / missing"
+
 # 4. Own config in /data wins; the CLI uses it too.
 cp "$G" "$D/config.toml"
 echo "# edited" >>"$D/config.toml"

@@ -16,7 +16,7 @@ ${group("", row("Reading speed", "How fast the selection is read.", select("read
         ["1.75", "1.75×"],
         ["2", "2×"],
     ])) +
-        row("Voice", "Automatic reads each selection with a voice for its language. Only voices installed on this PC are used.", `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs" aria-label="Voice"><option value="">Automatic by language</option></select>`))}
+        row("Voice", "Automatic reads with your server's voice when it has one, else with a voice for the selection's language installed on this PC. A language the server's voice doesn't speak is read on this PC.", `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs" aria-label="Voice"><option value="">Automatic by language</option></select>`))}
 ${group("Your own AI server", row("Speech model", `Optional: read aloud with a voice from your own AI server <span style="white-space:nowrap">(<button type="button" class="lw-link" data-go="settings-openrouter">${PROVIDER_PAGE}</button>).</span> Empty = the voice on this PC, which also reads whenever the server fails.`, `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" aria-label="Own AI server speech model" />`) +
         row("Server voice", "A voice that model offers. Empty = the server's default.", `<input id="read_aloud_server_voice" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="alloy" aria-label="Own AI server voice" />`))}`,
 };

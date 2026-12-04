@@ -113,6 +113,19 @@ additive core fields need no protocol change. The server never sets
   own-AI-server address with it and never sends a key through the server.
   Omitted when not set; an older server sends none (fixture
   `server_hello_ok_ai_server.json`).
+* Read aloud (D137, additive): a server with a voice model lists `"tts"` in
+  `hello_ok.features` and its voices in `hello_ok.models.voices` (the
+  default first, e.g. `["F1",…,"M5"]`). `POST /v1/audio/speech` (same port,
+  TLS and bearer key as the stream) takes OpenAI's body: `input` (≤ 4096
+  characters), optional `voice`, `speed` (held to 0.5–2) and
+  `response_format` (only `"wav"`; `model` is ignored), plus Murmur's
+  optional `language` (BCP-47, default English). The answer is a 16-bit
+  mono WAV (`audio/wav`, 44.1 kHz for Supertonic 3). Errors are OpenAI's
+  JSON `{"error":{"message","type","code"}}`: 400 `bad_json`,
+  `empty_input`, `input_too_long`, `unknown_voice`, `unsupported_format`,
+  `unsupported_language` (the voice does not speak it: the app reads with
+  its own voice); 404 `no_voice_model`; 500 `synthesis_failed`. Nothing is
+  stored or logged but sizes and timings.
 
 ### 3.1 Server limits
 

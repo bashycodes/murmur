@@ -34,7 +34,7 @@ RUN apt-get update \
 WORKDIR /src
 COPY . .
 # The production feature set (docs/findings/2026-10-31-server-model-setup.md).
-ARG FEATURES=whisper,whisper-plugin,parakeet,tls,llm
+ARG FEATURES=whisper,whisper-plugin,parakeet,tls,llm,tts
 # Baked into `murmur-server --version`/health (no .git in the context).
 ARG MURMUR_GIT_SHA=unknown
 ARG CARGO_BUILD_JOBS=2

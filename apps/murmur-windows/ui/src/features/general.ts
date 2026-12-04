@@ -452,7 +452,7 @@ export const general: Feature = {
     mic.replaceChildren(new Option("System default", ""), ...mics.map((m) => new Option(m, m)));
     $<HTMLSelectElement>("read_aloud_voice").replaceChildren(
       new Option("Automatic by language", ""),
-      ...voices.map((v) => new Option(`${v.name} (${v.lang})`, v.id)),
+      ...voices.map((v) => new Option(v.lang ? `${v.name} (${v.lang})` : v.name, v.id)),
     );
     const p = prefsStore.get();
     if (p) fill(p);

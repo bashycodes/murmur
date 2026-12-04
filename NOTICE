@@ -162,6 +162,18 @@ as its authors publish it (int8 ONNX).
   zip carries all three (MODEL-LICENSES.txt, GEMMA-NOTICE.txt).]
   https://huggingface.co/bartowski/google_gemma-3-12b-it-GGUF,
   https://ai.google.dev/gemma/terms
+- Supertonic 3 int8 (Read aloud on murmur-server, D137; sherpa-onnx's int8
+  export of Supertone/supertonic-3). Not in an app or image:
+  `tools/fetch-models.sh --supertonic` downloads it from the sherpa-onnx
+  releases into the server's models folder. It reads characters, so no
+  phonemiser (no espeak-ng or piper) is involved. Sample code and export:
+  MIT (Supertone Inc.; the folder's LICENSE).
+  [FLAG: weights under the BigScience OpenRAIL-M licence: free use and
+  redistribution, but its Attachment A use restrictions bind every user and
+  must be passed on, with a copy of the licence, by anyone who redistributes
+  the model or a derivative.]
+  https://huggingface.co/Supertone/supertonic-3,
+  https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models
 
 6. Rust crates (ship, compiled into murmur-server, the Android library, the
    cleanup plugin and the Windows app)

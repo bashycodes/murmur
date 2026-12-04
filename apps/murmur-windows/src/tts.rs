@@ -6,6 +6,9 @@
 //! and the speaking rate here are pure. With the own AI server's speech
 //! model set, the controller fetches its MP3 and `play_audio` plays it
 //! through the same player (the system voice reads when that fails).
+//! D137: without that setting, a murmur-server whose hello lists `tts`
+//! reads instead (its WAV, the same way), unless a voice of this PC is
+//! chosen; [`source`] decides.
 
 use serde::Serialize;
 
@@ -15,6 +18,62 @@ pub struct VoiceInfo {
     pub id: String,
     pub name: String,
     pub lang: String,
+}
+
+/// `read_aloud_voice` prefix of a murmur-server voice (D137):
+/// `server:F1`.
+pub const SERVER_VOICE: &str = "server:";
+
+/// Where Read aloud's audio comes from (D137).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// This PC's voice.
+    System,
+    /// The own AI server's speech model (its setting is filled in).
+    OwnAiServer,
+    /// murmur-server's voice of that name.
+    Server(String),
+}
+
+/// The source for the Voice setting `chosen` (`""` = automatic, a
+/// [`SERVER_VOICE`] id, or a voice of this PC), the own AI server's speech
+/// `own_model` (`""` = unset) and the voices murmur-server offers now
+/// (`Router::server_tts_voices`; empty = none). Automatic and a server
+/// voice read on the server while it offers voices (a voice it no longer
+/// has = its default), else on this PC; a PC voice always reads here.
+pub fn source(chosen: &str, own_model: &str, server: &[String]) -> Source {
+    if !own_model.trim().is_empty() {
+        return Source::OwnAiServer;
+    }
+    let Some(default) = server.first() else {
+        return Source::System;
+    };
+    match chosen.strip_prefix(SERVER_VOICE) {
+        Some(v) => Source::Server(server.iter().find(|s| *s == v).unwrap_or(default).clone()),
+        None if chosen.is_empty() => Source::Server(default.clone()),
+        None => Source::System,
+    }
+}
+
+/// Settings → Read aloud: murmur-server's voices, listed before this PC's.
+pub fn server_voice_infos(server: &[String]) -> Vec<VoiceInfo> {
+    server
+        .iter()
+        .map(|v| VoiceInfo {
+            id: format!("{SERVER_VOICE}{v}"),
+            name: format!("{v} (your server)"),
+            lang: String::new(),
+        })
+        .collect()
+}
+
+/// The MIME type of server audio: WAV from murmur-server, else MP3.
+pub fn audio_type(audio: &[u8]) -> &'static str {
+    if audio.starts_with(b"RIFF") {
+        "audio/wav"
+    } else {
+        "audio/mpeg"
+    }
 }
 
 /// The Reading speed setting's range (1.0 = normal).
@@ -184,7 +243,8 @@ mod win {
             });
         }
 
-        /// Play `audio` (MP3 from the own AI server) like [`Self::speak`].
+        /// Play `audio` (MP3 from the own AI server, WAV from
+        /// murmur-server) like [`Self::speak`].
         pub fn play_audio(&self, audio: Vec<u8>, done: SpeechDone) {
             self.begin(done, move |slot, generation, f| {
                 let stream = InMemoryRandomAccessStream::new()?;
@@ -193,7 +253,10 @@ mod win {
                 w.StoreAsync()?.get()?;
                 w.DetachStream()?;
                 stream.Seek(0)?;
-                let source = MediaSource::CreateFromStream(&stream, &HSTRING::from("audio/mpeg"))?;
+                let source = MediaSource::CreateFromStream(
+                    &stream,
+                    &HSTRING::from(super::audio_type(&audio)),
+                )?;
                 play(slot, generation, &source, f)
             });
         }
@@ -303,7 +366,61 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::{choose_voice, pick_voice, speaking_rate, VoiceInfo};
+    use super::{
+        audio_type, choose_voice, pick_voice, server_voice_infos, source, speaking_rate, Source,
+        VoiceInfo,
+    };
+
+    fn offered(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_server_voice_reads_while_the_server_offers_one() {
+        let srv = offered(&["F1", "M1"]);
+        assert_eq!(
+            source("", "", &srv),
+            Source::Server("F1".into()),
+            "automatic"
+        );
+        assert_eq!(source("server:M1", "", &srv), Source::Server("M1".into()));
+        assert_eq!(
+            source("server:gone", "", &srv),
+            Source::Server("F1".into()),
+            "a voice it no longer has = its default"
+        );
+        assert_eq!(
+            source("voice-en-US", "", &srv),
+            Source::System,
+            "a PC voice stays here"
+        );
+    }
+
+    #[test]
+    fn without_a_server_voice_this_pc_reads() {
+        assert_eq!(source("", "", &[]), Source::System);
+        assert_eq!(source("server:F1", "", &[]), Source::System, "fallback");
+    }
+
+    #[test]
+    fn the_own_ai_server_setting_wins() {
+        assert_eq!(
+            source("server:F1", "tts-1", &offered(&["F1"])),
+            Source::OwnAiServer
+        );
+        assert_eq!(source("", " ", &[]), Source::System, "blank = unset");
+    }
+
+    #[test]
+    fn server_voices_are_listed_with_their_ids_and_wav_plays_as_wav() {
+        let v = server_voice_infos(&offered(&["F1"]));
+        assert_eq!(
+            (v[0].id.as_str(), v[0].name.as_str()),
+            ("server:F1", "F1 (your server)")
+        );
+        assert_eq!(audio_type(b"RIFF\0\0\0\0WAVE"), "audio/wav");
+        assert_eq!(audio_type(b"ID3"), "audio/mpeg");
+    }
 
     fn installed(langs: &[&str]) -> Vec<VoiceInfo> {
         langs

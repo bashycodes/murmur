@@ -1472,18 +1472,31 @@ impl Controller {
                     *t = (t.0 + 1, false);
                     t.0
                 };
-                if model.is_empty() {
-                    self.platform.speak(&text, &lang, &voice, rate, done);
-                    return;
-                }
-                // The own AI server's voice, sentence chunk by chunk.
+                // D137: the own AI server's speech model, else
+                // murmur-server's voice, else this PC's.
+                let core = self.core.clone();
+                let source = crate::tts::source(&voice, &model, &self.core.server_voices());
+                let fetch: Fetch = match source {
+                    crate::tts::Source::System => {
+                        self.platform.speak(&text, &lang, &voice, rate, done);
+                        return;
+                    }
+                    crate::tts::Source::OwnAiServer => Arc::new(move |part: &str| {
+                        core.read_aloud_audio(part, &model, &server_voice, rate as f32)
+                    }),
+                    crate::tts::Source::Server(v) => {
+                        let lang = lang.clone();
+                        Arc::new(move |part: &str| {
+                            core.server_speech_audio(part, &v, &lang, rate as f32)
+                        })
+                    }
+                };
+                // Sentence chunk by chunk.
                 let reading = OwnVoiceReading {
-                    core: self.core.clone(),
                     platform: self.platform.clone(),
                     turns: self.speech_turn.clone(),
                     turn,
-                    model,
-                    server_voice,
+                    fetch,
                 };
                 std::thread::spawn(move || reading.run(text, lang, voice, rate, done));
             }
@@ -2191,7 +2204,11 @@ pub const RETRY_RUNNING: &str = "A retry is already running";
 /// The retry heard nothing this time.
 pub const RETRY_EMPTY: &str = "No speech found in the recording with these settings";
 
-/// Read aloud with the own AI server's voice, one sentence chunk
+/// One chunk's audio from a server voice (`None` = no such server here).
+type Fetch = Arc<dyn Fn(&str) -> Option<Result<Vec<u8>, String>> + Send + Sync>;
+
+/// Read aloud with a server's voice (the own AI server's, or
+/// murmur-server's, D137), one sentence chunk
 /// (`murmur_core::read_aloud::chunks`) per request: chunk `n + 1` is
 /// fetched while chunk `n` plays, and they play in order. With nothing
 /// played yet (the first chunk failed, or its audio won't play) the system
@@ -2199,13 +2216,11 @@ pub const RETRY_EMPTY: &str = "No speech found in the recording with these setti
 /// error. A new turn (Esc, another read) drops what arrives and asks for
 /// nothing more.
 struct OwnVoiceReading {
-    core: Arc<dyn CoreApi>,
     platform: Arc<dyn Platform>,
     /// `Controller::speech_turn`: (turn, paused).
     turns: Arc<Mutex<(u64, bool)>>,
     turn: u64,
-    model: String,
-    server_voice: String,
+    fetch: Fetch,
 }
 
 impl OwnVoiceReading {
@@ -2223,14 +2238,13 @@ impl OwnVoiceReading {
         // Rendezvous: the fetcher hands chunk `i` over only once chunk
         // `i - 1` ended, so it is never more than one ahead.
         let (tx, rx) = std::sync::mpsc::sync_channel(0);
-        let (core, turns, turn) = (self.core.clone(), self.turns.clone(), self.turn);
-        let (model, server_voice) = (self.model.clone(), self.server_voice.clone());
+        let (fetch, turns, turn) = (self.fetch.clone(), self.turns.clone(), self.turn);
         std::thread::spawn(move || {
             for part in parts {
                 if turns.lock().unwrap().0 != turn {
                     return;
                 }
-                let audio = core.read_aloud_audio(&part, &model, &server_voice, rate as f32);
+                let audio = fetch(&part);
                 let ok = matches!(audio, Some(Ok(_)));
                 if tx.send(audio).is_err() || !ok {
                     return;
@@ -4463,6 +4477,58 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         assert!(r.core.speech_texts().len() <= 2);
         assert!(!r.fake.log().iter().any(|l| l == "play audio two"));
+    }
+
+    /// D137: read `SENTENCES` with murmur-server offering F1 and M1, the
+    /// Voice setting `voice`, and its answers `replies` in turn.
+    fn server_voice_rig(voice: &str, replies: Vec<Result<Vec<u8>, String>>) -> Rig {
+        let mut r = command_rig(Ok(Some(SENTENCES.into())), |r| {
+            r.core.set_command_speak("en");
+            r.core.set_server_voices(&["F1", "M1"]);
+            r.core.queue_speech_replies(replies);
+            r.c.prefs.write().unwrap().read_aloud_voice = voice.into();
+        });
+        r.pump(); // CommandSpeak
+        r
+    }
+
+    #[test]
+    fn a_server_voice_plays_the_first_sentence_while_the_next_is_made() {
+        let replies = ["one", "two", "three"].map(|a| Ok(a.as_bytes().to_vec()));
+        let r = server_voice_rig("server:M1", replies.to_vec());
+        assert!(logged_within(&r, "play audio one", Duration::from_secs(2)));
+        let end = std::time::Instant::now() + Duration::from_secs(2);
+        while r.core.speech_texts().len() < 2 && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            r.core.speech_texts(),
+            ["The first synthetic line.", "Is this the second?"]
+        );
+        assert_eq!(r.core.server_speech_calls(), ["M1 en", "M1 en"]);
+        assert!(!r.fake.log().iter().any(|l| l.starts_with("speak ")));
+    }
+
+    #[test]
+    fn the_server_voice_failing_reads_with_the_voice_of_this_pc() {
+        // e.g. a language the server's voice does not speak (a 400).
+        let r = server_voice_rig("", vec![Err("HTTP 400".into())]);
+        let speak = format!("speak en {SENTENCES}");
+        assert!(logged_within(&r, &speak, Duration::from_secs(1)));
+        assert_eq!(
+            r.core.server_speech_calls(),
+            ["F1 en"],
+            "automatic = its default"
+        );
+        assert!(!r.fake.log().iter().any(|l| l.starts_with("play audio")));
+    }
+
+    #[test]
+    fn a_voice_of_this_pc_reads_here_even_with_a_server_voice() {
+        let r = server_voice_rig("voice-en-US", Vec::new());
+        let speak = format!("speak en {SENTENCES}");
+        assert!(logged_within(&r, &speak, Duration::from_secs(1)));
+        assert!(r.core.server_speech_calls().is_empty());
     }
 
     #[test]

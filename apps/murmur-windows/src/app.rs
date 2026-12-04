@@ -2230,11 +2230,21 @@ fn list_microphones() -> Vec<String> {
     capture::list_input_devices()
 }
 
-/// Settings → Read aloud: the installed voices (async: listing them can
-/// take a moment, so it runs off the main thread).
+/// Settings → Read aloud: murmur-server's voices (D137), then the
+/// installed ones (async: listing them can take a moment, so it runs off
+/// the main thread).
 #[tauri::command]
-async fn list_voices() -> Vec<crate::tts::VoiceInfo> {
-    crate::tts::voices()
+async fn list_voices(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<crate::tts::VoiceInfo>, String> {
+    let server = state
+        .router
+        .get()
+        .map(|r| r.router().server_tts_voices())
+        .unwrap_or_default();
+    let mut all = crate::tts::server_voice_infos(&server);
+    all.extend(crate::tts::voices());
+    Ok(all)
 }
 
 // ------------------------------------------------- developer tab (D17 §5)

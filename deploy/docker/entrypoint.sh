@@ -21,7 +21,9 @@
 #             config.toml.
 # Without /data/config.toml the config is generated on every start from the
 # tagged folders in /models (pick_model below; MURMUR_STT / MURMUR_LLM /
-# MURMUR_HEBREW / MURMUR_LID name a folder or `none`). The key is never printed:
+# MURMUR_HEBREW / MURMUR_LID name a folder or `none`). Read aloud (D137): the
+# Supertonic 3 folder MURMUR_TTS names (default supertonic-3-int8, from
+# `tools/fetch-models.sh --supertonic`; `none` = off) when it has tts.json. The key is never printed:
 # the log says how to read it (`docker exec … cat /data/admin.token`).
 #
 # MURMUR_CONFIG set (e.g. the Helm chart's /etc/murmur-server/config.toml): that
@@ -133,6 +135,12 @@ generate_config() {
     [ -z "$lid" ] || lid_path="$(model_path "$lid")"
     [ -z "$llm" ] || llm_path="$(model_path "$llm")"
     [ -z "$he" ] || { he_engine="$(engine "$he")"; he_path="$(model_path "$he")"; }
+    tts="${MURMUR_TTS:-supertonic-3-int8}"
+    if [ "$tts" = none ] || [ ! -f "$MODELS/$tts/tts.json" ]; then
+        [ -z "${MURMUR_TTS:-}" ] || [ "$tts" = none ] ||
+            die "MURMUR_TTS=$tts: no $MODELS/$tts/tts.json (tools/fetch-models.sh --supertonic)"
+        tts=""
+    fi
     threads="${MURMUR_THREADS:-$(nproc 2>/dev/null || echo 4)}"
     [ "$threads" -le 4 ] 2>/dev/null || threads=4
     {
@@ -156,6 +164,12 @@ generate_config() {
             echo "asr_backend = \"$he_engine\""
             echo "asr_path = \"$he_path\""
         fi
+        if [ -n "$tts" ]; then
+            echo
+            echo "[tts]"
+            echo "path = \"$MODELS/$tts\""
+            echo "threads = $threads"
+        fi
         echo
         echo "[library]"
         echo "dir = \"$MODELS\""
@@ -165,7 +179,7 @@ generate_config() {
         echo "log_text = false"
     } >"$1.tmp"
     mv -f "$1.tmp" "$1"
-    say "models from $MODELS: speech $stt${lid:+, language detection $lid}${llm:+, AI cleanup $llm}${he:+, Hebrew $he}"
+    say "models from $MODELS: speech $stt${lid:+, language detection $lid}${llm:+, AI cleanup $llm}${he:+, Hebrew $he}${tts:+, Read aloud $tts}"
 }
 
 # The config file: MURMUR_CONFIG, else $DATA/config.toml, else generated.

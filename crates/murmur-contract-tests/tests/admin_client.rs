@@ -72,3 +72,26 @@ fn admin_client_over_pinned_tls() {
     c.tls_pin_sha256 = Some("00".repeat(32));
     assert_eq!(client(c).whoami().unwrap_err().code, code::CONNECT_FAILED);
 }
+
+/// D137: Read aloud through the admin client: a WAV from a server with a
+/// voice, an error (the app's cue to read on the PC) for a language it does
+/// not speak, a wrong key, or a server without one.
+#[test]
+fn speech_through_the_admin_client() {
+    let mut cfg = server_cfg(mock_model("x"));
+    cfg.tts.mock = true;
+    let s = spawn_server(cfg);
+    let c = client(server_config(s.addr(), TOKEN));
+    let wav = c.speech("Hello there.", "M1", "en-US", 1.0).unwrap();
+    assert_eq!((&wav[..4], &wav[8..12]), (&b"RIFF"[..], &b"WAVE"[..]));
+    assert!(c.speech("Shalom.", "", "he", 1.0).is_err());
+    let wrong = client(server_config(s.addr(), "wrong-token-0123456789"));
+    assert_eq!(
+        wrong.speech("Hi.", "", "", 1.0).unwrap_err().code,
+        code::UNAUTHORIZED
+    );
+    let plain = spawn_mock_server("x");
+    assert!(client(server_config(plain.addr(), TOKEN))
+        .speech("Hi.", "", "", 1.0)
+        .is_err());
+}

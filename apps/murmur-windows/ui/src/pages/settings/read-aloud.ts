@@ -27,7 +27,7 @@ ${group(
   ) +
     row(
       "Voice",
-      "Automatic reads each selection with a voice for its language. Only voices installed on this PC are used.",
+      "Automatic reads with your server's voice when it has one, else with a voice for the selection's language installed on this PC. A language the server's voice doesn't speak is read on this PC.",
       `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs" aria-label="Voice"><option value="">Automatic by language</option></select>`,
     ),
 )}

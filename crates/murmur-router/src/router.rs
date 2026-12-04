@@ -1502,6 +1502,39 @@ impl Router {
         self.refresh_cleanup(&mut st);
     }
 
+    /// D137: the Read aloud voices the configured server offers, the
+    /// default first: from the warm connection's last hello, else the last
+    /// successful probe of that server; empty = none known (no server, not
+    /// reached yet, or no voice model).
+    pub fn server_tts_voices(&self) -> Vec<String> {
+        let (backend, probed) = {
+            let st = self.state.lk();
+            if !st.cfg.server.is_configured() {
+                return Vec::new();
+            }
+            let addr = st.cfg.server.addr();
+            let backend = st
+                .remote
+                .as_ref()
+                .filter(|(c, _, _)| *c == st.cfg.server)
+                .map(|(_, _, b)| b.clone());
+            let probed = st
+                .health
+                .as_ref()
+                .filter(|h| h.ok && h.server.as_deref() == Some(addr.as_str()))
+                .map(|h| h.models.voices.clone());
+            (backend, probed)
+        };
+        // The backend's own lock: taken after ours is released.
+        match backend.and_then(|b| b.server_hello()) {
+            Some(h) if h.features.iter().any(|f| f == murmur_protocol::FEATURE_TTS) => {
+                h.models.voices
+            }
+            Some(_) => Vec::new(),
+            None => probed.unwrap_or_default(),
+        }
+    }
+
     pub fn config(&self) -> RouterConfig {
         self.state.lk().cfg.clone()
     }

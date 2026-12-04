@@ -22,6 +22,7 @@ pub mod logging;
 pub mod net;
 pub mod pool;
 pub mod team_dict;
+pub mod tts;
 mod ws;
 
 use std::collections::HashMap;
@@ -63,6 +64,8 @@ pub(crate) struct AppState {
     pub library: Option<Arc<library::Library>>,
     /// The team dictionary; `None` = auth off (no keys, no team list).
     pub team_dict: Option<Arc<team_dict::TeamDictStore>>,
+    /// The Read aloud voice (D137); `None` = no `[tts]` model.
+    pub tts: Option<Arc<dyn tts::Voice>>,
     /// `hello_ok.models` (D98), named once at start.
     pub models: murmur_protocol::ServerModels,
     pub kill: watch::Receiver<bool>,
@@ -235,6 +238,7 @@ fn server_models(
             .iter()
             .filter_map(|(k, l)| Some((k.clone(), library::model_name(dir, &l.asr_path)?)))
             .collect(),
+        voices: Vec::new(),
     }
 }
 
@@ -304,7 +308,18 @@ pub async fn serve_with_pool(
         let every = Duration::from_secs(cfg.library.rescan_s);
         library::spawn_rescan(l.clone(), every, kill_rx.clone());
     }
-    let models = server_models(pool.model_config(), pool.llm, library.as_deref());
+    let tts_cfg = cfg.tts.clone();
+    let tts = tokio::task::spawn_blocking(move || tts::load(&tts_cfg))
+        .await
+        .map_err(|e| e.to_string())??;
+    if let Some(v) = &tts {
+        tracing::info!(voices = v.voices().len(), "read aloud: voice model loaded");
+    }
+    let mut models = server_models(pool.model_config(), pool.llm, library.as_deref());
+    models.voices = tts
+        .as_ref()
+        .map(|v| v.voices().to_vec())
+        .unwrap_or_default();
     let cfg_max_conns = cfg.max_connections.max(1);
     let throttle = auth_throttle::AuthThrottle::new(cfg.auth_throttle.clone());
     let state = Arc::new(AppState {
@@ -315,6 +330,7 @@ pub async fn serve_with_pool(
         capture,
         library,
         team_dict,
+        tts,
         models,
         kill: kill_rx,
         connections: AtomicU64::new(0),
@@ -330,6 +346,7 @@ pub async fn serve_with_pool(
         .merge(library::routes())
         .merge(admin::routes())
         .merge(team_dict::routes())
+        .merge(tts::routes())
         .with_state(state.clone());
     if let Some(k) = state.keys.clone() {
         let mut kill = state.kill.clone();
