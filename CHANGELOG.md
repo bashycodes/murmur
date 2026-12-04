@@ -16,6 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows and Android: a fifth style group, Code, in Style per app, holding terminals, code editors and AI chats by default; move apps in or out like the other groups. Dictation there gets AI cleanup in the Code style: a capital first letter, no final full stop, numbers as digits ("5.4"), technical names in their official spelling ("PyMongo") and spoken symbols as characters when the words read as a command or path ("dash m" becomes "-m"). Terminals no longer skip AI cleanup; moving one back to Other gives it normal cleanup.
 - Windows: the Notetaker's "Record this meeting?" window sizes itself to its text, so Not now and Record are no longer cut off at the bottom (for example at 125% or 150% display scale).
 
 ## [1.11.4] - 2026-12-04

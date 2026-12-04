@@ -15,15 +15,16 @@ category "document", so docs apps go out as "other".
 import json
 import pathlib
 
-WA, SLACK, GMAIL, DOCS, KEEP = (
+WA, SLACK, GMAIL, DOCS, KEEP, TERM = (
     "com.whatsapp",
     "com.Slack",
     "com.google.android.gm",
     "com.google.android.apps.docs.editors.docs",
     "com.google.android.keep",
+    "com.termux",
 )
-CAT = {WA: "personal_chat", SLACK: "work_chat", GMAIL: "email", DOCS: "other", KEEP: "other"}
-STYLE = {"personal_chat": "casual", "work_chat": "casual", "email": "formal", "other": "neutral"}
+CAT = {WA: "personal_chat", SLACK: "work_chat", GMAIL: "email", DOCS: "other", KEEP: "other", TERM: "code"}
+STYLE = {"personal_chat": "casual", "work_chat": "casual", "email": "formal", "other": "neutral", "code": "code"}
 
 # (id, category, app, input, expected, [accept...])
 C = [
@@ -151,6 +152,13 @@ C = [
     ("x17", "negative", DOCS, "Write the date in parentheses, which keeps the table tidy.", "Write the date in parentheses, which keeps the table tidy.", []),
     ("x18", "negative", DOCS, "The arm has six degrees of freedom.", "The arm has six degrees of freedom.", ["The arm has 6 degrees of freedom."]),
     ("x19", "negative", WA, "My brother has two degrees in history.", "My brother has two degrees in history", ["My brother has two degrees in history.", "My brother has 2 degrees in history"]),
+    # --- Code style group (D134): a terminal, which Android sends as "code" -
+    ("cs1", "code", TERM, "Fix the pymongo import in five point four.", "Fix the PyMongo import in 5.4", []),
+    ("cs2", "code", TERM, "Git commit dash m quote fix the parser quote.", 'git commit -m "fix the parser"', []),
+    ("cs3", "code", TERM, "Add a dash of humour to the release notes.", "Add a dash of humour to the release notes", []),
+    ("cs4", "code", TERM, "The build passed. Now run the tests again.", "The build passed. Now run the tests again", []),
+    ("cs5", "code", TERM, "cd slash var slash log", "cd /var/log", []),
+    ("cs6", "code", TERM, "Cat app dot log pipe grep error.", "cat app.log | grep error", []),
 ]
 
 
