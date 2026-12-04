@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows (Notetaker, still hidden): a meeting's page has two tabs, Transcript (opens first, with Copy transcript) and Summary (the summary and action items, who wrote it, Regenerate and a new Copy summary that copies both as plain text; says when the summary is being written, failed or not made yet). Arrow keys move between the tabs and each tab keeps its scroll position.
+
 ## [1.11.4] - 2026-12-04
 
 - Windows: inline links in Settings help text (Read aloud's "(AI provider).", Shortcuts' "Plugins.") stay on one line with their brackets and full stop instead of leaving them alone on the next line.
