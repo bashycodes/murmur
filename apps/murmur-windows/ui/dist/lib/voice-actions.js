@@ -175,16 +175,31 @@ export function actionStatus(a) {
 // ------------------------------------------------------------ graph view
 // The Plugins page draws each action as a graph (pages/plugins.ts). Two
 // fixed nodes come first and are never stored: the trigger and Speech to
-// text. Each step's position is `layout[step id]` = integer {x, y}, the
-// node's top-left corner in pixels.
-export const NODE_W = 184;
-export const NODE_H = 56;
-export const COL_W = 232;
-export const ROW_H = 80;
+// text, under it. Each step's position is `layout[step id]` = integer
+// {x, y}, the node's top-left corner in pixels. Cards are NODE_W wide and as
+// tall as their content; the layout plans with cardHeight, an estimate per
+// kind, and NODE_H before a card is on screen.
+export const NODE_W = 200;
+export const NODE_H = 120;
+export const COL_W = 222;
+/** Speech to text's top, under the trigger. */
+export const STT_Y = 180;
+/** Room between two cards stacked in a column. */
+export const GAP = 24;
 /** The fixed nodes' ids; `@` never starts a step id (`va_`, `send`, …). */
 export const TRIGGER_NODE = "@trigger";
 export const STT_NODE = "@stt";
-export const FIXED = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: COL_W, y: 0 } };
+export const FIXED = { [TRIGGER_NODE]: { x: 0, y: 0 }, [STT_NODE]: { x: 0, y: STT_Y } };
+const CARD_H = { [TRIGGER_NODE]: 100, [STT_NODE]: 96, interpret: 122, webhook: 140, script: 196, paste: 80 };
+/** A card's height as drawn (pages/plugins.ts), about: by node id for the
+ *  fixed nodes, else by step kind; a script with a long path is the
+ *  tallest. Only the layout uses it; edges use the measured height. */
+export function cardHeight(idOrKind) {
+    return CARD_H[idOrKind] ?? 80;
+}
+/** The middle of the first column (trigger over Speech to text): the steps'
+ *  columns are centred on it. */
+const MID_Y = (STT_Y + cardHeight(STT_NODE)) / 2;
 /** The scale (at most 1) that fits a graph `width` px wide into a box
  *  `room` px wide; 1 while the box isn't laid out yet. */
 export function fitScale(width, room) {
@@ -194,6 +209,56 @@ export function fitScale(width, room) {
  *  screen px over a graph drawn at `scale`: integer, never negative. */
 export function dragTo(from, dx, dy, scale) {
     return { x: Math.max(0, Math.round(from.x + dx / scale)), y: Math.max(0, Math.round(from.y + dy / scale)) };
+}
+/** The edge from a node at `p` (`hp` tall) to one at `q` (`hq` tall): a
+ *  cubic bezier from the middle of `p`'s right side to the middle of `q`'s
+ *  left side; `down` (trigger → Speech to text): from the middle of `p`'s
+ *  bottom to the middle of `q`'s top. */
+export function edgePath(p, hp, q, hq, down = false) {
+    if (down) {
+        const [x1, y1, x2, y2] = [p.x + NODE_W / 2, p.y + hp, q.x + NODE_W / 2, q.y];
+        const c = Math.max(30, Math.abs(y2 - y1) / 2);
+        return `M${x1} ${y1} C${x1} ${y1 + c} ${x2} ${y2 - c} ${x2} ${y2}`;
+    }
+    const [x1, y1, x2, y2] = [p.x + NODE_W, p.y + hp / 2, q.x, q.y + hq / 2];
+    // A backward edge (target left of the source) loops out at least 40px; a
+    // forward one never overshoots the gap, which would kink it.
+    const c = Math.max(Math.abs(x2 - x1) / 2, x2 > x1 ? 0 : 40);
+    return `M${x1} ${y1} C${x1 + c} ${y1} ${x2 - c} ${y2} ${x2} ${y2}`;
+}
+/** What runs a script step's file (action_script.rs), or "" for a program. */
+export function scriptRunner(path) {
+    const ext = path.trim().toLowerCase().split(".").pop();
+    return ext === "py" ? "Python" : ext === "ps1" ? "PowerShell" : ext === "js" ? "Node.js" : "";
+}
+/** `a`'s stored layout is exactly what the automatic layout before the node
+ *  graph gave it (a row of 184x56 nodes after the trigger and Speech to
+ *  text, steps 232 apart by column, a clash moved 80 down): never moved by
+ *  hand, so it gets the current layout. */
+export function oldAutoLayout(a) {
+    const d = depths(a);
+    const placed = [
+        { x: 0, y: 0 },
+        { x: 232, y: 0 },
+    ];
+    return a.steps.every((s) => {
+        const p = { x: (2 + (d.get(s.id) ?? 0)) * 232, y: 0 };
+        while (placed.some((q) => Math.abs(p.x - q.x) < 184 && Math.abs(p.y - q.y) < 56))
+            p.y += 80;
+        placed.push(p);
+        const at = layoutPoint(a.layout?.[s.id]);
+        return !!at && at.x === p.x && at.y === p.y;
+    });
+}
+/** Per edge: true when it is not the first edge out of its node, i.e. the
+ *  text is "also sent" there (drawn dashed). */
+export function alsoSend(edges) {
+    const seen = new Set();
+    return edges.map(([f]) => {
+        const again = seen.has(f);
+        seen.add(f);
+        return again;
+    });
 }
 /** Why Save must not store the editor's plugin `id` (null = a new one):
  *  the saved one is gone, or no longer what the editor opened (`openedAs`,
@@ -211,9 +276,9 @@ export function layoutPoint(v) {
     const p = v;
     return p && typeof p === "object" && Number.isInteger(p.x) && Number.isInteger(p.y) ? { x: p.x, y: p.y } : null;
 }
-/** Two nodes at `a` and `b` would cover each other. */
-export function overlaps(a, b) {
-    return Math.abs(a.x - b.x) < NODE_W && Math.abs(a.y - b.y) < NODE_H;
+/** Two cards at `a` (`ha` tall) and `b` (`hb` tall) would cover each other. */
+export function overlaps(a, b, ha = NODE_H, hb = NODE_H) {
+    return Math.abs(a.x - b.x) < NODE_W && a.y < b.y + hb && b.y < a.y + ha;
 }
 /** Each step's column: its longest path from the trigger (unreachable = 0;
  *  a cycle stops after as many waves as there are steps). */
@@ -228,18 +293,19 @@ function depths(a) {
     return d;
 }
 /** `a` with an integer {x, y} in `layout` for every step that has none
- *  (or a broken one): in its column, in the first row free of other nodes.
- *  Entries of steps that are gone are dropped. Nothing else changes; an
- *  action already laid out comes back as is. */
+ *  (or a broken one, or all of them when they are the old automatic layout):
+ *  in its column, centred on the first column, in the first row free of
+ *  other nodes. Entries of steps that are gone are dropped. Nothing else
+ *  changes; an action already laid out comes back as is. */
 export function ensureLayout(a) {
-    const old = a.layout ?? {};
+    const old = a.layout && !oldAutoLayout(a) ? a.layout : {};
     const layout = {};
-    const placed = Object.values(FIXED);
+    const placed = Object.entries(FIXED).map(([id, p]) => ({ ...p, h: cardHeight(id) }));
     const missing = [];
     for (const s of a.steps) {
         const p = layoutPoint(old[s.id]);
         if (p) {
-            placed.push(p);
+            placed.push({ ...p, h: cardHeight(s.kind) });
             layout[s.id] = old[s.id];
         }
         else
@@ -248,11 +314,18 @@ export function ensureLayout(a) {
     if (!missing.length && Object.keys(old).length === Object.keys(layout).length)
         return a;
     const d = depths(a);
+    const col = (s) => d.get(s.id) ?? 0;
     for (const s of missing) {
-        const p = { x: (2 + (d.get(s.id) ?? 0)) * COL_W, y: 0 };
-        while (placed.some((q) => overlaps(p, q)))
-            p.y += ROW_H;
-        placed.push(p);
+        // The column's new steps stacked GAP apart, the stack centred on MID_Y;
+        // below any card already in the way.
+        const same = missing.filter((x) => col(x) === col(s));
+        const stack = same.reduce((t, x) => t + cardHeight(x.kind), 0) + GAP * (same.length - 1);
+        const above = same.slice(0, same.indexOf(s)).reduce((t, x) => t + cardHeight(x.kind) + GAP, 0);
+        const h = cardHeight(s.kind);
+        const p = { x: (1 + col(s)) * COL_W, y: Math.max(0, Math.round(MID_Y - stack / 2 + above)) };
+        for (let q = placed.find((q) => overlaps(p, q, h, q.h)); q; q = placed.find((q) => overlaps(p, q, h, q.h)))
+            p.y = q.y + q.h + GAP;
+        placed.push({ ...p, h });
         layout[s.id] = p;
     }
     return { ...a, layout };

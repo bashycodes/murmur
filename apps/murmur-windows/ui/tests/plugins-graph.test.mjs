@@ -6,6 +6,7 @@ import {
   actionStatus,
   addStep,
   blankAction,
+  cardHeight,
   connect,
   disconnect,
   draftProblem,
@@ -51,7 +52,7 @@ const FIXTURES = {
     trigger: { kind: "wake_word", phrase: "hey there" },
   }),
   laidOut: act([sink("send", "paste"), sink("also", "script", { path: "C:\\tools\\b.py" })], ["send", "also"], {
-    layout: { send: { x: 500, y: 10 }, also: { x: 500, y: 120 } },
+    layout: { send: { x: 500, y: 10 }, also: { x: 500, y: 200 } },
   }),
 };
 
@@ -64,8 +65,9 @@ for (const [name, a] of Object.entries(FIXTURES)) {
     const { layout: _old, ...restBefore } = before;
     assert.deepEqual(rest, restBefore, "only layout changes");
     const pts = [...Object.values(FIXED), ...b.steps.map((s) => layoutPoint(layout[s.id]))];
+    const hs = [...Object.keys(FIXED).map(cardHeight), ...b.steps.map((s) => cardHeight(s.kind))];
     assert.ok(pts.every((p) => p && Number.isInteger(p.x) && Number.isInteger(p.y)), JSON.stringify(layout));
-    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) assert.ok(!overlaps(pts[i], pts[j]), `${i}/${j} overlap`);
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) assert.ok(!overlaps(pts[i], pts[j], hs[i], hs[j]), `${i}/${j} overlap`);
     assert.deepEqual(ensureLayout(b), b, "idempotent");
   });
 }
@@ -80,7 +82,7 @@ test("ensureLayout: steps go in columns by depth; a broken position is redone, o
   assert.ok(b.layout.ai.x < b.layout.send.x && b.layout.send.x === b.layout.also.x);
   const c = ensureLayout({ ...FIXTURES.laidOut, layout: { send: { x: 500, y: 10 }, also: { x: 1.5, y: "a" }, gone: { x: 1, y: 1 } } });
   assert.deepEqual(c.layout.send, { x: 500, y: 10 });
-  assert.ok(layoutPoint(c.layout.also) && !overlaps(c.layout.also, c.layout.send));
+  assert.ok(layoutPoint(c.layout.also) && !overlaps(c.layout.also, c.layout.send, cardHeight("script"), cardHeight("paste")));
   assert.deepEqual(Object.keys(c.layout).sort(), ["also", "send"], "a deleted step's entry is dropped");
   const d = ensureLayout({ ...FIXTURES.laidOut, layout: { ...FIXTURES.laidOut.layout, gone: { x: 1, y: 1 } } });
   assert.deepEqual(d.layout, FIXTURES.laidOut.layout, "dropped even when every step has a place");
@@ -326,4 +328,62 @@ test("staleEdit: Save refuses when the saved plugin was deleted or changed since
   assert.equal(staleEdit(opened, [a], "va_s1"), null);
   assert.match(staleEdit(opened, [], "va_s1"), /deleted/);
   assert.match(staleEdit(opened, [{ ...a, enabled: !a.enabled }], "va_s1"), /changed/);
+});
+
+test("edgePath: right side's middle to the left side's middle (measured heights); a backward one loops out 40px", async () => {
+  const { edgePath, NODE_W } = await import("../dist/lib/voice-actions.js");
+  assert.equal(edgePath({ x: 0, y: 0 }, 100, { x: 400, y: 0 }, 60), `M${NODE_W} 50 C${NODE_W + 100} 50 300 30 400 30`);
+  assert.equal(edgePath({ x: 0, y: 0 }, 100, { x: NODE_W, y: 10 }, 80), `M${NODE_W} 50 C${NODE_W + 40} 50 ${NODE_W - 40} 50 ${NODE_W} 50`);
+  // Trigger → Speech to text: bottom middle to top middle.
+  const mid = NODE_W / 2;
+  assert.equal(edgePath({ x: 0, y: 0 }, 100, { x: 0, y: 180 }, 90, true), `M${mid} 100 C${mid} 140 ${mid} 140 ${mid} 180`);
+});
+
+test("ensureLayout: trigger over Speech to text, the AI step centred in the middle column, the output on the right", async () => {
+  const { COL_W } = await import("../dist/lib/voice-actions.js");
+  const a = ensureLayout(VALID.aiWebhook);
+  assert.equal(FIXED[TRIGGER_NODE].x, FIXED[STT_NODE].x);
+  assert.ok(FIXED[STT_NODE].y > FIXED[TRIGGER_NODE].y);
+  assert.deepEqual([a.layout.ai.x, a.layout.send.x], [COL_W, 2 * COL_W]);
+  // Centred on the first column: trigger top to Speech to text bottom.
+  assert.equal(a.layout.ai.y + cardHeight("interpret") / 2, (FIXED[STT_NODE].y + cardHeight(STT_NODE)) / 2);
+});
+
+test("ensureLayout: the old automatic layout (never moved) is redone; a moved one stays", async () => {
+  const { oldAutoLayout } = await import("../dist/lib/voice-actions.js");
+  const old = { ...VALID.aiWebhook, layout: { ai: { x: 464, y: 0 }, send: { x: 696, y: 0 } } };
+  assert.equal(oldAutoLayout(old), true);
+  assert.deepEqual(ensureLayout(old).layout, ensureLayout({ ...old, layout: undefined }).layout);
+  // Two steps in one column: the old layout put the second 80 down.
+  const two = { ...FIXTURES.aiTwoSinks, layout: { ai: { x: 464, y: 0 }, send: { x: 696, y: 0 }, also: { x: 696, y: 80 } } };
+  assert.equal(oldAutoLayout(two), true);
+  for (const layout of [
+    { ai: { x: 464, y: 0 }, send: { x: 700, y: 30 } }, // dragged
+    { ai: { x: 464, y: 0 }, send: { x: 696, y: 80 } }, // Shift+Down twice: still on the old grid
+  ]) {
+    const moved = { ...old, layout };
+    assert.equal(oldAutoLayout(moved), false, JSON.stringify(layout));
+    assert.equal(ensureLayout(moved), moved);
+  }
+  assert.equal(oldAutoLayout(ensureLayout(old)), false, "the new layout is never taken for the old one");
+});
+
+test("ensureLayout: steps stacked in one column never overlap, however tall their cards", () => {
+  // A script card (the tallest) and a newer app's step, both straight after Speech to text.
+  const a = ensureLayout(act([sink("send", "script", { path: "C:\\tools\\b.py" }), { id: "tp", kind: "teleport", next: [] }], ["send", "tp"]));
+  const [s, t] = [a.layout.send, a.layout.tp];
+  assert.equal(s.x, t.x);
+  assert.ok(t.y >= s.y + cardHeight("script"), JSON.stringify(a.layout));
+  assert.ok(cardHeight("script") > 180, "a script card is taller than the old 180px step");
+});
+
+test("scriptRunner: what runs the file, by its extension", async () => {
+  const { scriptRunner } = await import("../dist/lib/voice-actions.js");
+  assert.deepEqual(["C:\\a\\b.PY", "x.ps1", "x.js", "x.exe", ""].map(scriptRunner), ["Python", "PowerShell", "Node.js", "", ""]);
+});
+
+test("alsoSend: every edge after a node's first is dashed", async () => {
+  const { alsoSend } = await import("../dist/lib/voice-actions.js");
+  assert.deepEqual(alsoSend(graphEdges(FIXTURES.aiTwoSinks)), [false, false, false, true]);
+  assert.deepEqual(alsoSend(graphEdges(VALID.bothFromStt)), [false, false, true, false]);
 });
