@@ -242,7 +242,7 @@ impl Cleaner for ServerClean {
         req.timeout_ms = (left.as_millis() as u64).max(1);
         let usage = |model: Option<String>| CleanUsage {
             engine: Some("server".into()),
-            model,
+            model: model.or_else(|| self.server_llm_model()),
             ..Default::default()
         };
         match backend.clean_text(&req, deadline) {
@@ -307,7 +307,9 @@ impl Cleaner for ServerClean {
         ServerClean::ready(self)
     }
 
+    /// The model the server's hello names, so a call that timed out (no
+    /// answer to name one) still says which model it waited for.
     fn model(&self) -> Option<String> {
-        None
+        self.server_llm_model()
     }
 }

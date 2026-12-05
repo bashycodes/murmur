@@ -421,6 +421,11 @@ pub trait CoreApi: Send + Sync {
     ) -> Option<Result<Vec<u8>, String>> {
         None
     }
+    /// History: the speech model the server names for `language` (its
+    /// last hello). Default: unknown.
+    fn server_speech_model(&self, _language: Option<&str>) -> Option<String> {
+        None
+    }
     /// D137: the Read aloud voices the configured murmur-server offers
     /// (its last hello lists `tts`), the default first, and the languages
     /// they read; no names = none. Cheap. Default: none.

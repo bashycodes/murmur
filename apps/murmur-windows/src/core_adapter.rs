@@ -28,7 +28,7 @@ use murmur_core::asr::AsrEngine;
 use murmur_core::cleanup::Cleaner;
 use murmur_core::config as fc;
 use murmur_core::whisper_plugin::WhisperBackend;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -479,6 +479,20 @@ pub fn model_config(prefs: &crate::prefs::Prefs, appdata: Option<&str>) -> fc::M
         cfg.lid_path = l.lid_path;
     }
     cfg
+}
+
+/// History: the name of the on-device speech model that decodes
+/// `language` (its file or folder name, as murmur-server names its own).
+pub fn local_speech_model(
+    prefs: &crate::prefs::Prefs,
+    appdata: Option<&str>,
+    language: Option<&str>,
+) -> Option<String> {
+    let cfg = model_config(prefs, appdata);
+    let path = language
+        .and_then(|l| cfg.languages.get(l))
+        .map_or(&cfg.asr_path, |m| &m.asr_path);
+    Some(Path::new(path).file_name()?.to_string_lossy().into_owned())
 }
 
 /// What LLM to load for cleanup; `None` in prefs terms = cleanup off.
@@ -1576,6 +1590,9 @@ pub fn to_core_session(c: &SessionConfig) -> fc::SessionConfig {
         } else {
             c.llm_timeout_ms
         },
+        // Same scaling as a server session: the server cleanup hop needs
+        // more than a fixed 3 s for a long dictation on a CPU box.
+        llm_timeout_per_char_ms: Some(fc::DEFAULT_LLM_TIMEOUT_PER_CHAR_MS),
         vad: c.vad,
         hallucination_guard: c.hallucination_guard,
         spoken_cleanup: c.spoken_cleanup,
@@ -1657,7 +1674,6 @@ pub fn from_core_result(r: murmur_core::CommitResult) -> CommitResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     #[test]
     fn a_background_model_uses_half_the_threads() {

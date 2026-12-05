@@ -1553,6 +1553,25 @@ impl Router {
         }
     }
 
+    /// History: the speech model the configured server's last hello names
+    /// for `language` (else its default one); `None` before any hello.
+    pub fn server_speech_model(&self, language: Option<&str>) -> Option<String> {
+        let backend = {
+            let st = self.state.lk();
+            st.remote
+                .as_ref()
+                .filter(|(c, _, _)| *c == st.cfg.server)
+                .map(|(_, _, b)| b.clone())
+        };
+        // The backend's own lock: taken after ours is released.
+        let h = backend?.server_hello()?;
+        let named = language
+            .and_then(|l| h.models.languages.get(l))
+            .or(h.models.speech.as_ref())
+            .and_then(|m| m.name().map(str::to_owned));
+        named.or_else(|| Some(h.asr_model).filter(|m| !m.is_empty()))
+    }
+
     pub fn config(&self) -> RouterConfig {
         self.state.lk().cfg.clone()
     }

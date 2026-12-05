@@ -24,6 +24,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: when your server is too slow or unreachable and this PC takes over, Hebrew speech (in the Notetaker or a dictation) is now transcribed in Hebrew; before, the PC could start before its Hebrew model was ready and write English gibberish.
 - Windows: Read aloud's server voices are now American female (the one formerly called "American female 2"), British female, American male and British male. The old "American female" is gone; if you had picked it, Read aloud uses the new American female.
 - murmur-server: Read aloud sounds cleaner: each sentence gets more refining passes (8 instead of 5). A 150-word passage takes about 4 s longer to prepare, and the first words start about half a second later. `[tts] steps` in the server config changes it.
+- Windows and murmur-server: AI cleanup on your server works again for dictations transcribed on this PC. The server's model needs well over 3 s to read its instructions after a cache miss, so every such cleanup ran out of time and the text was pasted with the formatting rules only. The server now finishes reading them in the background after a timeout, so the next dictation is fast, and the PC gives long dictations more time (3 s plus 15 ms per character, at most 8 s), as the server already did for its own.
+- Windows: History details name the speech model for every route (this PC, your server or the cloud) and say how the AI cleanup went: which model ran and, when its text was not used, why (for example "too slow, rules used").
 
 ## [1.14.0] - 2026-12-05
 

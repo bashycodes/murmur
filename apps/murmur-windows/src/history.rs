@@ -6,7 +6,8 @@
 //! selection read aloud, `answer` = a question answered), `route` (where the
 //! speech was turned into text) and `transform` (the transform applied),
 //! and the details panel's `stt_model` / `llm_model` / `level` / `style` /
-//! `total_ms` (D131), all added in place to older databases.
+//! `total_ms` (D131) and `cleanup` (how the AI cleanup went), all added in
+//! place to older databases.
 //!
 //! Retry (0.11.0, DECISIONS D35): the 16 kHz mono audio of the newest
 //! dictations only (`retry_audio_keep`, default 20; never a password
@@ -79,10 +80,11 @@ pub struct Entry {
 /// `None` on rows from before the columns ("Not recorded").
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
 pub struct Details {
-    /// The speech model the result named (cloud speech only; `None` for
-    /// this PC / your server, which do not report one).
+    /// The speech model that made the text (cloud: its id; your server:
+    /// the name its hello gives; this PC: the model's file or folder).
     pub stt_model: Option<String>,
-    /// The AI cleanup model the result named (`None` = no AI cleanup ran).
+    /// The AI cleanup model that ran, its text used or not (`None` = no
+    /// AI cleanup ran, or a row from before).
     pub llm_model: Option<String>,
     /// The cleanup level setting (`none` / `light` / `medium` / `high`).
     pub level: Option<String>,
@@ -90,6 +92,10 @@ pub struct Details {
     pub style: Option<String>,
     /// Release → text ready, in ms.
     pub total_ms: Option<i64>,
+    /// How the AI cleanup went, `<engine>:<outcome>` (`server:formatted`,
+    /// `server:llm_timeout` = too slow, the rules' text was used); `None` =
+    /// no AI cleanup step (or a row from before the column).
+    pub cleanup: Option<String>,
 }
 
 /// History / Insights name of a router engine (`RouteInfo.engine`):
@@ -204,7 +210,7 @@ fn pcm_from_bytes(b: &[u8]) -> Vec<i16> {
 }
 
 const COLUMNS: &str =
-    "id, ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform, stt_model, llm_model, level, style, total_ms";
+    "id, ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform, stt_model, llm_model, level, style, total_ms, cleanup";
 
 /// `history.kind` of a Command Mode row (`''` = a dictation).
 const KIND_COMMAND: &str = "command";
@@ -239,6 +245,7 @@ fn row_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
             level: row.get(17)?,
             style: row.get(18)?,
             total_ms: row.get(19)?,
+            cleanup: row.get(20)?,
         },
     })
 }
@@ -362,6 +369,7 @@ impl History {
             ("level", "TEXT"),
             ("style", "TEXT"),
             ("total_ms", "INTEGER"),
+            ("cleanup", "TEXT"),
         ] {
             let has = conn
                 .prepare("SELECT 1 FROM pragma_table_info('history') WHERE name = ?1")?
@@ -562,7 +570,8 @@ impl History {
         tx.execute(
             "UPDATE history SET raw = ?2, formatted = ?3, pasted = ?4, edited = NULL,
                words = ?5, lang = ?6, route = ?7, transform = ?8, original = ?9,
-               stt_model = ?10, llm_model = ?11, level = ?12, style = ?13, total_ms = ?14
+               stt_model = ?10, llm_model = ?11, level = ?12, style = ?13, total_ms = ?14,
+               cleanup = ?15
              WHERE id = ?1",
             params![
                 id,
@@ -578,7 +587,8 @@ impl History {
                 new.details.llm_model,
                 new.details.level,
                 new.details.style,
-                new.details.total_ms
+                new.details.total_ms,
+                new.details.cleanup
             ],
         )?;
         tx.commit()?;
@@ -603,8 +613,8 @@ impl History {
         self.conn.execute(
             "INSERT INTO history
                (ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform,
-                stt_model, llm_model, level, style, total_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                stt_model, llm_model, level, style, total_ms, cleanup)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
             params![
                 e.ts,
                 e.app,
@@ -629,7 +639,8 @@ impl History {
                 e.details.llm_model,
                 e.details.level,
                 e.details.style,
-                e.details.total_ms
+                e.details.total_ms,
+                e.details.cleanup
             ],
         )?;
         Ok(Some(self.conn.last_insert_rowid()))
@@ -918,6 +929,7 @@ mod tests {
             level: Some("medium".into()),
             style: Some("casual".into()),
             total_ms: Some(640),
+            cleanup: Some("server:llm_timeout".into()),
         };
         let e = Entry {
             details: details.clone(),
@@ -929,6 +941,7 @@ mod tests {
         let json = serde_json::to_value(Item::from(h.get(id).unwrap().unwrap())).unwrap();
         assert_eq!(json["llm_model"], "example/cleanup-2");
         assert_eq!(json["total_ms"], 640);
+        assert_eq!(json["cleanup"], "server:llm_timeout");
         // A retry is made with today's settings: its details replace the old ones.
         let retried = Details {
             level: Some("high".into()),
@@ -1149,7 +1162,8 @@ mod tests {
                 "llm_model",
                 "level",
                 "style",
-                "total_ms"
+                "total_ms",
+                "cleanup"
             ]
         );
     }

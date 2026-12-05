@@ -964,6 +964,10 @@ pub fn clean_text(
         prompt_counts: Some(n),
         ..Default::default()
     };
+    // A timed-out call keeps prefilling in the background (preempted by
+    // the next call): on a slow CPU a cold prompt takes longer than any
+    // client budget, so without this every call would stop part-way.
+    let (warm, warm_with) = (cleaner.clone(), prompt.clone());
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(cleaner.clean_metered(&prompt, deadline, &flag));
@@ -972,10 +976,15 @@ pub fn clean_text(
         Ok(v) => v,
         Err(_) => {
             cancel.store(true, Ordering::Relaxed);
+            warm.prefill(&warm_with);
             return (Err(FallbackReason::Timeout.as_str()), pending, t.elapsed());
         }
     };
     usage.note_prompt_counts(n);
+    if res.is_err() && t.elapsed() >= timeout {
+        // The cleaner's own deadline check won the race: same as above.
+        warm.prefill(&warm_with);
+    }
     let out = match res {
         Ok(s) => Ok(s),
         Err(e) => Err(FallbackReason::Error(e.code().to_string()).as_str()),

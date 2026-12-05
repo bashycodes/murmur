@@ -20,6 +20,8 @@ export interface DetailsRow {
   transform?: string | null;
   stt_model?: string | null;
   llm_model?: string | null;
+  /** `<engine>:<outcome>`, e.g. `server:llm_timeout`; missing on older rows. */
+  cleanup?: string | null;
   level?: string | null;
   style?: string | null;
   total_ms?: number | null;
@@ -43,9 +45,21 @@ function kind(h: DetailsRow): string {
 
 export const NOT_USED = "Not used";
 
-/** Same rule as Android: the model whose text was used; NOT_USED when the row was
- *  recorded with a level and has no AI text; else NOT_RECORDED. */
+const ENGINES: Record<string, string> = { server: "your server", local: "this PC", cloud: "cloud" };
+
+/** With `cleanup`: the model (or engine) that ran and whether its text was used.
+ *  Older rows, same rule as Android: the model whose text was used; NOT_USED when
+ *  the row was recorded with a level and has no AI text; else NOT_RECORDED. */
 function cleanupModel(h: DetailsRow): string {
+  if (h.cleanup) {
+    const at = h.cleanup.indexOf(":");
+    const [engine, outcome] = at < 0 ? ["", h.cleanup] : [h.cleanup.slice(0, at), h.cleanup.slice(at + 1)];
+    const who = h.llm_model || ENGINES[engine] || engine || "AI";
+    if (outcome === "formatted") return who;
+    if (outcome === "llm_skipped_clean") return `${who} (not needed, already clean)`;
+    if (outcome === "llm_timeout") return `${who} (too slow, rules used)`;
+    return `${who} (failed: ${outcome}, rules used)`;
+  }
   if (h.llm_model) return h.llm_model;
   return h.level && !h.command && h.formatted == null ? NOT_USED : NOT_RECORDED;
 }
