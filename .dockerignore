@@ -10,5 +10,6 @@
 !THIRD-PARTY-LICENSES
 !crates/
 !deploy/docker/
+!tools/fetch-models.sh
 crates/**/target/
 deploy/docker/prebuilt/.gitignore
