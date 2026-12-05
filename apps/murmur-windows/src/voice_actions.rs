@@ -228,8 +228,16 @@ pub fn steps_payload(
 
 /// Bar text of a pasted sink.
 pub const PASTED: &str = "Pasted";
-/// Bar text of a pop-up sink.
+/// Bar text of a pop-up sink shown in its own window.
 pub const SHOWN: &str = "Shown in a pop-up";
+
+/// D139 (amends D135): the pop-up output shows in Command Mode's answer
+/// bubble, and the separate `plugin-popup` window is shelved behind this
+/// switch, its code, page and capability kept. `true` opens the window
+/// again (`Platform::show_popup`); mirrored by `POPUP_WINDOW_ENABLED` in
+/// `ui/src/lib/voice-actions.ts` (`popup_window_switch_matches_the_ui`
+/// keeps them equal).
+pub const POPUP_WINDOW_ENABLED: bool = false;
 
 /// What a pop-up sink shows for envelope `body` (D135): with an AI step,
 /// its fields as `name: value` lines in the step's order (null = blank);
@@ -283,6 +291,14 @@ impl Report {
         !self.0.is_empty() && self.0.iter().all(|(_, o)| *o == Outcome::Cancelled)
     }
 
+    /// What a pop-up output left for the answer bubble (D139), if any.
+    pub fn bubble(&self) -> Option<&str> {
+        self.0.iter().find_map(|(s, o)| match (s, o) {
+            (Sink::Popup, Outcome::Replied(t)) => Some(t.as_str()),
+            _ => None,
+        })
+    }
+
     /// The paste sink's outcome, if the action has one.
     pub fn paste(&self) -> Option<&Outcome> {
         self.0
@@ -312,6 +328,26 @@ mod tests {
         assert_eq!(p["source"], "spoken");
         assert_eq!(p["steps"][0]["id"], "ai");
         assert_eq!(steps_payload("va_1", &[], true, false)["source"], "typed");
+    }
+
+    #[test]
+    fn popup_window_switch_matches_the_ui() {
+        let ui = include_str!("../ui/src/lib/voice-actions.ts");
+        let line = format!("export const POPUP_WINDOW_ENABLED = {POPUP_WINDOW_ENABLED};");
+        assert!(
+            ui.contains(&line),
+            "ui/src/lib/voice-actions.ts must say `{line}`"
+        );
+    }
+
+    #[test]
+    fn a_popup_output_left_for_the_bubble_is_not_a_notice() {
+        let r = Report(vec![(Sink::Popup, Outcome::Replied("title: Tea".into()))]);
+        assert_eq!(r.bubble(), Some("title: Tea"));
+        let shown = Report(vec![(Sink::Popup, Outcome::Done)]);
+        assert_eq!(shown.bubble(), None, "the shelved window's outcome");
+        let script = Report(vec![(Sink::Script, Outcome::Replied("ok".into()))]);
+        assert_eq!(script.bubble(), None);
     }
 
     #[test]

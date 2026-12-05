@@ -280,6 +280,12 @@ pub enum Input {
     PasteLastFailed {
         message: String,
     },
+    /// A plugin's pop-up output from an editor Test run (D139): shown in
+    /// Command Mode's answer bubble while resting; dropped if a dictation
+    /// started meanwhile.
+    ShowAnswer {
+        message: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -684,6 +690,7 @@ impl Dictation {
                 self.action_finished(&report, true, now_ms)
             }
             (_, Input::PasteLastFailed { message }) => self.fail(message, now_ms),
+            (_, Input::ShowAnswer { message }) => self.answer(message, now_ms),
             // Esc closes the answer card or an error / notice (the key
             // still reaches the app).
             (Phase::Answer { .. } | Phase::Error { .. }, Input::Hotkey(HotkeyAction::Cancel)) => {
@@ -916,11 +923,7 @@ impl Dictation {
                 }
             }
             Input::CommandAnswered { session: s, answer } if s == session && command => {
-                self.phase = Phase::Answer {
-                    since_ms: now_ms,
-                    linger_ms: self.policy.answer_linger_ms(&answer),
-                };
-                vec![Effect::Overlay(OverlayState::Answer { message: answer })]
+                self.answer(answer, now_ms)
             }
             Input::CommandSpeak {
                 session: s,
@@ -1158,6 +1161,10 @@ impl Dictation {
         now_ms: u64,
     ) -> Vec<Effect> {
         self.action_running = None;
+        // A pop-up output shows in Command Mode's answer bubble (D139).
+        if let Some(text) = report.bubble() {
+            return self.answer(text.to_string(), now_ms);
+        }
         match report.pill(late) {
             // Dropped before anything started: nothing to say, and an
             // error already up (the timeout's) keeps its hold.
@@ -1173,6 +1180,16 @@ impl Dictation {
                 fx
             }
         }
+    }
+
+    /// The answer card (Command Mode's answer, a plugin's pop-up output):
+    /// for [`Policy::answer_linger_ms`] or until Esc.
+    fn answer(&mut self, message: String, now_ms: u64) -> Vec<Effect> {
+        self.phase = Phase::Answer {
+            since_ms: now_ms,
+            linger_ms: self.policy.answer_linger_ms(&message),
+        };
+        vec![Effect::Overlay(OverlayState::Answer { message })]
     }
 
     /// Informational pill (no error sound) for

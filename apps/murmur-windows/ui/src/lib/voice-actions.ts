@@ -188,8 +188,16 @@ export function sinkLabel(s: Sink): string {
   return s.url.trim() ? `Webhook ${redactUrl(s.url)}` : "Webhook (no URL yet)";
 }
 
-/** The pop-up output (D135), as the menu, the graph and the inspector name it. */
-export const POPUP_LABEL = "Show in a pop-up";
+/** D139: the pop-up output (D135) shows in Command Mode's answer bubble;
+ *  its own window is shelved. Mirrors `POPUP_WINDOW_ENABLED` in
+ *  src/voice_actions.rs (`popup_window_switch_matches_the_ui`). */
+export const POPUP_WINDOW_ENABLED = false;
+
+/** Where the pop-up output shows, in a few words ("the bubble"). */
+export const POPUP_WHERE = POPUP_WINDOW_ENABLED ? "a pop-up" : "the bubble";
+
+/** The pop-up output, as the menu, the graph and the inspector name it. */
+export const POPUP_LABEL = `Show in ${POPUP_WHERE}`;
 
 const SINK_KINDS: string[] = ["paste", "webhook", "script", "popup"];
 
@@ -202,7 +210,7 @@ function sinkOf(s: ActionStep): Sink {
   return { kind: s.kind as SinkKind, url: s.url ?? "", path: s.path };
 }
 
-const OUTPUT: Record<SinkKind, string> = { paste: "Paste", webhook: "Webhook", script: "Script", popup: "Pop-up" };
+const OUTPUT: Record<SinkKind, string> = { paste: "Paste", webhook: "Webhook", script: "Script", popup: POPUP_WINDOW_ENABLED ? "Pop-up" : "Bubble" };
 
 /** A saved plugin's chip on the Plugins page: its name, shortcut, on/off,
  *  output type, what keeps it from running (`needs`, "" when nothing but
@@ -246,7 +254,7 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
   if (!a.enabled) return { ready: false, text: "Switched off." };
   if (s.kind === "popup") {
     const what = ai ? "AI reads the fields; they are" : "The text is";
-    return { ready: true, text: `On: hold ${k}, speak and let go. ${what} shown in a pop-up, not typed or sent.` };
+    return { ready: true, text: `On: hold ${k}, speak and let go. ${what} shown in ${POPUP_WHERE}, not typed or sent.` };
   }
   const where =
     s.kind === "paste" ? "pasted where you are" : s.kind === "script" ? `given to ${fileName(s.path ?? "")}` : `sent to ${redactUrl(s.url)}`;

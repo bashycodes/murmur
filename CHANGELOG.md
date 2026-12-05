@@ -20,6 +20,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: Save keeps the plugin editor open and shows a small "Saved", so you can test right after saving.
 - Windows: a plugin's name and its On switch sit at the top of the editor, always in view; the shortcut stays on the Trigger card.
 - Windows: a plugin can be saved without a shortcut (or another missing piece): it is saved switched off, with a note why ("Add a shortcut to turn it on").
+- Windows: a plugin's pop-up output now shows its result in the Murmur bubble, where Command Mode shows its answers ("Show in the bubble"): the cleaned text, or with an AI step its fields as `name: value` lines; Esc closes it and History keeps the text. Saved plugins with the pop-up output show there too. A real Test run shows it as well; a dry run shows the text on the node.
 
 ## [1.12.0] - 2026-12-04
 

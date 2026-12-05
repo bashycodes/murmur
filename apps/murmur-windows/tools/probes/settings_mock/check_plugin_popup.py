@@ -1,5 +1,8 @@
-"""Headless check of a plugin's "Show in a pop-up" output (D135): the
-editor card and the pop-up window (plugin-popup.html) against the mocks.
+"""Headless check of a plugin's pop-up output (D135): the editor card and
+the pop-up window (plugin-popup.html) against the mocks. Since D139 the
+output shows in the answer bubble ("Show in the bubble") and the window is
+shelved behind `POPUP_WINDOW_ENABLED`; its page is still checked so it
+works when switched back on.
 
 Probe (Playwright + its bundled Chromium):
     python3 tools/probes/settings_mock/serve.py 8765 &
@@ -67,11 +70,11 @@ with sync_playwright() as p:
         pg.locator(".lw-plugin-chip-open").first.click()
         pg.wait_for_timeout(200)
         node = pg.locator('.lw-pg-node[data-key$="/show"]')
-        check(f"{scheme}: pop-up card on the graph", "Show in a pop-up" in node.inner_text())
+        check(f"{scheme}: bubble card on the graph (D139)", "Show in the bubble" in node.inner_text())
         node.click()
         pg.wait_for_timeout(100)
         check(f"{scheme}: inspector hint", pg.locator("#va_popup_hint").is_visible())
-        check(f"{scheme}: output select says pop-up", pg.eval_on_selector("#va_kind", "e => e.value") == "popup")
+        check(f"{scheme}: output select is the pop-up kind", pg.eval_on_selector("#va_kind", "e => e.value") == "popup")
         steps = [
             {"id": "ai", "ok": True, "ms": 420, "input": "water the plants tomorrow", "output": '{"title":"Water the plants","due":"2026-12-05"}', "error": None},
             {"id": "show", "ok": True, "ms": 0, "input": "{}", "output": SHORT, "error": None},

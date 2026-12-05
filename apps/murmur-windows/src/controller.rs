@@ -2136,6 +2136,7 @@ impl Controller {
         let runner = self.action_runner(self.shared.test_cancel.clone());
         let (platform, shared) = (self.platform.clone(), self.shared.clone());
         let (text, step) = (text.to_string(), step.map(str::to_string));
+        let tx = self.tx.clone();
         let spawned = std::thread::Builder::new()
             .name("murmur-action-test".into())
             .spawn(move || {
@@ -2148,7 +2149,12 @@ impl Controller {
                             app: String::new(),
                             now_ms: crate::debug_log::now_unix_ms(),
                         };
-                        runner.run(&action, &d, None, dry_run).1
+                        let (report, steps) = runner.run(&action, &d, None, dry_run);
+                        // A real run shows a pop-up output as a dictation would.
+                        if let Some(t) = report.bubble() {
+                            let _ = tx.send(Input::ShowAnswer { message: t.into() });
+                        }
+                        steps
                     }
                 };
                 shared.testing.store(false, Ordering::SeqCst);
@@ -3839,16 +3845,34 @@ mod tests {
         r
     }
 
-    fn popups(r: &Rig) -> Vec<String> {
-        r.fake
-            .log()
-            .into_iter()
+    /// What the pop-up output showed: the old window (D135, shelved) and
+    /// the answer bubble (D139).
+    fn popups(r: &Rig) -> (Vec<String>, Vec<String>) {
+        let log = r.fake.log();
+        let window = log
+            .iter()
             .filter_map(|l| l.strip_prefix("popup ").map(Into::into))
-            .collect()
+            .collect();
+        let bubble = log
+            .iter()
+            .filter(|l| l.starts_with("overlay Answer"))
+            .cloned()
+            .collect();
+        (window, bubble)
+    }
+
+    fn answer_line(text: &str) -> String {
+        format!(
+            "overlay {:?}",
+            OverlayState::Answer {
+                message: text.into()
+            }
+        )
     }
 
     #[test]
-    fn a_popup_output_shows_the_fields_as_lines_and_a_dry_run_opens_nothing() {
+    fn a_popup_output_shows_the_fields_in_the_answer_bubble_and_a_dry_run_shows_nothing() {
+        // POPUP_WINDOW_ENABLED is off (D139): the bubble, never the window.
         let mut r = popup_rig(
             r#"[{"id":"ai","kind":"interpret","prompt":"A task.",
                  "fields":[{"name":"title"},{"name":"due"}],"next":["show"]},
@@ -3858,13 +3882,40 @@ mod tests {
         test_run(&mut r, true, None, "water the plants");
         let (_, steps) = wait_steps(&r, 1);
         assert_eq!(steps[1]["output"], "title: Water the plants\ndue: ");
-        assert!(popups(&r).is_empty(), "a dry run opens no window");
+        // ShowAnswer would be sent before the steps report.
+        assert!(r.rx.try_recv().is_err(), "a dry run shows nothing");
+        assert_eq!(popups(&r), (vec![], vec![]));
         test_run(&mut r, false, None, "water the plants");
         let (_, steps) = wait_steps(&r, 2);
         assert_eq!(steps[1]["ok"], true);
-        assert_eq!(steps[1]["output"], crate::voice_actions::SHOWN);
-        assert_eq!(popups(&r), ["title: Water the plants\ndue: "]);
+        assert_eq!(steps[1]["output"], "title: Water the plants\ndue: ");
+        r.pump(); // ShowAnswer
+        let want = answer_line("title: Water the plants\ndue: ");
+        assert_eq!(popups(&r), (vec![], vec![want]), "the bubble, no window");
+        assert!(matches!(r.c.machine().phase(), Phase::Answer { .. }));
         assert!(!r.fake.log().iter().any(|l| l.starts_with("paste")));
+    }
+
+    #[test]
+    fn a_held_popup_plugin_shows_the_text_in_the_answer_bubble_and_esc_closes_it() {
+        let mut r = popup_rig(r#"[{"id":"show","kind":"popup"}]"#, "show");
+        dictate_to_webhook(&mut r);
+        let log = r.fake.log();
+        let (window, bubble) = popups(&r);
+        assert!(window.is_empty(), "{log:?}");
+        let [line] = &bubble[..] else {
+            panic!("{log:?}")
+        };
+        assert!(line.starts_with("overlay Answer"), "{line}");
+        // Not the "Shown in a pop-up" notice: the bubble is the outcome.
+        assert!(
+            !log.iter().any(|l| l.contains(crate::voice_actions::SHOWN)),
+            "{log:?}"
+        );
+        assert!(matches!(r.c.machine().phase(), Phase::Answer { .. }));
+        r.at(5000, Input::Hotkey(HotkeyAction::Cancel));
+        assert!(matches!(r.c.machine().phase(), Phase::Idle));
+        assert!(history_latest(&r).is_some(), "History keeps the text");
     }
 
     #[test]
@@ -3872,7 +3923,8 @@ mod tests {
         let mut r = popup_rig(r#"[{"id":"show","kind":"popup"}]"#, "show");
         test_run(&mut r, false, None, "water the plants");
         wait_steps(&r, 1);
-        assert_eq!(popups(&r), ["water the plants"]);
+        r.pump();
+        assert_eq!(popups(&r).1, [answer_line("water the plants")]);
     }
 
     #[test]

@@ -29,7 +29,12 @@ import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, pluginChip, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginChip, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+/** What the pop-up output does (D139: the bubble; D135's window when its
+ *  switch is on again). */
+const POPUP_HINT = POPUP_WINDOW_ENABLED
+    ? "Shows the cleaned text in a small window, or with an AI step its fields as name: value lines. Nothing is typed or sent. Copy or close it; Esc closes it."
+    : "Shows the cleaned text in the bubble above the bar, like a Command Mode answer, or with an AI step its fields as name: value lines. Nothing is typed or sent. Esc closes it; History keeps the text to copy.";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option><option value="popup">${POPUP_LABEL}</option>`;
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
@@ -76,7 +81,7 @@ ${PICKER}
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="paste">Output: paste</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="webhook">Output: webhook</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="script">Output: script</button>
-            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="popup">Output: pop-up</button>
+            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="popup">Output: ${POPUP_WINDOW_ENABLED ? "pop-up" : "bubble"}</button>
           </div>
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test run</button>
           <input class="fl-input lw-pge-sample" id="va_test_text" aria-label="Sample to test with" value="remind me to water the plants tomorrow morning" />
@@ -126,7 +131,7 @@ d = json.load(sys.stdin)
 print("Got", len(d["text"].split()), "words")</pre></div>
       </div>
       <p class="lw-tf-hint" id="va_paste_hint">Pastes the text where you are, as a dictation does.</p>
-      <p class="lw-tf-hint" id="va_popup_hint">Shows the cleaned text in a small window, or with an AI step its fields as name: value lines. Nothing is typed or sent. Copy or close it; Esc closes it.</p>
+      <p class="lw-tf-hint" id="va_popup_hint">${POPUP_HINT}</p>
       <p class="lw-tf-hint" id="va_unknown_hint">A newer version of the app made this step. You can connect, move or delete it here, but it only runs there.</p>
       <fieldset class="lw-pge-next" id="va_next_box"><legend>Goes to</legend><div id="va_next"></div></fieldset>
       <p class="lw-tf-hint" id="va_last_hint">The output is the last step: nothing comes after it.</p>

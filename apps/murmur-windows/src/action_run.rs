@@ -244,8 +244,14 @@ impl Runner {
                 crate::action_script::outcome(r)
             }
             StepKind::Popup => {
-                (self.popup)(&crate::voice_actions::popup_text(a, body));
-                Outcome::Done
+                let text = crate::voice_actions::popup_text(a, body);
+                if crate::voice_actions::POPUP_WINDOW_ENABLED {
+                    (self.popup)(&text);
+                    Outcome::Done
+                } else {
+                    // The answer bubble shows it (`Report::bubble`, D139).
+                    Outcome::Replied(text)
+                }
             }
             StepKind::Interpret { .. } | StepKind::Unknown => Outcome::Cancelled,
         };
