@@ -536,12 +536,12 @@ impl Controller {
                 return;
             }
             Input::ActionTest {
-                id,
+                action,
                 text,
                 dry_run,
                 step,
             } => {
-                self.test_action(id, text, *dry_run, step.as_deref());
+                self.test_action(action, text, *dry_run, step.as_deref());
                 return;
             }
             Input::PasteFinished { session, result } => {
@@ -2088,21 +2088,20 @@ impl Controller {
         }
     }
 
-    /// The editor's Test run: run saved action `id` on typed `text` (no
-    /// speech-to-text, no cleanup, never pasted), or with `step` retry
-    /// that step alone on `text` (its input). `dry_run` stops before the
-    /// sinks. Off-thread; `Platform::action_steps` reports the steps.
-    fn test_action(&self, id: &str, text: &str, dry_run: bool, step: Option<&str>) {
+    /// The editor's Test run: run `action`, the editor's draft (saved or
+    /// not, D139), on typed `text` (no speech-to-text, no cleanup, never
+    /// pasted), or with `step` retry that step alone on `text` (its
+    /// input). `dry_run` stops before the sinks. Off-thread;
+    /// `Platform::action_steps` reports the steps.
+    fn test_action(
+        &self,
+        action: &murmur_core::actions::Action,
+        text: &str,
+        dry_run: bool,
+        step: Option<&str>,
+    ) {
         use crate::voice_actions::StepResult;
-        let action = self
-            .prefs
-            .read()
-            .unwrap()
-            .voice_actions
-            .items
-            .iter()
-            .find(|a| a.id == id)
-            .cloned();
+        let id = action.id.as_str();
         let refuse = |why: &str| {
             let r = StepResult {
                 id: String::new(),
@@ -2114,9 +2113,18 @@ impl Controller {
             };
             self.platform.action_steps(id, &[r], step.is_some(), false);
         };
-        let Some(action) = action.filter(|a| a.runnable()) else {
-            return refuse(ACTION_GONE);
+        if !action.runnable() {
+            return refuse(ACTION_NEWER);
+        }
+        // The draft never went through a save: core's shape rules first.
+        let one = murmur_core::actions::VoiceActions {
+            items: vec![action.clone()],
+            ..Default::default()
         };
+        if let Err(e) = one.validate() {
+            return refuse(&e);
+        }
+        let action = action.clone();
         if self.machine.is_active() {
             return refuse(TEST_BUSY);
         }
@@ -2175,6 +2183,8 @@ pub const TRANSLATED_ON_DEVICE: &str = "Translated on this PC: lower quality";
 pub const ACTION_NOT_PASTED: &str = "Sent by a plugin, not pasted";
 /// Bar text when the held action was deleted or changed before release.
 pub const ACTION_GONE: &str = "Plugin was removed or changed; nothing sent";
+/// A Test run of a draft with a step or trigger of a newer build.
+pub const ACTION_NEWER: &str = "This plugin needs a newer version of the app";
 /// A voice action's sink that stopped unexpectedly.
 pub const ACTION_FAILED: &str = "Plugin failed";
 
@@ -3724,9 +3734,29 @@ mod tests {
         panic!("no steps report {n}");
     }
 
+    /// Test saved plugin `va_t` (the editor's draft equals it).
     fn test_run(r: &mut Rig, dry_run: bool, step: Option<&str>, text: &str) {
+        let saved =
+            r.c.prefs
+                .read()
+                .unwrap()
+                .voice_actions
+                .items
+                .iter()
+                .find(|a| a.id == "va_t")
+                .cloned();
+        test_draft(r, saved.expect("plugin va_t"), dry_run, step, text);
+    }
+
+    fn test_draft(
+        r: &mut Rig,
+        action: murmur_core::actions::Action,
+        dry_run: bool,
+        step: Option<&str>,
+        text: &str,
+    ) {
         r.c.handle(Input::ActionTest {
-            id: "va_t".into(),
+            action: Box::new(action),
             text: text.into(),
             dry_run,
             step: step.map(Into::into),
@@ -3892,6 +3922,44 @@ mod tests {
         let (_, steps) = wait_steps(&r, 1);
         assert_eq!(steps[0]["error"], TEST_BUSY);
         assert!(r.core.interprets().is_empty() && sent.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_test_runs_the_unsaved_draft_not_the_saved_plugin() {
+        // D139: the editor's draft, off and without a shortcut, with no AI
+        // step and another script than the saved one.
+        let (mut r, sent, spawned) = test_tab_rig();
+        let draft = serde_json::from_str(
+            r#"{"id":"va_t","name":"Task draft","enabled":false,
+                "trigger":{"kind":"hold","chord":""},"entry":["run2"],
+                "steps":[{"id":"run2","kind":"script","path":"/actions/other.py"}]}"#,
+        )
+        .unwrap();
+        test_draft(&mut r, draft, false, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 1);
+        let ids: Vec<_> = steps.iter().map(|s| s["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["run2"]);
+        assert!(
+            r.core.interprets().is_empty(),
+            "the saved AI step is not run"
+        );
+        assert_eq!(spawned.lock().unwrap().len(), 1);
+        assert!(sent.lock().unwrap().is_empty());
+        // A draft core refuses is not run.
+        let broken = serde_json::from_str(
+            r#"{"id":"va_t","name":"Two","enabled":false,
+                "trigger":{"kind":"hold","chord":""},"entry":["a","b"],
+                "steps":[{"id":"a","kind":"paste"},{"id":"b","kind":"popup"}]}"#,
+        )
+        .unwrap();
+        test_draft(&mut r, broken, false, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 2);
+        assert_eq!(steps.len(), 1);
+        assert!(
+            steps[0]["error"].as_str().unwrap().contains("one place"),
+            "{steps:?}"
+        );
+        assert_eq!(spawned.lock().unwrap().len(), 1);
     }
 
     #[test]

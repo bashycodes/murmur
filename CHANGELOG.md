@@ -16,6 +16,11 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: Test run and Dry run in the plugin editor try the plugin as it is in the editor, saved or not; no need to save first.
+- Windows: Save keeps the plugin editor open and shows a small "Saved", so you can test right after saving.
+- Windows: a plugin's name and its On switch sit at the top of the editor, always in view; the shortcut stays on the Trigger card.
+- Windows: a plugin can be saved without a shortcut (or another missing piece): it is saved switched off, with a note why ("Add a shortcut to turn it on").
+
 ## [1.12.0] - 2026-12-04
 
 - Windows: a plugin can show its result in a pop-up instead of pasting or sending it: the cleaned text, or with an AI step its fields as `name: value` lines, with Copy and Close (Esc closes). In the editor a dry run shows the text on the node instead of opening the window.

@@ -550,6 +550,14 @@
       return !!meetingView.recording;
     },
     get_prefs: () => structuredClone(prefs),
+    // The editor's Test run (D139: the draft itself, saved or not): every
+    // step reports at once, a pop-up step with the sample as its text.
+    voice_action_test: ({ action, text, step }) => {
+      const steps = action.steps
+        .filter((s) => !step || s.id === step)
+        .map((s) => ({ id: s.id, ok: true, ms: 1, input: text, output: s.kind === "popup" ? text : "Dry run: not sent", error: null }));
+      setTimeout(() => window.__emit("voice-action:steps", { id: action.id, steps, retry: !!step, source: "typed" }), 20);
+    },
     // D37: the foreground layout's language; checks set window.__keyboardLanguage.
     keyboard_language: () => (window.__keyboardLanguage === undefined ? "en" : window.__keyboardLanguage),
     set_prefs: ({ prefs: p }) => {

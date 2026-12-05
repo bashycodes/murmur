@@ -109,3 +109,26 @@ test("the editor is a full view of the page with a way back, not a dialog", () =
   assert.match(t, /<[^>]*\bid="va_editor"[^>]*\bhidden\b/);
   assert.match(t, /<button\b[^>]*\bid="va_back"/);
 });
+
+test("the name and the on switch sit above the graph, outside the step panel (D139)", () => {
+  const t = pluginsPage.template;
+  const aside = t.match(/<aside\b[\s\S]*?<\/aside>/)[0];
+  for (const id of ["va_name", "va_enabled"]) {
+    assert.match(t, new RegExp(`id="${id}"`));
+    assert.doesNotMatch(aside, new RegExp(`id="${id}"`), id);
+    assert.ok(t.indexOf(`id="${id}"`) < t.indexOf('id="va_graph"'), id);
+  }
+  // The shortcut stays with the trigger node.
+  assert.match(aside, /id="va_chord"/);
+});
+
+test("Save keeps the editor open and says Saved; Test runs the draft (D139)", () => {
+  const src = readFileSync(join(SRC, "pages/plugins.ts"), "utf8");
+  const save = src.slice(src.indexOf("async function saveEditor"), src.indexOf("async function deleteEditing"));
+  assert.doesNotMatch(save, /showEditor\(false\)/);
+  assert.match(save, /flashSaved\(\)/);
+  assert.match(pluginsPage.template, /id="va_saved"[^>]*role="status"/);
+  // Test sends the draft itself and never asks to save first.
+  assert.match(src, /invoke\("voice_action_test", \{ action,/);
+  assert.doesNotMatch(src, /Save (the plugin )?to test/);
+});

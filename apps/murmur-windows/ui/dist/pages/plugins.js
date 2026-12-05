@@ -10,11 +10,14 @@
 // step can be moved (drag, or focus it and use the arrow keys); its new
 // integer {x, y} goes to `layout`. "+ Add step" adds the AI step or
 // the output (one of each at most), a selected node's fields and edges
-// ("Goes to") are in the inspector beside it, and Save stores the whole
-// plugin. Any shape core accepts opens here.
+// ("Goes to") are in the inspector beside it; the name and the on switch
+// sit above the graph. Save stores the whole plugin and keeps the editor
+// open (one switched on that can't run yet is saved off, with a note why).
+// Any shape core accepts opens here.
 //
-// "Test" runs the saved plugin (`voice_action_test`, src/action_run.rs) on a
-// typed sample; holding its shortcut and speaking reports too. Each step's
+// "Test" runs the draft, saved or not (`voice_action_test`,
+// src/action_run.rs, D139) on a typed sample; holding the saved plugin's
+// shortcut and speaking reports too. Each step's
 // result is a badge on its node (lib/action-test.ts), and the panel shows
 // the selected node's result and "Retry this step".
 import { pickPath } from "../features/models.js";
@@ -26,7 +29,7 @@ import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, pluginChip, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, pluginChip, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option><option value="popup">${POPUP_LABEL}</option>`;
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
@@ -51,7 +54,14 @@ ${PICKER}
     <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="va_back">← Plugins</button>
     <h1 class="fl-page-title" id="va_title">New plugin</h1>
     <button type="button" class="fl-btn fl-btn-destructive fl-btn-sm" id="va_delete">Delete</button>
+    <span class="lw-pge-saved" id="va_saved" role="status" aria-live="polite"></span>
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_save">Save</button>
+  </div>
+  <div class="lw-pge-meta" id="va_meta">
+    <label class="lw-tf-field lw-pge-name"><span>Name</span>
+      <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
+    <label class="lw-pge-on"><input type="checkbox" id="va_enabled" /> On</label>
+    <span class="lw-tf-hint" id="va_off_note"></span>
   </div>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
   <p class="lw-tf-err" id="va_err" role="alert"></p>
@@ -75,20 +85,17 @@ ${PICKER}
         </div>
       </div>
       <p class="lw-tf-hint" id="va_test_why"></p>
-      <p class="lw-tf-hint" id="va_test_hint">Test run tries the saved plugin on the sample, or hold its shortcut and speak; each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
+      <p class="lw-tf-hint" id="va_test_hint">Test run tries the plugin as it is here, saved or not, on the sample; or save it, hold its shortcut and speak. Each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
       <p class="lw-tf-hint" id="va_test_status" role="status" aria-live="polite"></p>
       <p class="lw-tf-err" id="va_test_err" role="alert"></p>
     </div>
     <aside class="lw-pge-insp" aria-labelledby="va_insp_title">
       <div><div class="lw-pge-over" id="va_insp_over">Selected step</div>
-      <h4 id="va_insp_title">Plugin</h4></div>
+      <h4 id="va_insp_title">Trigger</h4></div>
       <div id="va_insp_plugin" class="lw-pge-sect">
-        <label class="lw-tf-field"><span>Name</span>
-          <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
-        <div class="lw-tf-field"><label for="va_chord">Trigger: hold these keys</label>
+        <div class="lw-tf-field"><label for="va_chord">Hold these keys</label>
           <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Ctrl+Alt+W" spellcheck="false" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_chord_rec">Press keys</button></span></div>
-        <label class="lw-tf-field"><span><input type="checkbox" id="va_enabled" /> On</span></label>
       </div>
       <p class="lw-tf-hint" id="va_stt_hint">The dictation, cleaned up as usual. The steps it goes to get it first.</p>
       <label class="lw-tf-field" id="va_kind_row"><span>Send to</span>
@@ -504,8 +511,8 @@ function showInspector() {
     const s = selStep();
     const kind = s?.kind ?? "";
     const sink = !!s && isSinkKind(kind);
-    $("va_insp_title").textContent = sel === TRIGGER_NODE ? "Plugin" : sel === STT_NODE ? "Speech to text" : s ? stepLabel(s) : "";
-    // The plugin itself (trigger) or nothing selected: no "Selected step".
+    $("va_insp_title").textContent = sel === TRIGGER_NODE ? "Trigger" : sel === STT_NODE ? "Speech to text" : s ? stepLabel(s) : "";
+    // The trigger or nothing selected: no "Selected step".
     $("va_insp_over").hidden = sel === TRIGGER_NODE || !$("va_insp_title").textContent;
     $("va_insp_plugin").hidden = sel !== TRIGGER_NODE;
     $("va_stt_hint").hidden = sel !== STT_NODE;
@@ -624,6 +631,8 @@ function open(id, start = blankAction) {
     $("va_chord").disabled = !hold;
     $("va_chord_rec").disabled = !hold;
     $("va_enabled").checked = draft.enabled;
+    $("va_off_note").textContent = "";
+    $("va_saved").textContent = "";
     $("va_delete").hidden = !a;
     setAddMenu(false);
     refuse();
@@ -698,8 +707,18 @@ async function previewAi() {
         btn.disabled = false;
     }
 }
+let savedTimer = 0;
+/** The small "Saved" beside Save, gone after a few seconds. */
+function flashSaved() {
+    const s = $("va_saved");
+    s.textContent = "Saved";
+    clearTimeout(savedTimer);
+    savedTimer = setTimeout(() => (s.textContent = ""), 3000);
+}
+/** Save keeps the editor open (D139): what was saved becomes the draft
+ *  as opened, so a Test run or the next Save starts from it. */
 async function saveEditor() {
-    const a = ensureLayout(tidyAction(draft));
+    const { action: a, note } = forSave(ensureLayout(tidyAction(draft)));
     const broken = draftProblem(a);
     if (broken) {
         refuse(broken);
@@ -716,7 +735,17 @@ async function saveEditor() {
         refuse(problem);
         return;
     }
-    showEditor(false);
+    editing = a.id;
+    openedAs = JSON.stringify(a);
+    draft = structuredClone(a);
+    pristine = JSON.stringify(draft);
+    $("va_title").textContent = "Edit plugin";
+    $("va_delete").hidden = false;
+    $("va_enabled").checked = a.enabled;
+    $("va_off_note").textContent = note;
+    refuse();
+    flashSaved();
+    drawGraph();
 }
 async function deleteEditing() {
     const gone = current().items.find((x) => x.id === editing);
@@ -747,9 +776,10 @@ function announce(text, failed = false) {
     $("va_test_status").textContent = failed ? "" : text;
     $("va_test_err").textContent = failed ? text : "";
 }
-/** Why Test can't run now: it tests the saved plugin, so the graph must be it. */
+/** Why Test can't run now: it runs the draft as it is (D139), so only a
+ *  draft core would refuse waits. */
 function untestable() {
-    return !editing ? "Save the plugin to test it." : JSON.stringify(draft) !== pristine ? "Save to test your changes." : "";
+    return draftProblem(tidyAction(draft)) ?? "";
 }
 function setTesting(on) {
     testing = on;
@@ -794,10 +824,10 @@ function showResult() {
     }
     $("va_result_body").replaceChildren(...body);
 }
-/** Test the saved plugin on the sample (`step` null), or retry one step
- *  on what the earlier steps gave it. */
+/** Test the draft on the sample (`step` null), or retry one step on what
+ *  the earlier steps gave it. */
 async function runTest(step) {
-    if (!editing || testing || untestable())
+    if (testing || untestable())
         return;
     const text = step ? retryInput(shown, step) : $("va_test_text").value;
     if (text === null)
@@ -810,7 +840,8 @@ async function runTest(step) {
     }
     setTesting(true);
     try {
-        await invoke("voice_action_test", { id: editing, text, dryRun: $("va_test_dry").checked, step });
+        const action = ensureLayout(tidyAction(draft));
+        await invoke("voice_action_test", { action, text, dryRun: $("va_test_dry").checked, step });
     }
     catch (e) {
         setTesting(false);
@@ -828,6 +859,7 @@ function showRecording(on) {
 }
 function setChord(chord) {
     draft = { ...draft, trigger: { ...draft.trigger, chord } };
+    $("va_off_note").textContent = "";
     drawGraph();
 }
 async function recordChord() {
@@ -878,7 +910,7 @@ export const pluginsPage = {
         listen("va_test_dry", "change", showResult);
         void onEvent("voice-action:steps", (e) => {
             const { id, steps, retry } = e.payload;
-            if (id !== editing || $("va_editor").hidden)
+            if (id !== draft.id || $("va_editor").hidden)
                 return;
             if (!retry)
                 source = e.payload.source;
@@ -942,6 +974,7 @@ export const pluginsPage = {
         });
         listen("va_enabled", "change", (t) => {
             draft = { ...draft, enabled: t.checked };
+            $("va_off_note").textContent = "";
             drawGraph();
         });
         listen("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));

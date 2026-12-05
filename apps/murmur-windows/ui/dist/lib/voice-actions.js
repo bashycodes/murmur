@@ -480,6 +480,16 @@ export const MAX_PROMPT = 2000;
 export const MAX_FIELDS = 20;
 export const MAX_FIELD_NAME = 100;
 const chars = (s) => [...s].length;
+/** What Save stores (D139): a plugin switched on that can't run yet (no
+ *  shortcut, URL, script or fields) is saved switched off, with a short
+ *  note why, instead of being refused. */
+export function forSave(a) {
+    const st = actionStatus({ ...a, enabled: true });
+    if (!a.enabled || st.ready || a.trigger.kind !== "hold")
+        return { action: a, note: "" };
+    const note = (a.trigger.chord ?? "").trim() ? st.text : "Add a shortcut to turn it on.";
+    return { action: { ...a, enabled: false }, note };
+}
 /** Why core's `Action::check` would refuse `a` (as `tidyAction` saves it),
  *  in a few words; null when it would save. Mirrors every rule there, in
  *  its order. (Unique plugin ids, the one list-wide rule, is the page's:

@@ -2071,14 +2071,15 @@ async fn voice_action_try(
     .map_err(|e| e.to_string())?
 }
 
-/// The plugin editor's Test run: run saved action `id` on typed
-/// `text` (no speech-to-text or cleanup), or retry its step `step` on
-/// `text`; `dry_run` stops before the sinks. Returns at once;
-/// `voice-action:steps` {id, steps, retry} reports the steps.
+/// The plugin editor's Test run: run `action`, the draft as the editor
+/// has it, saved or not (D139), on typed `text` (no speech-to-text or
+/// cleanup), or retry its step `step` on `text`; `dry_run` stops before
+/// the sinks. Returns at once; `voice-action:steps` {id, steps, retry}
+/// reports the steps.
 #[tauri::command]
 fn voice_action_test(
     state: tauri::State<'_, AppState>,
-    id: String,
+    action: murmur_core::actions::Action,
     text: String,
     dry_run: bool,
     step: Option<String>,
@@ -2088,7 +2089,7 @@ fn voice_action_test(
     }
     let tx = state.input.get().ok_or("dictation is not running yet")?;
     tx.send(Input::ActionTest {
-        id,
+        action: Box::new(action),
         text,
         dry_run,
         step,

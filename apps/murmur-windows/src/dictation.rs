@@ -265,11 +265,12 @@ pub enum Input {
     Retry {
         row: i64,
     },
-    /// The plugin editor's Test run: run saved action `id` on typed
-    /// `text`, or retry its step `step` alone on `text` (that step's
-    /// input). The controller handles it; the machine ignores it.
+    /// The plugin editor's Test run: run `action` (the editor's draft,
+    /// saved or not) on typed `text`, or retry its step `step` alone on
+    /// `text` (that step's input). The controller handles it; the machine
+    /// ignores it.
     ActionTest {
-        id: String,
+        action: Box<murmur_core::actions::Action>,
         text: String,
         dry_run: bool,
         step: Option<String>,

@@ -10,11 +10,14 @@
 // step can be moved (drag, or focus it and use the arrow keys); its new
 // integer {x, y} goes to `layout`. "+ Add step" adds the AI step or
 // the output (one of each at most), a selected node's fields and edges
-// ("Goes to") are in the inspector beside it, and Save stores the whole
-// plugin. Any shape core accepts opens here.
+// ("Goes to") are in the inspector beside it; the name and the on switch
+// sit above the graph. Save stores the whole plugin and keeps the editor
+// open (one switched on that can't run yet is saved off, with a note why).
+// Any shape core accepts opens here.
 //
-// "Test" runs the saved plugin (`voice_action_test`, src/action_run.rs) on a
-// typed sample; holding its shortcut and speaking reports too. Each step's
+// "Test" runs the draft, saved or not (`voice_action_test`,
+// src/action_run.rs, D139) on a typed sample; holding the saved plugin's
+// shortcut and speaking reports too. Each step's
 // result is a badge on its node (lib/action-test.ts), and the panel shows
 // the selected node's result and "Retry this step".
 
@@ -45,6 +48,7 @@ import {
   disconnect,
   draftProblem,
   edgeChoices,
+  forSave,
   edgePath,
   fileName,
   editStep,
@@ -108,7 +112,14 @@ ${PICKER}
     <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="va_back">← Plugins</button>
     <h1 class="fl-page-title" id="va_title">New plugin</h1>
     <button type="button" class="fl-btn fl-btn-destructive fl-btn-sm" id="va_delete">Delete</button>
+    <span class="lw-pge-saved" id="va_saved" role="status" aria-live="polite"></span>
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_save">Save</button>
+  </div>
+  <div class="lw-pge-meta" id="va_meta">
+    <label class="lw-tf-field lw-pge-name"><span>Name</span>
+      <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
+    <label class="lw-pge-on"><input type="checkbox" id="va_enabled" /> On</label>
+    <span class="lw-tf-hint" id="va_off_note"></span>
   </div>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
   <p class="lw-tf-err" id="va_err" role="alert"></p>
@@ -132,20 +143,17 @@ ${PICKER}
         </div>
       </div>
       <p class="lw-tf-hint" id="va_test_why"></p>
-      <p class="lw-tf-hint" id="va_test_hint">Test run tries the saved plugin on the sample, or hold its shortcut and speak; each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
+      <p class="lw-tf-hint" id="va_test_hint">Test run tries the plugin as it is here, saved or not, on the sample; or save it, hold its shortcut and speak. Each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
       <p class="lw-tf-hint" id="va_test_status" role="status" aria-live="polite"></p>
       <p class="lw-tf-err" id="va_test_err" role="alert"></p>
     </div>
     <aside class="lw-pge-insp" aria-labelledby="va_insp_title">
       <div><div class="lw-pge-over" id="va_insp_over">Selected step</div>
-      <h4 id="va_insp_title">Plugin</h4></div>
+      <h4 id="va_insp_title">Trigger</h4></div>
       <div id="va_insp_plugin" class="lw-pge-sect">
-        <label class="lw-tf-field"><span>Name</span>
-          <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
-        <div class="lw-tf-field"><label for="va_chord">Trigger: hold these keys</label>
+        <div class="lw-tf-field"><label for="va_chord">Hold these keys</label>
           <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Ctrl+Alt+W" spellcheck="false" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_chord_rec">Press keys</button></span></div>
-        <label class="lw-tf-field"><span><input type="checkbox" id="va_enabled" /> On</span></label>
       </div>
       <p class="lw-tf-hint" id="va_stt_hint">The dictation, cleaned up as usual. The steps it goes to get it first.</p>
       <label class="lw-tf-field" id="va_kind_row"><span>Send to</span>
@@ -606,8 +614,8 @@ function showInspector(): void {
   const s = selStep();
   const kind = s?.kind ?? "";
   const sink = !!s && isSinkKind(kind);
-  $<HTMLElement>("va_insp_title").textContent = sel === TRIGGER_NODE ? "Plugin" : sel === STT_NODE ? "Speech to text" : s ? stepLabel(s) : "";
-  // The plugin itself (trigger) or nothing selected: no "Selected step".
+  $<HTMLElement>("va_insp_title").textContent = sel === TRIGGER_NODE ? "Trigger" : sel === STT_NODE ? "Speech to text" : s ? stepLabel(s) : "";
+  // The trigger or nothing selected: no "Selected step".
   $<HTMLElement>("va_insp_over").hidden = sel === TRIGGER_NODE || !$<HTMLElement>("va_insp_title").textContent;
   $<HTMLElement>("va_insp_plugin").hidden = sel !== TRIGGER_NODE;
   $<HTMLElement>("va_stt_hint").hidden = sel !== STT_NODE;
@@ -730,6 +738,8 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   $<HTMLInputElement>("va_chord").disabled = !hold;
   $<HTMLButtonElement>("va_chord_rec").disabled = !hold;
   $<HTMLInputElement>("va_enabled").checked = draft.enabled;
+  $<HTMLElement>("va_off_note").textContent = "";
+  $<HTMLElement>("va_saved").textContent = "";
   $<HTMLElement>("va_delete").hidden = !a;
   setAddMenu(false);
   refuse();
@@ -804,8 +814,19 @@ async function previewAi(): Promise<void> {
   }
 }
 
+let savedTimer = 0;
+/** The small "Saved" beside Save, gone after a few seconds. */
+function flashSaved(): void {
+  const s = $<HTMLElement>("va_saved");
+  s.textContent = "Saved";
+  clearTimeout(savedTimer);
+  savedTimer = setTimeout(() => (s.textContent = ""), 3000);
+}
+
+/** Save keeps the editor open (D139): what was saved becomes the draft
+ *  as opened, so a Test run or the next Save starts from it. */
 async function saveEditor(): Promise<void> {
-  const a = ensureLayout(tidyAction(draft));
+  const { action: a, note } = forSave(ensureLayout(tidyAction(draft)));
   const broken = draftProblem(a);
   if (broken) {
     refuse(broken);
@@ -825,7 +846,17 @@ async function saveEditor(): Promise<void> {
     refuse(problem);
     return;
   }
-  showEditor(false);
+  editing = a.id;
+  openedAs = JSON.stringify(a);
+  draft = structuredClone(a);
+  pristine = JSON.stringify(draft);
+  $<HTMLElement>("va_title").textContent = "Edit plugin";
+  $<HTMLElement>("va_delete").hidden = false;
+  $<HTMLInputElement>("va_enabled").checked = a.enabled;
+  $<HTMLElement>("va_off_note").textContent = note;
+  refuse();
+  flashSaved();
+  drawGraph();
 }
 
 async function deleteEditing(): Promise<void> {
@@ -861,9 +892,10 @@ function announce(text: string, failed = false): void {
   $<HTMLElement>("va_test_err").textContent = failed ? text : "";
 }
 
-/** Why Test can't run now: it tests the saved plugin, so the graph must be it. */
+/** Why Test can't run now: it runs the draft as it is (D139), so only a
+ *  draft core would refuse waits. */
 function untestable(): string {
-  return !editing ? "Save the plugin to test it." : JSON.stringify(draft) !== pristine ? "Save to test your changes." : "";
+  return draftProblem(tidyAction(draft)) ?? "";
 }
 
 function setTesting(on: boolean): void {
@@ -907,10 +939,10 @@ function showResult(): void {
   $<HTMLElement>("va_result_body").replaceChildren(...body);
 }
 
-/** Test the saved plugin on the sample (`step` null), or retry one step
- *  on what the earlier steps gave it. */
+/** Test the draft on the sample (`step` null), or retry one step on what
+ *  the earlier steps gave it. */
 async function runTest(step: string | null): Promise<void> {
-  if (!editing || testing || untestable()) return;
+  if (testing || untestable()) return;
   const text = step ? retryInput(shown, step) : $<HTMLInputElement>("va_test_text").value;
   if (text === null) return;
   announce(step ? `Retrying ${stepName(step)}…` : "Testing…");
@@ -921,7 +953,8 @@ async function runTest(step: string | null): Promise<void> {
   }
   setTesting(true);
   try {
-    await invoke("voice_action_test", { id: editing, text, dryRun: $<HTMLInputElement>("va_test_dry").checked, step });
+    const action = ensureLayout(tidyAction(draft));
+    await invoke("voice_action_test", { action, text, dryRun: $<HTMLInputElement>("va_test_dry").checked, step });
   } catch (e) {
     setTesting(false);
     announce(`Test failed: ${String(e)}`, true);
@@ -941,6 +974,7 @@ function showRecording(on: boolean): void {
 
 function setChord(chord: string): void {
   draft = { ...draft, trigger: { ...draft.trigger, chord } };
+  $<HTMLElement>("va_off_note").textContent = "";
   drawGraph();
 }
 
@@ -992,7 +1026,7 @@ export const pluginsPage: Page = {
     listen("va_test_dry", "change", showResult);
     void onEvent<{ id: string; steps: StepResult[]; retry: boolean; source: RunSource }>("voice-action:steps", (e) => {
       const { id, steps, retry } = e.payload;
-      if (id !== editing || $<HTMLElement>("va_editor").hidden) return;
+      if (id !== draft.id || $<HTMLElement>("va_editor").hidden) return;
       if (!retry) source = e.payload.source;
       shown = mergeSteps(shown, steps, retry);
       // A held shortcut's report doesn't end a typed run still out.
@@ -1047,6 +1081,7 @@ export const pluginsPage: Page = {
     });
     listen<HTMLInputElement>("va_enabled", "change", (t) => {
       draft = { ...draft, enabled: t.checked };
+      $<HTMLElement>("va_off_note").textContent = "";
       drawGraph();
     });
     listen<HTMLTextAreaElement>("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
