@@ -1592,7 +1592,7 @@ mod tests {
         assert!(r.router.router().probe_server().ok);
         assert_eq!(
             r.router.server_voices().names,
-            ["F1", "F4", "F5", "M3", "M5"]
+            ["F4", "F5", "M3", "M5"]
         );
         let out = dictate(&r.router).unwrap();
         assert_eq!(out.final_text.trim(), "from this pc", "{out:?}");
@@ -1614,12 +1614,12 @@ mod tests {
             "probed at most every 30 s"
         );
         r.router.voices.lock().unwrap().probed = None;
-        let five = ["F1", "F4", "F5", "M3", "M5"];
-        assert_eq!(r.router.server_voices().names, five, "healed");
+        let four = ["F4", "F5", "M3", "M5"];
+        assert_eq!(r.router.server_voices().names, four, "healed");
         r.server.up.store(false, Ordering::SeqCst);
         assert!(!r.router.router().probe_server().ok);
         r.router.voices.lock().unwrap().probed = None;
-        assert_eq!(r.router.server_voices().names, five, "kept");
+        assert_eq!(r.router.server_voices().names, four, "kept");
         let out = dictate(&r.router).unwrap();
         assert_eq!(out.final_text.trim(), "from this pc", "{out:?}");
     }
