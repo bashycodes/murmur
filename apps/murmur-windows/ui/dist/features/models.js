@@ -819,7 +819,6 @@ const KIND_LABEL = {
 const SLOT_LABEL = {
     stt_whisper: "the model on this PC (Whisper)",
     stt_parakeet: "the model on this PC (Parakeet)",
-    stt_nemotron: "the model on this PC (Nemotron)",
     hebrew_zipformer: "the Hebrew model (streaming)",
     hebrew_parakeet: "the Hebrew model (Parakeet)",
     hebrew_whisper: "the Hebrew model (Whisper)",

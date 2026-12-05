@@ -23,9 +23,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 mod online;
-pub use online::{
-    OnlineConfig, OnlineEngine, OnlineLive, DEFAULT_TAIL_PADDING_S, NEMO_TAIL_PADDING_S,
-};
+pub use online::{OnlineConfig, OnlineEngine, DEFAULT_TAIL_PADDING_S};
 
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
 

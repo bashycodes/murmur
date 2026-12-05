@@ -114,7 +114,7 @@ function apply(s: OverlayState): void {
   syncDone();
 }
 
-// A long wait after release (e.g. a long dictation on a slow model, D140):
+// A long wait after release (e.g. a long dictation on a slow model):
 // after SLOW_MS in "processing" with no route line, say what is happening.
 const SLOW_MS = 3000;
 let slowTimer = 0;

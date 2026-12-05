@@ -76,8 +76,6 @@ pub enum Slot {
     SttWhisper,
     /// Speech to text, every language: Parakeet (sherpa-onnx) folder.
     SttParakeet,
-    /// Speech to text, English: Nemotron streaming (sherpa-onnx online) folder (D140).
-    SttNemotron,
     /// The Hebrew route: sherpa-onnx streaming transducer folder.
     HebrewZipformer,
     /// The Hebrew route: Parakeet folder.
@@ -96,7 +94,7 @@ impl Slot {
         match self {
             Slot::SttWhisper | Slot::Lid | Slot::HebrewWhisper => ModelEngine::Whisper,
             Slot::SttParakeet | Slot::HebrewParakeet => ModelEngine::Parakeet,
-            Slot::HebrewZipformer | Slot::SttNemotron => ModelEngine::SherpaOnline,
+            Slot::HebrewZipformer => ModelEngine::SherpaOnline,
             Slot::Llm => ModelEngine::Llm,
         }
     }
@@ -113,8 +111,7 @@ impl Slot {
     fn of_catalogue(e: &CatalogEntry) -> Slot {
         match (e.engine, e.language.is_some()) {
             (ModelEngine::Llm, _) => Slot::Llm,
-            (ModelEngine::SherpaOnline, true) => Slot::HebrewZipformer,
-            (ModelEngine::SherpaOnline, false) => Slot::SttNemotron,
+            (ModelEngine::SherpaOnline, _) => Slot::HebrewZipformer,
             (ModelEngine::Parakeet, true) => Slot::HebrewParakeet,
             (ModelEngine::Parakeet, false) => Slot::SttParakeet,
             (ModelEngine::Whisper, true) => Slot::HebrewWhisper,
@@ -286,10 +283,6 @@ pub fn apply(slot: Slot, path: &Path, prefs: &mut Prefs) {
             prefs.asr_engine = AsrEngineChoice::Parakeet;
             prefs.parakeet_model_dir = p;
         }
-        Slot::SttNemotron => {
-            prefs.asr_engine = AsrEngineChoice::Nemotron;
-            prefs.nemotron_model_dir = p;
-        }
         Slot::HebrewZipformer => {
             prefs.hebrew_model = HebrewModel::Zipformer;
             prefs.hebrew_model_dir = p;
@@ -320,10 +313,6 @@ pub fn in_use(slot: Slot, path: &Path, prefs: &Prefs, appdata: Option<&str>) -> 
         Slot::SttParakeet => {
             prefs.asr_engine == AsrEngineChoice::Parakeet
                 && prefs.resolved_parakeet_dir(appdata) == path
-        }
-        Slot::SttNemotron => {
-            prefs.asr_engine == AsrEngineChoice::Nemotron
-                && prefs.resolved_nemotron_dir(appdata) == path
         }
         Slot::HebrewZipformer => {
             prefs.hebrew_model == HebrewModel::Zipformer
@@ -786,10 +775,6 @@ mod tests {
             Slot::of_catalogue(md::entry("parakeet-tdt-0.6b-v2-int8").unwrap()),
             Slot::SttParakeet
         );
-        assert_eq!(
-            Slot::of_catalogue(md::entry(md::NEMOTRON_ID).unwrap()),
-            Slot::SttNemotron
-        );
     }
 
     #[test]
@@ -798,7 +783,6 @@ mod tests {
         for slot in [
             Slot::SttWhisper,
             Slot::SttParakeet,
-            Slot::SttNemotron,
             Slot::HebrewZipformer,
             Slot::HebrewParakeet,
             Slot::HebrewWhisper,
