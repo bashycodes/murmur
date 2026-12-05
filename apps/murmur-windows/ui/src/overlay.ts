@@ -6,7 +6,8 @@
 // (0..1, ~every 150 ms), `dictation:preview`, `dictation:route`,
 // `dictation:live-route`, `dictation:max-warning` (ms left).
 // Command Mode's answer to a question (`answer`) shows as a card in the
-// bubble; nothing was pasted. Read aloud (`speaking`) shows the start of
+// bubble; nothing was pasted. Read aloud (`speaking`) shows a spinner,
+// "Generating…" and Stop until its first audio plays, then the start of
 // the selection with Pause / Resume (`overlay_action` pause / resume) and
 // Stop (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
 // the settings page that fixes them (`overlay_action` open_settings). The
@@ -29,7 +30,7 @@ type OverlayState =
   | { state: "error"; message: string }
   | { state: "notice"; message: string }
   | { state: "answer"; message: string }
-  | { state: "speaking"; message: string; paused: boolean; notice?: string };
+  | { state: "speaking"; message: string; paused: boolean; notice?: string; generating: boolean };
 
 // Bar heights (px) from the artboard's waveform; the mic level scales them.
 const PROFILE = [6, 10, 16, 12, 20, 14, 8, 18, 22, 12, 9, 16, 11, 6, 14, 10, 7, 5];
@@ -98,7 +99,7 @@ function apply(s: OverlayState): void {
   // a command's answer show in the bubble above the pill for as long as
   // the pill lingers.
   if (bubble) {
-    setBubble(bubble.text, bubble.kind, bubble.pause);
+    setBubble(bubble.text, bubble.kind, bubble.pause, bubble.generating);
     preview.classList.add("visible");
   } else {
     delete preview.dataset.kind;
@@ -146,16 +147,22 @@ function slowProcessing(): void {
 /** Bubble text; `kind` error / notice adds the dot and, when a settings
  *  page can fix it, the link; answer makes it a card. Live transcript
  *  passes no kind. */
-function setBubble(text: string, kind?: BubbleKind, pause?: Bubble["pause"]): void {
+function setBubble(text: string, kind?: BubbleKind, pause?: Bubble["pause"], generating = false): void {
   previewText.textContent = text;
   if (kind) preview.dataset.kind = kind;
   else delete preview.dataset.kind;
+  preview.toggleAttribute("data-generating", generating);
   const fix = kind === "error" || kind === "notice" ? fixFor(text) : null;
   const stop = kind === "speaking";
   previewFix.hidden = !fix && !stop;
   previewFix.textContent = fix?.label ?? "";
   // One link box (the click-through hit area) holding both reading controls.
-  if (stop) previewFix.replaceChildren(control(pause ?? "pause"), " · ", control("cancel"));
+  if (stop) {
+    previewFix.replaceChildren(
+      ...(generating ? [] : [control(pause ?? "pause"), " · "]),
+      control("cancel"),
+    );
+  }
   if (fix) previewFix.dataset.page = fix.page;
   else delete previewFix.dataset.page;
   scheduleLinkHit();

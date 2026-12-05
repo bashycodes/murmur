@@ -16,6 +16,9 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: Read aloud shows a spinner and "Generating…" (with Stop) until the voice actually starts, then the usual card with Pause and Stop. Stop and Esc cancel it while it is still generating.
+- Windows: moving the mouse onto the Read aloud card's Pause or Stop no longer makes the card disappear while the voice goes on; the buttons work. The same fix keeps the hands-free ✕ / ✓ and an error's "Fix →" link on screen under the mouse.
+
 ## [1.13.0] - 2026-12-05
 
 - Windows: Test run and Dry run in the plugin editor try the plugin as it is in the editor, saved or not; no need to save first.

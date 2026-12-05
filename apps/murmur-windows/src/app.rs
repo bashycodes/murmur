@@ -46,8 +46,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW,
     GWL_EXSTYLE, GW_HWNDPREV, HWND_TOPMOST, SPI_GETWORKAREA, SPI_SETWORKAREA, SWP_NOACTIVATE,
     SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 const OVERLAY: &str = "overlay";
@@ -3598,13 +3598,26 @@ fn focus_notes_window(w: &WebviewWindow) {
 /// Never take focus from the app being dictated into; never show in
 /// Alt+Tab; click-through.
 fn make_overlay_passive(w: &WebviewWindow) {
-    let _ = w.set_ignore_cursor_events(true);
     if let Some(h) = hwnd_of(w) {
         unsafe {
             let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
             let add = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0) as isize;
             SetWindowLongPtrW(h, GWL_EXSTYLE, ex | add);
         }
+        set_click_through(h, true);
+    }
+}
+
+/// The bits tao's `set_ignore_cursor_events` sets, without tao: the bar
+/// is shown with raw Win32 (`apply_overlay`), so tao still thinks it hidden
+/// and its style update ends in `ShowWindow(SW_HIDE)` — the bar (and the
+/// reading card's Pause / Stop) vanished as the cursor reached a button.
+/// It also rewrote the extended style, dropping `WS_EX_NOACTIVATE`.
+fn set_click_through(h: HWND, on: bool) {
+    let bits = (WS_EX_TRANSPARENT.0 | WS_EX_LAYERED.0) as isize;
+    unsafe {
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, if on { ex | bits } else { ex & !bits });
     }
 }
 
@@ -3654,8 +3667,11 @@ fn spawn_hover_watch(
                     }
                     _ => true,
                 };
-                if want != ignoring && w.set_ignore_cursor_events(want).is_ok() {
-                    ignoring = want;
+                if want != ignoring {
+                    if let Some(h) = hwnd_of(&w) {
+                        set_click_through(h, want);
+                        ignoring = want;
+                    }
                 }
             }
         });

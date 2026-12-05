@@ -1500,15 +1500,21 @@ impl Controller {
                     }),
                     _ => {
                         self.platform.speak(&text, &lang, &voice, rate, done);
+                        // This PC's voice starts at once: no "Generating…".
+                        self.handle(Input::SpeechStarted { session });
                         return;
                     }
                 };
                 // Sentence chunk by chunk.
+                let tx = self.tx.clone();
                 let reading = OwnVoiceReading {
                     platform: self.platform.clone(),
                     turns: self.speech_turn.clone(),
                     turn,
                     fetch,
+                    started: Box::new(move || {
+                        let _ = tx.send(Input::SpeechStarted { session });
+                    }),
                 };
                 std::thread::spawn(move || reading.run(text, lang, voice, rate, done));
             }
@@ -2262,6 +2268,8 @@ struct OwnVoiceReading {
     turns: Arc<Mutex<(u64, bool)>>,
     turn: u64,
     fetch: Fetch,
+    /// The first chunk was handed to a voice (the card stops "Generating…").
+    started: Box<dyn Fn() + Send>,
 }
 
 impl OwnVoiceReading {
@@ -2313,6 +2321,9 @@ impl OwnVoiceReading {
                 let end: SpeechDone = Box::new(move |r| {
                     let _ = end_tx.send(r);
                 });
+                if i == 0 {
+                    (self.started)();
+                }
                 match chunk {
                     Chunk::Audio(audio) => self.platform.play_audio(audio, end),
                     Chunk::Here(l) => self.platform.speak(&parts[i], &l, &voice, rate, end),
@@ -4471,7 +4482,7 @@ mod tests {
         assert!(log.contains(&format!("speak en {READ_ME}")), "{log:?}");
         assert!(
             log.contains(&format!(
-                "overlay Speaking {{ message: {READ_ME:?}, paused: false, notice: None }}"
+                "overlay Speaking {{ message: {READ_ME:?}, paused: false, notice: None, generating: false }}"
             )),
             "{log:?}"
         );
@@ -4622,6 +4633,11 @@ mod tests {
         ));
         assert_eq!(r.core.speech_texts().len(), 3);
         end_audio(&r, Ok(()));
+        r.pump(); // SpeechStarted (the first chunk)
+        assert!(r.fake.log().contains(&format!(
+            "overlay Speaking {{ message: {:?}, paused: false, notice: None, generating: false }}",
+            SENTENCES
+        )));
         r.pump(); // SpeechFinished
         assert_eq!(r.c.machine().phase(), &Phase::Idle);
         let plays: Vec<_> = r
@@ -4804,7 +4820,7 @@ mod tests {
         assert!(log.contains(&format!("speak he {READ_ME}")), "{log:?}");
         assert!(
             log.contains(&format!(
-                "overlay Speaking {{ message: {READ_ME:?}, paused: false, notice: Some(\"No Hebrew voice installed\") }}"
+                "overlay Speaking {{ message: {READ_ME:?}, paused: false, notice: Some(\"No Hebrew voice installed\"), generating: false }}"
             )),
             "{log:?}"
         );
@@ -4820,7 +4836,7 @@ mod tests {
         r.at(2100, Input::PauseSpeech { paused: false });
         let log = r.fake.log();
         let card = |paused| {
-            format!("overlay Speaking {{ message: {long:?}, paused: {paused}, notice: None }}")
+            format!("overlay Speaking {{ message: {long:?}, paused: {paused}, notice: None, generating: false }}")
         };
         assert_eq!(
             log[log.len() - 4..],

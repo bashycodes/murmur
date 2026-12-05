@@ -42,6 +42,13 @@ test("read aloud shows the start of the selection, on one line", () => {
   assert.equal(reading(" The meeting\nmoved. ", "Paused"), "Paused: The meeting moved.");
 });
 
+test("read aloud says Generating… with only Stop until its first audio plays", () => {
+  const s = { state: "speaking", message: "Synthetic text.", paused: false, generating: true };
+  assert.deepEqual(bubbleFor(s), { text: "Generating…", kind: "speaking", fix: null, generating: true });
+  assert.equal(bubbleFor({ ...s, generating: false })?.text, "Reading aloud: Synthetic text.");
+  assert.equal(bubbleFor({ ...s, generating: false })?.pause, "pause");
+});
+
 test("a missing voice says so while the default voice reads", () => {
   const s = { state: "speaking", message: "Synthetic text.", paused: false, notice: "No Hebrew voice installed" };
   assert.equal(bubbleFor(s)?.text, "No Hebrew voice installed · Reading aloud: Synthetic text.");
