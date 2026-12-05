@@ -110,7 +110,7 @@ pub enum Phase {
     /// or a new shortcut. Nothing was pasted. `message` is the selection
     /// (the card shows it again on Pause / Resume); `notice` = the voice
     /// it wanted is missing ("No Hebrew voice installed"); `generating` =
-    /// no audio plays yet (a server voice is making the first sentence).
+    /// no audio plays yet (the first is being made, on a server or here).
     Speaking {
         session: SessionId,
         message: String,
@@ -118,6 +118,28 @@ pub enum Phase {
         notice: Option<String>,
         generating: bool,
     },
+}
+
+impl Phase {
+    /// The reading card while `Speaking`.
+    fn speaking_card(&self) -> Option<OverlayState> {
+        let Phase::Speaking {
+            message,
+            paused,
+            notice,
+            generating,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        Some(OverlayState::Speaking {
+            message: message.clone(),
+            paused: *paused,
+            notice: notice.clone(),
+            generating: *generating,
+        })
+    }
 }
 
 /// Visual state of the overlay pill (the five states that matter).
@@ -239,7 +261,8 @@ pub enum Input {
         session: SessionId,
         error: Option<String>,
     },
-    /// The voice of `session` began to play (its first audio).
+    /// Audio of `session`'s voice began to play: after a server made it,
+    /// or after this PC's voice synthesised it. Only the first one counts.
     SpeechStarted {
         session: SessionId,
     },
@@ -721,50 +744,25 @@ impl Dictation {
                 }
                 Some(message) => self.fail(message, now_ms),
             },
-            Input::SpeechStarted { session: s } if s == session => {
-                let Phase::Speaking {
-                    message,
-                    paused,
-                    notice,
-                    generating,
-                    ..
-                } = &mut self.phase
-                else {
-                    return Vec::new();
-                };
-                if !*generating {
-                    return Vec::new();
+            Input::SpeechStarted { session: s } if s == session => match &mut self.phase {
+                Phase::Speaking { generating, .. } if *generating => {
+                    *generating = false;
+                    self.phase
+                        .speaking_card()
+                        .map(Effect::Overlay)
+                        .into_iter()
+                        .collect()
                 }
-                *generating = false;
-                vec![Effect::Overlay(OverlayState::Speaking {
-                    message: message.clone(),
-                    paused: *paused,
-                    notice: notice.clone(),
-                    generating: false,
-                })]
-            }
+                _ => Vec::new(),
+            },
             Input::PauseSpeech { paused } => {
-                let Phase::Speaking {
-                    message,
-                    paused: held,
-                    notice,
-                    generating,
-                    ..
-                } = &mut self.phase
-                else {
+                let Phase::Speaking { paused: held, .. } = &mut self.phase else {
                     return Vec::new();
                 };
                 *held = paused;
-                let (message, notice, generating) = (message.clone(), notice.clone(), *generating);
-                vec![
-                    Effect::PauseSpeech { paused },
-                    Effect::Overlay(OverlayState::Speaking {
-                        message,
-                        paused,
-                        notice,
-                        generating,
-                    }),
-                ]
+                let mut fx = vec![Effect::PauseSpeech { paused }];
+                fx.extend(self.phase.speaking_card().map(Effect::Overlay));
+                fx
             }
             Input::Hotkey(HotkeyAction::Cancel) => {
                 self.phase = Phase::Idle;
@@ -969,16 +967,12 @@ impl Dictation {
                     session,
                     message: text.clone(),
                     paused: false,
-                    notice: notice.clone(),
+                    notice,
                     generating: true,
                 };
+                let card = self.phase.speaking_card().expect("speaking");
                 vec![
-                    Effect::Overlay(OverlayState::Speaking {
-                        message: text.clone(),
-                        paused: false,
-                        notice,
-                        generating: true,
-                    }),
+                    Effect::Overlay(card),
                     Effect::Speak {
                         session,
                         text,
