@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-05
+
 - Windows: Settings › Read aloud › Voice lists five server voices by name (American female, American female 2, British female, American male, British male) instead of ten codes; American female is the default, and a server voice you picked that is no longer listed reads as American female. Read aloud now uses your server's voice whenever a server address and token are set, even with "Your server" switched off for dictation; dictation itself still stays on this PC then. If the server was unreachable when Murmur started, Read aloud picks up its voices once it is back, without a restart.
 - Windows and murmur-server: Nemotron now transcribes while you speak, so the text pastes about a fifth of a second after a short dictation and about half a second after a two-minute one (was about 7 s after two minutes). Its words show in the live preview as they are heard. Very quiet speech is still transcribed after you stop, as before.
 - Windows: Read aloud shows a spinner and "Generating…" (with Stop) until the voice actually starts, then the usual card with Pause and Stop. Stop and Esc cancel it while it is still generating.
@@ -1684,7 +1686,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/bashycodes/murmur/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/bashycodes/murmur/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/bashycodes/murmur/compare/v1.11.4...v1.12.0
 [1.11.4]: https://github.com/bashycodes/murmur/compare/v1.11.3...v1.11.4
