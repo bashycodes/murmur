@@ -725,7 +725,6 @@ fn real_nemotron_dictates_and_switches_models() {
         .map(|dir| ModelSpec::Parakeet {
             dir,
             threads: Some(4),
-            decoding: murmur_core::config::ParakeetDecoding::Auto,
         });
     match other {
         Some(pk) => {
