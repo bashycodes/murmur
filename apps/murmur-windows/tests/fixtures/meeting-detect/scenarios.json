@@ -1,5 +1,5 @@
 {
-  "_about": "Replayed by src/meetings/detect_tests.rs. Each step: `look` a snapshot of signals.json `times` times (one look = one 3 s poll), `answer` the prompt, `user` start/stop a recording by hand, or switch `mode`. `expect` = the host calls of that step in order: prompt:<App> (ask), prompt:- (prompt down), start:<App>, stop:<id> (ids m1, m2, ... in start order). `recording` = whether a recording runs after the step.",
+  "_about": "Replayed by src/meetings/detect_tests.rs. Each step: `look` a snapshot of signals.json `times` times (one look = one 1 s poll), `answer` the prompt, `user` start/stop a recording by hand, or switch `mode`. `expect` = the host calls of that step in order: prompt:<App> (ask), prompt:- (prompt down), start:<App>, stop:<id> (ids m1, m2, ... in start order). `recording` = whether a recording runs after the step.",
   "scenarios": [
     {
       "name": "zoom open all day never starts",
@@ -26,9 +26,9 @@
       "mode": "auto",
       "steps": [
         { "look": "zoom_open", "times": 3, "expect": [] },
-        { "look": "zoom_mic_test", "times": 3, "expect": [] },
+        { "look": "zoom_mic_test", "times": 10, "expect": [] },
         { "look": "zoom_open", "times": 5, "expect": [] },
-        { "look": "zoom_mic_test", "times": 3, "expect": [], "recording": false }
+        { "look": "zoom_mic_test", "times": 11, "expect": [], "recording": false }
       ]
     },
     {
@@ -55,9 +55,10 @@
       "name": "zoom meeting with an unknown window class: the microphone starts it",
       "mode": "auto",
       "steps": [
-        { "look": "zoom_meeting_unknown_window", "times": 3, "expect": [] },
+        { "look": "zoom_meeting_unknown_window", "times": 11, "expect": [] },
         { "look": "zoom_meeting_unknown_window", "times": 1, "expect": ["start:Zoom"] },
-        { "look": "zoom_open", "times": 4, "expect": ["stop:m1"], "recording": false }
+        { "look": "zoom_open", "times": 11, "expect": [], "recording": true },
+        { "look": "zoom_open", "times": 1, "expect": ["stop:m1"], "recording": false }
       ]
     },
     {
@@ -67,7 +68,7 @@
         { "look": "zoom_meeting", "times": 2, "expect": ["prompt:Zoom"] },
         { "answer": true, "expect": ["prompt:-", "start:Zoom"], "recording": true },
         { "look": "zoom_meeting", "times": 5, "expect": [] },
-        { "look": "zoom_meeting_muted_quiet", "times": 10, "expect": [] },
+        { "look": "zoom_meeting_muted_quiet", "times": 30, "expect": [] },
         { "look": "zoom_meeting_sharing", "times": 5, "expect": [] },
         { "look": "zoom_after_meeting", "times": 3, "expect": [], "recording": true },
         { "look": "zoom_after_meeting", "times": 1, "expect": ["stop:m1"], "recording": false },
@@ -143,8 +144,8 @@
       "name": "ask: a call that ends unanswered takes the prompt down; a late yes does nothing",
       "mode": "ask",
       "steps": [
-        { "look": "webex_meeting", "times": 4, "expect": ["prompt:Webex"] },
-        { "look": "webex_open", "times": 4, "expect": ["prompt:-"] },
+        { "look": "webex_meeting", "times": 12, "expect": ["prompt:Webex"] },
+        { "look": "webex_open", "times": 12, "expect": ["prompt:-"] },
         { "answer": true, "expect": ["prompt:-"], "recording": false }
       ]
     },
@@ -195,28 +196,29 @@
       "mode": "auto",
       "steps": [
         { "look": "webex_open", "times": 5, "expect": [] },
-        { "look": "webex_meeting", "times": 3, "expect": [] },
+        { "look": "webex_meeting", "times": 11, "expect": [] },
         { "look": "webex_meeting", "times": 1, "expect": ["start:Webex"] },
         { "look": "webex_meeting_muted", "times": 30, "expect": [], "recording": true },
-        { "look": "webex_after_meeting_lingering", "times": 4, "expect": ["stop:m1"], "recording": false }
+        { "look": "webex_after_meeting_lingering", "times": 11, "expect": [], "recording": true },
+        { "look": "webex_after_meeting_lingering", "times": 1, "expect": ["stop:m1"], "recording": false }
       ]
     },
     {
       "name": "webex classic meeting (atmgr.exe)",
       "mode": "auto",
       "steps": [
-        { "look": "webex_classic_meeting", "times": 4, "expect": ["start:Webex"] },
-        { "look": "nothing", "times": 4, "expect": ["stop:m1"] }
+        { "look": "webex_classic_meeting", "times": 12, "expect": ["start:Webex"] },
+        { "look": "nothing", "times": 12, "expect": ["stop:m1"] }
       ]
     },
     {
       "name": "jabber call ask: ringing does not ask, the answered call does",
       "mode": "ask",
       "steps": [
-        { "look": "jabber_ringing", "times": 5, "expect": [] },
-        { "look": "jabber_call", "times": 4, "expect": ["prompt:Jabber"] },
+        { "look": "jabber_ringing", "times": 15, "expect": [] },
+        { "look": "jabber_call", "times": 12, "expect": ["prompt:Jabber"] },
         { "answer": true, "expect": ["prompt:-", "start:Jabber"] },
-        { "look": "jabber_open", "times": 4, "expect": ["stop:m1"], "recording": false }
+        { "look": "jabber_open", "times": 12, "expect": ["stop:m1"], "recording": false }
       ]
     },
     {
