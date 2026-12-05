@@ -3,12 +3,13 @@
 //! (docs/proposals/hebrew-stt.md decision 3), and NeMo cache-aware streaming
 //! transducers such as Nemotron-speech-streaming-en-0.6b (greedy only, D140).
 //!
-//! First version decodes a whole utterance at commit: the buffer is fed in
-//! one go, followed by [`DEFAULT_TAIL_PADDING_S`] of silence (the streaming
+//! [`OnlineEngine::transcribe`] decodes a whole utterance: the buffer is fed
+//! in one go, followed by [`DEFAULT_TAIL_PADDING_S`] of silence (the streaming
 //! encoder holds back its right context until it sees more frames) and
 //! `input_finished()`, then decoded while ready. Measured RTF ≈ 0.05 on the
-//! i7-6700 (docs/findings/2026-10-28-hebrew-stt-models.md). Feeding chunks
-//! live while the user speaks is a later, app-wide change.
+//! i7-6700 (docs/findings/2026-10-28-hebrew-stt-models.md).
+//! [`OnlineEngine::live`] opens the same stream for audio fed while the user
+//! speaks (D141): release then only decodes the tail.
 //!
 //! The model type comes from the encoder's ONNX metadata
 //! ([`crate::onnx_model_type`]) and is passed to sherpa: left empty, sherpa
@@ -17,9 +18,11 @@
 //! docs/findings/2026-11-05-phone-model-load-time.md).
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
-use sherpa_onnx::{OnlineRecognizer, OnlineRecognizerConfig, OnlineTransducerModelConfig};
+use sherpa_onnx::{
+    OnlineRecognizer, OnlineRecognizerConfig, OnlineStream, OnlineTransducerModelConfig,
+};
 
 use crate::{
     create_pair, hotwords_arg, is_silent, onnx_model_type, timed, vocab_path, AsHotword, Hotword,
@@ -31,6 +34,12 @@ use crate::{
 /// model card's sherpa example and the 2026-10-28 probe use 0.8-1.5 s; the
 /// last word is lost without it. 1.5 s costs ≈ 75 ms at RTF 0.05.
 pub const DEFAULT_TAIL_PADDING_S: f32 = 1.5;
+
+/// The tail cap for a NeMo model ([`is_nemo_type`]): at its RTF ≈ 0.3 the
+/// default tail alone cost ≈ 0.2 s after release, and 0.6 s (about one
+/// 560 ms chunk) gave the same words on D141's clips
+/// (docs/findings/2026-12-05-nemotron-live-stream.md).
+pub const NEMO_TAIL_PADDING_S: f32 = 0.6;
 
 /// Online transducer types sherpa-onnx 1.13 takes as `model_type` (the
 /// encoder metadata's own values). Anything else is left to sherpa's
@@ -75,7 +84,8 @@ pub struct OnlineConfig {
     /// set of sessions is cheap in RAM, and [`OnlineConfig::parallel_sessions`]
     /// keeps it off the load time).
     pub greedy_fallback: bool,
-    /// Seconds of silence fed after the audio (see [`DEFAULT_TAIL_PADDING_S`]).
+    /// Seconds of silence fed after the audio (see [`DEFAULT_TAIL_PADDING_S`];
+    /// at most [`NEMO_TAIL_PADDING_S`] for a NeMo model).
     pub tail_padding_s: f32,
     /// Where to write a derived `bpe.vocab` (see `ParakeetConfig`).
     pub scratch_dir: Option<PathBuf>,
@@ -101,9 +111,12 @@ impl OnlineConfig {
     }
 }
 
+/// A recognizer, shared with the [`OnlineLive`] streams opened on it.
+type Rec = Arc<Mutex<OnlineRecognizer>>;
+
 pub struct OnlineEngine {
-    beam: Option<Mutex<OnlineRecognizer>>,
-    greedy: Option<Mutex<OnlineRecognizer>>,
+    beam: Option<Rec>,
+    greedy: Option<Rec>,
     language: Option<String>,
     tail: Vec<f32>,
     phases: Vec<LoadPhase>,
@@ -124,11 +137,13 @@ impl OnlineEngine {
         let s = |p: &Path| Some(p.to_string_lossy().into_owned());
         let dir = cfg.model_dir.display().to_string();
         let created = move |c: OnlineRecognizerConfig| {
-            OnlineRecognizer::create(&c).map(Mutex::new).ok_or_else(|| {
-                SherpaError::Load(format!(
-                    "{dir}: sherpa-onnx could not create the online recognizer (see stderr)"
-                ))
-            })
+            OnlineRecognizer::create(&c)
+                .map(|r| Arc::new(Mutex::new(r)))
+                .ok_or_else(|| {
+                    SherpaError::Load(format!(
+                        "{dir}: sherpa-onnx could not create the online recognizer (see stderr)"
+                    ))
+                })
         };
         let mut c = OnlineRecognizerConfig::default();
         c.model_config.transducer = OnlineTransducerModelConfig {
@@ -178,7 +193,12 @@ impl OnlineEngine {
             let _ = std::fs::remove_file(p);
         }
         let (beam, greedy) = made?;
-        let tail_len = (cfg.tail_padding_s.max(0.0) * SAMPLE_RATE as f32) as usize;
+        let tail_s = if nemo {
+            cfg.tail_padding_s.min(NEMO_TAIL_PADDING_S)
+        } else {
+            cfg.tail_padding_s
+        };
+        let tail_len = (tail_s.max(0.0) * SAMPLE_RATE as f32) as usize;
         Ok(Self {
             beam,
             greedy,
@@ -237,32 +257,89 @@ impl OnlineEngine {
         if is_silent(pcm) {
             return Ok(String::new());
         }
+        let live = self.live(hotwords, search);
+        live.accept(pcm);
+        live.finish(|| false)
+    }
+
+    /// A stream to feed while the user speaks (D141): [`OnlineLive::accept`]
+    /// audio as it arrives, [`OnlineLive::decode_ready`] between pushes,
+    /// [`OnlineLive::finish`] at the end. Recognizer choice as in
+    /// [`OnlineEngine::transcribe_with`].
+    pub fn live<H: AsHotword>(&self, hotwords: &[H], search: Search) -> OnlineLive {
         let (rec, is_beam) = match (search, &self.beam, &self.greedy) {
             (Search::Beam, Some(b), _) | (Search::Greedy, Some(b), None) => (b, true),
             (_, _, Some(g)) => (g, false),
             (_, None, None) => unreachable!("load creates at least one recognizer"),
         };
-        let rec = rec.lock().unwrap_or_else(|p| p.into_inner());
         let hw = if is_beam {
             hotwords_arg(hotwords)
         } else {
             String::new()
         };
-        let stream = if hw.is_empty() {
-            rec.create_stream()
-        } else {
-            rec.create_stream_with_hotwords(&hw)
+        let stream = {
+            let r = rec.lock().unwrap_or_else(|p| p.into_inner());
+            if hw.is_empty() {
+                r.create_stream()
+            } else {
+                r.create_stream_with_hotwords(&hw)
+            }
         };
-        stream.accept_waveform(SAMPLE_RATE, pcm);
-        if !self.tail.is_empty() {
-            stream.accept_waveform(SAMPLE_RATE, &self.tail);
+        OnlineLive {
+            stream,
+            rec: rec.clone(),
+            tail: self.tail.clone(),
         }
-        stream.input_finished();
-        while rec.is_ready(&stream) {
-            rec.decode(&stream);
+    }
+}
+
+/// One utterance's stream on an [`OnlineEngine`] recognizer, fed as audio
+/// arrives. The recognizer is locked per call only, so a whole-buffer
+/// decode on the same engine never waits for the stream's lifetime.
+pub struct OnlineLive {
+    // Dropped before `rec`.
+    stream: OnlineStream,
+    rec: Rec,
+    tail: Vec<f32>,
+}
+
+impl OnlineLive {
+    /// Append 16 kHz mono audio.
+    pub fn accept(&self, pcm: &[f32]) {
+        if !pcm.is_empty() {
+            self.stream.accept_waveform(SAMPLE_RATE, pcm);
         }
+    }
+
+    /// Decode every chunk that is ready, checking `stop` between chunks
+    /// (one chunk is one sherpa call, ≈ 0.1-0.2 s for Nemotron).
+    pub fn decode_ready(&self, stop: impl Fn() -> bool) {
+        let rec = self.rec.lock().unwrap_or_else(|p| p.into_inner());
+        while !stop() && rec.is_ready(&self.stream) {
+            rec.decode(&self.stream);
+        }
+    }
+
+    /// The hypothesis so far, whitespace-normalised.
+    pub fn text(&self) -> String {
+        let rec = self.rec.lock().unwrap_or_else(|p| p.into_inner());
+        rec.get_result(&self.stream)
+            .map(|r| r.text.split_whitespace().collect::<Vec<_>>().join(" "))
+            .unwrap_or_default()
+    }
+
+    /// End of input: tail silence, `input_finished()`, decode the rest.
+    /// `stop` aborts between chunks with [`SherpaError::Transcribe`].
+    pub fn finish(self, stop: impl Fn() -> bool) -> Result<String, SherpaError> {
+        self.accept(&self.tail);
+        self.stream.input_finished();
+        self.decode_ready(&stop);
+        if stop() {
+            return Err(SherpaError::Transcribe("aborted".into()));
+        }
+        let rec = self.rec.lock().unwrap_or_else(|p| p.into_inner());
         let r = rec
-            .get_result(&stream)
+            .get_result(&self.stream)
             .ok_or_else(|| SherpaError::Transcribe("sherpa-onnx returned no result".into()))?;
         Ok(r.text.split_whitespace().collect::<Vec<_>>().join(" "))
     }

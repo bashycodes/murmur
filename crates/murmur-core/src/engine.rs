@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::asr::{
     build_initial_prompt, dedupe_terms, prior_words, AbortFlag, AsrEngine, AsrError, AsrOutput,
-    AsrPurpose, AsrRequest,
+    AsrPurpose, AsrRequest, LiveStream,
 };
 use crate::cleanup::{self, CleanOutcome, Cleaner};
 use crate::config::{
@@ -1406,6 +1406,14 @@ struct Session {
     bridges: Vec<SegOut>,
     /// A segment decode failed: leave the rest to commit.
     seg_failed: bool,
+    /// D141: the engine's live stream, fed `buf[..live_fed]` so far.
+    /// Opened once the language is known (`live_tried`); a route change
+    /// drops it.
+    live: Option<Box<dyn LiveStream>>,
+    live_fed: usize,
+    live_tried: bool,
+    /// The stream's last published preview.
+    live_text: String,
     /// Cancel flag of this session's segment decodes.
     abort: Arc<AtomicBool>,
     /// Compiled dictionary for this session (shared with later sessions
@@ -1679,7 +1687,6 @@ fn listeners(
 ) -> (Option<Segmenter>, Option<vad::StreamVad>) {
     let seg = SegmentParams::for_session(cfg)
         .filter(|_| asr.segmentable())
-        .map(|p| p.at_least(asr.min_segment_ms()))
         .map(Segmenter::new);
     let track = cfg
         .partial_interval_ms
@@ -1838,6 +1845,9 @@ fn route_session(routes: &AsrRoutes, s: &mut Session, language: Option<&str>, su
     }
     let was_segmentable = s.asr.segmentable();
     s.asr = engine;
+    // D141: a stream on the other engine is useless; commit decodes whole
+    // unless the next tick opens one on this engine.
+    (s.live, s.live_fed, s.live_tried) = (None, 0, false);
     s.cfg.languages = match &key {
         Some(k) => vec![k.clone()],
         None => s.lid.own_languages.clone(),
@@ -1908,6 +1918,10 @@ impl Worker {
                         done: Vec::new(),
                         bridges: Vec::new(),
                         seg_failed: false,
+                        live: None,
+                        live_fed: 0,
+                        live_tried: false,
+                        live_text: String::new(),
                         abort,
                         matcher,
                         prefilled: None,
@@ -2107,6 +2121,39 @@ impl Worker {
         true
     }
 
+    /// D141: feed the audio captured since the last tick into the session's
+    /// live stream (opened on the first call) and decode what is ready; the
+    /// preview is the stream's hypothesis. False when the engine has none.
+    /// Capture never waits on this: `push_audio` only writes the ring.
+    fn feed_live(&mut self) -> bool {
+        let Some(s) = self.session.as_mut() else {
+            return false;
+        };
+        if !s.live_tried {
+            s.live_tried = true;
+            let ctx = self.shared.context.lock().unwrap().clone();
+            s.live = s
+                .asr
+                .live_stream(&Self::asr_request(&s.cfg, &ctx, AsrPurpose::Final));
+        }
+        let Some(live) = s.live.as_mut() else {
+            return false;
+        };
+        live.accept(&s.buf[s.live_fed..]);
+        s.live_fed = s.buf.len();
+        live.decode_ready(&AbortFlag(Some(s.abort.clone())));
+        if s.cfg.partial_interval_ms.is_none() || self.shared.stop_partial.load(Ordering::Relaxed) {
+            return true;
+        }
+        let t = live.text();
+        if !t.is_empty() && t != s.live_text {
+            s.live_text = t.clone();
+            let id = s.id;
+            self.publish_partial(id, t);
+        }
+        true
+    }
+
     fn done_text(s: &Session) -> String {
         join_pieces(
             s.done
@@ -2132,6 +2179,9 @@ impl Worker {
             }
         }
         identify_while_recording(&self.routes, s);
+        if self.feed_live() {
+            return;
+        }
         // D22: closed segments first (their text is part of the result);
         // previews only cover the open one.
         if self.decode_closed_segment() || self.decode_bridge() {
@@ -2223,6 +2273,7 @@ impl Worker {
         if s.seg.is_some() {
             return self.finalize_segmented(s, ctx, abort, r);
         }
+        let live = s.live.take();
         let (pcm, speech_ms) = if s.cfg.vad {
             match vad::detect(&s.buf) {
                 Some(sp) => (&s.buf[sp.start..sp.end], Some(sp.speech_ms())),
@@ -2240,13 +2291,26 @@ impl Worker {
         let mut req = Self::asr_request(&s.cfg, ctx, AsrPurpose::Final);
         req.abort = AbortFlag(Some(abort.clone()));
         let t = Instant::now();
-        // Quiet speech the VAD passed: raise it above the engines' own gate.
-        let level = if s.cfg.vad {
-            vad::asr_level(pcm)
-        } else {
-            pcm.into()
+        // D141: a live stream only decodes the audio since the last tick.
+        let live = live.map(|mut l| {
+            l.accept(&s.buf[s.live_fed..]);
+            l.finish(&req.abort)
+        });
+        let out = match live {
+            Some(Ok(o)) if !o.text.trim().is_empty() => Ok(o),
+            Some(Err(e)) => Err(e),
+            // Not fed live, or quiet speech the unleveled stream missed.
+            _ => {
+                // Quiet speech the VAD passed: raise it above the engines' own gate.
+                let level = if s.cfg.vad {
+                    vad::asr_level(pcm)
+                } else {
+                    pcm.into()
+                };
+                s.asr.transcribe(&level, &req)
+            }
         };
-        let out = match s.asr.transcribe(&level, &req) {
+        let out = match out {
             Ok(o) => o,
             Err(e) => {
                 let mut e = CommitResult::error(e.to_string());

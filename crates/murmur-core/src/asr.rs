@@ -145,18 +145,18 @@ pub trait AsrEngine: Send + Sync {
     /// Whether the core may decode pieces of a dictation before commit
     /// (D22 `segment_pause_ms`). Engines that must not see audio before
     /// commit (cloud STT, D18: no upload before release, one billed call)
-    /// return false and the core ignores segmentation. A future streaming
-    /// engine (proposal Phase 4) would also return false: it decodes as
+    /// return false and the core ignores segmentation. A streaming engine
+    /// ([`AsrEngine::live_stream`], D141) also returns false: it decodes as
     /// audio arrives and needs no pause cuts.
     fn segmentable(&self) -> bool {
         true
     }
 
-    /// The shortest D22 piece this engine should get, in ms: the session's
-    /// `segment_min_ms` (and soft max) are raised to it. `None` = the
-    /// session's. A slow engine takes long pieces so its piece and bridge
-    /// decodes keep up with speech (D140).
-    fn min_segment_ms(&self) -> Option<u32> {
+    /// D141: a stream the session worker feeds while the user speaks,
+    /// instead of decoding the dictation (or its D22 pieces) as whole
+    /// buffers. `None` = the engine takes whole buffers only. `req` is the
+    /// request at the stream's start; `abort` is passed per call.
+    fn live_stream(&self, _req: &AsrRequest) -> Option<Box<dyn LiveStream>> {
         None
     }
 
@@ -165,6 +165,22 @@ pub trait AsrEngine: Send + Sync {
     fn hotwords_used(&self, _req: &AsrRequest) -> usize {
         0
     }
+}
+
+/// A dictation decoded as it is captured (D141, streaming proposal
+/// Phase 4). The worker calls `accept` and `decode_ready` between audio
+/// pushes, `text` for the live preview, and `finish` at commit. Calls may
+/// block for a decode; capture never waits on them (the ring buffers it).
+pub trait LiveStream: Send {
+    /// Append 16 kHz mono audio.
+    fn accept(&mut self, pcm: &[f32]);
+    /// Decode what the audio so far allows; returns early once `abort` is set.
+    fn decode_ready(&mut self, abort: &AbortFlag);
+    /// The hypothesis so far (the live preview).
+    fn text(&self) -> String;
+    /// End of input: decode the rest and return the result. An `abort`
+    /// set meanwhile ends it with an error.
+    fn finish(self: Box<Self>, abort: &AbortFlag) -> Result<AsrOutput, AsrError>;
 }
 
 /// Test engine whose text is a function of the audio: one word `w<k>` per

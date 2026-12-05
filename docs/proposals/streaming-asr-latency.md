@@ -320,7 +320,7 @@ tests in §5.
   the field, `prefs.rs` default 800 / endpoint 1500, overlay unchanged.
   Tests in `core_adapter.rs`.
 
-**Phase 4 (later; not built): a streaming engine.** The STT survey
+**Phase 4: a streaming engine (built for Nemotron, D141: `AsrEngine::live_stream`).** The STT survey
 (`docs/proposals/stt-model-survey.md`) measured Nemotron-speech-streaming-en
 0.6b (sherpa-onnx `OnlineRecognizer`, 560 ms chunks) at 150-330 ms
 release→text for any length, with WER 2.2% (Parakeet v2: 1.15%). It would
