@@ -84,11 +84,11 @@ pub fn server_speaks(languages: &[String], lang: &str) -> bool {
         || languages.iter().any(|l| l.eq_ignore_ascii_case(base))
 }
 
-/// D141: the murmur-server voices Read aloud offers, in this order, with
-/// their labels; the first one offered is the default. The rest are hidden.
-const CURATED_VOICES: [(&str, &str); 5] = [
-    ("F1", "American female"),
-    ("F4", "American female 2"),
+/// D141 (D148: F1 dropped): the murmur-server voices Read aloud offers, in
+/// this order, with their labels; the first one offered is the default. The
+/// rest are hidden.
+const CURATED_VOICES: [(&str, &str); 4] = [
+    ("F4", "American female"),
     ("F5", "British female"),
     ("M3", "American male"),
     ("M5", "British male"),
@@ -505,36 +505,35 @@ mod tests {
 
     #[test]
     fn server_voices_are_listed_with_their_ids_and_wav_plays_as_wav() {
-        let v = server_voice_infos(&offered(&["F1"]));
+        let v = server_voice_infos(&offered(&["F4"]));
         assert_eq!(
             (v[0].id.as_str(), v[0].name.as_str()),
-            ("server:F1", "American female")
+            ("server:F4", "American female")
         );
         assert_eq!(audio_type(b"RIFF\0\0\0\0WAVE"), "audio/wav");
         assert_eq!(audio_type(b"ID3"), "audio/mpeg");
     }
 
     #[test]
-    fn only_the_curated_server_voices_are_offered_f1_first() {
+    fn only_the_curated_server_voices_are_offered_f4_first() {
         let all = offered(&["M5", "M4", "M3", "M2", "M1", "F5", "F4", "F3", "F2", "F1"]);
         let v = curated(&all);
-        assert_eq!(v, offered(&["F1", "F4", "F5", "M3", "M5"]));
+        assert_eq!(v, offered(&["F4", "F5", "M3", "M5"]));
         let names: Vec<_> = server_voice_infos(&v).into_iter().map(|i| i.name).collect();
         assert_eq!(
             names,
             [
                 "American female",
-                "American female 2",
                 "British female",
                 "American male",
                 "British male"
             ]
         );
-        assert_eq!(source("", "", &v), Source::Server("F1".into()), "default");
+        assert_eq!(source("", "", &v), Source::Server("F4".into()), "default");
         assert_eq!(
-            source("server:M1", "", &v),
-            Source::Server("F1".into()),
-            "a hidden voice falls back to F1"
+            source("server:F1", "", &v),
+            Source::Server("F4".into()),
+            "a saved F1 (no longer listed) falls back to F4"
         );
         assert_eq!(
             curated(&offered(&["M3", "F2"])),
