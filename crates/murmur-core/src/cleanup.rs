@@ -1568,11 +1568,14 @@ pub fn build_prompt_versioned(
         PromptVersion::V6 => (prompt_v6::SYSTEM, prompt_v6::examples().collect()),
     };
     // v4c's, v5's and v6's own rules are the light level; other levels (and every
-    // v2 level) add their line. v6 has its own Medium lines (D147).
-    let system = match (version, level) {
-        (v, CleanupLevel::Light) if v.is_ai_cleanup() => system.to_string(),
-        (PromptVersion::V6, CleanupLevel::Medium) => format!("{system}\n{}", prompt_v6::MEDIUM),
-        _ => format!("{system}\n{}", level_rule(level)),
+    // v2 level) add their line. v6 has its own Medium rules and shots (D147).
+    let (system, shots) = match (version, level) {
+        (v, CleanupLevel::Light) if v.is_ai_cleanup() => (system.to_string(), shots),
+        (PromptVersion::V6, CleanupLevel::Medium) => (
+            prompt_v6::medium_system(),
+            prompt_v6::medium_examples().collect(),
+        ),
+        _ => (format!("{system}\n{}", level_rule(level)), shots),
     };
     let mut examples: Vec<(String, String)> = shots
         .into_iter()
@@ -3535,16 +3538,39 @@ mod tests {
 
     #[test]
     fn v6_medium_longest_prompt_stays_at_its_measured_size() {
-        // D147: Medium's own lines add about 160 tokens to the light
-        // prompt above. Only cloud hops (OpenRouter, a custom
-        // OpenAI-compatible server) get v6; the local engine gets v2. At
-        // 3.68 characters a token this worst case (15.04k characters) is
-        // about 4.09k tokens, so a custom server with a 4096-token context
-        // refuses it; a typical Medium prompt (no dictionary or cursor
-        // text) is about 3.8k. Any growth needs a new measurement first.
+        // D147: Medium's rules replace the light-edits bullet and skip two
+        // shots, so its worst case stays within the old Medium's (the light
+        // prompt plus the shared Medium line). A custom server with a
+        // 4096-token context has the same room as before. Any growth needs
+        // a new measurement first.
+        let light = v6_longest_prompt_chars(CleanupLevel::Light);
+        let old_medium = light + 1 + level_rule(CleanupLevel::Medium).len();
         let chars = v6_longest_prompt_chars(CleanupLevel::Medium);
-        assert!(chars <= 15_050, "{chars}");
-        assert!(chars > v6_longest_prompt_chars(CleanupLevel::Light));
+        assert!(chars <= old_medium, "{chars} > {old_medium}");
+        assert!(chars <= 14_500, "{chars}");
+    }
+
+    #[test]
+    fn v6_medium_names_a_dictionary_word_that_sounds_like_a_common_word() {
+        // A made-up dictionary term that is also an ordinary word: the
+        // Medium sound-alike fix must leave it alone, so the term reaches
+        // the prompt and the rule says it stays.
+        let dict = Dictionary {
+            entries: vec![DictEntry::word("Loom")],
+        };
+        let p = build_prompt_versioned(
+            "i'll record a quick loom of the bug and post it here",
+            CleanupLevel::Medium,
+            Style::Default,
+            &FieldContext::default(),
+            &dict,
+            PromptScope::FULL,
+            PromptVersion::V6,
+        );
+        assert!(p.user.contains("DICTIONARY: Loom\n"), "{}", p.user);
+        assert!(p
+            .system
+            .contains("a DICTIONARY entry or name stays as written"));
     }
 
     #[test]
@@ -3561,10 +3587,11 @@ mod tests {
             )
             .system
         };
-        assert_eq!(
-            at(CleanupLevel::Medium, PromptVersion::V6),
-            format!("{}\n{}", prompt_v6::SYSTEM, prompt_v6::MEDIUM)
-        );
+        let medium = at(CleanupLevel::Medium, PromptVersion::V6);
+        assert_eq!(prompt_v6::SYSTEM.matches(prompt_v6::LIGHT_EDITS).count(), 1);
+        assert!(!medium.contains(prompt_v6::LIGHT_EDITS), "{medium}");
+        assert!(medium.ends_with(prompt_v6::MEDIUM), "{medium}");
+        assert!(!medium.contains("Level medium: also"), "{medium}");
         for v in [PromptVersion::V2, PromptVersion::V4c, PromptVersion::V5] {
             let s = at(CleanupLevel::Medium, v);
             assert!(s.ends_with(level_rule(CleanupLevel::Medium)), "{v:?}");
