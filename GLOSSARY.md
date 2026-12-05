@@ -45,7 +45,7 @@ Speaking an instruction about the selected text instead of dictating ("make this
 _Avoid_: edit mode, AI command, transform (a saved one-shot instruction on Windows)
 
 **Read aloud**:
-Command Mode's third outcome: asked to read, speak or say the selection aloud, the AI replies `[SPEAK]` and the selection's language, and the app speaks the selected text itself (never the AI's reply) with a voice installed on the device. Nothing is written; starting any dictation or command stops it first.
+Command Mode's third outcome: asked to read, speak or say the selection aloud, the AI replies `[SPEAK]` and the selection's language, and the app speaks the selected text itself (never the AI's reply) with a voice installed on the device or one of your server's voices. Nothing is written; starting any dictation or command stops it first.
 _Avoid_: TTS, narrate, text to speech (the engine, not the feature)
 
 **Fallback rules**:

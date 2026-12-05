@@ -84,13 +84,40 @@ pub fn server_speaks(languages: &[String], lang: &str) -> bool {
         || languages.iter().any(|l| l.eq_ignore_ascii_case(base))
 }
 
-/// Settings → Read aloud: murmur-server's voices, listed before this PC's.
-pub fn server_voice_infos(server: &[String]) -> Vec<VoiceInfo> {
-    server
+/// D141: the murmur-server voices Read aloud offers, in this order, with
+/// their labels; the first one offered is the default. The rest are hidden.
+const CURATED_VOICES: [(&str, &str); 5] = [
+    ("F1", "American female"),
+    ("F4", "American female 2"),
+    ("F5", "British female"),
+    ("M3", "American male"),
+    ("M5", "British male"),
+];
+
+/// The [`CURATED_VOICES`] murmur-server `offered` (id, label), in their
+/// order.
+fn offered_curated(
+    offered: &[String],
+) -> impl Iterator<Item = &'static (&'static str, &'static str)> + '_ {
+    CURATED_VOICES
         .iter()
-        .map(|v| VoiceInfo {
-            id: format!("{SERVER_VOICE}{v}"),
-            name: format!("{v} (your server)"),
+        .filter(|(id, _)| offered.iter().any(|o| o == id))
+}
+
+/// The ids of [`offered_curated`].
+pub fn curated(offered: &[String]) -> Vec<String> {
+    offered_curated(offered)
+        .map(|(id, _)| id.to_string())
+        .collect()
+}
+
+/// Settings → Read aloud: murmur-server's [`curated`] voices by label,
+/// listed before this PC's.
+pub fn server_voice_infos(server: &[String]) -> Vec<VoiceInfo> {
+    offered_curated(server)
+        .map(|(id, label)| VoiceInfo {
+            id: format!("{SERVER_VOICE}{id}"),
+            name: label.to_string(),
             lang: String::new(),
         })
         .collect()
@@ -396,8 +423,8 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::{
-        audio_type, choose_voice, chunk_lang, pick_voice, server_speaks, server_voice_infos,
-        source, speaking_rate, Source, VoiceInfo, PC_VOICE,
+        audio_type, choose_voice, chunk_lang, curated, pick_voice, server_speaks,
+        server_voice_infos, source, speaking_rate, Source, VoiceInfo, PC_VOICE,
     };
 
     fn offered(v: &[&str]) -> Vec<String> {
@@ -468,10 +495,39 @@ mod tests {
         let v = server_voice_infos(&offered(&["F1"]));
         assert_eq!(
             (v[0].id.as_str(), v[0].name.as_str()),
-            ("server:F1", "F1 (your server)")
+            ("server:F1", "American female")
         );
         assert_eq!(audio_type(b"RIFF\0\0\0\0WAVE"), "audio/wav");
         assert_eq!(audio_type(b"ID3"), "audio/mpeg");
+    }
+
+    #[test]
+    fn only_the_curated_server_voices_are_offered_f1_first() {
+        let all = offered(&["M5", "M4", "M3", "M2", "M1", "F5", "F4", "F3", "F2", "F1"]);
+        let v = curated(&all);
+        assert_eq!(v, offered(&["F1", "F4", "F5", "M3", "M5"]));
+        let names: Vec<_> = server_voice_infos(&v).into_iter().map(|i| i.name).collect();
+        assert_eq!(
+            names,
+            [
+                "American female",
+                "American female 2",
+                "British female",
+                "American male",
+                "British male"
+            ]
+        );
+        assert_eq!(source("", "", &v), Source::Server("F1".into()), "default");
+        assert_eq!(
+            source("server:M1", "", &v),
+            Source::Server("F1".into()),
+            "a hidden voice falls back to F1"
+        );
+        assert_eq!(
+            curated(&offered(&["M3", "F2"])),
+            offered(&["M3"]),
+            "offered only"
+        );
     }
 
     fn installed(langs: &[&str]) -> Vec<VoiceInfo> {

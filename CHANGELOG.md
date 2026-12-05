@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: Settings › Read aloud › Voice lists five server voices by name (American female, American female 2, British female, American male, British male) instead of ten codes; American female is the default, and a server voice you picked that is no longer listed reads as American female. Read aloud now uses your server's voice whenever a server address and token are set, even with "Your server" switched off for dictation; dictation itself still stays on this PC then. If the server was unreachable when Murmur started, Read aloud picks up its voices once it is back, without a restart.
+
 ## [1.13.0] - 2026-12-05
 
 - Windows: Test run and Dry run in the plugin editor try the plugin as it is in the editor, saved or not; no need to save first.
