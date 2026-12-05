@@ -836,6 +836,11 @@ impl MurmurCoreAdapter {
         self.language_status()
     }
 
+    /// The per-language model has its language identifier loaded.
+    pub fn has_language_id(&self) -> bool {
+        self.slot.lock().unwrap().lang_lid.is_some()
+    }
+
     /// The spec the per-language slot holds or is loading.
     pub fn language_spec(&self) -> Option<LanguageSpec> {
         self.slot.lock().unwrap().lang_spec.clone()
@@ -1126,7 +1131,14 @@ fn load_language_asr(spec: &LanguageSpec) -> (ModelStatus, Option<Arc<dyn AsrEng
     let threads = m.threads.unwrap_or_else(fc::default_threads).max(1);
     let dir = std::path::Path::new(&m.asr_path);
     let engine = match &m.asr_backend {
-        fc::AsrBackend::Mock { text } => Ok(mock_engine(text)),
+        fc::AsrBackend::Mock { text } => {
+            // Tests: a load slow enough that a background load loses the race (D144).
+            #[cfg(test)]
+            if path.ends_with("-slow") {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            Ok(mock_engine(text))
+        }
         fc::AsrBackend::Whisper => whisper_engine(dir, threads),
         fc::AsrBackend::Parakeet => {
             parakeet_language_engine(dir, threads, m.parakeet_decoding, &spec.language).map(on_cpu)

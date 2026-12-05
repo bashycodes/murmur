@@ -473,8 +473,8 @@ impl RouterAdapter {
     }
 
     /// [`RouterAdapter::set_on_demand`] plus the per-language model (D33
-    /// Hebrew route): it starts loading in the background once the default
-    /// model is in, so the fallback dictation itself is not delayed.
+    /// Hebrew route). It loads before the loader returns: a background load
+    /// let the fallback chunk decode Hebrew on the default model (D144).
     pub fn set_on_demand_with(
         &self,
         spec: Option<crate::core_adapter::ModelSpec>,
@@ -494,7 +494,15 @@ impl RouterAdapter {
                         .unwrap_or_else(|| "speech model failed to load".into()));
                 }
                 if lang.is_some() && adapter.language_spec() != lang {
-                    adapter.load_language(lang.clone());
+                    // Logged: otherwise the fallback silently decodes on the default model.
+                    match adapter.load_language_now(lang.clone()) {
+                        Some(crate::core_adapter::ModelStatus::Ready { .. }) => {
+                            if !adapter.has_language_id() {
+                                eprintln!("[model] on-demand load: no language ID; auto-detect stays on the default model");
+                            }
+                        }
+                        st => eprintln!("[model] on-demand load: language model not ready ({st:?}); its language decodes on the default model"),
+                    }
                 }
             }
             Ok(LocalBackend::new(adapter.clone()) as Arc<dyn Backend>)
@@ -1714,6 +1722,51 @@ mod tests {
             meeting.adapter().local().unwrap(),
             rig.router.local().unwrap()
         ));
+    }
+
+    /// D144: server down, PC model cold: the on-demand load waits for the
+    /// Hebrew model, so the fallback chunk decodes Hebrew, not on the
+    /// default (English) model.
+    #[test]
+    fn a_fallback_meeting_chunk_waits_for_the_hebrew_model() {
+        use murmur_router::meeting::ChunkTranscriber;
+        let mut d = dev(true, true);
+        d.keep_local_warm = false;
+        let server = FakeServer::new("from the server");
+        server.up.store(false, Ordering::SeqCst);
+        let factory: RemoteFactory = Box::new(move |_cfg: &ServerConfig| {
+            Arc::new(FakeRemote(server.clone())) as Arc<dyn Backend>
+        });
+        let he = crate::core_adapter::LanguageSpec {
+            language: crate::core_adapter::HEBREW.into(),
+            model: murmur_core::config::LanguageModel {
+                asr_backend: murmur_core::config::AsrBackend::Mock {
+                    text: "שלום עולם".into(),
+                },
+                asr_path: "mock-he-slow".into(),
+                ..murmur_core::config::LanguageModel::default()
+            },
+            lid_path: None,
+        };
+        let meeting = MeetingEngine::new(
+            router_config(&d, BOTH).unwrap(),
+            Some(MeetingLocal {
+                spec: ModelSpec::Mock {
+                    text: "english gibberish".into(),
+                },
+                lang: Some(he),
+                warm: false,
+            }),
+            Some(factory),
+            None,
+        );
+        let cfg = murmur_core::config::SessionConfig {
+            raw_mode: true,
+            languages: vec!["he".into()],
+            ..murmur_core::config::SessionConfig::default()
+        };
+        let chunk = meeting.transcribe_chunk(&[3000; 32_000], &cfg);
+        assert_eq!(chunk.final_text.trim(), "שלום עולם", "{chunk:?}");
     }
 
     /// Probe (D45): the extra memory of a meeting engine next to a loaded
