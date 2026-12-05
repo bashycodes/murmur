@@ -591,7 +591,9 @@ const chars = (s: string): number => [...s].length;
  *  note why, instead of being refused. */
 export function forSave(a: VoiceAction): { action: VoiceAction; note: string } {
   const st = actionStatus({ ...a, enabled: true });
-  if (!a.enabled || st.ready || a.trigger.kind !== "hold") return { action: a, note: "" };
+  // A newer app's trigger or step: never run here, kept as the user set it.
+  const newer = a.trigger.kind !== "hold" || a.steps.some((s) => s.kind !== "interpret" && !isSinkKind(s.kind));
+  if (!a.enabled || st.ready || newer) return { action: a, note: "" };
   const note = (a.trigger.chord ?? "").trim() ? st.text : "Add a shortcut to turn it on.";
   return { action: { ...a, enabled: false }, note };
 }

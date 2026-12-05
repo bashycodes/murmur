@@ -2116,12 +2116,17 @@ impl Controller {
         if !action.runnable() {
             return refuse(ACTION_NEWER);
         }
-        // The draft never went through a save: core's shape rules first.
+        // The draft never went through a save: the save's checks first
+        // (core's shape, script path, URL, this build's sinks). Off, so a
+        // draft without a shortcut is still testable.
         let one = murmur_core::actions::VoiceActions {
-            items: vec![action.clone()],
+            items: vec![murmur_core::actions::Action {
+                enabled: false,
+                ..action.clone()
+            }],
             ..Default::default()
         };
-        if let Err(e) = one.validate() {
+        if let Err(e) = crate::voice_actions::validate(&one) {
             return refuse(&e);
         }
         let action = action.clone();
@@ -3678,6 +3683,17 @@ mod tests {
 
     type Spawned = Arc<Mutex<Vec<String>>>;
 
+    /// `a` with each script file name made an absolute path on this OS (a
+    /// test run checks it as a save does).
+    fn absolute_scripts(mut a: murmur_core::actions::Action) -> murmur_core::actions::Action {
+        for s in &mut a.steps {
+            if let murmur_core::actions::StepKind::Script { path } = &mut s.kind {
+                *path = std::env::temp_dir().join(&*path).display().to_string();
+            }
+        }
+        a
+    }
+
     /// An AI step and a script; the script runs in a fake that records
     /// each envelope and prints two lines.
     fn test_tab_rig() -> (Rig, Sent, Spawned) {
@@ -3687,8 +3703,9 @@ mod tests {
                 "trigger":{"kind":"hold","chord":"Ctrl+Alt+T"},"entry":["ai"],
                 "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
                           "fields":[{"name":"title"}],"next":["run"]},
-                         {"id":"run","kind":"script","path":"/actions/add.py"}]}"#,
+                         {"id":"run","kind":"script","path":"add.py"}]}"#,
         )
+        .map(absolute_scripts)
         .unwrap()];
         let (mut r, sent) = action_rig(prefs, Ok(200));
         let spawned: Spawned = Arc::default();
@@ -3984,8 +4001,9 @@ mod tests {
         let draft = serde_json::from_str(
             r#"{"id":"va_t","name":"Task draft","enabled":false,
                 "trigger":{"kind":"hold","chord":""},"entry":["run2"],
-                "steps":[{"id":"run2","kind":"script","path":"/actions/other.py"}]}"#,
+                "steps":[{"id":"run2","kind":"script","path":"other.py"}]}"#,
         )
+        .map(absolute_scripts)
         .unwrap();
         test_draft(&mut r, draft, false, None, "water the plants");
         let (_, steps) = wait_steps(&r, 1);
@@ -4012,6 +4030,35 @@ mod tests {
             "{steps:?}"
         );
         assert_eq!(spawned.lock().unwrap().len(), 1);
+    }
+
+    /// A draft with `step` (JSON) as its one output; the report's error.
+    fn refused_draft(step: &str) -> String {
+        let (mut r, sent, spawned) = test_tab_rig();
+        let draft = serde_json::from_str(&format!(
+            r#"{{"id":"va_t","name":"Draft","enabled":true,
+                "trigger":{{"kind":"hold","chord":""}},"entry":["out"],
+                "steps":[{step}]}}"#
+        ))
+        .unwrap();
+        test_draft(&mut r, draft, false, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 1);
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        assert!(sent.lock().unwrap().is_empty() && spawned.lock().unwrap().is_empty());
+        steps[0]["error"].as_str().expect("refused").to_string()
+    }
+
+    #[test]
+    fn a_test_refuses_a_draft_with_a_relative_script_path() {
+        let e = refused_draft(r#"{"id":"out","kind":"script","path":"add.py"}"#);
+        assert!(e.contains("full path"), "{e}");
+    }
+
+    #[test]
+    fn a_test_refuses_a_draft_with_a_bad_url() {
+        let e = refused_draft(r#"{"id":"out","kind":"webhook","url":"ftp://hooks.example.com"}"#);
+        // The save's check: the URL's own, or this build has no webhooks.
+        assert!(e.starts_with("plugin \"Draft\": "), "{e}");
     }
 
     #[test]

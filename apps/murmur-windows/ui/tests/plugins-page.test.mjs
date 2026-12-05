@@ -122,6 +122,16 @@ test("the name and the on switch sit above the graph, outside the step panel (D1
   assert.match(aside, /id="va_chord"/);
 });
 
+test("Esc with a test's bubble up only closes the bubble (D139)", async () => {
+  const { escTarget } = await import("../dist/pages/plugins.js");
+  assert.equal(escTarget(false, true, Infinity), "bubble");
+  assert.equal(escTarget(true, true, Infinity), "bubble", "not the menu either");
+  // The bar may say it rested before the keydown arrives.
+  assert.equal(escTarget(false, false, 40), "bubble");
+  assert.equal(escTarget(true, false, Infinity), "menu");
+  assert.equal(escTarget(false, false, Infinity), "editor");
+});
+
 test("Save keeps the editor open and says Saved; Test runs the draft (D139)", () => {
   const src = readFileSync(join(SRC, "pages/plugins.ts"), "utf8");
   const save = src.slice(src.indexOf("async function saveEditor"), src.indexOf("async function deleteEditing"));

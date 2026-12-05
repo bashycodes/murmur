@@ -420,4 +420,9 @@ test("Save without a shortcut stores the plugin off, with a note why (D139)", as
   // A shortcut but no URL yet: off too, saying what is missing.
   const hook = act([sink("send", "webhook", { url: "" })], ["send"], { trigger: { kind: "hold", chord: "Ctrl+Alt+H" } });
   assert.deepEqual(forSave(hook), { action: { ...hook, enabled: false }, note: "Off until you set a URL." });
+  // A newer app's step or trigger: never switched off here.
+  const newerStep = act([sink("send", "paste"), { id: "x", kind: "speak", next: [] }], ["send", "x"], { trigger: { kind: "hold", chord: "" } });
+  assert.deepEqual(forSave(newerStep), { action: newerStep, note: "" });
+  const newerTrigger = act([sink("send", "paste")], ["send"], { trigger: { kind: "wake_word" } });
+  assert.deepEqual(forSave(newerTrigger), { action: newerTrigger, note: "" });
 });

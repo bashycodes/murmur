@@ -904,6 +904,20 @@ function listen(id, type, then) {
     const t = $(id);
     t.addEventListener(type, () => then(t));
 }
+/** The answer bubble is on the bar (`dictation:status` "answer"), and
+ *  when it last went away. */
+let bubbleUp = false;
+let bubbleDownAt = 0;
+/** Esc's keydown and the bar's status race: an Esc this soon after the
+ *  bubble went away is the one that closed it. */
+const BUBBLE_ESC_MS = 500;
+/** What Esc in the editor closes: a bubble that is up (or just closed by
+ *  this Esc) and nothing else, else the Add step menu, else the editor. */
+export function escTarget(menuOpen, bubble, sinceBubbleMs) {
+    if (bubble || sinceBubbleMs < BUBBLE_ESC_MS)
+        return "bubble";
+    return menuOpen ? "menu" : "editor";
+}
 export const pluginsPage = {
     id: "plugins",
     area: "main",
@@ -930,16 +944,26 @@ export const pluginsPage = {
         listen("va_new", "click", openPicker);
         listen("va_save", "click", () => void saveEditor());
         listen("va_back", "click", () => void closeEditor());
+        // The bar's state: a test's answer bubble takes Esc (D139).
+        void onEvent("dictation:status", (e) => {
+            const up = e.payload.state === "answer";
+            if (bubbleUp && !up)
+                bubbleDownAt = Date.now();
+            bubbleUp = up;
+        });
         // Esc (wherever focus is, while the editor is on screen and no dialog
-        // is open): closes the Add step menu first; then the editor, asking
-        // first when that loses changes.
+        // is open): only closes a bubble that is up; else the Add step menu
+        // first; then the editor, asking first when that loses changes.
         document.addEventListener("keydown", (e) => {
             if (e.key !== "Escape" || e.defaultPrevented)
                 return;
             if (router.active() !== "plugins" || $("va_editor").hidden || document.querySelector("dialog[open]"))
                 return;
             e.preventDefault();
-            if (!$("va_add_menu").hidden) {
+            const to = escTarget(!$("va_add_menu").hidden, bubbleUp, Date.now() - bubbleDownAt);
+            if (to === "bubble")
+                return; // the shortcut hook closes it
+            if (to === "menu") {
                 setAddMenu(false);
                 $("va_add").focus();
             }

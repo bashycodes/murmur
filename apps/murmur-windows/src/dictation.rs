@@ -1161,9 +1161,15 @@ impl Dictation {
         now_ms: u64,
     ) -> Vec<Effect> {
         self.action_running = None;
-        // A pop-up output shows in Command Mode's answer bubble (D139).
+        // A pop-up output shows in Command Mode's answer bubble (D139); one
+        // that comes after Esc or the timeout shows nothing (the text is in
+        // History) and leaves the timeout's error up.
         if let Some(text) = report.bubble() {
-            return self.answer(text.to_string(), now_ms);
+            return if late {
+                Vec::new()
+            } else {
+                self.answer(text.to_string(), now_ms)
+            };
         }
         match report.pill(late) {
             // Dropped before anything started: nothing to say, and an
@@ -1696,6 +1702,53 @@ mod tests {
         assert_eq!(
             d.handle(Input::Tick, t + 4000),
             vec![Effect::Overlay(OverlayState::Resting)]
+        );
+    }
+
+    /// D139: a pop-up output's text that comes after the timeout or Esc
+    /// opens no bubble and leaves the timeout error up.
+    #[test]
+    fn a_late_popup_result_opens_no_bubble() {
+        use crate::voice_actions::{Outcome, Report, Sink};
+        let shown = || Report(vec![(Sink::Popup, Outcome::Replied("title: Tea".into()))]);
+        let mut d = d();
+        let s = sent_to_webhook(&mut d);
+        d.handle(
+            Input::Committed {
+                session: s,
+                outcome: CommitOutcome::Text("words".into()),
+            },
+            1100,
+        );
+        let t = 1000 + d.policy().processing_timeout_ms;
+        d.handle(Input::Tick, t);
+        let fx = d.handle(
+            Input::ActionFinished {
+                session: s,
+                report: shown(),
+            },
+            t + 300,
+        );
+        assert!(fx.is_empty(), "{fx:?}");
+        assert!(matches!(d.phase(), Phase::Error { .. }));
+        // After Esc: nothing shows either.
+        let d = d_at_rest_after(shown());
+        assert_eq!(d.phase(), &Phase::Idle);
+        // On time: the bubble.
+        let mut d2 = d_at_rest_after(sent());
+        let s = webhook_in_flight(&mut d2);
+        let fx = d2.handle(
+            Input::ActionFinished {
+                session: s,
+                report: shown(),
+            },
+            1300,
+        );
+        assert_eq!(
+            fx,
+            vec![Effect::Overlay(OverlayState::Answer {
+                message: "title: Tea".into()
+            })]
         );
     }
 

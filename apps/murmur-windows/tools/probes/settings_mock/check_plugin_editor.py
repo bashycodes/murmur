@@ -77,6 +77,13 @@ with sync_playwright() as p:
         pg.click("#va_test")
         pg.wait_for_timeout(150)
         check(f"{scheme}: Test runs after saving", len(tests_sent(pg)) == 2)
+        # A real test's answer bubble on the bar: Esc closes only that.
+        pg.evaluate("window.__emit('dictation:status', {state: 'answer', message: 'Read back'})")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(100)
+        check(f"{scheme}: Esc with the bubble up keeps the editor", pg.locator("#va_editor").is_visible())
+        pg.evaluate("window.__emit('dictation:status', {state: 'resting'})")
+        pg.wait_for_timeout(600)
         # Back to the list: no discard dialog, the chip is there.
         pg.click("#va_back")
         pg.wait_for_timeout(100)
