@@ -265,11 +265,12 @@ pub enum Input {
     Retry {
         row: i64,
     },
-    /// The plugin editor's Test run: run saved action `id` on typed
-    /// `text`, or retry its step `step` alone on `text` (that step's
-    /// input). The controller handles it; the machine ignores it.
+    /// The plugin editor's Test run: run `action` (the editor's draft,
+    /// saved or not) on typed `text`, or retry its step `step` alone on
+    /// `text` (that step's input). The controller handles it; the machine
+    /// ignores it.
     ActionTest {
-        id: String,
+        action: Box<murmur_core::actions::Action>,
         text: String,
         dry_run: bool,
         step: Option<String>,
@@ -277,6 +278,12 @@ pub enum Input {
     /// Paste-last (re-insert the last transcript) failed: shown as an
     /// error while resting; dropped if a dictation started meanwhile.
     PasteLastFailed {
+        message: String,
+    },
+    /// A plugin's pop-up output from an editor Test run (D139): shown in
+    /// Command Mode's answer bubble while resting; dropped if a dictation
+    /// started meanwhile.
+    ShowAnswer {
         message: String,
     },
 }
@@ -683,6 +690,7 @@ impl Dictation {
                 self.action_finished(&report, true, now_ms)
             }
             (_, Input::PasteLastFailed { message }) => self.fail(message, now_ms),
+            (_, Input::ShowAnswer { message }) => self.answer(message, now_ms),
             // Esc closes the answer card or an error / notice (the key
             // still reaches the app).
             (Phase::Answer { .. } | Phase::Error { .. }, Input::Hotkey(HotkeyAction::Cancel)) => {
@@ -915,11 +923,7 @@ impl Dictation {
                 }
             }
             Input::CommandAnswered { session: s, answer } if s == session && command => {
-                self.phase = Phase::Answer {
-                    since_ms: now_ms,
-                    linger_ms: self.policy.answer_linger_ms(&answer),
-                };
-                vec![Effect::Overlay(OverlayState::Answer { message: answer })]
+                self.answer(answer, now_ms)
             }
             Input::CommandSpeak {
                 session: s,
@@ -1157,6 +1161,16 @@ impl Dictation {
         now_ms: u64,
     ) -> Vec<Effect> {
         self.action_running = None;
+        // A pop-up output shows in Command Mode's answer bubble (D139); one
+        // that comes after Esc or the timeout shows nothing (the text is in
+        // History) and leaves the timeout's error up.
+        if let Some(text) = report.bubble() {
+            return if late {
+                Vec::new()
+            } else {
+                self.answer(text.to_string(), now_ms)
+            };
+        }
         match report.pill(late) {
             // Dropped before anything started: nothing to say, and an
             // error already up (the timeout's) keeps its hold.
@@ -1172,6 +1186,16 @@ impl Dictation {
                 fx
             }
         }
+    }
+
+    /// The answer card (Command Mode's answer, a plugin's pop-up output):
+    /// for [`Policy::answer_linger_ms`] or until Esc.
+    fn answer(&mut self, message: String, now_ms: u64) -> Vec<Effect> {
+        self.phase = Phase::Answer {
+            since_ms: now_ms,
+            linger_ms: self.policy.answer_linger_ms(&message),
+        };
+        vec![Effect::Overlay(OverlayState::Answer { message })]
     }
 
     /// Informational pill (no error sound) for
@@ -1678,6 +1702,53 @@ mod tests {
         assert_eq!(
             d.handle(Input::Tick, t + 4000),
             vec![Effect::Overlay(OverlayState::Resting)]
+        );
+    }
+
+    /// D139: a pop-up output's text that comes after the timeout or Esc
+    /// opens no bubble and leaves the timeout error up.
+    #[test]
+    fn a_late_popup_result_opens_no_bubble() {
+        use crate::voice_actions::{Outcome, Report, Sink};
+        let shown = || Report(vec![(Sink::Popup, Outcome::Replied("title: Tea".into()))]);
+        let mut d = d();
+        let s = sent_to_webhook(&mut d);
+        d.handle(
+            Input::Committed {
+                session: s,
+                outcome: CommitOutcome::Text("words".into()),
+            },
+            1100,
+        );
+        let t = 1000 + d.policy().processing_timeout_ms;
+        d.handle(Input::Tick, t);
+        let fx = d.handle(
+            Input::ActionFinished {
+                session: s,
+                report: shown(),
+            },
+            t + 300,
+        );
+        assert!(fx.is_empty(), "{fx:?}");
+        assert!(matches!(d.phase(), Phase::Error { .. }));
+        // After Esc: nothing shows either.
+        let d = d_at_rest_after(shown());
+        assert_eq!(d.phase(), &Phase::Idle);
+        // On time: the bubble.
+        let mut d2 = d_at_rest_after(sent());
+        let s = webhook_in_flight(&mut d2);
+        let fx = d2.handle(
+            Input::ActionFinished {
+                session: s,
+                report: shown(),
+            },
+            1300,
+        );
+        assert_eq!(
+            fx,
+            vec![Effect::Overlay(OverlayState::Answer {
+                message: "title: Tea".into()
+            })]
         );
     }
 

@@ -10,11 +10,14 @@
 // step can be moved (drag, or focus it and use the arrow keys); its new
 // integer {x, y} goes to `layout`. "+ Add step" adds the AI step or
 // the output (one of each at most), a selected node's fields and edges
-// ("Goes to") are in the inspector beside it, and Save stores the whole
-// plugin. Any shape core accepts opens here.
+// ("Goes to") are in the inspector beside it; the name and the on switch
+// sit above the graph. Save stores the whole plugin and keeps the editor
+// open (one switched on that can't run yet is saved off, with a note why).
+// Any shape core accepts opens here.
 //
-// "Test" runs the saved plugin (`voice_action_test`, src/action_run.rs) on a
-// typed sample; holding its shortcut and speaking reports too. Each step's
+// "Test" runs the draft, saved or not (`voice_action_test`,
+// src/action_run.rs, D139) on a typed sample; holding the saved plugin's
+// shortcut and speaking reports too. Each step's
 // result is a badge on its node (lib/action-test.ts), and the panel shows
 // the selected node's result and "Retry this step".
 
@@ -45,6 +48,7 @@ import {
   disconnect,
   draftProblem,
   edgeChoices,
+  forSave,
   edgePath,
   fileName,
   editStep,
@@ -65,6 +69,7 @@ import {
   NODE_W,
   parseFields,
   POPUP_LABEL,
+  POPUP_WINDOW_ENABLED,
   pluginChip,
   redactUrl,
   scriptRunner,
@@ -81,6 +86,12 @@ import {
   type VoiceAction,
   type VoiceActions,
 } from "../lib/voice-actions.js";
+
+/** What the pop-up output does (D139: the bubble; D135's window when its
+ *  switch is on again). */
+const POPUP_HINT = POPUP_WINDOW_ENABLED
+  ? "Shows the cleaned text in a small window, or with an AI step its fields as name: value lines. Nothing is typed or sent. Copy or close it; Esc closes it."
+  : "Shows the cleaned text in the bubble above the bar, like a Command Mode answer, or with an AI step its fields as name: value lines. Nothing is typed or sent. Esc closes it; History keeps the text to copy.";
 
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option><option value="popup">${POPUP_LABEL}</option>`;
 
@@ -108,7 +119,14 @@ ${PICKER}
     <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="va_back">← Plugins</button>
     <h1 class="fl-page-title" id="va_title">New plugin</h1>
     <button type="button" class="fl-btn fl-btn-destructive fl-btn-sm" id="va_delete">Delete</button>
+    <span class="lw-pge-saved" id="va_saved" role="status" aria-live="polite"></span>
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_save">Save</button>
+  </div>
+  <div class="lw-pge-meta" id="va_meta">
+    <label class="lw-tf-field lw-pge-name"><span>Name</span>
+      <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
+    <label class="lw-pge-on"><input type="checkbox" id="va_enabled" /> On</label>
+    <span class="lw-tf-hint" id="va_off_note"></span>
   </div>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
   <p class="lw-tf-err" id="va_err" role="alert"></p>
@@ -123,7 +141,7 @@ ${PICKER}
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="paste">Output: paste</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="webhook">Output: webhook</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="script">Output: script</button>
-            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="popup">Output: pop-up</button>
+            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="popup">Output: ${POPUP_WINDOW_ENABLED ? "pop-up" : "bubble"}</button>
           </div>
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test run</button>
           <input class="fl-input lw-pge-sample" id="va_test_text" aria-label="Sample to test with" value="remind me to water the plants tomorrow morning" />
@@ -132,20 +150,17 @@ ${PICKER}
         </div>
       </div>
       <p class="lw-tf-hint" id="va_test_why"></p>
-      <p class="lw-tf-hint" id="va_test_hint">Test run tries the saved plugin on the sample, or hold its shortcut and speak; each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
+      <p class="lw-tf-hint" id="va_test_hint">Test run tries the plugin as it is here, saved or not, on the sample; or save it, hold its shortcut and speak. Each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
       <p class="lw-tf-hint" id="va_test_status" role="status" aria-live="polite"></p>
       <p class="lw-tf-err" id="va_test_err" role="alert"></p>
     </div>
     <aside class="lw-pge-insp" aria-labelledby="va_insp_title">
       <div><div class="lw-pge-over" id="va_insp_over">Selected step</div>
-      <h4 id="va_insp_title">Plugin</h4></div>
+      <h4 id="va_insp_title">Trigger</h4></div>
       <div id="va_insp_plugin" class="lw-pge-sect">
-        <label class="lw-tf-field"><span>Name</span>
-          <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
-        <div class="lw-tf-field"><label for="va_chord">Trigger: hold these keys</label>
+        <div class="lw-tf-field"><label for="va_chord">Hold these keys</label>
           <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Ctrl+Alt+W" spellcheck="false" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_chord_rec">Press keys</button></span></div>
-        <label class="lw-tf-field"><span><input type="checkbox" id="va_enabled" /> On</span></label>
       </div>
       <p class="lw-tf-hint" id="va_stt_hint">The dictation, cleaned up as usual. The steps it goes to get it first.</p>
       <label class="lw-tf-field" id="va_kind_row"><span>Send to</span>
@@ -176,7 +191,7 @@ d = json.load(sys.stdin)
 print("Got", len(d["text"].split()), "words")</pre></div>
       </div>
       <p class="lw-tf-hint" id="va_paste_hint">Pastes the text where you are, as a dictation does.</p>
-      <p class="lw-tf-hint" id="va_popup_hint">Shows the cleaned text in a small window, or with an AI step its fields as name: value lines. Nothing is typed or sent. Copy or close it; Esc closes it.</p>
+      <p class="lw-tf-hint" id="va_popup_hint">${POPUP_HINT}</p>
       <p class="lw-tf-hint" id="va_unknown_hint">A newer version of the app made this step. You can connect, move or delete it here, but it only runs there.</p>
       <fieldset class="lw-pge-next" id="va_next_box"><legend>Goes to</legend><div id="va_next"></div></fieldset>
       <p class="lw-tf-hint" id="va_last_hint">The output is the last step: nothing comes after it.</p>
@@ -606,8 +621,8 @@ function showInspector(): void {
   const s = selStep();
   const kind = s?.kind ?? "";
   const sink = !!s && isSinkKind(kind);
-  $<HTMLElement>("va_insp_title").textContent = sel === TRIGGER_NODE ? "Plugin" : sel === STT_NODE ? "Speech to text" : s ? stepLabel(s) : "";
-  // The plugin itself (trigger) or nothing selected: no "Selected step".
+  $<HTMLElement>("va_insp_title").textContent = sel === TRIGGER_NODE ? "Trigger" : sel === STT_NODE ? "Speech to text" : s ? stepLabel(s) : "";
+  // The trigger or nothing selected: no "Selected step".
   $<HTMLElement>("va_insp_over").hidden = sel === TRIGGER_NODE || !$<HTMLElement>("va_insp_title").textContent;
   $<HTMLElement>("va_insp_plugin").hidden = sel !== TRIGGER_NODE;
   $<HTMLElement>("va_stt_hint").hidden = sel !== STT_NODE;
@@ -730,6 +745,8 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   $<HTMLInputElement>("va_chord").disabled = !hold;
   $<HTMLButtonElement>("va_chord_rec").disabled = !hold;
   $<HTMLInputElement>("va_enabled").checked = draft.enabled;
+  $<HTMLElement>("va_off_note").textContent = "";
+  $<HTMLElement>("va_saved").textContent = "";
   $<HTMLElement>("va_delete").hidden = !a;
   setAddMenu(false);
   refuse();
@@ -804,8 +821,19 @@ async function previewAi(): Promise<void> {
   }
 }
 
+let savedTimer = 0;
+/** The small "Saved" beside Save, gone after a few seconds. */
+function flashSaved(): void {
+  const s = $<HTMLElement>("va_saved");
+  s.textContent = "Saved";
+  clearTimeout(savedTimer);
+  savedTimer = setTimeout(() => (s.textContent = ""), 3000);
+}
+
+/** Save keeps the editor open (D139): what was saved becomes the draft
+ *  as opened, so a Test run or the next Save starts from it. */
 async function saveEditor(): Promise<void> {
-  const a = ensureLayout(tidyAction(draft));
+  const { action: a, note } = forSave(ensureLayout(tidyAction(draft)));
   const broken = draftProblem(a);
   if (broken) {
     refuse(broken);
@@ -825,7 +853,17 @@ async function saveEditor(): Promise<void> {
     refuse(problem);
     return;
   }
-  showEditor(false);
+  editing = a.id;
+  openedAs = JSON.stringify(a);
+  draft = structuredClone(a);
+  pristine = JSON.stringify(draft);
+  $<HTMLElement>("va_title").textContent = "Edit plugin";
+  $<HTMLElement>("va_delete").hidden = false;
+  $<HTMLInputElement>("va_enabled").checked = a.enabled;
+  $<HTMLElement>("va_off_note").textContent = note;
+  refuse();
+  flashSaved();
+  drawGraph();
 }
 
 async function deleteEditing(): Promise<void> {
@@ -861,9 +899,10 @@ function announce(text: string, failed = false): void {
   $<HTMLElement>("va_test_err").textContent = failed ? text : "";
 }
 
-/** Why Test can't run now: it tests the saved plugin, so the graph must be it. */
+/** Why Test can't run now: it runs the draft as it is (D139), so only a
+ *  draft core would refuse waits. */
 function untestable(): string {
-  return !editing ? "Save the plugin to test it." : JSON.stringify(draft) !== pristine ? "Save to test your changes." : "";
+  return draftProblem(tidyAction(draft)) ?? "";
 }
 
 function setTesting(on: boolean): void {
@@ -907,10 +946,10 @@ function showResult(): void {
   $<HTMLElement>("va_result_body").replaceChildren(...body);
 }
 
-/** Test the saved plugin on the sample (`step` null), or retry one step
- *  on what the earlier steps gave it. */
+/** Test the draft on the sample (`step` null), or retry one step on what
+ *  the earlier steps gave it. */
 async function runTest(step: string | null): Promise<void> {
-  if (!editing || testing || untestable()) return;
+  if (testing || untestable()) return;
   const text = step ? retryInput(shown, step) : $<HTMLInputElement>("va_test_text").value;
   if (text === null) return;
   announce(step ? `Retrying ${stepName(step)}…` : "Testing…");
@@ -921,7 +960,8 @@ async function runTest(step: string | null): Promise<void> {
   }
   setTesting(true);
   try {
-    await invoke("voice_action_test", { id: editing, text, dryRun: $<HTMLInputElement>("va_test_dry").checked, step });
+    const action = ensureLayout(tidyAction(draft));
+    await invoke("voice_action_test", { action, text, dryRun: $<HTMLInputElement>("va_test_dry").checked, step });
   } catch (e) {
     setTesting(false);
     announce(`Test failed: ${String(e)}`, true);
@@ -941,6 +981,7 @@ function showRecording(on: boolean): void {
 
 function setChord(chord: string): void {
   draft = { ...draft, trigger: { ...draft.trigger, chord } };
+  $<HTMLElement>("va_off_note").textContent = "";
   drawGraph();
 }
 
@@ -981,6 +1022,21 @@ function listen<T extends HTMLElement>(id: string, type: string, then: (e: T) =>
   t.addEventListener(type, () => then(t));
 }
 
+/** The answer bubble is on the bar (`dictation:status` "answer"), and
+ *  when it last went away. */
+let bubbleUp = false;
+let bubbleDownAt = 0;
+/** Esc's keydown and the bar's status race: an Esc this soon after the
+ *  bubble went away is the one that closed it. */
+const BUBBLE_ESC_MS = 500;
+
+/** What Esc in the editor closes: a bubble that is up (or just closed by
+ *  this Esc) and nothing else, else the Add step menu, else the editor. */
+export function escTarget(menuOpen: boolean, bubble: boolean, sinceBubbleMs: number): "bubble" | "menu" | "editor" {
+  if (bubble || sinceBubbleMs < BUBBLE_ESC_MS) return "bubble";
+  return menuOpen ? "menu" : "editor";
+}
+
 export const pluginsPage: Page = {
   id: "plugins",
   area: "main",
@@ -992,7 +1048,7 @@ export const pluginsPage: Page = {
     listen("va_test_dry", "change", showResult);
     void onEvent<{ id: string; steps: StepResult[]; retry: boolean; source: RunSource }>("voice-action:steps", (e) => {
       const { id, steps, retry } = e.payload;
-      if (id !== editing || $<HTMLElement>("va_editor").hidden) return;
+      if (id !== draft.id || $<HTMLElement>("va_editor").hidden) return;
       if (!retry) source = e.payload.source;
       shown = mergeSteps(shown, steps, retry);
       // A held shortcut's report doesn't end a typed run still out.
@@ -1004,14 +1060,22 @@ export const pluginsPage: Page = {
     listen("va_new", "click", openPicker);
     listen("va_save", "click", () => void saveEditor());
     listen("va_back", "click", () => void closeEditor());
+    // The bar's state: a test's answer bubble takes Esc (D139).
+    void onEvent<{ state: string }>("dictation:status", (e) => {
+      const up = e.payload.state === "answer";
+      if (bubbleUp && !up) bubbleDownAt = Date.now();
+      bubbleUp = up;
+    });
     // Esc (wherever focus is, while the editor is on screen and no dialog
-    // is open): closes the Add step menu first; then the editor, asking
-    // first when that loses changes.
+    // is open): only closes a bubble that is up; else the Add step menu
+    // first; then the editor, asking first when that loses changes.
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (router.active() !== "plugins" || $<HTMLElement>("va_editor").hidden || document.querySelector("dialog[open]")) return;
       e.preventDefault();
-      if (!$<HTMLElement>("va_add_menu").hidden) {
+      const to = escTarget(!$<HTMLElement>("va_add_menu").hidden, bubbleUp, Date.now() - bubbleDownAt);
+      if (to === "bubble") return; // the shortcut hook closes it
+      if (to === "menu") {
         setAddMenu(false);
         $<HTMLElement>("va_add").focus();
       } else void closeEditor();
@@ -1047,6 +1111,7 @@ export const pluginsPage: Page = {
     });
     listen<HTMLInputElement>("va_enabled", "change", (t) => {
       draft = { ...draft, enabled: t.checked };
+      $<HTMLElement>("va_off_note").textContent = "";
       drawGraph();
     });
     listen<HTMLTextAreaElement>("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));

@@ -536,12 +536,12 @@ impl Controller {
                 return;
             }
             Input::ActionTest {
-                id,
+                action,
                 text,
                 dry_run,
                 step,
             } => {
-                self.test_action(id, text, *dry_run, step.as_deref());
+                self.test_action(action, text, *dry_run, step.as_deref());
                 return;
             }
             Input::PasteFinished { session, result } => {
@@ -2113,21 +2113,20 @@ impl Controller {
         }
     }
 
-    /// The editor's Test run: run saved action `id` on typed `text` (no
-    /// speech-to-text, no cleanup, never pasted), or with `step` retry
-    /// that step alone on `text` (its input). `dry_run` stops before the
-    /// sinks. Off-thread; `Platform::action_steps` reports the steps.
-    fn test_action(&self, id: &str, text: &str, dry_run: bool, step: Option<&str>) {
+    /// The editor's Test run: run `action`, the editor's draft (saved or
+    /// not, D139), on typed `text` (no speech-to-text, no cleanup, never
+    /// pasted), or with `step` retry that step alone on `text` (its
+    /// input). `dry_run` stops before the sinks. Off-thread;
+    /// `Platform::action_steps` reports the steps.
+    fn test_action(
+        &self,
+        action: &murmur_core::actions::Action,
+        text: &str,
+        dry_run: bool,
+        step: Option<&str>,
+    ) {
         use crate::voice_actions::StepResult;
-        let action = self
-            .prefs
-            .read()
-            .unwrap()
-            .voice_actions
-            .items
-            .iter()
-            .find(|a| a.id == id)
-            .cloned();
+        let id = action.id.as_str();
         let refuse = |why: &str| {
             let r = StepResult {
                 id: String::new(),
@@ -2139,9 +2138,23 @@ impl Controller {
             };
             self.platform.action_steps(id, &[r], step.is_some(), false);
         };
-        let Some(action) = action.filter(|a| a.runnable()) else {
-            return refuse(ACTION_GONE);
+        if !action.runnable() {
+            return refuse(ACTION_NEWER);
+        }
+        // The draft never went through a save: the save's checks first
+        // (core's shape, script path, URL, this build's sinks). Off, so a
+        // draft without a shortcut is still testable.
+        let one = murmur_core::actions::VoiceActions {
+            items: vec![murmur_core::actions::Action {
+                enabled: false,
+                ..action.clone()
+            }],
+            ..Default::default()
         };
+        if let Err(e) = crate::voice_actions::validate(&one) {
+            return refuse(&e);
+        }
+        let action = action.clone();
         if self.machine.is_active() {
             return refuse(TEST_BUSY);
         }
@@ -2153,6 +2166,7 @@ impl Controller {
         let runner = self.action_runner(self.shared.test_cancel.clone());
         let (platform, shared) = (self.platform.clone(), self.shared.clone());
         let (text, step) = (text.to_string(), step.map(str::to_string));
+        let tx = self.tx.clone();
         let spawned = std::thread::Builder::new()
             .name("murmur-action-test".into())
             .spawn(move || {
@@ -2165,7 +2179,12 @@ impl Controller {
                             app: String::new(),
                             now_ms: crate::debug_log::now_unix_ms(),
                         };
-                        runner.run(&action, &d, None, dry_run).1
+                        let (report, steps) = runner.run(&action, &d, None, dry_run);
+                        // A real run shows a pop-up output as a dictation would.
+                        if let Some(t) = report.bubble() {
+                            let _ = tx.send(Input::ShowAnswer { message: t.into() });
+                        }
+                        steps
                     }
                 };
                 shared.testing.store(false, Ordering::SeqCst);
@@ -2200,6 +2219,8 @@ pub const TRANSLATED_ON_DEVICE: &str = "Translated on this PC: lower quality";
 pub const ACTION_NOT_PASTED: &str = "Sent by a plugin, not pasted";
 /// Bar text when the held action was deleted or changed before release.
 pub const ACTION_GONE: &str = "Plugin was removed or changed; nothing sent";
+/// A Test run of a draft with a step or trigger of a newer build.
+pub const ACTION_NEWER: &str = "This plugin needs a newer version of the app";
 /// A voice action's sink that stopped unexpectedly.
 pub const ACTION_FAILED: &str = "Plugin failed";
 
@@ -3702,6 +3723,17 @@ mod tests {
 
     type Spawned = Arc<Mutex<Vec<String>>>;
 
+    /// `a` with each script file name made an absolute path on this OS (a
+    /// test run checks it as a save does).
+    fn absolute_scripts(mut a: murmur_core::actions::Action) -> murmur_core::actions::Action {
+        for s in &mut a.steps {
+            if let murmur_core::actions::StepKind::Script { path } = &mut s.kind {
+                *path = std::env::temp_dir().join(&*path).display().to_string();
+            }
+        }
+        a
+    }
+
     /// An AI step and a script; the script runs in a fake that records
     /// each envelope and prints two lines.
     fn test_tab_rig() -> (Rig, Sent, Spawned) {
@@ -3711,8 +3743,9 @@ mod tests {
                 "trigger":{"kind":"hold","chord":"Ctrl+Alt+T"},"entry":["ai"],
                 "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
                           "fields":[{"name":"title"}],"next":["run"]},
-                         {"id":"run","kind":"script","path":"/actions/add.py"}]}"#,
+                         {"id":"run","kind":"script","path":"add.py"}]}"#,
         )
+        .map(absolute_scripts)
         .unwrap()];
         let (mut r, sent) = action_rig(prefs, Ok(200));
         let spawned: Spawned = Arc::default();
@@ -3764,9 +3797,29 @@ mod tests {
         panic!("no steps report {n}");
     }
 
+    /// Test saved plugin `va_t` (the editor's draft equals it).
     fn test_run(r: &mut Rig, dry_run: bool, step: Option<&str>, text: &str) {
+        let saved =
+            r.c.prefs
+                .read()
+                .unwrap()
+                .voice_actions
+                .items
+                .iter()
+                .find(|a| a.id == "va_t")
+                .cloned();
+        test_draft(r, saved.expect("plugin va_t"), dry_run, step, text);
+    }
+
+    fn test_draft(
+        r: &mut Rig,
+        action: murmur_core::actions::Action,
+        dry_run: bool,
+        step: Option<&str>,
+        text: &str,
+    ) {
         r.c.handle(Input::ActionTest {
-            id: "va_t".into(),
+            action: Box::new(action),
             text: text.into(),
             dry_run,
             step: step.map(Into::into),
@@ -3849,16 +3902,34 @@ mod tests {
         r
     }
 
-    fn popups(r: &Rig) -> Vec<String> {
-        r.fake
-            .log()
-            .into_iter()
+    /// What the pop-up output showed: the old window (D135, shelved) and
+    /// the answer bubble (D139).
+    fn popups(r: &Rig) -> (Vec<String>, Vec<String>) {
+        let log = r.fake.log();
+        let window = log
+            .iter()
             .filter_map(|l| l.strip_prefix("popup ").map(Into::into))
-            .collect()
+            .collect();
+        let bubble = log
+            .iter()
+            .filter(|l| l.starts_with("overlay Answer"))
+            .cloned()
+            .collect();
+        (window, bubble)
+    }
+
+    fn answer_line(text: &str) -> String {
+        format!(
+            "overlay {:?}",
+            OverlayState::Answer {
+                message: text.into()
+            }
+        )
     }
 
     #[test]
-    fn a_popup_output_shows_the_fields_as_lines_and_a_dry_run_opens_nothing() {
+    fn a_popup_output_shows_the_fields_in_the_answer_bubble_and_a_dry_run_shows_nothing() {
+        // POPUP_WINDOW_ENABLED is off (D139): the bubble, never the window.
         let mut r = popup_rig(
             r#"[{"id":"ai","kind":"interpret","prompt":"A task.",
                  "fields":[{"name":"title"},{"name":"due"}],"next":["show"]},
@@ -3868,13 +3939,40 @@ mod tests {
         test_run(&mut r, true, None, "water the plants");
         let (_, steps) = wait_steps(&r, 1);
         assert_eq!(steps[1]["output"], "title: Water the plants\ndue: ");
-        assert!(popups(&r).is_empty(), "a dry run opens no window");
+        // ShowAnswer would be sent before the steps report.
+        assert!(r.rx.try_recv().is_err(), "a dry run shows nothing");
+        assert_eq!(popups(&r), (vec![], vec![]));
         test_run(&mut r, false, None, "water the plants");
         let (_, steps) = wait_steps(&r, 2);
         assert_eq!(steps[1]["ok"], true);
-        assert_eq!(steps[1]["output"], crate::voice_actions::SHOWN);
-        assert_eq!(popups(&r), ["title: Water the plants\ndue: "]);
+        assert_eq!(steps[1]["output"], "title: Water the plants\ndue: ");
+        r.pump(); // ShowAnswer
+        let want = answer_line("title: Water the plants\ndue: ");
+        assert_eq!(popups(&r), (vec![], vec![want]), "the bubble, no window");
+        assert!(matches!(r.c.machine().phase(), Phase::Answer { .. }));
         assert!(!r.fake.log().iter().any(|l| l.starts_with("paste")));
+    }
+
+    #[test]
+    fn a_held_popup_plugin_shows_the_text_in_the_answer_bubble_and_esc_closes_it() {
+        let mut r = popup_rig(r#"[{"id":"show","kind":"popup"}]"#, "show");
+        dictate_to_webhook(&mut r);
+        let log = r.fake.log();
+        let (window, bubble) = popups(&r);
+        assert!(window.is_empty(), "{log:?}");
+        let [line] = &bubble[..] else {
+            panic!("{log:?}")
+        };
+        assert!(line.starts_with("overlay Answer"), "{line}");
+        // Not the "Shown in a pop-up" notice: the bubble is the outcome.
+        assert!(
+            !log.iter().any(|l| l.contains(crate::voice_actions::SHOWN)),
+            "{log:?}"
+        );
+        assert!(matches!(r.c.machine().phase(), Phase::Answer { .. }));
+        r.at(5000, Input::Hotkey(HotkeyAction::Cancel));
+        assert!(matches!(r.c.machine().phase(), Phase::Idle));
+        assert!(history_latest(&r).is_some(), "History keeps the text");
     }
 
     #[test]
@@ -3882,7 +3980,8 @@ mod tests {
         let mut r = popup_rig(r#"[{"id":"show","kind":"popup"}]"#, "show");
         test_run(&mut r, false, None, "water the plants");
         wait_steps(&r, 1);
-        assert_eq!(popups(&r), ["water the plants"]);
+        r.pump();
+        assert_eq!(popups(&r).1, [answer_line("water the plants")]);
     }
 
     #[test]
@@ -3932,6 +4031,74 @@ mod tests {
         let (_, steps) = wait_steps(&r, 1);
         assert_eq!(steps[0]["error"], TEST_BUSY);
         assert!(r.core.interprets().is_empty() && sent.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_test_runs_the_unsaved_draft_not_the_saved_plugin() {
+        // D139: the editor's draft, off and without a shortcut, with no AI
+        // step and another script than the saved one.
+        let (mut r, sent, spawned) = test_tab_rig();
+        let draft = serde_json::from_str(
+            r#"{"id":"va_t","name":"Task draft","enabled":false,
+                "trigger":{"kind":"hold","chord":""},"entry":["run2"],
+                "steps":[{"id":"run2","kind":"script","path":"other.py"}]}"#,
+        )
+        .map(absolute_scripts)
+        .unwrap();
+        test_draft(&mut r, draft, false, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 1);
+        let ids: Vec<_> = steps.iter().map(|s| s["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["run2"]);
+        assert!(
+            r.core.interprets().is_empty(),
+            "the saved AI step is not run"
+        );
+        assert_eq!(spawned.lock().unwrap().len(), 1);
+        assert!(sent.lock().unwrap().is_empty());
+        // A draft core refuses is not run.
+        let broken = serde_json::from_str(
+            r#"{"id":"va_t","name":"Two","enabled":false,
+                "trigger":{"kind":"hold","chord":""},"entry":["a","b"],
+                "steps":[{"id":"a","kind":"paste"},{"id":"b","kind":"popup"}]}"#,
+        )
+        .unwrap();
+        test_draft(&mut r, broken, false, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 2);
+        assert_eq!(steps.len(), 1);
+        assert!(
+            steps[0]["error"].as_str().unwrap().contains("one place"),
+            "{steps:?}"
+        );
+        assert_eq!(spawned.lock().unwrap().len(), 1);
+    }
+
+    /// A draft with `step` (JSON) as its one output; the report's error.
+    fn refused_draft(step: &str) -> String {
+        let (mut r, sent, spawned) = test_tab_rig();
+        let draft = serde_json::from_str(&format!(
+            r#"{{"id":"va_t","name":"Draft","enabled":true,
+                "trigger":{{"kind":"hold","chord":""}},"entry":["out"],
+                "steps":[{step}]}}"#
+        ))
+        .unwrap();
+        test_draft(&mut r, draft, false, None, "water the plants");
+        let (_, steps) = wait_steps(&r, 1);
+        assert_eq!(steps.len(), 1, "{steps:?}");
+        assert!(sent.lock().unwrap().is_empty() && spawned.lock().unwrap().is_empty());
+        steps[0]["error"].as_str().expect("refused").to_string()
+    }
+
+    #[test]
+    fn a_test_refuses_a_draft_with_a_relative_script_path() {
+        let e = refused_draft(r#"{"id":"out","kind":"script","path":"add.py"}"#);
+        assert!(e.contains("full path"), "{e}");
+    }
+
+    #[test]
+    fn a_test_refuses_a_draft_with_a_bad_url() {
+        let e = refused_draft(r#"{"id":"out","kind":"webhook","url":"ftp://hooks.example.com"}"#);
+        // The save's check: the URL's own, or this build has no webhooks.
+        assert!(e.starts_with("plugin \"Draft\": "), "{e}");
     }
 
     #[test]

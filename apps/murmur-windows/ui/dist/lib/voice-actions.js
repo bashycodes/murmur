@@ -117,8 +117,14 @@ export function sinkLabel(s) {
         return s.path?.trim() ? `Script ${fileName(s.path)}` : "Script (no file yet)";
     return s.url.trim() ? `Webhook ${redactUrl(s.url)}` : "Webhook (no URL yet)";
 }
-/** The pop-up output (D135), as the menu, the graph and the inspector name it. */
-export const POPUP_LABEL = "Show in a pop-up";
+/** D139: the pop-up output (D135) shows in Command Mode's answer bubble;
+ *  its own window is shelved. Mirrors `POPUP_WINDOW_ENABLED` in
+ *  src/voice_actions.rs (`popup_window_switch_matches_the_ui`). */
+export const POPUP_WINDOW_ENABLED = false;
+/** Where the pop-up output shows, in a few words ("the bubble"). */
+export const POPUP_WHERE = POPUP_WINDOW_ENABLED ? "a pop-up" : "the bubble";
+/** The pop-up output, as the menu, the graph and the inspector name it. */
+export const POPUP_LABEL = `Show in ${POPUP_WHERE}`;
 const SINK_KINDS = ["paste", "webhook", "script", "popup"];
 /** A paste, webhook, script or pop-up step: the plugin's output, always last. */
 export function isSinkKind(kind) {
@@ -127,7 +133,7 @@ export function isSinkKind(kind) {
 function sinkOf(s) {
     return { kind: s.kind, url: s.url ?? "", path: s.path };
 }
-const OUTPUT = { paste: "Paste", webhook: "Webhook", script: "Script", popup: "Pop-up" };
+const OUTPUT = { paste: "Paste", webhook: "Webhook", script: "Script", popup: POPUP_WINDOW_ENABLED ? "Pop-up" : "Bubble" };
 /** A saved plugin's chip on the Plugins page: its name, shortcut, on/off,
  *  output type, what keeps it from running (`needs`, "" when nothing but
  *  its switch does) and the label a screen reader reads for its button. */
@@ -171,7 +177,7 @@ export function actionStatus(a) {
         return { ready: false, text: "Switched off." };
     if (s.kind === "popup") {
         const what = ai ? "AI reads the fields; they are" : "The text is";
-        return { ready: true, text: `On: hold ${k}, speak and let go. ${what} shown in a pop-up, not typed or sent.` };
+        return { ready: true, text: `On: hold ${k}, speak and let go. ${what} shown in ${POPUP_WHERE}, not typed or sent.` };
     }
     const where = s.kind === "paste" ? "pasted where you are" : s.kind === "script" ? `given to ${fileName(s.path ?? "")}` : `sent to ${redactUrl(s.url)}`;
     const pasted = s.kind === "paste";
@@ -480,6 +486,18 @@ export const MAX_PROMPT = 2000;
 export const MAX_FIELDS = 20;
 export const MAX_FIELD_NAME = 100;
 const chars = (s) => [...s].length;
+/** What Save stores (D139): a plugin switched on that can't run yet (no
+ *  shortcut, URL, script or fields) is saved switched off, with a short
+ *  note why, instead of being refused. */
+export function forSave(a) {
+    const st = actionStatus({ ...a, enabled: true });
+    // A newer app's trigger or step: never run here, kept as the user set it.
+    const newer = a.trigger.kind !== "hold" || a.steps.some((s) => s.kind !== "interpret" && !isSinkKind(s.kind));
+    if (!a.enabled || st.ready || newer)
+        return { action: a, note: "" };
+    const note = (a.trigger.chord ?? "").trim() ? st.text : "Add a shortcut to turn it on.";
+    return { action: { ...a, enabled: false }, note };
+}
 /** Why core's `Action::check` would refuse `a` (as `tidyAction` saves it),
  *  in a few words; null when it would save. Mirrors every rule there, in
  *  its order. (Unique plugin ids, the one list-wide rule, is the page's:

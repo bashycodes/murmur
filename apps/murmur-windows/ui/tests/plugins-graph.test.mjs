@@ -391,5 +391,38 @@ test("pop-up output (D135): added like the others, named, ready without a URL or
   assert.deepEqual(a.steps.find((s) => s.kind === "interpret").next, [out.id]);
   assert.ok(cardHeight("popup") > cardHeight("paste"), "its card has a Shows row");
   const st = actionStatus({ ...a, trigger: { kind: "hold", chord: "Ctrl+Alt+V" }, steps: a.steps.map((s) => (s.kind === "interpret" ? { ...s, fields: [{ name: "title" }] } : s)) });
-  assert.equal(st.text, "On: hold Ctrl+Alt+V, speak and let go. AI reads the fields; they are shown in a pop-up, not typed or sent.");
+  assert.equal(st.text, "On: hold Ctrl+Alt+V, speak and let go. AI reads the fields; they are shown in the bubble, not typed or sent.");
+});
+
+test("the pop-up output is named for the bubble while its window is shelved (D139)", async () => {
+  const { POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginChip, sinkLabel } = await import("../dist/lib/voice-actions.js");
+  const { pluginsPage } = await import("../dist/pages/plugins.js");
+  assert.equal(POPUP_WINDOW_ENABLED, false);
+  assert.equal(POPUP_LABEL, "Show in the bubble");
+  assert.equal(sinkLabel({ kind: "popup", url: "" }), "Show in the bubble");
+  assert.equal(pluginChip(act([sink("send", "popup")])).output, "Bubble");
+  const t = pluginsPage.template;
+  assert.match(t, /<option value="popup">Show in the bubble<\/option>/);
+  assert.match(t, /data-kind="popup">Output: bubble</);
+  assert.match(t, /id="va_popup_hint">Shows the cleaned text in the bubble/);
+  assert.doesNotMatch(t, /pop-up/i);
+});
+
+test("Save without a shortcut stores the plugin off, with a note why (D139)", async () => {
+  const { forSave } = await import("../dist/lib/voice-actions.js");
+  const paste = (chord, enabled) => act([sink("send", "paste")], ["send"], { enabled, trigger: { kind: "hold", chord } });
+  const r = forSave(paste("", true));
+  assert.equal(r.action.enabled, false);
+  assert.equal(r.note, "Add a shortcut to turn it on.");
+  assert.equal(draftProblem(r.action), null, "it saves");
+  // Ready, or already off: stored as it is.
+  for (const a of [paste("Ctrl+Alt+P", true), paste("", false)]) assert.deepEqual(forSave(a), { action: a, note: "" });
+  // A shortcut but no URL yet: off too, saying what is missing.
+  const hook = act([sink("send", "webhook", { url: "" })], ["send"], { trigger: { kind: "hold", chord: "Ctrl+Alt+H" } });
+  assert.deepEqual(forSave(hook), { action: { ...hook, enabled: false }, note: "Off until you set a URL." });
+  // A newer app's step or trigger: never switched off here.
+  const newerStep = act([sink("send", "paste"), { id: "x", kind: "speak", next: [] }], ["send", "x"], { trigger: { kind: "hold", chord: "" } });
+  assert.deepEqual(forSave(newerStep), { action: newerStep, note: "" });
+  const newerTrigger = act([sink("send", "paste")], ["send"], { trigger: { kind: "wake_word" } });
+  assert.deepEqual(forSave(newerTrigger), { action: newerTrigger, note: "" });
 });
