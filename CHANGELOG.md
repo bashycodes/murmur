@@ -16,7 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
-- Windows: Nemotron now transcribes while you speak, so the text pastes within about half a second after you stop, even after a two-minute dictation (was about 1.7 s after 5 s and 7 s after two minutes). Its words show in the live preview as they are heard.
+- Windows and murmur-server: Nemotron now transcribes while you speak, so the text pastes about a fifth of a second after a short dictation and about half a second after a two-minute one (was about 7 s after two minutes). Its words show in the live preview as they are heard. Very quiet speech is still transcribed after you stop, as before.
 
 ## [1.13.0] - 2026-12-05
 

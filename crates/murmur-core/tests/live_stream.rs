@@ -1,116 +1,17 @@
 //! D141: an engine with a live stream (`AsrEngine::live_stream`) is fed
 //! while the user speaks, with no D22 pieces; commit only finishes the
-//! stream. A fake streaming engine (text = `BurstEchoAsr::words` of what it
-//! was fed), no model needed.
+//! stream. `StreamingEchoAsr` (text = `BurstEchoAsr::words` of what it was
+//! fed, 0.1 s chunks), no model needed.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use murmur_core::asr::{
-    AbortFlag, AsrEngine, AsrError, AsrOutput, AsrRequest, BurstEchoAsr, LiveStream,
-};
+use murmur_core::asr::StreamingEchoAsr;
 use murmur_core::config::SessionConfig;
 use murmur_core::{CommitStatus, MurmurCore};
 
 const S: usize = 16_000;
-
-#[derive(Default)]
-struct Counters {
-    /// Samples the streams decoded before `finish`.
-    decoded_live: AtomicUsize,
-    finishes: AtomicUsize,
-    whole_decodes: AtomicUsize,
-    /// A `decode_ready` saw the abort flag.
-    aborted: AtomicBool,
-}
-
-struct FakeStreaming {
-    c: Arc<Counters>,
-    /// Seconds of decode per second of audio, spent in `decode_ready`.
-    rtf: f32,
-    /// `finish` returns no text (a stream that missed quiet speech).
-    blank: bool,
-}
-
-impl FakeStreaming {
-    fn new(rtf: f32) -> (Arc<Self>, Arc<Counters>) {
-        let c = Arc::new(Counters::default());
-        let e = Arc::new(Self {
-            c: c.clone(),
-            rtf,
-            blank: false,
-        });
-        (e, c)
-    }
-}
-
-impl AsrEngine for FakeStreaming {
-    fn transcribe(&self, pcm: &[f32], _req: &AsrRequest) -> Result<AsrOutput, AsrError> {
-        self.c.whole_decodes.fetch_add(1, Ordering::SeqCst);
-        Ok(AsrOutput {
-            text: BurstEchoAsr::words(pcm),
-            ..Default::default()
-        })
-    }
-    fn segmentable(&self) -> bool {
-        false
-    }
-    fn live_stream(&self, _req: &AsrRequest) -> Option<Box<dyn LiveStream>> {
-        Some(Box::new(FakeStream {
-            c: self.c.clone(),
-            rtf: self.rtf,
-            blank: self.blank,
-            pcm: Vec::new(),
-            decoded: Mutex::new(0),
-        }))
-    }
-}
-
-struct FakeStream {
-    c: Arc<Counters>,
-    rtf: f32,
-    blank: bool,
-    pcm: Vec<f32>,
-    decoded: Mutex<usize>,
-}
-
-impl LiveStream for FakeStream {
-    fn accept(&mut self, pcm: &[f32]) {
-        self.pcm.extend_from_slice(pcm);
-    }
-    fn decode_ready(&mut self, abort: &AbortFlag) {
-        let mut d = self.decoded.lock().unwrap();
-        // 0.1 s "chunks", like a streaming encoder.
-        while self.pcm.len() - *d >= S / 10 {
-            if abort.is_set() {
-                self.c.aborted.store(true, Ordering::SeqCst);
-                return;
-            }
-            std::thread::sleep(Duration::from_secs_f32(self.rtf * 0.1));
-            *d += S / 10;
-            self.c.decoded_live.fetch_add(S / 10, Ordering::SeqCst);
-        }
-    }
-    fn text(&self) -> String {
-        BurstEchoAsr::words(&self.pcm[..*self.decoded.lock().unwrap()])
-    }
-    fn finish(self: Box<Self>, abort: &AbortFlag) -> Result<AsrOutput, AsrError> {
-        if abort.is_set() {
-            return Err(AsrError::Transcribe("aborted".into()));
-        }
-        self.c.finishes.fetch_add(1, Ordering::SeqCst);
-        let text = if self.blank {
-            String::new()
-        } else {
-            BurstEchoAsr::words(&self.pcm)
-        };
-        Ok(AsrOutput {
-            text,
-            ..Default::default()
-        })
-    }
-}
 
 /// A phrase: sine at amplitude 1000·k (BurstEchoAsr says "w<k>").
 fn phrase(k: i16, ms: usize) -> Vec<i16> {
@@ -140,6 +41,11 @@ fn cfg() -> SessionConfig {
     }
 }
 
+fn core_on(asr: StreamingEchoAsr) -> (MurmurCore, Arc<murmur_core::asr::StreamingCounts>) {
+    let c = asr.counts.clone();
+    (MurmurCore::from_engines(Arc::new(asr), None), c)
+}
+
 /// Push at `speed`× real time in 40 ms chunks.
 fn push_paced(core: &MurmurCore, pcm: &[i16], speed: f32) {
     let t0 = Instant::now();
@@ -165,11 +71,10 @@ fn wait_until(secs: u64, mut f: impl FnMut() -> bool) -> bool {
 
 #[test]
 fn audio_is_decoded_while_speaking_and_commit_only_finishes() {
-    let (asr, c) = FakeStreaming::new(0.2);
-    let core = MurmurCore::from_engines(asr, None);
+    let (core, c) = core_on(StreamingEchoAsr::with_rtf(0.2));
     let (pcm, words) = dictation(4);
     core.start_session(cfg()).unwrap();
-    let mut previews = Vec::new();
+    let mut previews: Vec<String> = Vec::new();
     let t0 = Instant::now();
     for (i, ch) in pcm.chunks(640).enumerate() {
         assert!(core.push_audio(ch));
@@ -200,24 +105,46 @@ fn audio_is_decoded_while_speaking_and_commit_only_finishes() {
     assert!(r.timings.asr_ms < 200, "tail only: {} ms", r.timings.asr_ms);
 }
 
+/// History Retry, the D58 re-run and Notetaker chunks push a recording at
+/// once: the stream takes it on one tick, decodes one chunk per tick, and
+/// a commit right after waits for one chunk, not the backlog.
 #[test]
-fn cancel_stops_a_decode_in_flight_and_drops_the_stream() {
-    // Decoding slower than real time: a backlog builds up.
-    let (asr, c) = FakeStreaming::new(3.0);
-    let core = MurmurCore::from_engines(asr, None);
-    let (pcm, _) = dictation(3);
+fn bulk_push_then_commit_waits_for_one_chunk_not_the_backlog() {
+    let (core, c) = core_on(StreamingEchoAsr::with_rtf(0.2));
+    let (pcm, words) = dictation(6);
     core.start_session(cfg()).unwrap();
-    for ch in pcm.chunks(640) {
+    for ch in pcm.chunks(S) {
         assert!(core.push_audio(ch));
     }
     assert!(wait_until(5, || c.decoded_live.load(Ordering::SeqCst) > 0));
-    let t = Instant::now();
+    let r = core.commit();
+    assert_eq!(r.asr_text, words);
+    assert_eq!(r.timings.segments, 0);
+    assert!(r.timings.wait_ms < 150, "waited {} ms", r.timings.wait_ms);
+    // The backlog was decoded inside the commit, and asr_ms says so.
+    assert!(r.timings.asr_ms > 1000, "asr {} ms", r.timings.asr_ms);
+    assert_eq!(c.finishes.load(Ordering::SeqCst), 1);
+    assert_eq!(c.whole_decodes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn cancel_with_a_backlog_stops_within_one_chunk() {
+    // Decoding slower than real time: a backlog builds up.
+    let (core, c) = core_on(StreamingEchoAsr::with_rtf(1.0));
+    let (pcm, _) = dictation(3);
+    core.start_session(cfg()).unwrap();
+    for ch in pcm.chunks(S) {
+        assert!(core.push_audio(ch));
+    }
+    assert!(wait_until(5, || c.decoded_live.load(Ordering::SeqCst) > 0));
     core.cancel();
-    assert!(wait_until(2, || c.aborted.load(Ordering::SeqCst)));
-    assert!(
-        t.elapsed() < Duration::from_millis(1000),
-        "{:?}",
-        t.elapsed()
+    std::thread::sleep(Duration::from_millis(150));
+    let after = c.decoded_live.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(
+        c.decoded_live.load(Ordering::SeqCst),
+        after,
+        "still decoding"
     );
     assert_eq!(c.finishes.load(Ordering::SeqCst), 0);
 
@@ -228,49 +155,41 @@ fn cancel_stops_a_decode_in_flight_and_drops_the_stream() {
         assert!(core.push_audio(ch));
     }
     assert_eq!(core.commit().asr_text, words);
-    // Live, or whole when the commit came before the first tick.
-    assert_eq!(
-        c.finishes.load(Ordering::SeqCst) + c.whole_decodes.load(Ordering::SeqCst),
-        1
-    );
 }
 
+/// A stream that returns nothing on speech, or fails: the whole buffer is
+/// decoded instead, the commit does not fail.
 #[test]
-fn a_blank_stream_result_falls_back_to_a_whole_decode() {
-    let c = Arc::new(Counters::default());
-    let asr = Arc::new(FakeStreaming {
-        c: c.clone(),
-        rtf: 0.0,
-        blank: true,
-    });
-    let core = MurmurCore::from_engines(asr, None);
-    let (pcm, words) = dictation(2);
+fn a_blank_or_failed_stream_falls_back_to_a_whole_decode() {
+    for (blank, fail) in [(true, false), (false, true)] {
+        let (core, c) = core_on(StreamingEchoAsr {
+            blank,
+            fail,
+            ..Default::default()
+        });
+        let (pcm, words) = dictation(2);
+        core.start_session(cfg()).unwrap();
+        push_paced(&core, &pcm, 8.0);
+        assert!(wait_until(5, || c.decoded_live.load(Ordering::SeqCst) > 0));
+        let r = core.commit();
+        assert_eq!(r.asr_text, words, "blank {blank} fail {fail}");
+        assert_eq!(c.whole_decodes.load(Ordering::SeqCst), 1);
+    }
+}
+
+/// Speech quieter than `vad::ASR_LEVEL_BELOW`: the whole decode raises it,
+/// the stream got it unlevelled, so commit decodes the whole buffer.
+#[test]
+fn quiet_speech_decodes_the_levelled_whole_buffer() {
+    let (core, c) = core_on(StreamingEchoAsr::default());
+    let mut pcm = vec![0i16; S / 4];
+    pcm.extend((0..2 * S).map(|i| ((i as f32 * 0.05).sin() * 250.0) as i16));
+    pcm.extend(vec![0i16; S / 2]);
     core.start_session(cfg()).unwrap();
     push_paced(&core, &pcm, 8.0);
     assert!(wait_until(5, || c.decoded_live.load(Ordering::SeqCst) > 0));
     let r = core.commit();
-    assert_eq!(r.asr_text, words);
-    assert_eq!(c.finishes.load(Ordering::SeqCst), 1);
-    assert_eq!(c.whole_decodes.load(Ordering::SeqCst), 1);
-}
-
-#[test]
-fn audio_pushed_all_at_once_still_decodes_completely() {
-    // History retry / D58 re-run push a recording faster than real time.
-    let (asr, c) = FakeStreaming::new(0.05);
-    let core = MurmurCore::from_engines(asr, None);
-    let (pcm, words) = dictation(5);
-    for _ in 0..2 {
-        core.start_session(cfg()).unwrap();
-        for ch in pcm.chunks(16_000) {
-            assert!(core.push_audio(ch));
-        }
-        let r = core.commit();
-        assert_eq!(r.asr_text, words);
-        assert_eq!(r.timings.segments, 0);
-    }
-    assert_eq!(
-        c.finishes.load(Ordering::SeqCst) + c.whole_decodes.load(Ordering::SeqCst),
-        2
-    );
+    assert_eq!(c.whole_decodes.load(Ordering::SeqCst), 1, "{r:?}");
+    assert_eq!(c.finishes.load(Ordering::SeqCst), 0);
+    assert!(!r.asr_text.is_empty(), "{r:?}");
 }

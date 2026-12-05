@@ -10,26 +10,39 @@ is captured (streaming proposal, Phase 4) bring release→paste to the
 ## What changed
 
 * `AsrEngine::live_stream(&req) -> Option<Box<dyn LiveStream>>`, default
-  `None`. `LiveStream`: `accept(pcm)`, `decode_ready(abort)`, `text()`,
-  `finish(abort)`.
+  `None`. `LiveStream`: `accept(pcm)`, `decode_step()` (at most one chunk),
+  `text()`, `finish(abort)`.
 * The session worker opens the stream on its first tick once the language
-  is known, and on every tick (10 ms) feeds it the audio drained from the
-  ring since the last tick and decodes the chunks that are ready. The live
-  preview is the stream's hypothesis. Capture only writes the ring
-  (`push_audio`), so a decode never blocks it.
+  is known. Each tick (10 ms) feeds it the audio drained from the ring
+  since the last tick and decodes **at most one** ready chunk, so a commit
+  or cancel waits for one chunk (≈ 0.1-0.2 s) at most; a backlog (audio
+  pushed at once: History Retry, the D58 re-run, Notetaker chunks) is worked
+  off one chunk per tick, and `finish` decodes the rest inside the commit,
+  where `asr_ms` counts it. The live preview is the stream's hypothesis.
+  Capture only writes the ring (`push_audio`), so it never waits on a
+  decode.
 * Commit feeds the last audio and calls `finish`: tail silence,
-  `input_finished`, decode the rest. With no stream (a commit before the
-  first tick, a route change by language ID) or a blank stream result on
-  speech the VAD found (the stream gets the audio unlevelled), commit
-  decodes the whole buffer as before.
-* Cancel and a newer session set the session's abort flag; `decode_ready`
-  checks it between chunks (one chunk ≈ 0.1-0.2 s). A commit's cancel
-  stops `finish` the same way.
+  `input_finished`, decode the rest. It decodes the whole buffer as before
+  when there is no stream (a commit before the first tick, a route change
+  by language ID), when `finish` fails other than by cancel, when it
+  returns nothing on speech the VAD found, and for quiet speech (below).
+* Cancel and a newer session are handled between steps; a commit's cancel
+  stops `finish` between chunks.
 * `SherpaOnlineAsr` gives a stream only for a NeMo model, and is then not
   segmentable (no D22 pieces). The zipformer keeps whole-buffer decodes
   with hotwords. The 30 s piece minimum (`min_segment_ms`) is gone.
-* NeMo tail padding 1.5 s → 0.6 s (`NEMO_TAIL_PADDING_S`): at RTF ≈ 0.3 the
-  1.5 s tail alone cost ≈ 0.2 s after release.
+* NeMo tail padding 1.5 s → 0.6 s (`NEMO_TAIL_PADDING_S`).
+* **Quiet speech.** The whole decode raises speech quieter than
+  `vad::ASR_LEVEL_BELOW` (≈ -44 dBFS RMS) to a target peak; that gain needs
+  the whole span, so it is not known while streaming. Commit computes it
+  (`vad::asr_gain` on the VAD span) and, when it would raise the audio,
+  drops the stream and decodes the levelled whole buffer: quiet dictations
+  get D140's accuracy and its slower wait, never worse text.
+* **murmur-server** loads the same engine for its `stt_nemotron` slot, so
+  a server session on Nemotron now streams too: audio frames are pushed
+  as they arrive, previews come from the stream, commit finishes it
+  (`crates/murmur-server/tests/live_stream.rs`). Android has no Nemotron
+  choice (no reference to it in `apps/murmur-android`).
 
 ## Setup
 
@@ -48,43 +61,76 @@ average 3-5).
 
 ## Results
 
-| | D140 (30 s pieces) | D141, 1.5 s tail | **D141, 0.6 s tail (shipped)** |
-|---|---|---|---|
-| release→paste, 5 s clips (median of 10) | ≈ 1.75 s | 0.40 s | **0.26 s** (0.18-0.35) |
-| release→paste, 59.5 s | 16.5 s (whole) | 0.67 s | **0.44 s** |
-| release→paste, 119 s | 7.4 s | 0.69 s | **0.60 s** |
-| WER, 10 short clips | 16.8% (24/143) | 16.8% | **16.8%** (24/143) |
-| WER, 59.5 s | 14.0% (20/143) | 13.3% | **13.3%** (19/143) |
-| WER, 119 s | 12.6% (36/286) | 12.9% | **12.9%** (37/286) |
-| WER, all (D140's 15.4% = short + 59.5 s) | 15.4% | 15.0% | **15.0%** (43/286); 14.0% (80/572) with 119 s |
+Final run (`tools/probes/prototypes/nemotron_live_2026_12_05/run.sh`, box
+load ≈ 3-5). Each dictation's wait is split with the shell's debug-log
+line: **asr** = decode inside the core's commit, **post** = the rest of the
+core's commit (includes `wait_ms`, the one chunk a commit may wait for),
+**shell** = the rest of release→paste. Parakeet TDT v2 int8 ran in the same
+process on the same clips, fed the same way.
 
-* The ASR part of the commit (`asr_ms`, from a throwaway probe print) was
-  0.11-0.35 s with the 0.6 s tail and did not grow with length (0.11 s at
-  59.5 s, 0.17 s at 119 s). The rest of the long dictations' wait is the
-  shell's work on the long text after ASR, not decoding.
-* The 0.6 s tail gave word-for-word the same pastes as 1.5 s on all clips.
-* Runtime switching away and back still works (RSS as in D140).
+| release→paste (asr + post + shell, ms) | Nemotron, live (D141) | Parakeet (D22 pieces) |
+|---|---|---|
+| 5 s clips, median of 10 | **196** (140 + 22 + 9) | 488 (462 + 10 + 13) |
+| 59.5 s | **463** (138 + 237 + 88) | 251 (7 + 166 + 78) |
+| 119 s | **480** (149 + 169 + 162) | 489 (14 + 330 + 145) |
+
+* Nemotron's decode after release is flat: 0.11-0.33 s per dictation, 0.14
+  s at 59.5 and 119 s. What grows on long dictations is the work after
+  ASR on the long text (post + shell), and it is the same for Parakeet on
+  the same clip (0.24-0.48 s on 59.5/119 s for both).
+* On 5 s clips Nemotron now pastes before Parakeet, whose short clips are
+  decoded at release (under D22's 4 s minimum piece).
+* Two of the ten short clips waited 0.14-0.23 s in `post`: the commit
+  arrived while a chunk was decoding (one chunk at most, by design).
+
+WER (pasted text), same run:
+
+| | Nemotron | Parakeet |
+|---|---|---|
+| 10 short clips | 16.8% (24/143) | 12.6% (18/143) |
+| 59.5 s | 13.3% (19/143) | 13.3% (19/143) |
+| 119 s | 12.9% (37/286) | 12.9% (37/286) |
+| D140's set (short + 59.5 s) | **15.0%** (43/286; D140: 15.4%) | 12.9% |
+
+Against D140, like for like:
+
+* 119 s, both fed at speaking pace: 7.4 s → **0.48 s**.
+* 5 s clips: D140's ≈ 1.75 s was measured with each clip pushed at once,
+  so all of it was decoded after release; that is not comparable with the
+  0.20 s here (fed at speaking pace, as the app captures). The comparable
+  number is Parakeet's in the same run: 0.49 s.
+* 59.5 s: D140's 16.5 s was a whole-buffer decode with the clip pushed at
+  once; not comparable either.
+
+Tail padding (earlier runs, same harness): 1.5 s gave the same words as
+0.6 s on every clip and cost ≈ 0.15 s more per dictation (5 s median ≈ 0.40 s against ≈ 0.25 s,
+runs back to back).
 
 ## Still the same / checked
 
-* Unit tests with a fake streaming engine
-  (`crates/murmur-core/tests/live_stream.rs`): audio decoded while
-  speaking and commit only finishing (no whole decode, no D22 pieces, the
-  preview grows with the stream); cancel stopping a decode backlog within
-  one chunk; a blank stream falling back to a whole decode; audio pushed
-  all at once (History Retry, the D58 re-run) decoding completely.
+* Unit tests with a fake streaming engine (`StreamingEchoAsr`,
+  `crates/murmur-core/tests/live_stream.rs`): audio decoded while speaking
+  and commit only finishing (no whole decode, no D22 pieces, the preview
+  grows with the stream); a bulk push then commit waits < 150 ms and
+  decodes the backlog in the commit; cancel with a backlog stops within one
+  chunk; a blank or failed stream falls back to a whole decode; quiet
+  speech decodes the levelled whole buffer.
+* `murmur-server` test: a streaming session over the WebSocket.
+* `sherpa_online_e2e` `only_a_nemo_model_streams_live`: the real zipformer
+  gives no stream and stays segmentable; the real Nemotron streams and is
+  not segmentable.
 * `murmur-asr-sherpa` `nemotron_is_greedy_only_and_transcribes`: the
-  model's own test clip fed in 40 ms pushes gives the same text as the
-  whole decode.
+  model's test clip fed in 40 ms pushes gives the same text as the whole
+  decode.
 * Hands-free endpoint: unchanged, it runs on the pushing thread. Time cap:
-  the stream is fed from the capped buffer. Notetaker chunks: each is a
-  session; pushed at once and committed, it decodes whole as before.
+  the stream is fed from the capped buffer.
 
 ## Not verified
 
 * Real Windows (laptop CPU, the DLL bundle): not run.
 * The live preview with the real model in the overlay: covered only by the
-  fake-engine test (the shell test runs with the preview off).
+  fake-engine tests (the shell test runs with the preview off).
+* The server's Nemotron with the real model: only the fake engine.
 * Language ID switching from Nemotron to another language's model
   mid-dictation: covered by the code path (the stream is dropped and commit
   decodes whole), not by a test.

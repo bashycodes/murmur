@@ -112,11 +112,11 @@ impl OnlineConfig {
 }
 
 /// A recognizer, shared with the [`OnlineLive`] streams opened on it.
-type Rec = Arc<Mutex<OnlineRecognizer>>;
+type SharedRecognizer = Arc<Mutex<OnlineRecognizer>>;
 
 pub struct OnlineEngine {
-    beam: Option<Rec>,
-    greedy: Option<Rec>,
+    beam: Option<SharedRecognizer>,
+    greedy: Option<SharedRecognizer>,
     language: Option<String>,
     tail: Vec<f32>,
     phases: Vec<LoadPhase>,
@@ -263,7 +263,7 @@ impl OnlineEngine {
     }
 
     /// A stream to feed while the user speaks (D141): [`OnlineLive::accept`]
-    /// audio as it arrives, [`OnlineLive::decode_ready`] between pushes,
+    /// audio as it arrives, [`OnlineLive::decode_step`] between pushes,
     /// [`OnlineLive::finish`] at the end. Recognizer choice as in
     /// [`OnlineEngine::transcribe_with`].
     pub fn live<H: AsHotword>(&self, hotwords: &[H], search: Search) -> OnlineLive {
@@ -294,12 +294,13 @@ impl OnlineEngine {
 }
 
 /// One utterance's stream on an [`OnlineEngine`] recognizer, fed as audio
-/// arrives. The recognizer is locked per call only, so a whole-buffer
-/// decode on the same engine never waits for the stream's lifetime.
+/// arrives. The recognizer is locked per call (one chunk at a time), so
+/// another decode on the same engine waits for at most one chunk, not for
+/// the stream's lifetime.
 pub struct OnlineLive {
     // Dropped before `rec`.
     stream: OnlineStream,
-    rec: Rec,
+    rec: SharedRecognizer,
     tail: Vec<f32>,
 }
 
@@ -311,13 +312,15 @@ impl OnlineLive {
         }
     }
 
-    /// Decode every chunk that is ready, checking `stop` between chunks
-    /// (one chunk is one sherpa call, ≈ 0.1-0.2 s for Nemotron).
-    pub fn decode_ready(&self, stop: impl Fn() -> bool) {
+    /// Decode one chunk if one is ready (≈ 0.1-0.2 s for Nemotron); true
+    /// when it did.
+    pub fn decode_step(&self) -> bool {
         let rec = self.rec.lock().unwrap_or_else(|p| p.into_inner());
-        while !stop() && rec.is_ready(&self.stream) {
+        let ready = rec.is_ready(&self.stream);
+        if ready {
             rec.decode(&self.stream);
         }
+        ready
     }
 
     /// The hypothesis so far, whitespace-normalised.
@@ -333,15 +336,11 @@ impl OnlineLive {
     pub fn finish(self, stop: impl Fn() -> bool) -> Result<String, SherpaError> {
         self.accept(&self.tail);
         self.stream.input_finished();
-        self.decode_ready(&stop);
+        while !stop() && self.decode_step() {}
         if stop() {
             return Err(SherpaError::Transcribe("aborted".into()));
         }
-        let rec = self.rec.lock().unwrap_or_else(|p| p.into_inner());
-        let r = rec
-            .get_result(&self.stream)
-            .ok_or_else(|| SherpaError::Transcribe("sherpa-onnx returned no result".into()))?;
-        Ok(r.text.split_whitespace().collect::<Vec<_>>().join(" "))
+        Ok(self.text())
     }
 }
 

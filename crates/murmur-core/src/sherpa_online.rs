@@ -135,8 +135,8 @@ impl LiveStream for Live {
     fn accept(&mut self, pcm: &[f32]) {
         self.stream.accept(pcm);
     }
-    fn decode_ready(&mut self, abort: &AbortFlag) {
-        self.stream.decode_ready(|| abort.is_set());
+    fn decode_step(&mut self) -> bool {
+        self.stream.decode_step()
     }
     fn text(&self) -> String {
         self.stream.text()

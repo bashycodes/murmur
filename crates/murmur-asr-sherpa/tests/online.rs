@@ -137,7 +137,7 @@ fn nemotron_is_greedy_only_and_transcribes() {
     let live = eng.live(&[] as &[String], Search::Greedy);
     for c in pcm.chunks(640) {
         live.accept(c);
-        live.decode_ready(|| false);
+        while live.decode_step() {}
     }
     assert!(live.text().to_lowercase().contains("yellow lamps"));
     assert_eq!(live.finish(|| false).unwrap().to_lowercase(), text);
