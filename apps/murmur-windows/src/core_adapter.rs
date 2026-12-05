@@ -2327,6 +2327,21 @@ mod tests {
     }
 
     #[test]
+    fn the_cleanup_budget_scales_with_length_like_a_server_session() {
+        let c = to_core_session(&crate::prefs::Prefs::default().session_config());
+        assert_eq!(
+            c.llm_timeout_per_char_ms,
+            Some(fc::DEFAULT_LLM_TIMEOUT_PER_CHAR_MS)
+        );
+        let base = c.llm_timeout_ms;
+        assert_eq!(c.llm_budget_ms(&"a".repeat(100)), base + 1500);
+        assert_eq!(
+            c.llm_budget_ms(&"a".repeat(5000)),
+            fc::DEFAULT_LLM_TIMEOUT_MAX_MS.max(base)
+        );
+    }
+
+    #[test]
     fn d22_result_fields_map_and_default_to_zero() {
         let mut r: murmur_core::CommitResult = serde_json::from_value(serde_json::json!({
             "status": "FORMATTED", "asr_text": "a", "final_text": "a", "language": null,

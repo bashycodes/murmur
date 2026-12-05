@@ -132,6 +132,9 @@ pub struct Item {
     /// Every version once the row was retried (0 = the original, the last
     /// = this row's text); empty = never retried.
     pub versions: Vec<Version>,
+    /// `details.cleanup`'s outcome in words, the wording the live result
+    /// uses ([`crate::core_api::llm_outcome_label`]).
+    pub cleanup_label: Option<String>,
 }
 
 /// One transcription of a row's recording (`history_versions`).
@@ -181,6 +184,10 @@ impl From<Entry> for Item {
     fn from(entry: Entry) -> Item {
         let final_text = entry.best_text().to_string();
         // A command's result is all AI: there is no transcript to undo to.
+        let cleanup_label = entry.details.cleanup.as_deref().and_then(|c| {
+            let outcome = c.split_once(':').map_or(c, |(_, o)| o);
+            crate::core_api::llm_outcome_label(Some(outcome))
+        });
         let ai_edited = !entry.command
             && entry
                 .formatted
@@ -192,6 +199,7 @@ impl From<Entry> for Item {
             ai_edited,
             has_audio: false,
             versions: Vec::new(),
+            cleanup_label,
         }
     }
 }
@@ -942,6 +950,7 @@ mod tests {
         assert_eq!(json["llm_model"], "example/cleanup-2");
         assert_eq!(json["total_ms"], 640);
         assert_eq!(json["cleanup"], "server:llm_timeout");
+        assert_eq!(json["cleanup_label"], "AI too slow, formatted text used");
         // A retry is made with today's settings: its details replace the old ones.
         let retried = Details {
             level: Some("high".into()),

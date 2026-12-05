@@ -412,6 +412,9 @@ impl Drop for Engine {
     /// Unload: closing the job channel ends the thread, which frees the
     /// context and then the model.
     fn drop(&mut self) {
+        // A running prefill-ahead (one after a timed-out clean can take
+        // 20+ s on a CPU box) stops within a chunk instead of holding the join.
+        self.cancel_prefill();
         self.jobs.lock().unwrap().take();
         if let Some(w) = self.worker.lock().unwrap().take() {
             let _ = w.join();
