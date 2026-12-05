@@ -53,8 +53,8 @@ def catalogue(rs, adapter):
     for base, name, size, sha in FILE.findall(rs):
         if base not in bases:
             die(f"unknown URL base {base}!()")
-        # One file can be pinned by two entries under different URLs (Nemotron
-        # and Parakeet unified share tokens.txt): keep every pin.
+        # One file can be pinned by two entries under different URLs (two
+        # models sharing a tokens.txt): keep every pin.
         pin = (name, int(size.replace("_", "")), bases[base] + name)
         if pin not in files.setdefault(sha, []):
             files[sha].append(pin)

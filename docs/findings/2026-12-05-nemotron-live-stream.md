@@ -1,5 +1,8 @@
 # Nemotron fed while the user speaks (2026-12-05, D142)
 
+> **Removed (D145).** Nemotron was taken out of the app after the owner's
+> real-use check: `2026-12-05-nemotron-vs-parakeet-owner-check.md`.
+
 Question: D140 made Nemotron a local model on Windows, but it pasted much
 later than Parakeet (≈ 1.75 s after a 5 s clip, 7.4 s after two minutes),
 because the session handed it finished pieces (30 s minimum) and decoded

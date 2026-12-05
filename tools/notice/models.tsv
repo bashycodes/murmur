@@ -9,7 +9,6 @@
 # asks to say a work was modified; kept for every model).
 parakeet-tdt-0.6b-v2-int8	spdx/CC-BY-4.0.txt	CC-BY-4.0 · NVIDIA (nvidia/parakeet-tdt-0.6b-v2)	converted to int8 ONNX (sherpa-onnx, csukuangfj) from nvidia/parakeet-tdt-0.6b-v2
 parakeet-unified-en-0.6b-int8	models/NVIDIA-Open-Model-License.txt	NVIDIA Open Model License · Licensed by NVIDIA Corporation under the NVIDIA Open Model License	converted to int8 ONNX (sherpa-onnx, csukuangfj2) from nvidia/parakeet-unified-en-0.6b
-nemotron-speech-streaming-en-0.6b-int8	models/NVIDIA-Open-Model-License.txt	NVIDIA Open Model License · Licensed by NVIDIA Corporation under the NVIDIA Open Model License	converted to int8 ONNX (sherpa-onnx, csukuangfj2) from nvidia/nemotron-speech-streaming-en-0.6b
 whisper-base	spdx/MIT.txt	MIT · OpenAI Whisper, ggml by ggerganov/whisper.cpp	converted to ggml (ggerganov/whisper.cpp) from openai/whisper-base
 whisper-small-q5_1	spdx/MIT.txt	MIT · OpenAI Whisper, ggml by ggerganov/whisper.cpp	converted to ggml and quantised to q5_1 (ggerganov/whisper.cpp) from openai/whisper-small
 whisper-base-en-q5_1	spdx/MIT.txt	MIT · OpenAI Whisper, ggml by ggerganov/whisper.cpp	converted to ggml and quantised to q5_1 (ggerganov/whisper.cpp) from openai/whisper-base.en

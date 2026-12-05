@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::asr::{
     build_initial_prompt, dedupe_terms, prior_words, AbortFlag, AsrEngine, AsrError, AsrOutput,
-    AsrPurpose, AsrRequest, LiveStream,
+    AsrPurpose, AsrRequest,
 };
 use crate::cleanup::{self, CleanOutcome, Cleaner};
 use crate::config::{
@@ -1377,23 +1377,6 @@ struct LidState {
     wanted: Option<String>,
 }
 
-/// D142: a session's live stream ([`AsrEngine::live_stream`]).
-enum Live {
-    /// Not asked for yet: the language is not known, or the route changed.
-    Pending,
-    /// The engine takes whole buffers.
-    Off,
-    Open(LiveState),
-}
-
-struct LiveState {
-    stream: Box<dyn LiveStream>,
-    /// `buf[..fed]` went into the stream.
-    fed: usize,
-    /// The last preview published from it.
-    text: String,
-}
-
 struct Session {
     id: u64,
     cfg: SessionConfig,
@@ -1423,8 +1406,6 @@ struct Session {
     bridges: Vec<SegOut>,
     /// A segment decode failed: leave the rest to commit.
     seg_failed: bool,
-    /// D142: the engine's live stream.
-    live: Live,
     /// Cancel flag of this session's segment decodes.
     abort: Arc<AtomicBool>,
     /// Compiled dictionary for this session (shared with later sessions
@@ -1856,9 +1837,6 @@ fn route_session(routes: &AsrRoutes, s: &mut Session, language: Option<&str>, su
     }
     let was_segmentable = s.asr.segmentable();
     s.asr = engine;
-    // D142: a stream on the other engine is useless; commit decodes whole
-    // unless the next tick opens one on this engine.
-    s.live = Live::Pending;
     s.cfg.languages = match &key {
         Some(k) => vec![k.clone()],
         None => s.lid.own_languages.clone(),
@@ -1929,7 +1907,6 @@ impl Worker {
                         done: Vec::new(),
                         bridges: Vec::new(),
                         seg_failed: false,
-                        live: Live::Pending,
                         abort,
                         matcher,
                         prefilled: None,
@@ -2129,50 +2106,6 @@ impl Worker {
         true
     }
 
-    /// D142: feed the audio captured since the last tick into the session's
-    /// live stream (opened on the first call) and decode at most one ready
-    /// chunk, so a commit or cancel waits for one chunk at most; a backlog
-    /// (audio pushed at once) is worked off one chunk per tick, the rest by
-    /// `finish`. The preview is the stream's hypothesis. False when the
-    /// engine has no stream. Capture never waits: `push_audio` only writes
-    /// the ring.
-    fn feed_live(&mut self) -> bool {
-        let Some(s) = self.session.as_mut() else {
-            return false;
-        };
-        if matches!(s.live, Live::Pending) {
-            let ctx = self.shared.context.lock().unwrap().clone();
-            let req = Self::asr_request(&s.cfg, &ctx, AsrPurpose::Final);
-            s.live = match s.asr.live_stream(&req) {
-                Some(stream) => Live::Open(LiveState {
-                    stream,
-                    fed: 0,
-                    text: String::new(),
-                }),
-                None => Live::Off,
-            };
-        }
-        let Live::Open(l) = &mut s.live else {
-            return false;
-        };
-        l.stream.accept(&s.buf[l.fed..]);
-        l.fed = s.buf.len();
-        if !l.stream.decode_step()
-            || s.cfg.partial_interval_ms.is_none()
-            || self.shared.stop_partial.load(Ordering::Relaxed)
-        {
-            return true;
-        }
-        let t = l.stream.text();
-        if t.is_empty() || t == l.text {
-            return true;
-        }
-        l.text = t.clone();
-        let id = s.id;
-        self.publish_partial(id, t);
-        true
-    }
-
     fn done_text(s: &Session) -> String {
         join_pieces(
             s.done
@@ -2198,9 +2131,6 @@ impl Worker {
             }
         }
         identify_while_recording(&self.routes, s);
-        if self.feed_live() {
-            return;
-        }
         // D22: closed segments first (their text is part of the result);
         // previews only cover the open one.
         if self.decode_closed_segment() || self.decode_bridge() {
@@ -2292,7 +2222,6 @@ impl Worker {
         if s.seg.is_some() {
             return self.finalize_segmented(s, ctx, abort, r);
         }
-        let live = std::mem::replace(&mut s.live, Live::Off);
         let (pcm, speech_ms) = if s.cfg.vad {
             match vad::detect(&s.buf) {
                 Some(sp) => (&s.buf[sp.start..sp.end], Some(sp.speech_ms())),
@@ -2310,32 +2239,13 @@ impl Worker {
         let mut req = Self::asr_request(&s.cfg, ctx, AsrPurpose::Final);
         req.abort = AbortFlag(Some(abort.clone()));
         let t = Instant::now();
-        // D142: a live stream only decodes what it has not yet. Quiet speech
-        // the whole decode would raise (`asr_gain` needs all of it, so the
-        // stream got it unlevelled), a stream error or a blank result on
-        // speech decode the whole buffer instead.
-        let quiet = s.cfg.vad && vad::asr_gain(pcm) > 1.0;
-        let live = match live {
-            Live::Open(mut l) if !quiet => {
-                l.stream.accept(&s.buf[l.fed..]);
-                match l.stream.finish(&req.abort) {
-                    Ok(o) if !o.text.trim().is_empty() => Some(Ok(o)),
-                    Err(e) if req.abort.is_set() => Some(Err(e)),
-                    _ => None,
-                }
-            }
-            _ => None,
+        // Quiet speech the VAD passed: raise it above the engines' own gate.
+        let level = if s.cfg.vad {
+            vad::asr_level(pcm)
+        } else {
+            pcm.into()
         };
-        let out = live.unwrap_or_else(|| {
-            // Quiet speech the VAD passed: raise it above the engines' own gate.
-            let level = if s.cfg.vad {
-                vad::asr_level(pcm)
-            } else {
-                pcm.into()
-            };
-            s.asr.transcribe(&level, &req)
-        });
-        let out = match out {
+        let out = match s.asr.transcribe(&level, &req) {
             Ok(o) => o,
             Err(e) => {
                 let mut e = CommitResult::error(e.to_string());

@@ -1,15 +1,14 @@
 //! Streaming (online) transducer through sherpa-onnx's `OnlineRecognizer`,
 //! for icefall zipformer2 models such as `ivrit-ai/zipformer2-66m-streaming-he`
-//! (docs/proposals/hebrew-stt.md decision 3), and NeMo cache-aware streaming
-//! transducers such as Nemotron-speech-streaming-en-0.6b (greedy only, D140).
+//! (docs/proposals/hebrew-stt.md decision 3).
 //!
-//! [`OnlineEngine::transcribe`] decodes a whole utterance: the buffer is fed
-//! in one go, followed by [`DEFAULT_TAIL_PADDING_S`] of silence (the streaming
+//! First version decodes a whole utterance at commit: the buffer is fed in
+//! one go, followed by [`DEFAULT_TAIL_PADDING_S`] of silence (the streaming
 //! encoder holds back its right context until it sees more frames) and
 //! `input_finished()`, then decoded while ready. Measured RTF ≈ 0.05 on the
-//! i7-6700 (docs/findings/2026-10-28-hebrew-stt-models.md).
-//! [`OnlineEngine::live`] opens the same stream for audio fed while the user
-//! speaks (D142): release then only decodes the tail.
+//! i7-6700 (docs/findings/2026-10-28-hebrew-stt-models.md). Audio is not
+//! fed while the user speaks (see docs/proposals/streaming-asr-latency.md,
+//! Phase 4).
 //!
 //! The model type comes from the encoder's ONNX metadata
 //! ([`crate::onnx_model_type`]) and is passed to sherpa: left empty, sherpa
@@ -18,11 +17,9 @@
 //! docs/findings/2026-11-05-phone-model-load-time.md).
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-use sherpa_onnx::{
-    OnlineRecognizer, OnlineRecognizerConfig, OnlineStream, OnlineTransducerModelConfig,
-};
+use sherpa_onnx::{OnlineRecognizer, OnlineRecognizerConfig, OnlineTransducerModelConfig};
 
 use crate::{
     create_pair, hotwords_arg, is_silent, onnx_model_type, timed, vocab_path, AsHotword, Hotword,
@@ -35,25 +32,17 @@ use crate::{
 /// last word is lost without it. 1.5 s costs ≈ 75 ms at RTF 0.05.
 pub const DEFAULT_TAIL_PADDING_S: f32 = 1.5;
 
-/// The tail cap for a NeMo model ([`is_nemo_type`]): at its RTF ≈ 0.3 the
-/// default tail alone cost ≈ 0.2 s after release, and 0.6 s (about one
-/// 560 ms chunk) gave the same words on D142's clips
-/// (docs/findings/2026-12-05-nemotron-live-stream.md).
-pub const NEMO_TAIL_PADDING_S: f32 = 0.6;
-
 /// Online transducer types sherpa-onnx 1.13 takes as `model_type` (the
 /// encoder metadata's own values). Anything else is left to sherpa's
 /// detection, as before.
 const KNOWN_MODEL_TYPES: [&str; 4] = ["conformer", "lstm", "zipformer", "zipformer2"];
 
-/// A NeMo transducer, from the encoder's `model_type` metadata: NeMo exports
-/// write their model class, which is always `EncDec…` (Nemotron streaming:
-/// `EncDecHybridRNNTCTCBPEModel`). sherpa 1.13.8 runs a NeMo online
-/// transducer with greedy search only; any other decoding method makes it
-/// call exit(-1), killing the app. So any `EncDec` class counts, in any case
-/// (fail closed). Absent or unreadable metadata keeps the icefall behaviour
-/// (beam + hotwords), as before D140.
-pub fn is_nemo_type(model_type: Option<&str>) -> bool {
+/// A NeMo transducer, from the encoder's `model_type` metadata (NeMo exports
+/// write their model class, always `EncDec…`). sherpa 1.13.8 runs a NeMo
+/// online transducer with greedy search only and calls exit(-1) for any
+/// other decoding method, so such a folder must never take the beam path.
+/// Any case counts (fail closed); absent metadata keeps beam + hotwords.
+fn is_nemo_type(model_type: Option<&str>) -> bool {
     model_type.is_some_and(|t| t.trim().to_ascii_lowercase().starts_with("encdec"))
 }
 
@@ -84,8 +73,7 @@ pub struct OnlineConfig {
     /// set of sessions is cheap in RAM, and [`OnlineConfig::parallel_sessions`]
     /// keeps it off the load time).
     pub greedy_fallback: bool,
-    /// Seconds of silence fed after the audio (see [`DEFAULT_TAIL_PADDING_S`];
-    /// at most [`NEMO_TAIL_PADDING_S`] for a NeMo model).
+    /// Seconds of silence fed after the audio (see [`DEFAULT_TAIL_PADDING_S`]).
     pub tail_padding_s: f32,
     /// Where to write a derived `bpe.vocab` (see `ParakeetConfig`).
     pub scratch_dir: Option<PathBuf>,
@@ -111,16 +99,12 @@ impl OnlineConfig {
     }
 }
 
-/// A recognizer, shared with the [`OnlineLive`] streams opened on it.
-type SharedRecognizer = Arc<Mutex<OnlineRecognizer>>;
-
 pub struct OnlineEngine {
-    beam: Option<SharedRecognizer>,
-    greedy: Option<SharedRecognizer>,
+    beam: Option<Mutex<OnlineRecognizer>>,
+    greedy: Option<Mutex<OnlineRecognizer>>,
     language: Option<String>,
     tail: Vec<f32>,
     phases: Vec<LoadPhase>,
-    nemo: bool,
 }
 
 impl OnlineEngine {
@@ -131,19 +115,16 @@ impl OnlineEngine {
         let raw_type = timed(&mut phases, "model_type", || {
             onnx_model_type(&files.encoder)
         });
-        let nemo = is_nemo_type(raw_type.as_deref());
         let beam = beam_wanted(cfg.hotwords, raw_type.as_deref());
         let model_type = raw_type.filter(|t| KNOWN_MODEL_TYPES.contains(&t.as_str()));
         let s = |p: &Path| Some(p.to_string_lossy().into_owned());
         let dir = cfg.model_dir.display().to_string();
         let created = move |c: OnlineRecognizerConfig| {
-            OnlineRecognizer::create(&c)
-                .map(|r| Arc::new(Mutex::new(r)))
-                .ok_or_else(|| {
-                    SherpaError::Load(format!(
-                        "{dir}: sherpa-onnx could not create the online recognizer (see stderr)"
-                    ))
-                })
+            OnlineRecognizer::create(&c).map(Mutex::new).ok_or_else(|| {
+                SherpaError::Load(format!(
+                    "{dir}: sherpa-onnx could not create the online recognizer (see stderr)"
+                ))
+            })
         };
         let mut c = OnlineRecognizerConfig::default();
         c.model_config.transducer = OnlineTransducerModelConfig {
@@ -193,26 +174,14 @@ impl OnlineEngine {
             let _ = std::fs::remove_file(p);
         }
         let (beam, greedy) = made?;
-        let tail_s = if nemo {
-            cfg.tail_padding_s.min(NEMO_TAIL_PADDING_S)
-        } else {
-            cfg.tail_padding_s
-        };
-        let tail_len = (tail_s.max(0.0) * SAMPLE_RATE as f32) as usize;
+        let tail_len = (cfg.tail_padding_s.max(0.0) * SAMPLE_RATE as f32) as usize;
         Ok(Self {
             beam,
             greedy,
             language: cfg.language.clone(),
             tail: vec![0.0; tail_len],
             phases,
-            nemo,
         })
-    }
-
-    /// A NeMo export such as Nemotron streaming ([`is_nemo_type`]): greedy
-    /// only, no hotwords; ≈ 7× slower than the zipformer.
-    pub fn is_nemo(&self) -> bool {
-        self.nemo
     }
 
     /// How long each step of [`OnlineEngine::load`] took.
@@ -257,90 +226,34 @@ impl OnlineEngine {
         if is_silent(pcm) {
             return Ok(String::new());
         }
-        let live = self.live(hotwords, search);
-        live.accept(pcm);
-        live.finish(|| false)
-    }
-
-    /// A stream to feed while the user speaks (D142): [`OnlineLive::accept`]
-    /// audio as it arrives, [`OnlineLive::decode_step`] between pushes,
-    /// [`OnlineLive::finish`] at the end. Recognizer choice as in
-    /// [`OnlineEngine::transcribe_with`].
-    pub fn live<H: AsHotword>(&self, hotwords: &[H], search: Search) -> OnlineLive {
         let (rec, is_beam) = match (search, &self.beam, &self.greedy) {
             (Search::Beam, Some(b), _) | (Search::Greedy, Some(b), None) => (b, true),
             (_, _, Some(g)) => (g, false),
             (_, None, None) => unreachable!("load creates at least one recognizer"),
         };
+        let rec = rec.lock().unwrap_or_else(|p| p.into_inner());
         let hw = if is_beam {
             hotwords_arg(hotwords)
         } else {
             String::new()
         };
-        let stream = {
-            let r = rec.lock().unwrap_or_else(|p| p.into_inner());
-            if hw.is_empty() {
-                r.create_stream()
-            } else {
-                r.create_stream_with_hotwords(&hw)
-            }
+        let stream = if hw.is_empty() {
+            rec.create_stream()
+        } else {
+            rec.create_stream_with_hotwords(&hw)
         };
-        OnlineLive {
-            stream,
-            rec: rec.clone(),
-            tail: self.tail.clone(),
+        stream.accept_waveform(SAMPLE_RATE, pcm);
+        if !self.tail.is_empty() {
+            stream.accept_waveform(SAMPLE_RATE, &self.tail);
         }
-    }
-}
-
-/// One utterance's stream on an [`OnlineEngine`] recognizer, fed as audio
-/// arrives. The recognizer is locked per call (one chunk at a time), so
-/// another decode on the same engine waits for at most one chunk, not for
-/// the stream's lifetime.
-pub struct OnlineLive {
-    // Dropped before `rec`.
-    stream: OnlineStream,
-    rec: SharedRecognizer,
-    tail: Vec<f32>,
-}
-
-impl OnlineLive {
-    /// Append 16 kHz mono audio.
-    pub fn accept(&self, pcm: &[f32]) {
-        if !pcm.is_empty() {
-            self.stream.accept_waveform(SAMPLE_RATE, pcm);
+        stream.input_finished();
+        while rec.is_ready(&stream) {
+            rec.decode(&stream);
         }
-    }
-
-    /// Decode one chunk if one is ready (≈ 0.1-0.2 s for Nemotron); true
-    /// when it did.
-    pub fn decode_step(&self) -> bool {
-        let rec = self.rec.lock().unwrap_or_else(|p| p.into_inner());
-        let ready = rec.is_ready(&self.stream);
-        if ready {
-            rec.decode(&self.stream);
-        }
-        ready
-    }
-
-    /// The hypothesis so far, whitespace-normalised.
-    pub fn text(&self) -> String {
-        let rec = self.rec.lock().unwrap_or_else(|p| p.into_inner());
-        rec.get_result(&self.stream)
-            .map(|r| r.text.split_whitespace().collect::<Vec<_>>().join(" "))
-            .unwrap_or_default()
-    }
-
-    /// End of input: tail silence, `input_finished()`, decode the rest.
-    /// `stop` aborts between chunks with [`SherpaError::Transcribe`].
-    pub fn finish(self, stop: impl Fn() -> bool) -> Result<String, SherpaError> {
-        self.accept(&self.tail);
-        self.stream.input_finished();
-        while !stop() && self.decode_step() {}
-        if stop() {
-            return Err(SherpaError::Transcribe("aborted".into()));
-        }
-        Ok(self.text())
+        let r = rec
+            .get_result(&stream)
+            .ok_or_else(|| SherpaError::Transcribe("sherpa-onnx returned no result".into()))?;
+        Ok(r.text.split_whitespace().collect::<Vec<_>>().join(" "))
     }
 }
 
@@ -380,10 +293,6 @@ mod tests {
         assert_eq!(OnlineConfig::new("/m", 2, None).language, None);
     }
 
-    /// D140, no model file needed: a NeMo encoder type never gets beam
-    /// search (sherpa would exit) and is flagged for whole-buffer decoding;
-    /// the zipformer keeps hotwords; unknown or unreadable types keep the
-    /// behaviour from before D140 (beam + hotwords).
     #[test]
     fn decoding_plan_by_encoder_type() {
         for nemo in [

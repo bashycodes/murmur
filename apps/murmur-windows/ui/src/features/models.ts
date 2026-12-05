@@ -72,7 +72,7 @@ export interface ServerModel {
   size: number;
   files: number;
   /** Where it fills in; absent when it can't be used here (see `reason`). */
-  slot?: "stt_whisper" | "stt_parakeet" | "stt_nemotron" | "hebrew_zipformer" | "hebrew_parakeet" | "hebrew_whisper" | "llm" | "lid";
+  slot?: "stt_whisper" | "stt_parakeet" | "hebrew_zipformer" | "hebrew_parakeet" | "hebrew_whisper" | "llm" | "lid";
   reason?: string;
   dest: string;
   installed: boolean;
@@ -948,7 +948,6 @@ const KIND_LABEL: Record<ServerModel["kind"], string> = {
 const SLOT_LABEL: Record<NonNullable<ServerModel["slot"]>, string> = {
   stt_whisper: "the model on this PC (Whisper)",
   stt_parakeet: "the model on this PC (Parakeet)",
-  stt_nemotron: "the model on this PC (Nemotron)",
   hebrew_zipformer: "the Hebrew model (streaming)",
   hebrew_parakeet: "the Hebrew model (Parakeet)",
   hebrew_whisper: "the Hebrew model (Whisper)",

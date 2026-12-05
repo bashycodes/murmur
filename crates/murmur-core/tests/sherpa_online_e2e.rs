@@ -114,43 +114,6 @@ fn assert_hebrew(text: &str) {
     assert!(letters > 10 && he * 10 >= letters * 9, "not Hebrew: {text}");
 }
 
-/// D142: the zipformer gives no live stream and keeps D22 pieces; a NeMo
-/// model (Nemotron) streams and takes no pieces. Each half skips without
-/// its model (MURMUR_ZIPFORMER_HE_DIR / MURMUR_NEMOTRON_DIR, default
-/// ~/.cache/murmur-models/<folder>).
-#[test]
-fn only_a_nemo_model_streams_live() {
-    use murmur_core::asr::{AsrEngine, AsrRequest};
-    use murmur_core::sherpa_online::SherpaOnlineAsr;
-    let dir = |var: &str, folder: &str| {
-        pick(
-            var,
-            cache().map(|c| c.join(folder)).into_iter().collect(),
-            |p| p.join("tokens.txt").is_file(),
-        )
-        .filter(|p| p.join("tokens.txt").is_file())
-    };
-    let req = AsrRequest::default();
-    match dir(
-        "MURMUR_ZIPFORMER_HE_DIR",
-        "zipformer2-66m-streaming-he-int8",
-    ) {
-        Some(d) => {
-            let z = SherpaOnlineAsr::load(d.to_str().unwrap(), 1, Some("he")).unwrap();
-            assert!(z.live_stream(&req).is_none() && z.segmentable());
-        }
-        None => eprintln!("SKIP: zipformer dir missing"),
-    }
-    let nemotron = "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8";
-    match dir("MURMUR_NEMOTRON_DIR", nemotron) {
-        Some(d) => {
-            let n = SherpaOnlineAsr::load(d.to_str().unwrap(), 1, Some("en")).unwrap();
-            assert!(n.live_stream(&req).is_some() && !n.segmentable());
-        }
-        None => eprintln!("SKIP: Nemotron dir missing"),
-    }
-}
-
 #[test]
 fn zipformer_he_route_through_murmur_core() {
     let Some((dir, wav)) = inputs() else { return };
