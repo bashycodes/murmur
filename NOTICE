@@ -172,7 +172,9 @@ as its authors publish it (int8 ONNX).
   `tools/fetch-models.sh --supertonic` downloads it from the sherpa-onnx
   releases into the server's models folder. It reads characters, so no
   phonemiser (no espeak-ng or piper) is involved. Sample code and export:
-  MIT (Supertone Inc.; the folder's LICENSE).
+  MIT (Supertone Inc.; the folder's LICENSE). Its full-precision variant
+  (`--supertonic-fp32`, D148) adds upstream's fp32 vector estimator and
+  vocoder from Supertone/supertonic-3 on Hugging Face, same licence.
   [FLAG: weights under the BigScience OpenRAIL-M licence: free use and
   redistribution, but its Attachment A use restrictions bind every user and
   must be passed on, with a copy of the licence, by anyone who redistributes

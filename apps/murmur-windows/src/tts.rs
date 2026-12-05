@@ -84,7 +84,7 @@ pub fn server_speaks(languages: &[String], lang: &str) -> bool {
         || languages.iter().any(|l| l.eq_ignore_ascii_case(base))
 }
 
-/// D141 (D143: F1 dropped): the murmur-server voices Read aloud offers, in
+/// D141 (D148: F1 dropped): the murmur-server voices Read aloud offers, in
 /// this order, with their labels; the first one offered is the default. The
 /// rest are hidden.
 const CURATED_VOICES: [(&str, &str); 4] = [
