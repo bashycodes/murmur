@@ -53,7 +53,11 @@ def catalogue(rs, adapter):
     for base, name, size, sha in FILE.findall(rs):
         if base not in bases:
             die(f"unknown URL base {base}!()")
-        files[sha] = (name, int(size.replace("_", "")), bases[base] + name)
+        # One file can be pinned by two entries under different URLs (Nemotron
+        # and Parakeet unified share tokens.txt): keep every pin.
+        pin = (name, int(size.replace("_", "")), bases[base] + name)
+        if pin not in files.setdefault(sha, []):
+            files[sha].append(pin)
     start = rs.find("pub const CATALOG")
     if start < 0:
         die("no CATALOG in the catalogue file")
@@ -90,23 +94,23 @@ def main(argv):
         if len(parts) != 8:
             die(f"bad list line: {ln}")
         folder, kind, engine, name, size, sha, url, title = parts
-        pin = files.get(sha)
-        if pin is None:
+        pins = files.get(sha)
+        if pins is None:
             die(f"{folder}/{name}: SHA-256 {sha} is not in the catalogue")
-        if pin != (name, int(size), url):
-            die(f"{folder}/{name}: list says {name} {size} {url}, catalogue {pin}")
-        seen.add(sha)
+        if (name, int(size), url) not in pins:
+            die(f"{folder}/{name}: list says {name} {size} {url}, catalogue {pins}")
+        seen.add((sha, url))
         out.append((folder, kind, engine, name, size, sha, url, title))
     for e in entries:
         if e["engine"] != "Diarization":
             continue
         for sha in e["files"]:
-            if sha in seen:
+            if any(s == sha for s, _ in seen):
                 continue
-            name, size, url = files[sha]
-            seen.add(sha)
+            name, size, url = files[sha][0]
+            seen.add((sha, url))
             out.append((e["dest"], "diarizer", "sherpa_diarization", name, str(size), sha, url, e["title"]))
-    missing = sorted(files[s][0] for s in files if s not in seen)
+    missing = sorted(p[0] for s, ps in files.items() for p in ps if (s, p[2]) not in seen)
     if missing:
         die("catalogue files missing from the list: " + ", ".join(missing))
     for row in out:

@@ -64,6 +64,17 @@ impl SegmentParams {
             soft_max_ms: cfg.segment_soft_max_ms.unwrap_or(DEFAULT_SOFT_MAX_MS),
         })
     }
+
+    /// Pieces of at least `min_ms` (an engine's [`crate::asr::AsrEngine::min_segment_ms`]):
+    /// min and soft max are raised to it, the pause stays.
+    pub fn at_least(self, min_ms: Option<u32>) -> Self {
+        let m = min_ms.unwrap_or(0);
+        Self {
+            min_ms: self.min_ms.max(m),
+            soft_max_ms: self.soft_max_ms.max(m),
+            ..self
+        }
+    }
 }
 
 /// Streaming pause segmenter (see the module docs).
@@ -734,6 +745,13 @@ mod tests {
             (p.min_ms, p.soft_max_ms),
             (DEFAULT_MIN_MS, DEFAULT_SOFT_MAX_MS)
         );
+        assert_eq!(p.at_least(None), p);
+        let l = p.at_least(Some(30_000));
+        assert_eq!(
+            (l.pause_ms, l.min_ms, l.soft_max_ms),
+            (MIN_PAUSE_MS, 30_000, 30_000)
+        );
+        assert_eq!(p.at_least(Some(1_000)), p);
     }
 
     #[test]

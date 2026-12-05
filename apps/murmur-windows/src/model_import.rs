@@ -889,6 +889,7 @@ pub fn auto_detect_when_ready(prefs: &mut Prefs, appdata: Option<&str>) -> bool 
 fn languages_ready(prefs: &Prefs, appdata: Option<&str>) -> bool {
     let english = match prefs.asr_engine {
         AsrEngineChoice::Parakeet => prefs.resolved_parakeet_dir(appdata).is_dir(),
+        AsrEngineChoice::Nemotron => prefs.resolved_nemotron_dir(appdata).is_dir(),
         AsrEngineChoice::Whisper => prefs.resolved_model_path(appdata).is_file(),
     };
     english

@@ -159,6 +159,9 @@ pub enum AsrEngineChoice {
     #[default]
     Whisper,
     Parakeet,
+    /// Nemotron streaming 0.6B (D140): English, sherpa-onnx online
+    /// transducer, same `parakeet` feature.
+    Nemotron,
 }
 
 /// The Hebrew model (D33 `languages.he`, docs/proposals/hebrew-stt.md):
@@ -283,6 +286,9 @@ pub struct Prefs {
     /// Parakeet model directory; `None` = `%APPDATA%\Murmur\models\`
     /// `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`. Never downloaded.
     pub parakeet_model_dir: Option<String>,
+    /// Nemotron model directory (D140); `None` = `%APPDATA%\Murmur\models\`
+    /// [`crate::core_adapter::NEMOTRON_DIR`].
+    pub nemotron_model_dir: Option<String>,
     /// Model for dictations in Hebrew (`%APPDATA%\Murmur\models\<folder>`,
     /// see [`HebrewModel`]); downloaded only from Settings → Speech to text.
     pub hebrew_model: HebrewModel,
@@ -383,6 +389,7 @@ impl Default for Prefs {
             asr_threads: None,
             asr_engine: AsrEngineChoice::Whisper,
             parakeet_model_dir: None,
+            nemotron_model_dir: None,
             hebrew_model: HebrewModel::Zipformer,
             hebrew_model_dir: None,
             model_source: ModelSource::Server,
@@ -813,6 +820,14 @@ impl Prefs {
         }
     }
 
+    /// The Nemotron model directory when that engine is chosen (D140).
+    pub fn resolved_nemotron_dir(&self, appdata: Option<&str>) -> PathBuf {
+        match self.nemotron_model_dir.as_deref().map(str::trim) {
+            Some(p) if !p.is_empty() => PathBuf::from(p),
+            _ => crate::core_adapter::models_dir(appdata).join(crate::core_adapter::NEMOTRON_DIR),
+        }
+    }
+
     /// The Hebrew model folder (whisper: file): [`Prefs::hebrew_model_dir`]
     /// when set, else `<models>\<catalogue folder or file>`; `None` when no
     /// Hebrew model is chosen.
@@ -1231,6 +1246,11 @@ mod tests {
         assert!(p.spoken_cleanup);
         let p: Prefs = serde_json::from_str(r#"{"asr_engine":"parakeet"}"#).unwrap();
         assert_eq!(p.asr_engine, AsrEngineChoice::Parakeet);
+        let p: Prefs = serde_json::from_str(r#"{"asr_engine":"nemotron"}"#).unwrap();
+        assert_eq!(p.asr_engine, AsrEngineChoice::Nemotron);
+        assert!(p
+            .resolved_nemotron_dir(Some("/a"))
+            .ends_with(crate::core_adapter::NEMOTRON_DIR));
     }
 
     #[test]

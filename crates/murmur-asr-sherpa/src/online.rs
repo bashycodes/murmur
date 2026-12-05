@@ -1,6 +1,7 @@
 //! Streaming (online) transducer through sherpa-onnx's `OnlineRecognizer`,
 //! for icefall zipformer2 models such as `ivrit-ai/zipformer2-66m-streaming-he`
-//! (docs/proposals/hebrew-stt.md decision 3).
+//! (docs/proposals/hebrew-stt.md decision 3), and NeMo cache-aware streaming
+//! transducers such as Nemotron-speech-streaming-en-0.6b (greedy only, D140).
 //!
 //! First version decodes a whole utterance at commit: the buffer is fed in
 //! one go, followed by [`DEFAULT_TAIL_PADDING_S`] of silence (the streaming
@@ -35,6 +36,22 @@ pub const DEFAULT_TAIL_PADDING_S: f32 = 1.5;
 /// encoder metadata's own values). Anything else is left to sherpa's
 /// detection, as before.
 const KNOWN_MODEL_TYPES: [&str; 4] = ["conformer", "lstm", "zipformer", "zipformer2"];
+
+/// A NeMo transducer, from the encoder's `model_type` metadata: NeMo exports
+/// write their model class, which is always `EncDec…` (Nemotron streaming:
+/// `EncDecHybridRNNTCTCBPEModel`). sherpa 1.13.8 runs a NeMo online
+/// transducer with greedy search only; any other decoding method makes it
+/// call exit(-1), killing the app. So any `EncDec` class counts, in any case
+/// (fail closed). Absent or unreadable metadata keeps the icefall behaviour
+/// (beam + hotwords), as before D140.
+pub fn is_nemo_type(model_type: Option<&str>) -> bool {
+    model_type.is_some_and(|t| t.trim().to_ascii_lowercase().starts_with("encdec"))
+}
+
+/// Whether [`OnlineEngine::load`] builds the beam (hotword) recognizer.
+fn beam_wanted(hotwords: bool, model_type: Option<&str>) -> bool {
+    hotwords && !is_nemo_type(model_type)
+}
 
 #[derive(Debug, Clone)]
 pub struct OnlineConfig {
@@ -90,6 +107,7 @@ pub struct OnlineEngine {
     language: Option<String>,
     tail: Vec<f32>,
     phases: Vec<LoadPhase>,
+    nemo: bool,
 }
 
 impl OnlineEngine {
@@ -97,9 +115,12 @@ impl OnlineEngine {
     pub fn load(cfg: &OnlineConfig) -> Result<Self, SherpaError> {
         let mut phases = Vec::new();
         let files = timed(&mut phases, "files", || ModelFiles::find(&cfg.model_dir))?;
-        let model_type = timed(&mut phases, "model_type", || {
-            onnx_model_type(&files.encoder).filter(|t| KNOWN_MODEL_TYPES.contains(&t.as_str()))
+        let raw_type = timed(&mut phases, "model_type", || {
+            onnx_model_type(&files.encoder)
         });
+        let nemo = is_nemo_type(raw_type.as_deref());
+        let beam = beam_wanted(cfg.hotwords, raw_type.as_deref());
+        let model_type = raw_type.filter(|t| KNOWN_MODEL_TYPES.contains(&t.as_str()));
         let s = |p: &Path| Some(p.to_string_lossy().into_owned());
         let dir = cfg.model_dir.display().to_string();
         let created = move |c: OnlineRecognizerConfig| {
@@ -125,7 +146,7 @@ impl OnlineEngine {
 
         let mut temp_vocab = None;
         let mut beam_cfg = None;
-        if cfg.hotwords {
+        if beam {
             let vocab = timed(&mut phases, "vocab", || {
                 vocab_path(&cfg.model_dir, cfg.scratch_dir.as_deref(), &files.tokens)
             });
@@ -164,7 +185,14 @@ impl OnlineEngine {
             language: cfg.language.clone(),
             tail: vec![0.0; tail_len],
             phases,
+            nemo,
         })
+    }
+
+    /// A NeMo export such as Nemotron streaming ([`is_nemo_type`]): greedy
+    /// only, no hotwords; ≈ 7× slower than the zipformer.
+    pub fn is_nemo(&self) -> bool {
+        self.nemo
     }
 
     /// How long each step of [`OnlineEngine::load`] took.
@@ -274,6 +302,35 @@ mod tests {
         assert!(c.hotwords && c.greedy_fallback);
         assert_eq!(c.tail_padding_s, DEFAULT_TAIL_PADDING_S);
         assert_eq!(OnlineConfig::new("/m", 2, None).language, None);
+    }
+
+    /// D140, no model file needed: a NeMo encoder type never gets beam
+    /// search (sherpa would exit) and is flagged for whole-buffer decoding;
+    /// the zipformer keeps hotwords; unknown or unreadable types keep the
+    /// behaviour from before D140 (beam + hotwords).
+    #[test]
+    fn decoding_plan_by_encoder_type() {
+        for nemo in [
+            "EncDecHybridRNNTCTCBPEModel",
+            "EncDecRNNTBPEModel",
+            "encdecrnntmodel",
+            " EncDecCTCModelBPE",
+        ] {
+            assert!(is_nemo_type(Some(nemo)), "{nemo}");
+            assert!(!beam_wanted(true, Some(nemo)), "{nemo}");
+        }
+        for other in [
+            Some("zipformer2"),
+            Some("zipformer"),
+            Some("lstm"),
+            Some("x"),
+            Some(""),
+            None,
+        ] {
+            assert!(!is_nemo_type(other), "{other:?}");
+            assert!(beam_wanted(true, other), "{other:?}");
+            assert!(!beam_wanted(false, other), "{other:?}");
+        }
     }
 
     #[test]

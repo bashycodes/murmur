@@ -1679,6 +1679,7 @@ fn listeners(
 ) -> (Option<Segmenter>, Option<vad::StreamVad>) {
     let seg = SegmentParams::for_session(cfg)
         .filter(|_| asr.segmentable())
+        .map(|p| p.at_least(asr.min_segment_ms()))
         .map(Segmenter::new);
     let track = cfg
         .partial_interval_ms

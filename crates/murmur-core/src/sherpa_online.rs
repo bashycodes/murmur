@@ -16,6 +16,11 @@ use murmur_asr_sherpa::{Hotword, OnlineConfig, OnlineEngine, Search};
 use crate::asr::{AsrEngine, AsrError, AsrOutput, AsrRequest};
 use crate::parakeet::implausibly_short;
 
+/// Shortest D22 piece for a NeMo streaming model: a 30 s piece plus its
+/// ≈ 10 s bridge decode in ≈ 0.4 × 30 s at RTF 0.3, so pieces keep up with
+/// speech and release waits for at most the last ≈ 30-40 s (≈ 10 s).
+pub const NEMO_MIN_SEGMENT_MS: u32 = 30_000;
+
 pub struct SherpaOnlineAsr {
     engine: OnlineEngine,
     /// The language the model is configured for (the `languages` map key),
@@ -94,6 +99,15 @@ impl AsrEngine for SherpaOnlineAsr {
             language,
             ..Default::default()
         })
+    }
+
+    /// A NeMo streaming model (Nemotron, D140) gets pieces of at least
+    /// [`NEMO_MIN_SEGMENT_MS`]: with D22's 4 s pieces, piece + bridge decodes
+    /// cost ≈ 3× a whole decode at its RTF (≈ 0.3) and fell behind speech
+    /// (59 s dictation: 55 s release→text), while one whole decode at
+    /// release grows with length (17 s for 59 s; minutes for a long one).
+    fn min_segment_ms(&self) -> Option<u32> {
+        self.engine.is_nemo().then_some(NEMO_MIN_SEGMENT_MS)
     }
 
     fn hotwords_used(&self, req: &AsrRequest) -> usize {

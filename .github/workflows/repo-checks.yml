@@ -63,6 +63,11 @@ jobs:
       # `clippy --all-targets` without features. Check-only, no codegen.
       - name: Clippy without features (murmur-core, murmur-replay)
         run: cargo clippy --locked -p murmur-core -p murmur-replay --all-targets -- -D warnings
+      # sherpa decoding rules that need no model file (D140: NeMo models are
+      # greedy only, or sherpa exits). sherpa-onnx-sys fetches its prebuilt
+      # libs at build time and sets the rpath.
+      - name: murmur-asr-sherpa unit tests
+        run: cargo test --locked -p murmur-asr-sherpa --lib
       - name: Decision ids unique
         run: tools/checks/decision-ids.sh
       # The android-build native gate on a stub toolchain: no SIGPIPE flake,
