@@ -133,4 +133,12 @@ fn nemotron_is_greedy_only_and_transcribes() {
         .to_lowercase();
     eprintln!("nemotron: {text}");
     assert!(text.contains("yellow lamps would light up"), "{text}");
+    // D142: fed in 40 ms pushes with decodes between them, the same text.
+    let live = eng.live(&[] as &[String], Search::Greedy);
+    for c in pcm.chunks(640) {
+        live.accept(c);
+        while live.decode_step() {}
+    }
+    assert!(live.text().to_lowercase().contains("yellow lamps"));
+    assert_eq!(live.finish(|| false).unwrap().to_lowercase(), text);
 }

@@ -4,7 +4,7 @@
 //! session worker owns buffering. Vocabulary bias goes through Whisper's
 //! `initial_prompt`.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::dictionary::Dictionary;
@@ -145,18 +145,18 @@ pub trait AsrEngine: Send + Sync {
     /// Whether the core may decode pieces of a dictation before commit
     /// (D22 `segment_pause_ms`). Engines that must not see audio before
     /// commit (cloud STT, D18: no upload before release, one billed call)
-    /// return false and the core ignores segmentation. A future streaming
-    /// engine (proposal Phase 4) would also return false: it decodes as
+    /// return false and the core ignores segmentation. A streaming engine
+    /// ([`AsrEngine::live_stream`], D142) also returns false: it decodes as
     /// audio arrives and needs no pause cuts.
     fn segmentable(&self) -> bool {
         true
     }
 
-    /// The shortest D22 piece this engine should get, in ms: the session's
-    /// `segment_min_ms` (and soft max) are raised to it. `None` = the
-    /// session's. A slow engine takes long pieces so its piece and bridge
-    /// decodes keep up with speech (D140).
-    fn min_segment_ms(&self) -> Option<u32> {
+    /// D142: a stream the session worker feeds while the user speaks,
+    /// instead of decoding the dictation (or its D22 pieces) as whole
+    /// buffers. `None` = the engine takes whole buffers only. `req` is the
+    /// request at the stream's start; `abort` is passed per call.
+    fn live_stream(&self, _req: &AsrRequest) -> Option<Box<dyn LiveStream>> {
         None
     }
 
@@ -164,6 +164,129 @@ pub trait AsrEngine: Send + Sync {
     /// (the server's `hotwords=` log field). 0 for engines that take none.
     fn hotwords_used(&self, _req: &AsrRequest) -> usize {
         0
+    }
+}
+
+/// A dictation decoded as it is captured (D142, streaming proposal
+/// Phase 4). The worker calls `accept` and `decode_step` on each tick,
+/// `text` for the live preview, and `finish` at commit. Capture never waits
+/// on them (the ring buffers it); a step is bounded so a commit or cancel
+/// waits for at most one chunk.
+pub trait LiveStream: Send {
+    /// Append 16 kHz mono audio.
+    fn accept(&mut self, pcm: &[f32]);
+    /// Decode at most one chunk that is ready; true when it did.
+    fn decode_step(&mut self) -> bool;
+    /// The hypothesis so far (the live preview).
+    fn text(&self) -> String;
+    /// End of input: decode the rest and return the result. An `abort`
+    /// set meanwhile ends it with an error.
+    fn finish(self: Box<Self>, abort: &AbortFlag) -> Result<AsrOutput, AsrError>;
+}
+
+/// Counters of a [`StreamingEchoAsr`] (tests).
+#[derive(Debug, Default)]
+pub struct StreamingCounts {
+    /// Samples the streams decoded before `finish`.
+    pub decoded_live: AtomicUsize,
+    /// `finish` calls that returned.
+    pub finishes: AtomicUsize,
+    /// Whole-buffer `transcribe` calls.
+    pub whole_decodes: AtomicUsize,
+}
+
+/// Test streaming engine (D142): [`BurstEchoAsr::words`] of what its live
+/// stream was fed, decoded in 0.1 s chunks that each sleep `rtf × 0.1 s`.
+/// Not segmentable. `fail` makes `finish` fail; `blank` makes it return
+/// no text.
+#[derive(Default)]
+pub struct StreamingEchoAsr {
+    pub counts: Arc<StreamingCounts>,
+    pub rtf: f32,
+    pub blank: bool,
+    pub fail: bool,
+}
+
+impl StreamingEchoAsr {
+    pub fn with_rtf(rtf: f32) -> Self {
+        Self {
+            rtf,
+            ..Self::default()
+        }
+    }
+}
+
+impl AsrEngine for StreamingEchoAsr {
+    fn transcribe(&self, pcm: &[f32], _req: &AsrRequest) -> Result<AsrOutput, AsrError> {
+        self.counts.whole_decodes.fetch_add(1, Ordering::SeqCst);
+        Ok(AsrOutput {
+            text: BurstEchoAsr::words(pcm),
+            ..Default::default()
+        })
+    }
+    fn segmentable(&self) -> bool {
+        false
+    }
+    fn live_stream(&self, _req: &AsrRequest) -> Option<Box<dyn LiveStream>> {
+        Some(Box::new(EchoStream {
+            counts: self.counts.clone(),
+            rtf: self.rtf,
+            blank: self.blank,
+            fail: self.fail,
+            pcm: Vec::new(),
+            decoded: 0,
+        }))
+    }
+}
+
+struct EchoStream {
+    counts: Arc<StreamingCounts>,
+    rtf: f32,
+    blank: bool,
+    fail: bool,
+    pcm: Vec<f32>,
+    decoded: usize,
+}
+
+impl EchoStream {
+    const CHUNK: usize = crate::config::SAMPLE_RATE / 10;
+}
+
+impl LiveStream for EchoStream {
+    fn accept(&mut self, pcm: &[f32]) {
+        self.pcm.extend_from_slice(pcm);
+    }
+    fn decode_step(&mut self) -> bool {
+        if self.pcm.len() - self.decoded < Self::CHUNK {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_secs_f32(self.rtf * 0.1));
+        self.decoded += Self::CHUNK;
+        self.counts
+            .decoded_live
+            .fetch_add(Self::CHUNK, Ordering::SeqCst);
+        true
+    }
+    fn text(&self) -> String {
+        BurstEchoAsr::words(&self.pcm[..self.decoded])
+    }
+    fn finish(mut self: Box<Self>, abort: &AbortFlag) -> Result<AsrOutput, AsrError> {
+        while !abort.is_set() && self.decode_step() {}
+        if abort.is_set() {
+            return Err(AsrError::Transcribe("aborted".into()));
+        }
+        if self.fail {
+            return Err(AsrError::Transcribe("stream failed".into()));
+        }
+        self.counts.finishes.fetch_add(1, Ordering::SeqCst);
+        Ok(AsrOutput {
+            text: if self.blank {
+                String::new()
+            } else {
+                BurstEchoAsr::words(&self.pcm)
+            },
+            ..Default::default()
+        })
     }
 }
 

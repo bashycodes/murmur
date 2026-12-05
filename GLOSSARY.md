@@ -9,7 +9,7 @@ The words the speech model heard, before any cleanup.
 _Avoid_: raw text, ASR output
 
 **Live transcription**:
-Transcribing a dictation while the user still speaks: each phrase is turned into text at a pause of 0.8 s or more, so stopping leaves only the last phrase to transcribe (D22, `segment_pause_ms`). Always on, with no setting, since D114. The speech model on the device and the user's own server do it; the cloud route does not (it gets the audio once, after the user stops). Not the live preview, which only shows words next to the bar or bubble.
+Transcribing a dictation while the user still speaks: each phrase is turned into text at a pause of 0.8 s or more, so stopping leaves only the last phrase to transcribe (D22, `segment_pause_ms`). A streaming model (Nemotron) is instead fed the audio as it is captured, so stopping leaves only its last half second (D142). Always on, with no setting, since D114. The speech model on the device and the user's own server do it; the cloud route does not (it gets the audio once, after the user stops). Not the live preview, which only shows words next to the bar or bubble.
 _Avoid_: decode while speaking, transcribe while I speak (old setting names), streaming (that is an engine kind)
 
 **AI cleanup**:

@@ -585,8 +585,30 @@ fn switch_to(a: &Arc<MurmurCoreAdapter>, spec: ModelSpec) -> u64 {
     }
 }
 
+/// Debug-log lines kept in memory (the timing split of each dictation).
+#[cfg(feature = "parakeet")]
+struct MemLog(Arc<Mutex<Vec<String>>>);
+
+#[cfg(feature = "parakeet")]
+impl murmur_windows::debug_log::Sink for MemLog {
+    fn append(&mut self, line: &str) -> std::io::Result<()> {
+        self.0.lock().unwrap().push(line.to_string());
+        Ok(())
+    }
+    fn count(&mut self) -> std::io::Result<usize> {
+        Ok(self.0.lock().unwrap().len())
+    }
+    fn clear(&mut self) -> std::io::Result<()> {
+        self.0.lock().unwrap().clear();
+        Ok(())
+    }
+}
+
 /// Dictate every clip through the controller on the loaded model; print
-/// one line per clip and return (word errors, words, audio ms, release→paste ms).
+/// one line per clip (with the debug log's split: `asr` = decode inside
+/// the core's commit, `post` = the core's work after it, `shell` = the
+/// rest of release→paste) and return (word errors, words, audio ms,
+/// release→paste ms).
 #[cfg(feature = "parakeet")]
 fn dictate_set(
     a: &Arc<MurmurCoreAdapter>,
@@ -603,11 +625,18 @@ fn dictate_set(
                 ..Prefs::default()
             },
         );
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::new(murmur_windows::debug_log::DebugLog::new(
+            Box::new(MemLog(lines.clone())),
+            true,
+            false,
+        ));
+        r.c = r.c.with_debug_log(log.clone());
         r.at(0, Input::Hotkey(HotkeyAction::PttDown));
-        // MURMUR_REALTIME=1: clips over 20 s arrive at speaking pace, so D22
-        // decodes closed segments while "speaking" (as in the app); else all
-        // at once, the worst case for release→paste.
-        if pcm.len() > 320_000 && std::env::var_os("MURMUR_REALTIME").is_some() {
+        // MURMUR_REALTIME=1: clips arrive at speaking pace, so D22 pieces
+        // and a live stream (D142) decode while "speaking" (as in the app);
+        // else all at once, the worst case for release→paste.
+        if std::env::var_os("MURMUR_REALTIME").is_some() {
             for c in pcm.chunks(640) {
                 r.os.feed(c);
                 std::thread::sleep(Duration::from_millis(40));
@@ -631,8 +660,24 @@ fn dictate_set(
         );
         let (e, n) = wer(reference, &pastes[0]);
         let audio_ms = pcm.len() as u64 / 16;
+        assert!(log.flush(Duration::from_secs(5)));
+        let split = lines
+            .lock()
+            .unwrap()
+            .last()
+            .and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .map(|j| {
+                let f = |k: &str| j[k].as_u64().unwrap_or(0);
+                format!(
+                    "asr {} + post {} + shell {}",
+                    f("asr_ms"),
+                    f("post_ms"),
+                    ms.saturating_sub(f("total_ms"))
+                )
+            })
+            .unwrap_or_default();
         eprintln!(
-            "{name} clip {i}: {e}/{n} errors, {audio_ms} ms audio, release→paste {ms} ms: {}",
+            "{name} clip {i}: {e}/{n} errors, {audio_ms} ms audio, release→paste {ms} ms ({split}): {}",
             pastes[0]
         );
         errs += e;
@@ -692,15 +737,19 @@ fn real_nemotron_dictates_and_switches_models() {
         })
         .collect();
     assert!(clips.len() >= 5);
-    // One long dictation (~2 min, every clip twice) with pauses: exercises
-    // D22's segmenting and Nemotron's 30 s pieces.
-    let mut long = (Vec::new(), String::new());
-    for (pcm, r) in clips.iter().chain(clips.iter()) {
-        long.0.extend_from_slice(pcm);
-        long.0.extend(std::iter::repeat_n(0i16, 8_000));
-        long.1 = format!("{} {r}", long.1);
+    // Long dictations with pauses (~1 min: every clip once; ~2 min: twice):
+    // exercise D22's segmenting and Nemotron's live stream (D142).
+    for times in [1, 2] {
+        let mut long = (Vec::new(), String::new());
+        for _ in 0..times {
+            for (pcm, r) in &clips[..10.min(clips.len())] {
+                long.0.extend_from_slice(pcm);
+                long.0.extend(std::iter::repeat_n(0i16, 8_000));
+                long.1 = format!("{} {r}", long.1);
+            }
+        }
+        clips.push(long);
     }
-    clips.push(long);
 
     eprintln!("before load: {}", rss_mb());
     let a = MurmurCoreAdapter::new();
