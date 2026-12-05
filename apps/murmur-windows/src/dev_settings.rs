@@ -571,10 +571,11 @@ impl DevSettings {
     }
 
     /// Probe the server: dictation uses it, or (D141) Read aloud's voices
-    /// may come from it (an address and a token, whatever the switch).
-    pub fn probe_server(&self, caps: BuildCaps) -> bool {
+    /// may come from it (an address and a readable token, whatever the
+    /// switch).
+    pub fn should_probe_server(&self, caps: BuildCaps) -> bool {
         let (srv, _) = self.effective(caps);
-        caps.remote && !self.server.host.is_empty() && (srv || !self.token_dpapi.is_empty())
+        caps.remote && !self.server.host.is_empty() && (srv || !self.token().is_empty())
     }
 
     /// The token in clear ("" when none or unreadable on this account).
@@ -1102,20 +1103,22 @@ mod tests {
         let mut d = DevSettings::for_build(BOTH);
         d.allow_server = false;
         d.server.host = "100.64.0.10".into();
-        assert!(!d.probe_server(BOTH), "no token");
-        d.token_dpapi = "sealed".into();
-        assert!(d.probe_server(BOTH));
+        assert!(!d.should_probe_server(BOTH), "no token");
+        d.token_dpapi = "not a sealed token".into();
+        assert!(!d.should_probe_server(BOTH), "unreadable token");
+        d.token_dpapi = crate::secrets::protect("0123456789abcdef").unwrap();
+        assert!(d.should_probe_server(BOTH));
         let no_remote = BuildCaps {
             remote: false,
             ..BOTH
         };
-        assert!(!d.probe_server(no_remote));
+        assert!(!d.should_probe_server(no_remote));
         d.server.host.clear();
-        assert!(!d.probe_server(BOTH), "no server: no probe");
+        assert!(!d.should_probe_server(BOTH), "no server: no probe");
         d.server.host = "100.64.0.10".into();
         d.allow_server = true;
         d.token_dpapi.clear();
-        assert!(d.probe_server(BOTH), "dictation's probe as before");
+        assert!(d.should_probe_server(BOTH), "dictation's probe as before");
     }
 
     fn form() -> DevForm {

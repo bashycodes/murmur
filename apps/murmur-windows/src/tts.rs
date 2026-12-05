@@ -94,26 +94,30 @@ const CURATED_VOICES: [(&str, &str); 5] = [
     ("M5", "British male"),
 ];
 
-/// The [`CURATED_VOICES`] murmur-server `offered`, in their order.
-pub fn curated(offered: &[String]) -> Vec<String> {
+/// The [`CURATED_VOICES`] murmur-server `offered` (id, label), in their
+/// order.
+fn offered_curated(
+    offered: &[String],
+) -> impl Iterator<Item = &'static (&'static str, &'static str)> + '_ {
     CURATED_VOICES
         .iter()
         .filter(|(id, _)| offered.iter().any(|o| o == id))
+}
+
+/// The ids of [`offered_curated`].
+pub fn curated(offered: &[String]) -> Vec<String> {
+    offered_curated(offered)
         .map(|(id, _)| id.to_string())
         .collect()
 }
 
-/// Settings → Read aloud: murmur-server's voices (already [`curated`]),
+/// Settings → Read aloud: murmur-server's [`curated`] voices by label,
 /// listed before this PC's.
 pub fn server_voice_infos(server: &[String]) -> Vec<VoiceInfo> {
-    server
-        .iter()
-        .map(|v| VoiceInfo {
-            id: format!("{SERVER_VOICE}{v}"),
-            name: CURATED_VOICES
-                .iter()
-                .find(|(id, _)| id == v)
-                .map_or_else(|| v.clone(), |(_, label)| label.to_string()),
+    offered_curated(server)
+        .map(|(id, label)| VoiceInfo {
+            id: format!("{SERVER_VOICE}{id}"),
+            name: label.to_string(),
             lang: String::new(),
         })
         .collect()

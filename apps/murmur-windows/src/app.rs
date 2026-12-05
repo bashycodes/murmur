@@ -2214,10 +2214,11 @@ fn list_microphones() -> Vec<String> {
 async fn list_voices(
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<crate::tts::VoiceInfo>, String> {
+    use crate::core_api::CoreApi;
     let server = state
         .router
         .get()
-        .map(|r| crate::core_api::CoreApi::server_voices(&**r).names)
+        .map(|r| r.server_voices().names)
         .unwrap_or_default();
     let mut all = crate::tts::server_voice_infos(&server);
     all.extend(crate::tts::voices());
@@ -2466,7 +2467,7 @@ fn probe_in_background(app: &AppHandle) {
         return;
     };
     let dev = state.prefs.read().unwrap().developer.clone();
-    if !dev.probe_server(BuildCaps::current()) {
+    if !dev.should_probe_server(BuildCaps::current()) {
         let _ = app.emit_to(SETTINGS, "dev:route", r.route_view());
         return;
     }

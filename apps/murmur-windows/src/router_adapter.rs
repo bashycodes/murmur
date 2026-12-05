@@ -33,7 +33,7 @@ use murmur_router::{
 };
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -398,7 +398,24 @@ pub struct RouterAdapter {
     on_demand: Mutex<Option<crate::core_adapter::ModelSpec>>,
     last: Mutex<Option<LastDictation>>,
     listener: Mutex<Option<RouteListener>>,
+    /// D141: Read aloud's own server probe and the voices last seen.
+    voices: Mutex<VoiceCache>,
+    /// Itself, for that probe's thread.
+    me: std::sync::Weak<RouterAdapter>,
 }
+
+/// D141: when Read aloud last probed the server for its voices, and the
+/// voices the server (at that address) last offered.
+#[derive(Default)]
+struct VoiceCache {
+    probed: Option<Instant>,
+    known: Option<(String, murmur_router::ServerVoices)>,
+}
+
+/// D141: Read aloud probes the server for its voices at most this often...
+const VOICE_PROBE_EVERY: Duration = Duration::from_secs(30);
+/// ...and waits this long for the answer before reading with this PC's voice.
+const VOICE_PROBE_WAIT: Duration = Duration::from_secs(1);
 
 impl RouterAdapter {
     /// `local`: the model slot when this build has an on-device engine
@@ -425,12 +442,14 @@ impl RouterAdapter {
             let slot = local.clone();
             murmur_cloud::attach_with(router, move || slot.as_ref().and_then(|a| a.cleaner()))
         };
-        Arc::new(RouterAdapter {
+        Arc::new_cyclic(|me| RouterAdapter {
             router,
             local,
             on_demand: Mutex::new(None),
             last: Mutex::new(None),
             listener: Mutex::new(None),
+            voices: Mutex::new(VoiceCache::default()),
+            me: me.clone(),
         })
     }
 
@@ -524,6 +543,36 @@ impl RouterAdapter {
             crate::credentials::CUSTOM,
             custom.map(murmur_router::SecretString::new),
         );
+    }
+
+    /// D141: probe a server with an address and a token for Read aloud's
+    /// voices (at most every [`VOICE_PROBE_EVERY`]), waiting up to
+    /// [`VOICE_PROBE_WAIT`]; a slower answer serves the next reading.
+    fn probe_for_voices(&self) {
+        let server = self.router.config().server;
+        if !server.is_configured() || server.token.is_empty() {
+            return;
+        }
+        {
+            let mut c = self.voices.lock().unwrap();
+            if c.probed.is_some_and(|t| t.elapsed() < VOICE_PROBE_EVERY) {
+                return;
+            }
+            c.probed = Some(Instant::now());
+        }
+        let Some(me) = self.me.upgrade() else {
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("murmur-voices".into())
+            .spawn(move || {
+                me.router.probe_server();
+                let _ = tx.send(());
+            });
+        if spawned.is_ok() {
+            let _ = rx.recv_timeout(VOICE_PROBE_WAIT);
+        }
     }
 
     /// Called after every commit (overlay badge, Developer page refresh).
@@ -881,9 +930,24 @@ impl CoreApi for RouterAdapter {
             .collect()
     }
 
-    /// D141: only the [`crate::tts::curated`] ones.
+    /// D141: only the [`crate::tts::curated`] ones. None known (the
+    /// server was unreachable at start-up, or its switch is off): probe it,
+    /// briefly; an unreachable server keeps the voices it last offered.
     fn server_voices(&self) -> murmur_router::ServerVoices {
         let mut v = self.router.server_tts_voices();
+        if v.names.is_empty() {
+            self.probe_for_voices();
+            v = self.router.server_tts_voices();
+        }
+        let addr = self.router.config().server.addr();
+        let mut c = self.voices.lock().unwrap();
+        if !v.names.is_empty() {
+            c.known = Some((addr, v.clone()));
+        } else if let Some((_, known)) = c.known.as_ref().filter(|(a, _)| *a == addr) {
+            // shortcut: also kept when the server dropped its voice model;
+            // its reading then fails over to this PC's voice (D137).
+            v = known.clone();
+        }
         v.names = crate::tts::curated(&v.names);
         v
     }
@@ -1533,6 +1597,31 @@ mod tests {
         let out = dictate(&r.router).unwrap();
         assert_eq!(out.final_text.trim(), "from this pc", "{out:?}");
         assert_eq!(r.server.starts.load(Ordering::SeqCst), 0);
+    }
+
+    /// D141: no voices at start-up (server unreachable) heal at the next
+    /// look, and a later failed probe keeps the voices last offered.
+    #[test]
+    fn read_aloud_probes_for_voices_and_keeps_the_last_ones() {
+        let mut d = dev(false, true);
+        d.token_dpapi = crate::secrets::protect("0123456789abcdef").unwrap();
+        let r = rig(&d);
+        r.server.up.store(false, Ordering::SeqCst);
+        assert!(r.router.server_voices().names.is_empty(), "unreachable");
+        r.server.up.store(true, Ordering::SeqCst);
+        assert!(
+            r.router.server_voices().names.is_empty(),
+            "probed at most every 30 s"
+        );
+        r.router.voices.lock().unwrap().probed = None;
+        let five = ["F1", "F4", "F5", "M3", "M5"];
+        assert_eq!(r.router.server_voices().names, five, "healed");
+        r.server.up.store(false, Ordering::SeqCst);
+        assert!(!r.router.router().probe_server().ok);
+        r.router.voices.lock().unwrap().probed = None;
+        assert_eq!(r.router.server_voices().names, five, "kept");
+        let out = dictate(&r.router).unwrap();
+        assert_eq!(out.final_text.trim(), "from this pc", "{out:?}");
     }
 
     #[test]
