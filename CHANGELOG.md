@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-05
+
 - Windows: Test run and Dry run in the plugin editor try the plugin as it is in the editor, saved or not; no need to save first.
 - Windows: Save keeps the plugin editor open and shows a small "Saved", so you can test right after saving.
 - Windows: a plugin's name and its On switch sit at the top of the editor, always in view; the shortcut stays on the Trigger card.
@@ -1677,7 +1679,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/bashycodes/murmur/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/bashycodes/murmur/compare/v1.11.4...v1.12.0
 [1.11.4]: https://github.com/bashycodes/murmur/compare/v1.11.3...v1.11.4
 [1.11.3]: https://github.com/bashycodes/murmur/compare/v1.11.2...v1.11.3
