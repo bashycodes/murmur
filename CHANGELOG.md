@@ -16,7 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
-- Windows: Nemotron streaming 0.6B (English, 662 MB) can be picked as This PC model in Settings › Speech to text, next to Parakeet and Whisper, and downloaded there. It is an experiment: on our test clips it makes more errors than Parakeet and takes longer to paste (about 1.7 s after a 5 s dictation, 16 s after a one-minute one), it ignores dictionary words while listening, and Parakeet stays the recommended model.
+- Windows: Nemotron streaming 0.6B (English, 662 MB) can be picked as This PC model in Settings › Speech to text, next to Parakeet and Whisper, and downloaded there. It is an experiment: on our test clips it makes more errors than Parakeet and takes longer to paste (about 1.7 s after a 5 s dictation, 7 s after a two-minute one; the pill says "Transcribing…" when it takes longer than 3 s), it ignores dictionary words while listening, and Parakeet stays the recommended model.
 
 ## [1.12.0] - 2026-12-04
 

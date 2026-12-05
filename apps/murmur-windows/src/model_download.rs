@@ -215,7 +215,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         id: NEMOTRON_ID,
         title: "Nemotron streaming 0.6B",
-        desc: "English · experimental: slower and less accurate than Parakeet here",
+        desc: "English · experimental: slower and less accurate than Parakeet; ignores dictionary words",
         engine: ModelEngine::SherpaOnline,
         dest: crate::core_adapter::NEMOTRON_DIR,
         page: "https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25",

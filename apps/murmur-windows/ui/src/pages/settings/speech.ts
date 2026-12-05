@@ -74,7 +74,7 @@ ${group(
     `Parakeet and Nemotron are English only; Whisper speaks many languages.<span class="lw-status-sub"><span id="model_status"></span></span>`,
     `<select id="asr_engine" class="fl-select lw-model-select" data-save="prefs">
       <option value="parakeet">Parakeet · English, fastest</option>
-      <option value="nemotron">Nemotron · English, experimental</option>
+      <option value="nemotron">Nemotron · English, experimental: slower and less accurate than Parakeet; ignores dictionary words</option>
       <option value="whisper">Whisper · many languages</option>
     </select>
     <span class="fl-badge fl-badge-light" id="pc_model_chip" hidden></span>

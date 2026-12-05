@@ -152,6 +152,14 @@ pub trait AsrEngine: Send + Sync {
         true
     }
 
+    /// The shortest D22 piece this engine should get, in ms: the session's
+    /// `segment_min_ms` (and soft max) are raised to it. `None` = the
+    /// session's. A slow engine takes long pieces so its piece and bridge
+    /// decodes keep up with speech (D140).
+    fn min_segment_ms(&self) -> Option<u32> {
+        None
+    }
+
     /// How many hotword phrases a decode of `req` passes to the decoder
     /// (the server's `hotwords=` log field). 0 for engines that take none.
     fn hotwords_used(&self, _req: &AsrRequest) -> usize {

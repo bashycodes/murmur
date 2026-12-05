@@ -89,7 +89,37 @@ function apply(s) {
     }
     if (!isActive())
         showMaxWarning(0);
+    slowProcessing();
     syncDone();
+}
+// A long wait after release (e.g. a long dictation on a slow model, D140):
+// after SLOW_MS in "processing" with no route line, say what is happening.
+const SLOW_MS = 3000;
+let slowTimer = 0;
+let slowShown = false;
+function slowProcessing() {
+    if (pillState === "processing") {
+        if (!slowTimer && !slowShown) {
+            slowTimer = window.setTimeout(() => {
+                slowTimer = 0;
+                if (pillState !== "processing" || !routeLabel.hidden)
+                    return;
+                slowShown = true;
+                routeLabel.textContent = "Transcribing…";
+                routeLabel.hidden = false;
+                document.body.classList.add("has-route");
+            }, SLOW_MS);
+        }
+        return;
+    }
+    window.clearTimeout(slowTimer);
+    slowTimer = 0;
+    if (slowShown) {
+        slowShown = false;
+        routeLabel.hidden = true;
+        routeLabel.textContent = "";
+        document.body.classList.remove("has-route");
+    }
 }
 /** Bubble text; `kind` error / notice adds the dot and, when a settings
  *  page can fix it, the link; answer makes it a card. Live transcript
@@ -287,6 +317,7 @@ function showCloudNotice() {
 const routeLabel = document.getElementById("route-label");
 void listen("dictation:live-route", (e) => {
     const r = e.payload;
+    slowShown = false;
     routeLabel.hidden = !r;
     document.body.classList.toggle("has-route", !!r);
     routeLabel.textContent = r ? r.text : "";

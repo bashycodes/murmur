@@ -693,9 +693,10 @@ fn real_nemotron_dictates_and_switches_models() {
         })
         .collect();
     assert!(clips.len() >= 5);
-    // One long dictation (~55 s) with pauses: exercises D22's segmenting.
+    // One long dictation (~2 min, every clip twice) with pauses: exercises
+    // D22's segmenting and Nemotron's 30 s pieces.
     let mut long = (Vec::new(), String::new());
-    for (pcm, r) in &clips {
+    for (pcm, r) in clips.iter().chain(clips.iter()) {
         long.0.extend_from_slice(pcm);
         long.0.extend(std::iter::repeat_n(0i16, 8_000));
         long.1 = format!("{} {r}", long.1);

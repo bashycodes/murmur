@@ -58,7 +58,7 @@ it compare?
 | WER, 10 short clips | 16.8% (24/143) | 12.6% (18/143) |
 | WER, 59.5 s dictation | 14.0% (20/143) | 13.3% (19/143) |
 | release→paste, 5 s clip (median) | ≈ 1.75 s (ratio ≈ 0.32) | ≈ 0.46 s |
-| release→paste, 59.5 s dictation | 16.5 s | 0.23 s |
+| release→paste, 59.5 s dictation (whole-buffer build, see below) | 16.5 s | 0.23 s |
 | load (cold / warm cache) | 3-18 s | 8-12 s |
 | process RSS after load | ≈ 890 MB | ≈ 2.15 GB (two recognizers) |
 
@@ -83,13 +83,36 @@ feeds each buffer in one go plus 1.5 s of silence. At an RTF of ≈ 0.3, a
 decode therefore runs after release and costs about a third of the dictation
 length.
 
-D22 segmenting made it worse. Each pause cut adds a piece decode and a ≈ 10 s
-bridge decode. At Nemotron's RTF these fell behind live speech: the 59.5 s
-dictation took **55.5 s** from release to paste. Decoding the whole buffer at
-commit instead took 17.0 s. So for NeMo online models `segmentable()` now
-returns false. The zipformer keeps segmenting: it runs at an RTF of 0.05.
+D22 segmenting with its usual 4 s pieces made it worse. Each pause cut adds
+a piece decode and a ≈ 10 s bridge decode. At Nemotron's RTF these fell
+behind live speech: the 59.5 s dictation took **55.5 s** from release to
+paste. Decoding the whole buffer at commit instead took 17.0 s, but that
+grows with length: a 20-minute dictation would wait about 6 minutes.
 
-Fixing it properly means feeding a live `OnlineStream` from `push_audio`.
+What shipped: a NeMo online model asks for pieces of at least 30 s
+(`AsrEngine::min_segment_ms`, `NEMO_MIN_SEGMENT_MS`). A 30 s piece plus its
+bridge costs ≈ 0.4 × 30 s at RTF 0.3, so pieces keep up with speech, and at
+release only the last ≈ 30-40 s is left to decode.
+
+Measured on a 119 s dictation fed at speaking pace (every clip twice; second
+run, box load ≈ 3):
+
+| | Nemotron, 30 s pieces | Parakeet |
+|---|---|---|
+| release→paste | **7.4 s** | 0.44 s |
+| WER | 12.6% (36/286) | 12.9% (37/286) |
+
+The longer pieces cost no accuracy on that dictation. If the wait after
+release passes 3 s, the pill shows "Transcribing…". The zipformer keeps the
+session's pieces: it runs at an RTF of 0.05.
+
+The Notetaker (`app.rs` `setup_meetings`, the same model on half the
+threads) cuts meetings into chunks of at most 30 s (`MeetingParams::max_ms`).
+Each chunk is one session on the same greedy-only engine, so it can neither
+hit the sherpa exit nor run one hours-long decode. It is about 3-4× slower
+than Parakeet, though.
+
+A sub-second wait at any length needs a live `OnlineStream` from `push_audio`.
 That is the survey's "new online engine" (streaming proposal, Phase 4), a
 change to murmur-core's session engine. It is not done here.
 
