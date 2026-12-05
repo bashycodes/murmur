@@ -28,8 +28,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// How often the probe looks (process list; windows + audio sessions only
-/// while a client runs).
-pub const POLL: Duration = Duration::from_secs(3);
+/// while a client runs). Every second, so a Zoom call starts and ends
+/// within a few seconds (D143); one look costs a few ms.
+pub const POLL: Duration = Duration::from_secs(1);
 
 /// The setting (`prefs.meeting_detection`). Off by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -212,25 +213,33 @@ pub fn classify(snap: &Snapshot) -> Vec<Sighting> {
     out
 }
 
-/// Debounce, in looks ([`POLL`] apart).
+/// Debounce, in looks ([`POLL`] apart, so seconds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tuning {
     /// Looks in a row with a meeting window / helper before it counts.
     pub meeting_polls: u32,
     /// Looks in a row with the microphone running before it counts.
     pub mic_polls: u32,
-    /// Looks in a row with no sign of the call before it has ended.
+    /// Looks in a row with no sign of a call that showed its meeting
+    /// window / helper before it has ended.
     pub end_polls: u32,
+    /// The same for a call known only by its microphone (Webex, Jabber,
+    /// a Zoom window class we don't know).
+    pub mic_end_polls: u32,
 }
 
 impl Default for Tuning {
-    /// 2 × 3 s for a meeting window, 4 × 3 s for a microphone stream, the
-    /// end after 4 × 3 s of nothing (a muted call keeps its streams).
+    /// A meeting window counts on its 2nd look (1-2 s), a microphone
+    /// stream after 12 s (a mic test also opens it). A window call ends
+    /// after 4 s with no window, helper or mic: a gap of up to 3 s
+    /// (share switch, redraw) is tolerated. A mic-only call ends after
+    /// 12 s of nothing, as before (D48).
     fn default() -> Self {
         Tuning {
             meeting_polls: 2,
-            mic_polls: 4,
+            mic_polls: 12,
             end_polls: 4,
+            mic_end_polls: 12,
         }
     }
 }
@@ -329,7 +338,12 @@ impl Detector {
                     return out;
                 }
                 self.misses += 1;
-                if self.misses < self.tuning.end_polls {
+                let end = if self.by_window {
+                    self.tuning.end_polls
+                } else {
+                    self.tuning.mic_end_polls
+                };
+                if self.misses < end {
                     return out;
                 }
                 match self.state {

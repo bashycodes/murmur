@@ -52,6 +52,11 @@ stopped by detection.
 in a client that stops capture on mute), has only its speaker stream left and ends after about
 12 s. Zoom is expected to keep capturing while muted, but this is unverified.
 
+**Update (D143, 2026-12-05):** looks are 1 s apart now, so a Zoom call starts 1-2 s after its
+meeting window appears and ends 3-4 s after its window, helpers and mic are gone; a gap of up
+to 3 s is tolerated. The muted-view case above then ends after about 4 s. Mic-only calls keep
+about 12 s to start and to end.
+
 Regression scenarios in `tests/fixtures/meeting-detect/scenarios.json`, run with the new
 `zoom_after_meeting` signal (Zoom on its home screen, a second `zoom.exe`, speaker stream
 active): the call ends and stops the recording, a mini-window view with the mic on, a 30 s mute and a share don't, a second call
