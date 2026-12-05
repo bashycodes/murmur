@@ -18,6 +18,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Windows: Settings › Read aloud › Voice lists five server voices by name (American female, American female 2, British female, American male, British male) instead of ten codes; American female is the default, and a server voice you picked that is no longer listed reads as American female. Read aloud now uses your server's voice whenever a server address and token are set, even with "Your server" switched off for dictation; dictation itself still stays on this PC then. If the server was unreachable when Murmur started, Read aloud picks up its voices once it is back, without a restart.
 - Windows and murmur-server: Nemotron now transcribes while you speak, so the text pastes about a fifth of a second after a short dictation and about half a second after a two-minute one (was about 7 s after two minutes). Its words show in the live preview as they are heard. Very quiet speech is still transcribed after you stop, as before.
+- Windows: Read aloud shows a spinner and "Generating…" (with Stop) until the voice actually starts, then the usual card with Pause and Stop. Stop and Esc cancel it while it is still generating.
+- Windows: moving the mouse onto the Read aloud card's Pause or Stop no longer makes the card disappear while the voice goes on; the buttons work. The same fix keeps the hands-free ✕ / ✓ and an error's "Fix →" link on screen under the mouse.
 
 ## [1.13.0] - 2026-12-05
 

@@ -46,8 +46,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindowVisible, SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW,
     GWL_EXSTYLE, GW_HWNDPREV, HWND_TOPMOST, SPI_GETWORKAREA, SPI_SETWORKAREA, SWP_NOACTIVATE,
     SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 const OVERLAY: &str = "overlay";
@@ -237,13 +237,19 @@ impl Platform for WinPlatform {
         lang: &str,
         voice: &str,
         rate: f64,
+        started: crate::controller::SpeechStarted,
         done: crate::controller::SpeechDone,
     ) {
-        self.tts.speak(text, lang, voice, rate, done);
+        self.tts.speak(text, lang, voice, rate, started, done);
     }
 
-    fn play_audio(&self, audio: Vec<u8>, done: crate::controller::SpeechDone) {
-        self.tts.play_audio(audio, done);
+    fn play_audio(
+        &self,
+        audio: Vec<u8>,
+        started: crate::controller::SpeechStarted,
+        done: crate::controller::SpeechDone,
+    ) {
+        self.tts.play_audio(audio, started, done);
     }
 
     fn voices(&self) -> Vec<crate::tts::VoiceInfo> {
@@ -3599,13 +3605,36 @@ fn focus_notes_window(w: &WebviewWindow) {
 /// Never take focus from the app being dictated into; never show in
 /// Alt+Tab; click-through.
 fn make_overlay_passive(w: &WebviewWindow) {
-    let _ = w.set_ignore_cursor_events(true);
     if let Some(h) = hwnd_of(w) {
-        unsafe {
-            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
-            let add = (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0) as isize;
-            SetWindowLongPtrW(h, GWL_EXSTYLE, ex | add);
-        }
+        set_overlay_style(h, true);
+    }
+}
+
+/// The overlay's extended style: passive (never activated, not in
+/// Alt+Tab, topmost, layered) and click-through (`WS_EX_TRANSPARENT`) when
+/// `click_through`. Not tao's `set_ignore_cursor_events`: the bar is shown
+/// with raw Win32 (`apply_overlay`), so tao still thinks it hidden and its
+/// style update ends in `ShowWindow(SW_HIDE)` — the bar (and the reading
+/// card's Pause / Stop) vanished as the cursor reached a button; it also
+/// rewrote the style without `WS_EX_NOACTIVATE`. `WS_EX_LAYERED` is set
+/// once with the rest and never cleared (a window that newly gets it is
+/// not drawn until its layered attributes are set); only
+/// `WS_EX_TRANSPARENT` toggles. One lock: setup and the hover thread both
+/// read-modify-write the style.
+fn set_overlay_style(h: HWND, click_through: bool) {
+    static STYLE: Mutex<()> = Mutex::new(());
+    let _one = STYLE.lock().unwrap();
+    let passive =
+        (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0 | WS_EX_LAYERED.0) as isize;
+    let through = WS_EX_TRANSPARENT.0 as isize;
+    unsafe {
+        let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) | passive;
+        let ex = if click_through {
+            ex | through
+        } else {
+            ex & !through
+        };
+        SetWindowLongPtrW(h, GWL_EXSTYLE, ex);
     }
 }
 
@@ -3655,8 +3684,11 @@ fn spawn_hover_watch(
                     }
                     _ => true,
                 };
-                if want != ignoring && w.set_ignore_cursor_events(want).is_ok() {
-                    ignoring = want;
+                if want != ignoring {
+                    if let Some(h) = hwnd_of(&w) {
+                        set_overlay_style(h, want);
+                        ignoring = want;
+                    }
                 }
             }
         });

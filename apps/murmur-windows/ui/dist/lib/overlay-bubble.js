@@ -17,6 +17,8 @@ export function bubbleFor(s) {
     if (s.state === "answer")
         return { text, kind: "answer", fix: null };
     if (s.state === "speaking") {
+        if (s.generating)
+            return { text: "Generating…", kind: "speaking", fix: null, generating: true };
         return s.paused
             ? { text: reading(text, "Paused"), kind: "speaking", fix: null, pause: "resume" }
             : // A missing voice ("No Hebrew voice installed") leads while the default one reads.

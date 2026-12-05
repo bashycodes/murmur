@@ -160,14 +160,23 @@ pub trait Platform: Send + Sync + 'static {
     /// Read aloud: speak `text` with `voice` (an installed voice's id),
     /// else the system voice for BCP-47 `lang` (`""` or no such voice =
     /// the default one), at speaking rate `rate` (1.0 = normal,
-    /// [`crate::tts::speaking_rate`]). Returns at once; `done` runs when
-    /// it ended or failed (maybe also after `stop_speech`).
-    fn speak(&self, _text: &str, _lang: &str, _voice: &str, _rate: f64, done: SpeechDone) {
+    /// [`crate::tts::speaking_rate`]). Returns at once; `started` runs
+    /// when its audio begins to play (after synthesis), `done` when it
+    /// ended or failed (maybe also after `stop_speech`).
+    fn speak(
+        &self,
+        _text: &str,
+        _lang: &str,
+        _voice: &str,
+        _rate: f64,
+        _started: SpeechStarted,
+        done: SpeechDone,
+    ) {
         done(Err("Read aloud is not available".into()));
     }
     /// Read aloud: play `audio` (MP3 from the user's own AI server) like
     /// `speak` plays the system voice: Pause / Resume / Stop reach it.
-    fn play_audio(&self, _audio: Vec<u8>, done: SpeechDone) {
+    fn play_audio(&self, _audio: Vec<u8>, _started: SpeechStarted, done: SpeechDone) {
         done(Err("Read aloud is not available".into()));
     }
     /// Read aloud: the installed voices. Blocking (briefly); any thread.
@@ -182,6 +191,8 @@ pub trait Platform: Send + Sync + 'static {
 
 /// Called once when a read-aloud voice ended (`Err` = why it failed).
 pub type SpeechDone = Box<dyn FnOnce(Result<(), String>) + Send>;
+/// Called once when a read-aloud voice's audio begins to play.
+pub type SpeechStarted = Box<dyn FnOnce() + Send>;
 
 /// Longest wait for the selection capture (UIA timeout + Ctrl+C wait).
 const SELECTION_WAIT: Duration = Duration::from_secs(3);
@@ -1461,6 +1472,10 @@ impl Controller {
                     let error = r.err();
                     let _ = tx.send(Input::SpeechFinished { session, error });
                 });
+                let tx = self.tx.clone();
+                let started: Started = Arc::new(move || {
+                    let _ = tx.send(Input::SpeechStarted { session });
+                });
                 // The voice came with the command (read once, with its notice).
                 let (speed, model, server_voice) = {
                     let p = self.prefs.read().unwrap();
@@ -1499,7 +1514,9 @@ impl Controller {
                         audio(core.read_aloud_audio(part, &model, &server_voice, rate as f32))
                     }),
                     _ => {
-                        self.platform.speak(&text, &lang, &voice, rate, done);
+                        let started = boxed(started);
+                        self.platform
+                            .speak(&text, &lang, &voice, rate, started, done);
                         return;
                     }
                 };
@@ -1509,6 +1526,7 @@ impl Controller {
                     turns: self.speech_turn.clone(),
                     turn,
                     fetch,
+                    started,
                 };
                 std::thread::spawn(move || reading.run(text, lang, voice, rate, done));
             }
@@ -2262,6 +2280,21 @@ struct OwnVoiceReading {
     turns: Arc<Mutex<(u64, bool)>>,
     turn: u64,
     fetch: Fetch,
+    /// Audio began to play (the card stops "Generating…"): passed to the
+    /// first chunk's voice only.
+    started: Started,
+}
+
+/// A `SpeechStarted` shared by every voice a reading may hand it to.
+type Started = Arc<dyn Fn() + Send + Sync>;
+
+fn boxed(f: Started) -> SpeechStarted {
+    Box::new(move || f())
+}
+
+/// Nothing to tell: a later chunk starting.
+fn quiet() -> SpeechStarted {
+    Box::new(|| {})
 }
 
 impl OwnVoiceReading {
@@ -2295,12 +2328,13 @@ impl OwnVoiceReading {
         });
         // This PC's voice reads chunk `i` onwards (all of it from the start).
         let rest = |i: usize, done: SpeechDone| {
-            let rest = if i == 0 {
-                text.clone()
+            let (rest, started) = if i == 0 {
+                (text.clone(), boxed(self.started.clone()))
             } else {
-                parts[i..].join(" ")
+                (parts[i..].join(" "), quiet())
             };
-            self.platform.speak(&rest, &lang, &voice, rate, done)
+            self.platform
+                .speak(&rest, &lang, &voice, rate, started, done)
         };
         for (i, chunk) in rx.iter().enumerate() {
             let here = matches!(chunk, Chunk::Here(_));
@@ -2313,9 +2347,16 @@ impl OwnVoiceReading {
                 let end: SpeechDone = Box::new(move |r| {
                     let _ = end_tx.send(r);
                 });
+                let started = if i == 0 {
+                    boxed(self.started.clone())
+                } else {
+                    quiet()
+                };
                 match chunk {
-                    Chunk::Audio(audio) => self.platform.play_audio(audio, end),
-                    Chunk::Here(l) => self.platform.speak(&parts[i], &l, &voice, rate, end),
+                    Chunk::Audio(audio) => self.platform.play_audio(audio, started, end),
+                    Chunk::Here(l) => self
+                        .platform
+                        .speak(&parts[i], &l, &voice, rate, started, end),
                     Chunk::Failed => {
                         rest(i, done);
                         if t.1 {
@@ -2992,6 +3033,8 @@ mod tests {
         layouts: Vec<String>,
         /// Read aloud: the running voice's `done`.
         speech_done: Mutex<Option<SpeechDone>>,
+        /// The last voice's `started`: a test runs it to say audio plays.
+        speech_started: Mutex<Option<SpeechStarted>>,
     }
 
     impl Fake {
@@ -3136,13 +3179,23 @@ mod tests {
         fn show_popup(&self, text: &str) {
             self.push(format!("popup {text}"));
         }
-        fn speak(&self, text: &str, lang: &str, voice: &str, rate: f64, done: SpeechDone) {
+        fn speak(
+            &self,
+            text: &str,
+            lang: &str,
+            voice: &str,
+            rate: f64,
+            started: SpeechStarted,
+            done: SpeechDone,
+        ) {
             self.push(format!("speak {lang} {text}"));
             self.push(format!("voice {voice:?} rate {rate}"));
+            *self.speech_started.lock().unwrap() = Some(started);
             *self.speech_done.lock().unwrap() = Some(done);
         }
-        fn play_audio(&self, audio: Vec<u8>, done: SpeechDone) {
+        fn play_audio(&self, audio: Vec<u8>, started: SpeechStarted, done: SpeechDone) {
             self.push(format!("play audio {}", String::from_utf8_lossy(&audio)));
+            *self.speech_started.lock().unwrap() = Some(started);
             *self.speech_done.lock().unwrap() = Some(done);
         }
         fn voices(&self) -> Vec<crate::tts::VoiceInfo> {
@@ -4461,7 +4514,26 @@ mod tests {
         let mut r = command_rig(Ok(Some(READ_ME.into())), |r| r.core.set_command_speak("en"));
         r.pump(); // CommandSpeak
         assert!(matches!(r.c.machine().phase(), Phase::Speaking { .. }));
+        start_audio(&mut r);
         r
+    }
+
+    /// The fake voice's audio begins to play (≤ 2 s for it to be handed one).
+    fn start_audio(r: &mut Rig) {
+        let end = std::time::Instant::now() + Duration::from_secs(2);
+        let started = loop {
+            if let Some(s) = r.fake.speech_started.lock().unwrap().take() {
+                break s;
+            }
+            assert!(std::time::Instant::now() < end, "no voice");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        started();
+        r.pump(); // SpeechStarted
+    }
+
+    fn card(message: &str, generating: bool) -> String {
+        format!("overlay Speaking {{ message: {message:?}, paused: false, notice: None, generating: {generating} }}")
     }
 
     #[test]
@@ -4469,12 +4541,11 @@ mod tests {
         let mut r = speaking_rig();
         let log = r.fake.log();
         assert!(log.contains(&format!("speak en {READ_ME}")), "{log:?}");
-        assert!(
-            log.contains(&format!(
-                "overlay Speaking {{ message: {READ_ME:?}, paused: false, notice: None }}"
-            )),
-            "{log:?}"
-        );
+        // "Generating…" until the voice's audio plays (this PC's voice
+        // synthesises the whole text first).
+        let at = |l: String| log.iter().position(|x| *x == l);
+        let (gen, play) = (at(card(READ_ME, true)), at(card(READ_ME, false)));
+        assert!(gen.is_some() && gen < play, "{log:?}");
         assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
         let reads = log.iter().filter(|l| *l == "capture selection").count();
         assert_eq!(reads, 1, "nothing is replaced, so nothing is re-read");
@@ -4551,10 +4622,14 @@ mod tests {
 
     #[test]
     fn the_own_server_failing_reads_with_the_system_voice() {
-        let r = own_voice_rig(Err("cannot reach the server".into()), Duration::ZERO);
+        let mut r = own_voice_rig(Err("cannot reach the server".into()), Duration::ZERO);
         let speak = format!("speak en {READ_ME}");
         assert!(logged_within(&r, &speak, Duration::from_secs(1)));
         assert!(!r.fake.log().iter().any(|l| l.starts_with("play audio")));
+        // "Generating…" stays until this PC's voice plays.
+        assert!(!r.fake.log().contains(&card(READ_ME, false)));
+        start_audio(&mut r);
+        assert_eq!(r.fake.log().last(), Some(&card(READ_ME, false)));
     }
 
     #[test]
@@ -4602,6 +4677,9 @@ mod tests {
         let replies = ["one", "two", "three"].map(|a| Ok(a.as_bytes().to_vec()));
         let mut r = chunked_rig(replies.to_vec());
         assert!(logged_within(&r, "play audio one", Duration::from_secs(2)));
+        assert!(r.fake.log().contains(&card(SENTENCES, true)));
+        start_audio(&mut r);
+        assert_eq!(r.fake.log().last(), Some(&card(SENTENCES, false)));
         // The second chunk is asked for while the first plays, not the third.
         let end = std::time::Instant::now() + Duration::from_secs(2);
         while r.core.speech_texts().len() < 2 && std::time::Instant::now() < end {
@@ -4804,7 +4882,7 @@ mod tests {
         assert!(log.contains(&format!("speak he {READ_ME}")), "{log:?}");
         assert!(
             log.contains(&format!(
-                "overlay Speaking {{ message: {READ_ME:?}, paused: false, notice: Some(\"No Hebrew voice installed\") }}"
+                "overlay Speaking {{ message: {READ_ME:?}, paused: false, notice: Some(\"No Hebrew voice installed\"), generating: true }}"
             )),
             "{log:?}"
         );
@@ -4820,7 +4898,7 @@ mod tests {
         r.at(2100, Input::PauseSpeech { paused: false });
         let log = r.fake.log();
         let card = |paused| {
-            format!("overlay Speaking {{ message: {long:?}, paused: {paused}, notice: None }}")
+            format!("overlay Speaking {{ message: {long:?}, paused: {paused}, notice: None, generating: true }}")
         };
         assert_eq!(
             log[log.len() - 4..],

@@ -197,7 +197,7 @@ pub use win::{voices, Tts};
 
 #[cfg(windows)]
 mod win {
-    use crate::controller::SpeechDone;
+    use crate::controller::{SpeechDone, SpeechStarted};
     use std::sync::{Arc, Mutex};
     use windows::core::HSTRING;
     use windows::Foundation::TypedEventHandler;
@@ -284,7 +284,16 @@ mod win {
     impl Tts {
         /// Speak `text` (synthesised on a worker thread) with `voice` (an
         /// id, "" = by `lang`) at SpeakingRate `rate`; returns at once.
-        pub fn speak(&self, text: &str, lang: &str, voice: &str, rate: f64, done: SpeechDone) {
+        /// `started` runs once the synthesised audio plays.
+        pub fn speak(
+            &self,
+            text: &str,
+            lang: &str,
+            voice: &str,
+            rate: f64,
+            started: SpeechStarted,
+            done: SpeechDone,
+        ) {
             let (text, lang, voice) = (text.to_string(), lang.to_string(), voice.to_string());
             self.begin(done, move |slot, generation, f| {
                 let synth = SpeechSynthesizer::new()?;
@@ -295,13 +304,13 @@ mod win {
                     .SynthesizeTextToStreamAsync(&HSTRING::from(text))?
                     .get()?;
                 let source = MediaSource::CreateFromStream(&stream, &stream.ContentType()?)?;
-                play(slot, generation, &source, f)
+                play(slot, generation, &source, f, started)
             });
         }
 
         /// Play `audio` (MP3 from the own AI server, WAV from
         /// murmur-server) like [`Self::speak`].
-        pub fn play_audio(&self, audio: Vec<u8>, done: SpeechDone) {
+        pub fn play_audio(&self, audio: Vec<u8>, started: SpeechStarted, done: SpeechDone) {
             self.begin(done, move |slot, generation, f| {
                 let stream = InMemoryRandomAccessStream::new()?;
                 let w = DataWriter::CreateDataWriter(&stream)?;
@@ -313,7 +322,7 @@ mod win {
                     &stream,
                     &HSTRING::from(super::audio_type(&audio)),
                 )?;
-                play(slot, generation, &source, f)
+                play(slot, generation, &source, f, started)
             });
         }
 
@@ -385,12 +394,14 @@ mod win {
         Ok(())
     }
 
-    /// Play `source` as the voice of `generation` (unless stopped since).
+    /// Play `source` as the voice of `generation` (unless stopped since);
+    /// then `started` (also when held by Pause: the audio is ready).
     fn play(
         slot: &Arc<Mutex<Slot>>,
         generation: u64,
         source: &MediaSource,
         finish: Finish,
+        started: SpeechStarted,
     ) -> windows::core::Result<()> {
         let player = MediaPlayer::new()?;
         player.SetSource(source)?;
@@ -416,6 +427,8 @@ mod win {
             player.Play()?;
         }
         s.player = Some(player);
+        drop(s);
+        started();
         Ok(())
     }
 }

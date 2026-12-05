@@ -24,17 +24,27 @@ export interface Bubble {
    *  AI's, not ours, so "server" in it means nothing). */
   fix: Fix | null;
   /** Read aloud: the card's Pause / Resume control (the status says
-   *  whether the voice is held; the page keeps no state of its own). */
+   *  whether the voice is held; the page keeps no state of its own); none
+   *  while generating (only Stop). */
   pause?: "pause" | "resume";
+  /** Read aloud before its first audio: a spinner, "Generating…" and Stop. */
+  generating?: boolean;
 }
 
 /** The bubble of a pill state; null = none of its own (the live transcript
  *  or a cloud notice may use the bubble then). */
-export function bubbleFor(s: { state: string; message?: string; paused?: boolean; notice?: string }): Bubble | null {
+export function bubbleFor(s: {
+  state: string;
+  message?: string;
+  paused?: boolean;
+  notice?: string;
+  generating?: boolean;
+}): Bubble | null {
   const text = s.message ?? "";
   if (!text) return null;
   if (s.state === "answer") return { text, kind: "answer", fix: null };
   if (s.state === "speaking") {
+    if (s.generating) return { text: "Generating…", kind: "speaking", fix: null, generating: true };
     return s.paused
       ? { text: reading(text, "Paused"), kind: "speaking", fix: null, pause: "resume" }
       : // A missing voice ("No Hebrew voice installed") leads while the default one reads.

@@ -6,7 +6,8 @@
 // (0..1, ~every 150 ms), `dictation:preview`, `dictation:route`,
 // `dictation:live-route`, `dictation:max-warning` (ms left).
 // Command Mode's answer to a question (`answer`) shows as a card in the
-// bubble; nothing was pasted. Read aloud (`speaking`) shows the start of
+// bubble; nothing was pasted. Read aloud (`speaking`) shows a spinner,
+// "Generating…" and Stop until its first audio plays, then the start of
 // the selection with Pause / Resume (`overlay_action` pause / resume) and
 // Stop (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
 // the settings page that fixes them (`overlay_action` open_settings). The
@@ -76,7 +77,7 @@ function apply(s) {
     // a command's answer show in the bubble above the pill for as long as
     // the pill lingers.
     if (bubble) {
-        setBubble(bubble.text, bubble.kind, bubble.pause);
+        setBubble(bubble.text, bubble.kind, bubble.pause, bubble.generating);
         preview.classList.add("visible");
     }
     else {
@@ -124,19 +125,21 @@ function slowProcessing() {
 /** Bubble text; `kind` error / notice adds the dot and, when a settings
  *  page can fix it, the link; answer makes it a card. Live transcript
  *  passes no kind. */
-function setBubble(text, kind, pause) {
+function setBubble(text, kind, pause, generating = false) {
     previewText.textContent = text;
     if (kind)
         preview.dataset.kind = kind;
     else
         delete preview.dataset.kind;
+    preview.toggleAttribute("data-generating", generating);
     const fix = kind === "error" || kind === "notice" ? fixFor(text) : null;
     const stop = kind === "speaking";
     previewFix.hidden = !fix && !stop;
     previewFix.textContent = fix?.label ?? "";
     // One link box (the click-through hit area) holding both reading controls.
-    if (stop)
-        previewFix.replaceChildren(control(pause ?? "pause"), " · ", control("cancel"));
+    if (stop) {
+        previewFix.replaceChildren(...(generating ? [] : [control(pause ?? "pause"), " · "]), control("cancel"));
+    }
     if (fix)
         previewFix.dataset.page = fix.page;
     else
