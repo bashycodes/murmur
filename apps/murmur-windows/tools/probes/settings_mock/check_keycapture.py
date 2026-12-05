@@ -87,6 +87,7 @@ with sync_playwright() as p:
 
     # Starting another field's recording ends the first.
     pg.click(f"{box('paste_last')} .lw-edit-btn")
+    old = keys("copy_last")
     pg.click(f"{box('copy_last')} .lw-edit-btn")
     pg.wait_for_timeout(50)
     check("one recording at a time", pg.locator(".lw-edit.is-recording").count() == 1 and keys("paste_last") == ["Alt", "Shift", "Z"])
@@ -114,10 +115,11 @@ with sync_playwright() as p:
 
     # No hook: an error, old value kept.
     pg.evaluate("window.__noHook = true")
-    pg.click(f"{box('cancel')} .lw-edit-btn")
+    old = keys("copy_last")
+    pg.click(f"{box('copy_last')} .lw-edit-btn")
     pg.wait_for_timeout(100)
     check("no hook explained", "type the shortcut" in pg.inner_text("#status"), pg.inner_text("#status"))
-    check("no hook keeps Esc", keys("cancel") == ["Esc"] and pg.locator(".lw-edit.is-recording").count() == 0)
+    check("no hook keeps the old chord", keys("copy_last") == old and pg.locator(".lw-edit.is-recording").count() == 0, keys("copy_last"))
     pg.evaluate("window.__noHook = false")
 
     # Transforms: Press keys fills the field; Cancel puts the old one back.

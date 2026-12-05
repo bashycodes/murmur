@@ -4,9 +4,9 @@
 (() => {
   const now = Date.now();
   let prefs = {
-    shortcuts: { ptt: "Right Alt", hands_free: "Ctrl+Win+Space", command: "Ctrl+Win+Alt", cancel: "Esc", paste_last: "Alt+Shift+Z", copy_last: "Alt+Shift+X", scratchpad: "Ctrl+Alt+N" },
+    shortcuts: { ptt: "Right Alt", hands_free: "Ctrl+Win+Space", command: "Ctrl+Win+Alt", paste_last: "Alt+Shift+Z", copy_last: "Alt+Shift+X", scratchpad: "Ctrl+Alt+N" },
     microphone: null, languages: [], keyboard_language: true, enable_sounds: true, mute_audio_while_dictating: true,
-    launch_at_login: false, show_murmur_bar_always: true, use_ax_context: true,
+    launch_at_login: false,
     cleanup_level: "medium", raw_mode: false,
     styles: { personal: "casual", work: "formal", email: "formal", other: "formal" },
     app_buckets: { "mychat.exe": "work", "mail.example.com": "email", slack: "email" },
@@ -16,7 +16,7 @@
       { word: "my address", replacement: "1 Main Street\nSpringfield", isSnippet: true },
     ],
     paste_method: "ctrl_v", restore_clipboard: true, max_dictation_minutes: 20, hands_free_silence_ms: 2000, retention: "keep", retry_audio_keep: 20,
-    model_path: null, live_preview: true, llm_enabled: true, llm_model_path: null, llm_lib_path: null,
+    model_path: null, live_preview: true, llm_enabled: true, llm_model_path: null,
     llm_timeout_ms: 1500, learn_from_edits: true,
     asr_engine: "whisper", parakeet_model_dir: null, hebrew_model: "zipformer", model_source: "server", spoken_cleanup: true,
     theme: "system", onboarded: true,
@@ -45,9 +45,8 @@
   let setupServer = null;
   let dev = {
     allow_server: true, allow_client: true, route_order: ["server", "client", "cloud"], host: "100.64.0.10", port: 7313,
-    tls: false, tls_pin_sha256: "", token: "dev-token-0123456789abcdef", connect_timeout_ms: 800,
-    commit_timeout_base_ms: 3000, health_ttl_s: 30, keep_local_warm: true, show_engine_badge: true, dev_unlocked: false,
-    parakeet_decoding: "auto",
+    tls_pin_sha256: "", token: "dev-token-0123456789abcdef", connect_timeout_ms: 800,
+    commit_timeout_base_ms: 3000, keep_local_warm: true,
   };
   // D28 OpenRouter: one key (never returned), two consented uses, a catalogue.
   let orKey = "";
@@ -76,7 +75,7 @@
   let or = {
     privacy: { zdr: true, data_collection: "deny" },
     stt: { allow: false, consent: false, consent_at_ms: 0, model: "openai/whisper-large-v3-turbo", stt_path: "auto", language: "", send_dictionary: true },
-    cleanup: { allow: false, consent: false, consent_at_ms: 0, engines: [{ route: "local", enabled: true }, { route: "server", enabled: true }, { route: "cloud", enabled: false }], model: "meta-llama/llama-3.3-70b-instruct", sort: "latency", timeout_ms: 2500, send_surrounding_text: false, send_screen_words: false, send_app_name: false,
+    cleanup: { allow: false, consent: false, consent_at_ms: 0, engines: [{ route: "local", enabled: true }, { route: "server", enabled: true }, { route: "cloud", enabled: false }], model: "meta-llama/llama-3.3-70b-instruct", sort: "latency", timeout_ms: 2500,
       // D78: one Cloud provider, OpenRouter (default) or LiteLLM (wire: "custom").
       provider: "openrouter",
       custom: { base_url: "", model: "", timeout_ms: 4000, consent_host: "", consent_at_ms: 0 } },
@@ -145,14 +144,16 @@
   // Rough stand-in for the backend's DevForm::validate (the real rules are Rust).
   const devCheck = (f) => {
     const errors = [];
-    const h = f.host.trim();
+    // D138: an optional https:// / wss:// (TLS) or http:// / ws:// scheme.
+    const tls = /^(https|wss):\/\//i.test(f.host.trim());
+    const h = f.host.trim().replace(/^(https?|wss?):\/\//i, "");
     if (h && (/[\s/]|:\/\//.test(h) || (/^[\d.]+$/.test(h) && !/^(\d{1,3}\.){3}\d{1,3}$/.test(h)) || /^[^\[:]*:\d+$/.test(h)))
       errors.push({ field: "host", message: "Not a valid host" });
     if (!(f.port >= 1 && f.port <= 65535)) errors.push({ field: "port", message: "Port must be a whole number from 1 to 65535" });
     if (f.token && f.token.length < 16) errors.push({ field: "token", message: "Token must be at least 16 characters (or empty)" });
     const warnings = [];
-    if (!f.allow_server && !f.allow_client) warnings.push("Dictation disabled — enable server or client in Developer settings");
-    else if (f.allow_server && !f.tls && h) warnings.push("Unencrypted (ws://): audio, text and the token cross the network as plain text. Turn on TLS if your server has it.");
+    if (!f.allow_server && !f.allow_client) warnings.push("Dictation disabled — turn on an engine under Settings → Speech to text");
+    else if (f.allow_server && !tls && h) warnings.push("Unencrypted: audio, text and the token cross the network as plain text. Start the address with https:// if your server has a certificate.");
     return { errors, warnings };
   };
   const health = {
@@ -173,7 +174,7 @@
   const devView = () => ({
     form: structuredClone(dev), caps: { local: true, remote: true, cloud: true },
     capabilities: { local: true, remote: true, asr_engines: ["whisper", "parakeet"], llm: true, proto: 1, core_version: "0.1.0" },
-    visible: true, version: "0.1.0", build: "abc1234-dirty", full: "0.1.0+abc1234.dirty", check: devCheck(dev), route: route(),
+    version: "0.1.0", build: "abc1234-dirty", full: "0.1.0+abc1234.dirty", check: devCheck(dev), route: route(),
     meetings: { routes: meetingOrder(), follows_dictation: meetingRoutes === null },
   });
   // D47: the meeting order; null = never edited = dictation's order and switches (live).
@@ -574,7 +575,7 @@
       status: { ...modelStatus }, hebrew: heStatus && { ...heStatus },
       default_path: "C:\\…\\ggml-base.bin", default_parakeet_dir: "C:\\…\\sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", models_dir: "C:\\Users\\u\\AppData\\Roaming\\Murmur\\models",
       llm: { state: "plugin_missing", path: "C:\\…\\qwen.gguf", message: "llm plugin not found (C:\\Program Files\\Murmur\\murmur_llm.dll: not found)" },
-      default_llm_path: "C:\\…\\qwen2.5-1.5b-instruct-q4_k_m.gguf", llm_plugin: "murmur_llm.dll",
+      default_llm_path: "C:\\…\\qwen2.5-1.5b-instruct-q4_k_m.gguf",
     }),
     transforms_reset: () => {
       const custom = prefs.transforms.items.filter((i) => !BUILTIN_TRANSFORMS.some((b) => b.transform.id === i.transform.id));
@@ -653,15 +654,12 @@
     dev_get: devView,
     dev_validate: ({ form }) => devCheck(form),
     // D95 setup re-run: the backend keeps the saved server (and token) for "Keep my old setup".
-    setup_server_snapshot: () => { setupServer = { host: dev.host, port: dev.port, tls: dev.tls, tls_pin_sha256: dev.tls_pin_sha256, token: dev.token }; return null; },
+    setup_server_snapshot: () => { setupServer = { host: dev.host, port: dev.port, tls_pin_sha256: dev.tls_pin_sha256, token: dev.token }; return null; },
     setup_server_restore: () => { if (!setupServer) throw "Nothing to put back"; dev = { ...dev, ...setupServer }; return devView(); },
     dev_set: ({ form }) => { const c = devCheck(form); if (c.errors.length) throw c.errors; dev = structuredClone(form); return devView(); },
     dev_test_connection: () => health,
     dev_test_session: () => ({ status: "EMPTY", empty_reason: "no_speech", error: null, engine: "remote", fallback: null, total_ms: 212 }),
     dev_route_status: route,
-    dev_reset_circuit: route,
-    dev_reset_defaults: devView,
-    dev_unlock: devView,
     dev_cloud_set_key: ({ key }) => { orKey = key.trim(); return keyState(); },
     dev_cloud_clear_key: () => { orKey = ""; return keyState(); },
     dev_cloud_usage: usage,

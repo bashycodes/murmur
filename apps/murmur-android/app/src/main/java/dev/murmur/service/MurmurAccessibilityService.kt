@@ -278,7 +278,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         )
     }
 
-    override fun captureFieldContext(screenWords: Boolean): FieldContext? {
+    override fun captureFieldContext(): FieldContext? {
         val pkg = currentPackageName
         val node = focusedNode()
         pinStart(pkg, node)
@@ -290,7 +290,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         if (node?.isPassword == true) return FieldContextBuilder.build(pkg, 0x81, null, 0, 0)
         val s = inputMethod?.readSurrounding(500, 500)
         // The node's whole text (without its hint); the IME only gives a window around the cursor.
-        val nodeText = node?.takeIf { s == null || screenWords }?.let { NodeAdapter(it).snapshot() }?.let {
+        val nodeText = node?.let { NodeAdapter(it).snapshot() }?.let {
             dev.murmur.insert.TextMatching.readNodeText(it, editor.hintText, emptySet())
         }
         val ctx = if (s != null) {
@@ -300,7 +300,6 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
             FieldContextBuilder.build(pkg, type, nodeText, node?.textSelectionStart ?: -1, node?.textSelectionEnd ?: -1)
         }
         val gate = ScreenWords.Gate(
-            enabled = screenWords,
             pkg = pkg ?: node?.packageName?.toString(),
             fieldProtected = startFieldProtected || EditorInputType.isContentExtractionExcluded(type),
             userDenylist = app.settings.load().userDenylist,

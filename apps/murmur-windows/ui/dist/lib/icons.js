@@ -16,7 +16,6 @@ export const ICON = {
     server: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
     cloud: "M7 18a4 4 0 0 1-.5-7.97A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z",
     chip: "M6 6h12v12H6zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4",
-    developer: "M8 7l-5 5 5 5M16 7l5 5-5 5",
     close: "M6 6l12 12M18 6L6 18",
     copy: "M8 8h12v12H8zM4 16V4h12",
     undo: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3",

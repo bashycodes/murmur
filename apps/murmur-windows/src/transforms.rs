@@ -208,12 +208,12 @@ impl TransformPrefs {
                 ));
             }
             if let Some(c) = &it.shortcut {
-                Chord::parse_validated(&c.to_string(), false)
+                Chord::parse_validated(&c.to_string())
                     .map_err(|e| format!("transform \"{name}\" shortcut: {e}"))?;
             }
         }
         if let Some(c) = &self.view_changes {
-            Chord::parse_validated(&c.to_string(), false)
+            Chord::parse_validated(&c.to_string())
                 .map_err(|e| format!("view-changes shortcut: {e}"))?;
         }
         Ok(())

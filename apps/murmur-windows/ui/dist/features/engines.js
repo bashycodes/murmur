@@ -1,25 +1,23 @@
-// Engines: hybrid local/server routing (docs/hybrid-architecture.md §5),
-// speech decoding, the server connection and engine status, on the Speech
-// to text, System, Your server and Developer settings pages (designs:
+// Engines: hybrid local/server routing (docs/hybrid-architecture.md §5)
+// and the server connection, on the Speech to text and Your server
+// settings pages (designs:
 // SettingsSpeech / SettingsServer .dc.html). The backend
 // owns validation (`dev_validate`), so the inline errors and Save use the
 // same rules; the token is typed here but stored DPAPI-encrypted. Saves go
 // through the dev store: switches save at once, the server form on Save.
 import { $, el, setStatus } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
-import { cloudHint, serverBadge, serverFailText } from "../lib/format.js";
+import { serverBadge, serverFailText, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
-import { engineWord, HISTORY_PEEK, historyLastText, latestOnly, pickDictation } from "../lib/last-dictation.js";
 import { prefsStore } from "../lib/prefs-store.js";
-import { router } from "../lib/router.js";
 import { moveShown, onMove, rankRows } from "../lib/ranked-list.js";
 import { serverSpeechLine } from "../lib/model-pages.js";
 import { views } from "../lib/views.js";
 import { NOTETAKER_ENABLED } from "../pages/notetaker.js";
 /** Engine switches that save at once (checkbox id = `dev_<field>`). */
-const DEV_SWITCHES = ["allow_server", "allow_client", "keep_local_warm", "show_engine_badge"];
+const DEV_SWITCHES = ["allow_server", "allow_client", "keep_local_warm"];
 /** The server form (Your server page), saved with its Save button. */
-const SRV_NUM = ["port", "connect_timeout_ms", "commit_timeout_base_ms", "health_ttl_s"];
+const SRV_NUM = ["port", "connect_timeout_ms", "commit_timeout_base_ms"];
 const SRV_TEXT = ["host", "tls_pin_sha256", "token"];
 let devOrder = ["server", "client", "cloud"];
 /** The speech model on this PC (get_model_status / `model:status`), for its engine badge. */
@@ -45,9 +43,7 @@ function hint(code) {
 }
 /** The Your server page's fields as a form patch. */
 function readServer() {
-    const f = {
-        tls: $("dev_tls").checked,
-    };
+    const f = {};
     for (const k of SRV_TEXT)
         f[k] = $(`dev_${k}`).value;
     for (const k of SRV_NUM) {
@@ -76,7 +72,6 @@ function setNum(field, v) {
     e.value = String(v);
 }
 function fillServer(f) {
-    $("dev_tls").checked = f.tls;
     for (const k of SRV_TEXT)
         $(`dev_${k}`).value = f[k];
     for (const k of SRV_NUM) {
@@ -91,8 +86,6 @@ function fillServer(f) {
 function fillDev(f) {
     for (const k of DEV_SWITCHES)
         $(`dev_${k}`).checked = f[k];
-    // Beam search with hotwords = dictionary words; greedy = without.
-    $("dev_parakeet_decoding").checked = (f.parakeet_decoding ?? "auto") !== "greedy";
     devOrder = [...f.route_order];
     if (!serverDirty)
         fillServer(f);
@@ -190,10 +183,8 @@ function renderRoutes() {
     }, devOrder);
     shown.forEach(describe);
     // Builds with one engine and no server or cloud: nothing to choose.
-    $("eng_group").hidden = shown.length === 0 || (shown.length === 1 && !views.dev?.visible);
-    $("dev_pin_row").hidden = !$("dev_tls").checked;
-    // Dictionary words while listening = Parakeet's beam search with hotwords.
-    $("dict_words_row").classList.toggle("lw-gone", $("asr_engine").value !== "parakeet");
+    $("eng_group").hidden = shown.length <= 1;
+    showPinRow();
     // Keeping this PC's model loaded means nothing while this PC is off.
     $("dev_keep_local_warm").disabled = !engineOn("client");
     renderMeetings();
@@ -257,7 +248,7 @@ function renderMeetings() {
         before: $("meet_routes").querySelector(".lw-foot-row"),
     }, routes.map((e) => e.route));
     shown.forEach(describeMeeting);
-    $("meet_group").hidden = !NOTETAKER_ENABLED || !views.dev?.meetings || shown.length === 0 || (shown.length === 1 && !views.dev?.visible);
+    $("meet_group").hidden = !NOTETAKER_ENABLED || !views.dev?.meetings || shown.length === 0 || shown.length === 1;
     $("meet_follow").textContent = views.dev?.meetings?.follows_dictation
         ? "Same as the engines above until you change it here."
         : "";
@@ -376,103 +367,16 @@ function showHealth(h) {
     else
         showResult(false, "Not connected.", healthText(h));
 }
-function showServerInfo(h) {
-    const e = $("dev_server_info");
-    if (!h) {
-        e.textContent = "Not probed yet";
-        e.className = "";
-        return;
-    }
-    if (!h.ok) {
-        e.textContent = healthText(h);
-        e.className = "err";
-        return;
-    }
-    const pp = h.postprocess_match === false ? " · ⚠ server pipeline ≠ client pipeline; results may differ" : " · pipeline ✓";
-    e.textContent =
-        `${h.server ?? ""} · ${h.server_version ?? "?"} (core ${h.server_core ?? "?"}, proto ${h.proto ?? "?"})` +
-            ` · ASR ${h.asr_backend ?? "?"} ${h.asr_model ?? ""} · LLM ${h.llm ? "on" : "off"}` +
-            ` · workers ${h.workers ?? "?"} (busy ${h.busy ?? "?"})${pp}`;
-    e.className = h.postprocess_match === false ? "err" : "ok";
-}
-/** Shared with Android (D22): `total {client_ms ?: total_ms} ms · asr {asr_ms} (+{pre_asr_ms} early) · wait {wait_ms} · {segments} seg`. */
-function timingLine(l) {
-    const parts = [`total ${l.client_ms ?? l.total_ms} ms`];
-    parts.push(l.pre_asr_ms > 0 ? `asr ${l.asr_ms} (+${l.pre_asr_ms} early)` : `asr ${l.asr_ms}`);
-    if (l.wait_ms > 0)
-        parts.push(`wait ${l.wait_ms}`);
-    if (l.segments > 0)
-        parts.push(`${l.segments} seg`);
-    if (l.client_ms != null && l.client_ms !== l.total_ms)
-        parts.push(`engine ${l.total_ms}`);
-    return parts.join(" · ");
-}
-const lastGuard = latestOnly();
-/** No dictation since the app started: show history's newest dictation (what Home lists). */
-async function showHistoryLast(e, t) {
-    let rows = [];
-    try {
-        rows = await invoke("history_list", { query: "", limit: HISTORY_PEEK });
-    }
-    catch {
-        /* history unreadable: keep the empty text */
-    }
-    if (!lastGuard.isLatest(t))
-        return; // a dictation (or a newer view) came in meanwhile
-    e.textContent = historyLastText(pickDictation(rows));
+/** The certificate pin only means something with TLS (an https:// or wss:// address, D138). */
+function showPinRow() {
+    $("dev_pin_row").hidden = !urlTls($("dev_host").value.trim());
 }
 function showRoute(r) {
-    const last = r.last;
-    const e = $("dev_last");
-    const t = lastGuard.next();
-    if (!last) {
-        void showHistoryLast(e, t);
-    }
-    else {
-        const engine = engineWord(last.engine);
-        const bits = [
-            last.row ?? engine,
-            last.notice ?? "",
-            last.fallback ? `fallback: ${last.fallback}` : "",
-            last.server ? `server ${last.server}` : "",
-            last.rtt_ms != null ? `rtt ${last.rtt_ms} ms` : "",
-            last.queue_ms != null ? `queue ${last.queue_ms} ms` : "",
-            timingLine(last),
-            last.status,
-            last.empty_reason ?? "",
-            last.llm_row ?? last.llm ?? "",
-            new Date(last.at_ms).toLocaleTimeString(),
-        ].filter(Boolean);
-        e.textContent = bits.join(" · ");
-    }
-    const c = r.circuit;
-    $("dev_circuit").textContent = !c.open
-        ? "closed"
-        : c.until_config_change
-            ? `open until the server settings change (${c.reason ?? "?"})`
-            : `open until ${new Date(Date.now() + (c.retry_in_ms ?? 0)).toLocaleTimeString()} (${c.reason ?? "?"})`;
-    showServerInfo(r.health);
     if (r.health && !testShown)
         showHealth(r.health);
-    const cc = r.cloud_circuit;
-    $("dev_cloud_circuit_dt").hidden = !cc;
-    $("dev_cloud_circuit").hidden = !cc;
-    if (cc) {
-        $("dev_cloud_circuit").textContent = !cc.open
-            ? "closed"
-            : cc.until_config_change
-                ? `open until the key, model or privacy settings change (${cloudHint(cc.reason)})`
-                : `open until ${new Date(Date.now() + (cc.retry_in_ms ?? 0)).toLocaleTimeString()} (${cloudHint(cc.reason)})`;
-    }
 }
 function showDev(v) {
     fillDev(v.form);
-    $("dev_lock").hidden = v.caps.remote;
-    const c = v.capabilities;
-    $("dev_build").textContent =
-        `Murmur ${v.full} · ` +
-            `${[c.local ? "client" : "", c.remote ? "server" : ""].filter(Boolean).join(" + ") || "no engine"}` +
-            ` · ASR ${c.asr_engines.join(", ") || "none"} · LLM ${c.llm ? "yes" : "no"} · proto ${c.proto} · core ${c.core_version}`;
     showCheck(v.check);
     showRoute(v.route);
 }
@@ -488,17 +392,6 @@ async function loadDev() {
     }
     catch (e) {
         setStatus("status", String(e), false);
-    }
-}
-async function devCall(cmd, args, okText, statusId) {
-    try {
-        const r = await invoke(cmd, args);
-        setStatus(statusId, okText, true);
-        return r;
-    }
-    catch (e) {
-        setStatus(statusId, errorText(e), false);
-        return null;
     }
 }
 async function serverSave() {
@@ -526,7 +419,7 @@ async function devTestConnection() {
         showResult(false, "Not connected.", String(e));
     }
 }
-/** One silent 1 s session through the saved settings (Developer: Test session; Your server: Test a dictation). */
+/** One silent 1 s session through the saved settings (Your server: Test a dictation). */
 async function devTestSession(show) {
     show(null, "Running a 1 s silent session through the saved settings…");
     try {
@@ -542,11 +435,6 @@ async function devTestSession(show) {
     }
     void refreshRoute();
 }
-function showDiag(ok, text) {
-    const out = $("dev_diag");
-    out.textContent = text;
-    out.className = ok === null ? "hint" : ok ? "hint ok" : "hint err";
-}
 async function refreshRoute() {
     try {
         showRoute(await invoke("dev_route_status"));
@@ -555,34 +443,12 @@ async function refreshRoute() {
         /* not loaded yet */
     }
 }
-let versionTaps = 0;
-let versionTimer = 0;
-/** Seven taps on the version line unlock the Developer page. */
-export function versionTapped() {
-    const dv = views.dev;
-    if (!dv || dv.visible)
-        return;
-    versionTaps++;
-    clearTimeout(versionTimer);
-    versionTimer = setTimeout(() => (versionTaps = 0), 3000);
-    if (versionTaps >= 7) {
-        versionTaps = 0;
-        void devCall("dev_unlock", { unlocked: true }, "Developer settings unlocked", "status").then((v) => {
-            if (v) {
-                views.setDev(v);
-                router.go("settings-developer");
-            }
-        });
-    }
-}
 export const engines = {
     init() {
         for (const k of DEV_SWITCHES) {
             const box = $(`dev_${k}`);
             box.addEventListener("change", () => void saveSwitch({ [k]: box.checked }));
         }
-        const dec = $("dev_parakeet_decoding");
-        dec.addEventListener("change", () => void saveSwitch({ parakeet_decoding: dec.checked ? "auto" : "greedy" }));
         $("asr_engine").addEventListener("change", () => views.dev && renderRoutes());
         void onEvent("model:status", (e) => {
             pcModel = e.payload;
@@ -596,6 +462,7 @@ export const engines = {
         for (const i of document.querySelectorAll("[data-dev-field]")) {
             const edited = () => {
                 serverDirty = true;
+                showPinRow();
                 scheduleCheck();
             };
             i.addEventListener("input", edited);
@@ -603,24 +470,10 @@ export const engines = {
         }
         $("dev_save").addEventListener("click", () => void serverSave());
         $("dev_test_conn").addEventListener("click", () => void devTestConnection());
-        $("dev_test_session").addEventListener("click", () => void devTestSession(showDiag));
         $("srv_test_dictation").addEventListener("click", () => {
             testShown = true;
             void devTestSession((ok, text) => showResult(ok, ok ? "Dictation works." : ok === false ? "Dictation failed." : "", text));
         });
-        $("dev_reset_circuit").addEventListener("click", () => void devCall("dev_reset_circuit", {}, "Circuit reset", "dev_diag_status").then((r) => r && showRoute(r)));
-        $("dev_reset").addEventListener("click", () => void devCall("dev_reset_defaults", {}, "Defaults restored", "dev_diag_status").then((v) => {
-            if (!v)
-                return;
-            serverDirty = false;
-            views.setDev(v);
-        }));
-        $("dev_lock").addEventListener("click", () => void devCall("dev_unlock", { unlocked: false }, "Developer settings locked", "status").then((v) => {
-            if (v) {
-                views.setDev(v);
-                router.go("settings-dictation");
-            }
-        }));
         $("dev_token_show").addEventListener("click", () => {
             const t = $("dev_token");
             t.type = t.type === "password" ? "text" : "password";
@@ -665,7 +518,7 @@ export const engines = {
     },
     load: loadDev,
     shown(page, opened) {
-        if (opened && (page === "settings-speech" || page === "settings-developer"))
+        if (opened && page === "settings-speech")
             void refreshRoute();
     },
 };

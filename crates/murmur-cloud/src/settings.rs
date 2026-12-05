@@ -127,7 +127,8 @@ impl Default for SttSettings {
 }
 
 /// What the cleanup prompt may contain beyond the transcript, category,
-/// style and dictionary (§2.5 "context minimisation"). Default: nothing.
+/// style and dictionary (§2.5). `Default` = nothing; cloud cleanup uses
+/// [`CleanupSettings::scope`] (D138).
 /// Mirrors `murmur_core::cleanup::PromptScope`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CleanupScope {
@@ -145,9 +146,6 @@ pub struct CleanupSettings {
     pub sort: String,
     pub timeout_ms: u64,
     pub connect_timeout_ms: u64,
-    pub send_surrounding_text: bool,
-    pub send_screen_words: bool,
-    pub send_app_name: bool,
     /// `provider.allow_fallbacks` (OpenRouter default true; fallbacks still
     /// honour the ZDR filter).
     pub allow_fallbacks: bool,
@@ -161,9 +159,6 @@ impl Default for CleanupSettings {
             sort: "latency".into(),
             timeout_ms: 2500,
             connect_timeout_ms: 1500,
-            send_surrounding_text: false,
-            send_screen_words: false,
-            send_app_name: false,
             allow_fallbacks: true,
             privacy: Privacy::default(),
         }
@@ -171,11 +166,12 @@ impl Default for CleanupSettings {
 }
 
 impl CleanupSettings {
+    /// Fixed (D138): text around the cursor and words on screen, no app id.
     pub fn scope(&self) -> CleanupScope {
         CleanupScope {
-            surrounding_text: self.send_surrounding_text,
-            screen_words: self.send_screen_words,
-            app_id: self.send_app_name,
+            surrounding_text: true,
+            screen_words: true,
+            app_id: false,
         }
     }
 }
@@ -226,9 +222,6 @@ impl From<&murmur_router::OpenRouterConfig> for CleanupSettings {
             sort: c.sort.clone(),
             timeout_ms: c.timeout_ms,
             connect_timeout_ms: c.connect_timeout_ms,
-            send_surrounding_text: c.send_surrounding_text,
-            send_screen_words: c.send_screen_words,
-            send_app_name: c.send_app_name,
             allow_fallbacks: true,
             privacy: (&o.privacy).into(),
         }
@@ -312,7 +305,14 @@ mod tests {
         assert_eq!(s.stt_path, SttPathChoice::ChatAudio);
         assert_eq!(s.privacy, Privacy::default());
         let c = CleanupSettings::default();
-        assert_eq!(c.scope(), CleanupScope::default());
+        assert_eq!(
+            c.scope(),
+            CleanupScope {
+                surrounding_text: true,
+                screen_words: true,
+                app_id: false
+            }
+        );
         assert_eq!((c.timeout_ms, c.connect_timeout_ms), (2500, 1500));
         assert_eq!(SttPathChoice::parse("bogus"), SttPathChoice::Auto);
     }
@@ -329,9 +329,8 @@ mod tests {
         );
         o.stt.stt_path = "chat_audio".into();
         o.privacy.zdr = false;
-        o.cleanup.send_app_name = true;
         assert_eq!(SttSettings::from(&o).stt_path, SttPathChoice::ChatAudio);
         assert!(!SttSettings::from(&o).privacy.zdr);
-        assert!(CleanupSettings::from(&o).scope().app_id);
+        assert!(!CleanupSettings::from(&o).scope().app_id);
     }
 }

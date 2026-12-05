@@ -16,6 +16,11 @@ const CLOUD_HINTS: Record<string, string> = {
   consent_needed: "the saved key is for another address: type this server's API key",
 };
 
+/** D138: a server address encrypts when it starts with https:// or wss://. */
+export function urlTls(host: string): boolean {
+  return /^(https|wss):\/\//i.test(host);
+}
+
 /** The words for `code`; `fallback` (default: the code itself, `?` for none) when unknown. */
 export function cloudHint(code: string | null | undefined, fallback?: string): string {
   return code ? (CLOUD_HINTS[code] ?? fallback ?? code) : (fallback ?? "?");

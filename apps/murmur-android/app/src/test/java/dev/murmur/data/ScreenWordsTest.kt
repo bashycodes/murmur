@@ -34,24 +34,17 @@ class ScreenWordsTest {
     )
     private val expected = listOf("Quillon Varga", "Contact photo", "Are we still meeting at the Brightwater office?", "Send message")
 
-    private fun gate(enabled: Boolean = true, pkg: String? = "com.example.chat", fieldProtected: Boolean = false, deny: Set<String> = emptySet()) =
-        ScreenWords.Gate(enabled, pkg, fieldProtected, deny)
+    private fun gate(pkg: String? = "com.example.chat", fieldProtected: Boolean = false, deny: Set<String> = emptySet()) =
+        ScreenWords.Gate(pkg, fieldProtected, deny)
 
     private val base = FieldContext(appId = "com.example.chat", before = "Sure, see you at ")
 
-    // ---- the wiring: the toggle decides whether the context carries words ----
+    // ---- the wiring: the context carries the words (always on since the switch went) ----
 
-    @Test fun toggleOnPutsTheWordsInTheContext() {
+    @Test fun theWordsGoInTheContext() {
         val ctx = ScreenWords.attach(base, gate(), { chat }, nodeText = null, imeText = null)
         assertEquals(expected, ctx.screenWords)
         assertEquals(base.before, ctx.before)
-    }
-
-    @Test fun toggleOffLeavesNoWordsAndNeverReadsTheScreen() {
-        var read = false
-        val ctx = ScreenWords.attach(base, gate(enabled = false), { read = true; chat }, nodeText = null, imeText = null)
-        assertEquals(emptyList<String>(), ctx.screenWords)
-        assertFalse(read)
     }
 
     @Test fun protectedFieldsDenylistedBankingAndUnknownAppsGetNoWords() {

@@ -309,6 +309,13 @@ impl PromptScope {
         screen_words: false,
         app_id: false,
     };
+    /// What cloud cleanup gets (D138, fixed since the switches went): the
+    /// text around the cursor and the words on screen, never the app id.
+    pub const CLOUD: Self = Self {
+        surrounding_text: true,
+        screen_words: true,
+        app_id: false,
+    };
 
     /// Items both scopes allow (one prompt valid for both backends).
     pub fn intersect(self, o: Self) -> Self {

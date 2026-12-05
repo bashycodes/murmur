@@ -292,7 +292,15 @@ fn estimate_and_default_scope() {
     let c = cleaner();
     let e = c.estimate_cost_usd(&prompt()).unwrap();
     assert!(e > 0.0 && e < 0.01, "{e}");
-    assert_eq!(c.scope(), murmur_cloud::CleanupScope::default());
+    // D138: fixed, text around the cursor and words on screen, no app id.
+    assert_eq!(
+        c.scope(),
+        murmur_cloud::CleanupScope {
+            surrounding_text: true,
+            screen_words: true,
+            app_id: false
+        }
+    );
     let unknown = OpenRouterCleaner::new(
         CleanupSettings {
             model: "acme/nope".into(),
@@ -336,10 +344,7 @@ fn metered_usage_and_fast_failures_for_the_router() {
     assert_eq!(c.engine(), "cloud");
     assert_eq!(c.model().as_deref(), Some(DEFAULT_CLEANUP_MODEL));
     assert_eq!(c.timeout_ms(), Some(2500));
-    assert_eq!(
-        c.prompt_scope(),
-        murmur_core::cleanup::PromptScope::default()
-    );
+    assert_eq!(c.prompt_scope(), murmur_core::cleanup::PromptScope::CLOUD);
     let (r, u) = c.clean_metered(
         &prompt(),
         Instant::now() + Duration::from_secs(3),

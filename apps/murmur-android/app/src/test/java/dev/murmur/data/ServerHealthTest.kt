@@ -54,7 +54,7 @@ class ServerHealthTest {
     }
 
     @Test fun sameServerIgnoresTimeouts() {
-        assertEquals(true, ServerHealth.sameServer(saved, saved.copy(healthTtlS = saved.healthTtlS + 5)))
-        assertEquals(false, ServerHealth.sameServer(saved, saved.copy(tls = !saved.tls)))
+        assertEquals(true, ServerHealth.sameServer(saved, saved.copy(connectTimeoutMs = saved.connectTimeoutMs + 5)))
+        assertEquals(false, ServerHealth.sameServer(saved, saved.copy(host = HostRules.withTls(saved.host, !saved.tls))))
     }
 }

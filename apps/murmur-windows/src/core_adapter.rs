@@ -297,7 +297,7 @@ pub enum LlmStatus {
     Missing {
         path: String,
     },
-    /// `murmur_llm.dll` was not found next to the exe (or at `llm_lib_path`).
+    /// `murmur_llm.dll` was not found next to the exe.
     PluginMissing {
         path: String,
         message: String,
@@ -343,12 +343,11 @@ pub enum ModelSpec {
         threads: Option<usize>,
     },
     /// Parakeet-TDT (D12, feature `parakeet`); `dir` = the model directory.
-    /// `decoding`: `Auto` (default; a second, greedy recognizer, ≈ +0.6 GB
-    /// RSS, fine on a desktop) or `Greedy` (one recognizer, no hotwords).
+    /// Always `Auto` decoding (D138: dictionary words while listening; a
+    /// second, greedy recognizer, ≈ +0.6 GB RSS, fine on a desktop).
     Parakeet {
         dir: PathBuf,
         threads: Option<usize>,
-        decoding: fc::ParakeetDecoding,
     },
     /// murmur-core's `MockAsr` (fixed transcript): tests and model-free dev.
     Mock { text: String },
@@ -364,7 +363,6 @@ impl ModelSpec {
             crate::prefs::AsrEngineChoice::Parakeet => ModelSpec::Parakeet {
                 dir: prefs.resolved_parakeet_dir(appdata),
                 threads: prefs.asr_threads,
-                decoding: prefs.developer.parakeet_decoding,
             },
         }
     }
@@ -379,14 +377,9 @@ impl ModelSpec {
                 path,
                 threads: half(threads),
             },
-            ModelSpec::Parakeet {
-                dir,
-                threads,
-                decoding,
-            } => ModelSpec::Parakeet {
+            ModelSpec::Parakeet { dir, threads } => ModelSpec::Parakeet {
                 dir,
                 threads: half(threads),
-                decoding,
             },
             m @ ModelSpec::Mock { .. } => m,
         }
@@ -420,15 +413,10 @@ impl ModelSpec {
                 threads: threads.unwrap_or_else(fc::default_threads).max(1),
                 ..fc::ModelConfig::default()
             },
-            ModelSpec::Parakeet {
-                dir,
-                threads,
-                decoding,
-            } => fc::ModelConfig {
+            ModelSpec::Parakeet { dir, threads } => fc::ModelConfig {
                 asr_backend: fc::AsrBackend::Parakeet,
                 asr_path: dir.display().to_string(),
                 threads: threads.unwrap_or_else(fc::default_threads).max(1),
-                parakeet_decoding: *decoding,
                 ..fc::ModelConfig::default()
             },
             ModelSpec::Mock { text } => fc::ModelConfig {
@@ -474,7 +462,7 @@ impl LanguageSpec {
                 asr_backend: backend,
                 asr_path: dir.display().to_string(),
                 threads: prefs.asr_threads,
-                parakeet_decoding: prefs.developer.parakeet_decoding,
+                parakeet_decoding: fc::ParakeetDecoding::Auto,
             },
         })
     }
@@ -497,7 +485,8 @@ pub fn model_config(prefs: &crate::prefs::Prefs, appdata: Option<&str>) -> fc::M
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LlmSpec {
     pub model_path: PathBuf,
-    /// Explicit `murmur_llm` plugin; `None` = next to the exe (murmur-core lookup).
+    /// Explicit `murmur_llm` plugin (tests); `None` = next to the exe
+    /// (murmur-core lookup), always from prefs since D138.
     pub lib_path: Option<PathBuf>,
     pub threads: Option<usize>,
 }
@@ -506,12 +495,7 @@ impl LlmSpec {
     pub fn from_prefs(prefs: &crate::prefs::Prefs, appdata: Option<&str>) -> Option<Self> {
         prefs.llm_enabled.then(|| LlmSpec {
             model_path: prefs.resolved_llm_path(appdata),
-            lib_path: prefs
-                .llm_lib_path
-                .as_deref()
-                .map(str::trim)
-                .filter(|p| !p.is_empty())
-                .map(PathBuf::from),
+            lib_path: None,
             threads: prefs.asr_threads,
         })
     }
@@ -594,7 +578,7 @@ impl LlmBackendView {
     }
 }
 
-/// Probe the plugin once per explicit plugin path (`llm_lib_path`) and
+/// Probe the plugin once per explicit plugin path (`None` = next to the exe) and
 /// cache it: it loads the plugin, and a Vulkan build starts the Vulkan
 /// driver to list the GPUs (~0.1-1 s the first time).
 pub fn llm_backend_probe(lib_path: Option<&str>) -> LlmBackendView {
@@ -1117,11 +1101,9 @@ fn load_asr(spec: &ModelSpec) -> (ModelStatus, Option<Arc<dyn AsrEngine>>) {
             path: p,
             threads: t,
         } => whisper_engine(p, threads(t)),
-        ModelSpec::Parakeet {
-            dir,
-            threads: t,
-            decoding,
-        } => parakeet_engine(dir, threads(t), *decoding).map(on_cpu),
+        ModelSpec::Parakeet { dir, threads: t } => {
+            parakeet_engine(dir, threads(t), fc::ParakeetDecoding::Auto).map(on_cpu)
+        }
     };
     match engine {
         Ok((e, backend)) => (
@@ -1850,7 +1832,6 @@ mod tests {
         let pk = ModelSpec::Parakeet {
             dir: dir.join("no-dir"),
             threads: None,
-            decoding: fc::ParakeetDecoding::default(),
         };
         assert!(
             matches!(idle_status(&pk), ModelStatus::Missing { ref engine, .. } if engine == "parakeet")
@@ -1858,7 +1839,6 @@ mod tests {
         let pk = ModelSpec::Parakeet {
             dir: dir.clone(),
             threads: None,
-            decoding: fc::ParakeetDecoding::default(),
         };
         assert!(matches!(idle_status(&pk), ModelStatus::Idle { .. }));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2220,8 +2200,6 @@ mod tests {
         assert!(s.model_path.ends_with(DEFAULT_LLM_FILE));
         assert_eq!(s.lib_path, None);
         let mut q = p.clone();
-        q.llm_lib_path = Some("  ".into());
-        assert!(!needs_llm_reload(&p, &q), "blank lib path = default lookup");
         q.llm_model_path = Some("/m/qwen2.5-1.5b.gguf".into());
         assert!(needs_llm_reload(&p, &q));
         assert!(!needs_reload(&p, &q), "LLM change never reloads whisper");
@@ -2258,7 +2236,6 @@ mod tests {
         let st = a.load_now(&ModelSpec::Parakeet {
             dir: PathBuf::from("/nonexistent/parakeet"),
             threads: None,
-            decoding: fc::ParakeetDecoding::Auto,
         });
         assert!(
             matches!(&st, ModelStatus::Missing { engine, .. } if engine == "parakeet"),
@@ -2268,24 +2245,14 @@ mod tests {
     }
 
     #[test]
-    fn parakeet_decoding_pref_reaches_the_model_config_and_reloads() {
-        let mut p = crate::prefs::Prefs {
-            asr_engine: crate::prefs::AsrEngineChoice::Parakeet,
-            ..Default::default()
-        };
-        // Desktop default: auto (omitted from the core's JSON).
+    fn parakeet_always_uses_dictionary_words() {
+        // D138: no setting; a pre-D138 `developer.parakeet_decoding` is ignored.
+        let p: crate::prefs::Prefs = serde_json::from_str(
+            r#"{"asr_engine":"parakeet","developer":{"parakeet_decoding":"greedy"}}"#,
+        )
+        .unwrap();
         let cfg = ModelSpec::from_prefs(&p, None).model_config();
         assert_eq!(cfg.parakeet_decoding, fc::ParakeetDecoding::Auto);
-        let old = p.clone();
-        p.developer.parakeet_decoding = fc::ParakeetDecoding::Greedy;
-        let cfg = ModelSpec::from_prefs(&p, None).model_config();
-        assert_eq!(cfg.parakeet_decoding, fc::ParakeetDecoding::Greedy);
-        assert!(needs_reload(&old, &p), "recognizer set changes");
-        // Whisper ignores it: no reload.
-        let mut w = crate::prefs::Prefs::default();
-        let w0 = w.clone();
-        w.developer.parakeet_decoding = fc::ParakeetDecoding::Greedy;
-        assert!(!needs_reload(&w0, &w));
     }
 
     #[test]

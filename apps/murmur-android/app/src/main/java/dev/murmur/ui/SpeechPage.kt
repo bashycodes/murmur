@@ -37,8 +37,8 @@ import java.io.File
  *                  "Import another model"; "Hebrew model" (D37: visible here, not only on the engine
  *                  page); Keep both languages loaded (D54); keep it loaded (hybrid). Only
  *                  with the phone's engine. Live transcription has no switch: always on (D114).
- * "Use dictionary words" from the design is left out: Android has no such switch (Parakeet's beam
- * search mode stays in Developer settings → Engine options).
+ * "Use dictionary words" from the design is left out: D138 fixed it on (Parakeet always uses the
+ * dictionary words), so there is no switch.
  */
 internal class SpeechPage(
     private val activity: Activity,

@@ -44,5 +44,4 @@ export const SETTINGS_NAV = [
         ],
         "nav_connections",
     ],
-    ["Developer", [{ page: "settings-developer", label: "Developer", icon: ICON.developer, id: "tab_developer" }], "nav_developer"],
 ];

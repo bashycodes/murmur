@@ -16,6 +16,9 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows and Android: settings that never needed a choice are gone, each fixed at one value. Windows: the engine badge on the Murmur bar (off), Keep the Murmur bar on screen (off), the Cancel shortcut (always Esc), Use dictionary words when listening (on), Use text on screen (on), Check the server every (30 s) and the Developer page with its 7-tap unlock (the AI cleanup engine library loads from next to the app). Android: the engine badge, the Parakeet decoding choice and Health cache. On both, cloud AI cleanup you consented to always gets the text around the cursor and the words on screen, never the app name; and "Encrypt the connection" is replaced by the server address: start it with https:// (or wss://) to encrypt. A saved encrypted connection keeps working (its address gets wss://).
+- Windows and Android: an encrypted server address is now saved as `wss://` + host. Going back to an older build after this update breaks the server connection until you remove `wss://` from the address and turn Encrypt the connection back on.
+
 ## [1.12.0] - 2026-12-04
 
 - Windows: a plugin can show its result in a pop-up instead of pasting or sending it: the cleaned text, or with an AI step its fields as `name: value` lines, with Copy and Close (Esc closes). In the editor a dry run shows the text on the node instead of opening the window.

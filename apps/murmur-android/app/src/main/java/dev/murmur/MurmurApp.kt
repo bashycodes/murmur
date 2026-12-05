@@ -386,8 +386,8 @@ interface AccessibilityBridge {
     suspend fun insertTextAndVerify(text: String): Boolean
     /** Enter / Tab through the a11y InputMethod's connection (paste segments). */
     suspend fun sendKey(key: PasteKey): Boolean
-    /** [screenWords]: also read the words on screen ("Send on-screen words", [dev.murmur.data.ScreenWords]). */
-    fun captureFieldContext(screenWords: Boolean): FieldContext?
+    /** The field's context, with the words on screen where [dev.murmur.data.ScreenWords] allows them. */
+    fun captureFieldContext(): FieldContext?
     fun onDictationActive(active: Boolean)
     /** S12: may the transcript go into the field focused now (see [dev.murmur.policy.InsertGuard])? */
     fun insertTarget(explicit: Boolean): dev.murmur.session.InsertTarget = dev.murmur.session.InsertTarget.OK
@@ -526,14 +526,14 @@ class EngineHolder(
     private fun wantedDecoding(s: Settings = app.settings.load(), set: LoadSet = wantedSet(s)): ParakeetDecoding? =
         if (decodingProbe != null) decodingProbe.invoke()
         else if (s.mockEngine || s.asrEngine != AsrEngine.PARAKEET || set is LoadSet.Language) null
-        else EnginePlan.parakeetDecoding(app.dev.parakeetDecodingOverride, app.dictationDictionary())
+        else EnginePlan.parakeetDecoding(app.dictationDictionary())
 
     /** The Parakeet search the current (or loading) engine was planned with ([wantedDecoding]). */
     @Volatile private var loadedDecoding: ParakeetDecoding? = null
 
-    /** H5: the installed Hebrew model as a `ModelConfig.languages` entry (greedy unless overridden, D68), for dictation and calls. */
+    /** H5: the installed Hebrew model as a `ModelConfig.languages` entry (greedy, D68), for dictation and calls. */
     fun hebrewLanguageModel(): LanguageModel? = hebrewModel()?.let { (path, m) ->
-        HebrewModels.languageModel(path, m, EnginePlan.fixedDecoding(app.dev.parakeetDecodingOverride))
+        HebrewModels.languageModel(path, m)
     }
 
     /**

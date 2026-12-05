@@ -17,7 +17,6 @@ import { iconEl } from "../lib/icons.js";
 import { cleanupBlockedLine, cleanupEngineName, cleanupTestFailText, plainHint } from "../lib/cleanup-state.js";
 import { cloudRouteInSentence, cloudRouteTitle, ownServerOr, providerModelLabel } from "../lib/provider-names.js";
 import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel } from "../lib/own-ai-server.js";
-import { contextSwitches, type SelectionAskInput, wireSelectionAsk } from "../lib/selection-ask.js";
 import { type CloudLocks, wireCloudLocks } from "../lib/cloud-lock.js";
 
 import { cleanupMonthCost, failText, money, usd } from "../lib/format.js";
@@ -42,8 +41,6 @@ import { views } from "../lib/views.js";
 
 /** The provider cards' opt-out locks; wired in `wire()`, applied by `showOr`. */
 let locks: CloudLocks = { stt: () => {}, cleanup: () => {} };
-/** The provider card's ask for selected text; wired in `wire()`. */
-let showSelectionAsk: (s: SelectionAskInput) => void = () => {};
 
 interface KeyInfo {
   label: string | null;
@@ -234,10 +231,6 @@ export function showOr(v: OrView): void {
   showModelRow("or_cleanup", c.model, v.cleanup_model_info, spent);
   locks.cleanup(c.allow);
   $<HTMLSelectElement>("or_cleanup_sort").value = c.sort;
-  $<HTMLInputElement>("or_cleanup_send_surrounding_text").checked = c.send_surrounding_text;
-  $<HTMLInputElement>("or_cleanup_send_screen_words").checked = c.send_screen_words;
-  $<HTMLInputElement>("or_cleanup_send_app_name").checked = c.send_app_name;
-  showSelectionAsk({ cloudOn: c.allow, sendSurrounding: c.send_surrounding_text, provider: c.provider });
   showCleanupStatus(c.status);
   // D78/D85: LiteLLM does speech only with a speech model set for the proxy.
   const sttAvailable = s.available ?? !custom;
@@ -609,7 +602,6 @@ async function orApplyCleanup(consent: boolean): Promise<boolean> {
     sort: $<HTMLSelectElement>("or_cleanup_sort").value,
     // Set only by AI cleanup → Give up after (setCloudTimeouts): kept.
     timeout_ms: cloudTimeout("openrouter", views.or?.cleanup.timeout_ms ?? 2500),
-    ...contextSwitches((id) => $(id)),
   };
   const r = await orCall<OrView>("dev_or_set_cleanup", { form }, "or_cleanup_msg", "Saved — applies to the next dictation");
   if (r) showOr(r);
@@ -1113,19 +1105,7 @@ function wire(): void {
   $<HTMLButtonElement>("or_stt_test").addEventListener("click", () => void orTestStt());
 
   $<HTMLInputElement>("or_cleanup_allow").addEventListener("change", () => void writes.run(orCleanupToggled));
-  for (const id of [
-    "or_cleanup_sort",
-    "or_cleanup_send_surrounding_text",
-    "or_cleanup_send_screen_words",
-    "or_cleanup_send_app_name",
-  ]) {
-    $<HTMLElement>(id).addEventListener("change", () => void writes.run(() => orApplyCleanup(false)));
-  }
-  // The inline ask: the same switch as Advanced → Text around the cursor.
-  showSelectionAsk = wireSelectionAsk(
-    (id) => $(id),
-    () => void writes.run(() => orApplyCleanup(false)),
-  );
+  $<HTMLElement>("or_cleanup_sort").addEventListener("change", () => void writes.run(() => orApplyCleanup(false)));
   $<HTMLButtonElement>("or_cleanup_change").addEventListener("click", () => void openPicker("cleanup"));
   $<HTMLButtonElement>("or_cleanup_test").addEventListener("click", () => void orTestCleanup());
   // The saved provider; the Cloud page's switch saves a new one (D78).

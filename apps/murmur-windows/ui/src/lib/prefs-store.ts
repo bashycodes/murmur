@@ -21,7 +21,6 @@ export interface Prefs {
     command: string;
     /** D90: hold to paste the dictation translated (older backends: absent). */
     translate?: string;
-    cancel: string;
     paste_last: string;
     copy_last: string;
     scratchpad?: string;
@@ -44,8 +43,6 @@ export interface Prefs {
   enable_sounds: boolean;
   mute_audio_while_dictating: boolean;
   launch_at_login: boolean;
-  show_murmur_bar_always: boolean;
-  use_ax_context: boolean;
   cleanup_level: string;
   raw_mode: boolean;
   styles: { personal: string; work: string; email: string; other: string };
@@ -73,7 +70,6 @@ export interface Prefs {
   spoken_cleanup: boolean;
   llm_enabled: boolean;
   llm_model_path: string | null;
-  llm_lib_path: string | null;
   llm_timeout_ms: number;
   learn_from_edits: boolean;
   /** Notetaker meeting detection (D48): off (default) / ask / auto. */

@@ -18,7 +18,7 @@ network code at all.
 
 Settings → Shortcuts takes keys joined with `+`: Ctrl, Win, Alt,
 Shift, Space, Esc, A–Z, 0–9, F1–F24, Enter, Tab. At most 3 keys, at least one
-modifier (the cancel key may be a single key).
+modifier. Esc always cancels a dictation; it is not a setting (D138).
 
 `Ctrl`, `Alt` and `Shift` match either side. `Left Ctrl` / `Right Ctrl`,
 `Left Alt` / `Right Alt` and `Left Shift` / `Right Shift` match only that
@@ -132,39 +132,38 @@ at build time; ship `sherpa-onnx-c-api.dll` + `onnxruntime.dll` next to the exe)
 `local-engine` is the local backend without a native ASR engine (what the MSVC
 cross-check builds).
 
-## Developer settings (hybrid mode)
+## Engine and server settings (hybrid mode)
 
-Settings → **Developer** (always visible in builds with `remote`; in a
-client-only build tap the version line under General → App 7 times, "Lock"
-hides it again):
+Settings → **Speech to text** (which engines run, in which order) and
+Settings → **Your server** (builds with `remote`). The Developer page is gone
+(D138):
 
 * **Allow server** / **Allow client** — both on: the first entry of the route
   order runs, the other is the fallback (server first by default; audio pushed
   before a failure is replayed locally, nothing is lost). One on: only that
-  engine. Both off: dictation shows "Dictation disabled — enable server or
-  client in Developer settings".
-* Server **host/IP** (IPv4, IPv6, or a name such as `mybox.local`;
-  no `ws://`, path or port) and **port** (default 7313), TLS + optional
-  certificate pin (optional for any address, D111), **token**
-  (from `murmur-server gen-token`; stored DPAPI-encrypted for your Windows
-  account, never logged), connect / commit timeouts, health cache, keep the
-  local model warm, S/L badge on the Murmur bar.
+  engine. Both off: dictation shows "Dictation disabled — turn on an engine
+  under Settings → Speech to text".
+* Server **address** (IPv4, IPv6, or a name such as `mybox.local`, no path
+  or port) and **port** (default 7313). The address's scheme sets
+  encryption (D138): `https://` or `wss://` = TLS (then an optional
+  certificate pin), `http://`, `ws://` or none = plain `ws://` (allowed for
+  any address, D111). **Token** (from `murmur-server gen-token`; stored
+  DPAPI-encrypted for your Windows account, never logged), connect / commit
+  timeouts, keep the local model warm. The server is checked every 30 s (no
+  setting).
 * **Test connection** probes the unsaved form (hello + 3 pings: median RTT,
-  server version, ASR engine). **Test session** sends 1 s of silence through
-  the saved settings and should answer `EMPTY (no_speech)` and say which
-  engine ran. Status rows: build capabilities, last dictation's engine /
-  fallback / timings, server info (pipeline-version match), circuit breaker.
-* Saving applies to the next dictation (no restart; the model reloads
-  only when the Parakeet decoding below changed).
+  server version, ASR engine). **Test a dictation** sends 1 s of silence
+  through the saved settings and should answer `EMPTY (no_speech)` and say
+  which engine ran.
+* Saving applies to the next dictation (no restart).
 * **Speech decoding** (D22, `docs/proposals/streaming-asr-shell-api.md`):
   live transcription (always on since D114, no setting) sends
   `segment_pause_ms: 800` with every session, push-to-talk and
   hands-free, so each finished phrase is transcribed while you keep
   talking and only the tail is left at release. The core leaves it out
-  for cloud providers (one upload at release). **Parakeet decoding** (`developer.parakeet_decoding`):
-  `auto` (default: beam with dictionary words, greedy otherwise; keeps a
-  second recognizer, ≈ +0.6 GB RAM) or `greedy` (one recognizer, no
-  dictionary biasing). Whisper ignores it.
+  for cloud providers (one upload at release). Parakeet always decodes
+  with dictionary words (beam with them, greedy otherwise; keeps a second
+  recognizer, ≈ +0.6 GB RAM; no setting since D138). Whisper ignores it.
 * Active engine row leads with the D22 history line `total {client_ms or
   total_ms} ms · asr {asr_ms} (+{pre_asr_ms} early) · wait {wait_ms} ·
   {segments} seg`; `client_ms` is release → result on this PC (network
@@ -192,11 +191,12 @@ the only third party the app can reach (D28). Settings → **OpenRouter** tab
   ("Send audio to OpenRouter?"); model picker; language; send dictionary
   words; path (auto / transcription endpoint / chat model with audio);
   **Test** (bundled 3 s public-domain clip, typed key allowed). Turning it on
-  puts *OpenRouter* first in Developer → Engines (reorder there).
+  puts *OpenRouter* first in Settings → Speech to text (reorder there).
 * **Text cleanup (sends text)**: opt-in with a separate consent ("Send
   dictated text to OpenRouter?"; audio consent does not count, nor the
   reverse); what is sent (transcript, app category + style, dictionary;
-  text around the cursor / on-screen words / app name each off by default);
+  with consent also the text around the cursor and the words on screen,
+  never the app name; D138, no switches);
   order *OpenRouter first, then this PC's model* or the reverse; provider
   sort; time limit (800-8000 ms, default 2500); **Test** with a fixed sample
   sentence; status (blocked reason, circuit, last call). Your own server
@@ -235,7 +235,7 @@ the only third party the app can reach (D28). Settings → **OpenRouter** tab
 
 ## Debug log (opt-in, includes transcripts)
 
-Settings → Developer → **Debug log (includes transcripts)**, off by default
+Settings → Data and privacy → **Debug log (includes transcripts)**, off by default
 (`prefs.json` → `developer.debug_log`; saved as soon as it is toggled). When
 on, each dictation appends one JSON line to
 `%APPDATA%\Murmur\debug\dictations.jsonl` (the last 500 are kept) and
@@ -318,8 +318,8 @@ neither is downloaded automatically:
   → AI cleanup → This PC model downloads these and Llama 3.2 3B, and
   recommends Llama 3.2 3B when cleanup runs on a GPU, Qwen2.5 1.5B
   otherwise (benchmark: `docs/findings/2026-10-30-laptop-model-benchmark.md`);
-* the engine plugin **next to `murmur-windows.exe`** (or the path in Settings → Developer → "Engine
-  library"): `murmur_llm_vulkan.dll` (GPU through Vulkan) is tried first,
+* the engine plugin **next to `murmur-windows.exe`** (the only place it
+  loads from since D138): `murmur_llm_vulkan.dll` (GPU through Vulkan) is tried first,
   then `murmur_llm.dll` (CPU). The Vulkan one does not load on a PC without
   `vulkan-1.dll` (it comes with the GPU driver); with Vulkan but no usable
   GPU, or a GPU that fails to load the model, it runs on the CPU.
@@ -332,7 +332,7 @@ load); until then, and whenever cleanup fails or exceeds its budget, the
 formatted transcript is pasted. The tray line "AI cleanup: …" and Settings
 show the state (off / loading / ready / model missing / engine missing /
 failed). When the formatted text leaves nothing to fix the model is skipped
-(`llm_skipped_clean`; Developer → Active engine shows "AI not needed
+(`llm_skipped_clean`: "AI not needed
 (already clean)", not a failure).
 
 Settings → AI cleanup:
@@ -386,10 +386,9 @@ before the paste.
   right away (only if nothing else wrote to the clipboard meanwhile).
 * The rewrite needs an AI: the local model from [AI cleanup](#ai-cleanup-optional-off-by-default),
   or cloud text cleanup on your Cloud provider, OpenRouter or LiteLLM
-  (same order, consent and budget as cleanup). The selected text goes to
-  the cloud only with *Send text around the cursor* on; otherwise the
-  command uses the local model, or says it can't and names where the text
-  would have gone ("OpenRouter", "LiteLLM (10.0.0.5)"). Prompt and answer cleaning (`crates/murmur-core/src/command.rs`)
+  (same order, consent and budget as cleanup). With cloud cleanup on (and
+  its consent) the selected text goes there like the text around the
+  cursor (D138). Prompt and answer cleaning (`crates/murmur-core/src/command.rs`)
   strip preambles ("Sure, here is…"), wrapping quotes, code fences and
   trailing notes, so only the result is pasted.
 * No AI, model still loading, a selection over 4000 characters, a password
@@ -513,16 +512,16 @@ More info → Run anyway.
 3. **Server** (hybrid build): on the server, `murmur-server gen-token --out
    <file>` and start it bound to its VPN/LAN address (see
    `crates/murmur-server/dist/config.example.toml`). On Windows: Settings →
-   Developer → Host = the server's VPN/LAN IP or name (no `ws://`, no
-   port), Port = 7313, Token = the file's contents (Paste), TLS only if the
+   Your server → Address = the server's VPN/LAN IP or name (no path, no
+   port), Port = 7313, Token = the file's contents (Paste); start the address with `https://` only if the
    server has `[tls]` (then paste the certificate pin), Save. **Test
    connection** must say `OK · median N ms · murmur-server … · parakeet`;
-   **Test session** must say `EMPTY (no_speech) via server`.
+   **Test a dictation** must say `EMPTY (no_speech) via server`.
 
 ### 10-minute smoke checklist
 
 - [ ] (1 min) Hold Right Alt in Notepad, say "testing one two three", release → the text is pasted; the line above the pill said "Transcribing via server…" (hybrid, server up) or "Transcribing via this PC…".
-- [ ] (1 min) Stop the server (or disconnect the VPN), dictate again → still pasted; the line says "Transcribing via this PC… (server unreachable)"; Developer → Active engine row = client, fallback `connect_failed`.
+- [ ] (1 min) Stop the server (or disconnect the VPN), dictate again → still pasted; the line says "Transcribing via this PC… (server unreachable)"; History details say this PC.
 - [ ] (1 min) Start the server again; hold Right Alt, stop the server while speaking, keep talking, release → the whole sentence pastes and the line switched to "this PC" mid-dictation.
 - [ ] (1 min) Hands-free: Ctrl+Win+Space, speak, then stay silent → on a fresh install it keeps listening until you press the shortcut again (D104: "Never" is the default). Set Settings → Dictation → "Hands-free stops after" to 1.5 seconds and repeat → it stops and pastes by itself after ~1.5 s of silence. Push-to-talk never stops on silence.
 - [ ] (1 min) Esc while the pill is processing → nothing is pasted, no error pill; the next dictation works at once (the server is not left busy).
@@ -530,7 +529,7 @@ More info → Run anyway.
 - [ ] (1 min) Copy something, dictate → afterwards Ctrl+V gives your original clipboard. Press Shift+Alt+Z twice quickly → still your original clipboard afterwards. Shift+Alt+X then Win+V → the transcript is **not** in clipboard history.
 - [ ] (1 min) Run `cmd` as administrator, hold Right Alt over it and release → the "runs as administrator" pill; then type `dle` in Notepad: plain letters appear (a stuck Alt would open Notepad's menus instead; with a Ctrl+Win push-to-talk, a stuck Win key would show the desktop / lock the PC, and Start must not open).
 - [ ] (1 min) OpenRouter (optional, costs cents): OpenRouter tab → paste key → Save key → Check key (credit shown) → Speech-to-text Test `OK · "And so, my fellow Americans"…`; tick "Transcribe with OpenRouter" → accept the audio consent; dictate → the line says "Transcribing via OpenRouter (openai/whisper-large-v3-turbo)…", the pill shows **C**. Tick "Clean up text with OpenRouter" → a *second* consent (text) appears.
-- [ ] (1 min) Client-only build: Developer tab hidden; dictation works with the model; `netstat -ano | findstr <pid>` shows no outbound connection.
+- [ ] (1 min) Client-only build: Your server page hidden; dictation works with the model; `netstat -ano | findstr <pid>` shows no outbound connection.
 
 Report failures with `%APPDATA%\Murmur\prefs.json` (no secrets in it) and the
 console output (`"C:\Program Files\Murmur\Murmur.exe"` started from a
@@ -563,7 +562,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
    cargo run --features app
    copy ..\..\target\release\murmur_llm.dll target\debug\   # plugin next to the exe
    ```
-   (Or set Settings → Developer → Engine library to the DLL's path.) Optionally install the CLI first (`cargo install tauri-cli --version "^2"`); then `cargo tauri dev`, or for an NSIS installer in `target\release\bundle\nsis\` that ships the plugin next to the exe:
+   Optionally install the CLI first (`cargo install tauri-cli --version "^2"`); then `cargo tauri dev`, or for an NSIS installer in `target\release\bundle\nsis\` that ships the plugin next to the exe:
    ```powershell
    cargo tauri build --config tauri.llm.conf.json
    ```
@@ -623,23 +622,23 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] (2 min) Live transcription (D22, always on since D114): dictate ~30 s with pauses → text appears ≈ 0.5-1 s after release; the debug line shows `segments` ≥ 2 and `pre_asr_ms` > 0. Settings → Speech to text has no switch for it. With the cloud engine first, the same dictation shows `segments` 0 (one upload at release).
 - [ ] Settings → AI cleanup: Light, "Formatting rules first" off → the AI gets "comma" as a word, not ","; Engine = Parakeet with the model folder in `models\` (parakeet build) → tray shows the folder name and jfk-style speech pastes.
 
-- [ ] Debug log: Developer → tick "Debug log (includes transcripts)", dictate into Notepad → the count says 1 entry, Open log folder shows `dictations.jsonl` with `"mode":"hold"`, `"insert":{"outcome":"inserted",…}`, `"target":"notepad.exe"`; stop the server and dictate (server-first) → `"fallback":"connect_failed"`; untick → the delete prompt appears, Delete → the file is gone; dictate again → no file.
+- [ ] Debug log: Data and privacy → tick "Debug log (includes transcripts)", dictate into Notepad → the count says 1 entry, Open log folder shows `dictations.jsonl` with `"mode":"hold"`, `"insert":{"outcome":"inserted",…}`, `"target":"notepad.exe"`; stop the server and dictate (server-first) → `"fallback":"connect_failed"`; untick → the delete prompt appears, Delete → the file is gone; dictate again → no file.
 
-#### Developer settings / hybrid mode (needs a `murmur-server` on the LAN or a VPN)
+#### Your server / hybrid mode (needs a `murmur-server` on the LAN or a VPN)
 
-- [ ] Hybrid build: Developer tab is visible; Build row says "client + server"; header line no longer says "nothing is sent over the network".
-- [ ] Host field: `ws://1.2.3.4`, `1.2.3.4:7313`, `256.1.1.1`, `my box` each show an inline error and disable Save / Test connection; `100.64.0.10`, `[fd7a:115c:a1e0::1]`, `mybox.local` are accepted (brackets dropped on save). Port 0 / 70000 rejected.
-- [ ] Any host (`example.com`, `203.0.113.5`, 100.x, 192.168.x) leaves "Use TLS" as set; with TLS off the page notes "Unencrypted (ws://): …".
+- [ ] Hybrid build: Your server page is visible; Settings has no Developer page (D138); header line no longer says "nothing is sent over the network".
+- [ ] Host field: `ftp://1.2.3.4`, `https://box/path`, `1.2.3.4:7313`, `256.1.1.1`, `my box` each show an inline error and disable Save / Test connection; `100.64.0.10`, `[fd7a:115c:a1e0::1]`, `mybox.local` are accepted (brackets dropped on save). Port 0 / 70000 rejected.
+- [ ] Any host (`example.com`, `203.0.113.5`, 100.x, 192.168.x) is accepted with or without a scheme: `https://` or `wss://` encrypts; without one the page notes "Unencrypted: …" (D138).
 - [ ] Token: Show / Paste / Clear work; a 10-char token is rejected; after Save, `prefs.json` contains `token_dpapi` and **not** the token text; copying `prefs.json` to another Windows account leaves the token empty there.
 - [ ] Test connection with the server up: "OK · median N ms (a-b) · murmur-server 0.2.0+1a2b3c4 · parakeet" (version + commit, D26); with a wrong token: "auth_failed … token rejected"; with the server stopped: "connect_failed … is murmur-server running / LAN or VPN up?".
-- [ ] Test session: "EMPTY (no_speech) via server"; with the server stopped: "via client (fallback: connect_failed)".
-- [ ] Both toggles on, server up: dictate in Notepad → Active engine row = server, rtt shown; with the S/L badge on, the pill shows **S**.
-- [ ] `systemctl stop murmur-server` (or disconnect the VPN), dictate again → text still pastes (local), row = client, fallback `connect_failed`, badge **L** with a red dot; the next dictation within 5 s shows `circuit_open` and does not wait for the connect timeout; "Reset circuit" clears it.
+- [ ] Test a dictation: "EMPTY (no_speech) via server"; with the server stopped: "via client (fallback: connect_failed)".
+- [ ] Both toggles on, server up: dictate in Notepad → History details say your server; the pill shows no S/L badge (D138).
+- [ ] `systemctl stop murmur-server` (or disconnect the VPN), dictate again → text still pastes (local), History details say this PC; the next dictation within 5 s shows `circuit_open` and does not wait for the connect timeout; "Reset circuit" clears it.
 - [ ] Kill the server mid-dictation (hold Right Alt, stop it, keep speaking, release): the whole utterance pastes, nothing from before the kill is lost.
-- [ ] Allow client off + server down → error pill "Server unreachable (…)"; Allow server off → dictation never opens a connection (check with `netstat -n` / Resource Monitor); both off → "Dictation disabled — enable server or client in Developer settings".
+- [ ] Allow client off + server down → error pill "Server unreachable (…)"; Allow server off → dictation never opens a connection (check with `netstat -n` / Resource Monitor); both off → "Dictation disabled — turn on an engine under Settings → Speech to text".
 - [ ] Changing toggles / host and pressing Save takes effect on the next dictation without restarting; the local model is not reloaded (tray line unchanged).
 - [ ] Route order "Move up" (client first) with both on → dictation runs on this PC even with the server up.
-- [ ] Client-only build (`--no-default-features --features local,app`): Developer tab hidden; 7 taps on the version line unlock it ("not in this build" next to Allow server); Lock hides it; `murmur-windows.exe` has no ws/tls code (`cargo tree -e normal --no-default-features --features local,app | findstr tungstenite` prints nothing).
+- [ ] Client-only build (`--no-default-features --features local,app`): Your server page hidden; `murmur-windows.exe` has no ws/tls code (`cargo tree -e normal --no-default-features --features local,app | findstr tungstenite` prints nothing).
 - [ ] Server-only build (`--no-default-features --features remote,app`): starts without any model file or `murmur_llm.dll`, tray says "Speech: your murmur-server"; dictation works through the server; Allow client is disabled ("not in this build").
 
 #### OpenRouter (needs internet and a real OpenRouter key)

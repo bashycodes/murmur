@@ -94,9 +94,6 @@ pub struct CleanupView {
     pub model: String,
     pub sort: String,
     pub timeout_ms: u64,
-    pub send_surrounding_text: bool,
-    pub send_screen_words: bool,
-    pub send_app_name: bool,
     /// `Router::cleanup_status()` (blocked reason, circuit, last call).
     pub status: CleanupStatus,
     /// D52: who the `cloud` cleanup route calls (`openrouter` | `custom`).
@@ -195,9 +192,6 @@ pub fn view(dev: &DevSettings, i: ViewInputs) -> OrView {
             model: or.cleanup.model.clone(),
             sort: or.cleanup.sort.clone(),
             timeout_ms: or.cleanup.timeout_ms,
-            send_surrounding_text: or.cleanup.send_surrounding_text,
-            send_screen_words: or.cleanup.send_screen_words,
-            send_app_name: or.cleanup.send_app_name,
             status: i.cleanup_status,
             provider: dev.cloud.provider,
             custom: custom_view(&dev.cloud.custom_cleanup, i.custom_key),
@@ -344,9 +338,6 @@ pub struct CleanupForm {
     pub sort: String,
     /// i64 so 0 or 99999 reach validation instead of a parse error.
     pub timeout_ms: i64,
-    pub send_surrounding_text: bool,
-    pub send_screen_words: bool,
-    pub send_app_name: bool,
 }
 
 /// `dev_or_set_custom_cleanup` (D52): the provider selector and the custom
@@ -471,9 +462,6 @@ pub fn apply_cleanup(dev: &mut DevSettings, f: &CleanupForm, now_ms: u64) -> Res
     }
     c.timeout_ms = f.timeout_ms as u64;
     c.sort = f.sort.trim().to_string();
-    c.send_surrounding_text = f.send_surrounding_text;
-    c.send_screen_words = f.send_screen_words;
-    c.send_app_name = f.send_app_name;
     // D121: the dialog is OpenRouter's only; the own AI server's consent
     // comes with its address (`apply_custom_cleanup`, `bind_custom_key`).
     if f.consent && next.cloud.provider.is_openrouter() {
@@ -701,17 +689,6 @@ mod tests {
 
     #[test]
     fn d96_refusals_name_the_own_ai_server_not_litellm() {
-        let cmd = murmur_core::command::CommandError::SelectionNotAllowed {
-            to: Some("LiteLLM (10.0.0.5)".into()),
-        };
-        let m = windows_destination_names(cmd.to_string());
-        assert!(
-            m.starts_with(
-                "Command Mode would send the selection to your own AI server (10.0.0.5):"
-            ),
-            "{m}"
-        );
-        assert!(!m.contains("LiteLLM"), "{m}");
         assert_eq!(
             windows_destination_names("would send the selection to LiteLLM: x".into()),
             "would send the selection to your own AI server: x"
@@ -832,11 +809,6 @@ mod tests {
         let mut f = cleanup(true, false);
         f.sort = "fastest".into();
         assert!(apply_cleanup(&mut d, &f, 3).is_err());
-        let mut f = cleanup(true, false);
-        f.send_surrounding_text = true;
-        apply_cleanup(&mut d, &f, 4).unwrap();
-        assert!(d.cloud.openrouter.cleanup.scope().surrounding_text);
-        assert!(!d.cloud.openrouter.cleanup.scope().screen_words);
     }
 
     #[test]
@@ -859,11 +831,10 @@ mod tests {
         );
     }
 
-    /// Fewer steps to a provider: switching cloud cleanup on (with its
-    /// consent) is enough; the text around the cursor is a separate, extra
-    /// permission that only widens what the request carries.
+    /// D138: no context switches. With cloud cleanup on (and its consent)
+    /// the text around the cursor goes with the dictation.
     #[test]
-    fn cloud_cleanup_needs_no_cursor_context_and_sends_it_only_when_allowed() {
+    fn cloud_cleanup_sends_the_cursor_context() {
         use murmur_core::cleanup::{CleanRequest, PromptScope, PromptVersion};
         use murmur_core::config::FieldContext;
         let req = CleanRequest {
@@ -872,6 +843,7 @@ mod tests {
                 before: "CURSORBEFORE".into(),
                 selected: "CURSORSELECTED".into(),
                 after: "CURSORAFTER".into(),
+                app_id: "secret.exe".into(),
                 ..Default::default()
             },
             prompt: PromptVersion::V6,
@@ -879,37 +851,19 @@ mod tests {
             scope: PromptScope::FULL,
             ..Default::default()
         };
-        let carries = |p: &murmur_core::cleanup::CleanPrompt, x: &str| {
-            p.user.contains(x)
-                || p.source.as_ref().is_some_and(|s| {
-                    s.ctx.before.contains(x)
-                        || s.ctx.selected.contains(x)
-                        || s.ctx.after.contains(x)
-                })
-        };
-
         let mut d = dev();
         apply_cleanup(&mut d, &cleanup(true, true), 1).unwrap();
         assert!(d.cleanup_on(CleanupRoute::Cloud) && d.cleanup_effective(ALL));
-        let scope = d.cloud.openrouter.cleanup.scope();
-        assert!(!scope.surrounding_text, "context stays off by default");
-        let p = req.prompt_for(scope);
-        assert!(p.user.contains("meet on thursday"), "{}", p.user);
-        for x in ["CURSORBEFORE", "CURSORSELECTED", "CURSORAFTER"] {
-            assert!(!carries(&p, x), "{x} sent without its switch");
-        }
-
-        let mut f = cleanup(true, false);
-        f.send_surrounding_text = true;
-        apply_cleanup(&mut d, &f, 2).unwrap();
         let p = req.prompt_for(d.cloud.openrouter.cleanup.scope());
-        for x in ["CURSORBEFORE", "CURSORSELECTED", "CURSORAFTER"] {
-            assert!(
-                p.user.contains(x),
-                "{x} missing with its switch on: {}",
-                p.user
-            );
+        for x in [
+            "meet on thursday",
+            "CURSORBEFORE",
+            "CURSORSELECTED",
+            "CURSORAFTER",
+        ] {
+            assert!(p.user.contains(x), "{x} missing: {}", p.user);
         }
+        assert!(!p.user.contains("secret.exe"), "the app name never goes");
     }
 
     #[test]

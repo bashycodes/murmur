@@ -1,6 +1,6 @@
-// Engines: hybrid local/server routing (docs/hybrid-architecture.md §5),
-// speech decoding, the server connection and engine status, on the Speech
-// to text, System, Your server and Developer settings pages (designs:
+// Engines: hybrid local/server routing (docs/hybrid-architecture.md §5)
+// and the server connection, on the Speech to text and Your server
+// settings pages (designs:
 // SettingsSpeech / SettingsServer .dc.html). The backend
 // owns validation (`dev_validate`), so the inline errors and Save use the
 // same rules; the token is typed here but stored DPAPI-encrypted. Saves go
@@ -8,14 +8,13 @@
 
 import { $, el, setStatus } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
-import { cloudHint, serverBadge, serverFailText } from "../lib/format.js";
+import { serverBadge, serverFailText, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
-import { engineWord, HISTORY_PEEK, historyLastText, latestOnly, pickDictation, type HistoryHead } from "../lib/last-dictation.js";
 import { prefsStore } from "../lib/prefs-store.js";
-import { router, type Feature } from "../lib/router.js";
+import type { Feature } from "../lib/router.js";
 import { moveShown, onMove, rankRows } from "../lib/ranked-list.js";
 import { serverSpeechLine } from "../lib/model-pages.js";
-import type { DevCheck, DevForm, DevView, FieldError, Health, LastDictation, MeetingRoute, ModelStatus, Route, RouteView } from "../lib/types.js";
+import type { DevCheck, DevForm, DevView, FieldError, Health, MeetingRoute, ModelStatus, Route, RouteView } from "../lib/types.js";
 import { views } from "../lib/views.js";
 import { NOTETAKER_ENABLED } from "../pages/notetaker.js";
 
@@ -29,9 +28,9 @@ interface SessionTest {
 }
 
 /** Engine switches that save at once (checkbox id = `dev_<field>`). */
-const DEV_SWITCHES = ["allow_server", "allow_client", "keep_local_warm", "show_engine_badge"] as const;
+const DEV_SWITCHES = ["allow_server", "allow_client", "keep_local_warm"] as const;
 /** The server form (Your server page), saved with its Save button. */
-const SRV_NUM = ["port", "connect_timeout_ms", "commit_timeout_base_ms", "health_ttl_s"] as const;
+const SRV_NUM = ["port", "connect_timeout_ms", "commit_timeout_base_ms"] as const;
 const SRV_TEXT = ["host", "tls_pin_sha256", "token"] as const;
 
 let devOrder: Route[] = ["server", "client", "cloud"];
@@ -61,9 +60,7 @@ function hint(code: string | null): string {
 
 /** The Your server page's fields as a form patch. */
 function readServer(): Partial<DevForm> {
-  const f: Partial<DevForm> = {
-    tls: $<HTMLInputElement>("dev_tls").checked,
-  };
+  const f: Partial<DevForm> = {};
   for (const k of SRV_TEXT) f[k] = $<HTMLInputElement>(`dev_${k}`).value;
   for (const k of SRV_NUM) {
     const v = $<HTMLInputElement>(`dev_${k}`).value.trim();
@@ -92,7 +89,6 @@ function setNum(field: string, v: number): void {
 }
 
 function fillServer(f: DevForm): void {
-  $<HTMLInputElement>("dev_tls").checked = f.tls;
   for (const k of SRV_TEXT) $<HTMLInputElement>(`dev_${k}`).value = f[k];
   for (const k of SRV_NUM) {
     if (k === "port") $<HTMLInputElement>("dev_port").value = String(f.port);
@@ -104,8 +100,6 @@ function fillServer(f: DevForm): void {
 
 function fillDev(f: DevForm): void {
   for (const k of DEV_SWITCHES) $<HTMLInputElement>(`dev_${k}`).checked = f[k];
-  // Beam search with hotwords = dictionary words; greedy = without.
-  $<HTMLInputElement>("dev_parakeet_decoding").checked = (f.parakeet_decoding ?? "auto") !== "greedy";
   devOrder = [...f.route_order];
   if (!serverDirty) fillServer(f);
   renderRoutes();
@@ -196,10 +190,8 @@ function renderRoutes(): void {
   );
   shown.forEach(describe);
   // Builds with one engine and no server or cloud: nothing to choose.
-  $<HTMLElement>("eng_group").hidden = shown.length === 0 || (shown.length === 1 && !views.dev?.visible);
-  $<HTMLElement>("dev_pin_row").hidden = !$<HTMLInputElement>("dev_tls").checked;
-  // Dictionary words while listening = Parakeet's beam search with hotwords.
-  $<HTMLElement>("dict_words_row").classList.toggle("lw-gone", $<HTMLSelectElement>("asr_engine").value !== "parakeet");
+  $<HTMLElement>("eng_group").hidden = shown.length <= 1;
+  showPinRow();
   // Keeping this PC's model loaded means nothing while this PC is off.
   $<HTMLInputElement>("dev_keep_local_warm").disabled = !engineOn("client");
   renderMeetings();
@@ -265,7 +257,7 @@ function renderMeetings(): void {
     routes.map((e) => e.route),
   );
   shown.forEach(describeMeeting);
-  $<HTMLElement>("meet_group").hidden = !NOTETAKER_ENABLED || !views.dev?.meetings || shown.length === 0 || (shown.length === 1 && !views.dev?.visible);
+  $<HTMLElement>("meet_group").hidden = !NOTETAKER_ENABLED || !views.dev?.meetings || shown.length === 0 || shown.length === 1;
   $<HTMLElement>("meet_follow").textContent = views.dev?.meetings?.follows_dictation
     ? "Same as the engines above until you change it here."
     : "";
@@ -387,100 +379,17 @@ function showHealth(h: Health): void {
   else showResult(false, "Not connected.", healthText(h));
 }
 
-function showServerInfo(h: Health | null): void {
-  const e = $<HTMLElement>("dev_server_info");
-  if (!h) {
-    e.textContent = "Not probed yet";
-    e.className = "";
-    return;
-  }
-  if (!h.ok) {
-    e.textContent = healthText(h);
-    e.className = "err";
-    return;
-  }
-  const pp = h.postprocess_match === false ? " · ⚠ server pipeline ≠ client pipeline; results may differ" : " · pipeline ✓";
-  e.textContent =
-    `${h.server ?? ""} · ${h.server_version ?? "?"} (core ${h.server_core ?? "?"}, proto ${h.proto ?? "?"})` +
-    ` · ASR ${h.asr_backend ?? "?"} ${h.asr_model ?? ""} · LLM ${h.llm ? "on" : "off"}` +
-    ` · workers ${h.workers ?? "?"} (busy ${h.busy ?? "?"})${pp}`;
-  e.className = h.postprocess_match === false ? "err" : "ok";
-}
-
-/** Shared with Android (D22): `total {client_ms ?: total_ms} ms · asr {asr_ms} (+{pre_asr_ms} early) · wait {wait_ms} · {segments} seg`. */
-function timingLine(l: LastDictation): string {
-  const parts = [`total ${l.client_ms ?? l.total_ms} ms`];
-  parts.push(l.pre_asr_ms > 0 ? `asr ${l.asr_ms} (+${l.pre_asr_ms} early)` : `asr ${l.asr_ms}`);
-  if (l.wait_ms > 0) parts.push(`wait ${l.wait_ms}`);
-  if (l.segments > 0) parts.push(`${l.segments} seg`);
-  if (l.client_ms != null && l.client_ms !== l.total_ms) parts.push(`engine ${l.total_ms}`);
-  return parts.join(" · ");
-}
-
-const lastGuard = latestOnly();
-/** No dictation since the app started: show history's newest dictation (what Home lists). */
-async function showHistoryLast(e: HTMLElement, t: number): Promise<void> {
-  let rows: HistoryHead[] = [];
-  try {
-    rows = await invoke<HistoryHead[]>("history_list", { query: "", limit: HISTORY_PEEK });
-  } catch {
-    /* history unreadable: keep the empty text */
-  }
-  if (!lastGuard.isLatest(t)) return; // a dictation (or a newer view) came in meanwhile
-  e.textContent = historyLastText(pickDictation(rows));
+/** The certificate pin only means something with TLS (an https:// or wss:// address, D138). */
+function showPinRow(): void {
+  $<HTMLElement>("dev_pin_row").hidden = !urlTls($<HTMLInputElement>("dev_host").value.trim());
 }
 
 function showRoute(r: RouteView): void {
-  const last = r.last;
-  const e = $<HTMLElement>("dev_last");
-  const t = lastGuard.next();
-  if (!last) {
-    void showHistoryLast(e, t);
-  } else {
-    const engine = engineWord(last.engine);
-    const bits = [
-      last.row ?? engine,
-      last.notice ?? "",
-      last.fallback ? `fallback: ${last.fallback}` : "",
-      last.server ? `server ${last.server}` : "",
-      last.rtt_ms != null ? `rtt ${last.rtt_ms} ms` : "",
-      last.queue_ms != null ? `queue ${last.queue_ms} ms` : "",
-      timingLine(last),
-      last.status,
-      last.empty_reason ?? "",
-      last.llm_row ?? last.llm ?? "",
-      new Date(last.at_ms).toLocaleTimeString(),
-    ].filter(Boolean);
-    e.textContent = bits.join(" · ");
-  }
-  const c = r.circuit;
-  $<HTMLElement>("dev_circuit").textContent = !c.open
-    ? "closed"
-    : c.until_config_change
-      ? `open until the server settings change (${c.reason ?? "?"})`
-      : `open until ${new Date(Date.now() + (c.retry_in_ms ?? 0)).toLocaleTimeString()} (${c.reason ?? "?"})`;
-  showServerInfo(r.health);
   if (r.health && !testShown) showHealth(r.health);
-  const cc = r.cloud_circuit;
-  $<HTMLElement>("dev_cloud_circuit_dt").hidden = !cc;
-  $<HTMLElement>("dev_cloud_circuit").hidden = !cc;
-  if (cc) {
-    $<HTMLElement>("dev_cloud_circuit").textContent = !cc.open
-      ? "closed"
-      : cc.until_config_change
-        ? `open until the key, model or privacy settings change (${cloudHint(cc.reason)})`
-        : `open until ${new Date(Date.now() + (cc.retry_in_ms ?? 0)).toLocaleTimeString()} (${cloudHint(cc.reason)})`;
-  }
 }
 
 function showDev(v: DevView): void {
   fillDev(v.form);
-  $<HTMLElement>("dev_lock").hidden = v.caps.remote;
-  const c = v.capabilities;
-  $<HTMLElement>("dev_build").textContent =
-    `Murmur ${v.full} · ` +
-    `${[c.local ? "client" : "", c.remote ? "server" : ""].filter(Boolean).join(" + ") || "no engine"}` +
-    ` · ASR ${c.asr_engines.join(", ") || "none"} · LLM ${c.llm ? "yes" : "no"} · proto ${c.proto} · core ${c.core_version}`;
   showCheck(v.check);
   showRoute(v.route);
 }
@@ -495,17 +404,6 @@ async function loadDev(): Promise<void> {
     views.setDev(await invoke<DevView>("dev_get"));
   } catch (e) {
     setStatus("status", String(e), false);
-  }
-}
-
-async function devCall<T>(cmd: string, args: Record<string, unknown>, okText: string, statusId: string): Promise<T | null> {
-  try {
-    const r = await invoke<T>(cmd, args);
-    setStatus(statusId, okText, true);
-    return r;
-  } catch (e) {
-    setStatus(statusId, errorText(e), false);
-    return null;
   }
 }
 
@@ -532,7 +430,7 @@ async function devTestConnection(): Promise<void> {
   }
 }
 
-/** One silent 1 s session through the saved settings (Developer: Test session; Your server: Test a dictation). */
+/** One silent 1 s session through the saved settings (Your server: Test a dictation). */
 async function devTestSession(show: (ok: boolean | null, text: string) => void): Promise<void> {
   show(null, "Running a 1 s silent session through the saved settings…");
   try {
@@ -551,37 +449,11 @@ async function devTestSession(show: (ok: boolean | null, text: string) => void):
   void refreshRoute();
 }
 
-function showDiag(ok: boolean | null, text: string): void {
-  const out = $<HTMLElement>("dev_diag");
-  out.textContent = text;
-  out.className = ok === null ? "hint" : ok ? "hint ok" : "hint err";
-}
-
 async function refreshRoute(): Promise<void> {
   try {
     showRoute(await invoke<RouteView>("dev_route_status"));
   } catch {
     /* not loaded yet */
-  }
-}
-
-let versionTaps = 0;
-let versionTimer = 0;
-/** Seven taps on the version line unlock the Developer page. */
-export function versionTapped(): void {
-  const dv = views.dev;
-  if (!dv || dv.visible) return;
-  versionTaps++;
-  clearTimeout(versionTimer);
-  versionTimer = setTimeout(() => (versionTaps = 0), 3000);
-  if (versionTaps >= 7) {
-    versionTaps = 0;
-    void devCall<DevView>("dev_unlock", { unlocked: true }, "Developer settings unlocked", "status").then((v) => {
-      if (v) {
-        views.setDev(v);
-        router.go("settings-developer");
-      }
-    });
   }
 }
 
@@ -591,8 +463,6 @@ export const engines: Feature = {
       const box = $<HTMLInputElement>(`dev_${k}`);
       box.addEventListener("change", () => void saveSwitch({ [k]: box.checked }));
     }
-    const dec = $<HTMLInputElement>("dev_parakeet_decoding");
-    dec.addEventListener("change", () => void saveSwitch({ parakeet_decoding: dec.checked ? "auto" : "greedy" }));
     $<HTMLSelectElement>("asr_engine").addEventListener("change", () => views.dev && renderRoutes());
     void onEvent<ModelStatus>("model:status", (e) => {
       pcModel = e.payload;
@@ -605,6 +475,7 @@ export const engines: Feature = {
     for (const i of document.querySelectorAll<HTMLInputElement>("[data-dev-field]")) {
       const edited = (): void => {
         serverDirty = true;
+        showPinRow();
         scheduleCheck();
       };
       i.addEventListener("input", edited);
@@ -612,29 +483,10 @@ export const engines: Feature = {
     }
     $<HTMLButtonElement>("dev_save").addEventListener("click", () => void serverSave());
     $<HTMLButtonElement>("dev_test_conn").addEventListener("click", () => void devTestConnection());
-    $<HTMLButtonElement>("dev_test_session").addEventListener("click", () => void devTestSession(showDiag));
     $<HTMLButtonElement>("srv_test_dictation").addEventListener("click", () => {
       testShown = true;
       void devTestSession((ok, text) => showResult(ok, ok ? "Dictation works." : ok === false ? "Dictation failed." : "", text));
     });
-    $<HTMLButtonElement>("dev_reset_circuit").addEventListener("click", () =>
-      void devCall<RouteView>("dev_reset_circuit", {}, "Circuit reset", "dev_diag_status").then((r) => r && showRoute(r)),
-    );
-    $<HTMLButtonElement>("dev_reset").addEventListener("click", () =>
-      void devCall<DevView>("dev_reset_defaults", {}, "Defaults restored", "dev_diag_status").then((v) => {
-        if (!v) return;
-        serverDirty = false;
-        views.setDev(v);
-      }),
-    );
-    $<HTMLButtonElement>("dev_lock").addEventListener("click", () =>
-      void devCall<DevView>("dev_unlock", { unlocked: false }, "Developer settings locked", "status").then((v) => {
-        if (v) {
-          views.setDev(v);
-          router.go("settings-dictation");
-        }
-      }),
-    );
     $<HTMLButtonElement>("dev_token_show").addEventListener("click", () => {
       const t = $<HTMLInputElement>("dev_token");
       t.type = t.type === "password" ? "text" : "password";
@@ -677,6 +529,6 @@ export const engines: Feature = {
   },
   load: loadDev,
   shown(page: string, opened: boolean): void {
-    if (opened && (page === "settings-speech" || page === "settings-developer")) void refreshRoute();
+    if (opened && page === "settings-speech") void refreshRoute();
   },
 };

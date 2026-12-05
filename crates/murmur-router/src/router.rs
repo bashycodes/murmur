@@ -1269,7 +1269,7 @@ impl Router {
     /// engine the router owns (Android, `nativeCommand`): the base LLM is
     /// the warm local engine's on-device model, then [`Self::command_cleaner`]
     /// applies the cleanup route (cloud first / local first, consent,
-    /// budget, and the `send_surrounding_text` gate for a selection). A
+    /// budget). A
     /// cold on-demand engine (D24) is loaded only when nothing else could
     /// answer. The server route never runs commands. D126: an engine
     /// `command_route` names that can't run is [`Self::command_unavailable`]'s

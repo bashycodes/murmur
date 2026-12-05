@@ -20,7 +20,6 @@ class CloudSettingsTest {
         assertEquals(OpenRouter.DEFAULT_STT_MODEL, c.stt.model); assertEquals("openai/whisper-large-v3-turbo", c.stt.model)
         assertEquals(OpenRouter.DEFAULT_CLEANUP_MODEL, c.cleanup.model)
         assertEquals(2_500L, c.cleanup.timeoutMs); assertEquals("latency", c.cleanup.sort)
-        assertFalse(c.cleanup.sendSurroundingText || c.cleanup.sendScreenWords || c.cleanup.sendAppName)
         assertFalse(c.stt.consentOk); assertFalse(c.cleanup.consentOk)
         assertNull(c.monthlyBudgetUsd)
         assertEquals(2, c.toJson().getInt("schema"))
@@ -38,11 +37,20 @@ class CloudSettingsTest {
         assertFalse(c.stt.copy(consentHost = "example.com", consentAtMs = now).consentOk)
     }
 
+    /** The cleanup scope is fixed: no `send_*` keys are written, and an older build's still parse. */
+    @Test fun cleanupJsonHasNoSendSwitchesAndOldOnesStillParse() {
+        val c = CleanupSettings(model = "meta-llama/llama-3.1-8b-instruct").withConsent(now)
+        val keys = c.toJson().keys().asSequence().toList()
+        assertTrue(keys.toString(), keys.none { it.startsWith("send_") })
+        val old = c.toJson().put("send_surrounding_text", false).put("send_screen_words", true).put("send_app_name", true)
+        assertEquals(c, CleanupSettings.fromJson(old))
+    }
+
     @Test fun jsonRoundTripAndLegacyReadsAsDefault() {
         val c = CloudSettings(
             privacy = CloudPrivacy(zdr = false, dataCollection = "allow"),
             stt = SttSettings(model = "elevenlabs/scribe-v2", language = "de", sendDictionary = false).withConsent(now),
-            cleanup = CleanupSettings(model = "meta-llama/llama-3.1-8b-instruct", timeoutMs = 4000, sendAppName = true).withConsent(now),
+            cleanup = CleanupSettings(model = "meta-llama/llama-3.1-8b-instruct", timeoutMs = 4000).withConsent(now),
             monthlyBudgetUsd = 2.5,
         )
         assertEquals(c, CloudSettings.fromJson(JSONObject(c.toJson().toString())))
@@ -77,13 +85,12 @@ class CloudSettingsTest {
         val stt = CloudText.sttConsentBody(SttSettings())
         assertTrue(stt, stt.contains("audio") && stt.contains("openrouter.ai") && stt.contains("dictionary words"))
         assertFalse(CloudText.sttConsentBody(SttSettings(sendDictionary = false)).contains("dictionary"))
-        val cl = CloudText.cleanupConsentBody(CleanupSettings())
+        val cl = CloudText.cleanupConsentBody()
         // Spec §2.5 wording.
         assertTrue(cl, cl.startsWith("After each dictation, the text (and your dictionary words) is sent to OpenRouter (openrouter.ai)"))
         assertTrue(cl.contains("Your voice is not sent unless Cloud speech-to-text is also on"))
-        assertFalse("minimal scope by default", cl.contains("around the cursor") || cl.contains("on your screen") || cl.contains("app's name"))
-        val all = CloudText.cleanupSends(CleanupSettings(sendSurroundingText = true, sendScreenWords = true, sendAppName = true))
-        assertTrue(all, all.contains("the text around the cursor") && all.contains("words on your screen") && all.endsWith("and the app's name"))
+        // The fixed scope: the text around the cursor and the words on screen, never the app's name.
+        assertTrue(cl, cl.contains("the text around the cursor") && cl.contains("words on your screen") && !cl.contains("app's name"))
     }
 
     @Test fun usageIsSplitByPurpose() {
@@ -331,7 +338,7 @@ class CloudSettingsTest {
     @Test fun customWordingNamesTheHost() {
         val c = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = custom)
         // D121: only OpenRouter has a cleanup consent dialog.
-        assertEquals(CloudText.CLEANUP_CONSENT_TITLE, CloudText.cleanupConsent(CleanupSettings()).first)
+        assertEquals(CloudText.CLEANUP_CONSENT_TITLE, CloudText.cleanupConsent().first)
         assertEquals("Your own AI server (10.0.0.5)", c.cleanupProviderName)
         assertEquals(LiteLLM.NOT_SET_UP, CloudSettings(cleanupProvider = CleanupProvider.CUSTOM).cleanupProviderName)
         assertEquals("OpenRouter", CloudSettings().cleanupProviderName)

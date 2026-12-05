@@ -10,9 +10,6 @@
         "consent_at_ms": 0,
         "consent_host": "",
         "model": "meta-llama/llama-3.3-70b-instruct",
-        "send_app_name": false,
-        "send_screen_words": false,
-        "send_surrounding_text": false,
         "sort": "latency",
         "timeout_ms": 2500
       },

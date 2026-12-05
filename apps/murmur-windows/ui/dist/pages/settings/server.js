@@ -2,7 +2,7 @@
 // connection (features/engines.ts validates it and saves it with Save) and
 // the models in its library (features/models.ts).
 // Markup only.
-import { advanced, group, heading, row, toggle } from "../../lib/markup.js";
+import { advanced, group, heading, row } from "../../lib/markup.js";
 import { extLink, SERVER_HELP, SERVER_MODELS_GROUP } from "../../features/models.js";
 const err = (field) => `<small class="field-err" data-err="${field}"></small>`;
 /** A preset timeout list; features/engines.ts adds the saved value when it is not a preset. */
@@ -14,7 +14,7 @@ export const settingsServerPage = {
     area: "settings",
     template: `
 ${heading("Your server", `Run murmur-server on a faster computer you own, at home or on a VPN like Tailscale, and this PC sends it the audio. It keeps nothing, and nothing goes to a third party. ${extLink(SERVER_HELP, "Set up a server →")}`)}
-${group("Connection", row(`<label for="dev_host">Address</label>`, `Name or IP address only, e.g. homeserver. ${err("host")}${err("port")}`, `<input id="dev_host" class="fl-input lw-w220" data-dev-field spellcheck="false" placeholder="100.64.0.10 or mybox.local" />
+${group("Connection", row(`<label for="dev_host">Address</label>`, `Name or IP address, e.g. homeserver. Start with https:// when your server has a certificate: then audio, text and the access token cross the network encrypted. ${err("host")}${err("port")}`, `<input id="dev_host" class="fl-input lw-w220" data-dev-field spellcheck="false" placeholder="100.64.0.10 or https://mybox" />
      <input id="dev_port" class="fl-input lw-w72" data-dev-field type="number" min="1" max="65535" aria-label="Port" />`) +
         row(`<label for="dev_token">Access token</label>`, `From <code>murmur-server gen-token</code>. Stored encrypted for your Windows account; never logged. ${err("token")}`, `<input id="dev_token" class="fl-input lw-w180" data-dev-field type="password" autocomplete="off" spellcheck="false" placeholder="from murmur-server gen-token" />
        <button type="button" class="fl-btn fl-btn-secondary" id="dev_token_paste">Paste</button>
@@ -22,7 +22,6 @@ ${group("Connection", row(`<label for="dev_host">Address</label>`, `Name or IP a
          <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="dev_token_show">Show</button>
          <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="dev_token_clear">Clear</button>
        </span>`) +
-        row("Encrypt the connection (TLS)", `Turn on when your server has a certificate. Without it, audio, text and the access token cross the network unencrypted.`, toggle("dev_tls", "Encrypt the connection (TLS)", "data-dev-field")) +
         row(`<label for="dev_tls_pin_sha256">Certificate fingerprint</label>`, `Optional. Pins this exact server. ${err("tls_pin_sha256")}`, `<input id="dev_tls_pin_sha256" class="fl-input lw-w300 lw-mono-input" data-dev-field spellcheck="false" placeholder="SHA-256" />`, `id="dev_pin_row"`))}
 <div class="lw-actions lw-actions-tight">
   <button type="button" id="dev_save" class="fl-btn fl-btn-primary">Save</button>
@@ -48,12 +47,5 @@ ${advanced(row("Give up connecting after", `Then the next engine takes over. ${e
             [4000, "4 seconds"],
             [8000, "8 seconds"],
             [15000, "15 seconds"],
-        ])) +
-        row("Check the server every", err("health_ttl_s"), choice("health_ttl_s", "Check the server every", [
-            [10, "10 seconds"],
-            [30, "30 seconds"],
-            [60, "1 minute"],
-            [120, "2 minutes"],
-            [300, "5 minutes"],
         ])))}`,
 };

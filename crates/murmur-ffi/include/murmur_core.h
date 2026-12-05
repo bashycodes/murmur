@@ -67,7 +67,7 @@ char *murmur_migrate_cloud(const char *router_config_json);  /* {"config","repor
 int murmur_set_cleanup(MurmurHandle *h, const char *cleanup_json); /* {"allow_cloud_cleanup"?,"cleanup_order"?,"cleanup_off"?,"cleanup"?}; entries "local", "server" (D36), "cloud" */
 char *murmur_cleanup_status(MurmurHandle *h);                   /* CleanupStatus JSON */
 /* Command Mode: selected NULL = generate at the cursor. BLOCKS (LLM). {"ok":true,"text"} |
- * {"ok":false,"kind":"no_llm"|"selection_not_allowed"|"no_instruction"|"selection_too_long"|
+ * {"ok":false,"kind":"no_llm"|"no_instruction"|"selection_too_long"|
  * "timeout"|"empty"|"backend","error":pill text} */
 char *murmur_command(MurmurHandle *h, const char *instruction, const char *selected);
 char *murmur_cloud_notice(MurmurHandle *h);                     /* one-time migration notice or NULL */

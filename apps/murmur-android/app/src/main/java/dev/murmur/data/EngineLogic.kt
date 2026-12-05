@@ -102,16 +102,13 @@ object EnginePlan {
     }
 
     /**
-     * D68: the on-device English Parakeet's search. A Developer [override] wins; otherwise beam
+     * D68: the on-device English Parakeet's search (no override since the setting went): beam
      * search (the dictionary's words become hotwords, as on the PC) once the dictionary has a
      * word, and today's greedy search (D22) while it has none. One recognizer either way, so
      * RAM stays as it was; switching between the two reloads the speech model.
      */
-    fun parakeetDecoding(override: ParakeetDecoding?, dictionary: List<DictEntry>): ParakeetDecoding =
-        override ?: if (hasHotwords(dictionary)) ParakeetDecoding.BEAM else ParakeetDecoding.GREEDY
-
-    /** D68: Parakeet-he and call transcription: the Developer [override], else greedy (D22). */
-    fun fixedDecoding(override: ParakeetDecoding?): ParakeetDecoding = override ?: ParakeetDecoding.GREEDY
+    fun parakeetDecoding(dictionary: List<DictEntry>): ParakeetDecoding =
+        if (hasHotwords(dictionary)) ParakeetDecoding.BEAM else ParakeetDecoding.GREEDY
 
     /** The dictionary gives the recognizer hotwords: a word entry (snippets never bias speech). */
     fun hasHotwords(dictionary: List<DictEntry>): Boolean =

@@ -4,10 +4,11 @@
 // warning, the model on this PC (features/models.ts), cloud cleanup on the
 // Cloud provider (D78): OpenRouter's model, or the model on the user's
 // LiteLLM proxy (D52), whose address is on the Cloud page
-// (features/openrouter.ts), the inline ask to send selected text there
-// (lib/selection-ask.ts), and an Advanced fold: one time limit for every
-// engine, reading the screen, what else the cloud gets, the formatting
-// rules before AI and the model file. The engine library is on Developer.
+// (features/openrouter.ts),
+// and an Advanced fold: one time limit for every engine, the formatting
+// rules before AI and the model file. D138: the text on screen is always
+// read, and with cloud cleanup on the cloud always gets the text around
+// the cursor and the words on screen (never the app name).
 // Markup only.
 
 import { ICON } from "../../lib/icons.js";
@@ -16,10 +17,6 @@ import type { Page } from "../../lib/router.js";
 import { CLEANUP_LOCK } from "../../lib/cloud-lock.js";
 import { browseButton, LLM_DOWNLOAD_ROW } from "../../features/models.js";
 import { engineRow } from "./speech.js";
-
-/** A small switch after its label, for a stacked list of switches in one row. */
-const small = (id: string, label: string): string =>
-  `<label class="lw-small-switch">${label}${toggle(id, label).replace('class="fl-toggle"', 'class="fl-toggle is-small"')}</label>`;
 
 export const settingsCleanupPage: Page = {
   id: "settings-cleanup",
@@ -115,12 +112,6 @@ ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
       `<span id="or_cleanup_test_out"></span> <span id="or_cleanup_state"></span> <span id="or_cleanup_msg"></span>`,
       `<button type="button" class="fl-btn fl-btn-secondary" id="or_cleanup_test">Test</button>`,
     )}
-    ${row(
-      "Selected text",
-      `<span id="or_cleanup_sel_ask"></span>`,
-      `<button type="button" class="fl-btn fl-btn-secondary" id="or_cleanup_sel_on">Also send it</button>`,
-      `id="or_cleanup_sel_row" hidden`,
-    )}
     ${CLEANUP_LOCK.close}
   </div>
 </section>
@@ -137,21 +128,6 @@ ${advanced(
       <option value="15000">15 seconds</option>
     </select>`,
   ) +
-    row(
-      "Use text on screen",
-      "Reads the app you dictate into, on this PC only.",
-      toggle("use_ax_context", "Use text on screen", `data-save="prefs"`),
-    ) +
-    row(
-      "Also send to the cloud",
-      "Needs Use text on screen. Cleanup works without them.",
-      `<div class="lw-switch-stack">
-        ${small("or_cleanup_send_app_name", "App name")}
-        ${small("or_cleanup_send_surrounding_text", "Text around the cursor")}
-        ${small("or_cleanup_send_screen_words", "Words on screen")}
-      </div>`,
-      `data-needs="cloud"`,
-    ) +
     row(
       "Formatting rules first",
       "Off: the AI gets your words as heard.",

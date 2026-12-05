@@ -53,7 +53,18 @@ pub const FILE_NAME: &str = "prefs.json";
 ///   are dropped. Before D134 such a row (as "Add" from the recent apps
 ///   stored it) kept the app's AI/terminal kind, so it only matched the
 ///   built-in group; dropped, the app joins the Code group.
-pub const PREFS_REV: u32 = 12;
+/// * 13 (D138): settings with a fixed value are gone: Keep the Murmur bar
+///   on screen (off), Use text on screen (on), the Cancel shortcut (Esc),
+///   the engine library path (next to the app), and under `developer` the
+///   engine badge (off), dictionary words while listening (on, `auto`), the
+///   server check interval (30 s) and the unlock of the Developer page; the
+///   cloud's three `send_*` switches too. Like rev 9 their saved values are
+///   no longer read and drop out at the next save. "Encrypt the connection"
+///   (`developer.server.tls`) became the address's scheme: a saved `true`
+///   with a bare host moves to `wss://` ([`crate::dev_settings::ServerSettings::migrate_tls`];
+///   on every load, like rev 10, so a file an older build saved after a
+///   downgrade moves too).
+pub const PREFS_REV: u32 = 13;
 
 /// The learn-from-edits re-read interval before D110 (rev ≤ 6).
 const OLD_LEARN_POLL_MS: u64 = 1_000;
@@ -222,9 +233,6 @@ pub struct Prefs {
     /// Mute other apps while dictating (on by default).
     pub mute_audio_while_dictating: bool,
     pub launch_at_login: bool,
-    /// Keep the Murmur bar up while idle. Off by default: the bar shows only
-    /// while dictating (or recording a meeting).
-    pub show_murmur_bar_always: bool,
     /// `system` / `light` / `dark`; Dark on a fresh install, System for a
     /// file from before the pref ([`theme_before_pref`]).
     #[serde(default = "theme_before_pref")]
@@ -233,8 +241,6 @@ pub struct Prefs {
     /// install: a file from before this field reads as true.
     #[serde(default = "yes")]
     pub onboarded: bool,
-    /// Read the focused field via UIA (local only; never leaves the machine).
-    pub use_ax_context: bool,
     /// AI cleanup strength; `None` = "Rules only" (no AI). A fresh install
     /// starts at Medium (it was Light). The field has been in `Prefs` since
     /// the first `prefs.json`, and `save` writes every field, so every file a
@@ -313,8 +319,6 @@ pub struct Prefs {
     /// `qwen2.5-1.5b-instruct-q4_k_m.gguf`, or the older 0.5B default when
     /// only that file is there (D11). Never downloaded automatically.
     pub llm_model_path: Option<String>,
-    /// Explicit `murmur_llm.dll`; `None` = next to the exe (the shipped layout).
-    pub llm_lib_path: Option<String>,
     /// Cleanup budget per dictation before falling back to RAW_TRANSCRIPT.
     pub llm_timeout_ms: u64,
     /// Watch the field after a paste and suggest dictionary words from the
@@ -360,10 +364,8 @@ impl Default for Prefs {
             enable_sounds: true,
             mute_audio_while_dictating: true,
             launch_at_login: false,
-            show_murmur_bar_always: false,
             theme: Theme::default(),
             onboarded: false,
-            use_ax_context: true,
             cleanup_level: CleanupLevel::Medium,
             raw_mode: false,
             styles: default_styles(),
@@ -391,7 +393,6 @@ impl Default for Prefs {
             hands_free_silence_ms: 0,
             llm_enabled: false,
             llm_model_path: None,
-            llm_lib_path: None,
             llm_timeout_ms: DEFAULT_LLM_TIMEOUT_MS,
             learn_from_edits: true,
             learn_window_ms: 45_000,
@@ -555,6 +556,7 @@ impl Prefs {
                 !(*b == StyleBucket::Other && matches!(kind, AppKind::Ai | AppKind::Terminal))
             });
         }
+        self.developer.server.migrate_tls();
         self.take_legacy_webhook();
         // D133: one output per plugin. Not tied to a revision: a page or an
         // older build may save several again; one-shot once saved.
@@ -606,27 +608,26 @@ impl Prefs {
     /// Reject shortcut sets the matcher can't serve sensibly.
     pub fn validate(&self) -> Result<(), String> {
         let s = &self.shortcuts;
-        let check = |name: &str, c: &Chord, allow_single: bool| {
-            Chord::parse_validated(&c.to_string(), allow_single)
+        let check = |name: &str, c: &Chord| {
+            Chord::parse_validated(&c.to_string())
                 .map(|_| ())
                 .map_err(|e| format!("{name} shortcut: {e}"))
         };
-        check("push-to-talk", &s.ptt, false)?;
-        check("hands-free", &s.hands_free, false)?;
-        check("cancel", &s.cancel, true)?;
-        check("paste-last", &s.paste_last, false)?;
-        check("copy-last", &s.copy_last, false)?;
+        check("push-to-talk", &s.ptt)?;
+        check("hands-free", &s.hands_free)?;
+        check("paste-last", &s.paste_last)?;
+        check("copy-last", &s.copy_last)?;
         if let Some(c) = &s.scratchpad {
-            check("scratchpad", c, false)?;
+            check("scratchpad", c)?;
         }
         if let Some(c) = &s.new_note {
-            check("new-note", c, false)?;
+            check("new-note", c)?;
         }
         if let Some(c) = &s.meeting {
-            check("meeting", c, false)?;
+            check("meeting", c)?;
         }
-        check("command", &s.command, false)?;
-        check("translate", &s.translate, false)?;
+        check("command", &s.command)?;
+        check("translate", &s.translate)?;
         let t = &self.translate_to;
         let code = (2..=3).contains(&t.len()) && t.chars().all(|c| c.is_ascii_lowercase());
         if !t.is_empty() && !code {
@@ -675,7 +676,6 @@ impl Prefs {
         let mut all = vec![
             &s.ptt,
             &s.hands_free,
-            &s.cancel,
             &s.paste_last,
             &s.copy_last,
             &s.command,
@@ -979,23 +979,6 @@ mod tests {
         p.developer.cloud.custom_cleanup.consent_at_ms = 1_700_000_000_000;
         p.save(&path).unwrap();
         assert_eq!(Prefs::load(&path).0.developer.cloud, p.developer.cloud);
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn murmur_bar_always_defaults_off_and_a_saved_on_survives() {
-        // Owner walkthrough: a fresh install hides the Murmur bar when idle.
-        assert!(!Prefs::default().show_murmur_bar_always);
-        let d = tmpdir("murmur-bar-always");
-        let path = d.join(FILE_NAME);
-        assert!(!Prefs::load(&path).0.show_murmur_bar_always);
-        // An existing user's saved choice (On) is kept.
-        let mut p = Prefs::default();
-        p.show_murmur_bar_always = true;
-        p.save(&path).unwrap();
-        let (q, o) = Prefs::load(&path);
-        assert_eq!(o, LoadOutcome::Loaded);
-        assert!(q.show_murmur_bar_always);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1949,9 +1932,6 @@ mod tests {
         let mut p = Prefs::default();
         p.shortcuts.hands_free = p.shortcuts.ptt.clone();
         assert!(p.validate().unwrap_err().contains("differ"));
-        let mut p = Prefs::default();
-        p.shortcuts.cancel = "Right Alt".parse().unwrap();
-        assert!(p.validate().is_err(), "cancel == ptt");
         let mut p = Prefs::default();
         p.shortcuts.ptt = "Ctrl+Win+Alt+Shift".parse().unwrap();
         assert!(p.validate().unwrap_err().contains("max 3"));

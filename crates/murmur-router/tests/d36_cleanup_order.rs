@@ -709,9 +709,9 @@ fn server_stt_with_cloud_first_sends_the_cloud_a_narrowed_prompt() {
     assert_eq!(k.server.levels(), vec![CleanupLevel::None]);
     assert_eq!(k.server.cleans(), 0);
     assert_eq!(r.route.unwrap().llm_engine.as_deref(), Some("cloud"));
-    // Default privacy: surrounding text never goes to the cloud.
+    // D138: the text around the cursor goes to the cloud (consented).
     let seen = k.cloud.seen.lock().unwrap();
-    assert!(!seen[0].user.contains("Hi team"), "{:?}", seen[0].user);
+    assert!(seen[0].user.contains("Hi team"), "{:?}", seen[0].user);
 }
 
 #[test]

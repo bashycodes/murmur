@@ -446,7 +446,7 @@ impl Controller {
     }
 
     /// Remember the exe of each app dictated into (the "Style per app"
-    /// picker offers them); needs `use_ax_context`, like the bucketing.
+    /// picker offers them).
     pub fn with_recent_apps(mut self, store: Arc<Mutex<RecentAppStore>>) -> Self {
         self.recent_apps = Some(store);
         self
@@ -1004,7 +1004,7 @@ impl Controller {
                 }
             )
         });
-        if !prefs.learn_from_edits || !prefs.use_ax_context || sent {
+        if !prefs.learn_from_edits || sent {
             return;
         }
         // No snapshot = no anchors to find the dictated region by.
@@ -1263,7 +1263,8 @@ impl Controller {
                         return;
                     }
                 }
-                if prefs.use_ax_context {
+                // D138: the text on screen is always read (on this PC only).
+                {
                     // set_context may legitimately arrive after audio started.
                     let done = Arc::new(StartGate::default());
                     if let Some(i) = self.shared.sessions.lock().unwrap().get_mut(&session) {
@@ -2427,9 +2428,12 @@ fn run_retry(
     // D37: today's keyboard language too ("the settings active now").
     let mut cfg = prefs.session_config_for(crate::dictation::Mode::Ptt);
     apply_keyboard_language(&mut cfg, &prefs, platform);
-    let ctx = prefs
-        .use_ax_context
-        .then(|| retry_context(&entry, rec.bucket.as_deref(), &prefs, own_exe));
+    let ctx = Some(retry_context(
+        &entry,
+        rec.bucket.as_deref(),
+        &prefs,
+        own_exe,
+    ));
     let (level, style) = (
         cfg.cleanup_level,
         crate::context::style_for(&cfg.styles, ctx.as_ref()).to_string(),
@@ -3330,15 +3334,10 @@ mod tests {
         r
     }
 
-    /// The AI cleanup page's "Also send it" turns on only the provider's
-    /// "Text around the cursor": Command Mode and transforms read the
-    /// selection without "Use text on screen" (`use_ax_context`).
+    /// Command Mode and transforms read the selection.
     #[test]
-    fn the_selection_is_read_without_use_text_on_screen() {
-        let prefs = Prefs {
-            use_ax_context: false,
-            ..Prefs::default()
-        };
+    fn the_selection_is_read_for_commands_and_transforms() {
+        let prefs = Prefs::default();
         let mut r = transform_rig(Ok(Some("teh draft".into())), prefs.clone());
         r.core.set_transform_reply(Ok("The draft.".into()));
         r.at(0, Input::Hotkey(HotkeyAction::Transform(0)));
@@ -4942,11 +4941,10 @@ mod tests {
     }
 
     #[test]
-    fn prefs_disable_sounds_and_ducking_and_context() {
+    fn prefs_disable_sounds_and_ducking() {
         let prefs = Prefs {
             enable_sounds: false,
             mute_audio_while_dictating: false,
-            use_ax_context: false,
             ..Prefs::default()
         };
         let mut r = rig(Fake::default(), prefs);
@@ -4954,7 +4952,12 @@ mod tests {
         std::thread::sleep(Duration::from_millis(30));
         let log = r.fake.log();
         assert_eq!(log, vec!["capture start", "overlay ActivePtt"]);
-        assert!(r.core.last_context().is_none());
+        // D138: the text on screen is always read; no setting turns it off.
+        let t0 = std::time::Instant::now();
+        while r.core.last_context().is_none() && t0.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(r.core.last_context().is_some());
     }
 
     #[test]

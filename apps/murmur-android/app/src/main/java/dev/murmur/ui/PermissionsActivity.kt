@@ -140,7 +140,7 @@ class PermissionsActivity : Activity() {
             }
             infoRow("Version", dev.murmur.data.AppVersion.current.label())
         }
-        note("Voice dictation on this phone or on your own murmur-server (your LAN or a VPN; Developer settings). Voice never goes to a third party; history stays on the phone.")
+        note("Voice dictation on this phone or on your own murmur-server (your LAN or a VPN; Server & diagnostics). Voice never goes to a third party; history stays on the phone.")
     }
 
     /** Status line → its Settings page; one 48 dp+ row for TalkBack. */
