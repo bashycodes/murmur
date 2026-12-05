@@ -153,6 +153,8 @@
     {"platform": "windows", "group": "email", "app": "mailspring", "expect": true},
     {"platform": "windows", "group": "terminal", "app": "wezterm", "expect": true},
     {"platform": "windows", "group": "terminal", "app": "kitty", "expect": true},
+    {"platform": "windows", "group": "terminal", "app": "MobaXterm", "expect": true},
+    {"platform": "windows", "group": "terminal", "app": "mobaxterm_personal_24.2", "expect": true},
     {"platform": "windows", "group": "ai", "app": "codex-helper", "expect": false}
   ]
 }
