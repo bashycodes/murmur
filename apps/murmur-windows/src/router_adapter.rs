@@ -1590,10 +1590,7 @@ mod tests {
         let r = rig(&dev(false, true));
         assert!(r.router.server_voices().names.is_empty(), "not probed yet");
         assert!(r.router.router().probe_server().ok);
-        assert_eq!(
-            r.router.server_voices().names,
-            ["F4", "F5", "M3", "M5"]
-        );
+        assert_eq!(r.router.server_voices().names, ["F4", "F5", "M3", "M5"]);
         let out = dictate(&r.router).unwrap();
         assert_eq!(out.final_text.trim(), "from this pc", "{out:?}");
         assert_eq!(r.server.starts.load(Ordering::SeqCst), 0);

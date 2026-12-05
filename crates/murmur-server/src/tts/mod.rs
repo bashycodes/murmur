@@ -89,7 +89,11 @@ pub fn load(cfg: &TtsConfig) -> Result<Option<Arc<dyn Voice>>, String> {
     #[cfg(feature = "tts")]
     {
         let threads = if cfg.threads == 0 { 2 } else { cfg.threads };
-        let steps = if cfg.steps == 0 { DEFAULT_STEPS } else { cfg.steps };
+        let steps = if cfg.steps == 0 {
+            DEFAULT_STEPS
+        } else {
+            cfg.steps
+        };
         let v = supertonic::Supertonic::load(path, threads, steps)
             .map_err(|e| format!("[tts] {}: {e}", path.display()))?;
         Ok(Some(Arc::new(v)))
