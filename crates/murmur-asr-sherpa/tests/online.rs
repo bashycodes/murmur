@@ -133,7 +133,7 @@ fn nemotron_is_greedy_only_and_transcribes() {
         .to_lowercase();
     eprintln!("nemotron: {text}");
     assert!(text.contains("yellow lamps would light up"), "{text}");
-    // D141: fed in 40 ms pushes with decodes between them, the same text.
+    // D142: fed in 40 ms pushes with decodes between them, the same text.
     let live = eng.live(&[] as &[String], Search::Greedy);
     for c in pcm.chunks(640) {
         live.accept(c);

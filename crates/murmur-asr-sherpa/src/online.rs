@@ -9,7 +9,7 @@
 //! `input_finished()`, then decoded while ready. Measured RTF ≈ 0.05 on the
 //! i7-6700 (docs/findings/2026-10-28-hebrew-stt-models.md).
 //! [`OnlineEngine::live`] opens the same stream for audio fed while the user
-//! speaks (D141): release then only decodes the tail.
+//! speaks (D142): release then only decodes the tail.
 //!
 //! The model type comes from the encoder's ONNX metadata
 //! ([`crate::onnx_model_type`]) and is passed to sherpa: left empty, sherpa
@@ -37,7 +37,7 @@ pub const DEFAULT_TAIL_PADDING_S: f32 = 1.5;
 
 /// The tail cap for a NeMo model ([`is_nemo_type`]): at its RTF ≈ 0.3 the
 /// default tail alone cost ≈ 0.2 s after release, and 0.6 s (about one
-/// 560 ms chunk) gave the same words on D141's clips
+/// 560 ms chunk) gave the same words on D142's clips
 /// (docs/findings/2026-12-05-nemotron-live-stream.md).
 pub const NEMO_TAIL_PADDING_S: f32 = 0.6;
 
@@ -262,7 +262,7 @@ impl OnlineEngine {
         live.finish(|| false)
     }
 
-    /// A stream to feed while the user speaks (D141): [`OnlineLive::accept`]
+    /// A stream to feed while the user speaks (D142): [`OnlineLive::accept`]
     /// audio as it arrives, [`OnlineLive::decode_step`] between pushes,
     /// [`OnlineLive::finish`] at the end. Recognizer choice as in
     /// [`OnlineEngine::transcribe_with`].

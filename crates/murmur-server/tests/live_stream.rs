@@ -1,4 +1,4 @@
-//! D141 on the server: a session on a streaming engine (Nemotron in the
+//! D142 on the server: a session on a streaming engine (Nemotron in the
 //! `stt_nemotron` slot) is fed while the client streams audio, sends
 //! previews from the stream, and its commit only finishes the stream.
 //! `StreamingEchoAsr` stands in for the model.

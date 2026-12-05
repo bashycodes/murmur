@@ -146,13 +146,13 @@ pub trait AsrEngine: Send + Sync {
     /// (D22 `segment_pause_ms`). Engines that must not see audio before
     /// commit (cloud STT, D18: no upload before release, one billed call)
     /// return false and the core ignores segmentation. A streaming engine
-    /// ([`AsrEngine::live_stream`], D141) also returns false: it decodes as
+    /// ([`AsrEngine::live_stream`], D142) also returns false: it decodes as
     /// audio arrives and needs no pause cuts.
     fn segmentable(&self) -> bool {
         true
     }
 
-    /// D141: a stream the session worker feeds while the user speaks,
+    /// D142: a stream the session worker feeds while the user speaks,
     /// instead of decoding the dictation (or its D22 pieces) as whole
     /// buffers. `None` = the engine takes whole buffers only. `req` is the
     /// request at the stream's start; `abort` is passed per call.
@@ -167,7 +167,7 @@ pub trait AsrEngine: Send + Sync {
     }
 }
 
-/// A dictation decoded as it is captured (D141, streaming proposal
+/// A dictation decoded as it is captured (D142, streaming proposal
 /// Phase 4). The worker calls `accept` and `decode_step` on each tick,
 /// `text` for the live preview, and `finish` at commit. Capture never waits
 /// on them (the ring buffers it); a step is bounded so a commit or cancel
@@ -195,7 +195,7 @@ pub struct StreamingCounts {
     pub whole_decodes: AtomicUsize,
 }
 
-/// Test streaming engine (D141): [`BurstEchoAsr::words`] of what its live
+/// Test streaming engine (D142): [`BurstEchoAsr::words`] of what its live
 /// stream was fed, decoded in 0.1 s chunks that each sleep `rtf × 0.1 s`.
 /// Not segmentable. `fail` makes `finish` fail; `blank` makes it return
 /// no text.

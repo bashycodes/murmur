@@ -634,7 +634,7 @@ fn dictate_set(
         r.c = r.c.with_debug_log(log.clone());
         r.at(0, Input::Hotkey(HotkeyAction::PttDown));
         // MURMUR_REALTIME=1: clips arrive at speaking pace, so D22 pieces
-        // and a live stream (D141) decode while "speaking" (as in the app);
+        // and a live stream (D142) decode while "speaking" (as in the app);
         // else all at once, the worst case for release→paste.
         if std::env::var_os("MURMUR_REALTIME").is_some() {
             for c in pcm.chunks(640) {
@@ -738,7 +738,7 @@ fn real_nemotron_dictates_and_switches_models() {
         .collect();
     assert!(clips.len() >= 5);
     // Long dictations with pauses (~1 min: every clip once; ~2 min: twice):
-    // exercise D22's segmenting and Nemotron's live stream (D141).
+    // exercise D22's segmenting and Nemotron's live stream (D142).
     for times in [1, 2] {
         let mut long = (Vec::new(), String::new());
         for _ in 0..times {

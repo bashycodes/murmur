@@ -1,4 +1,4 @@
-# Nemotron fed while the user speaks (2026-12-05, D141)
+# Nemotron fed while the user speaks (2026-12-05, D142)
 
 Question: D140 made Nemotron a local model on Windows, but it pasted much
 later than Parakeet (≈ 1.75 s after a 5 s clip, 7.4 s after two minutes),
@@ -68,7 +68,7 @@ core's commit (includes `wait_ms`, the one chunk a commit may wait for),
 **shell** = the rest of release→paste. Parakeet TDT v2 int8 ran in the same
 process on the same clips, fed the same way.
 
-| release→paste (asr + post + shell, ms) | Nemotron, live (D141) | Parakeet (D22 pieces) |
+| release→paste (asr + post + shell, ms) | Nemotron, live (D142) | Parakeet (D22 pieces) |
 |---|---|---|
 | 5 s clips, median of 10 | **196** (140 + 22 + 9) | 488 (462 + 10 + 13) |
 | 59.5 s | **463** (138 + 237 + 88) | 251 (7 + 166 + 78) |

@@ -1,4 +1,4 @@
-//! D141: an engine with a live stream (`AsrEngine::live_stream`) is fed
+//! D142: an engine with a live stream (`AsrEngine::live_stream`) is fed
 //! while the user speaks, with no D22 pieces; commit only finishes the
 //! stream. `StreamingEchoAsr` (text = `BurstEchoAsr::words` of what it was
 //! fed, 0.1 s chunks), no model needed.

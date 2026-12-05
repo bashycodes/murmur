@@ -114,7 +114,7 @@ fn assert_hebrew(text: &str) {
     assert!(letters > 10 && he * 10 >= letters * 9, "not Hebrew: {text}");
 }
 
-/// D141: the zipformer gives no live stream and keeps D22 pieces; a NeMo
+/// D142: the zipformer gives no live stream and keeps D22 pieces; a NeMo
 /// model (Nemotron) streams and takes no pieces. Each half skips without
 /// its model (MURMUR_ZIPFORMER_HE_DIR / MURMUR_NEMOTRON_DIR, default
 /// ~/.cache/murmur-models/<folder>).

@@ -6,7 +6,7 @@
 //! The whole buffer is fed at commit (plus tail silence) and decoded, RTF ≈
 //! 0.05. A streaming encoder has no long-clip problem, so Parakeet's
 //! ≤ 20 s piece decoding is not needed. A NeMo model (Nemotron, D140) runs
-//! at RTF ≈ 0.3, so it is fed while the user speaks instead (D141,
+//! at RTF ≈ 0.3, so it is fed while the user speaks instead (D142,
 //! [`AsrEngine::live_stream`]). Dictionary words reach sherpa as
 //! hotwords exactly as for Parakeet; on this engine they only re-rank what
 //! the model already heard (docs/findings/2026-10-30-hebrew-model-pins.md).
@@ -101,13 +101,13 @@ impl AsrEngine for SherpaOnlineAsr {
         })
     }
 
-    /// A NeMo model is fed live (D141), so it takes no D22 pieces: with
+    /// A NeMo model is fed live (D142), so it takes no D22 pieces: with
     /// 4 s pieces its piece and bridge decodes fell behind speech (D140).
     fn segmentable(&self) -> bool {
         !self.engine.is_nemo()
     }
 
-    /// D141: a NeMo model (greedy only, no hotwords) decodes while the user
+    /// D142: a NeMo model (greedy only, no hotwords) decodes while the user
     /// speaks; release then decodes only the last chunk and the tail. The
     /// zipformer (RTF ≈ 0.05) keeps whole-buffer decodes with hotwords.
     fn live_stream(&self, req: &AsrRequest) -> Option<Box<dyn LiveStream>> {

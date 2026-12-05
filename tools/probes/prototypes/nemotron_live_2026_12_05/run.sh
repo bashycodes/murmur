@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Release→paste of Nemotron fed live (D141) vs Parakeet, through the Windows
+# Release→paste of Nemotron fed live (D142) vs Parakeet, through the Windows
 # shell's own load + dictation path, split into ASR / core post / shell.
 #
 # Runs apps/murmur-windows/tests/core_integration.rs

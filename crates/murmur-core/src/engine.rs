@@ -1377,7 +1377,7 @@ struct LidState {
     wanted: Option<String>,
 }
 
-/// D141: a session's live stream ([`AsrEngine::live_stream`]).
+/// D142: a session's live stream ([`AsrEngine::live_stream`]).
 enum Live {
     /// Not asked for yet: the language is not known, or the route changed.
     Pending,
@@ -1423,7 +1423,7 @@ struct Session {
     bridges: Vec<SegOut>,
     /// A segment decode failed: leave the rest to commit.
     seg_failed: bool,
-    /// D141: the engine's live stream.
+    /// D142: the engine's live stream.
     live: Live,
     /// Cancel flag of this session's segment decodes.
     abort: Arc<AtomicBool>,
@@ -1856,7 +1856,7 @@ fn route_session(routes: &AsrRoutes, s: &mut Session, language: Option<&str>, su
     }
     let was_segmentable = s.asr.segmentable();
     s.asr = engine;
-    // D141: a stream on the other engine is useless; commit decodes whole
+    // D142: a stream on the other engine is useless; commit decodes whole
     // unless the next tick opens one on this engine.
     s.live = Live::Pending;
     s.cfg.languages = match &key {
@@ -2129,7 +2129,7 @@ impl Worker {
         true
     }
 
-    /// D141: feed the audio captured since the last tick into the session's
+    /// D142: feed the audio captured since the last tick into the session's
     /// live stream (opened on the first call) and decode at most one ready
     /// chunk, so a commit or cancel waits for one chunk at most; a backlog
     /// (audio pushed at once) is worked off one chunk per tick, the rest by
@@ -2310,7 +2310,7 @@ impl Worker {
         let mut req = Self::asr_request(&s.cfg, ctx, AsrPurpose::Final);
         req.abort = AbortFlag(Some(abort.clone()));
         let t = Instant::now();
-        // D141: a live stream only decodes what it has not yet. Quiet speech
+        // D142: a live stream only decodes what it has not yet. Quiet speech
         // the whole decode would raise (`asr_gain` needs all of it, so the
         // stream got it unlevelled), a stream error or a blank result on
         // speech decode the whole buffer instead.
