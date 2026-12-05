@@ -128,10 +128,6 @@ run "$D" MURMUR_TTS=none || { cat "$T/out"; fail "MURMUR_TTS=none"; }
 run "$D" MURMUR_TTS=missing && fail "a missing MURMUR_TTS folder accepted"
 grep -q "MURMUR_TTS=missing" "$T/out" || fail "missing MURMUR_TTS message"
 grep -q "^threads = 2" "$T/tts" || fail "tts threads"
-mkdir -p "$M/supertonic-3" && printf '{}' >"$M/supertonic-3/tts.json"
-run "$D" || { cat "$T/out"; fail "fp32 tts pick"; }
-grep -q "^path = \"$M/supertonic-3\"" "$G" || fail "D148: fp32 voice not preferred"
-rm -r "$M/supertonic-3"
 rm -r "$M/supertonic-3-int8"
 run "$D" || { cat "$T/out"; fail "a failed voice download stopped the start"; }
 grep -q "the voice download failed" "$T/out" || fail "failed download not logged"
@@ -148,7 +144,7 @@ if [ "$(id -u)" != 0 ]; then # root writes anywhere
     grep -q "is read-only; fetch it on the host" "$T/out" || fail "read-only hint"
     [ ! -e "$M/supertonic-3-int8" ] || fail "downloaded into a read-only folder"
 fi
-ok "tts: supertonic-3 (fp32) before supertonic-3-int8 when present, downloaded once when absent, MURMUR_TTS=none / missing"
+ok "tts: supertonic-3-int8 picked when present, downloaded once when absent, MURMUR_TTS=none / missing"
 
 # 4. Own config in /data wins; the CLI uses it too.
 cp "$G" "$D/config.toml"

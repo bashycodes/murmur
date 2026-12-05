@@ -23,8 +23,7 @@
 #   MURMUR_MODELS_PATH   the models folder on this machine (required)
 #   MURMUR_STT / MURMUR_LLM / MURMUR_HEBREW / MURMUR_LID
 #                      a model folder to use instead of the default pick, or none
-#   MURMUR_TTS           the Read aloud voice folder (default supertonic-3, the fp32
-#                      voice from fetch-models.sh --supertonic-fp32, if present, else supertonic-3-int8,
+#   MURMUR_TTS           the Read aloud voice folder (default supertonic-3-int8,
 #                      downloaded on first start when /models is writable; with
 #                      /models read-only run tools/fetch-models.sh --supertonic
 #                      into the host folder), or none

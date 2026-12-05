@@ -67,7 +67,7 @@ pub struct TtsConfig {
     pub path: Option<PathBuf>,
     /// CPU threads per synthesis (0 = 2, so dictation keeps the rest).
     pub threads: usize,
-    /// Flow-matching steps (0 = 6, D148; sherpa-onnx's default is 5; each
+    /// Flow-matching steps (0 = 8, D148; sherpa-onnx's default is 5; each
     /// step adds ≈ 1/8 of the synthesis time).
     pub steps: u32,
     /// Tests: a fake voice (a tone as long as the text) instead of a model.
@@ -76,7 +76,7 @@ pub struct TtsConfig {
 }
 
 /// Flow-matching steps when `[tts] steps` is unset (D148).
-pub const DEFAULT_STEPS: u32 = 6;
+pub const DEFAULT_STEPS: u32 = 8;
 
 /// Load the configured voice model (`None` = none configured).
 pub fn load(cfg: &TtsConfig) -> Result<Option<Arc<dyn Voice>>, String> {

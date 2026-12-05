@@ -13,10 +13,6 @@
 #   tools/fetch-models.sh --supertonic
 #       Read aloud voice for murmur-server (D137): Supertonic 3 int8 (139 MB) into
 #       supertonic-3-int8/, every file checked against its pinned SHA-256.
-#   tools/fetch-models.sh --supertonic-fp32
-#       the better-sounding full-precision Supertonic 3 (D148, 497 MB) into supertonic-3/:
-#       the int8 folder's small files plus upstream's fp32 vector estimator and vocoder
-#       (fetches the int8 folder first if absent; SHA-pinned).
 # Destination: MURMUR_MODELS_DIR, else <repo>/models (the server's models dir:
 #   MURMUR_MODELS_DIR=/var/lib/murmur-server/models tools/fetch-models.sh --hebrew).
 set -euo pipefail
@@ -97,26 +93,8 @@ supertonic() {
   echo "ok (downloaded): $dest"
 }
 
-# D148: full precision sounds cleaner at no extra synthesis time. Upstream's
-# duration predictor and text encoder are byte-identical to the int8 export's
-# (same SHA-256), so only the vector estimator and vocoder differ.
-supertonic_fp32() {
-  local src="$dir/supertonic-3-int8" dest="$dir/supertonic-3" f
-  if [ -f "$dest/tts.json" ]; then echo "ok (present): $dest"; return 0; fi
-  supertonic
-  fetch_pinned Supertone/supertonic-3 3cadd1ee6394adea1bd021217a0e650ede09a323 supertonic-3.part \
-    "onnx/vector_estimator.onnx 256534781 883ac868ea0275ef0e991524dc64f16b3c0376efd7c320af6b53f5b780d7c61c" \
-    "onnx/vocoder.onnx 101424195 085de76dd8e8d5836d6ca66826601f615939218f90e519f70ee8a36ed2a4c4ba"
-  for f in tts.json unicode_indexer.bin voice.bin LICENSE; do cp "$src/$f" "$dir/supertonic-3.part/"; done
-  cp "$src/duration_predictor.int8.onnx" "$dir/supertonic-3.part/duration_predictor.onnx"
-  cp "$src/text_encoder.int8.onnx" "$dir/supertonic-3.part/text_encoder.onnx"
-  mv "$dir/supertonic-3.part" "$dest"
-  echo "ok (assembled): $dest"
-}
-
 case "${1:-}" in
   --supertonic) supertonic; exit 0 ;;
-  --supertonic-fp32) supertonic_fp32; exit 0 ;;
   --hebrew|--hebrew-parakeet)
     for a in "$@"; do
       case "$a" in

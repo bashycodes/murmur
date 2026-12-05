@@ -65,10 +65,9 @@ threads = 4            # 4 on the i7-6700: oversubscribing hyperthreads is far s
 # key = "/etc/murmur-server/key.pem"
 
 # [tts]                # Read aloud for the apps (D137; needs the `tts` build feature)
-# path = "/var/lib/murmur-server/models/supertonic-3"  # fp32, cleaner (D148): tools/fetch-models.sh --supertonic-fp32
-#                      # (or supertonic-3-int8 from --supertonic: same speed, a little noisier)
+# path = "/var/lib/murmur-server/models/supertonic-3-int8"  # tools/fetch-models.sh --supertonic
 # threads = 2          # CPU threads per reading (0 = 2; dictation keeps the rest)
-# steps = 6            # denoising steps (0 = 6; each step ≈ +0.15 s per sentence)
+# steps = 8            # denoising steps (0 = 8, D148; each step ≈ +0.15 s per sentence)
 
 [log]
 level = "info"         # RUST_LOG overrides; dependencies are capped at info either way

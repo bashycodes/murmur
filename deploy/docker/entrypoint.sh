@@ -22,9 +22,8 @@
 # Without /data/config.toml the config is generated on every start from the
 # tagged folders in /models (pick_model below; MURMUR_STT / MURMUR_LLM /
 # MURMUR_HEBREW / MURMUR_LID name a folder or `none`). Read aloud (D137): the
-# Supertonic 3 folder MURMUR_TTS names (default supertonic-3, the fp32 one
-# from `fetch-models.sh --supertonic-fp32` (D148), if fetched, else
-# supertonic-3-int8; `none` = off) when it has tts.json. The default one is downloaded on first start
+# Supertonic 3 folder MURMUR_TTS names (default supertonic-3-int8; `none` =
+# off) when it has tts.json. The default one is downloaded on first start
 # (`tools/fetch-models.sh --supertonic`, SHA-pinned) when /models is
 # writable; a read-only /models gets a log line saying how to fetch it on the
 # host. The key is never printed: the log says how to read it
@@ -154,8 +153,6 @@ generate_config() {
     [ -z "$llm" ] || llm_path="$(model_path "$llm")"
     [ -z "$he" ] || { he_engine="$(engine "$he")"; he_path="$(model_path "$he")"; }
     tts="${MURMUR_TTS:-supertonic-3-int8}"
-    # D148: the fp32 voice sounds cleaner; used when it was fetched.
-    [ -n "${MURMUR_TTS:-}" ] || [ ! -f "$MODELS/supertonic-3/tts.json" ] || tts=supertonic-3
     [ "$tts" != supertonic-3-int8 ] || [ -f "$MODELS/$tts/tts.json" ] || fetch_voice
     if [ "$tts" = none ] || [ ! -f "$MODELS/$tts/tts.json" ]; then
         [ -z "${MURMUR_TTS:-}" ] || [ "$tts" = none ] ||

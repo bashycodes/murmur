@@ -18,7 +18,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Windows: the Notetaker starts recording (or asks) about 1–2 s after you join a Zoom call, was about 4 s, and stops about 3–4 s after the call ends, was about 10 s. Webex and Jabber calls keep their timing (about 12 s to start and to stop).
 - Windows: Read aloud's server voices are now American female (the one formerly called "American female 2"), British female, American male and British male. The old "American female" is gone; if you had picked it, Read aloud uses the new American female.
-- murmur-server: Read aloud can use a cleaner-sounding voice model. Fetch it once with `tools/fetch-models.sh --supertonic-fp32`, then point `[tts] path` at the new `supertonic-3` folder (the Docker image picks it up by itself). It reads as fast as before. Each sentence also gets one more refining pass by default, which adds about a second to a 150-word passage; `[tts] steps` changes that.
+- murmur-server: Read aloud sounds cleaner: each sentence gets more refining passes (8 instead of 5). A 150-word passage takes about 4 s longer to prepare, and the first words start about half a second later. `[tts] steps` in the server config changes it.
 
 ## [1.14.0] - 2026-12-05
 
