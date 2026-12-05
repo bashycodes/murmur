@@ -96,6 +96,13 @@ macro_rules! parakeet_unified_base {
         "https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming/resolve/8c3a10fb13408c7a7054f6898958bf1c64a8d6c7/"
     };
 }
+// Nemotron-speech-streaming-en-0.6b, 560 ms chunks, int8 (D140): sherpa-onnx
+// online transducer. NVIDIA Open Model License.
+macro_rules! nemotron_base {
+    () => {
+        "https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25/resolve/52056fdc070914a48dcd68b31b44d6a6f5b85902/"
+    };
+}
 macro_rules! zipformer_he_base {
     () => {
         "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/resolve/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx/"
@@ -203,6 +210,25 @@ pub const CATALOG: &[CatalogEntry] = &[
             model_file!(parakeet_unified_base!(), "decoder.int8.onnx", 7_257_753, "a5e223392c90e75f8144cdb5eb95af7625db389e39edef2bd1a9c872b3298fe6"),
             model_file!(parakeet_unified_base!(), "joiner.int8.onnx", 1_735_860, "869f43f7d24595c55581ad3bf249a935fb8a71389fbdaa7504b9f46f93140f8a"),
             model_file!(parakeet_unified_base!(), "tokens.txt", 8_952, "dc0b4584ab2e4ddbf888425c076c61b736e7356a015250db7d307e6f1a8188ff"),
+        ],
+    },
+    CatalogEntry {
+        id: NEMOTRON_ID,
+        title: "Nemotron streaming 0.6B",
+        desc: "English · experimental: slower and less accurate than Parakeet here",
+        engine: ModelEngine::SherpaOnline,
+        dest: crate::core_adapter::NEMOTRON_DIR,
+        page: "https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25",
+        language: None,
+        license: Some("NVIDIA Open Model License · Licensed by NVIDIA Corporation under the NVIDIA Open Model License"),
+        extras: &[],
+        // Sizes and SHA-256 checked 2026-12-05 by downloading each once (the
+        // onnx hashes equal the HF LFS ids; tokens.txt equals Parakeet-unified's).
+        files: &[
+            model_file!(nemotron_base!(), "encoder.int8.onnx", 652_916_849, "7d932213491ad355c6e5576705dc3494731a52af87d7a1b954559340147909d8"),
+            model_file!(nemotron_base!(), "decoder.int8.onnx", 7_257_753, "0be9702c2f427a2b6bb241d298e0d3836a558de1f5b9fd3018f1cce6e2b3fa98"),
+            model_file!(nemotron_base!(), "joiner.int8.onnx", 1_735_862, "a35eac38a22ebceb04d230ed7afe0d68f446ba6914a036b97f14fece95967e23"),
+            model_file!(nemotron_base!(), "tokens.txt", 8_952, "dc0b4584ab2e4ddbf888425c076c61b736e7356a015250db7d307e6f1a8188ff"),
         ],
     },
     CatalogEntry {
@@ -373,6 +399,8 @@ pub const LLAMA32_3B_ID: &str = "llama-3.2-3b-instruct-q4_k_m";
 const TABLE: &[(&str, Model)] = &[
     ("parakeet-tdt-0.6b-v2-int8", Model::Parakeet),
     ("parakeet-unified-en-0.6b-int8", Model::Parakeet),
+    // Same size class as Parakeet (0.6B int8, English): its table row.
+    (NEMOTRON_ID, Model::Parakeet),
     ("whisper-base", Model::WhisperBase),
     ("whisper-base-en-q5_1", Model::WhisperBase),
     ("whisper-base-q5_1", Model::WhisperBase),
@@ -425,6 +453,9 @@ pub(crate) const LID_FILES: &[ModelFile] = &[model_file!(
     32_152_673,
     "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"
 )];
+
+/// Catalogue id of Nemotron streaming (`asr_engine = nemotron`, D140).
+pub const NEMOTRON_ID: &str = "nemotron-speech-streaming-en-0.6b-int8";
 
 /// Catalogue ids of the Hebrew models (`prefs.hebrew_model`).
 pub const ZIPFORMER_HE_ID: &str = "zipformer-he-int8";
@@ -524,8 +555,11 @@ impl CatalogEntry {
                 prefs.llm_enabled = true;
                 prefs.llm_model_path = p;
             }
-            // No default-model entry runs on the online engine.
-            ModelEngine::SherpaOnline => {}
+            // The one default-model entry on the online engine: Nemotron.
+            ModelEngine::SherpaOnline => {
+                prefs.asr_engine = AsrEngineChoice::Nemotron;
+                prefs.nemotron_model_dir = p;
+            }
             ModelEngine::Whisper => {
                 prefs.asr_engine = AsrEngineChoice::Whisper;
                 prefs.model_path = p;
@@ -1058,7 +1092,7 @@ mod tests {
 
     #[test]
     fn catalogue_is_pinned_to_hugging_face_commits() {
-        assert_eq!(CATALOG.len(), 15);
+        assert_eq!(CATALOG.len(), 16);
         let mut ids = std::collections::HashSet::new();
         for e in CATALOG {
             assert!(ids.insert(e.id), "duplicate id {}", e.id);
@@ -1431,6 +1465,28 @@ mod tests {
         assert_eq!(*mem.opens.lock().unwrap(), vec![url.to_string()]);
         assert!(e.complete(&d));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// D140: Nemotron is a default (English) model on the online engine;
+    /// downloading it selects it and leaves the Hebrew route alone.
+    #[test]
+    fn nemotron_entry_selects_the_nemotron_engine() {
+        let e = entry(NEMOTRON_ID).unwrap();
+        assert_eq!((e.engine, e.language), (ModelEngine::SherpaOnline, None));
+        assert_eq!(e.size(), 661_919_416);
+        assert!(e.files.iter().all(|f| f
+            .url
+            .contains("/resolve/52056fdc070914a48dcd68b31b44d6a6f5b85902/")));
+        let d = Path::new("/m");
+        let mut prefs = Prefs::default();
+        let he = prefs.hebrew_model;
+        e.apply_to(&mut prefs, d);
+        assert_eq!(prefs.asr_engine, AsrEngineChoice::Nemotron);
+        assert_eq!(
+            prefs.resolved_nemotron_dir(None),
+            d.join(crate::core_adapter::NEMOTRON_DIR)
+        );
+        assert_eq!(prefs.hebrew_model, he);
     }
 
     #[test]

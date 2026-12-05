@@ -523,6 +523,235 @@ fn real_parakeet_on_jfk_pastes_the_speech() {
     );
 }
 
+/// Word error rate of `hyp` against `reference`: lowercase, letters,
+/// digits and apostrophes only, word-level Levenshtein.
+#[cfg(feature = "parakeet")]
+fn wer(reference: &str, hyp: &str) -> (usize, usize) {
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase()
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == '\'' {
+                    c
+                } else {
+                    ' '
+                }
+            })
+            .collect::<String>()
+            .split_whitespace()
+            .map(str::to_string)
+            .collect()
+    };
+    let (r, h) = (words(reference), words(hyp));
+    let mut prev: Vec<usize> = (0..=h.len()).collect();
+    for (i, rw) in r.iter().enumerate() {
+        let mut cur = vec![i + 1; h.len() + 1];
+        for (j, hw) in h.iter().enumerate() {
+            cur[j + 1] = (prev[j] + usize::from(rw != hw))
+                .min(prev[j + 1] + 1)
+                .min(cur[j] + 1);
+        }
+        prev = cur;
+    }
+    (prev[h.len()], r.len())
+}
+
+/// Linux: resident and peak memory of this process, in MB.
+#[cfg(feature = "parakeet")]
+fn rss_mb() -> String {
+    let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let kb = |k: &str| {
+        s.lines()
+            .find(|l| l.starts_with(k))
+            .and_then(|l| l.split_whitespace().nth(1))
+            .and_then(|v| v.parse::<u64>().ok())
+            .map_or("?".to_string(), |v| (v / 1024).to_string())
+    };
+    format!("rss {} MB, peak {} MB", kb("VmRSS:"), kb("VmHWM:"))
+}
+
+/// The shell's own async load (what a Settings change runs), then wait.
+#[cfg(feature = "parakeet")]
+fn switch_to(a: &Arc<MurmurCoreAdapter>, spec: ModelSpec) -> u64 {
+    a.load(spec);
+    let deadline = std::time::Instant::now() + Duration::from_secs(180);
+    loop {
+        match a.status() {
+            ModelStatus::Ready { load_ms, .. } => return load_ms,
+            ModelStatus::Loading { .. } | ModelStatus::Idle { .. } => {}
+            st => panic!("load failed: {st:?}"),
+        }
+        assert!(std::time::Instant::now() < deadline, "load timed out");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Dictate every clip through the controller on the loaded model; print
+/// one line per clip and return (word errors, words, audio ms, release→paste ms).
+#[cfg(feature = "parakeet")]
+fn dictate_set(
+    a: &Arc<MurmurCoreAdapter>,
+    name: &str,
+    clips: &[(Vec<i16>, String)],
+) -> (usize, usize, u64, u64) {
+    let (mut errs, mut words, mut audio, mut wall) = (0, 0, 0, 0);
+    for (i, (pcm, reference)) in clips.iter().enumerate() {
+        let mut r = rig(
+            a.clone(),
+            FakeOs::new("notepad.exe"),
+            Prefs {
+                live_preview: false,
+                ..Prefs::default()
+            },
+        );
+        r.at(0, Input::Hotkey(HotkeyAction::PttDown));
+        // MURMUR_REALTIME=1: clips over 20 s arrive at speaking pace, so D22
+        // decodes closed segments while "speaking" (as in the app); else all
+        // at once, the worst case for release→paste.
+        if pcm.len() > 320_000 && std::env::var_os("MURMUR_REALTIME").is_some() {
+            for c in pcm.chunks(640) {
+                r.os.feed(c);
+                std::thread::sleep(Duration::from_millis(40));
+            }
+        } else {
+            r.os.feed(pcm);
+        }
+        let t = std::time::Instant::now();
+        r.at(
+            1000 + pcm.len() as u64 / 16,
+            Input::Hotkey(HotkeyAction::PttUp),
+        );
+        r.settle(Duration::from_secs(180));
+        let ms = t.elapsed().as_millis() as u64;
+        let pastes = r.os.pastes();
+        assert_eq!(
+            pastes.len(),
+            1,
+            "{name} clip {i}: {:?}",
+            r.os.log.lock().unwrap()
+        );
+        let (e, n) = wer(reference, &pastes[0]);
+        let audio_ms = pcm.len() as u64 / 16;
+        eprintln!(
+            "{name} clip {i}: {e}/{n} errors, {audio_ms} ms audio, release→paste {ms} ms: {}",
+            pastes[0]
+        );
+        errs += e;
+        words += n;
+        audio += audio_ms;
+        wall += ms;
+    }
+    eprintln!(
+        "{name}: WER {:.1}% ({errs}/{words}), release→paste {wall} ms for {audio} ms audio (ratio {:.3}), {}",
+        100.0 * errs as f64 / words as f64,
+        wall as f64 / audio as f64,
+        rss_mb()
+    );
+    (errs, words, audio, wall)
+}
+
+/// D140 through the shell: Nemotron streaming chosen as the local model,
+/// dictating synthetic English clips (tools/probes/prototypes/
+/// nemotron_in_app_2026_12_05/make_clips.py) and one long clip made of all
+/// of them, then switching to Parakeet (or the mock) and back at runtime,
+/// as a Settings change does. Skips unless the Nemotron folder
+/// (MURMUR_NEMOTRON_DIR, default ~/.cache/murmur-models/<NEMOTRON_DIR>) and
+/// the clips (MURMUR_NEMOTRON_EVAL, default ~/.cache/murmur-models/
+/// nemotron-eval) exist. MURMUR_PARAKEET_DIR adds the Parakeet comparison.
+#[cfg(feature = "parakeet")]
+#[test]
+fn real_nemotron_dictates_and_switches_models() {
+    use murmur_windows::core_adapter::NEMOTRON_DIR;
+    let cache = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache/murmur-models"));
+    let env_or = |k: &str, rel: &str| {
+        std::env::var_os(k)
+            .map(PathBuf::from)
+            .or_else(|| cache.as_ref().map(|c| c.join(rel)))
+    };
+    let dir =
+        env_or("MURMUR_NEMOTRON_DIR", NEMOTRON_DIR).filter(|d| d.join("tokens.txt").is_file());
+    let eval = env_or("MURMUR_NEMOTRON_EVAL", "nemotron-eval")
+        .filter(|d| d.join("manifest.json").is_file());
+    let (Some(dir), Some(eval)) = (dir, eval) else {
+        eprintln!("SKIP: Nemotron model or nemotron-eval clips not found");
+        return;
+    };
+    let manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(eval.join("manifest.json")).unwrap())
+            .unwrap();
+    let mut clips: Vec<(Vec<i16>, String)> = manifest["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let pcm = hound::WavReader::open(eval.join(c["file"].as_str().unwrap()))
+                .unwrap()
+                .samples::<i16>()
+                .map(Result::unwrap)
+                .collect();
+            (pcm, c["ref"].as_str().unwrap().to_string())
+        })
+        .collect();
+    assert!(clips.len() >= 5);
+    // One long dictation (~55 s) with pauses: exercises D22's segmenting.
+    let mut long = (Vec::new(), String::new());
+    for (pcm, r) in &clips {
+        long.0.extend_from_slice(pcm);
+        long.0.extend(std::iter::repeat_n(0i16, 8_000));
+        long.1 = format!("{} {r}", long.1);
+    }
+    clips.push(long);
+
+    eprintln!("before load: {}", rss_mb());
+    let a = MurmurCoreAdapter::new();
+    let nemotron = ModelSpec::Nemotron {
+        dir,
+        threads: Some(4),
+    };
+    let ms = switch_to(&a, nemotron.clone());
+    eprintln!("nemotron load {ms} ms, {}", rss_mb());
+    let (e, n, audio, wall) = dictate_set(&a, "nemotron", &clips);
+    // Measured 2026-12-05: see docs/findings/2026-12-05-nemotron-in-app.md.
+    assert!(e * 100 < n * 25, "Nemotron WER {e}/{n}");
+    assert!(
+        wall < audio,
+        "slower than real time: {wall} ms for {audio} ms"
+    );
+
+    // Runtime switch away and back, as a Settings change does.
+    let other = std::env::var_os("MURMUR_PARAKEET_DIR")
+        .map(PathBuf::from)
+        .filter(|d| d.is_dir())
+        .map(|dir| ModelSpec::Parakeet {
+            dir,
+            threads: Some(4),
+            decoding: murmur_core::config::ParakeetDecoding::Auto,
+        });
+    match other {
+        Some(pk) => {
+            let ms = switch_to(&a, pk);
+            eprintln!("parakeet load {ms} ms, {}", rss_mb());
+            dictate_set(&a, "parakeet", &clips);
+        }
+        None => {
+            switch_to(
+                &a,
+                ModelSpec::Mock {
+                    text: "mock words".into(),
+                },
+            );
+            let mut r = rig(a.clone(), FakeOs::new("notepad.exe"), Prefs::default());
+            r.dictate(&clips[0].0, Duration::from_secs(30));
+            assert_eq!(r.os.pastes().len(), 1);
+            assert!(r.os.pastes()[0].contains("mock words"));
+        }
+    }
+    switch_to(&a, nemotron);
+    eprintln!("back on nemotron: {}", rss_mb());
+    let (e, n, _, _) = dictate_set(&a, "nemotron again", &clips[..1]);
+    assert!(e * 3 <= n, "{e}/{n}");
+}
+
 #[test]
 fn missing_llm_plugin_still_dictates_raw() {
     let a = mock_core("send the notes to the team");

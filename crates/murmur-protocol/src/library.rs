@@ -75,6 +75,11 @@ const fn cat(id: &'static str, kind: ModelKind, engine: &'static str) -> Catalog
 pub const CATALOGUE: &[CatalogueModel] = &[
     cat("parakeet-tdt-0.6b-v2-int8", ModelKind::Stt, "parakeet"),
     cat("parakeet-unified-en-0.6b-int8", ModelKind::Stt, "parakeet"),
+    cat(
+        "nemotron-speech-streaming-en-0.6b-int8",
+        ModelKind::Stt,
+        "sherpa_online",
+    ),
     cat("whisper-base", ModelKind::Stt, "whisper"),
     cat("whisper-small-q5_1", ModelKind::Stt, "whisper"),
     cat("whisper-base-en-q5_1", ModelKind::Stt, "whisper"),

@@ -53,7 +53,8 @@ function routeLabel(r: Route): [string, string] {
     return [`Your server · ${dv?.form.host || "not set up"}`, !h ? DOT.off : h.ok ? DOT.ready : DOT.failed];
   }
   if (r === "client") {
-    const engine = prefsStore.get()?.asr_engine === "parakeet" ? "Parakeet" : "Whisper";
+    const e = prefsStore.get()?.asr_engine;
+    const engine = e === "parakeet" ? "Parakeet" : e === "nemotron" ? "Nemotron" : "Whisper";
     return [`This PC · ${engine}`, DOT[model.state] ?? DOT.off];
   }
   return [cloudLiveLabel(providerOf(views.or), providerModelLabel(views.or, "stt")), "var(--glow-300)"];

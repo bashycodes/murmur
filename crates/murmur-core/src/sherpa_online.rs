@@ -96,6 +96,14 @@ impl AsrEngine for SherpaOnlineAsr {
         })
     }
 
+    /// A NeMo streaming model (Nemotron, D140) decodes the whole dictation
+    /// at commit: its per-piece decodes plus D22's bridges cost about 3× a
+    /// whole decode at its RTF (≈ 0.3), so pieces fell behind live speech
+    /// (59 s dictation: 55 s release→text segmented, 17 s whole).
+    fn segmentable(&self) -> bool {
+        !self.engine.is_nemo()
+    }
+
     fn hotwords_used(&self, req: &AsrRequest) -> usize {
         crate::asr::sherpa_hotwords_used(self.engine.supports_hotwords(), req)
     }

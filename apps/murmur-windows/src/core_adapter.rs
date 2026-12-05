@@ -36,6 +36,9 @@ pub const DEFAULT_MODEL_FILE: &str = "ggml-base.bin";
 /// D12: Parakeet-TDT-0.6B-v2 int8 (sherpa-onnx), a model *directory*.
 /// English only; faster and more accurate than whisper on this CPU tier.
 pub const DEFAULT_PARAKEET_DIR: &str = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8";
+/// D140: Nemotron-speech-streaming-en-0.6b 560 ms int8, a sherpa-onnx
+/// online-transducer folder (`asr_engine = nemotron`).
+pub const NEMOTRON_DIR: &str = "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8";
 /// The Hebrew models' folders (docs/findings/2026-10-30-hebrew-model-pins.md),
 /// the names `fetch-models.sh` and the murmur-core tests use too.
 pub const ZIPFORMER_HE_DIR: &str = "zipformer2-66m-streaming-he-int8";
@@ -263,6 +266,10 @@ impl ModelStatus {
                 "Speech model not found: {path}. Put the Parakeet model folder there \
                  ({DEFAULT_PARAKEET_DIR}) or choose one in Settings. Nothing is downloaded automatically."
             )),
+            ModelStatus::Missing { path, engine } if engine == "nemotron" => Some(format!(
+                "Speech model not found: {path}. Download Nemotron in Settings → Speech to text \
+                 ({NEMOTRON_DIR}). Nothing is downloaded automatically."
+            )),
             ModelStatus::Missing { path, .. } => Some(format!(
                 "Speech model not found: {path}. Put a whisper.cpp ggml model there \
                  (e.g. ggml-base.bin) or choose one in Settings. Nothing is downloaded automatically."
@@ -350,6 +357,12 @@ pub enum ModelSpec {
         threads: Option<usize>,
         decoding: fc::ParakeetDecoding,
     },
+    /// Nemotron streaming (D140, feature `parakeet`): a sherpa-onnx online
+    /// transducer folder, English, greedy only (no dictionary hotwords).
+    Nemotron {
+        dir: PathBuf,
+        threads: Option<usize>,
+    },
     /// murmur-core's `MockAsr` (fixed transcript): tests and model-free dev.
     Mock { text: String },
 }
@@ -365,6 +378,10 @@ impl ModelSpec {
                 dir: prefs.resolved_parakeet_dir(appdata),
                 threads: prefs.asr_threads,
                 decoding: prefs.developer.parakeet_decoding,
+            },
+            crate::prefs::AsrEngineChoice::Nemotron => ModelSpec::Nemotron {
+                dir: prefs.resolved_nemotron_dir(appdata),
+                threads: prefs.asr_threads,
             },
         }
     }
@@ -388,6 +405,10 @@ impl ModelSpec {
                 threads: half(threads),
                 decoding,
             },
+            ModelSpec::Nemotron { dir, threads } => ModelSpec::Nemotron {
+                dir,
+                threads: half(threads),
+            },
             m @ ModelSpec::Mock { .. } => m,
         }
     }
@@ -395,7 +416,9 @@ impl ModelSpec {
     fn label(&self) -> String {
         match self {
             ModelSpec::Whisper { path, .. } => path.display().to_string(),
-            ModelSpec::Parakeet { dir, .. } => dir.display().to_string(),
+            ModelSpec::Parakeet { dir, .. } | ModelSpec::Nemotron { dir, .. } => {
+                dir.display().to_string()
+            }
             ModelSpec::Mock { .. } => "mock".into(),
         }
     }
@@ -404,6 +427,7 @@ impl ModelSpec {
         match self {
             ModelSpec::Whisper { .. } => "whisper",
             ModelSpec::Parakeet { .. } => "parakeet",
+            ModelSpec::Nemotron { .. } => "nemotron",
             ModelSpec::Mock { .. } => "mock",
         }
     }
@@ -429,6 +453,12 @@ impl ModelSpec {
                 asr_path: dir.display().to_string(),
                 threads: threads.unwrap_or_else(fc::default_threads).max(1),
                 parakeet_decoding: *decoding,
+                ..fc::ModelConfig::default()
+            },
+            ModelSpec::Nemotron { dir, threads } => fc::ModelConfig {
+                asr_backend: fc::AsrBackend::SherpaOnline,
+                asr_path: dir.display().to_string(),
+                threads: threads.unwrap_or_else(fc::default_threads).max(1),
                 ..fc::ModelConfig::default()
             },
             ModelSpec::Mock { text } => fc::ModelConfig {
@@ -1122,6 +1152,10 @@ fn load_asr(spec: &ModelSpec) -> (ModelStatus, Option<Arc<dyn AsrEngine>>) {
             threads: t,
             decoding,
         } => parakeet_engine(dir, threads(t), *decoding).map(on_cpu),
+        // English only, so the engine reports "en" as Parakeet does.
+        ModelSpec::Nemotron { dir, threads: t } => {
+            sherpa_online_engine(dir, threads(t), "en").map(on_cpu)
+        }
     };
     match engine {
         Ok((e, backend)) => (
@@ -1225,7 +1259,7 @@ fn status_of_load_error(path: String, engine: &str, e: murmur_core::CoreError) -
 pub fn idle_status(spec: &ModelSpec) -> ModelStatus {
     let present = match spec {
         ModelSpec::Whisper { path, .. } => path.is_file(),
-        ModelSpec::Parakeet { dir, .. } => dir.is_dir(),
+        ModelSpec::Parakeet { dir, .. } | ModelSpec::Nemotron { dir, .. } => dir.is_dir(),
         ModelSpec::Mock { .. } => true,
     };
     let path = spec.label();
@@ -1861,7 +1895,40 @@ mod tests {
             decoding: fc::ParakeetDecoding::default(),
         };
         assert!(matches!(idle_status(&pk), ModelStatus::Idle { .. }));
+        let nm = ModelSpec::Nemotron {
+            dir: dir.join("no-dir"),
+            threads: None,
+        };
+        let st = idle_status(&nm);
+        assert!(matches!(st, ModelStatus::Missing { ref engine, .. } if engine == "nemotron"));
+        assert!(st.problem().unwrap().contains("Download Nemotron"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D140: the Nemotron choice is a sherpa online model on its own folder.
+    #[test]
+    fn nemotron_prefs_load_the_online_backend() {
+        let prefs = crate::prefs::Prefs {
+            asr_engine: crate::prefs::AsrEngineChoice::Nemotron,
+            asr_threads: Some(4),
+            ..crate::prefs::Prefs::default()
+        };
+        let spec = ModelSpec::from_prefs(&prefs, Some("/a"));
+        let ModelSpec::Nemotron { ref dir, threads } = spec else {
+            panic!("{spec:?}")
+        };
+        assert!(dir.ends_with(NEMOTRON_DIR));
+        assert_eq!(threads, Some(4));
+        let c = spec.clone().model_config();
+        assert_eq!(c.asr_backend, fc::AsrBackend::SherpaOnline);
+        assert_eq!(c.threads, 4);
+        assert!(matches!(
+            spec.background(),
+            ModelSpec::Nemotron {
+                threads: Some(2),
+                ..
+            }
+        ));
     }
 
     #[test]

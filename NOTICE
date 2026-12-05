@@ -131,6 +131,11 @@ as its authors publish it (int8 ONNX).
   licence if its safety guardrails are bypassed. The licence is that of
   NVIDIA's model card; the export repo itself declares none.] https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming,
   https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
+- Nemotron speech streaming EN 0.6B 560 ms int8 (sherpa-onnx export of
+  nvidia/nemotron-speech-streaming-en-0.6b)
+  [FLAG: NVIDIA Open Model License, the same terms and notice as Parakeet
+  unified above; the export repo itself declares none.]
+  https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25
 - Zipformer Hebrew (ivrit-ai/zipformer2-66m-streaming-he)
   CC-BY-4.0 (attribution: Yakov Kolani / ivrit.ai). https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he
 - Parakeet TDT 0.6B v3 Hebrew int8 (krut42/voice-parakeet-he-int8, from

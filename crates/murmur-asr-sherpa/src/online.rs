@@ -1,6 +1,7 @@
 //! Streaming (online) transducer through sherpa-onnx's `OnlineRecognizer`,
 //! for icefall zipformer2 models such as `ivrit-ai/zipformer2-66m-streaming-he`
-//! (docs/proposals/hebrew-stt.md decision 3).
+//! (docs/proposals/hebrew-stt.md decision 3), and NeMo cache-aware streaming
+//! transducers such as Nemotron-speech-streaming-en-0.6b (greedy only, D140).
 //!
 //! First version decodes a whole utterance at commit: the buffer is fed in
 //! one go, followed by [`DEFAULT_TAIL_PADDING_S`] of silence (the streaming
@@ -90,6 +91,7 @@ pub struct OnlineEngine {
     language: Option<String>,
     tail: Vec<f32>,
     phases: Vec<LoadPhase>,
+    nemo: bool,
 }
 
 impl OnlineEngine {
@@ -100,6 +102,11 @@ impl OnlineEngine {
         let model_type = timed(&mut phases, "model_type", || {
             onnx_model_type(&files.encoder).filter(|t| KNOWN_MODEL_TYPES.contains(&t.as_str()))
         });
+        // sherpa 1.13.8 runs a NeMo online transducer (Nemotron streaming,
+        // encoder type `EncDecHybridRNNTCTCBPEModel`) with greedy search only:
+        // any other decoding method makes sherpa exit(-1), killing the app.
+        // So beam search (and hotwords) only for the known icefall types.
+        let beam_ok = model_type.is_some();
         let s = |p: &Path| Some(p.to_string_lossy().into_owned());
         let dir = cfg.model_dir.display().to_string();
         let created = move |c: OnlineRecognizerConfig| {
@@ -125,7 +132,7 @@ impl OnlineEngine {
 
         let mut temp_vocab = None;
         let mut beam_cfg = None;
-        if cfg.hotwords {
+        if cfg.hotwords && beam_ok {
             let vocab = timed(&mut phases, "vocab", || {
                 vocab_path(&cfg.model_dir, cfg.scratch_dir.as_deref(), &files.tokens)
             });
@@ -164,7 +171,14 @@ impl OnlineEngine {
             language: cfg.language.clone(),
             tail: vec![0.0; tail_len],
             phases,
+            nemo: !beam_ok,
         })
+    }
+
+    /// The encoder is not a known icefall type: a NeMo export such as
+    /// Nemotron streaming (greedy only, ≈ 7× slower than the zipformer).
+    pub fn is_nemo(&self) -> bool {
+        self.nemo
     }
 
     /// How long each step of [`OnlineEngine::load`] took.

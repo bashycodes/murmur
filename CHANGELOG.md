@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: Nemotron streaming 0.6B (English, 662 MB) can be picked as This PC model in Settings › Speech to text, next to Parakeet and Whisper, and downloaded there. It is an experiment: on our test clips it makes more errors than Parakeet and takes longer to paste (about 1.7 s after a 5 s dictation, 16 s after a one-minute one), it ignores dictionary words while listening, and Parakeet stays the recommended model.
+
 ## [1.12.0] - 2026-12-04
 
 - Windows: a plugin can show its result in a pop-up instead of pasting or sending it: the cleaned text, or with an AI step its fields as `name: value` lines, with Copy and Close (Esc closes). In the editor a dry run shows the text on the node instead of opening the window.

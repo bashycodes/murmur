@@ -60,6 +60,8 @@ function showModel(st: ModelStatus): void {
 /** The catalogue model This PC loads now (undefined: a custom file). */
 function pcEntry(): CatalogEntry | undefined {
   const engine = $<HTMLSelectElement>("asr_engine").value;
+  // D140: Nemotron has no folder field; its one catalogue entry is the English streaming model.
+  if (engine === "nemotron") return models.catalog().find((c) => c.engine === "sherpa_online" && !c.language);
   const parakeet = engine === "parakeet";
   const path = $<HTMLInputElement>(parakeet ? "parakeet_model_dir" : "model_path").value;
   return pcModelEntry(models.catalog(), engine, path, parakeet ? defaults.parakeet : defaults.whisper);

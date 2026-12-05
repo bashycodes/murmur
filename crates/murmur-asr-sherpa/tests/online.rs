@@ -59,7 +59,7 @@ fn hebrew_clip_greedy_and_beam() {
     let t = Instant::now();
     let eng = OnlineEngine::load(&OnlineConfig::new(&dir, 4, Some("he"))).expect("load");
     eprintln!("load: {} ms", t.elapsed().as_millis());
-    assert!(eng.supports_hotwords() && eng.has_greedy());
+    assert!(eng.supports_hotwords() && eng.has_greedy() && !eng.is_nemo());
     assert_eq!(SherpaTranscriber::language(&eng), Some("he"));
     let mut pcm = read_wav(&wav);
     // Some FLEURS he clips are recorded at RMS < 0.001, below the silence
@@ -100,4 +100,37 @@ fn hebrew_clip_greedy_and_beam() {
 #[test]
 fn bad_dir_is_a_load_error() {
     assert!(OnlineEngine::load(&OnlineConfig::new("/nonexistent/zip", 1, None)).is_err());
+}
+
+/// Nemotron-speech-streaming-en-0.6b 560 ms int8 (D140), a NeMo online
+/// transducer: greedy only (sherpa exits on beam search for it). Skips
+/// unless MURMUR_NEMOTRON_DIR (default
+/// ~/.cache/murmur-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8)
+/// holds the model and its `test_wavs/0.wav` (both in the pinned HF repo).
+#[test]
+fn nemotron_is_greedy_only_and_transcribes() {
+    let dir = std::env::var_os("MURMUR_NEMOTRON_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| {
+                PathBuf::from(h).join(
+                    ".cache/murmur-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8",
+                )
+            })
+        })
+        .filter(|d| d.join("tokens.txt").is_file() && d.join("test_wavs/0.wav").is_file());
+    let Some(dir) = dir else {
+        eprintln!("SKIP: Nemotron model dir missing");
+        return;
+    };
+    let eng = OnlineEngine::load(&OnlineConfig::new(&dir, 4, Some("en"))).expect("load");
+    assert!(!eng.supports_hotwords() && eng.has_greedy() && eng.is_nemo());
+    let pcm = read_wav(&dir.join("test_wavs/0.wav"));
+    // A beam request with hotwords falls back to greedy instead of exiting.
+    let text = eng
+        .transcribe_with(&pcm, &["Brothels".to_string()], Search::Beam)
+        .unwrap()
+        .to_lowercase();
+    eprintln!("nemotron: {text}");
+    assert!(text.contains("yellow lamps would light up"), "{text}");
 }

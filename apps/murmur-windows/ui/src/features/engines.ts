@@ -164,9 +164,10 @@ function describe(r: Route): void {
     else if (!h) setBadge(r, "On", "light");
     else setBadge(r, ...serverBadge(h));
   } else if (r === "client") {
-    const parakeet = prefsStore.get()?.asr_engine === "parakeet";
+    const engine = prefsStore.get()?.asr_engine;
     const stem = fileStem(pcModel.path);
-    const name = parakeet ? "Parakeet TDT 0.6B" : `Whisper${stem ? ` (${stem})` : ""}`;
+    const name =
+      engine === "parakeet" ? "Parakeet TDT 0.6B" : engine === "nemotron" ? "Nemotron streaming 0.6B" : `Whisper${stem ? ` (${stem})` : ""}`;
     d.textContent = `${name}. Private and works offline.`;
     const st = pcModel.state;
     if (!on) setBadge(r, "Off", "light");
