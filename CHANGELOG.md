@@ -17,6 +17,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ## [Unreleased]
 
 - Android and Windows: AI cleanup in the cloud (OpenRouter or your own server) now gets more time for long dictations (up to 8 s, was the default 2.5 s), so a two-minute dictation is cleaned up instead of pasted as the raw transcript. A quick answer still pastes as fast as before.
+- AI cleanup at Medium (cloud models) now drops a leading "so", puts quotation marks around quoted sayings, titles and named sections, numbers steps said in order, writes "kind of" and "want to" for "kinda" and "wanna" in emails and documents (chats keep them), and fixes an obviously misheard common word ("conference loom" → "conference room") while leaving your dictionary words alone. Light and High are unchanged.
 - Windows: the Notetaker starts recording (or asks) about 1–2 s after you join a Zoom call, was about 4 s, and stops about 3–4 s after the call ends, was about 10 s. Webex and Jabber calls keep their timing (about 12 s to start and to stop).
 - Windows: Nemotron streaming 0.6B is no longer offered as This PC model; Parakeet stays the English model. If Nemotron was your pick, Murmur starts on the default model (Whisper) and keeps your other settings. A Nemotron download already on disk is left there; delete its folder to free the space.
 - murmur-server: Nemotron streaming is no longer supported as the speech model.

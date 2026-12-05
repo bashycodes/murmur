@@ -1584,11 +1584,14 @@ pub fn build_prompt_versioned(
         PromptVersion::V6 => (prompt_v6::SYSTEM, prompt_v6::examples().collect()),
     };
     // v4c's, v5's and v6's own rules are the light level; other levels (and every
-    // v2 level) add their line.
-    let system = if version.is_ai_cleanup() && level == CleanupLevel::Light {
-        system.to_string()
-    } else {
-        format!("{system}\n{}", level_rule(level))
+    // v2 level) add their line. v6 has its own Medium rules and shots (D147).
+    let (system, shots) = match (version, level) {
+        (v, CleanupLevel::Light) if v.is_ai_cleanup() => (system.to_string(), shots),
+        (PromptVersion::V6, CleanupLevel::Medium) => (
+            prompt_v6::medium_system(),
+            prompt_v6::medium_examples().collect(),
+        ),
+        _ => (format!("{system}\n{}", level_rule(level)), shots),
     };
     let mut examples: Vec<(String, String)> = shots
         .into_iter()
@@ -3456,7 +3459,7 @@ mod tests {
     /// DICTIONARY of the most terms a prompt carries (all named in the
     /// transcript), and the full windows around the cursor; few-shots with
     /// their rendered headers.
-    fn v6_longest_prompt_chars() -> usize {
+    fn v6_longest_prompt_chars(level: CleanupLevel) -> usize {
         // Made-up names, each said split in two ("quill mate"): the
         // DICTIONARY selection (D64) picks up that shape as a misspelling.
         let halves = [
@@ -3508,7 +3511,7 @@ mod tests {
         .map(|style| {
             let p = build_prompt_versioned(
                 &transcript,
-                CleanupLevel::Light,
+                level,
                 style,
                 &ctx,
                 &dict,
@@ -3545,8 +3548,76 @@ mod tests {
         // tokens (3.68 characters a token), so a dictation and its answer
         // share about 170 tokens; 1.3.0's v5 left about 510. Any growth
         // needs a new measurement first.
-        let chars = v6_longest_prompt_chars();
+        let chars = v6_longest_prompt_chars(CleanupLevel::Light);
         assert!(chars <= 14_450, "{chars}");
+    }
+
+    #[test]
+    fn v6_medium_longest_prompt_stays_at_its_measured_size() {
+        // D147: Medium's rules replace the light-edits bullet and skip two
+        // shots, so its worst case stays within the old Medium's (the light
+        // prompt plus the shared Medium line). A custom server with a
+        // 4096-token context has the same room as before. Any growth needs
+        // a new measurement first.
+        let light = v6_longest_prompt_chars(CleanupLevel::Light);
+        let old_medium = light + 1 + level_rule(CleanupLevel::Medium).len();
+        let chars = v6_longest_prompt_chars(CleanupLevel::Medium);
+        assert!(chars <= old_medium, "{chars} > {old_medium}");
+        assert!(chars <= 14_500, "{chars}");
+    }
+
+    #[test]
+    fn v6_medium_names_a_dictionary_word_that_sounds_like_a_common_word() {
+        // A made-up dictionary term that is also an ordinary word: the
+        // Medium sound-alike fix must leave it alone, so the term reaches
+        // the prompt and the rule says it stays.
+        let dict = Dictionary {
+            entries: vec![DictEntry::word("Loom")],
+        };
+        let p = build_prompt_versioned(
+            "i'll record a quick loom of the bug and post it here",
+            CleanupLevel::Medium,
+            Style::Default,
+            &FieldContext::default(),
+            &dict,
+            PromptScope::FULL,
+            PromptVersion::V6,
+        );
+        assert!(p.user.contains("DICTIONARY: Loom\n"), "{}", p.user);
+        assert!(p
+            .system
+            .contains("a DICTIONARY entry or name stays as written"));
+    }
+
+    #[test]
+    fn v6_medium_sends_its_own_lines_and_other_prompts_keep_the_shared_one() {
+        let at = |level, version| {
+            build_prompt_versioned(
+                "x",
+                level,
+                Style::Default,
+                &FieldContext::default(),
+                &Dictionary::default(),
+                PromptScope::FULL,
+                version,
+            )
+            .system
+        };
+        let medium = at(CleanupLevel::Medium, PromptVersion::V6);
+        assert_eq!(prompt_v6::SYSTEM.matches(prompt_v6::LIGHT_EDITS).count(), 1);
+        assert!(!medium.contains(prompt_v6::LIGHT_EDITS), "{medium}");
+        assert!(medium.ends_with(prompt_v6::MEDIUM), "{medium}");
+        assert!(!medium.contains("Level medium: also"), "{medium}");
+        for v in [PromptVersion::V2, PromptVersion::V4c, PromptVersion::V5] {
+            let s = at(CleanupLevel::Medium, v);
+            assert!(s.ends_with(level_rule(CleanupLevel::Medium)), "{v:?}");
+            assert!(!s.contains(prompt_v6::MEDIUM), "{v:?}");
+        }
+        assert_eq!(
+            at(CleanupLevel::Light, PromptVersion::V6),
+            prompt_v6::SYSTEM
+        );
+        assert!(at(CleanupLevel::High, PromptVersion::V6).ends_with(level_rule(CleanupLevel::High)));
     }
 
     #[test]
