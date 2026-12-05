@@ -881,8 +881,36 @@ impl CoreApi for RouterAdapter {
             .collect()
     }
 
+    fn server_voices(&self) -> murmur_router::ServerVoices {
+        self.router.server_tts_voices()
+    }
+
+    /// D137: murmur-server's voice, on the stream's address, TLS and key.
+    #[cfg(feature = "remote")]
+    fn server_speech_audio(
+        &self,
+        text: &str,
+        voice: &str,
+        lang: &str,
+        speed: f32,
+    ) -> Option<Result<Vec<u8>, String>> {
+        let server = self.router.config().server;
+        if !server.is_configured() {
+            return None;
+        }
+        let client = murmur_remote::admin::AdminClient::new(
+            server,
+            &format!("murmur-windows {}", murmur_build_info::FULL),
+        );
+        Some(
+            client
+                .speech(text, voice, lang, speed)
+                .map_err(|e| crate::server_admin::error_text(&e)),
+        )
+    }
+
     /// Only the own AI server (D121 key binding, `Router::own_server_speech`):
-    /// never OpenRouter, never murmur-server.
+    /// never OpenRouter; murmur-server is `server_speech_audio`.
     #[cfg(feature = "cloud")]
     fn read_aloud_audio(
         &self,

@@ -7,7 +7,7 @@
 #                                     [--cuda-llm FILE] [--cuda-whisper FILE --cuda-lib DIR]
 #
 #   --build             first build murmur-server (features
-#                       whisper,whisper-plugin,parakeet,tls,llm) and the murmur-llm
+#                       whisper,whisper-plugin,parakeet,tls,llm,tts) and the murmur-llm
 #                       plugin, release, --offline, GGML_NATIVE=OFF (D118)
 #   --sherpa-lib DIR    dir with libsherpa-onnx-c-api.so + libonnxruntime.so, the no-TTS
 #                       build (sherpa-onnx-v1.13.8-linux-x64-shared-no-tts-lib/lib; D80)
@@ -60,7 +60,7 @@ if [ "$BUILD" = 1 ]; then
     GCC_INC="$(gcc -print-file-name=include)"
     (cd "$ROOT" &&
         GGML_NATIVE=OFF SHERPA_ONNX_LIB_DIR="$SHERPA_LIB" cargo build --release --offline -p murmur-server \
-            --no-default-features --features whisper,whisper-plugin,parakeet,tls,llm &&
+            --no-default-features --features whisper,whisper-plugin,parakeet,tls,llm,tts &&
         BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:--I$GCC_INC}" \
             cargo build --release --offline -p murmur-llm)
 fi

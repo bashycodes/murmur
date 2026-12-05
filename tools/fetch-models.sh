@@ -10,6 +10,9 @@
 #       Pinned revisions + SHA-256 from docs/findings/2026-10-30-hebrew-model-pins.md;
 #       files already present with the right hash are skipped, a mismatch is
 #       downloaded again, a download that does not verify is an error.
+#   tools/fetch-models.sh --supertonic
+#       Read aloud voice for murmur-server (D137): Supertonic 3 int8 (139 MB) into
+#       supertonic-3-int8/, every file checked against its pinned SHA-256.
 # Destination: MURMUR_MODELS_DIR, else <repo>/models (the server's models dir:
 #   MURMUR_MODELS_DIR=/var/lib/murmur-server/models tools/fetch-models.sh --hebrew).
 set -euo pipefail
@@ -60,7 +63,38 @@ hebrew_parakeet() {
     "tokens.txt 107590 55a91c862d0a63e8b9587a3264ced4fc76943e66098468b4638e6a6c5642e364"
 }
 
+# Read aloud on murmur-server (D137): sherpa-onnx's int8 export of Supertonic 3
+# (139 MB unpacked; code MIT, weights OpenRAIL-M with use restrictions, see
+# NOTICE) into $dir/supertonic-3-int8, each file checked against its SHA-256.
+supertonic() {
+  local n=sherpa-onnx-supertonic-3-tts-int8-2026-05-11 dest="$dir/supertonic-3-int8" tmp spec f size sha
+  if [ -f "$dest/tts.json" ]; then echo "ok (present): $dest"; return 0; fi
+  tmp="$dir/.supertonic.part"
+  rm -rf "$tmp" && mkdir -p "$tmp"
+  curl -fSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$n.tar.bz2" | tar -xj -C "$tmp"
+  for spec in \
+    "duration_predictor.int8.onnx 3700147 c3eb91414d5ff8a7a239b7fe9e34e7e2bf8a8140d8375ffb14718b1c639325db" \
+    "text_encoder.int8.onnx 36416150 c7befd5ea8c3119769e8a6c1486c4edc6a3bc8365c67621c881bbb774b9902ff" \
+    "vector_estimator.int8.onnx 78400833 20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd" \
+    "vocoder.int8.onnx 25991073 e923d60f53f95eb1ce235f1dc33ec56d9c057823c96fa6f8acf98f32b0da6152" \
+    "tts.json 8253 42078d3aef1cd43ab43021f3c54f47d2d75ceb4e75f627f118890128b06a0d09" \
+    "unicode_indexer.bin 262144 8402ca48e5189a8950138580b0fff64db6f072f24ac07cd54ba8b2fbb9883b30" \
+    "voice.bin 517168 67d5209b0ee8ce6c74105ffbe12fe6a7628aea3b4ba2fcb308a4a67938a93ce8" \
+    "LICENSE 1070 0dfe0d0ba84416fe3879d9a34f4909d8d0137c78d1e95834177b0414ac096fa2"; do
+    read -r f size sha <<<"$spec"
+    if [ "$(stat -c %s "$tmp/$n/$f")" != "$size" ] || [ "$(sha256sum "$tmp/$n/$f" | cut -d' ' -f1)" != "$sha" ]; then
+      rm -rf "$tmp"
+      echo "fetch-models.sh: SHA-256 mismatch for Supertonic 3 $f" >&2
+      return 1
+    fi
+  done
+  rm -f "$tmp/$n/README.md"
+  mv "$tmp/$n" "$dest" && rm -rf "$tmp"
+  echo "ok (downloaded): $dest"
+}
+
 case "${1:-}" in
+  --supertonic) supertonic; exit 0 ;;
   --hebrew|--hebrew-parakeet)
     for a in "$@"; do
       case "$a" in

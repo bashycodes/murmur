@@ -14,6 +14,7 @@ use murmur_core::config::CleanupLevel;
 use murmur_core::MurmurCore;
 use murmur_protocol::{
     Cleaned, HelloOk, ServerModel, ServerModels, FEATURE_CLEAN, FEATURE_SUMMARY, FEATURE_TRANSLATE,
+    FEATURE_TTS,
 };
 use murmur_router::*;
 
@@ -88,6 +89,8 @@ struct Server {
     models: Mutex<ServerModels>,
     /// D121: `hello_ok.ai_server`.
     ai_server: Mutex<String>,
+    /// D137: advertises `tts` (Read aloud).
+    tts: Mutex<bool>,
     hello_known: Mutex<bool>,
     /// `Some(llm)`: the hello of an older connection, still cached until
     /// the next connection (`warm`, `clean`, a session) renews it.
@@ -109,6 +112,7 @@ impl Server {
             translate: Mutex::new(true),
             models: Mutex::new(ServerModels::default()),
             ai_server: Mutex::new(String::new()),
+            tts: Mutex::new(false),
             hello_known: Mutex::new(true),
             old_hello: Mutex::new(None),
             warms: AtomicUsize::new(0),
@@ -207,6 +211,7 @@ impl Backend for Server {
             }
             .into_iter()
             .chain((llm && *self.translate.lock().unwrap()).then(|| FEATURE_TRANSLATE.into()))
+            .chain(self.tts.lock().unwrap().then(|| FEATURE_TTS.into()))
             .collect(),
             models: Box::new(self.models.lock().unwrap().clone()),
             ai_server: self.ai_server.lock().unwrap().clone(),
@@ -468,6 +473,28 @@ fn status_names_the_server_cleanup_model() {
     assert_eq!(
         k.router.cleanup_status().server_llm_model.as_deref(),
         Some("qwen-1.5b")
+    );
+}
+
+/// D137: the Read aloud voices come from the server's hello, only when it
+/// lists `tts`.
+#[test]
+fn server_voices_need_the_tts_feature() {
+    let k = rig(cfg(&[L, S, C]));
+    *k.server.models.lock().unwrap() = ServerModels {
+        voices: vec!["F1".into(), "M1".into()],
+        voice_languages: vec!["en".into()],
+        ..Default::default()
+    };
+    assert!(
+        k.router.server_tts_voices().names.is_empty(),
+        "no tts feature"
+    );
+    *k.server.tts.lock().unwrap() = true;
+    let v = k.router.server_tts_voices();
+    assert_eq!(
+        (v.names, v.languages),
+        (vec!["F1".into(), "M1".into()], vec!["en".to_string()])
     );
 }
 

@@ -22,6 +22,7 @@ pub mod logging;
 pub mod net;
 pub mod pool;
 pub mod team_dict;
+pub mod tts;
 mod ws;
 
 use std::collections::HashMap;
@@ -63,6 +64,10 @@ pub(crate) struct AppState {
     pub library: Option<Arc<library::Library>>,
     /// The team dictionary; `None` = auth off (no keys, no team list).
     pub team_dict: Option<Arc<team_dict::TeamDictStore>>,
+    /// The Read aloud voice (D137); `None` = no `[tts]` model.
+    pub tts: Option<Arc<dyn tts::Voice>>,
+    /// Read aloud syntheses running at once ([`tts::MAX_SYNTHESES`]).
+    tts_slots: Arc<Semaphore>,
     /// `hello_ok.models` (D98), named once at start.
     pub models: murmur_protocol::ServerModels,
     pub kill: watch::Receiver<bool>,
@@ -235,6 +240,7 @@ fn server_models(
             .iter()
             .filter_map(|(k, l)| Some((k.clone(), library::model_name(dir, &l.asr_path)?)))
             .collect(),
+        ..Default::default()
     }
 }
 
@@ -304,7 +310,27 @@ pub async fn serve_with_pool(
         let every = Duration::from_secs(cfg.library.rescan_s);
         library::spawn_rescan(l.clone(), every, kill_rx.clone());
     }
-    let models = server_models(pool.model_config(), pool.llm, library.as_deref());
+    let tts_cfg = cfg.tts.clone();
+    // A voice that fails to load must not take dictation down with it.
+    let tts = match tokio::task::spawn_blocking(move || tts::load(&tts_cfg)).await {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => {
+            tracing::warn!("read aloud off: {e}");
+            None
+        }
+        Err(e) => {
+            tracing::warn!("read aloud off: loading the voice panicked: {e}");
+            None
+        }
+    };
+    if let Some(v) = &tts {
+        tracing::info!(voices = v.voices().len(), "read aloud: voice model loaded");
+    }
+    let mut models = server_models(pool.model_config(), pool.llm, library.as_deref());
+    if let Some(v) = &tts {
+        models.voices = v.voices().to_vec();
+        models.voice_languages = v.languages().iter().map(|l| l.to_string()).collect();
+    }
     let cfg_max_conns = cfg.max_connections.max(1);
     let throttle = auth_throttle::AuthThrottle::new(cfg.auth_throttle.clone());
     let state = Arc::new(AppState {
@@ -315,6 +341,8 @@ pub async fn serve_with_pool(
         capture,
         library,
         team_dict,
+        tts,
+        tts_slots: Arc::new(Semaphore::new(tts::MAX_SYNTHESES)),
         models,
         kill: kill_rx,
         connections: AtomicU64::new(0),
@@ -330,6 +358,7 @@ pub async fn serve_with_pool(
         .merge(library::routes())
         .merge(admin::routes())
         .merge(team_dict::routes())
+        .merge(tts::routes())
         .with_state(state.clone());
     if let Some(k) = state.keys.clone() {
         let mut kill = state.kill.clone();

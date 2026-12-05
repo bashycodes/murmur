@@ -421,6 +421,24 @@ pub trait CoreApi: Send + Sync {
     ) -> Option<Result<Vec<u8>, String>> {
         None
     }
+    /// D137: the Read aloud voices the configured murmur-server offers
+    /// (its last hello lists `tts`), the default first, and the languages
+    /// they read; no names = none. Cheap. Default: none.
+    fn server_voices(&self) -> murmur_router::ServerVoices {
+        Default::default()
+    }
+    /// D137: `text` as a WAV from murmur-server's `voice` for BCP-47
+    /// `lang` at `speed`. `None` = no server here; `Err` = it failed (or
+    /// its voice does not speak `lang`). Blocking. Default: none.
+    fn server_speech_audio(
+        &self,
+        _text: &str,
+        _voice: &str,
+        _lang: &str,
+        _speed: f32,
+    ) -> Option<Result<Vec<u8>, String>> {
+        None
+    }
     /// Command Mode: run the spoken `instruction` on `selected` (`None` =
     /// write new text) with the cleanup LLM route (`murmur_core::command`),
     /// blocking up to `timeout`. `Ok` = the text to paste or the answer to
@@ -528,6 +546,10 @@ struct StubState {
     speech_reply: Option<(Result<Vec<u8>, String>, std::time::Duration)>,
     speech_replies: std::collections::VecDeque<Result<Vec<u8>, String>>,
     speech_texts: Vec<String>,
+    /// D137: the voices murmur-server offers, and every
+    /// `server_speech_audio()` call as "voice lang".
+    server_voices: murmur_router::ServerVoices,
+    server_speech_calls: Vec<String>,
 }
 
 impl StubCore {
@@ -639,6 +661,22 @@ impl StubCore {
         self.inner.lock().unwrap().speech_replies.extend(replies);
     }
 
+    /// D137: murmur-server offers these Read aloud voices, reading
+    /// `languages`; its answers come from the same script as
+    /// `read_aloud_audio()`.
+    pub fn set_server_voices(&self, voices: &[&str], languages: &[&str]) {
+        let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
+        self.inner.lock().unwrap().server_voices = murmur_router::ServerVoices {
+            names: own(voices),
+            languages: own(languages),
+        };
+    }
+
+    /// Every `server_speech_audio()` call as "voice lang".
+    pub fn server_speech_calls(&self) -> Vec<String> {
+        self.inner.lock().unwrap().server_speech_calls.clone()
+    }
+
     /// Every text `read_aloud_audio()` was asked for, in order.
     pub fn speech_texts(&self) -> Vec<String> {
         self.inner.lock().unwrap().speech_texts.clone()
@@ -668,6 +706,8 @@ impl CoreApi for StubCore {
             speech_reply: old.speech_reply,
             speech_replies: old.speech_replies,
             speech_texts: old.speech_texts,
+            server_voices: old.server_voices,
+            server_speech_calls: old.server_speech_calls,
             ..StubState::default()
         };
         Ok(())
@@ -743,6 +783,25 @@ impl CoreApi for StubCore {
         drop(s);
         std::thread::sleep(after);
         Some(reply)
+    }
+
+    fn server_voices(&self) -> murmur_router::ServerVoices {
+        self.inner.lock().unwrap().server_voices.clone()
+    }
+
+    fn server_speech_audio(
+        &self,
+        text: &str,
+        voice: &str,
+        lang: &str,
+        speed: f32,
+    ) -> Option<Result<Vec<u8>, String>> {
+        self.inner
+            .lock()
+            .unwrap()
+            .server_speech_calls
+            .push(format!("{voice} {lang}"));
+        self.read_aloud_audio(text, "", voice, speed)
     }
 
     fn command(

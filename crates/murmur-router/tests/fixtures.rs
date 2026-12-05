@@ -203,6 +203,7 @@ fn health_ok_models() -> HealthReport {
                 "parakeet-unified-en-0.6b-int8",
             )),
             languages: [("he".to_string(), m("zipformer-he", "Hebrew (zipformer)"))].into(),
+            ..Default::default()
         },
         ..health_ok()
     }
