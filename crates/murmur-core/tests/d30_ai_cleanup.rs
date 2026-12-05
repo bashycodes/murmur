@@ -540,12 +540,13 @@ fn a_timeout_has_a_detail_but_no_answer() {
         Fake::ok(AI)
             .cloud()
             .timeout(100)
-            .slow(Duration::from_millis(800)),
+            .slow(Duration::from_millis(1500)),
     );
     assert_eq!(r.cloud_fallback.as_deref(), Some("llm_timeout"));
+    // 100 ms plus 15 ms per character of the transcript (64, D146).
     assert_eq!(
         r.fallback_detail.as_deref(),
-        Some("no answer within 100 ms")
+        Some("no answer within 1060 ms")
     );
 }
 

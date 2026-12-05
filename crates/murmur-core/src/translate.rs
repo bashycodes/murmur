@@ -457,8 +457,8 @@ impl Cleaner for Checked {
     fn timeout_ms(&self) -> Option<u64> {
         self.hop.timeout_ms()
     }
-    fn budget_ms(&self, session_ms: u64) -> u64 {
-        self.hop.budget_ms(session_ms)
+    fn budget_ms(&self, session_ms: u64, text: &str) -> u64 {
+        self.hop.budget_ms(session_ms, text)
     }
     fn estimate_cost_usd(&self, prompt: &CleanPrompt) -> Option<f64> {
         self.hop.estimate_cost_usd(prompt)
@@ -853,8 +853,9 @@ mod tests {
     /// out makes it a timeout.
     #[test]
     fn a_late_refused_answer_is_not_the_reason() {
+        // Its budget grows with the text (D146): 100 + 43 × 15 = 745 ms.
         let late = Arc::new(Slow {
-            ms: 300,
+            ms: 1_000,
             budget_ms: 100,
             answer: HE_MIXED,
         });

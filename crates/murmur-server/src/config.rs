@@ -123,7 +123,7 @@ impl Default for Config {
             auth_throttle: Default::default(),
             ws_ping_ms: murmur_protocol::WS_PING_S * 1000,
             ws_dead_ms: murmur_protocol::WS_DEAD_S * 1000,
-            llm_timeout_per_char_ms: 15,
+            llm_timeout_per_char_ms: murmur_core::config::DEFAULT_LLM_TIMEOUT_PER_CHAR_MS,
             llm_timeout_max_ms: murmur_core::config::DEFAULT_LLM_TIMEOUT_MAX_MS,
             model: ModelConfig {
                 llm_draft: Some(DEFAULT_LLM_DRAFT),

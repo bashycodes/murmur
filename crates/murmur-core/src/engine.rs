@@ -2518,7 +2518,7 @@ fn finish_text(
             cleanup::PromptVersion::V6,
             language.as_deref(),
         );
-        let timeout_ms = cloud.budget_ms(cfg.llm_budget_ms(&r.asr_text));
+        let timeout_ms = cloud.budget_ms(cfg.llm_budget_ms(&r.asr_text), &r.asr_text);
         let t = Instant::now();
         let (outcome, usage, detail) = cleanup::run_ai_cleanup_for(
             cloud,
@@ -2608,7 +2608,7 @@ fn finish_text(
         );
         // Scaled with the text's length when the session asks (a long
         // dictation decodes more tokens; murmur-server sets the rate).
-        let timeout_ms = cl.budget_ms(cfg.llm_budget_ms(&text));
+        let timeout_ms = cl.budget_ms(cfg.llm_budget_ms(&text), &text);
         let t = Instant::now();
         let (outcome, usage) = cleanup::run_cleanup_metered_for(
             cl.clone(),

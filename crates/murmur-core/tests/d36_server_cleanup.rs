@@ -200,7 +200,7 @@ fn a_slow_hop_times_out_within_its_share_and_the_next_answers() {
     let fast = Arc::new(Hop::new("fast", Ok("FAST")));
     let c = chain(&[&slow, &fast]);
     // Session timeout 1000 ms in the prompt: the chain's budget is 2000.
-    assert_eq!(c.budget_ms(1000), 2000);
+    assert_eq!(c.budget_ms(1000, ""), 2000);
     let t = Instant::now();
     let (r, _) = c.clean_metered(
         &prompt(PromptScope::FULL),
@@ -309,7 +309,24 @@ fn hop_budgets_sum_and_own_timeouts_count() {
     let mut cloud = Hop::new("c", Ok("C"));
     cloud.timeout = Some(2500);
     let c = chain(&[&Arc::new(Hop::new("l", Ok("L"))), &Arc::new(cloud)]);
-    assert_eq!(c.budget_ms(1500), 4000);
+    assert_eq!(c.budget_ms(1500, ""), 4000);
+}
+
+#[test]
+fn an_own_timeout_is_the_floor_and_grows_with_the_text() {
+    let mut cloud = Hop::new("c", Ok("C"));
+    cloud.timeout = Some(2500);
+    // Empty: the fixed value (D146).
+    assert_eq!(cloud.budget_ms(1500, ""), 2500);
+    // Plus 15 ms per character, up to the shared 8 s cap.
+    assert_eq!(cloud.budget_ms(1500, &"a".repeat(100)), 4000);
+    assert_eq!(cloud.budget_ms(1500, &"a".repeat(10_000)), 8000);
+    // An own timeout over the cap stays.
+    cloud.timeout = Some(9000);
+    assert_eq!(cloud.budget_ms(1500, &"a".repeat(10_000)), 9000);
+    // Without an own timeout: the session's budget, unchanged.
+    let local = Hop::new("l", Ok("L"));
+    assert_eq!(local.budget_ms(1500, &"a".repeat(10_000)), 1500);
 }
 
 #[test]
