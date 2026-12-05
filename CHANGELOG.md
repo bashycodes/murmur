@@ -16,6 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- AI cleanup at Medium (cloud models) now drops a leading "so", puts quotation marks around quoted sayings, titles and named sections, numbers steps said in order, writes "kind of" and "want to" for "kinda" and "wanna" in formal text, and fixes an obviously misheard common word ("dock" → "doc"). Light and High are unchanged.
 - Windows: the Notetaker starts recording (or asks) about 1–2 s after you join a Zoom call, was about 4 s, and stops about 3–4 s after the call ends, was about 10 s. Webex and Jabber calls keep their timing (about 12 s to start and to stop).
 
 ## [1.14.0] - 2026-12-05

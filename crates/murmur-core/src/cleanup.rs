@@ -1568,11 +1568,11 @@ pub fn build_prompt_versioned(
         PromptVersion::V6 => (prompt_v6::SYSTEM, prompt_v6::examples().collect()),
     };
     // v4c's, v5's and v6's own rules are the light level; other levels (and every
-    // v2 level) add their line.
-    let system = if version.is_ai_cleanup() && level == CleanupLevel::Light {
-        system.to_string()
-    } else {
-        format!("{system}\n{}", level_rule(level))
+    // v2 level) add their line. v6 has its own Medium lines (D147).
+    let system = match (version, level) {
+        (v, CleanupLevel::Light) if v.is_ai_cleanup() => system.to_string(),
+        (PromptVersion::V6, CleanupLevel::Medium) => format!("{system}\n{}", prompt_v6::MEDIUM),
+        _ => format!("{system}\n{}", level_rule(level)),
     };
     let mut examples: Vec<(String, String)> = shots
         .into_iter()
@@ -3440,7 +3440,7 @@ mod tests {
     /// DICTIONARY of the most terms a prompt carries (all named in the
     /// transcript), and the full windows around the cursor; few-shots with
     /// their rendered headers.
-    fn v6_longest_prompt_chars() -> usize {
+    fn v6_longest_prompt_chars(level: CleanupLevel) -> usize {
         // Made-up names, each said split in two ("quill mate"): the
         // DICTIONARY selection (D64) picks up that shape as a misspelling.
         let halves = [
@@ -3492,7 +3492,7 @@ mod tests {
         .map(|style| {
             let p = build_prompt_versioned(
                 &transcript,
-                CleanupLevel::Light,
+                level,
                 style,
                 &ctx,
                 &dict,
@@ -3529,8 +3529,52 @@ mod tests {
         // tokens (3.68 characters a token), so a dictation and its answer
         // share about 170 tokens; 1.3.0's v5 left about 510. Any growth
         // needs a new measurement first.
-        let chars = v6_longest_prompt_chars();
+        let chars = v6_longest_prompt_chars(CleanupLevel::Light);
         assert!(chars <= 14_450, "{chars}");
+    }
+
+    #[test]
+    fn v6_medium_longest_prompt_stays_at_its_measured_size() {
+        // D147: Medium's own lines add about 160 tokens to the light
+        // prompt above. Only cloud hops (OpenRouter, a custom
+        // OpenAI-compatible server) get v6; the local engine gets v2. At
+        // 3.68 characters a token this worst case (15.04k characters) is
+        // about 4.09k tokens, so a custom server with a 4096-token context
+        // refuses it; a typical Medium prompt (no dictionary or cursor
+        // text) is about 3.8k. Any growth needs a new measurement first.
+        let chars = v6_longest_prompt_chars(CleanupLevel::Medium);
+        assert!(chars <= 15_050, "{chars}");
+        assert!(chars > v6_longest_prompt_chars(CleanupLevel::Light));
+    }
+
+    #[test]
+    fn v6_medium_sends_its_own_lines_and_other_prompts_keep_the_shared_one() {
+        let at = |level, version| {
+            build_prompt_versioned(
+                "x",
+                level,
+                Style::Default,
+                &FieldContext::default(),
+                &Dictionary::default(),
+                PromptScope::FULL,
+                version,
+            )
+            .system
+        };
+        assert_eq!(
+            at(CleanupLevel::Medium, PromptVersion::V6),
+            format!("{}\n{}", prompt_v6::SYSTEM, prompt_v6::MEDIUM)
+        );
+        for v in [PromptVersion::V2, PromptVersion::V4c, PromptVersion::V5] {
+            let s = at(CleanupLevel::Medium, v);
+            assert!(s.ends_with(level_rule(CleanupLevel::Medium)), "{v:?}");
+            assert!(!s.contains(prompt_v6::MEDIUM), "{v:?}");
+        }
+        assert_eq!(
+            at(CleanupLevel::Light, PromptVersion::V6),
+            prompt_v6::SYSTEM
+        );
+        assert!(at(CleanupLevel::High, PromptVersion::V6).ends_with(level_rule(CleanupLevel::High)));
     }
 
     #[test]
