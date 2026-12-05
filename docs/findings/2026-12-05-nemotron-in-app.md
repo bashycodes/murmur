@@ -1,6 +1,6 @@
 # Nemotron streaming in the Windows app (2026-12-05, D140)
 
-> **Removed (D143).** Nemotron was taken out of the app after the owner's
+> **Removed (D145).** Nemotron was taken out of the app after the owner's
 > real-use check: `2026-12-05-nemotron-vs-parakeet-owner-check.md`.
 
 Question: does NVIDIA's Nemotron speech streaming model run as a local

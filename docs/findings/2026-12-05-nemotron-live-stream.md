@@ -1,6 +1,6 @@
 # Nemotron fed while the user speaks (2026-12-05, D142)
 
-> **Removed (D143).** Nemotron was taken out of the app after the owner's
+> **Removed (D145).** Nemotron was taken out of the app after the owner's
 > real-use check: `2026-12-05-nemotron-vs-parakeet-owner-check.md`.
 
 Question: D140 made Nemotron a local model on Windows, but it pasted much

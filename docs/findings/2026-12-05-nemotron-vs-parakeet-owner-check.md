@@ -1,4 +1,4 @@
-# Nemotron against Parakeet in the owner's own use (2026-12-05, D143)
+# Nemotron against Parakeet in the owner's own use (2026-12-05, D145)
 
 Question: after D140 and D142, does Nemotron streaming 0.6B hold up in
 real dictation on Windows (1.14.0), next to Parakeet? The earlier findings
@@ -33,7 +33,7 @@ Other Parakeet dictations from the same History: 0.73 s release→paste on an
 
 Nemotron's live streaming made its wait short on the test clips (D142), but
 on real speech it made several times Parakeet's errors, including whole
-dropped words. The owner removed it (D143); Parakeet stays the English
+dropped words. The owner removed it (D145); Parakeet stays the English
 model.
 
 ## Data gaps
