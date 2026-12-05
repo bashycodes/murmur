@@ -494,7 +494,15 @@ impl RouterAdapter {
                         .unwrap_or_else(|| "speech model failed to load".into()));
                 }
                 if lang.is_some() && adapter.language_spec() != lang {
-                    adapter.load_language_now(lang.clone());
+                    // Logged: otherwise the fallback silently decodes on the default model.
+                    match adapter.load_language_now(lang.clone()) {
+                        Some(crate::core_adapter::ModelStatus::Ready { .. }) => {
+                            if !adapter.has_language_id() {
+                                eprintln!("[model] on-demand load: no language ID; auto-detect stays on the default model");
+                            }
+                        }
+                        st => eprintln!("[model] on-demand load: language model not ready ({st:?}); its language decodes on the default model"),
+                    }
                 }
             }
             Ok(LocalBackend::new(adapter.clone()) as Arc<dyn Backend>)
@@ -1735,7 +1743,7 @@ mod tests {
                 asr_backend: murmur_core::config::AsrBackend::Mock {
                     text: "שלום עולם".into(),
                 },
-                asr_path: "mock-he".into(),
+                asr_path: "mock-he-slow".into(),
                 ..murmur_core::config::LanguageModel::default()
             },
             lid_path: None,
