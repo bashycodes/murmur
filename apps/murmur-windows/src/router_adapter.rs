@@ -881,8 +881,11 @@ impl CoreApi for RouterAdapter {
             .collect()
     }
 
+    /// D141: only the [`crate::tts::curated`] ones.
     fn server_voices(&self) -> murmur_router::ServerVoices {
-        self.router.server_tts_voices()
+        let mut v = self.router.server_tts_voices();
+        v.names = crate::tts::curated(&v.names);
+        v
     }
 
     /// D137: murmur-server's voice, on the stream's address, TLS and key.
@@ -1259,6 +1262,12 @@ mod tests {
             HealthReport {
                 ok: true,
                 engine: EngineKind::Remote,
+                models: murmur_protocol::ServerModels {
+                    voices: ["F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "M5"]
+                        .map(String::from)
+                        .to_vec(),
+                    ..Default::default()
+                },
                 ..HealthReport::default()
             }
         }
@@ -1508,6 +1517,22 @@ mod tests {
         let ms = out.route.as_ref().and_then(|x| x.client_ms);
         assert!(ms.is_some(), "{:?}", out.route);
         assert_eq!(rig.router.last().unwrap().client_ms, ms);
+    }
+
+    /// D141: Read aloud's server voices (the curated ones) with the
+    /// dictation switch off, from the health probe; dictation stays here.
+    #[test]
+    fn server_voices_without_the_dictation_switch() {
+        let r = rig(&dev(false, true));
+        assert!(r.router.server_voices().names.is_empty(), "not probed yet");
+        assert!(r.router.router().probe_server().ok);
+        assert_eq!(
+            r.router.server_voices().names,
+            ["F1", "F4", "F5", "M3", "M5"]
+        );
+        let out = dictate(&r.router).unwrap();
+        assert_eq!(out.final_text.trim(), "from this pc", "{out:?}");
+        assert_eq!(r.server.starts.load(Ordering::SeqCst), 0);
     }
 
     #[test]

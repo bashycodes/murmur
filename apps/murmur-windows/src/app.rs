@@ -2217,7 +2217,7 @@ async fn list_voices(
     let server = state
         .router
         .get()
-        .map(|r| r.router().server_tts_voices().names)
+        .map(|r| crate::core_api::CoreApi::server_voices(&**r).names)
         .unwrap_or_default();
     let mut all = crate::tts::server_voice_infos(&server);
     all.extend(crate::tts::voices());
@@ -2458,15 +2458,15 @@ fn debug_log_open_folder(state: tauri::State<'_, AppState>) -> Result<(), String
         .map_err(|e| e.to_string())
 }
 
-/// Refresh "Server info" off the UI thread when a server is configured.
+/// Refresh "Server info" and the Read aloud voices (D141) off the UI
+/// thread when a server is configured.
 fn probe_in_background(app: &AppHandle) {
     let state = app.state::<AppState>();
     let Some(r) = state.router.get().cloned() else {
         return;
     };
     let dev = state.prefs.read().unwrap().developer.clone();
-    let (srv, _) = dev.effective(BuildCaps::current());
-    if !srv || dev.server.host.is_empty() {
+    if !dev.probe_server(BuildCaps::current()) {
         let _ = app.emit_to(SETTINGS, "dev:route", r.route_view());
         return;
     }
