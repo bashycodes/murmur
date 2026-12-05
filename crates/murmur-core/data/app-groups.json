@@ -202,8 +202,8 @@
       }
     },
     "terminal": {
-      "about": "Terminals and shells.",
-      "apps": { "exact": ["windowsterminal", "wt", "cmd", "powershell", "pwsh", "conhost", "wezterm-gui", "alacritty", "mintty", "putty", "kitty", "wezterm", "hyper"] }
+      "about": "Terminals and shells. MobaXterm is also a word, so its portable exe (mobaxterm_personal_<version>) matches.",
+      "apps": { "exact": ["windowsterminal", "wt", "cmd", "powershell", "pwsh", "conhost", "wezterm-gui", "alacritty", "mintty", "putty", "kitty", "wezterm", "hyper", "mobaxterm"], "words": ["mobaxterm"] }
     },
     "document": {
       "about": "Editors and document apps.",

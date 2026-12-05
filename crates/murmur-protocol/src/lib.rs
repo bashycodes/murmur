@@ -32,6 +32,10 @@ pub const PROTO_MAX: u32 = 1;
 pub const SUBPROTOCOL: &str = "murmur.v1";
 pub const PATH_STREAM: &str = "/v1/stream";
 pub const PATH_HEALTH: &str = "/v1/health";
+/// Read aloud (D137): OpenAI's `POST /v1/audio/speech` shape, same auth as
+/// the stream, answered with a WAV. Only on a server that lists
+/// [`FEATURE_TTS`].
+pub const PATH_SPEECH: &str = "/v1/audio/speech";
 pub const DEFAULT_PORT: u16 = 7313;
 /// Largest binary (audio) frame accepted.
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -152,6 +156,14 @@ pub struct ServerModels {
     /// Per-language speech models, keyed like [`HelloOk::languages`].
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub languages: BTreeMap<String, ServerModel>,
+    /// The Read aloud voices [`PATH_SPEECH`] takes as `voice`, the default
+    /// first (additive, D137). Empty without [`FEATURE_TTS`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub voices: Vec<String>,
+    /// The base languages (`en`, `de`) the voices read; the app reads any
+    /// other text with its own voice instead of asking (D137).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub voice_languages: Vec<String>,
 }
 
 impl ServerModel {
@@ -171,7 +183,10 @@ fn no_models(m: &ServerModels) -> bool {
 
 impl ServerModels {
     pub fn is_empty(&self) -> bool {
-        self.cleanup.is_none() && self.speech.is_none() && self.languages.is_empty()
+        self.cleanup.is_none()
+            && self.speech.is_none()
+            && self.languages.is_empty()
+            && self.voices.is_empty()
     }
 }
 
@@ -198,6 +213,10 @@ pub const FEATURE_TRANSLATE: &str = "translate";
 /// rejects them as a bad request, so a client sends them only to a server
 /// that lists this (else `other` and the default style, as before D134).
 pub const FEATURE_CODE: &str = "code";
+/// [`HelloOk::features`] value: the server reads text aloud at
+/// [`PATH_SPEECH`] with the voices in [`ServerModels::voices`] (D137).
+/// Advertised only when a voice model is loaded.
+pub const FEATURE_TTS: &str = "tts";
 
 /// Largest `text` a [`ClientMsg::Clean`] may carry (bytes).
 pub const MAX_CLEAN_TEXT_BYTES: usize = 32 * 1024;

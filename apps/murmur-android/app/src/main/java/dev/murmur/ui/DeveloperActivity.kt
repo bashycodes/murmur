@@ -19,7 +19,6 @@ import dev.murmur.core.CoreException
 import dev.murmur.core.DevText
 import dev.murmur.core.HealthReport
 import dev.murmur.core.NativeMurmurCore
-import dev.murmur.core.ParakeetDecoding
 import dev.murmur.core.SessionConfig
 import dev.murmur.data.CloudText
 import dev.murmur.data.OpenRouter
@@ -31,6 +30,7 @@ import dev.murmur.data.DevSettings
 import dev.murmur.data.DevSettingsForm
 import dev.murmur.data.DevSettingsForm.Field
 import dev.murmur.data.DevSummary
+import dev.murmur.data.HostRules
 import dev.murmur.data.SettingsSummary
 import java.text.DateFormat
 import java.util.Date
@@ -41,9 +41,9 @@ import kotlin.concurrent.thread
  * activity instance per page ([EXTRA_PAGE]), under the design's top bar (back, title, Save):
  *   hub      status card (route in use, last dictation engine + client_ms, circuit) and one
  *            row per page showing its current value; build info, reset, lock
- *   engines  engine badge, Parakeet decoding (both apply at once); Test session. Which engines
- *            are on and their order: Settings → Speech to text (2026-10-30, [SpeechPage])
- *   server   host, port, TLS, pin, token (secret), timeouts; Test connection; with an admin
+ *   engines  Test session. Which engines are on and their order: Settings → Speech to text
+ *            (2026-10-30, [SpeechPage])
+ *   server   host (its scheme sets TLS), port, pin, token (secret), timeouts; Test connection; with an admin
  *            key (D39) a USERS & KEYS row → [UsersKeysActivity]
  * The cloud (D28: OpenRouter only, speech-to-text and text cleanup) has its own page,
  * [CloudActivity], opened from the hub's CONNECTION card.
@@ -124,9 +124,6 @@ class DeveloperActivity : Activity() {
 
     private fun refresh() { for (r in refreshers) r() }
 
-    /** D68: the Parakeet decoding override's label; no override = the dictionary decides. */
-    private fun decodingLabel(m: ParakeetDecoding?) = m?.wire ?: "by dictionary"
-
     // ---- top bar (back, Save on the Server page) ----
 
     private fun page(build: LinearLayout.() -> Unit): LinearLayout = with(ui) {
@@ -186,10 +183,9 @@ class DeveloperActivity : Activity() {
             sectionLabel("DICTATION")
             card {
                 val speech = navRow(R.drawable.ic_dev_route, "Speech to text", "") { SettingsActivity.open(this@DeveloperActivity, dev.murmur.data.SettingsPages.Page.SPEECH) }
-                val engines = navRow(R.drawable.ic_dev_engine, TITLES.getValue(Page.ENGINES)) { open(Page.ENGINES) }
+                navRow(R.drawable.ic_dev_engine, TITLES.getValue(Page.ENGINES), TEST_SESSION_NOTE) { open(Page.ENGINES) }
                 refreshers += {
                     speech.setSubtitle("Engines and order · " + SettingsSummary.speech(app.dev.load(), app.engine.phoneSpeechReady()))
-                    engines.setSubtitle(DevSummary.engineOptions(app.dev.load().showEngineBadge, decodingLabel(app.dev.parakeetDecodingOverride)))
                 }
             }
 
@@ -219,7 +215,7 @@ class DeveloperActivity : Activity() {
             card {
                 infoRow("Version", dev.murmur.data.AppVersion.current.detail())
                 infoRow("Native library", capabilitiesLine())
-                navRow(R.drawable.ic_dev_reset, "Reset to defaults", "Developer settings and the OpenRouter key", danger = true, chevron = false) { confirmResetDefaults() }
+                navRow(R.drawable.ic_dev_reset, "Reset to defaults", "Server, engine and OpenRouter key settings", danger = true, chevron = false) { confirmResetDefaults() }
             }
         }
     }
@@ -245,49 +241,18 @@ class DeveloperActivity : Activity() {
     }
 
     // =====================================================================================
-    // Engine options (engines + order: Settings → Speech to text)
+    // Engine test (engines + order: Settings → Speech to text)
     // =====================================================================================
 
     private var sessionResult: DevUi.Result? = null
 
     private fun renderEngines() = with(ui) {
-        val s = app.dev.load()
         page {
             note("Which engines are on and their order: Settings → Speech to text.")
-            sectionLabel("PREVIEW")
-            card {
-                toggleRow("Engine badge", "Show S / L on the preview line (• = fallback). Applies at once", s.showEngineBadge)
-                    .onChange { on ->
-                        app.dev.save(app.dev.load().copy(showEngineBadge = on))
-                        app.engine.applyDevSettings(app.dev.load())
-                    }
-            }
-            parakeetCard()
             action("Test session") { onTestSession() }
             sessionResult = result()
-            note("Sends 1 s of silence through the saved routes; expect EMPTY (no_speech).")
+            note("$TEST_SESSION_NOTE; expect EMPTY (no_speech).")
         }
-    }
-
-    /** D22 Parakeet decoding: applies at once (not part of Save), as before. */
-    private fun LinearLayout.parakeetCard() = with(ui) {
-        sectionLabel("ON-DEVICE DECODING (PARAKEET)")
-        card {
-            choiceRows(
-                listOf<DevUi.Choice<ParakeetDecoding?>>(
-                    DevUi.Choice(null, "By dictionary (default)", "Greedy while the dictionary is empty, beam search with its words once it has some (D68)"),
-                    DevUi.Choice(ParakeetDecoding.AUTO, "Auto", "Beam for dictionary words, greedy otherwise (≈ +0.6 GB RAM)"),
-                    DevUi.Choice(ParakeetDecoding.GREEDY, "Greedy", "One recognizer, no dictionary biasing"),
-                    DevUi.Choice(ParakeetDecoding.BEAM, "Beam only", "One recognizer, always beam search"),
-                ),
-                app.dev.parakeetDecodingOverride,
-            ) { m ->
-                app.dev.parakeetDecodingOverride = m
-                if (app.settings.load().asrEngine == dev.murmur.core.AsrEngine.PARAKEET) app.engine.reload()
-                Toast.makeText(this@DeveloperActivity, "Parakeet decoding: ${decodingLabel(m)}", Toast.LENGTH_SHORT).show()
-            }
-        }
-        note("Applies immediately and reloads the engine.")
     }
 
     /** 1 s of silence through the full router path with the saved toggles: expect EMPTY no_speech. */
@@ -316,12 +281,10 @@ class DeveloperActivity : Activity() {
 
     private lateinit var host: DevUi.FieldRow
     private lateinit var port: DevUi.FieldRow
-    private lateinit var tls: DevUi.ToggleRow
     private lateinit var pin: DevUi.FieldRow
     private lateinit var token: DevUi.FieldRow
     private lateinit var connectTimeout: DevUi.FieldRow
     private lateinit var commitTimeout: DevUi.FieldRow
-    private lateinit var healthTtl: DevUi.FieldRow
     private var probeResult: DevUi.Result? = null
     private var usersKeys: UsersKeysActivity.Entry? = null
     private val fieldRows = HashMap<Field, DevUi.FieldRow>()
@@ -336,11 +299,10 @@ class DeveloperActivity : Activity() {
             sectionLabel("ADDRESS")
             card {
                 host = fieldRow("Host or IP", s.host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                    help = "No scheme, no port", hint = "100.64.0.10 or desktop.local", onEdit = edit)
+                    help = "Start with https:// to encrypt the connection (your server needs TLS). No port", hint = "100.64.0.10 or https://desktop.local", onEdit = edit)
                 port = fieldRow("Port", s.port.toString(), InputType.TYPE_CLASS_NUMBER, onEdit = edit)
-                tls = toggleRow("Use TLS (wss)", "Encrypt the connection", s.tls)
                 pin = fieldRow("Certificate pin (optional)", s.tlsPinSha256, InputType.TYPE_CLASS_TEXT,
-                    help = "SHA-256 of the leaf certificate, 64 hex", onEdit = edit)
+                    help = "With https:// only. SHA-256 of the leaf certificate, 64 hex", onEdit = edit)
             }
             sectionLabel("AUTHENTICATION")
             card {
@@ -350,7 +312,6 @@ class DeveloperActivity : Activity() {
             card {
                 connectTimeout = fieldRow("Connect timeout (ms)", s.connectTimeoutMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "100-10000; default ${DevSettings.DEFAULT_CONNECT_TIMEOUT_MS}, raised to RTT × 6 after a Test connection", onEdit = edit)
                 commitTimeout = fieldRow("Commit timeout base (ms)", s.commitTimeoutBaseMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "500-60000", onEdit = edit)
-                healthTtl = fieldRow("Health cache (s)", s.healthTtlS.toString(), InputType.TYPE_CLASS_NUMBER, help = "5-600", onEdit = edit)
             }
             saveAction = action("Save", DevUi.Style.PRIMARY) { onSave() }
             note("Changes are also saved when you leave this page.")
@@ -362,23 +323,22 @@ class DeveloperActivity : Activity() {
         }
         fieldRows += mapOf(
             Field.HOST to host, Field.PORT to port, Field.PIN to pin, Field.TOKEN to token,
-            Field.CONNECT_TIMEOUT to connectTimeout, Field.COMMIT_TIMEOUT to commitTimeout, Field.HEALTH_TTL to healthTtl,
+            Field.CONNECT_TIMEOUT to connectTimeout, Field.COMMIT_TIMEOUT to commitTimeout,
         )
-        tls.onChange { validate() }
         chainAddress()
-        imeChain(connectTimeout, commitTimeout, healthTtl)
+        imeChain(connectTimeout, commitTimeout)
     }
 
     private var chainedTls: Boolean? = null
 
-    /**
-     * Keyboard Next: host → port → (pin, while TLS is on) → token → Done; never the TLS switch,
-     * which Enter would toggle. Re-chained when TLS flips.
-     */
+    /** TLS as the typed host's scheme says ([HostRules.tls]). */
+    private val typedTls get() = HostRules.tls(host.text)
+
+    /** Keyboard Next: host → port → (pin, with https://) → token → Done. Re-chained when TLS flips. */
     private fun chainAddress() {
-        if (chainedTls == tls.isChecked) return
-        chainedTls = tls.isChecked
-        ui.imeChain(*listOfNotNull(host, port, pin.takeIf { tls.isChecked }, token).toTypedArray())
+        if (chainedTls == typedTls) return
+        chainedTls = typedTls
+        ui.imeChain(*listOfNotNull(host, port, pin.takeIf { typedTls }, token).toTypedArray())
     }
 
     private fun onTestConnection() {
@@ -603,21 +563,21 @@ class DeveloperActivity : Activity() {
     /** This page's views → the draft (other pages' values stay as stored). */
     private fun readViews(i: DevSettingsForm.Input): DevSettingsForm.Input = when (page) {
         Page.SERVER -> i.copy(
-            host = host.text, port = port.text, tls = tls.isChecked, pin = pin.text, token = token.text,
-            connectTimeoutMs = connectTimeout.text, commitTimeoutBaseMs = commitTimeout.text, healthTtlS = healthTtl.text,
+            host = host.text, port = port.text, pin = pin.text, token = token.text,
+            connectTimeoutMs = connectTimeout.text, commitTimeoutBaseMs = commitTimeout.text,
         )
         else -> i
     }
 
     /** The Server form's views, in [restoreFields] order; the token is left out on purpose. */
     private fun readFields(): Array<String> = arrayOf(
-        host.text, port.text, tls.isChecked.toString(), pin.text, connectTimeout.text, commitTimeout.text, healthTtl.text,
+        host.text, port.text, pin.text, connectTimeout.text, commitTimeout.text,
     )
 
     private fun restoreFields(v: Array<String>) {
-        if (v.size != 7) return
-        host.text = v[0]; port.text = v[1]; tls.isChecked = v[2].toBoolean(); pin.text = v[3]
-        connectTimeout.text = v[4]; commitTimeout.text = v[5]; healthTtl.text = v[6]
+        if (v.size != 5) return
+        host.text = v[0]; port.text = v[1]; pin.text = v[2]
+        connectTimeout.text = v[3]; commitTimeout.text = v[4]
     }
 
     private fun validate(): DevSettingsForm.Result {
@@ -626,8 +586,8 @@ class DeveloperActivity : Activity() {
         val r = draft.result()
         for ((f, row) in fieldRows) row.setError(r.errors[f])
         if (page == Page.SERVER) {
-            pin.edit.isEnabled = tls.isChecked
-            pin.edit.alpha = if (tls.isChecked) 1f else 0.5f
+            pin.edit.isEnabled = typedTls
+            pin.edit.alpha = if (typedTls) 1f else 0.5f
             chainAddress()
         }
         val off = DevPages.offPageErrors(r, page)
@@ -668,7 +628,7 @@ class DeveloperActivity : Activity() {
 
     private fun confirmResetDefaults() {
         AlertDialog.Builder(this)
-            .setTitle("Reset Developer settings?")
+            .setTitle("Reset server & diagnostics settings?")
             .setMessage("Restores the default engines, server and timeouts, turns cloud speech-to-text and cleanup off, and deletes the OpenRouter and custom server API keys from this device.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Reset") { _, _ -> onResetDefaults() }
@@ -691,13 +651,14 @@ class DeveloperActivity : Activity() {
         const val TOKEN_HELP = "Run `murmur-server keys add <name>` on your server and paste the key it prints (at least ${DevSettings.MIN_TOKEN_LEN} characters)."
         /** The Server page banner's fixed height: room for the no-address warning on a phone. */
         private const val BANNER_LINES = 3
+        private const val TEST_SESSION_NOTE = "Sends 1 s of silence through the saved routes"
         /** The banner's line while nothing needs fixing (it keeps its height either way). */
         const val NO_WARNINGS = "Nothing to fix here. Changes apply from the next dictation."
         private const val STATE_DRAFT = "server_draft"
         private const val PROBE_ACTIVITY = "dev.murmur.probe.EnglishProbeActivity"
 
         val TITLES = mapOf(
-            Page.HUB to "Developer settings", Page.ENGINES to "Engine options", Page.SERVER to "Server",
+            Page.HUB to "Server & diagnostics", Page.ENGINES to "Engine test", Page.SERVER to "Server",
             Page.DEBUG to "Debug log & audio", Page.STATUS to "Status",
         )
 

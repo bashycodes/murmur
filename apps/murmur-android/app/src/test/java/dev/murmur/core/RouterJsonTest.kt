@@ -49,7 +49,7 @@ class RouterJsonTest {
             "router_config_hybrid.json" to DevSettings.defaults().copy(host = "100.64.0.10", token = token),
             "router_config_local_only.json" to DevSettings(allowServer = false, allowClient = true, routeOrder = DevSettings.orderFor(DevSettings.Prefer.CLIENT)),
             "router_config_remote_only.json" to DevSettings(
-                allowServer = true, allowClient = false, host = "murmur.example.com", port = 443, tls = true,
+                allowServer = true, allowClient = false, host = "wss://murmur.example.com", port = 443,
                 tlsPinSha256 = "3f2a9c0b7e4d1f6a8b5c2e9d0a7f4b1c6e3d8a5f2b9c0e7d4a1f6b3c8e5d2a9f", token = token,
                 connectTimeoutMs = 1500, keepLocalWarm = false,
             ),
@@ -59,7 +59,7 @@ class RouterJsonTest {
             assertEquals(file, "[\"local\",\"server\",\"cloud\"]", s.toRouterConfigJson().getJSONArray("cleanup_order").toString())
             assertEquals(file, "[\"cloud\"]", s.toRouterConfigJson().getJSONArray("cleanup_off").toString())
             assertFalse(file, s.toRouterConfigJson().getBoolean("allow_cloud_cleanup"))
-            // …and parse back to the same settings (the UI-only badge flag is not part of RouterConfig).
+            // …and parse back to the same settings (a bare host + `tls` come back as the Host field's scheme).
             assertEquals(file, s, DevSettings.fromRouterConfigJson(fixture(file)))
         }
     }
@@ -127,9 +127,9 @@ class RouterJsonTest {
         assertEquals("cloud", r.llmEngine); assertEquals("meta-llama/llama-3.3-70b-instruct", r.llmModel); assertEquals(0.0007, r.llmCostUsd!!, 1e-12)
         // D30: what produced the text.
         assertEquals("cloud", r.cleanupRoute); assertNull(r.cloudFallback)
-        assertEquals("C", DevText.badge(r))
-        assertEquals("C", DevText.bubbleBadge(r, showEngineBadge = false))
-        assertNull(DevText.bubbleBadge(CoreJson.decodeCommit(fixture("commit_result_remote.json")).route, showEngineBadge = false))
+        assertEquals("C", DevText.bubbleBadge(r))
+        assertNull(DevText.bubbleBadge(CoreJson.decodeCommit(fixture("commit_result_remote.json")).route))
+        assertNull(DevText.bubbleBadge(CoreJson.decodeCommit(fixture("commit_result_fallback.json")).route))
         val line = DevText.lastDictation(c)
         assertTrue(line, line.startsWith("cloud · OpenRouter · openai/whisper-large-v3-turbo · $0.0000"))
         assertTrue(line, line.endsWith("AI cleanup: OpenRouter · llama-3.3-70b-instruct · $0.0007"))
@@ -223,10 +223,8 @@ class RouterJsonTest {
         assertEquals(CommitStatus.RAW_TRANSCRIPT, remote.status)
         assertEquals("remote", remote.route!!.engine); assertEquals(4L, remote.route!!.rttMs); assertEquals("0.1.0", remote.route!!.serverCore)
         assertEquals(listOf(PasteSegment.Text("ask not what your country can do. ")), remote.pastePlan())
-        assertEquals("S", DevText.badge(remote.route))
         val fb = CoreJson.decodeCommit(fixture("commit_result_fallback.json"))
         assertEquals("connect_failed", fb.route!!.fallback)
-        assertEquals("L•", DevText.badge(fb.route))
         assertTrue(DevText.lastDictation(fb), DevText.lastDictation(fb).startsWith("Client (on-device) · fallback: connect_failed"))
     }
 

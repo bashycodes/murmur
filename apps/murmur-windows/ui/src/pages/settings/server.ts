@@ -3,7 +3,7 @@
 // the models in its library (features/models.ts).
 // Markup only.
 
-import { advanced, group, heading, row, toggle } from "../../lib/markup.js";
+import { advanced, group, heading, row } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
 import { extLink, SERVER_HELP, SERVER_MODELS_GROUP } from "../../features/models.js";
 
@@ -27,8 +27,8 @@ ${group(
   "Connection",
   row(
     `<label for="dev_host">Address</label>`,
-    `Name or IP address only, e.g. homeserver. ${err("host")}${err("port")}`,
-    `<input id="dev_host" class="fl-input lw-w220" data-dev-field spellcheck="false" placeholder="100.64.0.10 or mybox.local" />
+    `Name or IP address, e.g. homeserver. Start with https:// when your server has a certificate: then audio, text and the access token cross the network encrypted. ${err("host")}${err("port")}`,
+    `<input id="dev_host" class="fl-input lw-w220" data-dev-field spellcheck="false" placeholder="100.64.0.10 or https://mybox" />
      <input id="dev_port" class="fl-input lw-w72" data-dev-field type="number" min="1" max="65535" aria-label="Port" />`,
   ) +
     row(
@@ -40,11 +40,6 @@ ${group(
          <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="dev_token_show">Show</button>
          <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="dev_token_clear">Clear</button>
        </span>`,
-    ) +
-    row(
-      "Encrypt the connection (TLS)",
-      `Turn on when your server has a certificate. Without it, audio, text and the access token cross the network unencrypted.`,
-      toggle("dev_tls", "Encrypt the connection (TLS)", "data-dev-field"),
     ) +
     row(
       `<label for="dev_tls_pin_sha256">Certificate fingerprint</label>`,
@@ -93,17 +88,6 @@ ${advanced(
         [4000, "4 seconds"],
         [8000, "8 seconds"],
         [15000, "15 seconds"],
-      ]),
-    ) +
-    row(
-      "Check the server every",
-      err("health_ttl_s"),
-      choice("health_ttl_s", "Check the server every", [
-        [10, "10 seconds"],
-        [30, "30 seconds"],
-        [60, "1 minute"],
-        [120, "2 minutes"],
-        [300, "5 minutes"],
       ]),
     ),
 )}`,

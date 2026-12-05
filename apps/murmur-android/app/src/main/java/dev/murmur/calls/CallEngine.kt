@@ -29,8 +29,8 @@ object CallEngine {
         return EnginePlan.plan(
             s, app.settings.modelPath, null, { File(it).isFile }, threads,
             parakeetPath = app.settings.parakeetPath, isModelDir = { ParakeetFiles.isModelDir(File(it)) },
-            // D68: calls stay greedy (the dictionary beam is measured on dictation only).
-            parakeetDecoding = EnginePlan.fixedDecoding(app.dev.parakeetDecodingOverride), language = language, hebrew = hebrew,
+            // D68: calls stay greedy (plan()'s default; the dictionary beam is measured on dictation only).
+            language = language, hebrew = hebrew,
         )
     }
 

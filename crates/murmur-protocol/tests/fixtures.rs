@@ -130,6 +130,7 @@ fn server_models() -> ServerModels {
             "parakeet-unified-en-0.6b-int8",
         )),
         languages: [("he".to_string(), m("zipformer-he", "Hebrew (zipformer)"))].into(),
+        ..Default::default()
     }
 }
 

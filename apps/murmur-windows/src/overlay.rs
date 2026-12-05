@@ -204,10 +204,10 @@ pub fn pill_screen_rect(win: PxRect, scale: f64) -> PxRect {
 }
 
 /// Should the bar be up: a dictation state on it (an error or notice too,
-/// for as long as the machine holds it), a meeting recording (it carries
-/// the chip) or the "always show" pref.
-pub fn bar_wanted(state: &OverlayState, always: bool, meeting_recording: bool) -> bool {
-    always || meeting_recording || *state != OverlayState::Resting
+/// for as long as the machine holds it) or a meeting recording (it carries
+/// the chip). D138: never while idle otherwise ("always show" is gone).
+pub fn bar_wanted(state: &OverlayState, meeting_recording: bool) -> bool {
+    meeting_recording || *state != OverlayState::Resting
 }
 
 fn listening(st: &OverlayState) -> bool {
@@ -219,7 +219,7 @@ fn listening(st: &OverlayState) -> bool {
 
 /// Does `next` start a new dictation (or Command Mode instruction)? Then the
 /// bar moves to the active monitor and is re-raised even if it was already
-/// up (the "always show" bar).
+/// up (a meeting's bar).
 pub fn starts_dictation(prev: &OverlayState, next: &OverlayState) -> bool {
     listening(next) && !listening(prev)
 }
@@ -281,8 +281,8 @@ impl ShowCheck {
 /// Did the page draw the bar after a show? Each watched show gets a number
 /// (`begin`), the page acks it once a frame is painted (`ack`), and the
 /// shell's watchdog asks `waiting`. Nothing is watched until the page has
-/// registered its listener (`page_ready`): a show before that (the "always
-/// show" bar at startup) has no one to ack it.
+/// registered its listener (`page_ready`): a show before that (a meeting's
+/// bar at startup) has no one to ack it.
 #[derive(Debug, Default)]
 pub struct PaintWatch {
     ready: AtomicBool,
@@ -416,14 +416,11 @@ mod tests {
         let notice = Notice {
             message: "No speech heard".into(),
         };
-        for always in [false, true] {
-            assert!(bar_wanted(&error, always, false), "always={always}");
-            assert!(bar_wanted(&notice, always, false), "always={always}");
-        }
-        // Rested: hidden, unless "always show" (or a meeting) keeps it up.
-        assert!(!bar_wanted(&Resting, false, false));
-        assert!(bar_wanted(&Resting, true, false));
-        assert!(bar_wanted(&Resting, false, true));
+        assert!(bar_wanted(&error, false));
+        assert!(bar_wanted(&notice, false));
+        // Rested: hidden (D138: no "always show"), unless a meeting keeps it up.
+        assert!(!bar_wanted(&Resting, false));
+        assert!(bar_wanted(&Resting, true));
     }
 
     #[test]
@@ -634,7 +631,7 @@ mod tests {
     #[test]
     fn paint_watch_waits_only_for_the_latest_show_once_the_page_listens() {
         let w = PaintWatch::default();
-        // Startup "always show": the page has no listener yet.
+        // A show at startup: the page has no listener yet.
         assert_eq!(w.begin(), None);
         assert!(w.ack(1).is_err());
         w.page_ready();

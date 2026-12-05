@@ -1834,23 +1834,6 @@ mod tests {
     }
 
     #[test]
-    fn the_hold_is_the_same_with_the_always_shown_bar() {
-        // The machine owns the hold; "always show" only keeps the window up
-        // after it rests (crate::overlay::bar_wanted).
-        let prefs = crate::prefs::Prefs {
-            show_murmur_bar_always: true,
-            ..Default::default()
-        };
-        let mut d = Dictation::new(prefs.policy());
-        let t = start_fails(&mut d, "Microphone unavailable", 0);
-        assert!(d.handle(Input::Tick, t + 3999).is_empty());
-        assert_eq!(
-            d.handle(Input::Tick, t + 4000),
-            vec![Effect::Overlay(OverlayState::Resting)]
-        );
-    }
-
-    #[test]
     fn paste_failure_is_error() {
         let mut d = d();
         let s = session_of(&hk(&mut d, PttDown, 0));

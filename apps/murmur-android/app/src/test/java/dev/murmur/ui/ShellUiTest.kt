@@ -62,7 +62,7 @@ class ShellUiTest {
         assertTrue(ShellPages.versionLine(AppVersion.current.version) in t)
         val app = MurmurApp.of(a)
         assertTrue("Speech model" in t)
-        assertTrue("Developer settings" in t)
+        assertTrue("Server & diagnostics" in t)
         // Nothing granted under Robolectric: mic, overlay, a11y, battery, notifications.
         assertTrue(t.toString(), "5 to fix" in t)
         assertEquals(

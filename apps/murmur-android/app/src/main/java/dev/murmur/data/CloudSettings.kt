@@ -102,9 +102,6 @@ data class CleanupSettings(
     val sort: String = "latency",
     val timeoutMs: Long = 2_500,
     val connectTimeoutMs: Long = 1_500,
-    val sendSurroundingText: Boolean = false,
-    val sendScreenWords: Boolean = false,
-    val sendAppName: Boolean = false,
     val consentHost: String = "",
     val consentAtMs: Long = 0,
 ) {
@@ -115,7 +112,6 @@ data class CleanupSettings(
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("model", model); put("sort", sort); put("timeout_ms", timeoutMs); put("connect_timeout_ms", connectTimeoutMs)
-        put("send_surrounding_text", sendSurroundingText); put("send_screen_words", sendScreenWords); put("send_app_name", sendAppName)
         put("consent_host", consentHost); put("consent_at_ms", consentAtMs)
     }
 
@@ -127,9 +123,6 @@ data class CleanupSettings(
                 sort = o.optString("sort", "latency"),
                 timeoutMs = o.optLong("timeout_ms", 2_500),
                 connectTimeoutMs = o.optLong("connect_timeout_ms", 1_500),
-                sendSurroundingText = o.optBoolean("send_surrounding_text", false),
-                sendScreenWords = o.optBoolean("send_screen_words", false),
-                sendAppName = o.optBoolean("send_app_name", false),
                 consentHost = o.optString("consent_host"),
                 consentAtMs = o.optLong("consent_at_ms", 0),
             )
@@ -465,12 +458,12 @@ object CloudText {
             "Routed only to zero-retention providers by default.\n\nYou can turn this off at any time."
     const val STT_CONSENT_BUTTON = "Send audio to OpenRouter"
 
-    /** Spec §2.5 wording + exactly what [c]'s PromptScope sends. */
+    /** Spec §2.5 wording + exactly what the PromptScope sends ([cleanupSends]). */
     const val CLEANUP_CONSENT_TITLE = "Send dictated text to OpenRouter?"
-    fun cleanupConsentBody(c: CleanupSettings): String =
+    fun cleanupConsentBody(): String =
         "After each dictation, the text (and your dictionary words) is sent to OpenRouter (openrouter.ai) and to the model " +
             "provider it routes to. Your voice is not sent unless Cloud speech-to-text is also on. Routed only to " +
-            "zero-retention providers by default.\n\nWhat is sent: " + cleanupSends(c) + ".\n\nPassword fields are never " +
+            "zero-retention providers by default.\n\nWhat is sent: " + cleanupSends() + ".\n\nPassword fields are never " +
             "dictated into. Used for on-device and cloud dictations; your server uses its own AI. You can turn this off at any time."
     const val CLEANUP_CONSENT_BUTTON = "Send text to OpenRouter"
 
@@ -480,8 +473,8 @@ object CloudText {
         "Pick OpenRouter to send speech to the cloud."
 
     /** OpenRouter's cleanup consent dialog: (title, body, button). D121: the user's own server has none. */
-    fun cleanupConsent(c: CleanupSettings): Triple<String, String, String> =
-        Triple(CLEANUP_CONSENT_TITLE, cleanupConsentBody(c), CLEANUP_CONSENT_BUTTON)
+    fun cleanupConsent(): Triple<String, String, String> =
+        Triple(CLEANUP_CONSENT_TITLE, cleanupConsentBody(), CLEANUP_CONSENT_BUTTON)
 
     /** "Load models" / "Test connection" result: the count, or the error's hint and the server's message. */
     fun customModelsLine(m: dev.murmur.core.CustomModels): String = when {
@@ -491,14 +484,13 @@ object CloudText {
             (m.message?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
     }
 
-    /** PromptScope in words: the transcript, app category, style and dictionary always; each toggle adds its item. */
-    fun cleanupSends(c: CleanupSettings): String {
-        val items = mutableListOf("the dictated words", "the kind of app (e.g. chat, email)", "your writing style", "your dictionary words")
-        if (c.sendSurroundingText) items += "the text around the cursor"
-        if (c.sendScreenWords) items += "words on your screen"
-        if (c.sendAppName) items += "the app's name"
-        return Prose.list(items)
-    }
+    /** The fixed PromptScope in words (the router's `scope()`: text around the cursor and screen words, never the app's name). */
+    fun cleanupSends(): String = Prose.list(
+        listOf(
+            "the dictated words", "the kind of app (e.g. chat, email)", "your writing style", "your dictionary words",
+            "the text around the cursor", "words on your screen",
+        ),
+    )
 
     /** `••••abcd` for a stored key; never more than the last 4 characters. */
     fun mask(key: String?): String = when {

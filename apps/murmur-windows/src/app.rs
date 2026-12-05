@@ -578,12 +578,7 @@ fn save_prefs(app: &AppHandle, state: &AppState, mut prefs: Prefs) -> Result<(),
         s.data.pending.len()
     };
     let _ = app.emit_to(OVERLAY, "overlay:theme", prefs.theme);
-    let always_changed =
-        prefs.show_murmur_bar_always != state.prefs.read().unwrap().show_murmur_bar_always;
     put_prefs(state, prefs);
-    if always_changed {
-        sync_overlay(app, false);
-    }
     show_suggestion_count(app, pending);
     Ok(())
 }
@@ -1505,28 +1500,15 @@ async fn server_model_download(app: AppHandle, id: String) -> Result<(), String>
     }
 }
 
-/// The cleanup plugin path set in prefs (`llm_lib_path`), if any.
-fn llm_lib(state: &AppState) -> Option<String> {
-    state
-        .prefs
-        .read()
-        .unwrap()
-        .llm_lib_path
-        .as_deref()
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .map(str::to_string)
-}
-
 /// Where local AI cleanup would run: the plugin's probe (cached), or "no
 /// local engine" in a server-only build. Blocking on the first call.
-fn probe_llm(lib: Option<&str>) -> core_adapter::LlmBackendView {
+fn probe_llm() -> core_adapter::LlmBackendView {
     if !cfg!(feature = "local-engine") {
         return core_adapter::LlmBackendView::from_probe(Err(
             murmur_core::llama::LlamaLoadError::Backend("this build has no local engine".into()),
         ));
     }
-    core_adapter::llm_backend_probe(lib)
+    core_adapter::llm_backend_probe(None)
 }
 
 /// Where whisper would run: the plugin's probe (cached), or "no local
@@ -1557,11 +1539,8 @@ async fn whisper_backend() -> Result<core_adapter::LlmBackendView, String> {
 /// cleanup's model recommendation. Loads the plugin on first use (cached),
 /// so the page asks only when it shows the cleanup models.
 #[tauri::command]
-async fn llm_backend(
-    state: tauri::State<'_, AppState>,
-) -> Result<core_adapter::LlmBackendView, String> {
-    let lib = llm_lib(&state);
-    tauri::async_runtime::spawn_blocking(move || probe_llm(lib.as_deref()))
+async fn llm_backend() -> Result<core_adapter::LlmBackendView, String> {
+    tauri::async_runtime::spawn_blocking(probe_llm)
         .await
         .map_err(|e| e.to_string())
 }
@@ -1574,10 +1553,9 @@ async fn machine_fit(
     state: tauri::State<'_, AppState>,
 ) -> Result<crate::machine_fit::MachineView, String> {
     let dir = core_adapter::models_dir(state.appdata.as_deref());
-    let lib = llm_lib(&state);
     tauri::async_runtime::spawn_blocking(move || {
         use crate::machine_fit::{free_disk, ram, view, Probe};
-        let llm = probe_llm(lib.as_deref());
+        let llm = probe_llm();
         let whisper = probe_whisper();
         let (total_ram, available_ram) = ram();
         let p = Probe {
@@ -2120,7 +2098,6 @@ struct ModelInfo {
     models_dir: String,
     llm: LlmStatus,
     default_llm_path: String,
-    llm_plugin: &'static str,
 }
 
 #[tauri::command]
@@ -2151,7 +2128,6 @@ fn get_model_status(state: tauri::State<'_, AppState>) -> ModelInfo {
             .map(|c| c.llm_status())
             .unwrap_or(LlmStatus::Off),
         default_llm_path: core_adapter::default_llm_path(ad).display().to_string(),
-        llm_plugin: core_adapter::llm_plugin_file(),
     }
 }
 
@@ -2231,11 +2207,21 @@ fn list_microphones() -> Vec<String> {
     capture::list_input_devices()
 }
 
-/// Settings → Read aloud: the installed voices (async: listing them can
-/// take a moment, so it runs off the main thread).
+/// Settings → Read aloud: murmur-server's voices (D137), then the
+/// installed ones (async: listing them can take a moment, so it runs off
+/// the main thread).
 #[tauri::command]
-async fn list_voices() -> Vec<crate::tts::VoiceInfo> {
-    crate::tts::voices()
+async fn list_voices(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<crate::tts::VoiceInfo>, String> {
+    let server = state
+        .router
+        .get()
+        .map(|r| r.router().server_tts_voices().names)
+        .unwrap_or_default();
+    let mut all = crate::tts::server_voice_infos(&server);
+    all.extend(crate::tts::voices());
+    Ok(all)
 }
 
 // ------------------------------------------------- developer tab (D17 §5)
@@ -2329,7 +2315,6 @@ struct DevView {
     form: DevForm,
     caps: BuildCaps,
     capabilities: murmur_router::Capabilities,
-    visible: bool,
     /// D26: product version (`0.2.0`), commit (`abc1234[-dirty]`), both (`0.2.0+abc1234`).
     version: &'static str,
     build: &'static str,
@@ -2367,7 +2352,6 @@ fn dev_view(state: &AppState) -> DevView {
                 proto: 0,
                 core_version: String::new(),
             }),
-        visible: dev.tab_visible(caps),
         version: murmur_build_info::VERSION,
         build: murmur_build_info::BUILD,
         full: murmur_build_info::FULL,
@@ -2388,18 +2372,11 @@ fn save_dev(app: &AppHandle, state: &AppState, mut dev: DevSettings) -> Result<(
     // Its own toggle (debug_log_set) owns it; a form save keeps it.
     dev.debug_log = prefs.developer.debug_log;
     dev.keep_cloud(&prefs.developer);
-    let before = prefs.clone();
     prefs.developer = dev;
     if let Some(r) = state.router.get() {
         r.apply(&prefs.developer)?;
     }
     prefs.save(&state.path).map_err(|e| e.to_string())?;
-    // Parakeet decoding lives here and changes the recognizer set.
-    if core_adapter::needs_reload(&before, &prefs) && want_local(&prefs) {
-        if let Some(core) = state.core.get() {
-            core.load(ModelSpec::from_prefs(&prefs, state.appdata.as_deref()));
-        }
-    }
     ensure_local(state, &prefs);
     sync_on_demand(state, &prefs);
     refresh_debug_secrets(state, &prefs.developer);
@@ -2799,40 +2776,6 @@ async fn setup_readiness(app: AppHandle) -> Result<Readiness, String> {
 #[tauri::command]
 fn dev_route_status(state: tauri::State<'_, AppState>) -> Option<RouteView> {
     state.router.get().map(|r| r.route_view())
-}
-
-#[tauri::command]
-fn dev_reset_circuit(state: tauri::State<'_, AppState>) -> Option<RouteView> {
-    let r = state.router.get()?;
-    r.router().reset_circuit();
-    Some(r.route_view())
-}
-
-#[tauri::command]
-fn dev_reset_defaults(
-    app: AppHandle,
-    state: tauri::State<'_, AppState>,
-) -> Result<DevView, String> {
-    let unlocked = state.prefs.read().unwrap().developer.dev_unlocked;
-    let dev = DevSettings {
-        dev_unlocked: unlocked,
-        ..DevSettings::default()
-    };
-    save_dev(&app, &state, dev)?;
-    Ok(dev_view(&state))
-}
-
-/// 7 taps on the version row (client-only builds) / the Lock button.
-#[tauri::command]
-fn dev_unlock(
-    app: AppHandle,
-    state: tauri::State<'_, AppState>,
-    unlocked: bool,
-) -> Result<DevView, String> {
-    let mut dev = state.prefs.read().unwrap().developer.clone();
-    dev.dev_unlocked = unlocked;
-    save_dev(&app, &state, dev)?;
-    Ok(dev_view(&state))
 }
 
 // ---------------------------------------------- OpenRouter (D18 / D28)
@@ -3898,10 +3841,9 @@ fn position_overlay(w: &WebviewWindow) {
 /// Should the bar be up ([`crate::overlay::bar_wanted`]).
 fn overlay_wanted(app: &AppHandle) -> bool {
     let st = app.state::<AppState>();
-    let always = st.prefs.read().unwrap().show_murmur_bar_always;
     let recording = st.meetings.get().is_some_and(|m| m.is_recording());
     let state = st.overlay_state.lock().unwrap().clone();
-    crate::overlay::bar_wanted(&state, always, recording)
+    crate::overlay::bar_wanted(&state, recording)
 }
 
 /// Bring the bar in line with the current state. It runs on the UI thread
@@ -4333,9 +4275,6 @@ pub fn run() {
             team_dictionary_add,
             team_dictionary_remove,
             dev_route_status,
-            dev_reset_circuit,
-            dev_reset_defaults,
-            dev_unlock,
             dev_cloud_set_key,
             dev_cloud_clear_key,
             dev_cloud_set_custom_key,
@@ -4562,11 +4501,10 @@ pub fn run() {
             }
             {
                 let h = handle.clone();
-                let p = prefs.clone();
                 let r = Arc::downgrade(&router);
                 router.on_route(move |last| {
-                    // S/L only when asked for; C and cloud failures always (C7).
-                    if p.read().unwrap().developer.show_engine_badge || last.always_badge() {
+                    // D138: no S/L badge; C and cloud failures always (C7).
+                    if last.always_badge() {
                         let _ = h.emit_to(OVERLAY, "dictation:route", last.badge());
                     }
                     if let Some(r) = r.upgrade() {

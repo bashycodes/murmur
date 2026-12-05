@@ -285,7 +285,6 @@ function fill(p) {
     $("cleanup_level").value = p.cleanup_level;
     showLevel();
     setField("llm_model_path", p.llm_model_path ?? "");
-    setField("llm_lib_path", p.llm_lib_path ?? "");
     ensureOption("llm_timeout_ms", String(p.llm_timeout_ms), seconds(p.llm_timeout_ms));
     showTimeoutNote();
     renderEngines();
@@ -317,7 +316,6 @@ export function collectAi() {
     // Raw mode only ever skipped the LLM; "No AI" says that now (D27).
     next.raw_mode = false;
     next.llm_model_path = $("llm_model_path").value.trim() || null;
-    next.llm_lib_path = $("llm_lib_path").value.trim() || null;
     next.llm_timeout_ms = Math.min(30000, Math.max(200, parseInt($("llm_timeout_ms").value, 10) || 3000));
     return next;
 }
@@ -383,7 +381,6 @@ export const ai = {
     async load() {
         const model = await invoke("get_model_status");
         showLlm(model.llm);
-        $("llm_plugin").textContent = model.llm_plugin;
         $("llm_model_path").placeholder = model.default_llm_path;
         const p = prefsStore.get();
         if (p)

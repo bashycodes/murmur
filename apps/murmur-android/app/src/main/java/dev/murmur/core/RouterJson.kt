@@ -442,18 +442,6 @@ object DevText {
         return parts.joinToString(" · ")
     }
 
-    /**
-     * What the bubble's preview line shows: the engine letter when `show_engine_badge` is on;
-     * C whenever the last dictation went to a cloud provider, even with the badge off (D18 C7).
-     */
-    fun bubbleBadge(route: RouteInfo?, showEngineBadge: Boolean): String? =
-        if (showEngineBadge) badge(route) else if (route?.engine == "cloud") "C" else null
-
-    /** Bubble badge letter: S / L / C (D18 cloud), with fallback flagged (§5 `show_engine_badge`). */
-    fun badge(route: RouteInfo?): String? = when (route?.engine) {
-        "cloud" -> "C"
-        "remote" -> "S"
-        "local" -> if (route.fallback != null) "L•" else "L"
-        else -> null
-    }
+    /** What the bubble's preview line shows: C when the last dictation went to a cloud provider (D18 C7), else nothing. */
+    fun bubbleBadge(route: RouteInfo?): String? = if (route?.engine == "cloud") "C" else null
 }

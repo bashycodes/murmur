@@ -309,14 +309,14 @@ mod tests {
         // An OEM key without a name (VK_OEM_1 = 0xBA) still saves and parses.
         let c = done(press_release(&mut r, &[LCTRL, 0xBA]));
         assert_eq!(c, "Ctrl+VKBA");
-        assert_eq!(Chord::parse_validated(&c, false).unwrap().to_string(), c);
+        assert_eq!(Chord::parse_validated(&c).unwrap().to_string(), c);
         for s in [
             "Right Alt",
             "Ctrl+Win+Space",
             "Win+Alt+1",
             "Right Alt+Space",
         ] {
-            assert!(Chord::parse_validated(s, false).is_ok(), "{s}");
+            assert!(Chord::parse_validated(s).is_ok(), "{s}");
         }
     }
 
@@ -326,6 +326,6 @@ mod tests {
         let mut r = ChordRecorder::new();
         let c = done(press_release(&mut r, &[b'A' as u16]));
         assert_eq!(c, "A");
-        assert!(Chord::parse_validated(&c, false).is_err());
+        assert!(Chord::parse_validated(&c).is_err());
     }
 }

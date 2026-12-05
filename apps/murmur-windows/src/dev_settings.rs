@@ -5,7 +5,7 @@
 //! * [`DevSettings`] is what `prefs.json` stores under `"developer"`: the
 //!   router config minus the token, which is kept only as a DPAPI blob
 //!   (`token_dpapi`, [`crate::secrets`]).
-//! * [`DevForm`] is what the Developer tab edits (`dev_get` / `dev_set`):
+//! * [`DevForm`] is what the engine and server pages edit (`dev_get` / `dev_set`):
 //!   the same fields with the token in clear and numbers wide enough that
 //!   out-of-range input is a validation message, not a parse error.
 //! * [`DevSettings::router_config_json`] produces murmur-router's
@@ -37,7 +37,6 @@
 //! Missing in the file = dictation's order and switches, followed live
 //! until the user edits the meeting list.
 
-use murmur_core::config::ParakeetDecoding;
 use murmur_router::{CleanupRoute, CloudConfig, CommandRoute, MigrationReport};
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -157,17 +156,20 @@ impl Route {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ServerSettings {
-    /// IPv4, IPv6 (stored without brackets) or hostname; "" = not configured.
+    /// IPv4, IPv6 (stored without brackets) or hostname, after an
+    /// optional `https://` / `wss://` (TLS) or `http://` / `ws://` (none);
+    /// "" = not configured. D138: TLS follows the scheme ([`Self::tls`]).
     pub host: String,
     pub port: u16,
-    /// `wss://` instead of `ws://`; optional for any address (D111). An
-    /// `allow_plaintext` key older builds saved (D100) is ignored on load.
-    pub tls: bool,
+    /// The pre-D138 "Encrypt the connection" switch: read by
+    /// [`Self::migrate_tls`], never written. An `allow_plaintext` key older
+    /// builds saved (D100) is ignored on load.
+    #[serde(rename = "tls", skip_serializing)]
+    pub legacy_tls: bool,
     /// SHA-256 of the server's leaf certificate, 64 lowercase hex.
     pub tls_pin_sha256: String,
     pub connect_timeout_ms: u64,
     pub commit_timeout_base_ms: u64,
-    pub health_ttl_s: u64,
 }
 
 impl Default for ServerSettings {
@@ -175,11 +177,56 @@ impl Default for ServerSettings {
         ServerSettings {
             host: String::new(),
             port: DEFAULT_PORT,
-            tls: false,
+            legacy_tls: false,
             tls_pin_sha256: String::new(),
             connect_timeout_ms: murmur_router::DEFAULT_CONNECT_TIMEOUT_MS,
             commit_timeout_base_ms: 3000,
-            health_ttl_s: 30,
+        }
+    }
+}
+
+/// The schemes the server address may start with, and whether each is TLS.
+const SCHEMES: [(&str, bool); 4] = [
+    ("https://", true),
+    ("wss://", true),
+    ("http://", false),
+    ("ws://", false),
+];
+
+/// `host` split into (TLS, the name or address without its scheme).
+fn split_scheme(host: &str) -> (bool, &str) {
+    SCHEMES
+        .iter()
+        .find_map(|(p, tls)| {
+            let n = p.len();
+            host.get(..n)
+                .is_some_and(|h| h.eq_ignore_ascii_case(p))
+                .then(|| (*tls, &host[n..]))
+        })
+        .unwrap_or((false, host))
+}
+
+impl ServerSettings {
+    /// D138: the connection is encrypted when the address starts with
+    /// `https://` or `wss://`.
+    pub fn tls(&self) -> bool {
+        split_scheme(&self.host).0
+    }
+
+    /// The name or address the router dials (no scheme).
+    pub fn bare_host(&self) -> &str {
+        split_scheme(&self.host).1
+    }
+
+    /// D138, once per file from before it: the "Encrypt the connection"
+    /// switch was on and the address has no scheme, so it gets `wss://`
+    /// and stays encrypted. Idempotent: `legacy_tls` is never written.
+    pub fn migrate_tls(&mut self) {
+        if std::mem::take(&mut self.legacy_tls)
+            && !self.host.is_empty()
+            && !self.host.contains("://")
+        {
+            self.host = format!("wss://{}", self.host);
         }
     }
 }
@@ -200,11 +247,6 @@ pub struct DevSettings {
     pub keep_local_warm: bool,
     /// The server token, DPAPI-encrypted ("" = none). Never in clear on disk.
     pub token_dpapi: String,
-    /// Client-only builds: the tab was unlocked (7 taps on the version).
-    pub dev_unlocked: bool,
-    /// Overlay pill shows S/L (+ red dot on fallback). UI only. The cloud
-    /// badge `C` shows regardless (C7).
-    pub show_engine_badge: bool,
     /// Opt-in cloud speech-to-text (D18 C1). Off by default; off while
     /// LiteLLM is the Cloud provider without a speech model (D78, D85).
     pub allow_cloud: bool,
@@ -242,11 +284,6 @@ pub struct DevSettings {
     /// default. Not part of [`DevForm`]: its own toggle saves it at once,
     /// and a form save keeps the stored value.
     pub debug_log: bool,
-    /// Parakeet search (`ModelConfig.parakeet_decoding`): `auto` (default:
-    /// beam with hotwords + a greedy recognizer, ≈ +0.6 GB RSS, which a
-    /// desktop can spare) or `greedy` (one recognizer, no hotwords).
-    /// Whisper ignores it. Changing it reloads the model.
-    pub parakeet_decoding: ParakeetDecoding,
 }
 
 impl Default for DevSettings {
@@ -265,8 +302,6 @@ impl DevSettings {
             server: ServerSettings::default(),
             keep_local_warm: true,
             token_dpapi: String::new(),
-            dev_unlocked: false,
-            show_engine_badge: false,
             allow_cloud: false,
             cloud: CloudConfig::default(),
             cleanup_engines: DEFAULT_CLEANUP.to_vec(),
@@ -276,7 +311,6 @@ impl DevSettings {
             legacy_cleanup_order: Vec::new(),
             cloud_notice: None,
             debug_log: false,
-            parakeet_decoding: ParakeetDecoding::Auto,
         }
     }
 
@@ -536,11 +570,6 @@ impl DevSettings {
         caps.cloud && self.cleanup_on(CleanupRoute::Cloud)
     }
 
-    /// Developer tab visibility (§5 "Access").
-    pub fn tab_visible(&self, caps: BuildCaps) -> bool {
-        caps.remote || self.dev_unlocked
-    }
-
     /// The token in clear ("" when none or unreadable on this account).
     pub fn token(&self) -> String {
         crate::secrets::unprotect(&self.token_dpapi).unwrap_or_default()
@@ -556,10 +585,11 @@ impl DevSettings {
             "allow_client": cli,
             "prefer": match self.prefer() { Route::Client => "client", _ => "server" },
             "server": {
-                "host": s.host,
+                "host": s.bare_host(),
                 "port": s.port,
-                "tls": s.tls,
-                "tls_pin_sha256": if s.tls_pin_sha256.is_empty() {
+                "tls": s.tls(),
+                // A pin only means something on an encrypted connection.
+                "tls_pin_sha256": if s.tls_pin_sha256.is_empty() || !s.tls() {
                     serde_json::Value::Null
                 } else {
                     serde_json::Value::String(s.tls_pin_sha256.clone())
@@ -567,7 +597,6 @@ impl DevSettings {
                 "token": token,
                 "connect_timeout_ms": s.connect_timeout_ms,
                 "commit_timeout_base_ms": s.commit_timeout_base_ms,
-                "health_ttl_s": s.health_ttl_s,
             },
             "keep_local_warm": self.keep_local_warm,
         });
@@ -617,7 +646,7 @@ impl DevSettings {
         j
     }
 
-    /// Warnings shown on the Developer page (valid but probably not meant).
+    /// Warnings shown on the Your server page (valid but probably not meant).
     pub fn warnings(&self, caps: BuildCaps) -> Vec<String> {
         let (srv, cli) = self.effective(caps);
         let mut w = Vec::new();
@@ -631,7 +660,7 @@ impl DevSettings {
                 "Server host is empty: dictation will fail until a server is set.".to_string()
             });
         }
-        if srv && !self.server.host.is_empty() && !self.server.tls {
+        if srv && !self.server.host.is_empty() && !self.server.tls() {
             w.push(UNENCRYPTED_NOTE.into());
         }
         if srv && self.token_dpapi.is_empty() {
@@ -737,9 +766,9 @@ pub const NO_MEETING_ROUTE_MSG: &str =
 
 /// Normal-UI error when both engines are off (§5).
 pub const NO_ENGINE_MSG: &str =
-    "Dictation disabled — enable server or client in Developer settings";
+    "Dictation disabled — turn on an engine under Settings → Speech to text";
 
-/// What the Developer tab edits. Numbers are i64 so "0" or "70000" reach
+/// What the Speech to text and Your server pages edit. Numbers are i64 so "0" or "70000" reach
 /// validation instead of failing deserialisation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -749,7 +778,6 @@ pub struct DevForm {
     pub route_order: Vec<Route>,
     pub host: String,
     pub port: i64,
-    pub tls: bool,
     pub tls_pin_sha256: String,
     pub token: String,
     /// A token is saved but not sent to the page (review S18): an empty
@@ -757,11 +785,7 @@ pub struct DevForm {
     pub token_saved: bool,
     pub connect_timeout_ms: i64,
     pub commit_timeout_base_ms: i64,
-    pub health_ttl_s: i64,
     pub keep_local_warm: bool,
-    pub show_engine_badge: bool,
-    pub dev_unlocked: bool,
-    pub parakeet_decoding: ParakeetDecoding,
 }
 
 impl Default for DevForm {
@@ -792,17 +816,12 @@ impl DevForm {
             route_order: s.order(),
             host: s.server.host.clone(),
             port: s.server.port.into(),
-            tls: s.server.tls,
             tls_pin_sha256: s.server.tls_pin_sha256.clone(),
             token: token.to_string(),
             token_saved: false,
             connect_timeout_ms: s.server.connect_timeout_ms as i64,
             commit_timeout_base_ms: s.server.commit_timeout_base_ms as i64,
-            health_ttl_s: s.server.health_ttl_s as i64,
             keep_local_warm: s.keep_local_warm,
-            show_engine_badge: s.show_engine_badge,
-            dev_unlocked: s.dev_unlocked,
-            parakeet_decoding: s.parakeet_decoding,
         }
     }
 
@@ -889,13 +908,6 @@ impl DevForm {
             60_000,
             "Commit timeout (ms)",
         );
-        let ttl = range(
-            "health_ttl_s",
-            self.health_ttl_s,
-            5,
-            600,
-            "Health cache (s)",
-        );
         if !errs.is_empty() {
             return Err(errs);
         }
@@ -913,16 +925,13 @@ impl DevForm {
             server: ServerSettings {
                 host,
                 port,
-                tls: self.tls,
+                legacy_tls: false,
                 tls_pin_sha256: pin,
                 connect_timeout_ms: connect,
                 commit_timeout_base_ms: commit,
-                health_ttl_s: ttl,
             },
             keep_local_warm: self.keep_local_warm,
             token_dpapi: String::new(),
-            dev_unlocked: self.dev_unlocked,
-            show_engine_badge: self.show_engine_badge,
             // OpenRouter is not part of the form: the caller keeps the
             // stored values (`keep_cloud`).
             allow_cloud: false,
@@ -934,7 +943,6 @@ impl DevForm {
             legacy_cleanup_order: Vec::new(),
             cloud_notice: None,
             debug_log: false,
-            parakeet_decoding: self.parakeet_decoding,
         };
         let order = s.order();
         Ok((
@@ -947,19 +955,34 @@ impl DevForm {
     }
 }
 
-/// §5 host rule: trim; no scheme/path/port/whitespace; IPv4 dotted quad
-/// (no leading zeros), IPv6 literal (brackets optional, stored without) or
-/// an RFC 1123 hostname. `""` = not configured.
+/// §5 host rule: trim; an optional scheme (D138: `https://` or `wss://`
+/// = TLS, `http://` or `ws://` = none; kept, lower-cased, one trailing `/`
+/// dropped); no path/port/whitespace; IPv4 dotted quad (no leading zeros),
+/// IPv6 literal (brackets optional, stored without) or an RFC 1123
+/// hostname. `""` = not configured.
 pub fn normalize_host(raw: &str) -> Result<String, String> {
-    let h = raw.trim();
+    let raw = raw.trim();
+    let rest = split_scheme(raw).1;
+    if rest.len() == raw.len() {
+        if raw.contains("://") {
+            return Err("Start with https:// to encrypt the connection, or http://".into());
+        }
+        return normalize_bare_host(raw);
+    }
+    let scheme = raw[..raw.len() - rest.len()].to_ascii_lowercase();
+    let h = normalize_bare_host(rest.strip_suffix('/').unwrap_or(rest))?;
+    if h.is_empty() {
+        return Err("Enter the server's name or address after the scheme".into());
+    }
+    Ok(format!("{scheme}{h}"))
+}
+
+fn normalize_bare_host(h: &str) -> Result<String, String> {
     if h.is_empty() {
         return Ok(String::new());
     }
     if h.chars().any(char::is_whitespace) {
         return Err("Host must not contain spaces".into());
-    }
-    if h.contains("://") {
-        return Err("Enter only the host, without ws:// or http://".into());
     }
     if h.contains('/') || h.contains('?') || h.contains('#') {
         return Err("Enter only the host, without a path".into());
@@ -1025,8 +1048,8 @@ fn parse_ipv4_strict(s: &str) -> Option<Ipv4Addr> {
 
 /// Shown while the server connection has TLS off (D111: allowed to any
 /// address, no opt-in).
-pub const UNENCRYPTED_NOTE: &str = "Unencrypted (ws://): audio, text and the token cross the \
-     network as plain text. Turn on TLS if your server has it.";
+pub const UNENCRYPTED_NOTE: &str = "Unencrypted: audio, text and the token cross the \
+     network as plain text. Start the address with https:// if your server has a certificate.";
 
 /// Setup re-run (D95): the saved server (address, port, TLS and the
 /// encrypted token) when setup opened, so "Keep my old setup" can put it
@@ -1099,21 +1122,6 @@ mod tests {
     }
 
     #[test]
-    fn parakeet_decoding_defaults_to_auto_and_is_saved_by_the_form() {
-        assert_eq!(
-            DevSettings::for_build(BOTH).parakeet_decoding,
-            ParakeetDecoding::Auto
-        );
-        let old: DevSettings = serde_json::from_str("{}").unwrap();
-        assert_eq!(old.parakeet_decoding, ParakeetDecoding::Auto);
-        let f: DevForm = serde_json::from_str(r#"{"parakeet_decoding":"greedy"}"#).unwrap();
-        let (s, _) = f.validate(BOTH).unwrap();
-        assert_eq!(s.parakeet_decoding, ParakeetDecoding::Greedy);
-        let j = serde_json::to_value(DevForm::for_page(&s)).unwrap();
-        assert_eq!(j["parakeet_decoding"], "greedy");
-    }
-
-    #[test]
     fn defaults_follow_the_build() {
         let h = DevSettings::for_build(BOTH);
         assert!(h.allow_server && h.allow_client && h.keep_local_warm);
@@ -1130,25 +1138,6 @@ mod tests {
             cloud: false,
         });
         assert!(remote.allow_server && !remote.allow_client);
-        assert!(remote.tab_visible(BuildCaps {
-            local: false,
-            remote: true,
-            cloud: false
-        }));
-        assert!(!local.tab_visible(BuildCaps {
-            local: true,
-            remote: false,
-            cloud: false
-        }));
-        assert!(DevSettings {
-            dev_unlocked: true,
-            ..local
-        }
-        .tab_visible(BuildCaps {
-            local: true,
-            remote: false,
-            cloud: false
-        }));
     }
 
     #[test]
@@ -1163,6 +1152,14 @@ mod tests {
             ("MyBox", "mybox"),
             ("my-box.local.", "my-box.local"),
             ("", ""),
+            // D138: a scheme is kept (lower-cased); it says whether TLS is on.
+            ("HTTPS://MyBox/", "https://mybox"),
+            (
+                "wss://box.tailnet-abc.ts.net",
+                "wss://box.tailnet-abc.ts.net",
+            ),
+            ("http://1.2.3.4", "http://1.2.3.4"),
+            ("ws://[fd7a:115c:a1e0::1]", "ws://fd7a:115c:a1e0::1"),
         ] {
             assert_eq!(normalize_host(raw).as_deref(), Ok(want), "{raw}");
         }
@@ -1171,8 +1168,10 @@ mod tests {
     #[test]
     fn hosts_rejected() {
         for bad in [
-            "ws://box",
-            "http://1.2.3.4",
+            "ftp://box",
+            "https://",
+            "https://box/path",
+            "https://box:7313",
             "box/path",
             "box:7313",
             "1.2.3.4:7313",
@@ -1201,17 +1200,11 @@ mod tests {
         f.port = 0;
         f.connect_timeout_ms = 50;
         f.commit_timeout_base_ms = 70_000;
-        f.health_ttl_s = 601;
         let e = f.validate(BOTH).unwrap_err();
         let fields: Vec<_> = e.iter().map(|e| e.field).collect();
         assert_eq!(
             fields,
-            vec![
-                "port",
-                "connect_timeout_ms",
-                "commit_timeout_base_ms",
-                "health_ttl_s"
-            ]
+            vec!["port", "connect_timeout_ms", "commit_timeout_base_ms"]
         );
         f = form();
         f.port = 65_536;
@@ -1219,7 +1212,6 @@ mod tests {
         f.port = 65_535;
         f.connect_timeout_ms = 10_000;
         f.commit_timeout_base_ms = 500;
-        f.health_ttl_s = 5;
         assert!(f.validate(BOTH).is_ok());
     }
 
@@ -1237,7 +1229,7 @@ mod tests {
         assert_eq!(f.validate(BOTH).unwrap_err()[0].field, "tls_pin_sha256");
     }
 
-    /// D111: plain ws:// to any address; TLS stays as the user set it.
+    /// D111: plain ws:// to any address. D138: TLS follows the scheme.
     #[test]
     fn a_public_host_keeps_tls_off() {
         let mut f = form();
@@ -1249,15 +1241,96 @@ mod tests {
         ] {
             f.host = host.into();
             let (s, _) = f.validate(BOTH).unwrap();
-            assert!(!s.server.tls, "{host}");
+            assert!(!s.server.tls(), "{host}");
             let j = s.router_config_json(BOTH, "0123456789abcdef0123");
             assert_eq!(j["server"]["tls"], false, "{host}");
             let c: murmur_router::RouterConfig = serde_json::from_value(j).unwrap();
             c.validate().unwrap();
             assert!(s.warnings(BOTH).contains(&UNENCRYPTED_NOTE.to_string()));
         }
-        f.tls = true;
-        assert!(f.validate(BOTH).unwrap().0.server.tls, "TLS still works");
+    }
+
+    /// D138: the address's scheme turns TLS on; the router dials the bare
+    /// host, and checks the server every 30 s (no setting).
+    #[test]
+    fn tls_follows_the_scheme() {
+        for (host, tls) in [
+            ("https://box.example.org", true),
+            ("WSS://box.example.org", true),
+            ("http://box.example.org", false),
+            ("ws://box.example.org", false),
+            ("box.example.org", false),
+        ] {
+            let mut f = form();
+            f.host = host.into();
+            let (s, _) = f.validate(BOTH).unwrap();
+            assert_eq!(s.server.tls(), tls, "{host}");
+            assert_eq!(s.server.bare_host(), "box.example.org", "{host}");
+            let j = s.router_config_json(BOTH, "0123456789abcdef0123");
+            assert_eq!(j["server"]["tls"], tls, "{host}");
+            assert_eq!(j["server"]["host"], "box.example.org", "{host}");
+            assert_eq!(
+                s.warnings(BOTH).contains(&UNENCRYPTED_NOTE.to_string()),
+                !tls
+            );
+            let c: murmur_router::RouterConfig = serde_json::from_value(j).unwrap();
+            c.validate().unwrap();
+            assert_eq!(c.server.health_ttl_s, 30);
+        }
+    }
+
+    /// D138: a saved "Encrypt the connection" with a bare host keeps TLS
+    /// as `wss://`; the switch is never written again.
+    #[test]
+    fn a_saved_tls_switch_moves_into_the_scheme() {
+        let load = |j: &str| {
+            let mut s: ServerSettings = serde_json::from_str(j).unwrap();
+            s.migrate_tls();
+            s
+        };
+        let s = load(r#"{"host":"mybox","tls":true,"health_ttl_s":120}"#);
+        assert_eq!((s.host.as_str(), s.tls()), ("wss://mybox", true));
+        assert!(!serde_json::to_string(&s).unwrap().contains("\"tls\""));
+        let mut again = s.clone();
+        again.migrate_tls();
+        assert_eq!(again, s, "idempotent");
+        let s = load(r#"{"host":"mybox","tls":false}"#);
+        assert_eq!((s.host.as_str(), s.tls()), ("mybox", false));
+        let s = load(r#"{"host":"https://mybox","tls":true}"#);
+        assert_eq!(s.host, "https://mybox", "a scheme is kept");
+        assert_eq!(load(r#"{"host":"","tls":true}"#).host, "");
+        // Non-ASCII hosts must not panic when the scheme check cuts them.
+        let s = load(r#"{"host":"ab€","tls":true}"#);
+        assert_eq!((s.host.as_str(), s.tls()), ("wss://ab€", true));
+        let s = load("{\"host\":\"שרת\"}");
+        assert_eq!((s.bare_host(), s.tls()), ("שרת", false));
+    }
+
+    /// Typing a non-ASCII name is rejected, not a panic.
+    #[test]
+    fn non_ascii_hosts_are_rejected_without_panicking() {
+        for host in ["abc€", "שרת", "h€://x", "https://ש"] {
+            let mut f = form();
+            f.host = host.into();
+            assert_eq!(f.validate(BOTH).unwrap_err()[0].field, "host", "{host}");
+        }
+    }
+
+    /// A saved pin is not sent once the address no longer encrypts.
+    #[test]
+    fn a_pin_is_only_sent_over_tls() {
+        let mut f = form();
+        f.tls_pin_sha256 = "ab".repeat(32);
+        for (host, sent) in [
+            ("https://box.example.org", true),
+            ("http://box.example.org", false),
+        ] {
+            f.host = host.into();
+            let (s, _) = f.validate(BOTH).unwrap();
+            let pin =
+                &s.router_config_json(BOTH, "0123456789abcdef0123")["server"]["tls_pin_sha256"];
+            assert_eq!(pin.is_string(), sent, "{host}");
+        }
     }
 
     /// D100 saved `allow_plaintext`; D111 removed it. Old files still load.
@@ -1268,7 +1341,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(old.server.host, "203.0.113.5");
-        assert!(!old.server.tls);
+        assert!(!old.server.tls());
         assert!(!serde_json::to_string(&old)
             .unwrap()
             .contains("allow_plaintext"));
@@ -1323,8 +1396,7 @@ mod tests {
                 "allow_server": true, "allow_client": true, "prefer": "client",
                 "server": {"host": "100.64.0.10", "port": 7313, "tls": false,
                            "tls_pin_sha256": null, "token": "0123456789abcdef0123",
-                           "connect_timeout_ms": 2500, "commit_timeout_base_ms": 3000,
-                           "health_ttl_s": 30},
+                           "connect_timeout_ms": 2500, "commit_timeout_base_ms": 3000},
                 "keep_local_warm": true,
                 "cleanup_order": ["local", "server", "cloud"],
                 "cleanup_off": ["cloud"]

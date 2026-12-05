@@ -61,8 +61,8 @@ class DevPagesTest {
 
     @Test fun savedSettingsEqualOldWholePageSave() {
         // Same semantics as the single-page form: the whole DevSettings is validated + written.
-        val e = DevDraft.of(saved, Page.SERVER).edit { copy(port = "7400", healthTtlS = "60") }
-        val want = DevSettingsForm.validate(DevSettingsForm.Input.of(saved).copy(port = "7400", healthTtlS = "60")).settings
+        val e = DevDraft.of(saved, Page.SERVER).edit { copy(port = "7400", commitTimeoutBaseMs = "6000") }
+        val want = DevSettingsForm.validate(DevSettingsForm.Input.of(saved).copy(port = "7400", commitTimeoutBaseMs = "6000")).settings
         assertEquals(want, e.result().settings)
         assertEquals(saved.token, e.result().settings!!.token)
     }
@@ -150,14 +150,15 @@ class DevPagesTest {
 
     @Test fun serverSummaryNeverShowsTheToken() {
         val s = DevSummary.server(saved)
-        assertEquals("100.64.0.10:7313 · ws:// · token set", s)
+        assertEquals("100.64.0.10:7313 · unencrypted · token set", s)
         assertFalse(s.contains(saved.token))
         assertEquals("Not set", DevSummary.server(DevSettings.defaults()))
-        assertEquals("box.ts.net:443 · TLS · pinned · no token", DevSummary.server(saved.copy(host = "box.ts.net", port = 443, tls = true, tlsPinSha256 = "a".repeat(64), token = "")))
+        assertEquals("box.ts.net:443 · TLS · pinned · no token", DevSummary.server(saved.copy(host = "https://box.ts.net", port = 443, tlsPinSha256 = "a".repeat(64), token = "")))
         assertEquals("Off · 100.64.0.10:7313", DevSummary.server(saved.copy(allowServer = false)))
+        assertEquals("[2001:db8::1]:7313 · TLS · token set", DevSummary.server(saved.copy(host = "wss://[2001:db8::1]")))
     }
 
-    @Test fun timeoutsSummary() = assertEquals("connect 2500 ms · commit 3000 ms · health 30 s", DevSummary.timeouts(saved.copy(connectTimeoutMs = 2500, commitTimeoutBaseMs = 3000, healthTtlS = 30)))
+    @Test fun timeoutsSummary() = assertEquals("connect 2500 ms · commit 3000 ms", DevSummary.timeouts(saved.copy(connectTimeoutMs = 2500, commitTimeoutBaseMs = 3000)))
 
     @Test fun cloudSummary() {
         assertEquals("Speech off · Cleanup off", DevSummary.cloud(saved, hasKey = true))
@@ -180,8 +181,4 @@ class DevPagesTest {
         assertEquals("On-device (fallback: connect_failed) · total 650 ms", DevSummary.lastShort(l))
     }
 
-    @Test fun engineOptionsSummary() {
-        assertEquals("Badge off", DevSummary.engineOptions(false, null))
-        assertEquals("Badge on · Parakeet greedy", DevSummary.engineOptions(true, "greedy"))
-    }
 }

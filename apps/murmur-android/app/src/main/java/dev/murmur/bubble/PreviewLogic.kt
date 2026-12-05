@@ -93,7 +93,7 @@ object PreviewContent {
     data class Line(val text: String, val dim: Boolean, val card: Boolean = false)
 
     /**
-     * [badge]: D17 `show_engine_badge` — the last dictation's engine (S / L / L•), prefixed while recording.
+     * [badge]: "C" when the last dictation went to the cloud (D18 C7), prefixed while recording.
      * [route]: the live session's [RouteLabel] ("via server"); shown instead of the badge while
      * recording / processing, so the user sees where the audio goes before the commit.
      */

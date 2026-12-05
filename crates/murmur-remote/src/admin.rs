@@ -26,6 +26,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Largest answer read (a key list is a few hundred bytes per key).
 const MAX_RESPONSE_BYTES: usize = 1 << 20;
+/// Largest Read aloud WAV read (a 300-character chunk is about 2 MB).
+const MAX_SPEECH_BYTES: usize = 32 << 20;
 
 /// An admin client for one server config. Cheap; holds no connection.
 #[derive(Clone)]
@@ -134,6 +136,45 @@ impl AdminClient {
         Ok((decode(&a, 200)?, a.etag))
     }
 
+    /// Read aloud (D137): `text` as a WAV in the server's `voice` (""
+    /// = its default) for `language` (BCP-47, "" = English) at `speed`
+    /// (1.0 = normal). Only for a server whose hello lists
+    /// `murmur_protocol::FEATURE_TTS`; any answer but a 200 WAV is an
+    /// error (the caller reads with its own voice instead).
+    pub fn speech(
+        &self,
+        text: &str,
+        voice: &str,
+        language: &str,
+        speed: f32,
+    ) -> Result<Vec<u8>, AdminError> {
+        let mut body = serde_json::json!({
+            "input": text,
+            "response_format": "wav",
+            "speed": speed,
+        });
+        for (k, v) in [("voice", voice.trim()), ("language", language.trim())] {
+            if !v.is_empty() {
+                body[k] = v.into();
+            }
+        }
+        let body = serde_json::to_vec(&body).expect("speech request serialises");
+        let a = self.round_capped(
+            "POST",
+            murmur_protocol::PATH_SPEECH,
+            Some(body),
+            &[],
+            MAX_SPEECH_BYTES,
+        )?;
+        if a.status == 200 && a.body.starts_with(b"RIFF") {
+            return Ok(a.body);
+        }
+        if a.status == 200 {
+            return Err(bad("the answer is not a WAV"));
+        }
+        decode::<serde_json::Value>(&a, 200).map(|_| Vec::new())
+    }
+
     fn call<T: DeserializeOwned>(
         &self,
         method: &str,
@@ -152,20 +193,35 @@ impl AdminClient {
         body: Option<Vec<u8>>,
         extra: &[(&str, &str)],
     ) -> Result<Answer, AdminError> {
+        self.round_capped(method, path, body, extra, MAX_RESPONSE_BYTES)
+    }
+
+    /// [`Self::round`] reading at most `cap` bytes.
+    fn round_capped(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Vec<u8>>,
+        extra: &[(&str, &str)],
+        cap: usize,
+    ) -> Result<Answer, AdminError> {
         crate::check_address(&self.cfg).map_err(connect_err)?;
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| AdminError::new(code::CONNECT_FAILED, e.to_string()))?;
         rt.block_on(async {
-            tokio::time::timeout(REQUEST_TIMEOUT, self.exchange(method, path, body, extra))
-                .await
-                .map_err(|_| {
-                    AdminError::new(
-                        code::CONNECT_FAILED,
-                        format!("{}: timed out", self.cfg.addr()),
-                    )
-                })?
+            tokio::time::timeout(
+                REQUEST_TIMEOUT,
+                self.exchange(method, path, body, extra, cap),
+            )
+            .await
+            .map_err(|_| {
+                AdminError::new(
+                    code::CONNECT_FAILED,
+                    format!("{}: timed out", self.cfg.addr()),
+                )
+            })?
         })
     }
 
@@ -175,6 +231,7 @@ impl AdminClient {
         path: &str,
         body: Option<Vec<u8>>,
         extra: &[(&str, &str)],
+        cap: usize,
     ) -> Result<Answer, AdminError> {
         let connect = Duration::from_millis(self.cfg.connect_timeout_ms.max(1));
         let io = tokio::time::timeout(connect, crate::conn::dial(&self.cfg))
@@ -194,7 +251,7 @@ impl AdminClient {
             body.as_deref(),
             extra,
         )?;
-        round_trip(io, &req).await
+        round_trip(io, &req, cap).await
     }
 }
 
@@ -262,6 +319,7 @@ struct Answer {
 async fn round_trip<S: AsyncRead + AsyncWrite + Unpin>(
     mut s: S,
     req: &[u8],
+    cap: usize,
 ) -> Result<Answer, AdminError> {
     let io = |e: std::io::Error| AdminError::new(code::CONNECT_FAILED, e.to_string());
     s.write_all(req).await.map_err(io)?;
@@ -285,7 +343,7 @@ async fn round_trip<S: AsyncRead + AsyncWrite + Unpin>(
             return parse(&buf, true).unwrap_or_else(|| Err(bad("connection closed early")));
         }
         buf.extend_from_slice(&chunk[..n]);
-        if buf.len() > MAX_RESPONSE_BYTES {
+        if buf.len() > cap {
             return Err(bad("answer too large"));
         }
     }

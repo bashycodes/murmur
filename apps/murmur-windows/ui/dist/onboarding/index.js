@@ -809,9 +809,6 @@ function cleanupForm(allow, consent) {
         order: allow ? ["cloud", "local", "server"] : undefined,
         sort: c?.sort ?? "latency",
         timeout_ms: c?.timeout_ms ?? 2500,
-        send_surrounding_text: c?.send_surrounding_text ?? false,
-        send_screen_words: c?.send_screen_words ?? false,
-        send_app_name: c?.send_app_name ?? false,
     };
 }
 async function applyCleanup() {

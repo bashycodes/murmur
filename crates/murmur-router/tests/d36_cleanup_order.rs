@@ -14,6 +14,7 @@ use murmur_core::config::CleanupLevel;
 use murmur_core::MurmurCore;
 use murmur_protocol::{
     Cleaned, HelloOk, ServerModel, ServerModels, FEATURE_CLEAN, FEATURE_SUMMARY, FEATURE_TRANSLATE,
+    FEATURE_TTS,
 };
 use murmur_router::*;
 
@@ -88,6 +89,8 @@ struct Server {
     models: Mutex<ServerModels>,
     /// D121: `hello_ok.ai_server`.
     ai_server: Mutex<String>,
+    /// D137: advertises `tts` (Read aloud).
+    tts: Mutex<bool>,
     hello_known: Mutex<bool>,
     /// `Some(llm)`: the hello of an older connection, still cached until
     /// the next connection (`warm`, `clean`, a session) renews it.
@@ -109,6 +112,7 @@ impl Server {
             translate: Mutex::new(true),
             models: Mutex::new(ServerModels::default()),
             ai_server: Mutex::new(String::new()),
+            tts: Mutex::new(false),
             hello_known: Mutex::new(true),
             old_hello: Mutex::new(None),
             warms: AtomicUsize::new(0),
@@ -207,6 +211,7 @@ impl Backend for Server {
             }
             .into_iter()
             .chain((llm && *self.translate.lock().unwrap()).then(|| FEATURE_TRANSLATE.into()))
+            .chain(self.tts.lock().unwrap().then(|| FEATURE_TTS.into()))
             .collect(),
             models: Box::new(self.models.lock().unwrap().clone()),
             ai_server: self.ai_server.lock().unwrap().clone(),
@@ -471,6 +476,28 @@ fn status_names_the_server_cleanup_model() {
     );
 }
 
+/// D137: the Read aloud voices come from the server's hello, only when it
+/// lists `tts`.
+#[test]
+fn server_voices_need_the_tts_feature() {
+    let k = rig(cfg(&[L, S, C]));
+    *k.server.models.lock().unwrap() = ServerModels {
+        voices: vec!["F1".into(), "M1".into()],
+        voice_languages: vec!["en".into()],
+        ..Default::default()
+    };
+    assert!(
+        k.router.server_tts_voices().names.is_empty(),
+        "no tts feature"
+    );
+    *k.server.tts.lock().unwrap() = true;
+    let v = k.router.server_tts_voices();
+    assert_eq!(
+        (v.names, v.languages),
+        (vec!["F1".into(), "M1".into()], vec!["en".to_string()])
+    );
+}
+
 /// D121: the status carries the AI server the server recommends; none
 /// when its hello names none.
 #[test]
@@ -709,9 +736,9 @@ fn server_stt_with_cloud_first_sends_the_cloud_a_narrowed_prompt() {
     assert_eq!(k.server.levels(), vec![CleanupLevel::None]);
     assert_eq!(k.server.cleans(), 0);
     assert_eq!(r.route.unwrap().llm_engine.as_deref(), Some("cloud"));
-    // Default privacy: surrounding text never goes to the cloud.
+    // D138: the text around the cursor goes to the cloud (consented).
     let seen = k.cloud.seen.lock().unwrap();
-    assert!(!seen[0].user.contains("Hi team"), "{:?}", seen[0].user);
+    assert!(seen[0].user.contains("Hi team"), "{:?}", seen[0].user);
 }
 
 #[test]

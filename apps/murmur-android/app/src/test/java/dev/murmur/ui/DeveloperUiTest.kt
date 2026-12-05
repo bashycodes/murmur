@@ -50,10 +50,10 @@ class DeveloperUiTest {
 
     private fun buttons(a: android.app.Activity) = walk(a.window.decorView).filterIsInstance<ImageButton>()
 
-    @Test fun hubLinksSpeechToTextInSettingsAndEngineOptions() {
+    @Test fun hubLinksSpeechToTextInSettingsAndEngineTest() {
         val a = launch(Page.HUB)
         val t = texts(a)
-        for (want in listOf("Speech to text", "Engine options")) assertTrue(want, want in t)
+        for (want in listOf("Speech to text", "Engine test")) assertTrue(want, want in t)
         assertFalse("routing lives in Settings now", "Route order" in t)
         assertEquals("Back", buttons(a).first().contentDescription)
         rowTitled(a, "Speech to text").performClick()
@@ -110,13 +110,13 @@ class DeveloperUiTest {
         assertEquals("an invalid value is never written", before, app.dev.load().port)
     }
 
-    /** v1.2.0 bug: Next from Port landed on the TLS switch row and Enter turned TLS on. */
-    @Test fun keyboardNextGoesHostPortTokenThenDoneAndNeverTogglesTls() {
+    /** v1.2.0 bug: Next from Port landed on the TLS switch row (now gone: the host's scheme sets TLS). */
+    @Test fun keyboardNextGoesHostPortTokenThenDone() {
         val a = launch(Page.SERVER)
-        val tlsRow = UiTestKit.rowTitled(a, "Use TLS (wss)")
-        if (tlsRow.createAccessibilityNodeInfo().isChecked) tlsRow.performClick()
-        val tlsBefore = tlsRow.createAccessibilityNodeInfo().isChecked
-        val host = field(a, "Host or IP"); val port = field(a, "Port"); val token = field(a, "Token")
+        val host = field(a, "Host or IP")
+        host.setText("100.64.0.10")
+        assertFalse("no TLS switch any more", "Use TLS (wss)" in texts(a))
+        val port = field(a, "Port"); val token = field(a, "Token")
         assertEquals(EditorInfo.IME_ACTION_NEXT, host.imeOptions and EditorInfo.IME_MASK_ACTION)
         assertEquals(EditorInfo.IME_ACTION_NEXT, port.imeOptions and EditorInfo.IME_MASK_ACTION)
         assertEquals(EditorInfo.IME_ACTION_DONE, token.imeOptions and EditorInfo.IME_MASK_ACTION)
@@ -132,21 +132,18 @@ class DeveloperUiTest {
         assertTrue("Enter on port → token", token.hasFocus())
         token.onEditorAction(EditorInfo.IME_ACTION_DONE)
         assertFalse("Done leaves the form", token.hasFocus())
-        assertEquals("TLS unchanged", tlsBefore, tlsRow.createAccessibilityNodeInfo().isChecked)
     }
 
-    /** With TLS on, the certificate pin is part of the chain: port → pin → token. */
-    @Test fun keyboardNextVisitsThePinWhileTlsIsOn() {
+    /** With https:// (TLS), the certificate pin is part of the chain: port → pin → token. */
+    @Test fun keyboardNextVisitsThePinWithAnHttpsHost() {
         val a = launch(Page.SERVER)
-        val tlsRow = UiTestKit.rowTitled(a, "Use TLS (wss)")
-        if (!tlsRow.createAccessibilityNodeInfo().isChecked) tlsRow.performClick()
+        field(a, "Host or IP").setText("https://100.64.0.10")
         val port = field(a, "Port"); val pin = field(a, "Certificate pin (optional)"); val token = field(a, "Token")
         port.requestFocus()
         port.onEditorAction(EditorInfo.IME_ACTION_NEXT)
         assertTrue("port → pin", pin.hasFocus())
         pin.onEditorAction(EditorInfo.IME_ACTION_NEXT)
         assertTrue("pin → token", token.hasFocus())
-        assertTrue("TLS still on", tlsRow.createAccessibilityNodeInfo().isChecked)
     }
 
     /** v1.2.0 bug: the warning banner grew and shrank above the fields while typing, moving them. */
@@ -161,10 +158,8 @@ class DeveloperUiTest {
         assertEquals("fixed number of lines", banner.minLines, banner.maxLines)
         assertFalse("plain words, no 'client'", dev.murmur.data.DevSettingsForm.NO_HOST.contains("client"))
         // Nothing to warn about: still shown, same lines, a neutral line instead of going away.
-        host.setText("100.64.0.10")
+        host.setText("https://100.64.0.10")
         field(a, "Token").setText("a".repeat(dev.murmur.data.DevSettings.MIN_TOKEN_LEN))
-        val tls = UiTestKit.rowTitled(a, "Use TLS (wss)")
-        if (!tls.createAccessibilityNodeInfo().isChecked) tls.performClick()
         assertEquals(android.view.View.VISIBLE, banner.visibility)
         assertEquals(DeveloperActivity.NO_WARNINGS, banner.text.toString())
     }

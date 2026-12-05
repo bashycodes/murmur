@@ -537,6 +537,11 @@ mod tests {
     fn terminals_and_ai_apps_use_code_style() {
         assert_eq!(classify("windowsterminal.exe", None, ""), StyleBucket::Code);
         assert_eq!(classify("code.exe", None, ""), StyleBucket::Code);
+        assert_eq!(classify("MobaXterm.exe", None, ""), StyleBucket::Code);
+        assert_eq!(
+            app_kind("MobaXterm_Personal_24.2.exe", None),
+            AppKind::Terminal
+        );
     }
 
     #[test]

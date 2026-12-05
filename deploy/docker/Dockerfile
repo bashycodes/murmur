@@ -5,14 +5,14 @@
 #
 #   CPU, compiled in Docker (needs crates.io + GitHub for the sherpa-onnx libs):
 #     docker build -f deploy/docker/Dockerfile -t murmur-server .
-#   CPU, from binaries built on the host (no network; tools/container/stage-prebuilt.sh first):
+#   CPU, from binaries built on the host (only apt's archive; tools/container/stage-prebuilt.sh first):
 #     docker build -f deploy/docker/Dockerfile --build-arg SOURCE=prebuilt -t murmur-server:local .
 #   NVIDIA CUDA variant (AI cleanup and whisper speech models on the GPU, D84):
 #     docker build -f deploy/docker/Dockerfile --target cuda -t murmur-server:local-cuda .
 #
 # Needs BuildKit (Docker 23+ default; RUN --mount, COPY --chmod). No
 # `# syntax=` line: the built-in frontend works without pulling one, so
-# offline builds need only the base images.
+# prebuilt builds need only the base images and apt's archive.
 # No models are baked in: mount a models folder at /models (read-only; one
 # folder per model tagged by model.toml, e.g. the colleague bundle's
 # library/). The entrypoint derives the config from it and keeps the admin
@@ -34,7 +34,7 @@ RUN apt-get update \
 WORKDIR /src
 COPY . .
 # The production feature set (docs/findings/2026-10-31-server-model-setup.md).
-ARG FEATURES=whisper,whisper-plugin,parakeet,tls,llm
+ARG FEATURES=whisper,whisper-plugin,parakeet,tls,llm,tts
 # Baked into `murmur-server --version`/health (no .git in the context).
 ARG MURMUR_GIT_SHA=unknown
 ARG CARGO_BUILD_JOBS=2
@@ -152,7 +152,12 @@ COPY --from=artifacts /out/lib/ /opt/murmur-server/lib/
 COPY --from=cuda-plugins /out/lib/ /opt/murmur-server/lib/
 COPY --chmod=0755 deploy/docker/entrypoint.sh /usr/local/bin/murmur-entrypoint
 COPY --chmod=0755 deploy/docker/healthcheck.sh /usr/local/bin/murmur-healthcheck
+COPY --chmod=0755 tools/fetch-models.sh /usr/local/bin/murmur-fetch-models
 COPY COPYRIGHT NOTICE THIRD-PARTY-LICENSES /opt/murmur-server/
+# D137: curl + bzip2 for the first-start Read aloud voice download.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates bzip2 \
+    && rm -rf /var/lib/apt/lists/*
 # D80: no espeak-ng/piper (TTS, GPL-3.0) code in the shipped libraries.
 RUN set -eu; \
     if grep -a -l -E 'espeak-ng|espeak_|piper_phonemize|phontab' /opt/murmur-server/lib/*.so*; then \
@@ -192,7 +197,12 @@ COPY --from=artifacts /out/bin/murmur-server /opt/murmur-server/bin/murmur-serve
 COPY --from=artifacts /out/lib/ /opt/murmur-server/lib/
 COPY --chmod=0755 deploy/docker/entrypoint.sh /usr/local/bin/murmur-entrypoint
 COPY --chmod=0755 deploy/docker/healthcheck.sh /usr/local/bin/murmur-healthcheck
+COPY --chmod=0755 tools/fetch-models.sh /usr/local/bin/murmur-fetch-models
 COPY COPYRIGHT NOTICE THIRD-PARTY-LICENSES /opt/murmur-server/
+# D137: curl + bzip2 for the first-start Read aloud voice download.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates bzip2 \
+    && rm -rf /var/lib/apt/lists/*
 # D80: no espeak-ng/piper (TTS, GPL-3.0) code in the shipped libraries.
 RUN set -eu; \
     if grep -a -l -E 'espeak-ng|espeak_|piper_phonemize|phontab' /opt/murmur-server/lib/*.so*; then \

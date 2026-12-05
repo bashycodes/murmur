@@ -30,7 +30,6 @@ type LlmStatus =
 interface ModelInfo {
   llm: LlmStatus;
   default_llm_path: string;
-  llm_plugin: string;
 }
 
 /** What each cleanup level does (D27), with the design's example of what is pasted. */
@@ -299,7 +298,6 @@ function fill(p: Prefs): void {
   $<HTMLSelectElement>("cleanup_level").value = p.cleanup_level;
   showLevel();
   setField("llm_model_path", p.llm_model_path ?? "");
-  setField("llm_lib_path", p.llm_lib_path ?? "");
   ensureOption("llm_timeout_ms", String(p.llm_timeout_ms), seconds(p.llm_timeout_ms));
   showTimeoutNote();
   renderEngines();
@@ -333,7 +331,6 @@ export function collectAi(): Partial<Prefs> {
   // Raw mode only ever skipped the LLM; "No AI" says that now (D27).
   next.raw_mode = false;
   next.llm_model_path = $<HTMLInputElement>("llm_model_path").value.trim() || null;
-  next.llm_lib_path = $<HTMLInputElement>("llm_lib_path").value.trim() || null;
   next.llm_timeout_ms = Math.min(
     30000,
     Math.max(200, parseInt($<HTMLInputElement>("llm_timeout_ms").value, 10) || 3000),
@@ -403,7 +400,6 @@ export const ai: Feature = {
   async load(): Promise<void> {
     const model = await invoke<ModelInfo>("get_model_status");
     showLlm(model.llm);
-    $<HTMLElement>("llm_plugin").textContent = model.llm_plugin;
     $<HTMLInputElement>("llm_model_path").placeholder = model.default_llm_path;
     const p = prefsStore.get();
     if (p) fill(p);

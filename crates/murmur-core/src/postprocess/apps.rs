@@ -177,6 +177,14 @@ mod tests {
     }
 
     #[test]
+    fn mobaxterm_is_a_terminal_installed_or_portable() {
+        for id in ["MobaXterm.exe", "MobaXterm_Personal_24.2.exe"] {
+            assert!(win(id).is_terminal, "{id}");
+            assert_eq!(win(id).category(), AppCategory::Terminal, "{id}");
+        }
+    }
+
+    #[test]
     fn notion_is_the_exact_host_or_the_android_package() {
         assert!(classify(Platform::Windows, "chrome.exe", "notion.so").is_notion);
         assert!(classify(Platform::Windows, "chrome.exe", "notion.so/page").is_notion);

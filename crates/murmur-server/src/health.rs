@@ -35,6 +35,8 @@ pub(crate) fn hello_ok(state: &AppState, proto: u32) -> murmur_protocol::HelloOk
         .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_SUMMARY))
         // D90: and the translate task.
         .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_TRANSLATE))
+        // D137: Read aloud at /v1/audio/speech.
+        .chain(state.tts.is_some().then_some(murmur_protocol::FEATURE_TTS))
         .map(String::from)
         .collect(),
         languages: state.pool.languages.keys().cloned().collect(),

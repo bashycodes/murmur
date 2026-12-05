@@ -1660,7 +1660,7 @@ mod tests {
         assert!(crate::core_adapter::needs_llm_reload(&before, &prefs));
         let spec = crate::core_adapter::LlmSpec::from_prefs(&prefs, None).unwrap();
         assert_eq!(spec.model_path, want);
-        assert_eq!(spec.lib_path, before.llm_lib_path.map(PathBuf::from));
+        assert_eq!(spec.lib_path, None);
     }
 
     #[test]

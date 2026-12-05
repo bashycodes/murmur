@@ -100,6 +100,8 @@ pub struct Config {
     /// `hello_ok.ai_server`. Only the address: never a key. Env
     /// `MURMUR_AI_URL` when the config sets none.
     pub ai_url: Option<String>,
+    /// `[tts]`: the Read aloud voice model (D137); unset = none.
+    pub tts: crate::tts::TtsConfig,
 }
 
 impl Default for Config {
@@ -132,6 +134,7 @@ impl Default for Config {
             debug: Default::default(),
             library: Default::default(),
             ai_url: None,
+            tts: Default::default(),
         }
     }
 }
@@ -289,6 +292,17 @@ impl Config {
         }
         if let Some(d) = self.library.dir.as_ref().filter(|d| !d.is_absolute()) {
             return Err(format!("[library] dir {} must be absolute", d.display()));
+        }
+        if let Some(p) = &self.tts.path {
+            if !cfg!(feature = "tts") {
+                return Err("[tts] path set but built without the `tts` feature".into());
+            }
+            if !p.join("tts.json").is_file() {
+                return Err(format!(
+                    "[tts] path {}: no tts.json (tools/fetch-models.sh --supertonic)",
+                    p.display()
+                ));
+            }
         }
         if let Some(t) = &self.tls {
             if !cfg!(feature = "tls") {

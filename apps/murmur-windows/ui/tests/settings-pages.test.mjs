@@ -4,6 +4,8 @@
 // dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { settingsAppPage } from "../dist/pages/settings/app.js";
 import { settingsDictationPage } from "../dist/pages/settings/dictation.js";
 import { settingsReadAloudPage } from "../dist/pages/settings/read-aloud.js";
@@ -15,7 +17,7 @@ const PAGES = [settingsDictationPage, settingsShortcutsPage, settingsReadAloudPa
 // and features/engines.ts find them by these ids.
 const IDS = {
   "settings-shortcuts": [
-    "ptt", "hands_free", "command", "translate", "translate_to", "cancel", "paste_last",
+    "ptt", "hands_free", "command", "translate", "translate_to", "paste_last",
     "copy_last", "scratchpad", "new_note", "meeting", "open_settings_keys", "keys_help",
   ],
   "settings-dictation": [
@@ -24,7 +26,7 @@ const IDS = {
     "restore_clipboard", "learn_from_edits",
   ],
   "settings-read-aloud": ["read_aloud_speed", "read_aloud_voice", "read_aloud_server_model", "read_aloud_server_voice"],
-  "settings-app": ["theme", "show_murmur_bar_always", "dev_show_engine_badge", "launch_at_login", "run_setup"],
+  "settings-app": ["theme", "launch_at_login", "run_setup"],
 };
 
 const count = (template, id) => template.split(`id="${id}"`).length - 1;
@@ -43,4 +45,21 @@ test("no page saves a field that is not on the list (a new row gets a home here)
   for (const p of PAGES) {
     for (const [, id] of p.template.matchAll(/id="([^"]+)"[^>]*data-save=/g)) assert.ok(listed.has(id), `${p.id}: ${id}`);
   }
+});
+
+// D138: settings with a fixed value are gone from every settings page, and
+// so is the Developer page (its search entries come from the templates).
+test("the fixed settings and the Developer page are gone", async () => {
+  const dir = new URL("../dist/pages/settings/", import.meta.url);
+  const all = [];
+  for (const f of readdirSync(fileURLToPath(dir)).filter((f) => f.endsWith(".js"))) {
+    for (const v of Object.values(await import(new URL(f, dir).href))) if (v?.template) all.push(v);
+  }
+  assert.ok(!all.some((p) => p.id === "settings-developer"));
+  const gone = [
+    "show_murmur_bar_always", "dev_show_engine_badge", "cancel", "dev_parakeet_decoding", "use_ax_context",
+    "or_cleanup_send_app_name", "or_cleanup_send_surrounding_text", "or_cleanup_send_screen_words",
+    "or_cleanup_sel_on", "dev_tls", "dev_health_ttl_s", "llm_lib_path",
+  ];
+  for (const p of all) for (const id of gone) assert.equal(count(p.template, id), 0, `${p.id}: ${id}`);
 });

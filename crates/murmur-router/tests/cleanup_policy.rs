@@ -674,33 +674,21 @@ fn sent(k: &Rig) -> String {
     s
 }
 
+/// D138: the context switches are gone; with consent the cloud gets the
+/// text around the cursor and the words on screen, never the app id.
 #[test]
-fn by_default_nothing_beyond_the_dictation_reaches_openrouter() {
+fn cloud_cleanup_gets_the_cursor_text_and_screen_words_but_not_the_app() {
     let k = rig(cfg());
     dictate_with(&k.router, leaky());
     let s = sent(&k);
-    for x in [
-        "BEFORESECRET",
-        "SELECTEDSECRET",
-        "AFTERSECRET",
-        "SCREENSECRET",
-        "com.secret.appid",
-    ] {
-        assert!(!s.contains(x), "{x} sent to the cloud");
+    // Words on screen are allowed too, but only names near the transcript
+    // reach the prompt (murmur_core::cleanup), so the scope is checked.
+    for x in ["BEFORESECRET", "SELECTEDSECRET", "AFTERSECRET"] {
+        assert!(s.contains(x), "{x} missing: {s}");
     }
+    assert!(cfg().cloud.cleanup_scope().screen_words);
+    assert!(!s.contains("com.secret.appid"), "app id sent to the cloud");
     assert!(s.contains(IN));
-}
-
-#[test]
-fn each_toggle_admits_its_context() {
-    let mut c = cfg();
-    c.cloud.openrouter.cleanup.send_surrounding_text = true;
-    c.cloud.openrouter.cleanup.send_app_name = true;
-    let k = rig(c);
-    dictate_with(&k.router, leaky());
-    let s = sent(&k);
-    assert!(s.contains("BEFORESECRET") && s.contains("com.secret.appid"));
-    assert!(!s.contains("SCREENSECRET"));
 }
 
 #[test]
@@ -786,27 +774,11 @@ fn command_cleaner_follows_the_cleanup_route() {
     assert_eq!(command(&k.router, None, None).as_deref(), Ok(CLOUD_OUT));
 }
 
+/// D138: the text around the cursor always goes with a cloud cleanup, so a
+/// selected text does too (consent to cloud cleanup is still needed).
 #[test]
-fn command_selection_stays_on_device_unless_surrounding_text_is_allowed() {
-    use murmur_core::command::CommandError;
+fn command_selection_goes_to_the_cloud_route() {
     let k = rig(cfg());
-    let local = k.local_llm.clone() as Arc<dyn Cleaner>;
-    assert_eq!(
-        command(&k.router, Some(local), Some("SELECTEDSECRET")).as_deref(),
-        Ok(LOCAL_OUT),
-        "cloud first, but the selection goes to the on-device part"
-    );
-    assert_eq!(
-        command(&k.router, None, Some("SELECTEDSECRET")),
-        Err(CommandError::SelectionNotAllowed {
-            to: Some("OpenRouter".into())
-        })
-    );
-    assert_eq!(k.cloud.calls(), 0, "the selection never reached OpenRouter");
-
-    let mut c = cfg();
-    c.cloud.openrouter.cleanup.send_surrounding_text = true;
-    let k = rig(c);
     assert_eq!(
         command(&k.router, None, Some("SELECTEDSECRET")).as_deref(),
         Ok(CLOUD_OUT)
@@ -853,18 +825,6 @@ fn router_command_uses_the_local_engines_llm() {
     );
     assert_eq!((k.cloud.calls(), local_calls(&k)), (0, 1));
 
-    // Cloud first, a selection, surrounding text not allowed: the on-device part.
-    let k = rig(cfg());
-    assert_eq!(
-        text(
-            k.router
-                .command("make it shorter", Some("SELECTEDSECRET"), T, "this phone")
-        )
-        .as_deref(),
-        Ok(LOCAL_OUT)
-    );
-    assert_eq!(k.cloud.calls(), 0, "the selection never reached OpenRouter");
-
     // No local LLM and no cloud cleanup: nothing to ask, nothing called.
     let no_cloud = RouterConfig {
         allow_cloud_cleanup: false,
@@ -878,18 +838,16 @@ fn router_command_uses_the_local_engines_llm() {
         ),
         Err(CommandError::NoLlm)
     );
-    // No local LLM, cloud only, a selection without surrounding-text consent.
+    // No local LLM, cloud only: a selection goes to the cloud (D138).
     let k = rig_opts(cfg(), true, false, true);
     assert_eq!(
         text(
             k.router
                 .command("make it shorter", Some("x"), T, "this phone")
-        ),
-        Err(CommandError::SelectionNotAllowed {
-            to: Some("OpenRouter".into())
-        })
+        )
+        .as_deref(),
+        Ok(CLOUD_OUT)
     );
-    assert_eq!(k.cloud.calls(), 0);
     // ... while generating at the cursor may use the cloud.
     assert_eq!(
         text(k.router.command("write hello", None, T, "this phone")).as_deref(),

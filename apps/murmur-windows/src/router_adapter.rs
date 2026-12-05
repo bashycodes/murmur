@@ -735,10 +735,10 @@ impl RouterAdapter {
                 .and_then(|l| l.status().problem())
                 .unwrap_or_else(|| "Speech model is not loaded".into()),
             RouterError::ServerNotConfigured => {
-                "Server unreachable (no server host set in Developer settings)".into()
+                "Server unreachable (no server address set under Settings → Your server)".into()
             }
             RouterError::ServerUnavailable(why) => format!("Server unreachable ({why})"),
-            RouterError::BadConfig(m) => format!("Developer settings are invalid: {m}"),
+            RouterError::BadConfig(m) => format!("Your server settings are invalid: {m}"),
             // D112: the sentence itself ("Too many wrong keys … Try again in N s.").
             RouterError::Throttled { message, .. } => message,
         }
@@ -881,8 +881,36 @@ impl CoreApi for RouterAdapter {
             .collect()
     }
 
+    fn server_voices(&self) -> murmur_router::ServerVoices {
+        self.router.server_tts_voices()
+    }
+
+    /// D137: murmur-server's voice, on the stream's address, TLS and key.
+    #[cfg(feature = "remote")]
+    fn server_speech_audio(
+        &self,
+        text: &str,
+        voice: &str,
+        lang: &str,
+        speed: f32,
+    ) -> Option<Result<Vec<u8>, String>> {
+        let server = self.router.config().server;
+        if !server.is_configured() {
+            return None;
+        }
+        let client = murmur_remote::admin::AdminClient::new(
+            server,
+            &format!("murmur-windows {}", murmur_build_info::FULL),
+        );
+        Some(
+            client
+                .speech(text, voice, lang, speed)
+                .map_err(|e| crate::server_admin::error_text(&e)),
+        )
+    }
+
     /// Only the own AI server (D121 key binding, `Router::own_server_speech`):
-    /// never OpenRouter, never murmur-server.
+    /// never OpenRouter; murmur-server is `server_speech_audio`.
     #[cfg(feature = "cloud")]
     fn read_aloud_audio(
         &self,
@@ -2120,6 +2148,9 @@ mod tests {
             let mut j = fixture_cfg(name);
             assert!(j.get("cleanup_order").is_none(), "{name}");
             j.as_object_mut().unwrap().remove("cleanup_off");
+            // D138: the shell sends no health TTL; the router's default is the fixed 30 s.
+            let server = j["server"].as_object_mut().unwrap();
+            assert_eq!(server.remove("health_ttl_s"), Some(30.into()), "{name}");
             j
         };
         let without_cleanup = |mut j: serde_json::Value| -> serde_json::Value {
@@ -2168,9 +2199,8 @@ mod tests {
         let remote_only = DevSettings {
             keep_local_warm: false,
             server: ServerSettings {
-                host: "murmur.example.com".into(),
+                host: "wss://murmur.example.com".into(),
                 port: 443,
-                tls: true,
                 tls_pin_sha256: "3f2a9c0b7e4d1f6a8b5c2e9d0a7f4b1c6e3d8a5f2b9c0e7d4a1f6b3c8e5d2a9f"
                     .into(),
                 connect_timeout_ms: 1500,
@@ -2212,7 +2242,6 @@ mod tests {
         ] {
             let mut d = dev(true, true);
             d.server.host = crate::dev_settings::normalize_host(h).unwrap();
-            d.server.tls = false;
             assert!(router_config(&d, BOTH).is_ok(), "{h}");
         }
     }

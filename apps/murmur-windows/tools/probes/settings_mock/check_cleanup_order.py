@@ -145,11 +145,6 @@ with sync_playwright() as p:
         check(tag + "note gone once they match", not pg.is_visible("#cleanup_timeout_note"))
         pg.screenshot(path=str(out / f"cleanup-order-moved-{scheme}.png"), full_page=True)
 
-        # The Developer page carries no cleanup order.
-        pg.evaluate("window.__goPage('settings-developer')")
-        pg.wait_for_timeout(200)
-        dev_text = pg.inner_text("body")
-        check(tag + "Developer page has no cleanup order", "Cleanup order" not in dev_text or not pg.is_visible("#cleanup_order_group"))
         pg.close()
     check("no page errors", not errors, "; ".join(errors))
     b.close()

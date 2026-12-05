@@ -3,13 +3,13 @@ package dev.murmur.data
 import dev.murmur.core.FieldContext
 
 /**
- * "Send on-screen words" (Settings → Cloud): the visible text of the focused app's window,
+ * The words on screen (always on since the "Send on-screen words" switch went): the visible text of the focused app's window,
  * for `FieldContext.screenWords`. The core uses them like the text around the cursor: as
  * spelling hints for on-device speech recognition and casing, for murmur-server, and for
  * cleanup; cloud cleanup gets them only under its consent (the core's prompt scope).
  * Cloud speech-to-text never gets them (it only sends dictionary terms).
  *
- * Read only when the toggle is on, at dictation start, on the call that reads the text around
+ * Read at dictation start, on the call that reads the text around
  * the cursor (before the microphone starts, so the walk is cheap: [BUDGET_MS], [MAX_DEPTH],
  * [MAX_NODES]). The result is bounded too: [MAX_CHARS] in all, [MAX_ENTRY_CHARS] and
  * [MAX_ENTRIES], which keeps it well inside murmur-server's context limits (1000 entries,
@@ -44,8 +44,6 @@ object ScreenWords {
 
     /** What decides whether the screen is read, all known at dictation start. */
     data class Gate(
-        /** The "Send on-screen words" toggle. */
-        val enabled: Boolean,
         /** The focused app, or null when neither the window nor the field names it. */
         val pkg: String?,
         val fieldProtected: Boolean,
@@ -53,7 +51,7 @@ object ScreenWords {
     )
 
     fun allowed(g: Gate): Boolean =
-        g.enabled && g.pkg != null && !g.fieldProtected && !dev.murmur.debug.DebugRedact.isProtectedApp(g.pkg, g.userDenylist)
+        g.pkg != null && !g.fieldProtected && !dev.murmur.debug.DebugRedact.isProtectedApp(g.pkg, g.userDenylist)
 
     /**
      * [ctx] with the words on screen when [gate] allows it, else with none. [fieldText] is the

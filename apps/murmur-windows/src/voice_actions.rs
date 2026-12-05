@@ -56,8 +56,7 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
         let name = a.name.trim();
         let c = a.trigger.chord().trim();
         if !c.is_empty() {
-            Chord::parse_validated(c, false)
-                .map_err(|e| format!("plugin \"{name}\" shortcut: {e}"))?;
+            Chord::parse_validated(c).map_err(|e| format!("plugin \"{name}\" shortcut: {e}"))?;
         } else if a.enabled {
             return Err(format!("plugin \"{name}\" needs a shortcut"));
         }

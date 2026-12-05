@@ -436,20 +436,6 @@ button.model.current {
   font: 400 12px/20px var(--font-sans);
   color: var(--foreground-tertiary);
 }
-.kv {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 6px 16px;
-  margin: 0;
-  font: 400 14px/20px var(--font-sans);
-}
-.kv dt {
-  font-weight: 600;
-}
-.kv dd {
-  margin: 0;
-  word-break: break-word;
-}
 
 /* ---- main pages ---- */
 

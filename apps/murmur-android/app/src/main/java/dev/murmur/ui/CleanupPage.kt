@@ -208,7 +208,7 @@ internal class CleanupPage(
             refresh(); return
         }
         if (!CloudPage.cleanupNeedsConsent(s)) { go(); return }
-        val (title, body, button) = CloudText.cleanupConsent(s.cloud.cleanup)
+        val (title, body, button) = CloudText.cleanupConsent()
         ui.confirm(title, body, button, onYes = go, onNo = { refresh() })
     }
 

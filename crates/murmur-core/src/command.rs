@@ -26,7 +26,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use crate::asr::AbortFlag;
-use crate::cleanup::{ai_split, CleanError, CleanPrompt, Cleaner};
+use crate::cleanup::{CleanError, CleanPrompt, Cleaner};
 use crate::script_lock::{self, Script};
 
 /// Longest selection Command Mode accepts. ~1000 tokens: with the prompt
@@ -49,15 +49,6 @@ pub enum CommandError {
     /// No on-device LLM loaded and no cloud cleanup allowed.
     #[error("Command Mode needs AI: turn on AI cleanup (local model) or cloud text cleanup")]
     NoLlm,
-    /// Only a cloud backend is available and the user did not allow
-    /// surrounding / selected text to leave the device (D28 prompt scope).
-    /// `to` is that backend's [`Cleaner::destination`] (D52/D78: the real
-    /// provider and host); `None` reads "the cloud".
-    #[error(
-        "Command Mode would send the selection to {}: allow surrounding text there, or use a local AI model",
-        destination_or_cloud(.to.as_deref())
-    )]
-    SelectionNotAllowed { to: Option<String> },
     #[error("AI didn't answer within {secs} s")]
     Timeout { secs: u64 },
     #[error("AI returned no text")]
@@ -84,7 +75,6 @@ impl CommandError {
             CommandError::NoInstruction => "no_instruction",
             CommandError::SelectionTooLong { .. } => "selection_too_long",
             CommandError::NoLlm => "no_llm",
-            CommandError::SelectionNotAllowed { .. } => "selection_not_allowed",
             CommandError::Timeout { .. } => "timeout",
             CommandError::Empty => "empty",
             CommandError::LanguageChanged => "language_changed",
@@ -264,12 +254,6 @@ fn classify(raw: &str, selected: Option<&str>) -> CommandOutput {
         return CommandOutput::Answer(sanitize(a, None));
     }
     CommandOutput::Text(sanitize(raw, selected))
-}
-
-/// How a refusal names where text would go: the backend's
-/// [`Cleaner::destination`], else "the cloud".
-pub fn destination_or_cloud(to: Option<&str>) -> &str {
-    to.unwrap_or("the cloud")
 }
 
 /// The wire shape of a command's outcome (FFI `murmur_command`, JNI
@@ -560,7 +544,7 @@ pub fn run(
             max: MAX_SELECTION_CHARS,
         });
     }
-    let cl = selection_route(cleaner, selected.is_some())?;
+    let cl = cleaner.ok_or(CommandError::NoLlm)?;
     let lock = selected.and_then(|s| script_lock::lock_for(s, instruction));
     ask_marked(
         cl,
@@ -570,29 +554,6 @@ pub fn run(
         timeout,
         Replies::MayAnswer,
     )
-}
-
-/// The cleanup route `cleaner` narrowed for text the user selected: a
-/// cloud backend whose prompt scope forbids surrounding text is replaced
-/// by the route's on-device part (none = refused). Without a selection
-/// the route is used as is.
-pub(crate) fn selection_route(
-    cleaner: Option<Arc<dyn Cleaner>>,
-    has_selection: bool,
-) -> Result<Arc<dyn Cleaner>, CommandError> {
-    let cl = cleaner.ok_or(CommandError::NoLlm)?;
-    if has_selection && !cl.prompt_scope().surrounding_text {
-        return match ai_split(&cl) {
-            Some((_, Some(local))) if local.prompt_scope().surrounding_text => Ok(local),
-            Some((cloud, _)) => Err(CommandError::SelectionNotAllowed {
-                to: cloud.destination(),
-            }),
-            None => Err(CommandError::SelectionNotAllowed {
-                to: cl.destination(),
-            }),
-        };
-    }
-    Ok(cl)
 }
 
 /// Least time left for the one retry after an answer in the wrong script.
@@ -689,7 +650,7 @@ pub(crate) fn ask_once(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cleanup::{PromptScope, RoutedCleaner};
+    use crate::cleanup::PromptScope;
     use std::sync::Mutex;
 
     // ------------------------------------------------------------ prompt
@@ -926,13 +887,6 @@ mod tests {
                 ..Arc::try_unwrap(Fake::ok(reply)).ok().unwrap()
             })
         }
-        /// A cloud backend that names where it sends text (D52/D78).
-        fn cloud_to(destination: Option<&'static str>) -> Arc<Fake> {
-            Arc::new(Fake {
-                destination,
-                ..Arc::try_unwrap(Fake::cloud("x")).ok().unwrap()
-            })
-        }
         fn calls(&self) -> usize {
             self.prompts.lock().unwrap().len()
         }
@@ -1051,61 +1005,6 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_never_goes_to_a_cloud_route_that_forbids_surrounding_text() {
-        let cloud = Fake::cloud("cloud answer");
-        assert_eq!(
-            run_text(dynamic(&cloud), "shorten", Some("secret text"), T),
-            Err(CommandError::SelectionNotAllowed { to: None })
-        );
-        assert_eq!(cloud.calls(), 0);
-        // Speak-to-generate sends no selection: the cloud route is fine.
-        assert_eq!(
-            run_text(dynamic(&cloud), "write hello", None, T).as_deref(),
-            Ok("cloud answer")
-        );
-    }
-
-    #[test]
-    fn the_selection_refusal_names_the_active_cloud_provider() {
-        let refusal = |destination: Option<&'static str>| {
-            let cloud = Fake::cloud_to(destination);
-            // Cloud-first route without a usable local part: the refusal
-            // names the cloud part's destination.
-            let routed: Arc<dyn Cleaner> =
-                Arc::new(RoutedCleaner::new(cloud as Arc<dyn Cleaner>, None));
-            run_text(Some(routed), "shorten", Some("secret"), T)
-                .unwrap_err()
-                .to_string()
-        };
-        assert_eq!(
-            refusal(Some("OpenRouter")),
-            "Command Mode would send the selection to OpenRouter: allow surrounding text there, or use a local AI model"
-        );
-        let lite = refusal(Some("LiteLLM (10.0.0.5)"));
-        assert!(
-            lite.starts_with("Command Mode would send the selection to LiteLLM (10.0.0.5):"),
-            "{lite}"
-        );
-        assert!(!lite.contains("OpenRouter"), "{lite}");
-        assert!(refusal(None).starts_with("Command Mode would send the selection to the cloud:"));
-    }
-
-    #[test]
-    fn cloud_first_route_falls_back_to_its_local_part_for_a_selection() {
-        let cloud = Fake::cloud("cloud answer");
-        let local = Fake::ok("local answer");
-        let routed: Arc<dyn Cleaner> = Arc::new(RoutedCleaner::new(
-            cloud.clone() as Arc<dyn Cleaner>,
-            Some(local.clone() as Arc<dyn Cleaner>),
-        ));
-        assert_eq!(
-            run_text(Some(routed), "shorten", Some("secret text"), T).as_deref(),
-            Ok("local answer")
-        );
-        assert_eq!(cloud.calls(), 0, "the selection stayed on the device");
-    }
-
-    #[test]
     fn a_cloud_route_that_allows_surrounding_text_gets_the_selection() {
         let cloud = Arc::new(Fake {
             scope: PromptScope::FULL,
@@ -1126,10 +1025,6 @@ mod tests {
                 "selection_too_long",
             ),
             (CommandError::NoLlm, "no_llm"),
-            (
-                CommandError::SelectionNotAllowed { to: None },
-                "selection_not_allowed",
-            ),
             (CommandError::Timeout { secs: 1 }, "timeout"),
             (CommandError::Empty, "empty"),
             (CommandError::LanguageChanged, "language_changed"),

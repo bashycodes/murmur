@@ -153,8 +153,8 @@ Behaviour (router, with `cloud`):
   or to the deterministic text; `fallback_reason` is then `llm_error: <code>`.
 * Hard timeout `cleanup.timeout_ms` (default 2500): the commit returns the deterministic text
   (`llm_timeout`) and the stream is cancelled. The **server route never uses cloud cleanup**.
-* By default only the transcript, the app category, the style and the dictionary leave the
-  device. `send_surrounding_text` / `send_screen_words` / `send_app_name` add their item.
+* Cloud cleanup gets the transcript, the app category, the style, the dictionary, the text
+  around the cursor and the words on screen; never the app name (D138: fixed, no switches).
 * `nativeCommit`'s `route` gains `llm_engine` (`local`/`cloud`/`server`), `llm_model`,
   `llm_cost_usd`. The result gains `llm` (`CleanUsage`). `nativeRouteStatus` gains
   `cleanup_circuit`. New `route.fallback` / `blocked` values: `no_private_route`,
@@ -199,7 +199,7 @@ the shared Rust ones, so Android and Windows behave alike. Every library exports
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | C ABI | Semantics |
 |---|---|---|---|---|
-| `nativeCommand(h: Long, instruction: String, selected: String?): String` | `(JLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCommand` | `murmur_command` | **Blocking** (LLM call, ≤ `command::DEFAULT_TIMEOUT` 25 s, plus a D24 on-demand model load when nothing else can answer). `Router::command`: the warm local engine's on-device LLM and/or OpenRouter cleanup per `cleanup_order`, consent, key, budget. A **selection** goes to OpenRouter only with `cloud.openrouter.cleanup.send_surrounding_text`; otherwise the on-device part answers, or `selection_not_allowed`. `selected` null / blank = write at the cursor. Never null: `{"ok":true,"text":…}` (sanitised, ready to replace the selection), `{"ok":true,"answer":…}` (D86: the instruction asked a question; the answer is shown and nothing is written; no `text` key) or `{"ok":false,"kind":…,"error":…}` with `kind` ∈ `no_instruction`, `selection_too_long` (> 4000 chars), `no_llm`, `selection_not_allowed`, `timeout`, `empty`, `backend`; `error` is user-facing text. A core handle uses its own LLM only |
+| `nativeCommand(h: Long, instruction: String, selected: String?): String` | `(JLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCommand` | `murmur_command` | **Blocking** (LLM call, ≤ `command::DEFAULT_TIMEOUT` 25 s, plus a D24 on-demand model load when nothing else can answer). `Router::command`: the warm local engine's on-device LLM and/or OpenRouter cleanup per `cleanup_order`, consent, key, budget. A **selection** may go to OpenRouter (D138). `selected` null / blank = write at the cursor. Never null: `{"ok":true,"text":…}` (sanitised, ready to replace the selection), `{"ok":true,"answer":…}` (D86: the instruction asked a question; the answer is shown and nothing is written; no `text` key) or `{"ok":false,"kind":…,"error":…}` with `kind` ∈ `no_instruction`, `selection_too_long` (> 4000 chars), `no_llm`, `timeout`, `empty`, `backend`; `error` is user-facing text. A core handle uses its own LLM only |
 
 ## Translation (D90, 2026-11-13) — additive
 
