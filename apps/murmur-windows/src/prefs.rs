@@ -156,9 +156,12 @@ pub enum Theme {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AsrEngineChoice {
-    #[default]
-    Whisper,
     Parakeet,
+    /// Also any saved engine this build does not know (`serde(other)` must
+    /// be the last variant).
+    #[default]
+    #[serde(other)]
+    Whisper,
 }
 
 /// The Hebrew model (D33 `languages.he`, docs/proposals/hebrew-stt.md):
@@ -1276,6 +1279,18 @@ mod tests {
         // A hand-made file without it: the new default.
         let (old, _) = load_str("nofield", "{}");
         assert_eq!(old.hands_free_silence_ms, 0);
+    }
+
+    #[test]
+    fn an_unknown_engine_and_field_keep_the_other_settings() {
+        let (p, o) = load_str(
+            "unknown-engine",
+            r#"{"asr_engine":"retired_engine","retired_model_dir":"m","enable_sounds":true,"parakeet_model_dir":"p"}"#,
+        );
+        assert!(matches!(o, LoadOutcome::Loaded), "{o:?}");
+        assert_eq!(p.asr_engine, AsrEngineChoice::Whisper);
+        assert!(p.enable_sounds);
+        assert_eq!(p.parakeet_model_dir.as_deref(), Some("p"));
     }
 
     fn load_str(tag: &str, json: &str) -> (Prefs, LoadOutcome) {

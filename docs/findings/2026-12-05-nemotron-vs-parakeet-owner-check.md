@@ -9,10 +9,14 @@ not recorded here.
 ## Setup
 
 * Windows app 1.14.0, Nemotron as This PC model, live streaming (D142).
-* 2 clips of about 21-22 s, each dictated once with Nemotron.
-* Each clip was then retried from History on the same audio: once with
-  Nemotron, once with Parakeet.
-* Errors counted by the owner, reading the pasted text against what was said.
+* The data: 8 recent transcriptions in History (retries included), read by
+  the owner:
+  * 2 dictations of about 21-22 s each, made with Nemotron;
+  * 4 History retries of those 2 clips on the same audio: per clip, once
+    with Nemotron and once with Parakeet;
+  * 2 other Parakeet dictations (11.5 s and 25.8 s), for latency only.
+* Errors counted by the owner, reading the pasted text against what was
+  said. No written reference, no computed WER.
 
 ## Results
 
@@ -38,4 +42,4 @@ model.
   row's latency, so the original dictation's timing is gone.
 * History stores no per-row model, so which model produced a row is known
   only from the order of the owner's retries, not from the data.
-* Two clips only; no WER computed against a written reference.
+* Two clips compared (6 transcriptions); the other 2 give Parakeet latency only.

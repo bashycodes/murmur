@@ -6,8 +6,9 @@
 //! one go, followed by [`DEFAULT_TAIL_PADDING_S`] of silence (the streaming
 //! encoder holds back its right context until it sees more frames) and
 //! `input_finished()`, then decoded while ready. Measured RTF ≈ 0.05 on the
-//! i7-6700 (docs/findings/2026-10-28-hebrew-stt-models.md). Feeding chunks
-//! live while the user speaks is a later, app-wide change.
+//! i7-6700 (docs/findings/2026-10-28-hebrew-stt-models.md). Audio is not
+//! fed while the user speaks (see docs/proposals/streaming-asr-latency.md,
+//! Phase 4).
 //!
 //! The model type comes from the encoder's ONNX metadata
 //! ([`crate::onnx_model_type`]) and is passed to sherpa: left empty, sherpa
@@ -35,6 +36,20 @@ pub const DEFAULT_TAIL_PADDING_S: f32 = 1.5;
 /// encoder metadata's own values). Anything else is left to sherpa's
 /// detection, as before.
 const KNOWN_MODEL_TYPES: [&str; 4] = ["conformer", "lstm", "zipformer", "zipformer2"];
+
+/// A NeMo transducer, from the encoder's `model_type` metadata (NeMo exports
+/// write their model class, always `EncDec…`). sherpa 1.13.8 runs a NeMo
+/// online transducer with greedy search only and calls exit(-1) for any
+/// other decoding method, so such a folder must never take the beam path.
+/// Any case counts (fail closed); absent metadata keeps beam + hotwords.
+fn is_nemo_type(model_type: Option<&str>) -> bool {
+    model_type.is_some_and(|t| t.trim().to_ascii_lowercase().starts_with("encdec"))
+}
+
+/// Whether [`OnlineEngine::load`] builds the beam (hotword) recognizer.
+fn beam_wanted(hotwords: bool, model_type: Option<&str>) -> bool {
+    hotwords && !is_nemo_type(model_type)
+}
 
 #[derive(Debug, Clone)]
 pub struct OnlineConfig {
@@ -97,9 +112,11 @@ impl OnlineEngine {
     pub fn load(cfg: &OnlineConfig) -> Result<Self, SherpaError> {
         let mut phases = Vec::new();
         let files = timed(&mut phases, "files", || ModelFiles::find(&cfg.model_dir))?;
-        let model_type = timed(&mut phases, "model_type", || {
-            onnx_model_type(&files.encoder).filter(|t| KNOWN_MODEL_TYPES.contains(&t.as_str()))
+        let raw_type = timed(&mut phases, "model_type", || {
+            onnx_model_type(&files.encoder)
         });
+        let beam = beam_wanted(cfg.hotwords, raw_type.as_deref());
+        let model_type = raw_type.filter(|t| KNOWN_MODEL_TYPES.contains(&t.as_str()));
         let s = |p: &Path| Some(p.to_string_lossy().into_owned());
         let dir = cfg.model_dir.display().to_string();
         let created = move |c: OnlineRecognizerConfig| {
@@ -125,7 +142,7 @@ impl OnlineEngine {
 
         let mut temp_vocab = None;
         let mut beam_cfg = None;
-        if cfg.hotwords {
+        if beam {
             let vocab = timed(&mut phases, "vocab", || {
                 vocab_path(&cfg.model_dir, cfg.scratch_dir.as_deref(), &files.tokens)
             });
@@ -274,6 +291,31 @@ mod tests {
         assert!(c.hotwords && c.greedy_fallback);
         assert_eq!(c.tail_padding_s, DEFAULT_TAIL_PADDING_S);
         assert_eq!(OnlineConfig::new("/m", 2, None).language, None);
+    }
+
+    #[test]
+    fn decoding_plan_by_encoder_type() {
+        for nemo in [
+            "EncDecHybridRNNTCTCBPEModel",
+            "EncDecRNNTBPEModel",
+            "encdecrnntmodel",
+            " EncDecCTCModelBPE",
+        ] {
+            assert!(is_nemo_type(Some(nemo)), "{nemo}");
+            assert!(!beam_wanted(true, Some(nemo)), "{nemo}");
+        }
+        for other in [
+            Some("zipformer2"),
+            Some("zipformer"),
+            Some("lstm"),
+            Some("x"),
+            Some(""),
+            None,
+        ] {
+            assert!(!is_nemo_type(other), "{other:?}");
+            assert!(beam_wanted(true, other), "{other:?}");
+            assert!(!beam_wanted(false, other), "{other:?}");
+        }
     }
 
     #[test]

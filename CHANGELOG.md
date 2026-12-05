@@ -17,7 +17,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ## [Unreleased]
 
 - Windows: the Notetaker starts recording (or asks) about 1–2 s after you join a Zoom call, was about 4 s, and stops about 3–4 s after the call ends, was about 10 s. Webex and Jabber calls keep their timing (about 12 s to start and to stop).
-- Windows: Nemotron streaming 0.6B is no longer offered as This PC model; Parakeet stays the English model. A Nemotron download already on disk is left there; delete its folder to free the space.
+- Windows: Nemotron streaming 0.6B is no longer offered as This PC model; Parakeet stays the English model. If Nemotron was your pick, Murmur starts on the default model (Whisper) and keeps your other settings. A Nemotron download already on disk is left there; delete its folder to free the space.
 - murmur-server: Nemotron streaming is no longer supported as the speech model.
 
 ## [1.14.0] - 2026-12-05
