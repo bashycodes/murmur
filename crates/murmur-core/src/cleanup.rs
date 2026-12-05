@@ -447,11 +447,23 @@ pub trait Cleaner: Send + Sync {
         None
     }
 
-    /// The time the core gives this cleaner for a session whose
-    /// `llm_timeout_ms` is `session_ms`: [`Cleaner::timeout_ms`] or the
-    /// session value. A [`ChainCleaner`] sums its hops. Additive (D36).
-    fn budget_ms(&self, session_ms: u64) -> u64 {
-        self.timeout_ms().unwrap_or(session_ms)
+    /// The time the core gives this cleaner to rewrite `text` in a session
+    /// whose LLM budget is `session_ms`: the session value, or its own
+    /// [`Cleaner::timeout_ms`] plus 15 ms per character, at most 8 s, the
+    /// rule murmur-server's sessions use (D146; a long dictation decodes
+    /// more tokens). A [`ChainCleaner`] sums its hops. Additive (D36).
+    fn budget_ms(&self, session_ms: u64, text: &str) -> u64 {
+        use crate::config::{
+            scaled_llm_budget_ms, DEFAULT_LLM_TIMEOUT_MAX_MS, DEFAULT_LLM_TIMEOUT_PER_CHAR_MS,
+        };
+        self.timeout_ms().map_or(session_ms, |base| {
+            scaled_llm_budget_ms(
+                base,
+                DEFAULT_LLM_TIMEOUT_PER_CHAR_MS,
+                DEFAULT_LLM_TIMEOUT_MAX_MS,
+                text,
+            )
+        })
     }
 
     /// Pre-flight cost estimate in USD for `prompt` (budget check, D28
@@ -822,7 +834,8 @@ impl Cleaner for ChainCleaner {
             };
             let hop_deadline = match session_ms {
                 Some(ms) if i + 1 < self.hops.len() => {
-                    (now + Duration::from_millis(hop.budget_ms(ms))).min(deadline)
+                    let text = prompt.source.as_ref().map_or("", |s| s.text.as_str());
+                    (now + Duration::from_millis(hop.budget_ms(ms, text))).min(deadline)
                 }
                 _ => deadline,
             };
@@ -875,8 +888,11 @@ impl Cleaner for ChainCleaner {
         self.hops.first().and_then(|h| h.model())
     }
 
-    fn budget_ms(&self, session_ms: u64) -> u64 {
-        self.hops.iter().map(|h| h.budget_ms(session_ms)).sum()
+    fn budget_ms(&self, session_ms: u64, text: &str) -> u64 {
+        self.hops
+            .iter()
+            .map(|h| h.budget_ms(session_ms, text))
+            .sum()
     }
 
     fn available(&self) -> bool {

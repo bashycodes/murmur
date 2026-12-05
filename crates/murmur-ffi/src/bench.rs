@@ -116,8 +116,8 @@ impl Cleaner for Recorder {
     fn timeout_ms(&self) -> Option<u64> {
         self.inner.timeout_ms()
     }
-    fn budget_ms(&self, session_ms: u64) -> u64 {
-        self.inner.budget_ms(session_ms)
+    fn budget_ms(&self, session_ms: u64, text: &str) -> u64 {
+        self.inner.budget_ms(session_ms, text)
     }
     fn available(&self) -> bool {
         self.inner.available()

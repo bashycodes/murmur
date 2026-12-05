@@ -16,6 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android and Windows: AI cleanup in the cloud (OpenRouter or your own server) now gets more time for long dictations (up to 8 s, was always 2.5 s), so a two-minute dictation is cleaned up instead of pasted as the raw transcript. A quick answer still pastes as fast as before.
 - Windows: the Notetaker starts recording (or asks) about 1–2 s after you join a Zoom call, was about 4 s, and stops about 3–4 s after the call ends, was about 10 s. Webex and Jabber calls keep their timing (about 12 s to start and to stop).
 
 ## [1.14.0] - 2026-12-05

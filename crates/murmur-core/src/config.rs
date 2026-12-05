@@ -114,6 +114,19 @@ impl Styles {
 /// ([`SessionConfig::llm_budget_ms`]).
 pub const DEFAULT_LLM_TIMEOUT_MAX_MS: u64 = 8000;
 
+/// Default per-character rate of the length-scaled LLM budget
+/// (murmur-server's default, and the cloud cleanup's, D146).
+pub const DEFAULT_LLM_TIMEOUT_PER_CHAR_MS: u32 = 15;
+
+/// `base_ms` plus `per_char_ms` per character of `text`, at most `cap_ms`
+/// (never below `base_ms`). The one length scaling of LLM budgets.
+pub fn scaled_llm_budget_ms(base_ms: u64, per_char_ms: u32, cap_ms: u64, text: &str) -> u64 {
+    let chars = text.chars().count() as u64;
+    base_ms
+        .saturating_add(chars.saturating_mul(u64::from(per_char_ms)))
+        .min(cap_ms.max(base_ms))
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionConfig {
@@ -268,11 +281,8 @@ impl SessionConfig {
         };
         let cap = self
             .llm_timeout_max_ms
-            .unwrap_or(DEFAULT_LLM_TIMEOUT_MAX_MS)
-            .max(base);
-        let chars = text.chars().count() as u64;
-        base.saturating_add(chars.saturating_mul(u64::from(per_char)))
-            .min(cap)
+            .unwrap_or(DEFAULT_LLM_TIMEOUT_MAX_MS);
+        scaled_llm_budget_ms(base, per_char, cap, text)
     }
 }
 
