@@ -51,8 +51,7 @@ internal class SpeechPage(
     private val app get() = MurmurApp.of(activity)
     private lateinit var banner: DevUi.Result
     private lateinit var engineBox: LinearLayout
-    private var orderRow: View? = null
-    private var orderLabel: TextView? = null
+    private var orderRow: DevUi.OrderRow? = null
     private var modelTitle: TextView? = null
     private var modelSub: TextView? = null
     private var modelRow: View? = null
@@ -77,7 +76,7 @@ internal class SpeechPage(
                 dividerDrawable = this@card.dividerDrawable
                 showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
             }.also(::addView)
-            if (DevPages.engines(app.dev.load()).size > 1) orderRow = changeOrderRow().also(::addView)
+            if (DevPages.engines(app.dev.load()).size > 1) orderRow = OrderRow { reordering = !reordering; refresh(); reordering }.also { addView(it.view) }
         }
         val s = app.settings.load()
         col.sectionLabel("On this phone")
@@ -131,38 +130,13 @@ internal class SpeechPage(
         modelTitle = title; modelSub = sub; modelRow = row; importButton = button
     }
 
-    private fun changeOrderRow(): View = with(ui) {
-        val label = tv("Change order", TypeScale.BUTTON, p.text, TypeScale.W_MEDIUM)
-        orderLabel = label
-        LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(52)
-            setPadding(dp(20), 0, dp(20), 0)
-            isClickable = true; isFocusable = true
-            background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf((p.text and 0x00FFFFFF) or 0x22000000), null, null)
-            addView(ImageView(ctx).apply {
-                setImageResource(R.drawable.ic_lw_order); imageTintList = android.content.res.ColorStateList.valueOf(p.text)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) })
-            addView(label)
-            setOnClickListener { reordering = !reordering; refresh(); ui.announce(if (reordering) "Use the arrows to change the order" else "Order saved") }
-            accessibilityDelegate = object : View.AccessibilityDelegate() {
-                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.className = android.widget.Button::class.java.name
-                }
-            }
-        }
-    }
-
     // ---- refresh ----
 
     fun refresh() {
         val d = app.dev.load()
         val s = app.settings.load()
         renderEngines(d, s)
-        orderLabel?.text = if (reordering) "Done" else "Change order"
-        orderRow?.contentDescription = if (reordering) "Done changing the order" else "Change order"
+        orderRow?.show(reordering)
         val w = DevPages.speechWarnings(DevSettingsForm.validate(DevSettingsForm.Input.of(d)).warnings)
         banner.show(w.joinToString("\n"), if (DevPages.NO_ENGINE in w) Tone.BAD else Tone.WARN)
         refreshModel(s)
