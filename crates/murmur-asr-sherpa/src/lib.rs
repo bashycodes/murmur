@@ -185,8 +185,8 @@ fn default_search<H: AsHotword>(has_beam: bool, has_greedy: bool, hotwords: &[H]
     }
 }
 
-/// The recognizer for `search` (`true` = beam): the requested one when
-/// loaded, else the other.
+/// The recognizer for `search` (the requested one when loaded, else the
+/// other) and whether it is the beam one.
 fn pick<'a, R>(
     search: Search,
     beam: &'a Option<Mutex<R>>,
