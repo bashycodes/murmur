@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-06
+
 - Android and Windows: AI cleanup in the cloud (OpenRouter or your own server) now gets more time for long dictations (up to 8 s, was the default 2.5 s), so a two-minute dictation is cleaned up instead of pasted as the raw transcript. A quick answer still pastes as fast as before.
 - AI cleanup at Medium (cloud models) now drops a leading "so", puts quotation marks around quoted sayings, titles and named sections, numbers steps said in order, writes "kind of" and "want to" for "kinda" and "wanna" in emails and documents (chats keep them), and fixes an obviously misheard common word ("conference loom" → "conference room") while leaving your dictionary words alone. Light and High are unchanged.
 - Windows: the Notetaker starts recording (or asks) about 1–2 s after you join a Zoom call, was about 4 s, and stops about 3–4 s after the call ends, was about 10 s. Webex and Jabber calls keep their timing (about 12 s to start and to stop).
@@ -1697,7 +1699,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.0...HEAD
+[1.15.0]: https://github.com/bashycodes/murmur/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/bashycodes/murmur/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/bashycodes/murmur/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/bashycodes/murmur/compare/v1.11.4...v1.12.0
