@@ -61,12 +61,10 @@ pub struct ModelTiming {
     pub runs_on: Option<WhisperBackend>,
 }
 
-/// Where a whisper model runs: from the GPU plugin's JSON
-/// (`murmur_whisper_info` or `murmur_whisper_backends`,
-/// `crate::whisper_plugin`), or [`WhisperBackend::cpu`] for the built-in
-/// engine.
+/// Where a model runs, from a GPU plugin's info JSON (`murmur_whisper_info`,
+/// `murmur_llm_info` or their `*_backends`), or [`ModelBackend::cpu`].
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct WhisperBackend {
+pub struct ModelBackend {
     /// "Vulkan", "CUDA", "CPU", …
     pub backend: String,
     /// The GPU's name, or "CPU".
@@ -76,7 +74,9 @@ pub struct WhisperBackend {
     pub gpu_error: Option<String>,
 }
 
-impl WhisperBackend {
+pub type WhisperBackend = ModelBackend;
+
+impl ModelBackend {
     pub fn from_info(json: &str) -> Option<Self> {
         let v: serde_json::Value = serde_json::from_str(json).ok()?;
         let backend = v.get("backend")?.as_str()?.to_string();

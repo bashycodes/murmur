@@ -75,10 +75,6 @@ pub enum AppCategory {
 }
 
 impl AppCategory {
-    pub fn is_chat(self) -> bool {
-        matches!(self, AppCategory::WorkChat | AppCategory::PersonalChat)
-    }
-
     /// In the Code style group (D134): terminals, code editors, AI chats.
     pub fn is_code(self) -> bool {
         matches!(
