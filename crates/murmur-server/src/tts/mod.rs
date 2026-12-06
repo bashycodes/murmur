@@ -139,24 +139,12 @@ impl Voice for Mock {
 
 /// 16-bit PCM mono WAV.
 pub fn wav(a: &Audio) -> Vec<u8> {
-    let data = (a.samples.len() * 2) as u32;
-    let mut b = Vec::with_capacity(44 + data as usize);
-    b.extend(b"RIFF");
-    b.extend((36 + data).to_le_bytes());
-    b.extend(b"WAVEfmt ");
-    b.extend(16u32.to_le_bytes());
-    b.extend(1u16.to_le_bytes()); // PCM
-    b.extend(1u16.to_le_bytes()); // mono
-    b.extend(a.sample_rate.to_le_bytes());
-    b.extend((a.sample_rate * 2).to_le_bytes());
-    b.extend(2u16.to_le_bytes());
-    b.extend(16u16.to_le_bytes());
-    b.extend(b"data");
-    b.extend(data.to_le_bytes());
-    for s in &a.samples {
-        b.extend(((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
-    }
-    b
+    let pcm: Vec<i16> = a
+        .samples
+        .iter()
+        .map(|s| (s.clamp(-1.0, 1.0) * 32767.0) as i16)
+        .collect();
+    murmur_core::audio::wav_pcm16(&pcm, a.sample_rate)
 }
 
 #[derive(Debug, Deserialize)]

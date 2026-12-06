@@ -348,9 +348,7 @@ impl Backend for RemoteBackend {
             busy: Some(conn.last_busy().unwrap_or(hello.busy)),
             models: *hello.models,
             ai_server: Some(hello.ai_server).filter(|u| !u.is_empty()),
-            checked_at_ms: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as u64),
+            checked_at_ms: murmur_core::clock::now_unix_ms(),
             ..Default::default()
         }
     }

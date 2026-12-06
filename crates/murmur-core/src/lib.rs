@@ -7,6 +7,7 @@ pub mod app_groups;
 pub mod asr;
 pub mod audio;
 pub mod cleanup;
+pub mod clock;
 pub mod command;
 pub mod config;
 pub mod dictionary;

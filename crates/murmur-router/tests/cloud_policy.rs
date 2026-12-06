@@ -752,12 +752,7 @@ fn default_config_json_has_no_cloud_fields() {
     assert!(!c.allow_cloud && c.order.is_empty());
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64
-}
+use murmur_core::clock::now_unix_ms as now_ms;
 
 #[test]
 fn set_local_rebuilds_the_cloud_backend() {

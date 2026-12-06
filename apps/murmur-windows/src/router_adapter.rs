@@ -33,14 +33,9 @@ use murmur_router::{
 };
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
+use murmur_core::clock::now_unix_ms as now_ms;
 
 // ------------------------------------------------------------------ local
 

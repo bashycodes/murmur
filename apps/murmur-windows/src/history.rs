@@ -294,10 +294,7 @@ pub fn default_path(appdata: Option<&str>) -> PathBuf {
 }
 
 pub fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    murmur_core::clock::now_unix_ms() as i64
 }
 
 /// Oldest timestamp that survives `r` at `now`; `None` = keep everything.

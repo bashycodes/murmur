@@ -185,6 +185,28 @@ impl Iterator for WavBlocks {
     }
 }
 
+/// PCM16 mono WAV with the canonical 44-byte header.
+pub fn wav_pcm16(pcm: &[i16], rate: u32) -> Vec<u8> {
+    let data = (pcm.len() * 2) as u32;
+    let mut b = Vec::with_capacity(44 + data as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    b.extend_from_slice(&1u16.to_le_bytes()); // mono
+    b.extend_from_slice(&rate.to_le_bytes());
+    b.extend_from_slice(&(rate * 2).to_le_bytes());
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data.to_le_bytes());
+    for s in pcm {
+        b.extend_from_slice(&s.to_le_bytes());
+    }
+    b
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +263,13 @@ mod tests {
     #[test]
     fn resample_from_rate_zero_is_empty_not_a_panic() {
         assert!(resample_to_16k(&[1i16, 2, 3], 0).is_empty());
+    }
+
+    #[test]
+    fn wav_pcm16_bytes_are_pinned() {
+        let mut want = b"RIFF\x2a\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        want.extend_from_slice(b"\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x06\0\0\0");
+        want.extend_from_slice(b"\x01\0\xff\xff\x2c\x01");
+        assert_eq!(wav_pcm16(&[1, -1, 300], 8000), want);
     }
 }

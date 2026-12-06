@@ -64,23 +64,7 @@ pub fn raw(s: &[i16]) -> Vec<u8> {
 }
 
 pub fn wav(s: &[i16]) -> Vec<u8> {
-    let data_len = (s.len() * 2) as u32;
-    let rate = SAMPLE_RATE as u32;
-    let mut v = Vec::with_capacity(44 + data_len as usize);
-    v.extend_from_slice(b"RIFF");
-    v.extend_from_slice(&(36 + data_len).to_le_bytes());
-    v.extend_from_slice(b"WAVEfmt ");
-    v.extend_from_slice(&16u32.to_le_bytes());
-    v.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    v.extend_from_slice(&1u16.to_le_bytes()); // mono
-    v.extend_from_slice(&rate.to_le_bytes());
-    v.extend_from_slice(&(rate * 2).to_le_bytes());
-    v.extend_from_slice(&2u16.to_le_bytes());
-    v.extend_from_slice(&16u16.to_le_bytes());
-    v.extend_from_slice(b"data");
-    v.extend_from_slice(&data_len.to_le_bytes());
-    v.extend_from_slice(&raw(s));
-    v
+    murmur_core::audio::wav_pcm16(s, SAMPLE_RATE as u32)
 }
 
 pub fn flac(s: &[i16]) -> Vec<u8> {

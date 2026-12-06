@@ -83,12 +83,7 @@ pub(super) fn setup_meetings(
         }),
         engine,
         session: Arc::new(move || meetings::session_config(&p.read().unwrap())),
-        wall: Arc::new(|| {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0)
-        }),
+        wall: Arc::new(murmur_core::clock::now_unix_ms),
         mono: Arc::new(move || mono_start.elapsed().as_millis() as u64),
         params: Default::default(),
         keep_audio: meetings::store::KEEP_AUDIO,

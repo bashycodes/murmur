@@ -7,11 +7,7 @@
 
 use super::*;
 
-pub(super) fn now_unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
+pub(super) use murmur_core::clock::now_unix_ms;
 
 /// Save the OpenRouter part of the settings and apply it. A use that was
 /// just switched on refreshes the model catalogue (openrouter-only-cloud.md §2.2 "When").

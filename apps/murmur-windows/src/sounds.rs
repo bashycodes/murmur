@@ -94,22 +94,7 @@ pub fn samples(s: Sound) -> Vec<i16> {
     x.iter().map(|v| (v * scale).round() as i16).collect()
 }
 
-/// RIFF/WAVE PCM16 mono container.
-pub fn wav_bytes(pcm: &[i16], rate: u32) -> Vec<u8> {
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: rate,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut out = std::io::Cursor::new(Vec::with_capacity(44 + pcm.len() * 2));
-    let mut w = hound::WavWriter::new(&mut out, spec).expect("in-memory WAV header");
-    for &s in pcm {
-        w.write_sample(s).expect("in-memory WAV sample");
-    }
-    w.finalize().expect("in-memory WAV");
-    out.into_inner()
-}
+pub use murmur_core::audio::wav_pcm16 as wav_bytes;
 
 pub fn wav(s: Sound) -> Vec<u8> {
     wav_bytes(&samples(s), RATE)
