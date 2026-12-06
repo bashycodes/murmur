@@ -11,7 +11,11 @@ import {
   newActionId,
   parseFields,
   redactUrl,
+  pluginAccent,
   pluginChip,
+  pluginDoes,
+  pluginIcon,
+  PLUGIN_ACCENTS,
   tidyAction,
 } from "../dist/lib/voice-actions.js";
 
@@ -200,4 +204,40 @@ test("each template opens a laid-out graph core would save", async () => {
   assert.equal(actionStatus(by.webhook).text, "Off until you set a URL.");
   assert.deepEqual(by.blank, { name: "", enabled: true, chord: "", ai: null, primary: PASTE });
   assert.equal(actionStatus(by.notes).text, "Off until you set a shortcut.");
+});
+
+test("a plugin card's icon and line come from what it does, never its name", () => {
+  const step = (id, kind, extra = {}) => ({ id, kind, next: [], ...extra });
+  const act = (steps, name = "Anything") => ({ id: "va_x", name, enabled: true, trigger: { kind: "hold", chord: "Ctrl+Alt+K" }, entry: [], steps });
+  const ai = step("ai", "interpret", { fields: [{ name: "title" }] });
+  assert.equal(pluginIcon(act([step("s", "script")], "Paste me")), "script");
+  assert.equal(pluginIcon(act([step("p", "popup")])), "popup");
+  assert.equal(pluginIcon(act([step("w", "webhook")])), "webhook");
+  assert.equal(pluginIcon(act([step("p", "paste")])), "paste");
+  // Several outputs: the first that isn't paste.
+  assert.equal(pluginIcon(act([step("p", "paste"), step("w", "webhook"), step("s", "script")])), "webhook");
+  // Only paste after an AI step: the AI step.
+  assert.equal(pluginIcon(act([ai, step("p", "paste")])), "ai");
+  assert.equal(pluginIcon(act([ai, step("s", "script")])), "script");
+  assert.equal(pluginIcon(act([])), "flow");
+  assert.equal(pluginDoes(act([step("s", "script")])), "Runs a script");
+  assert.equal(pluginDoes(act([step("p", "popup")])), "Shows in the bubble");
+  assert.equal(pluginDoes(act([step("p", "paste"), step("w", "webhook")])), "Pastes where you are and sends to a webhook");
+  assert.equal(
+    pluginDoes(act([ai, step("p", "paste"), step("w", "webhook"), step("s", "script")])),
+    "AI reads fields, then pastes where you are, sends to a webhook and runs a script",
+  );
+  assert.equal(pluginDoes(act([ai])), "No output yet");
+  assert.equal(pluginChip(act([step("p", "paste"), step("w", "webhook")])).output, "Paste and Webhook");
+});
+
+test("a plugin's card colour: stable per id, from the palette, spread over new ids", () => {
+  assert.equal(pluginAccent("va_ab12"), pluginAccent("va_ab12"));
+  const seen = new Set();
+  for (let i = 0; i < 30; i++) {
+    const c = pluginAccent(`va_${i.toString(36).padStart(4, "0")}`);
+    assert.ok(PLUGIN_ACCENTS.includes(c), c);
+    seen.add(c);
+  }
+  assert.equal(seen.size, PLUGIN_ACCENTS.length, "every colour gets used");
 });

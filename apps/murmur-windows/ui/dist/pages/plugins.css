@@ -94,17 +94,33 @@
 @keyframes lw-pg-badge-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .lw-pg-badge { animation: none; } }
 #va_result_body { display: flex; flex-direction: column; gap: 6px; }
-/* The saved plugins (one chip each, a button that opens the editor) and the
-   "New plugin" template picker. */
-.lw-plugin-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.lw-plugin-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px 0 0; border-radius: 9999px; border: 1px solid var(--border); background: var(--card); }
-.lw-plugin-chip-open { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 32px; padding: 2px 6px 2px 12px; border: 0; border-radius: 9999px; background: none; color: var(--foreground); font: 550 13px/20px var(--font-sans); text-align: left; cursor: pointer; }
-.lw-plugin-chip .fl-kbd { height: 20px; padding: 0 6px; font-size: 12px; }
-.lw-plugin-chip-open:hover, .lw-pick-card:hover { background: var(--background-secondary); }
+/* The saved plugins (one full-width card each: a button that opens the
+   editor, its switch beside it) and the "New plugin" template picker. The
+   icon tile's colour comes from the plugin id (pluginAccent); off is grey. */
+.lw-plugin-chips { display: flex; flex-direction: column; gap: 8px; max-width: 760px; margin-bottom: 16px; }
+.lw-plugin-chip { display: flex; align-items: center; gap: 16px; padding-right: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--background-tertiary); transition: border-color .12s, background-color .12s; }
+.lw-plugin-chip:hover { border-color: var(--toggle-border); background: var(--background-secondary); }
+.lw-plugin-chip-open { flex: 1; min-width: 0; display: grid; grid-template-columns: 40px minmax(140px, 1fr) auto; align-items: center; column-gap: 14px; row-gap: 8px; min-height: 68px; padding: 12px 0 12px 14px; border: 0; border-radius: 12px 0 0 12px; background: none; color: var(--foreground); font: 400 13px/18px var(--font-sans); text-align: left; cursor: pointer; }
 .lw-plugin-chip-open:focus-visible, .lw-pick-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.lw-plugin-chip-name { font-weight: 600; }
+.lw-pick-card:hover { background: var(--background-secondary); }
+.lw-plugin-chip-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--pc-tint); color: var(--pc-ink); }
+.lw-plugin-chip-icon.is-fathom { --pc-tint: var(--fathom-100); --pc-ink: var(--fathom-800); }
+.lw-plugin-chip-icon.is-dawn { --pc-tint: var(--dawn-300); --pc-ink: var(--dawn-700); }
+.lw-plugin-chip-icon.is-glow { --pc-tint: var(--glow-100); --pc-ink: var(--glow-600); }
+:root.lw-dark .lw-plugin-chip-icon.is-fathom { --pc-tint: var(--fathom-950); --pc-ink: var(--fathom-300); }
+:root.lw-dark .lw-plugin-chip-icon.is-dawn { --pc-tint: var(--dawn-950); --pc-ink: var(--dawn-600); }
+:root.lw-dark .lw-plugin-chip-icon.is-glow { --pc-tint: var(--glow-800); --pc-ink: var(--glow-200); }
+.lw-plugin-chip-icon .fl-icon { stroke-width: 1.8; }
+.lw-plugin-chip-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lw-plugin-chip-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lw-plugin-chip-name { font: 600 15px/20px var(--font-sans); }
 .lw-plugin-chip-meta { color: var(--foreground-tertiary); }
-.lw-plugin-chip-needs { color: var(--destructive); }
+.lw-plugin-chip-text > .lw-plugin-chip-needs { color: var(--destructive); white-space: normal; }
+.lw-plugin-chip-keys { flex-wrap: wrap; justify-content: flex-end; gap: 6px 0; }
+.lw-plugin-chip .fl-kbd { min-width: 28px; height: 24px; padding: 0 8px; font-size: 13px; }
+.lw-plugin-chip.is-off .lw-plugin-chip-icon { background: var(--background-secondary); color: var(--foreground-tertiary); }
+.lw-plugin-chip.is-off .lw-plugin-chip-name { color: var(--foreground-tertiary); }
+.lw-plugin-chip.is-off .fl-kbd { opacity: .6; }
 #va_full:not([hidden]) { display: inline-block; margin-left: 8px; }
 .lw-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .lw-pick-card { border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }

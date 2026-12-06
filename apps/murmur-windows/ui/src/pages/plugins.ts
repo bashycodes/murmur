@@ -14,6 +14,7 @@
 
 import { pickPath } from "../features/models.js";
 import { $, askDialog, el, svg } from "../lib/dom.js";
+import { ICON, iconSvg } from "../lib/icons.js";
 import {
   mergeSteps,
   nodeBadges,
@@ -61,7 +62,11 @@ import {
   parseFields,
   POPUP_LABEL,
   POPUP_WINDOW_ENABLED,
+  pluginAccent,
   pluginChip,
+  pluginDoes,
+  pluginIcon,
+  type PluginIcon,
   redactUrl,
   scriptRunner,
   removeStep,
@@ -258,9 +263,18 @@ function keys(combo: string): HTMLElement[] {
     .map((k) => el("kbd", "fl-kbd", k));
 }
 
-/** One chip per saved plugin: a button (name, shortcut, output type, what
- *  it still needs) that `edit` opens, and its on switch beside it, which
- *  `toggle` saves at once. */
+const CARD_ICON: Record<PluginIcon, string> = {
+  script: ICON.script,
+  popup: ICON.bubble,
+  webhook: ICON.webhook,
+  paste: ICON.paste,
+  ai: ICON.cleanup,
+  flow: ICON.plugins,
+};
+
+/** One card per saved plugin: a button (icon and colour from what it does,
+ *  name, what it does, what it still needs, shortcut) that `edit` opens,
+ *  and its on switch beside it, which `toggle` saves at once. */
 export function chips(
   items: VoiceAction[],
   edit: (id: string) => void,
@@ -271,19 +285,26 @@ export function chips(
     const b = el("button", "lw-plugin-chip-open");
     b.type = "button";
     b.setAttribute("aria-label", c.label);
-    const k = el("span", "fl-kbd-group");
+    const icon = el("span", `lw-plugin-chip-icon is-${pluginAccent(a.id)}`);
+    icon.innerHTML = iconSvg(CARD_ICON[pluginIcon(a)]);
+    const text = el("span", "lw-plugin-chip-text");
+    text.append(el("span", "lw-plugin-chip-name", c.name), el("span", "lw-plugin-chip-meta", pluginDoes(a)));
+    if (c.needs) text.append(el("span", "lw-plugin-chip-needs", c.needs));
+    const k = el("span", "fl-kbd-group lw-plugin-chip-keys");
     const ks = keys(c.chord);
     k.append(...(ks.length ? ks : [el("span", "lw-plugin-chip-meta", "No shortcut")]));
-    b.append(el("span", "lw-plugin-chip-name", c.name), k, el("span", "lw-plugin-chip-meta", c.output));
-    if (c.needs) b.append(el("span", "lw-plugin-chip-needs", c.needs));
+    b.append(icon, text, k);
     b.addEventListener("click", () => edit(a.id));
     const on = el("input", "fl-toggle");
     on.type = "checkbox";
     on.setAttribute("role", "switch");
     on.setAttribute("aria-label", `${a.name} on`);
     on.checked = c.on;
-    on.addEventListener("change", () => toggle(a, on.checked));
-    const chip = el("span", "lw-plugin-chip");
+    on.addEventListener("change", () => {
+      chip.classList.toggle("is-off", !on.checked);
+      toggle(a, on.checked);
+    });
+    const chip = el("div", c.on ? "lw-plugin-chip" : "lw-plugin-chip is-off");
     chip.append(b, on);
     return chip;
   });

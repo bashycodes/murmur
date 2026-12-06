@@ -30,6 +30,11 @@ export const ICON = {
   retry: "M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5",
   info: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v6M12 7.5h.01",
   keys: "M8 10a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM11 11l8-8M16 6l3 3M14 8l2 2",
+  // Plugin outputs (the Plugins page cards).
+  script: "M4 17l6-5-6-5M12 19h8",
+  bubble: "M4 5h16v11H9l-5 4z",
+  paste: "M9 3h6v4H9zM7 5H5v16h14V5h-2M9 12h6M9 16h4",
+  webhook: "M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1",
 } as const;
 
 /** Markup for a static template. */

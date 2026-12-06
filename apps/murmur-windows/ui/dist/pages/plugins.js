@@ -13,6 +13,7 @@
 // D139); each step's result is a badge on its node (lib/action-test.ts).
 import { pickPath } from "../features/models.js";
 import { $, askDialog, el, svg } from "../lib/dom.js";
+import { ICON, iconSvg } from "../lib/icons.js";
 import { mergeSteps, nodeBadges, pretty, resultNode, retryInput, runSummary, } from "../lib/action-test.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
@@ -20,7 +21,7 @@ import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginChip, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -192,29 +193,44 @@ function keys(combo) {
         .filter(Boolean)
         .map((k) => el("kbd", "fl-kbd", k));
 }
-/** One chip per saved plugin: a button (name, shortcut, output type, what
- *  it still needs) that `edit` opens, and its on switch beside it, which
- *  `toggle` saves at once. */
+const CARD_ICON = {
+    script: ICON.script,
+    popup: ICON.bubble,
+    webhook: ICON.webhook,
+    paste: ICON.paste,
+    ai: ICON.cleanup,
+    flow: ICON.plugins,
+};
+/** One card per saved plugin: a button (icon and colour from what it does,
+ *  name, what it does, what it still needs, shortcut) that `edit` opens,
+ *  and its on switch beside it, which `toggle` saves at once. */
 export function chips(items, edit, toggle) {
     return items.map((a) => {
         const c = pluginChip(a);
         const b = el("button", "lw-plugin-chip-open");
         b.type = "button";
         b.setAttribute("aria-label", c.label);
-        const k = el("span", "fl-kbd-group");
+        const icon = el("span", `lw-plugin-chip-icon is-${pluginAccent(a.id)}`);
+        icon.innerHTML = iconSvg(CARD_ICON[pluginIcon(a)]);
+        const text = el("span", "lw-plugin-chip-text");
+        text.append(el("span", "lw-plugin-chip-name", c.name), el("span", "lw-plugin-chip-meta", pluginDoes(a)));
+        if (c.needs)
+            text.append(el("span", "lw-plugin-chip-needs", c.needs));
+        const k = el("span", "fl-kbd-group lw-plugin-chip-keys");
         const ks = keys(c.chord);
         k.append(...(ks.length ? ks : [el("span", "lw-plugin-chip-meta", "No shortcut")]));
-        b.append(el("span", "lw-plugin-chip-name", c.name), k, el("span", "lw-plugin-chip-meta", c.output));
-        if (c.needs)
-            b.append(el("span", "lw-plugin-chip-needs", c.needs));
+        b.append(icon, text, k);
         b.addEventListener("click", () => edit(a.id));
         const on = el("input", "fl-toggle");
         on.type = "checkbox";
         on.setAttribute("role", "switch");
         on.setAttribute("aria-label", `${a.name} on`);
         on.checked = c.on;
-        on.addEventListener("change", () => toggle(a, on.checked));
-        const chip = el("span", "lw-plugin-chip");
+        on.addEventListener("change", () => {
+            chip.classList.toggle("is-off", !on.checked);
+            toggle(a, on.checked);
+        });
+        const chip = el("div", c.on ? "lw-plugin-chip" : "lw-plugin-chip is-off");
         chip.append(b, on);
         return chip;
     });
