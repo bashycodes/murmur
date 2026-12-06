@@ -2,12 +2,14 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.text.Editable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -1134,4 +1136,15 @@ internal class DevUi(val activity: Activity) {
         /** Minimum height of a list / settings row (design: 56-58 dp; one-line rows). */
         const val ROW_MIN_DP = 58
     }
+}
+
+/**
+ * Every screen is built with [DevUi] (the Settings look) since feat/screens-ui; the old
+ * heading / body / button page helpers are gone. Only these small helpers are still shared.
+ */
+internal fun Activity.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+/** Opens [url] in the browser; does nothing when no app can show it. */
+internal fun Activity.openInBrowser(url: String) {
+    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
