@@ -783,86 +783,7 @@ pub fn run() {
             let h = handle.clone();
             instance.listen(move || show_settings(&h));
 
-            // Tray.
-            let model_item =
-                MenuItem::with_id(app, "model", "Speech model: loading…", true, None::<&str>)?;
-            let llm_item = MenuItem::with_id(app, "llm", "AI cleanup: off", true, None::<&str>)?;
-            let suggest_item = MenuItem::with_id(
-                app,
-                "suggestions",
-                "No dictionary suggestions",
-                false,
-                None::<&str>,
-            )?;
-            let _ = app
-                .state::<AppState>()
-                .suggest_item
-                .set(suggest_item.clone());
-            let sep0 = PredefinedMenuItem::separator(app)?;
-            let meeting_item = MenuItem::with_id(
-                app,
-                "meeting",
-                "Start meeting recording",
-                true,
-                None::<&str>,
-            )?;
-            let _ = app
-                .state::<AppState>()
-                .meeting_item
-                .set(meeting_item.clone());
-            let scratch = MenuItem::with_id(app, "scratchpad", "Scratchpad…", true, None::<&str>)?;
-            let notes_item = MenuItem::with_id(app, "notes", "Notes…", true, None::<&str>)?;
-            let open = MenuItem::with_id(app, "open", "Settings…", true, None::<&str>)?;
-            let sep = PredefinedMenuItem::separator(app)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Murmur", true, None::<&str>)?;
-            let mut items: Vec<&dyn IsMenuItem<tauri::Wry>> =
-                vec![&model_item, &llm_item, &suggest_item, &sep0];
-            // D51: no "Start meeting recording" line while it is hidden.
-            if meetings::NOTETAKER_ENABLED {
-                items.push(&meeting_item);
-            }
-            items.extend([
-                &scratch as &dyn IsMenuItem<tauri::Wry>,
-                &notes_item,
-                &open,
-                &sep,
-                &quit,
-            ]);
-            let menu = Menu::with_items(app, &items)?;
-            let mut tray = TrayIconBuilder::with_id("main")
-                .tooltip(app.state::<AppState>().prefs.read().unwrap().tray_tip())
-                .menu(&menu)
-                .on_menu_event(|app, ev| match ev.id.as_ref() {
-                    "open" | "model" | "llm" => show_settings(app),
-                    "suggestions" => {
-                        show_settings(app);
-                        let _ = app.emit_to(SETTINGS, "settings:tab", "dictionary");
-                    }
-                    "meeting" => {
-                        let h = app.clone();
-                        let _ = std::thread::Builder::new()
-                            .name("murmur-meeting-toggle".into())
-                            .spawn(move || toggle_meeting(&h, None));
-                    }
-                    "scratchpad" => show_scratchpad(app),
-                    "notes" => show_notes_window(app, "view=notes".into()),
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, ev| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = ev
-                    {
-                        show_settings(tray.app_handle());
-                    }
-                });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
-            }
-            tray.build(app)?;
+            let (model_item, llm_item) = build_tray(app)?;
 
             // Overlay.
             if let Some(w) = app.get_webview_window(OVERLAY) {
@@ -887,81 +808,9 @@ pub fn run() {
                 overlay_state,
                 tts: crate::tts::Tts::default(),
             });
-            // Local engine (client builds): load in the background; the
-            // tray notice tracks it. Server-only builds have no model slot.
             let caps = BuildCaps::current();
-            let local = caps.local.then(MurmurCoreAdapter::new);
-            if let Some(core) = &local {
-                let h = handle.clone();
-                let item = model_item.clone();
-                core.on_status(move |st| apply_model_status(&h, &item, st));
-                let h = handle.clone();
-                let item = llm_item.clone();
-                core.on_llm_status(move |st| apply_llm_status(&h, &item, st));
-                let h = handle.clone();
-                core.on_language_status(move |st| {
-                    let _ = h.emit_to(SETTINGS, "model:hebrew", st);
-                });
-                let p = prefs.read().unwrap().clone();
-                if want_local(&p) {
-                    core.load(ModelSpec::from_prefs(&p, appdata.as_deref()));
-                    core.load_language(LanguageSpec::from_prefs(&p, appdata.as_deref()));
-                    core.load_llm(LlmSpec::from_prefs(&p, appdata.as_deref()));
-                } else {
-                    let _ = model_item
-                        .set_text("Speech model: loads on demand if the server is unreachable");
-                }
-                let _ = app.state::<AppState>().core.set(core.clone());
-            } else {
-                let _ = model_item.set_text("Speech: your murmur-server (no local model)");
-                let _ = llm_item.set_text("AI cleanup: on the server");
-            }
-            // Every dictation goes through the router (D17).
-            let dev = prefs.read().unwrap().developer.clone();
-            let cfg = router_adapter::router_config(&dev, caps).unwrap_or_else(|e| {
-                eprintln!("[developer] invalid settings, using defaults: {e}");
-                debug_log::event("settings", &format!("invalid developer settings: {e}"));
-                router_adapter::router_config(&DevSettings::default(), caps)
-                    .expect("default router config")
-            });
-            let router = RouterAdapter::new(cfg, local, router_adapter::remote_factory());
-            {
-                let p = prefs.read().unwrap();
-                router.set_on_demand_with(
-                    on_demand_spec(&p, appdata.as_deref()),
-                    LanguageSpec::from_prefs(&p, appdata.as_deref()),
-                );
-            }
-            // D18: the key from Credential Manager, last counters from disk.
-            {
-                let st = app.state::<AppState>();
-                router.load_cloud_keys(&*st.creds);
-                refresh_debug_secrets(&st, &dev);
-                if router.cloud_capabilities().cloud {
-                    if let Some(u) = crate::cloud::load_usage(&st.usage_path) {
-                        router.router().set_cloud_usage(u);
-                    }
-                }
-            }
-            {
-                let h = handle.clone();
-                let r = Arc::downgrade(&router);
-                router.on_route(move |last| {
-                    // D138: no S/L badge; C and cloud failures always (C7).
-                    if last.always_badge() {
-                        let _ = h.emit_to(OVERLAY, "dictation:route", last.badge());
-                    }
-                    if let Some(r) = r.upgrade() {
-                        if last.engine.as_deref() == Some("cloud")
-                            || last.llm_engine.as_deref() == Some("cloud")
-                        {
-                            persist_usage(&h.state::<AppState>(), &r);
-                        }
-                        let _ = h.emit_to(SETTINGS, "dev:route", r.route_view());
-                    }
-                });
-            }
-            let _ = app.state::<AppState>().router.set(router.clone());
+            let local = start_local_engine(app, &model_item, &llm_item, &prefs, appdata.as_deref());
+            let (router, dev) = build_router(app, caps, local, &prefs, appdata.as_deref());
             probe_in_background(&handle);
             // A cloud use is on: keep the catalogue (model paths, prices)
             // current. Never while both uses are off.
@@ -1005,30 +854,7 @@ pub fn run() {
                 .name("murmur-controller".into())
                 .spawn(move || controller.run(rx))?;
 
-            let (hk_tx, hk_rx) = mpsc::channel();
-            let bindings = prefs.read().unwrap().hotkey_bindings();
-            match hotkeys::win::install(bindings, dictating, hk_tx) {
-                Ok(h) => {
-                    *app.state::<AppState>().hook.lock().unwrap() = Some(h);
-                }
-                Err(e) => {
-                    eprintln!("[hotkeys] {e}");
-                    debug_log::event("hotkeys", &e.to_string());
-                }
-            }
-            std::thread::Builder::new()
-                .name("murmur-hotkey-fwd".into())
-                .spawn(move || {
-                    for action in hk_rx {
-                        // D92: stamped on arrival on the controller's clock
-                        // (this thread only forwards), so key timing
-                        // survives a busy controller.
-                        let at_ms = start.elapsed().as_millis() as u64;
-                        if tx.send(Input::HotkeyAt { action, at_ms }).is_err() {
-                            break;
-                        }
-                    }
-                })?;
+            install_hotkeys(app, &prefs, dictating, tx, start)?;
 
             spawn_note_saver(handle.clone());
             platform.overlay(&OverlayState::Resting);
@@ -1059,6 +885,221 @@ pub fn run() {
             }
             _ => {}
         });
+}
+/// The tray icon and its menu; returns the model and AI cleanup lines,
+/// which the engine's status updates.
+fn build_tray(app: &tauri::App) -> tauri::Result<(MenuItem<tauri::Wry>, MenuItem<tauri::Wry>)> {
+    let model_item = MenuItem::with_id(app, "model", "Speech model: loading…", true, None::<&str>)?;
+    let llm_item = MenuItem::with_id(app, "llm", "AI cleanup: off", true, None::<&str>)?;
+    let suggest_item = MenuItem::with_id(
+        app,
+        "suggestions",
+        "No dictionary suggestions",
+        false,
+        None::<&str>,
+    )?;
+    let _ = app
+        .state::<AppState>()
+        .suggest_item
+        .set(suggest_item.clone());
+    let sep0 = PredefinedMenuItem::separator(app)?;
+    let meeting_item = MenuItem::with_id(
+        app,
+        "meeting",
+        "Start meeting recording",
+        true,
+        None::<&str>,
+    )?;
+    let _ = app
+        .state::<AppState>()
+        .meeting_item
+        .set(meeting_item.clone());
+    let scratch = MenuItem::with_id(app, "scratchpad", "Scratchpad…", true, None::<&str>)?;
+    let notes_item = MenuItem::with_id(app, "notes", "Notes…", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Settings…", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Murmur", true, None::<&str>)?;
+    let mut items: Vec<&dyn IsMenuItem<tauri::Wry>> =
+        vec![&model_item, &llm_item, &suggest_item, &sep0];
+    // D51: no "Start meeting recording" line while it is hidden.
+    if meetings::NOTETAKER_ENABLED {
+        items.push(&meeting_item);
+    }
+    items.extend([
+        &scratch as &dyn IsMenuItem<tauri::Wry>,
+        &notes_item,
+        &open,
+        &sep,
+        &quit,
+    ]);
+    let menu = Menu::with_items(app, &items)?;
+    let mut tray = TrayIconBuilder::with_id("main")
+        .tooltip(app.state::<AppState>().prefs.read().unwrap().tray_tip())
+        .menu(&menu)
+        .on_menu_event(|app, ev| match ev.id.as_ref() {
+            "open" | "model" | "llm" => show_settings(app),
+            "suggestions" => {
+                show_settings(app);
+                let _ = app.emit_to(SETTINGS, "settings:tab", "dictionary");
+            }
+            "meeting" => {
+                let h = app.clone();
+                let _ = std::thread::Builder::new()
+                    .name("murmur-meeting-toggle".into())
+                    .spawn(move || toggle_meeting(&h, None));
+            }
+            "scratchpad" => show_scratchpad(app),
+            "notes" => show_notes_window(app, "view=notes".into()),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, ev| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = ev
+            {
+                show_settings(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok((model_item, llm_item))
+}
+
+/// Local engine (client builds): load in the background; the tray notice
+/// tracks it. Server-only builds have no model slot.
+fn start_local_engine(
+    app: &tauri::App,
+    model_item: &MenuItem<tauri::Wry>,
+    llm_item: &MenuItem<tauri::Wry>,
+    prefs: &RwLock<Prefs>,
+    appdata: Option<&str>,
+) -> Option<Arc<MurmurCoreAdapter>> {
+    let handle = app.handle().clone();
+    let local = BuildCaps::current().local.then(MurmurCoreAdapter::new);
+    if let Some(core) = &local {
+        let h = handle.clone();
+        let item = model_item.clone();
+        core.on_status(move |st| apply_model_status(&h, &item, st));
+        let h = handle.clone();
+        let item = llm_item.clone();
+        core.on_llm_status(move |st| apply_llm_status(&h, &item, st));
+        let h = handle.clone();
+        core.on_language_status(move |st| {
+            let _ = h.emit_to(SETTINGS, "model:hebrew", st);
+        });
+        let p = prefs.read().unwrap().clone();
+        if want_local(&p) {
+            core.load(ModelSpec::from_prefs(&p, appdata));
+            core.load_language(LanguageSpec::from_prefs(&p, appdata));
+            core.load_llm(LlmSpec::from_prefs(&p, appdata));
+        } else {
+            let _ =
+                model_item.set_text("Speech model: loads on demand if the server is unreachable");
+        }
+        let _ = app.state::<AppState>().core.set(core.clone());
+    } else {
+        let _ = model_item.set_text("Speech: your murmur-server (no local model)");
+        let _ = llm_item.set_text("AI cleanup: on the server");
+    }
+    local
+}
+
+/// Every dictation goes through the router (D17).
+fn build_router(
+    app: &tauri::App,
+    caps: BuildCaps,
+    local: Option<Arc<MurmurCoreAdapter>>,
+    prefs: &RwLock<Prefs>,
+    appdata: Option<&str>,
+) -> (Arc<RouterAdapter>, DevSettings) {
+    let handle = app.handle().clone();
+    let dev = prefs.read().unwrap().developer.clone();
+    let cfg = router_adapter::router_config(&dev, caps).unwrap_or_else(|e| {
+        eprintln!("[developer] invalid settings, using defaults: {e}");
+        debug_log::event("settings", &format!("invalid developer settings: {e}"));
+        router_adapter::router_config(&DevSettings::default(), caps).expect("default router config")
+    });
+    let router = RouterAdapter::new(cfg, local, router_adapter::remote_factory());
+    {
+        let p = prefs.read().unwrap();
+        router.set_on_demand_with(
+            on_demand_spec(&p, appdata),
+            LanguageSpec::from_prefs(&p, appdata),
+        );
+    }
+    // D18: the key from Credential Manager, last counters from disk.
+    {
+        let st = app.state::<AppState>();
+        router.load_cloud_keys(&*st.creds);
+        refresh_debug_secrets(&st, &dev);
+        if router.cloud_capabilities().cloud {
+            if let Some(u) = crate::cloud::load_usage(&st.usage_path) {
+                router.router().set_cloud_usage(u);
+            }
+        }
+    }
+    {
+        let h = handle.clone();
+        let r = Arc::downgrade(&router);
+        router.on_route(move |last| {
+            // D138: no S/L badge; C and cloud failures always (C7).
+            if last.always_badge() {
+                let _ = h.emit_to(OVERLAY, "dictation:route", last.badge());
+            }
+            if let Some(r) = r.upgrade() {
+                if last.engine.as_deref() == Some("cloud")
+                    || last.llm_engine.as_deref() == Some("cloud")
+                {
+                    persist_usage(&h.state::<AppState>(), &r);
+                }
+                let _ = h.emit_to(SETTINGS, "dev:route", r.route_view());
+            }
+        });
+    }
+    let _ = app.state::<AppState>().router.set(router.clone());
+    (router, dev)
+}
+
+/// The keyboard hook, and the thread that forwards its actions to the
+/// controller.
+fn install_hotkeys(
+    app: &tauri::App,
+    prefs: &RwLock<Prefs>,
+    dictating: Arc<std::sync::atomic::AtomicBool>,
+    tx: mpsc::Sender<Input>,
+    start: Instant,
+) -> tauri::Result<()> {
+    let (hk_tx, hk_rx) = mpsc::channel();
+    let bindings = prefs.read().unwrap().hotkey_bindings();
+    match hotkeys::win::install(bindings, dictating, hk_tx) {
+        Ok(h) => {
+            *app.state::<AppState>().hook.lock().unwrap() = Some(h);
+        }
+        Err(e) => {
+            eprintln!("[hotkeys] {e}");
+            debug_log::event("hotkeys", &e.to_string());
+        }
+    }
+    std::thread::Builder::new()
+        .name("murmur-hotkey-fwd".into())
+        .spawn(move || {
+            for action in hk_rx {
+                // D92: stamped on arrival on the controller's clock
+                // (this thread only forwards), so key timing
+                // survives a busy controller.
+                let at_ms = start.elapsed().as_millis() as u64;
+                if tx.send(Input::HotkeyAt { action, at_ms }).is_err() {
+                    break;
+                }
+            }
+        })?;
+
+    Ok(())
 }
 
 /// Tauri's filter for a [`raw_input::DeviceEvents`] choice.
