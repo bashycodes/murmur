@@ -1,15 +1,10 @@
-// Settings → AI cleanup (design: SettingsCleanup.dc.html): the cleanup
-// level (features/ai.ts), the engines in the cleanup order (D36: this PC,
-// your server, the cloud; features/ai.ts) with the "skipped at this level"
-// warning, the model on this PC (features/models.ts), cloud cleanup on the
-// Cloud provider (D78): OpenRouter's model, or the model on the user's
-// LiteLLM proxy (D52), whose address is on the Cloud page
-// (features/openrouter.ts),
-// and an Advanced fold: one time limit for every engine, the formatting
-// rules before AI and the model file. D138: the text on screen is always
-// read, and with cloud cleanup on the cloud always gets the text around
-// the cursor and the words on screen (never the app name).
-// Markup only.
+// Settings → AI cleanup (design: SettingsCleanup.dc.html). Markup only: the
+// behaviour is in features/ai.ts, features/models.ts and features/openrouter.ts.
+// The engines run in the cleanup order (D36); cloud cleanup goes to the Cloud
+// provider (D78): OpenRouter, or the user's own server (D52).
+// D138: the text on screen is always read; with cloud cleanup on, the cloud
+// always gets the text around the cursor and the words on screen (never the
+// app name).
 import { ICON } from "../../lib/icons.js";
 import { advanced, group, heading, row, toggle } from "../../lib/markup.js";
 import { CLEANUP_LOCK } from "../../lib/cloud-lock.js";

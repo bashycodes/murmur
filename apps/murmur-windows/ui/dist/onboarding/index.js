@@ -1,25 +1,11 @@
-// First-run setup (docs/design/app-design/Onboard*.dc.html): a full-window
-// overlay over the app shell, shown while prefs.onboarded is false or when
-// the user asks for it again (Settings → Appearance and app). Five steps: welcome,
-// where speech runs, the speech model, AI cleanup, try it. Each step saves
-// its choice with the existing commands when the user presses Continue
-// (dev_set through the dev store, prefs through the prefs store,
-// dev_cloud_set_key / dev_or_set_* for OpenRouter); Finish sets
-// onboarded = true. Nothing downloads by itself (D9/D31): the model step
-// (only when speech runs on this PC, lib/setup-model.ts) offers one
-// recommended model and "More languages ▸", each with its state, and
-// downloads one after the user pressed Download and confirmed it (3a/3b,
-// through features/models.ts). "Use model files on this PC" picks one
-// folder instead and sets up the English, Hebrew and auto-detect models it
-// holds (features/model-folder.ts, the same checklist as Settings → Speech
-// to text → Import from folder…); "Download from" (D79) is set in Settings. Step 4 offers "Download from"
-// for the cleanup model (picking Your server with none saved shows step 2's
-// server fields right there), and "Your server" (D36 server cleanup,
-// lib/setup-cleanup.ts) once a server is saved. A server test or an
-// OpenRouter key/consent happens only on the user's own click. "Your own AI
-// server" (D121) takes its address (prefilled with the one the Murmur
-// server recommends) and key, tests them when they are typed, preselects a
-// model and on Continue makes it the first cleaner, with no consent step.
+// First-run setup: a full-window overlay over the app shell, shown while
+// prefs.onboarded is false or when the user asks for it again (Settings →
+// Appearance and app). Five steps: welcome, where speech runs (engine.ts),
+// the speech model (model.ts), AI cleanup (cleanup.ts) and try it (try.ts).
+// Each step saves its choice with the existing commands on Continue; Finish
+// sets onboarded = true. Nothing downloads by itself (D9/D31), and a server
+// test or OpenRouter consent happens only on the user's own click.
+// This module: moving between the steps, and the public init/open.
 import { hasServer, models, setDownloadSource } from "../features/models.js";
 import { $, html } from "../lib/dom.js";
 import { invoke, onEvent } from "../lib/ipc.js";

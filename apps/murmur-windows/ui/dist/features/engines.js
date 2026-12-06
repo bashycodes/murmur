@@ -91,7 +91,7 @@ function fillDev(f) {
         fillServer(f);
     renderRoutes();
 }
-// The saved token never comes back to the page (S18): an empty field
+// The saved token never comes back to the page: an empty field
 // keeps it; typing replaces it; Clear removes it on Save.
 function showTokenSaved(saved) {
     $("dev_token").placeholder = saved

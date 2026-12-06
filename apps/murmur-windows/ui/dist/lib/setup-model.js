@@ -1,7 +1,7 @@
 // Setup's speech-model step (step 3): which steps setup shows, the two rows'
 // names, and the state chip each row carries (Installed / Downloading 34% /
 // Not installed). Paths, the drop zone and "Download from" live in Settings
-// → Speech to text (UX review on 1.3.0). Pure, so `npm test` runs it on the
+// → Speech to text. Pure, so `npm test` runs it on the
 // built dist without a page.
 /** The recommended row's name. */
 export const PARAKEET_TITLE = "English — fast";

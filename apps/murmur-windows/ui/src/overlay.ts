@@ -1,21 +1,13 @@
-// Murmur bar pill, styled after the design artboard
-// docs/design/app-design/MurmurBar.dc.html. The window
-// is a fixed 512x614 transparent canvas; states are pure CSS on
-// #pill[data-state] (+ data-done while the engine badge shows).
+// The Murmur bar pill (design: MurmurBar.dc.html). The window is a fixed
+// 512x614 transparent canvas; states are pure CSS on #pill[data-state]
+// (+ data-done while the engine badge shows).
 // Backend events: `dictation:status` ({state, message?}), `audio:level`
 // (0..1, ~every 150 ms), `dictation:preview`, `dictation:route`,
-// `dictation:live-route`, `dictation:max-warning` (ms left).
-// Command Mode's answer to a question (`answer`) shows as a card in the
-// bubble; nothing was pasted. Read aloud (`speaking`) shows a spinner,
-// "Generating…" and Stop until its first audio plays, then the start of
-// the selection with Pause / Resume (`overlay_action` pause / resume) and
-// Stop (`overlay_action` cancel, like Esc). Error / fell-back bubbles carry a "Fix →" / "Choose a model →" link to
-// the settings page that fixes them (`overlay_action` open_settings). The
-// window is click-through, so the page reports the link's box
+// `dictation:live-route`, `dictation:max-warning` (ms left), `overlay:theme`,
+// and `overlay:shown` (show number), acked with `overlay_action` painted.
+// The window is click-through, so the page reports a bubble link's box
 // (`overlay_action` link_rect, null once it is gone) and src/overlay.rs
-// makes just that box clickable. Theme: `overlay_theme` + `overlay:theme`.
-// `overlay:shown` (show number) is acked with `overlay_action` painted.
-// Loaded as an ES module (overlay.html), like settings.js.
+// makes just that box clickable.
 
 import { fixFor } from "./lib/fix-for.js";
 import { bubbleFor, type Bubble, type BubbleKind } from "./lib/overlay-bubble.js";

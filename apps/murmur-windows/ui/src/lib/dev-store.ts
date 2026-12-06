@@ -2,7 +2,7 @@
 // the ONLY caller of `dev_set`. `dev_set` takes the whole form, so a page
 // saves a patch of the fields it shows and the store lays it over the last
 // saved form; one page's save never sends another page's unsaved edits.
-// The saved token never comes back (S18): `token: ""` keeps it, a typed
+// The saved token never comes back: `token: ""` keeps it, a typed
 // token replaces it, `token_saved: false` removes it.
 
 import { invoke } from "./ipc.js";

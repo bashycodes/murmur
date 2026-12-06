@@ -1,7 +1,6 @@
 // Setup's "Where should your voice become text?" step: which card carries
-// "Recommended" and which one starts selected (D73, amended by the 1.3.0 UX
-// review: step 1 promises "Runs on this PC", so a new install is pointed at
-// it). Pure, so `npm test` runs it on the built dist without a page.
+// "Recommended" and which one starts selected (D73). Step 1 promises "Runs
+// on this PC", so a new install is pointed at it. Pure, so `npm test` runs it on the built dist without a page.
 /** Each engine in the app's words (setup, Insights, the re-run line). */
 export const ENGINE_LABEL = { pc: "This PC", server: "Your server", cloud: "Cloud" };
 /**

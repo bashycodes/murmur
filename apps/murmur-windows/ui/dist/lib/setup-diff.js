@@ -1,8 +1,8 @@
 // Re-running setup (Settings → Appearance and app → Run setup): what the saved settings
 // say for each choice setup can change, and the one line before Finish that
 // says what Finish leaves changed ("Cleanup: Your server → Rules only") with
-// Keep / Change (UX review on 1.3.0: a re-run used to replace a working
-// setup silently, D95). Choices are compared as saved (paths, addresses),
+// Keep / Change, so a re-run never silently replaces a working setup (D95).
+// Choices are compared as saved (paths, addresses),
 // never by their display names; names are only for the line. Pure, so
 // `npm test` runs it on the built dist without a page.
 import { cloudShortName } from "./provider-names.js";

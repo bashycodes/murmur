@@ -1,5 +1,5 @@
 // Notetaker preview page (PageNotetaker.dc.html): the static "coming
-// later" page shown while the Notetaker is hidden (D51; on since D136). The working
+// later" page shown while the Notetaker is hidden (D51, D136). The working
 // Meetings page (pages/meetings.ts) and the shell's recorder are kept;
 // NOTETAKER_ENABLED picks which one the app window shows.
 import { ICON, iconSvg } from "../lib/icons.js";

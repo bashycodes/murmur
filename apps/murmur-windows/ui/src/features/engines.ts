@@ -105,7 +105,7 @@ function fillDev(f: DevForm): void {
   renderRoutes();
 }
 
-// The saved token never comes back to the page (S18): an empty field
+// The saved token never comes back to the page: an empty field
 // keeps it; typing replaces it; Clear removes it on Save.
 function showTokenSaved(saved: boolean): void {
   $<HTMLInputElement>("dev_token").placeholder = saved

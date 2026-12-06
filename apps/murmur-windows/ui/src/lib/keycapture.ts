@@ -59,9 +59,4 @@ export function stopCapture(): void {
   finish({ cancelled: true });
 }
 
-/** Is a recording running? */
-export function capturing(): boolean {
-  return pending !== null;
-}
-
 export const RECORDING_TEXT = "Press keys… Esc to cancel";
