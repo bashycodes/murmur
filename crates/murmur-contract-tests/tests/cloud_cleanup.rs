@@ -5,8 +5,8 @@
 //!   is a fake local backend returning X — unwrapping and post-processing
 //!   are shared by construction (D30: the cloud gets the raw transcript
 //!   with prompt v6; the text must match anyway).
-//! * Toggle matrix: OpenRouter down or slow → the deterministic text, within
-//!   the cleanup timeout + 50 ms.
+//! * Toggle matrix: OpenRouter down → the deterministic text within the
+//!   cleanup timeout + 50 ms; slow → within the length-scaled budget (D146).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,7 +16,10 @@ use murmur_cloud::{CleanupSettings, OpenRouterCleaner};
 use murmur_contract_tests::*;
 use murmur_core::asr::MockAsr;
 use murmur_core::cleanup::{CleanError, CleanPrompt, Cleaner};
-use murmur_core::config::{CleanupLevel, SessionConfig};
+use murmur_core::config::{
+    scaled_llm_budget_ms, CleanupLevel, SessionConfig, DEFAULT_LLM_TIMEOUT_MAX_MS,
+    DEFAULT_LLM_TIMEOUT_PER_CHAR_MS,
+};
 use murmur_core::{CommitResult, MurmurCore};
 use murmur_router::SecretString;
 
@@ -186,7 +189,19 @@ fn cleanup_provider_down_gives_the_deterministic_text_in_time() {
         let t = Instant::now();
         let r = core.commit();
         let ms = t.elapsed().as_millis() as u64;
-        assert!(ms < 800 + 50 + 150, "{what}: commit took {ms} ms");
+        // An error answer falls back at once; a stalled one waits out the
+        // timeout plus 15 ms per character (D146).
+        let budget = if matches!(what, "hangs" | "slow stream") {
+            scaled_llm_budget_ms(
+                800,
+                DEFAULT_LLM_TIMEOUT_PER_CHAR_MS,
+                DEFAULT_LLM_TIMEOUT_MAX_MS,
+                asr,
+            )
+        } else {
+            800
+        };
+        assert!(ms < budget + 50 + 150, "{what}: commit took {ms} ms");
         assert_eq!(r.final_text, det.final_text, "{what}");
         assert!(r.fallback_reason.is_some(), "{what}: {r:?}");
     }
