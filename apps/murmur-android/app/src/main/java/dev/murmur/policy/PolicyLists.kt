@@ -13,13 +13,9 @@ import org.json.JSONObject
  * app read the same file, so the apps cannot disagree on a style bucket or a browser, and the
  * shared vectors (`crates/murmur-core/fixtures/app-groups/vectors.json`) are checked on both sides.
  *
- * Method (decision D81; the file's `about` lines say the same): each group is defined by what its
- * caller does with it. Membership comes from public sources only: a package name is the id in the
- * app's public Google Play listing (`play.google.com/store/apps/details?id=<package>`), a host is
- * the vendor's own web address. Naming rules cover whole families where the vendor's naming makes
- * that safe (launchers contain "launcher", System UI is a `systemui` part, banks say "bank"); the
- * lists hold the rest. A missing app falls back to the default path (bubble shown, style "other",
- * normal insert checks), except [isRestricted], whose word rule errs toward hiding.
+ * How groups are filled is in the file's `about` lines (D81). A missing app falls back to the
+ * default path (bubble shown, style "other", normal insert checks), except [isRestricted], whose
+ * word rule errs toward hiding.
  *
  * Fail-safe: if the file is missing or broken, the error is logged and every app counts as
  * restricted (no bubble, no reads) while every other group is empty, so a bad build hides the

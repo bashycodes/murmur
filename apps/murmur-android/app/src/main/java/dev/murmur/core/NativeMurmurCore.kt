@@ -20,7 +20,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
      */
     private val lease = HandleLease(handle, { nativeUnload(it) })
 
-    /** Engine unloaded: a [CoreException] (review C16: the controller catches only those). */
+    /** Engine unloaded: a [CoreException] (the controller catches only those). */
     private fun gone(): Nothing = throw CoreException("Speech engine was unloaded, try again in a moment.", "local_not_ready")
 
     override fun startSession(cfg: SessionConfig) = lease.use(::gone) { h ->
@@ -215,7 +215,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
 
     override fun cancel() = lease.use({}) { h -> nativeCancel(h) }
 
-    /** A library without `nativeCommand` (pre-2026-10-28) reads as "no AI" (never a crash). */
+    /** A library without `nativeCommand` reads as "no AI" (never a crash). */
     override fun command(instruction: String, selected: String?): CommandOutcome =
         lease.use({ CommandOutcome.Failed(CommandOutcome.BACKEND, "Speech engine was unloaded, try again in a moment.") }) { h ->
             BlockingCalls.check("nativeCommand")
@@ -451,7 +451,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativeLoadModels(modelConfigJson: String): Long
         @JvmStatic external fun nativeUnload(handle: Long)
 
-        // ---- 2026-11-05 Load 3: load timings + keep the LLM across a language switch (JNI_CONTRACT.md) ----
+        // ---- load timings + keep the LLM across a language switch (JNI_CONTRACT.md) ----
         @JvmStatic external fun nativeLastLoadTimings(): String?
         @JvmStatic external fun nativeKeepLlm(handle: Long): Boolean
         @JvmStatic external fun nativeReleaseKeptLlm()
@@ -463,7 +463,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativeCancel(handle: Long)
         @JvmStatic external fun nativeLearnEdit(handle: Long, pasted: String, edited: String): String
 
-        // ---- 2026-10-22 live route + hands-free endpointing (JNI_CONTRACT.md); every flavour exports them ----
+        // ---- live route + hands-free endpointing (JNI_CONTRACT.md); every flavour exports them ----
         @JvmStatic external fun nativeStartSessionInfo(handle: Long, sessionConfigJson: String): String?
         @JvmStatic external fun nativePoll(handle: Long): String
         /** D55 (JNI_CONTRACT.md "Start on the phone only"). */
@@ -513,16 +513,16 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         /** D52 (JNI_CONTRACT.md "OpenRouter"): `{"url","host","model_ok"}` or `{"error","message","model_ok"}`; pure. */
         @JvmStatic external fun nativeCustomCleanupAddress(baseUrl: String, model: String): String
 
-        // ---- 2026-10-28 Command Mode (JNI_CONTRACT.md "Command Mode"); never null ----
+        // ---- Command Mode (JNI_CONTRACT.md "Command Mode"); never null ----
         @JvmStatic external fun nativeCommand(handle: Long, instruction: String, selected: String?): String
 
         // ---- D90 translation (JNI_CONTRACT.md "Translation"); never null ----
         @JvmStatic external fun nativeTranslate(handle: Long, requestJson: String): String
 
-        // ---- 2026-10-31 on-device benchmark hook (JNI_CONTRACT.md "Benchmark"); never null ----
+        // ---- on-device benchmark hook (JNI_CONTRACT.md "Benchmark"); never null ----
         @JvmStatic external fun nativeBenchClean(handle: Long, requestJson: String): String
 
-        // ---- 2026-11-02 meeting transcription (D44/D46, JNI_CONTRACT.md "Meeting transcription"); see NativeMeeting ----
+        // ---- meeting transcription (D44/D46, JNI_CONTRACT.md "Meeting transcription"); see NativeMeeting ----
         @JvmStatic external fun nativeMeetingOpen(engine: Long, sessionConfigJson: String, paramsJson: String?): Long
         @JvmStatic external fun nativeMeetingSetTotal(meeting: Long, samples: Long)
         @JvmStatic external fun nativeMeetingPush(meeting: Long, pcm: ShortArray, length: Int): String?

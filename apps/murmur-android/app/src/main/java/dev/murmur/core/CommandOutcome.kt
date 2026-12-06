@@ -4,7 +4,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * Command Mode (2026-10-28): what `nativeCommand` answered, i.e. murmur-core
+ * Command Mode: what `nativeCommand` answered, i.e. murmur-core
  * `command::result_json` (`{"ok":true,"text"}` / `{"ok":true,"answer"}` /
  * `{"ok":true,"speak":{"lang"}}` / `{"ok":false,"kind","error"}`). The wire
  * shape is pinned by crates/murmur-core/fixtures/command/command_results.json.

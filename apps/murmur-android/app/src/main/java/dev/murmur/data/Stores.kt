@@ -20,7 +20,7 @@ class SettingsStore(context: Context) {
     init { keepOldDefaults(kv, empty = sp.all.isEmpty()) }
 
     private companion object {
-        /** 2026-10-23: the language default moved auto → phone language; set once that ran (or on any save). */
+        /** The language default moved auto → phone language; set once that ran (or on any save). */
         const val LANGUAGE_MIGRATED = "language_default_device"
         /** D37: the default moved phone language → keyboard language; set once that ran (or on any save). */
         const val KEYBOARD_MIGRATED = "language_default_keyboard"

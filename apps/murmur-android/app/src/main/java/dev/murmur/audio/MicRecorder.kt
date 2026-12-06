@@ -28,7 +28,7 @@ class MicRecorder : AudioSource {
 
     override fun start(onFrame: (ShortArray, Int) -> Unit): Boolean = start(onFrame) {}
 
-    /** [onError]: a read error ended the capture (review C15); the controller then stops + submits. */
+    /** [onError]: a read error ended the capture; the controller then stops + submits. */
     @SuppressLint("MissingPermission") // caller checks RECORD_AUDIO
     override fun start(onFrame: (ShortArray, Int) -> Unit, onError: () -> Unit): Boolean {
         if (recording) return true

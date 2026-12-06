@@ -66,7 +66,7 @@ import kotlin.math.roundToInt
  *   history   retention (asks before deleting)
  * The design's "Bubble opacity" and "Use what's on screen" rows are left out: no such settings.
  * Save rule ([SettingsPages]): pages with typed fields have Save in the top bar (changed + valid,
- * Discard prompt); switches and choices apply at once. Same prefs keys and [Settings] as before.
+ * Discard prompt); switches and choices apply at once.
  */
 class SettingsActivity : Activity() {
     private val app get() = MurmurApp.of(this)

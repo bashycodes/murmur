@@ -6,7 +6,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Lifecycle of one native handle (review C1). Every native call runs inside [use], which counts
+ * Lifecycle of one native handle. Every native call runs inside [use], which counts
  * the caller in; [close] marks the handle dead and frees it only when the last caller has left,
  * so `nativeUnload` can never drop the box while `nativePushAudio` / `nativeCommit` /
  * `nativePoll` are still running on another thread (use-after-free).

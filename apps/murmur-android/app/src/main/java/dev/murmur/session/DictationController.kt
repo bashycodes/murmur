@@ -43,7 +43,7 @@ interface AudioSource {
     /** What the frames come from: "mic", or "wav" (debug "WAV as microphone"); debug log `source`. Read after [start]. */
     val source: String get() = "mic"
 
-    /** Like [start]; [onError] runs once (capture thread) when the capture dies mid-session (review C15). */
+    /** Like [start]; [onError] runs once (capture thread) when the capture dies mid-session. */
     fun start(onFrame: (ShortArray, Int) -> Unit, onError: () -> Unit): Boolean = start(onFrame)
 
     fun stop()
@@ -86,7 +86,7 @@ class LoadWait(val label: String, val await: suspend () -> LoadedEngine)
 
 /**
  * D55: the engine a [LoadWait] got. [phoneOnly]: the load was for the phone's speech model, so
- * the held audio is transcribed there and never sent to the server (owner decision 2026-11-05);
+ * the held audio is transcribed there and never sent to the server (owner decision);
  * otherwise (D24 on-demand route, server-only plan) the dictation starts on its normal route.
  */
 class LoadedEngine(val core: MurmurCore, val phoneOnly: Boolean)
@@ -158,7 +158,7 @@ sealed interface DictationState {
  * the processing timeout, the 500 ms toggle debounce and the hand-off to insertion.
  * Android specifics (FGS promotion, keep-alive arming, sounds) hang off [Host].
  *
- * Threading (review C2): every blocking core call (`startSessionInfo`, `commit`) runs on
+ * Threading: every blocking core call (`startSessionInfo`, `commit`) runs on
  * [startDispatcher] / [commitDispatcher], never on the caller's (Main) thread. The mic starts
  * at once and the [StartGate] holds its frames until the session is up.
  */
@@ -1448,7 +1448,7 @@ class DictationController(
 }
 
 /**
- * 2026-10-24 (docs/findings/2026-10-24-phone-local-only.md): the notification that keeps a
+ * The notification that keeps a
  * dictation which did not go in recoverable (tap = copy). Says why and how long, never the text
  * itself (it shows on the lock screen).
  */

@@ -320,8 +320,8 @@ class MurmurApp : Application() {
      * D28, once: stored D18 cloud settings (schema 1) become the one OpenRouter config. The rules
      * are the router's (`nativeMigrateCloud`, pure and fast); only runs (and only loads the native
      * library this early) while a schema-1 config is stored. A failure leaves it for the next start.
-     * Then D78's one-provider rule (a saved LiteLLM + cloud speech mix: speech off, one notice).
-     * Since D78 this loads the store on every call, not only while a schema-1 config is stored.
+     * Then D78's one-provider rule (a saved LiteLLM + cloud speech mix: speech off, one notice),
+     * which loads the store on every call.
      */
     @Synchronized
     fun migrateCloud() {
@@ -658,7 +658,7 @@ class EngineHolder(
     @Volatile private var unloading: NativeMurmurCore? = null
 
     /**
-     * Never blocks (review C1): a push/commit/poll still running keeps the native engine alive,
+     * Never blocks: a push/commit/poll still running keeps the native engine alive,
      * and it is freed off Main when that call returns. The next [load] waits for the free, so
      * two models are never resident at once.
      */

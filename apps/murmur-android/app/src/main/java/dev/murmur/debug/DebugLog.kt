@@ -99,16 +99,16 @@ data class DictationTrace(
     /** D27: "formatted" (LLM text used), the core `fallback_reason` (llm_skipped_clean = nothing to do, llm_timeout, …), or null = LLM off. */
     val llm: String? = null,
     /**
-     * 2026-11-02: why no AI cleanup was tried when [llm] is null and there was a transcript
+     * Why no AI cleanup was tried when [llm] is null and there was a transcript
      * ([dev.murmur.data.LlmOutcome.offReason]: ai_cleanup_off | no_phone_model |
      * phone_model_failed | no_engine_available); set by the app. Android only.
      */
     val llmOff: String? = null,
-    /** 2026-10-24: routes the router may take, in try order ("client,server" = phone first); set by the app. */
+    /** Routes the router may take, in try order ("client,server" = phone first); set by the app. */
     val routeOrder: String? = null,
-    /** 2026-10-24: core VAD speech in the dictation (`timings.speech_ms`); null = VAD off / no result. */
+    /** Core VAD speech in the dictation (`timings.speech_ms`); null = VAD off / no result. */
     val speechMs: Long? = null,
-    /** 2026-10-24: peak level of the dictation audio in dBFS (`timings.peak_dbfs`). */
+    /** Peak level of the dictation audio in dBFS (`timings.peak_dbfs`). */
     val peakDbfs: Int? = null,
     /** D28 `route.llm_engine`: local | cloud (OpenRouter) | server; null = no LLM step. */
     val llmEngine: String? = null,
@@ -119,7 +119,7 @@ data class DictationTrace(
     /** D30 `route.cleanup_route` (cloud | local | rules) and `route.cloud_fallback`; null = AI cleanup not tried. */
     val cleanupRoute: String? = null,
     val cloudFallback: String? = null,
-    /** 2026-10-27 `route.guard_detail`: why AI cleanup fell back. Redacted like [text]. */
+    /** `route.guard_detail`: why AI cleanup fell back. Redacted like [text]. */
     val fallbackDetail: String? = null,
     /** D28 `llm.ttft_ms` / `llm.generation_id` (OpenRouter's id, for a later cost lookup). */
     val llmTtftMs: Long? = null,

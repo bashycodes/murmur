@@ -78,7 +78,7 @@ class MurmurService : Service() {
         const val ACTION_RELOAD_ENGINE = "dev.murmur.action.RELOAD_ENGINE"
         const val ACTION_UNSNOOZE = "dev.murmur.action.UNSNOOZE"
         const val ACTION_STOP = "dev.murmur.action.STOP"
-        /** Tap on the "Dictation not inserted" notification: copy that text (2026-10-24). */
+        /** Tap on the "Dictation not inserted" notification: copy that text. */
         const val ACTION_COPY_UNSENT = "dev.murmur.action.COPY_UNSENT"
         /**
          * History → "Insert with the bubble": arm the bubble's ✓ insert with history row
@@ -116,7 +116,7 @@ class MurmurService : Service() {
     private lateinit var overlay: BubbleOverlay
     private val showCopy = MutableStateFlow(false)
     @Volatile private var lastText: String? = null
-    /** The newest dictation that did not go in, until copied (2026-10-24: never lose a dictation). */
+    /** The newest dictation that did not go in, until copied (never lose a dictation). */
     @Volatile private var unsentText: String? = null
     private var copyJob: Job? = null
     private val cues = CuePlayer()

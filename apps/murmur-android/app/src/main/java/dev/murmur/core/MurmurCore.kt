@@ -24,8 +24,8 @@ interface MurmurCore {
     fun partial(): String?
 
     /**
-     * `start_session_info` (2026-10-22): [startSession] that also says which route the session
-     * starts on. Blocking on the server route: never call it on Main (review C2).
+     * `start_session_info`: [startSession] that also says which route the session
+     * starts on. Blocking on the server route: never call it on Main.
      * @throws CoreException
      */
     fun startSessionInfo(cfg: SessionConfig): StartInfo { startSession(cfg); return StartInfo() }
@@ -41,7 +41,7 @@ interface MurmurCore {
         throw CoreException("This engine can't keep the recording on the phone.", "local_not_ready")
 
     /**
-     * `poll(h)` (2026-10-22): one non-blocking read per preview tick: partial, hands-free
+     * `poll(h)`: one non-blocking read per preview tick: partial, hands-free
      * endpoint (D19) and the live route. Engines without it report just the partial.
      */
     fun poll(): CorePoll = CorePoll(partial = partial())
@@ -72,7 +72,7 @@ interface MurmurCore {
     fun lastRouteDiag(): RouteDiag? = null
 
     /**
-     * Command Mode (2026-10-28, `nativeCommand`): rewrite [selected] as [instruction] says, or
+     * Command Mode (`nativeCommand`): rewrite [selected] as [instruction] says, or
      * (null / blank [selected]) write what it describes. Uses the AI cleanup route (on-device
      * LLM, or OpenRouter under its consent). **Blocking** (up to
      * ~25 s): never on Main. Engines without it answer [CommandOutcome.noLlm].
@@ -272,7 +272,7 @@ data class ModelConfig(
 }
 
 /**
- * crates/murmur-core `ParakeetDecoding` (2026-10-23). AUTO loads a second recognizer (≈ +0.6 GB RSS)
+ * crates/murmur-core `ParakeetDecoding`. AUTO loads a second recognizer (≈ +0.6 GB RSS)
  * so hotword-free decodes run greedy and an empty beam result is retried greedy; GREEDY keeps one
  * recognizer without hotword biasing; BEAM is the pre-D22 behaviour.
  */
@@ -427,9 +427,9 @@ data class Timings(
     val segments: Long = 0,
     /** D22: ASR time spent while recording on pieces whose text was used (not part of [asrMs]). */
     val preAsrMs: Long = 0,
-    /** 2026-10-24: core VAD speech in the dictation (0 = none found); null = VAD off / older core. */
+    /** Core VAD speech in the dictation (0 = none found); null = VAD off / older core. */
     val speechMs: Long? = null,
-    /** 2026-10-24: peak sample level in dBFS (-120 = digital silence); null = older core / no audio. */
+    /** Peak sample level in dBFS (-120 = digital silence); null = older core / no audio. */
     val peakDbfs: Int? = null,
 )
 
@@ -485,7 +485,7 @@ data class RouteInfo(
     val cleanupRoute: String? = null,
     /** D30: why AI cleanup fell back (llm_timeout, llm_empty, llm_error: <code>). */
     val cloudFallback: String? = null,
-    /** 2026-10-27, debug log only: why AI cleanup fell back, in detail (timeout, error, empty answer). D59: no output guard. */
+    /** Debug log only: why AI cleanup fell back, in detail (timeout, error, empty answer). */
     val fallbackDetail: String? = null,
 )
 
@@ -559,7 +559,7 @@ data class AppliedTransform(val name: String, val text: String)
 data class LearnCandidate(val original: String, val corrected: String, val looksLikeName: Boolean = false)
 
 /**
- * StrictMode-style guard for review C2: native calls that can block (model load, session start
+ * StrictMode-style guard: native calls that can block (model load, session start
  * on the server route, commit, probes) must never run on the main thread. [NativeMurmurCore] and
  * [FakeMurmurCore] call [check] on entry; the app wires [isMainThread] to the main Looper and
  * [onViolation] to a loud log line, tests wire both to assertions.

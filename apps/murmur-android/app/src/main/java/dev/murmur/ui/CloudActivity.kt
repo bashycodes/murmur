@@ -29,9 +29,9 @@ import java.util.Date
 import kotlin.concurrent.thread
 
 /**
- * D78 "Cloud": the one page for online models (D28 replaced the D18 provider list), in the app
- * design's look (top bar, cards; desktop SettingsOpenRouter.dc.html "Settings · Cloud" adapted to
- * the phone). Reached from Settings → Connections "Cloud" and from Developer settings.
+ * "Cloud" (D78): the one page for online models, in the app design's look (desktop
+ * SettingsOpenRouter.dc.html adapted to the phone). Reached from Settings → Connections "Cloud"
+ * and from Developer settings.
  *   PROVIDER         your own AI server | OpenRouter switch (one provider at a time, [CloudPage.withProvider]),
  *                    what each one is and offers
  *   API KEY          OpenRouter: SecretField (never in the a11y tree), Paste / Clear, Save, Check key
@@ -44,7 +44,7 @@ import kotlin.concurrent.thread
  *   TEXT CLEANUP     opt-in + the provider's own consent dialog, model → picker, provider choice,
  *                    time limit, what is sent (PromptScope), live status
  *   USAGE            this month's cost (total / speech / cleanup), requests, budget, reset; your own server's line
- * Every change applies at once (store + live router), like the old consent dialog did.
+ * Every change applies at once (store + live router).
  */
 class CloudActivity : Activity() {
     private val app get() = MurmurApp.of(this)

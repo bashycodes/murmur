@@ -42,16 +42,15 @@ import kotlin.concurrent.thread
  *   hub      status card (route in use, last dictation engine + client_ms, circuit) and one
  *            row per page showing its current value; build info, reset, lock
  *   engines  Test session. Which engines are on and their order: Settings → Speech to text
- *            (2026-10-30, [SpeechPage])
+ *            ([SpeechPage])
  *   server   host (its scheme sets TLS), port, pin, token (secret), timeouts; Test connection; with an admin
  *            key (D39) a USERS & KEYS row → [UsersKeysActivity]
- * The cloud (D28: OpenRouter only, speech-to-text and text cleanup) has its own page,
- * [CloudActivity], opened from the hub's CONNECTION card.
- *   debug    debug log, keep last dictation audio (both apply at once, as before)
+ *   debug    debug log, keep last dictation audio (both apply at once)
  *   status   active engine, circuits, server info, native capabilities; Reset circuit
+ * The cloud has its own page, [CloudActivity], opened from the hub's CONNECTION card.
  * The Server page has Save in the top bar and a Save button under the form, enabled once
- * something changed and the whole form validates. Save writes the whole [DevSettings] like
- * the old single page ([DevDraft], [DevSettingsForm]); settings apply from the next dictation.
+ * something changed and the whole form validates. Save writes the whole [DevSettings]
+ * ([DevDraft], [DevSettingsForm]); settings apply from the next dictation.
  * Leaving the page saves valid edits (back, the app going to the background) and asks about
  * ones that do not validate yet ([DevDraft.onLeave]): typed values are never dropped silently.
  */

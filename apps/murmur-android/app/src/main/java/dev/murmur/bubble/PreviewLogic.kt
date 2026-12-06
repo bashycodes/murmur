@@ -6,7 +6,7 @@ import dev.murmur.data.LanguageDefault
 import dev.murmur.session.DictationHint
 import dev.murmur.session.DictationState
 
-/** "via phone | server | provider" for the live route (2026-10-22 shell changelog), + why it is not the first route. */
+/** "via phone | server | provider" for the live route, + why it is not the first route. */
 object RouteLabel {
     /** D24: the server is unreachable and the phone model is loading on demand (audio is kept). */
     const val LOADING_PHONE_MODEL = "Loading phone model…"
