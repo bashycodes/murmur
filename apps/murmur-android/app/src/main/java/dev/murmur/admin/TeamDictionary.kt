@@ -178,12 +178,12 @@ class TeamDictionaryStore(private val client: () -> TeamDictionaryApi?) {
     /** The cached list for the saved server (file I/O only). */
     fun load() {
         val c = client()
-        set(if (c == null) emptyList() else (c.cached() as? AdminResult.Ok)?.value ?: emptyList())
+        setFor(c, if (c == null) emptyList() else (c.cached() as? AdminResult.Ok)?.value ?: emptyList())
     }
 
     /** Blocking: asks the server, keeps what it answers (the cache when offline). Null without a server. */
     fun refreshNow(): TeamRefresh? {
-        val c = client() ?: run { set(emptyList()); return null }
+        val c = client() ?: run { setFor(null, emptyList()); return null }
         return when (val r = c.refresh()) {
             is AdminResult.Ok -> r.value.also { setFor(c, it.entries) }
             // Only a bad config (or a build without the natives): keep what we have.
@@ -209,9 +209,12 @@ class TeamDictionaryStore(private val client: () -> TeamDictionaryApi?) {
         return f(c).also { if (it is AdminResult.Ok) setFor(c, it.value) }
     }
 
-    /** [set] if [c] still talks to the saved server with the saved key; else drop [new]. */
-    @Synchronized private fun setFor(c: TeamDictionaryApi, new: List<DictEntry>) {
-        if (client()?.source == c.source) set(new)
+    /**
+     * [set] if [c] still talks to the saved server with the saved key (null: still no server);
+     * else drop [new]. A "no server" read that a just-saved server overtook never empties its list.
+     */
+    @Synchronized private fun setFor(c: TeamDictionaryApi?, new: List<DictEntry>) {
+        if (client()?.source == c?.source) set(new)
     }
 
     @Synchronized private fun set(new: List<DictEntry>) {

@@ -1,7 +1,8 @@
 # Cheap repo-wide checks that the path-filtered app builds would skip
 # (docs-only branches never trigger them). A few minutes on ubuntu; Rust
 # from rust-toolchain.toml (fmt --check, cargo fetch + metadata, one
-# default-features clippy check; nothing linked).
+# default-features clippy check; nothing linked). `crate-tests` runs beside
+# it: the workspace crates' own tests, which no app build runs.
 name: repo-checks
 
 on:
@@ -94,3 +95,42 @@ jobs:
           cargo fetch --locked --manifest-path Cargo.toml
           cargo fetch --locked --manifest-path apps/murmur-windows/Cargo.toml
           python3 -I tools/notice/crate-licences.py --check
+
+  # The workspace crates' tests (murmur-ffi with the Android library's
+  # features, the contract tests, core, router, cloud, remote, protocol,
+  # replay, server, cli). The app builds only compile these crates, so a
+  # failing test here went unseen. No whisper.cpp or llama.cpp: those need
+  # models and are built by the Windows and server-image workflows.
+  crate-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      # jni_smoke runs its Java side with the source launcher.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Rust toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      # build_matrix runs the notices check, whose `cargo metadata --offline
+      # --all-features` needs every crate of both lockfiles in the registry.
+      - name: Fetch both workspaces
+        run: |
+          cargo fetch --locked --manifest-path Cargo.toml
+          cargo fetch --locked --manifest-path apps/murmur-windows/Cargo.toml
+      - name: cargo test (workspace crates, Android FFI features)
+        run: >-
+          cargo test --locked --no-fail-fast --no-default-features
+          -p murmur-core -p murmur-router -p murmur-cloud -p murmur-remote
+          -p murmur-protocol -p murmur-replay -p murmur-server -p murmur-cli
+          -p murmur-contract-tests -p murmur-ffi
+          --features murmur-ffi/jni,murmur-ffi/cloud,murmur-ffi/admin,murmur-ffi/library,murmur-ffi/llm
+          --features murmur-server/tls,murmur-server/llm,murmur-cli/llm,murmur-cli/remote
+          --features murmur-remote/tls,murmur-remote/library,murmur-cloud/mock-server,murmur-core/wav

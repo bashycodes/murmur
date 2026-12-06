@@ -45,7 +45,7 @@ class TeamDictionaryStoreTest {
         assertNull(s.refreshNow())
         assertEquals(emptyList<DictEntry>(), s.entries)
         assertTrue(s.add("Velloria", "") is AdminResult.Err)
-        assertEquals(3, asked)
+        assertEquals(5, asked) // load and refreshNow ask again before applying
         // No address or no key (as on Windows): no client at all.
         val key = "test-token-0123456789"
         assertNull(TeamDictionary.clientFor(DevSettings(allowServer = true, allowClient = true, host = "", token = key), File("x")))
@@ -70,6 +70,21 @@ class TeamDictionaryStoreTest {
         saved = old
         old.during = {}
         s.refreshNow()
+        assertEquals(listOf(quillon), s.entries)
+    }
+
+    /** The app's start-up read ran with no server saved, then a server got saved and answered first. */
+    @Test fun aNoServerReadOvertakenByASavedServerIsDropped() {
+        val f = Fake(cache = listOf(quillon), answer = AdminResult.Ok(TeamRefresh(listOf(quillon), true)))
+        var stale = 0
+        val s = TeamDictionaryStore { if (stale-- > 0) null else f }
+        s.refreshNow()
+        assertEquals(listOf(quillon), s.entries)
+        stale = 1
+        assertNull(s.refreshNow())
+        assertEquals(listOf(quillon), s.entries)
+        stale = 1
+        s.load()
         assertEquals(listOf(quillon), s.entries)
     }
 
