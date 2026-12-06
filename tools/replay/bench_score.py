@@ -7,7 +7,7 @@ usage: bench_score.py LABEL=out.jsonl[:field] [...] [--fails LABEL] [--overlap]
 
 * field: which output column to score (`output` for prod/rules runs;
   `out_none` / `out_strict` / `out_loose` for ai runs). Default `output`.
-* Suite = the 88 formatting-eval cases (../formatting_eval_2026_10_24).
+* Suite = the 88 formatting-eval cases (FMT_CASES).
 * pass: like formatting_eval score.py (curly quotes, dash variants and
   whitespace normalised; case and line breaks kept) and, per the owner, a
   final period is ignored on both sides (also before a closing quote or
@@ -29,9 +29,8 @@ import sys
 from collections import defaultdict
 
 here = os.path.dirname(os.path.abspath(__file__))
-# FMT_CASES: score against another formatting-eval file (e.g. the suite as
-# it was before cases were added, to compare old and new runs on equal terms).
-FMT = os.environ.get("FMT_CASES") or os.path.join(here, "..", "formatting_eval_2026_10_24", "cases.jsonl")
+# FMT_CASES: the formatting-eval cases file (the bench is outside the repo).
+FMT = os.environ.get("FMT_CASES")
 
 
 def load(p):
@@ -79,6 +78,8 @@ def pct(xs, q):
 def cases():
     # The suite stays the 88 cases of phase 1, without the "regression" cases
     # integration added on 2026-10-26 (5d0747b).
+    if not FMT:
+        sys.exit("bench_score.py: set FMT_CASES to the formatting-eval cases.jsonl")
     return [c for c in load(FMT) if c["category"] != "regression"]
 
 
