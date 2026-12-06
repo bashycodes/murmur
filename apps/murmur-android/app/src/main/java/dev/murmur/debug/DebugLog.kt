@@ -10,34 +10,28 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * D21: opt-in, device-local debug log (Developer settings → "Debug log (includes transcripts)",
+ * Opt-in, device-local debug log (D21; Developer settings → "Debug log (includes transcripts)",
  * default off). One JSON line per dictation (and per notable non-dictation error) goes to logcat
  * tag [DebugLogger.TAG] and to `files/debug/dictations.jsonl` (last [DebugLogFile.MAX_ENTRIES]).
+ * Field names are shared with apps/murmur-windows; every line has `kind`, plus `stack` on an
+ * exception and `event` on non-dictation lines.
  *
- * Field names are shared with apps/murmur-windows: ts, mode, route, fallback, rtt_ms, audio_ms,
- * endpoint_wait_ms, asr_ms, post_ms, total_ms, perceived_ms, target, insert, raw, text, error,
- * and since D22 wait_ms, segments, pre_asr_ms, client_ms, since D24 connect_ms, local_cold, local_load_ms, since D55 load_wait_ms (+ `kind` on every line, `stack` when there is an exception, `event` on non-dictation lines).
- * Android since 2026-10-23: engine (whisper|parakeet|server|cloud|mock), model (file / folder
- * name, server-reported or cloud model), language (sent to the engine; "auto" = detect), audio
- * (kept WAV file name, Developer "Keep last dictation audio (debug)"; else null).
- * Both since D27 (2026-10-24): style (style sent for the target's bucket), llm ("formatted" |
- * core fallback_reason such as llm_skipped_clean, a normal result | null = LLM off).
- * Since 2026-10-24 (phone-local-only finding): route_order (routes tried, in order), speech_ms
- * (core VAD speech) and peak_dbfs (peak level), so a blank_asr line is diagnosable.
- * D28 (OpenRouter): llm_engine (local | cloud | server; who ran the AI cleanup), llm_model,
- * llm_cost_usd, llm_ttft_ms, llm_generation_id, and stt_cost_usd (cloud speech-to-text cost).
- * D52: llm_provider (openrouter | custom) when llm_engine is cloud.
- * `llm: llm_skipped_clean` stays a normal result; a cloud refusal shows as `llm_error: <code>`.
- * D30 (AI cleanup first): cleanup_route (cloud | local | rules: what produced the text) and
- * cloud_fallback (why the cloud cleanup fell back), only when cloud cleanup was tried.
- * Since 2026-10-27, with cloud_fallback: guard_detail (why, in detail: the timeout, error or empty
- * answer), "<redacted>" for protected targets, like `text`. D59 (2026-11-06) removed the output
- * guard and with it rejected_text (the answer the guard did not use).
- * Since 2026-10-27: source (mic | wav: debug builds can feed a WAV file as the microphone).
- * D37 (2026-10-31): language_source (keyboard | phone | fixed: where `language` came from).
- * 2026-11-02 (local-cleanup-skipped): llm_off (why no AI cleanup was tried when `llm` is null).
- * D58 (2026-11-06): start_language / stop_language (the keyboard read at the start and at the stop;
- * stop_language null = not re-read); `language` is the one used (the stop one).
+ * - timings: rtt_ms, audio_ms, endpoint_wait_ms, wait_ms, asr_ms, pre_asr_ms, post_ms, client_ms,
+ *   connect_ms, local_load_ms, load_wait_ms, total_ms, perceived_ms; local_cold, segments
+ * - what ran: mode, route, route_order (routes tried, in order), fallback, engine
+ *   (whisper|parakeet|server|cloud|mock), model, source (mic | wav, debug builds only), audio
+ *   (kept WAV file name or null)
+ * - language: language (the one used), language_source (keyboard | phone | fixed),
+ *   start_language / stop_language (keyboard read at start and stop; stop null = not re-read)
+ * - text: target, insert, raw, text, error, style (sent for the target's bucket)
+ * - AI cleanup: llm ("formatted" or a core fallback_reason such as llm_skipped_clean; null = off),
+ *   llm_off (why none was tried), llm_error (cloud refusal code), llm_engine (local|cloud|server),
+ *   llm_provider (openrouter|custom, cloud only), llm_model, llm_cost_usd, llm_ttft_ms,
+ *   llm_generation_id, stt_cost_usd
+ * - cloud cleanup, only when tried: cleanup_route (cloud|local|rules: what produced the text),
+ *   cloud_fallback (why it fell back), guard_detail (the timeout, error or empty answer;
+ *   "<redacted>" for protected targets, like `text`)
+ * - blank-result diagnosis: speech_ms (core VAD speech), peak_dbfs
  *
  * Logging must never affect dictation: entries are queued (bounded, drop-oldest) and written
  * on one background thread; every failure is swallowed and counted.
