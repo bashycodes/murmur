@@ -134,12 +134,55 @@ function sinkOf(s) {
     return { kind: s.kind, url: s.url ?? "", path: s.path };
 }
 const OUTPUT = { paste: "Paste", webhook: "Webhook", script: "Script", popup: POPUP_WINDOW_ENABLED ? "Pop-up" : "Bubble" };
+/** What a sink does, as the plugin card's line under the name says it. */
+const DOES = {
+    paste: "pastes where you are",
+    webhook: "sends to a webhook",
+    script: "runs a script",
+    popup: `shows in ${POPUP_WHERE}`,
+};
+/** The card colours, from the app palette (theme.css). */
+export const PLUGIN_ACCENTS = ["fathom", "dawn", "glow"];
+/** A plugin's card colour: a stable hash of its id, so it keeps its colour
+ *  and a new plugin gets one without asking. */
+export function pluginAccent(id) {
+    let h = 0;
+    for (const c of id)
+        h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    return PLUGIN_ACCENTS[h % PLUGIN_ACCENTS.length];
+}
+/** The plugin's outputs in step order, each kind once. */
+function sinkKinds(a) {
+    return [...new Set(a.steps.map((s) => s.kind).filter(isSinkKind))];
+}
+/** A plugin card's icon, from what the plugin does (never its name): the
+ *  first output that isn't paste, else the AI step, else paste, else a
+ *  generic flow. */
+export function pluginIcon(a) {
+    const kinds = sinkKinds(a);
+    const other = kinds.find((k) => k !== "paste");
+    if (other)
+        return other;
+    if (a.steps.some((s) => s.kind === "interpret"))
+        return "ai";
+    return kinds[0] ?? "flow";
+}
+/** The card's line under the name: what the plugin does, every output
+ *  ("AI reads fields, then pastes where you are and sends to a webhook"). */
+export function pluginDoes(a) {
+    const does = sinkKinds(a).map((k) => DOES[k]);
+    if (!does.length)
+        return "No output yet";
+    const list = does.length > 1 ? `${does.slice(0, -1).join(", ")} and ${does[does.length - 1]}` : does[0];
+    const line = a.steps.some((s) => s.kind === "interpret") ? `AI reads fields, then ${list}` : list;
+    return line[0].toUpperCase() + line.slice(1);
+}
 /** A saved plugin's chip on the Plugins page: its name, shortcut, on/off,
  *  output type, what keeps it from running (`needs`, "" when nothing but
  *  its switch does) and the label a screen reader reads for its button. */
 export function pluginChip(a) {
-    const out = a.steps.find((s) => isSinkKind(s.kind));
-    const output = out ? OUTPUT[out.kind] : "No output yet";
+    const kinds = sinkKinds(a);
+    const output = kinds.length ? kinds.map((k) => OUTPUT[k]).join(" and ") : "No output yet";
     const chord = a.trigger.kind === "hold" ? (a.trigger.chord ?? "").trim() : "";
     const shortcut = a.trigger.kind === "hold" ? chord || "no shortcut" : triggerLabel(a);
     const st = actionStatus({ ...a, enabled: true });

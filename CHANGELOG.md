@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: the Plugins page shows each plugin as a full-width card: an icon and colour for what it does (script, webhook, paste, bubble or AI step), its name, a line saying where the dictation goes, its shortcut and its switch. A plugin that is off is greyed out.
+
 ## [1.15.0] - 2026-12-06
 
 - Android and Windows: AI cleanup in the cloud (OpenRouter or your own server) now gets more time for long dictations (up to 8 s, was the default 2.5 s), so a two-minute dictation is cleaned up instead of pasted as the raw transcript. A quick answer still pastes as fast as before.

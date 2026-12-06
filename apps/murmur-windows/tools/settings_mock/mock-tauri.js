@@ -279,6 +279,25 @@
       ],
     };
   }
+  // ?plugins=cards: one plugin per card case on the Plugins page: each output
+  // kind, an AI step, several outputs, one switched off, one that still
+  // needs a URL, a long name and a long shortcut.
+  if (new URLSearchParams(location.search).get("plugins") === "cards") {
+    const out = (kind, extra = {}) => ({ id: kind, kind, next: [], ...extra });
+    const ai = (next) => ({ id: "ai", kind: "interpret", prompt: "A task.", fields: [{ name: "title" }], next });
+    const hold = (chord) => ({ kind: "hold", chord });
+    prefs.voice_actions = {
+      v: 1,
+      items: [
+        { id: "va_c1", name: "Add a task", enabled: true, trigger: hold("Ctrl+Alt+Q"), entry: ["ai"], steps: [ai(["script"]), out("script", { path: "C:\\tools\\task.py" })] },
+        { id: "va_c2", name: "Start coding agent", enabled: true, trigger: hold("Ctrl+Alt+W"), entry: ["script"], steps: [out("script", { path: "C:\\tools\\agent.py" })] },
+        { id: "va_c3", name: "Journal entry", enabled: false, trigger: hold("Ctrl+Alt+E"), entry: ["popup"], steps: [out("popup")] },
+        { id: "va_c4", name: "Paste and log", enabled: true, trigger: hold("Ctrl+Alt+L"), entry: ["paste", "webhook"], steps: [out("paste"), out("webhook", { url: "https://hooks.example.com/log" })] },
+        { id: "va_c5", name: "Send to the team channel", enabled: true, trigger: hold("Ctrl+Alt+T"), entry: ["webhook"], steps: [out("webhook", { url: "" })] },
+        { id: "va_c6", name: "A plugin with a rather long name to show", enabled: true, trigger: hold("Ctrl+Shift+Alt+Win+F12"), entry: ["ai"], steps: [ai(["paste"]), out("paste")] },
+      ],
+    };
+  }
   const MODELS = "C:\\Users\\u\\AppData\\Roaming\\Murmur\\models\\";
   // ?whisper=turbo: a whisper file the user chose that is not whisper base,
   // on a PC whose speech runs on the server with this PC kept cold (D24

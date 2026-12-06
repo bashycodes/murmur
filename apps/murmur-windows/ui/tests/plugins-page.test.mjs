@@ -36,7 +36,7 @@ test("no UI source says voice action", () => {
   for (const f of files) assert.doesNotMatch(readFileSync(join(SRC, f), "utf8"), /voice actions?/i, f);
 });
 
-test("one chip (a labelled button) per saved plugin, which opens its editor", async () => {
+test("one card (a labelled button) per saved plugin, which opens its editor", async () => {
   const { chips } = await import("../dist/pages/plugins.js");
   // Just enough DOM for `el()`: chips are built, never attached.
   const node = (tag) => ({
@@ -53,6 +53,11 @@ test("one chip (a labelled button) per saved plugin, which opens its editor", as
     },
     addEventListener(t, f) {
       this.on[t] = f;
+    },
+    classList: {
+      toggle(c, on) {
+        this.set = { ...this.set, [c]: on };
+      },
     },
   });
   globalThis.document = { createElement: node };
@@ -86,14 +91,19 @@ test("one chip (a labelled button) per saved plugin, which opens its editor", as
     assert.equal(bs[0].attrs["aria-label"], "Edit Notes: Ctrl+Alt+N, output Script");
     assert.equal(bs[1].attrs["aria-label"], "Edit Hook: no shortcut, output Webhook. Off until you set a shortcut.");
     const text = (n) => n.textContent + n.kids.map(text).join("");
-    assert.equal(text(bs[0]), "NotesCtrlAltNScript");
+    assert.equal(text(bs[0]), "NotesRuns a scriptCtrlAltN");
     // Not ready: said in words, not only by colour.
-    assert.equal(text(bs[1]), "HookNo shortcutWebhookOff until you set a shortcut.");
+    assert.equal(text(bs[1]), "HookSends to a webhookOff until you set a shortcut.No shortcut");
+    // Icon from what it does, colour from the id; off is a class (grey).
+    assert.match(bs[0].kids[0].innerHTML, /<svg class="fl-icon"/);
+    assert.match(bs[0].kids[0].className, /^lw-plugin-chip-icon is-(fathom|dawn|glow)$/);
+    assert.deepEqual(cs.map((c) => c.className), ["lw-plugin-chip", "lw-plugin-chip is-off", "lw-plugin-chip"]);
     bs[2].on.click();
     assert.deepEqual(opened, ["va_c3"]);
     sw[1].checked = true;
     sw[1].on.change();
     assert.deepEqual(toggled, [["va_b2", true]]);
+    assert.deepEqual(cs[1].classList.set, { "is-off": false }, "the card stops looking off at once");
     assert.deepEqual(opened, ["va_c3"], "the switch doesn't open the editor");
   } finally {
     delete globalThis.document;
