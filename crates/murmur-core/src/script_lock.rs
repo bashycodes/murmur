@@ -6,7 +6,7 @@
 //!
 //! Small on-device models (Qwen2.5-1.5B) drift to English when the
 //! instruction ("make this more formal") and the few-shot example are
-//! English but the selected text is Hebrew (2026-11-01 owner report). The
+//! English but the selected text is Hebrew. The
 //! script of the text is a reliable, model-free signal: a Hebrew selection
 //! rewritten into Latin letters changed language. For a Latin-script
 //! selection the language can't be told from the letters (English vs

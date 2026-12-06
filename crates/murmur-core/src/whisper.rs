@@ -451,39 +451,20 @@ impl WhisperEngine {
 /// D91: Whisper's no-speech probability, read at `<|startoftranscript|>`
 /// once per encoder window, as OpenAI Whisper reads it.
 ///
-/// whisper.cpp 1.8.3's own value (`whisper_full_get_segment_no_speech_prob`)
-/// is unusable: `whisper_full_with_state` decodes the whole prompt
-/// ([`prev`, `initial_prompt`…], `sot`, language, task) but keeps the
-/// logits of the last prompt token only, in row `prompt.size() - 1`, and
-/// then reads `<|nospeech|>` from row 0. Row 0 is the `sot` row only when
-/// the prompt is `sot` alone (an English-only model with no prompt).
-/// Otherwise it holds stale logits from an earlier decode step and the
-/// value is about 0: on every multilingual model, and on English-only
-/// models given a dictionary prompt.
+/// whisper.cpp 1.8.3's own value is unusable: it keeps the logits of the
+/// last prompt token only, then reads `<|nospeech|>` from row 0, which is
+/// the `sot` row only for an English-only model with no prompt. Otherwise
+/// it holds stale logits and the value is about 0.
 ///
-/// So when a window gives its first segment (whisper.cpp's new-segment
-/// callback, while that window's encoder output is still in the state),
-/// `sot` alone is decoded against it: one decoder step. This differs from
-/// OpenAI Whisper in one way: OpenAI reads at `sot` after the prompt
-/// tokens (`prev` and the initial prompt come first in its sequence), so
-/// its value is conditioned on the prompt; ours decodes `sot` with no
-/// prompt before it, so a dictionary prompt cannot move it. With no
-/// prompt the two are the same value. A window without text (a
-/// near-empty tail window after the last timestamp) is not read.
-///
-/// Each read window also gets OpenAI's `avg_logprob`: the sum of its
-/// sampled tokens' log-probabilities over (tokens + 1) (`decoding.py`
-/// counts the end-of-text token in both; whisper.cpp does not keep that
-/// token, so only the count has it). The engine reports the pair of the
-/// window with the highest no-speech probability; the guard needs both
+/// So on a window's first segment, `sot` alone is decoded against that
+/// window's encoder output (one decoder step). Unlike OpenAI, no prompt
+/// precedes it, so a dictionary prompt cannot move the value. Each window
+/// also gets OpenAI's `avg_logprob` (sum over tokens + 1, as `decoding.py`
+/// counts end-of-text); the guard needs both
 /// (`hallucination::whisper_says_no_speech`).
 ///
-/// The probe leaves its logits in row 0, where whisper.cpp's broken read
-/// of the next decode would find them and could then drop a segment as
-/// "no speech" on the strength of an earlier window. So the row is zeroed
-/// afterwards: whisper.cpp then reads 1/n_vocab, about 0, as it did
-/// before, and its own no-speech drop stays as it was (it works only for
-/// an English-only model with no prompt, whose row 0 is its own `sot`).
+/// The probe's logits are zeroed afterwards, so whisper.cpp's broken read
+/// of the next decode cannot drop a segment on an earlier window's value.
 struct NoSpeechProbe {
     sot: i32,
     nosp: i32,

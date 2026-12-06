@@ -72,30 +72,25 @@ impl Model {
     pub fn need(self) -> Need {
         match self {
             // D4: Parakeet with >= 4 GB RAM, else whisper base. Measured
-            // 769 MB (English) / 797 MB (Hebrew) PSS on the phone
-            // (2026-10-31-phone-on-device-bench).
+            // ~800 MB PSS on the phone.
             Model::Parakeet | Model::ParakeetHe => Need {
                 ram_gb: 4,
                 gpu: Gpu::No,
             },
-            // D11: Qwen2.5-1.5B on Android >= 8 GB RAM; it holds 1.9 GB RSS
-            // (2026-10-26-ai-cleanup-benchmark) / 2.1 GB PSS on the phone,
-            // next to the speech model.
+            // D11: Qwen2.5-1.5B on Android >= 8 GB RAM; it holds ~2 GB next
+            // to the speech model.
             Model::Qwen15 => Need {
                 ram_gb: 8,
                 gpu: Gpu::No,
             },
-            // A 3B Q4_K_M holds 3.6 GB RSS on the CPU (2026-10-26) and 2.8 GB
-            // of GPU memory on the laptop's iGPU, which shares system RAM
-            // (2026-10-31-laptop-model-setup). Only a 32 GB laptop was
-            // measured: 8 GB is the 1.5B's bar, not a measured minimum.
-            // Too slow on a CPU (2026-10-30-laptop-model-benchmark).
+            // A 3B Q4_K_M holds 3.6 GB RSS on the CPU, 2.8 GB on an iGPU
+            // that shares system RAM. 8 GB is the 1.5B's bar, not a measured
+            // minimum. Too slow on a CPU.
             Model::Llama3b => Need {
                 ram_gb: 8,
                 gpu: Gpu::Llm,
             },
-            // 14.5-25 s per clip on a CPU (model-benchmarks,
-            // 2026-10-30-laptop-model-benchmark); about 1 s on an iGPU.
+            // 14.5-25 s per clip on a CPU; about 1 s on an iGPU.
             Model::WhisperTurbo | Model::IvritTurbo => Need {
                 ram_gb: 0,
                 gpu: Gpu::Whisper,

@@ -107,43 +107,8 @@ pub fn plugin_candidates(explicit: Option<&str>) -> Vec<PathBuf> {
     v
 }
 
-/// Where the plugin runs a model, from its info JSON (`murmur_llm_info` or
-/// `murmur_llm_backends`). Plugins built before 2026-10-30 report neither
-/// field: `None`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub struct LlmBackend {
-    /// "Vulkan", "CPU", …
-    pub backend: String,
-    /// The GPU's name, or "CPU".
-    pub device: String,
-    /// Set when a GPU was found but its load failed and the CPU took over.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gpu_error: Option<String>,
-}
-
-impl LlmBackend {
-    pub fn from_info(json: &str) -> Option<Self> {
-        let v: serde_json::Value = serde_json::from_str(json).ok()?;
-        let backend = v.get("backend")?.as_str()?.to_string();
-        Some(Self {
-            device: v
-                .get("device")
-                .and_then(|d| d.as_str())
-                .unwrap_or(&backend)
-                .to_string(),
-            gpu_error: v
-                .get("gpu_error")
-                .and_then(|e| e.as_str())
-                .map(str::to_string),
-            backend,
-        })
-    }
-
-    /// The model runs on a GPU (any backend but the CPU).
-    pub fn is_gpu(&self) -> bool {
-        !self.backend.eq_ignore_ascii_case("cpu")
-    }
-}
+/// Where the plugin runs a model. Plugins too old to report it: `None`.
+pub type LlmBackend = crate::load_timings::ModelBackend;
 
 /// The plugin that [`LlamaCleaner::load`] would use and where it would run
 /// a model, without loading one (`murmur_llm_backends`). A plugin too old to
