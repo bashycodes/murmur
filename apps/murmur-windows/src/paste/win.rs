@@ -6,7 +6,7 @@
 //! 4. wait 500/3000/5000 ms (per app), restore iff sequence number unchanged
 //!
 //! Every clipboard operation (paste, copy) holds [`CLIPBOARD_OP`] for its
-//! whole snapshot → set → chord → restore cycle (review S15): two pastes
+//! whole snapshot → set → chord → restore cycle: two pastes
 //! that overlap (paste-last pressed twice, a dictation finishing while a
 //! History re-paste runs) would otherwise snapshot each other's text as
 //! "the user's clipboard" and lose the real one.
@@ -164,7 +164,7 @@ fn ctrl_held() -> bool {
 
 /// Wait (bounded) until the user has let go of every chord modifier, so a
 /// shortcut-triggered paste (paste-last: Shift+Alt+Z) is not read as
-/// Ctrl+Shift+V (review C13).
+/// Ctrl+Shift+V.
 pub fn wait_modifiers_released(timeout: Duration) {
     let t0 = std::time::Instant::now();
     while t0.elapsed() < timeout && input::CHORD_MODIFIER_VKS.into_iter().any(physically_down) {
@@ -365,7 +365,7 @@ pub fn paste(text: &str, opts: &PasteOptions) -> Result<(), String> {
             snap
         }
     };
-    // Read after CloseClipboard (review C14): the number our own write
+    // Read after CloseClipboard: the number our own write
     // ends at, so any later change is someone else's.
     let our_seq = unsafe { GetClipboardSequenceNumber() };
     let delay = opts.restore_delay_ms.unwrap_or_else(|| {

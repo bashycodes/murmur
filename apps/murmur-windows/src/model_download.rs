@@ -137,15 +137,11 @@ macro_rules! whisper_base {
     };
 }
 
-/// Hashes computed 2026-10-30 by downloading each file once (they equal the
-/// Hugging Face LFS ids at those commits). Added 2026-11-03 from the HF API's
-/// LFS ids (no download): the whisper q5_1 files Android recommends, and
-/// Parakeet-unified-en, whose ids also equal the SHA-256 of the copy the
-/// server runs. The ids are `murmur_protocol::library::CATALOGUE`'s (tested).
-/// The Hebrew ones:
-/// docs/findings/2026-10-30-hebrew-model-pins.md). The cleanup models (engine
-/// `Llm`) are pinned from the HF API: docs/findings/2026-10-30-cleanup-model-pins.md.
-/// More cleanup GGUFs are one entry each.
+/// Hashes are the Hugging Face LFS ids at the pinned commits (checked against
+/// a download where noted in the findings) and equal
+/// `murmur_protocol::library::CATALOGUE`'s (tested). Hebrew pins:
+/// docs/findings/2026-10-30-hebrew-model-pins.md; cleanup GGUFs:
+/// docs/findings/2026-10-30-cleanup-model-pins.md.
 pub const CATALOG: &[CatalogEntry] = &[
     CatalogEntry {
         id: "parakeet-tdt-0.6b-v2-int8",
@@ -256,7 +252,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     // Stock large-v3-turbo (D84): the multilingual whisper for a GPU, on a
     // PC (Vulkan) or as murmur-server's main or per-language engine (CUDA
     // image). About 25 s per clip on a 4-core CPU (docs/model-benchmarks.md).
-    // Pinned 2026-11-12 from the HF API's LFS id (no download).
+    // Pinned from the HF API's LFS id (no download).
     CatalogEntry {
         id: "whisper-large-v3-turbo-q5_0",
         title: "Whisper large-v3 turbo",
@@ -418,7 +414,7 @@ fn default_picks(gpu: bool) -> [&'static str; 3] {
 }
 
 /// The language-ID model the Hebrew entries bring along (H6/D34; hash and
-/// size checked 2026-10-30 by downloading it once, equal to the HF LFS id).
+/// size checked against a download, equal to the HF LFS id).
 pub(crate) const LID_FILES: &[ModelFile] = &[model_file!(
     whisper_base!(),
     "ggml-tiny-q5_1.bin",

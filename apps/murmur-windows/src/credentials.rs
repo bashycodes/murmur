@@ -139,7 +139,7 @@ pub fn normalize_key(raw: &str) -> Result<String, String> {
 /// `murmur/cloud/openrouter`.
 pub const OPENROUTER: &str = murmur_router::cloud::OPENROUTER_ID;
 
-/// A stored key and the endpoint it was saved for (review S4): the host
+/// A stored key and the endpoint it was saved for: the host
 /// and adapter. D28: the only binding is `(openrouter.ai, openrouter)`;
 /// a key bound to anything else is never handed out.
 #[derive(Debug, Clone, PartialEq, Eq)]

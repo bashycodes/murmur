@@ -58,7 +58,7 @@ struct HookState {
 static STATE: Mutex<Option<HookState>> = Mutex::new(None);
 
 /// Never panics on a poisoned lock: a panic inside the `extern "system"`
-/// hook callback would abort the whole process (review C8).
+/// hook callback would abort the whole process.
 fn state() -> std::sync::MutexGuard<'static, Option<HookState>> {
     STATE
         .lock()

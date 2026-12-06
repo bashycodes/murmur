@@ -39,7 +39,7 @@ fn pick_device(name: Option<&str>) -> Result<cpal::Device, String> {
 }
 
 /// Called (from the audio thread) when the stream fails mid-capture, e.g.
-/// the mic was unplugged (review P3: a hands-free session must not keep
+/// the mic was unplugged (a hands-free session must not keep
 /// "listening" to nothing).
 pub type OnError = std::sync::Arc<dyn Fn(String) + Send + Sync>;
 
