@@ -95,9 +95,6 @@ impl fmt::Display for SecretString {
 /// Adapters compiled in (D28: OpenRouter is the only cloud provider).
 pub const ADAPTERS: [&str; 1] = ["openrouter"];
 
-/// Legacy (schema 1) limit on provider entries; read only by the migration.
-pub const MAX_PROVIDERS: usize = 8;
-
 /// `CloudConfig::schema` of a D28 config.
 pub const CLOUD_SCHEMA: u32 = 2;
 /// The single provider id (secure-storage key name).
@@ -934,7 +931,7 @@ pub const LEGACY_ADAPTERS: [&str; 5] = [
     "assemblyai",
 ];
 
-/// A provider base URL as the HTTP client will see it (review S2).
+/// A provider base URL as the HTTP client will see it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BaseUrl {
     pub https: bool,

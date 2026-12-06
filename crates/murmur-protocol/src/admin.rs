@@ -18,8 +18,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Admin API version (the `/v1` in the paths).
-pub const ADMIN_API_VERSION: u32 = 1;
 /// Who the bearer key is ([`WhoAmI`]); any active key.
 pub const PATH_WHOAMI: &str = "/v1/whoami";
 /// List (`GET`) and create (`POST`) keys; revoke is `DELETE {this}/{id}`.
