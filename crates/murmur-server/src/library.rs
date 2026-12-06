@@ -803,21 +803,7 @@ pub fn table(dir: &Path, idx: &Index) -> String {
             i.title.clone(),
         ]);
     }
-    let mut w = [0usize; 8];
-    for r in &rows {
-        for (i, c) in r.iter().enumerate() {
-            w[i] = w[i].max(c.chars().count());
-        }
-    }
-    for r in &rows {
-        let line: Vec<String> = r
-            .iter()
-            .enumerate()
-            .map(|(i, c)| format!("{c:<width$}", width = w[i]))
-            .collect();
-        out.push_str(line.join("  ").trim_end());
-        out.push('\n');
-    }
+    out.push_str(&crate::keys::align_columns(&rows));
     for s in &idx.skipped {
         out.push_str(&format!("skipped {}: {}\n", s.folder, s.reason));
     }
