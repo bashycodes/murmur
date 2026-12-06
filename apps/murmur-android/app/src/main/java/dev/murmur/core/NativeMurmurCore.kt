@@ -377,12 +377,6 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             return runCatching { RouterJson.decodeCloudCapabilities(nativeCloudCapabilities()) }.getOrDefault(CloudCapabilities())
         }
 
-        /** `nativeCloudPresets` (provider templates JSON array), or null. */
-        fun cloudPresetsJson(): String? {
-            if (loadLibrary() !is LibraryState.Loaded) return null
-            return runCatching { nativeCloudPresets() }.getOrNull()
-        }
-
         private const val NO_CLOUD = """{"error":"cloud_not_configured"}"""
 
         /** D28 one-time migration (`nativeMigrateCloud`, pure, no handle); null without the library / symbol or on bad JSON. */

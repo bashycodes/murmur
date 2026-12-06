@@ -179,8 +179,6 @@ object LiteLLM {
     const val ID = "custom"
     /** D78/D96: the provider's name in the Cloud page's switch and in summaries (as on Windows). */
     const val NAME = "Your own AI server"
-    /** D78: the provider's full name, under the switch. */
-    const val LONG_NAME = "your own AI server (OpenAI-compatible, e.g. LiteLLM)"
     /** D78: its line in the usage card. */
     const val USAGE_LABEL = "Your own AI server"
     const val TIMEOUT_MIN = 800L

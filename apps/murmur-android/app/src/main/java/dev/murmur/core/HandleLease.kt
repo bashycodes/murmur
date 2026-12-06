@@ -30,9 +30,6 @@ class HandleLease(
     /** False once [close] or [release] was called. */
     val isOpen: Boolean get() = synchronized(lock) { !closed }
 
-    /** Callers currently inside [use] (tests / diagnostics). */
-    val activeUsers: Int get() = synchronized(lock) { users }
-
     /** Run [f] with the live handle; [onClosed] when the handle is gone. Never frees under [f]. */
     inline fun <T> use(onClosed: () -> T, f: (Long) -> T): T {
         val h = enter()
