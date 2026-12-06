@@ -855,9 +855,4 @@ fn router_command_uses_the_local_engines_llm() {
     );
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64
-}
+use murmur_core::clock::now_unix_ms as now_ms;

@@ -713,9 +713,7 @@ impl Backend for CloudBackend {
         h.engine = EngineKind::Cloud;
         h.provider = Some(asr.provider_id().into());
         h.model = Some(p.model.trim().to_string());
-        h.checked_at_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as u64);
+        h.checked_at_ms = murmur_core::clock::now_unix_ms();
         h
     }
 }

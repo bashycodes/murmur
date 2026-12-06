@@ -80,12 +80,7 @@ pub fn migrate_scratchpad(app_dir: &Path, notes_dir: &Path) -> Result<bool, Stri
 pub type WallClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 fn system_clock() -> WallClock {
-    Arc::new(|| {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0)
-    })
+    Arc::new(murmur_core::clock::now_unix_ms)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
