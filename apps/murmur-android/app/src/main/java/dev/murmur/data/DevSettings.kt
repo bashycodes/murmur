@@ -104,8 +104,8 @@ data class DevSettings(
     /**
      * What the router runs with (§1.3 "effective flags"). TLS follows the Host field's scheme: plain
      * `ws://` to the user's own server is allowed at any address (D111). D78: no cloud speech
-     * while LiteLLM is the Cloud provider ([oneCloudProvider]). Since D123 that is the only rule, but
-     * the ~30 router-facing call sites keep this name so a future rule lands in one place.
+     * while LiteLLM is the Cloud provider ([oneCloudProvider]). That is the only rule today; the
+     * ~30 router-facing call sites keep this name so a future rule lands in one place.
      */
     fun effective() = oneCloudProvider()
 
@@ -133,7 +133,7 @@ data class DevSettings(
         get() = cloudRouted && routeOrder.firstOrNull { it == Route.CLOUD || (it == Route.SERVER && allowServer) || (it == Route.CLIENT && allowClient) } == Route.CLOUD
 
     /**
-     * Debug log `route_order` (2026-10-24): the routes the router may take, in
+     * Debug log `route_order`: the routes the router may take, in
      * try order (`client,server` = phone first). "" = none on.
      */
     fun routeOrderWire(): String = effective().let { e ->
@@ -180,7 +180,7 @@ data class DevSettings(
             put("cloud", cloud.routerJson())
         }
         // D36: the whole cleanup order, switched-off entries in `cleanup_off` (an empty order is the
-        // router's pre-D36 behaviour). A build that can only clean on the phone sends none (C2).
+        // router's pre-D36 behaviour). A build that can only clean on the phone sends none.
         if (cleanupOrder.any { it != CleanupRoute.LOCAL }) {
             put("allow_cloud_cleanup", allowCloudCleanup)
             put("cleanup_order", org.json.JSONArray(cleanupOrder.map { it.wire }))

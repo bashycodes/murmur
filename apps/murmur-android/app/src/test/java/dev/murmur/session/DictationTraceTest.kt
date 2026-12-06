@@ -190,7 +190,7 @@ class DictationTraceTest {
         assertEquals(450L, t.clientMs)
     }
 
-    /** 2026-10-27: why AI cleanup fell back reaches the trace. */
+    /** Why AI cleanup fell back reaches the trace. */
     @Test fun aiCleanupFallbackDetailReachesTheTrace() = runTest {
         val traces = mutableListOf<DictationTrace>()
         core.shapeResult = {
@@ -204,7 +204,7 @@ class DictationTraceTest {
     }
 
     /**
-     * 2026-10-23 phone diag (docs/findings/2026-10-23-phone-quality-regression.md): every device
+     * Phone diag (docs/findings/2026-10-23-phone-quality-regression.md): every device
      * line had endpoint_wait_ms=0. SilenceTracker's fixed bar (mean s^2 > 33856, RMS 184 ~ -45 dBFS,
      * the "can't hear you" threshold) is below a real mic's room-noise floor, so trailing
      * silence after the last word still counts as signal. Expected: ~300 ms. Fixed by the noise-floor-adaptive

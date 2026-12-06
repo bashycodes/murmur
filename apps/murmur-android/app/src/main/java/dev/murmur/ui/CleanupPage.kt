@@ -5,10 +5,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Switch
-import android.widget.TextView
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
@@ -38,8 +36,7 @@ internal class CleanupPage(
 ) {
     private val app get() = MurmurApp.of(activity)
     private lateinit var engineBox: LinearLayout
-    private var orderRow: View? = null
-    private var orderLabel: TextView? = null
+    private var orderRow: DevUi.OrderRow? = null
     private var reordering = false
     /** Set by the activity from its server health probe (as on Speech to text); [checking] while one runs. */
     var health: HealthReport? = null
@@ -57,34 +54,10 @@ internal class CleanupPage(
                 dividerDrawable = this@card.dividerDrawable
                 showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
             }.also(::addView)
-            if (CleanupEngines.engines(app.dev.load()).size > 1) orderRow = changeOrderRow().also(::addView)
+            if (CleanupEngines.engines(app.dev.load()).size > 1) orderRow = OrderRow { reordering = !reordering; refresh(); reordering }.also { addView(it.view) }
         }
         col.note("Tried top to bottom: the first one that is on and ready cleans the text, whichever engine transcribed it. If it fails, the next one takes over.")
         refresh()
-    }
-
-    private fun changeOrderRow(): View = with(ui) {
-        val label = tv("Change order", TypeScale.BUTTON, p.text, TypeScale.W_MEDIUM)
-        orderLabel = label
-        LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(52)
-            setPadding(dp(20), 0, dp(20), 0)
-            isClickable = true; isFocusable = true
-            background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf((p.text and 0x00FFFFFF) or 0x22000000), null, null)
-            addView(ImageView(ctx).apply {
-                setImageResource(R.drawable.ic_lw_order); imageTintList = android.content.res.ColorStateList.valueOf(p.text)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) })
-            addView(label)
-            setOnClickListener { reordering = !reordering; refresh(); ui.announce(if (reordering) "Use the arrows to change the order" else "Order saved") }
-            accessibilityDelegate = object : View.AccessibilityDelegate() {
-                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.className = android.widget.Button::class.java.name
-                }
-            }
-        }
     }
 
     // ---- refresh ----
@@ -100,8 +73,7 @@ internal class CleanupPage(
             engineBox.removeAllViews()
             rows.forEachIndexed { i, (r, on, sub) -> engineBox.engineRow(i, rows.size, r, on, sub, d) }
         }
-        orderLabel?.text = if (reordering) "Done" else "Change order"
-        orderRow?.contentDescription = if (reordering) "Done changing the order" else "Change order"
+        orderRow?.show(reordering)
     }
 
     /** The phone's model: loaded (true), failed (false), or not settled yet (null). */

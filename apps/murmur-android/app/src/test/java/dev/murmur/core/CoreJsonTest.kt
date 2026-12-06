@@ -66,7 +66,7 @@ class CoreJsonTest {
         assertNull(r.error)
     }
 
-    /** 2026-10-24: blank_asr diagnostics; absent in older cores / servers → null. */
+    /** `blank_asr` diagnostics; absent in older cores / servers → null. */
     @Test fun decodesSpeechAndPeakDiagnostics() {
         val r = CoreJson.decodeCommit("""{"status":"EMPTY","empty_reason":"blank_asr","timings":{"audio_ms":3800,"speech_ms":1200,"peak_dbfs":-31}}""")
         assertEquals(1200L, r.timings.speechMs)

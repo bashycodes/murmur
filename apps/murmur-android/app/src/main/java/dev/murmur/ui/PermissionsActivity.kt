@@ -103,7 +103,7 @@ class PermissionsActivity : Activity() {
     }
 
     /**
-     * STATUS (from the old main screen; INSTALL.md's device checklist reads it): native library,
+     * STATUS (INSTALL.md's device checklist reads it): native library,
      * speech engine, language, AI cleanup, version. Lines link to their Settings page.
      */
     private fun LinearLayout.statusSection(): Unit = with(ui) {

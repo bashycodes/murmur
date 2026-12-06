@@ -11,7 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Review S16: a transcript never stays on the clipboard. */
+/** A transcript never stays on the clipboard. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ClipboardGuardTest {
     private class FakeClip : ClipboardGuard.Port {

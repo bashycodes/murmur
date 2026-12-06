@@ -285,7 +285,7 @@ class CallsActivity : Activity() {
 
     // ---- actions ----
 
-    /** S16: sensitive clip, removed again after a minute. */
+    /** Sensitive clip, removed again after a minute. */
     private fun copy(t: CallTranscript) {
         app.clipboard.copy(CallsView.text(t))
         toast("Copied (cleared after 1 minute)")

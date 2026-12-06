@@ -2,12 +2,14 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.text.Editable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -684,6 +686,35 @@ internal class DevUi(val activity: Activity) {
         return col
     }
 
+    /** The "Change order" / "Done" row under an engine list; [toggle] flips the page's reorder mode and returns it. */
+    inner class OrderRow(toggle: () -> Boolean) {
+        private val label = tv("Change order", TypeScale.BUTTON, p.text, TypeScale.W_MEDIUM)
+        val view: View = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(52)
+            setPadding(dp(20), 0, dp(20), 0)
+            isClickable = true; isFocusable = true
+            background = RippleDrawable(ColorStateList.valueOf((p.text and 0x00FFFFFF) or 0x22000000), null, null)
+            addView(ImageView(ctx).apply {
+                setImageResource(R.drawable.ic_lw_order); imageTintList = ColorStateList.valueOf(p.text)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) })
+            addView(label)
+            setOnClickListener { announce(if (toggle()) "Use the arrows to change the order" else "Order saved") }
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = Button::class.java.name
+                }
+            }
+        }
+
+        fun show(reordering: Boolean) {
+            label.text = if (reordering) "Done" else "Change order"
+            view.contentDescription = if (reordering) "Done changing the order" else "Change order"
+        }
+    }
+
     /** TalkBack announcement for a change made elsewhere (a permission granted, an item deleted). */
     fun announce(text: CharSequence) {
         if (text.isNotEmpty()) activity.window.decorView.announceForAccessibility(text)
@@ -1134,4 +1165,11 @@ internal class DevUi(val activity: Activity) {
         /** Minimum height of a list / settings row (design: 56-58 dp; one-line rows). */
         const val ROW_MIN_DP = 58
     }
+}
+
+internal fun Activity.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+/** Opens [url] in the browser; does nothing when no app can show it. */
+internal fun Activity.openInBrowser(url: String) {
+    runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }

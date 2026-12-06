@@ -14,7 +14,7 @@ class DevSettingsTest {
 
     // ---- host / port (twin of murmur_router::net::validate_host's table) ----
 
-    /** 2026-10-24: debug-log `route_order` = the engines the router tries, in order. */
+    /** Debug-log `route_order` = the engines the router tries, in order. */
     @Test fun routeOrderWireListsTheEnabledRoutesInOrder() {
         val d = DevSettings.defaults().copy(allowServer = true, allowClient = true, host = "100.64.0.10")
         assertEquals("server,client", d.routeOrderWire())

@@ -4,7 +4,7 @@ import dev.murmur.session.InsertTarget
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Review S12: insert only into the field pinned at dictation start, and only while it is allowed. */
+/** Insert only into the field pinned at dictation start, and only while it is allowed. */
 class InsertGuardTest {
     private val notes = InsertGuard.Field("com.example.notes", 11)
 

@@ -197,7 +197,7 @@ class V3InserterTest {
         assertFalse(insert("x").succeeded)
     }
 
-    /** S12: the node tier no longer accepts whatever app is focused now, only the pinned start app. */
+    /** The node tier no longer accepts whatever app is focused now, only the pinned start app. */
     @Test fun nodeOfTheNowFocusedAppIsRefusedWhenTheStartAppDiffers() = runTest {
         env.replyContext = true
         val other = FakeField(pkg = "com.whatsapp")

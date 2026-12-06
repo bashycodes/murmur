@@ -15,7 +15,7 @@ object ModelPages {
 
     private const val WHISPER = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
     private const val SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
-    /** H5: pinned revisions (docs/findings/2026-10-30-hebrew-model-pins.md). */
+    /** Pinned revisions (docs/findings/2026-10-30-hebrew-model-pins.md). */
     const val ZIPFORMER_HE = "https://huggingface.co/ivrit-ai/zipformer2-66m-streaming-he/tree/ee769a2a13b887f91572eec349458bfb0fe79e7a/sherpa-onnx"
     const val PARAKEET_HE = "https://huggingface.co/krut42/voice-parakeet-he-int8/tree/39de3b473bed626c7796c156d71adc66161ebfe1"
 

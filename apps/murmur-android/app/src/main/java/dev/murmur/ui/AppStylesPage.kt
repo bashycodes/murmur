@@ -26,7 +26,7 @@ import kotlin.concurrent.thread
  * Settings → Writing style → Style per app ([dev.murmur.data.SettingsPages.Page.APP_STYLES]):
  * one row per override (app icon + label, group dropdown, remove) and "Add app", a searchable list
  * of launchable apps with the ones dictated into recently first. Changes apply at once through
- * [update] (SettingsActivity.applyNow); storage is [Settings.appBuckets] as before.
+ * [update] (SettingsActivity.applyNow); storage is [Settings.appBuckets].
  *
  * The Style tab ([dev.murmur.ui.tabs.StyleTab]) uses it without [render]: [apps] / [icon] for
  * its icon row ([onLoaded] when they arrive) and [openPicker] for its "+".

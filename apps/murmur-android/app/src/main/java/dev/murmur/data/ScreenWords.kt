@@ -3,8 +3,8 @@ package dev.murmur.data
 import dev.murmur.core.FieldContext
 
 /**
- * The words on screen (always on since the "Send on-screen words" switch went): the visible text of the focused app's window,
- * for `FieldContext.screenWords`. The core uses them like the text around the cursor: as
+ * The words on screen (always on): the visible text of the focused app's window, for
+ * `FieldContext.screenWords`. The core uses them like the text around the cursor: as
  * spelling hints for on-device speech recognition and casing, for murmur-server, and for
  * cleanup; cloud cleanup gets them only under its consent (the core's prompt scope).
  * Cloud speech-to-text never gets them (it only sends dictionary terms).

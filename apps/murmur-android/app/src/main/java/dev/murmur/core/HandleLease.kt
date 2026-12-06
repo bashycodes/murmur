@@ -6,7 +6,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Lifecycle of one native handle (review C1). Every native call runs inside [use], which counts
+ * Lifecycle of one native handle. Every native call runs inside [use], which counts
  * the caller in; [close] marks the handle dead and frees it only when the last caller has left,
  * so `nativeUnload` can never drop the box while `nativePushAudio` / `nativeCommit` /
  * `nativePoll` are still running on another thread (use-after-free).
@@ -29,9 +29,6 @@ class HandleLease(
 
     /** False once [close] or [release] was called. */
     val isOpen: Boolean get() = synchronized(lock) { !closed }
-
-    /** Callers currently inside [use] (tests / diagnostics). */
-    val activeUsers: Int get() = synchronized(lock) { users }
 
     /** Run [f] with the live handle; [onClosed] when the handle is gone. Never frees under [f]. */
     inline fun <T> use(onClosed: () -> T, f: (Long) -> T): T {

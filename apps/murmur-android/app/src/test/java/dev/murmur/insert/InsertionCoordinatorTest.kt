@@ -29,7 +29,7 @@ class InsertionCoordinatorTest {
         assertEquals(listOf("hello"), clips)
     }
 
-    /** S16: text meant for a password / sensitive field never reaches the clipboard. */
+    /** Text meant for a password / sensitive field never reaches the clipboard. */
     @Test fun excludedFieldIsNotCopied() = runTest {
         env.editorType = 0x81 // TEXT_PASSWORD
         val c = InsertionCoordinator(V3Inserter(env) { currentTime }, clipboard) { currentTime }

@@ -140,8 +140,8 @@ object LlmOutcome {
     const val OFF_NONE_AVAILABLE = "no_engine_available"
 
     /**
-     * Debug line `llm_off` (2026-11-02, local-cleanup-skipped): why a dictation got no AI cleanup
-     * at all (its `llm` is null), which used to be a silent gap. [phoneOn]: the phone's cleanup
+     * Debug line `llm_off`: why a dictation got no AI cleanup
+     * at all (its `llm` is null). [phoneOn]: the phone's cleanup
      * switch ([CleanupEngines.on] LOCAL); [phone]: the engine's on-device LLM status (null =
      * unknown); [offPhone]: OpenRouter or server cleanup is on ([DevSettings.offPhoneCleanup]).
      */

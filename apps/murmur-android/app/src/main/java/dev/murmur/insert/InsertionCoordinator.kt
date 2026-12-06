@@ -3,7 +3,7 @@ package dev.murmur.insert
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Terminal fallback: `ClipData` with `ClipDescription.EXTRA_IS_SENSITIVE = true`, removed again by [ClipboardGuard] (S16). */
+/** Terminal fallback: `ClipData` with `ClipDescription.EXTRA_IS_SENSITIVE = true`, removed again by [ClipboardGuard]. */
 interface ClipboardPort {
     fun copySensitive(text: String)
 }
@@ -11,7 +11,7 @@ interface ClipboardPort {
 /**
  * `insertTextAndVerify`: one insertion at a time; the 3500 ms budget starts
  * BEFORE the mutex so queueing eats budget; failure → sensitive clipboard copy (not for an
- * excluded field, S16).
+ * excluded field).
  */
 class InsertionCoordinator(
     private val inserter: V3Inserter,
@@ -35,7 +35,7 @@ class InsertionCoordinator(
             } finally {
                 pendingInsertions--
             }
-            // S16: never copy text meant for a password / sensitive / banking field.
+            // Never copy text meant for a password / sensitive / banking field.
             if (!r.succeeded && r.reason != InsertResult.FailureReason.EXCLUDED_FIELD) clipboard.copySensitive(text)
             r
         }

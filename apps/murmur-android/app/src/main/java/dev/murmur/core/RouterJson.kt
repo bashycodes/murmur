@@ -442,6 +442,6 @@ object DevText {
         return parts.joinToString(" · ")
     }
 
-    /** What the bubble's preview line shows: C when the last dictation went to a cloud provider (D18 C7), else nothing. */
+    /** What the bubble's preview line shows: C when the last dictation went to a cloud provider (D18), else nothing. */
     fun bubbleBadge(route: RouteInfo?): String? = if (route?.engine == "cloud") "C" else null
 }

@@ -68,7 +68,7 @@ data class SessionCap(val capMs: Long = 300_000) {
  *
  * The trailing silence (D21 `endpoint_wait_ms`) uses a different, adaptive bar: a phone mic's
  * room noise sits above −45 dBFS, so the fixed bar never saw the silence after the last word
- * (findings 2026-10-23: 0 ms on every device line). As in core vad.rs, the noise floor is the
+ * (0 ms on every device line). As in core vad.rs, the noise floor is the
  * 10th-percentile frame RMS (last 30 s) and a frame is speech when its RMS is at least
  * clamp(3 × floor, −48 dBFS, −36 dBFS); the cap keeps clear speech as speech when there is no
  * quiet frame to learn the floor from (fail open: a loud room reads 0, as before).
@@ -152,7 +152,7 @@ class PcmCapture(private val maxSamples: Int) {
 }
 
 /**
- * Review C2: the session start runs off Main and can block (server route: TCP + TLS + hello).
+ * The session start runs off Main and can block (server route: TCP + TLS + hello).
  * The mic starts at once; frames captured meanwhile are held here and replayed in order when
  * the session is up, so the first words are not lost. Thread-safe (AudioRecord thread + start).
  */

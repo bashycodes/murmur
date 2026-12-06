@@ -2,7 +2,7 @@ package dev.murmur.command
 
 /**
  * Command Mode: the field a command acts on, read when the command starts (the a11y service
- * pins it like a dictation's target, S12).
+ * pins it like a dictation's target).
  */
 sealed interface CommandTarget {
     /**

@@ -38,7 +38,7 @@ class ManifestPrivacyTest {
         assertTrue("RECORD_AUDIO expected", "android.permission.RECORD_AUDIO" in perms)
     }
 
-    /** Review P4: no backup / device-transfer copy of settings, history or sealed keys. */
+    /** No backup / device-transfer copy of settings, history or sealed keys. */
     @Test fun backupAndDataExtractionAreOff() {
         val main = File("src/main/AndroidManifest.xml").readText()
         assertTrue(Regex("""android:allowBackup="false"""").containsMatchIn(main))

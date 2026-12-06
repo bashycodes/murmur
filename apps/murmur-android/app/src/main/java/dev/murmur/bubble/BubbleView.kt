@@ -148,7 +148,7 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
             }
             is DictationState.Error -> when (s.kind) {
                 is ErrorKind.FailedToPaste -> {
-                    // Paste here (the primary action: light disc, dark ✓) · Copy (2026-10-24: never lose a dictation) · Dismiss.
+                    // Paste here (the primary action: light disc, dark ✓) · Copy (never lose a dictation) · Dismiss.
                     circleButton(canvas, primary, BubbleButton.PASTE) { cx, cy -> drawCheck(canvas, cx, cy, onSurface = false) }
                     circleButton(canvas, null, BubbleButton.COPY) { cx, cy -> drawGlyph(canvas, "⧉", cx, cy) }
                     circleButton(canvas, null, BubbleButton.DISMISS) { cx, cy -> drawCross(canvas, cx, cy, onSurface = true) }

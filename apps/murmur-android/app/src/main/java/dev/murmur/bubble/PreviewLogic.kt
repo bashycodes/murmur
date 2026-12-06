@@ -6,7 +6,7 @@ import dev.murmur.data.LanguageDefault
 import dev.murmur.session.DictationHint
 import dev.murmur.session.DictationState
 
-/** "via phone | server | provider" for the live route (2026-10-22 shell changelog), + why it is not the first route. */
+/** "via phone | server | provider" for the live route, + why it is not the first route. */
 object RouteLabel {
     /** D24: the server is unreachable and the phone model is loading on demand (audio is kept). */
     const val LOADING_PHONE_MODEL = "Loading phone model…"
@@ -93,7 +93,7 @@ object PreviewContent {
     data class Line(val text: String, val dim: Boolean, val card: Boolean = false)
 
     /**
-     * [badge]: "C" when the last dictation went to the cloud (D18 C7), prefixed while recording.
+     * [badge]: "C" when the last dictation went to the cloud (D18), prefixed while recording.
      * [route]: the live session's [RouteLabel] ("via server"); shown instead of the badge while
      * recording / processing, so the user sees where the audio goes before the commit.
      */

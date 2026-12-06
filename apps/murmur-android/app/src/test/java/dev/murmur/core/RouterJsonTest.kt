@@ -228,7 +228,7 @@ class RouterJsonTest {
         assertTrue(DevText.lastDictation(fb), DevText.lastDictation(fb).startsWith("Client (on-device) · fallback: connect_failed"))
     }
 
-    // ---- 2026-10-22 live route + hands-free endpointing (crates/murmur-router/fixtures) ----
+    // ---- live route + hands-free endpointing (crates/murmur-router/fixtures) ----
 
     @Test fun decodesStartInfoAndPollFixtures() {
         assertEquals(
@@ -275,7 +275,7 @@ class RouterJsonTest {
         assertNull(RouterJson.decodeRouteStatus(fixture("route_status.json")).lastDiag)
     }
 
-    /** 2026-10-27: why AI cleanup fell back reaches the route (debug log only). */
+    /** Why AI cleanup fell back reaches the route (debug log only). */
     @Test fun routeCarriesTheFallbackDetail() {
         // A pre-D59 server may still send rejected_text: ignored.
         val r = CoreJson.decodeRoute(JSONObject("""{"engine":"local","cleanup_route":"local","cloud_fallback":"llm_dropped",

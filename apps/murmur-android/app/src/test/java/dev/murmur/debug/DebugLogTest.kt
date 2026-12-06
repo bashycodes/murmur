@@ -66,7 +66,7 @@ class DebugLogTest {
         assertFalse(DebugFormat.summary(DebugFormat.dictation(trace.copy(source = "mic"))).contains("source="))
     }
 
-    /** 2026-10-24: route order + blank_asr diagnostics, additive (null when unknown). */
+    /** Route order + blank_asr diagnostics, additive (null when unknown). */
     @Test fun routeOrderAndSpeechDiagnosticsAreAdditive() {
         val o = JSONObject(DebugFormat.dictation(trace))
         for (k in listOf("route_order", "speech_ms", "peak_dbfs")) assertTrue(k, o.has(k) && o.isNull(k))
@@ -117,7 +117,7 @@ class DebugLogTest {
         assertEquals(trace, DebugRedact.apply(trace, false, false))
     }
 
-    /** 2026-10-27: why AI cleanup fell back; null when it did not. D59: no rejected_text key. */
+    /** Why AI cleanup fell back; null when it did not. No rejected_text key. */
     @Test fun fallbackDetailIsAdditive() {
         val o = JSONObject(DebugFormat.dictation(trace))
         assertTrue(o.has("guard_detail") && o.isNull("guard_detail"))
@@ -265,7 +265,7 @@ class DebugLogTest {
         assertTrue(local, local.contains("client=-"))
     }
 
-    // ---- 2026-10-23: which engine / model produced the line ----
+    // ---- Which engine / model produced the line ----
 
     @Test fun dictationLineCarriesEngineModelAndLanguage() {
         val o = JSONObject(DebugFormat.dictation(trace.copy(engine = "whisper", model = "ggml-base-q5_1.bin", language = "en")))

@@ -18,7 +18,7 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** H5: Hebrew model slot: file checks, import, routing and the load config. */
+/** Hebrew model slot: file checks, import, routing and the load config. */
 class HebrewModelsTest {
     private fun facts(kind: HebrewModels.Kind, hashes: Boolean = true) =
         kind.pins.associate { it.name to HebrewModels.Facts(it.size, if (hashes) it.sha256 else null) }

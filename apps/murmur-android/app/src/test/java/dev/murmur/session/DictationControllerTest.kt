@@ -909,13 +909,13 @@ class DictationControllerTest {
             DictationState.Error(ErrorKind.EngineUnavailable("Dictation disabled — enable server or client in Server & diagnostics")),
             c.state.value,
         )
-        // C2: the mic opens before the (off-Main) start answers; a refused start closes it again.
+        // The mic opens before the (off-Main) start answers; a refused start closes it again.
         assertEquals(1, audio.starts)
         assertEquals(1, audio.stops)
         assertEquals(listOf(true, false), host.recordingActive)
     }
 
-    // ---- 2026-10-22 shell changelog: hands-free endpointing, live route, off-Main start, cancel ----
+    // ---- Hands-free endpointing, live route, off-Main start, cancel ----
 
     @Test fun handsFreeSendsEndpointSilenceAndPushToTalkDoesNot() = runTest {
         val c = controller()
@@ -978,7 +978,7 @@ class DictationControllerTest {
         assertEquals(DictationState.Ready, c.state.value)
     }
 
-    /** StrictMode-style (review C2): the blocking start never runs on the caller's (Main) thread. */
+    /** StrictMode-style: the blocking start never runs on the caller's (Main) thread. */
     @Test fun sessionStartRunsOffTheCallerThreadAndKeepsEarlyAudio() = runTest {
         val caller = Thread.currentThread()
         val startThreads = java.util.Collections.synchronizedList(mutableListOf<Thread>())
@@ -1067,7 +1067,7 @@ class DictationControllerTest {
         assertEquals("explicit Paste goes into the field focused now", listOf("hello world"), host.inserted)
     }
 
-    /** 2026-10-24 (41-word dictation lost on target_changed): the text always stays recoverable. */
+    /** 41-word dictation lost on target_changed: the text always stays recoverable. */
     @Test fun targetChangedKeepsTheTextRecoverable() = runTest {
         host.target = InsertTarget.CHANGED
         val c = controller()

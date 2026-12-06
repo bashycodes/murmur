@@ -51,9 +51,9 @@ object DictionaryMerge {
 
 data class Settings(
     /**
-     * Dictation language: a whisper code, [LANGUAGE_AUTO] = "Automatic" (detect; the default
-     * since D113), [LANGUAGE_KEYBOARD] = the active keyboard's language at dictation start (the
-     * default 2026-10-31 to D113), or [LANGUAGE_UNSET] = the phone's language when the loaded
+     * Dictation language: a whisper code, [LANGUAGE_AUTO] = "Automatic" (detect; the default,
+     * D113), [LANGUAGE_KEYBOARD] = the active keyboard's language at dictation start (the
+     * default before D113), or [LANGUAGE_UNSET] = the phone's language when the loaded
      * whisper model is multilingual and knows it, else auto ([LanguageDefault]).
      */
     val language: String = LANGUAGE_AUTO,
@@ -176,7 +176,7 @@ data class Settings(
             if (language == "auto" || language.isBlank()) emptyList() else listOf(language)
 
         /**
-         * The stored language after the 2026-10-23 default change (auto → phone language).
+         * The stored language after the first default change (auto → phone language).
          * Settings are saved as a whole and "auto" was the first, default entry, so a stored
          * "auto" from before the change is almost always untouched: it becomes unset once
          * ([migrated] false). Anything else, and "auto" saved after the change, is kept.
@@ -191,7 +191,7 @@ data class Settings(
          * The stored language after every default change, once each ([migrated] /
          * [keyboardMigrated] false = that change has not run on this store). Nothing stored (a
          * new install) is [LANGUAGE_AUTO] (D113). "Phone language" ([LANGUAGE_UNSET], the untouched
-         * default until 2026-10-31, after [migrateLanguage]) that the D37 move never reached
+         * default before D37, after [migrateLanguage]) that the D37 move never reached
          * becomes [LANGUAGE_AUTO] too (D37 moved it to Keyboard language; D113 made Automatic the
          * default instead). D113, once ([autoMigrated] false): a stored Keyboard language (the
          * default since D37, so almost always untouched) becomes [LANGUAGE_AUTO]; Keyboard
@@ -240,14 +240,14 @@ data class Settings(
         /** D104: a tap dictation ends only when tapped again, unless a silence is set. */
         const val DEFAULT_ENDPOINT_SILENCE_MS = 0
         /**
-         * D22: `murmur_core::endpoint::RECOMMENDED_SILENCE_MS` (was 2000 until 2026-10-23); the
-         * default until D104, which installs from before keep.
+         * D22: `murmur_core::endpoint::RECOMMENDED_SILENCE_MS` (earlier 2000, [OLD_DEFAULT_ENDPOINT_SILENCE_MS]);
+         * the default before D104, which older installs keep.
          */
         const val RECOMMENDED_ENDPOINT_SILENCE_MS = 1_500
         const val OLD_DEFAULT_ENDPOINT_SILENCE_MS = 2_000
         val ENDPOINT_RANGE_MS = 300..10_000
         /**
-         * D22 live transcription, always on since D114: every dictation sends this
+         * D22 live transcription, always on (D114): every dictation sends this
          * (`murmur_core::segment::RECOMMENDED_PAUSE_MS`). The core ignores it for an engine that
          * must not see audio before commit (the cloud route, D18); an older server ignores it too.
          */
@@ -277,7 +277,7 @@ data class Settings(
     fun handsFreeEndpointMs(): Int? = endpointSilenceMs.takeIf { it > 0 }?.coerceIn(ENDPOINT_RANGE_MS)
 
     /**
-     * The effective cleanup level: LLM off → NONE; on with NONE selected → [strength]. Since D27 NONE
+     * The effective cleanup level: LLM off → NONE; on with NONE selected → [strength]. NONE
      * (and `raw_mode`) only switch the LLM off: the deterministic formatting still runs whenever
      * [spokenCleanup] ("Auto-format") is on.
      */
@@ -319,7 +319,7 @@ data class Settings(
 }
 
 /**
- * The dictation language when the user has not chosen one (2026-10-23: with `auto`, a 2 s English
+ * The dictation language when the user has not chosen one (with `auto`, a 2 s English
  * clip on multilingual base came out as Bulgarian; whisper's language ID is unreliable on short,
  * accented phone speech). Unset = the phone's language if the loaded whisper model is
  * multilingual and whisper knows that language, else "auto". D37: [Settings.LANGUAGE_KEYBOARD]
@@ -362,7 +362,7 @@ object LanguageDefault {
 
     /**
      * [deviceLanguage] = `Locale.getDefault().language`; [asr] = the loaded local ASR (null: none);
-     * [installed] = languages with their own imported model (H5: `he` with a Hebrew model), which
+     * [installed] = languages with their own imported model (`he` with a Hebrew model), which
      * the phone (or keyboard) language selects whatever is loaded right now; [keyboard] = the
      * active keyboard's language ([KeyboardLanguage.of]; null = unknown); [offPhone] = the
      * dictation goes to the server or the cloud ([DevSettings.expectedRoute]), which detect the
@@ -490,3 +490,13 @@ enum class CommandButton(val key: String) {
 
 /** D90: the ⇄ shows when the setting says so; unset, when [keyboardLanguages] offers something to translate into. */
 fun Settings.showsTranslate(keyboardLanguages: Int): Boolean = translateButton ?: (keyboardLanguages >= 2)
+
+/** Small wording helpers shared by the summaries and banners. */
+object Prose {
+    /** "a", "a and b", "a, b and c" ([conjunction] "or" for alternatives). */
+    fun list(items: List<String>, conjunction: String = "and"): String = when (items.size) {
+        0 -> ""
+        1 -> items[0]
+        else -> items.dropLast(1).joinToString(", ") + " $conjunction " + items.last()
+    }
+}

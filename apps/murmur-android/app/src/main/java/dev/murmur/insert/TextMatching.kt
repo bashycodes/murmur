@@ -56,7 +56,7 @@ object TextMatching {
         val noEditorHint = editorHint.isNullOrBlank()
         if (!noEditorHint && fuzzy(s, editorHint)) return true
         if (noEditorHint && matchesKnown(s, known)) return true
-        // Review P3: text equal to the contentDescription (≤ 48 chars) is not a placeholder:
+        // Text equal to the contentDescription (≤ 48 chars) is not a placeholder:
         // apps that mirror the field's text into its description would have ACTION_SET_TEXT
         // overwrite real user text. The node tier refuses and
         // the text goes to the (sensitive, self-clearing) clipboard instead.

@@ -36,129 +36,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Microphone capture. [start] delivers frames on its own thread until [stop] (which drains the tail). */
-interface AudioSource {
-    fun start(onFrame: (ShortArray, Int) -> Unit): Boolean
-
-    /** What the frames come from: "mic", or "wav" (debug "WAV as microphone"); debug log `source`. Read after [start]. */
-    val source: String get() = "mic"
-
-    /** Like [start]; [onError] runs once (capture thread) when the capture dies mid-session (review C15). */
-    fun start(onFrame: (ShortArray, Int) -> Unit, onError: () -> Unit): Boolean = start(onFrame)
-
-    fun stop()
-}
-
-/** S12: may the transcript go into the field focused now? */
-enum class InsertTarget {
-    /** Same field as at dictation start (auto insert), or an allowed field (explicit paste). */
-    OK,
-    /** Focus moved to another app / field since the dictation started. */
-    CHANGED,
-    /** The focused field is protected (banking app, password / sensitive field, user denylist). */
-    PROTECTED,
-}
-
-enum class FeedbackEvent {
-    StartSound, StopSound, CancelHaptic, CapWarning, CapReached, NeedMicPermission, PasteRetryFailed, NoSpeech,
-    /** S12: focus moved during the dictation; nothing was inserted (Paste puts it in the field focused now). */
-    TargetChanged,
-    /** S12: the focused field is protected; nothing was inserted there. */
-    TargetProtected,
-    /** C15: the microphone stopped delivering audio; what was heard is transcribed. */
-    MicLost,
-    /** Command Mode failed (refused field, no AI, timeout, …): error tone; the field was not touched. */
-    CommandFailed,
-}
-
-/**
- * D35: a dictation's recording, kept for History's "Retry with current settings". [appCategory]
- * = the style bucket the dictation was sent with, so a retry styles it the same way.
- */
-class Recording(val pcm: ShortArray, val appCategory: String?)
-
-/**
- * D55: the speech engine is loading. A dictation records at once, holds its audio on the phone,
- * and [await] (suspending, cancellable) returns the engine once it is loaded, or throws
- * [dev.murmur.core.CoreException] when the load failed. [label] names the model for the bubble.
- */
-class LoadWait(val label: String, val await: suspend () -> LoadedEngine)
-
-/**
- * D55: the engine a [LoadWait] got. [phoneOnly]: the load was for the phone's speech model, so
- * the held audio is transcribed there and never sent to the server (owner decision 2026-11-05);
- * otherwise (D24 on-demand route, server-only plan) the dictation starts on its normal route.
- */
-class LoadedEngine(val core: MurmurCore, val phoneOnly: Boolean)
-
-/** D35: what History's "Retry with current settings" produced. */
-sealed interface RetryOutcome {
-    /** D131: [level] / [style] = the wire names the retry was sent with. */
-    data class Done(val result: CommitResult, val level: String? = null, val style: String? = null) : RetryOutcome
-    data class Failed(val message: String) : RetryOutcome
-}
-
-/** Transient hint shown next to the bubble (live preview line). */
-sealed interface DictationHint {
-    /** Recording, but nothing above the speech threshold for 3 s: "Can't hear you". */
-    data object NoSpeechYet : DictationHint
-    /** The core returned EMPTY (silence gate / blank ASR): nothing was inserted. */
-    data object NoSpeechDetected : DictationHint
-    /** EMPTY with `empty_reason = only_filler`: only "um"/"uh" was heard. */
-    data object OnlyFiller : DictationHint
-    /**
-     * D90: the translation failed, so the dictation was typed as said. [kind] =
-     * `TranslateError::kind()` (the bar says why, [dev.murmur.bubble.PreviewContent.notTranslated]);
-     * [target] = the language asked for ("" = unknown); [targetName] = the core's name for it ("" =
-     * name it here).
-     */
-    data class NotTranslated(val kind: String, val target: String = "", val targetName: String = "") : DictationHint
-    /** D90: no server or cloud could, so the phone's own model translated (lower quality). */
-    data object TranslatedOnDevice : DictationHint
-}
-
-/** Idle → Ready → Recording(hold|tap) → Processing → Ready | Error. */
-sealed interface DictationState {
-    /** No allowed field focused: bubble hidden. */
-    data object Idle : DictationState
-    data object Ready : DictationState
-    /** [command] = Command Mode: the speech is an instruction for the selection, not text to type. */
-    data class Recording(val hold: Boolean, val startedAt: Long, val command: Boolean = false) : DictationState
-    data class Processing(val hold: Boolean, val since: Long, val command: Boolean = false) : DictationState
-    data class Error(val kind: ErrorKind) : DictationState
-
-    sealed interface ErrorKind {
-        data class FailedToPaste(val text: String) : ErrorKind
-        data object FailedToTranscribe : ErrorKind
-        data object MicUnavailable : ErrorKind
-        data class EngineUnavailable(val message: String) : ErrorKind
-        /**
-         * The speech model is still loading ([message] names it). Not a failure: it clears once the
-         * engine settles ([DictationController.engineSettled]); a tap checks again.
-         */
-        data class EngineLoading(val message: String) : ErrorKind
-        /** Command Mode produced nothing to write ([message] says why); the field is unchanged. */
-        data class CommandFailed(val message: String) : ErrorKind
-        /**
-         * Command Mode answered a question about the selection: the bubble's card shows [text]
-         * (copy or dismiss); the field is unchanged. Not a failure: no error tone.
-         */
-        data class CommandAnswer(val text: String) : ErrorKind
-        /**
-         * Read aloud: the selection [text] is being spoken ([paused]: held, Resume goes on); the card
-         * shows its start, Pause/Resume and Stop, and [notice] when the voice it wanted is missing ("No
-         * Hebrew voice installed": the default voice reads). The field is unchanged. Not a failure: no error tone.
-         */
-        data class Speaking(val text: String, val paused: Boolean = false, val notice: String? = null) : ErrorKind
-    }
-}
-
 /**
  * Platform-free dictation orchestrator: owns the state machine, the 5-min cap timer,
  * the processing timeout, the 500 ms toggle debounce and the hand-off to insertion.
  * Android specifics (FGS promotion, keep-alive arming, sounds) hang off [Host].
  *
- * Threading (review C2): every blocking core call (`startSessionInfo`, `commit`) runs on
+ * Threading: every blocking core call (`startSessionInfo`, `commit`) runs on
  * [startDispatcher] / [commitDispatcher], never on the caller's (Main) thread. The mic starts
  * at once and the [StartGate] holds its frames until the session is up.
  */
@@ -182,7 +65,7 @@ class DictationController(
     private val wallClock: () -> Long = System::currentTimeMillis,
     /**
      * D55: asked when [core] says the speech model is loading. A [LoadWait] = record now
-     * and transcribe on the phone once it is loaded; null = refuse the start as before.
+     * and transcribe on the phone once it is loaded; null = refuse the start.
      */
     private val loadWait: () -> LoadWait? = { null },
 ) {
@@ -214,7 +97,7 @@ class DictationController(
         /** D35: keep this dictation's recording for Retry (read at record start). */
         fun keepRetryAudio(): Boolean = false
         fun hasMicPermission(): Boolean
-        /** captureFieldSnapshot at dictation start (also pins the target field, S12); null when extraction isn't allowed. */
+        /** captureFieldSnapshot at dictation start (also pins the target field); null when extraction isn't allowed. */
         fun captureContext(): FieldContext?
         fun sessionConfig(): SessionConfig
         /** true at record start (promote FGS to microphone, arm keep-alive), false when audio stops. */
@@ -222,7 +105,7 @@ class DictationController(
         /** D19: trailing silence that ends a hands-free (tap) dictation, 300-10000 ms; null = never. */
         fun endpointSilenceMs(): Int? = null
         /**
-         * S12: re-check the target right before inserting. [explicit] = the user pressed Paste
+         * Re-check the target right before inserting. [explicit] = the user pressed Paste
          * (any allowed field is fine); otherwise the field must still be the one pinned by
          * [captureContext], and it must still pass the banking / password / denylist guard.
          */
@@ -266,7 +149,7 @@ class DictationController(
 
         /**
          * Command Mode: read the focused field's text + selection, refusing password / sensitive
-         * fields, banking apps and the denylist. Also pins the field for [insertTarget] (S12).
+         * fields, banking apps and the denylist. Also pins the field for [insertTarget].
          */
         fun captureCommand(): CommandTarget = CommandTarget.Refused(CommandTarget.NO_FIELD_MESSAGE)
 
@@ -402,7 +285,7 @@ class DictationController(
             return RouterErrors.userMessage(kind, r.error ?: kind)
         }
 
-        /** C4: ERROR `cancelled` = the dictation was dropped on purpose; nothing to insert or report. */
+        /** ERROR `cancelled` = the dictation was dropped on purpose; nothing to insert or report. */
         fun isCancelled(r: CommitResult) = r.status == CommitStatus.ERROR && r.error?.trim() == "cancelled"
     }
 
@@ -450,7 +333,7 @@ class DictationController(
     private var sessionContext: FieldContext? = null
     /** Bumped by every start / cancel: late frames, start results and mic errors of an older dictation are ignored. */
     @Volatile private var generation = 0L
-    /** Generation whose mic frames are accepted; 0 once its audio stopped (C15: no stale tail). */
+    /** Generation whose mic frames are accepted; 0 once its audio stopped (no stale tail). */
     @Volatile private var liveFrames = 0L
     private val meter = LevelMeter()
     private var traceStart: TraceStart? = null
@@ -624,7 +507,7 @@ class DictationController(
         if (_state.value is DictationState.Recording) stopAndSubmit()
     }
 
-    /** X button: discards a recording, or abandons processing (C4: the core aborts the commit; late result dropped). */
+    /** X button: discards a recording, or abandons processing (the core aborts the commit; late result dropped). */
     fun cancel() {
         if (_state.value is DictationState.Processing) {
             trace(traceStart, InsertOutcome.CANCELLED, liveRoute = _route.value)
@@ -665,7 +548,7 @@ class DictationController(
         if (s !is DictationState.Error || s.kind !is DictationState.ErrorKind.FailedToPaste) return
         val text = s.kind.text
         scope.launch {
-            // S12: an explicit paste may go into another field, never into a protected one.
+            // An explicit paste may go into another field, never into a protected one.
             if (host.insertTarget(explicit = true) == InsertTarget.PROTECTED) {
                 host.feedback(FeedbackEvent.TargetProtected)
                 return@launch
@@ -861,7 +744,7 @@ class DictationController(
         host.onRecordingActive(true)
         liveFrames = gen
         val ok = audio.start({ pcm, n ->
-            if (liveFrames != gen) return@start // C15: a late tail of a stopped or older dictation
+            if (liveFrames != gen) return@start // a late tail of a stopped or older dictation
             gate.push(pcm, n)
             pcmCapture?.append(pcm, n)
             _level.value = meter.update(pcm, n)
@@ -903,7 +786,7 @@ class DictationController(
         _state.value = DictationState.Recording(hold, now(), command = command != null)
         // D55: the bubble names the model the recording waits for.
         if (lw != null) _route.value = SessionRoute("local", loading = true, loadingLabel = lw.wait.label)
-        // C2: the (possibly network-bound) start runs off the caller's thread; frames wait in the gate.
+        // The (possibly network-bound) start runs off the caller's thread; frames wait in the gate.
         started = scope.async(start = CoroutineStart.UNDISPATCHED) {
             val loaded = if (lw == null) null else awaitLoad(lw, gen) ?: return@async null
             val c = loaded?.core ?: ready!!
@@ -1169,7 +1052,7 @@ class DictationController(
                 if (generation != gen) return null
                 if (result == null) {
                     pending.cancel()
-                    c.cancel() // C4: the core aborts the running commit
+                    c.cancel() // the core aborts the running commit
                     timedOut(budget)
                 }
                 return result
@@ -1230,7 +1113,7 @@ class DictationController(
             // D90: a translation types the translated text (the dictation as said when it fails).
             val (res, typed) = if (tr) translated(c, result, plan, gen) ?: return@launch else result to plan
             val wasTranslated = res.applied != null
-            // S12: only into the field focused at dictation start, and only while it is still allowed.
+            // Only into the field focused at dictation start, and only while it is still allowed.
             when (host.insertTarget(explicit = false)) {
                 InsertTarget.OK -> Unit
                 InsertTarget.CHANGED, InsertTarget.PROTECTED -> {
@@ -1355,7 +1238,7 @@ class DictationController(
             }
             is CommandOutcome.Text -> answer.text
         }
-        // S12: only into the field the command started in, and only while it is still allowed.
+        // Only into the field the command started in, and only while it is still allowed.
         if (host.insertTarget(explicit = false) != InsertTarget.OK) {
             val protected = host.insertTarget(explicit = true) == InsertTarget.PROTECTED
             host.feedback(if (protected) FeedbackEvent.TargetProtected else FeedbackEvent.TargetChanged)
@@ -1448,7 +1331,7 @@ class DictationController(
 }
 
 /**
- * 2026-10-24 (docs/findings/2026-10-24-phone-local-only.md): the notification that keeps a
+ * The notification that keeps a
  * dictation which did not go in recoverable (tap = copy). Says why and how long, never the text
  * itself (it shows on the lock screen).
  */

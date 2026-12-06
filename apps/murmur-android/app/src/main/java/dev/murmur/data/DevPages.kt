@@ -8,10 +8,10 @@ import dev.murmur.data.DevSettingsForm.Input
 /**
  * Developer settings is a hub with focused sub-pages (ui/DeveloperActivity). The Server page
  * edits its slice of the one [DevSettingsForm.Input]; Save validates and writes the whole
- * [DevSettings] exactly as the old single page did, so prefs keys and validation are unchanged.
+ * [DevSettings].
  *
- * Which engines are on and their order moved to Settings → Speech to text (2026-10-30,
- * AndroidSpeech.dc.html): a ranked list whose switches and moves apply at once ([engines],
+ * Which engines are on and their order moved to Settings → Speech to text
+ * (AndroidSpeech.dc.html): a ranked list whose switches and moves apply at once ([engines],
  * [engineOn], [withEngine], [reorder]). Developer keeps the engine test on [Page.ENGINES].
  */
 object DevPages {

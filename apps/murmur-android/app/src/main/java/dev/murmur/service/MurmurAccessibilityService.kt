@@ -269,7 +269,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
     /** D21: the field pinned at dictation start is a password / sensitive field (debug log redacts it). */
     @Volatile override var startFieldProtected: Boolean = false; private set
 
-    /** Pin [node] as the dictation / command target (S12 [insertTarget], learn-from-edits). */
+    /** Pin [node] as the dictation / command target ([insertTarget], learn-from-edits). */
     private fun pinStart(pkg: String?, node: AccessibilityNodeInfo?) {
         startSnapshot = StartSnapshot(
             pkg ?: node?.packageName?.toString(),
@@ -503,7 +503,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         override fun onStaleTick() = staleProbeSurface(anchorPkg()) && env.reacquireStaleSession()
     }
 
-    /** ClipData with EXTRA_IS_SENSITIVE so the system clip preview stays masked; S16: removed after 60 s. */
+    /** ClipData with EXTRA_IS_SENSITIVE so the system clip preview stays masked; removed after 60 s. */
     private inner class Clipboard : ClipboardPort {
         override fun copySensitive(text: String) {
             app.clipboard.copy(text)

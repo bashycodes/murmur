@@ -33,14 +33,11 @@ import kotlinx.coroutines.SupervisorJob
  * there is text, so backing out of an untouched new note leaves no empty note behind. The id is
  * kept across recreation (rotation, process death).
  *
- * Dictation: the field is an ordinary EditText, so the bubble and the accessibility service type
- * into it like into any other app. It is a [DictationScreen], the one exception to "no bubble
- * on our own screens": while it is in front ([dev.murmur.bubble.OwnScreens]) the accessibility
- * service treats its field like any other app's ([dev.murmur.policy.OwnAppGate]). Nothing here inserts dictated text itself, so a
- * dictation goes in once, through the same commitText path as everywhere else. A new note does
- * not start recording by itself: the mic session belongs to the bubble's service and starts from
- * a bubble tap (starting it from here would need a new service entry point and a mic start
- * without the user's tap); the field is focused with the keyboard up, so the bubble is one tap away.
+ * Dictation: the field is an ordinary EditText and this is a [DictationScreen], the one exception
+ * to "no bubble on our own screens" ([dev.murmur.bubble.OwnScreens], [dev.murmur.policy.OwnAppGate]),
+ * so a dictation goes in once, through the same commitText path as in any other app. A new note
+ * does not start recording by itself: the mic belongs to the bubble's service and starts only
+ * from the user's tap; the field is focused with the keyboard up, so the bubble is one tap away.
  *
  * Saving: [Autosaver] writes [DocumentStore] (per note) shortly after edits pause and at once on pause.
  *
@@ -187,7 +184,7 @@ class NoteEditorActivity : Activity(), DictationScreen {
         super.onPause()
     }
 
-    /** S16 like every transcript the app copies: removed from the clipboard after a minute. */
+    /** Like every transcript the app copies: removed from the clipboard after a minute. */
     private fun copyAll() {
         val t = current()
         if (t.isBlank()) { Toast.makeText(this, "Nothing to copy yet", Toast.LENGTH_SHORT).show(); return }

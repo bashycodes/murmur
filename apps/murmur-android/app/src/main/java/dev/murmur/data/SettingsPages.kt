@@ -79,7 +79,7 @@ object SettingsPages {
         "Keyboard language · now: " + (keyboardLanguage?.let(LanguageDefault::name) ?: "unknown (phone language is used)")
 
     /**
-     * H5: the Language page's line about Hebrew, or null when Hebrew is not the next language.
+     * The Language page's line about Hebrew, or null when Hebrew is not the next language.
      * [installed] = the Hebrew slot's model label (null = none).
      */
     fun hebrewNote(effective: String, installed: String?): String? = when {
@@ -97,7 +97,7 @@ object SettingsPages {
 
     data class Effects(val reloadEngine: Boolean, val purgeHistory: Boolean, val pruneRecordings: Boolean = false)
 
-    /** What saving [new] over [old] triggers (same as the old single page's Save). */
+    /** What saving [new] over [old] triggers. */
     fun effects(old: Settings, new: Settings) = Effects(
         reloadEngine = new.mockEngine != old.mockEngine || new.llmEnabled != old.llmEnabled || new.asrEngine != old.asrEngine,
         purgeHistory = new.retention != old.retention,

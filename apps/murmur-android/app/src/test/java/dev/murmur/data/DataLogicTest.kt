@@ -102,7 +102,7 @@ class FieldContextBuilderTest {
         assertEquals("toSessionConfig leaves it for the controller (hands-free only)", null, Settings().toSessionConfig(emptyList()).endpointSilenceMs)
     }
 
-    /** Review S17: the SQL the history store runs so deleted rows do not linger on disk. */
+    /** The SQL the history store runs so deleted rows do not linger on disk. */
     @Test fun historyHygieneStatements() {
         assertEquals("PRAGMA secure_delete=ON", HistoryHygiene.ON_OPEN)
         assertEquals("PRAGMA wal_checkpoint(TRUNCATE)", HistoryHygiene.AFTER_DELETE)
@@ -137,7 +137,7 @@ class FieldContextBuilderTest {
 
 }
 
-/** 2026-10-23: English dictations came out as Bulgarian with `auto` on 2 s clips (findings). */
+/** English dictations came out as Bulgarian with `auto` on 2 s clips (findings). */
 class LanguageDefaultTest {
     private val multi = LoadedAsr(dev.murmur.core.AsrEngine.WHISPER, "ggml-base-q5_1.bin")
     private val english = LoadedAsr(dev.murmur.core.AsrEngine.WHISPER, "ggml-base.en-q5_1.bin")

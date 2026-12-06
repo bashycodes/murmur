@@ -66,7 +66,7 @@ import kotlin.math.roundToInt
  *   history   retention (asks before deleting)
  * The design's "Bubble opacity" and "Use what's on screen" rows are left out: no such settings.
  * Save rule ([SettingsPages]): pages with typed fields have Save in the top bar (changed + valid,
- * Discard prompt); switches and choices apply at once. Same prefs keys and [Settings] as before.
+ * Discard prompt); switches and choices apply at once.
  */
 class SettingsActivity : Activity() {
     private val app get() = MurmurApp.of(this)
@@ -181,12 +181,12 @@ class SettingsActivity : Activity() {
 
     private fun effects(old: Settings, n: Settings) {
         val e = SettingsPages.effects(old, n)
-        // Review P3: database work off the main thread (the engine reload is non-blocking since C1).
+        // Database work off the main thread (the engine reload is non-blocking).
         if (e.purgeHistory) thread(name = "history-purge") { runCatching { app.history.purge(n.retention) } }
         if (e.pruneRecordings) thread(name = "history-recordings") { runCatching { app.history.pruneAudio(n.retryAudioKeep) } }
         if (n.theme != old.theme) ThemeMode.apply(this, n.theme)
         if (e.reloadEngine) app.engine.reload()
-        // H5: Hebrew with a Hebrew model installed loads that model instead (one model in RAM).
+        // Hebrew with a Hebrew model installed loads that model instead (one model in RAM).
         else if (n.language != old.language) app.engine.ensureLanguage()
         if (n.llmEnabled && !old.llmEnabled && app.settings.llmModelPath == null) {
             Toast.makeText(this, "AI cleanup needs a GGUF model: import one first.", Toast.LENGTH_LONG).show()

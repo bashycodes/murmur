@@ -87,7 +87,7 @@ object MeetingJson {
     private fun JSONObject.optStringOrNull(k: String): String? = if (has(k) && !isNull(k)) getString(k) else null
 }
 
-/** `nativeMeeting*` over a job handle (review C1's [HandleLease]: [close] never frees under a running call). */
+/** `nativeMeeting*` over a job handle ([HandleLease]: [close] never frees under a running call). */
 class NativeMeeting internal constructor(handle: Long) : MeetingJob {
     private val lease = HandleLease(handle, { NativeMurmurCore.nativeMeetingClose(it) })
 

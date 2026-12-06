@@ -237,7 +237,7 @@ class NativeMurmurCoreHostTest {
     }
 
     /**
-     * Review C1 on the real library: pushAudio (AudioRecord thread), poll/partial (timer), commit
+     * Handle lease on the real library: pushAudio (AudioRecord thread), poll/partial (timer), commit
      * (worker) and unload (Settings save / onTrimMemory) race on the same handle. Before the lease,
      * unload freed the box under a running call (use-after-free → SIGSEGV / garbage); now every call
      * either runs on a live handle or sees "unloaded", and the native free happens exactly once.

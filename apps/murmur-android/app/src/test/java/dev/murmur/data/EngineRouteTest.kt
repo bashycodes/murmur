@@ -166,7 +166,7 @@ class EngineRouteTest {
         assertEquals(ParakeetDecoding.AUTO, p.config.parakeetDecoding)
     }
 
-    // ---- 2026-10-23: debug-log event when the loaded engine is not the selected one ----
+    // ---- Debug-log event when the loaded engine is not the selected one ----
 
     @Test fun mismatchWhenParakeetFailedAndWhisperLoaded() {
         val p = EnginePlan.plan(Settings(asrEngine = AsrEngine.PARAKEET), "/m/base.bin", null, exists, 4, parakeetPath = "/m/pk", isModelDir = { true }) as EnginePlan.Plan.Native

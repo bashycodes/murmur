@@ -20,7 +20,7 @@ class SettingsStore(context: Context) {
     init { keepOldDefaults(kv, empty = sp.all.isEmpty()) }
 
     private companion object {
-        /** 2026-10-23: the language default moved auto → phone language; set once that ran (or on any save). */
+        /** The language default moved auto → phone language; set once that ran (or on any save). */
         const val LANGUAGE_MIGRATED = "language_default_device"
         /** D37: the default moved phone language → keyboard language; set once that ran (or on any save). */
         const val KEYBOARD_MIGRATED = "language_default_keyboard"
@@ -182,7 +182,7 @@ class SettingsStore(context: Context) {
         get() = sp.getString("parakeet_path", null)
         set(v) { sp.edit().putString("parakeet_path", v).apply() }
 
-    /** H5: the Hebrew model slot, an imported directory (filesDir/hebrew/<kind>/), see [HebrewModels]. */
+    /** The Hebrew model slot, an imported directory (filesDir/hebrew/<kind>/), see [HebrewModels]. */
     var hebrewModelPath: String?
         get() = sp.getString("hebrew_model_path", null)
         set(v) { sp.edit().putString("hebrew_model_path", v).apply() }
@@ -335,7 +335,7 @@ data class HistoryRow(
 }
 
 /**
- * Review S17: deleted transcripts must not stay readable in free pages or the WAL file.
+ * Deleted transcripts must not stay readable in free pages or the WAL file.
  * `secure_delete` zeroes freed content on every connection; after a delete / purge / clear the
  * WAL is checkpointed and truncated, and a full clear also VACUUMs the file.
  */
@@ -358,7 +358,7 @@ class HistoryStore(
         db.rawQuery(HistoryHygiene.ON_OPEN, null).use { it.moveToFirst() }
     }
 
-    /** S17: flush deletions out of the WAL (no-op without WAL). */
+    /** Flush deletions out of the WAL (no-op without WAL). */
     private fun scrub(vacuum: Boolean = false) {
         runCatching {
             val db = writableDatabase
