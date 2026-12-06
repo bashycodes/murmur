@@ -95,7 +95,7 @@ fn jvm_round_trip() {
     } else {
         "local"
     };
-    // 2026-10-22: start info + poll carry the live route.
+    // Start info and poll carry the live route.
     let start: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     assert_eq!(start["queued"], false, "{start}");
     assert_eq!(start["route"]["engine"], engine, "{start}");

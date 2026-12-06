@@ -5,7 +5,7 @@
 //!   [--hotwords a,b] [--tail S] [--lead S] [--skip S] [--norm] WAV...
 //! Prints `file \t ms \t RTF \t text` per clip; load time and its phases
 //! on stderr (`--serial`: create the beam and greedy sessions one after the
-//! other, as before 2026-11-05).
+//! other).
 
 use std::time::Instant;
 

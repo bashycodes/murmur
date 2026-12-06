@@ -51,8 +51,8 @@ fn parse() -> Option<Args> {
             "--config" => a.config = it.next()?.into(),
             "--token-file" => a.token_file = Some(it.next()?.into()),
             "--out" => a.out = Some(it.next()?.into()),
-            // No-op since D111 (plain ws:// on any bind is the default);
-            // still accepted so existing command lines keep working.
+            // No-op (plain ws:// on any bind is the default, D111); accepted so
+            // existing command lines keep working.
             "--insecure-bind-any" => {}
             "--state-dir" => a.state_dir = Some(it.next()?.into()),
             "--admin" => a.admin = true,

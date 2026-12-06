@@ -18,12 +18,12 @@
 //!         // 0 = ok (*out = text), 1 = cancelled/deadline, 2 = error (*out = message)
 //! // messages = JSON [["system","…"],["user","…"],["assistant","…"],…,["user","…"]]
 //! char*   murmur_llm_info(void* h);   // JSON
-//! // Optional (added 2026-10, still ABI 1; loaders look them up lazily):
+//! // Optional (still ABI 1; loaders look them up lazily):
 //! int32_t murmur_llm_prefill(void* h, const char* messages); // non-blocking, 0 ok / 2 bad json
 //! void    murmur_llm_prefill_cancel(void* h);
-//! // Optional (added 2026-10-30, still ABI 1): no model needed.
+//! // Optional (still ABI 1): no model needed.
 //! char*   murmur_llm_backends(void); // JSON {"devices":[…],"backend":"Vulkan"|"CPU","device":"…"}
-//! // Optional (added 2026-11-07 for D69, still ABI 1):
+//! // Optional (D69, still ABI 1):
 //! void    murmur_llm_set_draft(void* h, uint32_t n); // prompt-lookup draft tokens per step, 0 = off
 //! void    murmur_llm_free_string(char*);
 //! void    murmur_llm_unload(void* h);

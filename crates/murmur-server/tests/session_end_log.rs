@@ -1,7 +1,7 @@
 //! Every WebSocket connection leaves exactly one `disconnected` log line,
 //! whichever way it ends, with its key, client, audio bytes and reason, and
-//! never the transcript. Connections that produced no result (seen from a
-//! PC on 2026-11-01/02 with nothing else in the log) are explained by it.
+//! never the transcript, so a connection that produced no result is still
+//! explained in the log.
 
 mod common;
 
