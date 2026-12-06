@@ -17,7 +17,7 @@ screen → *From your server*), and an admin key manages the other devices' keys
 Requirements: Android 13 or newer (minSdk 33), an arm64 phone, and about 200 MB free
 (APK about 14 MB, model 30–150 MB). Optional AI cleanup needs another 0.5–1.1 GB of storage
 and roughly as much free RAM. Android 15 phones with 16 KB pages are supported: every
-`.so` is 16 KB aligned (checked by `tools/probes/check_native_so.sh`).
+`.so` is 16 KB aligned (checked by `tools/check_native_so.sh`).
 
 ## Live test on phone (VPN, ~10 minutes)
 
@@ -218,7 +218,7 @@ export SHERPA_ANDROID_LIBS=~/.cache/sherpa-android-no-tts                    # P
 export BINDGEN_EXTRA_CLANG_ARGS="-I/usr/lib/gcc/x86_64-linux-gnu/13/include"  # this box's libclang
 tools/build-native.sh                     # -> app/src/main/jniLibs/arm64-v8a/ (+ server, OpenRouter client)
 ./gradlew testDebugUnitTest assembleDebug # + the manifest gates
-tools/probes/check_native_so.sh app/build/outputs/apk/debug/app-debug.apk
+tools/check_native_so.sh app/build/outputs/apk/debug/app-debug.apk
 ```
 
 `--no-parakeet` / `--no-llm` build smaller libraries. The output is

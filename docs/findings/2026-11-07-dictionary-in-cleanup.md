@@ -79,7 +79,7 @@ the final code). Its first after run's 18/31 and 12.0 % are noise: the
 reruns give 19/31 and 10.7 %, and the base itself moved 11.5 → 9.8 %
 between runs (several clips hit the 8 s budget, which varies with load).
 
-Synthetic set (`tools/probes/prototypes/dictionary_2026_11_07/`, 34 made-up
+Synthetic set (34 made-up
 lines: P user entries 12, B public product names not in the dictionary 8,
 N look-alike negatives 12, K tidy 2). P, N and K are from the run with the
 built-in list (it does not touch them); B is rerun without it, so B now

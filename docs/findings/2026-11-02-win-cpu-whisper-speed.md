@@ -116,7 +116,7 @@ CMAKE_CXX_FLAGS_RELEASE: "-MD -O2 -Ob2 -DNDEBUG"
   * It was timed with the 11-02 probe's `plugin_bench.py`: `--dll <temp>`,
     `MURMUR_WHISPER_DEVICE=cpu`, the 10.38 s clip, one warm-up.
   * The temp folder was removed afterwards. The install and prefs were not touched.
-* **Results.** `tools/probes/prototypes/vulkan_he_check_2026_11_02/results/o2-*.jsonl`.
+* **Results.** Raw rows kept outside the repo.
 
 | model, 10.38 s clip | whisper-cli b5454 | plugin 1.0.0 | plugin fixed | fixed vs whisper-cli |
 |---|---|---|---|---|

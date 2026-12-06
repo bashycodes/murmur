@@ -18,7 +18,7 @@ Hebrew default; parakeet-he stays selectable.**
   The recordings and the reference sentences are personal and stay outside
   the repo; this note has aggregates and error categories only.
 * **Host runs:** the warm-recognizer probe from the earlier Hebrew findings
-  (`tools/probes/prototypes/stt_survey_2026_10_23`), sherpa-onnx 1.13.8,
+  (STT survey), sherpa-onnx 1.13.8,
   4 threads, greedy decoding, on a busy box (load ≈ 11, so RTFs are
   pessimistic).
   * zipformer-he (`zipformer2-66m-streaming-he` int8) as an online

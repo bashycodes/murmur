@@ -10,7 +10,7 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Debug builds only: the on-device benchmark loop (tools/probes/android_bench/README.md).
+ * Debug builds only: the on-device benchmark loop.
  *
  * Input bundle [inDir]: `manifest.json` `{"stt":[{"set","id","wav"}…],"cleanup":"cases.jsonl"}`,
  * the WAVs (16 kHz mono PCM16) and the cleanup cases (`{"id","app_id","app_category","input"}`).

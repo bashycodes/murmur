@@ -7,8 +7,8 @@ phone's model reach 30/37 terms on the parity English set, at ≤ 150 ms added
 p50, with an empty dictionary still greedy? Separately: learn names from a
 History correction.
 
-**Setup.** Probes `tools/probes/prototypes/phone_beam_2026_11_07/`
-(scripts only; clips, dictionary and transcripts stay private).
+**Setup.** Probe scripts kept outside the repo
+(clips, dictionary and transcripts stay private).
 Parity English set (29 clips, 37 terms, refs from the 2026-11-05 reference
 capture), the phone's model (`sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8`),
 the parity dictionary and the phone's session config. `murmur-cli transcribe`

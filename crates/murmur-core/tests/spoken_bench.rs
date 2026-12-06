@@ -1,5 +1,4 @@
-//! The cleanup benchmark set (docs/model-benchmarks.md, copied from
-//! tools/probes/bench/cleanup_cases.json on the benchmark branch) run
+//! The cleanup benchmark set (docs/model-benchmarks.md) run
 //! through the deterministic spoken-cleanup pass, with no LLM.
 //!
 //! Similarity = 1 - char edit distance / max length, as in the benchmark

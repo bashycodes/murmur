@@ -49,11 +49,11 @@ AI-cleanup model than today's defaults, within the ≤ 1.5 s cleanup budget?
   binaries. The other models were copied over the LAN from the home cache. App models
   were read in place from `%APPDATA%\Murmur\models`. Everything was deleted
   afterwards except the binaries and results in the bench folder (252 MB).
-* **Probe:** `tools/probes/prototypes/laptop_bench_2026_10_30/` (see its README).
+* **Probe:** kept outside the repo.
 * **STT.** One process per clip; latency is the engine's own compute time with model
   load excluded (whisper: total − load; sherpa: "Elapsed seconds"). Greedy decoding,
   `-bs 1 -bo 1`.
-  * English: the 40-clip LibriSpeech set (`tools/probes/bench/asr_manifest_extended.json`,
+  * English: the 40-clip LibriSpeech set (`crates/murmur-core/tests/fixtures/asr_manifest_extended.json`,
     353 s), scored with `wer.py`.
   * Hebrew: 49 FLEURS he_il dev clips (416 s, 793 words; `he_manifest.json`). The
     normaliser strips nikud and punctuation, as on 2026-10-28.

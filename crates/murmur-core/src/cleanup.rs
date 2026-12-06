@@ -2369,8 +2369,7 @@ mod tests {
         // The local engine (murmur-llm, also behind "Your server") refuses
         // a prompt within 64 tokens of its 4096-token context and caps the
         // answer at what is left. Measured on the Qwen2.5 tokenizer
-        // (tools/probes/prototypes/newline_punct_2026_11_12/budget_probe.py,
-        // docs/findings/2026-11-12-newline-punct-prompt.md): this longest
+        // (docs/findings/2026-11-12-newline-punct-prompt.md): this longest
         // prompt, the dictation aside, is 14.4k characters, about 3.91k
         // tokens (3.68 characters a token), so a dictation and its answer
         // share about 170 tokens; 1.3.0's v5 left about 510. Any growth

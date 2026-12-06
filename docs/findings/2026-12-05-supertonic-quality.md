@@ -15,7 +15,7 @@ settings:
 
 ## Method
 
-`tools/probes/prototypes/supertonic_quality_2026_12_05/probe.py` starts a throwaway
+A probe script (kept outside the repo) starts a throwaway
 copy of the released murmur-server binary (the one in the server image: mock ASR, auth
 off, loopback) for each setting. It reads a synthetic 157-word passage of 9 sentences
 the way the apps do it: one `POST /v1/audio/speech` per sentence, in order.

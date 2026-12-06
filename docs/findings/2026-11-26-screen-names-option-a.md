@@ -26,7 +26,7 @@ within the gates?
 
 ## Setup
 
-* Probe: `tools/probes/prototypes/screen_names_2026_11_24/`, same set as
+* Probe: the 2026-11-24 one, same set as
   before (20 espeak-ng name clips, 40 LibriSpeech bench clips). Summary rows
   have been appended to `summary-2026-11-24.jsonl`, with a `note` naming the
   variant.

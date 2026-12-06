@@ -27,7 +27,7 @@ up to 300 characters). The body is OpenAI's shape: `model`, `input`,
 700 ms and each chunk has 8 s. `play_audio` plays the bytes as `audio/mpeg`. When
 the call fails, the system voice reads instead.
 
-The laptop, read over SSH with `tools/probes/prototypes/windows_voices_2026_12_04/list-voices.ps1`
+The laptop, read over SSH with a PowerShell probe
 (read-only, nothing played):
 
 | store | voices |
@@ -70,7 +70,7 @@ Read aloud would list them, but they sound no better.
 Measured on this box, which is the home server: i7-6700, 4 cores and 8 threads,
 AVX2, no GPU. The load average was about 2–3 from other work, so the numbers are a
 loaded-server figure. Runtime: `sherpa-onnx` 2.0.3 (pip), 4 threads, best of 3 runs.
-Probe: `tools/probes/prototypes/windows_voices_2026_12_04/bench_tts.py`. Text: two
+Probe: kept outside the repo. Text: two
 made-up English sentences (128 characters). "First sentence" is Read aloud's first
 chunk, so it is the wait before speech starts. RTF is synthesis time divided by
 audio length; below 1 is faster than real time.
@@ -217,8 +217,8 @@ has no own AI server today.
 - `kokoro-t4.wav`, `kokoro-t4-first.wav` (v1.1 int8)
 - `pocket-t4.wav`, `pocket-t4-first.wav` (reference voice: sherpa's `bria.wav` test clip)
 
-Rerun: `tools/probes/prototypes/windows_voices_2026_12_04/fetch-models.sh NAME…`, then
-`bench_tts.py [--first] kokoro-en supertonic pocket` with a venv that has
+Rerun: the probe scripts (kept outside the repo) fetch the models, then bench
+`kokoro-en supertonic pocket` with a venv that has
 `sherpa-onnx soundfile numpy`. Check that `free -m` shows ≥ 4000 MB available.
 
 ## Open questions for the owner

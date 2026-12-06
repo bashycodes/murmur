@@ -5,8 +5,8 @@ output on the parity main set repeated text, and one clip went from
 18% to 68% WER. Is it audio overlap at the cuts, the `prior_text` carried
 into the next piece, or something else? Fix it at the source.
 
-**Setup.** Probe `tools/probes/prototypes/whisper_joins_2026_11_07/`
-(scripts only; clips and transcripts stay private). Parity main set, 13
+**Setup.** Probe scripts kept outside the repo
+(clips and transcripts stay private). Parity main set, 13
 clips, whisper small q5_1, English, session = the phone config (VAD,
 guard, no dictionary). WER uses the parity eval's normaliser. `core` = the
 real `MurmurCore` commit, whole vs segmented, unpaced (same text as paced:
@@ -79,8 +79,7 @@ clips, fitted window, `redecodes()` counter, before → after):** tiny.en 0 →
 0 re-decodes, base.en 2 → 2, small q5_1 0 → 0. No clip re-decodes that did
 not before, and all 120 outputs are byte-identical. ASR totals
 18.1 → 20.3 s, 67.9 → 67.7 s, 139.4 → 123.2 s: the same work, within run
-noise on a shared box (no added decodes). Run with
-`tools/probes/prototypes/whisper_joins_2026_11_07/bench.sh`.
+noise on a shared box (no added decodes).
 
 **Full window for every piece instead** (fit_ctx off, 4 affected clips):
 segmented 19.3% vs whole 11.9% pooled, so the gap stays, and segmented ASR

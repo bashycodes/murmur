@@ -10,7 +10,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Runs only with `-Pmurmur.jniLibDir=…` (tools/probes/host_native/run.sh): loads a host x86_64
+ * Runs only with `-Pmurmur.jniLibDir=…` (tools/host_native/run.sh): loads a host x86_64
  * build of the REAL crates/murmur-ffi (not the C stub) through the shipped [NativeMurmurCore]
  * binding and [CoreJson] payloads. With `-Pmurmur.model` + `-Pmurmur.wav` it also runs whisper on
  * the WAV, pushing 100 ms frames exactly like MicRecorder, and writes timings to

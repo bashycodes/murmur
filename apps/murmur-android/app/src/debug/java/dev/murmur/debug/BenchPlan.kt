@@ -10,7 +10,7 @@ import dev.murmur.data.Settings
 import java.io.File
 
 /**
- * Debug builds only: what the on-device benchmark ([BenchActivity], tools/probes/android_bench)
+ * Debug builds only: what the on-device benchmark ([BenchActivity])
  * runs. Models are read in place from the app's private storage, with the same [ModelConfig] /
  * [SessionConfig] the app builds for a dictation (EngineLogic.plan, Settings.toSessionConfig).
  */

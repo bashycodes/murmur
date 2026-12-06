@@ -9,7 +9,7 @@ strict guards, fallback rules, post-processing), and scored.
 * Binary: `crates/murmur-replay` (`murmur-replay --help`). Library + fake-engine
   test of the matrix: `crates/murmur-replay/tests/matrix.rs`.
 * Score report: `score.py`, reusing
-  `tools/probes/prototypes/ai_cleanup_bench_2026_10_26/score.py`'s
+  `bench_score.py`'s
   closeness and exact match. Test: `python3 -I tools/replay/test_score.py`.
 
 ## Privacy

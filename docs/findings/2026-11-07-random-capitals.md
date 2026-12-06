@@ -1,8 +1,8 @@
 # Capitals in the middle of sentences (2026-11-07)
 
 Ticket: "words in the middle of sentences are often capitalised". Branch
-`feat/random-capitals`, decision D70. Probe scripts:
-`tools/probes/prototypes/random_capitals_2026_11_07/` (scripts only; the
+`feat/random-capitals`, decision D70. Probe scripts are
+kept outside the repo (the
 owner's history, recordings, transcripts and every output stay in
 `eval-private/`). Examples below are invented with the same shape.
 

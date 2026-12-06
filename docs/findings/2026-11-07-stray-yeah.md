@@ -17,7 +17,7 @@ Cleanup only kept what the ASR gave it.
   separate sentence "Yeah.", and the cleaned text keeps it ("Yeah"). So hypotheses 3 and 4
   (cleanup prompt, few-shots, filler handling) are ruled out.
 * The retry audio for both rows was in `history_audio`
-  (`tools/probes/prototypes/stray_yeah_2026_11_07/dump_audio.py`). Both recordings have
+  (dumped with a probe script). Both recordings have
   the same shape:
   * the speech ends about 31.6 s in;
   * then about 1.4 s of near-silence (≈ −72 dBFS; the microphone is noise-suppressed);

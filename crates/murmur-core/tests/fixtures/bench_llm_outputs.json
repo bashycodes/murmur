@@ -1,5 +1,5 @@
 {
- "about": "Few-shot LLM outputs from the 2026-10-20 cleanup benchmark (docs/model-benchmarks.md; results llm-fewshot-20261020-160825-t4 and, for 7B, -161801-t4) with the manual A/M/H judgements from tools/probes/bench/llm_judgements.json. A = paste-ready, M = safe miss, H = harmful.",
+ "about": "Few-shot LLM outputs from the 2026-10-20 cleanup benchmark (docs/model-benchmarks.md; results llm-fewshot-20261020-160825-t4 and, for 7B, -161801-t4) with the manual A/M/H judgements. A = paste-ready, M = safe miss, H = harmful.",
  "rows": [
   {
    "model": "qwen2.5-0.5b-instruct-q4_k_m.gguf",

@@ -44,7 +44,7 @@ here.
 ## Method
 
 All inputs are the repo's public eval set: the 40 LibriSpeech test-clean clips of
-`tools/probes/bench/asr_manifest_extended.json` (955 words), plus synthetic noise. No
+`crates/murmur-core/tests/fixtures/asr_manifest_extended.json` (955 words), plus synthetic noise. No
 owner audio was used. Models: tiny.en, tiny (multilingual), base q5_1 (D4's CPU
 fallback), small q5_1. The fitted window was on, as in production. Each run used 4
 threads on a shared 8-core box.
@@ -71,8 +71,7 @@ threads on a shared 8-core box.
   decoder settings cannot change them. They pass on both builds.
 * "Before" is `origin/integration` at `ce7e398`. "After" is the same code plus
   `set_entropy_thold(2.8)` and `set_logprob_thold(-1.25)` in `WhisperEngine::decode`.
-* Reproduce with `tools/probes/prototypes/whisper_thresholds_2026_11_13/run.sh` once per
-  build, then run `score.py`. The raw outputs are kept outside the repo.
+* The probe scripts and raw outputs are kept outside the repo.
 
 ## Numbers
 

@@ -39,7 +39,7 @@ Can a local model on the home server (i7-6700, 4C/8T, no GPU) do that?
 
 ## Method
 
-Prototype: `tools/probes/prototypes/ai_cleanup_bench_2026_10_26/` (README there).
+The prototype bench is kept outside the repo.
 
 * **Cases (102).** The 88-case formatting suite of 2026-10-24 (inputs Parakeet-style:
   punctuated, commands between commas) plus 14 reference cases: 10 read-script

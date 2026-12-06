@@ -1,6 +1,6 @@
 # Cleanup repeats the text already in the field (2026-11-07)
 
-Decision: D71. Probe: `tools/probes/prototypes/context_echo_2026_11_07/`.
+Decision: D71.
 Every example here is made up and only keeps the shape of the report.
 
 ## Report

@@ -1,5 +1,5 @@
-//! On-device benchmark hook (debug harness `dev.murmur.debug.BenchActivity`,
-//! `tools/probes/android_bench/`): run the AI-cleanup text path on a given
+//! On-device benchmark hook (debug harness `dev.murmur.debug.BenchActivity`):
+//! run the AI-cleanup text path on a given
 //! transcript with a bare core handle's own cleaner (the on-device LLM).
 //!
 //! Two modes, one JSON request each:

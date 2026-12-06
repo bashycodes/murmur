@@ -38,7 +38,7 @@ inside the app on the device? Which should the phone default to?
 | Run | `r3`: suite all, 4 threads, `pace=fast` (all audio pushed, then commit) |
 | Thermal | 0 → 0 for every model (no throttling) |
 | Fixtures | 40 LibriSpeech test-clean clips (353 s); 49 FLEURS he_il dev clips (416 s); 102 cleanup cases (88-suite + 14 reference cases) |
-| Harness | `tools/probes/android_bench/` (README); scored with `score.py` |
+| Harness | debug `BenchActivity` plus host scripts (kept outside the repo) |
 
 All models were read in place from the app's storage. Qwen2.5-0.5B was skipped because
 its file is not on the phone.
@@ -142,10 +142,7 @@ the guard, post-processing and the 3 s Android budget.
 ## Reproduce
 
 ```sh
-python3 -I tools/probes/android_bench/prepare_bundle.py
-S=tools/probes/android_bench/run_on_device.sh   # $ADB set; local debug APK installed
-$S push; $S start r3; $S wait r3; $S pull r3
-python3 -I tools/probes/android_bench/score.py $CACHE/android-bench/results/r3
+# host scripts kept outside the repo: prepare bundle, push, start, wait, pull, score
 ```
 
 The results stay in the local cache. The jsonl files contain only public-fixture text.

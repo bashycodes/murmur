@@ -24,8 +24,7 @@
 //! that won the room back (v5's rule text; dropping v4c's counted-list
 //! shots) cost corrections or lists.
 //!
-//! Few-shot inputs share no 5-word run with the synthetic probe cases
-//! (`tools/probes/prototypes/newline_punct_2026_11_12/variants2.py` checks).
+//! Few-shot inputs share no 5-word run with the synthetic probe cases.
 
 use super::{prompt_v4c, prompt_v5, Example};
 use crate::config::{AppCategory, Style};

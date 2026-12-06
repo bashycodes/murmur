@@ -6,8 +6,7 @@
 //!   cargo test --release -p murmur-core --features whisper,wav --test whisper_tails_bench -- --ignored --nocapture
 //! Env: MURMUR_MODELS_DIR (models), MURMUR_BENCH_MODELS="ggml-tiny.en.bin,…".
 //!
-//! Cases, one JSON line each (score with
-//! `tools/probes/prototypes/whisper_thresholds_2026_11_13/score.py`):
+//! Cases, one JSON line each:
 //! * `noise`: synthetic white and brown noise, 3 levels × 3 lengths × 2
 //!   seeds, no speech. Decoded by the engine directly (no VAD), as with
 //!   VAD off or a VAD false positive.
@@ -101,10 +100,8 @@ fn whisper_tails() {
     let models_dir = PathBuf::from(std::env::var("MURMUR_MODELS_DIR").expect("MURMUR_MODELS_DIR"));
     let audio_dir = PathBuf::from(std::env::var("MURMUR_BENCH_AUDIO").expect("MURMUR_BENCH_AUDIO"));
     let out_path = std::env::var("MURMUR_BENCH_OUT").expect("MURMUR_BENCH_OUT");
-    let manifest: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../tools/probes/bench/asr_manifest_extended.json"
-    ))
-    .unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/asr_manifest_extended.json")).unwrap();
     let clips: Vec<(String, String, Vec<f32>)> = manifest["utterances"]
         .as_array()
         .unwrap()

@@ -19,7 +19,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Debug builds only (src/debug): the on-device benchmark (tools/probes/android_bench/README.md).
+ * Debug builds only (src/debug): the on-device benchmark.
  * Exported for the platform tools' shell and guarded by android.permission.DUMP, like
  * [WavMicReceiver]: `am start -n dev.murmur/.debug.BenchActivity --es suite all --es run r1`.
  * Reads the bundle from `files/bench/in` (copied in with run-as; `<external files>/bench/in` is
@@ -71,7 +71,7 @@ class BenchActivity : Activity() {
         val ext = getExternalFilesDir(null)
         val inDir = args.inDir?.let(::File)
             ?: listOfNotNull(ext?.let { File(it, "bench/in") }, File(filesDir, "bench/in")).firstOrNull { File(it, "manifest.json").isFile }
-        if (inDir == null || !File(inDir, "manifest.json").isFile) return show("no bundle: manifest.json missing in ${File(filesDir, "bench/in")} (tools/probes/android_bench/run_on_device.sh push)")
+        if (inDir == null || !File(inDir, "manifest.json").isFile) return show("no bundle: manifest.json missing in ${File(filesDir, "bench/in")} (push a bench bundle first)")
         val run = args.run ?: SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
         val outDir = File(ext ?: filesDir, "bench/out/$run")
         // Parakeet derives bpe.vocab into TMPDIR (as MurmurApp.load does).

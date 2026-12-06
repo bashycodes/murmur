@@ -1,12 +1,12 @@
 //! Whisper `audio_ctx` (encoder window sized to the clip) vs the full 30 s
 //! window on the 40-clip LibriSpeech set of the ASR benchmark (ignored by
 //! default; minutes per model). Run:
-//!   MURMUR_BENCH_AUDIO=~/…/.cache/audio MURMUR_BENCH_OUT=tools/probes/results/x.jsonl \
+//!   MURMUR_BENCH_AUDIO=~/…/.cache/audio MURMUR_BENCH_OUT=x.jsonl \
 //!   cargo test --release -p murmur-core --features whisper,wav --test audio_ctx_bench -- --ignored --nocapture
 //! Env: MURMUR_MODELS_DIR (models), MURMUR_BENCH_MODELS="ggml-tiny.en.bin,…",
 //! MURMUR_BENCH_FIT="true" (fitted window only; default both).
 //! Writes one JSON line per (model, mode, clip) with the hypothesis and
-//! the ASR ms; score with `tools/probes/audio_ctx_wer.py`.
+//! the ASR ms.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -21,10 +21,8 @@ fn audio_ctx_vs_full_window() {
     let models_dir = PathBuf::from(std::env::var("MURMUR_MODELS_DIR").expect("MURMUR_MODELS_DIR"));
     let audio_dir = PathBuf::from(std::env::var("MURMUR_BENCH_AUDIO").expect("MURMUR_BENCH_AUDIO"));
     let out_path = std::env::var("MURMUR_BENCH_OUT").expect("MURMUR_BENCH_OUT");
-    let manifest: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../tools/probes/bench/asr_manifest_extended.json"
-    ))
-    .unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/asr_manifest_extended.json")).unwrap();
     let models = std::env::var("MURMUR_BENCH_MODELS").unwrap_or_else(|_| "ggml-tiny.en.bin".into());
     let mut out = std::fs::File::create(&out_path).unwrap();
     for m in models.split(',') {

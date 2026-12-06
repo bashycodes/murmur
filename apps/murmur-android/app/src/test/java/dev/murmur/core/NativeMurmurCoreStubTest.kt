@@ -7,7 +7,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
- * Runs only with `-Pmurmur.jniStubDir=…` (tools/probes/jni_stub/run.sh), which puts a host
+ * Runs only with `-Pmurmur.jniStubDir=…` (tools/jni_stub/run.sh), which puts a host
  * build of the C stub on java.library.path. Verifies the Kotlin side links to exactly the
  * symbols documented in JNI_CONTRACT.md and round-trips JSON through them.
  */

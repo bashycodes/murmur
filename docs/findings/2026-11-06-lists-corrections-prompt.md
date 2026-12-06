@@ -65,7 +65,7 @@ All runs use the real `MurmurCore` commit path (parity runner) with Qwen2.5
 Q4_K_M on this shared box. v4c-r is v4c re-run with the same binary, so the
 two sides differ only in the prompt.
 
-**Synthetic cases** (39, `tools/probes/prototypes/lists_corrections_2026_11_06/`):
+**Synthetic cases** (39):
 
 | prompt | model | lists /12 | corrections /9 | both /2 | negatives /16 | all /39 | LLM p50 |
 |---|---|---|---|---|---|---|---|

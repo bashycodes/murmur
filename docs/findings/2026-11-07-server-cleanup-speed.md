@@ -5,8 +5,8 @@
 (1.5B cleanup on the home server's CPU). Target: p50 ≤ 3 s on the home
 server, no quality loss on the parity scorecard.
 
-**Setup.** Probe `tools/probes/prototypes/server_cleanup_speed_2026_11_07/`
-(scripts only; clips, cases and outputs stay private). Home server = this
+**Setup.** Probe scripts kept outside the repo
+(clips, cases and outputs stay private). Home server = this
 box (i7-6700, 4 cores / 8 threads, shared with other builds at load 5–24,
 so single numbers are noisy: variants run interleaved, 2–3 rounds).
 Qwen2.5-1.5B-Instruct Q4_K_M, `threads` 4, prompt v2 as murmur-server sends

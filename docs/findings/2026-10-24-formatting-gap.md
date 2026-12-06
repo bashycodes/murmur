@@ -119,7 +119,7 @@ land well. No other implementation is documented in this repository.
 
 ## 3. Eval set
 
-`tools/probes/prototypes/formatting_eval_2026_10_24/`:
+Eval scripts (kept outside the repo):
 
 * `gen_cases.py` → `cases.jsonl`: **88 cases** in 12 categories:
 
@@ -449,12 +449,12 @@ category. The LLM columns stay a manual bench.
 
 ### 7.2 Draft decision row
 
-| D27 | Dictation formatting parity (2026-10-24, `docs/findings/2026-10-24-formatting-gap.md`) | (1) Chat buckets default to **casual** on both shells (personal + work; email/other formal). Android sends `styles` and gets a style page. (2) Spoken formatting commands are deterministic in `spoken.rs`: quote/unquote, open/close/end quote, quote unquote X, open/close paren(thesis), in parentheses, in brackets, dash. A paired command converts exactly. An unpaired command converts only when Parakeet's pause commas bound it (later: ASR word gaps ≥ 250 ms); otherwise the words stay as spoken. Literal-use guards as for punctuation words. (3) The guard ignores formatting-command words and treats number words = digits. (4) The LLM prompt gains the same command rules + few-shots and "keep formatting already present". (5) The deterministic layer runs whenever `spoken_cleanup` is on, independent of the LLM switch. (6) Cloud text cleanup is a separate opt-in, D18-style (text only, own key, off by default). | 88-case eval (`tools/probes/prototypes/formatting_eval_2026_10_24/`): today's deterministic pipeline 44 % and the shipped LLM path 49 % (p50 +1.06 s); casual styles alone 59 %, + rules 72 % at 0 ms; rules + prompt v2 + tuned guard on 1.5B 80 % (p50 1273 ms). The guard rejected 13/88 LLM outputs as `llm_dropped`, mostly correct quote/paren/ITN edits. 0/16 negatives broken by the rules |
+| D27 | Dictation formatting parity (2026-10-24, `docs/findings/2026-10-24-formatting-gap.md`) | (1) Chat buckets default to **casual** on both shells (personal + work; email/other formal). Android sends `styles` and gets a style page. (2) Spoken formatting commands are deterministic in `spoken.rs`: quote/unquote, open/close/end quote, quote unquote X, open/close paren(thesis), in parentheses, in brackets, dash. A paired command converts exactly. An unpaired command converts only when Parakeet's pause commas bound it (later: ASR word gaps ≥ 250 ms); otherwise the words stay as spoken. Literal-use guards as for punctuation words. (3) The guard ignores formatting-command words and treats number words = digits. (4) The LLM prompt gains the same command rules + few-shots and "keep formatting already present". (5) The deterministic layer runs whenever `spoken_cleanup` is on, independent of the LLM switch. (6) Cloud text cleanup is a separate opt-in, D18-style (text only, own key, off by default). | 88-case eval: today's deterministic pipeline 44 % and the shipped LLM path 49 % (p50 +1.06 s); casual styles alone 59 %, + rules 72 % at 0 ms; rules + prompt v2 + tuned guard on 1.5B 80 % (p50 1273 ms). The guard rejected 13/88 LLM outputs as `llm_dropped`, mostly correct quote/paren/ITN edits. 0/16 negatives broken by the rules |
 
 ## 8. Reproduce
 
 ```sh
-cd tools/probes/prototypes/formatting_eval_2026_10_24
+# in the eval folder (kept outside the repo)
 python3 gen_cases.py && python3 rules_proto.py cases.jsonl > cases_rules.jsonl
 CARGO_TARGET_DIR=../../../../target/formatting-eval cargo build --release --manifest-path runner/Cargo.toml
 B=../../../../target/formatting-eval/release/formatting-eval

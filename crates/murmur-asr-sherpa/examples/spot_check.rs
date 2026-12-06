@@ -3,7 +3,7 @@
 //! cargo run --release -p murmur-asr-sherpa --example spot_check -- \
 //!   MODEL_DIR MANIFEST.json AUDIO_DIR [--threads N] [--greedy] [--hotwords a,b,c]
 //! Prints one JSON line per clip ({id, ref, hyp, dur_s, infer_ms}) on stdout
-//! and load/RTF totals on stderr; score with tools/probes/parakeet_wer.py.
+//! and load/RTF totals on stderr.
 
 use std::time::Instant;
 

@@ -4,7 +4,7 @@
 //! committed, the recordings are built here from public clips:
 //!
 //! * English, 30+ min: LibriSpeech test-clean clips of
-//!   `tools/probes/bench/asr_manifest_extended.json` (`MURMUR_AUDIO_DIR`, as
+//!   `crates/murmur-core/tests/fixtures/asr_manifest_extended.json` (`MURMUR_AUDIO_DIR`, as
 //!   in the segment bench), looped with 0.9-3 s gaps of room noise.
 //!   `MURMUR_WHISPER_BENCH_MODEL` = a whisper ggml (e.g. ggml-base-q5_1.bin).
 //! * Hebrew: FLEURS he_il dev clips (`MURMUR_FLEURS_HE_DIR` = 16 kHz PCM16
@@ -366,7 +366,7 @@ fn check(clips: &[Clip], segs: &[Seg], min_recall: f64) -> f64 {
 fn librispeech() -> Option<Vec<(Vec<i16>, String)>> {
     let dir = PathBuf::from(std::env::var_os("MURMUR_AUDIO_DIR")?);
     let man = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tools/probes/bench/asr_manifest_extended.json");
+        .join("../murmur-core/tests/fixtures/asr_manifest_extended.json");
     let m: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(man).ok()?).ok()?;
     let utts: Vec<_> = m["utterances"]
         .as_array()?

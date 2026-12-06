@@ -48,7 +48,7 @@ debounce/probe (9d81923), model import fix (a7bcfba). Checked one by one:
 
 ### 3. Host repro: base-q5_1 + auto does not mis-detect clean English, even 2 s / 5 dB SNR
 
-`tools/probes/prototypes/lang_auto_short_clips_2026_10_23.py` (murmur-cli = same core, fit_ctx on,
+A probe (murmur-cli = same core, fit_ctx on,
 `--platform android --threads 4`), bench core set (jfk + 12 LibriSpeech), full / first 3 s /
 first 2 s, clean / white noise 15 dB and 5 dB SNR:
 

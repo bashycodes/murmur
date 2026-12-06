@@ -3,8 +3,8 @@
 Status: **implemented** on branch `feat/streaming-asr` (2026-10-23): Phase 0,
 Phase 1 and Phase 2 in the crates; shells (Phase 3) work from
 `docs/proposals/streaming-asr-shell-api.md`. Measured before/after: §8.
-Differences from the design below are listed in §9. Originally: research + design, 2026-10-23. Probe:
-`tools/probes/prototypes/segmented_asr_2026_10_23.py` (dated). Raw rows:
+Differences from the design below are listed in §9. Originally: research + design, 2026-10-23. Probe
+scripts are kept outside the repo. Raw rows:
 `$CACHE/segmented-2026-10-23/20261023-152738/rows.jsonl`
 (`$CACHE` = the local bench cache, outside the repo; A+B+C) and `.../20261023-155524/rows.jsonl` (A+C rerun; `20261023-152113` is a void first run that overflowed the CLI's ring).
 
@@ -381,11 +381,11 @@ records `segments` / `pre_asr_ms` / `wait_ms`.
 
 ## 7. DECISIONS row (applied as D22 in docs/DECISIONS.md)
 
-| D22 | Release→text latency for long dictations (2026-10-23) | Opt-in `SessionConfig.segment_pause_ms` (recommended 800; `segment_min_ms` 4000, `segment_soft_max_ms` 20000). The core's worker cuts the buffer at pauses with a streaming D16 VAD (cuts a pure function of the audio), decodes each closed segment while the user keeps talking (priority over partials, which shrink to the open segment), and at commit decodes only the tail, joins, then runs guard / spoken cleanup / LLM / post-processing on the joined text. whisper gets the previous segment's last words as prompt; engines that must not pre-upload (cloud, D18) opt out. Runs inside MurmurCore, so murmur-server, router fallback replay and the equivalence suite need no protocol change. Hands-free endpoint default 2000 → 1500 ms. Phase 0 also caps the partial window at 12 s and adds a Parakeet empty-on-speech fallback | Field (S25+): `total − asr` up to 0.9 s is the commit queued behind an unabortable live-preview decode (whisper encoder, any sherpa decode); ASR is linear-to-superlinear in length (3.5-3.8 s at 24-28 s). Probe `tools/probes/prototypes/segmented_asr_2026_10_23.py`: on 8 clips of 19-62 s, pause-segmented WER equals the whole clip (Parakeet 1.38%, whisper base 4.05% at P = 800 ms), and Parakeet beam search returns EMPTY on a 41.7 s clip that segmenting fixes. Forecast: release→text ≈ 0.4-0.9 s at any length, hands-free ≈ endpoint + 50 ms |
+| D22 | Release→text latency for long dictations (2026-10-23) | Opt-in `SessionConfig.segment_pause_ms` (recommended 800; `segment_min_ms` 4000, `segment_soft_max_ms` 20000). The core's worker cuts the buffer at pauses with a streaming D16 VAD (cuts a pure function of the audio), decodes each closed segment while the user keeps talking (priority over partials, which shrink to the open segment), and at commit decodes only the tail, joins, then runs guard / spoken cleanup / LLM / post-processing on the joined text. whisper gets the previous segment's last words as prompt; engines that must not pre-upload (cloud, D18) opt out. Runs inside MurmurCore, so murmur-server, router fallback replay and the equivalence suite need no protocol change. Hands-free endpoint default 2000 → 1500 ms. Phase 0 also caps the partial window at 12 s and adds a Parakeet empty-on-speech fallback | Field (S25+): `total − asr` up to 0.9 s is the commit queued behind an unabortable live-preview decode (whisper encoder, any sherpa decode); ASR is linear-to-superlinear in length (3.5-3.8 s at 24-28 s). A probe on 8 clips of 19-62 s showed that pause-segmented WER equals the whole clip (Parakeet 1.38%, whisper base 4.05% at P = 800 ms), and Parakeet beam search returns EMPTY on a 41.7 s clip that segmenting fixes. Forecast: release→text ≈ 0.4-0.9 s at any length, hands-free ≈ endpoint + 50 ms |
 
 ## 8. Measured on this box (2026-10-23, after implementation)
 
-`tools/probes/prototypes/streaming_latency_2026_10_23.sh`: the
+The latency probe (kept outside the repo): the
 `hybrid_latency` example pushes each clip in 100 ms frames at real-time
 pace, with the Android shell's preview setting (`partial_interval_ms`
 1500), then times `commit` (release → text). It runs both in-process
@@ -520,7 +520,7 @@ decoded at commit on a loaded box. Still flat in length.
   whisper's `plain` (no bridge) baseline on the utterances also moved
   14.04% → 17.40% between the 4 s and 6 s runs, so that row is run-to-run
   noise under load (bridge vs plain: −4.6 and −4.2 points). Cliptest
-  (12 clips, 513 words, `tools/probes/prototypes/seg_join_2026_10_23/`),
+  (12 clips, 513 words),
   before → after: Parakeet seg WER 1.56 → 1.36% (whole 1.75%),
   seg-vs-whole punctuation agreement 97.7 → 99.0%, lower-case after a
   sentence end 2 → 0, open endings seg/whole 8/6 → 0/0 of 12; whisper

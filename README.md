@@ -17,7 +17,7 @@ crates/      Rust workspace: murmur-core (session engine, ASR/LLM seams, VAD,
              murmur-llm (llama.cpp cleanup plugin), murmur-asr-sherpa (Parakeet)
 apps/        murmur-windows (Tauri 2 shell), murmur-android (Kotlin shell)
 docs/        decisions, core and hybrid architecture, model benchmarks
-tools/       fetch-models.sh, build-android-parakeet.sh, probes/
+tools/       fetch-models.sh, build-android-parakeet.sh, checks/, replay/
 ```
 
 ## Build and test

@@ -38,8 +38,7 @@ name target; the 7B misses all three at the server's budget.
 
 ## Setup
 
-* Probe: `tools/probes/prototypes/cleanup_screen_names_2026_11_24/` (runner,
-  `prepare.py`, `run.sh`, `score.py`, result rows).
+* Probe (runner, scripts, result rows): kept outside the repo.
 * Cases: the 20 English sentences of
   `crates/murmur-core/fixtures/screen-names/chat-screens.json` (all invented),
   each with its planted name misspelled as a speech model might write it

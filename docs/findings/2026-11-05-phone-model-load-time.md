@@ -50,7 +50,7 @@ Model: `zipformer2-66m-streaming-he-int8` (encoder 70.5 MB, decoder 1.0 MB, join
   the decoder and joiner; with `model_type` set it is opened once.
 * Created in parallel, each recognizer takes ~2.1 s instead of 1.7 s (memory bandwidth and
   the allocator are shared), so the wall time is 65 % of the serial time, not 50 %.
-* ONNX Runtime 1.26 (Python, `tools/probes/prototypes/ort_session_levels.py`), encoder
+* ONNX Runtime 1.26 (Python), encoder
   session setup per optimisation level: disabled 1.55 s, basic 1.73 s, extended 1.66 s,
   all 1.70 s. Decoder and joiner: 1–3 ms. So the cost is building the graph (a zipformer2
   encoder has thousands of nodes), not optimising it. Loading an ORT-optimised copy of the

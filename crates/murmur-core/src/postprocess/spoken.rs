@@ -2211,8 +2211,7 @@ mod tests {
         assert_eq!(layout(s, AppCategory::WorkChat), s);
     }
 
-    /// The 16 literal-use negatives of the 2026-10-24 formatting eval
-    /// (`tools/probes/prototypes/formatting_eval_2026_10_24/cases.jsonl`).
+    /// The 16 literal-use negatives of the 2026-10-24 formatting eval.
     #[test]
     fn eval_negatives_are_unchanged() {
         for s in [

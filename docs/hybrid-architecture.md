@@ -635,7 +635,7 @@ accept an `OpenRouterConfig` JSON. A legacy entry of another adapter is refused 
 5. Settings → AI cleanup row: "On-device / OpenRouter (<model>) / Off" plus the order.
 6. Debug log (D21): add `llm_engine`, `llm_model`, `llm_cost_usd` (route) and `llm_ttft_ms`,
    `llm_generation_id` (`llm`). The `local` flavour exports the same symbols, which answer "not
-   in this build". Rebuild the natives and run `tools/probes/check_native_so.sh` per flavour
+   in this build". Rebuild the natives and run `tools/check_native_so.sh` per flavour
    (the contract lists the new symbols).
 
 *Windows shell work (W5, `apps/murmur-windows`):*
@@ -787,7 +787,7 @@ pre-existing fixtures are byte-identical.
 1. Declare `@JvmStatic external fun nativeStartSessionInfo(handle: Long, sessionConfigJson: String): String?`
    and `@JvmStatic external fun nativePoll(handle: Long): String`. (The libraries of every
    flavour export them; `check_native_so.sh` reads the list from JNI_CONTRACT.md, and the JNI
-   stub in `tools/probes/jni_stub/` needs the two symbols added when Kotlin declares them.)
+   stub in `tools/jni_stub/` needs the two symbols added when Kotlin declares them.)
 2. Start: call `nativeStartSessionInfo` instead of `nativeStartSession`; `null` = the same
    failure as `false` (read `nativeLastError` / `nativeLastErrorKind` as today). Parse
    `route` (org.json, all fields optional) and show it in the recording pill immediately.

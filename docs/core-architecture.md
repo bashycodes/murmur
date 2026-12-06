@@ -113,7 +113,7 @@ D4 makes Parakeet-TDT-0.6B-v2 int8 the English default on desktops with ≥ 4 GB
   * The adapter takes the request's `dictionary_terms` first, then the phrases of the whisper `initial_prompt` (screen words, then the dictionary again; `asr::hotword_phrases`, which reads the prompt with `asr::prompt_phrases`). It passes them `/`-separated, deduped and capped at the first 100 phrases, so the dictionary always survives the cap (D87; the prompt itself lists the dictionary last).
   * The NeMo export ships no `bpe.vocab`, so `murmur-asr-sherpa` derives one from `tokens.txt` with score = -id, which is sentencepiece BPE merge order. It writes the vocab to the temp dir (or `bpe.vocab` in the model dir if one is present) and deletes it once loaded. If it cannot be written, the engine falls back to greedy search without hotwords. **Android: the shell should set `TMPDIR` to the app cache dir, or ship `bpe.vocab` in the model dir.**
   * A flat vocab (all scores 0) was harmful: words split into single letters, every letter earned the bonus, and an unrelated hotword was inserted everywhere.
-  * Measured (`tools/probes/parakeet_wer.py`, results in `tools/probes/results/`). Extended 40-clip set, 22 hotwords: 3 relevant (Battleax, Meadowcroft, "Vive le roi") and 19 unrelated tech names:
+  * Measured. Extended 40-clip set, 22 hotwords: 3 relevant (Battleax, Meadowcroft, "Vive le roi") and 19 unrelated tech names:
 
     | decode | WER | surface-only word changes vs greedy (case/punct) |
     |---|---|---|
@@ -139,7 +139,7 @@ D4 makes Parakeet-TDT-0.6B-v2 int8 the English default on desktops with ≥ 4 GB
   * Outside murmur-core: the workspace `members`, `murmur-ffi`/`murmur-cli` `parakeet` features, `murmur-cli --engine`, `murmur-cli/build.rs`, and `tools/fetch-models.sh --parakeet`.
 
 ### Android: Parakeet (arm64-v8a)
-**Feasible, and built; not yet run on a device.** `tools/build-android-parakeet.sh` (NDK 27.2.12479018, cargo-ndk, API 33) cross-builds `libmurmur_ffi.so` with `jni,whisper,parakeet` into `target/android-parakeet/jniLibs/arm64-v8a/`. It links against the official prebuilt `sherpa-onnx-v1.13.8-android.tar.bz2` (`jniLibs/arm64-v8a`; pass it as `SHERPA_ANDROID_LIBS`, otherwise sherpa-onnx-sys downloads it at build time). `apps/` is not touched. `tools/probes/check_parakeet_so.sh` checks the output:
+**Feasible, and built; not yet run on a device.** `tools/build-android-parakeet.sh` (NDK 27.2.12479018, cargo-ndk, API 33) cross-builds `libmurmur_ffi.so` with `jni,whisper,parakeet` into `target/android-parakeet/jniLibs/arm64-v8a/`. It links against the official prebuilt `sherpa-onnx-v1.13.8-android.tar.bz2` (`jniLibs/arm64-v8a`; pass it as `SHERPA_ANDROID_LIBS`, otherwise sherpa-onnx-sys downloads it at build time). `apps/` is not touched. The output:
 
 | file | size | notes |
 |---|---|---|
@@ -170,7 +170,7 @@ Not yet verified: loading on bionic (first device run), and whether whisper's li
   * It renders the model's own chat template (Qwen2.5, Llama-3.2), with a ChatML fallback.
   * Prefix reuse: only the tokens after the first difference with the previous prompt are prefilled. Optional ABI-1 symbols `murmur_llm_prefill(h, messages)` (non-blocking) and `murmur_llm_prefill_cancel(h)` drive prefill-ahead; murmur-core looks them up lazily, so an older plugin still loads. `murmur_llm_info` adds `ahead{requests, completed, preempted, tokens, ms}`. `load` prefills `cleanup::warm_prompt()` (light level, empty context), whose system prompt and example turns are byte-identical to every light commit's prefix (pinned by a test), so a warm commit prefills only its user message. The v2 prefix needs ~14 s cold on this box; it is paid at load, not by the first dictation. Medium/high change the level line, so the first commit at those levels after load is cold.
   * Decoding is greedy with at most 2 × transcript tokens + 32 new tokens, stopping on EOG or a stop string (`<|im_end|>`, `<|eot_id|>`, `\nTRANSCRIPT:`, …). The deadline and cancel flag are checked between 128-token prefill chunks and before every token.
-  * Prompt-lookup drafting (up to n tokens copied from the prompt, checked in one batch) is off by default in the plugin. murmur-server turns it on with 4 (D69, `[model] llm_draft`, optional ABI-1 symbol `murmur_llm_set_draft`): on the 13 parity clips it cut generation p50 2.9 → 1.5 s. `MURMUR_LLM_DRAFT=n` overrides any setting. The phone and PC keep it off (unmeasured there; an earlier probe on 8 short dictations, `tools/probes/llm_ab.sh`, found no gain).
+  * Prompt-lookup drafting (up to n tokens copied from the prompt, checked in one batch) is off by default in the plugin. murmur-server turns it on with 4 (D69, `[model] llm_draft`, optional ABI-1 symbol `murmur_llm_set_draft`): on the 13 parity clips it cut generation p50 2.9 → 1.5 s. `MURMUR_LLM_DRAFT=n` overrides any setting. The phone and PC keep it off (unmeasured there; an earlier probe on 8 short dictations found no gain).
   * llama.cpp logs are silenced unless `MURMUR_LLM_LOG` is set.
 * **Measured** (`tests/llm_e2e.rs`, 8 messy dictations; i7-6700, 4 threads, box shared with a concurrent llama-server at load 6-13, so treat the times as upper bounds):
 
@@ -204,7 +204,7 @@ The Windows order runs on Android too, with these gates:
 `starts_with_proper_noun` is derived locally: true when the first word is a user name, a screen word or a dictionary word, or is the pronoun "I" or "I'…".
 
 ## Post-processing tests
-Unit tests next to the code cover the spec's examples. `tools/probes/prototypes/cleanroom_2026_11_09/` holds a probe (invented inputs through the public API) and the deterministic formatting eval runner used to compare implementations.
+Unit tests next to the code cover the spec's examples.
 
 ## learn_edit
 `align::align_words` does word-level Levenshtein with backtrace, labelling each step C/S/I/D. `learn::learn_edit` then (spec §11):
@@ -223,8 +223,7 @@ tools/fetch-models.sh --llm [0.5b 1.5b]   # Qwen2.5-Instruct Q4_K_M GGUF for LLM
 tools/fetch-models.sh --parakeet          # Parakeet-TDT-0.6B-v2 int8 model dir (sherpa-onnx)
 export SHERPA_ONNX_LIB_DIR=…/sherpa-onnx/lib   # optional; else sherpa-onnx-sys downloads its prebuilt libs at build time
 cargo run --release -p murmur-cli --features parakeet -- transcribe --engine parakeet --model models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8 models/jfk.wav
-cargo run --release -p murmur-asr-sherpa --example spot_check -- <model dir> tools/probes/bench/asr_manifest_extended.json <audio dir> > out.jsonl
-python3 tools/probes/parakeet_wer.py out.jsonl  # WER/RTF with the bench normaliser
+cargo run --release -p murmur-asr-sherpa --example spot_check -- <model dir> crates/murmur-core/tests/fixtures/asr_manifest_extended.json <audio dir> > out.jsonl
 cargo run --release -p murmur-cli -- transcribe --model models/ggml-tiny.en.bin models/jfk.wav --json
 cargo build --release -p murmur-cli -p murmur-llm   # plugin lands next to murmur-cli
 target/release/murmur-cli clean --llm models/qwen2.5-0.5b-instruct-q4_k_m.gguf "um so scratch that hi"

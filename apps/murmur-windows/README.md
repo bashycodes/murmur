@@ -432,7 +432,7 @@ before the paste.
 | `src/cloud.rs` | Pure OpenRouter helpers: failure texts, engine / LLM rows, `cloud_usage.json` load/save, usage split view, catalogue cache path, the startup D28 migration (settings + keys + usage) |
 | `src/openrouter.rs` | The OpenRouter page: `OrView`, validated edits (STT / cleanup with separate consents, privacy, budget, model) |
 | `tests/cloud_settings.rs` | Page edits + Developer form → prefs (no key) → router JSON == `router_config_cloud.json`; separate consents; the D28 migration of every old preset fixture (settings, Credential Manager, usage) |
-| `tests/cleanup_order.rs` | D36 cleanup order: prefs hold this PC / your server / OpenRouter with a switch each (default this PC → server → OpenRouter off); pre-D36 `allow_cloud_cleanup` + `cleanup_order` migrate on load (cloud-vs-local order kept, server right after this PC, cloud on only if it was allowed); the router always gets all three (`cleanup_order` + `cleanup_off`). UI: `tools/probes/settings_mock/check_cleanup_order.py` |
+| `tests/cleanup_order.rs` | D36 cleanup order: prefs hold this PC / your server / OpenRouter with a switch each (default this PC → server → OpenRouter off); pre-D36 `allow_cloud_cleanup` + `cleanup_order` migrate on load (cloud-vs-local order kept, server right after this PC, cloud on only if it was allowed); the router always gets all three (`cleanup_order` + `cleanup_off`). UI: `tools/settings_mock/check_cleanup_order.py` |
 | `tests/cloud_integration.rs` | Controller → router → murmur-cloud → murmur-cloud's mock OpenRouter (via `murmur_cloud::testing::override_base_url`, never a config URL): cloud paste with exact cost, ZDR body, usage restore, 500/401/503-routing → local fallback with all audio, no key/consent → no request, cloud-only error pills, Test; key never shown |
 | `src/shell.rs` | `pick_path` (Win32 `IFileOpenDialog` on its own STA thread, owned by the settings window; validated title / `*.ext` filters) and `open_external` (`ShellExecuteW`, only https/http links to `github.com/bashycodes/murmur…`, `huggingface.co`, `openrouter.ai`) |
 | `src/model_download.rs` | D31 speech-model downloader: fixed catalogue (Parakeet v2 int8, Whisper base, Whisper small q5_1) pinned to Hugging Face commits with size + SHA-256 per file; `.part` → verify → rename; one at a time, cancellable; `model:download` progress events. HTTP only with feature `download` |
@@ -444,7 +444,7 @@ before the paste.
 | `tools/ci/` | CI helpers: Parakeet DLL bundle overlay, installer collection (`.github/workflows/windows-build.yml`) |
 | `ui/` | Plain TypeScript → `ui/dist/*.js` (committed). No bundler, no CDN, no web fonts; the CSP is `'self'` only. Settings tabs: General, AI cleanup, History, Insights, Dictionary, Developer; `scratchpad.html` (`?note=<id>`, default `scratchpad`; `?view=notes` = Notes list) |
 | `tauri.llm.conf.json` | Config overlay that bundles `murmur_llm.dll` next to the exe (`cargo tauri build --config tauri.llm.conf.json`) |
-| `tools/probes/settings_mock/` | Serves `ui/dist` with a fake `__TAURI__` for checking the settings page (and `scratchpad.html`: `check_scratchpad.py`, `check_notes.py`) in a plain/headless browser |
+| `tools/settings_mock/` | Serves `ui/dist` with a fake `__TAURI__` for checking the settings page (and `scratchpad.html`: `check_scratchpad.py`, `check_notes.py`) in a plain/headless browser |
 
 ## Develop on Linux (what CI/agents can run)
 

@@ -1,5 +1,5 @@
-//! Auto-detect accuracy on a he / en / mixed manifest (2026-11-24 probe,
-//! `tools/probes/prototypes/lang_detect_2026_11_24/`). Env-gated: skips
+//! Auto-detect accuracy on a he / en / mixed manifest (2026-11-24 probe).
+//! Env-gated: skips
 //! (passes with a note) unless `MURMUR_LANG_MANIFEST` (manifest.jsonl from
 //! the probe's `prepare.py`), `MURMUR_LID_MODEL` (multilingual ggml, e.g.
 //! `ggml-tiny-q5_1.bin`) and `MURMUR_LANG_OUT` (a JSONL file to write) are

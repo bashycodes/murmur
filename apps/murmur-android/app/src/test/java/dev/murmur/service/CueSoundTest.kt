@@ -26,7 +26,7 @@ class CueSoundTest {
     }
 
     /**
-     * Samples from the Pop soft recipe (tools/probes/prototypes/cue_sounds_2026_12_01.py, `pop_soft`), rendered
+     * Samples from the Pop soft recipe (`pop_soft`), rendered
      * 10 dB under its peaks like the app: catches the port drifting from the recipe.
      */
     @Test fun matchesTheRecipe() {
