@@ -150,15 +150,9 @@ pub fn load_usage(path: &Path) -> Option<CloudUsage> {
     serde_json::from_str(&text).ok()
 }
 
-/// Atomic write (temp file + rename), like `prefs.json`.
+/// Atomic write, like `prefs.json`.
 pub fn save_usage(path: &Path, usage: &CloudUsage) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    let text = serde_json::to_string_pretty(usage).map_err(std::io::Error::other)?;
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    crate::prefs::write_json(path, usage)
 }
 
 /// One usage row: speech-to-text, cleanup, providers removed by the D28

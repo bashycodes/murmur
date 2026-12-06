@@ -560,15 +560,8 @@ impl Prefs {
         self.voice_actions.items.push(a);
     }
 
-    /// Atomic write (tmp + rename) so a crash never leaves half a file.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        let json = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(&tmp, json)?;
-        std::fs::rename(&tmp, path)
+        write_json(path, self)
     }
 
     /// Reject shortcut sets the matcher can't serve sensibly.
@@ -820,6 +813,18 @@ impl Prefs {
             _ => crate::core_adapter::default_model_path(appdata),
         }
     }
+}
+
+/// Pretty JSON to `path`, atomically (tmp + rename) so a crash never leaves
+/// half a file. Creates the folder.
+pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let json = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
+    std::fs::write(&tmp, json)?;
+    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]
