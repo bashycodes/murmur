@@ -1,0 +1,158 @@
+// First-run setup: the state its steps share and the helpers they all use.
+import { $ } from "../lib/dom.js";
+import { downloadSource, hasServer, models } from "../features/models.js";
+import { invoke } from "../lib/ipc.js";
+import { sourceView } from "../lib/model-source.js";
+import { prefsStore } from "../lib/prefs-store.js";
+import { setupSteps } from "../lib/setup-model.js";
+import { initialCleanup, serverOption, startCleanup } from "../lib/setup-cleanup.js";
+import { views } from "../lib/views.js";
+import { engines as cleanupEngines } from "../features/ai.js";
+export const st = {
+    step: "welcome",
+    engine: "pc",
+    cleanup: "rules",
+    /** The user picked a cleanup option on this run (else it follows the saved settings and the server). */
+    cleanupPicked: false,
+    /** Step 2's Recommended card, decided when setup opens (setup-engine.ts). */
+    recEngine: null,
+    model: null,
+    info: null,
+    openedAt: 0,
+    /** Who set the try step's line (setup-try.ts). */
+    line: "none",
+    /** When a finished dictation's result was last shown (ms). */
+    resultAt: 0,
+    busy: false,
+    /** "Download from" as picked on this run (null = as the backend has it). */
+    pick: null,
+    /** Step 3's picked row (preselected: the model in use). */
+    modelPick: "parakeet",
+    /** The user picked a row on this run (else it follows the table once `machine_fit` answers). */
+    modelPicked: false,
+    /** Step 3's "More languages" is open. */
+    moreOpen: false,
+    /** A re-run (setup was finished before): the settings it opened with (null: a first run). */
+    rerunSnapshot: null,
+    /** Server tokens saved on this run (D95 says "Server token replaced"; the token is never read back). */
+    tokenSaves: 0,
+    /** D121: the AI server the Murmur server named in this run's Test / Connect. */
+    serverAiUrl: "",
+};
+/** Step 4's own AI server (D121): the last good test and what it listed. */
+export const own = {
+    /** Address and typed key of the last good test (`""` = none yet). */
+    tested: "",
+    speech: [],
+    /** The user edited the address field this session (a recommendation never replaces it, even cleared). */
+    typed: false,
+};
+// ------------------------------------------------------------ capabilities
+export function has(e) {
+    const caps = views.dev?.caps;
+    if (e === "pc")
+        return caps ? caps.local : true;
+    if (e === "server")
+        return !!caps?.remote;
+    return !!views.or?.supported;
+}
+/** The server as step 4 sees it: saved in step 2 (`hasServer`) and whether it can clean (D36). */
+export function serverFacts() {
+    return { build: has("server"), saved: hasServer(), llm: views.or?.cleanup.status.server_llm };
+}
+export function hasCleanup(c) {
+    if (c === "rules")
+        return true;
+    if (c === "pc")
+        return views.dev ? views.dev.caps.local || views.dev.capabilities.llm : true;
+    if (c === "server")
+        return !serverOption(serverFacts()).disabled;
+    // Cloud (OpenRouter) and your own AI server both need the cloud client.
+    return !!views.or?.supported;
+}
+/** Step 4's selection from the saved settings (Cloud on, the level, the D36 order). */
+export function savedCleanup() {
+    const p = prefsStore.get();
+    const c = initialCleanup({
+        cloudAllow: !!views.or?.cleanup.allow,
+        provider: views.or?.cleanup.provider,
+        aiLevel: !!p && p.cleanup_level !== "none",
+        llmEnabled: !!p?.llm_enabled,
+        engines: cleanupEngines(),
+    }, hasServer());
+    return hasCleanup(c) ? c : "rules";
+}
+/** Step 4's starting option: the table's pick on a fresh install, else the saved one (D117). */
+export function firstCleanup() {
+    const pcFits = models.machine()?.cleanup !== null;
+    return startCleanup(savedCleanup(), !!prefsStore.get()?.onboarded, hasCleanup("pc"), pcFits);
+}
+/** Steps shown: the model step only with speech on this PC (and a build that has it). */
+export function steps() {
+    return setupSteps(has("pc"), st.engine);
+}
+// ------------------------------------------------------------ helpers
+export const panel = (s) => document.querySelector(`#onboarding [data-ob-step="${s}"]`);
+export function status(id, text, ok) {
+    const e = $(id);
+    e.textContent = text;
+    e.classList.toggle("ok", ok === true);
+    e.classList.toggle("err", ok === false);
+}
+export function nextBtn(s) {
+    return panel(s).querySelector('[data-ob="next"]');
+}
+export function keySet() {
+    return !!views.or?.key.set;
+}
+/** Fill both "OpenRouter API key" rows: a saved key is not asked for again. */
+export function showKeyRows() {
+    for (const r of document.querySelectorAll("#onboarding [data-ob-key-row]")) {
+        const input = r.querySelector("[data-ob-key]");
+        const desc = r.querySelector("[data-ob-key-desc]");
+        if (keySet()) {
+            input.placeholder = `saved ${views.or?.key.masked ?? ""}`;
+            desc.textContent = "A key is saved. Paste a new one only to replace it.";
+        }
+    }
+}
+/** Save a typed OpenRouter key; true when a key is (now) saved. */
+export async function saveKey(inputId, statusId) {
+    const typed = $(inputId).value.trim();
+    if (typed) {
+        try {
+            await invoke("dev_cloud_set_key", { key: typed });
+            $(inputId).value = "";
+            views.setOr(await invoke("dev_or_get"));
+            showKeyRows();
+        }
+        catch (e) {
+            status(statusId, String(e), false);
+            return false;
+        }
+    }
+    if (!keySet()) {
+        status(statusId, "Paste your OpenRouter API key first.", false);
+        return false;
+    }
+    return true;
+}
+export async function refreshDev() {
+    views.setDev(await invoke("dev_get"));
+}
+export function errText(e) {
+    if (Array.isArray(e))
+        return e.map((x) => x.message).join("; ");
+    return String(e);
+}
+/** "Download from" over where downloads come from (the backend's catalogue). */
+export function srcView() {
+    return sourceView({ pick: st.pick, effective: downloadSource(), remote: !!views.dev?.caps.remote, serverSet: hasServer() });
+}
+/** "Step n of N" on the open step (N follows step 2's pick: no model step off this PC). */
+export function showCounter() {
+    const list = steps();
+    const over = panel(st.step).querySelector(".lw-ob-head .fl-overline");
+    if (over)
+        over.textContent = `Step ${list.indexOf(st.step) + 1} of ${list.length}`;
+}

@@ -1,0 +1,206 @@
+// First-run setup: the state its steps share and the helpers they all use.
+
+import { $ } from "../lib/dom.js";
+import { downloadSource, hasServer, models } from "../features/models.js";
+import { invoke } from "../lib/ipc.js";
+import { sourceView, type ModelSource, type SourceView } from "../lib/model-source.js";
+import { prefsStore, type Prefs } from "../lib/prefs-store.js";
+import { setupSteps, type SetupStep, type SpeechRow } from "../lib/setup-model.js";
+import type { SetupConfig } from "../lib/setup-diff.js";
+import type { TryLineSource } from "../lib/setup-try.js";
+import type { CleanupEngine, CloudProvider, DevForm, DevView, FieldError, KeyState, ModelStatus, OrView } from "../lib/types.js";
+import { initialCleanup, serverOption, startCleanup, type ServerFacts, type SetupCleanup } from "../lib/setup-cleanup.js";
+import { views } from "../lib/views.js";
+import { engines as cleanupEngines } from "../features/ai.js";
+
+export type Engine = "pc" | "server" | "cloud";
+export type Step = SetupStep;
+
+export interface LlmStatus {
+  state: string;
+  path?: string;
+  message?: string;
+}
+export interface ModelInfo {
+  status: ModelStatus;
+  default_path: string;
+  default_parakeet_dir: string;
+  models_dir: string;
+  llm: LlmStatus;
+  default_llm_path: string;
+}
+
+export const st = {
+  step: "welcome" as Step,
+  engine: "pc" as Engine,
+  cleanup: "rules" as SetupCleanup,
+  /** The user picked a cleanup option on this run (else it follows the saved settings and the server). */
+  cleanupPicked: false,
+  /** Step 2's Recommended card, decided when setup opens (setup-engine.ts). */
+  recEngine: null as Engine | null,
+  model: null as ModelStatus | null,
+  info: null as ModelInfo | null,
+  openedAt: 0,
+  /** Who set the try step's line (setup-try.ts). */
+  line: "none" as TryLineSource,
+  /** When a finished dictation's result was last shown (ms). */
+  resultAt: 0,
+  busy: false,
+  /** "Download from" as picked on this run (null = as the backend has it). */
+  pick: null as ModelSource | null,
+  /** Step 3's picked row (preselected: the model in use). */
+  modelPick: "parakeet" as SpeechRow,
+  /** The user picked a row on this run (else it follows the table once `machine_fit` answers). */
+  modelPicked: false,
+  /** Step 3's "More languages" is open. */
+  moreOpen: false,
+  /** A re-run (setup was finished before): the settings it opened with (null: a first run). */
+  rerunSnapshot: null as Before | null,
+  /** Server tokens saved on this run (D95 says "Server token replaced"; the token is never read back). */
+  tokenSaves: 0,
+  /** D121: the AI server the Murmur server named in this run's Test / Connect. */
+  serverAiUrl: "",
+};
+
+/** Step 4's own AI server (D121): the last good test and what it listed. */
+export const own = {
+  /** Address and typed key of the last good test (`""` = none yet). */
+  tested: "",
+  speech: [] as string[],
+  /** The user edited the address field this session (a recommendation never replaces it, even cleared). */
+  typed: false,
+};
+
+/**
+ * The saved settings a re-run opened with (D95): its choices as setup names
+ * them, and the values Keep puts back for a choice that changed.
+ */
+export interface Before {
+  cfg: SetupConfig;
+  dev: Pick<DevForm, "allow_client" | "allow_server" | "route_order">;
+  stt: OrView["stt"] | null;
+  cleanup: { allow: boolean; consent: boolean; engines: CleanupEngine[]; provider: CloudProvider } | null;
+  prefs: Partial<Prefs>;
+}
+
+// ------------------------------------------------------------ capabilities
+
+export function has(e: Engine): boolean {
+  const caps = views.dev?.caps;
+  if (e === "pc") return caps ? caps.local : true;
+  if (e === "server") return !!caps?.remote;
+  return !!views.or?.supported;
+}
+
+/** The server as step 4 sees it: saved in step 2 (`hasServer`) and whether it can clean (D36). */
+export function serverFacts(): ServerFacts {
+  return { build: has("server"), saved: hasServer(), llm: views.or?.cleanup.status.server_llm };
+}
+
+export function hasCleanup(c: SetupCleanup): boolean {
+  if (c === "rules") return true;
+  if (c === "pc") return views.dev ? views.dev.caps.local || views.dev.capabilities.llm : true;
+  if (c === "server") return !serverOption(serverFacts()).disabled;
+  // Cloud (OpenRouter) and your own AI server both need the cloud client.
+  return !!views.or?.supported;
+}
+
+/** Step 4's selection from the saved settings (Cloud on, the level, the D36 order). */
+export function savedCleanup(): SetupCleanup {
+  const p = prefsStore.get();
+  const c = initialCleanup(
+    {
+      cloudAllow: !!views.or?.cleanup.allow,
+      provider: views.or?.cleanup.provider,
+      aiLevel: !!p && p.cleanup_level !== "none",
+      llmEnabled: !!p?.llm_enabled,
+      engines: cleanupEngines(),
+    },
+    hasServer(),
+  );
+  return hasCleanup(c) ? c : "rules";
+}
+
+/** Step 4's starting option: the table's pick on a fresh install, else the saved one (D117). */
+export function firstCleanup(): SetupCleanup {
+  const pcFits = models.machine()?.cleanup !== null;
+  return startCleanup(savedCleanup(), !!prefsStore.get()?.onboarded, hasCleanup("pc"), pcFits);
+}
+
+/** Steps shown: the model step only with speech on this PC (and a build that has it). */
+export function steps(): Step[] {
+  return setupSteps(has("pc"), st.engine);
+}
+
+// ------------------------------------------------------------ helpers
+
+export const panel = (s: Step): HTMLElement => document.querySelector<HTMLElement>(`#onboarding [data-ob-step="${s}"]`) as HTMLElement;
+
+export function status(id: string, text: string, ok?: boolean): void {
+  const e = $<HTMLElement>(id);
+  e.textContent = text;
+  e.classList.toggle("ok", ok === true);
+  e.classList.toggle("err", ok === false);
+}
+
+export function nextBtn(s: Step): HTMLButtonElement {
+  return panel(s).querySelector<HTMLButtonElement>('[data-ob="next"]') as HTMLButtonElement;
+}
+
+export function keySet(): boolean {
+  return !!views.or?.key.set;
+}
+
+/** Fill both "OpenRouter API key" rows: a saved key is not asked for again. */
+export function showKeyRows(): void {
+  for (const r of document.querySelectorAll<HTMLElement>("#onboarding [data-ob-key-row]")) {
+    const input = r.querySelector<HTMLInputElement>("[data-ob-key]") as HTMLInputElement;
+    const desc = r.querySelector<HTMLElement>("[data-ob-key-desc]") as HTMLElement;
+    if (keySet()) {
+      input.placeholder = `saved ${views.or?.key.masked ?? ""}`;
+      desc.textContent = "A key is saved. Paste a new one only to replace it.";
+    }
+  }
+}
+
+/** Save a typed OpenRouter key; true when a key is (now) saved. */
+export async function saveKey(inputId: string, statusId: string): Promise<boolean> {
+  const typed = $<HTMLInputElement>(inputId).value.trim();
+  if (typed) {
+    try {
+      await invoke<KeyState>("dev_cloud_set_key", { key: typed });
+      $<HTMLInputElement>(inputId).value = "";
+      views.setOr(await invoke<OrView>("dev_or_get"));
+      showKeyRows();
+    } catch (e) {
+      status(statusId, String(e), false);
+      return false;
+    }
+  }
+  if (!keySet()) {
+    status(statusId, "Paste your OpenRouter API key first.", false);
+    return false;
+  }
+  return true;
+}
+
+export async function refreshDev(): Promise<void> {
+  views.setDev(await invoke<DevView>("dev_get"));
+}
+
+export function errText(e: unknown): string {
+  if (Array.isArray(e)) return (e as FieldError[]).map((x) => x.message).join("; ");
+  return String(e);
+}
+
+/** "Download from" over where downloads come from (the backend's catalogue). */
+export function srcView(): SourceView {
+  return sourceView({ pick: st.pick, effective: downloadSource(), remote: !!views.dev?.caps.remote, serverSet: hasServer() });
+}
+
+/** "Step n of N" on the open step (N follows step 2's pick: no model step off this PC). */
+export function showCounter(): void {
+  const list = steps();
+  const over = panel(st.step).querySelector<HTMLElement>(".lw-ob-head .fl-overline");
+  if (over) over.textContent = `Step ${list.indexOf(st.step) + 1} of ${list.length}`;
+}
