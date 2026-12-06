@@ -119,6 +119,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+      # build_matrix runs the notices check, whose `cargo metadata --offline
+      # --all-features` needs every crate of both lockfiles in the registry.
+      - name: Fetch both workspaces
+        run: |
+          cargo fetch --locked --manifest-path Cargo.toml
+          cargo fetch --locked --manifest-path apps/murmur-windows/Cargo.toml
       - name: cargo test (workspace crates, Android FFI features)
         run: >-
           cargo test --locked --no-fail-fast --no-default-features

@@ -405,8 +405,10 @@ mod tests {
         ] {
             assert!(check_ai_url(bad).is_err(), "{bad}");
         }
+        // An in-process token: validate must not depend on this host's keys file.
         let c = Config {
             ai_url: Some("http://k:v@ai.example.lan".into()),
+            token: Some("0123456789abcdef".into()),
             ..Config::default()
         };
         assert!(c.validate().unwrap_err().contains("ai_url"));
@@ -583,7 +585,9 @@ mod tests {
     fn wildcard_and_public_binds_need_no_tls() {
         // D111: plain ws:// on any bind; `wide_binds` only lists them.
         for bind in ["0.0.0.0:7313", "[::]:7313", "203.0.113.5:7313"] {
-            let c = Config::from_toml(&format!("bind = [\"{bind}\"]")).unwrap();
+            let mut c = Config::from_toml(&format!("bind = [\"{bind}\"]")).unwrap();
+            // An in-process token: validate must not depend on this host's keys file.
+            c.token = Some("0123456789abcdef".into());
             assert!(c.tls.is_none());
             assert!(c.validate().is_ok(), "{bind}");
             assert_eq!(c.wide_binds().unwrap().len(), 1, "{bind}");
