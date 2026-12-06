@@ -658,7 +658,7 @@ accept an `OpenRouterConfig` JSON. A legacy entry of another adapter is refused 
      task.
    * `dev_or_key_info` → `murmur_cloud::keyinfo::fetch`.
    * `dev_or_test_stt` → `probe_cloud`.
-   * `dev_or_test_cleanup` → a sample sentence through `murmur_cloud::cleaner_for`.
+   * `dev_or_test_cleanup` → a sample sentence through `murmur_cloud::OpenRouterCleaner`.
    * `dev_or_set_cleanup` → `Router::set_cleanup`.
    * `dev_or_cleanup_status` → `cleanup_status()`.
 4. `ui/src/settings.ts` (+ committed `ui/dist`): the same page and semantics as Android step 3.

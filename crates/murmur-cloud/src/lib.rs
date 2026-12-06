@@ -143,11 +143,6 @@ pub fn attach_with(
         .with_cloud_adapters(ADAPTERS.iter().map(|s| s.to_string()).collect())
 }
 
-/// A cleanup backend for the given settings.
-pub fn cleaner_for(settings: CleanupSettings, key: SecretString) -> Arc<dyn Cleaner> {
-    Arc::new(OpenRouterCleaner::new(settings, key))
-}
-
 /// What the last provider call did (Developer page; no secrets, no text).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CallInfo {

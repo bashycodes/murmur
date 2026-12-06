@@ -104,26 +104,26 @@ pub struct HelloOk {
     pub workers: u32,
     pub busy: u32,
     pub max_samples: u64,
-    /// Optional server capabilities (additive, 2026-10-23). `"segments"`:
+    /// Optional server capabilities. `"segments"`:
     /// the server's core honours `SessionConfig.segment_pause_ms` (D22).
     /// An older server omits the field and simply ignores the session
     /// field, which still gives the full text.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<String>,
-    /// Languages with their own ASR model on this server (additive,
-    /// 2026-10-30, D33): a session whose single forced language
-    /// (`SessionConfig.languages`) matches one decodes on that model
+    /// Languages with their own ASR model on this server (D33): a session
+    /// whose single forced language (`SessionConfig.languages`) matches one
+    /// decodes on that model
     /// (e.g. `"he"` -> the Hebrew zipformer); everything else, auto-detect
     /// included, on `asr_backend`/`asr_model`. Omitted when there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub languages: Vec<String>,
-    /// The models this server runs, by name (additive, 2026-11-14, D98).
+    /// The models this server runs, by name (D98).
     /// An older server omits it: a client then shows no model name.
     /// Boxed: keeps [`ServerMsg`] small (clippy `large_enum_variant`).
     #[serde(skip_serializing_if = "no_models")]
     pub models: Box<ServerModels>,
     /// The OpenAI-compatible AI server the operator recommends for AI
-    /// cleanup (additive, 2026-12-01, D121; `ai_url` in the server config).
+    /// cleanup (D121; `ai_url` in the server config).
     /// Only an address: a client prefills its own-AI-server field with it
     /// and never sends a key through this server. Omitted when not set.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -157,7 +157,7 @@ pub struct ServerModels {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub languages: BTreeMap<String, ServerModel>,
     /// The Read aloud voices [`PATH_SPEECH`] takes as `voice`, the default
-    /// first (additive, D137). Empty without [`FEATURE_TTS`].
+    /// first (D137). Empty without [`FEATURE_TTS`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub voices: Vec<String>,
     /// The base languages (`en`, `de`) the voices read; the app reads any

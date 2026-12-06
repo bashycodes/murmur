@@ -65,8 +65,8 @@ struct Inner {
     rt: Option<tokio::runtime::Runtime>,
     conn: Mutex<Option<Arc<Conn>>>,
     session: Mutex<Option<Session>>,
-    /// The session whose commit is being awaited (`cancel` reaches it,
-    /// review C4) and whether it was cancelled.
+    /// The session whose commit is being awaited (`cancel` reaches it) and
+    /// whether it was cancelled.
     committing: Mutex<Option<Committing>>,
     next_sid: AtomicU64,
     /// D36 `clean` request ids.
@@ -281,7 +281,7 @@ impl Backend for RemoteBackend {
 
     /// Cancels the open session, or (none open) the commit being awaited:
     /// the server is sent `cancel` (frees its worker) and `commit` stops
-    /// waiting at once with an error (review C4).
+    /// waiting at once with an error.
     fn cancel(&self) {
         if let Some(s) = self.inner.session.lock().unwrap().take() {
             Self::send_ctl(&s.conn, &ClientMsg::Cancel { sid: s.sid });

@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use murmur_router::{BackendError, Failure};
+use murmur_router::Failure;
 
 pub use reqwest::blocking::{Client, RequestBuilder, Response};
 
@@ -104,10 +104,6 @@ impl CloudError {
                 | CloudError::RateLimited { .. }
         )
     }
-
-    pub fn to_backend(&self) -> BackendError {
-        BackendError::new(self.failure(), self.to_string())
-    }
 }
 
 impl std::fmt::Display for CloudError {
@@ -145,7 +141,7 @@ impl std::fmt::Display for CloudError {
 impl std::error::Error for CloudError {}
 
 /// One client per backend, kept across sessions (pooled TLS connection).
-/// Never follows a redirect (review S3): reqwest would re-post the key and
+/// Never follows a redirect: reqwest would re-post the key and
 /// audio to a host the user never consented to; a 3xx is a
 /// `provider_error` instead. No `Referer` either.
 pub fn client() -> Client {
@@ -335,24 +331,6 @@ pub fn json_capped(resp: Response, cap: usize) -> Result<serde_json::Value, Clou
 /// `Retry-After` ≤ 2 s, or for a 502/503/504, if the deadline allows.
 pub fn with_retry<T>(
     deadline: Instant,
-    f: impl FnMut() -> Result<T, CloudError>,
-) -> Result<T, CloudError> {
-    retry(deadline, true, f)
-}
-
-/// [`with_retry`] for a request that is not safe to repeat blindly (it
-/// stores audio or starts a billed job): a 504 may mean the first attempt
-/// went through, so only a 429 and a 502/503 are retried (review S19).
-pub fn with_retry_non_idempotent<T>(
-    deadline: Instant,
-    f: impl FnMut() -> Result<T, CloudError>,
-) -> Result<T, CloudError> {
-    retry(deadline, false, f)
-}
-
-fn retry<T>(
-    deadline: Instant,
-    retry_504: bool,
     mut f: impl FnMut() -> Result<T, CloudError>,
 ) -> Result<T, CloudError> {
     match f() {
@@ -364,9 +342,8 @@ fn retry<T>(
             std::thread::sleep(Duration::from_millis(ms));
             f()
         }
-        Err(CloudError::Server(s @ 502..=504))
-            if (s != 504 || retry_504)
-                && Instant::now() + Duration::from_millis(1000) < deadline =>
+        Err(CloudError::Server(502..=504))
+            if Instant::now() + Duration::from_millis(1000) < deadline =>
         {
             std::thread::sleep(Duration::from_millis(200));
             f()
