@@ -4,6 +4,35 @@
    {
     "architecture": {
      "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 300000,
+    "id": "amazon/nova-lite-v1",
+    "name": "Amazon: Nova Lite 1.0",
+    "pricing": {
+     "completion": "0.00000024",
+     "prompt": "0.00000006"
+    },
+    "supported_parameters": [
+     "max_tokens",
+     "stop",
+     "temperature",
+     "tools",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 5120
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
       "text"
      ],
      "output_modalities": [
@@ -74,6 +103,42 @@
    {
     "architecture": {
      "input_modalities": [
+      "image",
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 128000,
+    "id": "bytedance/ui-tars-1.5-7b",
+    "name": "ByteDance: UI-TARS 7B ",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.0000001"
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "logit_bias",
+     "logprobs",
+     "max_tokens",
+     "presence_penalty",
+     "repetition_penalty",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 2048
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
       "audio"
      ],
      "output_modalities": [
@@ -90,6 +155,165 @@
     "supported_parameters": [],
     "top_provider": {
      "max_completion_tokens": 0
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
+    "id": "deepseek/deepseek-v4-flash",
+    "name": "DeepSeek: DeepSeek V4 Flash 0423",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000009"
+    },
+    "reasoning": {
+     "mandatory": false,
+     "supported_efforts": [
+      "xhigh",
+      "high",
+      "none"
+     ]
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_completion_tokens",
+     "max_tokens",
+     "min_p",
+     "parallel_tool_calls",
+     "presence_penalty",
+     "reasoning",
+     "reasoning_effort",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 393216
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
+    "id": "deepseek/deepseek-v4-flash-0731",
+    "name": "DeepSeek: DeepSeek V4 Flash 0731",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
+    },
+    "reasoning": {
+     "mandatory": false,
+     "supported_efforts": [
+      "max",
+      "high",
+      "low",
+      "none"
+     ]
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_tokens",
+     "min_p",
+     "parallel_tool_calls",
+     "presence_penalty",
+     "reasoning",
+     "reasoning_effort",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 384000
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
+    "id": "deepseek/deepseek-v4.1-flash-1017",
+    "name": "DeepSeek: DeepSeek V4.1 Flash 1017",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.00000002"
+    },
+    "reasoning": {
+     "mandatory": false,
+     "supported_efforts": [
+      "max",
+      "high",
+      "low",
+      "none"
+     ]
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_completion_tokens",
+     "max_tokens",
+     "min_p",
+     "parallel_tool_calls",
+     "presence_penalty",
+     "reasoning",
+     "reasoning_effort",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "strict_tool_schemas",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 384000
     }
    },
    {
@@ -931,6 +1155,53 @@
    {
     "architecture": {
      "input_modalities": [
+      "image",
+      "text",
+      "video"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 262144,
+    "id": "google/gemma-4-26b-a4b-it",
+    "name": "Google: Gemma 4 26B A4B ",
+    "pricing": {
+     "completion": "0.000000225",
+     "prompt": "0.0000000675"
+    },
+    "reasoning": {
+     "mandatory": false
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_completion_tokens",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 235929
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
       "text"
      ],
      "output_modalities": [
@@ -961,6 +1232,54 @@
     ],
     "top_provider": {
      "max_completion_tokens": 3686
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 131072,
+    "id": "ibm-granite/granite-4.2-8b",
+    "name": "IBM: Granite 4.2 8B",
+    "pricing": {
+     "completion": "0.00000015",
+     "prompt": "0.00000006"
+    },
+    "reasoning": {
+     "mandatory": false,
+     "supported_efforts": [
+      "high",
+      "low",
+      "none"
+     ]
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logprobs",
+     "max_tokens",
+     "presence_penalty",
+     "reasoning",
+     "reasoning_effort",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 117964
     }
    },
    {
@@ -1005,6 +1324,128 @@
     ],
     "top_provider": {
      "max_completion_tokens": 32768
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image",
+      "video"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 131072,
+    "id": "inclusionai/ling-3.0-flash-vl",
+    "name": "inclusionAI: Ling 3.0 Flash VL",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
+    },
+    "reasoning": {
+     "mandatory": false
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 32768
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 131072,
+    "id": "inclusionai/lingsante-3.1-air-vl",
+    "name": "inclusionAI: LingSante 3.1 Air VL",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
+    },
+    "reasoning": {
+     "mandatory": false
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 32768
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 128000,
+    "id": "inference-net/schematron-v2-small",
+    "name": "Inference.net: Schematron V2 Small",
+    "pricing": {
+     "completion": "0.00000023",
+     "prompt": "0.00000005"
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "logit_bias",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 8192
     }
    },
    {
@@ -1383,6 +1824,41 @@
    {
     "architecture": {
      "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 16384,
+    "id": "microsoft/phi-4",
+    "name": "Microsoft: Phi 4",
+    "pricing": {
+     "completion": "0.00000014",
+     "prompt": "0.00000007"
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "logit_bias",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 14745
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
       "text",
       "image"
      ],
@@ -1412,6 +1888,40 @@
     ],
     "top_provider": {
      "max_completion_tokens": 104857
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 262144,
+    "id": "mistralai/ministral-8b-2512",
+    "name": "Mistral: Ministral 3 8B 2512",
+    "pricing": {
+     "completion": "0.00000015",
+     "prompt": "0.00000015"
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "max_tokens",
+     "presence_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 209715
     }
    },
    {
@@ -1709,6 +2219,50 @@
     "supported_parameters": [],
     "top_provider": {
      "max_completion_tokens": 0
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 262144,
+    "id": "nvidia/nemotron-3.5-lightning",
+    "name": "NVIDIA: Nemotron 3.5 Lightning",
+    "pricing": {
+     "completion": "0.00000016",
+     "prompt": "0.00000006"
+    },
+    "reasoning": {
+     "mandatory": false
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 32768
     }
    },
    {
@@ -2565,6 +3119,14 @@
  "zdr": {
   "data": [
    {
+    "model_id": "amazon/nova-lite-v1",
+    "pricing": {
+     "completion": "0.00000024",
+     "prompt": "0.00000006"
+    },
+    "tag": "amazon-bedrock"
+   },
+   {
     "model_id": "amazon/nova-micro-v1",
     "pricing": {
      "completion": "0.00000014",
@@ -2589,12 +3151,612 @@
     "tag": "assemblyai"
    },
    {
+    "model_id": "bytedance/ui-tars-1.5-7b",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.0000001"
+    },
+    "tag": "parasail/bf16"
+   },
+   {
     "model_id": "deepgram/nova-3",
     "pricing": {
      "completion": "0",
      "prompt": "0.0000716666666667"
     },
     "tag": "deepgram"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000056",
+     "prompt": "0.00000021"
+    },
+    "tag": "azure/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000009"
+    },
+    "tag": "deepinfra/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.000000144",
+     "prompt": "0.000000072"
+    },
+    "tag": "deepinfra/fp8/flex"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.000000135"
+    },
+    "tag": "deepinfra/fp8/priority"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000028",
+     "prompt": "0.00000014"
+    },
+    "tag": "featherless/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000028",
+     "prompt": "0.00000014"
+    },
+    "tag": "parasail/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000025",
+     "prompt": "0.00000007"
+    },
+    "tag": "relace/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.000000275",
+     "prompt": "0.000000138"
+    },
+    "tag": "venice"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000026",
+     "prompt": "0.00000013"
+    },
+    "tag": "baseten/fp32"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000026",
+     "prompt": "0.00000013"
+    },
+    "tag": "baseten/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.00000008"
+    },
+    "tag": "cohere/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.00000013"
+    },
+    "tag": "coreweave/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
+    },
+    "tag": "deepinfra/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.000000144",
+     "prompt": "0.000000048"
+    },
+    "tag": "deepinfra/fp8/flex"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.00000009"
+    },
+    "tag": "deepinfra/fp8/priority"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.000000238",
+     "prompt": "0.000000119"
+    },
+    "tag": "digitalocean"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.000000495",
+     "prompt": "0.00000013"
+    },
+    "tag": "inceptron/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000028",
+     "prompt": "0.00000014"
+    },
+    "tag": "nebius/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000028",
+     "prompt": "0.00000014"
+    },
+    "tag": "parasail/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000028",
+     "prompt": "0.00000014"
+    },
+    "tag": "relace/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.00000015"
+    },
+    "tag": "sail-research/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.00000015"
+    },
+    "tag": "sail-research/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000026",
+     "prompt": "0.00000013"
+    },
+    "tag": "venice"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000023",
+     "prompt": "0.00000013"
+    },
+    "tag": "wafer/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.0000000458"
+    },
+    "tag": "wafer/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "baseten"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000024",
+     "prompt": "0.0000006"
+    },
+    "tag": "baseten/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.000000075"
+    },
+    "tag": "cloudflare"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.000000045"
+    },
+    "tag": "cohere/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "coreweave/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000000876",
+     "prompt": "0.0000002117"
+    },
+    "tag": "crusoe/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000024",
+     "prompt": "0.00000058"
+    },
+    "tag": "crusoe/fp8/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000000294",
+     "prompt": "0.000000098"
+    },
+    "tag": "deepinfra/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000002352",
+     "prompt": "0.0000000784"
+    },
+    "tag": "deepinfra/fp8/flex"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000078",
+     "prompt": "0.000000195"
+    },
+    "tag": "digitalocean"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000006",
+     "prompt": "0.00000015"
+    },
+    "tag": "doubleword/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000009",
+     "prompt": "0.000000225"
+    },
+    "tag": "featherless/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "fireworks"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000006",
+     "prompt": "0.00000015"
+    },
+    "tag": "fireworks/flex"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000006",
+     "prompt": "0.00000015"
+    },
+    "tag": "fireworks/spot"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000018",
+     "prompt": "0.00000045"
+    },
+    "tag": "fireworks/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "google-vertex/global"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000008",
+     "prompt": "0.0000002"
+    },
+    "tag": "inceptron/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000000635",
+     "prompt": "0.00000008"
+    },
+    "tag": "inference-net/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000000635",
+     "prompt": "0.00000008"
+    },
+    "tag": "inference-net/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000062",
+     "prompt": "0.00000021"
+    },
+    "tag": "ionstream"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000008",
+     "prompt": "0.00000015"
+    },
+    "tag": "makora/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "mistral/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000001",
+     "prompt": "0.00000025"
+    },
+    "tag": "modal"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000002",
+     "prompt": "0.0000005"
+    },
+    "tag": "modal/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000024",
+     "prompt": "0.0000006"
+    },
+    "tag": "morph/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000052",
+     "prompt": "0.000000059"
+    },
+    "tag": "morph/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "near-ai"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "nebius/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "parasail/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.000000075"
+    },
+    "tag": "pareto-inference/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000009",
+     "prompt": "0.00000005"
+    },
+    "tag": "particle-ai/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000002",
+     "prompt": "0.0000005"
+    },
+    "tag": "particle-ai/us/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000075",
+     "prompt": "0.00000004"
+    },
+    "tag": "particle-ai/us/flex"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.00000006"
+    },
+    "tag": "pearl-research/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000096",
+     "prompt": "0.00000024"
+    },
+    "tag": "primalabs"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000007",
+     "prompt": "0.000000194"
+    },
+    "tag": "primeintellect"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000005",
+     "prompt": "0.0000001"
+    },
+    "tag": "reka"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000033",
+     "prompt": "0.00000008"
+    },
+    "tag": "relace/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000048",
+     "prompt": "0.00000012"
+    },
+    "tag": "river"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.00000002"
+    },
+    "tag": "sail-research/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.00000002"
+    },
+    "tag": "sail-research/fp4/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000025",
+     "prompt": "0.000000051"
+    },
+    "tag": "tenstorrent/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "together"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000024",
+     "prompt": "0.0000006"
+    },
+    "tag": "together/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000015",
+     "prompt": "0.000000375"
+    },
+    "tag": "together/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "venice/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000005",
+     "prompt": "0.000000066"
+    },
+    "tag": "wafer/mxfp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000005",
+     "prompt": "0.000000036"
+    },
+    "tag": "wafer/us"
    },
    {
     "model_id": "elevenlabs/scribe-v2",
@@ -2982,6 +4144,110 @@
     "tag": "parasail/bf16"
    },
    {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000024",
+     "prompt": "0.00000007"
+    },
+    "tag": "akashml/fp4"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.0000001"
+    },
+    "tag": "cloudflare"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.0000001"
+    },
+    "tag": "coreweave/bf16"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000034",
+     "prompt": "0.00000007"
+    },
+    "tag": "deepinfra/fp8"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000006",
+     "prompt": "0.00000015"
+    },
+    "tag": "google-vertex/global"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000002668",
+     "prompt": "0.00000006164"
+    },
+    "tag": "io-net/fp8"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.00000009"
+    },
+    "tag": "makora"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.000000225",
+     "prompt": "0.0000000675"
+    },
+    "tag": "nextbit/fp4"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000004",
+     "prompt": "0.00000013"
+    },
+    "tag": "parasail/bf16"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000036",
+     "prompt": "0.0000001"
+    },
+    "tag": "primeintellect/bf16"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000072",
+     "prompt": "0.0000002"
+    },
+    "tag": "primeintellect/fast"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000005"
+    },
+    "tag": "primeintellect/flex"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000004",
+     "prompt": "0.00000013"
+    },
+    "tag": "venice/bf16"
+   },
+   {
     "model_id": "gryphe/mythomax-l2-13b",
     "pricing": {
      "completion": "0.00000011",
@@ -2990,12 +4256,52 @@
     "tag": "parasail/fp16"
    },
    {
+    "model_id": "ibm-granite/granite-4.2-8b",
+    "pricing": {
+     "completion": "0.00000015",
+     "prompt": "0.00000006"
+    },
+    "tag": "coreweave/bf16"
+   },
+   {
     "model_id": "inclusionai/ling-3.0-flash",
     "pricing": {
      "completion": "0.00000018",
      "prompt": "0.00000006"
     },
     "tag": "deepinfra/fp4"
+   },
+   {
+    "model_id": "inclusionai/ling-3.0-flash-vl",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
+    },
+    "tag": "deepinfra/fp4"
+   },
+   {
+    "model_id": "inclusionai/lingsante-3.1-air-vl",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
+    },
+    "tag": "deepinfra/fp4"
+   },
+   {
+    "model_id": "inference-net/schematron-v2-small",
+    "pricing": {
+     "completion": "0.00000023",
+     "prompt": "0.00000005"
+    },
+    "tag": "inference-net/bf16"
+   },
+   {
+    "model_id": "inference-net/schematron-v2-small",
+    "pricing": {
+     "completion": "0.00000023",
+     "prompt": "0.00000005"
+    },
+    "tag": "inference-net/us"
    },
    {
     "model_id": "inference-net/schematron-v2-turbo",
@@ -3182,10 +4488,34 @@
     "tag": "azure"
    },
    {
+    "model_id": "microsoft/phi-4",
+    "pricing": {
+     "completion": "0.00000014",
+     "prompt": "0.00000007"
+    },
+    "tag": "deepinfra/bf16"
+   },
+   {
+    "model_id": "microsoft/phi-4",
+    "pricing": {
+     "completion": "0.000000112",
+     "prompt": "0.000000056"
+    },
+    "tag": "deepinfra/bf16/flex"
+   },
+   {
     "model_id": "mistralai/ministral-3b-2512",
     "pricing": {
      "completion": "0.0000001",
      "prompt": "0.0000001"
+    },
+    "tag": "mistral/zdr"
+   },
+   {
+    "model_id": "mistralai/ministral-8b-2512",
+    "pricing": {
+     "completion": "0.00000015",
+     "prompt": "0.00000015"
     },
     "tag": "mistral/zdr"
    },
@@ -3357,6 +4687,38 @@
      "prompt": "0.000003325"
     },
     "tag": "morph/fp32"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-lightning",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.00000007"
+    },
+    "tag": "coreweave/bf16"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-lightning",
+    "pricing": {
+     "completion": "0.00000016",
+     "prompt": "0.00000006"
+    },
+    "tag": "deepinfra/bf16"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-lightning",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.00000005"
+    },
+    "tag": "fireworks"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-lightning",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.000000075"
+    },
+    "tag": "venice/fp4"
    },
    {
     "model_id": "nvidia/nemotron-3.5-transcribe",

@@ -24,9 +24,11 @@ JSON. Snapshots are in `docs/proposals/data/`:
 
 | File | Source |
 |---|---|
-| `openrouter-models-2026-10-24.json` | `GET https://openrouter.ai/api/v1/models` (default = text output; 469 models) |
-| `openrouter-models-transcription-2026-10-24.json` | `GET https://openrouter.ai/api/v1/models?output_modalities=transcription` (28 models) |
-| `openrouter-endpoints-zdr-2026-10-24.json` | `GET https://openrouter.ai/api/v1/endpoints/zdr` (1072 ZDR endpoints) |
+| `openrouter-models-2026-12-06.json` | `GET https://openrouter.ai/api/v1/models` (default = text output; 464 models) |
+| `openrouter-models-transcription-2026-12-06.json` | `GET https://openrouter.ai/api/v1/models?output_modalities=transcription` (33 models) |
+| `openrouter-endpoints-zdr-2026-12-06.json` | `GET https://openrouter.ai/api/v1/endpoints/zdr` (1051 ZDR endpoints) |
+
+The 2026-10-24 snapshots this proposal was written from were replaced on 2026-12-06 (D150); git history keeps them.
 
 ---
 

@@ -14,8 +14,9 @@ Input: the dated snapshots in docs/proposals/data/
 
 Selection: every transcription model (path A), every non-batch, non-router
 audio-input chat model with a ZDR endpoint (path B), the recommended
-cleanup models plus the cheapest ZDR non-reasoning text models (up to
-CLEANUP_EXTRA). Fields are trimmed to what the parser reads.
+cleanup models and BAKED_CLEANUP, the cheapest ZDR non-reasoning text models
+(up to CLEANUP_EXTRA), and every model of the previous baked file OpenRouter
+still lists. Fields are trimmed to what the parser reads.
 
 Usage: tools/gen-openrouter-catalog.py [DATE]   (default: newest snapshot)
 """
@@ -130,6 +131,13 @@ def main():
         if i not in by_id:
             sys.exit(f"baked cleanup model {i} not in the snapshot")
         keep[i] = by_id[i]
+    # A model baked before stays while OpenRouter lists it: users may have
+    # saved it, and only the catalogue gives it its reasoning control.
+    if os.path.exists(OUT):
+        with open(OUT, encoding="utf-8") as f:
+            for m in json.load(f)["models"]["data"]:
+                if m["id"] in by_id and m["id"] not in keep:
+                    keep[m["id"]] = by_id[m["id"]]
     for i in RECOMMENDED_STT:
         if i not in keep:
             sys.exit(f"recommended STT model {i} not in the snapshot")
