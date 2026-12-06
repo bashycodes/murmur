@@ -1,0 +1,297 @@
+//! Notetaker (D45): meeting recording, detection (D48) and their pages.
+
+use super::*;
+
+/// The microphone (the user's pick) and WASAPI loopback of the default
+/// playback device. No loopback (no playback device, driver refuses) is
+/// not fatal: the meeting records the microphone only, with a warning.
+pub(super) struct WinSources {
+    prefs: Arc<RwLock<Prefs>>,
+}
+
+impl meetings::AudioSources for WinSources {
+    fn start(
+        &self,
+        mic: meetings::record::Sink,
+        system: meetings::record::Sink,
+        on_error: meetings::OnError,
+    ) -> Result<Box<dyn Send>, String> {
+        let device = self.prefs.read().unwrap().microphone.clone();
+        let e = on_error.clone();
+        let mic = Capture::start(device, mic, Arc::new(move |m| e(m)))?;
+        let e = on_error.clone();
+        let sys = match Capture::start_loopback(system, Arc::new(move |m| e(m))) {
+            Ok(c) => Some(c),
+            Err(err) => {
+                on_error(format!(
+                    "Recording your microphone only: system audio is unavailable ({err})"
+                ));
+                None
+            }
+        };
+        Ok(Box::new((mic, sys)))
+    }
+}
+
+/// Never wait longer than this for a dictation before running the next
+/// meeting chunk anyway.
+pub(super) const MEETING_MAX_YIELD: Duration = Duration::from_secs(600);
+
+/// Build the Notetaker: its jobs run on their own router and on-device
+/// slot (the meeting route order, D47), yield to a running dictation,
+/// and see the user's languages and dictionary.
+pub(super) fn setup_meetings(
+    app: &AppHandle,
+    dictating: Arc<std::sync::atomic::AtomicBool>,
+) -> Arc<Meetings> {
+    let st = app.state::<AppState>();
+    let prefs = st.prefs.clone();
+    let appdata = st.appdata.clone();
+    let creds = st.creds.clone();
+    let summary_busy = dictating.clone();
+    let p = prefs.clone();
+    let engine: meetings::EngineFactory = Arc::new(move || {
+        let prefs = p.read().unwrap().clone();
+        // D47: the meeting route order, not dictation's.
+        let plan = router_adapter::meeting_plan(&prefs.developer, BuildCaps::current())?;
+        let local = plan.local.then(|| router_adapter::MeetingLocal {
+            spec: ModelSpec::from_prefs(&prefs, appdata.as_deref()).background(),
+            lang: LanguageSpec::from_prefs(&prefs, appdata.as_deref()),
+            warm: plan.warm,
+        });
+        let e = router_adapter::MeetingEngine::new(
+            plan.cfg,
+            local,
+            router_adapter::remote_factory(),
+            Some(&*creds),
+        );
+        Ok(Arc::new(meetings::YieldToDictation::new(
+            e,
+            dictating.clone(),
+            MEETING_MAX_YIELD,
+        ))
+            as Arc<
+                dyn murmur_router::meeting::ChunkTranscriber + Send + Sync,
+            >)
+    });
+    let p = prefs.clone();
+    let mono_start = Instant::now();
+    let m = Arc::new(Meetings::new(meetings::Options {
+        dir: meetings::store::default_dir(st.appdata.as_deref()),
+        sources: Arc::new(WinSources {
+            prefs: prefs.clone(),
+        }),
+        engine,
+        session: Arc::new(move || meetings::session_config(&p.read().unwrap())),
+        wall: Arc::new(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0)
+        }),
+        mono: Arc::new(move || mono_start.elapsed().as_millis() as u64),
+        params: Default::default(),
+        keep_audio: meetings::store::KEEP_AUDIO,
+        summaries: Some(meetings::Summaries {
+            engine: summary_engine(app),
+            options: murmur_core::summary::Options {
+                yield_to: Some(summary_busy),
+                max_yield: MEETING_MAX_YIELD,
+                ..Default::default()
+            },
+        }),
+    }));
+    let h = app.clone();
+    m.on_change(move |v| show_meeting_view(&h, v));
+    m.recover();
+    m
+}
+
+/// How long a summary job waits for this PC's AI model to finish loading
+/// (right after the app starts) before running without it.
+pub(super) const SUMMARY_LLM_WAIT: Duration = Duration::from_secs(120);
+
+/// D53: a meeting summary runs on the dictation's AI cleanup order (this
+/// PC's LLM shared with dictation, which pre-empts it; the server; the
+/// cloud under its consent), read when the job starts.
+pub(super) fn summary_engine(app: &AppHandle) -> meetings::SummaryEngine {
+    let h = app.clone();
+    Arc::new(move || {
+        h.state::<AppState>()
+            .router
+            .get()
+            .and_then(|r| r.summary_cleaner(SUMMARY_LLM_WAIT))
+    })
+}
+
+/// The recording indicator: tray line + tooltip, the pill's chip, and the
+/// Meetings page.
+pub(super) fn show_meeting_view(app: &AppHandle, v: &meetings::View) {
+    let st = app.state::<AppState>();
+    let recording = v.recording.is_some();
+    if let Some(item) = st.meeting_item.get() {
+        let _ = item.set_text(if recording {
+            "■ Stop meeting recording"
+        } else {
+            "Start meeting recording"
+        });
+    }
+    if let Some(t) = app.tray_by_id("main") {
+        let _ = t.set_tooltip(Some(if recording {
+            "Murmur — recording a meeting".to_string()
+        } else {
+            st.prefs.read().unwrap().tray_tip()
+        }));
+    }
+    // The pill carries the chip, so it shows while recording even when
+    // the resting pill is hidden. Decided on the UI thread from the state
+    // at that moment, like the controller's shows: deciding here and
+    // hiding later could hide a bar a dictation had just shown.
+    let _ = app.emit_to(OVERLAY, "meeting:recording", v.recording.as_ref());
+    sync_overlay(app, false);
+    let _ = app.emit_to(SETTINGS, "meetings:changed", v);
+}
+
+pub(super) fn toggle_meeting(app: &AppHandle, front: Option<String>) {
+    let st = app.state::<AppState>();
+    let Some(m) = st.meetings.get() else { return };
+    if let Err(e) = m.toggle(front) {
+        eprintln!("[meetings] {e}");
+        show_settings(app);
+        let _ = app.emit_to(SETTINGS, "settings:tab", "meetings");
+    }
+}
+
+/// [`meetings::detect::AutoDetect`]'s side in the shell: the Notetaker
+/// records, the prompt is a small window above the taskbar.
+pub(super) struct DetectHost {
+    app: AppHandle,
+    meetings: Arc<Meetings>,
+}
+
+impl meetings::detect::Host for DetectHost {
+    fn recording(&self) -> Option<String> {
+        self.meetings.view().recording.map(|r| r.id)
+    }
+
+    fn start(&self, app: meetings::detect::App) -> Result<String, String> {
+        self.meetings.start(Some(app.label().to_string()))
+    }
+
+    fn stop(&self, id: &str) -> Result<(), String> {
+        if self.recording().as_deref() != Some(id) {
+            return Err("that recording already stopped".into());
+        }
+        self.meetings.stop().map(|_| ())
+    }
+
+    fn prompt(&self, app: Option<meetings::detect::App>) {
+        show_meeting_prompt(&self.app, app);
+    }
+
+    fn log(&self, what: &str) {
+        eprintln!("[meeting-detect] {what}");
+        debug_log::event("meeting-detect", what);
+    }
+}
+
+/// Watch for Zoom / Webex / Jabber calls while the setting is on.
+pub(super) fn setup_meeting_detection(app: &AppHandle, m: Arc<Meetings>) {
+    let st = app.state::<AppState>();
+    let host = Arc::new(DetectHost {
+        app: app.clone(),
+        meetings: m,
+    });
+    let auto = Arc::new(meetings::detect::AutoDetect::new(
+        host,
+        meetings::detect::Tuning::default(),
+    ));
+    let _ = st.meeting_detect.set(auto.clone());
+    let prefs = st.prefs.clone();
+    meetings::detect::spawn_watcher(
+        auto,
+        Box::new(meetings::detect::win::WinProbe),
+        Arc::new(move || prefs.read().unwrap().meeting_detection),
+    );
+}
+
+/// The prompt's buttons (and its timeout = `false`). Recording starts off
+/// the main thread (opening the devices takes time).
+#[tauri::command]
+pub(super) fn meeting_prompt_answer(state: tauri::State<'_, AppState>, record: bool) {
+    if let Some(d) = state.meeting_detect.get() {
+        let d = d.clone();
+        let _ = std::thread::Builder::new()
+            .name("murmur-meeting-answer".into())
+            .spawn(move || d.answer(record));
+    }
+}
+
+pub(super) fn meetings_of(state: &AppState) -> Result<&Arc<Meetings>, String> {
+    if !meetings::NOTETAKER_ENABLED {
+        return Err(meetings::NOTETAKER_OFF_MSG.to_string());
+    }
+    state
+        .meetings
+        .get()
+        .ok_or_else(|| "meetings are not ready yet".to_string())
+}
+
+#[tauri::command]
+pub(super) fn meeting_state(state: tauri::State<'_, AppState>) -> Result<meetings::View, String> {
+    Ok(meetings_of(&state)?.view())
+}
+
+/// Start / stop from the Meetings page (no app in front to name).
+#[tauri::command]
+pub(super) async fn meeting_toggle(state: tauri::State<'_, AppState>) -> Result<bool, String> {
+    let m = meetings_of(&state)?.clone();
+    tauri::async_runtime::spawn_blocking(move || m.toggle(None))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(super) fn meeting_list(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<meetings::store::MeetingMeta>, String> {
+    Ok(meetings_of(&state)?.list())
+}
+
+#[tauri::command]
+pub(super) fn meeting_get(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<meetings::store::Meeting, String> {
+    meetings_of(&state)?
+        .get(&id)
+        .ok_or_else(|| "this meeting no longer exists".to_string())
+}
+
+/// The transcript as "[m:ss] Me: …" lines, on the clipboard.
+#[tauri::command]
+pub(super) fn meeting_copy(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    paste::win::copy_text(&meetings_of(&state)?.text(&id)?)
+}
+
+#[tauri::command]
+pub(super) fn meeting_delete(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<bool, String> {
+    meetings_of(&state)?.delete(&id)
+}
+
+#[tauri::command]
+pub(super) fn meeting_retry(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    meetings_of(&state)?.retry(&id)
+}
+
+/// D53 Regenerate: make the meeting's summary again.
+#[tauri::command]
+pub(super) fn meeting_summarise(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    meetings_of(&state)?.summarise(&id)
+}
