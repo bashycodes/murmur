@@ -130,8 +130,8 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
 }
 
-// tools/probes/jni_stub/run.sh: link-test NativeMurmurCore against a host stub .so.
-// tools/probes/host_native/run.sh: load a host build of the real crates/murmur-ffi instead.
+// tools/jni_stub/run.sh: link-test NativeMurmurCore against a host stub .so.
+// tools/host_native/run.sh: load a host build of the real crates/murmur-ffi instead.
 val jniStubDir = providers.gradleProperty("murmur.jniStubDir").orNull
 val jniLibDir = providers.gradleProperty("murmur.jniLibDir").orNull
 tasks.withType<Test>().configureEach {

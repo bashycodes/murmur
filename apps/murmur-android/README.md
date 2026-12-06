@@ -15,13 +15,13 @@ Core API: [`docs/core-architecture.md`](../../docs/core-architecture.md). The JN
 cd apps/murmur-android
 ./gradlew testDebugUnitTest assembleDebug     # APK: app/build/outputs/apk/debug/app-debug.apk
 tools/unit.sh                                  # same tests, compact summary
-tools/probes/jni_stub/run.sh                   # link-test NativeMurmurCore against a host C stub of the JNI contract
+tools/jni_stub/run.sh                   # link-test NativeMurmurCore against a host C stub of the JNI contract
 tools/build-native.sh                          # arm64 native libs into app/src/main/jniLibs/ (see INSTALL.md)
-tools/probes/check_native_so.sh [apk]          # contract symbols, 16 KB alignment, NEEDED libs, plugin exports, cloud client (+ APK zipalign -P 16)
-tools/probes/check_native_so_test.sh [runs]    # that gate on a stub toolchain: no SIGPIPE flake, failures name their check (CI repo-checks)
+tools/check_native_so.sh [apk]          # contract symbols, 16 KB alignment, NEEDED libs, plugin exports, cloud client (+ APK zipalign -P 16)
+tools/check_native_so_test.sh [runs]    # that gate on a stub toolchain: no SIGPIPE flake, failures name their check (CI repo-checks)
 tools/dist.sh [--debug-only]                   # clean debug (+ release) APK into dist/ + SHA256SUMS, native gates
-tools/probes/host_native/run.sh [model.bin]    # real host murmur-ffi under the real NativeMurmurCore: whisper on jfk.wav, + LLM cleanup if a GGUF is in models/
-tools/probes/host_cloud/run.sh                 # D18: real host murmur-ffi (jni,cloud) under the shipped Kotlin cloud path vs a JVM mock provider
+tools/host_native/run.sh [model.bin]    # real host murmur-ffi under the real NativeMurmurCore: whisper on jfk.wav, + LLM cleanup if a GGUF is in models/
+tools/host_cloud/run.sh                 # D18: real host murmur-ffi (jni,cloud) under the shipped Kotlin cloud path vs a JVM mock provider
 ```
 
 Install on a phone (sideload, permissions, model import, device checklist): [`INSTALL.md`](INSTALL.md).

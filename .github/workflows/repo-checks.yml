@@ -73,7 +73,7 @@ jobs:
       # The android-build native gate on a stub toolchain: no SIGPIPE flake,
       # and a failure names its check.
       - name: Native gate test
-        run: apps/murmur-android/tools/probes/check_native_so_test.sh
+        run: apps/murmur-android/tools/check_native_so_test.sh
       # The colleague bundle's model list stays in step with the apps'
       # catalogue, and its install note renders.
       - name: Colleague bundle helpers

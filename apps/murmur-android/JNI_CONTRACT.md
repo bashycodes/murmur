@@ -5,7 +5,7 @@ The Rust side must export exactly these symbols from `libmurmur_ffi.so`
 (`crate-type = cdylib`, feature `jni`, built for `arm64-v8a` by `tools/build-native.sh`,
 which wraps `cargo ndk -t arm64-v8a --platform 33 --link-libcxx-shared … --features jni,whisper[,remote,cloud]` and adds
 the NDK CMake toolchain and 16 KB page-size link flags). `libc++_shared.so` (needed by whisper.cpp)
-ships next to it. Implemented in `crates/murmur-ffi/src/jni_api.rs`; `tools/probes/check_native_so.sh`
+ships next to it. Implemented in `crates/murmur-ffi/src/jni_api.rs`; `tools/check_native_so.sh`
 checks the exported set against this table.
 
 The library is loaded with `System.loadLibrary("murmur_ffi")`. If it's missing, the app

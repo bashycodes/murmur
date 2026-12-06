@@ -21,7 +21,7 @@ tasks=(assembleDebug)
 # Offline by default (this box never downloads); CI sets GRADLE_FLAGS="--no-daemon".
 ./gradlew ${GRADLE_FLAGS---offline} -q "${tasks[@]}"
 cp app/build/outputs/apk/debug/app-debug.apk dist/murmur-debug.apk
-tools/probes/check_native_so.sh dist/murmur-debug.apk > dist/check.txt 2>&1 \
+tools/check_native_so.sh dist/murmur-debug.apk > dist/check.txt 2>&1 \
   || { cat dist/check.txt >&2; echo "native gate failed (see the FAIL lines above)" >&2; exit 1; }
 if [[ $release == 1 ]]; then
   for r in app/build/outputs/apk/release/*.apk; do

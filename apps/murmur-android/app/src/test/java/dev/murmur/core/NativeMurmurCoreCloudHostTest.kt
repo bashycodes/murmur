@@ -22,7 +22,7 @@ import org.junit.Test
 /**
  * D28 end to end without a phone or the network: the shipped Kotlin path (DevSettings JSON →
  * EngineRoute → nativeOpenRouter → the OpenRouter natives) against a host build of the REAL
- * murmur-ffi with feature `cloud` (tools/probes/host_cloud/run.sh). The base URL is fixed in
+ * murmur-ffi with feature `cloud` (tools/host_cloud/run.sh). The base URL is fixed in
  * murmur-cloud, so nothing here may reach a server: no key is ever set, so the cloud route and
  * cloud cleanup are refused up front. Skips unless `-Pmurmur.jniLibDir` points at such a library.
  */
