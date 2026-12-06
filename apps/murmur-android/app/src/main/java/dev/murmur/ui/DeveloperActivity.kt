@@ -369,7 +369,7 @@ class DeveloperActivity : Activity() {
     }
 
     // =====================================================================================
-    // Debug log + audio (D21; device-local, includes transcripts). Apply at once, as before.
+    // Debug log + audio (D21; device-local, includes transcripts). Apply at once.
     // =====================================================================================
 
     private var debugCount: TextView? = null
@@ -556,7 +556,7 @@ class DeveloperActivity : Activity() {
     }
 
     // =====================================================================================
-    // Form: validate / save (the whole DevSettings, as before) / reset
+    // Form: validate / save (the whole DevSettings) / reset
     // =====================================================================================
 
     /** This page's views → the draft (other pages' values stay as stored). */

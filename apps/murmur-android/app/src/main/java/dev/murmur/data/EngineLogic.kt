@@ -119,7 +119,7 @@ object EnginePlan {
 
     /**
      * [parakeetPath]: imported sherpa-onnx model directory (`isModelDir` checks it). Parakeet is
-     * used when selected and present; otherwise whisper ([asrPath]) as before.
+     * used when selected and present; otherwise whisper ([asrPath]).
      */
     fun plan(
         s: Settings, asrPath: String?, llmPath: String?, exists: (String) -> Boolean, threads: Int, llmLib: String? = null,

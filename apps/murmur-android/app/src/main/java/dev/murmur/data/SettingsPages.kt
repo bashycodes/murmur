@@ -97,7 +97,7 @@ object SettingsPages {
 
     data class Effects(val reloadEngine: Boolean, val purgeHistory: Boolean, val pruneRecordings: Boolean = false)
 
-    /** What saving [new] over [old] triggers (same as the old single page's Save). */
+    /** What saving [new] over [old] triggers. */
     fun effects(old: Settings, new: Settings) = Effects(
         reloadEngine = new.mockEngine != old.mockEngine || new.llmEnabled != old.llmEnabled || new.asrEngine != old.asrEngine,
         purgeHistory = new.retention != old.retention,

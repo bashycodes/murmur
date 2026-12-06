@@ -65,7 +65,7 @@ class DictationController(
     private val wallClock: () -> Long = System::currentTimeMillis,
     /**
      * D55: asked when [core] says the speech model is loading. A [LoadWait] = record now
-     * and transcribe on the phone once it is loaded; null = refuse the start as before.
+     * and transcribe on the phone once it is loaded; null = refuse the start.
      */
     private val loadWait: () -> LoadWait? = { null },
 ) {

@@ -7,8 +7,8 @@ import dev.murmur.core.ServerModelNames
 
 /*
  * D98: how the models a server names read on its engine rows (Speech to text, AI cleanup, the
- * Settings hub and the drawer's Engines card). An older server names none, so every row reads
- * as before.
+ * Settings hub and the drawer's Engines card). An older server names none, so every row keeps
+ * its plain label.
  */
 
 /** The speech models, the default then each per-language one by its language's name: "Parakeet · Hebrew: Zipformer"; null = none. */

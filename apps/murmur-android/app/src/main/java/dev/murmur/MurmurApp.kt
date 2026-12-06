@@ -694,7 +694,7 @@ class EngineHolder(
 
     /**
      * D55: a dictation started while [current] says "loading" records at once and starts once
-     * the load ends. Null (the start is refused as before) only for a failed load. Any other state gets a wait too, so a load
+     * the load ends. Null (the start is refused) only for a failed load. Any other state gets a wait too, so a load
      * that ended between [current] and this call is simply picked up.
      */
     fun loadWait(): LoadWait? {
