@@ -96,7 +96,7 @@ impl Router {
     /// Is some route after `i` likely to serve the session (a ready local
     /// engine, a closed-circuit server, or a closed-circuit cloud that has
     /// a provider, consent, key and budget)? Open circuits are only
-    /// honoured when it is (an unusable cloud is no fallback, review C10).
+    /// honoured when it is (an unusable cloud is no fallback).
     pub(super) fn viable_after(&self, st: &State, routes: &[Route], i: usize) -> bool {
         self.viable_after_with(st, routes, i, true)
     }
@@ -159,7 +159,7 @@ impl Router {
 
     /// Is the endpoint `id` still allowed by the *current* config, toggles,
     /// consent and key? Checked before every fallback hop / replay and when
-    /// the config or a key changes mid-session (review S5).
+    /// the config or a key changes mid-session.
     pub(super) fn ident_allowed(&self, st: &mut State, id: &Ident) -> bool {
         if !self.routes(st).contains(&id.route) {
             return false;

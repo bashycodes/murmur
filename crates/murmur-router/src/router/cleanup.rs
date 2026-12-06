@@ -109,7 +109,7 @@ impl Router {
 
     /// Change only the cleanup part of the config (D28): `allow_cloud_cleanup`,
     /// `cleanup_order` and `cloud.openrouter.cleanup`. Errors as
-    /// `RouterConfig::validate`. Additive.
+    /// `RouterConfig::validate`.
     pub fn set_cleanup(
         &self,
         allow: bool,
@@ -127,7 +127,7 @@ impl Router {
 
     /// Cloud cleanup state for the settings page (D28): whether it is on,
     /// why a call would be refused now, the circuit, model, timeout, the
-    /// last call's usage and this month's cleanup cost. Additive.
+    /// last call's usage and this month's cleanup cost.
     pub fn cleanup_status(&self) -> CleanupStatus {
         let (cfg, spent) = {
             let st = self.state.lk();
@@ -167,7 +167,7 @@ impl Router {
         self.state.lk().notice.clone()
     }
 
-    /// The shell showed the notice; it is not returned again. Additive.
+    /// The shell showed the notice; it is not returned again.
     pub fn ack_cloud_notice(&self) {
         self.state.lk().notice = None;
     }
@@ -385,7 +385,6 @@ impl Router {
     /// and circuit checks apply per call; otherwise `base` alone. D126: with
     /// `command_route` set to one engine, that engine alone (`None` when it
     /// can't run; [`Self::command_unavailable`] says why), never another.
-    /// Additive.
     pub fn command_cleaner(&self, base: Option<Arc<dyn Cleaner>>) -> Option<Arc<dyn Cleaner>> {
         let (plan, route) = {
             let st = self.state.lk();
@@ -403,7 +402,7 @@ impl Router {
     /// is the cleanup order). `local` = the shell's on-device LLM is loaded
     /// or loading; `this_device` = what the shell calls it ("this PC"). A
     /// refusal the gate decides per call (circuit, budget) is left to the
-    /// call. Additive.
+    /// call.
     pub fn command_unavailable(&self, local: bool, this_device: &str) -> Option<String> {
         let (cfg, custom_key_saved) = {
             let st = self.state.lk();
@@ -447,7 +446,7 @@ impl Router {
     /// with its consent, key, budget and circuit checked per call), in
     /// the order the user set; switched-off entries are left out. `None` =
     /// nothing to run on. Unlike [`Self::command_cleaner`] the server is
-    /// included. Additive.
+    /// included.
     pub fn cleanup_cleaner(&self, base: Option<Arc<dyn Cleaner>>) -> Option<Arc<dyn Cleaner>> {
         let cfg = self.state.lk().cfg.clone();
         let cl = self.plan(&cfg, false)(base)?;
@@ -464,7 +463,7 @@ impl Router {
     /// on-demand engine (D24) is loaded only when nothing else could
     /// answer. Blocking (LLM calls bounded by `timeout`, plus a possible
     /// model load). `dictionary` = the user's, for the terms the prompt
-    /// names (D64). Additive.
+    /// names (D64).
     pub fn translate(
         &self,
         req: &murmur_core::translate::Request,

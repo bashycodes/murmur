@@ -41,7 +41,7 @@ impl Router {
     }
 
     /// Blocking probe of an arbitrary (unsaved) server config, e.g. the
-    /// Developer form before Save. Does not touch router state. Additive.
+    /// Developer form before Save. Does not touch router state.
     pub fn probe_config(&self, server: &ServerConfig) -> HealthReport {
         match &self.remote_factory {
             None => HealthReport::failed(
@@ -161,7 +161,7 @@ impl Router {
     /// missing cloud consent/key/budget, no local engine). Read-only and
     /// no network: a route with `skip: None` would be tried, and a server
     /// may still fail to answer. A cold local engine with an on-demand
-    /// loader (D24) counts as triable. Additive.
+    /// loader (D24) counts as triable.
     pub fn route_checks(&self) -> Vec<RouteCheck> {
         let st = self.state.lk();
         if st.cfg.validate_order().is_err() {
@@ -232,7 +232,7 @@ impl Router {
         }
     }
 
-    /// Close the circuit breakers (Developer "Reset circuit"). Additive.
+    /// Close the circuit breakers (Developer "Reset circuit").
     pub fn reset_circuit(&self) {
         let mut st = self.state.lk();
         st.circuit = Circuit::new(false);

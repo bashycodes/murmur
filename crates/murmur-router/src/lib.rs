@@ -47,7 +47,7 @@ pub const ADAPTIVE_MAX_MS: u64 = 10_000;
 
 /// The connect timeout the router gives the remote backend: the configured
 /// one, raised to `rtt_median × 6` (1.5-10 s) when the last probe measured a
-/// slow path. Never lowers the configured value. Additive (D24).
+/// slow path. Never lowers the configured value (D24).
 pub fn effective_connect_timeout_ms(configured: u64, rtt_median_ms: Option<u32>) -> u64 {
     match rtt_median_ms {
         Some(m) => {
@@ -535,18 +535,18 @@ pub struct StartInfo {
     pub queued: bool,
     /// The route the session started on. Set by the router
     /// (`Router::start_session_info`); backends leave it `None`. Omitted
-    /// from JSON while `None`. Added 2026-10-22 (additive).
+    /// from JSON while `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route: Option<SessionRoute>,
     /// The session fell back to the on-device engine, which is being loaded
     /// now (D24): show "Loading phone model…". Audio is buffered meanwhile.
-    /// Omitted while false. Additive.
+    /// Omitted while false.
     #[serde(skip_serializing_if = "is_false")]
     pub loading: bool,
 }
 
 /// How the last session was routed, for the debug log (D21/D24). JSON:
-/// every field omitted while unset/false. Additive.
+/// every field omitted while unset/false.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RouteDiag {
@@ -569,7 +569,7 @@ pub struct RouteDiag {
 /// "Transcribing via …" while recording. A projection of the session's
 /// [`RouteInfo`]: once the session commits,
 /// `SessionRoute::from_route_info(result.route)` equals the last value
-/// `Router::poll` reported. Added 2026-10-22 (additive).
+/// `Router::poll` reported.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionRoute {
@@ -628,7 +628,7 @@ pub struct RouterPoll {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub route: Option<SessionRoute>,
     /// The on-device engine is being loaded for this session (D24).
-    /// Omitted while false. Additive.
+    /// Omitted while false.
     #[serde(skip_serializing_if = "is_false")]
     pub loading: bool,
 }
@@ -680,17 +680,17 @@ pub struct HealthReport {
     pub busy: Option<u32>,
     /// D98: the models the server's hello names (cleanup, speech, per
     /// language). Omitted while empty: an older server, or not a server
-    /// probe. Additive.
+    /// probe.
     #[serde(skip_serializing_if = "murmur_protocol::ServerModels::is_empty")]
     pub models: murmur_protocol::ServerModels,
     /// D121: the AI server the probed server recommends
-    /// (`hello_ok.ai_server`); `None` when it names none. Additive.
+    /// (`hello_ok.ai_server`); `None` when it names none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ai_server: Option<String>,
     /// Unix time of the probe (ms).
     pub checked_at_ms: u64,
     /// `error` is `throttled`: seconds until the server lets this address
-    /// try again (its `Retry-After`). Omitted while `None`. Additive.
+    /// try again (its `Retry-After`). Omitted while `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub retry_after_s: Option<u64>,
     /// Cloud "Test provider" (D18): provider id, model, the transcript of
@@ -757,11 +757,11 @@ pub struct RouteStatus {
     /// provider config changes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cloud_circuit: Option<CircuitStatus>,
-    /// Routing details of the last committed session (D24). Additive.
+    /// Routing details of the last committed session (D24).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_diag: Option<RouteDiag>,
     /// Cloud cleanup circuit (D28); present only in builds with cloud
-    /// cleanup support. Additive.
+    /// cleanup support.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup_circuit: Option<CircuitStatus>,
 }
@@ -778,27 +778,27 @@ pub struct CleanupStatus {
     pub order: Vec<CleanupRoute>,
     /// D36: whether the configured server can clean text (`clean` in its
     /// `hello_ok.features`); `None` = not known yet (no connection) or no
-    /// server configured. Additive.
+    /// server configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_llm: Option<bool>,
     /// D36: the server cleanup circuit, when `server` is in the order and a
-    /// server is configured. Additive.
+    /// server is configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_circuit: Option<CircuitStatus>,
     /// D98: the server's cleanup model as a person reads it
     /// (`hello_ok.models.cleanup` title, else its id); `None` = not known
-    /// yet, no server, or a server too old to say. Additive.
+    /// yet, no server, or a server too old to say.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_llm_model: Option<String>,
     /// D121: the AI server the configured server recommends
     /// (`hello_ok.ai_server`); `None` = not known yet, no server, or none
-    /// recommended. Additive.
+    /// recommended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server_ai_url: Option<String>,
-    /// D52: `openrouter` or `custom` (the service behind `cloud`). Additive.
+    /// D52: `openrouter` or `custom` (the service behind `cloud`).
     pub provider: crate::cloud::CloudProvider,
     /// D52: the custom server's host (consent, status line); `""` for
-    /// OpenRouter. Additive.
+    /// OpenRouter.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub host: String,
     /// Cleanup consent recorded for the selected provider's host.
@@ -884,7 +884,7 @@ pub trait Backend: Send + Sync {
     fn probe(&self) -> HealthReport;
     /// Non-blocking: why the current session can no longer produce a result
     /// (remote: connection lost, server busy, no `started` in time). Polled
-    /// by the router on every push. Added to §1.2 (additive, default `None`).
+    /// by the router on every push.
     fn session_failure(&self) -> Option<BackendError> {
         None
     }
@@ -903,13 +903,11 @@ pub trait Backend: Send + Sync {
     /// The on-device LLM this engine was built with (`MurmurCore::cleaner`),
     /// for one-off requests outside a dictation (Command Mode,
     /// [`Router::command`]). Default: none (remote / cloud STT backends).
-    /// Additive.
     fn llm_cleaner(&self) -> Option<Arc<dyn murmur_core::cleanup::Cleaner>> {
         None
     }
     /// Load 3: hold this engine's on-device LLM for the next local load
     /// (`MurmurCore::keep_llm`); whether there was one. Default: none.
-    /// Additive.
     fn keep_llm(&self) -> bool {
         false
     }

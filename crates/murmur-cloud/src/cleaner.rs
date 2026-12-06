@@ -117,7 +117,7 @@ impl OpenRouterCleaner {
         self.info.as_ref()
     }
 
-    /// The prompt scope ([`CleanupSettings::scope`], fixed since D138).
+    /// The prompt scope ([`CleanupSettings::scope`], D138).
     pub fn scope(&self) -> CleanupScope {
         self.settings.scope()
     }

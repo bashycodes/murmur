@@ -5,7 +5,7 @@ use super::*;
 impl Router {
     /// The current backend failed: continue on the next allowed one in
     /// the chain with the buffered audio, or die. The new backend's
-    /// connect + replay run on a helper thread (review C3); audio pushed
+    /// connect + replay run on a helper thread; audio pushed
     /// meanwhile is buffered and handed over on install.
     pub(super) fn begin_switch(&self, a: &mut Active, e: BackendError) {
         if let Some(r) = a.engine.take() {
@@ -156,7 +156,7 @@ impl Router {
             a.route.model = Some(v.model());
         }
         a.route.engine = hop.kind.as_str().into();
-        // Local never fails over: no buffer to keep (review C9).
+        // Local never fails over: no buffer to keep.
         if hop.kind == EngineKind::Local || a.fallbacks.is_empty() {
             a.fallbacks.clear();
             a.buffer = None;

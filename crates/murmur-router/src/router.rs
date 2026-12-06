@@ -361,7 +361,7 @@ impl State {
 }
 
 /// Which configured endpoint a backend talks to: re-checked against the
-/// current config before every hop and replay (review S5).
+/// current config before every hop and replay.
 #[derive(Clone)]
 struct Ident {
     route: Route,
@@ -417,7 +417,7 @@ struct Active {
     /// so every route (local, server, cloud) gives the same signal with no
     /// protocol change, and a fallback replay does not reset it.
     endpointer: Option<Endpointer>,
-    /// A failover in progress on a helper thread (review C3): audio keeps
+    /// A failover in progress on a helper thread: audio keeps
     /// going into `buffer` until it is installed.
     switching: Option<Switch>,
     /// Debug-log routing details (D24).
@@ -450,7 +450,7 @@ struct SwitchDone {
     load: Option<LoadNote>,
 }
 
-/// Messages to a blocked `commit` (review C4).
+/// Messages to a blocked `commit`.
 enum CommitMsg {
     Done(Box<Result<CommitResult, BackendError>>),
     Cancelled,
@@ -486,9 +486,9 @@ impl ServerVoices {
 pub struct Router {
     state: Mutex<State>,
     session: Mutex<Option<Active>>,
-    /// The commit in progress, if any (`cancel` aborts it, review C4).
+    /// The commit in progress, if any (`cancel` aborts it).
     committing: Mutex<Option<CommitCtl>>,
-    /// Serialises `start_session` (review C7): each start cancels the
+    /// Serialises `start_session`: each start cancels the
     /// session open before it, so two concurrent starts never orphan one.
     starting: Mutex<()>,
     remote_factory: Option<RemoteFactory>,
@@ -547,7 +547,7 @@ fn remote_cfg(cfg: &SessionConfig, server_cleans: bool) -> SessionConfig {
 }
 
 /// `lock()` that survives a panic in a backend or factory called under
-/// the lock (review C8): without it one panic poisons the mutex and every
+/// the lock: without it one panic poisons the mutex and every
 /// later call panics too (the FFI turns that into a dead router).
 pub(crate) trait LockExt<T> {
     fn lk(&self) -> MutexGuard<'_, T>;
@@ -642,13 +642,13 @@ impl Router {
 
     /// Declare that this build has a local engine even before its models are
     /// loaded (`capabilities().local`, the `allow_client` gate). Default:
-    /// whether a local backend was given to `new` / `set_local`. Additive.
+    /// whether a local backend was given to `new` / `set_local`.
     pub fn with_local_capability(self, yes: bool) -> Self {
         self.state.lk().local_capable = yes;
         self
     }
 
-    /// Local ASR engines / LLM for `capabilities()`. Additive.
+    /// Local ASR engines / LLM for `capabilities()`.
     pub fn with_local_info(self, asr_engines: Vec<String>, llm: bool) -> Self {
         {
             let mut st = self.state.lk();
@@ -663,14 +663,14 @@ impl Router {
     /// (`keep_local_warm = false`), a server that cannot be reached (at
     /// start, mid-session or at commit) or an open circuit makes the router
     /// call `loader` on a helper thread while the session's audio is
-    /// buffered, then replay the buffer into it. Additive.
+    /// buffered, then replay the buffer into it.
     pub fn with_local_loader(self, loader: LocalLoader) -> Self {
         self.set_local_loader(Some(loader));
         self
     }
 
     /// `with_local_loader` at runtime; `None` removes it (and unloads an
-    /// engine it loaded once no session uses it). Additive (D24).
+    /// engine it loaded once no session uses it; D24).
     pub fn set_local_loader(&self, loader: Option<LocalLoader>) {
         let mut st = self.state.lk();
         if loader.is_some() {
@@ -680,7 +680,7 @@ impl Router {
         self.refresh_cleanup(&mut st);
     }
 
-    /// The on-device engine is being loaded on demand right now. Additive.
+    /// The on-device engine is being loaded on demand right now.
     pub fn local_loading(&self) -> bool {
         self.state
             .lk()
@@ -696,7 +696,7 @@ impl Router {
     /// circuit is open, a session is live, or another pre-warm is running.
     /// A failure opens the circuit like a failed start, so the next
     /// dictation goes straight to the local route. Returns whether a warm
-    /// connection exists afterwards. Additive.
+    /// connection exists afterwards.
     pub fn prewarm(&self) -> bool {
         if self.session().is_some() {
             return false;
@@ -742,7 +742,7 @@ impl Router {
 
     /// Enable the cloud route (D18): `f` builds a provider backend
     /// (`murmur_cloud::factory`). Without it the cloud is never used and
-    /// `capabilities().cloud` is false. Additive.
+    /// `capabilities().cloud` is false.
     pub fn with_cloud(mut self, f: CloudFactory) -> Self {
         self.cloud_factory = Some(f);
         self
@@ -750,7 +750,7 @@ impl Router {
 
     /// D85: enable cloud speech on the user's LiteLLM proxy: `f` builds its
     /// backend (`murmur_cloud::custom_stt_factory`). Used while
-    /// `cloud.speech_provider()` is LiteLLM. Additive.
+    /// `cloud.speech_provider()` is LiteLLM.
     pub fn with_custom_stt(mut self, f: CustomSttFactory) -> Self {
         self.custom_stt_factory = Some(f);
         self
@@ -764,14 +764,14 @@ impl Router {
         }
     }
 
-    /// Cloud adapters for `capabilities().cloud_adapters`. Additive.
+    /// Cloud adapters for `capabilities().cloud_adapters`.
     pub fn with_cloud_adapters(self, adapters: Vec<String>) -> Self {
         self.state.lk().cloud_adapters = adapters;
         self
     }
 
     /// Replace the clock that expires a cached "server has no AI cleanup"
-    /// answer after `server.health_ttl_s` (tests). Additive.
+    /// answer after `server.health_ttl_s` (tests).
     pub fn with_clock(self, now: crate::Clock) -> Self {
         self.server_clean.st.lk().now = now;
         self
@@ -779,7 +779,7 @@ impl Router {
 
     /// Enable opt-in cloud text cleanup (D28): `f` builds the OpenRouter
     /// cleaner (`murmur_cloud::cleanup_factory`). Without it cloud cleanup is
-    /// never used, whatever the config says. Additive.
+    /// never used, whatever the config says.
     pub fn with_cleanup_factory(mut self, f: CleanupFactory) -> Self {
         self.cleanup_factory = Some(f);
         let mut st = self.state.lk();
@@ -790,7 +790,7 @@ impl Router {
 
     /// Enable cleanup through the user's own OpenAI-compatible server
     /// (D52): `f` builds the custom cleaner (`murmur_cloud::custom_cleanup_factory`).
-    /// Used when `cloud.provider` is `custom`. Additive.
+    /// Used when `cloud.provider` is `custom`.
     pub fn with_custom_cleanup_factory(mut self, f: CustomCleanupFactory) -> Self {
         self.custom_cleanup_factory = Some(f);
         let mut st = self.state.lk();
@@ -806,14 +806,14 @@ impl Router {
     /// `start_session` that also says how the session started: the route
     /// (engine, cloud provider/model, server, start-time fallback) for a
     /// "Transcribing via …" label, and `queued` (server busy, waiting for
-    /// a worker). Additive (2026-10-22).
+    /// a worker).
     pub fn start_session_info(&self, cfg: SessionConfig) -> Result<StartInfo, RouterError> {
         self.start_with(cfg, false)
     }
 
     /// D55: `start_session_info` on the client route alone, whatever the
     /// route order says: audio recorded while the phone's speech model was
-    /// loading is transcribed on the phone (owner decision 2026-11-05), so
+    /// loading is transcribed on the phone, so
     /// neither the server nor the cloud ever sees it, and there is no
     /// fallback hop. A cold local engine with a loader loads on demand (D24);
     /// without a local engine the start fails with `local_not_ready`.
@@ -824,7 +824,7 @@ impl Router {
 
     fn start_with(&self, cfg: SessionConfig, local_only: bool) -> Result<StartInfo, RouterError> {
         // One start at a time: a concurrent start must see (and cancel) the
-        // session this one installs, never overwrite it (review C7).
+        // session this one installs, never overwrite it.
         let _starting = self.starting.lk();
         // Only the open session: a commit still running for the previous
         // dictation (hands-free back-to-back) is not aborted.
@@ -846,7 +846,7 @@ impl Router {
     }
 
     /// The open session. After a panic under this lock the session may be
-    /// half-updated: it is cancelled and dropped (review C8).
+    /// half-updated: it is cancelled and dropped.
     fn session(&self) -> MutexGuard<'_, Option<Active>> {
         match self.session.lock() {
             Ok(g) => g,
@@ -867,13 +867,13 @@ impl Router {
     }
 
     /// The route the live session uses now (changes when a mid-session
-    /// failure switches route); `None` without a live session. Additive.
+    /// failure switches route); `None` without a live session.
     pub fn session_route(&self) -> Option<SessionRoute> {
         self.session().as_ref()?.live_route()
     }
 
     /// Never blocks on the network: a failover found here connects on a
-    /// helper thread while the audio keeps being buffered (review C3).
+    /// helper thread while the audio keeps being buffered.
     pub fn push_audio(&self, pcm: &[i16]) -> bool {
         let mut g = self.session();
         let Some(a) = g.as_mut() else { return false };
@@ -963,7 +963,7 @@ impl Router {
     /// Never fails: errors come back as an `ERROR` result. `route` is set
     /// whenever a session was started. A `cancel()` from another thread
     /// while this blocks returns at once with ERROR `cancelled` (the engine
-    /// is told to abort; no fallback is tried; review C4).
+    /// is told to abort; no fallback is tried).
     pub fn commit(&self) -> CommitResult {
         let t0 = Instant::now();
         let Some(mut a) = self.session().take() else {
@@ -978,8 +978,7 @@ impl Router {
         });
         let mut r = self.commit_active(&mut a, &rx, &tx, &cancelled);
         // The replay buffer holds at most `max_samples`: a result from a
-        // fallback replay lost the rest even if its engine saw no overflow
-        // (review C18).
+        // fallback replay lost the rest even if its engine saw no overflow.
         if r.status != CommitStatus::Error && a.samples > a.cfg.max_samples as u64 {
             r.truncated = true;
         }

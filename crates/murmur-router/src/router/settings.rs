@@ -3,7 +3,7 @@
 use super::*;
 
 impl Router {
-    /// Takes effect at the next `start_session`, except (review S5): the
+    /// Takes effect at the next `start_session`, except: the
     /// live session's fallback hops that the new config no longer allows
     /// are dropped, and a live cloud session that is no longer allowed
     /// switches to the next allowed route at once. A changed server config
@@ -109,7 +109,7 @@ impl Router {
     /// Run `f` with the OpenRouter key (or `None`), for murmur-cloud calls
     /// to openrouter.ai that are not dictations: the model catalogue's
     /// account filter and the key-info page (`nativeCloudKeyInfo`). The
-    /// key is lent, never returned. Additive (D28).
+    /// key is lent, never returned (D28).
     pub fn with_cloud_key<R>(&self, f: impl FnOnce(Option<&SecretString>) -> R) -> R {
         let key = self.state.lk().cloud_key.clone();
         f(key.as_ref().filter(|k| !k.is_empty()))
@@ -120,7 +120,7 @@ impl Router {
     /// list, "Test connection", "Test cleanup"). The key is lent only when
     /// `base_url`'s host is the consented one
     /// ([`crate::cloud::CustomCleanupConfig::saved_key_allowed_for`]); else `f` gets
-    /// `None`, so a URL typed into the page never receives it. Additive.
+    /// `None`, so a URL typed into the page never receives it.
     pub fn with_custom_cleanup_key<R>(
         &self,
         base_url: &str,
@@ -143,7 +143,7 @@ impl Router {
     /// build has no own-server support, no usable address, or a saved key
     /// bound to another host). D121 as for commands: no consent asked, the typed
     /// address is it, except that a saved key goes only to the host it was
-    /// tested on. Never OpenRouter. Additive.
+    /// tested on. Never OpenRouter.
     pub fn own_server_speech(&self) -> Option<(String, Option<SecretString>)> {
         let st = self.state.lk();
         // A leftover address must not get the text while OpenRouter is chosen.
@@ -163,7 +163,7 @@ impl Router {
     }
 
     /// Whether a key is set for `provider_id` (`"openrouter"` or its
-    /// migrated legacy id). Additive.
+    /// migrated legacy id).
     pub fn has_cloud_key(&self, provider_id: &str) -> bool {
         let st = self.state.lk();
         if provider_id == CUSTOM_CLEANUP_ID {
@@ -173,7 +173,7 @@ impl Router {
             && st.cloud_key.as_ref().is_some_and(|k| !k.is_empty())
     }
 
-    /// This month's cloud counters (the shell persists them). Additive.
+    /// This month's cloud counters (the shell persists them).
     pub fn cloud_usage(&self) -> CloudUsage {
         let st = self.state.lk();
         let mut u = st.cloud_usage.lk();
@@ -182,7 +182,7 @@ impl Router {
     }
 
     /// Restore persisted counters at startup; counters of another month are
-    /// dropped. Additive.
+    /// dropped.
     pub fn set_cloud_usage(&self, mut usage: CloudUsage) {
         usage.roll(&month_of(now_unix_ms()));
         let st = self.state.lk();
@@ -193,7 +193,7 @@ impl Router {
         *st.cloud_usage.lk() = usage;
     }
 
-    /// Developer "Reset counters". Additive.
+    /// Developer "Reset counters".
     pub fn reset_cloud_usage(&self) {
         let st = self.state.lk();
         *st.cloud_usage.lk() = CloudUsage {
@@ -283,7 +283,7 @@ impl Router {
         }
     }
 
-    /// Cloud STT support of this build (D18). Additive.
+    /// Cloud STT support of this build (D18).
     pub fn cloud_capabilities(&self) -> CloudCapabilities {
         let st = self.state.lk();
         let cloud = self.cloud_factory.is_some();
