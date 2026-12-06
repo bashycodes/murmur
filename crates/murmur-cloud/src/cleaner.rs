@@ -49,6 +49,7 @@ pub struct OpenRouterCleaner {
     api: Api,
     settings: CleanupSettings,
     key: SecretString,
+    /// Fixed entry ([`Self::with_model_info`]); `None` = look it up per request.
     info: Option<ModelInfo>,
     last: Mutex<Option<CleanupCall>>,
     last_prefill: Mutex<Option<Instant>>,
@@ -66,10 +67,10 @@ impl std::fmt::Debug for OpenRouterCleaner {
 }
 
 impl OpenRouterCleaner {
-    /// The model's catalogue entry comes from the registered store, else
-    /// the baked catalogue ([`catalog::resolve`]).
+    /// The model's catalogue entry is looked up on each request (registered
+    /// store, else the baked catalogue: [`catalog::resolve`]), so a later
+    /// catalogue refresh applies without rebuilding the cleaner.
     pub fn new(settings: CleanupSettings, key: SecretString) -> Self {
-        let info = catalog::resolve(settings.model.trim());
         let api = Api::with_connect_timeout(Duration::from_millis(
             settings.connect_timeout_ms.clamp(200, 10_000),
         ));
@@ -77,7 +78,7 @@ impl OpenRouterCleaner {
             api,
             settings,
             key,
-            info,
+            info: None,
             last: Mutex::new(None),
             last_prefill: Mutex::new(None),
             key_info: Arc::new(Mutex::new(None)),
@@ -113,8 +114,10 @@ impl OpenRouterCleaner {
         &self.settings
     }
 
-    pub fn model_info(&self) -> Option<&ModelInfo> {
-        self.info.as_ref()
+    pub fn model_info(&self) -> Option<ModelInfo> {
+        self.info
+            .clone()
+            .or_else(|| catalog::resolve(self.settings.model.trim()))
     }
 
     /// The prompt scope ([`CleanupSettings::scope`], D138).
@@ -146,7 +149,7 @@ impl OpenRouterCleaner {
             .iter()
             .map(|(_, c)| budget::est_tokens(c) + 4)
             .sum();
-        budget::estimate_cleanup(self.info.as_ref()?, tokens, Self::max_tokens(prompt))
+        budget::estimate_cleanup(&self.model_info()?, tokens, Self::max_tokens(prompt))
     }
 
     /// The request body (exposed for contract tests).
@@ -164,7 +167,8 @@ impl OpenRouterCleaner {
             "max_completion_tokens": Self::max_tokens(prompt),
             "stream": true,
         });
-        if let Some(m) = &self.info {
+        let info = self.model_info();
+        if let Some(m) = &info {
             if let Some(e) = m.reasoning_effort() {
                 body["reasoning"] = json!({"effort": e});
             }
@@ -177,7 +181,7 @@ impl OpenRouterCleaner {
         if matches!(sort, "latency" | "throughput" | "price") {
             p.insert("sort".into(), sort.into());
         }
-        if let Some(mp) = self.info.as_ref().and_then(budget::max_price) {
+        if let Some(mp) = info.as_ref().and_then(budget::max_price) {
             p.insert("max_price".into(), mp.json());
         }
         p.insert(
