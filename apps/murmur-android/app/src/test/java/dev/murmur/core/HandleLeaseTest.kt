@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
-/** Review C1: the native handle is never freed while a call is using it. */
+/** The native handle is never freed while a call is using it. */
 class HandleLeaseTest {
     private val direct = Executor { it.run() }
 

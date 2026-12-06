@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 2026-10-24: the tap-to-copy notification for a dictation that did not go in. */
+/** The tap-to-copy notification for a dictation that did not go in. */
 class NotInsertedNoticeTest {
     private val transcript = "meet me at the station at noon"
 
