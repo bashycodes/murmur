@@ -369,8 +369,8 @@ Tests reach the mock only through `murmur_cloud::testing::override_base_url` (fe
   multipart `file`.
 * **New API** (proposal §4.1): `CatalogStore` (`current`, `refresh`, `search_json`,
   `status_json`) for `nativeCloudCatalog` / `nativeRefreshCloudCatalog` / `dev_or_catalog`;
-  `keyinfo::fetch` for `nativeCloudKeyInfo` / `dev_or_key_info`; `OpenRouterCleaner` /
-  `cleaner_for` for the cleanup factory; `CloudError::code()` (`no_private_route`).
+  `keyinfo::fetch` for `nativeCloudKeyInfo` / `dev_or_key_info`; `OpenRouterCleaner` for
+  the cleanup factory; `CloudError::code()` (`no_private_route`).
 * `CallInfo` gains `stt_path`; `provider_id` is always `"openrouter"`; `error` holds
   `CloudError::code()`.
 * `RouteInfo.provider` is `"openrouter"` (was the entry id).
