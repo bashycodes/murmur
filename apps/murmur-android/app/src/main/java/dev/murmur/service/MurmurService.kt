@@ -145,7 +145,7 @@ class MurmurService : Service() {
             scope = scope, audio = audio, host = Host(),
             core = { app.engine.current() }, commitDispatcher = Dispatchers.Default,
             cap = app.settings.load().sessionCap(), now = SystemClock::elapsedRealtime,
-            // Review C2: start_session can connect to the server (TCP + TLS + hello): never on Main.
+            // `start_session` can connect to the server (TCP + TLS + hello): never on Main.
             startDispatcher = Dispatchers.IO,
             // D55: record while the phone's speech model loads, transcribe it there once loaded.
             loadWait = { app.engine.loadWait() },
@@ -186,7 +186,7 @@ class MurmurService : Service() {
         }
         scope.launch {
             combine(controller.state, controller.partial, controller.hint, presence.presence, controller.route) { s, p, h, _, r ->
-                // D18 C7: "C" whenever the last dictation went to a cloud provider.
+                // D18: "C" whenever the last dictation went to a cloud provider.
                 val badge = dev.murmur.core.DevText.bubbleBadge(app.lastRoute.value?.result?.route)
                 // Live route ("via phone | server | provider"), relabelled on failover.
                 val route = dev.murmur.bubble.RouteLabel.of(r) { id -> if (id == dev.murmur.data.OpenRouter.ID) dev.murmur.data.OpenRouter.NAME else null }
@@ -562,7 +562,7 @@ class MurmurService : Service() {
         runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createPredefined(effect)) }
     }
 
-    /** S16: sensitive clip, taken off the clipboard again after a minute (or once the text is inserted). */
+    /** Sensitive clip, taken off the clipboard again after a minute (or once the text is inserted). */
     private fun copySensitive(text: String) = app.clipboard.copy(text)
 
     /** Read aloud (Command Mode "read this to me"): the own AI server's voice when set, else the system voice, offline voices only. */
@@ -602,7 +602,7 @@ class MurmurService : Service() {
             val bridge = app.accessibility
             val ok = if (bridge != null) bridge.insertTextAndVerify(text) else { copySensitive(text); false }
             runCatching { insertSteps += if (bridge != null) bridge.lastInsertSteps else listOf("NO_ACCESSIBILITY_SERVICE") }
-            if (ok) app.clipboard.onInserted() // S16: a failed earlier text leaves the clipboard now
+            if (ok) app.clipboard.onInserted() // a failed earlier text leaves the clipboard now
             copyJob?.cancel()
             if (showCopy.value || !ok) {
                 showCopy.value = true

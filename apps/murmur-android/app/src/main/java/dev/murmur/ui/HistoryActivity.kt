@@ -97,7 +97,7 @@ class HistoryActivity : Activity() {
     private fun time(r: HistoryRow) = time(r.createdAt)
     private fun time(ms: Long) = DateFormat.getTimeFormat(this).format(Date(ms))
 
-    /** S16: sensitive clip, removed again after a minute. */
+    /** Sensitive clip, removed again after a minute. */
     private fun copy(text: String) {
         app.clipboard.copy(text)
         Toast.makeText(this, "Copied (cleared after 1 minute)", Toast.LENGTH_SHORT).show()

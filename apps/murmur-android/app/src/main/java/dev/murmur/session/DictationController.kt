@@ -97,7 +97,7 @@ class DictationController(
         /** D35: keep this dictation's recording for Retry (read at record start). */
         fun keepRetryAudio(): Boolean = false
         fun hasMicPermission(): Boolean
-        /** captureFieldSnapshot at dictation start (also pins the target field, S12); null when extraction isn't allowed. */
+        /** captureFieldSnapshot at dictation start (also pins the target field); null when extraction isn't allowed. */
         fun captureContext(): FieldContext?
         fun sessionConfig(): SessionConfig
         /** true at record start (promote FGS to microphone, arm keep-alive), false when audio stops. */
@@ -105,7 +105,7 @@ class DictationController(
         /** D19: trailing silence that ends a hands-free (tap) dictation, 300-10000 ms; null = never. */
         fun endpointSilenceMs(): Int? = null
         /**
-         * S12: re-check the target right before inserting. [explicit] = the user pressed Paste
+         * Re-check the target right before inserting. [explicit] = the user pressed Paste
          * (any allowed field is fine); otherwise the field must still be the one pinned by
          * [captureContext], and it must still pass the banking / password / denylist guard.
          */
@@ -149,7 +149,7 @@ class DictationController(
 
         /**
          * Command Mode: read the focused field's text + selection, refusing password / sensitive
-         * fields, banking apps and the denylist. Also pins the field for [insertTarget] (S12).
+         * fields, banking apps and the denylist. Also pins the field for [insertTarget].
          */
         fun captureCommand(): CommandTarget = CommandTarget.Refused(CommandTarget.NO_FIELD_MESSAGE)
 
@@ -285,7 +285,7 @@ class DictationController(
             return RouterErrors.userMessage(kind, r.error ?: kind)
         }
 
-        /** C4: ERROR `cancelled` = the dictation was dropped on purpose; nothing to insert or report. */
+        /** ERROR `cancelled` = the dictation was dropped on purpose; nothing to insert or report. */
         fun isCancelled(r: CommitResult) = r.status == CommitStatus.ERROR && r.error?.trim() == "cancelled"
     }
 
@@ -333,7 +333,7 @@ class DictationController(
     private var sessionContext: FieldContext? = null
     /** Bumped by every start / cancel: late frames, start results and mic errors of an older dictation are ignored. */
     @Volatile private var generation = 0L
-    /** Generation whose mic frames are accepted; 0 once its audio stopped (C15: no stale tail). */
+    /** Generation whose mic frames are accepted; 0 once its audio stopped (no stale tail). */
     @Volatile private var liveFrames = 0L
     private val meter = LevelMeter()
     private var traceStart: TraceStart? = null
@@ -507,7 +507,7 @@ class DictationController(
         if (_state.value is DictationState.Recording) stopAndSubmit()
     }
 
-    /** X button: discards a recording, or abandons processing (C4: the core aborts the commit; late result dropped). */
+    /** X button: discards a recording, or abandons processing (the core aborts the commit; late result dropped). */
     fun cancel() {
         if (_state.value is DictationState.Processing) {
             trace(traceStart, InsertOutcome.CANCELLED, liveRoute = _route.value)
@@ -548,7 +548,7 @@ class DictationController(
         if (s !is DictationState.Error || s.kind !is DictationState.ErrorKind.FailedToPaste) return
         val text = s.kind.text
         scope.launch {
-            // S12: an explicit paste may go into another field, never into a protected one.
+            // An explicit paste may go into another field, never into a protected one.
             if (host.insertTarget(explicit = true) == InsertTarget.PROTECTED) {
                 host.feedback(FeedbackEvent.TargetProtected)
                 return@launch
@@ -744,7 +744,7 @@ class DictationController(
         host.onRecordingActive(true)
         liveFrames = gen
         val ok = audio.start({ pcm, n ->
-            if (liveFrames != gen) return@start // C15: a late tail of a stopped or older dictation
+            if (liveFrames != gen) return@start // a late tail of a stopped or older dictation
             gate.push(pcm, n)
             pcmCapture?.append(pcm, n)
             _level.value = meter.update(pcm, n)
@@ -786,7 +786,7 @@ class DictationController(
         _state.value = DictationState.Recording(hold, now(), command = command != null)
         // D55: the bubble names the model the recording waits for.
         if (lw != null) _route.value = SessionRoute("local", loading = true, loadingLabel = lw.wait.label)
-        // C2: the (possibly network-bound) start runs off the caller's thread; frames wait in the gate.
+        // The (possibly network-bound) start runs off the caller's thread; frames wait in the gate.
         started = scope.async(start = CoroutineStart.UNDISPATCHED) {
             val loaded = if (lw == null) null else awaitLoad(lw, gen) ?: return@async null
             val c = loaded?.core ?: ready!!
@@ -1052,7 +1052,7 @@ class DictationController(
                 if (generation != gen) return null
                 if (result == null) {
                     pending.cancel()
-                    c.cancel() // C4: the core aborts the running commit
+                    c.cancel() // the core aborts the running commit
                     timedOut(budget)
                 }
                 return result
@@ -1113,7 +1113,7 @@ class DictationController(
             // D90: a translation types the translated text (the dictation as said when it fails).
             val (res, typed) = if (tr) translated(c, result, plan, gen) ?: return@launch else result to plan
             val wasTranslated = res.applied != null
-            // S12: only into the field focused at dictation start, and only while it is still allowed.
+            // Only into the field focused at dictation start, and only while it is still allowed.
             when (host.insertTarget(explicit = false)) {
                 InsertTarget.OK -> Unit
                 InsertTarget.CHANGED, InsertTarget.PROTECTED -> {
@@ -1238,7 +1238,7 @@ class DictationController(
             }
             is CommandOutcome.Text -> answer.text
         }
-        // S12: only into the field the command started in, and only while it is still allowed.
+        // Only into the field the command started in, and only while it is still allowed.
         if (host.insertTarget(explicit = false) != InsertTarget.OK) {
             val protected = host.insertTarget(explicit = true) == InsertTarget.PROTECTED
             host.feedback(if (protected) FeedbackEvent.TargetProtected else FeedbackEvent.TargetChanged)

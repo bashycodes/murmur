@@ -180,7 +180,7 @@ data class DevSettings(
             put("cloud", cloud.routerJson())
         }
         // D36: the whole cleanup order, switched-off entries in `cleanup_off` (an empty order is the
-        // router's pre-D36 behaviour). A build that can only clean on the phone sends none (C2).
+        // router's pre-D36 behaviour). A build that can only clean on the phone sends none.
         if (cleanupOrder.any { it != CleanupRoute.LOCAL }) {
             put("allow_cloud_cleanup", allowCloudCleanup)
             put("cleanup_order", org.json.JSONArray(cleanupOrder.map { it.wire }))

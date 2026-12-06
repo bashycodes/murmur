@@ -94,7 +94,7 @@ object AppCategorizer {
 }
 
 /**
- * Review S12: the transcript goes only into the field that was focused when the dictation
+ * The transcript goes only into the field that was focused when the dictation
  * started. Right before inserting, the shell compares that pinned field with the one focused
  * now and re-runs the bubble policy (banking list, user denylist, password / sensitive input).
  */

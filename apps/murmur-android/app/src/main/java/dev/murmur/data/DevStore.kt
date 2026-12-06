@@ -121,7 +121,7 @@ class SecretVault(val alias: String, private val keys: VaultKeys = AndroidKeysto
 val TokenVault: SecretBox = SecretVault("murmur_dev_token")
 
 /**
- * D18 C3: cloud API keys at rest. One [SecretVault] (`murmur_cloud_<id>`) per id; only the
+ * D18: cloud API keys at rest. One [SecretVault] (`murmur_cloud_<id>`) per id; only the
  * ciphertext is in the `dev` prefs (`cloud.key_sealed.<id>`, backup disabled app-wide). Keys never
  * enter [DevSettings], router JSON, logs or exports; they reach native code only through
  * `NativeMurmurCore.setCloudKey`. D28: one key, id [OpenRouter.ID].

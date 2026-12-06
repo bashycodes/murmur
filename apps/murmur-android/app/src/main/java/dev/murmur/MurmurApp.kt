@@ -106,7 +106,7 @@ class MurmurApp : Application() {
         java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "murmur-debug-audio").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
     }
 
-    /** S16: every transcript the app puts on the clipboard is removed again after a minute. */
+    /** Every transcript the app puts on the clipboard is removed again after a minute. */
     val clipboard: ClipboardGuard by lazy {
         ClipboardGuard(AndroidClipPort(this), CoroutineScope(SupervisorJob() + Dispatchers.Main))
     }
@@ -203,7 +203,7 @@ class MurmurApp : Application() {
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(OwnScreenCallbacks())
-        // Review C2: a blocking native call on Main is a bug (ANR on the server route); say so loudly.
+        // A blocking native call on Main is a bug (ANR on the server route); say so loudly.
         BlockingCalls.isMainThread = { android.os.Looper.myLooper() == android.os.Looper.getMainLooper() }
         BlockingCalls.onViolation = { Log.e("MurmurEngine", "blocking native call on the main thread: $it", Throwable("C2")) }
         settings = SettingsStore(this)
@@ -273,7 +273,7 @@ class MurmurApp : Application() {
      */
     @Volatile var lidHeard: String? = null
 
-    /** Languages with their own imported model (H5: `he`). */
+    /** Languages with their own imported model (`he`). */
     fun installedLanguages(): Set<String> = if (engine.hebrewModel() != null) setOf(HebrewModels.LANGUAGE) else emptySet()
 
     /**
@@ -389,7 +389,7 @@ interface AccessibilityBridge {
     /** The field's context, with the words on screen where [dev.murmur.data.ScreenWords] allows them. */
     fun captureFieldContext(): FieldContext?
     fun onDictationActive(active: Boolean)
-    /** S12: may the transcript go into the field focused now (see [dev.murmur.policy.InsertGuard])? */
+    /** May the transcript go into the field focused now (see [dev.murmur.policy.InsertGuard])? */
     fun insertTarget(explicit: Boolean): dev.murmur.session.InsertTarget = dev.murmur.session.InsertTarget.OK
     /** Health probe: does the system still answer this service (window query)? False or throwing = dead binding. */
     fun probeAlive(): Boolean = true
@@ -440,7 +440,7 @@ class EngineHolder(
     companion object {
         /** Longest a reload waits for the previous engine's running commit (20 s UI timeout + slack). */
         const val UNLOAD_WAIT_MS = 30_000L
-        /** H5: the bubble / main screen while the Hebrew model loads (also after a keyboard switch, D37). */
+        /** The bubble / main screen while the Hebrew model loads (also after a keyboard switch, D37). */
         const val HEBREW_LOADING = "Loading the Hebrew speech model…"
         /** D37: switching back from the Hebrew model to the default one (keyboard / language change). */
         const val DEFAULT_LOADING = "Loading the default speech model…"
@@ -479,7 +479,7 @@ class EngineHolder(
     fun parakeetDir() = File(app.filesDir, "parakeet").apply { mkdirs() }
     fun hebrewDir() = File(app.filesDir, "hebrew").apply { mkdirs() }
 
-    /** H5: the Hebrew slot's model when it is installed and intact (a pinned one, or D41 a custom one from the server), else null. */
+    /** The Hebrew slot's model when it is installed and intact (a pinned one, or D41 a custom one from the server), else null. */
     fun hebrewModel(): Pair<String, HebrewModels.Installed>? {
         val path = app.settings.hebrewModelPath ?: return null
         return HebrewModels.installed(File(path))?.let { path to it }
@@ -531,7 +531,7 @@ class EngineHolder(
     /** The Parakeet search the current (or loading) engine was planned with ([wantedDecoding]). */
     @Volatile private var loadedDecoding: ParakeetDecoding? = null
 
-    /** H5: the installed Hebrew model as a `ModelConfig.languages` entry (greedy, D68), for dictation and calls. */
+    /** The installed Hebrew model as a `ModelConfig.languages` entry (greedy, D68), for dictation and calls. */
     fun hebrewLanguageModel(): LanguageModel? = hebrewModel()?.let { (path, m) ->
         HebrewModels.languageModel(path, m)
     }
@@ -557,7 +557,7 @@ class EngineHolder(
     @Volatile var loadingLabel: String? = null; private set
 
     /**
-     * H5 (decision 4: one model in RAM): after a language change, reload when the next
+     * One model in RAM: after a language change, reload when the next
      * dictation needs a different model (Hebrew ↔ default). No-op otherwise. D37: also at every
      * dictation start, since the keyboard language can change at any time; the label is set
      * before the reload so a dictation started right now says why it has to wait. D54: with

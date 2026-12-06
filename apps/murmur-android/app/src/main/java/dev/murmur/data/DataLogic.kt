@@ -362,7 +362,7 @@ object LanguageDefault {
 
     /**
      * [deviceLanguage] = `Locale.getDefault().language`; [asr] = the loaded local ASR (null: none);
-     * [installed] = languages with their own imported model (H5: `he` with a Hebrew model), which
+     * [installed] = languages with their own imported model (`he` with a Hebrew model), which
      * the phone (or keyboard) language selects whatever is loaded right now; [keyboard] = the
      * active keyboard's language ([KeyboardLanguage.of]; null = unknown); [offPhone] = the
      * dictation goes to the server or the cloud ([DevSettings.expectedRoute]), which detect the

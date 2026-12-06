@@ -6,7 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Review S16: the transcript never stays on the clipboard. When insertion fails (or the user
+ * The transcript never stays on the clipboard. When insertion fails (or the user
  * taps Copy) it is put there as a sensitive clip (`ClipDescription.EXTRA_IS_SENSITIVE`, API 33+)
  * for [holdMs]; then, or as soon as a later insertion succeeds, the user's previous clip is
  * restored (or the clipboard cleared) — unless the user copied something else meanwhile.

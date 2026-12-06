@@ -42,7 +42,7 @@ class ModelImportActivity : Activity() {
         set(v) { if (llm) app.settings.llmModelPath = v else app.settings.modelPath = v }
 
     private val parakeet get() = intent.getStringExtra(EXTRA_KIND) == KIND_PARAKEET
-    /** H5: the Hebrew model slot (a folder or .zip of a pinned model, [HebrewModels]). */
+    /** The Hebrew model slot (a folder or .zip of a pinned model, [HebrewModels]). */
     private val hebrew get() = intent.getStringExtra(EXTRA_KIND) == KIND_HEBREW
     /** Folder-based screens (Parakeet, Hebrew). */
     private val folder get() = parakeet || hebrew
@@ -276,7 +276,7 @@ class ModelImportActivity : Activity() {
         return entries
     }
 
-    // ---- Hebrew (H5): a pinned model's four files, from a folder or a .zip, hash-checked ----
+    // ---- Hebrew: a pinned model's four files, from a folder or a .zip, hash-checked ----
 
     private fun importHebrewTree(tree: Uri) {
         val entries = children(tree)

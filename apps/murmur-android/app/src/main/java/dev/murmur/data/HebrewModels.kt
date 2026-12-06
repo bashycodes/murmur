@@ -5,7 +5,7 @@ import dev.murmur.core.LanguageModel
 import dev.murmur.core.ParakeetDecoding
 
 /**
- * H5: the Hebrew model slot (docs/proposals/hebrew-stt.md, D33). The user imports one of the
+ * The Hebrew model slot (docs/proposals/hebrew-stt.md, D33). The user imports one of the
  * pinned models (docs/findings/2026-10-30-hebrew-model-pins.md) as a folder or a .zip; the files
  * are checked against the pinned sizes and SHA-256 values, so only a known model is ever loaded.
  * Dictation in Hebrew then loads only that model (the phone keeps one ASR model in RAM,
@@ -187,7 +187,7 @@ sealed interface LoadSet {
 }
 
 /**
- * H5 import: copies a Hebrew model's four files into a staging directory, hashing while it
+ * Hebrew import: copies a model's four files into a staging directory, hashing while it
  * copies, then [HebrewModels.identify] decides with sizes and SHA-256. JVM-testable (no Android).
  */
 object HebrewImport {

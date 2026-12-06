@@ -14,7 +14,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
     }
 
     /**
-     * Review C1: every native call holds the lease, so [unload] (Settings save → reload,
+     * Every native call holds the lease, so [unload] (Settings save → reload,
      * ACTION_RELOAD_ENGINE, onTrimMemory) can't free the box under a running push/commit/poll;
      * the free is deferred to the last caller and runs on a background thread.
      */

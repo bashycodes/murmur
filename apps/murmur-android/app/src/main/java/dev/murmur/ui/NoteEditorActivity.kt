@@ -184,7 +184,7 @@ class NoteEditorActivity : Activity(), DictationScreen {
         super.onPause()
     }
 
-    /** S16 like every transcript the app copies: removed from the clipboard after a minute. */
+    /** Like every transcript the app copies: removed from the clipboard after a minute. */
     private fun copyAll() {
         val t = current()
         if (t.isBlank()) { Toast.makeText(this, "Nothing to copy yet", Toast.LENGTH_SHORT).show(); return }

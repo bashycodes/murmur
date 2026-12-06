@@ -152,7 +152,7 @@ class PcmCapture(private val maxSamples: Int) {
 }
 
 /**
- * Review C2: the session start runs off Main and can block (server route: TCP + TLS + hello).
+ * The session start runs off Main and can block (server route: TCP + TLS + hello).
  * The mic starts at once; frames captured meanwhile are held here and replayed in order when
  * the session is up, so the first words are not lost. Thread-safe (AudioRecord thread + start).
  */

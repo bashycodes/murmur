@@ -127,7 +127,7 @@ object EnginePlan {
         /** D22 / D68: the English Parakeet's search ([parakeetDecoding]; greedy without a dictionary). */
         parakeetDecoding: ParakeetDecoding = ParakeetDecoding.GREEDY,
         /**
-         * H5: [hebrew] = the installed Hebrew model (null = none); used when [language] (the
+         * [hebrew] = the installed Hebrew model (null = none); used when [language] (the
          * effective dictation language) is Hebrew. Only that model loads (`load_language`).
          */
         language: String? = null,

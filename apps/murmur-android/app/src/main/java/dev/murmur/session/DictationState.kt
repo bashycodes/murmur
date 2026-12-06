@@ -16,7 +16,7 @@ interface AudioSource {
     fun stop()
 }
 
-/** S12: may the transcript go into the field focused now? */
+/** May the transcript go into the field focused now? */
 enum class InsertTarget {
     /** Same field as at dictation start (auto insert), or an allowed field (explicit paste). */
     OK,
@@ -28,11 +28,11 @@ enum class InsertTarget {
 
 enum class FeedbackEvent {
     StartSound, StopSound, CancelHaptic, CapWarning, CapReached, NeedMicPermission, PasteRetryFailed, NoSpeech,
-    /** S12: focus moved during the dictation; nothing was inserted (Paste puts it in the field focused now). */
+    /** Focus moved during the dictation; nothing was inserted (Paste puts it in the field focused now). */
     TargetChanged,
-    /** S12: the focused field is protected; nothing was inserted there. */
+    /** The focused field is protected; nothing was inserted there. */
     TargetProtected,
-    /** C15: the microphone stopped delivering audio; what was heard is transcribed. */
+    /** The microphone stopped delivering audio; what was heard is transcribed. */
     MicLost,
     /** Command Mode failed (refused field, no AI, timeout, …): error tone; the field was not touched. */
     CommandFailed,

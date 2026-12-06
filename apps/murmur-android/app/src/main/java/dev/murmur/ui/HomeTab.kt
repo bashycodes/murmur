@@ -178,7 +178,7 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         }.show()
     }
 
-    /** S16: a sensitive clip, removed again after a minute (same as History). */
+    /** A sensitive clip, removed again after a minute (same as History). */
     private fun copy(text: String) {
         app.clipboard.copy(text)
         Toast.makeText(activity, "Copied (cleared after 1 minute)", Toast.LENGTH_SHORT).show()

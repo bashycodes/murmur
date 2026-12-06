@@ -252,7 +252,7 @@ data class ModelConfig(
     /** D33 per-language models keyed by ISO 639-1 code (`he`); omitted from the JSON when empty. */
     val languages: Map<String, LanguageModel> = emptyMap(),
     /**
-     * H5, shell-only (murmur-ffi): load only the model this language routes to
+     * Shell-only (murmur-ffi): load only the model this language routes to
      * (`MurmurCore::load_models_for`), so the phone keeps one ASR model in RAM. Null = load all.
      */
     val loadLanguage: String? = null,
