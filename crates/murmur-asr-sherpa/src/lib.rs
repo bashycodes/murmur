@@ -175,6 +175,30 @@ fn create_pair<R: Send>(
     ))
 }
 
+/// The search a plain decode uses: beam with hotwords (or when it is the
+/// only recognizer), else greedy.
+fn default_search<H: AsHotword>(has_beam: bool, has_greedy: bool, hotwords: &[H]) -> Search {
+    if has_beam && (!has_greedy || !hotwords_arg(hotwords).is_empty()) {
+        Search::Beam
+    } else {
+        Search::Greedy
+    }
+}
+
+/// The recognizer for `search` (the requested one when loaded, else the
+/// other) and whether it is the beam one.
+fn pick<'a, R>(
+    search: Search,
+    beam: &'a Option<Mutex<R>>,
+    greedy: &'a Option<Mutex<R>>,
+) -> (&'a Mutex<R>, bool) {
+    match (search, beam, greedy) {
+        (Search::Beam, Some(b), _) | (Search::Greedy, Some(b), None) => (b, true),
+        (_, _, Some(g)) => (g, false),
+        (_, None, None) => unreachable!("load creates at least one recognizer"),
+    }
+}
+
 /// The four files of a sherpa-onnx NeMo transducer directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelFiles {
@@ -482,11 +506,7 @@ impl ParakeetEngine {
     /// The search [`ParakeetEngine::transcribe`] uses for these hotwords:
     /// beam with hotwords, otherwise greedy when loaded.
     pub fn default_search<H: AsHotword>(&self, hotwords: &[H]) -> Search {
-        if self.beam.is_some() && (self.greedy.is_none() || !hotwords_arg(hotwords).is_empty()) {
-            Search::Beam
-        } else {
-            Search::Greedy
-        }
+        default_search(self.beam.is_some(), self.greedy.is_some(), hotwords)
     }
 
     /// Decode a whole utterance (16 kHz mono f32). `hotwords` biases the
@@ -519,11 +539,7 @@ impl ParakeetEngine {
         } else {
             pcm
         };
-        let (rec, is_beam) = match (search, &self.beam, &self.greedy) {
-            (Search::Beam, Some(b), _) | (Search::Greedy, Some(b), None) => (b, true),
-            (_, _, Some(g)) => (g, false),
-            (_, None, None) => unreachable!("load creates at least one recognizer"),
-        };
+        let (rec, is_beam) = pick(search, &self.beam, &self.greedy);
         let rec = rec.lock().unwrap_or_else(|p| p.into_inner());
         let hw = if is_beam {
             hotwords_arg(hotwords)
@@ -550,8 +566,8 @@ impl ParakeetEngine {
 /// reads a few hundred bytes). `None` when absent or unreadable.
 ///
 /// sherpa-onnx's online transducer creates a whole extra encoder session
-/// just to read this when `model_type` is not configured (measured
-/// 2026-11-05: half of the zipformer-he load).
+/// just to read this when `model_type` is not configured (half of the
+/// zipformer-he load).
 pub fn onnx_model_type(path: &Path) -> Option<String> {
     use std::io::{BufReader, Read, Seek, SeekFrom};
     fn varint(r: &mut impl Read) -> Option<u64> {

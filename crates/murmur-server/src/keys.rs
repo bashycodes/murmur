@@ -541,14 +541,19 @@ pub fn table(keys: &[KeyInfo]) -> String {
             },
         ]);
     }
-    let mut w = [0usize; 11];
-    for r in &rows {
+    align_columns(&rows)
+}
+
+/// `rows` as left-aligned columns two spaces apart, one line each.
+pub(crate) fn align_columns<const N: usize>(rows: &[[String; N]]) -> String {
+    let mut w = [0usize; N];
+    for r in rows {
         for (i, c) in r.iter().enumerate() {
             w[i] = w[i].max(c.chars().count());
         }
     }
     let mut out = String::new();
-    for r in &rows {
+    for r in rows {
         let line: Vec<String> = r
             .iter()
             .enumerate()

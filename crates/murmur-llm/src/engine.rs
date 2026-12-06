@@ -722,11 +722,11 @@ const DRAFT_MAX: usize = 8;
 /// Off unless the caller sets it ([`Engine::set_draft`]; murmur-server does,
 /// D69). On the i7-6700 home server with Qwen2.5-1.5B, 4 drafted tokens per
 /// step cut the decode of the parity main set's long dictations from 2.9 to
-/// 1.5 s p50 (`docs/findings/2026-11-07-server-cleanup-speed.md`); the
-/// 2026-10 short probes (`tools/probes/llm_ab.sh`) had found drafts slower,
-/// and the phone and the PC are not measured, so they keep it off. The
-/// batched check is greedy up to floating-point rounding (1-2 of 13 answers
-/// differed in a word or comma).
+/// 1.5 s p50 (`docs/findings/2026-11-07-server-cleanup-speed.md`); short
+/// probes (`tools/probes/llm_ab.sh`) found drafts slower, and the phone and
+/// the PC are not measured, so they keep it off. The batched check is
+/// greedy up to floating-point rounding (1-2 of 13 answers differed in a
+/// word or comma).
 const DRAFT_DEFAULT: usize = 0;
 
 /// `MURMUR_LLM_DRAFT=n`, if set (read once).

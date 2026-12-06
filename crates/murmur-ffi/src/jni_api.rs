@@ -218,7 +218,7 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeStartSession(
 }
 
 /// `nativeStartSession` returning the `StartInfo` JSON, or `null` with the
-/// last error / kind set (2026-10-22, additive).
+/// last error / kind set.
 #[no_mangle]
 pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeStartSessionInfo(
     env: JNIEnv,
@@ -231,7 +231,7 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeStartSessionI
 
 /// D55: `nativeStartSessionInfo` on the on-device engine only (a router
 /// handle never uses the server or the cloud for this session; a core handle
-/// is on-device already). Same result and errors (additive, 2026-11-05).
+/// is on-device already). Same result and errors.
 #[no_mangle]
 pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeStartSessionLocal(
     env: JNIEnv,
@@ -261,7 +261,7 @@ fn start_info(mut env: JNIEnv, h: jlong, cfg: JString, local_only: bool) -> jstr
 }
 
 /// Non-blocking `RouterPoll` JSON (partial + endpoint + live route). Never
-/// null: a `0` handle gives the idle poll (2026-10-22, additive).
+/// null: a `0` handle gives the idle poll.
 #[no_mangle]
 pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePoll(
     mut env: JNIEnv,
@@ -606,7 +606,7 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeSetCloudKey(
     })
 }
 
-/// `nativeSetCloudKey` bound to a provider config (host + adapter), review S4.
+/// `nativeSetCloudKey` bound to a provider config (host + adapter).
 #[no_mangle]
 pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeSetCloudKeyFor(
     mut env: JNIEnv,

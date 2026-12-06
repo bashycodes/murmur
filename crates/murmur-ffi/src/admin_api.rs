@@ -174,6 +174,7 @@ pub fn wipe(s: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use murmur_protocol::dictionary::TeamEntry;
 
     fn v(s: &str) -> serde_json::Value {
         serde_json::from_str(s).unwrap()

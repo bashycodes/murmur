@@ -48,7 +48,7 @@ struct Sess {
     queue_ms: u64,
     /// `start` → `commit` arrival on this connection. Against the client's
     /// recording length it shows an upload backlog (commit queued behind
-    /// audio on a slow / fresh link). 2026-10-24.
+    /// audio on a slow / fresh link).
     start_to_commit_ms: Option<u64>,
     commit_requested: bool,
     committing: bool,

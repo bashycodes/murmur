@@ -2,19 +2,17 @@
 //! for icefall zipformer2 models such as `ivrit-ai/zipformer2-66m-streaming-he`
 //! (docs/proposals/hebrew-stt.md decision 3).
 //!
-//! First version decodes a whole utterance at commit: the buffer is fed in
-//! one go, followed by [`DEFAULT_TAIL_PADDING_S`] of silence (the streaming
-//! encoder holds back its right context until it sees more frames) and
-//! `input_finished()`, then decoded while ready. Measured RTF ≈ 0.05 on the
-//! i7-6700 (docs/findings/2026-10-28-hebrew-stt-models.md). Audio is not
-//! fed while the user speaks (see docs/proposals/streaming-asr-latency.md,
-//! Phase 4).
+//! A whole utterance is decoded at commit: the buffer is fed in one go,
+//! followed by [`DEFAULT_TAIL_PADDING_S`] of silence (the streaming encoder
+//! holds back its right context until it sees more frames) and
+//! `input_finished()`, then decoded while ready. RTF ≈ 0.05 on a 4-core CPU
+//! (docs/findings/2026-10-28-hebrew-stt-models.md). Audio is not fed while
+//! the user speaks (docs/proposals/streaming-asr-latency.md).
 //!
 //! The model type comes from the encoder's ONNX metadata
 //! ([`crate::onnx_model_type`]) and is passed to sherpa: left empty, sherpa
-//! creates a whole extra encoder session just to read that metadata, which
-//! was half of the zipformer-he load (2026-11-05,
-//! docs/findings/2026-11-05-phone-model-load-time.md).
+//! creates a whole extra encoder session just to read it, half of the
+//! zipformer-he load (docs/findings/2026-11-05-phone-model-load-time.md).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -22,19 +20,19 @@ use std::sync::Mutex;
 use sherpa_onnx::{OnlineRecognizer, OnlineRecognizerConfig, OnlineTransducerModelConfig};
 
 use crate::{
-    create_pair, hotwords_arg, is_silent, onnx_model_type, timed, vocab_path, AsHotword, Hotword,
-    LoadPhase, MakeRecognizer, ModelFiles, Search, SherpaError, SherpaTranscriber, DEFAULT_BEAM,
-    DEFAULT_HOTWORDS_SCORE, SAMPLE_RATE,
+    create_pair, default_search, hotwords_arg, is_silent, onnx_model_type, pick, timed, vocab_path,
+    AsHotword, Hotword, LoadPhase, MakeRecognizer, ModelFiles, Search, SherpaError,
+    SherpaTranscriber, DEFAULT_BEAM, DEFAULT_HOTWORDS_SCORE, SAMPLE_RATE,
 };
 
 /// Silence appended after the utterance before `input_finished()`. The
-/// model card's sherpa example and the 2026-10-28 probe use 0.8-1.5 s; the
+/// model card's sherpa example and our probe use 0.8-1.5 s; the
 /// last word is lost without it. 1.5 s costs ≈ 75 ms at RTF 0.05.
 pub const DEFAULT_TAIL_PADDING_S: f32 = 1.5;
 
 /// Online transducer types sherpa-onnx 1.13 takes as `model_type` (the
 /// encoder metadata's own values). Anything else is left to sherpa's
-/// detection, as before.
+/// detection.
 const KNOWN_MODEL_TYPES: [&str; 4] = ["conformer", "lstm", "zipformer", "zipformer2"];
 
 /// A NeMo transducer, from the encoder's `model_type` metadata (NeMo exports
@@ -199,11 +197,7 @@ impl OnlineEngine {
 
     /// Beam with hotwords (or when it is the only recognizer), else greedy.
     pub fn default_search<H: AsHotword>(&self, hotwords: &[H]) -> Search {
-        if self.beam.is_some() && (self.greedy.is_none() || !hotwords_arg(hotwords).is_empty()) {
-            Search::Beam
-        } else {
-            Search::Greedy
-        }
+        default_search(self.beam.is_some(), self.greedy.is_some(), hotwords)
     }
 
     pub fn transcribe<H: AsHotword>(
@@ -226,11 +220,7 @@ impl OnlineEngine {
         if is_silent(pcm) {
             return Ok(String::new());
         }
-        let (rec, is_beam) = match (search, &self.beam, &self.greedy) {
-            (Search::Beam, Some(b), _) | (Search::Greedy, Some(b), None) => (b, true),
-            (_, _, Some(g)) => (g, false),
-            (_, None, None) => unreachable!("load creates at least one recognizer"),
-        };
+        let (rec, is_beam) = pick(search, &self.beam, &self.greedy);
         let rec = rec.lock().unwrap_or_else(|p| p.into_inner());
         let hw = if is_beam {
             hotwords_arg(hotwords)

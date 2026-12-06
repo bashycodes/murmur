@@ -1,7 +1,7 @@
 //! The URL vectors shared with the Android shell
 //! (`tests/fixtures/url_parse_vectors.json`, read by the Kotlin
 //! `UrlParseFixtureTest`) must stay true for the Rust parser the router
-//! uses (review S2), so the Kotlin mirror can't drift from it unnoticed.
+//! uses, so the Kotlin mirror can't drift from it unnoticed.
 
 use murmur_router::cloud::parse_base_url;
 use murmur_router::CloudProviderConfig;
