@@ -280,7 +280,7 @@ pub(crate) fn read_stream(
     if !is_sse {
         // A provider that ignored `stream: true`: plain JSON.
         let v = http::json(resp)?;
-        return finish_json(&v, call);
+        return finish_json(&v, call).and_then(non_empty);
     }
     // Lines are read on a helper thread so cancel / deadline are seen
     // within a few ms; dropping the receiver makes that thread drop the
@@ -331,10 +331,16 @@ pub(crate) fn read_stream(
         }
     }
     sse.apply(call);
-    if sse.finish.is_none() && sse.text.is_empty() {
+    non_empty(sse.text)
+}
+
+/// No text (e.g. a reasoning model that spent the budget thinking) is a
+/// provider failure, so a cleanup chain tries its next option.
+fn non_empty(text: String) -> Result<String, CloudError> {
+    if text.trim().is_empty() {
         return Err(CloudError::Malformed);
     }
-    Ok(sse.text)
+    Ok(text)
 }
 
 fn finish_json(v: &Value, call: &mut CleanupCall) -> Result<String, CloudError> {

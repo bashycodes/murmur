@@ -22,3 +22,6 @@ murmur-cloud = { path = "../murmur-cloud" }
 murmur-router = { path = "../murmur-router" }
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+murmur-cloud = { path = "../murmur-cloud", features = ["mock-server"] }

@@ -378,3 +378,49 @@ fn metered_usage_and_fast_failures_for_the_router() {
         );
     }
 }
+
+/// A model the catalogue does not know gets no reasoning-off control; a
+/// reasoning model then can spend the whole budget thinking and stream no
+/// text. That empty answer is a provider failure, so a cleanup chain tries
+/// its next option instead of ending in the formatting rules.
+#[test]
+fn empty_answer_is_a_failure_and_the_chain_moves_on() {
+    let _srv = mock_fixed(Reply::sse(
+        &[
+            "data: {\"id\":\"gen-e\",\"choices\":[{\"delta\":{\"reasoning\":\"Hmm, the user\"}}]}\n\n",
+            "data: {\"id\":\"gen-e\",\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"length\"}]}\n\n",
+            "data: [DONE]\n\n",
+        ],
+        Duration::from_millis(1),
+    ));
+    let s = CleanupSettings {
+        model: "vendor/not-in-any-catalogue".into(),
+        ..Default::default()
+    };
+    let c = OpenRouterCleaner::new(s, SecretString::new(KEY));
+    assert!(c.model_info().is_none());
+    let r = c.clean(&prompt(), Instant::now() + Duration::from_secs(3));
+    assert!(_srv.requests()[0].json().get("reasoning").is_none());
+    assert!(r.is_err(), "{r:?}");
+
+    struct Next;
+    impl Cleaner for Next {
+        fn clean(
+            &self,
+            _: &CleanPrompt,
+            _: Instant,
+        ) -> Result<String, murmur_core::cleanup::CleanError> {
+            Ok("Let's meet at noon.".into())
+        }
+    }
+    let chain =
+        murmur_core::cleanup::ChainCleaner::build(vec![Arc::new(c), Arc::new(Next)]).unwrap();
+    let out = run_cleanup(chain, prompt(), ASR, Duration::from_secs(3));
+    assert_eq!(out, CleanOutcome::Formatted("Let's meet at noon.".into()));
+}
+
+#[test]
+fn baked_catalogue_turns_reasoning_off_for_qwen3_8() {
+    let m = Catalog::baked().get("qwen/qwen3.8-27b").cloned().unwrap();
+    assert_eq!(m.reasoning_effort(), Some("none"));
+}

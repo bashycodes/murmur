@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android and Windows: cloud AI cleanup no longer comes back empty with newer reasoning models (such as Qwen 3.8 27B) before the model list is refreshed; an empty answer now tries your next cleanup option before falling back to the formatting rules.
+
 ## [1.15.0] - 2026-12-06
 
 - Android and Windows: AI cleanup in the cloud (OpenRouter or your own server) now gets more time for long dictations (up to 8 s, was the default 2.5 s), so a two-minute dictation is cleaned up instead of pasted as the raw transcript. A quick answer still pastes as fast as before.

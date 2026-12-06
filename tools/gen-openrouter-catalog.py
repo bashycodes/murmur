@@ -47,6 +47,11 @@ RECOMMENDED_CLEANUP = [
     "openai/gpt-oss-20b",
 ]
 CLEANUP_EXTRA = 15
+# Also baked, not recommended: reasoning cleanup models in use, so their
+# reasoning-off control is sent before the first live refresh.
+BAKED_CLEANUP = [
+    "qwen/qwen3.8-27b",
+]
 
 MODEL_KEYS = ["id", "name", "context_length", "pricing", "supported_parameters", "reasoning"]
 PRICE_KEYS = ["prompt", "completion", "request", "audio"]
@@ -120,6 +125,10 @@ def main():
     for i in RECOMMENDED_CLEANUP:
         if i not in by_id:
             sys.exit(f"recommended cleanup model {i} not in the snapshot")
+        keep[i] = by_id[i]
+    for i in BAKED_CLEANUP:
+        if i not in by_id:
+            sys.exit(f"baked cleanup model {i} not in the snapshot")
         keep[i] = by_id[i]
     for i in RECOMMENDED_STT:
         if i not in keep:
