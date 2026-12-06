@@ -73,7 +73,7 @@ The real `MurmurCore` commit path (the probe runner, local mode = phone
 pipeline, phone session: light, casual styles), Qwen2.5-1.5B Q4_K_M, on
 this shared box. "Before" = the runner built against integration `12fa4ad`.
 `20 s` rows give the model 20 s, so they show its language and not the
-box's speed. Probe: `tools/probes/prototypes/hebrew_stays_hebrew_2026_11_07/`.
+box's speed.
 The runs are greedy: a re-run of the before row gave the same 28 answers.
 
 **Choosing the change** (22 long lines of `he_cases.jsonl`, 20 s, prompt

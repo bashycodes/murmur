@@ -2,7 +2,6 @@
 
 > **Status:** device acceptance check for D42 (ticket "Windows: Hebrew whisper (ivrit turbo)
 > on the GPU via Vulkan"). Hardware: Core Ultra 9 288V, Arc 140V iGPU.
-> Probe: `tools/probes/prototypes/vulkan_he_check_2026_11_02/`.
 > Builds on `2026-10-31-laptop-model-setup.md`.
 
 ## Verdict

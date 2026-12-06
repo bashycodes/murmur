@@ -1,7 +1,7 @@
 # Laptop model setup on 0.12.0, 2026-10-31
 
 > **Status:** ops record + one benchmark. Hardware: Core Ultra 9 288V, 32 GB, Arc 140V
-> iGPU (Vulkan). Probe: `tools/probes/prototypes/laptop_ops_2026_10_31/`.
+> iGPU (Vulkan).
 > Builds on `2026-10-30-laptop-model-benchmark.md`.
 
 ## What was done

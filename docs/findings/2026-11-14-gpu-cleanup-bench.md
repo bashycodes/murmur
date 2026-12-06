@@ -6,8 +6,6 @@ only. Its GPU latency and its 9–10 GB memory need were estimates. This run
 measures them on a real GPU, scores Llama 3.2 3B (the 6–10 GB fallback) on
 the same suites, and runs the Qwen2.5-14B drafting-off control.
 
-Probe: `tools/probes/prototypes/gpu_bench_2026_11_14/` (README there).
-
 ## Setup
 
 * **GPU: Intel Arc 140V**, the integrated GPU of an Intel Core Ultra 9 288V

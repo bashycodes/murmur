@@ -56,8 +56,7 @@ clip), and Hebrew WER goes from 31.3 % to 27.8 %.
 
 ## Probe
 
-`tools/probes/prototypes/lang_detect_2026_11_24/` holds `prepare.py`, `run.sh` and
-`score.py`. The core test is `crates/murmur-core/tests/lang_detect_e2e.rs`. Public
+The probe scripts are kept outside the repo. The core test is `crates/murmur-core/tests/lang_detect_e2e.rs`. Public
 audio only, and the audio is never committed:
 
 | set | n | what |

@@ -1,6 +1,5 @@
 //! Long test dictations built from LibriSpeech clips, exactly as the
-//! 2026-10-23 probe builds them (`tools/probes/prototypes/
-//! segmented_asr_2026_10_23.py::build_clips`): consecutive utterances of
+//! 2026-10-23 segmented-ASR probe built them: consecutive utterances of
 //! `tools/probes/bench/asr_manifest_extended.json` that exist in the audio
 //! dir, joined with 700 ms of digital silence until each target length is
 //! reached, targets consumed in order. `long(40)` is the 41.7 s clip on

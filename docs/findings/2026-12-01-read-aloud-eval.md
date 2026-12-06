@@ -246,8 +246,8 @@ Needs ≥ 4000 MB available (`free -m`); about 12 minutes on a loaded CPU.
 It prints the tables above and exits 1 when a read-aloud target is missed. For
 the old-prompt column, build it with `origin/main`'s `command.rs` in place.
 
-The probes that chose the first-round layout are in
-`tools/probes/prototypes/speak_prompt_2026_12_01/`. They are a record, **not
+The probes that chose the first-round layout are kept outside the repo.
+They are a record, **not
 reproducible as-is**: they ran as murmur-core examples against the prompt
 functions of that day, which have changed since.
 

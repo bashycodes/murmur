@@ -57,12 +57,12 @@ The question: can the server (i7-6700, 4C/8T, AVX2, no AVX-512, 19 GB RAM, no GP
   * The **interleaved A/B** (`ab_latency.sh`: round-robin, 3 rounds × 3 reps, load 13–17) is the fair speed comparison.
   * Quality numbers are unaffected by load.
 * Engine: sherpa-onnx v1.13.8 (2026-09-10, the latest release), onnxruntime 1.28.2. The shared libs in `.cache/sherpa-onnx/lib` are the same version the `sherpa-onnx = 1.13.8` crate uses.
-* Probe: `tools/probes/prototypes/stt_survey_2026_10_23/`.
+* Probe: a dated survey crate, kept outside the repo.
   * The Rust binary keeps one warm recognizer (like murmur-server), warms up on jfk.wav, then decodes:
     * (a) the 40-clip extended LibriSpeech set (`tools/probes/bench/asr_manifest_extended.json`, 955 words);
     * (b) "long" clips: whole utterances joined with 0.3 s gaps, shortest first, so references stay exact.
   * CPU use = process `getrusage` user+sys over wall time.
-  * WER uses the same normaliser as the earlier benches (`tools/probes/bench/wer.py`), so numbers compare with docs/model-benchmarks.md.
+  * WER uses the same normaliser as the earlier benches (the bench `wer.py`), so numbers compare with docs/model-benchmarks.md.
 * Greedy decoding unless noted. 4 threads unless noted. Results go to `$CACHE/results/stt-survey-2026-10-23/`, one file per run (`$CACHE` = the local bench cache, outside the repo).
 * Models were downloaded from github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models into `$CACHE/models/survey-2026-10-23/dl-<name>/`.
 
@@ -207,7 +207,7 @@ Moonshine-base v2 through sherpa (135 MB, RTF ~0.05 single-thread here) would be
 
 ## Files
 
-* Probe (dated): `tools/probes/prototypes/stt_survey_2026_10_23/`
+* Probe (dated, kept outside the repo):
   * `src/main.rs`: warm-recognizer benchmark; kinds transducer / canary / moonshine2 / qwen3 / cohere / online.
   * `run.sh`: the full sequential run.
   * `ab_latency.sh`: interleaved latency.

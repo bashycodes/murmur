@@ -215,7 +215,7 @@ before it throws `UnsatisfiedLinkError`; Kotlin treats that as `no_llm`.
 
 ## Benchmark (2026-10-31) — additive
 
-On-device benchmark hook for the debug-only `BenchActivity` (`tools/probes/android_bench`). Every
+On-device benchmark hook for the debug-only `BenchActivity`. Every
 library exports it; only debug builds call it. No network, and no text but the
 request's own.
 

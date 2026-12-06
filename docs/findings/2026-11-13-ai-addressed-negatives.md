@@ -21,7 +21,7 @@ marks, list, corrections, format, WER) on Qwen2.5 3B or 1.5B.
 
 ## Cases
 
-`tools/probes/prototypes/ai_negatives_2026_11_13/cases.jsonl` holds 22 made-up
+The case set holds 22 made-up
 dictations. They were written before any variant ran, and none comes from eval clips or
 owner data.
 
@@ -158,4 +158,4 @@ added. v6 already sits at 4002 there.
 
 ## Reproduce
 
-`tools/probes/prototypes/ai_negatives_2026_11_13/README.md`.
+The probe and its README are kept outside the repo.

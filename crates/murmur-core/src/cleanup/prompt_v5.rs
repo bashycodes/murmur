@@ -10,8 +10,7 @@
 //! two of them negatives (items inside a sentence, "not" as a contrast).
 //! Everything else, the casual STYLE line included, is v4c's.
 //!
-//! Few-shot inputs share no 5-word run with the synthetic probe cases
-//! (`tools/probes/prototypes/lists_corrections_2026_11_06/variants.py`).
+//! Few-shot inputs share no 5-word run with the synthetic probe cases.
 
 use super::{prompt_v4c, Example};
 use crate::config::{AppCategory, Style};

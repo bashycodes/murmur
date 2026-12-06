@@ -1,6 +1,6 @@
 # Local model benchmarks (ASR + cleanup LLM)
 
-Measured 2026-10-20 to check the defaults in `DECISIONS.md` D3–D5 against data. The scripts are in `tools/probes/bench/`. Binaries, models and audio live in the bench cache directory (`$CACHE`, see `run_all.sh`; default `~/.cache/murmur`) and are not in git. Set CACHE=<dir> to reuse an existing cache. To reproduce, run `tools/probes/bench/run_all.sh`; the reproduce section at the end has the details.
+Measured 2026-10-20 to check the defaults in `DECISIONS.md` D3–D5 against data. The bench scripts are kept outside the repo. Binaries, models and audio live in the bench cache directory (`$CACHE`, default `~/.cache/murmur`) and are not in git.
 
 ## TL;DR
 
@@ -211,14 +211,7 @@ iGPU, **measured 2026-11-14** on one Intel Arc 140V (Lunar Lake, Vulkan, llama.c
 
 ## Reproduce
 
-```
-tools/probes/bench/run_all.sh          # build, fetch models + audio, run ASR + LLM + llama-bench
-tools/probes/bench/run_all.sh skip-setup
-python3 -I tools/probes/bench/report_llm.py "$CACHE"/results/llm-*.jsonl              # per-case outputs
-python3 -I tools/probes/bench/report_llm.py --summary --judgements tools/probes/bench/llm_judgements.json <files>
-python3 -I tools/probes/bench/report_llm.py --latency <files>
-tools/probes/bench/fetch_models.sh llm7b   # optional 7B reference model (4.4 GB)
-```
+The bench scripts (build, model and audio fetch, ASR + LLM runs, reports) are kept outside the repo.
 
 | file | role |
 |---|---|
@@ -248,7 +241,7 @@ the foreground on `127.0.0.1:17313` with a bearer token, and the same 10
 LibriSpeech clips (5.3-14.4 s) dictated in-process (MurmurCore, Parakeet,
 4 threads) and through `Router` → `murmur-remote` → server. Audio was pushed in
 100 ms frames at real-time pace, so the number is commit → result
-("release → text"). Script: `tools/probes/hybrid_smoke/run.sh`; raw rows:
+("release → text"). Raw rows:
 `docs/bench/hybrid-2026-10-22/latency.tsv`.
 
 | | Local (in-process) | Via server (loopback) |
@@ -275,7 +268,7 @@ Question: which larger cleanup model should a murmur-server with a spare
 NVIDIA GPU run, for English and Hebrew dictation? Candidates: Qwen2.5-7B
 Q4_K_M, Qwen2.5-14B Q4_K_M and Gemma 3 12B Q4_K_M (the strong alternative:
 Gemma 3 lists Hebrew among its trained languages). Qwen2.5-1.5B (the server
-default) is the baseline. Probe: `tools/probes/prototypes/gpu_cleanup_model_2026_11_12/`.
+default) is the baseline.
 
 Quality is **measured** on the CPU (i7-6700, 4 threads). On 2026-11-12 no
 GPU was reachable. On **2026-11-14 the latency and GPU memory were measured
@@ -292,7 +285,7 @@ the newer D65 guard now rejects. No NVIDIA card has been measured.
   (v2, never skipped), the llama.cpp plugin (`libmurmur_llm.so`), and
   prompt-lookup drafting at 4, as murmur-server runs it (`llm_draft`).
 * Suites, all synthetic:
-  * bench: the 19 cases of `tools/probes/bench/cleanup_cases.json`, formal style, English
+  * bench: the 19 cases of `cleanup_cases.json`, formal style, English
   * numbers: the 61 cases of `numbers_2026_11_06`, casual style, English
   * Hebrew: the 28 dev and 14 holdout lines of `hebrew_stays_hebrew_2026_11_07`, casual style, `he`
 * Scoring (`score.py`) covers exact match, similarity to the expected text,
@@ -403,10 +396,4 @@ through the shipped prompt v2 path, and the first in Hebrew.
 
 ### Reproduce
 
-```sh
-P=tools/probes/prototypes/gpu_cleanup_model_2026_11_12
-$P/fetch.sh                     # 3 models, ~21 GB, pinned revisions + SHA-256, into ~/.cache/murmur/models
-# build the plugin and the runner (see $P/runner/Cargo.toml), then:
-BIN=…/gpu-model-clean LIB=…/libmurmur_llm.so $P/batch.sh
-python3 -I $P/score.py qwen2.5-1.5b qwen2.5-7b gemma-3-12b qwen2.5-14b [--fails]
-```
+The probe scripts (model fetch, runner, batch, scoring) are kept outside the repo.

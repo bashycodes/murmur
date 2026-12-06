@@ -231,7 +231,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         }
 
     /**
-     * Benchmark hook (debug BenchActivity, tools/probes/android_bench): one AI-cleanup request
+     * Benchmark hook (debug BenchActivity): one AI-cleanup request
      * (`{"mode":"prod"|"v4c","input","context","session"}`) on this core handle's on-device LLM.
      * **Blocking** (one LLM call). Never throws: `{"error":…}` on failure or an old library.
      */

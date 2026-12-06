@@ -86,7 +86,7 @@ Setup:
 * i7-6700, 4 threads, wrapped in `flock … choom -n 1000 -- nice -n 10`. The box was shared, with a 1-minute load average of 3–10.
 * Audio: 50 clips, every 6th unique sentence of FLEURS he_il **dev**. 413 s in total, 836 words, mean 8.3 s, range 1.3–17.8 s.
 * Decoders:
-  * sherpa models: the existing warm-recognizer probe `tools/probes/prototypes/stt_survey_2026_10_23` (`online` / `transducer` kinds, greedy);
+  * sherpa models: the existing warm-recognizer probe of the STT survey (`online` / `transducer` kinds, greedy);
   * whisper: the existing whisper.cpp `whisper-cli` with `-l he -bs 1 -bo 1`.
 * WER normaliser: strip nikud and punctuation, then split on whitespace. It is close to, but not the same as, the leaderboard's.
 

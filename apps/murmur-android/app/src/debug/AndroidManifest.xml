@@ -25,7 +25,7 @@
                 <action android:name="dev.murmur.debug.DECODE_CALL" />
             </intent-filter>
         </receiver>
-        <!-- On-device benchmark (tools/probes/android_bench): reads the app's own models in place.
+        <!-- On-device benchmark: reads the app's own models in place.
              Same guard as above: only the shell (DUMP) can start it. -->
         <activity
             android:name=".debug.BenchActivity"

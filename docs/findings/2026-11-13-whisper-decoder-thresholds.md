@@ -71,8 +71,7 @@ threads on a shared 8-core box.
   decoder settings cannot change them. They pass on both builds.
 * "Before" is `origin/integration` at `ce7e398`. "After" is the same code plus
   `set_entropy_thold(2.8)` and `set_logprob_thold(-1.25)` in `WhisperEngine::decode`.
-* Reproduce with `tools/probes/prototypes/whisper_thresholds_2026_11_13/run.sh` once per
-  build, then run `score.py`. The raw outputs are kept outside the repo.
+* The probe scripts and raw outputs are kept outside the repo.
 
 ## Numbers
 

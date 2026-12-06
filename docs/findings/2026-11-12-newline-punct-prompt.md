@@ -42,8 +42,7 @@ for bench and replay, like v4c. v6 differs from v5 in three ways:
 ## Check sets
 
 * **Suite:** the 113-case AI-cleanup suite. Variants were tuned on it.
-* **Set 1** (`tools/probes/prototypes/newline_punct_2026_11_12/cases.jsonl`,
-  25 made-up cases). It was written before any variant. Every variant was
+* **Set 1** (25 made-up cases). It was written before any variant. Every variant was
   then scored on it and the winner was picked partly on it, so it is a
   second tuning set, not a held-out one.
 * **Set 2** (`cases2.jsonl`, 24 made-up cases). It was written after the
@@ -160,8 +159,7 @@ is long.
 
 ## What we tried (3B, all prompt-only)
 
-`tools/probes/prototypes/newline_punct_2026_11_12/variants.py` (first pass)
-and `variants2.py` (second pass) build the variants from a dump of v5.
+Two probe scripts (kept outside the repo), a first and a second pass, build the variants from a dump of v5.
 Their docstrings explain each letter.
 
 | variant | suite newline /5 | suite marks /9 | suite corrections /7 | suite pass | set-1 newline /10 | set-1 marks /9 | set-1 list /6 | main /31 |

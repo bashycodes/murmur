@@ -64,7 +64,7 @@ average 3-5).
 
 ## Results
 
-Final run (`tools/probes/prototypes/nemotron_live_2026_12_05/run.sh`, box
+Final run (box
 load ≈ 3-5). Each dictation's wait is split with the shell's debug-log
 line: **asr** = decode inside the core's commit, **post** = the rest of the
 core's commit (includes `wait_ms`, the one chunk a commit may wait for),

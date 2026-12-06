@@ -6,8 +6,7 @@
 //!   cargo test --release -p murmur-core --features whisper,wav --test whisper_tails_bench -- --ignored --nocapture
 //! Env: MURMUR_MODELS_DIR (models), MURMUR_BENCH_MODELS="ggml-tiny.en.bin,…".
 //!
-//! Cases, one JSON line each (score with
-//! `tools/probes/prototypes/whisper_thresholds_2026_11_13/score.py`):
+//! Cases, one JSON line each:
 //! * `noise`: synthetic white and brown noise, 3 levels × 3 lengths × 2
 //!   seeds, no speech. Decoded by the engine directly (no VAD), as with
 //!   VAD off or a VAD false positive.

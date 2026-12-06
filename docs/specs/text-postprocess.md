@@ -8,9 +8,7 @@ module docs and tests) and `crates/murmur-core/src/learn.rs`. Written
 Sources: the public API and its callers (`engine.rs`, `murmur-ffi`,
 `murmur-router`, the Windows and Android shells), `docs/DECISIONS.md`,
 `docs/core-architecture.md`, `CHANGELOG.md`, this repo's own tests, and
-the observed output of the pre-rewrite code on invented inputs
-(`tools/probes/prototypes/cleanroom_2026_11_09/`: `cases.json` from
-`gen_cases.py`, outputs in `before.jsonl`). Where this spec departs from
+the observed output of the pre-rewrite code on invented inputs. Where this spec departs from
 an observed output, the row says so and why (**Change**).
 
 ## 1. Where it runs
@@ -64,8 +62,7 @@ Callers: `engine.rs` (`apply_with`, `effective_category`,
 `DictMatcher::{new, whole_snippet}`, `spoken::*`, `terminal::close_sentence`,
 `learn::learn_edit`), `murmur-ffi` (`effective_category`, `learn_edit`),
 `murmur-router` (`learn::{Candidate, learn_edit}`), `murmur-replay`
-(`effective_category`), the probe runners under `tools/probes/prototypes/`
-(`apply`). `Candidate` crosses the JNI boundary as JSON with the keys
+(`effective_category`). `Candidate` crosses the JNI boundary as JSON with the keys
 `original`, `corrected`, `looks_like_name` (the Kotlin decoder treats a
 missing `looks_like_name` as false).
 
@@ -643,7 +640,7 @@ app), so the core does not guess where the dictation ended.
   test asserts a behaviour this spec marks **Change**; such an edit is
   listed in the commit. Edited: `tests/api_additions.rs` (IDE tagging
   test → "file names are not tagged", §10).
-* Parity check: `tools/probes/prototypes/cleanroom_2026_11_09/` runs the
+* Parity check: a probe (kept outside the repo) runs the
   probe cases and the deterministic formatting eval on the old and the
   new code; every difference must be a **Change** row.
 

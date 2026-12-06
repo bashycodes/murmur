@@ -25,7 +25,7 @@ if [[ "${1:-}" != "--no-whisper" ]]; then
 fi
 if [[ -n "${SHERPA_ANDROID_LIBS:-}" ]]; then export SHERPA_ONNX_LIB_DIR="$SHERPA_ANDROID_LIBS"; fi
 # Android 15 16 KB pages. The sherpa-onnx/onnxruntime prebuilts are already
-# 16 KB aligned (checked by tools/probes/check_parakeet_so.sh).
+# 16 KB aligned.
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
 cd "$repo"
 cargo ndk -t arm64-v8a --platform 33 --link-libcxx-shared -o "$out" \

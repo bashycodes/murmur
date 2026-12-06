@@ -24,7 +24,7 @@ reload behind speech and only pay it when the language changes (sketch below).
   (`/data/local/tmp`), outside the app, with the app's data and settings untouched. Files
   pushed: the probe (2 MB), `libc++_shared.so` and `ggml-tiny-q5_1.bin` (32 MB). All were
   removed afterwards.
-* Probe: `tools/probes/prototypes/phone_lid_2026_11_27/`, a standalone crate around
+* Probe: a standalone crate (kept outside the repo) around
   `WhisperLid::load(path, 4, fit_ctx = true)` and `LanguageId::scores` on the first 3 s
   (`LID_SAMPLES`), candidates `en` and `he`. It is built with the hybrid flavour's native
   settings (`GGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16`, NDK 27.2, platform 33,

@@ -49,8 +49,7 @@ on the home `murmur-server` (i7-6700, 8 threads, no GPU, Parakeet unified 0.6B i
   time; none overlapped in the journal.
 * Box load average was 8–36 throughout (other agents' builds). Absolute numbers are
   "loaded box"; before and after were equally loaded (before 8.7→13.4, after 10.7→15.1).
-* Raw rows: `tools/probes/results/server-llm-2026-10-23/{before,after3000,after30000}.jsonl`.
-  Tables: `tools/probes/prototypes/server_llm_cost_2026_10_23.py before.jsonl after3000.jsonl [--texts]`.
+* Raw rows and the table script are kept outside the repo.
 
 ## What enabling needs (the installed server did not have it)
 

@@ -49,7 +49,7 @@ AI-cleanup model than today's defaults, within the ≤ 1.5 s cleanup budget?
   binaries. The other models were copied over the LAN from the home cache. App models
   were read in place from `%APPDATA%\Murmur\models`. Everything was deleted
   afterwards except the binaries and results in the bench folder (252 MB).
-* **Probe:** `tools/probes/prototypes/laptop_bench_2026_10_30/` (see its README).
+* **Probe:** kept outside the repo.
 * **STT.** One process per clip; latency is the engine's own compute time with model
   load excluded (whisper: total − load; sherpa: "Elapsed seconds"). Greedy decoding,
   `-bs 1 -bo 1`.

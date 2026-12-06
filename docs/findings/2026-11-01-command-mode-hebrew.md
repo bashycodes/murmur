@@ -43,7 +43,7 @@ this clearer and more concise").
 
 ## Measurement (Qwen2.5-1.5B Q4_K_M, on-device engine, offline)
 
-Bench: `tools/probes/prototypes/ai_cleanup_bench_2026_10_26/runner/src/bin/command_bench.rs`,
+Bench (kept outside the repo):
 14 synthetic cases in `command_he_cases.jsonl`: 10 Hebrew edits (formal,
 shorter, polite, fix grammar, list, friendlier, expand, Hebrew with English
 terms, an instruction spoken in Hebrew), 3 translations of Hebrew to English

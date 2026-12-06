@@ -44,7 +44,6 @@ it compare?
   are comparable within one run only.
 * Clips: 10 invented dictation sentences, Kokoro en v0.19 TTS, one voice each,
   resampled to 16 kHz, 4.8-5.9 s each
-  (`tools/probes/prototypes/nemotron_in_app_2026_12_05/make_clips.py`).
   Plus one 59.5 s dictation made of all ten, with 1.3 s pauses between them.
   The repo's LibriSpeech set was not used: its 346 MB tarball was not on disk,
   and fetching it would have gone past the download budget.

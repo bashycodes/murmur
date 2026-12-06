@@ -1,5 +1,4 @@
-//! On-screen words as Parakeet hotwords (2026-11-24 probe,
-//! `tools/probes/prototypes/screen_names_2026_11_24/`). Env-gated: skips
+//! On-screen words as Parakeet hotwords (2026-11-24 probe). Env-gated: skips
 //! (passes with a note) unless `MURMUR_SCREEN_MANIFEST` (the probe's
 //! manifest.jsonl), `MURMUR_SCREEN_ASR` (a Parakeet folder) and
 //! `MURMUR_SCREEN_OUT` (a JSONL file to write) are set. Audio and models

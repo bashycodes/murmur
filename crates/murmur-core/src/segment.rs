@@ -196,8 +196,8 @@ impl Segmenter {
 pub const BRIDGE_SAMPLES: usize = SAMPLE_RATE * 4;
 /// Audio before a cut that a bridge covers. Longer than the right side:
 /// with 4 s, Parakeet-unified dropped real sentence ends at cuts
-/// ("flowers the pain"); with 6 s it kept them (cliptest 2026-10-23,
-/// `tools/probes/prototypes/seg_join_2026_10_23`). The left audio is
+/// ("flowers the pain"); with 6 s it kept them (cliptest
+/// 2026-10-23). The left audio is
 /// already there, so this costs decode time only, not waiting.
 pub const BRIDGE_LEFT_SAMPLES: usize = SAMPLE_RATE * 6;
 /// Words of each piece next to a cut that the bridge may rewrite.

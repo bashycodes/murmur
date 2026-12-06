@@ -35,8 +35,7 @@ only when a screen has names.
 
 ## Setup
 
-* Probe: `tools/probes/prototypes/screen_names_2026_11_24/` (`prepare.py`,
-  `run.sh`, `score.py`). Summary rows: `summary-2026-11-24.jsonl`.
+* Probe scripts and summary rows: kept outside the repo.
 * Model: Parakeet TDT 0.6b v2 int8 (sherpa-onnx), modified-beam hotwords,
   hotword score 1.0 (`DEFAULT_HOTWORDS_SCORE`).
 * Name clips: the 20 English "said" sentences of

@@ -74,7 +74,7 @@ The hint-line variant was dropped. It needs about 70 extra uncached tokens
 on every number dictation, it timed out once at 3 s, and it dropped "a
 second ago" from a synthetic idiom case.
 
-**Synthetic cases** (61, `tools/probes/prototypes/numbers_2026_11_06/`):
+**Synthetic cases** (61):
 
 | | times /8 | money /4 | dates /6 | % /2 | ° /2 | counts /5 | digit runs /3 | idioms /27 | tidy /1 | all /58 | LLM ran |
 |---|---|---|---|---|---|---|---|---|---|---|---|

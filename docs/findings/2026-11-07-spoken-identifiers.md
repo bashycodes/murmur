@@ -74,8 +74,7 @@ session):
   too long".
 - Skip-gate cue words.
 
-It was measured on the synthetic set in
-`tools/probes/prototypes/spoken_identifiers_2026_11_07/`: 38 invented
+It was measured on a synthetic set: 38 invented
 cases, even-numbered half held out. Rule plus dictionary change, base ->
 after:
 
