@@ -72,3 +72,15 @@ test("no AI text on a recorded row: cleanup was not used; Command Mode kinds", (
   assert.equal(value(detailRows({ ts: TS, command: true, spoken: true }, null), "Type"), "Command Mode (read aloud)");
   assert.equal(value(detailRows({ ts: TS, command: true, transform: "Polish" }, null), "Type"), "Transform: Polish");
 });
+
+test("the cleanup outcome names the model and how it went", () => {
+  const row = (cleanup, llm_model, cleanup_label) =>
+    value(detailRows({ ts: TS, level: "light", cleanup, llm_model, cleanup_label }, "This PC"), "AI cleanup model");
+  assert.equal(row("server:formatted", "Example 1.5B", "AI cleaned"), "Example 1.5B · AI cleaned");
+  assert.equal(
+    row("server:llm_timeout", "Example 1.5B", "AI too slow, formatted text used"),
+    "Example 1.5B · AI too slow, formatted text used",
+  );
+  assert.equal(row("server:llm_timeout", null, "AI too slow, formatted text used"), "your server · AI too slow, formatted text used");
+  assert.equal(row("cloud:formatted", "m", null), "m");
+});

@@ -938,6 +938,10 @@ impl CoreApi for RouterAdapter {
             .collect()
     }
 
+    fn server_speech_model(&self, language: Option<&str>) -> Option<String> {
+        self.router.server_speech_model(language)
+    }
+
     /// D141: only the [`crate::tts::curated`] ones. None known (the
     /// server was unreachable at start-up, or its switch is off): probe it,
     /// briefly; an unreachable server keeps the voices it last offered.

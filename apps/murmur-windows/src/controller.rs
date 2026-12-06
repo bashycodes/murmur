@@ -914,6 +914,7 @@ impl Controller {
                         &info.styles,
                         info.context.as_ref(),
                     )),
+                    speech_model(&r, &*self.core, &self.prefs.read().unwrap()),
                 ),
             };
             let (retention, keep) = {
@@ -992,7 +993,11 @@ impl Controller {
             // the command's own AI call, so none is kept.
             details: history::Details {
                 total_ms: None,
-                ..r.map(|r| result_details(r, None, None)).unwrap_or_default()
+                ..r.map(|r| {
+                    let stt = speech_model(r, &*self.core, &self.prefs.read().unwrap());
+                    result_details(r, None, None, stt)
+                })
+                .unwrap_or_default()
             },
         };
         let retention = self.prefs.read().unwrap().retention;
@@ -2567,7 +2572,12 @@ fn run_retry(
         transform,
         lang: r.language.clone(),
         route: result_route(&r),
-        details: result_details(&r, Some(level), Some(&style)),
+        details: result_details(
+            &r,
+            Some(level),
+            Some(&style),
+            speech_model(&r, core, &prefs),
+        ),
     };
     let applied = h
         .lock()
@@ -2663,27 +2673,50 @@ fn result_route(r: &CommitResult) -> Option<String> {
         .map(String::from)
 }
 
+/// History: the speech model that made `r`: the cloud's own name, the
+/// server's (its last hello) or this PC's (prefs).
+fn speech_model(r: &CommitResult, core: &dyn CoreApi, prefs: &Prefs) -> Option<String> {
+    let route = r.route.as_ref()?;
+    let lang = r.language.as_deref();
+    match route.engine.as_str() {
+        "cloud" => route.model.clone(),
+        "remote" => core.server_speech_model(lang),
+        "local" => crate::core_adapter::local_speech_model(
+            prefs,
+            std::env::var("APPDATA").ok().as_deref(),
+            lang,
+        ),
+        _ => None,
+    }
+}
+
 /// D131: the History details of a result made with `level` and `style`
-/// (`None` = not a dictation setting, e.g. a command's instruction).
+/// (`None` = not a dictation setting, e.g. a command's instruction) by
+/// speech model `stt_model`.
 fn result_details(
     r: &CommitResult,
     level: Option<crate::core_api::CleanupLevel>,
     style: Option<&str>,
+    stt_model: Option<String>,
 ) -> history::Details {
     let route = r.route.as_ref();
+    let llm = r.llm.as_ref();
+    let engine = route
+        .and_then(|x| x.llm_engine.clone())
+        .or_else(|| llm?.engine.clone());
+    let outcome = crate::core_api::llm_outcome(Some(r));
     history::Details {
-        // This PC and your server do not name their speech model.
-        stt_model: route
-            .filter(|x| x.engine == "cloud")
-            .and_then(|x| x.model.clone()),
-        // Only the model whose text was used.
-        llm_model: (r.status == CommitStatus::Formatted)
-            .then(|| {
-                route
-                    .and_then(|x| x.llm_model.clone())
-                    .or_else(|| r.llm.as_ref()?.model.clone())
-            })
-            .flatten(),
+        stt_model,
+        // The model that ran, its text used or not (`cleanup` says which).
+        llm_model: route
+            .and_then(|x| x.llm_model.clone())
+            .or_else(|| llm?.model.clone()),
+        // `<engine>:<outcome>`, e.g. `server:llm_timeout`: a failed or
+        // skipped cleanup is visible, not just "no AI text".
+        cleanup: outcome.map(|o| match engine {
+            Some(e) => format!("{e}:{o}"),
+            None => o,
+        }),
         level: level
             .and_then(|l| serde_json::to_value(l).ok())
             .and_then(|v| v.as_str().map(String::from)),
@@ -6195,6 +6228,38 @@ mod tests {
         assert_eq!(v.routes_7d.cloud, 1);
         assert_eq!(v.routes_7d.unknown, 0);
         assert_eq!((v.fixes.ai, v.fixes.dictionary), (1, 1));
+    }
+
+    #[test]
+    fn history_details_name_the_models_and_a_failed_cleanup() {
+        // Speech on this PC, the server's cleanup timed out: the rules' text
+        // was used, and the row says so instead of "no AI cleanup".
+        let mut r = CommitResult::text(CommitStatus::RawTranscript, "Send it.", false);
+        r.fallback_reason = Some("llm_timeout".into());
+        r.route = Some(crate::core_api::RouteInfo {
+            engine: "local".into(),
+            ..Default::default()
+        });
+        r.llm = Some(murmur_core::cleanup::CleanUsage {
+            engine: Some("server".into()),
+            model: Some("Example 1.5B".into()),
+            ..Default::default()
+        });
+        let d = result_details(&r, None, None, Some("example-speech".into()));
+        assert_eq!(d.stt_model.as_deref(), Some("example-speech"));
+        assert_eq!(d.llm_model.as_deref(), Some("Example 1.5B"));
+        assert_eq!(d.cleanup.as_deref(), Some("server:llm_timeout"));
+        r.status = CommitStatus::Formatted;
+        assert_eq!(
+            result_details(&r, None, None, None).cleanup.as_deref(),
+            Some("server:formatted")
+        );
+        // No AI cleanup step: nothing to record.
+        r.status = CommitStatus::RawTranscript;
+        r.fallback_reason = None;
+        r.llm = None;
+        let d = result_details(&r, None, None, None);
+        assert_eq!((d.llm_model, d.cleanup), (None, None));
     }
 
     #[test]

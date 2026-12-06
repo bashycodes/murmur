@@ -20,9 +20,17 @@ function kind(h) {
     return h.transform ? `Dictation, then transform: ${h.transform}` : "Dictation";
 }
 export const NOT_USED = "Not used";
-/** Same rule as Android: the model whose text was used; NOT_USED when the row was
- *  recorded with a level and has no AI text; else NOT_RECORDED. */
+const ENGINES = { server: "your server", local: "this PC", cloud: "cloud" };
+/** With `cleanup`: the model (or engine) that ran, then how it went in the Rust
+ *  wording (`cleanup_label`, from `llm_outcome_label`). Older rows, same rule as
+ *  Android: the model whose text was used; NOT_USED when the row was recorded
+ *  with a level and has no AI text; else NOT_RECORDED. */
 function cleanupModel(h) {
+    if (h.cleanup) {
+        const engine = h.cleanup.includes(":") ? h.cleanup.slice(0, h.cleanup.indexOf(":")) : "";
+        const who = h.llm_model || ENGINES[engine] || engine || "AI";
+        return h.cleanup_label ? `${who} · ${h.cleanup_label}` : who;
+    }
     if (h.llm_model)
         return h.llm_model;
     return h.level && !h.command && h.formatted == null ? NOT_USED : NOT_RECORDED;

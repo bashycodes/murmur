@@ -25,6 +25,9 @@ struct Hop {
     timeout: Option<u64>,
     ready: bool,
     calls: AtomicUsize,
+    prefills: AtomicUsize,
+    /// Like the llama engine: runs until the deadline, then gives up.
+    stops_at_deadline: bool,
     seen: Mutex<Vec<(CleanPrompt, Instant)>>,
 }
 
@@ -39,6 +42,8 @@ impl Hop {
             timeout: None,
             ready: true,
             calls: AtomicUsize::new(0),
+            prefills: AtomicUsize::new(0),
+            stops_at_deadline: false,
             seen: Mutex::new(Vec::new()),
         }
     }
@@ -51,6 +56,14 @@ impl Cleaner for Hop {
     fn clean(&self, p: &CleanPrompt, d: Instant) -> Result<String, CleanError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.seen.lock().unwrap().push((p.clone(), d));
+        if self.stops_at_deadline {
+            // Spins to the deadline: answers microseconds after it, usually
+            // before `clean_text`'s own (later-started) wait runs out.
+            while Instant::now() < d {
+                std::hint::spin_loop();
+            }
+            return Err(CleanError::Backend("llm deadline".into()));
+        }
         let end = Instant::now() + self.delay;
         while Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
@@ -75,6 +88,9 @@ impl Cleaner for Hop {
     }
     fn ready(&self) -> bool {
         self.ready
+    }
+    fn prefill(&self, _p: &CleanPrompt) {
+        self.prefills.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -343,9 +359,20 @@ fn server_clean_text_returns_the_answer_or_why_not() {
     slow.delay = Duration::from_millis(500);
     let mut req2 = (*req).clone();
     req2.timeout_ms = 100;
-    let (r, _, el) = clean_text(Arc::new(slow), &req2, 120_000);
+    let slow = Arc::new(slow);
+    let (r, _, el) = clean_text(slow.clone(), &req2, 120_000);
     assert_eq!(r.unwrap_err(), "llm_timeout");
     assert!(el < Duration::from_millis(400));
+    // A timed-out call warms the prompt for the next one; an answer does not.
+    assert_eq!(slow.prefills.load(Ordering::SeqCst), 1);
+    assert_eq!(ok.prefills.load(Ordering::SeqCst), 0);
+    // The cleaner's own deadline check may answer first: it warms too
+    // (whichever side sees the deadline first, exactly one prefill).
+    let mut own = Hop::new("srv", Ok("late"));
+    own.stops_at_deadline = true;
+    let own = Arc::new(own);
+    assert!(clean_text(own.clone(), &req2, 120_000).0.is_err());
+    assert_eq!(own.prefills.load(Ordering::SeqCst), 1);
     let bad = Arc::new(Hop::new("srv", Err(CleanError::Backend("oom".into()))));
     assert_eq!(
         clean_text(bad, &req, 120_000).0.unwrap_err(),
