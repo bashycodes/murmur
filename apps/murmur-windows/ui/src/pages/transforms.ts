@@ -1,4 +1,4 @@
-// Transforms page (PageTransforms.dc.html, docs/proposals/transforms.md):
+// Transforms page (PageTransforms.dc.html):
 // the "view changes" keys, the auto-apply choice and
 // the saved transforms (built-ins Polish and Prompt Builder plus the
 // user's own), each with its shortcut. Everything is `prefs.transforms`

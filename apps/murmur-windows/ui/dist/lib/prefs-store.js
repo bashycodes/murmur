@@ -1,8 +1,7 @@
 // The single owner of prefs.json on this page: the ONLY caller of
 // `set_prefs`. Pages save a patch of the fields they own; the store lays
 // it over the latest saved prefs, so one page's save can never roll back
-// another page's earlier save (the old single form read every field on
-// every Save). Field names mirror `src/prefs.rs` (snake_case).
+// another page's earlier save. Field names mirror `src/prefs.rs` (snake_case).
 import { invoke } from "./ipc.js";
 let current = null;
 const listeners = [];

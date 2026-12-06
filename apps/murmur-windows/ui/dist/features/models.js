@@ -1,15 +1,12 @@
-// Model files on this PC: native pickers ("Browse" next to model paths),
-// help links that open in the browser (open_external, allowlisted hosts
-// only), and the speech-model downloader (D31): the catalogue, the confirm
-// dialog (OnboardDownloadConfirm.dc.html), progress from `model:download`
-// and the "Other models" row in Settings → Speech to text's Advanced fold; the
-// AI cleanup models (GGUF, engine "llm") get the "This PC model" row in Settings → AI
-// cleanup, plus Use and Delete. The server's library is Settings → Your server. Onboarding uses the same state and dialog. A download starts only from
-// the dialog's Download button, never by itself (D9). "Import from file…" next to each row installs
-// the same catalogue model from a folder, .zip or file on this PC (model_import_start, no network),
-// checked against the same fingerprints; its progress comes as the same `model:download` events.
-// With a server set, "Download models from" (D79) picks its library (the default) or Hugging Face;
-// a catalogue model the server lacks shows "Not on your server" instead of Download.
+// Model files on this PC: native pickers ("Browse"), help links that open in
+// the browser (open_external, allowlisted hosts only), and the model
+// downloader (D31) that Settings and setup share: catalogue, confirm dialog,
+// progress from `model:download`, Use and Delete. A download starts only from
+// the dialog's Download button, never by itself (D9). "Import from file…"
+// installs the same catalogue model from a folder, .zip or file on this PC
+// (model_import_start, no network), checked against the same fingerprints.
+// With a server set, "Download models from" (D79) picks its library (the
+// default) or Hugging Face.
 import { $, askDialog, html } from "../lib/dom.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { onServer } from "../lib/model-source.js";

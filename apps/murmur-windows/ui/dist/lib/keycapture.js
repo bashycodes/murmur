@@ -49,8 +49,4 @@ export function stopCapture() {
     void invoke("hotkey_capture_stop").catch(() => undefined);
     finish({ cancelled: true });
 }
-/** Is a recording running? */
-export function capturing() {
-    return pending !== null;
-}
 export const RECORDING_TEXT = "Press keys… Esc to cancel";

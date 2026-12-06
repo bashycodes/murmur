@@ -1,16 +1,12 @@
-// OpenRouter (D28, docs/proposals/openrouter-only-cloud.md §2.2-§2.6): the
-// only cloud. One key (Credential Manager murmur/cloud/openrouter,
-// never sent back to this page), two separately consented uses (speech =
-// audio, cleanup = text), shared privacy + budget. Every change is applied
-// at once by a `dev_or_set_*` command that returns the whole OrView.
-// Designs: SettingsOpenRouter / ModelPicker .dc.html, and the OpenRouter
-// groups of SettingsSpeech / SettingsCleanup.
-// D52: text cleanup can go to the user's own OpenAI-compatible server
-// instead (provider selector on the cleanup card; its own optional key
-// `murmur/cloud/custom`). D121: no consent dialog for it (the typed
-// address is the consent); Test connection picks its cleanup model and the
-// backend then makes it the first cleaner; an address the Murmur server
-// recommends prefills the empty field (lib/own-ai-server.ts).
+// Cloud settings (D28): OpenRouter is the only cloud. One key (Credential
+// Manager murmur/cloud/openrouter, never sent back to this page), two
+// separately consented uses (speech = audio, cleanup = text), shared privacy
+// and budget. Every change is applied at once by a `dev_or_set_*` command
+// that returns the whole OrView.
+// Cleanup can go to the user's own OpenAI-compatible server instead (D52,
+// key `murmur/cloud/custom`). Its typed address is the consent, so there is
+// no consent dialog (D121); an address the Murmur server recommends
+// prefills the empty field (lib/own-ai-server.ts).
 
 import { $, askDialog, el, setStatus, setValue, when } from "../lib/dom.js";
 import { iconEl } from "../lib/icons.js";

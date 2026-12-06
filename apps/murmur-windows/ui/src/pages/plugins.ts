@@ -1,25 +1,16 @@
-// Plugins (a main page; the code keeps its old voice_action names): the
-// saved plugins (one chip each, which opens the editor), "New plugin" (the
-// template picker, settings/plugin-picker.ts) and the editor, a full view
-// of the page in place of the list (← Plugins goes back). Everything is
-// `prefs.voice_actions` (src/voice_actions.rs), saved through prefsStore;
-// the model and the editor's pure commands are lib/voice-actions.ts.
+// Plugins page: the saved plugins as chips, "New plugin" (the template
+// picker, settings/plugin-picker.ts) and the editor, which takes the list's
+// place (← Plugins goes back). The code keeps the stored `voice_action`
+// names: plugins are `prefs.voice_actions` (src/voice_actions.rs), saved
+// through prefsStore; the model and the editor's pure commands are
+// lib/voice-actions.ts.
 //
-// The editor draws the plugin as a graph (`graphView`): the trigger and
-// Speech to text (fixed, never stored), then the steps and their edges. A
-// step can be moved (drag, or focus it and use the arrow keys); its new
-// integer {x, y} goes to `layout`. "+ Add step" adds the AI step or
-// the output (one of each at most), a selected node's fields and edges
-// ("Goes to") are in the inspector beside it; the name and the on switch
-// sit above the graph. Save stores the whole plugin and keeps the editor
-// open (one switched on that can't run yet is saved off, with a note why).
-// Any shape core accepts opens here.
-//
-// "Test" runs the draft, saved or not (`voice_action_test`,
-// src/action_run.rs, D139) on a typed sample; holding the saved plugin's
-// shortcut and speaking reports too. Each step's
-// result is a badge on its node (lib/action-test.ts), and the panel shows
-// the selected node's result and "Retry this step".
+// The editor draws a plugin as a graph (`graphView`): the trigger and Speech
+// to text (fixed, never stored), then the steps and their edges. Steps move
+// by drag or arrow keys; the new integer {x, y} goes to `layout`. Save keeps
+// the editor open; a plugin switched on that can't run yet is saved off, with
+// a note why. "Test" runs the draft, saved or not (`voice_action_test`,
+// D139); each step's result is a badge on its node (lib/action-test.ts).
 
 import { pickPath } from "../features/models.js";
 import { $, askDialog, el, svg } from "../lib/dom.js";

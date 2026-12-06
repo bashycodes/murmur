@@ -41,7 +41,7 @@ interface HistoryItem extends DetailsRow {
   /** The text before the AI rewrote it (a selection, or the dictation
    *  before an auto-applied transform). */
   original?: string | null;
-  /** The transform's name, when one ran (docs/proposals/transforms.md). */
+  /** The transform's name, when one ran. */
   transform?: string | null;
   /** The recording is still kept: Retry is offered. */
   has_audio?: boolean;

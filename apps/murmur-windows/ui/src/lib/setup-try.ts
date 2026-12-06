@@ -1,7 +1,6 @@
-// Setup's "Now try it" step (D75): the line under the practice box. The
-// step used to show something only after a dictation finished, so a press
-// that could not start (no speech model, no server) left it silent while
-// the reason went to the pill alone. Pure, so `npm test` runs it on the
+// Setup's "Now try it" step (D75): the line under the practice box. A press
+// that cannot start (no speech model, no server) says why here too, not only
+// on the pill. Pure, so `npm test` runs it on the
 // built dist without a page.
 
 /** `setup_readiness`: can a dictation start now (router_adapter::Readiness). */
