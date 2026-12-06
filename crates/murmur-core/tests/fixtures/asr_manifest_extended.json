@@ -1,5 +1,5 @@
 {
- "about": "Extended ASR set: first 5-20 s utterance of each LibriSpeech test-clean speaker (CC BY 4.0). Audio fetched by fetch_audio.py --manifest asr_manifest_extended.json.",
+ "about": "Extended ASR set: first 5-20 s utterance of each LibriSpeech test-clean speaker (CC BY 4.0).",
  "utterances": [
   {
    "source": "librispeech-test-clean",

@@ -100,10 +100,8 @@ fn whisper_tails() {
     let models_dir = PathBuf::from(std::env::var("MURMUR_MODELS_DIR").expect("MURMUR_MODELS_DIR"));
     let audio_dir = PathBuf::from(std::env::var("MURMUR_BENCH_AUDIO").expect("MURMUR_BENCH_AUDIO"));
     let out_path = std::env::var("MURMUR_BENCH_OUT").expect("MURMUR_BENCH_OUT");
-    let manifest: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../tools/probes/bench/asr_manifest_extended.json"
-    ))
-    .unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/asr_manifest_extended.json")).unwrap();
     let clips: Vec<(String, String, Vec<f32>)> = manifest["utterances"]
         .as_array()
         .unwrap()

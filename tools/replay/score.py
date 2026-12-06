@@ -13,7 +13,7 @@ OUT_DIR/run.json, and prints one markdown table row per combination plus a
   run.sh), else the expected text of the reference pair (--pairs FILE,
   JSONL of {id, spoken, expected}) whose script matches the phone's
   transcript (closeness >= 0.6).
-* closeness / exact vs expected: ai_cleanup_bench_2026_10_26/score.py's
+* closeness / exact vs expected: bench_score.py's
   closeness (token edit distance, curly quotes, dashes and the final
   period normalised) and its period-insensitive exact match.
 * vs phone: the same metrics against the phone's pasted text: how well the
@@ -31,9 +31,8 @@ import os
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-protos = os.path.join(here, "..", "probes", "prototypes")
 _spec = importlib.util.spec_from_file_location(
-    "bench_score", os.path.join(protos, "ai_cleanup_bench_2026_10_26", "score.py"))
+    "bench_score", os.path.join(here, "bench_score.py"))
 sc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sc)
 

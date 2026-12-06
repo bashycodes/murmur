@@ -10,7 +10,7 @@ commit -> result), then optional D36 `clean` requests. Prints one JSON line
 per result with timings, route, language, status and text. The token is read
 from a file and only sent in the Authorization header; it is never printed.
 
-  server_e2e_2026_10_31.py --url ws://127.0.0.1:7313 --token-file FILE \
+  server_e2e.py --url ws://127.0.0.1:7313 --token-file FILE \
       [--wav PATH[:LANGS]]... [--clean TEXT]... [--clean-prompt v2|v4c] \
       [--realtime] [--health]
 

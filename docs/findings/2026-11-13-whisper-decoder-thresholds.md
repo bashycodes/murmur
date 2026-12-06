@@ -44,7 +44,7 @@ here.
 ## Method
 
 All inputs are the repo's public eval set: the 40 LibriSpeech test-clean clips of
-`tools/probes/bench/asr_manifest_extended.json` (955 words), plus synthetic noise. No
+`crates/murmur-core/tests/fixtures/asr_manifest_extended.json` (955 words), plus synthetic noise. No
 owner audio was used. Models: tiny.en, tiny (multilingual), base q5_1 (D4's CPU
 fallback), small q5_1. The fitted window was on, as in production. Each run used 4
 threads on a shared 8-core box.

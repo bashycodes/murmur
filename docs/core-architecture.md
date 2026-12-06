@@ -223,7 +223,7 @@ tools/fetch-models.sh --llm [0.5b 1.5b]   # Qwen2.5-Instruct Q4_K_M GGUF for LLM
 tools/fetch-models.sh --parakeet          # Parakeet-TDT-0.6B-v2 int8 model dir (sherpa-onnx)
 export SHERPA_ONNX_LIB_DIR=…/sherpa-onnx/lib   # optional; else sherpa-onnx-sys downloads its prebuilt libs at build time
 cargo run --release -p murmur-cli --features parakeet -- transcribe --engine parakeet --model models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8 models/jfk.wav
-cargo run --release -p murmur-asr-sherpa --example spot_check -- <model dir> tools/probes/bench/asr_manifest_extended.json <audio dir> > out.jsonl
+cargo run --release -p murmur-asr-sherpa --example spot_check -- <model dir> crates/murmur-core/tests/fixtures/asr_manifest_extended.json <audio dir> > out.jsonl
 cargo run --release -p murmur-cli -- transcribe --model models/ggml-tiny.en.bin models/jfk.wav --json
 cargo build --release -p murmur-cli -p murmur-llm   # plugin lands next to murmur-cli
 target/release/murmur-cli clean --llm models/qwen2.5-0.5b-instruct-q4_k_m.gguf "um so scratch that hi"

@@ -59,7 +59,7 @@ The question: can the server (i7-6700, 4C/8T, AVX2, no AVX-512, 19 GB RAM, no GP
 * Engine: sherpa-onnx v1.13.8 (2026-09-10, the latest release), onnxruntime 1.28.2. The shared libs in `.cache/sherpa-onnx/lib` are the same version the `sherpa-onnx = 1.13.8` crate uses.
 * Probe: a dated survey crate, kept outside the repo.
   * The Rust binary keeps one warm recognizer (like murmur-server), warms up on jfk.wav, then decodes:
-    * (a) the 40-clip extended LibriSpeech set (`tools/probes/bench/asr_manifest_extended.json`, 955 words);
+    * (a) the 40-clip extended LibriSpeech set (`crates/murmur-core/tests/fixtures/asr_manifest_extended.json`, 955 words);
     * (b) "long" clips: whole utterances joined with 0.3 s gaps, shortest first, so references stay exact.
   * CPU use = process `getrusage` user+sys over wall time.
   * WER uses the same normaliser as the earlier benches (the bench `wer.py`), so numbers compare with docs/model-benchmarks.md.

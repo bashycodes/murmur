@@ -63,7 +63,7 @@ key_not_logged() {
     fi
 }
 dictate() { # dictate TOKEN_FILE
-    python3 "$ROOT/tools/probes/prototypes/server_e2e_2026_10_31.py" \
+    python3 "$ROOT/tools/container/server_e2e.py" \
         --url "ws://127.0.0.1:$PORT" --token-file "$1" --wav "$WAV" \
         --llm-timeout-ms 20000 | grep '"wav"' | python3 -c '
 import json, sys

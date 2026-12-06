@@ -51,7 +51,7 @@ that does not exist. It covers the config, the library tag, the pin
 ```sh
 murmur-server check-config --config config.toml   # config ok: ... workers=1 asr=Whisper
 murmur-server serve --config config.toml
-tools/probes/prototypes/server_e2e_2026_10_31.py --url ws://127.0.0.1:7399 \
+tools/container/server_e2e.py --url ws://127.0.0.1:7399 \
     --token-file token --health --wav jfk.wav:en
 ```
 

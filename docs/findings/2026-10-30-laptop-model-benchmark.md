@@ -53,7 +53,7 @@ AI-cleanup model than today's defaults, within the ≤ 1.5 s cleanup budget?
 * **STT.** One process per clip; latency is the engine's own compute time with model
   load excluded (whisper: total − load; sherpa: "Elapsed seconds"). Greedy decoding,
   `-bs 1 -bo 1`.
-  * English: the 40-clip LibriSpeech set (`tools/probes/bench/asr_manifest_extended.json`,
+  * English: the 40-clip LibriSpeech set (`crates/murmur-core/tests/fixtures/asr_manifest_extended.json`,
     353 s), scored with `wer.py`.
   * Hebrew: 49 FLEURS he_il dev clips (416 s, 793 words; `he_manifest.json`). The
     normaliser strips nikud and punctuation, as on 2026-10-28.

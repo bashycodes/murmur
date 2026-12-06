@@ -41,7 +41,7 @@ models, no LID.
   swapped out).
 * `/v1/health`: `features: ["segments","clean"]`, `languages: ["he"]`, `llm: true`.
 
-## Verification (real-time streamed WAVs, probe `tools/probes/prototypes/server_e2e_2026_10_31.py`)
+## Verification (real-time streamed WAVs, probe `tools/container/server_e2e.py`)
 
 Clips: `jfk.wav` (11 s, English) and FLEURS he_il dev clips (16 kHz float).
 Session `llm_timeout_ms` 3000, cleanup medium. Times are commit → result.

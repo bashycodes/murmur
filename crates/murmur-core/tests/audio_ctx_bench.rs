@@ -21,10 +21,8 @@ fn audio_ctx_vs_full_window() {
     let models_dir = PathBuf::from(std::env::var("MURMUR_MODELS_DIR").expect("MURMUR_MODELS_DIR"));
     let audio_dir = PathBuf::from(std::env::var("MURMUR_BENCH_AUDIO").expect("MURMUR_BENCH_AUDIO"));
     let out_path = std::env::var("MURMUR_BENCH_OUT").expect("MURMUR_BENCH_OUT");
-    let manifest: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../tools/probes/bench/asr_manifest_extended.json"
-    ))
-    .unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/asr_manifest_extended.json")).unwrap();
     let models = std::env::var("MURMUR_BENCH_MODELS").unwrap_or_else(|_| "ggml-tiny.en.bin".into());
     let mut out = std::fs::File::create(&out_path).unwrap();
     for m in models.split(',') {

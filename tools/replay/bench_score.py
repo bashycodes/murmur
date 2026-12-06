@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Score the 2026-10-26 AI-cleanup bench.
+"""Score the 2026-10-26 AI-cleanup bench; tools/replay/score.py reuses its
+normaliser and closeness(). The bench itself is kept outside the repo, so the
+CLI needs FMT_CASES pointing at its formatting-eval cases.
 
-usage: score.py LABEL=out.jsonl[:field] [...] [--fails LABEL] [--overlap]
+usage: bench_score.py LABEL=out.jsonl[:field] [...] [--fails LABEL] [--overlap]
 
 * field: which output column to score (`output` for prod/rules runs;
   `out_none` / `out_strict` / `out_loose` for ai runs). Default `output`.
