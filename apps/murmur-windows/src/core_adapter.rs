@@ -1497,15 +1497,6 @@ impl CoreApi for MurmurCoreAdapter {
     }
 }
 
-/// Startup entry: an adapter already loading the models from prefs.
-pub fn make_core(prefs: &crate::prefs::Prefs, appdata: Option<&str>) -> Arc<MurmurCoreAdapter> {
-    let a = MurmurCoreAdapter::new();
-    a.load(ModelSpec::from_prefs(prefs, appdata));
-    a.load_language(LanguageSpec::from_prefs(prefs, appdata));
-    a.load_llm(LlmSpec::from_prefs(prefs, appdata));
-    a
-}
-
 /// True when the prefs change means a different speech model must be loaded.
 pub fn needs_reload(old: &crate::prefs::Prefs, new: &crate::prefs::Prefs) -> bool {
     ModelSpec::from_prefs(old, None) != ModelSpec::from_prefs(new, None)

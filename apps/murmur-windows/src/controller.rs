@@ -2962,17 +2962,9 @@ fn apply_keyboard_language(
     source
 }
 
-/// Execute paste steps in order; the first failure stops the plan.
-pub fn run_paste_plan(
-    platform: &dyn Platform,
-    steps: &[crate::paste::Step],
-    prefs: &Prefs,
-) -> Result<(), String> {
-    run_paste_plan_until(platform, steps, prefs, &|| None)
-}
-
-/// Same, checking `stop` before every step (cancel flag, focus guard);
-/// `Some(reason)` ends the plan with that error.
+/// Execute paste steps in order; the first failure stops the plan. `stop` is
+/// checked before every step (cancel flag, focus guard); `Some(reason)` ends
+/// the plan with that error.
 pub fn run_paste_plan_until(
     platform: &dyn Platform,
     steps: &[crate::paste::Step],

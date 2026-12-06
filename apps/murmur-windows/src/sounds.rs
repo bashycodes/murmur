@@ -96,24 +96,19 @@ pub fn samples(s: Sound) -> Vec<i16> {
 
 /// RIFF/WAVE PCM16 mono container.
 pub fn wav_bytes(pcm: &[i16], rate: u32) -> Vec<u8> {
-    let data_len = (pcm.len() * 2) as u32;
-    let mut v = Vec::with_capacity(44 + data_len as usize);
-    v.extend_from_slice(b"RIFF");
-    v.extend_from_slice(&(36 + data_len).to_le_bytes());
-    v.extend_from_slice(b"WAVEfmt ");
-    v.extend_from_slice(&16u32.to_le_bytes());
-    v.extend_from_slice(&1u16.to_le_bytes()); // PCM
-    v.extend_from_slice(&1u16.to_le_bytes()); // mono
-    v.extend_from_slice(&rate.to_le_bytes());
-    v.extend_from_slice(&(rate * 2).to_le_bytes());
-    v.extend_from_slice(&2u16.to_le_bytes());
-    v.extend_from_slice(&16u16.to_le_bytes());
-    v.extend_from_slice(b"data");
-    v.extend_from_slice(&data_len.to_le_bytes());
-    for s in pcm {
-        v.extend_from_slice(&s.to_le_bytes());
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: rate,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut out = std::io::Cursor::new(Vec::with_capacity(44 + pcm.len() * 2));
+    let mut w = hound::WavWriter::new(&mut out, spec).expect("in-memory WAV header");
+    for &s in pcm {
+        w.write_sample(s).expect("in-memory WAV sample");
     }
-    v
+    w.finalize().expect("in-memory WAV");
+    out.into_inner()
 }
 
 pub fn wav(s: Sound) -> Vec<u8> {
