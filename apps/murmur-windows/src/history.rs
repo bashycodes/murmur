@@ -325,7 +325,7 @@ impl History {
 
     fn init(conn: Connection) -> rusqlite::Result<History> {
         // secure_delete: deleted rows are overwritten with zeros, not left
-        // readable in free pages (review S17).
+        // readable in free pages.
         conn.execute_batch(
             "PRAGMA secure_delete=ON;
              PRAGMA journal_mode=WAL;
@@ -815,7 +815,7 @@ mod tests {
 
     #[test]
     fn deleted_transcripts_leave_no_trace_on_disk() {
-        // review S17: secure_delete + WAL truncate.
+        // secure_delete + WAL truncate.
         let dir = std::env::temp_dir().join(format!("murmur-hist-scrub-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("history.sqlite");

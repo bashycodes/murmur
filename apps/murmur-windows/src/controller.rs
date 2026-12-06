@@ -1187,7 +1187,7 @@ impl Controller {
                 // The start can block (model-load wait, server connect up to
                 // its timeout), so it runs on its own thread while the mic
                 // is already open; audio is buffered until it returns, so
-                // no first word is lost (review P3, changelog C2).
+                // no first word is lost.
                 let samples = Arc::new(AtomicU64::new(0));
                 let command = mode == crate::dictation::Mode::Command;
                 let silence = self.debug_on().then(|| Arc::new(SilenceTracker::default()));
@@ -6326,7 +6326,7 @@ mod tests {
         }
     }
 
-    /// Keyboard language picked (D37; no longer the default since D113).
+    /// Keyboard language picked (D37; not the default, D113).
     fn kb_prefs() -> Prefs {
         Prefs {
             keyboard_language: true,
@@ -6541,7 +6541,7 @@ mod tests {
 
     #[test]
     fn a_replay_cancelled_after_its_last_chunk_does_not_commit() {
-        // D58 review 2: the check before the commit (Android does the same).
+        // D58: the check before the commit (Android does the same).
         let core = StubCore::new();
         let r = replay_recording(
             &core,
@@ -6564,7 +6564,7 @@ mod tests {
 
     #[test]
     fn a_rerun_whose_budget_ran_out_before_it_started_fails_as_a_timeout() {
-        // D58 review 2: the dictation's start holds the re-run back past
+        // D58: the dictation's start holds the re-run back past
         // its budget: the usual timeout, and no re-run session.
         let entered = Arc::new(AtomicBool::new(false));
         let open = Arc::new(AtomicBool::new(false));
@@ -6713,7 +6713,7 @@ mod tests {
 
     #[test]
     fn debug_log_records_why_ai_cleanup_fell_back() {
-        // 2026-10-27: the fallback's detail. D59: no rejected answer field.
+        // D59: no rejected answer field.
         let l = logged_line(fallen_back_cloud_cleanup(), false);
         assert_eq!(l["cloud_fallback"], "llm_timeout");
         assert_eq!(l["guard_detail"], "no answer within 5000 ms");

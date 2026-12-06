@@ -2201,7 +2201,7 @@ fn overlay_action(
 }
 
 /// The Murmur bar's colour scheme (`theme` pref). The overlay is not granted
-/// `get_prefs` (review S18: it sees no dictionary, host or history), only
+/// `get_prefs` (it must not see the dictionary, host or history), only
 /// this; later changes arrive as `overlay:theme`.
 #[tauri::command]
 fn overlay_theme(state: tauri::State<'_, AppState>) -> crate::prefs::Theme {

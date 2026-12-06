@@ -74,7 +74,7 @@ pub const PRIVACY_FORMATS: [&str; 4] = [
     "Clipboard Viewer Ignore",
 ];
 
-/// The window a dictation is meant for (review S13): the foreground window
+/// The window a dictation is meant for: the foreground window
 /// when the dictation started, re-checked right before every paste step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FocusTarget {

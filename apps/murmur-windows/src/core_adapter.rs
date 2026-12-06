@@ -48,9 +48,8 @@ pub const IVRIT_TURBO_FILE: &str = "ggml-ivrit-large-v3-turbo-q5_0.bin";
 pub const LID_FILE: &str = "ggml-tiny-q5_1.bin";
 /// The `languages` key of the Hebrew route (D33).
 pub const HEBREW: &str = "he";
-/// D11: the cleanup model loaded when none is set. Qwen2.5 1.5B since the
-/// 2026-10-30 laptop benchmark (74 % vs 43 % for the 0.5B on the 88-suite,
-/// p50 about 1 s on a laptop CPU).
+/// D11: the cleanup model loaded when none is set. Qwen2.5 1.5B: 74 % vs 43 %
+/// for the 0.5B on the 88-suite, p50 about 1 s on a laptop CPU.
 pub const DEFAULT_LLM_FILE: &str = "qwen2.5-1.5b-instruct-q4_k_m.gguf";
 /// The default before that. A PC that has only this file in the models
 /// folder keeps loading it: nothing is migrated or deleted.
@@ -100,8 +99,7 @@ pub fn llm_plugin_file() -> &'static str {
 // ------------------------------------------------------------------ status
 
 /// Why a whisper model runs on the CPU, so Settings can say so instead of
-/// "no graphics chip found" on a PC that has one (laptop check 2026-11-02,
-/// bug 2).
+/// "no graphics chip found" on a PC that has one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CpuReason {
     /// `MURMUR_WHISPER_DEVICE=cpu`.
@@ -500,7 +498,7 @@ pub fn local_speech_model(
 pub struct LlmSpec {
     pub model_path: PathBuf,
     /// Explicit `murmur_llm` plugin (tests); `None` = next to the exe
-    /// (murmur-core lookup), always from prefs since D138.
+    /// (murmur-core lookup), always from prefs (D138).
     pub lib_path: Option<PathBuf>,
     pub threads: Option<usize>,
 }

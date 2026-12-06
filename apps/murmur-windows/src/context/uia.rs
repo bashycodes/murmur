@@ -49,7 +49,7 @@ pub fn snapshot(timeout: Duration, use_text: bool) -> Option<RawSnapshot> {
 }
 
 /// Is the focused control a password field? `None` = UIA did not answer
-/// within `timeout` (paste-time guard, review S13).
+/// within `timeout` (paste-time guard).
 pub fn focused_is_password(timeout: Duration) -> Option<bool> {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()

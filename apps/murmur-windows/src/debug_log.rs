@@ -140,10 +140,9 @@ pub struct Entry {
     /// cloud cleanup is on.
     pub cleanup_route: Option<String>,
     pub cloud_fallback: Option<String>,
-    /// 2026-10-27, with `cloud_fallback`: why, in detail (timeout, error,
+    /// With `cloud_fallback`: why, in detail (timeout, error,
     /// empty answer). `<redacted>` for a password field, like `text`.
-    /// (D59 removed the output guard and its `rejected_text`.) The JSON
-    /// key stays `guard_detail` so old log readers keep working.
+    /// The JSON key stays `guard_detail` so old log readers keep working.
     #[serde(rename = "guard_detail")]
     pub fallback_detail: Option<String>,
     /// D28: OpenRouter speech-to-text model and cost of this dictation

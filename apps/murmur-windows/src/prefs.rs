@@ -12,58 +12,25 @@ use std::path::{Path, PathBuf};
 pub const APP_DIR: &str = "Murmur";
 pub const FILE_NAME: &str = "prefs.json";
 
-/// `prefs.json` schema revision ([`Prefs::migrate`]). A file without
-/// `prefs_rev` is 0.
-/// * 1 (D22): the hands-free auto-stop default went 2000 → 1500 ms.
-/// * 2 (D24): the server connect timeout default went 800 → 2500 ms.
-/// * 3 (D27): chat styles default to casual, the LLM budget 1500 → 3000 ms,
-///   and cleanup "None" became "No AI" (formatting rules still run): a
-///   stored None moved to Verbatim (formatting off; gone since rev 11),
-///   `raw_mode` to No AI ([`Prefs::migrate`]).
-/// * 4 (D37): the language followed the keyboard layout by default:
-///   `keyboard_language` turned on for "Detect automatically" (empty
-///   `languages`); a language the user chose stays. Since D113 Automatic
-///   is the default again, so a pre-D37 file keeps what it had (no
-///   keyboard language).
-/// * 5 (D57): push to talk defaults to Right Alt instead of Ctrl+Win: a
-///   saved Ctrl+Win (the untouched old default) moves to Right Alt unless
-///   another shortcut already uses it; any other shortcut stays.
-/// * 6 (D109): the built-in transforms' shortcuts went Win+Alt+1 / 2 →
-///   Win+Shift+Q / W (Polish / Prompt Builder): a saved Win+Alt+1 / 2 on
-///   that built-in moves unless another shortcut already uses the new
-///   chord; any other shortcut stays.
-/// * 7 (D110): learn-from-edits re-reads the field every 250 ms instead of
-///   every second: a saved 1000 (the untouched old default) moves to 250;
-///   any other value stays.
-/// * 8 (D113): Automatic is the default: a saved `keyboard_language` (the
-///   default since rev 4, so almost always untouched) turns off once, with
-///   `languages` cleared; Keyboard language picked again afterwards stays,
-///   and so does any fixed language.
-/// * 9 (D114): live transcription is always on: the Speech page's switch
-///   (`developer.decode_while_speaking`) is gone. A saved value, `false`
-///   included, is no longer read and drops out at the next save, so
-///   [`Prefs::migrate`] has no step for it.
-/// * 10: voice actions replace the webhook setting (D105): a saved
-///   `webhook_url` or `shortcuts.webhook` becomes one voice action and both
-///   are cleared ([`Prefs::take_legacy_webhook`]; it runs on every load
-///   and save, so a webhook set again after a downgrade moves too).
-/// * 11 (D130): the Verbatim level is gone: a saved `none` with
-///   `spoken_cleanup` off becomes Rules only (`spoken_cleanup` on).
-/// * 12 (D134): Style per app rows of `other` for an AI app or a terminal
-///   are dropped. Before D134 such a row (as "Add" from the recent apps
-///   stored it) kept the app's AI/terminal kind, so it only matched the
-///   built-in group; dropped, the app joins the Code group.
-/// * 13 (D138): settings with a fixed value are gone: Keep the Murmur bar
-///   on screen (off), Use text on screen (on), the Cancel shortcut (Esc),
-///   the engine library path (next to the app), and under `developer` the
-///   engine badge (off), dictionary words while listening (on, `auto`), the
-///   server check interval (30 s) and the unlock of the Developer page; the
-///   cloud's three `send_*` switches too. Like rev 9 their saved values are
-///   no longer read and drop out at the next save. "Encrypt the connection"
-///   (`developer.server.tls`) became the address's scheme: a saved `true`
-///   with a bare host moves to `wss://` ([`crate::dev_settings::ServerSettings::migrate_tls`];
-///   on every load, like rev 10, so a file an older build saved after a
-///   downgrade moves too).
+/// `prefs.json` schema revision ([`Prefs::migrate`]); a file without
+/// `prefs_rev` is 0. Each rev moves values that were still the old default;
+/// the reasons are in docs/DECISIONS.md.
+/// * 1 (D22): hands-free auto-stop 2000 → 1500 ms.
+/// * 2 (D24): server connect timeout 800 → 2500 ms.
+/// * 3 (D27): chat styles casual, LLM budget 1500 → 3000 ms, cleanup None → No AI.
+/// * 4 (D37): keyboard language on for "Detect automatically" (undone by rev 8).
+/// * 5 (D57): push to talk Ctrl+Win → Right Alt.
+/// * 6 (D109): built-in transform shortcuts Win+Alt+1/2 → Win+Shift+Q/W.
+/// * 7 (D110): learn-from-edits re-read 1000 → 250 ms.
+/// * 8 (D113): Automatic language is the default again.
+/// * 9 (D114): `developer.decode_while_speaking` is no longer read.
+/// * 10 (D105): the webhook setting becomes a voice action
+///   ([`Prefs::take_legacy_webhook`], on every load).
+/// * 11 (D130): Verbatim cleanup becomes Rules only.
+/// * 12 (D134): Style per app rows of `other` for AI apps / terminals dropped.
+/// * 13 (D138): fixed-value settings are no longer read; `developer.server.tls`
+///   becomes a `wss://` scheme
+///   ([`crate::dev_settings::ServerSettings::migrate_tls`], on every load).
 pub const PREFS_REV: u32 = 13;
 
 /// The learn-from-edits re-read interval before D110 (rev ≤ 6).
@@ -141,7 +108,7 @@ pub enum Retention {
 
 /// App colour scheme (design: Settings → Appearance and app). `system`
 /// follows the Windows light/dark setting. A fresh install starts Dark
-/// (D104; it was System).
+/// (D104).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Theme {
@@ -245,10 +212,8 @@ pub struct Prefs {
     #[serde(default = "yes")]
     pub onboarded: bool,
     /// AI cleanup strength; `None` = "Rules only" (no AI). A fresh install
-    /// starts at Medium (it was Light). The field has been in `Prefs` since
-    /// the first `prefs.json`, and `save` writes every field, so every file a
-    /// released version wrote holds it: a saved level, Light included, stays.
-    /// Only a hand-made file without the key gets Medium. The setup UI's
+    /// starts at Medium; every released file holds the key, so only a
+    /// hand-made file without it gets Medium. The setup UI's
     /// `DEFAULT_LEVEL` (`ui/src/lib/setup-cleanup.ts`) must match.
     pub cleanup_level: CleanupLevel,
     pub raw_mode: bool,
@@ -310,10 +275,8 @@ pub struct Prefs {
     pub live_preview_interval_ms: u32,
     /// Hands-free dictation stops by itself after this much silence
     /// following speech (D19; 300-10000 ms, 0 = never). Push-to-talk is
-    /// never ended by silence. A fresh install starts at 0 (D104; it was
-    /// 1.5 s). The field predates the first release and `save` writes every
-    /// field, so every released file holds it and keeps its value; only a
-    /// hand-made file without the key gets 0.
+    /// never ended by silence. A fresh install starts at 0 (D104); every
+    /// released file holds the key and keeps its value.
     pub hands_free_silence_ms: u32,
     /// Local LLM cleanup (llama.cpp via the `murmur_llm` plugin). Off by
     /// default (DECISIONS D5): deterministic post-processing always runs.

@@ -72,7 +72,7 @@ pub fn masked_release(vk: u16, lctrl_held: bool) -> Vec<Stroke> {
     v
 }
 
-/// Review C11: may the hook swallow a physical Win/Alt key-up and replace
+/// May the hook swallow a physical Win/Alt key-up and replace
 /// it with [`masked_release`]? Only if the injection can land. Over an
 /// elevated foreground window UIPI drops injected keys, and a swallowed
 /// key-up would leave Win/Alt logically down (then L locks the PC, D shows
@@ -93,7 +93,7 @@ pub const PASTE_HOLD_MS: u64 = 50;
 /// isn't read as Ctrl+Win+V / Ctrl+Alt+V while the user still holds the PTT
 /// chord. Held Ctrl/Shift are left alone:
 /// with a Ctrl physically held (`ctrl_held`) the trailing Ctrl↑ is
-/// skipped, so the user's Ctrl stays logically down (review C13).
+/// skipped, so the user's Ctrl stays logically down.
 pub fn release_before_paste(held_vks: &[u16], ctrl_held: bool) -> Vec<Stroke> {
     held_vks
         .iter()
@@ -109,7 +109,7 @@ pub fn release_before_paste(held_vks: &[u16], ctrl_held: bool) -> Vec<Stroke> {
 }
 
 /// Modifiers whose physical release a shortcut-triggered paste waits for
-/// (paste-last fires while Shift+Alt are still down; review C13).
+/// (paste-last fires while Shift+Alt are still down).
 pub const CHORD_MODIFIER_VKS: [u16; 8] = [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, vk::LWIN, vk::RWIN];
 
 /// Concrete VK codes that may be physically held for a normalised key (used

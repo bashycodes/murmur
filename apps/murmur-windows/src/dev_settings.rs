@@ -1,6 +1,5 @@
-//! Developer settings (hybrid-architecture §5): which engines a dictation
-//! may use (local "client" / self-hosted "server"), where the server is,
-//! and how patient to be with it.
+//! Developer settings: which engines a dictation may use (this PC, your
+//! server, OpenRouter), where the server is, and how patient to be with it.
 //!
 //! * [`DevSettings`] is what `prefs.json` stores under `"developer"`: the
 //!   router config minus the token, which is kept only as a DPAPI blob
@@ -9,33 +8,20 @@
 //!   the same fields with the token in clear and numbers wide enough that
 //!   out-of-range input is a validation message, not a parse error.
 //! * [`DevSettings::router_config_json`] produces murmur-router's
-//!   `RouterConfig` JSON (§1.2) — the router fixtures are the spec.
+//!   `RouterConfig` JSON; the router fixtures are the spec.
 //!
-//! Routes are an ordered list (`route_order`), not a two-way switch; the
-//! opt-in cloud speech-to-text (OpenRouter, D18/D28, `docs/cloud-stt.md`) is
-//! the third entry. The router's `prefer` is derived from the order; with
-//! the cloud allowed the full list goes to the router as `order`.
+//! Three ordered lists, each entry with an on/off flag that keeps its place:
+//! dictation routes (`route_order`; the cloud entry is opt-in,
+//! `docs/cloud-stt.md`), AI cleanup engines ([`CleanupEngine`]) and meeting
+//! routes ([`MeetingRoute`], used only by the Notetaker,
+//! [`DevSettings::for_meetings`]; missing = follow dictation's list).
 //!
-//! OpenRouter (`cloud`) is murmur-router's schema-2 `CloudConfig` as is: one
-//! fixed host (`openrouter.ai`), two uses (speech-to-text, text cleanup),
-//! each with its own consent; no API key (Credential Manager,
-//! [`crate::credentials`]). The Developer form does not carry it: the
-//! OpenRouter page edits it with its own commands ([`crate::openrouter`]),
-//! and a form save keeps the stored values ([`DevSettings::keep_cloud`]).
-//! A D18 provider list on disk is migrated once ([`DevSettings::migrate_d28`]).
-//!
-//! AI cleanup (D36) is its own ordered list of all three engines
-//! ([`CleanupEngine`]: on-device LLM, your server, OpenRouter), each with an
-//! on/off flag; switched-off entries keep their place. The pre-D36 pair
-//! (`allow_cloud_cleanup` + a `[cloud, local]` order) is migrated once
-//! ([`DevSettings::migrate_d36`]). The router always gets the whole list
-//! (`cleanup_order` + `cleanup_off`).
-//!
-//! Meeting transcription (D47) has its own route order ([`MeetingRoute`]:
-//! this PC, your server, OpenRouter, each with an on/off flag), used only
-//! by the Notetaker's per-job engine ([`DevSettings::for_meetings`]).
-//! Missing in the file = dictation's order and switches, followed live
-//! until the user edits the meeting list.
+//! OpenRouter (`cloud`) is murmur-router's `CloudConfig` as is: one fixed
+//! host, two uses, each with its own consent, and no API key (that lives in
+//! Credential Manager, [`crate::credentials`]). The OpenRouter page edits it
+//! ([`crate::openrouter`]); a Developer form save keeps it
+//! ([`DevSettings::keep_cloud`]). Older on-disk shapes are migrated once
+//! ([`DevSettings::migrate_d28`], [`DevSettings::migrate_d36`]).
 
 use murmur_router::{CleanupRoute, CloudConfig, CommandRoute, MigrationReport};
 use serde::{Deserialize, Serialize};
@@ -788,7 +774,7 @@ pub struct DevForm {
     pub port: i64,
     pub tls_pin_sha256: String,
     pub token: String,
-    /// A token is saved but not sent to the page (review S18): an empty
+    /// A token is saved but not sent to the page: an empty
     /// `token` with this set means "keep the saved one".
     pub token_saved: bool,
     pub connect_timeout_ms: i64,
