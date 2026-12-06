@@ -17,7 +17,7 @@
 //!   six layout turns the 3B lost "X, I mean Y" corrections.
 //!
 //! The rest, v5's list and correction shots included, is v5's. v5 itself
-//! stays as 1.3.0 shipped it, for bench and replay.
+//! stays unchanged, for bench and replay.
 //!
 //! v6 is about 340 tokens longer than v5, which matters on the 4096-token
 //! local engine (`v6_longest_prompt_stays_at_its_measured_size`). Trims

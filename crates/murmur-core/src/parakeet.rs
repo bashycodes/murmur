@@ -211,7 +211,7 @@ impl AsrEngine for ParakeetAsr {
         // #4084), and beam search returns nothing for some (41.7 s 3/3,
         // survey 25.1 s 6/6). Clips over 20 s are therefore always decoded
         // in ≤ 20 s pieces cut at their longest pauses: same WER as whole
-        // clips on the 2026-10-23 probe, and the cost stays linear. A
+        // clips, and the cost stays linear. A
         // shorter clip that comes back empty on speech is halved once
         // (docs/proposals/streaming-asr-latency.md §1.3).
         let text = if pcm.len() > FALLBACK_PIECE_SAMPLES {

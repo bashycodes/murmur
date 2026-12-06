@@ -110,9 +110,7 @@ pub(super) fn finish_text(
     let local_cleaner = local_cleaner.filter(|c| c.available());
     // D27: the deterministic layer follows `spoken_cleanup` alone.
     // `cleanup_level: none` and `raw_mode` only switch the LLM off
-    // (Android sends both when "Clean up with local AI" is off, which
-    // used to mean no cleanup at all: 17 % vs 44 % on the
-    // formatting-gap eval). Verbatim = `spoken_cleanup: false` + none.
+    // (Android sends both when "Clean up with local AI" is off). Verbatim = `spoken_cleanup: false` + none.
     if cfg.spoken_cleanup && !snippet {
         text = spoken_rules(&text, cfg, ctx.app_category, english);
         if text.trim().is_empty() {
@@ -130,8 +128,7 @@ pub(super) fn finish_text(
         return CommitResult::error("cancelled");
     }
     let mut run_llm = cleanup::should_run(cfg) && !snippet;
-    // D27's "already clean" skip is for the on-device LLM only (D43,
-    // owner decision 2026-11-02): it damages tidy text, a server or cloud
+    // D27's "already clean" skip is for the on-device LLM only (D43): it damages tidy text, a server or cloud
     // model does not. A tidy dictation whose first ready cleaner is the
     // server or the cloud is still cleaned, by the hops that are not
     // on-device (it never falls through to the on-device LLM).

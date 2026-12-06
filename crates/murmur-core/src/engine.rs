@@ -40,12 +40,9 @@ pub use finish::*;
 use language::*;
 use load::*;
 
-/// Partials decode at most this much trailing audio. 30 s (Whisper's
-/// window) made every preview cost about as much as the final decode, and
-/// `commit` waits for the one in flight (neither whisper's encoder nor a
-/// sherpa decode can be interrupted): field data showed up to 0.9 s of
-/// `total − asr`. 12 s bounds that wait (proposal Phase 0). Older audio is
-/// shown as a leading "… ".
+/// Partials decode at most this much trailing audio: `commit` waits for
+/// the decode in flight (it cannot be interrupted), and a full 30 s window
+/// cost up to 0.9 s there. Older audio is shown as a leading "… ".
 const PARTIAL_WINDOW: usize = SAMPLE_RATE * 12;
 /// Preview prefix when the window does not reach back to the start.
 const PARTIAL_ELLIPSIS: &str = "… ";
@@ -82,7 +79,7 @@ pub struct Timings {
     pub asr_audio_ms: u64,
     /// Time `commit` waited for the worker to finish what it was doing (a
     /// live-preview or segment decode in flight) before its own work began.
-    /// Included in `total_ms`, not in `asr_ms`. Omitted when 0. 2026-10-23.
+    /// Included in `total_ms`, not in `asr_ms`. Omitted when 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wait_ms: u64,
     /// Pause-segmented decoding (D22): pieces that went to ASR (closed
@@ -97,12 +94,11 @@ pub struct Timings {
     /// VAD speech heard in the whole dictation (sum over pieces when
     /// segmented); `Some(0)` = VAD found none, `None` = VAD off. With
     /// `empty_reason: blank_asr` it tells "the ASR heard speech and
-    /// returned nothing" from "the VAD failed open on noise". 2026-10-24.
+    /// returned nothing" from "the VAD failed open on noise".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech_ms: Option<u64>,
     /// Peak sample level of the session audio in dBFS, rounded
     /// ([`PEAK_DBFS_FLOOR`] for digital silence); `None` = no audio.
-    /// 2026-10-24.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peak_dbfs: Option<i32>,
     /// H6 (D34, D106): total time spent identifying the spoken language of
@@ -157,7 +153,7 @@ pub struct CommitResult {
     pub error: Option<String>,
     /// `final_text` as a paste plan: text runs split at the `{{BREAK}}` /
     /// `{{TAB}}` markers, plus a trailing Enter when `press_enter` is set.
-    /// Empty when there is nothing to paste. Added 2026-10 (CR-2).
+    /// Empty when there is nothing to paste.
     #[serde(default)]
     pub segments: Vec<PasteSegment>,
     /// `final_text` without paste markers (history, "paste last").
@@ -174,25 +170,22 @@ pub struct CommitResult {
     pub route: Option<RouteInfo>,
     /// The LLM step of this commit, when it ran (engine `local`/`cloud`,
     /// model, cost, generation id, TTFT; D28 debug-log fields). Omitted
-    /// while `None` (LLM off or skipped). Additive.
+    /// while `None` (LLM off or skipped).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub llm: Option<cleanup::CleanUsage>,
     /// D30: what produced `final_text`: `"cloud"` (AI cleanup), `"local"`
     /// (fallback rules, then the on-device LLM) or `"rules"` (fallback
     /// rules alone). Set only when AI cleanup was tried (a cloud cleaner
-    /// is active), so results without cloud cleanup serialise as before.
-    /// Additive.
+    /// is active).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup_route: Option<String>,
     /// D30: why AI cleanup gave no answer (`llm_timeout`, `llm_empty`,
     /// `llm_error: <code>`) when it was tried and the fallback pipeline
-    /// ran. Additive.
+    /// ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_fallback: Option<String>,
     /// Why AI cleanup fell back, in detail: the timeout, the error or the
-    /// empty answer, for the debug log (2026-10-27). Set only with
-    /// `cloud_fallback`. Additive. (Until D59 a `rejected_text` field
-    /// carried the answer an output guard rejected; there is no guard now.)
+    /// empty answer, for the debug log. Set only with `cloud_fallback`.
     #[serde(
         default,
         rename = "guard_detail",
@@ -207,8 +200,8 @@ pub struct CommitResult {
 }
 
 /// One poll of the live session (`MurmurCore::poll`, `Router::poll`): the
-/// latest partial plus the hands-free endpoint signal (D19). Added
-/// 2026-10-22; every field defaults.
+/// latest partial plus the hands-free endpoint signal (D19). Every field
+/// defaults.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SessionPoll {
@@ -263,7 +256,7 @@ pub struct RouteInfo {
     /// Wall time of `Router::commit` on the client (release → result, so
     /// for a server result it includes the upload tail, the network and
     /// the server's queue). Set by `murmur_router::Router`; `MurmurCore` never
-    /// sets it. 2026-10-23.
+    /// sets it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client_ms: Option<u32>,
     /// Engine provider id for engines with several providers (opt-in cloud
@@ -285,7 +278,7 @@ pub struct RouteInfo {
     pub cost_estimated: Option<bool>,
     /// D28: engine of the LLM step (`"local"`, `"cloud"`; `"server"` for a
     /// server-cleaned result), its model and cloud cost. Set by the router
-    /// from `CommitResult::llm`. Omitted while `None`. Additive.
+    /// from `CommitResult::llm`. Omitted while `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub llm_engine: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -295,13 +288,13 @@ pub struct RouteInfo {
     /// D30: `CommitResult::cleanup_route` / `cloud_fallback` (which
     /// cleanup produced the text, and why AI cleanup's answer was not
     /// used), for the live route label and the debug log. Omitted while
-    /// `None` (no cloud cleanup). Additive.
+    /// `None` (no cloud cleanup).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup_route: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cloud_fallback: Option<String>,
     /// `CommitResult::fallback_detail`, for the debug log only (never the
-    /// route label). Omitted while `None`. Additive.
+    /// route label). Omitted while `None`.
     #[serde(rename = "guard_detail", skip_serializing_if = "Option::is_none")]
     pub fallback_detail: Option<String>,
 }
@@ -365,7 +358,7 @@ pub enum CoreError {
     #[error("core worker is gone")]
     WorkerGone,
     /// The ASR or LLM model file does not exist (checked before the engine
-    /// is invoked). CR-1.
+    /// is invoked).
     #[error("model not found: {path}")]
     ModelNotFound { path: String },
     /// The `murmur-llm` plugin library could not be opened from any lookup
@@ -506,10 +499,10 @@ enum Ctrl {
         id: u64,
         /// The session's field context, snapshotted when `commit` was
         /// called: a `start_session` overlapping this commit resets the
-        /// shared one for the next dictation (review C6).
+        /// shared one for the next dictation.
         ctx: Box<FieldContext>,
         reply: mpsc::Sender<CommitResult>,
-        /// Set by `cancel()` while this commit runs (review C4).
+        /// Set by `cancel()` while this commit runs.
         abort: Arc<AtomicBool>,
         /// When `commit()` sent it (`timings.wait_ms`).
         sent: Instant,
@@ -564,7 +557,7 @@ struct Shared {
     /// Id of the session whose partial may be shown (0 = none). A partial
     /// decode publishes only while this still equals its session id, so a
     /// decode of a cancelled/committed session that finishes late never
-    /// shows up in the next session's preview (review S11).
+    /// shows up in the next session's preview.
     current: AtomicU64,
     /// The commit in progress: its session id and abort flag.
     inflight: Mutex<Option<(u64, Arc<AtomicBool>)>>,
@@ -902,7 +895,7 @@ impl MurmurCore {
     /// Replace the cleaner used by commits (D28: the router installs a
     /// `RoutedCleaner` of cloud + on-device LLM). `None` restores the one
     /// the core was built with. Applies from the next commit; a commit in
-    /// progress keeps its cleaner. Additive.
+    /// progress keeps its cleaner.
     pub fn set_cleaner(&self, cleaner: Option<Arc<dyn Cleaner>>) {
         let eff = cleaner.or_else(|| self.cleaner_info.clone());
         *self.active_cleaner.lock().unwrap() = eff.clone();
@@ -910,14 +903,14 @@ impl MurmurCore {
     }
 
     /// The cleaner commits use now ([`MurmurCore::set_cleaner`], else the
-    /// built-in one). Additive (D28).
+    /// built-in one) (D28).
     pub fn active_cleaner(&self) -> Option<Arc<dyn Cleaner>> {
         self.active_cleaner.lock().unwrap().clone()
     }
 
     /// The LLM cleaner this core was built with, if any. Lets a second
     /// core (e.g. the cloud STT backend) share the loaded model instead of
-    /// loading it twice. Additive (D18).
+    /// loading it twice (D18).
     pub fn cleaner(&self) -> Option<Arc<dyn Cleaner>> {
         self.cleaner_info.clone()
     }
@@ -962,7 +955,7 @@ impl MurmurCore {
     pub fn commit(&self) -> CommitResult {
         let t0 = Instant::now();
         // Snapshot the per-session state now: a `start_session` overlapping
-        // this commit (hands-free back-to-back) resets it (review C6).
+        // this commit (hands-free back-to-back) resets it.
         // `dropped` only grows under the producer lock, taken here.
         let (id, dropped) = {
             let mut slot = self.shared.producer.lock().unwrap();
@@ -1007,7 +1000,7 @@ impl MurmurCore {
     /// Abort the session; audio is discarded. With no open session, abort
     /// the commit running on another thread instead: its ASR gets the abort
     /// flag, the LLM step is skipped, and that `commit` returns ERROR
-    /// `cancelled` (review C4).
+    /// `cancelled`.
     pub fn cancel(&self) {
         // Stops a segment decode in flight (an open session's, or the one
         // a running commit is queued behind).
@@ -1140,7 +1133,7 @@ impl Session {
         );
         // Free the whole chunk, the samples past `max_samples` too: left in
         // the ring they would fill it and count every later push as
-        // dropped (review C18).
+        // dropped.
         chunk.commit_all();
         if let Some(t) = self.track.as_mut() {
             for &v in &self.buf[from..] {

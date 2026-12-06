@@ -389,7 +389,7 @@ impl Cleaner for ChainCleaner {
     /// would refuse up front ([`Cleaner::ready`]): with the server down,
     /// order server → cloud is cloud-first in practice, and the D27
     /// "already clean" skip (meant for the on-device LLM) must not keep the
-    /// cloud from seeing the dictation (2026-11-02 local-cleanup-skipped).
+    /// cloud from seeing the dictation.
     /// An on-device hop is never passed over.
     fn ai_parts(&self) -> Option<AiParts> {
         let i = self

@@ -274,7 +274,7 @@ pub enum CleanError {
     /// error, open circuit, rejected key, no credit, no consent or budget,
     /// no private route. A [`RoutedCleaner`] may try its fallback. The
     /// string is a stable code (`murmur_router::Failure` names, e.g.
-    /// `"auth_failed"`, `"cloud_cleanup_not_configured"`). Additive (D28).
+    /// `"auth_failed"`, `"cloud_cleanup_not_configured"`). (D28).
     #[error("{0}")]
     Unavailable(String),
 }
@@ -458,7 +458,7 @@ pub trait Cleaner: Send + Sync {
     /// whose LLM budget is `session_ms`: the session value, or its own
     /// [`Cleaner::timeout_ms`] plus 15 ms per character, at most 8 s, the
     /// rule murmur-server's sessions use (D146; a long dictation decodes
-    /// more tokens). A [`ChainCleaner`] sums its hops. Additive (D36).
+    /// more tokens). A [`ChainCleaner`] sums its hops. (D36).
     fn budget_ms(&self, session_ms: u64, text: &str) -> u64 {
         use crate::config::{
             scaled_llm_budget_ms, DEFAULT_LLM_TIMEOUT_MAX_MS, DEFAULT_LLM_TIMEOUT_PER_CHAR_MS,
@@ -752,7 +752,7 @@ pub fn run_cleanup(
 
 /// [`run_cleanup`] plus the call's [`CleanUsage`]. On a timeout the usage
 /// is not known yet (the backend records it itself when it returns): the
-/// result then carries only the engine and model. Additive (D28).
+/// result then carries only the engine and model. (D28).
 pub fn run_cleanup_metered(
     cleaner: Arc<dyn Cleaner>,
     prompt: CleanPrompt,

@@ -1,4 +1,4 @@
-//! Structured paste plan (CR-2): the commit's text split at the in-band
+//! Structured paste plan: the commit's text split at the in-band
 //! `{{BREAK}}` / `{{TAB}}` markers, plus a trailing Enter for spoken
 //! "press enter". Post-processing no longer produces the markers (D82);
 //! they act only when the text carries them, e.g. a snippet body.

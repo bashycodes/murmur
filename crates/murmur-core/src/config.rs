@@ -181,8 +181,7 @@ pub struct SessionConfig {
     /// spoken punctuation, fillers, stutters, "scratch that"/"no wait"
     /// backtracking, money/time/date formatting (`postprocess::spoken`),
     /// layout and the closing period. Independent of `cleanup_level` and
-    /// `raw_mode`, which only gate the LLM (D27; before 2026-10-24 level
-    /// `none` switched this off too). Off + level `none` = verbatim (the
+    /// `raw_mode`, which only gate the LLM (D27). Off + level `none` = verbatim (the
     /// client post-processing still runs). Default on.
     pub spoken_cleanup: bool,
     /// Hands-free endpointing (D19): after at least 300 ms of speech, this
@@ -295,8 +294,8 @@ pub struct FieldContext {
     pub after: String,
     /// Words visible on screen (proper-noun hints, ASR bias).
     pub screen_words: Vec<String>,
-    /// Open file names in an IDE. Not read since D82 (IDE tagging
-    /// removed); kept for the wire format.
+    /// Open file names in an IDE. Unused (D82); kept for
+    /// the wire format.
     pub file_names: Vec<String>,
     /// False when the shell could not read the field at all.
     pub context_known: bool,
@@ -366,7 +365,7 @@ impl AsrBackend {
     }
 }
 
-/// Parakeet search mode (`ModelConfig.parakeet_decoding`, 2026-10-23).
+/// Parakeet search mode (`ModelConfig.parakeet_decoding`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ParakeetDecoding {
@@ -377,7 +376,7 @@ pub enum ParakeetDecoding {
     Auto,
     /// Greedy only: one recognizer, no hotword biasing.
     Greedy,
-    /// Beam only (the pre-2026-10-23 behaviour, one recognizer); an empty
+    /// Beam only (one recognizer); an empty
     /// result on speech is still re-decoded in pieces.
     Beam,
 }

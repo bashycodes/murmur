@@ -145,9 +145,7 @@ pub trait AsrEngine: Send + Sync {
     /// Whether the core may decode pieces of a dictation before commit
     /// (D22 `segment_pause_ms`). Engines that must not see audio before
     /// commit (cloud STT, D18: no upload before release, one billed call)
-    /// return false and the core ignores segmentation. A future streaming
-    /// engine (proposal Phase 4) would also return false: it decodes as
-    /// audio arrives and needs no pause cuts.
+    /// return false and the core ignores segmentation.
     fn segmentable(&self) -> bool {
         true
     }

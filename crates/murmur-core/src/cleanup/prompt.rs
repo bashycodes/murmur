@@ -411,8 +411,8 @@ pub fn session_prompt(
 /// Which system prompt + few-shots a [`CleanPrompt`] carries. The
 /// on-device and server pipelines (rules first, then the LLM) build
 /// [`PromptVersion::V2`]; the D30 AI-cleanup path (raw transcript, cloud or
-/// custom server) builds [`PromptVersion::V6`]. v4c (the 2026-10-26
-/// benchmark) and v5 (1.3.0's) stay selectable for the bench and replay.
+/// custom server) builds [`PromptVersion::V6`]. v4c and v5 stay
+/// selectable for the bench and replay.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PromptVersion {
@@ -526,7 +526,7 @@ pub fn build_prompt_versioned(
         ctx.app_id.clear();
         ctx.url_host.clear();
     }
-    // Never sent to a cleaner (IDE file names are unused since D82).
+    // Never sent to a cleaner (IDE file names are unused, D82).
     ctx.file_names.clear();
     CleanPrompt {
         counts,

@@ -22,7 +22,7 @@
 //! for this rule ignores digital silence (all-zero frames from a muted
 //! start), which would otherwise make any noise after it look loud. The
 //! bars only move when the floor is under `ABS_MIN / REL_FACTOR` (≈ -66
-//! dBFS RMS), so normal-level dictation is classified as before.
+//! dBFS RMS), so normal-level dictation is unaffected.
 //!
 //! The engines (sherpa, whisper) also refuse audio under a whole-clip RMS
 //! of 0.003. [`asr_level`] raises the gain of quiet speech the VAD passed,
@@ -51,7 +51,7 @@ const ZCR_UNVOICED: f32 = 0.3;
 pub(crate) const MIN_RUN: usize = 3;
 /// A recording counts as speech only when at least one of its speech runs
 /// is this long: shorter runs are taps and clicks, which raised +40 dB
-/// ([`asr_level`]) a recognizer writes a word for ("Yeah.", 2026-11-07).
+/// ([`asr_level`]) a recognizer writes a word for ("Yeah.").
 /// Measured: the stop-key clicks in two PC recordings had longest runs of
 /// 60-140 ms; real speech over 63 clips (PC recordings, parity main and
 /// English sets) never had a longest run under 300 ms
