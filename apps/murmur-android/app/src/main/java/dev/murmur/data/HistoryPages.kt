@@ -102,6 +102,7 @@ object HistoryPages {
         dev.murmur.debug.InsertOutcome.TARGET_PROTECTED -> "Protected field"
         dev.murmur.debug.InsertOutcome.PASTE_FAILED -> "Couldn't paste"
         dev.murmur.debug.InsertOutcome.PLUGIN_FAILED -> "The plugin didn't send it"
+        dev.murmur.debug.InsertOutcome.NO_FIELD -> "No text field"
         else -> null
     }
 

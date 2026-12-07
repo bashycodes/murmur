@@ -23,4 +23,11 @@ object NativeAdmin {
     @JvmStatic external fun nativeTeamDictionaryRefresh(serverConfigJson: String, cachePath: String): String
     @JvmStatic external fun nativeTeamDictionaryAdd(serverConfigJson: String, cachePath: String, word: String, replacement: String): String
     @JvmStatic external fun nativeTeamDictionaryRemove(serverConfigJson: String, cachePath: String, word: String): String
+
+    /** D137 Read aloud, blocking: murmur-server's WAV, or null (nothing saved, or any failure). Not the JSON envelope. */
+    @JvmStatic external fun nativeServerSpeech(serverConfigJson: String, text: String, voice: String, lang: String, speed: Float): ByteArray?
+
+    /** [nativeServerSpeech]; null too when the library lacks it. */
+    fun serverSpeech(serverConfigJson: String, text: String, voice: String, lang: String, speed: Float): ByteArray? =
+        if (!loaded()) null else try { nativeServerSpeech(serverConfigJson, text, voice, lang, speed) } catch (e: UnsatisfiedLinkError) { null }
 }

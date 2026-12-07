@@ -18,6 +18,7 @@ import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.HealthReport
+import dev.murmur.core.NativeMurmurCore
 import dev.murmur.data.showsTranslate
 import dev.murmur.data.AppTheme
 import dev.murmur.data.Backup
@@ -38,6 +39,7 @@ import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
 import dev.murmur.data.serverModelNames
 import dev.murmur.data.ShellPages
+import dev.murmur.service.ReadAloud
 import dev.murmur.service.SpeechPlayer
 import java.io.File
 import kotlin.concurrent.thread
@@ -698,6 +700,17 @@ class SettingsActivity : Activity() {
     private fun renderBubble() = with(ui) {
         val s = app.settings.load()
         page {
+            sectionLabel("SHOW THE BUBBLE")
+            card {
+                choiceRows(
+                    listOf(
+                        DevUi.Choice(true, "Everywhere", "Over any app. With no text field it rests as a small dot; what you dictate there shows in a card to copy"),
+                        DevUi.Choice(false, "In text fields", "Only while the keyboard is open in a text field"),
+                    ),
+                    s.bubbleEverywhere,
+                ) { v -> applyNow { copy(bubbleEverywhere = v) } }
+            }
+            note("Never on the lock screen, in banking apps, in apps you exclude, or over Murmur itself.")
             card {
                 toggleRow("Live preview", "Shows the transcript while you speak (uses more battery)", s.livePreview)
                     .onChange { on -> applyNow { copy(livePreview = on) } }
@@ -768,6 +781,19 @@ class SettingsActivity : Activity() {
                     min = 50, max = 200, step = 25, value = (SpeechPlayer.rate(s.readAloudSpeed) * 100).roundToInt(),
                 ) { SettingsSummary.speed(it / 100f) }
                     .onChange { pct -> applyNow { copy(readAloudSpeed = pct / 100f) } }
+            }
+            val serverVoices = NativeMurmurCore.serverVoices()
+            if (serverVoices.isNotEmpty()) {
+                sectionLabel("MURMUR SERVER'S VOICE")
+                val off = Settings.SERVER_VOICE_OFF
+                val chosen = s.readAloudMurmurVoice.takeIf { it == off } ?: ReadAloud.serverVoiceId(s.readAloudMurmurVoice, serverVoices.map { it.first })
+                card {
+                    choiceRows(
+                        serverVoices.map { (id, label) -> DevUi.Choice(id, label) } + DevUi.Choice(off, "Don't use it", "Your own AI server's voice or the phone's reads"),
+                        chosen,
+                    ) { v -> applyNow { copy(readAloudMurmurVoice = v) } }
+                }
+                note("Reads first whenever a server address and token are saved, even when dictation runs on this phone. Offline, or for a language it doesn't read, your own AI server's voice reads instead, else the phone's.")
             }
             sectionLabel("VOICE PER LANGUAGE")
             val rows = card { }

@@ -751,6 +751,9 @@ class DictationController(
     /** Plugins: the plugin the recording / processing dictation goes to; null = typed as usual. */
     private var plugin: PluginRow? = null
 
+    /** Bubble everywhere: the dictation started with no field focused, so its text goes to the answer card. */
+    private var noField = false
+
     private fun start(hold: Boolean, command: CommandTarget.Field? = null, translate: Boolean = false, plugin: PluginRow? = null) {
         // Read aloud: every dictation, command and translation starts here; the mic must never record the voice.
         stopSpeech()
@@ -784,6 +787,7 @@ class DictationController(
         commandTarget = command
         translating = translate
         this.plugin = plugin
+        noField = !fieldFocused
         sessionAppId = command?.appId ?: ctx?.appId
         sessionContext = ctx
         traceStart = TraceStart(
@@ -1054,6 +1058,7 @@ class DictationController(
         translating = false
         val plug = plugin
         plugin = null
+        val toCard = noField
         val start = started ?: return
         val gen = generation
         _state.value = DictationState.Processing(rec.hold, now(), rec.command, rec.plugin)
@@ -1202,6 +1207,15 @@ class DictationController(
             // D90: a translation types the translated text (the dictation as said when it fails).
             val (res, typed) = if (tr) translated(c, result, plan, gen) ?: return@launch else result to plan
             val wasTranslated = res.applied != null
+            // Nowhere to paste: the text goes to the answer card (Copy), History keeps it.
+            if (toCard) {
+                host.recordHistory(res, false, appId, InsertOutcome.NO_FIELD, recording, sentLevel, sentStyle)
+                _state.value = DictationState.Error(
+                    DictationState.ErrorKind.CommandAnswer(res.typedText.ifBlank { typed.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text } }),
+                )
+                done(InsertOutcome.NO_FIELD, res)
+                return@launch
+            }
             // Only into the field focused at dictation start, and only while it is still allowed.
             when (host.insertTarget(explicit = false)) {
                 InsertTarget.OK -> Unit

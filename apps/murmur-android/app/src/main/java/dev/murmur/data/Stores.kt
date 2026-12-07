@@ -49,6 +49,8 @@ class SettingsStore(context: Context) {
         shakeToReveal = sp.getBoolean("shake_to_reveal", true),
         shrinkBubble = sp.getBoolean("shrink_bubble", true),
         shrinkToDot = loadShrinkToDot(),
+        // Not stored = Everywhere: the default for upgraders too (owner decision).
+        bubbleEverywhere = sp.getBoolean("bubble_everywhere", true),
         bubbleScale = loadBubbleScale(),
         commandButton = loadCommandButton(),
         translateButton = loadTranslateButton(),
@@ -67,6 +69,7 @@ class SettingsStore(context: Context) {
             ?: Settings.migrateVoice(sp.getString("read_aloud_voice", null).orEmpty()),
         readAloudServerModel = sp.getString("read_aloud_server_model", null).orEmpty(),
         readAloudServerVoice = sp.getString("read_aloud_server_voice", null).orEmpty(),
+        readAloudMurmurVoice = sp.getString("read_aloud_murmur_voice", null).orEmpty(),
     )
 
     /** D27: nothing stored (every install before 0.3) = the [dev.murmur.core.Styles] defaults. */
@@ -119,6 +122,7 @@ class SettingsStore(context: Context) {
             .putBoolean("shake_to_reveal", s.shakeToReveal)
             .putBoolean("shrink_bubble", s.shrinkBubble)
             .putBoolean("shrink_to_dot", s.shrinkToDot)
+            .putBoolean("bubble_everywhere", s.bubbleEverywhere)
             .putFloat("bubble_scale", s.bubbleScale)
             .putString("command_button", s.commandButton.key)
             .also { e -> s.translateButton?.let { e.putBoolean("translate_button", it) } ?: e.remove("translate_button") }
@@ -145,6 +149,7 @@ class SettingsStore(context: Context) {
             .remove("read_aloud_voice")
             .putString("read_aloud_server_model", s.readAloudServerModel)
             .putString("read_aloud_server_voice", s.readAloudServerVoice)
+            .putString("read_aloud_murmur_voice", s.readAloudMurmurVoice)
             .apply()
         _bubbleScale.value = s.bubbleScale
         _shrinkToDot.value = s.shrinkToDot

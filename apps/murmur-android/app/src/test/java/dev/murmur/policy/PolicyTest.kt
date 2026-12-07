@@ -108,6 +108,50 @@ class BubbleVisibilityPolicyTest {
 
     @Test fun normalAppIsNotReplyContext() =
         assertFalse(BubbleVisibilityPolicy.isNotificationReplyContext("com.foo", imeWindowPresent = true, focusedAppWindowPresent = true))
+
+    // ---- Bubble everywhere: the resting dot with no allowed field ----
+
+    private fun anywhere(
+        pkg: String? = "com.example.reader", appWindowFocused: Boolean = true, locked: Boolean = false,
+        blockedFieldFocused: Boolean = false, ownApp: Boolean = false, userDenylist: Set<String> = emptySet(), recents: Boolean = false,
+    ) = BubbleVisibilityPolicy.showsWithoutField(pkg, appWindowFocused, locked, blockedFieldFocused, ownApp, userDenylist, recents)
+
+    @Test fun anyAppWindowShowsTheDot() = assertTrue(anywhere())
+
+    @Test fun lockScreenHidesTheDot() = assertFalse(anywhere(locked = true))
+
+    @Test fun noFocusedAppWindowHidesTheDot() = assertFalse("notification shade / keyguard has focus", anywhere(appWindowFocused = false))
+
+    @Test fun systemUiHidesTheDot() = assertFalse(anywhere(pkg = "com.android.systemui"))
+
+    @Test fun bankingAppHidesTheDot() = assertFalse(anywhere(pkg = "com.chase.sig.android"))
+
+    @Test fun hideListHidesTheDot() = assertFalse(anywhere(userDenylist = setOf("com.example.reader")))
+
+    @Test fun ownScreensHideTheDot() = assertFalse(anywhere(ownApp = true))
+
+    @Test fun aSensitiveFocusedFieldHidesTheDot() = assertFalse(anywhere(blockedFieldFocused = true))
+
+    @Test fun unknownPackageHidesTheDot() = assertFalse(anywhere(pkg = null))
+
+    @Test fun recentsHidesTheDotButTheHomeScreenShowsIt() {
+        assertFalse(anywhere(pkg = "com.example.launcher", recents = true))
+        assertTrue(anywhere(pkg = "com.example.launcher"))
+    }
+
+    @Test fun recentsIsFoundByTheLauncherOverviewViewIds() =
+        assertEquals(
+            listOf("com.example.launcher:id/clear_all", "com.example.launcher:id/overview_panel", "com.example.launcher:id/recents_view"),
+            BubbleVisibilityPolicy.recentsViewIds("com.example.launcher"),
+        )
+
+    @Test fun aFocusedSensitiveFieldBlocksTheDotWithoutAKeyboard() {
+        assertTrue(BubbleVisibilityPolicy.isSensitiveField(TEXT_PASSWORD, nodePassword = false, dataSensitive = false))
+        assertTrue(BubbleVisibilityPolicy.isSensitiveField(NUMBER, nodePassword = false, dataSensitive = false))
+        assertTrue(BubbleVisibilityPolicy.isSensitiveField(TEXT, nodePassword = true, dataSensitive = false))
+        assertTrue(BubbleVisibilityPolicy.isSensitiveField(TEXT, nodePassword = false, dataSensitive = true))
+        assertFalse(BubbleVisibilityPolicy.isSensitiveField(TEXT, nodePassword = false, dataSensitive = false))
+    }
 }
 
 class AppCategorizerTest {

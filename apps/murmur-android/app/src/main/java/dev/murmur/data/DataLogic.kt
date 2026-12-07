@@ -72,6 +72,8 @@ data class Settings(
     val shakeToReveal: Boolean = true,
     /** Shrink the Ready bubble to 36dp after 5 s. */
     val shrinkBubble: Boolean = true,
+    /** "Show the bubble": Everywhere (true, the default for every install) or only in text fields. */
+    val bubbleEverywhere: Boolean = true,
     /** "Shrink to a dot": the shrunk bubble is drawn as a plain 16dp dot (touch target stays 36dp); only used while [shrinkBubble]. */
     val shrinkToDot: Boolean = true,
     /** "Bubble size": multiplies every bubble dimension; 0.75..1.5 on a 5 % grid ([bubbleScaleOf]). */
@@ -121,6 +123,11 @@ data class Settings(
     /** Read aloud on the own AI server: its speech model ("" = off, the phone's voice reads) and voice ("" = its default). */
     val readAloudServerModel: String = "",
     val readAloudServerVoice: String = "",
+    /**
+     * D137: Read aloud with murmur-server's voice first whenever its address and token are saved: a curated voice id
+     * ("" = the default, the first one; `ReadAloud.serverVoiceId`), or [SERVER_VOICE_OFF].
+     */
+    val readAloudMurmurVoice: String = "",
 ) {
     /** D37 / D58: the dictation language follows the keyboard (read at the start and again at the stop). */
     val followsKeyboard: Boolean get() = language == LANGUAGE_KEYBOARD
@@ -139,6 +146,9 @@ data class Settings(
 
         /** D37 "Keyboard language": the active keyboard's language (D58: the one active when the recording stops), else the phone's. */
         const val LANGUAGE_KEYBOARD = "keyboard"
+
+        /** [readAloudMurmurVoice]: never murmur-server's voice. */
+        const val SERVER_VOICE_OFF = "off"
 
         /** A [readAloudVoices] key for a voice's or a selection's locale: its language, Java's old iw / in / ji as he / id / yi. */
         fun voiceLanguage(l: java.util.Locale): String = when (val c = l.language.lowercase()) {
