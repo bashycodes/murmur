@@ -124,7 +124,7 @@ stopped. The debug log lists the signals it sees (`meeting-detect`).
 | Build | Command | Engines |
 |---|---|---|
 | Hybrid (default) | `cargo build --features app` | this PC + your server, fallback between them, plus opt-in OpenRouter STT / text cleanup (feature `cloud`) and the click-only speech-model downloader (feature `download`, D31) |
-| Client only (from source; no installer is released, D156) | `cargo build --no-default-features --features local,app` | this PC only; no network code linked |
+| Client only (from source; no installer is released, D158) | `cargo build --no-default-features --features local,app` | this PC only; no network code linked |
 | Server only | `cargo build --no-default-features --features remote,app` | your server only; no whisper / `murmur_llm.dll` / models needed |
 
 `parakeet` adds the Parakeet-TDT engine to `local` (needs `SHERPA_ONNX_LIB_DIR`
@@ -490,7 +490,7 @@ windows-build.yml --ref <branch>`), runs `cargo test` for both feature sets
 and clippy, and uploads one artifact, `murmur-windows-hybrid`, with an MSI and
 an NSIS setup for the default build (`app,parakeet`: this PC with whisper.cpp
 + Parakeet, your murmur-server and opt-in cloud STT). It is the only Windows
-installer a release ships (D156); a client-only build is made from source
+installer a release ships (D158); a client-only build is made from source
 (Build flavours above).
 
 The installers ship `sherpa-onnx-c-api.dll` + `onnxruntime.dll` next to the exe

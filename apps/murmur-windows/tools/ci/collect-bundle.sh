@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CI helper: copy the MSI + NSIS installers Tauri just built into
 # dist-ci/<flavour>/ with the flavour in the file name. CI only builds
-# `hybrid` (D156). Usage: tools/ci/collect-bundle.sh <flavour>
+# `hybrid` (D158). Usage: tools/ci/collect-bundle.sh <flavour>
 set -euo pipefail
 flavour=$1
 out=dist-ci/$flavour
