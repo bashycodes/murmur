@@ -49,6 +49,8 @@ class SettingsStore(context: Context) {
         shakeToReveal = sp.getBoolean("shake_to_reveal", true),
         shrinkBubble = sp.getBoolean("shrink_bubble", true),
         shrinkToDot = loadShrinkToDot(),
+        // Not stored = Everywhere: the default for upgraders too (owner decision).
+        bubbleEverywhere = sp.getBoolean("bubble_everywhere", true),
         bubbleScale = loadBubbleScale(),
         commandButton = loadCommandButton(),
         translateButton = loadTranslateButton(),
@@ -119,6 +121,7 @@ class SettingsStore(context: Context) {
             .putBoolean("shake_to_reveal", s.shakeToReveal)
             .putBoolean("shrink_bubble", s.shrinkBubble)
             .putBoolean("shrink_to_dot", s.shrinkToDot)
+            .putBoolean("bubble_everywhere", s.bubbleEverywhere)
             .putFloat("bubble_scale", s.bubbleScale)
             .putString("command_button", s.commandButton.key)
             .also { e -> s.translateButton?.let { e.putBoolean("translate_button", it) } ?: e.remove("translate_button") }
