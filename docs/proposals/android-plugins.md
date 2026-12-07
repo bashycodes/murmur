@@ -10,7 +10,7 @@ Goals
 - Starting a plugin is one or two taps from anywhere, and the bubble's hold-to-talk behaves exactly as today.
 
 Non-goals (v1)
-- Scripts. Android has no user-chosen interpreter. Running arbitrary code from the app would need a process sandbox and a file picker for executables, and it would break the platform's app model. Tasker covers the same need later through an intent (see Triggers).
+- Scripts. Android has no user-chosen interpreter. Running arbitrary code from the app would need a process sandbox and a file picker for executables, and it would break the platform's app model. Automation apps such as Tasker cover the same need through the automation intent (see Triggers).
 - A graph editor. The phone gets a linear form, like the Windows editor before D139. Graph-shaped plugins open read-only.
 - Custom HTTP headers or auth fields. Windows has none. A token goes in the URL's query, as it does today.
 - An offline queue with automatic retry (see Run pipeline, point 7).
@@ -45,13 +45,52 @@ Platform facts that decide this:
 | **Launcher shortcuts** | Long-press the icon: the first plugins appear next to New note (dynamic shortcuts). "Add to home screen" in the editor pins one per plugin. | Dynamic and static shortcuts together: most launchers show 4. Pinned shortcuts have no limit and need `isRequestPinShortcutSupported()` ([shortcuts](https://developer.android.com/develop/ui/views/launch/shortcuts/creating-shortcuts)). A shortcut opens an activity: a transparent, non-exported `PluginTrampolineActivity` sends `ACTION_RUN_PLUGIN(id)` to the service and finishes. The app is visible at that moment, so even a cold service start is allowed. | S | **yes** |
 | **Quick Settings tile** | One "Murmur plugin" tile, labelled with the chosen plugin's name. Tap to start, tap again to stop. With none chosen, the tap opens the Plugins page. | `TileService.onClick` → intent to the running service; otherwise the trampoline through `startActivityAndCollapse(PendingIntent)` (the PendingIntent form is required from API 34; [tiles](https://developer.android.com/develop/ui/views/quicksettings-tiles), [API ref](https://developer.android.com/reference/android/service/quicksettings/TileService#startActivityAndCollapse(android.app.PendingIntent))). When the phone is locked, use `unlockAndRun`, so a locked phone never sends dictation out. Per-plugin tiles need one declared `TileService` per slot, so they come later. | S | **yes** |
 | **Share target** | Share text from any app → "Murmur plugin" → pick one. No speech: the shared text is both `text` and `raw`. | `ACTION_SEND` `text/plain` on an exported activity; the user confirms first ([receive](https://developer.android.com/training/sharing/receive)). Useful, but it is a second pipeline entry with no audio. | S | later (v1.1) |
-| **Tasker / intent** | Another app starts plugin X. | A different signer, so a `signature` permission locks Tasker out. A `normal` permission is granted to any app at install ([exported components](https://developer.android.com/privacy-and-security/risks/access-control-to-exported-components), [permission element](https://developer.android.com/guide/topics/manifest/permission-element)). That would make an exported "record and send" a remote trigger. It needs a per-plugin secret token and an opt-in switch. | M | later, owner call |
+| **Automation intent (Tasker and similar)** | Another app starts plugin X, either to speak or with text it supplies. | See [Automation intent](#automation-intent) below: an explicit broadcast, protected by an opt-in switch and a key. | M | **yes** (owner 2026-12-07) |
 | **Voice prefix** ("plugin notes, …") | Say the name at the start. | Every dictation would need a parse before pasting, and normal speech would misfire. Rejected. | - | no |
+
+## Automation intent
+
+The owner wants this in v1. Tasker is the main client, but any app that can send an intent works.
+
+**Component.** An exported, manifest-declared `BroadcastReceiver`, `dev.murmur.automation.PluginIntentReceiver`, filtering one action: `dev.murmur.action.RUN_PLUGIN`.
+- We use a broadcast and not an activity. A background app may start another app's activity only under an exemption, such as holding `SYSTEM_ALERT_WINDOW` ([background activity starts](https://developer.android.com/guide/components/activities/background-starts)). An activity would also flash a window over what the user is doing.
+- An explicit broadcast (package and class set) is still delivered to a manifest receiver on Android 8+; only implicit ones are cut ([broadcasts](https://developer.android.com/develop/background-work/background-tasks/broadcasts), [exceptions](https://developer.android.com/develop/background-work/background-tasks/broadcasts/broadcast-exceptions)). The docs say a broadcast must be "sent specifically to them", so callers set the class, not only the package.
+
+**Extras** (all strings):
+
+| Extra | Required | Meaning |
+|---|---|---|
+| `key` | yes | The automation key (below). |
+| `plugin` | yes | The plugin's `id`, or else its name (exact match after trim, ignoring case). If two plugins share the name, the call fails with "Two plugins are called X". |
+| `text` | no | When present and non-blank, there is no recording: `text` and `raw` are both this value, cleanup is skipped, and the AI step and the output run as usual. When absent, the bubble starts a hands-free recording for that plugin, as the ⚡ button does. |
+| `app` | no | The envelope's `app` (default `""`), so a flow can label where it came from. Cut to 100 chars. |
+
+**Protection.** Android cannot tell us who sent an ordinary broadcast. `getSentFromPackage()` returns null unless the sender shares its identity ([reference](https://developer.android.com/reference/android/content/BroadcastReceiver#getSentFromPackage())). A `signature` permission locks Tasker out because it has a different signer. A `normal` permission is granted to every app at install, so it protects nothing ([exported components](https://developer.android.com/privacy-and-security/risks/access-control-to-exported-components), [permission element](https://developer.android.com/guide/topics/manifest/permission-element)). So the guard is ours:
+- **"Allow automation apps"** in Settings › Plugins, off by default. While it is off the receiver drops everything.
+- **Automation key:** 32 random characters, made when the switch first goes on, sealed in `SecretVault` (never in backup or export), shown with Copy and Regenerate. It is compared in constant time.
+- A wrong or missing key runs nothing. At most one notification per hour says "An app tried to run a plugin with a wrong key". The key and extras are never logged.
+- Without the key, an installed app could make the phone record or post text the user didn't send to their own webhook. Recording through this path is never silent: the bubble shows the plugin chip and plays the start cue.
+
+**Starting the run.**
+- The receiver hands the intent to `MurmurService` with `startService`. An app with a foreground service counts as in the foreground for service starts ([background limits](https://developer.android.com/about/versions/oreo/background#services)). The service is already promoted with the mic type, so no new foreground service starts from the background (see Triggers).
+- If the service is not running with the mic type (after a reboot, or stopped), a notification "Tap to run <plugin>" is posted instead. A notification tap is an allowed start.
+- **Locked phone:** a `text` call runs. A speaking call is refused while the keyguard is up (it posts the same tap-to-run notification), so automation never opens the mic on a locked phone.
+
+**What a Tasker user sets up** (Tasker's Send Intent action; field names as Tasker shows them, not checked against its docs):
+- Action: `dev.murmur.action.RUN_PLUGIN`
+- Package: `dev.murmur`
+- Class: `dev.murmur.automation.PluginIntentReceiver`
+- Target: Broadcast Receiver
+- Extras: `key:<pasted key>`, `plugin:Notes`, and optionally `text:%SMSRB` to send a variable without speaking.
+
+The Plugins settings screen shows this block ready to copy, with the key filled in.
+
+**Result.** v1 sends no reply broadcast. The outcome shows on the bubble and in History, the same as any run. A reply carrying status (for Tasker flows that branch on success) is later.
 
 ## Run pipeline
 
 1. **Start.** A trigger calls `controller.startPlugin(id)` (a hands-free session like Command Mode, `rawMode` as for dictation). The id is read at start and run by id at the end. A plugin that was deleted or changed meanwhile shows "Plugin was removed or changed" and runs nothing (D124).
-2. **Record → STT → cleanup**: the normal dictation path, with the app's style and dictionary. `app` = the focused package from `captureContext()`, or `""` when started from a tile or shortcut with no field.
+2. **Record → STT → cleanup**: the normal dictation path, with the app's style and dictionary. `app` = the focused package from `captureContext()`, or `""` when started from a tile or shortcut with no field (the automation intent may set it).
 3. **AI fields** (if any): in Rust, `actions::run_interpret` with the D128 command route, 8 s. On failure no output runs: the card says "AI couldn't read fields: …", and the text stays in History with Copy.
 4. **Output**, in Rust except for paste and pop-up:
    - webhook: shared `post` (10 s, no redirects, no retry, `murmur/<ver>` user agent). 2xx → bubble flash "Sent to <plugin>". Non-2xx → "Webhook failed (HTTP n)". No answer → "Webhook failed: could not connect" / "…no answer within 10 s".
@@ -71,7 +110,7 @@ Platform facts that decide this:
 
 - **Disclosure:** the first time a plugin with a webhook is saved or tested for a new host, a sheet says what leaves the phone: "Your cleaned text, the raw transcript, the app name and the time (and the AI fields) are sent to **host**." Accept is recorded per host. The editor always shows "Sends to: host".
 - **Secrets:** the model has no secret field. A token in the URL query is treated as sensitive: it is redacted everywhere it is shown outside the URL field, and the field is masked after the `?` until tapped. The URL stays in the plugin JSON, the same as Windows, which is what lets plugins sync. Keystore sealing (`SecretVault`) is kept for real keys. If headers ever arrive, their values go into `SecretVault` under an id referenced from the step, never into the JSON.
-- **Backup:** the in-app backup file includes `voice_actions` (URLs included), because that is how plugins move to a new phone. Owner question 2.
+- **Backup and export** include `voice_actions` with the full webhook URLs, with no warning (owner 2026-12-07). The automation key is never included.
 
 ## Sync with Windows
 
@@ -95,23 +134,24 @@ Platform facts that decide this:
 4. **Launcher shortcuts** (S). Dynamic top-4, "Add to home screen", trampoline activity. Blocked by: 2.
 5. **Quick Settings tile** (S). One tile, the plugin picker in Settings, `unlockAndRun`, a cold start through the trampoline. Blocked by: 4 (trampoline).
 6. **Export / import between phone and PC** (M). File on both platforms, merge preview, backup inclusion. Blocked by: 2.
-7. **Share-sheet target** (S, v1.1). Shared text runs a plugin without speech. Blocked by: 2.
+7. **Automation intent** (M). The receiver, "Allow automation apps", the key in `SecretVault`, `text` / `plugin` / `app` extras, the tap-to-run notification fallback, the locked-phone rule, the copyable Tasker block, and tests (wrong key, unknown or duplicate name, text path skips recording, switch off drops everything). Blocked by: 2. The text-only path needs nothing from 3–6. An AI step in a plugin run this way needs 3.
+8. **Share-sheet target** (S, later). Shared text runs a plugin without speech. Blocked by: 2.
 
 ## Open questions for the owner
 
-1. **Tasker / intent trigger:** build it, with a per-plugin token and opt-in? *Recommend: not in v1. Revisit when someone asks.*
-2. **Backup file includes plugin URLs (which may carry tokens)?** *Recommend: yes, with a line on the backup screen saying so. Otherwise a restore loses the plugins.*
-3. **Share target in v1 or v1.1?** *Recommend: v1.1. It doesn't touch speech and can ship separately.*
-4. **Tile: one tile for a chosen plugin, or 3 fixed slots?** *Recommend: one tile for v1.*
-5. **Preset templates:** which ones ship? *Recommend: Blank webhook, Webhook with AI fields ("task": title, due date), Pop-up with AI fields. Hints in the URL field name n8n, Make, Zapier and Home Assistant webhook URL shapes. No per-vendor code.*
-6. **Offline queue later?** *Recommend: only if Send again proves not enough in real use.*
+Answered 2026-12-07: the automation intent is in v1; backup and export include webhook URLs with no warning; a failure offers Send again and Copy, with no queue.
+
+1. **Share target (later).** In any app you select text and tap Share, then pick "Murmur plugin" and a plugin, and that text goes through the plugin (AI step, then webhook, card or paste) without speaking. Example: forward a received message to your notes webhook. *Recommend: later; it ships separately.*
+2. **Tile slots (later).** Android's pull-down Quick Settings panel can hold Murmur tiles. v1 has one tile that runs the plugin chosen in Settings. "3 slots" would mean three separate tiles, each tied to its own plugin, so three plugins are each one tap away. *Recommend: one tile for v1, slots later if the one tile gets used.*
+3. **Preset templates:** which ones ship? *Recommend: Blank webhook, Webhook with AI fields ("task": title, due date), Pop-up with AI fields. Hints in the URL field name n8n, Make, Zapier and Home Assistant webhook URL shapes. No per-vendor code.*
+4. **Offline queue later?** *Recommend: only if Send again proves not enough in real use.*
 
 ## Screens
 
 For the visual designer. Each item lists what the screen must show.
 
 1. **Plugins list.** A drawer entry "Plugins". Rows: name, output icon (paste / webhook / pop-up), host for webhooks, an "AI" chip when there is an AI step, an On switch, and a "Windows only" or "Needs a newer version" badge (row greyed, switch disabled). Header actions: New plugin, Import, Export. **Empty state:** one line on what a plugin is, plus New plugin and Import from PC.
-2. **Template picker.** A sheet with the presets (question 5), each with a one-line description and an output icon.
+2. **Template picker.** A sheet with the presets (question 3), each with a one-line description and an output icon.
 3. **Editor.** Name (≤ 40), On, Output selector (Paste here / Send to a webhook / Show in a card). For a webhook: URL field (query masked until tapped), "Sends to: host", and an http hint. The optional AI step card (prompt, fields `name: hint`, Preview). A "What is sent" line. Buttons: Test, Save ("Saved" for 3 s), Delete, Add to home screen. **Read-only state** for script, graph-shaped or unknown plugins: a banner saying why, and every field disabled.
 4. **Privacy sheet.** The host name in bold, the list of what is sent (text, raw, app, time, fields), Send / Cancel, "Shown once per address".
 5. **Test result sheet.** The JSON body as sent (with fields), the status ("HTTP 200 in 340 ms" or the error sentence), Copy body.
@@ -122,6 +162,8 @@ For the visual designer. Each item lists what the screen must show.
 10. **Quick Settings tile:** states for a plugin chosen (its name, inactive), recording (active), no plugin chosen (subtitle "Choose a plugin"), and mic not ready (opens the app).
 11. **Tile setting:** Settings › Plugins tile, a picker of runnable plugins.
 12. **Launcher:** the shortcut icon style for plugins (one generic glyph with the name), and the "Add to home screen" system dialog trigger.
-13. **Import preview:** counts (new / replace / Windows only), per-row Replace toggles, Import / Cancel. **Export:** file name, a "Contains webhook addresses" note, Save / Share.
+13. **Import preview:** counts (new / replace / Windows only), per-row Replace toggles, Import / Cancel. **Export:** file name, Save / Share.
 14. **History row:** a plugin badge with name and outcome (sent / failed / shown), and Send again on a failed one.
-15. **Mic not ready** (trigger fired after a reboot): the existing open-the-app prompt, worded for plugins.
+15. **Automation settings** (Settings › Plugins): the "Allow automation apps" switch with one line on the risk; when on, the key (masked, Copy, Regenerate with a confirm saying old flows stop working) and the copyable Tasker block (action, package, class, extras).
+16. **Automation notifications:** "Tap to run <plugin>" (service not ready or phone locked); "An app tried to run a plugin with a wrong key" (at most hourly).
+17. **Mic not ready** (trigger fired after a reboot): the existing open-the-app prompt, worded for plugins.
