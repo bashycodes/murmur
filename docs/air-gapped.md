@@ -121,8 +121,8 @@ Not on the list, and not needed:
 
 ## Also bring
 
-* **Windows installer:** `Murmur_<version>_x64-setup_hybrid.exe`. The
-  `client` installer has no network code, so it can't use your server.
+* **Windows installer:** `Murmur_<version>_x64-setup_hybrid.exe` (the only
+  Windows installer a release ships).
   Speech engines and the GPU (Vulkan) parts are inside the installer; the
   GPU needs the PC's normal graphics driver.
 * **WebView2 offline installer** (215 MB), only for a Windows 10 PC that
