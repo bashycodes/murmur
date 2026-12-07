@@ -7,7 +7,7 @@ Status: proposal (2026-12-06). Nothing here is built yet. It follows the Windows
 Goals
 - Speak, then the cleaned dictation goes somewhere other than the focused field: a webhook, a pop-up card, or the field. An AI step can first read fields out of it.
 - Plugins made on Windows work on the phone unchanged, and the other way round.
-- Starting a plugin is one or two taps from anywhere, and the bubble's hold-to-talk behaves exactly as today.
+- Starting a plugin takes one gesture from anywhere. The bubble's tap-to-dictate behaves exactly as today. Hold-to-talk is replaced by the mode wheel (owner 2026-12-07, below).
 
 Non-goals (v1)
 - Scripts. Android has no user-chosen interpreter. Running arbitrary code from the app would need a process sandbox and a file picker for executables, and it would break the platform's app model. Automation apps such as Tasker cover the same need through the automation intent (see Triggers).
@@ -41,12 +41,47 @@ Platform facts that decide this:
 
 | Surface | UX | Feasibility and limits | Effort | v1? |
 |---|---|---|---|---|
-| **Bubble plugin button** | A plugin button on the bubble. Its placement and the chooser's style are **open** (owner wants interactive demos first; see Open questions). Behaviour either way: with one plugin, tapping the button runs it at once. With several, a chooser opens; picking a plugin starts it. Hands-free: it ends on silence, ✓ or a second tap, like Command Mode. | Pure reuse: `Extras`, `BubbleButton`, `controller.toggleCommand()` as the pattern. Long-press is untouched, so hold-to-talk cannot regress. | M | **yes** |
+| **Bubble mode wheel** (W1, "Pick, then speak") | Hold the bubble: a semicircle of slices opens (Command Mode, Translate, plugins). Slide to one and let go: listening starts for that mode. See [Bubble mode wheel](#bubble-mode-wheel). | Reuses `BubbleGesture`'s long-press. It **replaces hold-to-talk** and the separate ✎ / ⇄ extras. | L | **yes** (owner 2026-12-07) |
 | **Launcher shortcuts** | Long-press the icon: the first plugins appear next to New note (dynamic shortcuts). "Add to home screen" in the editor pins one per plugin. | Dynamic and static shortcuts together: most launchers show 4. Pinned shortcuts have no limit and need `isRequestPinShortcutSupported()` ([shortcuts](https://developer.android.com/develop/ui/views/launch/shortcuts/creating-shortcuts)). A shortcut opens an activity: a transparent, non-exported `PluginTrampolineActivity` sends `ACTION_RUN_PLUGIN(id)` to the service and finishes. The app is visible at that moment, so even a cold service start is allowed. | S | **yes** |
 | **Quick Settings tile** | One "Murmur plugin" tile, labelled with the chosen plugin's name. Tap to start, tap again to stop. With none chosen, the tap opens the Plugins page. | `TileService.onClick` → intent to the running service; otherwise the trampoline through `startActivityAndCollapse(PendingIntent)` (the PendingIntent form is required from API 34; [tiles](https://developer.android.com/develop/ui/views/quicksettings-tiles), [API ref](https://developer.android.com/reference/android/service/quicksettings/TileService#startActivityAndCollapse(android.app.PendingIntent))). When the phone is locked, use `unlockAndRun`, so a locked phone never sends dictation out. Per-plugin tiles need one declared `TileService` per slot, so they come later. | S | **yes** |
 | **Share target** | Share text from any app: either pick "Murmur plugin" then a plugin, or pick a plugin directly from the share sheet's top row. No speech. | See [Share target](#share-target) below. | M | **yes** (owner 2026-12-07) |
 | **Automation intent (Tasker and similar)** | Another app starts plugin X, either to speak or with text it supplies. | See [Automation intent](#automation-intent) below: an explicit broadcast, protected by an opt-in switch and a key. | M | **yes** (owner 2026-12-07) |
 | **Voice prefix** ("plugin notes, …") | Say the name at the start. | Every dictation would need a parse before pasting, and normal speech would misfire. Rejected. | - | no |
+
+## Bubble mode wheel
+
+**Decision (owner 2026-12-07, after trying the demo; DECISIONS-worthy):** *Android bubble: holding the bubble opens a mode wheel (Command Mode, Translate, plugins); slide to a slice and let go to start listening in that mode. Hold-to-talk is removed; tap still dictates. The wheel replaces the ✎ / ⇄ extras and any separate plugin button.*
+
+**Gesture** (`BubbleGesture`: the long-press that today gives `HoldStart` / `HoldEnd`):
+- **Press past the long-press timeout:** the wheel opens. Moving past touch slop *before* the timeout is still a drag that moves the bubble, as today.
+- **Slide:** the slice under the finger grows, shows its label, and gives a short haptic tick (`EFFECT_TICK`) each time the hovered slice changes.
+- **Release on a slice:** that mode is selected and listening starts hands-free, the way Command Mode does today (`toggleCommand`, `toggleTranslate`, and `startPlugin(id)` for plugins). It ends on silence, on ✓, or on a tap on the bubble.
+- **Release on the centre or outside the wheel:** cancel. Nothing records.
+- **Tap (no hold):** dictation exactly as today.
+
+**Geometry:**
+- A semicircle that opens away from the docked edge (`BubblePositioner.Side`): to the right when docked left, and the reverse.
+- Near the top or bottom of the screen the arc turns toward the screen's middle, so every slice stays fully on screen. The wheel is drawn in the bubble's overlay window.
+
+**Slices:**
+- Command Mode and Translate appear under the same conditions as today's extras (the `command_button` / `translate_button` settings and a focused field for Command Mode).
+- **1–3 plugins:** one slice each.
+- **4 or more:** the 3 most-used plugins, then **More**. Most-used is a per-device run count, `plugin_usage` in the `dev` prefs; ties go to list order.
+  - Dwelling on More for about 0.4 s swaps in the next plugins plus a **Back** slice.
+  - Releasing on More opens the list chooser (all runnable plugins). The list chooser exists only behind More.
+- No plugins and no extras: holding does nothing beyond a short "Nothing to pick" hint. Tap still dictates.
+
+**Removing hold-to-talk:**
+- A one-time notice on the first hold after the update: "Holding now opens modes. Tap to dictate."
+- CHANGELOG entry under *Changed*: "Holding the bubble opens the mode wheel; hold-to-talk is gone."
+- LIVE-TESTING and INSTALL wording updated.
+- There is no setting to bring it back (owner decision). The debug log's `mode` loses `hold` for new rows; old rows keep it.
+- Windows is unaffected, since its plugins keep their hold chords (D124).
+
+**Accessibility:**
+- With TalkBack on, a slide gesture is not usable. The bubble exposes custom accessibility actions, one per wheel slice ("Command Mode", "Translate", "Run Notes", …, "More modes"), in TalkBack's actions menu ([accessibility actions](https://developer.android.com/guide/topics/ui/accessibility/principles#accessibility-actions)).
+- TalkBack's double-tap-and-hold (a long click) opens the list chooser as a normal focusable list, not the wheel.
+- Each slice has a content description, and the wheel announces "Modes, N options" when it opens.
 
 ## Automation intent
 
@@ -62,7 +97,7 @@ The owner wants this in v1. Tasker is the main client, but any app that can send
 |---|---|---|
 | `key` | yes | The automation key (below). |
 | `plugin` | yes | The plugin's `id`, or else its name (exact match after trim, ignoring case). If two plugins share the name, the call fails with "Two plugins are called X". |
-| `text` | no | When present and non-blank, there is no recording: `text` and `raw` are both this value, cleanup is skipped, and the AI step and the output run as usual. When absent, the bubble starts a hands-free recording for that plugin, as the ⚡ button does. |
+| `text` | no | When present and non-blank, there is no recording: `text` and `raw` are both this value, cleanup is skipped, and the AI step and the output run as usual. When absent, the bubble starts a hands-free recording for that plugin, as picking it on the mode wheel does. |
 | `app` | no | The envelope's `app` (default `""`), so a flow can label where it came from. Cut to 100 chars. |
 
 **Protection.** Android cannot tell us who sent an ordinary broadcast. `getSentFromPackage()` returns null unless the sender shares its identity ([reference](https://developer.android.com/reference/android/content/BroadcastReceiver#getSentFromPackage())). A `signature` permission locks Tasker out because it has a different signer. A `normal` permission is granted to every app at install, so it protects nothing ([exported components](https://developer.android.com/privacy-and-security/risks/access-control-to-exported-components), [permission element](https://developer.android.com/guide/topics/manifest/permission-element)). So the guard is ours:
@@ -144,41 +179,45 @@ The Plugins settings screen shows this block ready to copy, with the key filled 
 
 - **Rust (murmur-cloud, murmur-ffi):** the golden envelope fixture (`{text, raw, app, time}` and the same with `fields`) is shared by the Windows and FFI tests, byte-equal. `time` is `clock::iso8601_ms`. A mock server covers 2xx, 500 → "Webhook failed (HTTP 500)", 10 s timeout, no redirect follow, http and https. `check_url` cases move with the code. `redact` never leaks a query. `nativePluginRun` covers interpret failure (no sink runs), the popup text, paste passthrough, and a script plugin returning "not on this device".
 - **Kotlin JVM:** the chooser (0/1/n plugins), the `startPlugin` state machine (removed meanwhile, cancel, second tap), the trampoline intent, the tile state, the import merge preview, and the debug log line carrying no URL query.
-- **Device (LIVE-TESTING.md):** bubble long-press is still hold-to-talk; ⚡ with 1 and 3 plugins; a webhook to a local listener over `http://` on the LAN and `https://`; the pop-up card; paste into a field and from a tile with no field; tile on the lock screen asks to unlock; a pinned shortcut after a reboot (mic not promoted → app opens); a Windows file imports and its script plugin shows "Windows only".
+- **Kotlin JVM, wheel:** slice layout for each docked side and near the top and bottom edges; 1, 3, 4 and 8 plugins (More, dwell paging, Back); release on centre or outside cancels; a drag before the timeout still moves the bubble; slice choice by most-used.
+- **Device (LIVE-TESTING.md):** tap still dictates; hold opens the wheel, release on a slice starts that mode, release outside cancels; the wheel at each edge; TalkBack actions and the double-tap-and-hold list; a webhook to a local listener over `http://` on the LAN and `https://`; the pop-up card; paste into a field and from a tile with no field; tile on the lock screen asks to unlock; a pinned shortcut after a reboot (mic not promoted → app opens); a Windows file imports and its script plugin shows "Windows only".
 - CHANGELOG and a DECISIONS row per slice.
 
 ## Slices
 
-1. **Shared webhook client** (S). Move `post`, `check_url`, `redact`, `outcome`, `TIMEOUT` and the body into `murmur-cloud` (`webhook` feature). Windows uses them unchanged and adds the golden fixture test. Blocked by: none.
-2. **Android Plugins page with paste, pop-up and webhook, run from the bubble** (L). FFI `nativePluginsSummary` / `nativePluginsSave` / `nativePluginRun`; the pref; the Plugins page with list, linear editor, templates, the privacy sheet and Test; the ⚡ bubble button and chooser; `startPlugin`; the result card, Send again, History, log scrubbing. Blocked by: 1.
-3. **AI fields step on the phone** (M). The editor card (prompt, fields, Preview on sample text) and `run_interpret` through D128. Blocked by: 2.
-4. **Launcher shortcuts** (S). Dynamic top-4, "Add to home screen", trampoline activity. Blocked by: 2.
-5. **Quick Settings tile** (S). One tile, the plugin picker in Settings, `unlockAndRun`, a cold start through the trampoline. Blocked by: 4 (trampoline).
-6. **Export / import between phone and PC** (M). File on both platforms, merge preview, backup inclusion. Blocked by: 2.
-7. **Automation intent** (M). The receiver, "Allow automation apps", the key in `SecretVault`, `text` / `plugin` / `app` extras, the tap-to-run notification fallback, the locked-phone rule, the copyable Tasker block, and tests (wrong key, unknown or duplicate name, text path skips recording, switch off drops everything). Blocked by: 2. The text-only path needs nothing from 3–6. An AI step in a plugin run this way needs 3.
-8. **Share target** (M). `PluginShareActivity` (sheet, chooser, the paste-plugin filter, the 10,000-character limit, in-sheet result with Send again / Copy), plus direct-share categories on the per-plugin dynamic shortcuts. Blocked by: 2 for the sheet and chooser, 4 for direct share. An AI step in a shared run needs 3.
+| # | Title | Delivers | Size | Blocked by |
+|---|---|---|---|---|
+| 1 | Shared webhook client | `post`, `check_url`, `redact`, `outcome`, `TIMEOUT` and the body move into `murmur-cloud` (`webhook` feature). Windows uses them unchanged, plus the golden fixture test. | S | none |
+| 2 | Android Plugins page and run pipeline | FFI `nativePluginsSummary` / `nativePluginsSave` / `nativePluginRun`; the pref; list, linear editor, templates, privacy sheet; Test run; `startPlugin`; paste / pop-up / webhook outputs; the round Send again / Copy / Dismiss failure buttons; History; log scrubbing. | L | 1 |
+| 3 | Bubble mode wheel | The W1 wheel replaces hold-to-talk and the ✎ / ⇄ extras: Command Mode, Translate, plugins, More with dwell paging and the list chooser; geometry per edge; haptics; TalkBack actions; the one-time notice; CHANGELOG and DECISIONS row. | L | 2 |
+| 4 | AI fields step on the phone | The editor card (prompt, fields, Preview) and `run_interpret` through the D128 route. | M | 2 |
+| 5 | Launcher shortcuts | Dynamic top-4, "Add to home screen", the trampoline activity. | S | 2 |
+| 6 | Quick Settings tile | One tile, the plugin picker in Settings, `unlockAndRun`, a cold start through the trampoline. | S | 5 |
+| 7 | Export / import phone ⇄ PC | A plugins file on both platforms, the merge preview, inclusion in the backup. | M | 2 |
+| 8 | Automation intent | The exported receiver, "Allow automation apps", the key in `SecretVault`, `plugin` / `text` / `app` extras, the tap-to-run fallback, the locked-phone rule, the copyable Tasker block. | M | 2 (an AI step needs 4) |
+| 9 | Share target | `PluginShareActivity`: sheet, chooser, paste plugins hidden, the 10,000-character limit, the result in the sheet; direct share on the per-plugin shortcuts. | M | 2; direct share needs 5 (an AI step needs 4) |
+
+Slices 3–9 can run in parallel once 2 lands, except 6 (after 5).
 
 ## Open questions for the owner
 
-Answered 2026-12-07: the automation intent and the share target are in v1; a failure on the bubble shows round Send again / Copy / Dismiss buttons like the paste error (variant A); backup and export include webhook URLs with no warning; a failure offers Send again and Copy, with no queue.
+Answered 2026-12-07: the bubble trigger is the W1 mode wheel and hold-to-talk is removed; the automation intent and the share target are in v1; a failure on the bubble shows round Send again / Copy / Dismiss buttons like the paste error (variant A); backup and export include webhook URLs with no warning; a failure offers Send again and Copy, with no queue.
 
-1. **Bubble plugin button placement:** still open. The owner wants interactive demos first. Candidates: a third extra beside ✎ and ⇄; replacing ⇄ when translation is off; or inside a small menu opened by a double tap. *No recommendation until the demos.*
-2. **Bubble chooser style:** still open, demos first. Candidates: a vertical list above the bubble; a fan of round icons around the bubble; a horizontal chip row on the preview line. *No recommendation until the demos.*
-3. **Tile slots (later).** Android's pull-down Quick Settings panel can hold Murmur tiles. v1 has one tile that runs the plugin chosen in Settings. "3 slots" would mean three separate tiles, each tied to its own plugin, so three plugins are each one tap away. *Recommend: one tile for v1, slots later if the one tile gets used.*
-4. **Preset templates:** which ones ship? *Recommend: Blank webhook, Webhook with AI fields ("task": title, due date), Pop-up with AI fields. Hints in the URL field name n8n, Make, Zapier and Home Assistant webhook URL shapes. No per-vendor code.*
-5. **Offline queue later?** *Recommend: only if Send again proves not enough in real use.*
+1. **Tile slots (later).** Android's pull-down Quick Settings panel can hold Murmur tiles. v1 has one tile that runs the plugin chosen in Settings. "3 slots" would mean three separate tiles, each tied to its own plugin, so three plugins are each one tap away. *Recommend: one tile for v1, slots later if the one tile gets used.*
+2. **Preset templates:** which ones ship? *Recommend: Blank webhook, Webhook with AI fields ("task": title, due date), Pop-up with AI fields. Hints in the URL field name n8n, Make, Zapier and Home Assistant webhook URL shapes. No per-vendor code.*
+3. **Offline queue later?** *Recommend: only if Send again proves not enough in real use.*
 
 ## Screens
 
 For the visual designer. Each item lists what the screen must show.
 
 1. **Plugins list.** A drawer entry "Plugins". Rows: name, output icon (paste / webhook / pop-up), host for webhooks, an "AI" chip when there is an AI step, an On switch, and a "Windows only" or "Needs a newer version" badge (row greyed, switch disabled). Header actions: New plugin, Import, Export. **Empty state:** one line on what a plugin is, plus New plugin and Import from PC.
-2. **Template picker.** A sheet with the presets (question 4), each with a one-line description and an output icon.
+2. **Template picker.** A sheet with the presets (question 2), each with a one-line description and an output icon.
 3. **Editor.** Name (≤ 40), On, Output selector (Paste here / Send to a webhook / Show in a card). For a webhook: URL field (query masked until tapped), "Sends to: host", and an http hint. The optional AI step card (prompt, fields `name: hint`, Preview). A "What is sent" line. Buttons: Test, Save ("Saved" for 3 s), Delete, Add to home screen. **Read-only state** for script, graph-shaped or unknown plugins: a banner saying why, and every field disabled.
 4. **Privacy sheet.** The host name in bold, the list of what is sent (text, raw, app, time, fields), Send / Cancel, "Shown once per address".
 5. **Test result sheet.** The JSON body as sent (with fields), the status ("HTTP 200 in 340 ms" or the error sentence), Copy body.
-6. **Bubble, resting:** a plugin button, shown only when at least one plugin can run. **Placement is open** (Open question 1): the designer prepares interactive demos of the candidates.
-7. **Bubble chooser:** each plugin's name and output icon, a way to close it, and room for more than 5. **Style is open** (Open question 2): demos of the candidates.
+6. **Bubble mode wheel:** the semicircle for a bubble docked left and right, and near the top and bottom edges. Show the idle and hovered slice (grown, label), Command Mode, Translate, 1–3 plugin slices, the More slice and its dwell-paged state with Back, the centre cancel zone, and the "Modes, N options" announcement. Also the one-time "Holding now opens modes. Tap to dictate." notice.
+7. **List chooser (behind More, and TalkBack's double-tap-and-hold):** every runnable plugin with its name and output icon, scrollable, with a close control.
 8. **Bubble, recording / processing for a plugin:** the plugin's name as a chip on the preview line ("Notes ▸ recording", "Sending to Notes…", "Reading fields…").
 9. **Bubble outcomes:** a success flash ("Sent to Notes"); the pop-up card (text or `name: value` lines, Copy, Close); the error card ("Webhook failed (HTTP 500)" / "…could not connect" / "AI couldn't read fields: …" / "Plugin was removed or changed") as round Send again / Copy / Dismiss buttons on the bubble, styled like today's paste-error state (variant A).
 10. **Quick Settings tile:** states for a plugin chosen (its name, inactive), recording (active), no plugin chosen (subtitle "Choose a plugin"), and mic not ready (opens the app).
