@@ -150,6 +150,17 @@ object Plugins {
 
     const val NO_FIELDS = "AI couldn't read fields"
 
+    /** murmur_core::command::MAX_SELECTION_CHARS: the PC's limit on a Preview's sample. */
+    const val MAX_SAMPLE = 4000
+
+    /** Why Preview can't run yet (the PC's `check_try`), or null. */
+    fun checkPreview(fields: List<PluginField>, sample: String): String? = when {
+        fields.isEmpty() -> "List at least one field."
+        sample.isBlank() -> "Type some sample text."
+        sample.codePointCount(0, sample.length) > MAX_SAMPLE -> "Sample text is longer than $MAX_SAMPLE characters."
+        else -> null
+    }
+
     fun enable(id: String, on: Boolean): JSONObject = JSONObject().put("op", "enable").put("id", id).put("enabled", on)
     fun delete(id: String): JSONObject = JSONObject().put("op", "delete").put("id", id)
 

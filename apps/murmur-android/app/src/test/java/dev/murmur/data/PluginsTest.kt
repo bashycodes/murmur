@@ -76,4 +76,12 @@ class PluginsTest {
             Plugins.interpret({ throw dev.murmur.core.CoreException("Speech model is still loading…", dev.murmur.core.CoreException.KIND_LOADING) }, "{}", "x", 0)
                 .exceptionOrNull()!!.message!!.startsWith("AI couldn't read fields: Speech model is still loading"))
     }
+
+    @Test fun previewChecksLikeThePc() {
+        val f = listOf(PluginField("title"))
+        assertEquals("List at least one field.", Plugins.checkPreview(emptyList(), "buy milk"))
+        assertEquals("Type some sample text.", Plugins.checkPreview(f, " "))
+        assertEquals("Sample text is longer than 4000 characters.", Plugins.checkPreview(f, "x".repeat(4001)))
+        assertNull(Plugins.checkPreview(f, "x".repeat(4000)))
+    }
 }

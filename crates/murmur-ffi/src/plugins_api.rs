@@ -51,11 +51,20 @@ fn url_of(a: &Action) -> &str {
     }
 }
 
+/// The PC's rule (Windows `voice_actions::validate`): an AI step with no
+/// fields may be saved, but only while its plugin is off.
+const NO_FIELDS: &str = "List the fields its AI step reads";
+
+fn no_fields(a: &Action) -> bool {
+    a.interpret().is_some_and(|(_, f)| f.is_empty())
+}
+
 /// Why `a` can't run on the phone, as the list's badge says it; `""` = it can.
 fn problem(a: &Action) -> &'static str {
     match sink_kind(a) {
         _ if !a.runnable() => "Needs a newer version",
         "script" => "Windows only",
+        _ if no_fields(a) => NO_FIELDS,
         "" => "No output yet",
         "webhook" if webhook::check_url(url_of(a)).is_err() => "No valid web address",
         _ => "",
@@ -157,7 +166,8 @@ fn sink_step(kind: &str, url: &str) -> Result<StepKind, String> {
 }
 
 /// The edit's `ai` (`{prompt, fields:[{name, hint?}]}`; absent or null =
-/// no AI step), checked like the PC checks it, with at least one field.
+/// no AI step), checked like the PC checks it (no fields is allowed while
+/// the plugin is off, [`NO_FIELDS`]).
 fn ai_step(v: Option<&Value>) -> Result<Option<StepKind>, String> {
     let Some(v) = v.filter(|v| !v.is_null()) else {
         return Ok(None);
@@ -172,9 +182,6 @@ fn ai_step(v: Option<&Value>) -> Result<Option<StepKind>, String> {
             hint: f.hint.trim().into(),
         })
         .collect();
-    if fields.is_empty() {
-        return Err("list at least one field for the AI to fill in".into());
-    }
     murmur_core::actions::check_interpret(prompt, &fields)?;
     Ok(Some(StepKind::Interpret {
         prompt: prompt.into(),
@@ -297,6 +304,16 @@ pub fn save(json: &str, edit: &str) -> String {
         let edit: Value = serde_json::from_str(edit).map_err(|e| format!("bad edit: {e}"))?;
         let id = apply(&mut va, &edit)?;
         va.validate()?;
+        if let Some(a) = va
+            .items
+            .iter()
+            .find(|a| a.id == id && a.enabled && no_fields(a))
+        {
+            return Err(format!(
+                "{}: list the fields its AI step reads, or turn it off",
+                a.name.trim()
+            ));
+        }
         Ok::<_, String>(json!({
             "ok": true,
             "id": id,
@@ -332,6 +349,9 @@ pub fn interpret(ai: &str, text: &str, today: LocalDate, engine: Box<Interpreter
     let r = ai_step(serde_json::from_str::<Value>(ai).ok().as_ref())
         .map_err(|e| format!("AI couldn't read fields: {e}"))
         .and_then(|k| match k {
+            Some(StepKind::Interpret { fields, .. }) if fields.is_empty() => {
+                Err("AI couldn't read fields: list the fields its AI step reads".into())
+            }
             Some(StepKind::Interpret { prompt, fields }) => {
                 engine(&prompt, &fields, today, text).map_err(|e| e.to_string())
             }
@@ -631,7 +651,10 @@ mod tests {
     #[test]
     fn an_ai_step_needs_named_unique_fields() {
         for (ai, want) in [
-            (json!({"prompt":"x","fields":[]}), "list at least one field"),
+            (
+                json!({"prompt":"x","fields":[]}),
+                "list the fields its AI step reads",
+            ),
             (
                 json!({"prompt":"x","fields":[{"name":""}]}),
                 "a field has no name",
@@ -648,6 +671,38 @@ mod tests {
             assert_eq!(r["ok"], false);
             assert!(r["error"].as_str().unwrap().contains(want), "{r}");
         }
+    }
+
+    /// Like the PC: no fields is fine while off, but then it can't run or be turned on.
+    #[test]
+    fn an_ai_step_with_no_fields_is_saved_off_and_never_runs() {
+        let r = v(&save(
+            "",
+            &json!({"op":"put","name":"Draft","enabled":false,"sink":"popup","ai":{"prompt":"x","fields":[]}})
+                .to_string(),
+        ));
+        assert_eq!(r["ok"], true, "{r}");
+        let it = items(r["json"].as_str().unwrap());
+        assert_eq!(it[0]["problem"], NO_FIELDS);
+        assert_eq!(it[0]["runnable_here"], false);
+        assert_eq!(it[0]["editable_here"], true);
+        let on = v(&save(
+            r["json"].as_str().unwrap(),
+            &json!({"op":"enable","id":it[0]["id"],"enabled":true}).to_string(),
+        ));
+        assert_eq!(on["ok"], false);
+        let today = LocalDate::from_ymd(2026, 12, 7);
+        let got = v(&interpret(
+            it[0]["ai"].as_str().unwrap(),
+            "x",
+            today,
+            Box::new(|_, _, _, _| unreachable!()),
+        ));
+        assert_eq!(got["ok"], false);
+        assert_eq!(
+            v(&run(it[0]["json"].as_str().unwrap(), "x", "x", "", 0, "{}"))["outcome"],
+            "failed"
+        );
     }
 
     #[test]

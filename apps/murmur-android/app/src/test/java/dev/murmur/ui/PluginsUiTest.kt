@@ -141,4 +141,29 @@ class PluginsUiTest {
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(RuntimeEnvironment.getApplication(), "popup_ai")).setup().get()
         assertTrue("title\ndue: YYYY-MM-DD or null" in texts(a))
     }
+
+    @Test fun previewRefusesAnEmptySampleWithoutAsking() {
+        fake.rows = FakePluginsNative.SAMPLE
+        val a = editor("va_t5x1")
+        walk(a.window.decorView).filterIsInstance<android.widget.EditText>().first { it.text.toString() == PluginEditorActivity.SAMPLE }.setText("")
+        button(a, "Preview").performClick(); idle()
+        assertEquals("Type some sample text.", a.aiOut.text.toString())
+        assertTrue(fake.interprets.isEmpty())
+    }
+
+    @Test fun aPastePluginSaysTheAiStepIsSkipped() {
+        fake.rows = listOf(FakePluginsNative.SAMPLE.last().copy(sink = "paste", url = "", host = ""))
+        val a = editor("va_t5x1")
+        val t = texts(a)
+        assertTrue(PluginEditorActivity.AI_PASTE_NOTE in t)
+        assertFalse(PluginEditorActivity.AI_HINT in t)
+    }
+
+    @Test fun anAiStepWithNoFieldsSaysItCantRun() {
+        fake.rows = listOf(FakePluginsNative.SAMPLE.last().copy(runnable = false, problem = "List the fields its AI step reads",
+            ai = """{"prompt":"x","fields":[]}"""))
+        val a = editor("va_t5x1")
+        assertTrue(texts(a).any { it.startsWith("List the fields its AI step reads: it can't run") })
+        assertTrue("still editable", "Save" in texts(a))
+    }
 }

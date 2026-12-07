@@ -74,6 +74,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val r = row
         screen(t.bgSettings, header = { topBar(if (r == null) "New plugin" else "Edit plugin", DevUi.TopNav.BACK, { finish() }) }) {
             if (readOnly) banner().show(readOnlyWhy(r!!), Tone.WARN)
+            else if (!r?.problem.isNullOrEmpty()) banner().show("${r!!.problem}: it can't run until you fix it.", Tone.WARN)
             card {
                 name = fieldRow("Name", r?.name ?: template?.title?.takeIf { template?.id != "blank" }.orEmpty(),
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, hint = "Send to my notes") { name.setError(null) }
@@ -139,6 +140,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         aiBox.visibility = if (aiOn.isChecked) View.VISIBLE else View.GONE
         aiTry.visibility = aiBox.visibility
         if (!aiOn.isChecked) aiOut.show("")
+        aiFields.help.text = if (sink == "paste") AI_PASTE_NOTE else AI_HINT
         (whatIsSent as? android.widget.TextView)?.text = if (aiOn.isChecked) "$WHAT_IS_SENT_START and the AI's fields." else "$WHAT_IS_SENT_START and the time."
     }
 
@@ -148,8 +150,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
     /** Preview: the fields the AI reads out of the sample, on the engine Command Mode uses (D128). */
     private fun preview() {
         val ai = aiEdit() ?: return
-        if (ai.getJSONArray("fields").length() == 0) { aiFields.setError("List at least one field."); return }
         val text = aiSample.text
+        Plugins.checkPreview(Plugins.parseFields(aiFields.text), text)?.let { aiOut.show(it, Tone.BAD); return }
         val names = Plugins.parseFields(aiFields.text).map { it.name }
         aiOut.show("Reading…"); aiTry.isEnabled = false
         Thread {
@@ -243,6 +245,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val HINT = "n8n, Make, Zapier or Home Assistant give you one. A token goes in the address."
         const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"
         const val AI_HINT = "The AI engine you chose for commands reads these out of the cleaned text. If it can't, nothing is sent and the text stays in History."
+        // shortcut: the phone types a paste plugin's text as is (DictationController); run the step first if that must change.
+        const val AI_PASTE_NOTE = "With Paste here, the phone skips this step: what you say is typed as is."
         const val SAMPLE = "Remind me to water the plants tomorrow morning"
 
         /** A Preview's fields in the step's order, `name: value` like the pop-up ("—" = not said). */
