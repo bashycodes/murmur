@@ -25,4 +25,10 @@
             android:targetPackage="dev.murmur"
             android:targetClass="dev.murmur.ui.NoteEditorActivity" />
     </shortcut>
+    <!-- Direct share: a plugin's dynamic shortcut with this category (PluginShortcuts.info) shows in
+         the share sheet's top row and opens PluginShareActivity with its id in EXTRA_SHORTCUT_ID. -->
+    <share-target android:targetClass="dev.murmur.ui.PluginShareActivity">
+        <data android:mimeType="text/plain" />
+        <category android:name="dev.murmur.category.PLUGIN_SHARE" />
+    </share-target>
 </shortcuts>

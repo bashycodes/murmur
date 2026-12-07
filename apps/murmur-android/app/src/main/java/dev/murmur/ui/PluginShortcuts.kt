@@ -13,7 +13,8 @@ import dev.murmur.data.Plugins
 /**
  * Plugins as launcher shortcuts (docs/proposals/android-plugins.md, slice 5): the most used plugins
  * in the app icon's long-press menu (dynamic shortcuts), "Add to home screen" per plugin (pinned),
- * each opening [PluginTrampolineActivity]. Shortcut ids are `plugin:<plugin id>`.
+ * each opening [PluginTrampolineActivity]. Shortcut ids are `plugin:<plugin id>`. A webhook or card
+ * plugin's shortcut is also a direct-share target ([PluginShareActivity]).
  */
 object PluginShortcuts {
     const val PREFIX = "plugin:"
@@ -74,6 +75,8 @@ object PluginShortcuts {
         .setIcon(icon(ctx, r))
         .setIntent(PluginTrampolineActivity.intent(ctx, r.id))
         .setRank(rank)
+        // A webhook or card plugin is also a direct-share target (shortcuts.xml's share-target).
+        .apply { if (PluginShareActivity.shareable(r)) setCategories(setOf(PluginShareActivity.CATEGORY)) }
         .build()
 
     /** The list's look: the output's glyph on the plugin's colour, as an adaptive icon (108dp, glyph in the safe zone). */

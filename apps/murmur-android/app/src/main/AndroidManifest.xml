@@ -110,6 +110,17 @@
         <activity android:name=".ui.PluginTrampolineActivity" android:exported="false"
             android:theme="@style/Theme.Murmur.Trampoline" android:taskAffinity="" android:excludeFromRecents="true"
             android:noHistory="true" />
+        <!-- Share target (android-plugins.md slice 9): text/plain SEND only, read as EXTRA_TEXT (no
+             files, no SEND_MULTIPLE). Exported for the share sheet; it runs nothing without a tap in
+             its own sheet, so another app starting it directly can't post anything. -->
+        <activity android:name=".ui.PluginShareActivity" android:exported="true" android:label="@string/share_target_label"
+            android:theme="@style/Theme.Murmur.Trampoline" android:taskAffinity="" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <activity android:name=".ui.UsersKeysActivity" android:exported="false" android:label="Users &amp; keys"
             android:theme="@style/Theme.Murmur.Shell" />
 
