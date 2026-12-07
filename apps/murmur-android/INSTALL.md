@@ -617,7 +617,7 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
       reopen the dialog (off → on): it now names the app's name. Dictate a messy sentence ("um so like
       send it tomorrow comma ok"): History shows *AI cleaned*; the debug line has `llm_engine: cloud`,
       `llm_cost_usd`; Usage "Cleanup $…". A clean sentence logs `llm: llm_skipped_clean` and costs nothing.
-- [ ] Model picker: list shows *Offline list (snapshot 2026-10-24)* until refreshed, then *Live list ·
+- [ ] Model picker: list shows *Offline list (snapshot 2026-12-06)* until refreshed, then *Live list ·
       refreshed hh:mm*; *Chat audio* chip lists chat models with "may paraphrase" (picking one warns first);
       *Zero-retention only* off shows more; *Use custom model id…* rejects `Bad Id`, accepts
       `meta-llama/llama-3.1-8b-instruct:nitro`.

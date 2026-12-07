@@ -4,6 +4,35 @@
    {
     "architecture": {
      "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 300000,
+    "id": "amazon/nova-lite-v1",
+    "name": "Amazon: Nova Lite 1.0",
+    "pricing": {
+     "completion": "0.00000024",
+     "prompt": "0.00000006"
+    },
+    "supported_parameters": [
+     "max_tokens",
+     "stop",
+     "temperature",
+     "tools",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 5120
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
       "text"
      ],
      "output_modalities": [
@@ -74,6 +103,42 @@
    {
     "architecture": {
      "input_modalities": [
+      "image",
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 128000,
+    "id": "bytedance/ui-tars-1.5-7b",
+    "name": "ByteDance: UI-TARS 7B ",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.0000001"
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "logit_bias",
+     "logprobs",
+     "max_tokens",
+     "presence_penalty",
+     "repetition_penalty",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 2048
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
       "audio"
      ],
      "output_modalities": [
@@ -102,11 +167,63 @@
      ]
     },
     "context_length": 1048576,
+    "id": "deepseek/deepseek-v4-flash",
+    "name": "DeepSeek: DeepSeek V4 Flash 0423",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000009"
+    },
+    "reasoning": {
+     "mandatory": false,
+     "supported_efforts": [
+      "xhigh",
+      "high",
+      "none"
+     ]
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_completion_tokens",
+     "max_tokens",
+     "min_p",
+     "parallel_tool_calls",
+     "presence_penalty",
+     "reasoning",
+     "reasoning_effort",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 393216
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
     "id": "deepseek/deepseek-v4-flash-0731",
     "name": "DeepSeek: DeepSeek V4 Flash 0731",
     "pricing": {
-     "completion": "0.00000013332",
-     "prompt": "0.00000004444"
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
     },
     "reasoning": {
      "mandatory": false,
@@ -136,13 +253,67 @@
      "temperature",
      "tool_choice",
      "tools",
-     "top_a",
      "top_k",
      "top_logprobs",
      "top_p"
     ],
     "top_provider": {
-     "max_completion_tokens": 131072
+     "max_completion_tokens": 384000
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
+    "id": "deepseek/deepseek-v4.1-flash-1017",
+    "name": "DeepSeek: DeepSeek V4.1 Flash 1017",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.00000002"
+    },
+    "reasoning": {
+     "mandatory": false,
+     "supported_efforts": [
+      "max",
+      "high",
+      "low",
+      "none"
+     ]
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_completion_tokens",
+     "max_tokens",
+     "min_p",
+     "parallel_tool_calls",
+     "presence_penalty",
+     "reasoning",
+     "reasoning_effort",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "strict_tool_schemas",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 384000
     }
    },
    {
@@ -223,6 +394,27 @@
     "pricing": {
      "completion": "0",
      "prompt": "0.0001"
+    },
+    "supported_parameters": [],
+    "top_provider": {
+     "max_completion_tokens": 0
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "audio"
+     ],
+     "output_modalities": [
+      "transcription"
+     ]
+    },
+    "context_length": 0,
+    "id": "fish-audio/transcribe-2-pro:free",
+    "name": "Fish Audio: Transcribe 2 Pro (free)",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0"
     },
     "supported_parameters": [],
     "top_provider": {
@@ -711,13 +903,156 @@
     "id": "google/gemini-4-argon",
     "name": "Google: Gemini 4 Argon",
     "pricing": {
-     "audio": "0.000002",
-     "completion": "0.00001",
-     "prompt": "0.000002"
+     "audio": "0.000004",
+     "completion": "0.00002",
+     "prompt": "0.000004"
     },
     "reasoning": {
      "mandatory": true,
      "supported_efforts": [
+      "high",
+      "medium",
+      "low"
+     ]
+    },
+    "supported_parameters": [
+     "include_reasoning",
+     "max_tokens",
+     "reasoning",
+     "reasoning_effort",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 943718
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "audio",
+      "file",
+      "image",
+      "text",
+      "video"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
+    "id": "google/gemini-4-carbon",
+    "name": "Google: Gemini 4 Carbon",
+    "pricing": {
+     "audio": "0.000004",
+     "completion": "0.00002",
+     "prompt": "0.000004"
+    },
+    "reasoning": {
+     "mandatory": true,
+     "supported_efforts": [
+      "high",
+      "medium",
+      "low"
+     ]
+    },
+    "supported_parameters": [
+     "include_reasoning",
+     "max_tokens",
+     "reasoning",
+     "reasoning_effort",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 943718
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "audio",
+      "file",
+      "image",
+      "text",
+      "video"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
+    "id": "google/gemini-4-hydrogen",
+    "name": "Google: Gemini 4 Hydrogen",
+    "pricing": {
+     "audio": "0.0000015",
+     "completion": "0.0000075",
+     "prompt": "0.0000015"
+    },
+    "reasoning": {
+     "mandatory": true,
+     "supported_efforts": [
+      "xhigh",
+      "high",
+      "medium",
+      "low"
+     ]
+    },
+    "supported_parameters": [
+     "include_reasoning",
+     "max_tokens",
+     "reasoning",
+     "reasoning_effort",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 943718
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "audio",
+      "file",
+      "image",
+      "text",
+      "video"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
+    "id": "google/gemini-4-neon",
+    "name": "Google: Gemini 4 Neon",
+    "pricing": {
+     "audio": "0.000003",
+     "completion": "0.000015",
+     "prompt": "0.000003"
+    },
+    "reasoning": {
+     "mandatory": true,
+     "supported_efforts": [
+      "xhigh",
       "high",
       "medium",
       "low"
@@ -752,11 +1087,49 @@
      ]
     },
     "context_length": 131072,
+    "id": "google/gemma-3-12b-it",
+    "name": "Google: Gemma 3 12B",
+    "pricing": {
+     "completion": "0.00000015",
+     "prompt": "0.00000005"
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "logit_bias",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 16384
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 131072,
     "id": "google/gemma-3-4b-it",
     "name": "Google: Gemma 3 4B",
     "pricing": {
-     "completion": "0.00000005",
-     "prompt": "0.00000004"
+     "completion": "0.0000001",
+     "prompt": "0.00000005"
     },
     "supported_parameters": [
      "frequency_penalty",
@@ -776,7 +1149,54 @@
      "top_p"
     ],
     "top_provider": {
-     "max_completion_tokens": 117964
+     "max_completion_tokens": 16384
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "image",
+      "text",
+      "video"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 262144,
+    "id": "google/gemma-4-26b-a4b-it",
+    "name": "Google: Gemma 4 26B A4B ",
+    "pricing": {
+     "completion": "0.000000225",
+     "prompt": "0.0000000675"
+    },
+    "reasoning": {
+     "mandatory": false
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_completion_tokens",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 235929
     }
    },
    {
@@ -788,7 +1208,7 @@
       "text"
      ]
     },
-    "context_length": 8192,
+    "context_length": 4096,
     "id": "gryphe/mythomax-l2-13b",
     "name": "MythoMax 13B",
     "pricing": {
@@ -800,15 +1220,12 @@
      "logit_bias",
      "logprobs",
      "max_tokens",
-     "min_p",
      "presence_penalty",
      "repetition_penalty",
-     "response_format",
      "seed",
      "stop",
      "structured_outputs",
      "temperature",
-     "top_a",
      "top_k",
      "top_logprobs",
      "top_p"
@@ -826,72 +1243,43 @@
       "text"
      ]
     },
-    "context_length": 131000,
-    "id": "ibm-granite/granite-4.0-h-micro",
-    "name": "IBM: Granite 4.0 Micro",
-    "pricing": {
-     "completion": "0.000000112",
-     "prompt": "0.000000017"
-    },
-    "supported_parameters": [
-     "frequency_penalty",
-     "logit_bias",
-     "logprobs",
-     "max_tokens",
-     "min_p",
-     "presence_penalty",
-     "repetition_penalty",
-     "response_format",
-     "seed",
-     "stop",
-     "temperature",
-     "top_k",
-     "top_logprobs",
-     "top_p"
-    ],
-    "top_provider": {
-     "max_completion_tokens": 117900
-    }
-   },
-   {
-    "architecture": {
-     "input_modalities": [
-      "text"
-     ],
-     "output_modalities": [
-      "text"
-     ]
-    },
-    "context_length": 260000,
-    "id": "inception/mercury-2.5",
-    "name": "Inception: Mercury 2.5",
+    "context_length": 131072,
+    "id": "ibm-granite/granite-4.2-8b",
+    "name": "IBM: Granite 4.2 8B",
     "pricing": {
      "completion": "0.00000015",
-     "prompt": "0.00000004"
+     "prompt": "0.00000006"
     },
     "reasoning": {
      "mandatory": false,
      "supported_efforts": [
       "high",
-      "medium",
       "low",
       "none"
      ]
     },
     "supported_parameters": [
+     "frequency_penalty",
      "include_reasoning",
+     "logprobs",
      "max_tokens",
+     "presence_penalty",
      "reasoning",
      "reasoning_effort",
+     "repetition_penalty",
      "response_format",
+     "seed",
      "stop",
      "structured_outputs",
      "temperature",
      "tool_choice",
-     "tools"
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
     ],
     "top_provider": {
-     "max_completion_tokens": 65536
+     "max_completion_tokens": 117964
     }
    },
    {
@@ -926,6 +1314,7 @@
      "response_format",
      "seed",
      "stop",
+     "structured_outputs",
      "temperature",
      "tool_choice",
      "tools",
@@ -935,6 +1324,128 @@
     ],
     "top_provider": {
      "max_completion_tokens": 32768
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image",
+      "video"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 131072,
+    "id": "inclusionai/ling-3.0-flash-vl",
+    "name": "inclusionAI: Ling 3.0 Flash VL",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
+    },
+    "reasoning": {
+     "mandatory": false
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 32768
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 131072,
+    "id": "inclusionai/lingsante-3.1-air-vl",
+    "name": "inclusionAI: LingSante 3.1 Air VL",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
+    },
+    "reasoning": {
+     "mandatory": false
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 32768
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 128000,
+    "id": "inference-net/schematron-v2-small",
+    "name": "Inference.net: Schematron V2 Small",
+    "pricing": {
+     "completion": "0.00000023",
+     "prompt": "0.00000005"
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "logit_bias",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 8192
     }
    },
    {
@@ -1024,8 +1535,8 @@
     "id": "meta-llama/llama-3.3-70b-instruct",
     "name": "Meta: Llama 3.3 70B Instruct",
     "pricing": {
-     "completion": "0.00000032",
-     "prompt": "0.0000001"
+     "completion": "0.00000079",
+     "prompt": "0.00000059"
     },
     "supported_parameters": [
      "frequency_penalty",
@@ -1047,7 +1558,57 @@
      "top_p"
     ],
     "top_provider": {
-     "max_completion_tokens": 16384
+     "max_completion_tokens": 32768
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image",
+      "video",
+      "file",
+      "audio"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
+    "id": "meta/muse-ember",
+    "name": "Meta: Muse Ember",
+    "pricing": {
+     "completion": "0.0000005",
+     "prompt": "0.0000001"
+    },
+    "reasoning": {
+     "mandatory": true,
+     "supported_efforts": [
+      "max",
+      "xhigh",
+      "high",
+      "medium",
+      "low",
+      "minimal"
+     ]
+    },
+    "supported_parameters": [
+     "include_reasoning",
+     "max_tokens",
+     "reasoning",
+     "reasoning_effort",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 524288
     }
    },
    {
@@ -1129,6 +1690,77 @@
    {
     "architecture": {
      "input_modalities": [
+      "text",
+      "image",
+      "video",
+      "file",
+      "audio"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
+    "id": "meta/muse-wonder",
+    "name": "Meta: Muse Wonder",
+    "pricing": {
+     "completion": "0.00002",
+     "prompt": "0.000004"
+    },
+    "reasoning": {
+     "mandatory": true,
+     "supported_efforts": [
+      "max",
+      "xhigh",
+      "high",
+      "medium",
+      "low",
+      "minimal"
+     ]
+    },
+    "supported_parameters": [
+     "include_reasoning",
+     "max_tokens",
+     "reasoning",
+     "reasoning_effort",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 943718
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "audio"
+     ],
+     "output_modalities": [
+      "transcription"
+     ]
+    },
+    "context_length": 0,
+    "id": "microsoft/azure-llm-speech",
+    "name": "Microsoft: Azure LLM Speech",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.36"
+    },
+    "supported_parameters": [],
+    "top_provider": {
+     "max_completion_tokens": 0
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
       "audio"
      ],
      "output_modalities": [
@@ -1171,6 +1803,62 @@
    {
     "architecture": {
      "input_modalities": [
+      "audio"
+     ],
+     "output_modalities": [
+      "transcription"
+     ]
+    },
+    "context_length": 0,
+    "id": "microsoft/mai-transcribe-2.5",
+    "name": "Microsoft AI: MAI-Transcribe 2.5",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.1"
+    },
+    "supported_parameters": [],
+    "top_provider": {
+     "max_completion_tokens": 0
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 16384,
+    "id": "microsoft/phi-4",
+    "name": "Microsoft: Phi 4",
+    "pricing": {
+     "completion": "0.00000014",
+     "prompt": "0.00000007"
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "logit_bias",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "top_k",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 14745
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
       "text",
       "image"
      ],
@@ -1200,6 +1888,40 @@
     ],
     "top_provider": {
      "max_completion_tokens": 104857
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 262144,
+    "id": "mistralai/ministral-8b-2512",
+    "name": "Mistral: Ministral 3 8B 2512",
+    "pricing": {
+     "completion": "0.00000015",
+     "prompt": "0.00000015"
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "max_tokens",
+     "presence_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 209715
     }
    },
    {
@@ -1467,11 +2189,97 @@
      ]
     },
     "context_length": 0,
+    "id": "moondream/parakeet-ultra",
+    "name": "Moondream: Parakeet Ultra",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.0000166667"
+    },
+    "supported_parameters": [],
+    "top_provider": {
+     "max_completion_tokens": 0
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "audio"
+     ],
+     "output_modalities": [
+      "transcription"
+     ]
+    },
+    "context_length": 0,
     "id": "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b",
     "name": "NVIDIA: Nemotron 3.5 ASR Streaming Multilingual 0.6B",
     "pricing": {
      "completion": "0",
-     "prompt": "0.00000333"
+     "prompt": "0.000003325"
+    },
+    "supported_parameters": [],
+    "top_provider": {
+     "max_completion_tokens": 0
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 262144,
+    "id": "nvidia/nemotron-3.5-lightning",
+    "name": "NVIDIA: Nemotron 3.5 Lightning",
+    "pricing": {
+     "completion": "0.00000016",
+     "prompt": "0.00000006"
+    },
+    "reasoning": {
+     "mandatory": false
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 32768
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "audio"
+     ],
+     "output_modalities": [
+      "transcription"
+     ]
+    },
+    "context_length": 0,
+    "id": "nvidia/nemotron-3.5-transcribe",
+    "name": "NVIDIA: Nemotron 3.5 Transcribe",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.0000166625"
     },
     "supported_parameters": [],
     "top_provider": {
@@ -1492,7 +2300,7 @@
     "name": "NVIDIA: Parakeet TDT 0.6B v3",
     "pricing": {
      "completion": "0",
-     "prompt": "0.000025"
+     "prompt": "0.0000166667"
     },
     "supported_parameters": [],
     "top_provider": {
@@ -1554,8 +2362,8 @@
     "id": "openai/gpt-oss-20b",
     "name": "OpenAI: gpt-oss-20b",
     "pricing": {
-     "completion": "0.00000009",
-     "prompt": "0.000000018"
+     "completion": "0.00000013",
+     "prompt": "0.00000003"
     },
     "reasoning": {
      "mandatory": true,
@@ -1588,7 +2396,7 @@
      "top_p"
     ],
     "top_provider": {
-     "max_completion_tokens": 32768
+     "max_completion_tokens": 117964
     }
    },
    {
@@ -1767,6 +2575,109 @@
    {
     "architecture": {
      "input_modalities": [
+      "text",
+      "image",
+      "video"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 262144,
+    "id": "qwen/qwen3.5-9b",
+    "name": "Qwen: Qwen3.5-9B",
+    "pricing": {
+     "completion": "0.000000125",
+     "prompt": "0.000000085"
+    },
+    "reasoning": {
+     "mandatory": false
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_completion_tokens",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 40960
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image",
+      "video"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1024000,
+    "id": "qwen/qwen3.8-27b",
+    "name": "Qwen: Qwen3.8 27B",
+    "pricing": {
+     "completion": "0.00000196",
+     "prompt": "0.00000006"
+    },
+    "reasoning": {
+     "mandatory": false,
+     "supported_efforts": [
+      "xhigh",
+      "medium",
+      "low",
+      "none"
+     ]
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_completion_tokens",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "reasoning_effort",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "strict_tool_schemas",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_a",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 235929
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
       "image",
       "text",
       "video"
@@ -1825,7 +2736,6 @@
      "logit_bias",
      "logprobs",
      "max_tokens",
-     "min_p",
      "presence_penalty",
      "repetition_penalty",
      "response_format",
@@ -1902,7 +2812,7 @@
       "text"
      ]
     },
-    "context_length": 524288,
+    "context_length": 1048576,
     "id": "thinkingmachines/inkling",
     "name": "Thinking Machines: Inkling",
     "pricing": {
@@ -1924,6 +2834,7 @@
      "frequency_penalty",
      "include_reasoning",
      "logit_bias",
+     "logprobs",
      "max_tokens",
      "min_p",
      "presence_penalty",
@@ -1935,6 +2846,7 @@
      "tool_choice",
      "tools",
      "top_k",
+     "top_logprobs",
      "top_p"
     ],
     "top_provider": {
@@ -1995,6 +2907,53 @@
    {
     "architecture": {
      "input_modalities": [
+      "text"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 524288,
+    "id": "upstage/solar-mini-4-5",
+    "name": "Upstage: Solar Mini 4.5",
+    "pricing": {
+     "completion": "0.00000004",
+     "prompt": "0.00000001"
+    },
+    "reasoning": {
+     "mandatory": false,
+     "supported_efforts": [
+      "max",
+      "xhigh",
+      "high",
+      "medium",
+      "low",
+      "minimal",
+      "none"
+     ]
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "max_tokens",
+     "parallel_tool_calls",
+     "presence_penalty",
+     "reasoning",
+     "reasoning_effort",
+     "response_format",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_p"
+    ],
+    "top_provider": {
+     "max_completion_tokens": 131072
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
       "audio"
      ],
      "output_modalities": [
@@ -2002,8 +2961,8 @@
      ]
     },
     "context_length": 0,
-    "id": "x-ai/grok-stt-1.0",
-    "name": "SpaceXAI: Grok STT 1.0",
+    "id": "x-ai/grok-stt-2.0",
+    "name": "SpaceXSI: Grok STT 2.0",
     "pricing": {
      "completion": "0",
      "prompt": "0.0000277777777778"
@@ -2011,48 +2970,6 @@
     "supported_parameters": [],
     "top_provider": {
      "max_completion_tokens": 0
-    }
-   },
-   {
-    "architecture": {
-     "input_modalities": [
-      "text",
-      "audio",
-      "image",
-      "video"
-     ],
-     "output_modalities": [
-      "text"
-     ]
-    },
-    "context_length": 1050000,
-    "id": "xiaomi/mimo-v2.5",
-    "name": "Xiaomi: MiMo-V2.5",
-    "pricing": {
-     "completion": "0.000000238",
-     "prompt": "0.000000119"
-    },
-    "reasoning": {
-     "mandatory": false
-    },
-    "supported_parameters": [
-     "frequency_penalty",
-     "include_reasoning",
-     "max_tokens",
-     "presence_penalty",
-     "reasoning",
-     "response_format",
-     "seed",
-     "stop",
-     "structured_outputs",
-     "temperature",
-     "tool_choice",
-     "tools",
-     "top_k",
-     "top_p"
-    ],
-    "top_provider": {
-     "max_completion_tokens": 945000
     }
    },
    {
@@ -2067,7 +2984,7 @@
       "text"
      ]
     },
-    "context_length": 1050000,
+    "context_length": 1048576,
     "id": "xiaomi/mimo-v2.6-flash",
     "name": "Xiaomi: MiMo-V2.6-Flash",
     "pricing": {
@@ -2091,6 +3008,7 @@
      "response_format",
      "seed",
      "stop",
+     "strict_tool_schemas",
      "structured_outputs",
      "temperature",
      "tool_choice",
@@ -2115,12 +3033,12 @@
       "text"
      ]
     },
-    "context_length": 1050000,
-    "id": "xiaomi/mimo-v2.6-pro",
-    "name": "Xiaomi: MiMo-V2.6-Pro",
+    "context_length": 1048576,
+    "id": "xiaomi/mimo-v2.6-flash-mopd",
+    "name": "Xiaomi: MiMo-V2.6-Flash-MOPD",
     "pricing": {
-     "completion": "0.00000087",
-     "prompt": "0.000000435"
+     "completion": "0.0000005",
+     "prompt": "0.00000025"
     },
     "reasoning": {
      "mandatory": false
@@ -2128,7 +3046,6 @@
     "supported_parameters": [
      "frequency_penalty",
      "include_reasoning",
-     "logit_bias",
      "max_tokens",
      "min_p",
      "presence_penalty",
@@ -2145,20 +3062,67 @@
      "top_p"
     ],
     "top_provider": {
+     "max_completion_tokens": 32768
+    }
+   },
+   {
+    "architecture": {
+     "input_modalities": [
+      "text",
+      "image",
+      "video",
+      "audio"
+     ],
+     "output_modalities": [
+      "text"
+     ]
+    },
+    "context_length": 1048576,
+    "id": "xiaomi/mimo-v2.6-pro",
+    "name": "Xiaomi: MiMo-V2.6-Pro",
+    "pricing": {
+     "completion": "0.00000087",
+     "prompt": "0.000000435"
+    },
+    "reasoning": {
+     "mandatory": false
+    },
+    "supported_parameters": [
+     "frequency_penalty",
+     "include_reasoning",
+     "logit_bias",
+     "logprobs",
+     "max_tokens",
+     "min_p",
+     "presence_penalty",
+     "reasoning",
+     "repetition_penalty",
+     "response_format",
+     "seed",
+     "stop",
+     "structured_outputs",
+     "temperature",
+     "tool_choice",
+     "tools",
+     "top_k",
+     "top_logprobs",
+     "top_p"
+    ],
+    "top_provider": {
      "max_completion_tokens": 131072
     }
    }
   ]
  },
- "snapshot_date": "2026-10-24",
- "source_note": "trimmed from docs/proposals/data/*-2026-10-24.json by tools/gen-openrouter-catalog.py",
+ "snapshot_date": "2026-12-06",
+ "source_note": "trimmed from docs/proposals/data/*-2026-12-06.json by tools/gen-openrouter-catalog.py",
  "zdr": {
   "data": [
    {
-    "model_id": "amazon/nova-micro-v1",
+    "model_id": "amazon/nova-lite-v1",
     "pricing": {
-     "completion": "0.00000014",
-     "prompt": "0.000000035"
+     "completion": "0.00000024",
+     "prompt": "0.00000006"
     },
     "tag": "amazon-bedrock"
    },
@@ -2168,7 +3132,7 @@
      "completion": "0.00000014",
      "prompt": "0.000000035"
     },
-    "tag": "amazon-bedrock/eu-west-1"
+    "tag": "amazon-bedrock"
    },
    {
     "model_id": "assemblyai/universal-3-5-pro",
@@ -2187,12 +3151,84 @@
     "tag": "assemblyai"
    },
    {
+    "model_id": "bytedance/ui-tars-1.5-7b",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.0000001"
+    },
+    "tag": "parasail/bf16"
+   },
+   {
     "model_id": "deepgram/nova-3",
     "pricing": {
      "completion": "0",
      "prompt": "0.0000716666666667"
     },
     "tag": "deepgram"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000056",
+     "prompt": "0.00000021"
+    },
+    "tag": "azure/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000009"
+    },
+    "tag": "deepinfra/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.000000144",
+     "prompt": "0.000000072"
+    },
+    "tag": "deepinfra/fp8/flex"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.000000135"
+    },
+    "tag": "deepinfra/fp8/priority"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000028",
+     "prompt": "0.00000014"
+    },
+    "tag": "featherless/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000028",
+     "prompt": "0.00000014"
+    },
+    "tag": "parasail/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.00000025",
+     "prompt": "0.00000007"
+    },
+    "tag": "relace/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash",
+    "pricing": {
+     "completion": "0.000000275",
+     "prompt": "0.000000138"
+    },
+    "tag": "venice"
    },
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
@@ -2213,23 +3249,15 @@
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
     "pricing": {
-     "completion": "0.00000132",
-     "prompt": "0.00000044"
+     "completion": "0.00000027",
+     "prompt": "0.00000008"
     },
-    "tag": "cloudflare"
+    "tag": "cohere/fp8"
    },
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
     "pricing": {
-     "completion": "0.00000028",
-     "prompt": "0.00000014"
-    },
-    "tag": "cohere"
-   },
-   {
-    "model_id": "deepseek/deepseek-v4-flash-0731",
-    "pricing": {
-     "completion": "0.00000028",
+     "completion": "0.00000027",
      "prompt": "0.00000013"
     },
     "tag": "coreweave/fp8"
@@ -2245,6 +3273,22 @@
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
     "pricing": {
+     "completion": "0.000000144",
+     "prompt": "0.000000048"
+    },
+    "tag": "deepinfra/fp8/flex"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.00000009"
+    },
+    "tag": "deepinfra/fp8/priority"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
      "completion": "0.000000238",
      "prompt": "0.000000119"
     },
@@ -2253,26 +3297,18 @@
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
     "pricing": {
-     "completion": "0.0000003666",
-     "prompt": "0.00000011"
+     "completion": "0.000000495",
+     "prompt": "0.00000013"
     },
     "tag": "inceptron/fp4"
    },
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
     "pricing": {
-     "completion": "0.0000006",
-     "prompt": "0.0000002"
+     "completion": "0.00000028",
+     "prompt": "0.00000014"
     },
-    "tag": "mancer/fp8"
-   },
-   {
-    "model_id": "deepseek/deepseek-v4-flash-0731",
-    "pricing": {
-     "completion": "0.0000012276",
-     "prompt": "0.0000004092"
-    },
-    "tag": "novita/fp8"
+    "tag": "nebius/fp8"
    },
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
@@ -2285,31 +3321,15 @@
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
     "pricing": {
-     "completion": "0.000000924",
-     "prompt": "0.000000308"
-    },
-    "tag": "phala"
-   },
-   {
-    "model_id": "deepseek/deepseek-v4-flash-0731",
-    "pricing": {
-     "completion": "0.000000528",
-     "prompt": "0.00000005"
-    },
-    "tag": "reka"
-   },
-   {
-    "model_id": "deepseek/deepseek-v4-flash-0731",
-    "pricing": {
-     "completion": "0.0000001694",
-     "prompt": "0.0000000422"
+     "completion": "0.00000028",
+     "prompt": "0.00000014"
     },
     "tag": "relace/fp4"
    },
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
     "pricing": {
-     "completion": "0.00000015",
+     "completion": "0.0000003",
      "prompt": "0.00000015"
     },
     "tag": "sail-research/fp4"
@@ -2317,18 +3337,10 @@
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
     "pricing": {
-     "completion": "0.00000015",
+     "completion": "0.0000003",
      "prompt": "0.00000015"
     },
     "tag": "sail-research/us"
-   },
-   {
-    "model_id": "deepseek/deepseek-v4-flash-0731",
-    "pricing": {
-     "completion": "0.00000066",
-     "prompt": "0.00000022"
-    },
-    "tag": "siliconflow/fp8"
    },
    {
     "model_id": "deepseek/deepseek-v4-flash-0731",
@@ -2347,6 +3359,406 @@
     "tag": "wafer/fast"
    },
    {
+    "model_id": "deepseek/deepseek-v4-flash-0731",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.0000000458"
+    },
+    "tag": "wafer/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "baseten"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000024",
+     "prompt": "0.0000006"
+    },
+    "tag": "baseten/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.000000075"
+    },
+    "tag": "cloudflare"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.000000045"
+    },
+    "tag": "cohere/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "coreweave/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000000876",
+     "prompt": "0.0000002117"
+    },
+    "tag": "crusoe/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000024",
+     "prompt": "0.00000058"
+    },
+    "tag": "crusoe/fp8/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000000294",
+     "prompt": "0.000000098"
+    },
+    "tag": "deepinfra/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000002352",
+     "prompt": "0.0000000784"
+    },
+    "tag": "deepinfra/fp8/flex"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000078",
+     "prompt": "0.000000195"
+    },
+    "tag": "digitalocean"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000006",
+     "prompt": "0.00000015"
+    },
+    "tag": "doubleword/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000009",
+     "prompt": "0.000000225"
+    },
+    "tag": "featherless/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "fireworks"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000006",
+     "prompt": "0.00000015"
+    },
+    "tag": "fireworks/flex"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000006",
+     "prompt": "0.00000015"
+    },
+    "tag": "fireworks/spot"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000018",
+     "prompt": "0.00000045"
+    },
+    "tag": "fireworks/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "google-vertex/global"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000008",
+     "prompt": "0.0000002"
+    },
+    "tag": "inceptron/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000000635",
+     "prompt": "0.00000008"
+    },
+    "tag": "inference-net/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000000635",
+     "prompt": "0.00000008"
+    },
+    "tag": "inference-net/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000062",
+     "prompt": "0.00000021"
+    },
+    "tag": "ionstream"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000008",
+     "prompt": "0.00000015"
+    },
+    "tag": "makora/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "mistral/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000001",
+     "prompt": "0.00000025"
+    },
+    "tag": "modal"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000002",
+     "prompt": "0.0000005"
+    },
+    "tag": "modal/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000024",
+     "prompt": "0.0000006"
+    },
+    "tag": "morph/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000052",
+     "prompt": "0.000000059"
+    },
+    "tag": "morph/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "near-ai"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "nebius/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "parasail/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.000000075"
+    },
+    "tag": "pareto-inference/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000009",
+     "prompt": "0.00000005"
+    },
+    "tag": "particle-ai/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.000002",
+     "prompt": "0.0000005"
+    },
+    "tag": "particle-ai/us/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000075",
+     "prompt": "0.00000004"
+    },
+    "tag": "particle-ai/us/flex"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.00000006"
+    },
+    "tag": "pearl-research/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000096",
+     "prompt": "0.00000024"
+    },
+    "tag": "primalabs"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000007",
+     "prompt": "0.000000194"
+    },
+    "tag": "primeintellect"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000005",
+     "prompt": "0.0000001"
+    },
+    "tag": "reka"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000033",
+     "prompt": "0.00000008"
+    },
+    "tag": "relace/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000048",
+     "prompt": "0.00000012"
+    },
+    "tag": "river"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.00000002"
+    },
+    "tag": "sail-research/fp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.00000002"
+    },
+    "tag": "sail-research/fp4/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.00000025",
+     "prompt": "0.000000051"
+    },
+    "tag": "tenstorrent/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "together"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000024",
+     "prompt": "0.0000006"
+    },
+    "tag": "together/fast"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000015",
+     "prompt": "0.000000375"
+    },
+    "tag": "together/us"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000012",
+     "prompt": "0.0000003"
+    },
+    "tag": "venice/fp8"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000005",
+     "prompt": "0.000000066"
+    },
+    "tag": "wafer/mxfp4"
+   },
+   {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "pricing": {
+     "completion": "0.0000005",
+     "prompt": "0.000000036"
+    },
+    "tag": "wafer/us"
+   },
+   {
     "model_id": "elevenlabs/scribe-v2",
     "pricing": {
      "completion": "0",
@@ -2361,22 +3773,6 @@
      "prompt": "0.0000611111111111"
     },
     "tag": "elevenlabs"
-   },
-   {
-    "model_id": "fish-audio/transcribe-1",
-    "pricing": {
-     "completion": "0",
-     "prompt": "0.0001"
-    },
-    "tag": "fish-audio"
-   },
-   {
-    "model_id": "fish-audio/transcribe-1-pro",
-    "pricing": {
-     "completion": "0",
-     "prompt": "0.0001"
-    },
-    "tag": "fish-audio"
    },
    {
     "model_id": "google/chirp-3",
@@ -2425,15 +3821,6 @@
    {
     "model_id": "google/gemini-3.1-flash-lite",
     "pricing": {
-     "audio": "0.00000055",
-     "completion": "0.00000165",
-     "prompt": "0.000000275"
-    },
-    "tag": "google-vertex/eu"
-   },
-   {
-    "model_id": "google/gemini-3.1-flash-lite",
-    "pricing": {
      "audio": "0.0000005",
      "completion": "0.0000015",
      "prompt": "0.00000025"
@@ -2457,15 +3844,6 @@
      "prompt": "0.00000045"
     },
     "tag": "google-vertex/global/priority"
-   },
-   {
-    "model_id": "google/gemini-3.1-flash-lite",
-    "pricing": {
-     "audio": "0.00000055",
-     "completion": "0.00000165",
-     "prompt": "0.000000275"
-    },
-    "tag": "google-vertex/us"
    },
    {
     "model_id": "google/gemini-3.1-pro-preview",
@@ -2522,24 +3900,6 @@
     "tag": "google-vertex/global/priority"
    },
    {
-    "model_id": "google/gemini-3.5-flash",
-    "pricing": {
-     "audio": "0.0000033",
-     "completion": "0.0000099",
-     "prompt": "0.00000165"
-    },
-    "tag": "google-vertex/us"
-   },
-   {
-    "model_id": "google/gemini-3.5-flash-lite",
-    "pricing": {
-     "audio": "0.00000033",
-     "completion": "0.00000275",
-     "prompt": "0.00000033"
-    },
-    "tag": "google-vertex/eu"
-   },
-   {
     "model_id": "google/gemini-3.5-flash-lite",
     "pricing": {
      "audio": "0.0000003",
@@ -2567,15 +3927,6 @@
     "tag": "google-vertex/global/priority"
    },
    {
-    "model_id": "google/gemini-3.5-flash-lite",
-    "pricing": {
-     "audio": "0.00000033",
-     "completion": "0.00000275",
-     "prompt": "0.00000033"
-    },
-    "tag": "google-vertex/us"
-   },
-   {
     "model_id": "google/gemini-3.6-flash",
     "pricing": {
      "audio": "0.00000075",
@@ -2601,15 +3952,6 @@
      "prompt": "0.00000135"
     },
     "tag": "google-vertex/global/priority"
-   },
-   {
-    "model_id": "google/gemini-3.6-flash",
-    "pricing": {
-     "audio": "0.000000825",
-     "completion": "0.000004125",
-     "prompt": "0.000000825"
-    },
-    "tag": "google-vertex/us"
    },
    {
     "model_id": "google/gemini-3.7-flash",
@@ -2639,15 +3981,6 @@
     "tag": "google-vertex/global/priority"
    },
    {
-    "model_id": "google/gemini-3.7-flash",
-    "pricing": {
-     "audio": "0.000000825",
-     "completion": "0.000004125",
-     "prompt": "0.000000825"
-    },
-    "tag": "google-vertex/us"
-   },
-   {
     "model_id": "google/gemini-3.8-flash",
     "pricing": {
      "audio": "0.00000075",
@@ -2675,40 +4008,108 @@
     "tag": "google-vertex/global/priority"
    },
    {
-    "model_id": "google/gemini-3.8-flash",
-    "pricing": {
-     "audio": "0.000000825",
-     "completion": "0.000004125",
-     "prompt": "0.000000825"
-    },
-    "tag": "google-vertex/us"
-   },
-   {
     "model_id": "google/gemini-4-argon",
     "pricing": {
-     "audio": "0.000002",
-     "completion": "0.00001",
-     "prompt": "0.000002"
+     "audio": "0.000004",
+     "completion": "0.00002",
+     "prompt": "0.000004"
     },
     "tag": "google-vertex/global"
    },
    {
     "model_id": "google/gemini-4-argon",
     "pricing": {
-     "audio": "0.0000036",
-     "completion": "0.000018",
-     "prompt": "0.0000036"
+     "audio": "0.0000072",
+     "completion": "0.000036",
+     "prompt": "0.0000072"
     },
     "tag": "google-vertex/global/priority"
    },
    {
-    "model_id": "google/gemini-4-argon",
+    "model_id": "google/gemini-4-carbon",
     "pricing": {
-     "audio": "0.0000022",
-     "completion": "0.000011",
-     "prompt": "0.0000022"
+     "audio": "0.000004",
+     "completion": "0.00002",
+     "prompt": "0.000004"
     },
-    "tag": "google-vertex/us"
+    "tag": "google-vertex/global"
+   },
+   {
+    "model_id": "google/gemini-4-carbon",
+    "pricing": {
+     "audio": "0.0000072",
+     "completion": "0.000036",
+     "prompt": "0.0000072"
+    },
+    "tag": "google-vertex/global/priority"
+   },
+   {
+    "model_id": "google/gemini-4-hydrogen",
+    "pricing": {
+     "audio": "0.0000015",
+     "completion": "0.0000075",
+     "prompt": "0.0000015"
+    },
+    "tag": "google-vertex/global"
+   },
+   {
+    "model_id": "google/gemini-4-hydrogen",
+    "pricing": {
+     "audio": "0.0000027",
+     "completion": "0.0000135",
+     "prompt": "0.0000027"
+    },
+    "tag": "google-vertex/global/priority"
+   },
+   {
+    "model_id": "google/gemini-4-neon",
+    "pricing": {
+     "audio": "0.000003",
+     "completion": "0.000015",
+     "prompt": "0.000003"
+    },
+    "tag": "google-vertex/global"
+   },
+   {
+    "model_id": "google/gemini-4-neon",
+    "pricing": {
+     "audio": "0.0000054",
+     "completion": "0.000027",
+     "prompt": "0.0000054"
+    },
+    "tag": "google-vertex/global/priority"
+   },
+   {
+    "model_id": "google/gemma-3-12b-it",
+    "pricing": {
+     "completion": "0.00000015",
+     "prompt": "0.00000005"
+    },
+    "tag": "deepinfra/bf16"
+   },
+   {
+    "model_id": "google/gemma-3-12b-it",
+    "pricing": {
+     "completion": "0.00000012",
+     "prompt": "0.00000004"
+    },
+    "tag": "deepinfra/bf16/flex"
+   },
+   {
+    "model_id": "google/gemma-3-12b-it",
+    "pricing": {
+     "completion": "0.000000225",
+     "prompt": "0.000000075"
+    },
+    "tag": "deepinfra/bf16/priority"
+   },
+   {
+    "model_id": "google/gemma-3-12b-it",
+    "pricing": {
+     "completion": "0.00000045",
+     "prompt": "0.00000035"
+    },
+    "tag": "nextbit/int4"
    },
    {
     "model_id": "google/gemma-3-4b-it",
@@ -2721,26 +4122,130 @@
    {
     "model_id": "google/gemma-3-4b-it",
     "pricing": {
+     "completion": "0.00000008",
+     "prompt": "0.00000004"
+    },
+    "tag": "deepinfra/bf16/flex"
+   },
+   {
+    "model_id": "google/gemma-3-4b-it",
+    "pricing": {
+     "completion": "0.00000015",
+     "prompt": "0.000000075"
+    },
+    "tag": "deepinfra/bf16/priority"
+   },
+   {
+    "model_id": "google/gemma-3-4b-it",
+    "pricing": {
      "completion": "0.00000005",
      "prompt": "0.00000004"
     },
     "tag": "parasail/bf16"
    },
    {
-    "model_id": "gryphe/mythomax-l2-13b",
+    "model_id": "google/gemma-4-26b-a4b-it",
     "pricing": {
-     "completion": "0.0000004",
-     "prompt": "0.0000004"
+     "completion": "0.00000024",
+     "prompt": "0.00000007"
     },
-    "tag": "deepinfra/fp16"
+    "tag": "akashml/fp4"
    },
    {
-    "model_id": "gryphe/mythomax-l2-13b",
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.0000001"
+    },
+    "tag": "cloudflare"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.0000001"
+    },
+    "tag": "coreweave/bf16"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000034",
+     "prompt": "0.00000007"
+    },
+    "tag": "deepinfra/fp8"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
     "pricing": {
      "completion": "0.0000006",
-     "prompt": "0.00000035"
+     "prompt": "0.00000015"
     },
-    "tag": "mancer/fp8"
+    "tag": "google-vertex/global"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000002668",
+     "prompt": "0.00000006164"
+    },
+    "tag": "io-net/fp8"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000027",
+     "prompt": "0.00000009"
+    },
+    "tag": "makora"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.000000225",
+     "prompt": "0.0000000675"
+    },
+    "tag": "nextbit/fp4"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000004",
+     "prompt": "0.00000013"
+    },
+    "tag": "parasail/bf16"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000036",
+     "prompt": "0.0000001"
+    },
+    "tag": "primeintellect/bf16"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000072",
+     "prompt": "0.0000002"
+    },
+    "tag": "primeintellect/fast"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000005"
+    },
+    "tag": "primeintellect/flex"
+   },
+   {
+    "model_id": "google/gemma-4-26b-a4b-it",
+    "pricing": {
+     "completion": "0.0000004",
+     "prompt": "0.00000013"
+    },
+    "tag": "venice/bf16"
    },
    {
     "model_id": "gryphe/mythomax-l2-13b",
@@ -2751,20 +4256,12 @@
     "tag": "parasail/fp16"
    },
    {
-    "model_id": "ibm-granite/granite-4.0-h-micro",
-    "pricing": {
-     "completion": "0.000000112",
-     "prompt": "0.000000017"
-    },
-    "tag": "cloudflare"
-   },
-   {
-    "model_id": "inception/mercury-2.5",
+    "model_id": "ibm-granite/granite-4.2-8b",
     "pricing": {
      "completion": "0.00000015",
-     "prompt": "0.00000004"
+     "prompt": "0.00000006"
     },
-    "tag": "inception"
+    "tag": "coreweave/bf16"
    },
    {
     "model_id": "inclusionai/ling-3.0-flash",
@@ -2772,15 +4269,39 @@
      "completion": "0.00000018",
      "prompt": "0.00000006"
     },
-    "tag": "deepinfra/bf16"
+    "tag": "deepinfra/fp4"
    },
    {
-    "model_id": "inclusionai/ling-3.0-flash",
+    "model_id": "inclusionai/ling-3.0-flash-vl",
     "pricing": {
-     "completion": "0.000000063",
-     "prompt": "0.000000021"
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
     },
-    "tag": "novita"
+    "tag": "deepinfra/fp4"
+   },
+   {
+    "model_id": "inclusionai/lingsante-3.1-air-vl",
+    "pricing": {
+     "completion": "0.00000018",
+     "prompt": "0.00000006"
+    },
+    "tag": "deepinfra/fp4"
+   },
+   {
+    "model_id": "inference-net/schematron-v2-small",
+    "pricing": {
+     "completion": "0.00000023",
+     "prompt": "0.00000005"
+    },
+    "tag": "inference-net/bf16"
+   },
+   {
+    "model_id": "inference-net/schematron-v2-small",
+    "pricing": {
+     "completion": "0.00000023",
+     "prompt": "0.00000005"
+    },
+    "tag": "inference-net/us"
    },
    {
     "model_id": "inference-net/schematron-v2-turbo",
@@ -2801,10 +4322,10 @@
    {
     "model_id": "meta-llama/llama-3.1-8b-instruct",
     "pricing": {
-     "completion": "0.000000287",
-     "prompt": "0.000000152"
+     "completion": "0.00000022",
+     "prompt": "0.00000022"
     },
-    "tag": "cloudflare/fp8"
+    "tag": "amazon-bedrock/us-east-1"
    },
    {
     "model_id": "meta-llama/llama-3.1-8b-instruct",
@@ -2831,20 +4352,20 @@
     "tag": "groq"
    },
    {
-    "model_id": "meta-llama/llama-3.1-8b-instruct",
-    "pricing": {
-     "completion": "0.00000005",
-     "prompt": "0.00000002"
-    },
-    "tag": "novita/fp8"
-   },
-   {
     "model_id": "meta-llama/llama-3.3-70b-instruct",
     "pricing": {
      "completion": "0.00000052",
      "prompt": "0.0000002"
     },
     "tag": "akashml/fp8"
+   },
+   {
+    "model_id": "meta-llama/llama-3.3-70b-instruct",
+    "pricing": {
+     "completion": "0.00000072",
+     "prompt": "0.00000072"
+    },
+    "tag": "amazon-bedrock/us-east-1"
    },
    {
     "model_id": "meta-llama/llama-3.3-70b-instruct",
@@ -2873,34 +4394,10 @@
    {
     "model_id": "meta-llama/llama-3.3-70b-instruct",
     "pricing": {
-     "completion": "0.00000072",
-     "prompt": "0.00000072"
-    },
-    "tag": "google-vertex"
-   },
-   {
-    "model_id": "meta-llama/llama-3.3-70b-instruct",
-    "pricing": {
-     "completion": "0.00000072",
-     "prompt": "0.00000072"
-    },
-    "tag": "google-vertex/us-central1"
-   },
-   {
-    "model_id": "meta-llama/llama-3.3-70b-instruct",
-    "pricing": {
      "completion": "0.00000079",
      "prompt": "0.00000059"
     },
     "tag": "groq"
-   },
-   {
-    "model_id": "meta-llama/llama-3.3-70b-instruct",
-    "pricing": {
-     "completion": "0.0000004",
-     "prompt": "0.000000135"
-    },
-    "tag": "novita/bf16"
    },
    {
     "model_id": "meta-llama/llama-3.3-70b-instruct",
@@ -2911,12 +4408,12 @@
     "tag": "parasail/fp8"
    },
    {
-    "model_id": "meta-llama/llama-3.3-70b-instruct",
+    "model_id": "meta/muse-ember",
     "pricing": {
-     "completion": "0.0000009",
-     "prompt": "0.00000045"
+     "completion": "0.0000005",
+     "prompt": "0.0000001"
     },
-    "tag": "sambanova-turbo"
+    "tag": "google-vertex/global"
    },
    {
     "model_id": "meta/muse-spark-open",
@@ -2933,14 +4430,6 @@
      "prompt": "0.00000125"
     },
     "tag": "fireworks"
-   },
-   {
-    "model_id": "meta/muse-spark-open",
-    "pricing": {
-     "completion": "0.00000425",
-     "prompt": "0.00000125"
-    },
-    "tag": "makora/fp4"
    },
    {
     "model_id": "meta/muse-spark-open",
@@ -2967,6 +4456,14 @@
     "tag": "together"
    },
    {
+    "model_id": "meta/muse-wonder",
+    "pricing": {
+     "completion": "0.00002",
+     "prompt": "0.000004"
+    },
+    "tag": "google-vertex/global"
+   },
+   {
     "model_id": "microsoft/mai-transcribe-1.5",
     "pricing": {
      "completion": "0",
@@ -2983,18 +4480,42 @@
     "tag": "azure"
    },
    {
-    "model_id": "mistralai/ministral-3b-2512",
+    "model_id": "microsoft/mai-transcribe-2.5",
     "pricing": {
-     "completion": "0.00000011",
-     "prompt": "0.00000011"
+     "completion": "0",
+     "prompt": "0.1"
     },
-    "tag": "mistral/eu"
+    "tag": "azure"
+   },
+   {
+    "model_id": "microsoft/phi-4",
+    "pricing": {
+     "completion": "0.00000014",
+     "prompt": "0.00000007"
+    },
+    "tag": "deepinfra/bf16"
+   },
+   {
+    "model_id": "microsoft/phi-4",
+    "pricing": {
+     "completion": "0.000000112",
+     "prompt": "0.000000056"
+    },
+    "tag": "deepinfra/bf16/flex"
    },
    {
     "model_id": "mistralai/ministral-3b-2512",
     "pricing": {
      "completion": "0.0000001",
      "prompt": "0.0000001"
+    },
+    "tag": "mistral/zdr"
+   },
+   {
+    "model_id": "mistralai/ministral-8b-2512",
+    "pricing": {
+     "completion": "0.00000015",
+     "prompt": "0.00000015"
     },
     "tag": "mistral/zdr"
    },
@@ -3009,26 +4530,26 @@
    {
     "model_id": "mistralai/mistral-nemo",
     "pricing": {
+     "completion": "0.000000024",
+     "prompt": "0.0000000232"
+    },
+    "tag": "deepinfra/fp8/flex"
+   },
+   {
+    "model_id": "mistralai/mistral-nemo",
+    "pricing": {
+     "completion": "0.0000000228",
+     "prompt": "0.00000001748"
+    },
+    "tag": "io-net/fp8"
+   },
+   {
+    "model_id": "mistralai/mistral-nemo",
+    "pricing": {
      "completion": "0.00000003",
-     "prompt": "0.000000018"
+     "prompt": "0.00000003"
     },
-    "tag": "dekallm/fp8"
-   },
-   {
-    "model_id": "mistralai/mistral-nemo",
-    "pricing": {
-     "completion": "0.0000000216",
-     "prompt": "0.00000001656"
-    },
-    "tag": "io-net/fp16"
-   },
-   {
-    "model_id": "mistralai/mistral-nemo",
-    "pricing": {
-     "completion": "0.00000015",
-     "prompt": "0.00000015"
-    },
-    "tag": "mistral/eu"
+    "tag": "nextbit/int4"
    },
    {
     "model_id": "mistralai/mistral-nemo",
@@ -3047,6 +4568,14 @@
     "tag": "deepinfra/fp8"
    },
    {
+    "model_id": "mistralai/mistral-small-24b-instruct-2501",
+    "pricing": {
+     "completion": "0.000000064",
+     "prompt": "0.00000004"
+    },
+    "tag": "deepinfra/fp8/flex"
+   },
+   {
     "model_id": "mistralai/mistral-small-3.2-24b-instruct",
     "pricing": {
      "completion": "0.0000002",
@@ -3057,10 +4586,18 @@
    {
     "model_id": "mistralai/mistral-small-3.2-24b-instruct",
     "pricing": {
-     "completion": "0.0000003",
-     "prompt": "0.0000001"
+     "completion": "0.00000016",
+     "prompt": "0.00000006"
     },
-    "tag": "mistral/eu"
+    "tag": "deepinfra/fp8/flex"
+   },
+   {
+    "model_id": "mistralai/mistral-small-3.2-24b-instruct",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.0000001125"
+    },
+    "tag": "deepinfra/fp8/priority"
    },
    {
     "model_id": "mistralai/mistral-small-3.2-24b-instruct",
@@ -3073,8 +4610,8 @@
    {
     "model_id": "mistralai/mistral-small-3.2-24b-instruct",
     "pricing": {
-     "completion": "0.00000025",
-     "prompt": "0.00000009375"
+     "completion": "0.0000002",
+     "prompt": "0.000000075"
     },
     "tag": "venice/fp8"
    },
@@ -3090,25 +4627,9 @@
     "model_id": "mistralai/voxtral-mini-transcribe",
     "pricing": {
      "completion": "0",
-     "prompt": "0.000055"
+     "prompt": "0.00005"
     },
-    "tag": "mistral/eu"
-   },
-   {
-    "model_id": "mistralai/voxtral-mini-transcribe-3-0",
-    "pricing": {
-     "completion": "0",
-     "prompt": "0.0000641667"
-    },
-    "tag": "mistral/eu"
-   },
-   {
-    "model_id": "mistralai/voxtral-mini-transcribe-3-0",
-    "pricing": {
-     "completion": "0",
-     "prompt": "0.0000641667"
-    },
-    "tag": "mistral/us"
+    "tag": "mistral"
    },
    {
     "model_id": "mistralai/voxtral-mini-transcribe-3-0",
@@ -3117,15 +4638,6 @@
      "prompt": "0.0000583333"
     },
     "tag": "mistral/zdr"
-   },
-   {
-    "model_id": "mistralai/voxtral-small-24b-2507",
-    "pricing": {
-     "audio": "0.00011",
-     "completion": "0.00000033",
-     "prompt": "0.00000011"
-    },
-    "tag": "mistral/eu"
    },
    {
     "model_id": "mistralai/voxtral-small-24b-2507",
@@ -3148,25 +4660,17 @@
     "model_id": "mistralai/voxtral-small-transcribe-3-0",
     "pricing": {
      "completion": "0",
-     "prompt": "0.0000733333"
-    },
-    "tag": "mistral/eu"
-   },
-   {
-    "model_id": "mistralai/voxtral-small-transcribe-3-0",
-    "pricing": {
-     "completion": "0",
-     "prompt": "0.0000733333"
-    },
-    "tag": "mistral/us"
-   },
-   {
-    "model_id": "mistralai/voxtral-small-transcribe-3-0",
-    "pricing": {
-     "completion": "0",
      "prompt": "0.0000666667"
     },
     "tag": "mistral/zdr"
+   },
+   {
+    "model_id": "moondream/parakeet-ultra",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.0000166667"
+    },
+    "tag": "primeintellect/bf16"
    },
    {
     "model_id": "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b",
@@ -3175,6 +4679,78 @@
      "prompt": "0.00000333"
     },
     "tag": "deepinfra/us"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.000003325"
+    },
+    "tag": "morph/fp32"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-lightning",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.00000007"
+    },
+    "tag": "coreweave/bf16"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-lightning",
+    "pricing": {
+     "completion": "0.00000016",
+     "prompt": "0.00000006"
+    },
+    "tag": "deepinfra/bf16"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-lightning",
+    "pricing": {
+     "completion": "0.0000002",
+     "prompt": "0.00000005"
+    },
+    "tag": "fireworks"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-lightning",
+    "pricing": {
+     "completion": "0.0000003",
+     "prompt": "0.000000075"
+    },
+    "tag": "venice/fp4"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-transcribe",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.0000333"
+    },
+    "tag": "deepinfra/bf16"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-transcribe",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.0000166625"
+    },
+    "tag": "morph/nvfp4"
+   },
+   {
+    "model_id": "nvidia/nemotron-3.5-transcribe",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.0000166667"
+    },
+    "tag": "primeintellect/bf16"
+   },
+   {
+    "model_id": "nvidia/parakeet-tdt-0.6b-v3",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.0000166667"
+    },
+    "tag": "primeintellect/bf16"
    },
    {
     "model_id": "nvidia/parakeet-tdt-0.6b-v3",
@@ -3187,15 +4763,15 @@
    {
     "model_id": "openai/gpt-oss-20b",
     "pricing": {
-     "completion": "0.0000001",
-     "prompt": "0.00000002"
+     "completion": "0.00000009",
+     "prompt": "0.000000018"
     },
     "tag": "akashml/fp4"
    },
    {
     "model_id": "openai/gpt-oss-20b",
     "pricing": {
-     "completion": "0.00000015",
+     "completion": "0.0000003",
      "prompt": "0.00000007"
     },
     "tag": "amazon-bedrock"
@@ -3203,8 +4779,8 @@
    {
     "model_id": "openai/gpt-oss-20b",
     "pricing": {
-     "completion": "0.00000015",
-     "prompt": "0.00000007"
+     "completion": "0.00000035",
+     "prompt": "0.00000008"
     },
     "tag": "amazon-bedrock/eu-west-1"
    },
@@ -3227,24 +4803,16 @@
    {
     "model_id": "openai/gpt-oss-20b",
     "pricing": {
-     "completion": "0.00000014",
-     "prompt": "0.000000029"
+     "completion": "0.000000112",
+     "prompt": "0.000000024"
     },
-    "tag": "dekallm/bf16"
+    "tag": "deepinfra/bf16/flex"
    },
    {
     "model_id": "openai/gpt-oss-20b",
     "pricing": {
-     "completion": "0.00000025",
-     "prompt": "0.00000007"
-    },
-    "tag": "google-vertex/us-central1"
-   },
-   {
-    "model_id": "openai/gpt-oss-20b",
-    "pricing": {
-     "completion": "0.0000003",
-     "prompt": "0.000000075"
+     "completion": "0.00000036",
+     "prompt": "0.00000017"
     },
     "tag": "groq"
    },
@@ -3259,10 +4827,10 @@
    {
     "model_id": "openai/gpt-oss-20b",
     "pricing": {
-     "completion": "0.00000018",
-     "prompt": "0.00000004"
+     "completion": "0.000000287",
+     "prompt": "0.000000191"
     },
-    "tag": "siliconflow/fp8"
+    "tag": "primeintellect/fp4"
    },
    {
     "model_id": "openai/whisper-large-v3",
@@ -3305,6 +4873,14 @@
     "tag": "groq"
    },
    {
+    "model_id": "openai/whisper-large-v3-turbo",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.0000111111111111"
+    },
+    "tag": "primeintellect/bf16"
+   },
+   {
     "model_id": "perceptron/perceptron-mk1.5",
     "pricing": {
      "completion": "0.0000015",
@@ -3321,12 +4897,236 @@
     "tag": "deepinfra/us"
    },
    {
+    "model_id": "qwen/qwen3-asr-0.6b",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.00000333"
+    },
+    "tag": "primeintellect/bf16"
+   },
+   {
     "model_id": "qwen/qwen3-asr-1.7b",
     "pricing": {
      "completion": "0",
      "prompt": "0.0000075"
     },
     "tag": "deepinfra/us"
+   },
+   {
+    "model_id": "qwen/qwen3-asr-1.7b",
+    "pricing": {
+     "completion": "0",
+     "prompt": "0.0000075"
+    },
+    "tag": "primeintellect/bf16"
+   },
+   {
+    "model_id": "qwen/qwen3.5-9b",
+    "pricing": {
+     "completion": "0.00000015",
+     "prompt": "0.0000001"
+    },
+    "tag": "deepinfra/bf16"
+   },
+   {
+    "model_id": "qwen/qwen3.5-9b",
+    "pricing": {
+     "completion": "0.00000012",
+     "prompt": "0.00000008"
+    },
+    "tag": "deepinfra/bf16/flex"
+   },
+   {
+    "model_id": "qwen/qwen3.5-9b",
+    "pricing": {
+     "completion": "0.000000225",
+     "prompt": "0.00000015"
+    },
+    "tag": "deepinfra/bf16/priority"
+   },
+   {
+    "model_id": "qwen/qwen3.5-9b",
+    "pricing": {
+     "completion": "0.00000025",
+     "prompt": "0.0000001"
+    },
+    "tag": "parasail/bf16"
+   },
+   {
+    "model_id": "qwen/qwen3.5-9b",
+    "pricing": {
+     "completion": "0.000000125",
+     "prompt": "0.000000085"
+    },
+    "tag": "primeintellect/bf16"
+   },
+   {
+    "model_id": "qwen/qwen3.5-9b",
+    "pricing": {
+     "completion": "0.00000025",
+     "prompt": "0.00000017"
+    },
+    "tag": "primeintellect/fast"
+   },
+   {
+    "model_id": "qwen/qwen3.5-9b",
+    "pricing": {
+     "completion": "0.000000054",
+     "prompt": "0.000000037"
+    },
+    "tag": "primeintellect/flex"
+   },
+   {
+    "model_id": "qwen/qwen3.5-9b",
+    "pricing": {
+     "completion": "0.00000025",
+     "prompt": "0.00000017"
+    },
+    "tag": "together"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.00000198",
+     "prompt": "0.000000225"
+    },
+    "tag": "akashml/fp8"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.00000149",
+     "prompt": "0.00000099"
+    },
+    "tag": "cerebras/fp16"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.0000032",
+     "prompt": "0.00000045"
+    },
+    "tag": "cloudflare"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.000003",
+     "prompt": "0.0000004"
+    },
+    "tag": "coreweave/fp8"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.000001875",
+     "prompt": "0.00000015"
+    },
+    "tag": "deepinfra/fp8"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.00000195",
+     "prompt": "0.00000004"
+    },
+    "tag": "ionstream/fp8"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.0000023",
+     "prompt": "0.00000004"
+    },
+    "tag": "modal"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.00000135",
+     "prompt": "0.00000004"
+    },
+    "tag": "near-ai/fp8"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.000003",
+     "prompt": "0.00000045"
+    },
+    "tag": "nebius/fp4"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.0000022",
+     "prompt": "0.00000024"
+    },
+    "tag": "parasail/fp8"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.000002",
+     "prompt": "0.0000001"
+    },
+    "tag": "pearl-research/fp8"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.0000032",
+     "prompt": "0.00000045"
+    },
+    "tag": "primeintellect/fast"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.00000195",
+     "prompt": "0.00000006"
+    },
+    "tag": "primeintellect/flex"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.000001965",
+     "prompt": "0.000000214"
+    },
+    "tag": "primeintellect/fp8"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.0000015",
+     "prompt": "0.0000002"
+    },
+    "tag": "reka/fp8"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.000002",
+     "prompt": "0.0000001"
+    },
+    "tag": "river"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.0000014",
+     "prompt": "0.00000013"
+    },
+    "tag": "tenstorrent/fp8"
+   },
+   {
+    "model_id": "qwen/qwen3.8-27b",
+    "pricing": {
+     "completion": "0.00000196",
+     "prompt": "0.00000006"
+    },
+    "tag": "wafer/fp8"
    },
    {
     "model_id": "rekaai/reka-edge",
@@ -3342,14 +5142,6 @@
      "completion": "0.00000005",
      "prompt": "0.00000004"
     },
-    "tag": "deepinfra/turbo"
-   },
-   {
-    "model_id": "sao10k/l3-lunaris-8b",
-    "pricing": {
-     "completion": "0.00000005",
-     "prompt": "0.00000004"
-    },
     "tag": "parasail/bf16"
    },
    {
@@ -3358,7 +5150,7 @@
      "completion": "0",
      "prompt": "0.00000004"
     },
-    "tag": "scaledown"
+    "tag": "scaledown/us"
    },
    {
     "model_id": "scaledown/summarize",
@@ -3366,7 +5158,15 @@
      "completion": "0",
      "prompt": "0.00000004"
     },
-    "tag": "scaledown"
+    "tag": "scaledown/us"
+   },
+   {
+    "model_id": "thinkingmachines/inkling",
+    "pricing": {
+     "completion": "0.000005",
+     "prompt": "0.0000012"
+    },
+    "tag": "modal/nvfp4"
    },
    {
     "model_id": "thinkingmachines/inkling",
@@ -3377,20 +5177,28 @@
     "tag": "together"
    },
    {
+    "model_id": "thinkingmachines/inkling",
+    "pricing": {
+     "completion": "0.0000050625",
+     "prompt": "0.00000125"
+    },
+    "tag": "together/us"
+   },
+   {
     "model_id": "thinkingmachines/inkling-small",
     "pricing": {
      "completion": "0.0000012",
      "prompt": "0.00000045"
     },
-    "tag": "deepinfra/fp8"
+    "tag": "deepinfra/fp4"
    },
    {
-    "model_id": "xiaomi/mimo-v2.5",
+    "model_id": "upstage/solar-mini-4-5",
     "pricing": {
-     "completion": "0.000002",
-     "prompt": "0.0000004"
+     "completion": "0.00000004",
+     "prompt": "0.00000001"
     },
-    "tag": "venice/fp8"
+    "tag": "upstage/zdr"
    },
    {
     "model_id": "xiaomi/mimo-v2.6-flash",
@@ -3398,55 +5206,55 @@
      "completion": "0.00000028",
      "prompt": "0.00000014"
     },
-    "tag": "cohere"
+    "tag": "cohere/fp8"
    },
    {
     "model_id": "xiaomi/mimo-v2.6-flash",
     "pricing": {
-     "completion": "0.000000182",
-     "prompt": "0.000000091"
+     "completion": "0.00000028",
+     "prompt": "0.00000014"
     },
     "tag": "deepinfra/fp8"
    },
    {
     "model_id": "xiaomi/mimo-v2.6-flash",
     "pricing": {
-     "completion": "0.00000028",
-     "prompt": "0.0000001"
+     "completion": "0.0000008",
+     "prompt": "0.00000025"
     },
-    "tag": "io-net/fp8"
+    "tag": "featherless/fp8"
    },
    {
     "model_id": "xiaomi/mimo-v2.6-flash",
     "pricing": {
-     "completion": "0.00000028",
-     "prompt": "0.00000013"
+     "completion": "0.0000003",
+     "prompt": "0.00000015"
     },
     "tag": "makora/fp8"
    },
    {
     "model_id": "xiaomi/mimo-v2.6-flash",
     "pricing": {
+     "completion": "0.00000033",
+     "prompt": "0.000000165"
+    },
+    "tag": "tenstorrent/fp8"
+   },
+   {
+    "model_id": "xiaomi/mimo-v2.6-flash",
+    "pricing": {
      "completion": "0.00000028",
      "prompt": "0.00000014"
     },
-    "tag": "novita/fp8"
-   },
-   {
-    "model_id": "xiaomi/mimo-v2.6-flash",
-    "pricing": {
-     "completion": "0.00000028",
-     "prompt": "0.00000013"
-    },
-    "tag": "relace/mxfp4"
-   },
-   {
-    "model_id": "xiaomi/mimo-v2.6-flash",
-    "pricing": {
-     "completion": "0.00000035",
-     "prompt": "0.000000175"
-    },
     "tag": "venice/fp8"
+   },
+   {
+    "model_id": "xiaomi/mimo-v2.6-flash-mopd",
+    "pricing": {
+     "completion": "0.0000005",
+     "prompt": "0.00000025"
+    },
+    "tag": "featherless/fp8"
    },
    {
     "model_id": "xiaomi/mimo-v2.6-pro",
@@ -3459,10 +5267,10 @@
    {
     "model_id": "xiaomi/mimo-v2.6-pro",
     "pricing": {
-     "completion": "0.00000087",
-     "prompt": "0.000000435"
+     "completion": "0.00000528",
+     "prompt": "0.00000264"
     },
-    "tag": "novita/fp8"
+    "tag": "primalabs/fp8"
    }
   ]
  }

@@ -219,6 +219,12 @@ fn main() {
     let key = paid.then(|| load_key(&a));
     let key_fn = || key.clone().unwrap_or_else(|| die("no key"));
     let usage_start = key.as_ref().and_then(key_usage);
+    if paid {
+        match murmur_replay::load_live_catalog(key.as_ref()) {
+            Ok(n) => eprintln!("catalogue: {n} models (live)"),
+            Err(e) => eprintln!("catalogue refresh failed ({e}): baked snapshot"),
+        }
+    }
 
     // The on-device LLM, loaded once (memory rules: run.sh holds the lock).
     let wants_local = cleanup_specs.iter().any(|s| s == "local");

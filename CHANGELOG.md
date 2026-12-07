@@ -17,6 +17,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ## [Unreleased]
 
 - Windows: the Plugins page shows each plugin as a full-width card: an icon and colour for what it does (script, webhook, paste, bubble or AI step), its name, a line saying where the dictation goes, its shortcut and its switch. A plugin that is off is greyed out.
+- Android and Windows: cloud AI cleanup no longer comes back empty with newer reasoning models (such as Qwen 3.8 27B) before the model list is refreshed; an empty answer now tries your next cleanup option before falling back to the formatting rules.
 
 ## [1.15.0] - 2026-12-06
 

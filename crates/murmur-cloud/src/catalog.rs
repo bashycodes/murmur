@@ -876,13 +876,12 @@ impl CatalogStore {
 
     /// Best catalogue available without network.
     pub fn current(&self) -> Catalog {
+        self.with_current(Catalog::clone)
+    }
+
+    fn with_current<T>(&self, f: impl FnOnce(&Catalog) -> T) -> T {
         let mut cur = self.current.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(c) = cur.as_ref() {
-            return c.clone();
-        }
-        let c = self.load_cache().unwrap_or_else(Catalog::baked);
-        *cur = Some(c.clone());
-        c
+        f(cur.get_or_insert_with(|| self.load_cache().unwrap_or_else(Catalog::baked)))
     }
 
     fn load_cache(&self) -> Option<Catalog> {
@@ -919,9 +918,10 @@ impl CatalogStore {
         Ok(c)
     }
 
-    /// The model, from the current catalogue.
+    /// The model, from the current catalogue (no copy of the whole list:
+    /// the cleaner calls this on every request).
     pub fn model(&self, id: &str) -> Option<ModelInfo> {
-        self.current().get(id).cloned()
+        self.with_current(|c| c.get(id).cloned())
     }
 
     /// Picker rows as a JSON array. `use_` = `"stt" | "cleanup"`;

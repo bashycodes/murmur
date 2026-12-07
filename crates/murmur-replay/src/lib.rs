@@ -33,6 +33,19 @@ use murmur_core::config::{AppCategory, FieldContext, SessionConfig};
 use murmur_core::{CommitResult, MurmurCore};
 use serde::{Deserialize, Serialize};
 
+/// Register the live OpenRouter catalogue as the apps do (a store plus a
+/// refresh), so cloud engines get each model's path, prices and reasoning
+/// control. Returns the model count, or the error code (the baked
+/// catalogue then stays).
+pub fn load_live_catalog(key: Option<&murmur_router::SecretString>) -> Result<usize, String> {
+    let store = Arc::new(murmur_cloud::CatalogStore::in_memory());
+    murmur_cloud::catalog::set_default_store(Some(store.clone()));
+    store
+        .refresh(key, true)
+        .map(|c| c.models.len())
+        .map_err(|e| e.code().to_string())
+}
+
 /// Cost of the last call of a paid engine (USD), read right after it.
 pub type CostFn = Arc<dyn Fn() -> Option<f64> + Send + Sync>;
 
