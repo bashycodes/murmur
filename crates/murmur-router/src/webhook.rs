@@ -85,6 +85,18 @@ fn split_host_port(authority: &str) -> Result<(&str, Option<&str>), String> {
     })
 }
 
+/// The host a valid webhook URL sends to (`hooks.example.com`, `fd00::1`):
+/// what "Sends to:" and the privacy sheet name. `None` for a URL
+/// [`check_url`] refuses.
+pub fn host(url: &str) -> Option<String> {
+    check_url(url).ok()?;
+    let rest = url.trim().split_once("://")?.1;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    split_host_port(authority)
+        .ok()
+        .map(|(h, _)| h.to_ascii_lowercase())
+}
+
 /// The URL without its query string and fragment: safe to show and log.
 pub fn redact(url: &str) -> String {
     let url = url.trim();
@@ -163,6 +175,17 @@ mod tests {
         let e = check_url("ftp://203.0.113.9/hook?token=s3cret").unwrap_err();
         assert!(!e.contains("s3cret"), "{e}");
         assert_eq!(e, SCHEME_ERR);
+    }
+
+    #[test]
+    fn host_names_where_it_sends_without_port_or_query() {
+        assert_eq!(
+            host("https://Hooks.Example.com:8443/in?token=s3cret").as_deref(),
+            Some("hooks.example.com")
+        );
+        assert_eq!(host("http://[fd00::1]:9000/").as_deref(), Some("fd00::1"));
+        assert_eq!(host("ftp://example.com/"), None);
+        assert_eq!(host(""), None);
     }
 
     #[test]

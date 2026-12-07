@@ -40,6 +40,7 @@ pub mod jni_api;
 #[cfg(feature = "library")]
 pub mod library_api;
 pub mod meeting_api;
+pub mod plugins_api;
 
 /// Opaque handle: a bare engine or the router (D17 §6.2).
 pub enum MurmurHandle {
