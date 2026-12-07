@@ -262,6 +262,29 @@ mod tests {
         );
     }
 
+    /// Golden bodies (the D105 envelope, with and without an AI step's
+    /// fields): every platform's webhook must send these bytes.
+    #[test]
+    fn golden_body_with_and_without_ai_fields() {
+        let fields = serde_json::json!({"title": "Buy oat milk", "due": null, "list": "errands"});
+        let plain = body("Buy oat milk.", "buy oat milk", "", 1_793_096_130_123, None);
+        assert_eq!(
+            plain,
+            r#"{"text":"Buy oat milk.","raw":"buy oat milk","app":"","time":"2026-10-27T10:15:30.123Z"}"#
+        );
+        let with = body(
+            "Buy oat milk.",
+            "buy oat milk",
+            "notepad.exe",
+            0,
+            fields.as_object().cloned(),
+        );
+        assert_eq!(
+            with,
+            r#"{"text":"Buy oat milk.","raw":"buy oat milk","app":"notepad.exe","time":"1970-01-01T00:00:00.000Z","fields":{"due":null,"list":"errands","title":"Buy oat milk"}}"#
+        );
+    }
+
     #[test]
     fn outcomes_name_the_http_status() {
         use crate::voice_actions::Outcome;
@@ -335,6 +358,24 @@ mod tests {
             .to_ascii_lowercase()
             .contains("content-type: application/json"));
         assert!(req.ends_with(&b), "{req}");
+    }
+
+    /// The whole request, byte for byte: line, headers, body.
+    #[cfg(feature = "webhook")]
+    #[test]
+    fn golden_request_bytes() {
+        let (url, h) = mock("200 OK", Duration::ZERO);
+        let port = url.split(':').nth(2).unwrap().split('/').next().unwrap();
+        let b = body("Hi.", "hi", "notepad.exe", 0, None);
+        assert_eq!(post(&url, &b), Ok(200));
+        assert_eq!(
+            h.join().unwrap(),
+            format!(
+                "POST /hook?token=abc HTTP/1.1\r\ncontent-type: application/json\r\ncontent-length: {}\r\naccept: */*\r\nuser-agent: murmur/{}\r\nhost: 127.0.0.1:{port}\r\n\r\n{b}",
+                b.len(),
+                env!("CARGO_PKG_VERSION")
+            )
+        );
     }
 
     #[cfg(feature = "webhook")]
