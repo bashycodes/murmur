@@ -113,8 +113,8 @@ class BubbleVisibilityPolicyTest {
 
     private fun anywhere(
         pkg: String? = "com.example.reader", appWindowFocused: Boolean = true, locked: Boolean = false,
-        blockedFieldFocused: Boolean = false, ownApp: Boolean = false, userDenylist: Set<String> = emptySet(),
-    ) = BubbleVisibilityPolicy.showsWithoutField(pkg, appWindowFocused, locked, blockedFieldFocused, ownApp, userDenylist)
+        blockedFieldFocused: Boolean = false, ownApp: Boolean = false, userDenylist: Set<String> = emptySet(), recents: Boolean = false,
+    ) = BubbleVisibilityPolicy.showsWithoutField(pkg, appWindowFocused, locked, blockedFieldFocused, ownApp, userDenylist, recents)
 
     @Test fun anyAppWindowShowsTheDot() = assertTrue(anywhere())
 
@@ -133,6 +133,25 @@ class BubbleVisibilityPolicyTest {
     @Test fun aSensitiveFocusedFieldHidesTheDot() = assertFalse(anywhere(blockedFieldFocused = true))
 
     @Test fun unknownPackageHidesTheDot() = assertFalse(anywhere(pkg = null))
+
+    @Test fun recentsHidesTheDotButTheHomeScreenShowsIt() {
+        assertFalse(anywhere(pkg = "com.example.launcher", recents = true))
+        assertTrue(anywhere(pkg = "com.example.launcher"))
+    }
+
+    @Test fun recentsIsFoundByTheLauncherOverviewViewIds() =
+        assertEquals(
+            listOf("com.example.launcher:id/clear_all", "com.example.launcher:id/overview_panel", "com.example.launcher:id/recents_view"),
+            BubbleVisibilityPolicy.recentsViewIds("com.example.launcher"),
+        )
+
+    @Test fun aFocusedSensitiveFieldBlocksTheDotWithoutAKeyboard() {
+        assertTrue(BubbleVisibilityPolicy.isSensitiveField(TEXT_PASSWORD, nodePassword = false, dataSensitive = false))
+        assertTrue(BubbleVisibilityPolicy.isSensitiveField(NUMBER, nodePassword = false, dataSensitive = false))
+        assertTrue(BubbleVisibilityPolicy.isSensitiveField(TEXT, nodePassword = true, dataSensitive = false))
+        assertTrue(BubbleVisibilityPolicy.isSensitiveField(TEXT, nodePassword = false, dataSensitive = true))
+        assertFalse(BubbleVisibilityPolicy.isSensitiveField(TEXT, nodePassword = false, dataSensitive = false))
+    }
 }
 
 class AppCategorizerTest {
