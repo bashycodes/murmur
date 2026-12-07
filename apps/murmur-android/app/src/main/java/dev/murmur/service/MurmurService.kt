@@ -47,6 +47,7 @@ import dev.murmur.bubble.WheelItem
 import dev.murmur.core.CommitResult
 import dev.murmur.core.FieldContext
 import dev.murmur.core.NativeMurmurCore
+import dev.murmur.core.CommitStatus
 import dev.murmur.data.HistoryRow
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.session.DictationController
@@ -126,6 +127,7 @@ class MurmurService : Service() {
          */
         @Volatile var micPromotion: Boolean? = null
 
+        const val SELECTION_CUT = "Only the first 10,000 characters of the selection are used"
         /** Recording now (a tap on the Quick Settings tile stops it); Processing is not. */
         @Volatile var recording = false; private set
 
@@ -1017,16 +1019,42 @@ class MurmurService : Service() {
 
         override fun onWheelTick() = haptic(VibrationEffect.EFFECT_TICK)
 
-        /** Release on a slice (or a TalkBack action, or a list row): listening starts hands-free in that mode. */
-        override fun onWheelPick(item: WheelItem) {
-            app.debugLog.event("wheel", "pick=${if (item is WheelItem.Plugin) "plugin" else item.label.lowercase().replace(' ', '_')}")
+        /** Slice 11: asked once per hold; the text stays in the wheel's content, never logged (D21). */
+        override fun readSelection(): dev.murmur.command.SelectionRead.Selection? =
+            runCatching { app.accessibility?.readSelection() }.getOrNull()
+
+        /**
+         * Release on a slice (or a TalkBack action, or a list row): listening starts hands-free in that mode.
+         * With a [selection], Read aloud reads it and a plugin gets it as its text, with no listening.
+         */
+        override fun onWheelPick(item: WheelItem, selection: dev.murmur.command.SelectionRead.Selection?) {
+            app.debugLog.event("wheel", "pick=${if (item is WheelItem.Plugin) "plugin" else item.label.lowercase().replace(' ', '_')} selection=${selection != null}")
+            if (selection != null && (item is WheelItem.Plugin || item == WheelItem.ReadAloud)) {
+                presence.touch()
+                val started = if (item is WheelItem.Plugin) controller.sendText(item.id, selection.text, selection.app, ::recordSelectionSend)
+                else controller.readAloud(selection.text)
+                if (started) { haptic(VibrationEffect.EFFECT_CLICK); if (selection.cut) toast(SELECTION_CUT) }
+                return
+            }
             when (item) {
                 // Command Mode: say the instruction; it ends on silence, ✓ or a tap.
                 WheelItem.Command -> { presence.touch(); haptic(VibrationEffect.EFFECT_CLICK); beforeStart(); controller.toggleCommand() }
                 // D90: speak; it is typed translated. Ends on silence, ✓ or a tap.
                 WheelItem.Translate -> { presence.touch(); haptic(VibrationEffect.EFFECT_CLICK); beforeStart(); controller.toggleTranslate() }
                 is WheelItem.Plugin -> startPlugin(item.id)
-                WheelItem.More, WheelItem.Back -> Unit
+                WheelItem.ReadAloud, WheelItem.More, WheelItem.Back -> Unit
+            }
+        }
+
+        /** A selection sent to a plugin goes into History like a shared text (no insights: nothing was dictated). */
+        private fun recordSelectionSend(send: dev.murmur.data.PluginSend, outcome: String) {
+            app.debugLog.event("plugin_run", "source=selection outcome=$outcome")
+            val row = HistoryRow(0, send.nowMs, send.app.ifEmpty { null }, CommitStatus.RAW_TRANSCRIPT.name, send.raw, send.text, false, 0, insertOutcome = outcome)
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    val id = app.history.add(row, app.settings.load().retention)
+                    if (outcome == dev.murmur.debug.InsertOutcome.PLUGIN_FAILED) pluginFailedRow = id
+                }.onFailure { Log.w(TAG, "history: ${it.message}") }
             }
         }
 

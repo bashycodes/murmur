@@ -128,6 +128,13 @@ One route: select text in any app, then hold the Murmur bubble (owner 2026-12-07
 
    The walk is capped at 500 nodes, 50 ms, and never descends into sensitive nodes. **Risk:** selections in web content (Chrome, WebView) and custom-drawn text are often not exposed through accessibility nodes, and with no toolbar entry there is no fallback for them. Slice 11 must test this on the phone (Chrome, a WebView app, a messaging app, a reader app) and report which apps work, before the feature is announced.
 
+   **Expected per source (slice 11, from the platform docs and code; to be checked on the phone, D160):**
+   - *Native `EditText`:* yes. The focused node reports `textSelectionStart/End`; the keyboard connection's selected text covers apps whose node hides it.
+   - *Non-editable `TextView` with `textIsSelectable`:* yes, through the window walk (the platform `TextView` fills in the node's selection). A plain `TextView` with no selectable text has none.
+   - *Jetpack Compose:* text fields yes (their semantics carry the selection range); static text in a `SelectionContainer` likely not.
+   - *Chrome and WebView:* editable fields (inputs, text areas, content-editable) yes, through the node or the keyboard connection; a selection in page text likely not, since Chromium's accessibility tree reports a selection only on editable nodes. With no text-toolbar entry, the share sheet ("Share" in the selection menu → Murmur plugin) is the route there.
+   - *Custom-drawn text (some readers, PDF viewers, games):* no.
+
 **Selection-aware wheel.** When the hold finds a selection, the wheel shows:
 - **Read aloud**: reads the selection.
 - **Plugins**: webhook and pop-up plugins get the selection as their text and skip speaking: `text` = `raw` = selection, no cleanup, `app` = the package. An AI step runs as usual. Paste plugins are left out.

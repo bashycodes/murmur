@@ -394,6 +394,61 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         return CommandTarget.Field(appPkg, fromNode ?: fromIme)
     }
 
+    // ---- Selected text on the mode wheel ----
+
+    /** One read at a time, off the main thread; a read that hangs past its timeout leaves only this pool busy. */
+    private val selectionPool = java.util.concurrent.Executors.newCachedThreadPool { Thread(it, "wheel-selection").apply { isDaemon = true } }
+
+    /**
+     * Called on the main thread when the wheel opens: at most [dev.murmur.command.SelectionRead.TIMEOUT_MS],
+     * the queries run on [selectionPool]. Never on the lock screen. The app is checked on the node the
+     * text comes from, not on the last window event's package.
+     */
+    override fun readSelection(): dev.murmur.command.SelectionRead.Selection? {
+        if (getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true) return null
+        val denylist = app.settings.load().userDenylist
+        val blocked = { p: String? -> dev.murmur.debug.DebugRedact.isProtectedApp(p, denylist) || ownAppBlocked(p) }
+        return dev.murmur.command.SelectionRead.bounded(selectionPool, dev.murmur.command.SelectionRead.TIMEOUT_MS) {
+            val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+            val editor = inputMethod?.focusedEditor
+            val imeProtected = editor?.packageName != null &&
+                dev.murmur.policy.EditorInputType.let { it.isPassword(editor.inputType) || it.isContentExtractionExcluded(editor.inputType) }
+            dev.murmur.command.SelectionRead.read(
+                focused?.let(::SelectionNode),
+                ime = { if (imeProtected) null else inputMethod?.selectedText() },
+                root = { selectionRoot()?.let(::SelectionNode) },
+                blocked = blocked,
+            )
+        }
+    }
+
+    /**
+     * The app window under the bubble. The bubble's windows are not focusable, so the active window is the
+     * app's; with TalkBack's touch exploration a touched overlay can become active, so then the focused
+     * application window is used instead.
+     */
+    private fun selectionRoot(): AccessibilityNodeInfo? {
+        val r = rootInActiveWindow
+        if (r != null && r.packageName?.toString() != packageName) return r
+        return runCatching {
+            windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }?.root
+        }.getOrNull()?.takeIf { it.packageName?.toString() != packageName }
+    }
+
+    /** [dev.murmur.command.SelectionRead.Node] over a live node. */
+    private class SelectionNode(private val n: AccessibilityNodeInfo) : dev.murmur.command.SelectionRead.Node {
+        override val text: String? get() = n.text?.toString()
+        override val selStart: Int get() = n.textSelectionStart
+        override val selEnd: Int get() = n.textSelectionEnd
+        override val isProtected: Boolean
+            get() = FocusedNodeFinder.isExcludedField(n) || (Build.VERSION.SDK_INT >= 34 && n.isAccessibilityDataSensitive)
+        override val isEditable: Boolean get() = FocusedNodeFinder.isEditable(n)
+        override val isVisible: Boolean get() = n.isVisibleToUser
+        override val pkg: String? get() = n.packageName?.toString()
+        override val childCount: Int get() = n.childCount
+        override fun child(i: Int) = n.getChild(i)?.let(::SelectionNode)
+    }
+
     override suspend fun applyCommand(target: CommandTarget.Field, text: String): Boolean = withContext(Dispatchers.Main) {
         val sel = target.selection?.takeIf { it.hasSelection }
             // Nothing selected: the answer goes in at the cursor like a dictation.
