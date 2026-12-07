@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import dev.murmur.MurmurApp
 import dev.murmur.core.CommitStatus
+import dev.murmur.core.MurmurCore
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.PluginOutcome
 import dev.murmur.data.PluginRow
@@ -90,7 +91,7 @@ class PluginShareActivity : Activity() {
                     note("This text has ${"%,d".format(s.chars)} characters. Nothing was sent.")
                     buttons("Cancel" to { finish() }, SEND_FIRST to { show(start(first(s.text), rows, shortcut)) })
                 }
-                is Sheet.Running -> { title(s.name); note("Sending…") }
+                is Sheet.Running -> { title(s.name); note(s.note) }
                 is Sheet.Sent -> {
                     title("✓ ${s.message}")
                     sheet.postDelayed({ finish() }, CLOSE_MS)
@@ -153,7 +154,7 @@ class PluginShareActivity : Activity() {
 
     /** The first send to a new webhook host asks first (the privacy sheet); then the tap is the confirmation. */
     private fun pick(text: String, r: PluginRow) {
-        val send = PluginSend(r.json, r.name, text, text, "", System.currentTimeMillis())
+        val send = PluginSend(r.json, r.name, text, text, "", System.currentTimeMillis(), r.ai)
         if (r.sink == "webhook" && r.host.isNotEmpty() && !app.settings.pluginHostAccepted(r.host)) {
             PluginEditorActivity.privacySheet(this, ui, r.host) { app.settings.acceptPluginHost(r.host); go(send, id = r.id) }
         } else go(send, id = r.id)
@@ -161,9 +162,9 @@ class PluginShareActivity : Activity() {
 
     /** Runs [send] off the main thread; the first run counts as a use and goes into History, Send again marks it sent. */
     private fun go(send: PluginSend, id: String = "", again: Boolean = false) {
-        show(Sheet.Running(send.name))
+        show(Sheet.Running(send.name, if (send.ai.isNotEmpty() && send.fields == null) "Reading fields…" else "Sending…"))
         io {
-            val out = runCatching { run(send) }.getOrElse { PluginOutcome.Failed("Plugin failed") }
+            val (sent, out) = runCatching { run({ app.engine.current() }, send) }.getOrElse { send to PluginOutcome.Failed("Plugin failed") }
             val outcome = when (out) {
                 is PluginOutcome.Sent -> InsertOutcome.PLUGIN_SENT
                 is PluginOutcome.Failed -> InsertOutcome.PLUGIN_FAILED
@@ -172,7 +173,7 @@ class PluginShareActivity : Activity() {
             // D21: the outcome only; never the text, the URL or the plugin's JSON.
             app.debugLog.event("plugin_run", "source=share outcome=$outcome")
             runCatching { if (again) record(outcome) else record(id, send, outcome) }
-            runOnUiThread { if (!isFinishing && !isDestroyed) show(after(send, out)) }
+            runOnUiThread { if (!isFinishing && !isDestroyed) show(after(sent, out)) }
         }
     }
 
@@ -198,7 +199,7 @@ class PluginShareActivity : Activity() {
         data object Empty : Sheet
         data object NoPlugins : Sheet
         data class TooLong(val text: String, val chars: Int) : Sheet
-        data class Running(val name: String) : Sheet
+        data class Running(val name: String, val note: String) : Sheet
         data class Sent(val message: String) : Sheet
         data class Shown(val name: String, val text: String) : Sheet
         data class Failed(val send: PluginSend, val message: String) : Sheet
@@ -219,11 +220,14 @@ class PluginShareActivity : Activity() {
         internal var io: (() -> Unit) -> Unit = { thread(name = "plugin-share") { it() } }
 
         /**
-         * The plugin's output on the shared text. Blocking.
-         * shortcut: no AI step yet (those plugins are not [choices]); when the AI-fields step lands, read
-         * the fields here first (Plugins.interpret, as the bubble's run does) and offer them.
+         * The plugin's AI step on the shared text (the bubble's path, D128's command engine), then its
+         * output. Blocking. The send as it went, fields included, so Send again posts the same body; an AI
+         * failure sends nothing and keeps the fields unread, so Send again reads them again.
          */
-        fun run(send: PluginSend): PluginOutcome = Plugins.run(send)
+        fun run(core: () -> MurmurCore, send: PluginSend): Pair<PluginSend, PluginOutcome> {
+            val s = Plugins.withFields(core, send).getOrElse { return send to PluginOutcome.Failed(it.message ?: Plugins.NO_FIELDS) }
+            return s to Plugins.run(s)
+        }
 
         /** The shared text, trimmed; "" unless it is a `SEND` of `text/plain` with `EXTRA_TEXT` (files, streams and the subject are ignored). */
         fun shared(i: Intent): String =
@@ -246,7 +250,7 @@ class PluginShareActivity : Activity() {
         /** Plugins that can take shared text: on, runnable here, a webhook or a card (a paste one has no field to paste into). */
         fun choices(rows: List<PluginRow>): List<PluginRow> = rows.filter { shareable(it) }
 
-        fun shareable(r: PluginRow): Boolean = r.offered && (r.sink == "webhook" || r.sink == "popup") && !r.hasAi
+        fun shareable(r: PluginRow): Boolean = r.offered && (r.sink == "webhook" || r.sink == "popup")
 
         /** The plugin a direct-share shortcut id names, if it can still take the text; null = the list. */
         fun direct(choices: List<PluginRow>, shortcutId: String?): PluginRow? {

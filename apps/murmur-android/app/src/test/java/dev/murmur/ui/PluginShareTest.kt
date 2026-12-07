@@ -47,12 +47,13 @@ class PluginShareTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
-    // Synthetic plugins: two webhooks, a card, a paste one (hidden), one with an AI step (hidden for now), one off.
+    // Synthetic plugins: two webhooks, a card, a paste one (hidden), one with an AI step, one off.
     private val notes = PluginRow("va_n1", "Notes", true, "webhook", "https://hooks.example.com/in?k=1", "hooks.example.com", json = "{\"id\":\"va_n1\"}")
     private val lights = PluginRow("va_l2", "Home lights", true, "webhook", "http://192.168.1.20/hook", "192.168.1.20", json = "{\"id\":\"va_l2\"}")
     private val card = PluginRow("va_c3", "Summary card", true, "popup", json = "{\"id\":\"va_c3\"}")
     private val paste = PluginRow("va_p4", "Reply politely", true, "paste", json = "{\"id\":\"va_p4\"}")
-    private val ai = PluginRow("va_a5", "Task with fields", true, "webhook", host = "hooks.example.com", hasAi = true, json = "{}")
+    private val ai = PluginRow("va_a5", "Task with fields", true, "webhook", host = "hooks.example.com", hasAi = true,
+        ai = """{"prompt":"A task.","fields":[{"name":"title"}]}""", json = "{\"id\":\"va_a5\"}")
     private val off = PluginRow("va_o6", "Old hook", false, "webhook", host = "old.example.com", json = "{}")
     private val all = listOf(notes, lights, card, paste, ai, off)
 
@@ -98,7 +99,7 @@ class PluginShareTest {
     }
 
     @Test fun theChooserOffersWebhookAndCardPluginsOnly() {
-        assertEquals(listOf("Notes", "Home lights", "Summary card"), PluginShareActivity.choices(all).map { it.name })
+        assertEquals(listOf("Notes", "Home lights", "Summary card", "Task with fields"), PluginShareActivity.choices(all).map { it.name })
         assertEquals(Sheet.NoPlugins, PluginShareActivity.start("hi", listOf(paste, off), null))
     }
 
@@ -174,6 +175,38 @@ class PluginShareTest {
         click(a, "Send again")
         assertEquals("the same body again", fake.runs[0], fake.runs[1])
         assertTrue(texts(a).any { "Sent to Notes" in it })
+    }
+
+    @Test fun anAiStepReadsFieldsFromTheSharedTextFirstAndAFailureSendsNothing() {
+        fake.rows = all
+        app.settings.acceptPluginHost("hooks.example.com")
+        fake.interpretReply = """{"ok":false,"error":"AI couldn't read fields: its answer wasn't JSON"}"""
+        val a = open(share("water the plants tomorrow"))
+        tap(a, "Task with fields")
+        assertEquals(listOf(ai.ai), fake.interprets)
+        assertTrue("nothing sent when the AI fails", fake.runs.isEmpty())
+        assertTrue("AI couldn't read fields: its answer wasn't JSON" in texts(a))
+        click(a, "Copy")
+        assertEquals("water the plants tomorrow", ctx.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
+        fake.interpretReply = """{"ok":true,"fields":{"title":"Water the plants"}}"""
+        click(a, "Send again")
+        assertEquals("Send again reads the fields again", 2, fake.interprets.size)
+        val run = fake.runs.single()
+        assertEquals("water the plants tomorrow", run[1])
+        assertEquals("{\"title\":\"Water the plants\"}", run[5])
+        assertTrue(texts(a).any { "Sent to Notes" in it })
+    }
+
+    @Test fun sendAgainAfterAnOutputFailurePostsTheFieldsAlreadyRead() {
+        fake.rows = all
+        app.settings.acceptPluginHost("hooks.example.com")
+        fake.reply = """{"outcome":"failed","message":"Webhook failed (HTTP 500)"}"""
+        val a = open(share("water the plants"))
+        tap(a, "Task with fields")
+        fake.reply = """{"outcome":"sent","message":"Sent to Task with fields"}"""
+        click(a, "Send again")
+        assertEquals("fields read once", 1, fake.interprets.size)
+        assertEquals("the same body again", fake.runs[0], fake.runs[1])
     }
 
     @Test fun aDirectShareOpensWithItsPluginPickedAndWaitsForATap() {
