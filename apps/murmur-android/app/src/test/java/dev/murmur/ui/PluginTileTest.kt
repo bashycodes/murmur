@@ -33,7 +33,7 @@ import java.io.File
  * drawn to app/build/reports/screens/plugins-tile.png).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PluginTileTest {
     private val fake = FakePluginsNative()
@@ -88,7 +88,19 @@ class PluginTileTest {
         assertTrue(old.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
     }
 
+    /**
+     * Android 13's path (the Intent overload) on the SDK 34 runtime with SDK_INT set to 33: CI only
+     * caches the runtimes of the SDKs the tests name (tools/robolectric-jars.sh).
+     */
     @Test fun aTapStartsTheTrampolineAndALockedPhoneUnlocksFirst() {
+        val sdk = android.os.Build.VERSION.SDK_INT
+        org.robolectric.util.ReflectionHelpers.setStaticField(android.os.Build.VERSION::class.java, "SDK_INT", 33)
+        try { tapOnAndroid13() } finally {
+            org.robolectric.util.ReflectionHelpers.setStaticField(android.os.Build.VERSION::class.java, "SDK_INT", sdk)
+        }
+    }
+
+    private fun tapOnAndroid13() {
         fake.rows = rows
         app.dev.tilePlugin = "va_abcd"
         val s = Robolectric.buildService(PluginTileService::class.java).create().get()
@@ -118,7 +130,6 @@ class PluginTileTest {
     }
 
     /** Android 14+: the PendingIntent overload goes to System UI (IQSService, faked here) with the trampoline in it. */
-    @Config(sdk = [34])
     @Test fun onAndroid14TheTapHandsSystemUiAPendingIntent() {
         fake.rows = rows
         app.dev.tilePlugin = "va_abcd"
