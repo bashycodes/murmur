@@ -15,6 +15,7 @@ use murmur_core::actions::{
     MODEL_VERSION,
 };
 use murmur_core::insights::LocalDate;
+use murmur_core::plugins_file;
 use murmur_router::webhook;
 use serde_json::{json, Map, Value};
 
@@ -324,6 +325,65 @@ pub fn save(json: &str, edit: &str) -> String {
         .to_string()
 }
 
+/// `{"ok":true,…}` with `fields`, or `{"ok":false,"error"}`.
+fn answer(r: Result<Value, String>) -> String {
+    r.unwrap_or_else(|e| json!({"ok": false, "error": e}))
+        .to_string()
+}
+
+/// The saved block as a plugins file (D155): `{"ok":true,"file":<text>}`.
+pub fn export(json: &str) -> String {
+    answer(load(json).and_then(|va| {
+        if va.v > MODEL_VERSION {
+            return Err(
+                "these plugins were saved by a newer version: update the app to export them".into(),
+            );
+        }
+        Ok(json!({"ok": true, "file": plugins_file::export(&va)}))
+    }))
+}
+
+/// The import preview of `file` against the saved block:
+/// `{"ok":true,"rows":[{"id","name","match","existing_id","existing_name","choice","choices","problem"}]}`
+/// (`problem` = why it won't run on the phone, as the list's badge says it; it is imported anyway).
+pub fn import_preview(json: &str, file: &str) -> String {
+    answer((|| {
+        let (saved, incoming) = (load(json)?, plugins_file::read(file)?);
+        let rows: Vec<Value> = plugins_file::preview(&saved, &incoming)
+            .into_iter()
+            .zip(&incoming.items)
+            .map(|(r, a)| {
+                let mut v = serde_json::to_value(r).unwrap_or_default();
+                v["problem"] = problem(a).into();
+                v
+            })
+            .collect();
+        Ok(json!({"ok": true, "rows": rows}))
+    })())
+}
+
+/// URLs come in unchecked, as the PC wrote them: an address the phone can't
+/// send to shows "No valid web address" on the list ([`problem`]) and [`run`]
+/// checks it again before any send.
+/// Merge `file` into the saved block by `choices` (`{"<id>":"add|replace|keep_both|skip"}`;
+/// a missing id takes the preview's default): `{"ok":true,"json":<new block>,"imported":n}`.
+pub fn import_apply(json: &str, file: &str, choices: &str) -> String {
+    answer((|| {
+        let (saved, incoming) = (load(json)?, plugins_file::read(file)?);
+        let chosen = if choices.trim().is_empty() {
+            Default::default()
+        } else {
+            serde_json::from_str(choices).map_err(|e| format!("bad choices: {e}"))?
+        };
+        let (va, ids) = plugins_file::merge(&saved, &incoming, &chosen)?;
+        Ok(json!({
+            "ok": true,
+            "json": serde_json::to_string(&va).map_err(|e| e.to_string())?,
+            "imported": ids.len(),
+        }))
+    })())
+}
+
 #[cfg(feature = "cloud")]
 fn post(url: &str, body: &str) -> Result<u16, webhook::Failure> {
     murmur_cloud::webhook::post(url, body)
@@ -548,6 +608,50 @@ mod tests {
             &json!({"op":"put","id":agent["id"],"name":"Y","sink":"paste"}).to_string(),
         ));
         assert_eq!(r["error"], "this plugin can only be changed on the PC");
+    }
+
+    #[test]
+    fn a_windows_file_imports_on_the_phone_and_exports_back_unchanged() {
+        let pc = v(&export(WINDOWS));
+        let file = pc["file"].as_str().unwrap();
+        let p = v(&import_preview("", file));
+        let rows = p["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 5);
+        let by = |name: &str| rows.iter().find(|r| r["name"] == name).unwrap().clone();
+        assert_eq!(by("Start agent")["problem"], "Windows only");
+        assert_eq!(
+            by("Start agent")["choice"],
+            "add",
+            "a PC-only plugin is imported too"
+        );
+        assert_eq!(by("Show it")["problem"], "");
+        let r = v(&import_apply("", file, ""));
+        assert_eq!(r["imported"], 5);
+        let phone = r["json"].as_str().unwrap();
+        assert_eq!(v(&export(phone))["file"].as_str().unwrap(), file);
+        // Back on the PC: each one updates itself.
+        let again = v(&import_preview(WINDOWS, file));
+        assert!(again["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["match"] == "same_id"));
+        let skip = v(&import_apply(phone, file, r#"{"va_k3m9":"skip"}"#));
+        assert_eq!(skip["imported"], 4);
+    }
+
+    #[test]
+    fn import_errors_are_sentences() {
+        let newer = r#"{"format":"murmur-plugins","version":9,"voice_actions":{"v":1,"items":[]}}"#;
+        let r = v(&import_preview("", newer));
+        assert_eq!(r["ok"], false);
+        assert!(r["error"].as_str().unwrap().contains("Update Murmur"));
+        let file = v(&export(WINDOWS))["file"].as_str().unwrap().to_string();
+        assert!(v(&import_apply("", &file, "{"))["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("bad choices"));
+        assert_eq!(v(&export(r#"{"v":2,"items":[]}"#))["ok"], false);
     }
 
     #[test]

@@ -1125,6 +1125,53 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginsSave(
 }
 
 #[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginsExport(
+    mut env: JNIEnv,
+    _c: JClass,
+    actions: JString,
+) -> jstring {
+    let a = guard(None, || opt_jstr(&mut env, &actions)).unwrap_or_default();
+    let r = guard(
+        r#"{"ok":false,"error":"panic inside murmur-core"}"#.to_owned(),
+        || crate::plugins_api::export(&a),
+    );
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginsImportPreview(
+    mut env: JNIEnv,
+    _c: JClass,
+    actions: JString,
+    file: JString,
+) -> jstring {
+    let a = guard(None, || opt_jstr(&mut env, &actions)).unwrap_or_default();
+    let f = guard(None, || opt_jstr(&mut env, &file)).unwrap_or_default();
+    let r = guard(
+        r#"{"ok":false,"error":"panic inside murmur-core"}"#.to_owned(),
+        || crate::plugins_api::import_preview(&a, &f),
+    );
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginsImportApply(
+    mut env: JNIEnv,
+    _c: JClass,
+    actions: JString,
+    file: JString,
+    choices: JString,
+) -> jstring {
+    let mut s = |j: &JString| guard(None, || opt_jstr(&mut env, j)).unwrap_or_default();
+    let (a, f, c) = (s(&actions), s(&file), s(&choices));
+    let r = guard(
+        r#"{"ok":false,"error":"panic inside murmur-core"}"#.to_owned(),
+        || crate::plugins_api::import_apply(&a, &f, &c),
+    );
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
+#[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginRun(
     mut env: JNIEnv,

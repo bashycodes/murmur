@@ -2,6 +2,7 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -9,17 +10,20 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.Switch
+import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
+import kotlin.concurrent.thread
 
 /**
  * Settings › Plugins (docs/proposals/android-plugins.md, Screens 1–2): every plugin as a row like
  * the PC's (an icon from what it does on a colour from its id, the name, what it does or why it
  * can't run here, and its switch), "New plugin" (the template picker) and the empty state. A row
  * opens [PluginEditorActivity]. The store is the PC's `voice_actions` block, read and changed only
- * through [Plugins]; reloaded on every resume, so an edit shows when you come back.
+ * through [Plugins]; reloaded on every resume, so an edit shows when you come back. Import / Export
+ * in the top bar move plugins between the phone and the PC as a plugins file (D155).
  */
 class PluginsActivity : Activity() {
     private val app get() = MurmurApp.of(this)
@@ -31,7 +35,10 @@ class PluginsActivity : Activity() {
         ui = DevUi(this)
         with(ui) {
             fabPage(R.drawable.ic_lw_plus, NEW, { pickTemplate() }, t.bg) {
-                topBar(TITLE, DevUi.TopNav.BACK, { finish() })
+                topBar(TITLE, DevUi.TopNav.BACK, { finish() }, actions = listOf(
+                    DevUi.TopAction(R.drawable.ic_scr_import, IMPORT) { pickFile() },
+                    DevUi.TopAction(R.drawable.ic_scr_share, EXPORT) { export() },
+                ))
                 listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
             }
         }
@@ -139,8 +146,62 @@ class PluginsActivity : Activity() {
         d.show()
     }
 
+    // ---- export / import (D155): the file's format and the merge are Rust's ----
+
+    @Suppress("DEPRECATION")
+    private fun pickFile() = startActivityForResult(
+        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT,
+    )
+
+    /** Screen 13's Export: the file name, Save (system file picker) or Share (as text). */
+    private fun export() {
+        val file = Plugins.exportFile(app.settings.voiceActions).getOrElse { e ->
+            Toast.makeText(this, e.message, Toast.LENGTH_LONG).show(); return
+        }
+        val name = Plugins.fileName(java.time.LocalDate.now())
+        android.app.AlertDialog.Builder(this)
+            .setTitle(EXPORT).setMessage(name)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Share") { _, _ ->
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, file).putExtra(Intent.EXTRA_SUBJECT, name)
+                startActivity(Intent.createChooser(send, EXPORT))
+            }
+            .setPositiveButton("Save") { _, _ ->
+                @Suppress("DEPRECATION")
+                startActivityForResult(
+                    Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                        .putExtra(Intent.EXTRA_TITLE, name),
+                    REQ_EXPORT,
+                )
+            }
+            .show()
+    }
+
+    @Deprecated("platform Activity result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            REQ_IMPORT -> startActivity(PluginImportActivity.open(this, uri))
+            REQ_EXPORT -> {
+                // Made again from the store: the activity may have been recreated behind the picker.
+                val text = Plugins.exportFile(app.settings.voiceActions)
+                thread(name = "plugins-export") {
+                    val r = runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.getOrThrow().toByteArray(Charsets.UTF_8)) } }
+                    runOnUiThread { Toast.makeText(this, r.fold({ "Plugins exported" }, { "Export failed: ${it.message}" }), Toast.LENGTH_LONG).show() }
+                }
+            }
+        }
+    }
+
     companion object {
         const val TITLE = "Plugins"
+        const val IMPORT = "Import plugins"
+        const val EXPORT = "Export plugins"
+        private const val REQ_IMPORT = 40
+        private const val REQ_EXPORT = 41
         const val NEW = "New plugin"
         const val WINDOWS_ONLY = "Windows only"
         const val INTRO = "Speak, and the cleaned text goes where the plugin says: a web address, a card, or the field you are in."

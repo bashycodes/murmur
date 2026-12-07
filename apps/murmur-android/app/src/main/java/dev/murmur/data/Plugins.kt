@@ -48,6 +48,20 @@ data class PluginSend(
 /** An AI step's field as the editor shows it (`name: hint`). */
 data class PluginField(val name: String, val hint: String = "")
 
+/**
+ * One plugin of a plugins file in the import preview ([Plugins.importPreview]). [match] is `new`,
+ * `same_id` (an update of a saved one) or `same_name` ([existingName], another id); [choices] ⊂
+ * `add`, `replace`, `keep_both`, `skip`, the default first. [problem] = it won't run here (imported anyway).
+ */
+data class ImportRow(
+    val id: String,
+    val name: String,
+    val match: String,
+    val existingName: String,
+    val choices: List<String>,
+    val problem: String = "",
+)
+
 /** What a plugin's output did ([Plugins.run]). */
 sealed interface PluginOutcome {
     data class Paste(val text: String) : PluginOutcome
@@ -64,6 +78,9 @@ interface PluginsNative {
     /** The AI step on [core] (its Command Mode engine, D128). Blocking. */
     fun interpret(core: () -> MurmurCore, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String =
         core().pluginInterpret(aiJson, text, nowMs, offsetMin)
+    fun export(actionsJson: String): String
+    fun importPreview(actionsJson: String, fileText: String): String
+    fun importApply(actionsJson: String, fileText: String, choicesJson: String): String
 }
 
 /**
@@ -77,6 +94,10 @@ object Plugins {
         override fun save(actionsJson: String, editJson: String) = NativeMurmurCore.pluginsSave(actionsJson, editJson)
         override fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String) =
             NativeMurmurCore.pluginRun(pluginJson, text, raw, app, nowMs, fields)
+        override fun export(actionsJson: String) = NativeMurmurCore.pluginsExport(actionsJson)
+        override fun importPreview(actionsJson: String, fileText: String) = NativeMurmurCore.pluginsImportPreview(actionsJson, fileText)
+        override fun importApply(actionsJson: String, fileText: String, choicesJson: String) =
+            NativeMurmurCore.pluginsImportApply(actionsJson, fileText, choicesJson)
     }
 
     /** Shown when the run's plugin was deleted or edited while it recorded (D124). */
@@ -174,6 +195,36 @@ object Plugins {
             else -> PluginOutcome.Failed(o.optString("message", "Plugin failed"))
         }
     }
+
+    // ---- the plugins file (D155): the format and the merge are Rust's ----
+
+    /** Rust refuses a bigger file too; this stops reading it. */
+    const val MAX_FILE_BYTES = 1024 * 1024
+
+    /** `murmur-plugins-2026-12-07.json` (the PC names it the same way). */
+    fun fileName(date: java.time.LocalDate): String = "murmur-plugins-$date.json"
+
+    private fun <T> answer(json: String, ok: (JSONObject) -> T): Result<T> {
+        val o = runCatching { JSONObject(json) }.getOrElse { return Result.failure(IllegalStateException("Plugins failed")) }
+        return if (o.optBoolean("ok")) Result.success(ok(o)) else Result.failure(IllegalStateException(o.optString("error", "Plugins failed")))
+    }
+
+    /** The saved plugins as a plugins file's text. */
+    fun exportFile(actionsJson: String): Result<String> = answer(native.export(actionsJson)) { it.getString("file") }
+
+    /** The file's plugins against the saved ones, in file order; or why the file can't be imported. */
+    fun importPreview(actionsJson: String, fileText: String): Result<List<ImportRow>> = answer(native.importPreview(actionsJson, fileText)) { o ->
+        val a = o.getJSONArray("rows")
+        List(a.length()) { i ->
+            val r = a.getJSONObject(i)
+            val cs = r.getJSONArray("choices")
+            ImportRow(r.getString("id"), r.getString("name"), r.getString("match"), r.optString("existing_name"), List(cs.length()) { cs.getString(it) }, r.optString("problem"))
+        }
+    }
+
+    /** The new block and how many plugins came from the file. */
+    fun importApply(actionsJson: String, fileText: String, choices: Map<String, String>): Result<Pair<String, Int>> =
+        answer(native.importApply(actionsJson, fileText, JSONObject(choices).toString())) { it.getString("json") to it.getInt("imported") }
 
     // ---- the list's look ----
 

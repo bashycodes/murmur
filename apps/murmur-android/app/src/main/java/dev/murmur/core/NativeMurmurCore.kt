@@ -460,6 +460,10 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
 
         fun pluginsSummary(actionsJson: String): String = plugins(NO_PLUGINS) { nativePluginsSummary(actionsJson) }
         fun pluginsSave(actionsJson: String, editJson: String): String = plugins(NO_PLUGINS) { nativePluginsSave(actionsJson, editJson) }
+        fun pluginsExport(actionsJson: String): String = plugins(NO_PLUGINS) { nativePluginsExport(actionsJson) }
+        fun pluginsImportPreview(actionsJson: String, fileText: String): String = plugins(NO_PLUGINS) { nativePluginsImportPreview(actionsJson, fileText) }
+        fun pluginsImportApply(actionsJson: String, fileText: String, choicesJson: String): String =
+            plugins(NO_PLUGINS) { nativePluginsImportApply(actionsJson, fileText, choicesJson) }
 
         /** Blocking (a webhook POST, ≤ 10 s): call off the main thread. */
         fun pluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fieldsJson: String): String =
@@ -550,6 +554,9 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         // ---- Command Mode (JNI_CONTRACT.md "Command Mode"); never null ----
         @JvmStatic external fun nativePluginsSummary(actionsJson: String): String
         @JvmStatic external fun nativePluginsSave(actionsJson: String, editJson: String): String
+        @JvmStatic external fun nativePluginsExport(actionsJson: String): String
+        @JvmStatic external fun nativePluginsImportPreview(actionsJson: String, fileText: String): String
+        @JvmStatic external fun nativePluginsImportApply(actionsJson: String, fileText: String, choicesJson: String): String
         @JvmStatic external fun nativePluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fieldsJson: String): String
         @JvmStatic external fun nativePluginInterpret(handle: Long, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String
         @JvmStatic external fun nativeCommand(handle: Long, instruction: String, selected: String?): String

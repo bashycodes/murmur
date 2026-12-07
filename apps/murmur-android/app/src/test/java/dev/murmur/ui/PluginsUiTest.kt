@@ -166,4 +166,67 @@ class PluginsUiTest {
         assertTrue(texts(a).any { it.startsWith("List the fields its AI step reads: it can't run") })
         assertTrue("still editable", "Save" in texts(a))
     }
+
+    private val importRows = """{"ok":true,"rows":[
+        {"id":"va_new1","name":"Morning notes","match":"new","existing_id":"","existing_name":"","choice":"add","choices":["add","skip"],"problem":""},
+        {"id":"va_k3m9","name":"Add a task","match":"same_id","existing_id":"va_k3m9","existing_name":"Add a task","choice":"replace","choices":["replace","skip"],"problem":""},
+        {"id":"va_a7q2","name":"Start coding agent","match":"new","existing_id":"","existing_name":"","choice":"add","choices":["add","skip"],"problem":"Windows only"},
+        {"id":"va_twin","name":"Home lights","match":"same_name","existing_id":"va_q1w2","existing_name":"Home lights","choice":"keep_both","choices":["keep_both","replace","skip"],"problem":""}]}"""
+
+    /** The screen reads the file on a thread, then draws. */
+    private fun settle(a: android.app.Activity) {
+        var n = 0
+        while (a.findViewById<android.view.View>(dev.murmur.R.id.screen_scroll) == null && n++ < 200) { Thread.sleep(10); idle() }
+    }
+
+    private fun importScreen(): PluginImportActivity {
+        val uri = android.net.Uri.parse("content://files.example/murmur-plugins.json")
+        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver).registerInputStream(uri, "{}".byteInputStream())
+        fake.preview = importRows
+        val a = Robolectric.buildActivity(PluginImportActivity::class.java, PluginImportActivity.open(RuntimeEnvironment.getApplication(), uri)).setup().get()
+        settle(a)
+        return a
+    }
+
+    @Test fun theImportPreviewCountsAndImportsByEachChoice() {
+        app.settings.voiceActions = "before"
+        val a = importScreen()
+        val t = texts(a)
+        for (w in listOf("3 new, 1 replaced, 1 Windows only", "An update of your “Add a task”", "You have another plugin named “Home lights”", "Windows only", "Keep both")) assertTrue(w, w in t)
+        walk(a.window.decorView).first { it is android.widget.TextView && it.text == "Skip" && (it.parent as android.view.View).contentDescription == "Add a task" }.performClick(); idle()
+        assertTrue(texts(a).toString(), "3 new, 1 Windows only, 1 skipped" in texts(a))
+        walk(a.window.decorView).first { it is android.widget.Button && it.text == "Import" }.performClick(); idle()
+        val choices = org.json.JSONObject(fake.applied.single()[2])
+        assertEquals("skip", choices.getString("va_k3m9"))
+        assertEquals("keep_both", choices.getString("va_twin"))
+        assertEquals("imported", app.settings.voiceActions)
+        assertTrue(a.isFinishing)
+        UiTestKit.assertTouchTargets(a, "import preview")
+    }
+
+    @Test fun aNewerFileIsRefusedAndNothingIsSaved() {
+        app.settings.voiceActions = "before"
+        val uri = android.net.Uri.parse("content://files.example/newer.json")
+        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver).registerInputStream(uri, "{}".byteInputStream())
+        fake.preview = """{"ok":false,"error":"This plugins file was made by a newer version of Murmur. Update Murmur to import it."}"""
+        val a = Robolectric.buildActivity(PluginImportActivity::class.java, PluginImportActivity.open(RuntimeEnvironment.getApplication(), uri)).setup().get()
+        settle(a)
+        assertTrue(texts(a).any { "Update Murmur to import it" in it })
+        assertFalse("Import" in texts(a))
+        assertEquals("before", app.settings.voiceActions)
+    }
+
+    @Test fun aFileThatCantBeReadSaysWhy() {
+        val uri = android.net.Uri.parse("content://files.example/gone.json")
+        fake.preview = """{"ok":false,"error":"This is not a Murmur plugins file."}"""
+        val a = Robolectric.buildActivity(PluginImportActivity::class.java, PluginImportActivity.open(RuntimeEnvironment.getApplication(), uri)).setup().get()
+        settle(a)
+        assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Couldn't read the file") })
+    }
+
+    @Test fun theListOffersImportAndExport() {
+        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        val descs = walk(a.window.decorView).mapNotNull { it.contentDescription?.toString() }
+        assertTrue(PluginsActivity.IMPORT in descs && PluginsActivity.EXPORT in descs)
+    }
 }

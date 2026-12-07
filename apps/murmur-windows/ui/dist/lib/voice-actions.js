@@ -623,3 +623,28 @@ export function edgeChoices(a, from) {
         return { id: s.id, on, refused: typeof r === "string" ? r : "" };
     });
 }
+export const IMPORT_LABEL = { add: "Import", replace: "Replace", keep_both: "Keep both", skip: "Skip" };
+/** `murmur-plugins-2026-12-07.json` on `d`'s local date (the phone names it the same way). */
+export function pluginsFileName(d) {
+    const two = (n) => String(n).padStart(2, "0");
+    return `murmur-plugins-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.json`;
+}
+/** The row's second line: how it relates to the saved plugins. */
+export function importWhy(r) {
+    if (r.match === "same_id")
+        return `An update of your “${r.existing_name}”`;
+    if (r.match === "same_name")
+        return `You have another plugin named “${r.existing_name}”`;
+    return "New";
+}
+/** "2 new, 1 replaced, 1 skipped": what Import does with the current choices. */
+export function importCounts(rows, chosen) {
+    const c = (r) => chosen[r.id] ?? r.choice;
+    const n = (f) => rows.filter(f).length;
+    const parts = [
+        [n((r) => c(r) === "add" || c(r) === "keep_both"), "new"],
+        [n((r) => c(r) === "replace"), "replaced"],
+        [n((r) => c(r) === "skip"), "skipped"],
+    ];
+    return parts.filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`).join(", ") || "Nothing to import";
+}

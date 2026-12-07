@@ -11,6 +11,9 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
     val edits = mutableListOf<JSONObject>()
     val runs = mutableListOf<List<Any>>()
     var saveError: String? = null
+    var file: String = """{"ok":true,"file":"{\\"format\\":\\"murmur-plugins\\"}"}"""
+    var preview: String = """{"ok":true,"rows":[]}"""
+    val applied = mutableListOf<List<String>>()
     var reply: String = """{"outcome":"sent","message":"Sent to Notes"}"""
     /** What a Preview / AI step answers. */
     var interpretReply: String = """{"ok":true,"fields":{"title":"Water the plants","due":"2026-12-08"}}"""
@@ -36,6 +39,13 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
     override fun interpret(core: () -> dev.murmur.core.MurmurCore, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String {
         interprets += aiJson
         return interpretReply
+    }
+
+    override fun export(actionsJson: String): String = file
+    override fun importPreview(actionsJson: String, fileText: String): String = preview
+    override fun importApply(actionsJson: String, fileText: String, choicesJson: String): String {
+        applied += listOf(actionsJson, fileText, choicesJson)
+        return JSONObject().put("ok", true).put("json", "imported").put("imported", 2).toString()
     }
 
     companion object {
