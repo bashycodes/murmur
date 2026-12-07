@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.15.6] - 2026-12-07
+
 - Android: Settings › AI cleanup › Give up after (1.5 to 15 seconds, as on Windows) sets how long each AI engine may take, your own AI server and OpenRouter included, so a slower AI server can finish instead of falling back to the formatting rules.
 - Android and Windows: when AI cleanup gives up on time, History details say so ("AI cleanup timed out after 4.5 s — rules used"), and the first time a hint points to Give up after.
 - Android and Windows: with cloud speech to text, a slow provider no longer gets the cleanup's waiting time added to its own before Murmur falls back.
@@ -1734,7 +1736,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.5...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.6...HEAD
+[1.15.6]: https://github.com/bashycodes/murmur/compare/v1.15.5...v1.15.6
 [1.15.5]: https://github.com/bashycodes/murmur/compare/v1.15.4...v1.15.5
 [1.15.4]: https://github.com/bashycodes/murmur/compare/v1.15.3...v1.15.4
 [1.15.3]: https://github.com/bashycodes/murmur/compare/v1.15.2...v1.15.3
