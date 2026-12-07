@@ -1,0 +1,20 @@
+[package]
+name = "murmur-tls"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+description = "Which TLS servers Murmur trusts (D162): Mozilla's roots plus the OS certificate store, and the one HTTP client builder"
+
+[features]
+default = []
+# The shared reqwest builder (every HTTP client in the repo starts there).
+reqwest = ["dep:reqwest"]
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+reqwest = { version = "0.12", optional = true, default-features = false, features = ["blocking", "rustls-tls-webpki-roots"] }
+
+# The current user's ROOT store (it includes the machine's and Group Policy's).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography"] }

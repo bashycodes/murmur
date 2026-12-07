@@ -70,11 +70,16 @@ fn wrong_pin_or_no_pin_is_refused() {
         r.route.as_ref().unwrap().fallback.as_deref(),
         Some("connect_failed")
     );
-    // Without a pin the self-signed cert fails the Mozilla roots.
+    let h = router(&t, Some("00".repeat(32))).probe_server();
+    assert_eq!(h.error.as_deref(), Some("connect_failed"));
+    assert!(h.message.unwrap().contains("pinned SHA-256"));
+    // Without a pin the self-signed cert is not among the trusted roots
+    // (D162: its own kind, naming the host).
     let rt = router(&t, None);
     let h = rt.probe_server();
-    assert_eq!(h.error.as_deref(), Some("connect_failed"));
-    assert!(h.message.unwrap().contains("TLS"));
+    assert_eq!(h.error.as_deref(), Some("cert_untrusted"));
+    let m = h.message.unwrap();
+    assert!(m.contains("'s certificate"), "{m}");
 }
 
 #[test]

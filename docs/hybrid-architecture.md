@@ -287,7 +287,8 @@ in `murmur_router::net` remain for the cloud's custom `http://` endpoints (D18);
 webhook (D105) dropped them too (D116: `http://` to any address).
 
 Recommended: a WireGuard-based VPN (it already encrypts; bind the server to its 100.x address).
-TLS (server `[tls] cert/key`, rustls) for LAN without a VPN; self-signed certs pinned
+TLS (server `[tls] cert/key`, rustls) for LAN without a VPN; certificates the device
+trusts (Mozilla roots + OS store, D162) work as is; self-signed certs are pinned
 with `tls_pin_sha256` (SHA-256 of the leaf cert DER, 64 hex). Hostnames resolve to the
 user-entered server only; no discovery, no relay, no fallback hosts.
 
@@ -705,7 +706,7 @@ accept an `OpenRouterConfig` JSON. A legacy entry of another adapter is refused 
 
 **2026-10-22 — murmur-remote, murmur-server, contract tests landed**
 
-* Use the remote backend with `Router::new(cfg, local, Some(murmur_remote::factory("murmur-windows 0.2.0")))`. Cargo feature `tls` on `murmur-remote` adds `wss://` (rustls + Mozilla roots, or a pinned leaf: `tls_pin_sha256`); without it a `tls: true` config fails with `connect_failed`.
+* Use the remote backend with `Router::new(cfg, local, Some(murmur_remote::factory("murmur-windows 0.2.0")))`. Cargo feature `tls` on `murmur-remote` adds `wss://` (rustls + Mozilla roots + the OS store via murmur-tls (D162), or a pinned leaf: `tls_pin_sha256`); without it a `tls: true` config fails with `connect_failed`.
 * Remote behaviour the shells will see:
   * `ws://` to a public host is dialled like any other (D111).
   * A warm connection is reused across sessions (idle close after 60 s), so only the first session after a pause pays the TCP + upgrade + hello round trips.

@@ -25,7 +25,8 @@ pub fn failure_text(code: &str) -> Option<&'static str> {
     Some(match code {
         "auth_failed" => "key rejected",
         "quota_exceeded" => "out of credits",
-        "connect_failed" => "can't reach openrouter.ai",
+        "connect_failed" => "can't reach the provider",
+        "cert_untrusted" => "this PC doesn't trust the provider's certificate",
         "budget_exceeded" => "monthly budget reached",
         "cloud_not_configured" => "set a key and accept the consent",
         "cloud_cleanup_not_configured" => "turn on cleanup, accept its consent and save a key",
@@ -331,7 +332,7 @@ mod tests {
         assert_eq!(failure_text("quota_exceeded"), Some("out of credits"));
         assert_eq!(
             failure_text("connect_failed"),
-            Some("can't reach openrouter.ai")
+            Some("can't reach the provider")
         );
         assert_eq!(
             failure_text("budget_exceeded"),

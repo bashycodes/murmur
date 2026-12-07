@@ -1,5 +1,6 @@
-//! `wss://` (feature `tls`): rustls with Mozilla roots, or a pinned leaf
-//! certificate (SHA-256 of its DER) for self-signed servers.
+//! `wss://` (feature `tls`): rustls with the roots this device trusts
+//! (murmur-tls, D162), or a pinned leaf certificate (SHA-256 of its DER)
+//! for self-signed servers.
 
 use std::sync::Arc;
 
@@ -32,7 +33,10 @@ impl ServerCertVerifier for PinVerifier {
         if Sha256::digest(end_entity.as_ref()).as_slice() == self.pin.as_slice() {
             Ok(ServerCertVerified::assertion())
         } else {
-            Err(rustls::Error::General("certificate pin mismatch".into()))
+            // A pin is the user's own setting: still `connect_failed`, but say why.
+            Err(rustls::Error::General(
+                "the certificate does not match the pinned SHA-256 (tls_pin_sha256)".into(),
+            ))
         }
     }
 
@@ -93,12 +97,9 @@ pub fn client_config(cfg: &ServerConfig) -> Result<rustls::ClientConfig, Backend
                 .with_custom_certificate_verifier(Arc::new(PinVerifier { pin, provider }))
                 .with_no_client_auth()
         }
-        None => {
-            let roots = rustls::RootCertStore {
-                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-            };
-            builder.with_root_certificates(roots).with_no_client_auth()
-        }
+        None => builder
+            .with_root_certificates(murmur_tls::root_store())
+            .with_no_client_auth(),
     };
     Ok(c)
 }
@@ -114,5 +115,8 @@ pub async fn connect(
     tokio_rustls::TlsConnector::from(Arc::new(c))
         .connect(name, tcp)
         .await
-        .map_err(|e| BackendError::new(Failure::ConnectFailed, format!("TLS: {e}")))
+        .map_err(|e| match murmur_tls::cert_error_text(&e, host) {
+            Some(why) => BackendError::new(Failure::CertUntrusted, why),
+            None => BackendError::new(Failure::ConnectFailed, format!("TLS: {e}")),
+        })
 }

@@ -20,9 +20,14 @@ serde_json.workspace = true
 base64 = "0.22"
 flacenc = "0.5"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "multipart", "rustls-tls-webpki-roots"] }
+# Every client trusts the OS store too (D162).
+murmur-tls = { path = "../murmur-tls", features = ["reqwest"] }
 
 [dev-dependencies]
 claxon = "0.4"
 murmur-cloud = { path = ".", features = ["mock-server", "webhook"] }
 murmur-core = { path = "../murmur-core", features = ["wav"] }
 hound = "3"
+# tests/system_certs.rs: a local TLS server under a generated CA.
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

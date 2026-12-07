@@ -268,6 +268,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             state?.let { return it }
             val s = try {
                 System.loadLibrary(LIBRARY)
+                Thread(::trustDeviceCertificates, "murmur-ca-roots").start()
                 LibraryState.Loaded(nativeVersion())
             } catch (e: UnsatisfiedLinkError) {
                 LibraryState.Unavailable("Speech engine library lib$LIBRARY.so is missing or incompatible: ${e.message}")
@@ -276,6 +277,23 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             }
             state = s
             return s
+        }
+
+        /**
+         * D162: hand the native TLS clients every CA this phone trusts: the system's plus the ones the
+         * user or their company installed (Settings → Encryption & credentials), so a self-hosted or
+         * company server works without a pin. Off the main thread (loading the store reads ~150
+         * files); a native client built before it arrives waits for it, up to 3 s
+         * (`murmur_tls::ROOTS_WAIT`). Always sends, even an empty list, so nothing waits in vain.
+         */
+        private fun trustDeviceCertificates() {
+            val ders = try {
+                val ks = java.security.KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+                ks.aliases().toList().mapNotNull { runCatching { ks.getCertificate(it)?.encoded }.getOrNull() }
+            } catch (_: Exception) { // no AndroidCAStore (host JVM tests): Mozilla's roots only
+                emptyList()
+            }
+            try { nativeAddTrustedRoots(ders.toTypedArray()) } catch (_: UnsatisfiedLinkError) { } // client-only build: no network code
         }
 
         const val LLM_LIBRARY = "murmur_llm"
@@ -484,6 +502,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
 
         // ---- JNI surface (static natives on dev.murmur.core.NativeMurmurCore) ----
         @JvmStatic external fun nativeVersion(): String
+        @JvmStatic external fun nativeAddTrustedRoots(certs: Array<ByteArray>)
         @JvmStatic external fun nativeLastError(): String?
         @JvmStatic external fun nativeLoadModels(modelConfigJson: String): Long
         @JvmStatic external fun nativeUnload(handle: Long)

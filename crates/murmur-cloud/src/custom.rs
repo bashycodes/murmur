@@ -523,14 +523,14 @@ pub fn parse_models(v: &Value) -> Result<Vec<String>, CloudError> {
     Ok(ids)
 }
 
-/// A provider-neutral line for the settings page (the [`CloudError`]
-/// `Display` names OpenRouter). Never a URL, key or body.
+/// A server-worded line for the settings page. Never a URL, key or body.
 pub fn describe(e: &CloudError) -> String {
     match e {
         CloudError::Connect(k) if k == "bad_base_url" => {
             "the server address is not a valid http(s) URL".into()
         }
         CloudError::Connect(_) => "cannot reach the server".into(),
+        CloudError::Certificate(_) => e.to_string(),
         CloudError::Auth => "the server rejected the key, or needs one".into(),
         CloudError::BadRequest { code: Some(c), .. } if c == http::UNKNOWN_MODEL => {
             "the server has no model by that name: pick one from its list".into()

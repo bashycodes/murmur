@@ -345,5 +345,10 @@ class CloudSettingsTest {
         assertEquals("Connected: 2 models", CloudText.customModelsLine(dev.murmur.core.CustomModels(listOf("a", "b"))))
         assertEquals("Failed: key rejected (Authentication Error)", CloudText.customModelsLine(dev.murmur.core.CustomModels(error = "auth_failed", message = "Authentication Error")))
         assertEquals("Failed: server not reachable", CloudText.customModelsLine(dev.murmur.core.CustomModels(error = "connect_failed")))
+        // D162: a rejected certificate is not "no internet"; the native message names the host.
+        assertEquals(
+            "Failed: this phone doesn't trust the server's certificate (ai.example.com's certificate isn't trusted by this device)",
+            CloudText.customModelsLine(dev.murmur.core.CustomModels(error = "cert_untrusted", message = "ai.example.com's certificate isn't trusted by this device")),
+        )
     }
 }

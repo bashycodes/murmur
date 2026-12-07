@@ -20,12 +20,11 @@ fn post_with(
     configure: &dyn Fn(reqwest::blocking::ClientBuilder) -> reqwest::blocking::ClientBuilder,
 ) -> Result<u16, Failure> {
     check_url(url).map_err(Failure::Other)?;
-    let builder = reqwest::blocking::Client::builder()
+    let builder = murmur_tls::reqwest_builder()
         .redirect(reqwest::redirect::Policy::none())
         .referer(false)
         .connect_timeout(TIMEOUT)
-        .timeout(TIMEOUT)
-        .user_agent(concat!("murmur/", env!("CARGO_PKG_VERSION")));
+        .timeout(TIMEOUT);
     let client = configure(builder)
         .build()
         .map_err(|e| Failure::Other(e.without_url().to_string()))?;
@@ -35,7 +34,10 @@ fn post_with(
         .body(body.to_string())
         .send()
         .map_err(|e| {
-            Failure::Other(if e.is_timeout() {
+            let host = e.url().and_then(|u| u.host_str()).unwrap_or("the server");
+            Failure::Other(if let Some(why) = murmur_tls::cert_error_text(&e, host) {
+                why
+            } else if e.is_timeout() {
                 timeout_message()
             } else if e.is_connect() {
                 "could not connect".into()

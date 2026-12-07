@@ -307,6 +307,7 @@ pub struct LiveRouteLabel {
 pub fn fallback_reason(code: &str) -> &'static str {
     match code {
         "connect_failed" | "disconnected" | "timeout" => "server unreachable",
+        "cert_untrusted" => "certificate not trusted",
         "throttled" => "too many wrong keys",
         "busy" => "server busy",
         "auth_failed" => "access rejected",

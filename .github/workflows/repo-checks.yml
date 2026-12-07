@@ -130,7 +130,7 @@ jobs:
           cargo test --locked --no-fail-fast --no-default-features
           -p murmur-core -p murmur-router -p murmur-cloud -p murmur-remote
           -p murmur-protocol -p murmur-replay -p murmur-server -p murmur-cli
-          -p murmur-contract-tests -p murmur-ffi
+          -p murmur-contract-tests -p murmur-ffi -p murmur-tls
           --features murmur-ffi/jni,murmur-ffi/cloud,murmur-ffi/admin,murmur-ffi/library,murmur-ffi/llm
           --features murmur-server/tls,murmur-server/llm,murmur-cli/llm,murmur-cli/remote
           --features murmur-remote/tls,murmur-remote/library,murmur-cloud/mock-server,murmur-core/wav

@@ -54,7 +54,7 @@ cloud = ["dep:murmur-cloud"]
 # Speech-model downloader (D31): HTTPS to Hugging Face, only when the user
 # presses Download for a catalogue model (src/model_download.rs). In the
 # default (hybrid) build; never in `local,app` (no network code there).
-download = ["dep:reqwest"]
+download = ["dep:reqwest", "dep:murmur-tls"]
 # Send to webhook (D105, D116): one HTTPS or HTTP POST of a
 # dictation to the URL the user set (murmur-cloud's `webhook`). In the
 # default (hybrid) build; never in `local,app` (no network code there).
@@ -88,8 +88,10 @@ murmur-protocol = { path = "../../crates/murmur-protocol" }
 murmur-cloud = { path = "../../crates/murmur-cloud", optional = true }
 rusqlite = { version = "0.32", features = ["bundled"] }
 # Model downloader (feature `download`, D31): same client stack as
-# murmur-cloud.
+# murmur-cloud (murmur-tls's builder).
 reqwest = { version = "0.12", optional = true, default-features = false, features = ["blocking", "rustls-tls-webpki-roots"] }
+# Its client trusts the OS store too (D162).
+murmur-tls = { path = "../../crates/murmur-tls", optional = true, features = ["reqwest"] }
 # Pinned SHA-256 of downloaded models (pure Rust, no network).
 sha2 = "0.10"
 # Manual model import from a .zip (model_import; deflate only, pure Rust,

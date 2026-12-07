@@ -943,6 +943,29 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeSetCloudCache
     })
 }
 
+/// D162: trust these DER certificates (the app's `AndroidCAStore`:
+/// system CAs plus the ones the user or their company installed) in every
+/// TLS client built afterwards. Rust cannot read user CAs itself.
+#[cfg(any(feature = "cloud", feature = "remote"))]
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeAddTrustedRoots(
+    mut env: JNIEnv,
+    _c: JClass,
+    certs: jni::objects::JObjectArray,
+) {
+    guard((), || {
+        let n = env.get_array_length(&certs).unwrap_or(0);
+        let ders: Vec<Vec<u8>> = (0..n)
+            .filter_map(|i| {
+                let o = env.get_object_array_element(&certs, i).ok()?;
+                env.convert_byte_array(jni::objects::JByteArray::from(o))
+                    .ok()
+            })
+            .collect();
+        murmur_tls::add_roots(ders);
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeCloudCatalog(
     mut env: JNIEnv,

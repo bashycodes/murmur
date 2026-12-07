@@ -338,6 +338,7 @@ object DevText {
         val hint = when (h.error) {
             "auth_failed" -> "token rejected"
             "connect_failed" -> "is murmur-server running / LAN or VPN up?"
+            "cert_untrusted" -> "this phone doesn't trust the server's certificate: install its CA, or set a pin"
             "proto_mismatch" -> "client and server protocol versions differ (server proto ${h.proto ?: "?"})"
             "server_not_configured" -> "set the server host first"
             "busy" -> "server busy, try again"
