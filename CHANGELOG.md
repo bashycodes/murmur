@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.15.5] - 2026-12-07
+
 - Android: selected text on the mode wheel. Select text in any app, then hold the bubble: the wheel offers Read aloud (with the usual pause and stop) and your webhook and card plugins, which get the selection as their text with no speaking and no cleanup (paste plugins are left out). Command Mode shows only when the selection is in a text field; Translate is left out. Without a selection the wheel is as before. Text in password and other sensitive fields is never read, and only the first 10,000 characters are used (a message says so). Whether a selection can be read depends on the app: text fields and selectable text in regular apps report it; selections in web pages may not (D160).
 - Windows: Notetaker starts and stops Jabber and Webex call recordings within seconds. A call whose app runs its microphone and speaker at once now starts in 1-2 s and ends 3-4 s after hang-up (was about 12 s each); mute, a minimised call window and a drop of up to 3 s keep the call. A call that only shows its microphone keeps the 12 s wait. The debug log names the signal that started each call.
 - Windows and Android: every connection (your own AI or speech server, OpenRouter, murmur-server, webhooks, model downloads) now trusts the certificates your device trusts, not only the public ones, so a server behind a company or home CA works without a pin (D162). On Android that includes CAs you or your company installed on the phone. When a certificate isn't trusted, the error now says so and names the server (`cert_untrusted`), instead of "can't reach OpenRouter".
@@ -1728,7 +1730,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.4...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.5...HEAD
+[1.15.5]: https://github.com/bashycodes/murmur/compare/v1.15.4...v1.15.5
 [1.15.4]: https://github.com/bashycodes/murmur/compare/v1.15.3...v1.15.4
 [1.15.3]: https://github.com/bashycodes/murmur/compare/v1.15.2...v1.15.3
 [1.15.2]: https://github.com/bashycodes/murmur/compare/v1.15.1...v1.15.2
