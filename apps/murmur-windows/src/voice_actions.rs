@@ -101,6 +101,23 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
     Ok(())
 }
 
+/// Why `a` can't be saved here even switched off (a script path that
+/// isn't a full path, a URL this build can't send to); `None` = it can.
+pub fn refused(a: &Action) -> Option<String> {
+    let mut off = a.clone();
+    off.enabled = false;
+    validate(&VoiceActions {
+        items: vec![off],
+        ..Default::default()
+    })
+    .err()
+}
+
+/// Its output runs a script or program.
+pub fn runs_program(a: &Action) -> bool {
+    matches!(a.sink().map(|s| &s.kind), Some(StepKind::Script { .. }))
+}
+
 /// The editor's AI step Preview input: the save check
 /// (`actions::check_interpret`), at least one field, and sample text
 /// within Command Mode's selection limit.

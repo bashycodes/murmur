@@ -101,10 +101,10 @@ class MurmurService : Service() {
          */
         const val ACTION_RUN_PLUGIN = "dev.murmur.action.RUN_PLUGIN"
         const val EXTRA_PLUGIN_ID = "plugin_id"
-        /** D155 automation: run [EXTRA_PLUGIN_ID] on this text instead of recording; [EXTRA_APP] labels the body's `app`. */
+        /** D157 automation: run [EXTRA_PLUGIN_ID] on this text instead of recording; [EXTRA_APP] labels the body's `app`. */
         const val EXTRA_TEXT = "text"
         const val EXTRA_APP = "app"
-        /** D155: the run came from an automation app (a speaking one is refused while locked). */
+        /** D157: the run came from an automation app (a speaking one is refused while locked). */
         const val EXTRA_AUTOMATION = "automation"
         private const val NOTIF_ANSWER_ID = 3103
         private const val CHANNEL_SERVICE = "murmur_service"
@@ -397,7 +397,7 @@ class MurmurService : Service() {
 
     private fun isLocked() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
 
-    /** D155: a plugin answer held back on the lock screen; the lock screen sees only the public line. */
+    /** D157: a plugin answer held back on the lock screen; the lock screen sees only the public line. */
     private fun answerWaitsNotification(name: String) {
         fun base() = Notification.Builder(this, CHANNEL_STATUS).setSmallIcon(R.drawable.ic_murmur)
         val n = base()

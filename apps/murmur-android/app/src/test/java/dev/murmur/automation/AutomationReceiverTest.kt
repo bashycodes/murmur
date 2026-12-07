@@ -31,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * D155: the exported receiver (manifest, switch, key, the "Tap to run" fallback) and Settings › Plugins'
+ * D157: the exported receiver (manifest, switch, key, the "Tap to run" fallback) and Settings › Plugins'
  * Automation card. Also draws the card and the notification to app/build/reports/screens/automation/.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -62,7 +62,7 @@ class AutomationReceiverTest {
     @Test fun theReceiverIsExportedWithNoPermissionForTasker() {
         val info = ctx.packageManager.getReceiverInfo(ComponentName(ctx, PluginIntentReceiver::class.java), 0)
         assertTrue(info.exported)
-        assertNull("the guard is the switch and the key (D155)", info.permission)
+        assertNull("the guard is the switch and the key (D157)", info.permission)
     }
 
     @Test fun switchOffDropsEverything() {

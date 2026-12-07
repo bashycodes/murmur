@@ -100,6 +100,8 @@
             android:theme="@style/Theme.Murmur.Shell" />
         <activity android:name=".ui.PluginsActivity" android:exported="false" android:label="Plugins"
             android:theme="@style/Theme.Murmur.Shell" />
+        <activity android:name=".ui.PluginImportActivity" android:exported="false" android:label="Import plugins"
+            android:theme="@style/Theme.Murmur.Shell" />
         <!-- Plugin editor: a dictation screen (the bubble shows over it), so Test run's recording and outcome are seen. -->
         <activity android:name=".ui.PluginEditorActivity" android:exported="false" android:label="Plugin"
             android:theme="@style/Theme.Murmur.Shell" android:windowSoftInputMode="adjustResize" />
@@ -161,7 +163,7 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- D155 "Tap to run": asks for the unlock, then starts the run. -->
+        <!-- D157 "Tap to run": asks for the unlock, then starts the run. -->
         <activity
             android:name=".automation.AutomationRunActivity"
             android:exported="false"
@@ -169,7 +171,7 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <!-- D155 automation intent (Tasker): exported with no permission on purpose. A signature
+        <!-- D157 automation intent (Tasker): exported with no permission on purpose. A signature
              permission locks Tasker out and a normal one is granted to every app; the guard is the
              "Allow automation apps" switch (off by default) and the automation key, checked in code. -->
         <receiver

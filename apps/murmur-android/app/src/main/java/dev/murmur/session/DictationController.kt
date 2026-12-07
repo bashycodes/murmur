@@ -220,13 +220,13 @@ class DictationController(
          */
         fun askPluginConsent(p: PluginRow): Boolean = false
 
-        /** D155: [p]'s webhook host was accepted on the privacy sheet (or it has none). */
+        /** D157: [p]'s webhook host was accepted on the privacy sheet (or it has none). */
         fun pluginHostAccepted(p: PluginRow): Boolean = false
 
-        /** D155: the keyguard is up: a plugin's answer card must not draw over it. */
+        /** D157: the keyguard is up: a plugin's answer card must not draw over it. */
         fun screenLocked(): Boolean = false
 
-        /** D155: plugin [name]'s answer waits for the unlock; a lock-screen-private notice says so. Must return at once. */
+        /** D157: plugin [name]'s answer waits for the unlock; a lock-screen-private notice says so. Must return at once. */
         fun pluginAnswerWaits(name: String) = Unit
 
         /** Plugins: Send again went through; the last "Plugin: failed" History row is now sent. */
@@ -533,7 +533,7 @@ class DictationController(
      * Plugins: starts a hands-free dictation that goes to plugin [id]'s output (it ends on silence,
      * ✓ or a second call), or stops one. The plugin is read now and run by id at the end; one
      * deleted or changed meanwhile runs nothing (D124). Debounced with [toggle]. [app]: the automation
-     * intent's label for the body's `app` (D155); null = the focused app.
+     * intent's label for the body's `app` (D157); null = the focused app.
      */
     fun startPlugin(id: String, app: String? = null) {
         val t = now()
@@ -554,7 +554,7 @@ class DictationController(
     }
 
     /**
-     * D155 automation with text: no recording and no cleanup; [text] is both `text` and `raw`, and the
+     * D157 automation with text: no recording and no cleanup; [text] is both `text` and `raw`, and the
      * plugin's output runs as after a dictation (bubble outcome, History row). Ignored while a dictation
      * records or processes. A webhook whose host was never accepted is refused, not asked about: the privacy
      * sheet's Send records, which this caller never asked for.
@@ -578,7 +578,7 @@ class DictationController(
         }
     }
 
-    /** D155: a plugin answer that came while locked; [unlocked] shows it. */
+    /** D157: a plugin answer that came while locked; [unlocked] shows it. */
     private var lockedAnswer: String? = null
 
     /** The user unlocked: show the answer card held back on the lock screen, if nothing else is on. */
@@ -806,7 +806,7 @@ class DictationController(
     /** Plugins: the plugin the recording / processing dictation goes to; null = typed as usual. */
     private var plugin: PluginRow? = null
 
-    /** D155: an automation call's `app` label for the body; null = the focused app. */
+    /** D157: an automation call's `app` label for the body; null = the focused app. */
     private var pluginApp: String? = null
 
     /** Bubble everywhere: the dictation started with no field focused, so its text goes to the answer card. */
@@ -1442,7 +1442,7 @@ class DictationController(
             // A paste answer can't come here (paste plugins are typed as usual): shown, not lost.
             is PluginOutcome.Popup, is PluginOutcome.Paste -> {
                 val text = if (out is PluginOutcome.Popup) out.text else (out as PluginOutcome.Paste).text
-                // D155: never over the keyguard (an automation text call runs locked); shown at the unlock.
+                // D157: never over the keyguard (an automation text call runs locked); shown at the unlock.
                 if (host.screenLocked()) {
                     lockedAnswer = text
                     _state.value = restingState()

@@ -18,7 +18,7 @@ import dev.murmur.service.MurmurService
 import dev.murmur.ui.PluginsActivity
 
 /**
- * The automation intent (D155): an explicit broadcast `dev.murmur.action.RUN_PLUGIN` from Tasker or any
+ * The automation intent (D157): an explicit broadcast `dev.murmur.action.RUN_PLUGIN` from Tasker or any
  * app. Exported with no permission on purpose: a `signature` permission locks Tasker out and a `normal`
  * one is granted to every app, so the guard is ours — the "Allow automation apps" switch and the key
  * ([Automation.decide]). Logs the verdict only: never the key, the text or the plugin.

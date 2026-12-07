@@ -21,7 +21,7 @@ import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -40,7 +40,11 @@ const TEMPLATE = `
 <section class="lw-section">
   <div class="lw-plugin-chips" id="va_list" role="group" aria-label="Your plugins"></div>
   <p class="fl-help lw-group-help"><span id="va_status" role="status"></span></p>
-  <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new" aria-describedby="va_full">New plugin</button>
+  <div class="lw-plugin-file">
+    <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new" aria-describedby="va_full">New plugin</button>
+    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_import">Import…</button>
+    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_export">Export…</button>
+  </div>
   <span class="fl-help" id="va_full" hidden>At most ${MAX_ACTIONS} plugins: delete one to add another.</span>
 </section>
 ${PICKER}
@@ -142,6 +146,16 @@ print("Got", len(d["text"].split()), "words")</pre></div>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="va_discard_cancel">Keep editing</button>
     <button type="button" class="fl-btn fl-btn-destructive" id="va_discard_ok">Discard</button>
+  </div>
+</dialog>
+
+<dialog id="va_import_dlg" class="fl-dialog lw-import-dlg" aria-labelledby="va_import_title">
+  <h3 id="va_import_title">Import plugins</h3>
+  <p class="fl-help" id="va_import_counts" role="status"></p>
+  <div class="lw-import-rows" id="va_import_rows"></div>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="va_import_cancel">Cancel</button>
+    <button type="button" class="fl-btn fl-btn-primary" id="va_import_ok">Import</button>
   </div>
 </dialog>
 
@@ -454,6 +468,60 @@ function graphView(a, o) {
     graphFit = new ResizeObserver(draw);
     graphFit.observe(box);
     return box;
+}
+// ------------------------------------------------------------ export / import (D155)
+/** "Export…": Save As, then the plugins file (Rust writes it, webhook URLs included). */
+async function exportPlugins() {
+    try {
+        const path = await invoke("plugins_export", { name: pluginsFileName(new Date()) });
+        if (path)
+            say(`Exported to ${fileName(path)}`);
+    }
+    catch (e) {
+        say(String(e), false);
+    }
+}
+/** One preview row: the name, how it relates, and its choice. */
+function importRow(r, chosen, changed) {
+    const row = el("div", "lw-import-row");
+    const text = el("div", "lw-import-text");
+    text.append(el("strong", "", r.name), el("span", "fl-help", importWhy(r)));
+    if (r.note)
+        text.append(el("span", "fl-help lw-import-note", r.note));
+    const pick = el("select", "fl-select");
+    pick.setAttribute("aria-label", r.name);
+    for (const c of r.choices)
+        pick.append(new Option(IMPORT_LABEL[c], c, false, c === r.choice));
+    pick.addEventListener("change", () => {
+        chosen[r.id] = pick.value;
+        changed();
+    });
+    row.append(text, pick);
+    return row;
+}
+/** "Import…": pick a file, preview it (nothing changes), then merge and save as chosen. */
+async function importPlugins() {
+    try {
+        const path = await pickPath("file", "Import plugins", [{ name: "Murmur plugins", pattern: "*.json" }, { name: "All files", pattern: "*.*" }]);
+        if (!path)
+            return;
+        const rows = await invoke("plugins_import_preview", { path });
+        const chosen = {};
+        const count = () => {
+            $("va_import_counts").textContent = importCounts(rows, chosen);
+        };
+        const ok = await askDialog("va_import_dlg", "va_import_ok", "va_import_cancel", () => {
+            $("va_import_rows").replaceChildren(...rows.map((r) => importRow(r, chosen, count)));
+            count();
+        });
+        if (!ok)
+            return;
+        prefsStore.adopt(await writes.run(() => invoke("plugins_import", { path, choices: chosen })));
+        say(`Imported: ${importCounts(rows, chosen)}`);
+    }
+    catch (e) {
+        say(String(e), false);
+    }
 }
 function render(p) {
     const items = (p.voice_actions ?? EMPTY).items;
@@ -949,6 +1017,8 @@ export const pluginsPage = {
             showInspector();
         });
         listen("va_new", "click", openPicker);
+        listen("va_export", "click", () => void exportPlugins());
+        listen("va_import", "click", () => void importPlugins());
         listen("va_save", "click", () => void saveEditor());
         listen("va_back", "click", () => void closeEditor());
         // The bar's state: a test's answer bubble takes Esc (D139).

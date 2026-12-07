@@ -7,7 +7,7 @@ import android.os.Bundle
 import dev.murmur.service.MurmurService
 
 /**
- * D155 "Tap to run": the notification opens this (not exported, no UI) instead of the service, so a tap on
+ * D157 "Tap to run": the notification opens this (not exported, no UI) instead of the service, so a tap on
  * the lock screen first asks for the unlock; only then does it hand the call to [MurmurService]. An activity
  * in front may start the foreground service and the mic.
  */

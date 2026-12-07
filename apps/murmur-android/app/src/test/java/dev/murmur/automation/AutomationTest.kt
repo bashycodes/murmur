@@ -12,7 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** D155 automation intent: the switch, the key at rest, extras, the plugin lookup and the receiver's decision. */
+/** D157 automation intent: the switch, the key at rest, extras, the plugin lookup and the receiver's decision. */
 class AutomationTest {
     private val kv = MemKV()
     private val store = AutomationStore(kv, SecretVault("t", FakeVaultKeys()))

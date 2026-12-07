@@ -13,7 +13,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /**
- * The automation intent (docs/proposals/android-plugins.md "Automation intent", D155): "Allow automation
+ * The automation intent (docs/proposals/android-plugins.md "Automation intent", D157): "Allow automation
  * apps" and the automation key. The key is sealed in its own [SecretVault]; only the ciphertext sits in the
  * `dev` prefs as `automation.key_sealed` (backup is off app-wide, and [dev.murmur.data.Backup.isSecret]
  * drops `key_sealed` from a backup file).
@@ -125,7 +125,7 @@ object Automation {
         return if (ready) Verdict.Run(p, call.text, call.app) else Verdict.TapToRun(p, call.text, call.app)
     }
 
-    /** The service's own check at run time (D155): an automation run without text never opens the mic while locked. */
+    /** The service's own check at run time (D157): an automation run without text never opens the mic while locked. */
     fun mayRun(automation: Boolean, text: String?, locked: Boolean): Boolean = !(automation && text == null && locked)
 
     /** Settings' Tasker block; [key] masked on screen, whole in the copy. */

@@ -1,4 +1,5 @@
-//! Transforms and plugins (voice actions) pages: reset, Try and Test.
+//! Transforms and plugins (voice actions) pages: reset, Try and Test, and
+//! the plugins file's Export / Import (D155).
 
 use super::*;
 
@@ -120,4 +121,99 @@ pub(super) fn voice_action_test(
         step,
     })
     .map_err(|_| "dictation is not running".to_string())
+}
+
+fn plugins_filter() -> Vec<crate::shell::PickFilter> {
+    vec![crate::shell::PickFilter {
+        name: "Murmur plugins".into(),
+        pattern: "*.json".into(),
+    }]
+}
+
+/// "Export…": the Save As dialog at `name`, then the plugins file. The
+/// path written, or `None` when cancelled.
+#[tauri::command]
+pub(super) async fn plugins_export(app: AppHandle, name: String) -> Result<Option<String>, String> {
+    if name.contains(['\\', '/', ':']) || name.chars().count() > 120 {
+        return Err("bad file name".into());
+    }
+    let req = crate::shell::PickRequest::new(
+        crate::shell::PickKind::File,
+        Some("Export plugins".into()),
+        Some(plugins_filter()),
+    )?;
+    let owner = app
+        .get_webview_window(SETTINGS)
+        .and_then(|w| hwnd_of(&w))
+        .map_or(0, |h| h.0 as isize);
+    let path =
+        tauri::async_runtime::spawn_blocking(move || crate::shell::save_as(owner, req, name))
+            .await
+            .map_err(|e| e.to_string())??;
+    if let Some(p) = &path {
+        // What is saved now, not when the dialog opened.
+        let text = murmur_core::plugins_file::export(
+            &app.state::<AppState>().prefs.read().unwrap().voice_actions,
+        );
+        std::fs::write(p, text).map_err(|e| format!("Couldn't save the file: {e}"))?;
+    }
+    Ok(path)
+}
+
+/// The plugins in the file at `path` (picked with `pick_path`), refused
+/// when too large, not a plugins file or newer.
+fn read_plugins_file(path: &str) -> Result<murmur_core::actions::VoiceActions, String> {
+    use std::io::Read;
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .and_then(|f| {
+            f.take(murmur_core::plugins_file::MAX_BYTES as u64 + 1)
+                .read_to_string(&mut text)
+        })
+        .map_err(|e| format!("Couldn't read the file: {e}"))?;
+    murmur_core::plugins_file::read(&text)
+}
+
+/// "Import…" step 1: the preview rows of the file at `path` against the
+/// saved plugins, each with `note` (`Prefs::import_notes`); a plugin that
+/// can't be imported offers only Skip. Nothing changes.
+#[tauri::command]
+pub(super) fn plugins_import_preview(
+    state: tauri::State<'_, AppState>,
+    path: String,
+) -> Result<Vec<serde_json::Value>, String> {
+    use murmur_core::plugins_file::{preview, Choice};
+    let incoming = read_plugins_file(&path)?;
+    let prefs = state.prefs.read().unwrap();
+    let notes = prefs.import_notes(&incoming);
+    Ok(preview(&prefs.voice_actions, &incoming)
+        .into_iter()
+        .zip(notes)
+        .map(|(mut r, note)| {
+            if note.starts_with("Can't import") {
+                (r.choice, r.choices) = (Choice::Skip, vec![Choice::Skip]);
+            }
+            let mut v = serde_json::to_value(r).unwrap_or_default();
+            v["note"] = note.into();
+            v
+        })
+        .collect())
+}
+
+/// "Import…" step 2: merge the file by `choices` (file id → choice; missing
+/// = the preview's default) and save. Returns the saved prefs for the page
+/// to adopt.
+#[tauri::command]
+pub(super) fn plugins_import(
+    app: AppHandle,
+    path: String,
+    choices: std::collections::BTreeMap<String, murmur_core::plugins_file::Choice>,
+) -> Result<Prefs, String> {
+    let incoming = read_plugins_file(&path)?;
+    let state = app.state::<AppState>();
+    let mut prefs = state.prefs.read().unwrap().clone();
+    prefs.import_plugins(&incoming, &choices)?;
+    save_prefs(&app, &state, prefs)?;
+    let saved = state.prefs.read().unwrap().clone();
+    Ok(saved)
 }
