@@ -7,16 +7,20 @@ import dev.murmur.data.Settings
 import java.util.Locale
 
 /**
- * Read aloud: with the own AI server's speech model set, its voice played by [audio], one [split] chunk per request
- * ([fetch], blocking, on [background]); the next chunk is fetched while one plays, and they play in order. Without a
- * model, or when nothing has played yet (the first chunk fails, or its audio won't play), the phone's voice ([system])
- * reads the whole text; a later chunk failing stops the reading with [SpeechPlayer.FAILED]. Stop or a new read drops
- * audio that arrives late and asks for nothing more; a Pause before it arrives holds it. Main thread.
+ * Read aloud through a chain of server voices, then the phone's: murmur-server's voice ([serverSpeech], when
+ * [serverSaved] and a server voice is picked, D137), then the own AI server's speech model ([fetch], when set). Each
+ * plays by [audio], one [split] chunk per request (blocking, on [background]); the next chunk is fetched while one
+ * plays, and they play in order. When nothing has played yet (the first chunk fails, or its audio won't play), the next
+ * voice in the chain reads the whole text, and the phone's voice ([system]) is last; a later chunk failing stops the
+ * reading with [SpeechPlayer.FAILED]. Stop or a new read drops audio that arrives late and asks for nothing more; a
+ * Pause before it arrives holds it. Main thread.
  */
 class ReadAloud(
     private val system: Voice,
     private val audio: Audio,
     private val fetch: (text: String, model: String, voice: String, speed: Float) -> ByteArray?,
+    private val serverSpeech: (text: String, voice: String, lang: String, speed: Float) -> ByteArray?,
+    private val serverSaved: () -> Boolean,
     private val split: (String) -> List<String>,
     private val background: (() -> Unit) -> Unit,
     private val main: (() -> Unit) -> Unit,
@@ -28,7 +32,7 @@ class ReadAloud(
         fun stop()
     }
 
-    /** Plays MP3 bytes; [play]'s done gets null at the end, else why it failed. */
+    /** Plays MP3 or WAV bytes; [play]'s done gets null at the end, else why it failed. */
     interface Audio {
         fun play(audio: ByteArray, done: (String?) -> Unit)
         fun pause(hold: Boolean)
@@ -41,38 +45,45 @@ class ReadAloud(
     /** Read [text] in [lang] with the voices and speed of [s]; [notice] and [done] as `Host.speak`. */
     fun speak(text: String, lang: String, s: Settings, notice: (String) -> Unit, done: (String?) -> Unit) {
         stop()
-        val t = turn
         val chosen = s.readAloudVoices[Settings.voiceLanguage(Locale.forLanguageTag(lang))].orEmpty()
         val phone = { system.speak(text, lang, s.readAloudSpeed, chosen, notice, done) }
-        val model = s.readAloudServerModel.trim()
-        if (model.isEmpty()) return phone()
         val speed = SpeechPlayer.rate(s.readAloudSpeed)
-        val voice = s.readAloudServerVoice.trim()
-        ServerRead(t, split(text).ifEmpty { listOf(text) }, model, voice, speed, phone, done).request(0)
+        val voices = buildList<(String) -> ByteArray?> {
+            val server = s.readAloudMurmurVoice
+            if (server != Settings.SERVER_VOICE_OFF && serverSaved()) add { serverSpeech(it, server, lang, speed) }
+            val model = s.readAloudServerModel.trim()
+            val voice = s.readAloudServerVoice.trim()
+            if (model.isNotEmpty()) add { fetch(it, model, voice, speed) }
+        }
+        read(split(text).ifEmpty { listOf(text) }, voices, phone, done)
     }
 
-    /** One read in the own server's voice: [parts] in order, the next one fetched while one plays. */
+    /** [parts] with the first of [voices]; nothing played from it = the rest of them, the phone last. */
+    private fun read(parts: List<String>, voices: List<(String) -> ByteArray?>, phone: () -> Unit, done: (String?) -> Unit) {
+        if (voices.isEmpty()) return phone()
+        ServerRead(turn, parts, voices.first(), { read(parts, voices.drop(1), phone, done) }, done).request(0)
+    }
+
+    /** One read in a server's voice: [parts] in order, the next one fetched while one plays. */
     private inner class ServerRead(
         private val t: Int,
         private val parts: List<String>,
-        private val model: String,
-        private val voice: String,
-        private val speed: Float,
-        private val phone: () -> Unit,
+        private val fetch: (String) -> ByteArray?,
+        private val next: () -> Unit,
         private val done: (String?) -> Unit,
     ) {
         private var played = 0
         private var playing = false
-        /** The next chunk's answer came while one played: [next] (null = it failed). */
+        /** The next chunk's answer came while one played: [waiting] (null = it failed). */
         private var arrived = false
-        private var next: ByteArray? = null
+        private var waiting: ByteArray? = null
 
         fun request(i: Int) = background {
             if (t != turn) return@background
-            val mp3 = runCatching { fetch(parts[i], model, voice, speed) }.getOrNull()
+            val mp3 = runCatching { fetch(parts[i]) }.getOrNull()
             main {
                 if (t != turn) return@main
-                if (playing) { arrived = true; next = mp3 } else take(mp3)
+                if (playing) { arrived = true; waiting = mp3 } else take(mp3)
             }
         }
 
@@ -88,17 +99,17 @@ class ReadAloud(
                 when {
                     error != null -> if (played == 1) fallback() else end(error)
                     played == parts.size -> done(null)
-                    arrived -> { arrived = false; take(next.also { next = null }) }
+                    arrived -> { arrived = false; take(waiting.also { waiting = null }) }
                 }
             }
             if (paused) pause(true)
         }
 
-        /** Nothing played yet: the phone reads the whole text, and this read asks for nothing more. */
+        /** Nothing played yet: the next voice reads the whole text, and this read asks for nothing more. */
         private fun fallback() {
             val held = paused
             stop()
-            phone()
+            next()
             if (held) pause(true)
         }
 
@@ -106,6 +117,11 @@ class ReadAloud(
             stop()
             done(error)
         }
+    }
+
+    companion object {
+        /** The curated murmur-server voice to ask for: [saved] when still in [curated] (ids, default first), else the default. */
+        fun serverVoiceId(saved: String, curated: List<String>): String = saved.takeIf { it in curated } ?: curated.firstOrNull().orEmpty()
     }
 
     fun pause(hold: Boolean) {

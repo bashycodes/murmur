@@ -13,6 +13,9 @@ class ReadAloudTest {
     /** The server's answer for one chunk. */
     private var answer: (String) -> ByteArray? = { reply }
     private val jobs = ArrayDeque<() -> Unit>()
+    /** murmur-server's address and token are saved; its answer for one chunk. */
+    private var saved = false
+    private var serverAnswer: (String) -> ByteArray? = { WAV }
     private val voices = mutableListOf<String>()
 
     private val system = object : ReadAloud.Voice {
@@ -30,6 +33,8 @@ class ReadAloudTest {
     private val read = ReadAloud(
         system, audio,
         fetch = { text, model, voice, speed -> log += "fetch $model $voice $speed $text"; answer(text) },
+        serverSpeech = { text, voice, lang, speed -> log += "server $voice $lang $speed $text"; serverAnswer(text) },
+        serverSaved = { saved },
         split = { it.split('|') },
         background = { jobs += it }, main = { jobs += it },
     )
@@ -155,8 +160,60 @@ class ReadAloudTest {
         assertEquals(listOf("play mp3-one", "play mp3-two"), plays())
     }
 
+    private fun sent() = log.filter { it.startsWith("server") || it.startsWith("fetch") || it.startsWith("phone en") }
+
+    @Test fun murmurServerReadsFirstWheneverItIsSavedEvenWithTheOwnServerSet() {
+        saved = true
+        var ended: String? = "not yet"
+        speak(own) { ended = it }
+        runJobs()
+        assertEquals(listOf("server  en 2.0 $TEXT"), sent())
+        assertEquals("play synthetic-wav", log.last { it.startsWith("play") })
+        audioDone!!(null)
+        assertEquals(null, ended)
+    }
+
+    @Test fun murmurServerFailingFallsToTheOwnServerThenThePhone() {
+        saved = true
+        serverAnswer = { null }
+        reply = null
+        speak(own)
+        runJobs()
+        assertEquals(listOf("server  en 2.0 $TEXT", "fetch tts-1 alloy 2.0 $TEXT", "phone en $TEXT 2.0"), sent())
+        log.clear()
+        speak(Settings(readAloudMurmurVoice = "M3"))
+        runJobs()
+        assertEquals("no own server: the phone right after", listOf("server M3 en 1.0 $TEXT", "phone en $TEXT 1.0"), sent())
+    }
+
+    @Test fun murmurServerAudioThatWontPlayFallsToTheNextVoice() {
+        saved = true
+        speak(own)
+        runJobs()
+        audioDone!!(SpeechPlayer.FAILED)
+        runJobs()
+        assertEquals(listOf("server  en 2.0 $TEXT", "fetch tts-1 alloy 2.0 $TEXT"), sent())
+    }
+
+    @Test fun notSavedOrTurnedOffNothingGoesToMurmurServer() {
+        speak(Settings())
+        saved = true
+        speak(Settings(readAloudMurmurVoice = Settings.SERVER_VOICE_OFF))
+        runJobs()
+        assertEquals(listOf("phone en $TEXT 1.0", "phone en $TEXT 1.0"), sent())
+    }
+
+    @Test fun theSavedServerVoiceIsAskedForWhileCuratedElseTheDefault() {
+        val curated = listOf("F4", "F5", "M3", "M5")
+        assertEquals("F4", ReadAloud.serverVoiceId("", curated))
+        assertEquals("M5", ReadAloud.serverVoiceId("M5", curated))
+        assertEquals("a voice no longer listed", "F4", ReadAloud.serverVoiceId("F1", curated))
+        assertEquals("", ReadAloud.serverVoiceId("F4", emptyList()))
+    }
+
     private companion object {
         const val TEXT = "A synthetic sentence to read."
         val MP3 = "synthetic-mp3".toByteArray()
+        val WAV = "synthetic-wav".toByteArray()
     }
 }

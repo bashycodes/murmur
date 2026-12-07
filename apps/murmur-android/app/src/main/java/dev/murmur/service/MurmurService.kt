@@ -565,10 +565,21 @@ class MurmurService : Service() {
     /** Sensitive clip, taken off the clipboard again after a minute (or once the text is inserted). */
     private fun copySensitive(text: String) = app.clipboard.copy(text)
 
-    /** Read aloud (Command Mode "read this to me"): the own AI server's voice when set, else the system voice, offline voices only. */
+    /**
+     * Read aloud (Command Mode "read this to me"): murmur-server's voice when its address and token are saved (the
+     * dictation switch doesn't matter, D141), then the own AI server's when set, then the phone's offline voices.
+     */
     private val speech by lazy {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
-        ReadAloud(SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, { NativeMurmurCore.readAloudChunks(it) }, { kotlin.concurrent.thread(name = "read-aloud") { it() } }, { main.post(it) })
+        val server = { text: String, voice: String, lang: String, speed: Float ->
+            val id = ReadAloud.serverVoiceId(voice, NativeMurmurCore.serverVoices().map { it.first })
+            dev.murmur.admin.NativeAdmin.serverSpeech(app.dev.load().effective().toServerConfigJson().toString(), text, id, lang, speed)
+        }
+        val saved = { app.dev.load().let { it.host.isNotBlank() && it.token.isNotBlank() } }
+        ReadAloud(
+            SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, server, saved,
+            { NativeMurmurCore.readAloudChunks(it) }, { kotlin.concurrent.thread(name = "read-aloud") { it() } }, { main.post(it) },
+        )
     }
 
     private inner class Host : DictationController.Host {
