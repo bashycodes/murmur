@@ -1090,7 +1090,8 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeReadAloudChun
 }
 
 // ---- Plugins (JNI_CONTRACT.md "Plugins") ------------------------------------
-// Pure JSON over `crate::plugins_api`, no handle; `nativePluginRun` blocks on
+// JSON over `crate::plugins_api`, no handle but `nativePluginInterpret`'s
+// (the AI step on Command Mode's engine, ≤ 8 s); `nativePluginRun` blocks on
 // a webhook POST (≤ 10 s). Never null: a failure is the call's own JSON.
 
 #[no_mangle]
@@ -1133,12 +1134,38 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginRun(
     raw: JString,
     app: JString,
     now_ms: jlong,
+    fields: JString,
 ) -> jstring {
     let mut s = |j: &JString| guard(None, || opt_jstr(&mut env, j)).unwrap_or_default();
-    let (p, t, rw, ap) = (s(&plugin), s(&text), s(&raw), s(&app));
+    let (p, t, rw, ap, f) = (s(&plugin), s(&text), s(&raw), s(&app), s(&fields));
     let r = guard(
         r#"{"outcome":"failed","message":"panic inside murmur-core"}"#.to_owned(),
-        || crate::plugins_api::run(&p, &t, &rw, &ap, now_ms.max(0) as u64),
+        || crate::plugins_api::run(&p, &t, &rw, &ap, now_ms.max(0) as u64, &f),
+    );
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginInterpret(
+    mut env: JNIEnv,
+    _c: JClass,
+    h: jlong,
+    ai: JString,
+    text: JString,
+    now_ms: jlong,
+    offset_min: jint,
+) -> jstring {
+    let mut s = |j: &JString| guard(None, || opt_jstr(&mut env, j)).unwrap_or_default();
+    let (a, t) = (s(&ai), s(&text));
+    let r = guard(
+        r#"{"ok":false,"error":"AI couldn't read fields: panic inside murmur-core"}"#.to_owned(),
+        || match handle(h) {
+            Some(h) => json_api::plugin_interpret(h, &a, &t, now_ms, offset_min),
+            None => {
+                r#"{"ok":false,"error":"AI couldn't read fields: the speech engine was unloaded"}"#
+                    .to_owned()
+            }
+        },
     );
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }

@@ -191,4 +191,54 @@ class PluginRunTest {
         assertTrue(host.sends.isEmpty())
         assertEquals(1, host.inserted.size)
     }
+
+    // ---- the AI step (design slice 4) ----
+
+    private val ai = """{"prompt":"A task.","fields":[{"name":"title"}]}"""
+
+    @Test fun anAiStepReadsFieldsOnTheCoreAndTheyGoWithTheSend() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = ai)
+        core.interpretReply = """{"ok":true,"fields":{"title":"Buy oat milk"}}"""
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        dictate(c)
+        assertEquals(listOf("buy oat milk"), core.interprets)
+        val s = host.sends.single()
+        assertEquals(ai, s.ai)
+        assertEquals("""{"title":"Buy oat milk"}""", s.fields)
+        assertEquals(DictationState.Ready, c.state.value)
+        assertFalse("D21: the send never prints its fields", s.toString().contains("oat milk"))
+    }
+
+    @Test fun aFailedAiStepSendsNothingAndSendAgainReadsAgain() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = ai)
+        core.interpretReply = """{"ok":false,"error":"AI couldn't read fields: its answer wasn't JSON"}"""
+        val c = controller()
+        dictate(c)
+        val k = (c.state.value as DictationState.Error).kind as ErrorKind.PluginFailed
+        assertEquals("AI couldn't read fields: its answer wasn't JSON", k.message)
+        assertTrue("no output runs", host.sends.isEmpty())
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_FAILED), host.outcomes)
+        assertTrue(FeedbackEvent.CommandFailed in host.events)
+        assertEquals(listOf(BubbleButton.RESEND, BubbleButton.COPY, BubbleButton.DISMISS), BubbleGeometry.slots(BubbleUi(c.state.value), 352f, 112f, { it * 2 }).map { it.button })
+
+        core.interpretReply = """{"ok":true,"fields":{"title":"Buy oat milk"}}"""
+        host.replies += PluginOutcome.Failed("Webhook failed (HTTP 500)")
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        c.resendPlugin(); runCurrent()
+        assertEquals(2, core.interprets.size)
+        assertEquals("Webhook failed (HTTP 500)", ((c.state.value as DictationState.Error).kind as ErrorKind.PluginFailed).message)
+        c.resendPlugin(); runCurrent()
+        assertEquals("fields read once they worked: the same body again", 2, core.interprets.size)
+        assertEquals(1, host.sends.toSet().size)
+        assertEquals(DictationState.Ready, c.state.value)
+    }
+
+    @Test fun anAiStepWithNoEngineSaysWhy() = runTest {
+        host.saved = hook.copy(sink = "popup", hasAi = true, ai = ai)
+        val c = controller()
+        dictate(c)
+        val k = (c.state.value as DictationState.Error).kind as ErrorKind.PluginFailed
+        assertTrue(k.message, k.message.startsWith("AI couldn't read fields: "))
+    }
 }

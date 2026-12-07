@@ -2,7 +2,8 @@
 //! out over `murmur_core::actions` and the shared webhook code. Kotlin keeps
 //! the Windows `voice_actions` block as one opaque string and never reads
 //! the graph: [`summary`] flattens it for the list, [`save`] applies one
-//! edit from the linear editor, [`run`] sends one dictation to a plugin's
+//! edit from the linear editor, [`interpret`] reads an AI step's fields
+//! (the shell passes the engine), [`run`] sends one dictation to a plugin's
 //! output. Pure except [`run`]'s webhook POST (feature `cloud`), which
 //! blocks up to `webhook::TIMEOUT` (call it off the main thread).
 //!
@@ -10,13 +11,17 @@
 //! no message here ever holds its query string (D21).
 
 use murmur_core::actions::{
-    Action, Step, StepKind, Trigger, VoiceActions, MAX_NAME_CHARS, MODEL_VERSION,
+    Action, Field, InterpretError, Step, StepKind, Trigger, VoiceActions, MAX_NAME_CHARS,
+    MODEL_VERSION,
 };
+use murmur_core::insights::LocalDate;
 use murmur_router::webhook;
 use serde_json::{json, Map, Value};
 
 /// The output step id the phone gives a new plugin (as the PC editor does).
 const SINK_ID: &str = "send";
+/// The AI step's id when the phone adds one.
+const AI_ID: &str = "ai";
 
 /// The saved block (`""` = none yet), migrated like Windows does on load (D133).
 fn load(json: &str) -> Result<VoiceActions, String> {
@@ -51,8 +56,6 @@ fn problem(a: &Action) -> &'static str {
     match sink_kind(a) {
         _ if !a.runnable() => "Needs a newer version",
         "script" => "Windows only",
-        // shortcut: the AI step runs once the phone's AI fields slice lands.
-        _ if a.interpret().is_some() => "AI fields: not on the phone yet",
         "" => "No output yet",
         "webhook" if webhook::check_url(url_of(a)).is_err() => "No valid web address",
         _ => "",
@@ -60,12 +63,27 @@ fn problem(a: &Action) -> &'static str {
 }
 
 /// The phone's linear editor can change it: one output (paste, webhook or
-/// pop-up) straight from speech, nothing else.
+/// pop-up) straight from speech, or after one AI step, nothing else.
 fn editable(a: &Action) -> bool {
-    a.runnable()
-        && matches!(sink_kind(a), "paste" | "webhook" | "popup")
-        && a.steps.len() == 1
-        && a.entry.len() == 1
+    let (Some(sink), [entry]) = (a.sink(), a.entry.as_slice()) else {
+        return false;
+    };
+    let linear = match a.steps.len() {
+        1 => entry == &sink.id,
+        2 => a.step(entry).is_some_and(|s| {
+            matches!(s.kind, StepKind::Interpret { .. }) && s.next == [sink.id.clone()]
+        }),
+        _ => false,
+    };
+    a.runnable() && matches!(sink_kind(a), "paste" | "webhook" | "popup") && linear
+}
+
+/// An AI step as the editor and [`interpret`] take it: `{prompt, fields}`
+/// as a string (`""` = none), passed on verbatim like `json`.
+fn ai_json(a: &Action) -> String {
+    a.interpret().map_or(String::new(), |(prompt, fields)| {
+        json!({"prompt": prompt, "fields": fields}).to_string()
+    })
 }
 
 fn item(a: &Action) -> Value {
@@ -78,6 +96,7 @@ fn item(a: &Action) -> Value {
         "url": url,
         "host": webhook::host(url).unwrap_or_default(),
         "has_ai": a.interpret().is_some(),
+        "ai": ai_json(a),
         "runnable_here": problem(a).is_empty(),
         "editable_here": editable(a),
         "problem": problem(a),
@@ -86,8 +105,9 @@ fn item(a: &Action) -> Value {
 }
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
-/// (`id, name, enabled, sink_kind, url, host, has_ai, runnable_here,
-/// editable_here, problem, json`; `json` = the plugin as saved, which
+/// (`id, name, enabled, sink_kind, url, host, has_ai, ai, runnable_here,
+/// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?}]}`
+/// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
 pub fn summary(json: &str) -> String {
     match load(json) {
@@ -136,6 +156,49 @@ fn sink_step(kind: &str, url: &str) -> Result<StepKind, String> {
     })
 }
 
+/// The edit's `ai` (`{prompt, fields:[{name, hint?}]}`; absent or null =
+/// no AI step), checked like the PC checks it, with at least one field.
+fn ai_step(v: Option<&Value>) -> Result<Option<StepKind>, String> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let prompt = v.get("prompt").and_then(Value::as_str).unwrap_or("").trim();
+    let fields: Vec<Field> = serde_json::from_value(v.get("fields").cloned().unwrap_or_default())
+        .map_err(|_| "the AI step's fields can't be read")?;
+    let fields: Vec<Field> = fields
+        .into_iter()
+        .map(|f| Field {
+            name: f.name.trim().into(),
+            hint: f.hint.trim().into(),
+        })
+        .collect();
+    if fields.is_empty() {
+        return Err("list at least one field for the AI to fill in".into());
+    }
+    murmur_core::actions::check_interpret(prompt, &fields)?;
+    Ok(Some(StepKind::Interpret {
+        prompt: prompt.into(),
+        fields,
+    }))
+}
+
+/// `[ai →] sink`: the AI step keeps `old`'s id and unknown keys when there was one.
+fn linear(ai: Option<StepKind>, old: Option<Step>, mut sink: Step) -> Vec<Step> {
+    sink.next.clear();
+    let Some(kind) = ai else {
+        return vec![sink];
+    };
+    let mut s = old.unwrap_or_else(|| Step {
+        id: AI_ID.into(),
+        kind: StepKind::Unknown,
+        next: Vec::new(),
+        extra: Map::new(),
+    });
+    s.kind = kind;
+    s.next = vec![sink.id.clone()];
+    vec![s, sink]
+}
+
 fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
     let s = |k: &str| edit.get(k).and_then(Value::as_str).unwrap_or("");
     let id = s("id").to_string();
@@ -161,6 +224,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                 ));
             }
             let kind = sink_step(s("sink"), s("url"))?;
+            let ai = ai_step(edit.get("ai"))?;
             let enabled = edit.get("enabled").and_then(Value::as_bool).unwrap_or(true);
             match at {
                 Some(i) => {
@@ -170,7 +234,16 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                     }
                     a.name = name;
                     a.enabled = enabled;
-                    a.steps[0].kind = kind;
+                    // Keep the PC's step ids (its layout is keyed by them) and unknown keys.
+                    let mut sink = a.sink().cloned().ok_or("that plugin is gone")?;
+                    let old_ai = a
+                        .steps
+                        .iter()
+                        .find(|s| matches!(s.kind, StepKind::Interpret { .. }))
+                        .cloned();
+                    sink.kind = kind;
+                    a.steps = linear(ai, old_ai, sink);
+                    a.entry = vec![a.steps[0].id.clone()];
                     Ok(id)
                 }
                 None => {
@@ -184,14 +257,18 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                         trigger: Trigger::Hold {
                             chord: String::new(),
                         },
-                        entry: vec![SINK_ID.into()],
+                        entry: vec![if ai.is_some() { AI_ID } else { SINK_ID }.into()],
                         layout: Map::new(),
-                        steps: vec![Step {
-                            id: SINK_ID.into(),
-                            kind,
-                            next: Vec::new(),
-                            extra: Map::new(),
-                        }],
+                        steps: linear(
+                            ai,
+                            None,
+                            Step {
+                                id: SINK_ID.into(),
+                                kind,
+                                next: Vec::new(),
+                                extra: Map::new(),
+                            },
+                        ),
                         extra: Map::new(),
                     });
                     Ok(id)
@@ -203,7 +280,8 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup","url"?,"template"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup","url"?,"template"?,"ai"?}`
+/// (`ai` = `{prompt, fields:[{name, hint?}]}`, the optional AI step before the output)
 /// (no or unknown `id` = a new plugin), `{"op":"delete","id"}` or
 /// `{"op":"enable","id","enabled"}`. `{"ok":true,"json":<the new block>,"id"}`
 /// or `{"ok":false,"error":…}` (nothing changed; never the URL's query).
@@ -241,13 +319,40 @@ fn post(_url: &str, _body: &str) -> Result<u16, webhook::Failure> {
     ))
 }
 
+/// The engine for [`interpret`]: `(prompt, fields, today, text)` → fields.
+pub type Interpreter<'a> =
+    dyn FnOnce(&str, &[Field], LocalDate, &str) -> Result<Map<String, Value>, InterpretError> + 'a;
+
+/// Read the fields of AI step `ai` (`{prompt, fields}`: a summary item's
+/// `ai`, or the editor's unsaved one for Preview) out of `text`, dictated
+/// on `today`, with `engine` (the shell's Command Mode route, D128):
+/// `{"ok":true,"fields":{…}}` or `{"ok":false,"error":"AI couldn't read
+/// fields: …"}` (never the text or the model's answer).
+pub fn interpret(ai: &str, text: &str, today: LocalDate, engine: Box<Interpreter>) -> String {
+    let r = ai_step(serde_json::from_str::<Value>(ai).ok().as_ref())
+        .map_err(|e| format!("AI couldn't read fields: {e}"))
+        .and_then(|k| match k {
+            Some(StepKind::Interpret { prompt, fields }) => {
+                engine(&prompt, &fields, today, text).map_err(|e| e.to_string())
+            }
+            _ => Err("AI couldn't read fields: the plugin has no AI step".into()),
+        });
+    match r {
+        Ok(f) => json!({"ok": true, "fields": f}),
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+    .to_string()
+}
+
 /// Send dictation `text` (cleaned) / `raw` from `app` at `now_ms` to the
-/// output of `plugin` (one item's `json` from [`summary`]):
-/// `{"outcome":"paste","text"}` / `{"outcome":"popup","text"}` (the shell
-/// shows it), `{"outcome":"sent","message":"Sent to <name>"}` or
+/// output of `plugin` (one item's `json` from [`summary`]), with `fields`
+/// (the `fields` object [`interpret`] read, `""` = none; a plugin with an
+/// AI step needs them): `{"outcome":"paste","text"}` /
+/// `{"outcome":"popup","text"}` (the shell shows it; with fields, their
+/// `name: value` lines), `{"outcome":"sent","message":"Sent to <name>"}` or
 /// `{"outcome":"failed","message":…}`. The same arguments send the same
 /// body bytes, so the shell's Send again repeats the call.
-pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64) -> String {
+pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64, fields: &str) -> String {
     let fail = |m: String| json!({"outcome": "failed", "message": m}).to_string();
     let a: Action = match serde_json::from_str(plugin) {
         Ok(a) => a,
@@ -257,19 +362,21 @@ pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64) -> Strin
     if !why.is_empty() {
         return fail(format!("{} can't run on this phone: {why}", a.name.trim()));
     }
+    let fields = match (a.interpret(), serde_json::from_str::<Value>(fields)) {
+        (None, _) => None,
+        (Some(_), Ok(Value::Object(f))) => Some(f),
+        (Some(_), _) => return fail("AI couldn't read fields: try again".into()),
+    };
+    let body = webhook::body(text, raw, app, now_ms, fields);
     match sink_kind(&a) {
         "paste" => json!({"outcome": "paste", "text": text}).to_string(),
-        "popup" => json!({"outcome": "popup", "text": text}).to_string(),
-        _ => {
-            let body = webhook::body(text, raw, app, now_ms, None);
-            match webhook::outcome(post(url_of(&a), &body)) {
-                Ok(()) => {
-                    json!({"outcome": "sent", "message": format!("Sent to {}", a.name.trim())})
-                        .to_string()
-                }
-                Err(m) => fail(m),
-            }
-        }
+        "popup" => json!({"outcome": "popup", "text": murmur_core::actions::popup_text(&a, &body)})
+            .to_string(),
+        _ => match webhook::outcome(post(url_of(&a), &body)) {
+            Ok(()) => json!({"outcome": "sent", "message": format!("Sent to {}", a.name.trim())})
+                .to_string(),
+            Err(m) => fail(m),
+        },
     }
 }
 
@@ -348,8 +455,16 @@ mod tests {
         assert_eq!(hook["editable_here"], true);
         assert_eq!(by("Start agent")["problem"], "Windows only");
         assert_eq!(by("Start agent")["runnable_here"], false);
-        assert_eq!(by("Add a task")["has_ai"], true);
-        assert_eq!(by("Add a task")["editable_here"], false);
+        let task = by("Add a task");
+        assert_eq!(task["has_ai"], true);
+        assert_eq!(task["editable_here"], true);
+        assert_eq!(task["runnable_here"], true);
+        assert_eq!(
+            v(task["ai"].as_str().unwrap()),
+            json!({"prompt":"A task for my to-do list.",
+                "fields":[{"name":"title"},{"name":"due","hint":"YYYY-MM-DD or null"}]})
+        );
+        assert_eq!(by("Send to notes")["ai"], "");
         assert_eq!(by("From the future")["problem"], "Needs a newer version");
         assert_eq!(by("Show it")["sink_kind"], "popup");
         assert_eq!(by("Show it")["runnable_here"], true);
@@ -419,26 +534,190 @@ mod tests {
     fn paste_and_popup_hand_the_text_back() {
         let p = r#"{"id":"va_1","name":"P","enabled":true,"trigger":{"kind":"hold","chord":""},"entry":["s"],"steps":[{"id":"s","kind":"popup","next":[]}]}"#;
         assert_eq!(
-            v(&run(p, "Hi.", "hi", "", 0)),
+            v(&run(p, "Hi.", "hi", "", 0, "")),
             json!({"outcome":"popup","text":"Hi."})
         );
         let p = p.replace("popup", "paste");
         assert_eq!(
-            v(&run(&p, "Hi.", "hi", "", 0)),
+            v(&run(&p, "Hi.", "hi", "", 0, "")),
             json!({"outcome":"paste","text":"Hi."})
         );
         let script = items(WINDOWS)
             .into_iter()
             .find(|i| i["name"] == "Start agent")
             .unwrap();
-        let r = v(&run(script["json"].as_str().unwrap(), "x", "x", "", 0));
+        let r = v(&run(script["json"].as_str().unwrap(), "x", "x", "", 0, ""));
         assert_eq!(
             r,
             json!({"outcome":"failed","message":"Start agent can't run on this phone: Windows only"})
         );
         assert_eq!(
-            v(&run("{}", "x", "x", "", 0))["message"],
+            v(&run("{}", "x", "x", "", 0, ""))["message"],
             "Plugin was removed or changed"
+        );
+    }
+
+    fn task(it: &[Value]) -> Value {
+        it.iter()
+            .find(|i| i["name"] == "Add a task")
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn the_phone_adds_edits_and_removes_an_ai_step() {
+        let ai = json!({"prompt":" A task. ","fields":[{"name":" title "},{"name":"due","hint":"YYYY-MM-DD or null"}]});
+        let r = v(&save(
+            "",
+            &json!({"op":"put","name":"Tasks","sink":"popup","ai":ai}).to_string(),
+        ));
+        assert_eq!(r["ok"], true, "{r}");
+        let saved = v(r["json"].as_str().unwrap());
+        assert_eq!(
+            saved["items"][0]["entry"],
+            json!(["ai"]),
+            "the AI step runs first"
+        );
+        assert_eq!(
+            saved["items"][0]["steps"],
+            json!([{"id":"ai","next":["send"],"kind":"interpret","prompt":"A task.",
+                    "fields":[{"name":"title"},{"name":"due","hint":"YYYY-MM-DD or null"}]},
+                   {"id":"send","next":[],"kind":"popup"}])
+        );
+        let it = items(r["json"].as_str().unwrap());
+        assert_eq!(
+            (it[0]["editable_here"].clone(), it[0]["has_ai"].clone()),
+            (json!(true), json!(true))
+        );
+        // Off again: back to one output step.
+        let id = r["id"].as_str().unwrap();
+        let r2 = v(&save(
+            r["json"].as_str().unwrap(),
+            &json!({"op":"put","id":id,"name":"Tasks","sink":"popup"}).to_string(),
+        ));
+        let saved = v(r2["json"].as_str().unwrap());
+        assert_eq!(saved["items"][0]["entry"], json!(["send"]));
+        assert_eq!(
+            saved["items"][0]["steps"],
+            json!([{"id":"send","next":[],"kind":"popup"}])
+        );
+    }
+
+    #[test]
+    fn editing_a_pc_ai_plugin_keeps_its_step_ids_and_shortcut() {
+        let t = task(&items(WINDOWS));
+        let r = v(&save(
+            WINDOWS,
+            &json!({"op":"put","id":t["id"],"name":"Add a task","enabled":true,"sink":"webhook",
+                "url":"http://192.168.1.20:5678/webhook/tasks",
+                "ai":{"prompt":"A task for my to-do list.","fields":[{"name":"title"},{"name":"list"}]}})
+            .to_string(),
+        ));
+        assert_eq!(r["ok"], true, "{r}");
+        let out = v(r["json"].as_str().unwrap());
+        let a = &out["items"][2];
+        assert_eq!(a["entry"], json!(["ai"]));
+        assert_eq!(
+            a["steps"][0]["fields"],
+            json!([{"name":"title"},{"name":"list"}])
+        );
+        assert_eq!(a["steps"][0]["next"], json!(["send"]));
+        assert_eq!(
+            a["steps"][1]["url"],
+            "http://192.168.1.20:5678/webhook/tasks"
+        );
+    }
+
+    #[test]
+    fn an_ai_step_needs_named_unique_fields() {
+        for (ai, want) in [
+            (json!({"prompt":"x","fields":[]}), "list at least one field"),
+            (
+                json!({"prompt":"x","fields":[{"name":""}]}),
+                "a field has no name",
+            ),
+            (
+                json!({"prompt":"x","fields":[{"name":"a"},{"name":"a"}]}),
+                "two fields share a name",
+            ),
+        ] {
+            let r = v(&save(
+                "",
+                &json!({"op":"put","name":"X","sink":"popup","ai":ai}).to_string(),
+            ));
+            assert_eq!(r["ok"], false);
+            assert!(r["error"].as_str().unwrap().contains(want), "{r}");
+        }
+    }
+
+    #[test]
+    fn interpret_hands_the_step_to_the_engine_and_reports_its_failure() {
+        let today = LocalDate::from_ymd(2026, 12, 7);
+        let ai = task(&items(WINDOWS))["ai"].as_str().unwrap().to_string();
+        let r = v(&interpret(
+            &ai,
+            "remind me to call the plumber",
+            today,
+            Box::new(|prompt, fields, day, text| {
+                assert_eq!(prompt, "A task for my to-do list.");
+                assert_eq!(fields.len(), 2);
+                assert_eq!(day, LocalDate::from_ymd(2026, 12, 7));
+                assert_eq!(text, "remind me to call the plumber");
+                Ok(json!({"title":"Call the plumber","due":null})
+                    .as_object()
+                    .cloned()
+                    .unwrap())
+            }),
+        ));
+        assert_eq!(
+            r,
+            json!({"ok":true,"fields":{"title":"Call the plumber","due":null}})
+        );
+        let r = v(&interpret(
+            &ai,
+            "secret words",
+            today,
+            Box::new(|_, _, _, _| {
+                Err(InterpretError::NotJson {
+                    raw: "secret words".into(),
+                })
+            }),
+        ));
+        assert_eq!(
+            r,
+            json!({"ok":false,"error":"AI couldn't read fields: its answer wasn't JSON"})
+        );
+        let r = v(&interpret(
+            "null",
+            "x",
+            today,
+            Box::new(|_, _, _, _| unreachable!()),
+        ));
+        assert_eq!(r["ok"], false);
+    }
+
+    #[test]
+    fn a_popup_after_an_ai_step_shows_name_value_lines() {
+        let p = json!({"id":"va_1","name":"P","enabled":true,"trigger":{"kind":"hold","chord":""},
+            "entry":["ai"],"steps":[
+                {"id":"ai","kind":"interpret","prompt":"","fields":[{"name":"title"},{"name":"due"}],"next":["s"]},
+                {"id":"s","kind":"popup","next":[]}]})
+        .to_string();
+        assert_eq!(
+            v(&run(
+                &p,
+                "Buy milk.",
+                "buy milk",
+                "",
+                0,
+                r#"{"title":"Buy milk","due":null}"#
+            )),
+            json!({"outcome":"popup","text":"title: Buy milk\ndue: "})
+        );
+        // No fields for a plugin that needs them: nothing runs.
+        assert_eq!(
+            v(&run(&p, "Buy milk.", "buy milk", "", 0, ""))["outcome"],
+            "failed"
         );
     }
 
@@ -502,6 +781,7 @@ mod tests {
             "buy oat milk",
             "",
             1_793_096_130_123,
+            "",
         ));
         assert_eq!(r, json!({"outcome":"sent","message":"Sent to Notes"}));
         let req = h.join().unwrap();
@@ -515,7 +795,7 @@ mod tests {
     #[test]
     fn webhook_failures_name_the_status_never_the_url() {
         let (url, h) = listener("500 Internal Server Error");
-        let r = run(&hook(&url), "a", "a", "", 0);
+        let r = run(&hook(&url), "a", "a", "", 0, "");
         h.join().unwrap();
         assert_eq!(
             v(&r),
@@ -531,8 +811,34 @@ mod tests {
             "a",
             "",
             0,
+            "",
         );
         assert!(!r.contains("s3cret") && !r.contains("127.0.0.1"), "{r}");
         assert_eq!(v(&r)["outcome"], "failed");
+    }
+
+    /// The golden body with fields (murmur_router::webhook's
+    /// `golden_body_with_and_without_ai_fields`), sent by the Windows
+    /// fixture's AI plugin through this API: the PC's bytes.
+    #[cfg(feature = "cloud")]
+    #[test]
+    fn webhook_with_ai_fields_posts_the_golden_body() {
+        let (url, h) = listener("200 OK");
+        let mut a: Value =
+            serde_json::from_str(task(&items(WINDOWS))["json"].as_str().unwrap()).unwrap();
+        a["steps"][1]["url"] = url.into();
+        let r = v(&run(
+            &a.to_string(),
+            "Buy oat milk.",
+            "buy oat milk",
+            "notepad.exe",
+            0,
+            r#"{"title":"Buy oat milk","due":null,"list":"errands"}"#,
+        ));
+        assert_eq!(r, json!({"outcome":"sent","message":"Sent to Add a task"}));
+        let req = h.join().unwrap();
+        assert!(req.ends_with(
+            r#"{"text":"Buy oat milk.","raw":"buy oat milk","app":"notepad.exe","time":"1970-01-01T00:00:00.000Z","fields":{"due":null,"list":"errands","title":"Buy oat milk"}}"#
+        ), "{req}");
     }
 }

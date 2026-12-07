@@ -81,4 +81,64 @@ class PluginsUiTest {
         assertEquals("saved", app.settings.voiceActions)
         assertTrue(app.settings.pluginHostAccepted("hooks.example.com"))
     }
+
+    // ---- the AI step card (design slice 4) ----
+
+    private fun editor(id: String) =
+        Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(RuntimeEnvironment.getApplication(), id)).setup().get()
+
+    private fun button(a: PluginEditorActivity, text: String) =
+        walk(a.window.decorView).first { it is android.widget.Button && it.text == text && it.isShown }
+
+    /** Preview answers on a worker thread: wait for its line. */
+    private fun waitFor(a: PluginEditorActivity, done: () -> Boolean) {
+        repeat(200) { if (done()) return; Thread.sleep(10); idle() }
+        throw AssertionError("timed out: ${texts(a)}")
+    }
+
+    @Test fun anAiPluginOpensEditableWithItsStep() {
+        fake.rows = FakePluginsNative.SAMPLE
+        val a = editor("va_t5x1")
+        val t = texts(a)
+        assertFalse("no read-only banner", t.any { "change it on your PC" in it })
+        for (w in listOf("AI reads fields", "A task for my to-do list.", "title\ndue: YYYY-MM-DD or null", "Preview", "Save")) assertTrue(w, w in t)
+        assertTrue(t.any { it.endsWith("and the AI's fields.") })
+        UiTestKit.assertTouchTargets(a, "plugin editor with AI step")
+    }
+
+    @Test fun previewShowsTheFieldsInTheStepsOrder() {
+        fake.rows = FakePluginsNative.SAMPLE
+        val a = editor("va_t5x1")
+        button(a, "Preview").performClick()
+        waitFor(a) { a.aiOut.text.startsWith("title:") }
+        assertEquals("title: Water the plants\ndue: 2026-12-08", a.aiOut.text.toString())
+        assertEquals("the editor's unsaved step", 2, org.json.JSONObject(fake.interprets.single()).getJSONArray("fields").length())
+    }
+
+    @Test fun previewSaysWhyTheAiCouldNot() {
+        fake.rows = FakePluginsNative.SAMPLE
+        fake.interpretReply = """{"ok":false,"error":"AI couldn't read fields: turn on AI cleanup or choose an engine for commands"}"""
+        val a = editor("va_t5x1")
+        button(a, "Preview").performClick()
+        waitFor(a) { a.aiOut.text.startsWith("AI couldn't") }
+    }
+
+    @Test fun savingSendsTheAiStepAndTurningItOffDropsIt() {
+        fake.rows = FakePluginsNative.SAMPLE
+        app.settings.acceptPluginHost("hooks.example.com")
+        val a = editor("va_t5x1")
+        button(a, "Save").performClick(); idle()
+        val ai = fake.edits.last().getJSONObject("ai")
+        assertEquals("A task for my to-do list.", ai.getString("prompt"))
+        assertEquals("due", ai.getJSONArray("fields").getJSONObject(1).getString("name"))
+        a.aiOn.isChecked = false; idle()
+        assertFalse("the step's box hides", "What it is" in texts(a))
+        button(a, "Save").performClick(); idle()
+        assertFalse(fake.edits.last().has("ai"))
+    }
+
+    @Test fun aNewAiTemplateStartsWithItsFields() {
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(RuntimeEnvironment.getApplication(), "popup_ai")).setup().get()
+        assertTrue("title\ndue: YYYY-MM-DD or null" in texts(a))
+    }
 }
