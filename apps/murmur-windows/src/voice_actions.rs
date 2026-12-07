@@ -101,6 +101,30 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
     Ok(())
 }
 
+/// Import a plugins file (D155): `saved` with `incoming` merged in by
+/// `choices` (`murmur_core::plugins_file::merge`). An imported plugin that
+/// is on but can't run here yet (a phone plugin has no shortcut) comes in
+/// switched off, as a save of it would (D139).
+pub fn import(
+    saved: &VoiceActions,
+    incoming: &VoiceActions,
+    choices: &std::collections::BTreeMap<String, murmur_core::plugins_file::Choice>,
+) -> Result<VoiceActions, String> {
+    let (mut va, ids) = murmur_core::plugins_file::merge(saved, incoming, choices)?;
+    for a in va
+        .items
+        .iter_mut()
+        .filter(|a| a.enabled && ids.contains(&a.id))
+    {
+        let one = VoiceActions {
+            items: vec![a.clone()],
+            ..Default::default()
+        };
+        a.enabled = validate(&one).is_ok();
+    }
+    Ok(va)
+}
+
 /// The editor's AI step Preview input: the save check
 /// (`actions::check_interpret`), at least one field, and sample text
 /// within Command Mode's selection limit.
@@ -327,6 +351,35 @@ mod tests {
         assert_eq!(p["source"], "spoken");
         assert_eq!(p["steps"][0]["id"], "ai");
         assert_eq!(steps_payload("va_1", &[], true, false)["source"], "typed");
+    }
+
+    #[test]
+    fn an_imported_plugin_without_a_shortcut_comes_in_off() {
+        let file = |chord: &str| {
+            murmur_core::plugins_file::read(&format!(
+                r#"{{"format":"murmur-plugins","version":1,"voice_actions":{{"v":1,"items":[
+                {{"id":"va_ph01","name":"From the phone","enabled":true,"trigger":{{"kind":"hold","chord":"{chord}"}},
+                  "entry":["send"],"steps":[{{"id":"send","kind":"paste","next":[]}}]}}]}}}}"#
+            ))
+            .unwrap()
+        };
+        let none = Default::default();
+        let off = import(&VoiceActions::default(), &file(""), &none).unwrap();
+        assert!(!off.items[0].enabled);
+        let on = import(&VoiceActions::default(), &file("Ctrl+Alt+N"), &none).unwrap();
+        assert!(on.items[0].enabled);
+        // A saved plugin the import doesn't touch keeps its switch.
+        let kept = import(
+            &off,
+            &file("Ctrl+Alt+N"),
+            &[(
+                "va_ph01".to_string(),
+                murmur_core::plugins_file::Choice::Skip,
+            )]
+            .into(),
+        )
+        .unwrap();
+        assert_eq!(kept, off);
     }
 
     #[test]

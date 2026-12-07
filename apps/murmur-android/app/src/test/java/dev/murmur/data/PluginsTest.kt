@@ -25,6 +25,17 @@ class PluginsTest {
         assertNull("gone", Plugins.find("", "va_none"))
     }
 
+    @Test fun importRowsAndErrorsParse() {
+        fake.preview = """{"ok":true,"rows":[{"id":"va_a7q2","name":"Start agent","match":"same_name","existing_id":"va_x","existing_name":"Start agent",
+            "choice":"keep_both","choices":["keep_both","replace","skip"],"problem":"Windows only"}]}"""
+        assertEquals(listOf(ImportRow("va_a7q2", "Start agent", "same_name", "Start agent", listOf("keep_both", "replace", "skip"), "Windows only")), Plugins.importPreview("", "f").getOrThrow())
+        fake.preview = """{"ok":false,"error":"This plugins file was made by a newer version of Murmur. Update Murmur to import it."}"""
+        assertTrue(Plugins.importPreview("", "f").exceptionOrNull()!!.message!!.contains("Update Murmur"))
+        assertEquals("imported" to 2, Plugins.importApply("saved", "f", mapOf("va_a7q2" to "skip")).getOrThrow())
+        assertEquals(listOf("saved", "f", """{"va_a7q2":"skip"}"""), fake.applied.single())
+        assertEquals("murmur-plugins-2026-12-07.json", Plugins.fileName(java.time.LocalDate.of(2026, 12, 7)))
+    }
+
     @Test fun outcomesParse() {
         val s = PluginSend("{}", "Notes", "Hi.", "hi", "", 0)
         fake.reply = """{"outcome":"failed","message":"Webhook failed (HTTP 500)"}"""

@@ -214,8 +214,9 @@ fn contract_symbols_exported() {
     // D28: +10 OpenRouter natives; +1 Command Mode; +1 nativeBenchClean; D41: +2 model library (feature `library`);
     // D46: +7 meeting transcription; D52: +2 custom cleanup server; Load 3: +3 load
     // timings / keep LLM / release it; D55: +1 local-only start; D90: +1 translate;
-    // D137: +2 read aloud; D151: +1 server voices; D153: +3 plugins.
-    assert_eq!(want.len(), 65, "{want:?}");
+    // D137: +2 read aloud; D151: +1 server voices; D153: +3 plugins;
+    // D155: +3 plugins file.
+    assert_eq!(want.len(), 68, "{want:?}");
     let src = include_str!("../src/jni_api.rs");
     let have: std::collections::BTreeSet<&str> = src
         .split(|c: char| !c.is_alphanumeric() && c != '_')

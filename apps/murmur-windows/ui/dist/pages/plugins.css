@@ -97,6 +97,14 @@
 /* The saved plugins (one full-width card each: a button that opens the
    editor, its switch beside it) and the "New plugin" template picker. The
    icon tile's colour comes from the plugin id (pluginAccent); off is grey. */
+/* Export / Import (D155): beside New plugin; the import preview's rows. */
+.lw-plugin-file { display: flex; flex-wrap: wrap; gap: 8px; }
+dialog.fl-dialog.lw-import-dlg { gap: 16px; width: min(560px, calc(100vw - 48px)); }
+.lw-import-rows { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; }
+.lw-import-row { display: flex; align-items: center; gap: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.lw-import-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lw-import-row .fl-select { width: auto; flex: none; }
+.lw-import-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .lw-plugin-chips { display: flex; flex-direction: column; gap: 8px; max-width: 760px; margin-bottom: 16px; }
 .lw-plugin-chip { display: flex; align-items: center; gap: 16px; padding-right: 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--background-tertiary); transition: border-color .12s, background-color .12s; }
 .lw-plugin-chip:hover { border-color: var(--toggle-border); background: var(--background-secondary); }
