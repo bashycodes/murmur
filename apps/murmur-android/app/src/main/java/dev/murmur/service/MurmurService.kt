@@ -102,6 +102,12 @@ class MurmurService : Service() {
          */
         const val ACTION_RUN_PLUGIN = "dev.murmur.action.RUN_PLUGIN"
         const val EXTRA_PLUGIN_ID = "plugin_id"
+        /** D157 automation: run [EXTRA_PLUGIN_ID] on this text instead of recording; [EXTRA_APP] labels the body's `app`. */
+        const val EXTRA_TEXT = "text"
+        const val EXTRA_APP = "app"
+        /** D157: the run came from an automation app (a speaking one is refused while locked). */
+        const val EXTRA_AUTOMATION = "automation"
+        private const val NOTIF_ANSWER_ID = 3103
         private const val CHANNEL_SERVICE = "murmur_service"
         private const val CHANNEL_LIMIT = "murmur_session_limit"
         const val CHANNEL_STATUS = "murmur_status"
@@ -275,7 +281,16 @@ class MurmurService : Service() {
                 return START_STICKY
             }
             ACTION_RUN_PLUGIN -> {
-                startPlugin(intent?.getStringExtra(EXTRA_PLUGIN_ID).orEmpty())
+                overlay.attach() // a "Tap to run" tap may be the cold start
+                val id = intent?.getStringExtra(EXTRA_PLUGIN_ID).orEmpty()
+                val app = intent?.getStringExtra(EXTRA_APP)
+                val text = intent?.getStringExtra(EXTRA_TEXT)
+                val automation = intent?.getBooleanExtra(EXTRA_AUTOMATION, false) == true
+                if (!dev.murmur.automation.Automation.mayRun(automation, text, isLocked())) {
+                    Log.i(TAG, "automation: speaking run refused while locked")
+                    return START_STICKY
+                }
+                if (text != null) controller.runPluginText(id, text, app.orEmpty()) else startPlugin(id, app)
                 return START_STICKY
             }
             DebugWav.ACTION -> {
@@ -382,6 +397,22 @@ class MurmurService : Service() {
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_LIMIT_ID, n) }
     }
 
+    private fun isLocked() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
+
+    /** D157: a plugin answer held back on the lock screen; the lock screen sees only the public line. */
+    private fun answerWaitsNotification(name: String) {
+        fun base() = Notification.Builder(this, CHANNEL_STATUS).setSmallIcon(R.drawable.ic_murmur)
+        val n = base()
+            .setContentTitle(getString(R.string.automation_answer_title, name))
+            .setContentText(getString(R.string.automation_answer_text))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(base().setContentTitle(getString(R.string.automation_answer_public)).build())
+            .setAutoCancel(true)
+            .setContentIntent(openAppIntent())
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ANSWER_ID, n) }
+    }
+
     /** Tap-to-copy notification for a dictation that did not go in; text only on tap (lock screen). */
     private fun unsentNotification(text: String, outcome: String) {
         unsentText = text
@@ -479,6 +510,8 @@ class MurmurService : Service() {
                 Intent.ACTION_SCREEN_ON -> updateShakeListener()
                 Intent.ACTION_USER_PRESENT -> {
                     updateShakeListener()
+                    if (::controller.isInitialized) controller.unlocked()
+                    runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIF_ANSWER_ID) }
                     if (::overlay.isInitialized) overlay.ensureAttached()
                     checkHealth()
                 }
@@ -639,6 +672,10 @@ class MurmurService : Service() {
             dev.murmur.ui.PluginShortcuts.used(this@MurmurService, id)
             dev.murmur.ui.PluginShortcuts.sync(this@MurmurService)
         }
+
+        override fun screenLocked() = isLocked()
+        override fun pluginAnswerWaits(name: String) = answerWaitsNotification(name)
+        override fun pluginHostAccepted(p: dev.murmur.data.PluginRow) = p.host.isEmpty() || app.settings.pluginHostAccepted(p.host)
 
         override fun pluginResent() {
             val id = pluginFailedRow ?: return
@@ -903,7 +940,7 @@ class MurmurService : Service() {
     }
 
     /** Plugins: start (or stop) a dictation for plugin [id], as the bubble's own buttons do. */
-    fun startPlugin(id: String) {
+    fun startPlugin(id: String, appLabel: String? = null) {
         presence.touch()
         haptic(VibrationEffect.EFFECT_CLICK)
         beforeStart()
@@ -913,7 +950,7 @@ class MurmurService : Service() {
             toast(MIC_REFUSED)
             return
         }
-        controller.startPlugin(id)
+        controller.startPlugin(id, appLabel)
     }
 
     /** On the touch that starts recording: promote FGS to microphone, pick up settings changes. */

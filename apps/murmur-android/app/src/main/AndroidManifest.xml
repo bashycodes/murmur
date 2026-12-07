@@ -176,6 +176,26 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <!-- D157 "Tap to run": asks for the unlock, then starts the run. -->
+        <activity
+            android:name=".automation.AutomationRunActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- D157 automation intent (Tasker): exported with no permission on purpose. A signature
+             permission locks Tasker out and a normal one is granted to every app; the guard is the
+             "Allow automation apps" switch (off by default) and the automation key, checked in code. -->
+        <receiver
+            android:name=".automation.PluginIntentReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="dev.murmur.action.RUN_PLUGIN" />
+            </intent-filter>
+        </receiver>
+
         <!-- USER_UNLOCKED is best effort (not every build delivers it to manifest receivers);
              MurmurService also re-checks on USER_PRESENT while it runs. -->
         <receiver
