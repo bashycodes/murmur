@@ -124,7 +124,7 @@ stopped. The debug log lists the signals it sees (`meeting-detect`).
 | Build | Command | Engines |
 |---|---|---|
 | Hybrid (default) | `cargo build --features app` | this PC + your server, fallback between them, plus opt-in OpenRouter STT / text cleanup (feature `cloud`) and the click-only speech-model downloader (feature `download`, D31) |
-| Client only | `cargo build --no-default-features --features local,app` | this PC only; no network code linked |
+| Client only (from source; no installer is released, D158) | `cargo build --no-default-features --features local,app` | this PC only; no network code linked |
 | Server only | `cargo build --no-default-features --features remote,app` | your server only; no whisper / `murmur_llm.dll` / models needed |
 
 `parakeet` adds the Parakeet-TDT engine to `local` (needs `SHERPA_ONNX_LIB_DIR`
@@ -487,14 +487,13 @@ The `windows-build` workflow (`.github/workflows/windows-build.yml`) builds the
 real MSVC app on `windows-latest` (on every push to `main` that touches
 `apps/murmur-windows/**` or `crates/**`, or by hand: `gh workflow run
 windows-build.yml --ref <branch>`), runs `cargo test` for both feature sets
-and clippy, and uploads two artifacts, each with an MSI and an NSIS setup:
+and clippy, and uploads one artifact, `murmur-windows-hybrid`, with an MSI and
+an NSIS setup for the default build (`app,parakeet`: this PC with whisper.cpp
++ Parakeet, your murmur-server and opt-in cloud STT). It is the only Windows
+installer a release ships (D158); a client-only build is made from source
+(Build flavours above).
 
-| Artifact | Flavour | Engines |
-|---|---|---|
-| `murmur-windows-hybrid` | default (`app,parakeet`) | this PC (whisper.cpp + Parakeet) + your murmur-server + opt-in cloud STT |
-| `murmur-windows-client` | `--no-default-features --features local,app,parakeet` | this PC only; no network code |
-
-Both ship `sherpa-onnx-c-api.dll` + `onnxruntime.dll` next to the exe
+The installers ship `sherpa-onnx-c-api.dll` + `onnxruntime.dll` next to the exe
 (Parakeet) and the AI cleanup engine, `murmur_llm_vulkan.dll` (GPU) +
 `murmur_llm.dll` (CPU). They ship no model files.
 The installers are unsigned: SmartScreen says "Windows protected your PC" →
@@ -502,8 +501,7 @@ More info → Run anyway.
 
 1. **Download**: `gh run download <run-id> -n murmur-windows-hybrid`
    (or the run page → Artifacts), unzip, run `Murmur_<version>_x64-setup_hybrid.exe` (e.g. `Murmur_0.8.0_x64-setup_hybrid.exe`)
-   (per-user, no admin) or the `.msi`. Install only one flavour at a time
-   (same app id). The tray icon appears; Settings opens on first start.
+   (per-user, no admin) or the `.msi`. The tray icon appears; Settings opens on first start.
 2. **Model** (only for "this PC"): copy `ggml-base.bin` (or `ggml-tiny.en.bin`
    + set the path in Settings → Speech model) to
    `%APPDATA%\Murmur\models\`, or the Parakeet folder
@@ -529,7 +527,7 @@ More info → Run anyway.
 - [ ] (1 min) Copy something, dictate → afterwards Ctrl+V gives your original clipboard. Press Shift+Alt+Z twice quickly → still your original clipboard afterwards. Shift+Alt+X then Win+V → the transcript is **not** in clipboard history.
 - [ ] (1 min) Run `cmd` as administrator, hold Right Alt over it and release → the "runs as administrator" pill; then type `dle` in Notepad: plain letters appear (a stuck Alt would open Notepad's menus instead; with a Ctrl+Win push-to-talk, a stuck Win key would show the desktop / lock the PC, and Start must not open).
 - [ ] (1 min) OpenRouter (optional, costs cents): OpenRouter tab → paste key → Save key → Check key (credit shown) → Speech-to-text Test `OK · "And so, my fellow Americans"…`; tick "Transcribe with OpenRouter" → accept the audio consent; dictate → the line says "Transcribing via OpenRouter (openai/whisper-large-v3-turbo)…", the pill shows **C**. Tick "Clean up text with OpenRouter" → a *second* consent (text) appears.
-- [ ] (1 min) Client-only build: Your server page hidden; dictation works with the model; `netstat -ano | findstr <pid>` shows no outbound connection.
+- [ ] (1 min) Client-only build (from source, see Build flavours): Your server page hidden; dictation works with the model; `netstat -ano | findstr <pid>` shows no outbound connection.
 
 Report failures with `%APPDATA%\Murmur\prefs.json` (no secrets in it) and the
 console output (`"C:\Program Files\Murmur\Murmur.exe"` started from a

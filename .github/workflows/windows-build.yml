@@ -1,10 +1,9 @@
 # Windows shell (apps/murmur-windows): the real MSVC build, tests and the
-# Tauri installers (MSI + NSIS) for two flavours:
-#   * hybrid  = default features (this PC + your murmur-server + opt-in cloud
-#               STT) + Parakeet, i.e. `--features app,parakeet`;
-#   * client  = client-only, no network code linked
-#               (`--no-default-features --features local,app,parakeet`).
-# Both bundle whisper.cpp and Parakeet (sherpa-onnx + onnxruntime DLLs next
+# Tauri installers (MSI + NSIS) for the one shipped build, hybrid = default
+# features (this PC + your murmur-server + opt-in cloud STT) + Parakeet, i.e.
+# `--features app,parakeet`. The client-only feature set (`local,app`) is
+# still tested and gated below but gets no installer (D158).
+# They bundle whisper.cpp and Parakeet (sherpa-onnx + onnxruntime DLLs next
 # to the exe) and the AI cleanup engine (llama.cpp plugin, D10) twice:
 # murmur_llm_vulkan.dll (GPU through Vulkan; built with the LunarG Vulkan SDK)
 # and murmur_llm.dll (CPU). The app loads the Vulkan one first and the CPU one
@@ -333,13 +332,6 @@ jobs:
             --features app,parakeet --config tauri.parakeet.conf.json
           tools/ci/collect-bundle.sh hybrid
 
-      - name: Installers (client only, whisper + Parakeet)
-        run: |
-          npx --yes @tauri-apps/cli@2 build --ci --bundles msi,nsis \
-            --features local,app,parakeet --config tauri.parakeet.conf.json \
-            -- --no-default-features
-          tools/ci/collect-bundle.sh client
-
       # D80: what the installers (MSI and NSIS) unpack holds COPYRIGHT,
       # NOTICE and the full licence texts, and no TTS code (7-Zip reads both).
       - name: Installers carry the notices
@@ -364,12 +356,6 @@ jobs:
           path: apps/murmur-windows/dist-ci/hybrid/
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: murmur-windows-client-${{ env.MURMUR_LABEL }}
-          path: apps/murmur-windows/dist-ci/client/
-          if-no-files-found: error
-
   # Tag pushes only: attach the installers to the GitHub release (created
   # here or by android-build, whichever finishes first). Unsigned, as above.
   release:
@@ -382,7 +368,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: murmur-windows-*
+          pattern: murmur-windows-hybrid-*
           path: assets
           merge-multiple: true
       - name: Release upload
