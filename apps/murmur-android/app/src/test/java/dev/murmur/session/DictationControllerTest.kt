@@ -50,6 +50,9 @@ class DictationControllerTest {
         var micGranted = true
         var context: FieldContext? = FieldContext(appId = "com.example.notes", before = "Hi ")
         var recordingActive = mutableListOf<Boolean>()
+        /** The one-time timeout hint is still due. */
+        var timeoutHintDue = true
+        override fun takeCleanupTimeoutHint() = timeoutHintDue.also { timeoutHintDue = false }
         override fun feedback(e: FeedbackEvent) { events += e }
         override suspend fun insert(text: String): Boolean { insertGate?.await(); inserted += text; return insertOk }
         val keys = mutableListOf<dev.murmur.core.PasteKey>()
@@ -890,6 +893,17 @@ class DictationControllerTest {
         val c = dictate(CommitResult(dev.murmur.core.CommitStatus.EMPTY, emptyReason = "only_filler"))
         assertEquals(DictationHint.OnlyFiller, c.hint.value)
         assertTrue(host.inserted.isEmpty())
+    }
+
+    @Test fun aCleanupTimeoutHintsOnceAfterTheInsert() = runTest {
+        fun r(why: String) = CommitResult(dev.murmur.core.CommitStatus.RAW_TRANSCRIPT, finalText = "Send it.", fallbackReason = why)
+        val c = dictate(r("llm_error: provider_error"))
+        assertEquals("no hint for other failures", null, c.hint.value)
+        assertTrue(host.timeoutHintDue)
+        val d = dictate(r("llm_timeout"))
+        assertEquals(listOf("Send it.", "Send it."), host.inserted)
+        assertEquals(DictationHint.CleanupTimedOut, d.hint.value)
+        assertFalse(host.timeoutHintDue)
     }
 
     @Test fun serverOnlyFailureSaysServerUnreachable() = runTest {

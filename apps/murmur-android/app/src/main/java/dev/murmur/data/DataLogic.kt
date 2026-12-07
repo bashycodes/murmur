@@ -128,6 +128,8 @@ data class Settings(
      * ("" = the default, the first one; `ReadAloud.serverVoiceId`), or [SERVER_VOICE_OFF].
      */
     val readAloudMurmurVoice: String = "",
+    /** AI cleanup › Give up after: each engine's time before the next one tries ([GIVE_UP_AFTER_MS]). */
+    val llmTimeoutMs: Long = ANDROID_LLM_TIMEOUT_MS,
 ) {
     /** D37 / D58: the dictation language follows the keyboard (read at the start and again at the stop). */
     val followsKeyboard: Boolean get() = language == LANGUAGE_KEYBOARD
@@ -241,6 +243,8 @@ data class Settings(
 
         /** Phones decode slower than the desktop default budget of 1.5 s. */
         const val ANDROID_LLM_TIMEOUT_MS = 3_000L
+        /** AI cleanup › Give up after's choices (Windows' list). */
+        val GIVE_UP_AFTER_MS = listOf(1_500L, 3_000L, 5_000L, 8_000L, 15_000L)
         const val PARTIAL_INTERVAL_MS = 1_500
         /**
          * Live preview starts off: partial decodes cost battery and can delay the commit
@@ -315,7 +319,7 @@ data class Settings(
         rawMode = cleanupFor(cloudCleanup) == CleanupLevel.NONE,
         maxSamples = sessionCap().maxSamples,
         partialIntervalMs = if (livePreview) PARTIAL_INTERVAL_MS else null,
-        llmTimeoutMs = ANDROID_LLM_TIMEOUT_MS,
+        llmTimeoutMs = llmTimeoutMs,
         spokenCleanup = spokenCleanup,
         segmentPauseMs = SEGMENT_PAUSE_MS,
         styles = styles,

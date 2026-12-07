@@ -111,6 +111,9 @@ impl Platform for Fake {
     fn overlay(&self, st: &OverlayState) {
         self.push(format!("overlay {st:?}"));
     }
+    fn save_prefs(&self) {
+        self.push("save_prefs");
+    }
     fn level(&self, l: f32) {
         self.levels.lock().unwrap().push(l);
     }
@@ -3215,6 +3218,12 @@ fn history_details_name_the_models_and_a_failed_cleanup() {
     assert_eq!(d.stt_model.as_deref(), Some("example-speech"));
     assert_eq!(d.llm_model.as_deref(), Some("Example 1.5B"));
     assert_eq!(d.cleanup.as_deref(), Some("server:llm_timeout"));
+    // How long it waited, when the result says.
+    r.timings.llm_ms = 4520;
+    assert_eq!(
+        result_details(&r, None, None, None).cleanup.as_deref(),
+        Some("server:llm_timeout:4520")
+    );
     r.status = CommitStatus::Formatted;
     assert_eq!(
         result_details(&r, None, None, None).cleanup.as_deref(),
@@ -3826,4 +3835,67 @@ fn debug_log_records_a_processing_timeout() {
     let l = lines(&mem, &log);
     assert_eq!(l.len(), 1, "{l:?}");
     assert_eq!(l[0]["insert"]["outcome"], "timeout");
+}
+
+#[test]
+fn a_cleanup_timeout_shows_its_hint_once_after_the_paste() {
+    let mut timed_out = CommitResult::text(CommitStatus::RawTranscript, "Send it.", false);
+    timed_out.fallback_reason = Some("llm_timeout".into());
+    let scripted = |result: CommitResult| {
+        move |core| -> Arc<dyn CoreApi> {
+            Arc::new(Scripted {
+                inner: core,
+                result,
+            })
+        }
+    };
+    let mut r = rig_with(
+        Fake::default(),
+        Prefs::default(),
+        scripted(timed_out.clone()),
+    );
+    dictate_then(&mut r, |_| {});
+    let log = r.fake.log();
+    let paste = log
+        .iter()
+        .position(|l| l == "paste Send it.")
+        .expect("pasted");
+    let hint = log
+        .iter()
+        .position(|l| l.contains("Notice") && l.contains(CLEANUP_TIMED_OUT_HINT))
+        .unwrap_or_else(|| panic!("{log:?}"));
+    assert!(paste < hint, "{log:?}");
+    assert!(log.contains(&"save_prefs".to_string()));
+    assert!(r.c.prefs.read().unwrap().cleanup_timeout_hinted);
+    // Once only.
+    r.fake.log.lock().unwrap().clear();
+    r.at(5000, Input::Hotkey(HotkeyAction::PttDown));
+    r.fake.feed_audio(&[1000; 16_000]);
+    r.at(6000, Input::Hotkey(HotkeyAction::PttUp));
+    r.pump();
+    r.pump();
+    let log = r.fake.log();
+    assert!(log.contains(&"paste Send it.".to_string()), "{log:?}");
+    assert!(!log.iter().any(|l| l.contains("Notice")), "{log:?}");
+    // Any other failure: no hint.
+    let mut other = timed_out;
+    other.fallback_reason = Some("llm_error: provider_error".into());
+    let mut r = rig_with(Fake::default(), Prefs::default(), scripted(other));
+    dictate_then(&mut r, |_| {});
+    assert!(!r.fake.log().iter().any(|l| l.contains("Notice")));
+    assert!(!r.c.prefs.read().unwrap().cleanup_timeout_hinted);
+}
+
+#[test]
+fn the_processing_limit_follows_give_up_after() {
+    let prefs = Prefs {
+        llm_timeout_ms: 15_000,
+        ..Prefs::default()
+    };
+    let mut r = rig(Fake::default(), prefs);
+    r.at(0, Input::Tick);
+    assert_eq!(r.c.machine().policy().processing_timeout_ms, 71_000);
+    r.c.prefs.write().unwrap().llm_timeout_ms = 3000;
+    r.at(10, Input::Tick);
+    assert_eq!(r.c.machine().policy().processing_timeout_ms, 35_000);
 }

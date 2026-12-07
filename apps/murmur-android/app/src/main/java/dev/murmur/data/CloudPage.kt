@@ -85,6 +85,24 @@ object CloudPage {
         else -> null
     }
 
+    /** AI cleanup › Give up after: both cloud providers' own limits follow it, each within its range (as on Windows). */
+    fun withCleanupTimeouts(s: DevSettings, ms: Long) = s.copy(
+        cloud = s.cloud.copy(
+            cleanup = s.cloud.cleanup.copy(timeoutMs = ms.coerceIn(OpenRouter.CLEANUP_TIMEOUT_MIN, OpenRouter.CLEANUP_TIMEOUT_MAX)),
+            customCleanup = s.cloud.customCleanup.copy(timeoutMs = ms.coerceIn(LiteLLM.TIMEOUT_MIN, LiteLLM.TIMEOUT_MAX)),
+        ),
+    )
+
+    /**
+     * The one-time move to Give up after as the only limit: with cloud cleanup on, the stored
+     * [giveUpMs] rises to the first choice that keeps the cloud's own limit, so it never waits less.
+     */
+    fun giveUpAfterFrom(giveUpMs: Long, s: DevSettings): Long {
+        if (!s.allowCloudCleanup) return giveUpMs
+        val keep = Settings.GIVE_UP_AFTER_MS.firstOrNull { it >= s.cloud.cleanupTimeoutMs } ?: Settings.GIVE_UP_AFTER_MS.last()
+        return maxOf(giveUpMs, keep)
+    }
+
     fun disableCleanup(s: DevSettings) = s.copy(allowCloudCleanup = false)
 
     // ---- D121: the user's own AI server, set up with an address, a key and Test connection ----

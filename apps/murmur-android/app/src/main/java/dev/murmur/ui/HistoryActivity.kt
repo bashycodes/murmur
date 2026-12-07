@@ -268,7 +268,7 @@ class HistoryActivity : Activity() {
             card {
                 infoRow("When", DateFormat.getLongDateFormat(this@HistoryActivity).format(Date(r.createdAt)) + ", " + time(r))
                 infoRow("App", HistoryPages.app(r))
-                infoRow("Result", listOfNotNull(HistoryPages.badge(r), dev.murmur.data.LlmOutcome.label(r.fallbackReason)).joinToString(" · "))
+                infoRow("Result", listOfNotNull(HistoryPages.badge(r), dev.murmur.data.LlmOutcome.label(r.fallbackReason, r.llmMs)).joinToString(" · "))
                 infoRow("Inserted", if (r.inserted) "Yes" else "No")
                 HistoryPages.timings(r).takeIf { it.isNotEmpty() }?.let { infoRow("Timings", it) }
                 for ((k, v) in HistoryPages.details(r)) infoRow(k, v)

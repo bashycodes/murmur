@@ -288,6 +288,9 @@ pub struct Prefs {
     pub llm_model_path: Option<String>,
     /// Cleanup budget per dictation before falling back to RAW_TRANSCRIPT.
     pub llm_timeout_ms: u64,
+    /// The one-time "AI cleanup timed out" pill was shown (set by the
+    /// controller; a settings save keeps it).
+    pub cleanup_timeout_hinted: bool,
     /// Watch the field after a paste and suggest dictionary words from the
     /// user's corrections. Suggestions are never auto-added.
     pub learn_from_edits: bool,
@@ -364,6 +367,7 @@ impl Default for Prefs {
             llm_enabled: false,
             llm_model_path: None,
             llm_timeout_ms: DEFAULT_LLM_TIMEOUT_MS,
+            cleanup_timeout_hinted: false,
             learn_from_edits: true,
             learn_window_ms: 45_000,
             learn_poll_ms: crate::learn::DEFAULT_POLL_MS,
@@ -783,6 +787,11 @@ impl Prefs {
         Policy {
             max_ms: minutes * 60_000,
             warn_ms: minutes.saturating_sub(1) * 60_000,
+            // A longer "Give up after" than the default may run on each of
+            // the three cleanup engines (PC, server, cloud) before the rules.
+            processing_timeout_ms: (Policy::default().processing_timeout_ms
+                + 3 * self.llm_timeout_ms.saturating_sub(DEFAULT_LLM_TIMEOUT_MS))
+            .min(90_000),
             ..Policy::default()
         }
     }
@@ -1282,6 +1291,19 @@ mod tests {
         assert_eq!(p.policy().warn_ms, 4 * 60_000);
         p.max_dictation_minutes = 0;
         assert_eq!(p.policy().max_ms, 60_000, "clamped to ≥1 min");
+    }
+
+    #[test]
+    fn processing_limit_grows_with_give_up_after() {
+        let mut p = Prefs::default();
+        assert_eq!(p.policy().processing_timeout_ms, 35_000);
+        p.llm_timeout_ms = 1500;
+        assert_eq!(p.policy().processing_timeout_ms, 35_000);
+        // Each of the three engines may wait 12 s longer.
+        p.llm_timeout_ms = 15_000;
+        assert_eq!(p.policy().processing_timeout_ms, 71_000);
+        p.llm_timeout_ms = 30_000;
+        assert_eq!(p.policy().processing_timeout_ms, 90_000, "capped");
     }
 
     #[test]

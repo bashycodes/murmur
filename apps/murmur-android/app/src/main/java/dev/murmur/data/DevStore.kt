@@ -388,6 +388,18 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         return true
     }
 
+    /** True once: the first dictation whose AI cleanup timed out shows [dev.murmur.bubble.PreviewContent.CLEANUP_TIMED_OUT]. */
+    fun takeCleanupTimeoutHint(): Boolean = once(CLEANUP_TIMEOUT_HINT)
+
+    /** True once: AI cleanup › Give up after becomes the one limit (the cloud's own limits follow it). */
+    fun takeGiveUpAfterMigration(): Boolean = once(GIVE_UP_AFTER_MIGRATED)
+
+    private fun once(key: String): Boolean {
+        if (kv.getBoolean(key, false)) return false
+        kv.edit { putBoolean(key, true) }
+        return true
+    }
+
     companion object {
         const val FILE = "dev"
         private const val HOST = "server.host"
@@ -413,6 +425,8 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         const val SERVER_ASR_MODEL = "server.last_asr_model"
         const val PLUGIN_USAGE = "plugin_usage"
         const val WHEEL_NOTICE = "wheel_notice_shown"
+        const val CLEANUP_TIMEOUT_HINT = "cleanup_timeout_hint_shown"
+        const val GIVE_UP_AFTER_MIGRATED = "give_up_after_single_limit"
         const val TILE_PLUGIN = "plugin_tile"
     }
 }

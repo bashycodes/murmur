@@ -237,7 +237,7 @@ class CloudActivity : Activity() {
             val on = toggleRow(CLEANUP_SWITCH, "Sends the dictated text (not your voice) after each dictation; off by default", s0.allowCloudCleanup)
             val model = navRow(R.drawable.ic_set_sparkle, "Model") { ModelPickerActivity.open(this@CloudActivity, CloudCatalog.Use.CLEANUP) }
             val sort = navRow(R.drawable.ic_dev_route, "Provider choice") { editSort() }
-            val timeout = navRow(R.drawable.ic_set_timer, "Time limit") { editTimeout() }
+            val timeout = navRow(R.drawable.ic_set_timer, "Time limit") { openGiveUpAfter() }
             val consent = infoRow("Consent to send text")
             val status = infoRow("Status")
             on.onChange { v -> if (!quiet) onCleanup(on, v) }
@@ -248,7 +248,7 @@ class CloudActivity : Activity() {
                 for (row in listOf(model, sort, timeout)) row.view.visibility = if (custom) View.GONE else View.VISIBLE
                 model.setSubtitle(CloudCatalog.modelSummary(s.cloud.cleanup.model))
                 sort.setSubtitle(CloudInput.sortName(s.cloud.cleanup.sort))
-                timeout.setSubtitle("${s.cloud.cleanup.timeoutMs} ms, then the text is pasted without it")
+                timeout.setSubtitle(CloudText.giveUpAfterLine(s.cloud.cleanup.timeoutMs))
                 consent.text = CloudPage.cleanupConsentLine(s.cloud, ::date)
                 // D52: the router got no cleanup consent for an unusable proxy; say so here.
                 status.text = if (s.cloud.customNotSetUp) LiteLLM.NOT_SET_UP
@@ -291,7 +291,7 @@ class CloudActivity : Activity() {
             imeChain(customUrlField, key)
             chipRow(chip("Test connection") { testCustom() }.apply { contentDescription = "Test the connection to your own AI server, save it and use it for cleanup" })
             val model = navRow(R.drawable.ic_set_sparkle, "Model") { pickCustomModel() }
-            val timeout = navRow(R.drawable.ic_set_timer, "Time limit") { editCustomTimeout() }
+            val timeout = navRow(R.drawable.ic_set_timer, "Time limit") { openGiveUpAfter() }
             refreshers += { s ->
                 val cloud = s.cloud
                 val c = cloud.customCleanup
@@ -299,7 +299,7 @@ class CloudActivity : Activity() {
                 prefill(c.baseUrl)
                 keyLine.text = app.cloudKeys.masked(LiteLLM.ID)
                 model.setSubtitle(c.model.ifEmpty { if (proxyModels.isEmpty()) "Not set: Test connection loads the list" else "Not set: pick one of ${proxyModels.size}" })
-                timeout.setSubtitle("${c.timeoutMs} ms, then the text is pasted without it")
+                timeout.setSubtitle(CloudText.giveUpAfterLine(c.timeoutMs))
             }
         }
         customResult = result()
@@ -433,11 +433,9 @@ class CloudActivity : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun editCustomTimeout() = textDialog(
-        "Cleanup time limit (ms)", app.dev.load().cloud.customCleanup.timeoutMs.toString(), "4000", InputType.TYPE_CLASS_NUMBER,
-        "${LiteLLM.TIMEOUT_MIN}-${LiteLLM.TIMEOUT_MAX}. After it, the formatted text is pasted and the request is cancelled.",
-        { CloudInput.customTimeout(it).error },
-    ) { raw -> val v = CloudInput.customTimeout(raw).value!!; customChanged { CloudPage.withCustom(it) { copy(timeoutMs = v) } } }
+    /** The cloud's time limit is AI cleanup › Give up after's (one limit for every engine, as on Windows). */
+    private fun openGiveUpAfter() =
+        startActivity(SettingsActivity.intent(this, dev.murmur.data.SettingsPages.Page.CLEANUP))
 
     private fun confirmClearCustomKey() {
         if (!app.cloudKeys.has(LiteLLM.ID)) { customKeyField.setText(""); return }
@@ -595,12 +593,6 @@ class CloudActivity : Activity() {
         InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "Empty = none. OpenRouter speech and cleanup share it; your own AI server is not counted.",
         { CloudInput.budget(it).error },
     ) { raw -> val v = CloudInput.budget(raw).value; change { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = v)) } }
-
-    private fun editTimeout() = textDialog(
-        "Cleanup time limit (ms)", app.dev.load().cloud.cleanup.timeoutMs.toString(), "2500", InputType.TYPE_CLASS_NUMBER,
-        "${OpenRouter.CLEANUP_TIMEOUT_MIN}-${OpenRouter.CLEANUP_TIMEOUT_MAX}. After it, the formatted text is pasted and the request is cancelled.",
-        { CloudInput.timeout(it).error },
-    ) { raw -> val v = CloudInput.timeout(raw).value!!; change { CloudPage.withCleanup(it) { copy(timeoutMs = v) } } }
 
     private fun editLanguage() = textDialog(
         "Speech-to-text language", app.dev.load().cloud.stt.language, "en", InputType.TYPE_CLASS_TEXT,

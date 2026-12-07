@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: Settings › AI cleanup › Give up after (1.5 to 15 seconds, as on Windows) sets how long each AI engine may take, your own AI server and OpenRouter included, so a slower AI server can finish instead of falling back to the formatting rules.
+- Android and Windows: when AI cleanup gives up on time, History details say so ("AI cleanup timed out after 4.5 s — rules used"), and the first time a hint points to Give up after.
+- Android and Windows: with cloud speech to text, a slow provider no longer gets the cleanup's waiting time added to its own before Murmur falls back.
+
 ## [1.15.5] - 2026-12-07
 
 - Android: selected text on the mode wheel. Select text in any app, then hold the bubble: the wheel offers Read aloud (with the usual pause and stop) and your webhook and card plugins, which get the selection as their text with no speaking and no cleanup (paste plugins are left out). Command Mode shows only when the selection is in a text field; Translate is left out. Without a selection the wheel is as before. Text in password and other sensitive fields is never read, and only the first 10,000 characters are used (a message says so). Whether a selection can be read depends on the app: text fields and selectable text in regular apps report it; selections in web pages may not (D160).

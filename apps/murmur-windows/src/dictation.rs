@@ -405,7 +405,8 @@ pub struct Policy {
     /// starts hands-free only if that processing ends within this gap of
     /// the second press too.
     pub double_tap_gap_ms: u64,
-    /// Processing longer than this is an error (35 s).
+    /// Processing longer than this is an error (35 s, more with a longer
+    /// "Give up after": [`crate::prefs::Prefs::policy`]).
     pub processing_timeout_ms: u64,
     /// D58: the budget instead when the stop language differs and the
     /// whole recording is transcribed again (as Android's retry budget).
@@ -488,6 +489,10 @@ pub const READ_ALOUD_NO_SELECTION: &str = "Select text to read aloud";
 /// was pasted.
 pub const TRANSFORM_SKIPPED: &str = "Transform skipped";
 
+/// The one-time pill after a dictation whose AI cleanup timed out.
+pub const CLEANUP_TIMED_OUT_HINT: &str =
+    "AI cleanup timed out, rules used. To wait longer: AI cleanup › Give up after";
+
 /// Pill text of the processing timeout once a voice action is running.
 pub const ACTION_TIMED_OUT: &str = "Plugin timed out";
 
@@ -554,6 +559,11 @@ impl Dictation {
 
     /// Auto-apply on or off (Transforms on and a transform chosen); read
     /// when a dictation's text arrives.
+    /// The processing limit follows the prefs ("Give up after").
+    pub fn set_processing_timeout_ms(&mut self, ms: u64) {
+        self.policy.processing_timeout_ms = ms;
+    }
+
     pub fn set_auto_transform(&mut self, on: bool) {
         self.auto_transform = on;
     }
@@ -1235,6 +1245,21 @@ impl Dictation {
             linger_ms: self.policy.notice_linger_ms(&message),
         };
         vec![Effect::Overlay(OverlayState::Notice { message })]
+    }
+
+    /// Show `message` once `session`'s text is pasted: a plain dictation
+    /// with no other pill due then. True = queued.
+    pub fn notice_after_paste(&mut self, session: SessionId, message: &str) -> bool {
+        // A translation, transform or plugin may put its own pill there
+        // (or not paste at all): only a plain dictation's paste.
+        let plain = self.translate != Some(session)
+            && !self.auto_transform
+            && self.action.is_none_or(|(a, _)| a != session);
+        let free = plain && self.after_paste.as_ref().is_none_or(|(s, _)| *s != session);
+        if free {
+            self.after_paste = Some((session, message.into()));
+        }
+        free
     }
 
     fn cancel_listening(&mut self, session: SessionId) -> Vec<Effect> {
@@ -3002,6 +3027,19 @@ mod tests {
             }
         }
         fx
+    }
+
+    #[test]
+    fn a_pill_after_the_paste_is_queued_only_where_it_shows() {
+        let mut m = d();
+        assert!(m.notice_after_paste(7, "hint"));
+        assert!(!m.notice_after_paste(7, "again"), "one pill is due already");
+        let mut m = d();
+        m.set_auto_transform(true);
+        assert!(
+            !m.notice_after_paste(7, "hint"),
+            "a transform may replace it"
+        );
     }
 
     fn default_policy() -> Dictation {
