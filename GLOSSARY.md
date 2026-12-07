@@ -76,7 +76,7 @@ A short AI summary plus action items of one meeting transcript, written by the A
 _Avoid_: minutes, recap, notes (the per-chunk notes a long meeting is first condensed into)
 
 **Meeting detection**:
-The Notetaker's watch for a Zoom, Webex or Jabber call (a meeting window or the app's microphone stream, not the app merely running) that asks to record it or records it, and stops that recording when the call ends.
+The Notetaker's watch for a Zoom, Webex or Jabber call (a meeting window, the app's microphone and speaker together, or its microphone alone for longer; not the app merely running) that asks to record it or records it, and stops that recording when the call ends.
 _Avoid_: auto-record (one of its two modes), call detection on Android (no such feature)
 
 **Me / Others**:
