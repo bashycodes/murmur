@@ -192,7 +192,6 @@ class SettingsStore(context: Context) {
         get() = sp.getString("llm_model_path", null)
         set(v) { sp.edit().putString("llm_model_path", v).apply() }
 
-    /** The user pressed "Stop" on the service; the watchdog and boot receiver leave it stopped. */
     /**
      * Plugins: the PC's `voice_actions` block as is (`""` = none), read and edited only through
      * [Plugins] (the shared Rust model). Backed up with the other settings, webhook URLs included.
@@ -208,6 +207,7 @@ class SettingsStore(context: Context) {
         sp.edit().putString("plugin_hosts_ok", all.distinct().joinToString("\n")).apply()
     }
 
+    /** The user pressed "Stop" on the service; the watchdog and boot receiver leave it stopped. */
     var serviceStoppedByUser: Boolean
         get() = sp.getBoolean("service_stopped_by_user", false)
         set(v) { sp.edit().putBoolean("service_stopped_by_user", v).apply() }
@@ -506,6 +506,11 @@ class HistoryStore(
 
     /** Ids among [ids] whose recording is kept. */
     fun withAudio(ids: Collection<Long>): Set<Long> = audio.ids().intersect(ids.toSet())
+
+    /** Plugins: row [id]'s outcome changed (a failed send went through on Send again). */
+    fun setOutcome(id: Long, outcome: String) {
+        writableDatabase.update("history", android.content.ContentValues().apply { put("insert_outcome", outcome) }, "id = ?", arrayOf(id.toString()))
+    }
 
     fun row(id: Long): HistoryRow? = rows("created_at DESC", null, "id = ?", arrayOf(id.toString())).firstOrNull()
 

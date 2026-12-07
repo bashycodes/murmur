@@ -182,6 +182,7 @@ class MurmurService : Service() {
             }
             combine(controller.state, controller.level, showCopy, presence.presence, repairAndLook) { s, l, c, p, look ->
                 val hidden = presence.hidden(s, look.ownScreen)
+                bubbleHidden = hidden != null
                 noteHidden(s, hidden)
                 BubbleUi(
                     s, c && s == DictationState.Ready, l, minimized = p.minimized, repair = look.repair, visible = hidden == null,
@@ -591,7 +592,21 @@ class MurmurService : Service() {
             val out = dev.murmur.data.Plugins.run(send)
             // D21: the outcome only; never the URL, the plugin's JSON or the text.
             app.debugLog.event("plugin_run", "outcome=${out::class.simpleName?.lowercase()}")
+            // The "Sent" flash is on the bubble; when it rests hidden (no field, our screen), say it here.
+            if (out is dev.murmur.data.PluginOutcome.Sent) scope.launch { delay(300); if (bubbleHidden) toast(out.message) }
             return out
+        }
+
+        override fun askPluginConsent(p: dev.murmur.data.PluginRow): Boolean {
+            if (p.host.isEmpty() || app.settings.pluginHostAccepted(p.host)) return false
+            startActivity(dev.murmur.ui.PluginEditorActivity.consent(this@MurmurService, p.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return true
+        }
+
+        override fun pluginResent() {
+            val id = pluginFailedRow ?: return
+            pluginFailedRow = null
+            scope.launch(Dispatchers.IO) { runCatching { app.history.setOutcome(id, dev.murmur.debug.InsertOutcome.PLUGIN_SENT) } }
         }
 
         override fun feedback(e: FeedbackEvent) {
@@ -674,6 +689,7 @@ class MurmurService : Service() {
                 }
                 runCatching {
                     val id = app.history.add(row, retention)
+                    if (outcome == dev.murmur.debug.InsertOutcome.PLUGIN_FAILED) pluginFailedRow = id
                     if (id != null && keep != null) app.history.recordAudio(id, keep.pcm, settings.retryAudioKeep)
                 }.onFailure { Log.w(TAG, "history: ${it.message}") }
             }
@@ -849,7 +865,6 @@ class MurmurService : Service() {
         }
     }
 
-    /** On the touch that starts recording: promote FGS to microphone, pick up settings changes. */
     /** Plugins: start (or stop) a dictation for plugin [id], as the bubble's own buttons do. */
     fun startPlugin(id: String) {
         presence.touch()
@@ -858,6 +873,7 @@ class MurmurService : Service() {
         controller.startPlugin(id)
     }
 
+    /** On the touch that starts recording: promote FGS to microphone, pick up settings changes. */
     private fun beforeStart() {
         if (!micPromoted) promote(withMic = true)
         controller.cap = app.settings.load().sessionCap()
@@ -871,6 +887,10 @@ class MurmurService : Service() {
     @Volatile private var sessionOffPhone: Boolean = false
 
     private var hiddenWhy: BubblePresence.Hidden? = null
+    /** The bubble is not on screen now (for the plugin "Sent" toast). */
+    @Volatile private var bubbleHidden = false
+    /** Plugins: History row of the last failed send, updated when Send again goes through. */
+    @Volatile private var pluginFailedRow: Long? = null
 
     /** Debug log, once per change: why a Ready bubble (a field is focused) is not shown. No text content. */
     private fun noteHidden(s: DictationState, why: BubblePresence.Hidden?) {

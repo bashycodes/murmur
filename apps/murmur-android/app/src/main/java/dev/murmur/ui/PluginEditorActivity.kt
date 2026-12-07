@@ -52,6 +52,11 @@ class PluginEditorActivity : Activity(), DictationScreen {
         template = Plugins.TEMPLATES.firstOrNull { it.id == intent.getStringExtra(EXTRA_TEMPLATE) }
         sink = row?.sink ?: template?.sink ?: "paste"
         render()
+        // A trigger (bubble, Test run, later the wheel or a shortcut) found this host not yet accepted.
+        val r = row
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_CONSENT, false) && r != null && r.host.isNotEmpty()) {
+            privacySheet(this, ui, r.host) { app.settings.acceptPluginHost(r.host); run(r) }
+        }
     }
 
     private val readOnly get() = row?.editable == false
@@ -121,9 +126,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
         sendsTo?.visibility = if (sendsTo?.text.isNullOrEmpty()) View.GONE else View.VISIBLE
     }
 
-    /** The host the Rust check reads from [u] (null when it refuses it). */
-    private fun hostOf(u: String): String? = Plugins.save("", Plugins.put(null, "x", true, "webhook", u)).getOrNull()
-        ?.let { (json, id) -> Plugins.rows(json).getOrNull()?.firstOrNull { it.id == id }?.host?.ifEmpty { null } }
+    /** Where [u] sends, for the hint only (Rust checks the address on save). */
+    private fun hostOf(u: String): String? = android.net.Uri.parse(u).takeIf { it.scheme?.lowercase() in setOf("http", "https") }?.host?.ifEmpty { null }
 
     /** Saves the form (after the privacy sheet for a new host); [then] gets the saved row. */
     private fun save(then: (PluginRow) -> Unit) {
@@ -133,7 +137,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty())
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
-            if ("URL" in m || "web address" in m) url?.setError(m) else status.show(m, Tone.BAD)
+            if (sink == "webhook" && hostOf(url?.text?.trim().orEmpty()) == null) url?.setError(m) else status.show(m, Tone.BAD)
             return
         }
         val saved = Plugins.rows(json).getOrNull()?.firstOrNull { it.id == id } ?: return
@@ -145,6 +149,10 @@ class PluginEditorActivity : Activity(), DictationScreen {
 
     private fun test() = save { r ->
         if (!r.enabled) { status.show("Turn it on to test it.", Tone.WARN); return@save }
+        run(r)
+    }
+
+    private fun run(r: PluginRow) {
         startService(Intent(this, MurmurService::class.java).setAction(MurmurService.ACTION_RUN_PLUGIN).putExtra(MurmurService.EXTRA_PLUGIN_ID, r.id))
         status.show("Speak now. It stops when you pause; the bubble shows how it went.")
     }
@@ -167,6 +175,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     companion object {
         const val EXTRA_ID = "plugin_id"
         const val EXTRA_TEMPLATE = "template"
+        const val EXTRA_CONSENT = "consent"
         const val HINT = "n8n, Make, Zapier or Home Assistant give you one. A token goes in the address."
         const val WHAT_IS_SENT = "What is sent: the cleaned text, the raw transcript, the app's name and the time."
 
@@ -177,6 +186,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
         )
 
         fun edit(c: Context, id: String): Intent = Intent(c, PluginEditorActivity::class.java).putExtra(EXTRA_ID, id)
+        /** Opens plugin [id] with its privacy sheet; Send accepts the host and runs it. */
+        fun consent(c: Context, id: String): Intent = edit(c, id).putExtra(EXTRA_CONSENT, true)
         fun create(c: Context, template: String): Intent = Intent(c, PluginEditorActivity::class.java).putExtra(EXTRA_TEMPLATE, template)
 
         /**

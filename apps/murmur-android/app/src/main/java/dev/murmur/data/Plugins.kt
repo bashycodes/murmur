@@ -30,7 +30,10 @@ data class PluginRow(
 }
 
 /** One send to a plugin's output, kept whole for Send again so it posts the same body. */
-data class PluginSend(val json: String, val name: String, val text: String, val raw: String, val app: String, val nowMs: Long)
+data class PluginSend(val json: String, val name: String, val text: String, val raw: String, val app: String, val nowMs: Long) {
+    /** D21: [json] holds the webhook URL (maybe a token) and [text] the dictation: never printed. */
+    override fun toString() = "PluginSend(name=$name)"
+}
 
 /** What a plugin's output did ([Plugins.run]). */
 sealed interface PluginOutcome {

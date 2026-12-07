@@ -213,6 +213,15 @@ class DictationController(
 
         /** Plugins: send to the plugin's output. Blocking for a webhook (runs on the commit dispatcher). */
         fun runPlugin(send: PluginSend): PluginOutcome = PluginOutcome.Failed(Plugins.GONE)
+
+        /**
+         * Plugins: before [p] records, the privacy sheet for its webhook host, if not yet accepted.
+         * True = the sheet was opened instead (nothing records), so no trigger can skip it.
+         */
+        fun askPluginConsent(p: PluginRow): Boolean = false
+
+        /** Plugins: Send again went through; the last "Plugin: failed" History row is now sent. */
+        fun pluginResent() = Unit
     }
 
     /** D58: [languages] in the [SessionConfig.languages] shape; [source] = debug log `language_source`. */
@@ -521,6 +530,7 @@ class DictationController(
                 if (started?.isActive == true || retrying || replaying) return
                 lastToggleAt = t
                 val p = runCatching { host.plugin(id) }.getOrNull() ?: return failCommand(Plugins.GONE)
+                if (p.sink == "webhook" && host.askPluginConsent(p)) return
                 start(hold = false, plugin = p)
             }
             is DictationState.Recording -> { lastToggleAt = t; stopAndSubmit() }
@@ -540,7 +550,7 @@ class DictationController(
             val out = try { withContext(commitDispatcher) { host.runPlugin(k.send) } } finally { resending = false }
             if (_state.value !== s) return@launch
             when (out) {
-                is PluginOutcome.Sent -> { showHint(DictationHint.PluginSent(out.message)); _state.value = restingState() }
+                is PluginOutcome.Sent -> { host.pluginResent(); showHint(DictationHint.PluginSent(out.message)); _state.value = restingState() }
                 is PluginOutcome.Failed -> _state.value = DictationState.Error(k.copy(message = out.message))
                 else -> _state.value = restingState()
             }

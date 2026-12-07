@@ -56,6 +56,18 @@ class PluginsUiTest {
         assertTrue("Delete" in texts(a))
     }
 
+    @Test fun aTriggerForANewHostOpensTheSheetAndSendRunsIt() {
+        fake.rows = FakePluginsNative.SAMPLE.take(1)
+        val ctx = RuntimeEnvironment.getApplication()
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.consent(ctx, "va_k3m9")).setup().get()
+        val sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        walk(sheet.window!!.decorView).first { it is android.widget.Button && it.text == "Send" }.performClick(); idle()
+        assertTrue(app.settings.pluginHostAccepted("hooks.example.com"))
+        val started = org.robolectric.Shadows.shadowOf(a).nextStartedService
+        assertEquals(dev.murmur.service.MurmurService.ACTION_RUN_PLUGIN, started.action)
+        assertEquals("va_k3m9", started.getStringExtra(dev.murmur.service.MurmurService.EXTRA_PLUGIN_ID))
+    }
+
     @Test fun theFirstSaveForANewHostAsksFirst() {
         fake.rows = FakePluginsNative.SAMPLE.take(1)
         app.settings.voiceActions = "before"

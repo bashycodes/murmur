@@ -9,7 +9,9 @@
 //! The URL is user config and stays in the JSON (it syncs with the PC), but
 //! no message here ever holds its query string (D21).
 
-use murmur_core::actions::{Action, Step, StepKind, Trigger, VoiceActions, MAX_NAME_CHARS};
+use murmur_core::actions::{
+    Action, Step, StepKind, Trigger, VoiceActions, MAX_NAME_CHARS, MODEL_VERSION,
+};
 use murmur_router::webhook;
 use serde_json::{json, Map, Value};
 
@@ -208,6 +210,12 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 pub fn save(json: &str, edit: &str) -> String {
     let r = (|| {
         let mut va = load(json)?;
+        // A newer app's block may hold top-level keys this build would drop on write.
+        if va.v > MODEL_VERSION {
+            return Err(
+                "these plugins were saved by a newer version: update the app to change them".into(),
+            );
+        }
         let edit: Value = serde_json::from_str(edit).map_err(|e| format!("bad edit: {e}"))?;
         let id = apply(&mut va, &edit)?;
         va.validate()?;
@@ -295,6 +303,38 @@ mod tests {
         // And that is the PC's own serialisation of the fixture.
         let pc: VoiceActions = serde_json::from_str(WINDOWS).unwrap();
         assert_eq!(canonical, serde_json::to_string(&pc).unwrap());
+    }
+
+    #[test]
+    fn a_phone_edit_keeps_the_pc_shortcut_and_layout() {
+        let r = v(&save(
+            WINDOWS,
+            &json!({"op":"put","id":"va_k3m9","name":"Notes","enabled":true,"sink":"webhook",
+                "url":"https://hooks.example.com/v2?token=abc123"})
+            .to_string(),
+        ));
+        let out: Value = serde_json::from_str(r["json"].as_str().unwrap()).unwrap();
+        let a = &out["items"][0];
+        assert_eq!(a["name"], "Notes");
+        assert_eq!(a["trigger"], json!({"kind":"hold","chord":"Ctrl+Alt+N"}));
+        assert_eq!(a["layout"], json!({"send":{"x":420,"y":80}}));
+        assert_eq!(
+            a["steps"][0]["url"],
+            "https://hooks.example.com/v2?token=abc123"
+        );
+    }
+
+    #[test]
+    fn a_newer_versions_block_is_never_rewritten() {
+        let newer = r#"{"v":2,"items":[],"groups":[{"id":"g1"}]}"#;
+        for edit in [
+            json!({"op":"put","name":"X","sink":"paste"}),
+            json!({"op":"delete","id":"g1"}),
+        ] {
+            let r = v(&save(newer, &edit.to_string()));
+            assert_eq!(r["ok"], false);
+            assert!(r["error"].as_str().unwrap().contains("newer version"));
+        }
     }
 
     #[test]

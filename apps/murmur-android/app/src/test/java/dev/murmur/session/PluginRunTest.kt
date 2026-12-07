@@ -47,6 +47,11 @@ class PluginRunTest {
         val outcomes = mutableListOf<String?>()
         val events = mutableListOf<FeedbackEvent>()
         val traces = mutableListOf<DictationTrace>()
+        var accepted = true
+        val asked = mutableListOf<String>()
+        var resent = 0
+        override fun askPluginConsent(p: PluginRow): Boolean { if (accepted) return false; asked += p.host; return true }
+        override fun pluginResent() { resent++ }
         override fun plugin(id: String) = saved?.takeIf { it.id == id }
         override fun runPlugin(send: PluginSend): PluginOutcome { sends += send; return replies.removeFirst() }
         override fun feedback(e: FeedbackEvent) { events += e }
@@ -117,10 +122,14 @@ class PluginRunTest {
         val t = host.traces.single()
         assertEquals(InsertOutcome.PLUGIN_FAILED, t.insert.outcome)
         assertFalse(t.toString().contains("s3cret") || t.toString().contains("hooks.example.com"))
+        // Nor can the failed state itself print the URL or the dictation.
+        assertFalse(c.state.value.toString().let { "s3cret" in it || "oat milk" in it })
 
         c.resendPlugin(); runCurrent()
         assertEquals("Webhook failed: could not connect", ((c.state.value as DictationState.Error).kind as ErrorKind.PluginFailed).message)
+        assertEquals(0, host.resent)
         c.resendPlugin(); runCurrent()
+        assertEquals("the History row becomes sent", 1, host.resent)
         assertEquals(DictationState.Ready, c.state.value)
         assertEquals("Send again posts the same body", 1, host.sends.toSet().size)
         assertEquals(3, host.sends.size)
@@ -160,6 +169,15 @@ class PluginRunTest {
         c.startPlugin("va_gone")
         assertEquals(DictationState.Error(ErrorKind.CommandFailed(Plugins.GONE)), c.state.value)
         assertEquals(null, audio.sink)
+    }
+
+    @Test fun aWebhookToANewHostOpensThePrivacySheetInsteadOfRecording() = runTest {
+        host.accepted = false
+        val c = controller()
+        c.startPlugin("va_1")
+        assertEquals(listOf("hooks.example.com"), host.asked)
+        assertEquals(null, audio.sink)
+        assertFalse(c.state.value is DictationState.Recording)
     }
 
     @Test fun cancelDropsThePlugin() = runTest {
