@@ -41,6 +41,8 @@ pub mod presets;
 pub mod settings;
 #[cfg(feature = "mock-server")]
 pub mod testing;
+#[cfg(feature = "webhook")]
+pub mod webhook;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
