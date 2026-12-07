@@ -264,7 +264,9 @@ mod tests {
         let p = &mut phone.items[0];
         p.name = "Notes from the phone".into();
         p.enabled = false;
-        p.trigger = Trigger::Hold { chord: String::new() };
+        p.trigger = Trigger::Hold {
+            chord: String::new(),
+        };
         p.layout.clear();
         p.extra.insert("phone_only".into(), json!(1));
         let mut on_pc = pc.clone();
@@ -276,10 +278,15 @@ mod tests {
         assert!(a.enabled, "the PC's switch");
         assert_eq!(a.trigger.chord(), "Ctrl+Alt+N");
         assert_eq!(a.layout, pc.items[0].layout);
-        assert_eq!((&a.extra["phone_only"], &a.extra["pc_only"]), (&json!(1), &json!(2)));
+        assert_eq!(
+            (&a.extra["phone_only"], &a.extra["pc_only"]),
+            (&json!(1), &json!(2))
+        );
         // A file with its own shortcut wins; a new plugin keeps the file's switch.
         let mut chorded = phone.clone();
-        chorded.items[0].trigger = Trigger::Hold { chord: "Ctrl+Alt+Z".into() };
+        chorded.items[0].trigger = Trigger::Hold {
+            chord: "Ctrl+Alt+Z".into(),
+        };
         let (m, _) = merge(&on_pc, &chorded, &BTreeMap::new()).unwrap();
         assert_eq!(m.items[0].trigger.chord(), "Ctrl+Alt+Z");
         let (m, _) = merge(&VoiceActions::default(), &phone, &BTreeMap::new()).unwrap();

@@ -679,7 +679,10 @@ impl Prefs {
                     return RUNS_PROGRAM.into();
                 }
                 if a.enabled {
-                    let one = VoiceActions { items: vec![a.clone()], ..Default::default() };
+                    let one = VoiceActions {
+                        items: vec![a.clone()],
+                        ..Default::default()
+                    };
                     if let Err(e) = crate::voice_actions::validate(&one) {
                         return format!("Arrives off: {e}");
                     }
@@ -703,13 +706,19 @@ impl Prefs {
     ) -> Result<(), String> {
         use murmur_core::plugins_file::Choice;
         let mut choices = choices.clone();
-        for a in incoming.items.iter().filter(|a| crate::voice_actions::refused(a).is_some()) {
+        for a in incoming
+            .items
+            .iter()
+            .filter(|a| crate::voice_actions::refused(a).is_some())
+        {
             choices.insert(a.id.clone(), Choice::Skip);
         }
         let (va, done) = murmur_core::plugins_file::merge(&self.voice_actions, incoming, &choices)?;
         self.voice_actions = va;
         for (id, how) in done {
-            let Some(i) = self.voice_actions.items.iter().position(|a| a.id == id) else { continue };
+            let Some(i) = self.voice_actions.items.iter().position(|a| a.id == id) else {
+                continue;
+            };
             if let Some(c) = crate::voice_actions::chord(&self.voice_actions.items[i]) {
                 if self.all_shortcuts().iter().filter(|x| **x == c).count() > 1 {
                     let a = &mut self.voice_actions.items[i];
@@ -724,7 +733,10 @@ impl Prefs {
                 a.enabled = false;
             }
             if a.enabled {
-                let one = VoiceActions { items: vec![a.clone()], ..Default::default() };
+                let one = VoiceActions {
+                    items: vec![a.clone()],
+                    ..Default::default()
+                };
                 a.enabled = crate::voice_actions::validate(&one).is_ok();
             }
         }
@@ -938,25 +950,40 @@ mod tests {
     fn an_import_always_saves_and_says_what_arrives_off() {
         let mut p = Prefs::default();
         let ptt = p.shortcuts.ptt.to_string();
-        p.import_plugins(&plugins_file(&plugin("va_mine", "Ctrl+Alt+N", r#""kind":"paste""#)), &Default::default())
-            .unwrap();
-        let file = plugins_file(&[
-            plugin("va_phone", "", r#""kind":"paste""#),
-            plugin("va_clash", "Ctrl+Alt+N", r#""kind":"paste""#),
-            plugin("va_ptt", &ptt, r#""kind":"popup""#),
-            plugin("va_rel", "", r#""kind":"script","path":"tools\\x.py""#),
-            plugin("va_ok", "Ctrl+Alt+K", r#""kind":"paste""#),
-        ]
-        .join(","));
+        p.import_plugins(
+            &plugins_file(&plugin("va_mine", "Ctrl+Alt+N", r#""kind":"paste""#)),
+            &Default::default(),
+        )
+        .unwrap();
+        let file = plugins_file(
+            &[
+                plugin("va_phone", "", r#""kind":"paste""#),
+                plugin("va_clash", "Ctrl+Alt+N", r#""kind":"paste""#),
+                plugin("va_ptt", &ptt, r#""kind":"popup""#),
+                plugin("va_rel", "", r#""kind":"script","path":"tools\\x.py""#),
+                plugin("va_ok", "Ctrl+Alt+K", r#""kind":"paste""#),
+            ]
+            .join(","),
+        );
         let notes = p.import_notes(&file);
-        assert_eq!(notes[0], "Arrives off: plugin \"va_phone\" needs a shortcut");
-        assert!(notes[1].starts_with("Its shortcut Ctrl+Alt+N is taken here"), "{}", notes[1]);
+        assert_eq!(
+            notes[0],
+            "Arrives off: plugin \"va_phone\" needs a shortcut"
+        );
+        assert!(
+            notes[1].starts_with("Its shortcut Ctrl+Alt+N is taken here"),
+            "{}",
+            notes[1]
+        );
         assert!(notes[2].contains("is taken here"), "{}", notes[2]);
         assert!(notes[3].starts_with("Can't import:"), "{}", notes[3]);
         assert_eq!(notes[4], "");
         p.import_plugins(&file, &Default::default()).unwrap();
         let by = |id: &str| p.voice_actions.items.iter().find(|a| a.id == id).cloned();
-        assert!(by("va_mine").unwrap().enabled, "the saved one keeps its shortcut");
+        assert!(
+            by("va_mine").unwrap().enabled,
+            "the saved one keeps its shortcut"
+        );
         let clash = by("va_clash").unwrap();
         assert!(!clash.enabled && clash.trigger.chord().is_empty());
         assert!(!by("va_ptt").unwrap().enabled);
@@ -968,7 +995,11 @@ mod tests {
     #[test]
     fn an_imported_script_arrives_off_unless_it_replaces_one() {
         // A full path on this OS, so the script is valid where the test runs.
-        let path = std::env::temp_dir().join("x.py").display().to_string().replace('\\', "\\\\");
+        let path = std::env::temp_dir()
+            .join("x.py")
+            .display()
+            .to_string()
+            .replace('\\', "\\\\");
         let step = format!(r#""kind":"script","path":"{path}""#);
         let mut p = Prefs::default();
         let file = plugins_file(&plugin("va_s", "Ctrl+Alt+S", &step));
@@ -977,7 +1008,10 @@ mod tests {
         assert!(!p.voice_actions.items[0].enabled);
         p.voice_actions.items[0].enabled = true;
         p.import_plugins(&file, &Default::default()).unwrap();
-        assert!(p.voice_actions.items[0].enabled, "a replace keeps this PC's switch");
+        assert!(
+            p.voice_actions.items[0].enabled,
+            "a replace keeps this PC's switch"
+        );
     }
 
     #[test]
