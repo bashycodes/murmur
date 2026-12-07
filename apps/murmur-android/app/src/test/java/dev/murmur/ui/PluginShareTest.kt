@@ -1,0 +1,312 @@
+package dev.murmur.ui
+
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.widget.Button
+import dev.murmur.MurmurApp
+import dev.murmur.data.FakePluginsNative
+import dev.murmur.data.PluginRow
+import dev.murmur.data.Plugins
+import dev.murmur.ui.PluginShareActivity.Sheet
+import dev.murmur.ui.UiTestKit.idle
+import dev.murmur.ui.UiTestKit.texts
+import dev.murmur.ui.UiTestKit.walk
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
+import java.io.File
+
+/**
+ * The share target (android-plugins.md slice 9): what a share brings, which plugins take it, the
+ * 10,000-character limit, the sheet's result states, direct share by shortcut id, and the screenshots
+ * (app/build/reports/screens/share/).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PluginShareTest {
+    private val fake = FakePluginsNative()
+    private val before = Plugins.native.also { Plugins.native = fake }
+    private val ioBefore = PluginShareActivity.io
+    private val engineBefore = PluginShareActivity.awaitEngine
+    private val waited = mutableListOf<String>()
+    private val ctx get() = RuntimeEnvironment.getApplication()
+    private val app get() = MurmurApp.of(ctx)
+
+    // Synthetic plugins: two webhooks, a card, a paste one (hidden), one with an AI step, one off.
+    private val notes = PluginRow("va_n1", "Notes", true, "webhook", "https://hooks.example.com/in?k=1", "hooks.example.com", json = "{\"id\":\"va_n1\"}")
+    private val lights = PluginRow("va_l2", "Home lights", true, "webhook", "http://192.168.1.20/hook", "192.168.1.20", json = "{\"id\":\"va_l2\"}")
+    private val card = PluginRow("va_c3", "Summary card", true, "popup", json = "{\"id\":\"va_c3\"}")
+    private val paste = PluginRow("va_p4", "Reply politely", true, "paste", json = "{\"id\":\"va_p4\"}")
+    private val ai = PluginRow("va_a5", "Task with fields", true, "webhook", host = "hooks.example.com", hasAi = true,
+        ai = """{"prompt":"A task.","fields":[{"name":"title"}]}""", json = "{\"id\":\"va_a5\"}")
+    private val off = PluginRow("va_o6", "Old hook", false, "webhook", host = "old.example.com", json = "{}")
+    private val all = listOf(notes, lights, card, paste, ai, off)
+
+    @Before fun sync() { PluginShareActivity.io = { it() }; PluginShareActivity.awaitEngine = { _, onWait -> waited += "wait"; onWait() } }
+    @After fun restore() { Plugins.native = before; PluginShareActivity.io = ioBefore; PluginShareActivity.awaitEngine = engineBefore }
+
+    private fun share(text: CharSequence?, shortcut: String? = null) = Intent(ctx, PluginShareActivity::class.java)
+        .setAction(Intent.ACTION_SEND).setType("text/plain")
+        .apply { if (text != null) putExtra(Intent.EXTRA_TEXT, text); if (shortcut != null) putExtra(Intent.EXTRA_SHORTCUT_ID, shortcut) }
+
+    private fun open(i: Intent) = Robolectric.buildActivity(PluginShareActivity::class.java, i).setup().get()
+    private fun click(a: android.app.Activity, label: String) { walk(a.window.decorView).first { it is Button && it.text == label }.performClick(); idle() }
+    private fun tap(a: android.app.Activity, name: String) { UiTestKit.rowsTitled(a, name).last().performClick(); idle() }
+
+    // ---- the intent ----
+
+    @Test fun onlyTheTextOfASendTextPlainIsRead() {
+        assertEquals("trimmed", "hello there", PluginShareActivity.shared(share("  hello there \n")))
+        assertEquals("no text", "", PluginShareActivity.shared(share(null)))
+        assertEquals("not SEND", "", PluginShareActivity.shared(share("x").setAction(Intent.ACTION_VIEW)))
+        assertEquals("SEND_MULTIPLE", "", PluginShareActivity.shared(share("x").setAction(Intent.ACTION_SEND_MULTIPLE)))
+        assertEquals("an image", "", PluginShareActivity.shared(share("x").setType("image/png")))
+        val stream = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, Uri.parse("content://x/y.txt"))
+        assertEquals("a file is not read", "", PluginShareActivity.shared(stream))
+        assertEquals("the subject is ignored", "body", PluginShareActivity.shared(share("body").putExtra(Intent.EXTRA_SUBJECT, "subject")))
+        assertEquals("a charset parameter", "x", PluginShareActivity.shared(share("x").setType("text/plain; charset=utf-8")))
+    }
+
+    @Test fun blankTooLongAndTheLimitItself() {
+        assertEquals(Sheet.Empty, PluginShareActivity.start("", all, null))
+        val max = "a".repeat(PluginShareActivity.MAX)
+        assertTrue(PluginShareActivity.start(max, all, null) is Sheet.Pick)
+        val long = PluginShareActivity.start(max + "b", all, null)
+        assertEquals(Sheet.TooLong(max + "b", PluginShareActivity.MAX + 1), long)
+        // Characters, not UTF-16 units: 10,000 emoji fit, and the cut never splits one.
+        val emoji = "😀".repeat(PluginShareActivity.MAX)
+        assertTrue(PluginShareActivity.start(emoji, all, null) is Sheet.Pick)
+        val cut = PluginShareActivity.first(emoji + "😀")
+        assertEquals(PluginShareActivity.MAX, cut.codePointCount(0, cut.length))
+        assertEquals(emoji, cut)
+        val huge = "x".repeat(1_000_000)
+        assertEquals(1_000_000, (PluginShareActivity.start(huge, all, null) as Sheet.TooLong).chars)
+    }
+
+    @Test fun theChooserOffersWebhookAndCardPluginsOnly() {
+        assertEquals(listOf("Notes", "Home lights", "Summary card", "Task with fields"), PluginShareActivity.choices(all).map { it.name })
+        assertEquals(Sheet.NoPlugins, PluginShareActivity.start("hi", listOf(paste, off), null))
+    }
+
+    @Test fun aDirectShareIdNamesItsPluginOrFallsBackToTheChooser() {
+        val P = PluginShortcuts.PREFIX
+        val choices = PluginShareActivity.choices(all)
+        assertEquals(card, PluginShareActivity.direct(choices, P + "va_c3"))
+        assertNull("deleted", PluginShareActivity.direct(choices, P + "va_gone"))
+        assertNull("a paste plugin", PluginShareActivity.direct(choices, P + "va_p4"))
+        assertNull("switched off", PluginShareActivity.direct(choices, P + "va_o6"))
+        assertNull("not ours", PluginShareActivity.direct(choices, "new_note"))
+        assertNull(PluginShareActivity.direct(choices, null))
+        assertEquals(Sheet.Pick("hi", choices, null), PluginShareActivity.start("hi", all, P + "va_gone"))
+    }
+
+    @Test fun shortcutsOfShareablePluginsAreDirectShareTargets() {
+        assertEquals(setOf(PluginShareActivity.CATEGORY), PluginShortcuts.info(ctx, notes).categories)
+        assertEquals(setOf(PluginShareActivity.CATEGORY), PluginShortcuts.info(ctx, card).categories)
+        assertTrue("paste: nowhere to paste", PluginShortcuts.info(ctx, paste).categories.isNullOrEmpty())
+        // The share-target in shortcuts.xml names this activity and the same category.
+        val xml = File("src/main/res/xml/shortcuts.xml").readText()
+        assertTrue(xml.contains("android:targetClass=\"dev.murmur.ui.PluginShareActivity\""))
+        assertTrue(xml.contains(PluginShareActivity.CATEGORY))
+        // A dynamic shortcut carries its plugin id, which is what the share sheet hands back.
+        fake.rows = listOf(card)
+        shadowOf(ctx.getSystemService(ShortcutManager::class.java)).setMaxShortcutCountPerActivity(15)
+        app.settings.voiceActions = "v1"
+        assertEquals(card, PluginShareActivity.direct(PluginShareActivity.choices(fake.rows), ctx.getSystemService(ShortcutManager::class.java).dynamicShortcuts.single().id))
+    }
+
+    // ---- the sheet ----
+
+    @Test fun pickingACardShowsItsTextWithCopy() {
+        fake.rows = all
+        fake.reply = """{"outcome":"popup","text":"Three points: a, b, c."}"""
+        val a = open(share("  A long article about something.  "))
+        val t = texts(a)
+        assertTrue(t.toString(), "Notes" in t && "Summary card" in t && "Home lights" in t)
+        assertFalse("paste hidden", "Reply politely" in t)
+        tap(a, "Summary card")
+        assertEquals("text = raw = the trimmed share; no app", listOf("{\"id\":\"va_c3\"}", "A long article about something.", "A long article about something.", ""), fake.runs.single().take(4))
+        assertTrue("Three points: a, b, c." in texts(a))
+        click(a, "Copy")
+        assertEquals("Three points: a, b, c.", ctx.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
+        assertEquals(1, app.dev.pluginUsage()["va_c3"])
+    }
+
+    @Test fun aNewHostAsksFirstThenSendsAndCloses() {
+        fake.rows = all
+        val a = open(share("buy milk"))
+        tap(a, "Notes")
+        assertTrue("nothing sent before the privacy sheet's Send", fake.runs.isEmpty())
+        val sheet = ShadowDialog.getLatestDialog()
+        walk(sheet.window!!.decorView).first { it is Button && it.text == "Send" }.performClick(); idle()
+        assertTrue(app.settings.pluginHostAccepted("hooks.example.com"))
+        assertEquals("buy milk", fake.runs.single()[1])
+        assertTrue(texts(a).any { "Sent to Notes" in it })
+        assertFalse(a.isFinishing)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(PluginShareActivity.CLOSE_MS))
+        assertTrue("closes after 1.5 s", a.isFinishing)
+    }
+
+    @Test fun aFailureOffersSendAgainAndCopy() {
+        fake.rows = all
+        app.settings.acceptPluginHost("hooks.example.com")
+        fake.reply = """{"outcome":"failed","message":"Webhook failed (HTTP 500)"}"""
+        val a = open(share("buy milk"))
+        tap(a, "Notes")
+        assertTrue("Webhook failed (HTTP 500)" in texts(a))
+        click(a, "Copy")
+        assertEquals("buy milk", ctx.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
+        fake.reply = """{"outcome":"sent","message":"Sent to Notes"}"""
+        click(a, "Send again")
+        assertEquals("the same body again", fake.runs[0], fake.runs[1])
+        assertTrue(texts(a).any { "Sent to Notes" in it })
+    }
+
+    @Test fun anAiStepReadsFieldsFromTheSharedTextFirstAndAFailureSendsNothing() {
+        fake.rows = all
+        app.settings.acceptPluginHost("hooks.example.com")
+        fake.interpretReply = """{"ok":false,"error":"AI couldn't read fields: its answer wasn't JSON"}"""
+        val a = open(share("water the plants tomorrow"))
+        tap(a, "Task with fields")
+        assertEquals(listOf(ai.ai), fake.interprets)
+        assertEquals("the AI step waits for the engine first", listOf("wait"), waited)
+        assertTrue("nothing sent when the AI fails", fake.runs.isEmpty())
+        assertTrue("AI couldn't read fields: its answer wasn't JSON" in texts(a))
+        click(a, "Copy")
+        assertEquals("water the plants tomorrow", ctx.getSystemService(ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString())
+        fake.interpretReply = """{"ok":true,"fields":{"title":"Water the plants"}}"""
+        click(a, "Send again")
+        assertEquals("Send again reads the fields again", 2, fake.interprets.size)
+        val run = fake.runs.single()
+        assertEquals("water the plants tomorrow", run[1])
+        assertEquals("{\"title\":\"Water the plants\"}", run[5])
+        assertTrue(texts(a).any { "Sent to Notes" in it })
+    }
+
+    @Test fun sendAgainAfterAnOutputFailurePostsTheFieldsAlreadyRead() {
+        fake.rows = all
+        app.settings.acceptPluginHost("hooks.example.com")
+        fake.reply = """{"outcome":"failed","message":"Webhook failed (HTTP 500)"}"""
+        val a = open(share("water the plants"))
+        tap(a, "Task with fields")
+        fake.reply = """{"outcome":"sent","message":"Sent to Task with fields"}"""
+        click(a, "Send again")
+        assertEquals("fields read once", 1, fake.interprets.size)
+        assertEquals("the same body again", fake.runs[0], fake.runs[1])
+    }
+
+    @Test fun aPlainPluginDoesNotWaitForTheEngine() {
+        fake.rows = all
+        open(share("hi")).also { tap(it, "Summary card") }
+        assertTrue(waited.isEmpty())
+    }
+
+    @Test fun aRotationAfterASendKeepsTheResultAndSendsNothingAgain() {
+        fake.rows = all
+        fake.reply = """{"outcome":"popup","text":"Three points."}"""
+        val c = Robolectric.buildActivity(PluginShareActivity::class.java, share("article")).setup()
+        tap(c.get(), "Summary card")
+        val turned = android.content.res.Configuration(c.get().resources.configuration).apply { orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE }
+        val a = c.configurationChange(turned).get()
+        assertTrue("the same sheet", a === c.get())
+        assertTrue("Three points." in texts(a))
+        assertEquals(1, fake.runs.size)
+    }
+
+    @Test fun aFastDoubleTapOpensOnePrivacySheet() {
+        fake.rows = all
+        val a = open(share("hi"))
+        UiTestKit.rowsTitled(a, "Notes").last().performClick()
+        val first = ShadowDialog.getLatestDialog()
+        UiTestKit.rowsTitled(a, "Notes").last().performClick(); idle()
+        assertTrue(first === ShadowDialog.getLatestDialog())
+    }
+
+    @Test fun aDirectShareOpensWithItsPluginPickedAndWaitsForATap() {
+        fake.rows = all
+        val a = open(share("hello", PluginShortcuts.PREFIX + "va_c3"))
+        assertTrue("any app can send a shortcut id: nothing runs untapped", fake.runs.isEmpty())
+        assertFalse("only the picked one", "Notes" in texts(a))
+        click(a, "Send to Summary card")
+        assertEquals("hello", fake.runs.single()[1])
+    }
+
+    @Test fun aStaleDirectShareFallsBackToTheChooser() {
+        fake.rows = all
+        val a = open(share("hello", PluginShortcuts.PREFIX + "va_deleted"))
+        assertTrue(texts(a).containsAll(listOf("Notes", "Home lights", "Summary card")))
+        assertTrue(fake.runs.isEmpty())
+    }
+
+    @Test fun tooLongSaysSoAndCanSendTheFirst10000() {
+        fake.rows = all
+        fake.reply = """{"outcome":"popup","text":"ok"}"""
+        val a = open(share("y".repeat(12_345)))
+        assertTrue(texts(a).toString(), PluginShareActivity.TOO_LONG in texts(a))
+        assertTrue(texts(a).any { "12,345" in it })
+        click(a, PluginShareActivity.SEND_FIRST)
+        tap(a, "Summary card")
+        assertEquals(PluginShareActivity.MAX, (fake.runs.single()[1] as String).length)
+    }
+
+    @Test fun nothingAndNoPluginsSaySo() {
+        fake.rows = all
+        assertTrue(PluginShareActivity.NOTHING in texts(open(share("   "))))
+        fake.rows = listOf(paste)
+        val a = open(share("hi"))
+        assertTrue(PluginShareActivity.NO_PLUGINS in texts(a))
+        click(a, PluginTrampolineActivity.OPEN)
+        assertEquals(PluginsActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
+    }
+
+    @Test fun touchTargets() {
+        fake.rows = all
+        UiTestKit.assertTouchTargets(open(share("hi")), "share chooser")
+    }
+
+    // ---- screenshots ----
+
+    private val outDir = File("build/reports/screens/share").apply { mkdirs() }
+
+    private fun shot(a: android.app.Activity, name: String) {
+        val root = a.window.decorView
+        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bmp))
+        File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun drawTheSheetStates() {
+        fake.rows = all
+        app.settings.acceptPluginHost("hooks.example.com")
+        val text = "Meeting moved to Thursday 10:00. Bring the draft budget and the venue options.\nAlso: book the room for two hours."
+        shot(open(share(text)), "01-chooser")
+        shot(open(share(text, PluginShortcuts.PREFIX + "va_n1")), "02-direct-share")
+        shot(open(share("z".repeat(12_345))), "03-too-long")
+        open(share(text)).also { tap(it, "Notes"); shot(it, "04-sent") }
+        fake.reply = """{"outcome":"popup","text":"When: Thursday 10:00\nBring: draft budget, venue options\nRoom: two hours"}"""
+        open(share(text)).also { tap(it, "Summary card"); shot(it, "05-card") }
+        fake.reply = """{"outcome":"failed","message":"Webhook failed: could not connect"}"""
+        open(share(text)).also { tap(it, "Notes"); shot(it, "06-failed") }
+        fake.rows = listOf(paste)
+        shot(open(share(text)), "07-no-plugins")
+        shot(open(share("  ")), "08-nothing")
+        assertTrue(File(outDir, "01-chooser.png").length() > 0)
+    }
+}

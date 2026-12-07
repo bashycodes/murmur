@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: share text to a plugin. Share text from any app and pick "Murmur plugin", then a webhook or card plugin (paste plugins are not offered: there is no field to paste into). Your most used plugins can also appear directly in the share sheet's top row; they open with that plugin picked and send on one tap. The text is sent as it is, without cleanup, up to 10,000 characters; longer text is not sent unless you choose "Send the first 10,000". The result shows in the sheet: Sent, the card's text with Copy, or the error with Send again and Copy. The first send to a new web address asks first, as in the editor. A plugin with an AI step reads its fields from the shared text first; if the AI can't, nothing is sent and the sheet offers Send again and Copy.
+
 ## [1.15.4] - 2026-12-07
 
 - Windows: releases carry only the hybrid installer (the setup `.exe` and the `.msi`), and `SHA256SUMS-windows` lists just those, so there is no client-only installer to pick by mistake (D158). A client-only build can still be made from source.

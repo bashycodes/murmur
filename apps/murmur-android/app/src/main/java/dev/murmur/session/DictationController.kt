@@ -1407,11 +1407,7 @@ class DictationController(
      * fields included, so Send again posts the same body.
      */
     private fun sendOnce(send: PluginSend): Pair<PluginSend, PluginOutcome> {
-        val s = if (send.ai.isEmpty() || send.fields != null) send
-        else Plugins.interpret(core, send.ai, send.text, send.nowMs).fold(
-            { send.copy(fields = it) },
-            { return send to PluginOutcome.Failed(it.message ?: Plugins.NO_FIELDS) },
-        )
+        val s = Plugins.withFields(core, send).getOrElse { return send to PluginOutcome.Failed(it.message ?: Plugins.NO_FIELDS) }
         return s to runCatching { host.runPlugin(s) }.getOrElse { PluginOutcome.Failed("Plugin failed") }
     }
 

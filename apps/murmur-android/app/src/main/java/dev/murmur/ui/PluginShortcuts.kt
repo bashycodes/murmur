@@ -13,7 +13,8 @@ import dev.murmur.data.Plugins
 /**
  * Plugins as launcher shortcuts (docs/proposals/android-plugins.md, slice 5): the most used plugins
  * in the app icon's long-press menu (dynamic shortcuts), "Add to home screen" per plugin (pinned),
- * each opening [PluginTrampolineActivity]. Shortcut ids are `plugin:<plugin id>`.
+ * each opening [PluginTrampolineActivity]. Shortcut ids are `plugin:<plugin id>`. A webhook or card
+ * plugin's shortcut is also a direct-share target ([PluginShareActivity]).
  */
 object PluginShortcuts {
     const val PREFIX = "plugin:"
@@ -37,11 +38,12 @@ object PluginShortcuts {
             val room = (sm.maxShortcutCountPerActivity - sm.manifestShortcuts.size).coerceIn(0, MAX)
             val want = top(rows, MurmurApp.of(ctx).dev.pluginUsage(), room)
             // Calls are rate-limited in the background: only when the menu's plugins, order or names change.
-            val have = sm.dynamicShortcuts.sortedBy { it.rank }.map { it.id to it.shortLabel.toString() }
-            if (want.map { PREFIX + it.id to it.name } != have) sm.setDynamicShortcuts(want.mapIndexed { i, r -> info(ctx, r, i) })
-            // shortcut: a pinned shortcut follows a rename only; its glyph keeps the output it was pinned with.
+            // The output is in the key too: it decides the glyph and the share-target category (an older install's have none).
+            val have = sm.dynamicShortcuts.sortedBy { it.rank }.map { key(it) }
+            if (want.map { key(it) } != have) sm.setDynamicShortcuts(want.mapIndexed { i, r -> info(ctx, r, i) })
+            // A pinned shortcut follows its plugin's name and output (glyph, share-target category).
             val names = rows.associate { PREFIX + it.id to it }
-            val renamed = sm.pinnedShortcuts.mapNotNull { p -> names[p.id]?.takeIf { it.name != p.shortLabel.toString() } }
+            val renamed = sm.pinnedShortcuts.mapNotNull { p -> names[p.id]?.takeIf { key(it) != key(p) } }
             if (renamed.isNotEmpty()) sm.updateShortcuts(renamed.map { info(ctx, it) })
             // A deleted plugin's pinned shortcut greys out with a reason; it comes back if the plugin does (a restore).
             val (gone, back) = pinnedChanges(sm.pinnedShortcuts.associate { it.id to it.isEnabled }, names.keys)
@@ -68,12 +70,20 @@ object PluginShortcuts {
         runCatching { ctx.getSystemService(ShortcutManager::class.java)?.reportShortcutUsed(PREFIX + id) }
     }
 
+    /** What a published shortcut shows: id, label, output (kept in its extras). */
+    internal fun key(r: PluginRow) = Triple(PREFIX + r.id, r.name, r.sink)
+    internal fun key(s: ShortcutInfo) = Triple(s.id, s.shortLabel.toString(), s.extras?.getString(SINK))
+    private const val SINK = "sink"
+
     fun info(ctx: Context, r: PluginRow, rank: Int = 0): ShortcutInfo = ShortcutInfo.Builder(ctx, PREFIX + r.id)
         .setShortLabel(r.name)
         .setLongLabel(r.name)
         .setIcon(icon(ctx, r))
         .setIntent(PluginTrampolineActivity.intent(ctx, r.id))
         .setRank(rank)
+        .setExtras(android.os.PersistableBundle().apply { putString(SINK, r.sink) })
+        // A webhook or card plugin is also a direct-share target (shortcuts.xml's share-target).
+        .apply { if (PluginShareActivity.shareable(r)) setCategories(setOf(PluginShareActivity.CATEGORY)) }
         .build()
 
     /** The list's look: the output's glyph on the plugin's colour, as an adaptive icon (108dp, glyph in the safe zone). */

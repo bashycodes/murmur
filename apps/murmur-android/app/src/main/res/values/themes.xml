@@ -12,7 +12,8 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
-    <!-- PluginTrampolineActivity: nothing of its own on screen, only the "plugin not found" dialog. -->
+    <!-- PluginTrampolineActivity (nothing of its own on screen, only the "plugin not found" dialog) and
+         PluginShareActivity (draws its own scrim and bottom sheet). -->
     <style name="Theme.Murmur.Trampoline">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
