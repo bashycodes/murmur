@@ -112,6 +112,15 @@ class MurmurService : Service() {
 
         /** For the a11y-side watchdog (same process). */
         @Volatile var running = false; private set
+
+        /**
+         * The last microphone promotion: true = the service holds the microphone type, false =
+         * Android refused it, null = not tried yet. A plugin shortcut stays on screen until it is
+         * set (PluginTrampolineActivity), so the promotion happens while the app is visible.
+         */
+        @Volatile var micPromotion: Boolean? = null
+
+        const val MIC_REFUSED = "Android didn't let Murmur use the microphone. Open Murmur, then try again."
         private const val COPY_DELAY_MS = 2000L
         private const val COPY_AUTOHIDE_MS = 5000L
         private const val TAG = "MurmurService"
@@ -295,6 +304,7 @@ class MurmurService : Service() {
 
     override fun onDestroy() {
         running = false
+        micPromotion = null
         runCatching { unregisterReceiver(screenReceiver) }
         unregisterShake()
         if (::controller.isInitialized) controller.cancel()
@@ -319,9 +329,11 @@ class MurmurService : Service() {
         return try {
             start(want)
             micPromoted = want and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
+            if (withMic) micPromotion = micPromoted
             true
         } catch (e: Exception) { // ForegroundServiceStartNotAllowedException / SecurityException
             Log.w(TAG, "startForeground($want) refused", e)
+            if (withMic) micPromotion = false
             if (want != special) runCatching { start(special) }.isSuccess else false
         }
     }
@@ -893,6 +905,12 @@ class MurmurService : Service() {
         presence.touch()
         haptic(VibrationEffect.EFFECT_CLICK)
         beforeStart()
+        // Without the microphone type Android hands the recorder silence: say so instead of recording.
+        if (hasMic() && !micPromoted && controller.state.value !is DictationState.Recording) {
+            app.debugLog.event("plugin_mic_refused", "")
+            toast(MIC_REFUSED)
+            return
+        }
         controller.startPlugin(id)
     }
 

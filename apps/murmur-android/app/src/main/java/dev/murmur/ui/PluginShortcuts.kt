@@ -17,8 +17,9 @@ import dev.murmur.data.Plugins
  */
 object PluginShortcuts {
     const val PREFIX = "plugin:"
-    /** Most launchers show 4 shortcuts in the long-press menu. */
-    const val MAX = 4
+    const val DELETED = "Plugin deleted"
+    /** Most launchers show 4 entries in the long-press menu, and New note and Quick note take 2 of them. */
+    const val MAX = 2
 
     /** The menu's plugins: on and runnable here, most used first, list order on a tie. */
     fun top(rows: List<PluginRow>, uses: Map<String, Int>, max: Int = MAX): List<PluginRow> =
@@ -42,7 +43,17 @@ object PluginShortcuts {
             val names = rows.associate { PREFIX + it.id to it }
             val renamed = sm.pinnedShortcuts.mapNotNull { p -> names[p.id]?.takeIf { it.name != p.shortLabel.toString() } }
             if (renamed.isNotEmpty()) sm.updateShortcuts(renamed.map { info(ctx, it) })
+            // A deleted plugin's pinned shortcut greys out with a reason; it comes back if the plugin does (a restore).
+            val (gone, back) = pinnedChanges(sm.pinnedShortcuts.associate { it.id to it.isEnabled }, names.keys)
+            if (gone.isNotEmpty()) sm.disableShortcuts(gone, DELETED)
+            if (back.isNotEmpty()) sm.enableShortcuts(back)
         }.onFailure { android.util.Log.w("PluginShortcuts", "sync failed", it) }
+    }
+
+    /** Of the pinned shortcuts (id → enabled), our ones to disable (plugin gone) and to enable again (plugin back). */
+    fun pinnedChanges(pinned: Map<String, Boolean>, plugins: Set<String>): Pair<List<String>, List<String>> {
+        val ours = pinned.filterKeys { it.startsWith(PREFIX) }
+        return ours.filter { (id, on) -> on && id !in plugins }.keys.toList() to ours.filter { (id, on) -> !on && id in plugins }.keys.toList()
     }
 
     /** The launcher can pin a shortcut ("Add to home screen" is offered). */

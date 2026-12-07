@@ -236,6 +236,8 @@ class MurmurApp : Application() {
         // Team words count as dictionary words (hotwords, D68); cache first, then the server.
         team.onChange = { engine.dictionaryChanged() }
         Thread({ runCatching { team.load(); team.refreshNow() } }, "murmur-team-dict").apply { isDaemon = true }.start()
+        // The long-press menu and pinned shortcuts catch up with plugins changed while the app was not running (a restore, an update).
+        Thread({ PluginShortcuts.sync(this) }, "murmur-shortcuts").apply { isDaemon = true }.start()
         calls = CallJobs(
             callsStore,
             decoder = { r -> Decoders.open(this, android.net.Uri.parse(r.uri)) },
