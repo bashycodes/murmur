@@ -11,18 +11,23 @@ import java.util.Locale
  * [serverKey] says its address and token are saved and a server voice is picked, D137), then the own AI server's
  * speech model ([fetch], when set). Each plays by [audio], one [split] chunk per request (blocking, on [background]);
  * the next chunk is fetched while one plays, and they play in order. Each chunk has its language ([chunkLang]): one a
- * voice doesn't read (murmur-server and Hebrew or Arabic, D151) is read by the next voice that does, the phone last,
+ * voice doesn't read (murmur-server reads English only, D151) is read by the next voice that does, the phone last,
  * and the reading goes on. When a voice has played nothing yet (its first chunk fails, or its audio won't play), the
  * next voice reads from that chunk on; a later chunk failing stops the reading with [SpeechPlayer.FAILED]. A
- * murmur-server that fails its first chunk is skipped for [REFUSED_MS] while its settings stay the same. Stop or a new
- * read drops audio that arrives late and asks for nothing more; a Pause before it arrives holds it. Main thread.
+ * murmur-server that fails a chunk is skipped for [REFUSED_MS] while its settings stay the same. Stop or a new read
+ * drops audio that arrives late and asks for nothing more (requests [background] had not started yet are skipped); a
+ * Pause before it arrives holds it. Main thread.
  */
 class ReadAloud(
     private val system: Voice,
     private val audio: Audio,
     private val fetch: (text: String, model: String, voice: String, speed: Float) -> ByteArray?,
-    private val serverSpeech: (text: String, voice: String, lang: String, speed: Float) -> ByteArray?,
-    /** The saved murmur-server settings as a key (a change = a new server), null = no address or token. */
+    /** murmur-server's voice for [serverKey]'s server. */
+    private val serverSpeech: (server: String, text: String, voice: String, lang: String, speed: Float) -> ByteArray?,
+    /**
+     * The saved murmur-server settings (a change = a new server), null = no address or token. Blocking (it may decrypt
+     * the token): called on [background].
+     */
     private val serverKey: () -> String?,
     private val split: (String) -> List<String>,
     private val background: (() -> Unit) -> Unit,
@@ -43,24 +48,34 @@ class ReadAloud(
         fun stop()
     }
 
-    /** A server voice: the chunk languages it [reads], its [fetch] (null = failed), and [failed] when its first chunk did. */
+    /** A server voice: the chunk languages it [reads], its [fetch] (null = failed), and [failed] when a chunk did. */
     private class Source(val reads: (String) -> Boolean, val failed: () -> Unit, val fetch: (text: String, lang: String) -> ByteArray?)
 
     @Volatile private var turn = 0
     private var paused = false
-    /** The murmur-server (its [serverKey]) whose first chunk failed, and when. */
+    /** The murmur-server (its [serverKey]) where a chunk failed, and when. */
     private var refused: Pair<String, Long>? = null
 
     /** Read [text] in [lang] with the voices and speed of [s]; [notice] and [done] as `Host.speak`. */
     fun speak(text: String, lang: String, s: Settings, notice: (String) -> Unit, done: (String?) -> Unit) {
         stop()
+        val t = turn
+        val wantServer = s.readAloudMurmurVoice != Settings.SERVER_VOICE_OFF
+        background {
+            if (t != turn) return@background
+            val key = if (wantServer) runCatching { serverKey() }.getOrNull() else null
+            main { if (t == turn) start(text, lang, s, key, notice, done) }
+        }
+    }
+
+    /** [speak] once the server settings ([key]) are loaded. */
+    private fun start(text: String, lang: String, s: Settings, key: String?, notice: (String) -> Unit, done: (String?) -> Unit) {
         val speed = SpeechPlayer.rate(s.readAloudSpeed)
         val sources = buildList {
             val server = s.readAloudMurmurVoice
-            val key = serverKey()
             val skip = refused?.let { (k, at) -> k == key && now() - at in 0 until REFUSED_MS } == true
             if (server != Settings.SERVER_VOICE_OFF && key != null && !skip) {
-                add(Source(::serverReads, { refused = key to now() }) { t, l -> serverSpeech(t, server, l, speed) })
+                add(Source(::serverReads, { refused = key to now() }) { t, l -> serverSpeech(key, t, server, l, speed) })
             }
             val model = s.readAloudServerModel.trim()
             val voice = s.readAloudServerVoice.trim()
@@ -126,9 +141,8 @@ class ReadAloud(
         private fun take(mp3: ByteArray?) {
             val i = played
             if (mp3 == null) {
-                if (own > 0) return end(SpeechPlayer.FAILED)
-                if (i == 0) source.failed()
-                return fallback(i)
+                source.failed()
+                return if (own > 0) end(SpeechPlayer.FAILED) else fallback(i)
             }
             playing = true
             played++
@@ -167,7 +181,7 @@ class ReadAloud(
     }
 
     companion object {
-        /** How long a murmur-server that failed its first chunk is skipped (its settings unchanged). */
+        /** How long a murmur-server that failed a chunk is skipped (its settings unchanged). */
         const val REFUSED_MS = 10 * 60_000L
 
         /** A chunk answer meaning "another voice reads this chunk". */
@@ -180,9 +194,9 @@ class ReadAloud(
             else -> lang
         }
 
-        // shortcut: the phone has no server hello, so murmur-server is assumed not to read Hebrew or Arabic (Supertonic
-        // doesn't); upgrade by reading the hello's voice languages if a server ever does.
-        fun serverReads(lang: String): Boolean = Settings.voiceLanguage(Locale.forLanguageTag(lang)) !in setOf("he", "ar")
+        // shortcut: the phone has no server hello, so murmur-server is sent English only (no language = its English
+        // default); upgrade by reading the hello's voice languages to send the others it reads.
+        fun serverReads(lang: String): Boolean = Settings.voiceLanguage(Locale.forLanguageTag(lang)) in setOf("en", "")
 
         /** The curated murmur-server voice to ask for: [saved] when still in [curated] (ids, default first), else the default. */
         fun serverVoiceId(saved: String, curated: List<String>): String = saved.takeIf { it in curated } ?: curated.firstOrNull().orEmpty()

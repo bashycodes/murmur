@@ -192,7 +192,7 @@ fn contract_lists_every_admin_symbol() {
         .split('`')
         .filter(|w| w.starts_with("Java_dev_murmur_admin_NativeAdmin_native"))
         .collect();
-    assert_eq!(want.len(), 8, "{want:?}");
+    assert_eq!(want.len(), 9, "{want:?}");
     let src = include_str!("../src/jni_admin.rs");
     let have: std::collections::BTreeSet<&str> = src
         .split(|c: char| !c.is_alphanumeric() && c != '_')

@@ -571,15 +571,20 @@ class MurmurService : Service() {
      */
     private val speech by lazy {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
-        val server = { text: String, voice: String, lang: String, speed: Float ->
+        val server = { config: String, text: String, voice: String, lang: String, speed: Float ->
             val id = ReadAloud.serverVoiceId(voice, NativeMurmurCore.serverVoices().map { it.first })
-            dev.murmur.admin.NativeAdmin.serverSpeech(app.dev.load().effective().toServerConfigJson().toString(), text, id, lang, speed)
+            dev.murmur.admin.NativeAdmin.serverSpeech(config, text, id, lang, speed)
         }
         // The config itself is the key (memory only): any change to the server settings tries the server again.
         val key = { app.dev.load().effective().takeIf { it.host.isNotBlank() && it.token.isNotBlank() }?.toServerConfigJson()?.toString() }
+        // One worker (gone after 30 s idle): a stop leaves at most the request in flight, and the queued ones then see
+        // the read is over, so stop / start never piles up threads.
+        val worker = java.util.concurrent.ThreadPoolExecutor(
+            0, 1, 30, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(),
+        ) { Thread(it, "read-aloud") }
         ReadAloud(
             SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, server, key,
-            { NativeMurmurCore.readAloudChunks(it) }, { kotlin.concurrent.thread(name = "read-aloud") { it() } }, { main.post(it) },
+            { NativeMurmurCore.readAloudChunks(it) }, { worker.execute(it) }, { main.post(it) },
         )
     }
 

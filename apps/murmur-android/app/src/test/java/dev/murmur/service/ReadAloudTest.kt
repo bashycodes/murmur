@@ -18,6 +18,7 @@ class ReadAloudTest {
     private var saved = false
     private var serverKey = "server-a"
     private var clock = 1_000L
+    private var keyLoads = 0
     private var serverAnswer: (String) -> ByteArray? = { WAV }
     private val voices = mutableListOf<String>()
 
@@ -36,8 +37,8 @@ class ReadAloudTest {
     private val read = ReadAloud(
         system, audio,
         fetch = { text, model, voice, speed -> log += "fetch $model $voice $speed $text"; answer(text) },
-        serverSpeech = { text, voice, lang, speed -> log += "server $voice $lang $speed $text"; serverAnswer(text) },
-        serverKey = { if (saved) serverKey else null },
+        serverSpeech = { key, text, voice, lang, speed -> log += "server $voice $lang $speed $text"; assertEquals(serverKey, key); serverAnswer(text) },
+        serverKey = { keyLoads++; if (saved) serverKey else null },
         split = { it.split('|') },
         background = { jobs += it }, main = { jobs += it },
         now = { clock },
@@ -77,7 +78,7 @@ class ReadAloudTest {
 
     @Test fun thePhoneReadsWithTheVoiceSavedForTheSelectionsLanguageElseAutomatic() {
         val s = Settings(readAloudVoices = mapOf("he" to "he-il-x-heb-local", "en" to "en-gb-x-local"))
-        for (lang in listOf("he", "iw-IL", "en-US", "de", "")) read.speak(TEXT, lang, s, {}) {}
+        for (lang in listOf("he", "iw-IL", "en-US", "de", "")) { read.speak(TEXT, lang, s, {}) {}; runJobs() }
         assertEquals(listOf("he-il-x-heb-local", "he-il-x-heb-local", "en-gb-x-local", "", ""), voices)
     }
 
@@ -122,6 +123,8 @@ class ReadAloudTest {
 
     @Test fun aChunkThatArrivesLatePlaysWhenItComes() {
         speakChunks()
+        jobs.removeFirst()() // load the server settings
+        jobs.removeFirst()() // start
         jobs.removeFirst()() // fetch one
         jobs.removeFirst()() // play one, ask for two
         audioDone!!(null) // one ends before two is in
@@ -202,6 +205,7 @@ class ReadAloudTest {
 
     @Test fun notSavedOrTurnedOffNothingGoesToMurmurServer() {
         speak(Settings())
+        runJobs()
         saved = true
         speak(Settings(readAloudMurmurVoice = Settings.SERVER_VOICE_OFF))
         runJobs()
@@ -286,12 +290,45 @@ class ReadAloudTest {
         assertEquals("new server settings: asked again", "server  en 1.0 $TEXT", refusedAfter())
     }
 
+    @Test fun aFrenchSelectionNeverGoesToMurmurServerAndKeepsItInUse() {
+        saved = true
+        read.speak("Bonjour.", "fr-FR", own, {}, {})
+        runJobs()
+        assertEquals(listOf("fetch tts-1 alloy 2.0 Bonjour."), sent())
+        assertEquals("not skipped afterwards", "server  en 1.0 $TEXT", refusedAfter())
+    }
+
+    @Test fun aLaterChunkFailingAlsoSkipsTheServer() {
+        saved = true
+        serverAnswer = { if (it == "two") null else "wav-$it".toByteArray() }
+        var ended: String? = "not yet"
+        read.speak("one|two|three", "en", Settings(), {}) { ended = it }
+        runJobs()
+        audioDone!!(null)
+        runJobs()
+        assertEquals(SpeechPlayer.FAILED, ended)
+        assertEquals(null, refusedAfter())
+    }
+
+    @Test fun theServerSettingsLoadOffTheMainThreadAndStopStartAsksForNothing() {
+        saved = true
+        repeat(5) { speak(Settings()); read.stop() }
+        assertEquals("nothing loaded or sent on the caller's thread", 0, keyLoads)
+        runJobs()
+        assertEquals("stopped reads load nothing and ask for nothing", 0, keyLoads)
+        assertEquals(emptyList<String>(), sent())
+        speak(Settings())
+        runJobs()
+        assertEquals(1, keyLoads)
+        assertEquals(listOf("server  en 1.0 $TEXT"), sent())
+    }
+
     @Test fun aChunksLanguageIsHebrewOrArabicByItsLetters() {
         assertEquals("en-US", ReadAloud.chunkLang("Plain English.", "en-US"))
         assertEquals("he", ReadAloud.chunkLang("Open the \u05e7\u05d5\u05d1\u05e5 now.", "en-US"))
         assertEquals("ar", ReadAloud.chunkLang("\u0645\u0631\u062d\u0628\u0627", "en"))
-        assertTrue(ReadAloud.serverReads("en-GB"))
-        assertTrue(!ReadAloud.serverReads("he") && !ReadAloud.serverReads("iw-IL") && !ReadAloud.serverReads("ar"))
+        assertTrue(ReadAloud.serverReads("en-GB") && ReadAloud.serverReads(""))
+        for (l in listOf("he", "iw-IL", "ar", "fr", "ru", "de-DE")) assertTrue(l, !ReadAloud.serverReads(l))
     }
 
     private companion object {
