@@ -575,9 +575,10 @@ class MurmurService : Service() {
             val id = ReadAloud.serverVoiceId(voice, NativeMurmurCore.serverVoices().map { it.first })
             dev.murmur.admin.NativeAdmin.serverSpeech(app.dev.load().effective().toServerConfigJson().toString(), text, id, lang, speed)
         }
-        val saved = { app.dev.load().let { it.host.isNotBlank() && it.token.isNotBlank() } }
+        // The config itself is the key (memory only): any change to the server settings tries the server again.
+        val key = { app.dev.load().effective().takeIf { it.host.isNotBlank() && it.token.isNotBlank() }?.toServerConfigJson()?.toString() }
         ReadAloud(
-            SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, server, saved,
+            SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, server, key,
             { NativeMurmurCore.readAloudChunks(it) }, { kotlin.concurrent.thread(name = "read-aloud") { it() } }, { main.post(it) },
         )
     }

@@ -16,7 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
-- Android: Read aloud now uses your murmur-server's voice first whenever a server address and token are saved (also when dictation runs on the phone), with the same four voices as Windows (American female by default, British female, American male, British male) in Settings › Read aloud. It reads sentence by sentence; when the server is offline or can't read the language, your own AI server's voice reads, else the phone's, with no error shown.
+- Android: Read aloud now uses your murmur-server's voice first whenever a server address and token are saved (also when dictation runs on the phone), with the same four voices as Windows (American female by default, British female, American male, British male) in Settings › Read aloud. It reads sentence by sentence; when the server is offline, your own AI server's voice reads, else the phone's, with no error shown, and Murmur doesn't ask that server again for 10 minutes unless its settings change. A Hebrew sentence inside English text is read by your own AI server's voice or the phone's Hebrew voice, and the reading goes on.
 - Windows: the Plugins page shows each plugin as a full-width card: an icon and colour for what it does (script, webhook, paste, bubble or AI step), its name, a line saying where the dictation goes, its shortcut and its switch. A plugin that is off is greyed out.
 - Android and Windows: cloud AI cleanup no longer comes back empty with newer reasoning models (such as Qwen 3.8 27B) before the model list is refreshed; an empty answer now tries your next cleanup option before falling back to the formatting rules.
 
