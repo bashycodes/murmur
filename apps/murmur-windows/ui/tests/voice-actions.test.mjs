@@ -241,3 +241,20 @@ test("a plugin's card colour: stable per id, from the palette, spread over new i
   }
   assert.equal(seen.size, PLUGIN_ACCENTS.length, "every colour gets used");
 });
+
+test("the plugins file: its name, each row's line and the import counts (D155)", async () => {
+  const { importCounts, importWhy, pluginsFileName } = await import("../dist/lib/voice-actions.js");
+  assert.equal(pluginsFileName(new Date(2026, 11, 7, 23, 59)), "murmur-plugins-2026-12-07.json");
+  const row = (id, match, choices, existing_name = "") => ({ id, name: id, match, existing_id: "", existing_name, choice: choices[0], choices });
+  const rows = [
+    row("a", "new", ["add", "skip"]),
+    row("b", "same_id", ["replace", "skip"], "Notes"),
+    row("c", "same_name", ["keep_both", "replace", "skip"], "Lights"),
+  ];
+  assert.equal(importWhy(rows[1]), "An update of your “Notes”");
+  assert.equal(importWhy(rows[2]), "You have another plugin named “Lights”");
+  assert.equal(importCounts(rows, {}), "2 new, 1 replaced");
+  assert.equal(importCounts(rows, { b: "skip", c: "replace" }), "1 new, 1 replaced, 1 skipped");
+  assert.equal(importCounts(rows, { a: "skip", b: "skip", c: "skip" }), "3 skipped");
+  assert.equal(importCounts([], {}), "Nothing to import");
+});

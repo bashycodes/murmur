@@ -578,6 +578,25 @@
         .map((s) => ({ id: s.id, ok: true, ms: 1, input: text, output: s.kind === "popup" ? text : "Dry run: not sent", error: null }));
       setTimeout(() => window.__emit("voice-action:steps", { id: action.id, steps, retry: !!step, source: "typed" }), 20);
     },
+    // D155 plugins file: Export writes to Documents; Import's file holds a
+    // phone plugin, an update of the first saved plugin and a name clash
+    // with the second (check_plugins_file.py).
+    plugins_export: ({ name }) => (window.__pickResult === null ? null : `C:\\Users\\u\\Documents\\${name}`),
+    plugins_import_preview: () => {
+      const saved = prefs.voice_actions?.items ?? [];
+      const row = (id, name, match, ex, choices) => ({ id, name, match, existing_id: ex?.id ?? "", existing_name: ex?.name ?? "", choice: choices[0], choices });
+      return [
+        row("va_ph01", "Morning notes", "new", null, ["add", "skip"]),
+        ...(saved[0] ? [row(saved[0].id, saved[0].name, "same_id", saved[0], ["replace", "skip"])] : []),
+        ...(saved[1] ? [{ ...row("va_ph02", saved[1].name, "same_name", saved[1], ["keep_both", "replace", "skip"]), note: "Runs a program on this PC: arrives off" }] : []),
+      ];
+    },
+    plugins_import: ({ choices }) => {
+      if ((choices.va_ph01 ?? "add") !== "skip") {
+        prefs.voice_actions.items.push({ id: "va_ph01", name: "Morning notes", enabled: false, trigger: { kind: "hold", chord: "" }, entry: ["send"], steps: [{ id: "send", kind: "webhook", url: "https://hooks.example.com/notes", next: [] }] });
+      }
+      return structuredClone(prefs);
+    },
     // D37: the foreground layout's language; checks set window.__keyboardLanguage.
     keyboard_language: () => (window.__keyboardLanguage === undefined ? "en" : window.__keyboardLanguage),
     set_prefs: ({ prefs: p }) => {

@@ -100,6 +100,8 @@
             android:theme="@style/Theme.Murmur.Shell" />
         <activity android:name=".ui.PluginsActivity" android:exported="false" android:label="Plugins"
             android:theme="@style/Theme.Murmur.Shell" />
+        <activity android:name=".ui.PluginImportActivity" android:exported="false" android:label="Import plugins"
+            android:theme="@style/Theme.Murmur.Shell" />
         <!-- Plugin editor: a dictation screen (the bubble shows over it), so Test run's recording and outcome are seen. -->
         <activity android:name=".ui.PluginEditorActivity" android:exported="false" android:label="Plugin"
             android:theme="@style/Theme.Murmur.Shell" android:windowSoftInputMode="adjustResize" />

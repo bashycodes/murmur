@@ -11,6 +11,9 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
     val edits = mutableListOf<JSONObject>()
     val runs = mutableListOf<List<Any>>()
     var saveError: String? = null
+    var file: String = """{"ok":true,"file":"{\\"format\\":\\"murmur-plugins\\"}"}"""
+    var preview: String = """{"ok":true,"rows":[]}"""
+    val applied = mutableListOf<List<String>>()
     var reply: String = """{"outcome":"sent","message":"Sent to Notes"}"""
 
     override fun summary(actionsJson: String): String = JSONObject().put("ok", true).put("items", JSONArray(rows.map {
@@ -28,6 +31,13 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
     override fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long): String {
         runs += listOf(pluginJson, text, raw, app, nowMs)
         return reply
+    }
+
+    override fun export(actionsJson: String): String = file
+    override fun importPreview(actionsJson: String, fileText: String): String = preview
+    override fun importApply(actionsJson: String, fileText: String, choicesJson: String): String {
+        applied += listOf(actionsJson, fileText, choicesJson)
+        return JSONObject().put("ok", true).put("json", "imported").put("imported", 2).toString()
     }
 
     companion object {

@@ -62,6 +62,14 @@ class BackupIoTest {
         assertTrue(d.insights!!.days.values.sumOf { it.words } >= 3)
     }
 
+    @Test fun pluginsAreInTheBackupWithTheirWebhookUrls() {
+        // Owner 2026-12-07 (D155): the block as saved, full URL, no warning.
+        val block = """{"v":1,"items":[{"id":"va_k3m9","name":"Notes","steps":[{"id":"send","kind":"webhook","url":"https://hooks.example.com/in?token=abc123"}]}]}"""
+        app.settings.voiceActions = block
+        val d = (Backup.decode(BackupIo(app).export()) as Backup.Parsed.Ok).data
+        assertEquals(Backup.Pref.Str(block), d.settings!!["voice_actions"])
+    }
+
     @Test fun readAloudSettingsDefaultForOldSettingsAndSurviveARestart() {
         // Settings saved before read aloud had them: no keys, so the defaults.
         prefs(Backup.SETTINGS_PREFS).edit().putString("language", "he").remove("read_aloud_speed").remove("read_aloud_voice").remove("read_aloud_voices").commit()
