@@ -33,7 +33,10 @@ impl ServerCertVerifier for PinVerifier {
         if Sha256::digest(end_entity.as_ref()).as_slice() == self.pin.as_slice() {
             Ok(ServerCertVerified::assertion())
         } else {
-            Err(rustls::Error::General("certificate pin mismatch".into()))
+            // A pin is the user's own setting: still `connect_failed`, but say why.
+            Err(rustls::Error::General(
+                "the certificate does not match the pinned SHA-256 (tls_pin_sha256)".into(),
+            ))
         }
     }
 
