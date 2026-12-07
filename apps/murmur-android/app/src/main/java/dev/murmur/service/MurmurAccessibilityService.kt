@@ -196,6 +196,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         scope.cancel()
         if (app.accessibility === this) { app.accessibility = null; app.a11yConnectedAt = null }
         app.fieldFocus.value = null
+        app.bubbleAnywhere.value = false
         lastDecision = null // else the first field after a rebind matches it and is never published
         app.fieldSelection.value = false
         app.keyboardTop.value = null
@@ -219,6 +220,7 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         val editor = inputMethod?.focusedEditor ?: FocusedEditor.EMPTY
         val node = if (imeVisible) FocusedNodeFinder.find(this, root, true) else null
         val dataSensitive = Build.VERSION.SDK_INT >= 34 && node?.isAccessibilityDataSensitive == true
+        val settings = app.settings.load()
         val decision = BubbleVisibilityPolicy.evaluate(
             BubbleVisibilityPolicy.Input(
                 inputType = editor.inputType, imeOptions = editor.imeOptions,
@@ -226,13 +228,20 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
                 nodePassword = node?.isPassword, imeVisible = imeVisible && !ownAppBlocked(pkg),
                 notificationReplyContext = replyContext, accessibilityDataSensitive = dataSensitive,
             ),
-            app.settings.load().userDenylist,
+            settings.userDenylist,
         )
         val published = decision.takeIf { it.show }
         if (published != lastDecision) {
             lastDecision = published
             app.fieldFocus.value = published
         }
+        val anywhere = settings.bubbleEverywhere && BubbleVisibilityPolicy.showsWithoutField(
+            pkg, appWindowFocused = appWindow != null,
+            locked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true,
+            blockedFieldFocused = imeVisible && published == null, ownApp = pkg == packageName,
+            userDenylist = settings.userDenylist,
+        )
+        if (app.bubbleAnywhere.value != anywhere) app.bubbleAnywhere.value = anywhere
         // Command Mode's ✎: the IME's selection, else the node's (apps that report one but not the other).
         val selected = published != null && (inputMethod?.hasSelection == true ||
             (node != null && node.textSelectionStart >= 0 && node.textSelectionEnd != node.textSelectionStart))

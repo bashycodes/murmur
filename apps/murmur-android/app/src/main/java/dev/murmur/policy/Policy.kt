@@ -53,6 +53,18 @@ object BubbleVisibilityPolicy {
     fun isNotificationReplyContext(pkg: String?, imeWindowPresent: Boolean, focusedAppWindowPresent: Boolean) =
         PolicyLists.isSystemUi(pkg) || (imeWindowPresent && !focusedAppWindowPresent)
 
+    /**
+     * "Show the bubble: Everywhere": may the resting dot show with no allowed field focused? Only over a
+     * focused app window (not the lock screen, the notification shade or System UI), outside banking apps,
+     * the hide list and our own screens, and not while the keyboard is up over a field [evaluate] refuses.
+     * Fullscreen apps are not excluded (owner decision): the hide list is the opt-out per app.
+     */
+    fun showsWithoutField(
+        pkg: String?, appWindowFocused: Boolean, locked: Boolean, blockedFieldFocused: Boolean,
+        ownApp: Boolean, userDenylist: Set<String> = emptySet(),
+    ) = pkg != null && appWindowFocused && !locked && !blockedFieldFocused && !ownApp &&
+        !isRestricted(pkg) && pkg !in userDenylist && !PolicyLists.isSystemUi(pkg)
+
     fun evaluate(i: Input, userDenylist: Set<String> = emptySet()): Decision {
         val t = i.inputType
         val password = EditorInputType.isPassword(t) || i.nodePassword == true

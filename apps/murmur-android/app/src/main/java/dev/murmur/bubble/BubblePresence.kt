@@ -40,7 +40,7 @@ class ShakeDetector {
 /**
  * Bubble presence on top of the dictation state (minimise, snooze, shake):
  * - Ready for 5 s → minimised (36dp) when enabled; a touch restores it first.
- * - Snooze (drop on the bottom target, Ready only, refused in Repair) hides it for 10 min.
+ * - Snooze (drop on the bottom target, resting only, refused in Repair) hides it for 10 min.
  * - Shake: snoozed → un-snooze; Idle → reveal for 10 s. Ignored on the lock screen.
  */
 class BubblePresence(
@@ -88,7 +88,7 @@ class BubblePresence(
     }
 
     fun snooze(): Boolean {
-        if (state != DictationState.Ready || repair) return false
+        if ((state != DictationState.Ready && state != DictationState.Idle) || repair) return false
         update { it.copy(snoozed = true, minimized = false) }
         snoozeJob?.cancel()
         snoozeJob = scope.launch { delay(SNOOZE_MS); update { it.copy(snoozed = false) } }
@@ -118,20 +118,21 @@ class BubblePresence(
     /**
      * Why the bubble window is hidden for dictation state [s], or null when it shows. While
      * [ownScreenInFront] ([OwnScreens.front]) only a running dictation shows, so it can still be
-     * stopped: no Ready, Error, Repair or shake-revealed bubble over our own controls.
+     * stopped: no Ready, Error, Repair or shake-revealed bubble over our own controls. [anywhere]: "Show the
+     * bubble: Everywhere" allows the resting bubble over the app in front with no field ([dev.murmur.policy.BubbleVisibilityPolicy.showsWithoutField]).
      */
-    fun hidden(s: DictationState, ownScreenInFront: Boolean): Hidden? {
+    fun hidden(s: DictationState, ownScreenInFront: Boolean, anywhere: Boolean = false): Hidden? {
         val p = _presence.value
         if (s is DictationState.Recording || s is DictationState.Processing) return null
         if (ownScreenInFront) return Hidden.OWN_SCREEN
         return when (s) {
             DictationState.Ready -> if (p.snoozed) Hidden.SNOOZED else null
-            DictationState.Idle -> if (p.snoozed) Hidden.SNOOZED else if (p.revealed || repair) null else Hidden.IDLE
+            DictationState.Idle -> if (p.snoozed) Hidden.SNOOZED else if (p.revealed || repair || anywhere) null else Hidden.IDLE
             else -> null // Error
         }
     }
 
-    fun visible(s: DictationState, ownScreenInFront: Boolean): Boolean = hidden(s, ownScreenInFront) == null
+    fun visible(s: DictationState, ownScreenInFront: Boolean, anywhere: Boolean = false): Boolean = hidden(s, ownScreenInFront, anywhere) == null
 
     private fun armMinimise() {
         minimiseJob?.cancel()

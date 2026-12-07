@@ -108,6 +108,31 @@ class BubbleVisibilityPolicyTest {
 
     @Test fun normalAppIsNotReplyContext() =
         assertFalse(BubbleVisibilityPolicy.isNotificationReplyContext("com.foo", imeWindowPresent = true, focusedAppWindowPresent = true))
+
+    // ---- Bubble everywhere: the resting dot with no allowed field ----
+
+    private fun anywhere(
+        pkg: String? = "com.example.reader", appWindowFocused: Boolean = true, locked: Boolean = false,
+        blockedFieldFocused: Boolean = false, ownApp: Boolean = false, userDenylist: Set<String> = emptySet(),
+    ) = BubbleVisibilityPolicy.showsWithoutField(pkg, appWindowFocused, locked, blockedFieldFocused, ownApp, userDenylist)
+
+    @Test fun anyAppWindowShowsTheDot() = assertTrue(anywhere())
+
+    @Test fun lockScreenHidesTheDot() = assertFalse(anywhere(locked = true))
+
+    @Test fun noFocusedAppWindowHidesTheDot() = assertFalse("notification shade / keyguard has focus", anywhere(appWindowFocused = false))
+
+    @Test fun systemUiHidesTheDot() = assertFalse(anywhere(pkg = "com.android.systemui"))
+
+    @Test fun bankingAppHidesTheDot() = assertFalse(anywhere(pkg = "com.chase.sig.android"))
+
+    @Test fun hideListHidesTheDot() = assertFalse(anywhere(userDenylist = setOf("com.example.reader")))
+
+    @Test fun ownScreensHideTheDot() = assertFalse(anywhere(ownApp = true))
+
+    @Test fun aSensitiveFocusedFieldHidesTheDot() = assertFalse(anywhere(blockedFieldFocused = true))
+
+    @Test fun unknownPackageHidesTheDot() = assertFalse(anywhere(pkg = null))
 }
 
 class AppCategorizerTest {

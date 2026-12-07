@@ -142,6 +142,8 @@ data class InsertOutcome(val outcome: String, val steps: List<String> = emptyLis
         const val TIMEOUT = "timeout"
         const val START_FAILED = "start_failed"
         const val CANCELLED = "cancelled"
+        /** Bubble everywhere: no field was focused; the text was shown in the answer card to copy. */
+        const val NO_FIELD = "no_field"
         /** Command Mode: the AI gave no text (no AI, timeout, refused selection, …); nothing changed. */
         const val COMMAND_FAILED = "command_failed"
         /** Command Mode: the instruction asked a question; the answer was shown, nothing was written. */

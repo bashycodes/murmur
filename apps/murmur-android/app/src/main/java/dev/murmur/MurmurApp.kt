@@ -114,6 +114,9 @@ class MurmurApp : Application() {
     /** Latest keyboard/field decision from the accessibility service (null = no allowed field). */
     val fieldFocus = MutableStateFlow<BubbleVisibilityPolicy.Decision?>(null)
 
+    /** "Show the bubble: Everywhere": the resting bubble may show over the app in front with no field ([BubbleVisibilityPolicy.showsWithoutField]). */
+    val bubbleAnywhere = MutableStateFlow(false)
+
     /** Command Mode: the allowed focused field has a non-empty selection (the bubble shows ✎). */
     val fieldSelection = MutableStateFlow(false)
 

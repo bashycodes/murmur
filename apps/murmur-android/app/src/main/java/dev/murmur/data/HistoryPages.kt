@@ -97,6 +97,7 @@ object HistoryPages {
         dev.murmur.debug.InsertOutcome.TARGET_CHANGED -> "You switched apps"
         dev.murmur.debug.InsertOutcome.TARGET_PROTECTED -> "Protected field"
         dev.murmur.debug.InsertOutcome.PASTE_FAILED -> "Couldn't paste"
+        dev.murmur.debug.InsertOutcome.NO_FIELD -> "No text field"
         else -> null
     }
 
