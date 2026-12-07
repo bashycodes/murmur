@@ -175,17 +175,29 @@ fn read_plugins_file(path: &str) -> Result<murmur_core::actions::VoiceActions, S
 }
 
 /// "Import…" step 1: the preview rows of the file at `path` against the
-/// saved plugins. Nothing changes.
+/// saved plugins, each with `note` (`Prefs::import_notes`); a plugin that
+/// can't be imported offers only Skip. Nothing changes.
 #[tauri::command]
 pub(super) fn plugins_import_preview(
     state: tauri::State<'_, AppState>,
     path: String,
-) -> Result<Vec<murmur_core::plugins_file::Row>, String> {
+) -> Result<Vec<serde_json::Value>, String> {
+    use murmur_core::plugins_file::{preview, Choice};
     let incoming = read_plugins_file(&path)?;
-    Ok(murmur_core::plugins_file::preview(
-        &state.prefs.read().unwrap().voice_actions,
-        &incoming,
-    ))
+    let prefs = state.prefs.read().unwrap();
+    let notes = prefs.import_notes(&incoming);
+    Ok(preview(&prefs.voice_actions, &incoming)
+        .into_iter()
+        .zip(notes)
+        .map(|(mut r, note)| {
+            if note.starts_with("Can't import") {
+                (r.choice, r.choices) = (Choice::Skip, vec![Choice::Skip]);
+            }
+            let mut v = serde_json::to_value(r).unwrap_or_default();
+            v["note"] = note.into();
+            v
+        })
+        .collect())
 }
 
 /// "Import…" step 2: merge the file by `choices` (file id → choice; missing
@@ -200,7 +212,7 @@ pub(super) fn plugins_import(
     let incoming = read_plugins_file(&path)?;
     let state = app.state::<AppState>();
     let mut prefs = state.prefs.read().unwrap().clone();
-    prefs.voice_actions = crate::voice_actions::import(&prefs.voice_actions, &incoming, &choices)?;
+    prefs.import_plugins(&incoming, &choices)?;
     save_prefs(&app, &state, prefs)?;
     let saved = state.prefs.read().unwrap().clone();
     Ok(saved)

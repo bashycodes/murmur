@@ -588,7 +588,7 @@
       return [
         row("va_ph01", "Morning notes", "new", null, ["add", "skip"]),
         ...(saved[0] ? [row(saved[0].id, saved[0].name, "same_id", saved[0], ["replace", "skip"])] : []),
-        ...(saved[1] ? [row("va_ph02", saved[1].name, "same_name", saved[1], ["keep_both", "replace", "skip"])] : []),
+        ...(saved[1] ? [{ ...row("va_ph02", saved[1].name, "same_name", saved[1], ["keep_both", "replace", "skip"]), note: "Runs a program on this PC: arrives off" }] : []),
       ];
     },
     plugins_import: ({ choices }) => {

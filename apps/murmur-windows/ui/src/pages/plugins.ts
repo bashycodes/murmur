@@ -591,6 +591,7 @@ function importRow(r: ImportRow, chosen: Record<string, ImportChoice>, changed: 
   const row = el("div", "lw-import-row");
   const text = el("div", "lw-import-text");
   text.append(el("strong", "", r.name), el("span", "fl-help", importWhy(r)));
+  if (r.note) text.append(el("span", "fl-help lw-import-note", r.note));
   const pick = el("select", "fl-select");
   pick.setAttribute("aria-label", r.name);
   for (const c of r.choices) pick.append(new Option(IMPORT_LABEL[c], c, false, c === r.choice));

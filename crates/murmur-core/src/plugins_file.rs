@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::actions::{Action, VoiceActions, MODEL_VERSION};
+use crate::actions::{Action, Trigger, VoiceActions, MODEL_VERSION};
 
 /// `format` of a plugins file.
 pub const FORMAT: &str = "murmur-plugins";
@@ -147,15 +147,36 @@ pub fn preview(saved: &VoiceActions, incoming: &VoiceActions) -> Vec<Row> {
         .collect()
 }
 
+/// The file's plugin `file` in place of the saved `local`: its steps and
+/// name, but this device's bits stay: the switch, the shortcut when the
+/// file has none (a phone plugin has no chord), the graph layout when the
+/// file has none, and fields only this device's build wrote.
+fn replaced(local: &Action, file: &Action) -> Action {
+    let mut a = file.clone();
+    a.enabled = local.enabled;
+    if matches!(&a.trigger, Trigger::Hold { chord } if chord.trim().is_empty()) {
+        a.trigger = local.trigger.clone();
+    }
+    if a.layout.is_empty() {
+        a.layout = local.layout.clone();
+        a.layout.retain(|k, _| a.steps.iter().any(|s| &s.id == k));
+    }
+    for (k, v) in &local.extra {
+        a.extra.entry(k.clone()).or_insert_with(|| v.clone());
+    }
+    a
+}
+
 /// `saved` with `incoming` merged in: each plugin by its choice in `chosen`
 /// (by file id; missing = the preview's default). Nothing saved is dropped
 /// except one a Replace puts the file's plugin in place of. Returns the new
-/// block and the ids it took from the file.
+/// block and the ids it took from the file, each with what was done
+/// (`Replace` only when a saved plugin was replaced).
 pub fn merge(
     saved: &VoiceActions,
     incoming: &VoiceActions,
     chosen: &BTreeMap<String, Choice>,
-) -> Result<(VoiceActions, Vec<String>), String> {
+) -> Result<(VoiceActions, Vec<(String, Choice)>), String> {
     if saved.v > MODEL_VERSION {
         return Err(
             "Your plugins were saved by a newer version of Murmur: update it to import.".into(),
@@ -169,13 +190,19 @@ pub fn merge(
             return Err(format!("\"{}\" can't be imported that way", a.name.trim()));
         }
         let at = out.items.iter().position(|s| s.id == row.existing_id);
-        match (c, at) {
+        let done = match (c, at) {
             (Choice::Skip, _) => continue,
-            (Choice::Replace, Some(i)) => out.items[i] = a.clone(),
+            (Choice::Replace, Some(i)) => {
+                out.items[i] = replaced(&out.items[i], a);
+                Choice::Replace
+            }
             // Add, keep both, or a replace whose saved plugin an earlier one already took.
-            _ => out.items.push(a.clone()),
-        }
-        taken.push(a.id.clone());
+            _ => {
+                out.items.push(a.clone());
+                Choice::Add
+            }
+        };
+        taken.push((a.id.clone(), done));
     }
     out.validate()?;
     Ok((out, taken))
@@ -225,6 +252,38 @@ mod tests {
         ] {
             assert!(s.contains(kept), "{kept} in {s}");
         }
+    }
+
+    #[test]
+    fn replace_keeps_this_devices_switch_shortcut_and_layout() {
+        // A PC plugin made on the phone: the PC gave it a shortcut, a layout
+        // and switched it on; the phone's copy, edited and exported again,
+        // has none of that.
+        let pc = fixture();
+        let mut phone = pc.clone();
+        let p = &mut phone.items[0];
+        p.name = "Notes from the phone".into();
+        p.enabled = false;
+        p.trigger = Trigger::Hold { chord: String::new() };
+        p.layout.clear();
+        p.extra.insert("phone_only".into(), json!(1));
+        let mut on_pc = pc.clone();
+        on_pc.items[0].extra.insert("pc_only".into(), json!(2));
+        let file = read(&export(&phone)).unwrap();
+        let (m, _) = merge(&on_pc, &file, &BTreeMap::new()).unwrap();
+        let a = &m.items[0];
+        assert_eq!(a.name, "Notes from the phone");
+        assert!(a.enabled, "the PC's switch");
+        assert_eq!(a.trigger.chord(), "Ctrl+Alt+N");
+        assert_eq!(a.layout, pc.items[0].layout);
+        assert_eq!((&a.extra["phone_only"], &a.extra["pc_only"]), (&json!(1), &json!(2)));
+        // A file with its own shortcut wins; a new plugin keeps the file's switch.
+        let mut chorded = phone.clone();
+        chorded.items[0].trigger = Trigger::Hold { chord: "Ctrl+Alt+Z".into() };
+        let (m, _) = merge(&on_pc, &chorded, &BTreeMap::new()).unwrap();
+        assert_eq!(m.items[0].trigger.chord(), "Ctrl+Alt+Z");
+        let (m, _) = merge(&VoiceActions::default(), &phone, &BTreeMap::new()).unwrap();
+        assert!(!m.items[0].enabled);
     }
 
     #[test]
@@ -310,7 +369,7 @@ mod tests {
             ["va_k3m9", "va_other"]
         );
         assert_eq!(m.items[0].name, "Old notes");
-        assert_eq!(ids, ["va_other"]);
+        assert_eq!(ids, [("va_other".to_string(), Choice::Replace)]);
         // A choice the row doesn't offer changes nothing.
         let bad = all(Choice::KeepBoth, &incoming);
         assert!(merge(&saved, &incoming, &bad)

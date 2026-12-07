@@ -267,6 +267,9 @@ pub fn import_preview(json: &str, file: &str) -> String {
     })())
 }
 
+/// URLs come in unchecked, as the PC wrote them: an address the phone can't
+/// send to shows "No valid web address" on the list ([`problem`]) and [`run`]
+/// checks it again before any send.
 /// Merge `file` into the saved block by `choices` (`{"<id>":"add|replace|keep_both|skip"}`;
 /// a missing id takes the preview's default): `{"ok":true,"json":<new block>,"imported":n}`.
 pub fn import_apply(json: &str, file: &str, choices: &str) -> String {

@@ -34,14 +34,17 @@ class PluginImportActivity : Activity() {
         thread(name = "plugins-import-read") {
             val text = runCatching {
                 contentResolver.openInputStream(uri)!!.use { it.readNBytes(Plugins.MAX_FILE_BYTES + 1) }.toString(Charsets.UTF_8)
-            }.getOrElse { "" }
+            }
             runOnUiThread { if (!isFinishing && !isDestroyed) show(text) }
         }
     }
 
-    private fun show(text: String) = with(ui) {
-        file = text
-        val rows = Plugins.importPreview(app.settings.voiceActions, text)
+    /** [text] = the file, or why it couldn't be read (said as is, not "not a plugins file"). */
+    private fun show(text: Result<String>) = with(ui) {
+        file = text.getOrDefault("")
+        val rows = text.fold({ Plugins.importPreview(app.settings.voiceActions, it) }, { e ->
+            Result.failure(IllegalStateException("Couldn't read the file: ${e.message ?: e.javaClass.simpleName}"))
+        })
         screen(t.bg, header = { topBar(TITLE, DevUi.TopNav.BACK, { finish() }) }) {
             rows.onFailure { e ->
                 banner().show(e.message.orEmpty(), Tone.BAD)

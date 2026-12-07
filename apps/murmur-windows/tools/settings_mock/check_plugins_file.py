@@ -60,6 +60,7 @@ with sync_playwright() as p:
         check(f"{scheme}: preview open", dlg.is_visible())
         check(f"{scheme}: three rows", pg.locator(".lw-import-row").count() == 3)
         check(f"{scheme}: counts", pg.inner_text("#va_import_counts") == "2 new, 1 replaced")
+        check(f"{scheme}: a script's note", pg.locator(".lw-import-note", has_text="Runs a program on this PC").count() == 1)
         check(f"{scheme}: nothing saved yet", calls(pg, "plugins_import") == [])
         dlg.screenshot(path=str(out / f"plugins-file-preview-{scheme}.png"))
         pg.screenshot(path=str(out / f"plugins-file-preview-page-{scheme}.png"))

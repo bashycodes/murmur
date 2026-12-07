@@ -727,6 +727,8 @@ export interface ImportRow {
   /** The default, the first of `choices`. */
   choice: ImportChoice;
   choices: ImportChoice[];
+  /** Why it arrives off or can't be imported here (only Skip then); "" = as in the file. */
+  note?: string;
 }
 
 export const IMPORT_LABEL: Record<ImportChoice, string> = { add: "Import", replace: "Replace", keep_both: "Keep both", skip: "Skip" };

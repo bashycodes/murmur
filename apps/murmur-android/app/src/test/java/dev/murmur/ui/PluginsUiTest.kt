@@ -131,6 +131,14 @@ class PluginsUiTest {
         assertEquals("before", app.settings.voiceActions)
     }
 
+    @Test fun aFileThatCantBeReadSaysWhy() {
+        val uri = android.net.Uri.parse("content://files.example/gone.json")
+        fake.preview = """{"ok":false,"error":"This is not a Murmur plugins file."}"""
+        val a = Robolectric.buildActivity(PluginImportActivity::class.java, PluginImportActivity.open(RuntimeEnvironment.getApplication(), uri)).setup().get()
+        settle(a)
+        assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Couldn't read the file") })
+    }
+
     @Test fun theListOffersImportAndExport() {
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
         val descs = walk(a.window.decorView).mapNotNull { it.contentDescription?.toString() }

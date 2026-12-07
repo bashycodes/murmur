@@ -103,6 +103,7 @@ dialog.fl-dialog.lw-import-dlg { gap: 16px; width: min(560px, calc(100vw - 48px)
 .lw-import-rows { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; }
 .lw-import-row { display: flex; align-items: center; gap: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
 .lw-import-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lw-import-note { color: var(--warning); }
 .lw-import-row .fl-select { width: auto; flex: none; }
 .lw-import-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .lw-plugin-chips { display: flex; flex-direction: column; gap: 8px; max-width: 760px; margin-bottom: 16px; }
