@@ -73,7 +73,9 @@ works to any address. For on-device fallback, either import a model (§2, §5) o
 - [ ] Long dictation (30 s+, with pauses; live transcription, always on): the text appears well
       under a second after you stop; the debug line shows `segments` ≥ 2 and `pre_asr_ms` > 0.
       *Settings → Speech to text* has no switch for it.
-- [ ] **Hold** the bubble, speak, release: inserted; holding never stops by itself.
+- [ ] **Hold** the bubble: nothing records; the mode wheel opens (D154). Release in the middle or
+      outside it: cancelled, nothing recorded. The first hold ever shows *Holding now opens modes.
+      Tap to dictate.* once.
 - [ ] The *Developer settings* status card says *Last dictation* `Server · client N ms`
       (*Status & server info* → *Active engine* has the full `Server 100.x…:7313 · …` line).
 - [ ] Start a long tap dictation, stop `murmur-server` (Ctrl+C) mid-sentence: the preview relabels to
@@ -124,7 +126,7 @@ One line per dictation; the fields are the same in the Windows app:
 | Field | Meaning |
 |---|---|
 | `ts` | dictation start, UTC (`2026-10-23T10:15:02.123Z`) |
-| `mode` | `tap` (hands-free) or `hold` |
+| `mode` | `tap` (hands-free); `hold` only in rows from before the mode wheel (D154) and debug WAV runs |
 | `route` / `fallback` | `local` / `remote` / `cloud`; why the first route was not used (`connect_failed`, `disconnected`, `circuit_open`, …) or why the start failed (`server_unavailable`, …) |
 | `engine` | Android: what produced the text: `whisper` / `parakeet` (phone), `server`, `cloud`, `mock`; `null` when no engine ran |
 | `model` | Android: the whisper file or Parakeet folder name, the server's ASR model from the last successful *Test connection* / save probe (`null` before one), or the cloud model |
@@ -443,7 +445,7 @@ current value and open a page:
 | General · *Language* | Auto-format; dictation language (Phone language first) | at once |
 | General · *Writing style* | Formal / Casual / Very casual for Personal messages, Work messages, Email, Other, each with an example line (default: chats casual, email + other formal); *Style per app*. The *Style* tab sets the same choices | at once |
 | Writing style · *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
-| General · *Bubble & commands* | Live preview, Shrink to a dot, Shake to restore, Bubble size; *Command mode* (✎ button: When text is selected / Always / Off); *Translate* | at once |
+| General · *Bubble & commands* | Live preview, Shrink to a dot, Shake to restore, Bubble size; *Command mode* (✎ on the mode wheel: When text is selected / Always / Off); *Translate* (⇄ on the wheel) | at once |
 | General · *Read aloud* | Reading speed (0.5–2×); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed; your own AI server's speech model and voice | at once |
 | General · *Excluded apps* | package names, one per line (checked) | *Save* |
 | General · *Timing and limits* | Stop after silence (ms, 0 or 300–10000), session limit (1–20 min) | *Save* |
@@ -520,11 +522,13 @@ Menu ☰ → **Start / show bubble**. Focus any text field and the bubble appear
 keyboard:
 
 - **tap** starts hands-free dictation; tap again to stop and insert;
-- **hold** is push-to-talk; release to insert;
+- **hold** opens the mode wheel: slide to Command Mode, Translate or a plugin and let go to start
+  listening in that mode (tap to stop); let go in the middle or outside to cancel. More than three
+  plugins: your three most-used and *More* (rest on it for the next ones, let go on it for the list);
 - drag the bubble to move it; drop it on the **zZ** target at the bottom to snooze it for
   10 minutes; **shake** the phone to bring it back (or tap the notification);
 - after 5 s of no use it shrinks to a dot; a tap restores it;
-- **✎** (Command Mode) appears next to the mic while text is selected: tap it, say what to do
+- **Command Mode** is on the wheel while text is selected: hold, slide to ✎, let go, say what to do
   ("make it shorter", "translate to Spanish"); the selection is replaced by the rewrite, the rest of
   the text stays. It stops on a pause or ✓; ✕ cancels. Needs AI cleanup
   (the on-device model, or cloud text cleanup, OpenRouter or LiteLLM, with *Send text around the cursor* on). With
@@ -738,20 +742,20 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
       Picking a dictionary export or a photo → "not a Murmur backup", nothing changed.
 - [ ] Command Mode (needs AI cleanup: local model, or OpenRouter cleanup with *Send text around the
       cursor* on). In Notes type "Hi team. The meeting that we planned for tomorrow has been moved to
-      Friday afternoon. Thanks!", select the middle sentence: **✎** appears right of the mic (gone again
-      when the selection is cleared). Tap ✎, say "make it shorter": the line above the bubble reads
+      Friday afternoon. Thanks!", select the middle sentence, hold the bubble: the wheel offers **✎** (not
+      without a selection). Slide to ✎, let go, say "make it shorter": the line above the bubble reads
       *Command: make it shorter*, then *Command: rewriting…*; only the selected sentence changes, "Hi
       team." and "Thanks!" stay, the cursor sits after the new text (`MurmurA11y` log `command replace
       ok=true`). History: a *Command* row; its page shows *Instruction*, *Original selection*, *Result*;
       Insights unchanged. Gmail / WhatsApp / Chrome text box: same (a field without `ACTION_SET_TEXT`
       goes through the keyboard connection). Select text in a password field, a PIN field, a banking app:
-      no ✎ there (no bubble) — and via *Always*, tapping ✎ says "Command Mode is off in password,
+      no ✎ there (no bubble) — and via *Always*, picking ✎ says "Command Mode is off in password,
       sensitive and banking fields", nothing recorded. Turn AI cleanup off (and OpenRouter cleanup off):
-      tap ✎, speak → error tone, "Command Mode needs AI: …", the text is unchanged. With only OpenRouter
+      pick ✎, speak → error tone, "Command Mode needs AI: …", the text is unchanged. With only OpenRouter
       cleanup and *Send text around the cursor* off → "Command Mode would send the selection to
       OpenRouter: …", unchanged. Change the selected text with the keyboard while it is rewriting →
       error tone, text unchanged, bubble offers ✓ / ⧉ for the answer. *Command mode → Always*, no
-      selection, "write a two-line thank-you note" → written at the cursor. *Off* → no ✎ ever.
+      selection, "write a two-line thank-you note" → written at the cursor. *Off* → no ✎ on the wheel ever.
 - [ ] History: rows grouped under *Today*; search finds the row; *Show the raw transcript* shows the
       pre-cleanup text; a row's detail page has *Copy* and *Delete dictation* (asks first).
 - [ ] Switch fields while a dictation is processing: its History row says *Not inserted — tap to copy*;
@@ -762,8 +766,14 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
       announces expanded / collapsed; Dictionary rows offer *Delete* in the actions menu.
 
 **Shell** (mock engine: *Settings → Mock engine*, then the real engine)
-- [ ] Tap and hold dictation into Notes, WhatsApp, the Chrome URL bar and a notification
-      reply.
+- [ ] Tap dictation into Notes, WhatsApp, the Chrome URL bar and a notification reply.
+- [ ] Mode wheel (D154): hold the bubble docked right, then left, high and low on the screen and just
+      above the keyboard: the half circle opens away from the edge, every slice fully on screen. Slide
+      over the slices: each grows, shows its name, and the phone ticks. Release on Translate / a plugin:
+      listening starts in that mode, a tap stops it. With 6 plugins: the 3 most-used + *More*; rest on
+      *More* → the next plugins + *Back*; release on *More* → the list; pick one there. TalkBack on: the
+      bubble's actions menu lists *Command Mode*, *Translate*, *Run …*, *More modes*; each works with no
+      drag; double-tap-and-hold opens the list.
 - [ ] In a password field the bubble is hidden and nothing is inserted.
 - [ ] The bubble is hidden in a banking app.
 - [ ] Insertion fallbacks: commitText vs ACTION_SET_TEXT vs clipboard. `MurmurA11y` prints

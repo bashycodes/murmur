@@ -18,19 +18,12 @@ data class BubbleUi(
     val scale: Float = 1f,
     /** "Shrink to a dot" setting ([dev.murmur.data.Settings.shrinkToDot]): the minimised look is a plain 16dp dot. */
     val dot: Boolean = true,
-    /**
-     * Command Mode button (✎) next to the mic while resting: shown when the focused field has a
-     * selection (or always, per the "Command button" setting). Keeps the bubble full size.
-     */
-    val showCommand: Boolean = false,
-    /** D90 Translate button (⇄) next to the mic while resting, per the "Translate button" setting. */
-    val showTranslate: Boolean = false,
 ) {
     /** Resting (no dictation in flight), so the repair / minimised looks apply. */
     val resting: Boolean get() = state == DictationState.Idle || state == DictationState.Ready
 }
 
-enum class BubbleButton { MAIN, CANCEL, DONE, COPY, PASTE, DISMISS, COMMAND, TRANSLATE, PAUSE, RESEND }
+enum class BubbleButton { MAIN, CANCEL, DONE, COPY, PASTE, DISMISS, PAUSE, RESEND }
 
 /**
  * Bubble sizes and button layout, pure so sizes and hit-testing are JVM-testable.
@@ -40,9 +33,9 @@ object BubbleGeometry {
     /** One round button: the h×h square starting at [left] px (the bubble's full height). */
     data class Slot(val left: Float, val right: Float, val button: BubbleButton)
 
-    /** The 36dp minimised look applies: resting, shrunk, and neither repair nor the copy / command button showing. */
+    /** The 36dp minimised look applies: resting, shrunk, and neither repair nor the copy button showing. */
     fun isMinimisedLook(u: BubbleUi): Boolean =
-        u.resting && u.minimized && !u.repair && !u.showCopy && !u.showCommand && !u.showTranslate
+        u.resting && u.minimized && !u.repair && !u.showCopy
 
     /**
      * The main button shows the Murmur mark ([isTileLook]: the violet tile from docs/brand) while the bubble
@@ -52,14 +45,10 @@ object BubbleGeometry {
     fun showsMark(u: BubbleUi): Boolean =
         (u.state == DictationState.Idle || u.state == DictationState.Ready) && !u.repair
 
-    /** Resting buttons right of the mic, 64dp apart: ✎ (Command Mode), ⇄ (translate, D90), then ⧉ (copy last). */
-    private fun extras(u: BubbleUi): List<BubbleButton> = listOfNotNull(
-        BubbleButton.COMMAND.takeIf { u.showCommand },
-        BubbleButton.TRANSLATE.takeIf { u.showTranslate },
-        BubbleButton.COPY.takeIf { u.showCopy },
-    )
+    /** Resting buttons right of the mic, 64dp apart: ⧉ (copy last). Command Mode and Translate are on the mode wheel (D154). */
+    private fun extras(u: BubbleUi): List<BubbleButton> = listOfNotNull(BubbleButton.COPY.takeIf { u.showCopy })
 
-    /** Widths (56 circle, +64 per resting extra (copy, command), 230 tap row, 160 hold row; 176 paste/copy/dismiss, 116 copy/dismiss), unscaled. */
+    /** Widths (56 circle, +64 for the resting copy button, 230 tap row, 160 hold row; 176 paste/copy/dismiss, 116 copy/dismiss), unscaled. */
     fun baseWidthDp(u: BubbleUi): Float = if (u.resting && u.repair) 56f else if (isMinimisedLook(u)) 36f else when (val s = u.state) {
         DictationState.Idle -> 56f
         DictationState.Ready -> 56f + 64f * extras(u).size
@@ -91,7 +80,7 @@ object BubbleGeometry {
     fun isTileLook(u: BubbleUi): Boolean = showsMark(u) && !isDot(u)
 
     /**
-     * The tile look still has its round pill: Ready with a resting extra (✎, ⇄ or ⧉) to the right, so the
+     * The tile look still has its round pill: Ready with the resting ⧉ to the right, so the
      * pill holds those buttons and runs out from under the tile. Without extras the bubble is just the tile.
      */
     fun tileHasPill(u: BubbleUi): Boolean = isTileLook(u) && u.state == DictationState.Ready && extras(u).isNotEmpty()

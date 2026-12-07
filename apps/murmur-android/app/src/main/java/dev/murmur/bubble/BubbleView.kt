@@ -18,7 +18,7 @@ import dev.murmur.session.DictationState.ErrorKind
 /**
  * Canvas-drawn bubble: the violet Murmur tile while resting (full or shrunk; a pill to its right for the resting
  * extras), the minimised plain dot, recording row X·waveform·✓ (tap mode),
- * mic+waveform (hold mode), paste/copy/dismiss (FailedToPaste), copy/dismiss (a command's answer, shown in the
+ * mic+waveform (hold mode, debug WAVs only since the mode wheel replaced hold-to-talk), paste/copy/dismiss (FailedToPaste), copy/dismiss (a command's answer, shown in the
  * preview card), pulsing … (model still loading), alert (other errors).
  * Gestures go through [BubbleGesture]; the host decides what each action means.
  */
@@ -26,8 +26,12 @@ import dev.murmur.session.DictationState.ErrorKind
 class BubbleView(context: Context, private val listener: Listener) : View(context) {
     interface Listener {
         fun onTap(button: BubbleButton)
-        fun onHoldStart()
-        fun onHoldEnd()
+        /** Held past the long-press timeout: the mode wheel opens ([BubbleOverlay]); positions are raw screen px. */
+        fun onHoldStart() {}
+        fun onHoldMove(x: Float, y: Float) {}
+        fun onHoldEnd(x: Float, y: Float) {}
+        /** The system took the touch away mid-hold: close the wheel, pick nothing. */
+        fun onHoldCancel() {}
         fun onDragStart()
         fun onDragBy(dx: Float, dy: Float)
         fun onDragEnd()
@@ -122,8 +126,6 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
                 canvas.drawRoundRect(RectF(0f, 0f, edge.toFloat(), edge.toFloat()), corner, corner, pill)
                 tile.setBounds(0, 0, edge, edge)
                 tile.draw(canvas)
-                if (ui.showCommand) circleButton(canvas, null, BubbleButton.COMMAND) { cx, cy -> drawGlyph(canvas, "✎", cx, cy) }
-                if (ui.showTranslate) circleButton(canvas, null, BubbleButton.TRANSLATE) { cx, cy -> drawGlyph(canvas, "⇄", cx, cy) }
                 if (ui.showCopy) circleButton(canvas, null, BubbleButton.COPY) { cx, cy -> drawGlyph(canvas, "⧉", cx, cy) }
             }
             is DictationState.Recording -> {
@@ -270,7 +272,7 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
             }
             MotionEvent.ACTION_MOVE -> gesture.move(e.rawX, e.rawY).forEach(::dispatch)
             MotionEvent.ACTION_UP -> { removeCallbacks(longPress); gesture.up(e.rawX, e.rawY).forEach(::dispatch) }
-            MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); gesture.cancel(); listener.onDragEnd() }
+            MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); gesture.cancel(); listener.onHoldCancel(); listener.onDragEnd() }
         }
         return true
     }
@@ -280,7 +282,8 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
             BubbleGesture.Action.Tap -> listener.onTap(hit(lastDownX, lastDownY))
             is BubbleGesture.Action.BlockedTap -> listener.onTap(hit(lastDownX, lastDownY))
             BubbleGesture.Action.HoldStart -> listener.onHoldStart()
-            BubbleGesture.Action.HoldEnd -> listener.onHoldEnd()
+            is BubbleGesture.Action.HoldMove -> listener.onHoldMove(a.x, a.y)
+            is BubbleGesture.Action.HoldEnd -> listener.onHoldEnd(a.x, a.y)
             BubbleGesture.Action.DragStart -> { removeCallbacks(longPress); listener.onDragStart() }
             is BubbleGesture.Action.DragBy -> listener.onDragBy(a.dx, a.dy)
             BubbleGesture.Action.DragEnd -> listener.onDragEnd()

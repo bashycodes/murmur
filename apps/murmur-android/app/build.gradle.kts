@@ -113,6 +113,8 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Robolectric gets the real resources (drawables): the bubble's mode wheel is drawn in tests (D154).
+        unitTests.isIncludeAndroidResources = true
     }
 }
 

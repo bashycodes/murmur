@@ -361,6 +361,25 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         get() = kv.getString(SERVER_ASR_MODEL)
         set(v) = kv.edit { putString(SERVER_ASR_MODEL, v) }
 
+    /** Plugin id → times started on this phone (the wheel's most-used order); never synced. */
+    fun pluginUsage(): Map<String, Int> = runCatching {
+        val o = org.json.JSONObject(kv.getString(PLUGIN_USAGE) ?: return emptyMap())
+        o.keys().asSequence().associateWith { o.optInt(it) }
+    }.getOrDefault(emptyMap())
+
+    fun countPluginRun(id: String) {
+        val m = pluginUsage().toMutableMap()
+        m[id] = (m[id] ?: 0) + 1
+        kv.edit { putString(PLUGIN_USAGE, org.json.JSONObject(m as Map<*, *>).toString()) }
+    }
+
+    /** True once: the first hold after hold-to-talk became the mode wheel (D154) shows [dev.murmur.bubble.ModeWheel.NOTICE]. */
+    fun takeWheelNotice(): Boolean {
+        if (kv.getBoolean(WHEEL_NOTICE, false)) return false
+        kv.edit { putBoolean(WHEEL_NOTICE, true) }
+        return true
+    }
+
     companion object {
         const val FILE = "dev"
         private const val HOST = "server.host"
@@ -384,5 +403,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         const val DEBUG_LOG = "debug_log"
         const val KEEP_DEBUG_AUDIO = "debug_keep_audio"
         const val SERVER_ASR_MODEL = "server.last_asr_model"
+        const val PLUGIN_USAGE = "plugin_usage"
+        const val WHEEL_NOTICE = "wheel_notice_shown"
     }
 }

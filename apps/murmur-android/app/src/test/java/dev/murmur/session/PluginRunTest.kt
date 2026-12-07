@@ -52,6 +52,8 @@ class PluginRunTest {
         var resent = 0
         override fun askPluginConsent(p: PluginRow): Boolean { if (accepted) return false; asked += p.host; return true }
         override fun pluginResent() { resent++ }
+        val started = mutableListOf<String>()
+        override fun pluginStarted(id: String) { started += id }
         override fun plugin(id: String) = saved?.takeIf { it.id == id }
         override fun runPlugin(send: PluginSend): PluginOutcome { sends += send; return replies.removeFirst() }
         override fun feedback(e: FeedbackEvent) { events += e }
@@ -178,6 +180,21 @@ class PluginRunTest {
         assertEquals(listOf("hooks.example.com"), host.asked)
         assertEquals(null, audio.sink)
         assertFalse(c.state.value is DictationState.Recording)
+    }
+
+    @Test fun onlyARealStartCountsAsAUseNotARefusalOrTheStop() = runTest {
+        val c = controller()
+        c.startPlugin("va_gone")
+        advanceTimeBy(1000)
+        host.accepted = false
+        c.startPlugin("va_1")
+        assertEquals(listOf("hooks.example.com"), host.asked)
+        assertEquals("missing or refused: not counted", emptyList<String>(), host.started)
+        host.accepted = true
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        advanceTimeBy(1000)
+        dictate(c)
+        assertEquals("the stopping call is not a second use", listOf("va_1"), host.started)
     }
 
     @Test fun cancelDropsThePlugin() = runTest {

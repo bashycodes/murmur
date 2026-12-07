@@ -1,0 +1,190 @@
+package dev.murmur.bubble
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityNodeInfo
+import dev.murmur.MurmurApp
+import dev.murmur.R
+import dev.murmur.session.DictationState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+
+/**
+ * The mode wheel on a real (Robolectric) bubble: a hold never records, only the wheel answers it; TalkBack's
+ * custom actions; and the screenshots the design asks for, drawn to app/build/reports/screens/wheel/.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ModeWheelUiTest {
+    private val ctx get() = RuntimeEnvironment.getApplication()
+    private val names = listOf("Add a task", "Log expense", "Ask my notes", "Reply politely", "Home lights", "Daily journal")
+    private val sinks = listOf("webhook", "webhook", "popup", "paste", "webhook", "webhook")
+    private fun plugins(n: Int) = List(n) { WheelItem.Plugin("sample-$it", names[it], sinks[it], "Sends to hooks.example.com") }
+
+    private class Host(var content: WheelContent?) : BubbleOverlay.WheelHost {
+        val picks = mutableListOf<WheelItem>()
+        var opened = 0
+        override fun wheelContent() = content
+        override fun onWheelOpen(): Boolean { opened++; return false }
+        override fun onWheelEmpty(notice: Boolean) = Unit
+        override fun onWheelTick() = Unit
+        override fun onWheelPick(item: WheelItem) { picks += item }
+    }
+
+    private class Listener : BubbleView.Listener {
+        val taps = mutableListOf<BubbleButton>()
+        override fun onTap(button: BubbleButton) { taps += button }
+        override fun onDragStart() = Unit
+        override fun onDragBy(dx: Float, dy: Float) = Unit
+        override fun onDragEnd() = Unit
+    }
+
+    private val noStore = object : BubblePositioner.Store {
+        override fun load(): BubblePositioner.Saved? = null
+        override fun save(s: BubblePositioner.Saved) = Unit
+    }
+
+    private fun overlay(host: Host, l: Listener = Listener()) =
+        BubbleOverlay(ctx, noStore, l, { false }, { _, _ -> }, host).apply {
+            attach()
+            render(BubbleUi(DictationState.Ready))
+            ShadowLooper.idleMainLooper()
+        }
+
+    private fun touch(v: View, action: Int, x: Float, y: Float, down: Long) {
+        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+        v.dispatchTouchEvent(e)
+        e.recycle()
+    }
+
+    @Test fun aHoldOpensTheWheelAndNeverRecordsReleaseAtTheCentreCancels() {
+        val host = Host(WheelContent(true, true, plugins(3)))
+        val l = Listener()
+        val o = overlay(host, l)
+        val v = o.view
+        val t = SystemClock.uptimeMillis()
+        touch(v, MotionEvent.ACTION_DOWN, 20f, 20f, t)
+        ShadowLooper.idleMainLooper(ViewConfiguration.getLongPressTimeout() + 50L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        touch(v, MotionEvent.ACTION_UP, 20f, 20f, t)
+        assertEquals(1, host.opened)
+        assertEquals("no pick at the centre", emptyList<WheelItem>(), host.picks)
+        assertEquals("a hold is not a tap (no dictation)", emptyList<BubbleButton>(), l.taps)
+    }
+
+    @Test fun aTapStillDictates() {
+        val host = Host(WheelContent(true, true, plugins(3)))
+        val l = Listener()
+        val v = overlay(host, l).view
+        val t = SystemClock.uptimeMillis()
+        touch(v, MotionEvent.ACTION_DOWN, 20f, 20f, t)
+        touch(v, MotionEvent.ACTION_UP, 20f, 20f, t)
+        assertEquals(listOf(BubbleButton.MAIN), l.taps)
+        assertEquals(0, host.opened)
+    }
+
+    @Test fun talkBackHasOneActionPerSliceAndRunsItWithoutADrag() {
+        val host = Host(WheelContent(true, true, plugins(6)))
+        val v = overlay(host).view
+        val info = v.createAccessibilityNodeInfo()
+        val labels = info.actionList.filter { it.id in WHEEL_IDS }.map { it.label.toString() }
+        assertEquals(listOf("Command Mode", "Translate", "Run Add a task", "Run Log expense", "Run Ask my notes", "More modes"), labels)
+        assertTrue(info.actionList.any { it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK })
+        assertTrue(v.performAccessibilityAction(R.id.wheel_action_2, null))
+        assertTrue(v.performAccessibilityAction(R.id.wheel_action_0, null))
+        assertEquals(listOf<WheelItem>(plugins(1)[0], WheelItem.Command), host.picks)
+    }
+
+    @Test fun noTalkBackActionsWhileTheBubbleIgnoresHolds() {
+        val v = overlay(Host(null)).view
+        assertTrue(v.createAccessibilityNodeInfo().actionList.none { it.id in WHEEL_IDS })
+    }
+
+    private val WHEEL_IDS = setOf(R.id.wheel_action_0, R.id.wheel_action_1, R.id.wheel_action_2, R.id.wheel_action_3, R.id.wheel_action_4, R.id.wheel_action_5)
+
+    // ---- screenshots ----
+
+    private val outDir = File("build/reports/screens/wheel").apply { mkdirs() }
+
+    /** A plain chat app behind the bubble, the bubble docked on [side] at [cyDp], the wheel round it. */
+    private fun shot(
+        name: String, side: BubblePositioner.Side, cyDp: Float, content: WheelContent,
+        keyboardTopDp: Float? = null, notice: Boolean = false, prepare: (WheelSession) -> Unit = {},
+    ) {
+        val m = ctx.resources.displayMetrics
+        val d = m.density
+        val w = m.widthPixels; val h = m.heightPixels
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.parseColor("#1a1a1a"))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.parseColor("#2a2a29")
+        for ((i, y) in listOf(180f, 260f, 340f, 420f).withIndex()) {
+            val left = if (i % 2 == 0) 16 * d else w - 260 * d
+            c.drawRoundRect(RectF(left, y * d, left + 240 * d, (y + 56) * d), 18 * d, 18 * d, p)
+        }
+        p.color = Color.parseColor("#30302f"); c.drawRect(0f, 0f, w.toFloat(), 80 * d, p)
+        if (keyboardTopDp != null) { p.color = Color.parseColor("#262626"); c.drawRect(0f, keyboardTopDp * d, w.toFloat(), h.toFloat(), p) }
+        // The bubble's resting tile.
+        val bubble = BubbleView(ctx, Listener())
+        bubble.update(BubbleUi(DictationState.Ready))
+        bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        bubble.layout(0, 0, bubble.measuredWidth, bubble.measuredHeight)
+        val bx = if (side == BubblePositioner.Side.LEFT) 20 * d else w - 20 * d - bubble.measuredWidth
+        val by = cyDp * d - bubble.measuredHeight / 2f
+        c.save(); c.translate(bx, by); bubble.draw(c); c.restore()
+        val cx = bx + bubble.measuredHeight / 2f; val cy = by + bubble.measuredHeight / 2f
+        val area = ModeWheel.Area(0f, 24 * d, w.toFloat(), keyboardTopDp?.times(d) ?: h.toFloat())
+        val s = WheelSession(content, d) { n -> ModeWheel.layout(n, cx, cy, side, area, d) }
+        prepare(s)
+        val wheel = ModeWheelView(ctx)
+        wheel.area = area; wheel.notice = notice; wheel.session = s
+        wheel.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        wheel.layout(0, 0, w, h)
+        wheel.draw(c)
+        File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun hover(s: WheelSession, i: Int) { val p = s.layout.slices[i]; s.move(p.x, p.y, 0) }
+
+    @Test fun drawTheWheelScreens() {
+        val three = WheelContent(true, true, plugins(3))
+        val six = WheelContent(true, true, plugins(6))
+        shot("01-right-3-plugins", BubblePositioner.Side.RIGHT, 520f, three)
+        shot("02-left-3-plugins-hover", BubblePositioner.Side.LEFT, 520f, three) { hover(it, 2) }
+        shot("03-right-6-plugins-hover-more", BubblePositioner.Side.RIGHT, 520f, six) { hover(it, 5) }
+        shot("04-right-more-page", BubblePositioner.Side.RIGHT, 520f, six) {
+            hover(it, 5); it.tick(ModeWheel.DWELL_MS); hover(it, 1)
+        }
+        shot("05-left-top-6-plugins", BubblePositioner.Side.LEFT, 110f, six) { hover(it, 0) }
+        shot("06-right-above-keyboard-6-plugins", BubblePositioner.Side.RIGHT, 560f, six, keyboardTopDp = 600f) { hover(it, 3) }
+        shot("07-notice", BubblePositioner.Side.RIGHT, 520f, three, notice = true)
+        shot("08-right-1-plugin-no-modes", BubblePositioner.Side.RIGHT, 520f, WheelContent(false, false, plugins(1))) { hover(it, 0) }
+        // The list chooser behind More.
+        val d = ctx.resources.displayMetrics.density
+        val card = WheelChooserView(ctx, plugins(6), {}, {})
+        card.measure(View.MeasureSpec.makeMeasureSpec((280 * d).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        card.layout(0, 0, card.measuredWidth, card.measuredHeight)
+        val bmp = Bitmap.createBitmap(card.measuredWidth + (32 * d).toInt(), card.measuredHeight + (32 * d).toInt(), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.parseColor("#121212"))
+        c.translate(16 * d, 16 * d); card.draw(c)
+        File(outDir, "09-list-chooser.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue(File(outDir, "01-right-3-plugins.png").length() > 0)
+    }
+}
