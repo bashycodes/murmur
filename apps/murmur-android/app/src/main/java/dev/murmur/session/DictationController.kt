@@ -223,6 +223,12 @@ class DictationController(
         /** D155: [p]'s webhook host was accepted on the privacy sheet (or it has none). */
         fun pluginHostAccepted(p: PluginRow): Boolean = false
 
+        /** D155: the keyguard is up: a plugin's answer card must not draw over it. */
+        fun screenLocked(): Boolean = false
+
+        /** D155: plugin [name]'s answer waits for the unlock; a lock-screen-private notice says so. Must return at once. */
+        fun pluginAnswerWaits(name: String) = Unit
+
         /** Plugins: Send again went through; the last "Plugin: failed" History row is now sent. */
         fun pluginResent() = Unit
 
@@ -569,6 +575,19 @@ class DictationController(
             runPlugin(PluginSend(p.json, p.name, text, text, app, wallClock()), gen) { outcome, _ ->
                 host.recordHistory(result, false, app.ifEmpty { null }, outcome)
             }
+        }
+    }
+
+    /** D155: a plugin answer that came while locked; [unlocked] shows it. */
+    private var lockedAnswer: String? = null
+
+    /** The user unlocked: show the answer card held back on the lock screen, if nothing else is on. */
+    fun unlocked() {
+        val text = lockedAnswer ?: return
+        lockedAnswer = null
+        when (_state.value) {
+            DictationState.Idle, DictationState.Ready -> _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(text))
+            else -> Unit
         }
     }
 
@@ -1423,7 +1442,14 @@ class DictationController(
             // A paste answer can't come here (paste plugins are typed as usual): shown, not lost.
             is PluginOutcome.Popup, is PluginOutcome.Paste -> {
                 val text = if (out is PluginOutcome.Popup) out.text else (out as PluginOutcome.Paste).text
-                _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(text))
+                // D155: never over the keyguard (an automation text call runs locked); shown at the unlock.
+                if (host.screenLocked()) {
+                    lockedAnswer = text
+                    _state.value = restingState()
+                    host.pluginAnswerWaits(send.name)
+                } else {
+                    _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(text))
+                }
                 done(InsertOutcome.PLUGIN_SHOWN, null)
             }
             is PluginOutcome.Failed -> {

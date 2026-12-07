@@ -83,12 +83,32 @@ class AutomationReceiverTest {
         send(s.key(), text = "buy milk")
         assertEquals(listOf<String?>("Tap to run Add a task"), notices())
         val n = shadowOf(nm).allNotifications.single()
+        assertEquals("the lock screen hides the plugin's name", android.app.Notification.VISIBILITY_PRIVATE, n.visibility)
         val run = shadowOf(n.contentIntent).savedIntent
-        assertTrue("a foreground-service start, allowed from a notification tap", shadowOf(n.contentIntent).isForegroundServiceIntent)
+        assertTrue("an activity, so a lock-screen tap asks for the unlock first", shadowOf(n.contentIntent).isActivityIntent)
+        assertEquals(AutomationRunActivity::class.java.name, run.component!!.className)
+        assertTrue(run.getBooleanExtra(MurmurService.EXTRA_AUTOMATION, false))
         assertEquals(MurmurService.ACTION_RUN_PLUGIN, run.action)
         assertEquals("va_k3m9", run.getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
         assertEquals("buy milk", run.getStringExtra(MurmurService.EXTRA_TEXT))
         shot(n)
+    }
+
+    private fun tap(locked: Boolean): android.content.Intent? {
+        val km = ctx.getSystemService(android.app.KeyguardManager::class.java)
+        shadowOf(km).setKeyguardLocked(locked); shadowOf(km).setIsKeyguardSecure(locked)
+        val run = android.content.Intent(MurmurService.ACTION_RUN_PLUGIN).setClass(ctx, AutomationRunActivity::class.java)
+            .putExtra(MurmurService.EXTRA_PLUGIN_ID, "va_k3m9").putExtra(MurmurService.EXTRA_AUTOMATION, true)
+        val a = Robolectric.buildActivity(AutomationRunActivity::class.java, run).setup().get()
+        return shadowOf(a).nextStartedService
+    }
+
+    @Test fun tapToRunOnTheLockScreenStartsNothingUntilUnlocked() {
+        assertNull(tap(locked = true))
+        val started = tap(locked = false)!!
+        assertEquals(MurmurService::class.java.name, started.component!!.className)
+        assertEquals(MurmurService.ACTION_RUN_PLUGIN, started.action)
+        assertEquals("va_k3m9", started.getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
     }
 
     @Test fun theSettingsCardIsOffByDefaultAndShowsTheKeyAndTaskerBlockWhenOn() {

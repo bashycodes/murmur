@@ -52,6 +52,10 @@ class PluginRunTest {
         var resent = 0
         override fun askPluginConsent(p: PluginRow): Boolean { if (accepted) return false; asked += p.host; return true }
         override fun pluginHostAccepted(p: PluginRow) = accepted
+        var locked = false
+        val waiting = mutableListOf<String>()
+        override fun screenLocked() = locked
+        override fun pluginAnswerWaits(name: String) { waiting += name }
         override fun pluginResent() { resent++ }
         val started = mutableListOf<String>()
         override fun pluginStarted(id: String) { started += id }
@@ -119,6 +123,23 @@ class PluginRunTest {
         assertEquals(DictationHint.PluginSent("Sent to Notes"), c.hint.value)
         assertEquals(listOf<String?>(InsertOutcome.PLUGIN_SENT), host.outcomes)
         assertEquals(listOf("va_1"), host.started)
+    }
+
+    @Test fun anAnswerWhileLockedWaitsForTheUnlock() = runTest {
+        host.saved = hook.copy(sink = "popup", host = "")
+        host.replies += PluginOutcome.Popup("secret reply")
+        host.locked = true
+        val c = controller()
+        c.runPluginText("va_1", "read my message", "tasker")
+        runCurrent()
+        assertEquals("no card over the keyguard", DictationState.Ready, c.state.value)
+        assertEquals(listOf("Notes"), host.waiting)
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_SHOWN), host.outcomes)
+        host.locked = false
+        c.unlocked()
+        assertEquals(ErrorKind.CommandAnswer("secret reply"), (c.state.value as DictationState.Error).kind)
+        c.unlocked()
+        assertEquals("shown once", ErrorKind.CommandAnswer("secret reply"), (c.state.value as DictationState.Error).kind)
     }
 
     @Test fun automationTextToANewHostIsRefusedNotRecorded() = runTest {

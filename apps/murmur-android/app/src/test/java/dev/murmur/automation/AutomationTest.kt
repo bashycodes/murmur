@@ -74,14 +74,31 @@ class AutomationTest {
     private fun decide(
         enabled: Boolean = true, key: String? = "k", text: String? = null, now: Long = 10_000, last: Long = 0,
         running: Boolean = true, mic: Boolean = true, locked: Boolean = false, plugin: String = "Notes",
-    ) = Automation.decide(enabled, "k", AutomationCall(key, plugin, text, "tasker"), { rows }, now, last, running, mic, locked)
+    ) = Automation.decide(enabled, { "k" }, AutomationCall(key, plugin, text, "tasker"), { rows }, now, last, running, mic, locked)
 
     @Test fun switchOffOrWrongKeyRunsNothing() {
         assertEquals(Verdict.Off, decide(enabled = false))
         assertEquals(Verdict.WrongKey, decide(key = "nope"))
         assertEquals(Verdict.WrongKey, decide(key = null))
-        // The plugin list is never read for a rejected call.
-        assertEquals(Verdict.Off, Automation.decide(false, "k", AutomationCall("k", "Notes", null, ""), { error("read") }, 0, 0, true, true, false))
+        // Switch off: neither the key (a Keystore decrypt) nor the plugin list is read.
+        assertEquals(Verdict.Off, Automation.decide(false, { error("key read") }, AutomationCall("k", "Notes", null, ""), { error("read") }, 0, 0, true, true, false))
+    }
+
+    @Test fun switchOffNeverOpensTheVault() {
+        val sealed = AutomationStore(kv, SecretVault("t", FakeVaultKeys())).apply { enabled = true; enabled = false }
+        val noVault = AutomationStore(kv, object : dev.murmur.data.SecretBox {
+            override fun seal(plain: String) = error("seal")
+            override fun open(sealed: String): String? = error("open")
+        })
+        assertFalse(noVault.enabled)
+        assertTrue(sealed.key() != null)
+    }
+
+    @Test fun theServiceRefusesASpeakingAutomationRunWhileLocked() {
+        assertFalse(Automation.mayRun(automation = true, text = null, locked = true))
+        assertTrue(Automation.mayRun(automation = true, text = "hi", locked = true))
+        assertTrue(Automation.mayRun(automation = true, text = null, locked = false))
+        assertTrue("the editor's Test run is not automation", Automation.mayRun(automation = false, text = null, locked = true))
     }
 
     @Test fun textRunsWithoutTheMicAndEvenLocked() {

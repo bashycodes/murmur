@@ -30,7 +30,7 @@ class PluginIntentReceiver : BroadcastReceiver() {
         val call = Automation.call { intent.getStringExtra(it) }
         val now = SystemClock.elapsedRealtime()
         val v = Automation.decide(
-            enabled = store.enabled, storedKey = store.key(), call = call,
+            enabled = store.enabled, storedKey = store::key, call = call,
             rows = { Plugins.rows(MurmurApp.of(ctx).settings.voiceActions).getOrNull().orEmpty() },
             now = now, lastRunAt = lastRunAt,
             serviceRunning = MurmurService.running, micReady = MurmurService.micReady,
@@ -57,11 +57,18 @@ class PluginIntentReceiver : BroadcastReceiver() {
     private fun runIntent(ctx: Context, id: String, text: String?, app: String) =
         Intent(ctx, MurmurService::class.java).setAction(MurmurService.ACTION_RUN_PLUGIN)
             .putExtra(MurmurService.EXTRA_PLUGIN_ID, id).putExtra(MurmurService.EXTRA_TEXT, text).putExtra(MurmurService.EXTRA_APP, app)
+            .putExtra(MurmurService.EXTRA_AUTOMATION, true)
 
-    /** A notification tap may start the foreground service and use the mic, which a broadcast can't. */
+    /**
+     * The tap opens [AutomationRunActivity], which asks for the unlock first; an activity in front may then
+     * start the foreground service and the mic, which a broadcast can't.
+     */
     private fun tapToRun(ctx: Context, name: String, run: Intent) = notify(
         ctx, NOTIF_TAP_TO_RUN, ctx.getString(R.string.automation_tap_to_run, name),
-        PendingIntent.getForegroundService(ctx, NOTIF_TAP_TO_RUN, run, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+        PendingIntent.getActivity(
+            ctx, NOTIF_TAP_TO_RUN, Intent(run).setClass(ctx, AutomationRunActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        ),
     )
 
     private fun notify(ctx: Context, id: Int, title: String, tap: PendingIntent) {
@@ -71,6 +78,8 @@ class PluginIntentReceiver : BroadcastReceiver() {
         )
         val n = Notification.Builder(ctx, MurmurService.CHANNEL_STATUS)
             .setContentTitle(title)
+            // The lock screen sees only "Murmur", not the plugin's name.
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setSmallIcon(R.drawable.ic_murmur)
             .setAutoCancel(true)
             .setContentIntent(tap)

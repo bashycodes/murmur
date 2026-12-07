@@ -109,21 +109,24 @@ object Automation {
     }
 
     /**
-     * The receiver's whole decision. [lastRunAt]: when the last accepted call ran (0 = never). A call with
+     * The receiver's whole decision; [storedKey] is read (a Keystore decrypt) only with the switch on. [lastRunAt]: when the last accepted call ran (0 = never). A call with
      * text needs the service running; a speaking one also needs it promoted with the mic type and the phone
      * unlocked, else it waits for the user's tap (a notification tap may start the mic).
      */
     fun decide(
-        enabled: Boolean, storedKey: String?, call: AutomationCall, rows: () -> List<PluginRow>, now: Long, lastRunAt: Long,
+        enabled: Boolean, storedKey: () -> String?, call: AutomationCall, rows: () -> List<PluginRow>, now: Long, lastRunAt: Long,
         serviceRunning: Boolean, micReady: Boolean, locked: Boolean,
     ): Verdict {
         if (!enabled) return Verdict.Off
-        if (!keyMatches(storedKey, call.key)) return Verdict.WrongKey
+        if (!keyMatches(storedKey(), call.key)) return Verdict.WrongKey
         if (lastRunAt > 0 && now - lastRunAt < DEBOUNCE_MS) return Verdict.Debounced
         val p = resolve(rows(), call.plugin).getOrElse { return Verdict.Failed(it.message.orEmpty()) }
         val ready = if (call.text != null) serviceRunning else serviceRunning && micReady && !locked
         return if (ready) Verdict.Run(p, call.text, call.app) else Verdict.TapToRun(p, call.text, call.app)
     }
+
+    /** The service's own check at run time (D155): an automation run without text never opens the mic while locked. */
+    fun mayRun(automation: Boolean, text: String?, locked: Boolean): Boolean = !(automation && text == null && locked)
 
     /** Settings' Tasker block; [key] masked on screen, whole in the copy. */
     fun taskerBlock(key: String, pluginName: String = "Notes"): String = """

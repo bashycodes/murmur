@@ -16,7 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
-- Android: automation apps such as Tasker can run a plugin. Turn on "Allow automation apps" in Settings › Plugins (off by default) and copy the ready-made Tasker setup with its automation key. A call with `text` sends that text straight to the plugin; without it Murmur listens for that plugin. When the phone is locked or Murmur isn't ready to listen, a "Tap to run" notification waits for you instead. A wrong key runs nothing.
+- Android: automation apps such as Tasker can run a plugin. Turn on "Allow automation apps" in Settings › Plugins (off by default) and copy the ready-made Tasker setup with its automation key. A call with `text` sends that text straight to the plugin; without it Murmur listens for that plugin. When the phone is locked or Murmur isn't ready to listen, a "Tap to run" notification waits for you instead, and it asks you to unlock first. An answer card that arrives while the phone is locked waits until you unlock. A wrong key runs nothing.
 
 ## [1.15.1] - 2026-12-07
 
