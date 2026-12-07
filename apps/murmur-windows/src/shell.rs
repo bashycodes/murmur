@@ -156,6 +156,20 @@ pub fn pick(_owner: isize, _req: PickRequest) -> Result<Option<String>, String> 
     Err("file pickers exist only on Windows".into())
 }
 
+/// The Save As dialog for a file `req` describes, starting at `name`; asks
+/// before overwriting. Blocks like [`pick`]. `Ok(None)` = cancelled.
+#[cfg(windows)]
+pub fn save_as(owner: isize, req: PickRequest, name: String) -> Result<Option<String>, String> {
+    std::thread::spawn(move || win::save_as(owner, &req, &name))
+        .join()
+        .map_err(|_| "the picker crashed".to_string())?
+}
+
+#[cfg(not(windows))]
+pub fn save_as(_owner: isize, _req: PickRequest, _name: String) -> Result<Option<String>, String> {
+    Err("file pickers exist only on Windows".into())
+}
+
 /// Open an allowed link in the default browser.
 #[cfg(windows)]
 pub fn open_external(url: &str) -> Result<(), String> {
@@ -183,7 +197,8 @@ mod win {
     };
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{
-        FileOpenDialog, IFileOpenDialog, ShellExecuteW, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
+        FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog,
+        ShellExecuteW, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT,
         FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
     };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -204,15 +219,43 @@ mod win {
         )
     }
 
-    pub fn pick(owner: isize, req: &PickRequest) -> Result<Option<String>, String> {
-        let _com = com();
-        unsafe { show(owner, req) }.or_else(|e| {
+    fn answer(r: windows::core::Result<Option<String>>) -> Result<Option<String>, String> {
+        r.or_else(|e| {
             if e.code() == ERROR_CANCELLED.to_hresult() {
                 Ok(None)
             } else {
                 Err(format!("picker: {e}"))
             }
         })
+    }
+
+    pub fn pick(owner: isize, req: &PickRequest) -> Result<Option<String>, String> {
+        let _com = com();
+        answer(unsafe { show(owner, req) })
+    }
+
+    pub fn save_as(owner: isize, req: &PickRequest, name: &str) -> Result<Option<String>, String> {
+        let _com = com();
+        answer(unsafe { show_save(owner, req, name) })
+    }
+
+    unsafe fn show_save(
+        owner: isize,
+        req: &PickRequest,
+        name: &str,
+    ) -> windows::core::Result<Option<String>> {
+        let dlg: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
+        dlg.SetOptions(dlg.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT)?;
+        dlg.SetFileName(&HSTRING::from(name))?;
+        // The typed name gets the first filter's extension when it has none.
+        if let Some(ext) = req
+            .filters
+            .first()
+            .and_then(|f| f.pattern.strip_prefix("*."))
+        {
+            dlg.SetDefaultExtension(&HSTRING::from(ext.split(';').next().unwrap_or(ext)))?;
+        }
+        run(&dlg, owner, req)
     }
 
     unsafe fn show(owner: isize, req: &PickRequest) -> windows::core::Result<Option<String>> {
@@ -224,6 +267,15 @@ mod win {
             opts |= FOS_FILEMUSTEXIST;
         }
         dlg.SetOptions(opts)?;
+        run(&dlg, owner, req)
+    }
+
+    /// Title, file types, show, and the chosen file-system path.
+    unsafe fn run(
+        dlg: &IFileDialog,
+        owner: isize,
+        req: &PickRequest,
+    ) -> windows::core::Result<Option<String>> {
         if let Some(t) = &req.title {
             dlg.SetTitle(&HSTRING::from(t.as_str()))?;
         }
