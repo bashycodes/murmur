@@ -698,6 +698,17 @@ class SettingsActivity : Activity() {
     private fun renderBubble() = with(ui) {
         val s = app.settings.load()
         page {
+            sectionLabel("SHOW THE BUBBLE")
+            card {
+                choiceRows(
+                    listOf(
+                        DevUi.Choice(true, "Everywhere", "Over any app. With no text field it rests as a small dot; what you dictate there shows in a card to copy"),
+                        DevUi.Choice(false, "In text fields", "Only while the keyboard is open in a text field"),
+                    ),
+                    s.bubbleEverywhere,
+                ) { v -> applyNow { copy(bubbleEverywhere = v) } }
+            }
+            note("Never on the lock screen, in banking apps, in apps you exclude, or over Murmur itself.")
             card {
                 toggleRow("Live preview", "Shows the transcript while you speak (uses more battery)", s.livePreview)
                     .onChange { on -> applyNow { copy(livePreview = on) } }

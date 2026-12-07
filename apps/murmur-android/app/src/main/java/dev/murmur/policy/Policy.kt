@@ -53,6 +53,30 @@ object BubbleVisibilityPolicy {
     fun isNotificationReplyContext(pkg: String?, imeWindowPresent: Boolean, focusedAppWindowPresent: Boolean) =
         PolicyLists.isSystemUi(pkg) || (imeWindowPresent && !focusedAppWindowPresent)
 
+    /**
+     * "Show the bubble: Everywhere": may the resting dot show with no allowed field focused? Only over a
+     * focused app window (not the lock screen, the notification shade or System UI), outside banking apps,
+     * the hide list, our own screens and the launcher's recents screen ([recents]; its home screen keeps
+     * the dot), and not while a field [evaluate] refuses or a [isSensitiveField] is focused ([blockedFieldFocused]).
+     * Fullscreen apps are not excluded (owner decision): the hide list is the opt-out per app.
+     */
+    fun showsWithoutField(
+        pkg: String?, appWindowFocused: Boolean, locked: Boolean, blockedFieldFocused: Boolean,
+        ownApp: Boolean, userDenylist: Set<String> = emptySet(), recents: Boolean = false,
+    ) = pkg != null && appWindowFocused && !locked && !blockedFieldFocused && !ownApp && !recents &&
+        !isRestricted(pkg) && pkg !in userDenylist && !PolicyLists.isSystemUi(pkg)
+
+    /** A password / number / phone field, or one the app marks data-sensitive: never a bubble over it. */
+    fun isSensitiveField(inputType: Int, nodePassword: Boolean, dataSensitive: Boolean) =
+        EditorInputType.isSensitive(inputType) || nodePassword || dataSensitive
+
+    /**
+     * Recents lives in the launcher's own window, so it is told from the home screen by the overview's
+     * view ids (AOSP Launcher3 and its forks use these). shortcut: a launcher with other ids shows the
+     * dot over recents; add its ids here when one turns up.
+     */
+    fun recentsViewIds(launcher: String) = listOf("clear_all", "overview_panel", "recents_view").map { "$launcher:id/$it" }
+
     fun evaluate(i: Input, userDenylist: Set<String> = emptySet()): Decision {
         val t = i.inputType
         val password = EditorInputType.isPassword(t) || i.nodePassword == true

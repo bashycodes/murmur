@@ -104,7 +104,7 @@ class BubblePresenceTest {
         assertTrue(p.visible(DictationState.Ready, ownScreenInFront = false))
     }
 
-    @Test fun snoozeOnlyFromReady() = runTest {
+    @Test fun snoozeOnlyWhileResting() = runTest {
         val p = presence()
         p.onState(DictationState.Recording(false, 0))
         assertFalse(p.snooze())
@@ -181,6 +181,15 @@ class BubblePresenceTest {
         p.unsnooze()
         assertEquals(BubblePresence.Hidden.IDLE, p.hidden(DictationState.Idle, ownScreenInFront = false))
         assertEquals(null, p.hidden(DictationState.Recording(hold = false, startedAt = 0), ownScreenInFront = true))
+    }
+
+    @Test fun everywhereShowsTheIdleBubbleExceptOverOwnScreensOrSnoozed() = runTest {
+        val p = presence()
+        assertEquals(null, p.hidden(DictationState.Idle, ownScreenInFront = false, anywhere = true))
+        assertEquals(BubblePresence.Hidden.IDLE, p.hidden(DictationState.Idle, ownScreenInFront = false, anywhere = false))
+        assertEquals(BubblePresence.Hidden.OWN_SCREEN, p.hidden(DictationState.Idle, ownScreenInFront = true, anywhere = true))
+        assertTrue("the resting dot can be snoozed too", p.snooze())
+        assertEquals(BubblePresence.Hidden.SNOOZED, p.hidden(DictationState.Idle, ownScreenInFront = false, anywhere = true))
     }
 
     @Test fun runningDictationStaysVisibleOverOwnScreens() = runTest {

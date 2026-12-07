@@ -38,6 +38,11 @@
         <intent>
             <action android:name="android.view.InputMethod" />
         </intent>
+        <!-- D152: the home app, whose recents screen hides the resting bubble. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <!-- Read aloud: the system text-to-speech engine. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />

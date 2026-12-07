@@ -229,6 +229,16 @@ class SettingsUiTest {
         app.settings.save(app.settings.load().copy(shrinkBubble = true, shrinkToDot = true))
     }
 
+    @Test fun showTheBubbleDefaultsToEverywhereAndAppliesAtOnce() {
+        val a = launch(Page.BUBBLE)
+        val app = MurmurApp.of(a)
+        assertTrue("default for every install", rowTitled(a, "Everywhere").createAccessibilityNodeInfo().isChecked)
+        rowTitled(a, "In text fields").performClick()
+        assertFalse("persisted", dev.murmur.data.SettingsStore(a).load().bubbleEverywhere)
+        rowTitled(a, "Everywhere").performClick()
+        assertTrue(app.settings.load().bubbleEverywhere)
+    }
+
     @Test fun choiceRowsReadAsRadioButtons() {
         val a = launch(Page.HISTORY)
         val keep = rowTitled(a, "Keep").createAccessibilityNodeInfo()

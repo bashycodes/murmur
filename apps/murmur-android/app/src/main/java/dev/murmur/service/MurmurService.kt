@@ -170,15 +170,17 @@ class MurmurService : Service() {
             }
             // Our own screens in front ride along too: no resting bubble over them (OwnScreens). An Error
             // raised meanwhile stays in the state, so leaving the app shows it unless it timed out.
-            val ownScreen = app.ownScreens.front.map { it.hidesBubble }
-            val repairAndLook = combine(repair, app.settings.bubbleScale, app.settings.shrinkToDot, command, ownScreen) { r, scale, dot, cmd, own ->
-                Look(r, scale, dot, cmd, own)
+            // "Show the bubble: Everywhere" rides along with it: the resting bubble over any allowed app.
+            val place = combine(app.ownScreens.front.map { it.hidesBubble }, app.bubbleAnywhere, ::Pair)
+            val repairAndLook = combine(repair, app.settings.bubbleScale, app.settings.shrinkToDot, command, place) { r, scale, dot, cmd, pl ->
+                Look(r, scale, dot, cmd, pl.first, pl.second)
             }
             combine(controller.state, controller.level, showCopy, presence.presence, repairAndLook) { s, l, c, p, look ->
-                val hidden = presence.hidden(s, look.ownScreen)
+                val hidden = presence.hidden(s, look.ownScreen, look.anywhere)
                 noteHidden(s, hidden)
                 BubbleUi(
-                    s, c && s == DictationState.Ready, l, minimized = p.minimized, repair = look.repair, visible = hidden == null,
+                    // With no field the bubble rests as the minimised dot until touched.
+                    s, c && s == DictationState.Ready, l, minimized = p.minimized || (s == DictationState.Idle && look.anywhere), repair = look.repair, visible = hidden == null,
                     scale = look.scale, dot = look.dot, showCommand = look.command.command && s == DictationState.Ready,
                     showTranslate = look.command.translate && s == DictationState.Ready,
                 )
@@ -872,8 +874,8 @@ class MurmurService : Service() {
         if (w != null) app.debugLog.event("bubble_hidden", "why=${w.name.lowercase()}")
     }
 
-    /** Repair, bubble look settings, Command Mode's ✎ and "our screen is in front" (one flow, so the bubble combine stays at five inputs). */
-    private data class Look(val repair: Boolean, val scale: Float, val dot: Boolean, val command: Extras, val ownScreen: Boolean)
+    /** Repair, bubble look settings, Command Mode's ✎, "our screen is in front" and "Everywhere" (one flow, so the bubble combine stays at five inputs). */
+    private data class Look(val repair: Boolean, val scale: Float, val dot: Boolean, val command: Extras, val ownScreen: Boolean, val anywhere: Boolean)
 
     /** The resting extras next to the mic: Command Mode's ✎ and the Translate ⇄ (D90). */
     private data class Extras(val command: Boolean, val translate: Boolean)

@@ -56,9 +56,9 @@ cloud = ["dep:murmur-cloud"]
 # default (hybrid) build; never in `local,app` (no network code there).
 download = ["dep:reqwest"]
 # Send to webhook (D105, D116): one HTTPS or HTTP POST of a
-# dictation to the URL the user set (src/webhook.rs). In the default
-# (hybrid) build; never in `local,app` (no network code there).
-webhook = ["dep:reqwest"]
+# dictation to the URL the user set (murmur-cloud's `webhook`). In the
+# default (hybrid) build; never in `local,app` (no network code there).
+webhook = ["dep:murmur-cloud", "murmur-cloud/webhook"]
 # The Tauri shell (tray, overlay window, event loop). Off by default so the
 # platform-independent logic can be built/tested on any host without webkit.
 app = ["dep:tauri", "dep:tauri-build"]
@@ -87,8 +87,8 @@ murmur-remote = { path = "../../crates/murmur-remote", optional = true }
 murmur-protocol = { path = "../../crates/murmur-protocol" }
 murmur-cloud = { path = "../../crates/murmur-cloud", optional = true }
 rusqlite = { version = "0.32", features = ["bundled"] }
-# Model downloader (feature `download`, D31) and webhooks (`webhook`, D105):
-# same client stack as murmur-cloud.
+# Model downloader (feature `download`, D31): same client stack as
+# murmur-cloud.
 reqwest = { version = "0.12", optional = true, default-features = false, features = ["blocking", "rustls-tls-webpki-roots"] }
 # Pinned SHA-256 of downloaded models (pure Rust, no network).
 sha2 = "0.10"

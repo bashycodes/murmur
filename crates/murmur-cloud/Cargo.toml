@@ -9,6 +9,8 @@ description = "Opt-in third-party cloud STT backend (D18): provider adapters ove
 default = []
 # In-process mock HTTP server for contract tests (std only, no extra deps).
 mock-server = []
+# The webhook sink's POST (D105, D116), shared by Windows and Android.
+webhook = []
 
 [dependencies]
 murmur-core = { path = "../murmur-core", default-features = false }
@@ -21,6 +23,6 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 
 [dev-dependencies]
 claxon = "0.4"
-murmur-cloud = { path = ".", features = ["mock-server"] }
+murmur-cloud = { path = ".", features = ["mock-server", "webhook"] }
 murmur-core = { path = "../murmur-core", features = ["wav"] }
 hound = "3"

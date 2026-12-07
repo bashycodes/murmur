@@ -363,6 +363,14 @@ mod tests {
             ("action_templates.rs", include_str!("action_templates.rs")),
             ("webhook.rs", include_str!("webhook.rs")),
             (
+                "murmur-router webhook.rs",
+                include_str!("../../../crates/murmur-router/src/webhook.rs"),
+            ),
+            (
+                "murmur-cloud webhook.rs",
+                include_str!("../../../crates/murmur-cloud/src/webhook.rs"),
+            ),
+            (
                 "murmur-core actions.rs",
                 include_str!("../../../crates/murmur-core/src/actions.rs"),
             ),
