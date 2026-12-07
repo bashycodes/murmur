@@ -17,6 +17,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ## [Unreleased]
 
 - Windows: releases carry only the hybrid installer (the setup `.exe` and the `.msi`), and `SHA256SUMS-windows` lists just those, so there is no client-only installer to pick by mistake (D158). A client-only build can still be made from source.
+- Android: plugins can have an AI step, like on the PC: in the editor, say what it is and list the fields (one per line, `name: what it looks like`), and Preview them on a sample sentence. The AI engine you chose for commands reads the fields after you speak; a webhook gets them as `fields` (the same body as the PC), a card shows them as `name: value` lines. If the AI can't, nothing is sent and the bubble offers Send again / Copy / Dismiss with the reason. PC plugins with an AI step now run and can be edited on the phone. Two new templates: Webhook with AI fields and Card with AI fields.
 
 ## [1.15.3] - 2026-12-07
 

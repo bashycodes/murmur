@@ -222,6 +222,13 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             try { CommandOutcome.decode(nativeCommand(h, instruction, selected)) } catch (e: UnsatisfiedLinkError) { CommandOutcome.noLlm }
         }
 
+    /** Plugins' AI step. A library without it reads as "no AI" (never a crash). */
+    override fun pluginInterpret(aiJson: String, text: String, nowMs: Long, offsetMin: Int): String =
+        lease.use({ """{"ok":false,"error":"AI couldn't read fields: the speech engine was unloaded, try again in a moment"}""" }) { h ->
+            BlockingCalls.check("nativePluginInterpret")
+            try { nativePluginInterpret(h, aiJson, text, nowMs, offsetMin) } catch (e: UnsatisfiedLinkError) { NO_AI_FIELDS }
+        }
+
     /** D90. A library without `nativeTranslate` reads as "no AI" (never a crash). */
     override fun translate(text: String, source: String?, target: String?, installed: List<String>, dictionary: List<DictEntry>): TranslateOutcome =
         lease.use({ TranslateOutcome.Failed(TranslateOutcome.BACKEND, "Speech engine was unloaded, try again in a moment.") }) { h ->
@@ -459,9 +466,9 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             plugins(NO_PLUGINS) { nativePluginsImportApply(actionsJson, fileText, choicesJson) }
 
         /** Blocking (a webhook POST, ≤ 10 s): call off the main thread. */
-        fun pluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long): String =
+        fun pluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fieldsJson: String): String =
             plugins("""{"outcome":"failed","message":"Plugins are not in this build's native library"}""") {
-                nativePluginRun(pluginJson, text, raw, app, nowMs)
+                nativePluginRun(pluginJson, text, raw, app, nowMs, fieldsJson)
             }
 
         /** A library without D52 (rebuild the native libs). */
@@ -550,7 +557,8 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativePluginsExport(actionsJson: String): String
         @JvmStatic external fun nativePluginsImportPreview(actionsJson: String, fileText: String): String
         @JvmStatic external fun nativePluginsImportApply(actionsJson: String, fileText: String, choicesJson: String): String
-        @JvmStatic external fun nativePluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long): String
+        @JvmStatic external fun nativePluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fieldsJson: String): String
+        @JvmStatic external fun nativePluginInterpret(handle: Long, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String
         @JvmStatic external fun nativeCommand(handle: Long, instruction: String, selected: String?): String
 
         // ---- D90 translation (JNI_CONTRACT.md "Translation"); never null ----
