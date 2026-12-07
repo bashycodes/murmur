@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: automation apps such as Tasker can run a plugin. Turn on "Allow automation apps" in Settings › Plugins (off by default) and copy the ready-made Tasker setup with its automation key. A call with `text` sends that text straight to the plugin; without it Murmur listens for that plugin. When the phone is locked or Murmur isn't ready to listen, a "Tap to run" notification waits for you instead. A wrong key runs nothing.
+
 ## [1.15.1] - 2026-12-07
 
 - Android: holding the bubble now opens a mode wheel instead of recording; **hold-to-talk is gone** (tap still dictates, tap again to stop). Slide to Command Mode, Translate or a plugin and let go to start listening in that mode; let go in the middle or outside to cancel. With more than three plugins the wheel shows your three most-used and More: rest on More to see the next ones, or let go on it for the full list. The separate Command Mode (✎) and Translate (⇄) buttons beside the bubble are gone too; their settings now decide whether they appear on the wheel. With TalkBack, the bubble's actions menu lists every mode.

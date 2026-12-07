@@ -101,6 +101,9 @@ class MurmurService : Service() {
          */
         const val ACTION_RUN_PLUGIN = "dev.murmur.action.RUN_PLUGIN"
         const val EXTRA_PLUGIN_ID = "plugin_id"
+        /** D155 automation: run [EXTRA_PLUGIN_ID] on this text instead of recording; [EXTRA_APP] labels the body's `app`. */
+        const val EXTRA_TEXT = "text"
+        const val EXTRA_APP = "app"
         private const val CHANNEL_SERVICE = "murmur_service"
         private const val CHANNEL_LIMIT = "murmur_session_limit"
         const val CHANNEL_STATUS = "murmur_status"
@@ -112,6 +115,8 @@ class MurmurService : Service() {
 
         /** For the a11y-side watchdog (same process). */
         @Volatile var running = false; private set
+        /** Promoted with the microphone type, so an automation call may record without a tap (D155). */
+        @Volatile var micReady = false; private set
         private const val COPY_DELAY_MS = 2000L
         private const val COPY_AUTOHIDE_MS = 5000L
         private const val TAG = "MurmurService"
@@ -264,7 +269,11 @@ class MurmurService : Service() {
                 return START_STICKY
             }
             ACTION_RUN_PLUGIN -> {
-                startPlugin(intent?.getStringExtra(EXTRA_PLUGIN_ID).orEmpty())
+                overlay.attach() // a "Tap to run" tap may be the cold start
+                val id = intent?.getStringExtra(EXTRA_PLUGIN_ID).orEmpty()
+                val app = intent?.getStringExtra(EXTRA_APP)
+                val text = intent?.getStringExtra(EXTRA_TEXT)
+                if (text != null) controller.runPluginText(id, text, app.orEmpty()) else startPlugin(id, app)
                 return START_STICKY
             }
             DebugWav.ACTION -> {
@@ -295,6 +304,7 @@ class MurmurService : Service() {
 
     override fun onDestroy() {
         running = false
+        micReady = false
         runCatching { unregisterReceiver(screenReceiver) }
         unregisterShake()
         if (::controller.isInitialized) controller.cancel()
@@ -319,6 +329,7 @@ class MurmurService : Service() {
         return try {
             start(want)
             micPromoted = want and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
+            micReady = micPromoted
             true
         } catch (e: Exception) { // ForegroundServiceStartNotAllowedException / SecurityException
             Log.w(TAG, "startForeground($want) refused", e)
@@ -622,6 +633,8 @@ class MurmurService : Service() {
 
         override fun pluginStarted(id: String) = app.dev.countPluginRun(id)
 
+        override fun pluginHostAccepted(p: dev.murmur.data.PluginRow) = p.host.isEmpty() || app.settings.pluginHostAccepted(p.host)
+
         override fun pluginResent() {
             val id = pluginFailedRow ?: return
             pluginFailedRow = null
@@ -885,11 +898,11 @@ class MurmurService : Service() {
     }
 
     /** Plugins: start (or stop) a dictation for plugin [id], as the bubble's own buttons do. */
-    fun startPlugin(id: String) {
+    fun startPlugin(id: String, app: String? = null) {
         presence.touch()
         haptic(VibrationEffect.EFFECT_CLICK)
         beforeStart()
-        controller.startPlugin(id)
+        controller.startPlugin(id, app)
     }
 
     /** On the touch that starts recording: promote FGS to microphone, pick up settings changes. */

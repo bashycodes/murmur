@@ -41,7 +41,7 @@ class PluginsUiTest {
         for (w in listOf("Add a task", "Sends to hooks.example.com", "Shows in a card", "Windows only", "AI", "On this phone", "Only on your PC")) assertTrue(w, w in t)
         assertFalse("no URL query on the list", t.any { "token" in it })
         val switches = walk(a.window.decorView).filterIsInstance<Switch>()
-        assertEquals(6, switches.size)
+        assertEquals("six plugins and Allow automation apps", 7, switches.size)
         assertFalse("a Windows-only plugin can't be switched on here", switches.first { it.contentDescription == "Start coding agent" }.isEnabled)
         switches.first { it.contentDescription == "Reply politely" }.performClick(); idle()
         assertEquals("enable", fake.edits.last().getString("op"))

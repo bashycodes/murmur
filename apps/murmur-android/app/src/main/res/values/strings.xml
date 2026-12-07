@@ -44,4 +44,6 @@
     <string name="notif_snooze_text">Tap here or shake your phone to show it again.</string>
     <string name="notif_boot_title">Turn Murmur back on</string>
     <string name="notif_boot_text">Accessibility for Murmur is off, so the dictation bubble can\'t appear. Tap to fix.</string>
+    <string name="automation_tap_to_run">Tap to run %1$s</string>
+    <string name="automation_wrong_key">An app tried to run a plugin with a wrong key</string>
 </resources>

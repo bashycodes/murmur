@@ -220,6 +220,9 @@ class DictationController(
          */
         fun askPluginConsent(p: PluginRow): Boolean = false
 
+        /** D155: [p]'s webhook host was accepted on the privacy sheet (or it has none). */
+        fun pluginHostAccepted(p: PluginRow): Boolean = false
+
         /** Plugins: Send again went through; the last "Plugin: failed" History row is now sent. */
         fun pluginResent() = Unit
 
@@ -523,9 +526,10 @@ class DictationController(
     /**
      * Plugins: starts a hands-free dictation that goes to plugin [id]'s output (it ends on silence,
      * ✓ or a second call), or stops one. The plugin is read now and run by id at the end; one
-     * deleted or changed meanwhile runs nothing (D124). Debounced with [toggle].
+     * deleted or changed meanwhile runs nothing (D124). Debounced with [toggle]. [app]: the automation
+     * intent's label for the body's `app` (D155); null = the focused app.
      */
-    fun startPlugin(id: String) {
+    fun startPlugin(id: String, app: String? = null) {
         val t = now()
         if (t - lastToggleAt < TOGGLE_DEBOUNCE_MS) return
         when (_state.value) {
@@ -535,12 +539,40 @@ class DictationController(
                 val p = runCatching { host.plugin(id) }.getOrNull() ?: return failCommand(Plugins.GONE)
                 if (p.sink == "webhook" && host.askPluginConsent(p)) return
                 host.pluginStarted(p.id)
+                pluginApp = app
                 start(hold = false, plugin = p)
             }
             is DictationState.Recording -> { lastToggleAt = t; stopAndSubmit() }
             is DictationState.Processing -> Unit
         }
     }
+
+    /**
+     * D155 automation with text: no recording and no cleanup; [text] is both `text` and `raw`, and the
+     * plugin's output runs as after a dictation (bubble outcome, History row). Ignored while a dictation
+     * records or processes. A webhook whose host was never accepted is refused, not asked about: the privacy
+     * sheet's Send records, which this caller never asked for.
+     */
+    fun runPluginText(id: String, text: String, app: String) {
+        when (_state.value) {
+            is DictationState.Recording, is DictationState.Processing -> return
+            else -> if (started?.isActive == true || retrying || replaying) return
+        }
+        val p = runCatching { host.plugin(id) }.getOrNull() ?: return failCommand(Plugins.GONE)
+        if (p.sink == "webhook" && !host.pluginHostAccepted(p)) return failCommand(consentFirst(p))
+        host.pluginStarted(p.id)
+        val gen = ++generation
+        val result = CommitResult(CommitStatus.RAW_TRANSCRIPT, asrText = text, finalText = text, plainText = text)
+        traceStart = null // no dictation: an X here must not trace the last one again
+        _state.value = DictationState.Processing(false, now(), plugin = p.name)
+        processingJob = scope.launch {
+            runPlugin(PluginSend(p.json, p.name, text, text, app, wallClock()), gen) { outcome, _ ->
+                host.recordHistory(result, false, app.ifEmpty { null }, outcome)
+            }
+        }
+    }
+
+    private fun consentFirst(p: PluginRow) = "Run ${p.name} once from the bubble to allow ${p.host}"
 
     private var resending = false
 
@@ -754,6 +786,9 @@ class DictationController(
 
     /** Plugins: the plugin the recording / processing dictation goes to; null = typed as usual. */
     private var plugin: PluginRow? = null
+
+    /** D155: an automation call's `app` label for the body; null = the focused app. */
+    private var pluginApp: String? = null
 
     /** Bubble everywhere: the dictation started with no field focused, so its text goes to the answer card. */
     private var noField = false
@@ -1062,6 +1097,7 @@ class DictationController(
         translating = false
         val plug = plugin
         plugin = null
+        val plugApp = pluginApp
         val toCard = noField
         val start = started ?: return
         val gen = generation
@@ -1201,7 +1237,7 @@ class DictationController(
                 }
                 if (plug.sink != "paste") {
                     val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
-                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, appId.orEmpty(), wallClock()), gen) { outcome, error ->
+                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock()), gen) { outcome, error ->
                         host.recordHistory(result, false, appId, outcome, recording, sentLevel, sentStyle)
                         done(outcome, result, error = error)
                     }
