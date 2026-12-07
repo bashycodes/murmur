@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "items": [
+    {
+      "id": "va_k3m9", "name": "Send to notes", "enabled": true, "template": "webhook",
+      "trigger": {"kind": "hold", "chord": "Ctrl+Alt+N"},
+      "entry": ["send"],
+      "layout": {"send": {"x": 420, "y": 80}},
+      "steps": [{"id": "send", "kind": "webhook", "url": "https://hooks.example.com/in?token=abc123", "next": []}]
+    },
+    {
+      "id": "va_a7q2", "name": "Start agent", "enabled": true, "template": "agent",
+      "trigger": {"kind": "hold", "chord": "Ctrl+Alt+A"},
+      "entry": ["send"],
+      "steps": [{"id": "send", "kind": "script", "path": "C:\\actions\\start_agent.py", "next": []}]
+    },
+    {
+      "id": "va_t5x1", "name": "Add a task", "enabled": false, "template": "ticktick",
+      "trigger": {"kind": "hold", "chord": ""},
+      "entry": ["ai"],
+      "steps": [
+        {"id": "ai", "kind": "interpret", "prompt": "A task for my to-do list.", "fields": [{"name": "title"}, {"name": "due", "hint": "YYYY-MM-DD or null"}], "next": ["send"]},
+        {"id": "send", "kind": "webhook", "url": "http://192.168.1.20:5678/webhook/tasks", "next": []}
+      ]
+    },
+    {
+      "id": "va_f0f0", "name": "From the future", "enabled": true,
+      "trigger": {"kind": "wake_word", "phrase": "hey there"},
+      "entry": ["send"],
+      "steps": [{"id": "send", "kind": "paste", "next": []}],
+      "colour": "teal"
+    },
+    {
+      "id": "va_p0p1", "name": "Show it", "enabled": true,
+      "trigger": {"kind": "hold", "chord": "Ctrl+Alt+P"},
+      "entry": ["send"],
+      "steps": [{"id": "send", "kind": "popup", "next": []}]
+    }
+  ]
+}

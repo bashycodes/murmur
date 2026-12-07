@@ -1089,6 +1089,60 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeReadAloudChun
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }
 
+// ---- Plugins (JNI_CONTRACT.md "Plugins") ------------------------------------
+// Pure JSON over `crate::plugins_api`, no handle; `nativePluginRun` blocks on
+// a webhook POST (≤ 10 s). Never null: a failure is the call's own JSON.
+
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginsSummary(
+    mut env: JNIEnv,
+    _c: JClass,
+    actions: JString,
+) -> jstring {
+    let a = guard(None, || opt_jstr(&mut env, &actions)).unwrap_or_default();
+    let r = guard(
+        r#"{"ok":false,"error":"panic inside murmur-core"}"#.to_owned(),
+        || crate::plugins_api::summary(&a),
+    );
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginsSave(
+    mut env: JNIEnv,
+    _c: JClass,
+    actions: JString,
+    edit: JString,
+) -> jstring {
+    let a = guard(None, || opt_jstr(&mut env, &actions)).unwrap_or_default();
+    let e = guard(None, || opt_jstr(&mut env, &edit)).unwrap_or_default();
+    let r = guard(
+        r#"{"ok":false,"error":"panic inside murmur-core"}"#.to_owned(),
+        || crate::plugins_api::save(&a, &e),
+    );
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginRun(
+    mut env: JNIEnv,
+    _c: JClass,
+    plugin: JString,
+    text: JString,
+    raw: JString,
+    app: JString,
+    now_ms: jlong,
+) -> jstring {
+    let mut s = |j: &JString| guard(None, || opt_jstr(&mut env, j)).unwrap_or_default();
+    let (p, t, rw, ap) = (s(&plugin), s(&text), s(&raw), s(&app));
+    let r = guard(
+        r#"{"outcome":"failed","message":"panic inside murmur-core"}"#.to_owned(),
+        || crate::plugins_api::run(&p, &t, &rw, &ap, now_ms.max(0) as u64),
+    );
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
 /// Read aloud: murmur-server's curated voices
 /// (`murmur_core::read_aloud::SERVER_VOICES`), one `id\tlabel` per line,
 /// the default first. Pure, no handle.

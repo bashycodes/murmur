@@ -2,6 +2,10 @@ package dev.murmur.session
 
 import dev.murmur.command.CommandRecord
 import dev.murmur.command.CommandTarget
+import dev.murmur.data.PluginOutcome
+import dev.murmur.data.PluginRow
+import dev.murmur.data.PluginSend
+import dev.murmur.data.Plugins
 import dev.murmur.core.CommandOutcome
 import dev.murmur.core.TranslateOutcome
 import dev.murmur.core.CommitResult
@@ -203,6 +207,21 @@ class DictationController(
 
         /** Read aloud: hold the voice ([paused]) or go on from the sentence it held in. */
         fun pauseSpeaking(paused: Boolean) = Unit
+
+        /** Plugins: plugin [id] as saved now, if it runs on the phone (on, runnable); else null. */
+        fun plugin(id: String): PluginRow? = null
+
+        /** Plugins: send to the plugin's output. Blocking for a webhook (runs on the commit dispatcher). */
+        fun runPlugin(send: PluginSend): PluginOutcome = PluginOutcome.Failed(Plugins.GONE)
+
+        /**
+         * Plugins: before [p] records, the privacy sheet for its webhook host, if not yet accepted.
+         * True = the sheet was opened instead (nothing records), so no trigger can skip it.
+         */
+        fun askPluginConsent(p: PluginRow): Boolean = false
+
+        /** Plugins: Send again went through; the last "Plugin: failed" History row is now sent. */
+        fun pluginResent() = Unit
     }
 
     /** D58: [languages] in the [SessionConfig.languages] shape; [source] = debug log `language_source`. */
@@ -217,6 +236,8 @@ class DictationController(
         val source: String? = null,
         /** Command Mode (debug log `mode` = command). */
         val command: Boolean = false,
+        /** A plugin run (debug log `mode` = plugin; the plugin and its URL are never logged, D21). */
+        val plugin: Boolean = false,
         /** D58: the language read at the stop ("auto" = none forced); null = not read. */
         val stopLanguage: String? = null,
         /** D58: where [stopLanguage] came from (debug log `language_source`); null = the host's. */
@@ -381,7 +402,7 @@ class DictationController(
             val s = start ?: return
             val t = result?.timings
             val trace = DictationTrace(
-                    tsMs = s.wallMs, mode = if (s.command) "command" else if (s.hold) "hold" else "tap",
+                    tsMs = s.wallMs, mode = if (s.command) "command" else if (s.plugin) "plugin" else if (s.hold) "hold" else "tap",
                     route = result?.route?.engine ?: liveRoute?.engine,
                     fallback = result?.route?.fallback ?: liveRoute?.fallback ?: fallback,
                     model = result?.route?.model ?: liveRoute?.model, language = s.stopLanguage ?: s.language,
@@ -496,6 +517,46 @@ class DictationController(
         }
     }
 
+    /**
+     * Plugins: starts a hands-free dictation that goes to plugin [id]'s output (it ends on silence,
+     * ✓ or a second call), or stops one. The plugin is read now and run by id at the end; one
+     * deleted or changed meanwhile runs nothing (D124). Debounced with [toggle].
+     */
+    fun startPlugin(id: String) {
+        val t = now()
+        if (t - lastToggleAt < TOGGLE_DEBOUNCE_MS) return
+        when (_state.value) {
+            DictationState.Idle, DictationState.Ready, is DictationState.Error -> {
+                if (started?.isActive == true || retrying || replaying) return
+                lastToggleAt = t
+                val p = runCatching { host.plugin(id) }.getOrNull() ?: return failCommand(Plugins.GONE)
+                if (p.sink == "webhook" && host.askPluginConsent(p)) return
+                start(hold = false, plugin = p)
+            }
+            is DictationState.Recording -> { lastToggleAt = t; stopAndSubmit() }
+            is DictationState.Processing -> Unit
+        }
+    }
+
+    private var resending = false
+
+    /** A failed plugin's Send again: the same body once more; the card stays until it goes through. */
+    fun resendPlugin() {
+        val s = _state.value as? DictationState.Error ?: return
+        val k = s.kind as? DictationState.ErrorKind.PluginFailed ?: return
+        if (resending) return
+        resending = true
+        scope.launch {
+            val out = try { withContext(commitDispatcher) { host.runPlugin(k.send) } } finally { resending = false }
+            if (_state.value !== s) return@launch
+            when (out) {
+                is PluginOutcome.Sent -> { host.pluginResent(); showHint(DictationHint.PluginSent(out.message)); _state.value = restingState() }
+                is PluginOutcome.Failed -> _state.value = DictationState.Error(k.copy(message = out.message))
+                else -> _state.value = restingState()
+            }
+        }
+    }
+
     /** Command Mode outcome without text: error tone + the reason; the field is left as it was. */
     private fun failCommand(message: String) {
         host.feedback(FeedbackEvent.CommandFailed)
@@ -527,6 +588,7 @@ class DictationController(
         capture = null
         commandTarget = null
         translating = false
+        plugin = null
         generation++
         // D55: stop waiting for the model (the load itself goes on); the held audio is dropped.
         waiting = null
@@ -686,10 +748,13 @@ class DictationController(
     /** D90: the recording / processing dictation is typed translated. */
     private var translating = false
 
+    /** Plugins: the plugin the recording / processing dictation goes to; null = typed as usual. */
+    private var plugin: PluginRow? = null
+
     /** Bubble everywhere: the dictation started with no field focused, so its text goes to the answer card. */
     private var noField = false
 
-    private fun start(hold: Boolean, command: CommandTarget.Field? = null, translate: Boolean = false) {
+    private fun start(hold: Boolean, command: CommandTarget.Field? = null, translate: Boolean = false, plugin: PluginRow? = null) {
         // Read aloud: every dictation, command and translation starts here; the mic must never record the voice.
         stopSpeech()
         if (!host.hasMicPermission()) {
@@ -721,6 +786,7 @@ class DictationController(
         val ctx = if (command != null) null else host.captureContext()
         commandTarget = command
         translating = translate
+        this.plugin = plugin
         noField = !fieldFocused
         sessionAppId = command?.appId ?: ctx?.appId
         sessionContext = ctx
@@ -728,6 +794,7 @@ class DictationController(
             wallClock(), hold, sessionAppId, cfg.languages.firstOrNull() ?: "auto",
             style = cfg.styles.forCategory(ctx?.appCategory ?: "other").wire,
             command = command != null,
+            plugin = plugin != null,
         )
         session = ready
         waiting = lw
@@ -781,13 +848,14 @@ class DictationController(
             capture = null
             commandTarget = null
             translating = false
+            this.plugin = null
             host.onRecordingActive(false)
             trace(traceStart, InsertOutcome.START_FAILED, error = "microphone unavailable")
             _state.value = DictationState.Error(DictationState.ErrorKind.MicUnavailable)
             return
         }
         host.feedback(FeedbackEvent.StartSound)
-        _state.value = DictationState.Recording(hold, now(), command = command != null)
+        _state.value = DictationState.Recording(hold, now(), command = command != null, plugin = plugin?.name)
         // D55: the bubble names the model the recording waits for.
         if (lw != null) _route.value = SessionRoute("local", loading = true, loadingLabel = lw.wait.label)
         // The (possibly network-bound) start runs off the caller's thread; frames wait in the gate.
@@ -918,6 +986,7 @@ class DictationController(
         capture = null
         commandTarget = null
         translating = false
+        plugin = null
         _route.value = null
         _partial.value = null
         // e.g. router `no_engine_enabled`: "Dictation disabled — enable server or client …"
@@ -987,10 +1056,12 @@ class DictationController(
         commandTarget = null
         val tr = translating
         translating = false
+        val plug = plugin
+        plugin = null
         val toCard = noField
         val start = started ?: return
         val gen = generation
-        _state.value = DictationState.Processing(rec.hold, now(), rec.command)
+        _state.value = DictationState.Processing(rec.hold, now(), rec.command, rec.plugin)
         processingCore = known
         processingJob = scope.launch {
             // The start may still be connecting (or waiting for the model); a failed start already showed its error.
@@ -1114,6 +1185,24 @@ class DictationController(
             if (cmd != null) {
                 runCommand(c, cmd, result, appId, gen) { outcome, r, error, text -> done(outcome, r, error, text) }
                 return@launch
+            }
+            // Plugins: a paste plugin types it as usual (below); the others never touch the field.
+            if (plug != null) {
+                val now = runCatching { host.plugin(plug.id) }.getOrNull()
+                if (now?.json != plug.json) {
+                    host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
+                    failCommand(Plugins.GONE)
+                    done(InsertOutcome.PLUGIN_FAILED, result, error = Plugins.GONE)
+                    return@launch
+                }
+                if (plug.sink != "paste") {
+                    val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
+                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, appId.orEmpty(), wallClock()), gen) { outcome, error ->
+                        host.recordHistory(result, false, appId, outcome, recording, sentLevel, sentStyle)
+                        done(outcome, result, error = error)
+                    }
+                    return@launch
+                }
             }
             // D90: a translation types the translated text (the dictation as said when it fails).
             val (res, typed) = if (tr) translated(c, result, plan, gen) ?: return@launch else result to plan
@@ -1275,6 +1364,34 @@ class DictationController(
             _state.value = DictationState.Error(DictationState.ErrorKind.FailedToPaste(text))
         }
         done(outcome, result, null, text)
+    }
+
+    /**
+     * Plugins: [send] to a webhook or pop-up output (off the caller's thread). Sent: a "Sent to …"
+     * flash; pop-up: the Command Mode answer card; failed: error tone and round Send again / Copy /
+     * Dismiss. [done] gets the History / debug-log outcome and the failure text (never the URL).
+     */
+    private suspend fun runPlugin(send: PluginSend, gen: Long, done: (outcome: String, error: String?) -> Unit) {
+        val out = withContext(commitDispatcher) { runCatching { host.runPlugin(send) }.getOrElse { PluginOutcome.Failed("Plugin failed") } }
+        if (generation != gen) return
+        when (out) {
+            is PluginOutcome.Sent -> {
+                showHint(DictationHint.PluginSent(out.message))
+                _state.value = restingState()
+                done(InsertOutcome.PLUGIN_SENT, null)
+            }
+            // A paste answer can't come here (paste plugins are typed as usual): shown, not lost.
+            is PluginOutcome.Popup, is PluginOutcome.Paste -> {
+                val text = if (out is PluginOutcome.Popup) out.text else (out as PluginOutcome.Paste).text
+                _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(text))
+                done(InsertOutcome.PLUGIN_SHOWN, null)
+            }
+            is PluginOutcome.Failed -> {
+                host.feedback(FeedbackEvent.CommandFailed)
+                _state.value = DictationState.Error(DictationState.ErrorKind.PluginFailed(out.message, send))
+                done(InsertOutcome.PLUGIN_FAILED, out.message)
+            }
+        }
     }
 
     /**

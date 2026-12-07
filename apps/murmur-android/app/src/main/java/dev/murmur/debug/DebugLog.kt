@@ -150,6 +150,12 @@ data class InsertOutcome(val outcome: String, val steps: List<String> = emptyLis
         const val ANSWERED = "answered"
         /** Command Mode: read aloud; the selection was spoken, nothing was written. */
         const val SPOKEN = "spoken"
+        /** Plugins: the webhook took it (2xx). */
+        const val PLUGIN_SENT = "plugin_sent"
+        /** Plugins: shown in the answer card. */
+        const val PLUGIN_SHOWN = "plugin_shown"
+        /** Plugins: not sent (HTTP error, no answer, removed or changed meanwhile). */
+        const val PLUGIN_FAILED = "plugin_failed"
     }
 }
 

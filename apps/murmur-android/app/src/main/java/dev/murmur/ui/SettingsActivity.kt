@@ -313,6 +313,7 @@ class SettingsActivity : Activity() {
             val readAloud = rowCard(SettingsPages.TITLES.getValue(Page.READ_ALOUD)) { open(Page.READ_ALOUD) }
             val apps = rowCard("Excluded apps") { open(Page.APPS) }
             val timing = rowCard("Timing and limits") { open(Page.TIMING) }
+            val plugins = rowCard(PluginsActivity.TITLE) { startActivity(Intent(this@SettingsActivity, PluginsActivity::class.java)) }
 
             sectionLabel("Theme")
             card {
@@ -357,6 +358,7 @@ class SettingsActivity : Activity() {
                 readAloud.setSubtitle(SettingsSummary.readAloud(s, SpeechPlayer.rate(s.readAloudSpeed)))
                 apps.setSubtitle(SettingsSummary.apps(s))
                 timing.setSubtitle(SettingsSummary.timing(s))
+                plugins.setSubtitle(PluginsActivity.summary(app.settings.voiceActions))
                 val st = if (d.serverConfigured) app.engine.router()?.cleanupStatus() else null
                 val models = health.serverModelNames(st?.serverLlmModel)
                 speechRow.setSubtitle(SettingsSummary.speech(d, app.engine.phoneSpeechReady(s), models))

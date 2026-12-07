@@ -23,7 +23,7 @@ remote = ["dep:murmur-remote"]
 # D18: third-party cloud STT (murmur-cloud: reqwest + rustls). The Android app's
 # library enables it (tools/build-native.sh); client-only builds must not link it
 # (C2; tools/check-build-matrix.sh).
-cloud = ["dep:murmur-cloud"]
+cloud = ["dep:murmur-cloud", "murmur-cloud/webhook"]
 # D39: the admin API client (murmur_remote::admin) for the Android "Users & keys"
 # page (it needs `remote`).
 admin = ["remote", "dep:murmur-protocol"]

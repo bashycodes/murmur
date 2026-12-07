@@ -1,0 +1,169 @@
+package dev.murmur.ui
+
+import android.app.Activity
+import android.app.Dialog
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.LinearLayout
+import android.widget.Switch
+import dev.murmur.MurmurApp
+import dev.murmur.R
+import dev.murmur.data.PluginRow
+import dev.murmur.data.Plugins
+
+/**
+ * Settings › Plugins (docs/proposals/android-plugins.md, Screens 1–2): every plugin as a row like
+ * the PC's (an icon from what it does on a colour from its id, the name, what it does or why it
+ * can't run here, and its switch), "New plugin" (the template picker) and the empty state. A row
+ * opens [PluginEditorActivity]. The store is the PC's `voice_actions` block, read and changed only
+ * through [Plugins]; reloaded on every resume, so an edit shows when you come back.
+ */
+class PluginsActivity : Activity() {
+    private val app get() = MurmurApp.of(this)
+    private lateinit var ui: DevUi
+    private var listBox: LinearLayout? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ui = DevUi(this)
+        with(ui) {
+            fabPage(R.drawable.ic_lw_plus, NEW, { pickTemplate() }, t.bg) {
+                topBar(TITLE, DevUi.TopNav.BACK, { finish() })
+                listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        fill()
+    }
+
+    private fun fill(): Unit = with(ui) {
+        val box = listBox ?: return@with
+        box.removeAllViews()
+        val rows = Plugins.rows(app.settings.voiceActions).getOrElse { e ->
+            box.banner().show(e.message.orEmpty(), Tone.BAD)
+            return@with
+        }
+        if (rows.isEmpty()) {
+            box.card { emptyState("No plugins yet", INTRO) }
+            return@with
+        }
+        box.note(INTRO)
+        val (here, pc) = rows.partition { it.runnable }
+        if (here.isNotEmpty()) { box.sectionLabel("On this phone"); box.card { here.forEach { addView(row(it)) } } }
+        if (pc.isNotEmpty()) { box.sectionLabel("Only on your PC"); box.card { pc.forEach { addView(row(it)) } } }
+    }
+
+    /** One plugin: icon, name (+ AI chip), what it does or its badge, and its switch (off-limits when it can't run here). */
+    private fun row(r: PluginRow): View = with(ui) {
+        val (bg, fg) = if (!r.runnable) t.badgeNeutralBg to t.badgeNeutralFg else when (Plugins.accent(r.id)) {
+            Plugins.Accent.FATHOM -> t.routePhoneBg to t.routePhoneFg
+            Plugins.Accent.DAWN -> t.routeServerBg to t.routeServerFg
+            Plugins.Accent.GLOW -> t.routeCloudBg to t.routeCloudFg
+        }
+        val glyph = android.widget.FrameLayout(this@PluginsActivity).apply {
+            background = rounded(bg, 12)
+            addView(icon(iconFor(r.sink), fg, 20), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        }
+        val name = LinearLayout(this@PluginsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(tv(r.name, TypeScale.ROW, if (r.runnable) p.text else p.muted, TypeScale.W_MEDIUM).apply {
+                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            if (r.hasAi) addView(badge("AI"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+        }
+        val line = LinearLayout(this@PluginsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            if (r.problem.isNotEmpty()) addView(badge(r.problem, if (r.problem == WINDOWS_ONLY) DevUi.BadgeTone.WARNING else DevUi.BadgeTone.NEUTRAL),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
+            addView(tv(Plugins.does(r), TypeScale.SUB, p.muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        }
+        val texts = LinearLayout(this@PluginsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(name)
+            addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+        }
+        val sw: Switch = designSwitch(r.enabled && r.runnable).apply {
+            isEnabled = r.runnable
+            minHeight = dp(48); minimumHeight = dp(48)
+            contentDescription = r.name
+            setOnCheckedChangeListener { _, on -> setOn(r, on) }
+        }
+        LinearLayout(this@PluginsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(14), dp(16), dp(14))
+            minimumHeight = dp(72)
+            background = ripple(null)
+            isClickable = true; isFocusable = true
+            setOnClickListener { startActivity(PluginEditorActivity.edit(this@PluginsActivity, r.id)) }
+            addView(glyph, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
+            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
+            addView(sw)
+            contentDescription = listOf(r.name, if (r.hasAi) "AI" else "", r.problem, Plugins.does(r)).filter { it.isNotEmpty() }.joinToString(", ")
+            for (i in 0 until childCount) if (getChildAt(i) !== sw) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "Edit"))
+                }
+            }
+        }
+    }
+
+    private fun setOn(r: PluginRow, on: Boolean) {
+        val s = app.settings
+        Plugins.save(s.voiceActions, Plugins.enable(r.id, on))
+            .onSuccess { s.voiceActions = it.first }
+            .onFailure { ui.announce(it.message.orEmpty()); fill() }
+    }
+
+    /** Screen 2: the templates, each with its output icon and one line; picking one opens the editor. */
+    private fun pickTemplate() = with(ui) {
+        val d = Dialog(this@PluginsActivity)
+        val col = LinearLayout(this@PluginsActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(20), dp(16), dp(12))
+            background = rounded(t.bgSettings, 28)
+            addView(tv("New plugin", TypeScale.HEADING, p.text, TypeScale.W_BOLD).apply { setPadding(dp(4), 0, dp(4), dp(4)); isAccessibilityHeading = true })
+            note("Start from a template; you can change it after.")
+            card {
+                for (tpl in Plugins.TEMPLATES) navRow(iconFor(tpl.sink), tpl.title, tpl.description) {
+                    d.dismiss()
+                    startActivity(PluginEditorActivity.create(this@PluginsActivity, tpl.id))
+                }
+            }
+        }
+        d.setContentView(col)
+        d.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        d.show()
+    }
+
+    companion object {
+        const val TITLE = "Plugins"
+        const val NEW = "New plugin"
+        const val WINDOWS_ONLY = "Windows only"
+        const val INTRO = "Speak, and the cleaned text goes where the plugin says: a web address, a card, or the field you are in."
+
+        fun iconFor(sink: String): Int = when (sink) {
+            "webhook" -> R.drawable.ic_lw_plugin_webhook
+            "popup" -> R.drawable.ic_lw_plugin_popup
+            "script" -> R.drawable.ic_lw_plugin_script
+            else -> R.drawable.ic_lw_plugin_paste
+        }
+
+        /** Settings hub row: how many plugins, and how many are on. */
+        fun summary(actionsJson: String): String {
+            val rows = Plugins.rows(actionsJson).getOrNull() ?: return ""
+            val on = rows.count { it.offered }
+            return when {
+                rows.isEmpty() -> "Send what you say to a web address or a card"
+                else -> "${rows.size} plugin${if (rows.size == 1) "" else "s"}, $on on"
+            }
+        }
+    }
+}
