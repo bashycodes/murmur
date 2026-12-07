@@ -316,8 +316,11 @@ revoked it is never re-imported. A server with a `keys.json` needs no
 ## 5. TLS (optional: LAN without a VPN)
 
 Use `wss://` when the clients reach the server over a LAN that WireGuard
-doesn't cover. Self-signed certificates are pinned by the SHA-256 of the leaf
-certificate DER.
+doesn't cover. The apps trust what the device trusts (D162): a certificate
+from a public CA, or from a CA installed on the PC (Windows certificate
+store) or phone (Settings › Security › Encryption & credentials › Install a
+certificate › CA certificate), works with no pin. A plain self-signed
+certificate is pinned by the SHA-256 of the leaf certificate DER.
 
 ```sh
 # on the server: a self-signed P-256 cert for the address the apps will use
