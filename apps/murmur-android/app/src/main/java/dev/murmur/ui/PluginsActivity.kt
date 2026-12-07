@@ -57,6 +57,7 @@ class PluginsActivity : Activity() {
         val (here, pc) = rows.partition { it.runnable }
         if (here.isNotEmpty()) { box.sectionLabel("On this phone"); box.card { here.forEach { addView(row(it)) } } }
         if (pc.isNotEmpty()) { box.sectionLabel("Only on your PC"); box.card { pc.forEach { addView(row(it)) } } }
+        here.filter { it.offered }.takeIf { it.isNotEmpty() }?.let { tilePicker(box, it) }
     }
 
     /** One plugin: icon, name (+ AI chip), what it does or its badge, and its switch (off-limits when it can't run here). */
@@ -118,6 +119,14 @@ class PluginsActivity : Activity() {
             .onFailure { ui.announce(it.message.orEmpty()); fill() }
     }
 
+    /** Screen 11: the plugin the Quick Settings tile runs; until one is picked, the most used. */
+    private fun tilePicker(box: LinearLayout, offered: List<PluginRow>) = with(ui) {
+        box.sectionLabel(TILE)
+        box.note(TILE_HELP)
+        val now = PluginTileService.chosen(offered, app.dev.tilePlugin, app.dev.pluginUsage())?.id.orEmpty()
+        box.card { choiceRows(offered.map { DevUi.Choice(it.id, it.name) }, now) { app.dev.tilePlugin = it } }
+    }
+
     /** Screen 2: the templates, each with its output icon and one line; picking one opens the editor. */
     private fun pickTemplate() = with(ui) {
         val d = Dialog(this@PluginsActivity)
@@ -143,6 +152,8 @@ class PluginsActivity : Activity() {
         const val TITLE = "Plugins"
         const val NEW = "New plugin"
         const val WINDOWS_ONLY = "Windows only"
+        const val TILE = "Quick Settings tile"
+        const val TILE_HELP = "The Run plugin tile in the pull-down panel runs this plugin."
         const val INTRO = "Speak, and the cleaned text goes where the plugin says: a web address, a card, or the field you are in."
 
         /** The glyph's background and ink: the plugin's colour, grey when it can't run here. */

@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: a "Run plugin" Quick Settings tile. It runs the plugin picked in Settings › Plugins (until you pick one, your most used), shows the plugin's name and icon, lights up while you dictate, and a second tap stops. On a locked phone it asks you to unlock first. It works right after a restart too; a deleted or switched-off plugin greys the tile out.
+
 ## [1.15.2] - 2026-12-07
 
 - Android: plugins as launcher shortcuts. Long-press the Murmur icon to start one of your two most used plugins (next to New note and Quick note), and "Add to home screen" in a plugin's editor puts it on the home screen with its icon and colour. A shortcut works right after a restart too: it starts Murmur and then the plugin. A shortcut to a plugin that was deleted, switched off or runs only on the PC says so instead of doing nothing, and so does one used before Murmur has its permissions.

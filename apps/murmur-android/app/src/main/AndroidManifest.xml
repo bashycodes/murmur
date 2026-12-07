@@ -118,6 +118,15 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- "Run plugin" Quick Settings tile: only System UI holds BIND_QUICK_SETTINGS_TILE, so only it can bind. -->
+        <service android:name=".ui.PluginTileService" android:exported="true"
+            android:label="Run plugin" android:icon="@drawable/ic_lw_plugin_paste"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".service.MurmurService"
             android:enabled="true"
