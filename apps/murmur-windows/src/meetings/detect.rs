@@ -403,7 +403,12 @@ impl Detector {
         let fast = (best.level >= Level::Duplex) as u32;
         let window = best.level == Level::Meeting;
         let (n, meet, win) = match self.streak {
-            Some((app, n, meet, win)) if app == best.app => (n + 1, meet + fast, win || window),
+            // Mic + speaker must be in a row (a ringtone plus a brief mic
+            // blip must not add up); window looks keep D143's count.
+            Some((app, n, meet, win)) if app == best.app => {
+                let meet = if fast == 0 && !win { 0 } else { meet + fast };
+                (n + 1, meet, win || window)
+            }
             _ => (1, fast, window),
         };
         self.streak = Some((best.app, n, meet, win));

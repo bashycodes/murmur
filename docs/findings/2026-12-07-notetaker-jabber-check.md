@@ -55,6 +55,9 @@ a mic-only level meter that doesn't start, a mic-only call on the old times, Web
   falls back to the 12 s times (no worse than before).
 - A speaker test played while the audio settings' mic meter runs, for 2 s or more, would start a
   false call (a prompt, or a short recording that stops 4 s after the test).
+- A softphone that opens the mic while the call still rings looks like a call: a prompt or a
+  recording before answering, and a declined call in auto mode leaves a short recording (the
+  recorder has no path that drops short or silent recordings, so they are not discarded).
 - A call on hold that stops both streams for over 3 s ends, and counts as a new call on resume.
 
 The next Jabber call with the debug log on (Settings → Developer) confirms it: its

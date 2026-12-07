@@ -171,6 +171,14 @@
     "processes": ["explorer.exe", "ciscojabber.exe"],
     "audio": [{ "exe": "ciscojabber.exe", "flow": "capture", "active": true }]
   },
+  "jabber_ringing_mic_open": {
+    "_about": "A softphone that opens the mic while the call still rings: looks like a call (known limit, D161).",
+    "processes": ["explorer.exe", "ciscojabber.exe"],
+    "audio": [
+      { "exe": "ciscojabber.exe", "flow": "capture", "active": true },
+      { "exe": "ciscojabber.exe", "flow": "render", "active": true }
+    ]
+  },
   "jabber_ringing": {
     "_about": "An incoming call rings (render only) before it is answered.",
     "processes": ["explorer.exe", "ciscojabber.exe"],

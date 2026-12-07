@@ -238,6 +238,47 @@
       ]
     },
     {
+      "name": "known limit: a ringtone with the mic open starts a call; a declined call leaves a short recording",
+      "mode": "auto",
+      "steps": [
+        { "look": "jabber_ringing_mic_open", "times": 2, "expect": ["start:Jabber"] },
+        { "look": "jabber_open", "times": 3, "expect": [], "recording": true },
+        { "look": "jabber_open", "times": 1, "expect": ["stop:m1"], "recording": false }
+      ]
+    },
+    {
+      "name": "jabber: a chat ping right after hang-up delays the stop by the ping's length",
+      "mode": "auto",
+      "steps": [
+        { "look": "jabber_call", "times": 2, "expect": ["start:Jabber"] },
+        { "look": "jabber_chat", "times": 2, "expect": [], "recording": true },
+        { "look": "jabber_open", "times": 3, "expect": [], "recording": true },
+        { "look": "jabber_open", "times": 1, "expect": ["stop:m1"], "recording": false }
+      ]
+    },
+    {
+      "name": "jabber: a call started by the mic alone that later runs both streams ends in 4 s",
+      "mode": "auto",
+      "steps": [
+        { "look": "jabber_mic_only", "times": 12, "expect": ["start:Jabber"] },
+        { "look": "jabber_call", "times": 1, "expect": [], "recording": true },
+        { "look": "jabber_open", "times": 3, "expect": [], "recording": true },
+        { "look": "jabber_open", "times": 1, "expect": ["stop:m1"], "recording": false }
+      ]
+    },
+    {
+      "name": "jabber: mic + speaker looks must be in a row to count fast",
+      "mode": "auto",
+      "steps": [
+        { "look": "jabber_call", "times": 1, "expect": [] },
+        { "look": "jabber_mic_only", "times": 1, "expect": [] },
+        { "look": "jabber_call", "times": 1, "expect": [] },
+        { "look": "jabber_mic_only", "times": 1, "expect": [] },
+        { "look": "jabber_call", "times": 1, "expect": [] },
+        { "look": "jabber_call", "times": 1, "expect": ["start:Jabber"], "recording": true }
+      ]
+    },
+    {
       "name": "jabber mic level meter in settings (mic only) is too short to count",
       "mode": "auto",
       "steps": [
