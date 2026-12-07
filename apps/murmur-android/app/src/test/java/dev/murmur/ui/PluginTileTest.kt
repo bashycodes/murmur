@@ -121,19 +121,17 @@ class PluginTileTest {
 
     @Test fun noPluginOrADeletedChoiceOpensThePluginsPage() {
         val s = Robolectric.buildService(PluginTileService::class.java).create().get()
+        val sent = systemUi(s)
         s.onClick()
-        assertEquals(PluginsActivity::class.java.name, shadowOf(ctx).nextStartedActivity.component?.className)
+        assertEquals(PluginsActivity::class.java.name, shadowOf(sent()!!).savedIntent.component?.className)
         fake.rows = rows
         app.dev.tilePlugin = "va_gone"
         s.onClick()
-        assertEquals(PluginsActivity::class.java.name, shadowOf(ctx).nextStartedActivity.component?.className)
+        assertEquals(PluginsActivity::class.java.name, shadowOf(sent()!!).savedIntent.component?.className)
     }
 
-    /** Android 14+: the PendingIntent overload goes to System UI (IQSService, faked here) with the trampoline in it. */
-    @Test fun onAndroid14TheTapHandsSystemUiAPendingIntent() {
-        fake.rows = rows
-        app.dev.tilePlugin = "va_abcd"
-        val s = Robolectric.buildService(PluginTileService::class.java).create().get()
+    /** Fakes System UI's IQSService on [s]; returns what the last tap handed it. */
+    private fun systemUi(s: PluginTileService): () -> PendingIntent? {
         val qs = Class.forName("android.service.quicksettings.IQSService")
         var sent: PendingIntent? = null
         val fakeQs = java.lang.reflect.Proxy.newProxyInstance(qs.classLoader, arrayOf(qs)) { _, m, args ->
@@ -141,8 +139,17 @@ class PluginTileTest {
             null
         }
         org.robolectric.util.ReflectionHelpers.setField(s, "mService", fakeQs)
+        return { sent }
+    }
+
+    /** Android 14+: the PendingIntent overload goes to System UI (IQSService, faked here) with the trampoline in it. */
+    @Test fun onAndroid14TheTapHandsSystemUiAPendingIntent() {
+        fake.rows = rows
+        app.dev.tilePlugin = "va_abcd"
+        val s = Robolectric.buildService(PluginTileService::class.java).create().get()
+        val sent = systemUi(s)
         s.onClick()
-        val i = shadowOf(sent!!).savedIntent
+        val i = shadowOf(sent()!!).savedIntent
         assertEquals(PluginTrampolineActivity::class.java.name, i.component?.className)
         assertEquals("va_abcd", i.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
     }
