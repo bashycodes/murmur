@@ -778,6 +778,29 @@ pub fn run_interpret(
     parse_interpret(&raw, fields).ok_or(InterpretError::NotJson { raw })
 }
 
+/// What a pop-up sink shows for envelope `body` (D135): with an AI step,
+/// its fields as `name: value` lines in the step's order (null = blank);
+/// else the cleaned text.
+pub fn popup_text(a: &Action, body: &str) -> String {
+    let env: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
+    let text = env["text"].as_str().unwrap_or(body).to_string();
+    let (Some((_, fields)), Some(got)) = (a.interpret(), env["fields"].as_object()) else {
+        return text;
+    };
+    fields
+        .iter()
+        .map(|f| {
+            let v = match got.get(&f.name) {
+                Some(serde_json::Value::String(s)) => s.clone(),
+                Some(serde_json::Value::Null) | None => String::new(),
+                Some(v) => v.to_string(),
+            };
+            format!("{}: {v}", f.name)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

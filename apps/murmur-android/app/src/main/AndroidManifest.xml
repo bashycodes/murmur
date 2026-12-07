@@ -100,9 +100,29 @@
             android:theme="@style/Theme.Murmur.Shell" />
         <activity android:name=".ui.PluginsActivity" android:exported="false" android:label="Plugins"
             android:theme="@style/Theme.Murmur.Shell" />
+        <activity android:name=".ui.PluginImportActivity" android:exported="false" android:label="Import plugins"
+            android:theme="@style/Theme.Murmur.Shell" />
         <!-- Plugin editor: a dictation screen (the bubble shows over it), so Test run's recording and outcome are seen. -->
         <activity android:name=".ui.PluginEditorActivity" android:exported="false" android:label="Plugin"
             android:theme="@style/Theme.Murmur.Shell" android:windowSoftInputMode="adjustResize" />
+        <!-- A plugin's launcher shortcut (long-press menu or pinned): starts the plugin and finishes.
+             Not exported: the launcher starts shortcuts as this app, so nothing else can reach it. -->
+        <activity android:name=".ui.PluginTrampolineActivity" android:exported="false"
+            android:theme="@style/Theme.Murmur.Trampoline" android:taskAffinity="" android:excludeFromRecents="true"
+            android:noHistory="true" />
+        <!-- Share target (android-plugins.md slice 9): text/plain SEND only, read as EXTRA_TEXT (no
+             files, no SEND_MULTIPLE). Exported for the share sheet; it runs nothing without a tap in
+             its own sheet, so another app starting it directly can't post anything. -->
+        <activity android:name=".ui.PluginShareActivity" android:exported="true" android:label="@string/share_target_label"
+            android:theme="@style/Theme.Murmur.Trampoline" android:taskAffinity="" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
+            <!-- configChanges: a rotation mid-send must not recreate the sheet, which would forget the send and offer it again. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
         <activity android:name=".ui.UsersKeysActivity" android:exported="false" android:label="Users &amp; keys"
             android:theme="@style/Theme.Murmur.Shell" />
 
@@ -112,6 +132,15 @@
             android:authorities="${applicationId}.debuglog"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- "Run plugin" Quick Settings tile: only System UI holds BIND_QUICK_SETTINGS_TILE, so only it can bind. -->
+        <service android:name=".ui.PluginTileService" android:exported="true"
+            android:label="Run plugin" android:icon="@drawable/ic_lw_plugin_paste"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".service.MurmurService"
@@ -155,6 +184,26 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
+
+        <!-- D157 "Tap to run": asks for the unlock, then starts the run. -->
+        <activity
+            android:name=".automation.AutomationRunActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- D157 automation intent (Tasker): exported with no permission on purpose. A signature
+             permission locks Tasker out and a normal one is granted to every app; the guard is the
+             "Allow automation apps" switch (off by default) and the automation key, checked in code. -->
+        <receiver
+            android:name=".automation.PluginIntentReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver">
+            <intent-filter>
+                <action android:name="dev.murmur.action.RUN_PLUGIN" />
+            </intent-filter>
+        </receiver>
 
         <!-- USER_UNLOCKED is best effort (not every build delivers it to manifest receivers);
              MurmurService also re-checks on USER_PRESENT while it runs. -->

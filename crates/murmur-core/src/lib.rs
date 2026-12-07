@@ -26,6 +26,7 @@ pub mod model_fit;
 #[cfg(feature = "parakeet")]
 pub mod parakeet;
 pub mod paste;
+pub mod plugins_file;
 pub mod postprocess;
 pub mod read_aloud;
 pub mod recital;

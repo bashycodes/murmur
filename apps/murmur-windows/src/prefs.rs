@@ -5,6 +5,7 @@ pub use crate::core_api::DictEntry;
 use crate::core_api::{CleanupLevel, SessionConfig, StyleBucket, Styles};
 use crate::dictation::Policy;
 use crate::hotkeys::{Bindings, Chord, Key};
+use murmur_core::actions::{Trigger, VoiceActions};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -315,6 +316,9 @@ pub struct Prefs {
     #[serde(default = "rev_zero")]
     pub prefs_rev: u32,
 }
+
+/// The import preview's note on a script plugin (D155).
+pub const RUNS_PROGRAM: &str = "Runs a program on this PC: arrives off";
 
 impl Default for Prefs {
     fn default() -> Self {
@@ -653,6 +657,96 @@ impl Prefs {
         all
     }
 
+    /// Per plugin of a plugins file (D155), in file order, what importing it
+    /// here does beyond the preview's choice: `"Can't import: …"` (it is
+    /// skipped), or why it arrives switched off; `""` = as in the file.
+    pub fn import_notes(&self, incoming: &VoiceActions) -> Vec<String> {
+        let rows = murmur_core::plugins_file::preview(&self.voice_actions, incoming);
+        incoming
+            .items
+            .iter()
+            .zip(rows)
+            .map(|(a, r)| {
+                if let Some(e) = crate::voice_actions::refused(a) {
+                    return format!("Can't import: {e}");
+                }
+                let mut taken = self.clone();
+                taken.voice_actions.items.retain(|s| s.id != r.existing_id);
+                let all = taken.all_shortcuts();
+                if crate::voice_actions::chord(a).is_some_and(|c| all.contains(&c)) {
+                    return format!(
+                        "Its shortcut {} is taken here: arrives off, with no shortcut",
+                        a.trigger.chord().trim()
+                    );
+                }
+                if crate::voice_actions::runs_program(a) && a.enabled {
+                    return RUNS_PROGRAM.into();
+                }
+                if a.enabled {
+                    let one = VoiceActions {
+                        items: vec![a.clone()],
+                        ..Default::default()
+                    };
+                    if let Err(e) = crate::voice_actions::validate(&one) {
+                        return format!("Arrives off: {e}");
+                    }
+                }
+                String::new()
+            })
+            .collect()
+    }
+
+    /// Import a plugins file (D155): merge `incoming` by `choices`
+    /// (`murmur_core::plugins_file::merge`), so the result always saves. A
+    /// plugin that can't be saved here is skipped ([`Self::import_notes`]);
+    /// an added one that runs a program arrives off; one whose shortcut is
+    /// taken arrives off with none; one that is on but can't run yet (a
+    /// phone plugin has no shortcut) arrives off, as a save would (D139). A
+    /// replaced one keeps this PC's switch and shortcut (core's `merge`).
+    pub fn import_plugins(
+        &mut self,
+        incoming: &VoiceActions,
+        choices: &std::collections::BTreeMap<String, murmur_core::plugins_file::Choice>,
+    ) -> Result<(), String> {
+        use murmur_core::plugins_file::Choice;
+        let mut choices = choices.clone();
+        for a in incoming
+            .items
+            .iter()
+            .filter(|a| crate::voice_actions::refused(a).is_some())
+        {
+            choices.insert(a.id.clone(), Choice::Skip);
+        }
+        let (va, done) = murmur_core::plugins_file::merge(&self.voice_actions, incoming, &choices)?;
+        self.voice_actions = va;
+        for (id, how) in done {
+            let Some(i) = self.voice_actions.items.iter().position(|a| a.id == id) else {
+                continue;
+            };
+            if let Some(c) = crate::voice_actions::chord(&self.voice_actions.items[i]) {
+                if self.all_shortcuts().iter().filter(|x| **x == c).count() > 1 {
+                    let a = &mut self.voice_actions.items[i];
+                    if let Trigger::Hold { chord } = &mut a.trigger {
+                        chord.clear();
+                    }
+                    a.enabled = false;
+                }
+            }
+            let a = &mut self.voice_actions.items[i];
+            if how != Choice::Replace && crate::voice_actions::runs_program(a) {
+                a.enabled = false;
+            }
+            if a.enabled {
+                let one = VoiceActions {
+                    items: vec![a.clone()],
+                    ..Default::default()
+                };
+                a.enabled = crate::voice_actions::validate(&one).is_ok();
+            }
+        }
+        self.validate()
+    }
+
     /// The shortcuts the keyboard hook serves: `shortcuts` plus the
     /// transform and voice action chords.
     pub fn hotkey_bindings(&self) -> Bindings {
@@ -841,6 +935,87 @@ mod tests {
             std::env::temp_dir().join(format!("murmur-windows-prefs-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    fn plugins_file(items: &str) -> VoiceActions {
+        murmur_core::plugins_file::read(&format!(
+            r#"{{"format":"murmur-plugins","version":1,"voice_actions":{{"v":1,"items":[{items}]}}}}"#
+        ))
+        .unwrap()
+    }
+
+    fn plugin(id: &str, chord: &str, step: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","name":"{id}","enabled":true,"trigger":{{"kind":"hold","chord":"{chord}"}},"entry":["s"],"steps":[{{"id":"s",{step},"next":[]}}]}}"#
+        )
+    }
+
+    #[test]
+    fn an_import_always_saves_and_says_what_arrives_off() {
+        let mut p = Prefs::default();
+        let ptt = p.shortcuts.ptt.to_string();
+        p.import_plugins(
+            &plugins_file(&plugin("va_mine", "Ctrl+Alt+N", r#""kind":"paste""#)),
+            &Default::default(),
+        )
+        .unwrap();
+        let file = plugins_file(
+            &[
+                plugin("va_phone", "", r#""kind":"paste""#),
+                plugin("va_clash", "Ctrl+Alt+N", r#""kind":"paste""#),
+                plugin("va_ptt", &ptt, r#""kind":"popup""#),
+                plugin("va_rel", "", r#""kind":"script","path":"tools\\x.py""#),
+                plugin("va_ok", "Ctrl+Alt+K", r#""kind":"paste""#),
+            ]
+            .join(","),
+        );
+        let notes = p.import_notes(&file);
+        assert_eq!(
+            notes[0],
+            "Arrives off: plugin \"va_phone\" needs a shortcut"
+        );
+        assert!(
+            notes[1].starts_with("Its shortcut Ctrl+Alt+N is taken here"),
+            "{}",
+            notes[1]
+        );
+        assert!(notes[2].contains("is taken here"), "{}", notes[2]);
+        assert!(notes[3].starts_with("Can't import:"), "{}", notes[3]);
+        assert_eq!(notes[4], "");
+        p.import_plugins(&file, &Default::default()).unwrap();
+        let by = |id: &str| p.voice_actions.items.iter().find(|a| a.id == id).cloned();
+        assert!(
+            by("va_mine").unwrap().enabled,
+            "the saved one keeps its shortcut"
+        );
+        let clash = by("va_clash").unwrap();
+        assert!(!clash.enabled && clash.trigger.chord().is_empty());
+        assert!(!by("va_ptt").unwrap().enabled);
+        assert!(!by("va_phone").unwrap().enabled);
+        assert!(by("va_rel").is_none(), "skipped, the rest imported");
+        assert!(by("va_ok").unwrap().enabled);
+    }
+
+    #[test]
+    fn an_imported_script_arrives_off_unless_it_replaces_one() {
+        // A full path on this OS, so the script is valid where the test runs.
+        let path = std::env::temp_dir()
+            .join("x.py")
+            .display()
+            .to_string()
+            .replace('\\', "\\\\");
+        let step = format!(r#""kind":"script","path":"{path}""#);
+        let mut p = Prefs::default();
+        let file = plugins_file(&plugin("va_s", "Ctrl+Alt+S", &step));
+        assert_eq!(p.import_notes(&file), [RUNS_PROGRAM]);
+        p.import_plugins(&file, &Default::default()).unwrap();
+        assert!(!p.voice_actions.items[0].enabled);
+        p.voice_actions.items[0].enabled = true;
+        p.import_plugins(&file, &Default::default()).unwrap();
+        assert!(
+            p.voice_actions.items[0].enabled,
+            "a replace keeps this PC's switch"
+        );
     }
 
     #[test]

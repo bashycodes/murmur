@@ -40,6 +40,45 @@ class ModeWheelTest {
         assertTrue(content(0, command = false, translate = false).isEmpty)
     }
 
+    // ---- with a selection (slice 11) ----
+
+    private fun sel(editable: Boolean) = dev.murmur.command.SelectionRead.Selection("Sample selected words", editable, 21)
+    private val mixed = listOf(
+        WheelItem.Plugin("w", "Add a task", "webhook"), WheelItem.Plugin("c", "Show it", "popup"),
+        WheelItem.Plugin("p", "Paste it", "paste"), WheelItem.Plugin("s", "Script", "script"),
+    )
+
+    @Test fun withoutASelectionTheWheelIsUnchanged() {
+        val c = WheelContent(true, true, mixed)
+        assertEquals(c, ModeWheel.forSelection(c, null))
+        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + mixed.take(3) + WheelItem.More, ModeWheel.page(c, 0))
+    }
+
+    @Test fun aSelectionInAFieldOffersReadAloudCommandModeAndTextPlugins() {
+        val c = ModeWheel.forSelection(WheelContent(true, true, mixed), sel(editable = true))
+        assertEquals(listOf(WheelItem.ReadAloud, WheelItem.Command) + mixed.take(2), ModeWheel.page(c, 0))
+    }
+
+    @Test fun aSelectionOutsideAFieldHasNoCommandMode() {
+        val c = ModeWheel.forSelection(WheelContent(true, true, mixed), sel(editable = false))
+        assertEquals(listOf(WheelItem.ReadAloud) + mixed.take(2), ModeWheel.page(c, 0))
+        // No field focused at all: Command Mode was already off.
+        assertEquals(listOf(WheelItem.ReadAloud), ModeWheel.page(ModeWheel.forSelection(WheelContent(false, false, emptyList()), sel(true)), 0))
+    }
+
+    @Test fun aSelectionAloneIsNotAnEmptyWheel() {
+        assertTrue(!ModeWheel.forSelection(WheelContent(false, false, emptyList()), sel(false)).isEmpty)
+    }
+
+    @Test fun theTipSaysTheSelectionIsSent() {
+        val c = ModeWheel.forSelection(WheelContent(false, false, mixed), sel(false))
+        val s = WheelSession(c, dp) { n -> ModeWheel.layout(n, cx(Side.RIGHT), 500 * dp, Side.RIGHT, area, dp) }
+        s.layout.slices[0].let { s.move(it.x, it.y, 0) }
+        assertEquals("Release to read the selection aloud", s.tip())
+        s.layout.slices[1].let { s.move(it.x, it.y, 0) }
+        assertEquals("Release to send the selection to Add a task", s.tip())
+    }
+
     @Test fun mostUsedFirstTiesKeepListOrder() {
         val ps = plugins(5)
         val order = ModeWheel.byUsage(ps, mapOf("p3" to 4, "p1" to 4, "p4" to 1)).map { it.id }

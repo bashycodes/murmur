@@ -525,4 +525,34 @@ impl Router {
         }
         murmur_core::command::run(self.command_cleaner(base), instruction, selected, timeout)
     }
+
+    /// A plugin's AI step (`murmur_core::actions::run_interpret`) on the
+    /// same engine as [`Self::command`] (D128, like Windows' transforms'
+    /// route): a chosen engine that can't run is
+    /// `InterpretError::Unavailable` with [`Self::command_unavailable`]'s
+    /// sentence, never another engine. Blocking (≤ `timeout` plus a
+    /// possible model load).
+    pub fn interpret(
+        &self,
+        instruction: &str,
+        fields: &[murmur_core::actions::Field],
+        today: murmur_core::insights::LocalDate,
+        text: &str,
+        timeout: std::time::Duration,
+        this_device: &str,
+    ) -> Result<serde_json::Map<String, serde_json::Value>, murmur_core::actions::InterpretError>
+    {
+        let base = self.one_off_llm(text, |b| self.command_cleaner(b));
+        if let Some(why) = self.command_unavailable(base.is_some(), this_device) {
+            return Err(murmur_core::actions::InterpretError::Unavailable(why));
+        }
+        murmur_core::actions::run_interpret(
+            self.command_cleaner(base),
+            instruction,
+            fields,
+            today,
+            text,
+            timeout,
+        )
+    }
 }

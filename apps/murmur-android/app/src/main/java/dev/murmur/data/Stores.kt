@@ -205,7 +205,10 @@ class SettingsStore(context: Context) {
      */
     var voiceActions: String
         get() = sp.getString("voice_actions", null).orEmpty()
-        set(v) { sp.edit().putString("voice_actions", v).commit() }
+        set(v) { sp.edit().putString("voice_actions", v).commit(); onPluginsChange?.invoke() }
+
+    /** Called after [voiceActions] changes (the launcher shortcuts follow). */
+    var onPluginsChange: (() -> Unit)? = null
 
     /** Webhook hosts the privacy sheet was accepted for (shown once per address). */
     fun pluginHostAccepted(host: String): Boolean = host in sp.getString("plugin_hosts_ok", null).orEmpty().split('\n')

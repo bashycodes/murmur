@@ -2,6 +2,7 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -9,17 +10,20 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.Switch
+import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
+import kotlin.concurrent.thread
 
 /**
  * Settings › Plugins (docs/proposals/android-plugins.md, Screens 1–2): every plugin as a row like
  * the PC's (an icon from what it does on a colour from its id, the name, what it does or why it
  * can't run here, and its switch), "New plugin" (the template picker) and the empty state. A row
  * opens [PluginEditorActivity]. The store is the PC's `voice_actions` block, read and changed only
- * through [Plugins]; reloaded on every resume, so an edit shows when you come back.
+ * through [Plugins]; reloaded on every resume, so an edit shows when you come back. Import / Export
+ * in the top bar move plugins between the phone and the PC as a plugins file (D155).
  */
 class PluginsActivity : Activity() {
     private val app get() = MurmurApp.of(this)
@@ -31,7 +35,10 @@ class PluginsActivity : Activity() {
         ui = DevUi(this)
         with(ui) {
             fabPage(R.drawable.ic_lw_plus, NEW, { pickTemplate() }, t.bg) {
-                topBar(TITLE, DevUi.TopNav.BACK, { finish() })
+                topBar(TITLE, DevUi.TopNav.BACK, { finish() }, actions = listOf(
+                    DevUi.TopAction(R.drawable.ic_scr_import, IMPORT) { pickFile() },
+                    DevUi.TopAction(R.drawable.ic_scr_share, EXPORT) { export() },
+                ))
                 listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
             }
         }
@@ -51,25 +58,54 @@ class PluginsActivity : Activity() {
         }
         if (rows.isEmpty()) {
             box.card { emptyState("No plugins yet", INTRO) }
-            return@with
+        } else {
+            box.note(INTRO)
+            val (here, pc) = rows.partition { it.runnable }
+            if (here.isNotEmpty()) { box.sectionLabel("On this phone"); box.card { here.forEach { addView(row(it)) } } }
+            if (pc.isNotEmpty()) { box.sectionLabel("Only on your PC"); box.card { pc.forEach { addView(row(it)) } } }
+            here.filter { it.offered }.takeIf { it.isNotEmpty() }?.let { tilePicker(box, it) }
         }
-        box.note(INTRO)
-        val (here, pc) = rows.partition { it.runnable }
-        if (here.isNotEmpty()) { box.sectionLabel("On this phone"); box.card { here.forEach { addView(row(it)) } } }
-        if (pc.isNotEmpty()) { box.sectionLabel("Only on your PC"); box.card { pc.forEach { addView(row(it)) } } }
+        automation(box, rows.firstOrNull { it.offered }?.name ?: "Notes")
     }
+
+    /**
+     * D157 (Screens 17): "Allow automation apps" (off by default) and, when on, the key masked with Copy and
+     * Regenerate, and the Tasker block (key masked on screen, whole in the copy; both copies are sensitive clips).
+     */
+    private fun automation(box: LinearLayout, example: String): Unit = with(ui) {
+        val store = dev.murmur.automation.AutomationStore(this@PluginsActivity)
+        box.sectionLabel("Automation")
+        box.card {
+            toggleRow(AUTOMATION, AUTOMATION_RISK, store.enabled).onChange { on -> store.enabled = on; fill() }
+            val key = store.key()
+            if (!store.enabled || key == null) return@card
+            item {
+                infoRow("Automation key", dev.murmur.data.CloudText.mask(key))
+                chipRow(
+                    chip("Copy") { copy("Automation key", key) },
+                    chip("Regenerate") {
+                        confirm("New automation key?", "Flows that use the old key stop working until you paste the new one.", "Regenerate", onYes = {
+                            store.regenerate(); fill()
+                        })
+                    },
+                )
+            }
+            item {
+                addView(tv("Tasker: Send Intent", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(12), dp(20), 0) })
+                selectableText(dev.murmur.automation.Automation.taskerBlock(dev.murmur.data.CloudText.mask(key), example), TypeScale.SUB).apply {
+                    typeface = android.graphics.Typeface.MONOSPACE
+                }
+                chipRow(chip("Copy Tasker setup") { copy("Tasker setup", dev.murmur.automation.Automation.taskerBlock(key, example)) })
+            }
+        }
+    }
+
+    private fun copy(label: String, secret: String) =
+        ui.announce(if (dev.murmur.admin.SecretClip.copy(this, label, secret)) "Copied" else "Couldn't copy")
 
     /** One plugin: icon, name (+ AI chip), what it does or its badge, and its switch (off-limits when it can't run here). */
     private fun row(r: PluginRow): View = with(ui) {
-        val (bg, fg) = if (!r.runnable) t.badgeNeutralBg to t.badgeNeutralFg else when (Plugins.accent(r.id)) {
-            Plugins.Accent.FATHOM -> t.routePhoneBg to t.routePhoneFg
-            Plugins.Accent.DAWN -> t.routeServerBg to t.routeServerFg
-            Plugins.Accent.GLOW -> t.routeCloudBg to t.routeCloudFg
-        }
-        val glyph = android.widget.FrameLayout(this@PluginsActivity).apply {
-            background = rounded(bg, 12)
-            addView(icon(iconFor(r.sink), fg, 20), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-        }
+        val glyph = glyph(ui, r)
         val name = LinearLayout(this@PluginsActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(tv(r.name, TypeScale.ROW, if (r.runnable) p.text else p.muted, TypeScale.W_MEDIUM).apply {
@@ -122,6 +158,15 @@ class PluginsActivity : Activity() {
             .onFailure { ui.announce(it.message.orEmpty()); fill() }
     }
 
+    /** Screen 11: the plugin the Quick Settings tile runs; until one is picked, the most used. */
+    private fun tilePicker(box: LinearLayout, offered: List<PluginRow>) = with(ui) {
+        box.sectionLabel(TILE)
+        box.note(TILE_HELP)
+        val top = PluginTileService.chosen(offered, null, app.dev.pluginUsage())?.name.orEmpty()
+        val choices = listOf(DevUi.Choice("", MOST_USED, "Now: $top")) + offered.map { DevUi.Choice(it.id, it.name) }
+        box.card { choiceRows(choices, app.dev.tilePlugin.orEmpty()) { app.dev.tilePlugin = it.ifEmpty { null } } }
+    }
+
     /** Screen 2: the templates, each with its output icon and one line; picking one opens the editor. */
     private fun pickTemplate() = with(ui) {
         val d = Dialog(this@PluginsActivity)
@@ -143,11 +188,86 @@ class PluginsActivity : Activity() {
         d.show()
     }
 
+    // ---- export / import (D155): the file's format and the merge are Rust's ----
+
+    @Suppress("DEPRECATION")
+    private fun pickFile() = startActivityForResult(
+        Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT,
+    )
+
+    /** Screen 13's Export: the file name, Save (system file picker) or Share (as text). */
+    private fun export() {
+        val file = Plugins.exportFile(app.settings.voiceActions).getOrElse { e ->
+            Toast.makeText(this, e.message, Toast.LENGTH_LONG).show(); return
+        }
+        val name = Plugins.fileName(java.time.LocalDate.now())
+        android.app.AlertDialog.Builder(this)
+            .setTitle(EXPORT).setMessage(name)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Share") { _, _ ->
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, file).putExtra(Intent.EXTRA_SUBJECT, name)
+                startActivity(Intent.createChooser(send, EXPORT))
+            }
+            .setPositiveButton("Save") { _, _ ->
+                @Suppress("DEPRECATION")
+                startActivityForResult(
+                    Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                        .putExtra(Intent.EXTRA_TITLE, name),
+                    REQ_EXPORT,
+                )
+            }
+            .show()
+    }
+
+    @Deprecated("platform Activity result API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            REQ_IMPORT -> startActivity(PluginImportActivity.open(this, uri))
+            REQ_EXPORT -> {
+                // Made again from the store: the activity may have been recreated behind the picker.
+                val text = Plugins.exportFile(app.settings.voiceActions)
+                thread(name = "plugins-export") {
+                    val r = runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.getOrThrow().toByteArray(Charsets.UTF_8)) } }
+                    runOnUiThread { Toast.makeText(this, r.fold({ "Plugins exported" }, { "Export failed: ${it.message}" }), Toast.LENGTH_LONG).show() }
+                }
+            }
+        }
+    }
+
     companion object {
         const val TITLE = "Plugins"
+        const val IMPORT = "Import plugins"
+        const val EXPORT = "Export plugins"
+        private const val REQ_IMPORT = 40
+        private const val REQ_EXPORT = 41
         const val NEW = "New plugin"
         const val WINDOWS_ONLY = "Windows only"
+        const val TILE = "Quick Settings tile"
+        const val MOST_USED = "Most used"
+        const val TILE_HELP = "The Run plugin tile in the pull-down panel runs this plugin."
+        const val AUTOMATION = "Allow automation apps"
+        const val AUTOMATION_RISK = "Apps like Tasker can run a plugin, or make Murmur listen for one, if they have the key below."
         const val INTRO = "Speak, and the cleaned text goes where the plugin says: a web address, a card, or the field you are in."
+
+        /** The glyph's background and ink: the plugin's colour, grey when it can't run here. */
+        internal fun colors(t: Tokens, r: PluginRow): Pair<Int, Int> = if (!r.runnable) t.badgeNeutralBg to t.badgeNeutralFg else when (Plugins.accent(r.id)) {
+            Plugins.Accent.FATHOM -> t.routePhoneBg to t.routePhoneFg
+            Plugins.Accent.DAWN -> t.routeServerBg to t.routeServerFg
+            Plugins.Accent.GLOW -> t.routeCloudBg to t.routeCloudFg
+        }
+
+        /** The plugin's 40 dp tile: its output's icon on its colour (also the share sheet's rows). */
+        internal fun glyph(ui: DevUi, r: PluginRow): View = with(ui) {
+            val (bg, fg) = colors(t, r)
+            android.widget.FrameLayout(ctx).apply {
+                background = rounded(bg, 12)
+                addView(icon(iconFor(r.sink), fg, 20), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            }
+        }
 
         fun iconFor(sink: String): Int = when (sink) {
             "webhook" -> R.drawable.ic_lw_plugin_webhook

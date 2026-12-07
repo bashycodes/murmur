@@ -101,6 +101,23 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
     Ok(())
 }
 
+/// Why `a` can't be saved here even switched off (a script path that
+/// isn't a full path, a URL this build can't send to); `None` = it can.
+pub fn refused(a: &Action) -> Option<String> {
+    let mut off = a.clone();
+    off.enabled = false;
+    validate(&VoiceActions {
+        items: vec![off],
+        ..Default::default()
+    })
+    .err()
+}
+
+/// Its output runs a script or program.
+pub fn runs_program(a: &Action) -> bool {
+    matches!(a.sink().map(|s| &s.kind), Some(StepKind::Script { .. }))
+}
+
 /// The editor's AI step Preview input: the save check
 /// (`actions::check_interpret`), at least one field, and sample text
 /// within Command Mode's selection limit.
@@ -238,28 +255,8 @@ pub const SHOWN: &str = "Shown in a pop-up";
 /// keeps them equal).
 pub const POPUP_WINDOW_ENABLED: bool = false;
 
-/// What a pop-up sink shows for envelope `body` (D135): with an AI step,
-/// its fields as `name: value` lines in the step's order (null = blank);
-/// else the cleaned text.
-pub fn popup_text(a: &Action, body: &str) -> String {
-    let env: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
-    let text = env["text"].as_str().unwrap_or(body).to_string();
-    let (Some((_, fields)), Some(got)) = (a.interpret(), env["fields"].as_object()) else {
-        return text;
-    };
-    fields
-        .iter()
-        .map(|f| {
-            let v = match got.get(&f.name) {
-                Some(serde_json::Value::String(s)) => s.clone(),
-                Some(serde_json::Value::Null) | None => String::new(),
-                Some(v) => v.to_string(),
-            };
-            format!("{}: {v}", f.name)
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
+/// What a pop-up sink shows (D135), shared with the phone.
+pub use murmur_core::actions::popup_text;
 
 impl Report {
     /// The bar's text, every sink in order (`Sent to webhook · Pasted`),

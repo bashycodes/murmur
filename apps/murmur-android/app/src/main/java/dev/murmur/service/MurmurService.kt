@@ -47,6 +47,7 @@ import dev.murmur.bubble.WheelItem
 import dev.murmur.core.CommitResult
 import dev.murmur.core.FieldContext
 import dev.murmur.core.NativeMurmurCore
+import dev.murmur.core.CommitStatus
 import dev.murmur.data.HistoryRow
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.session.DictationController
@@ -101,6 +102,12 @@ class MurmurService : Service() {
          */
         const val ACTION_RUN_PLUGIN = "dev.murmur.action.RUN_PLUGIN"
         const val EXTRA_PLUGIN_ID = "plugin_id"
+        /** D157 automation: run [EXTRA_PLUGIN_ID] on this text instead of recording; [EXTRA_APP] labels the body's `app`. */
+        const val EXTRA_TEXT = "text"
+        const val EXTRA_APP = "app"
+        /** D157: the run came from an automation app (a speaking one is refused while locked). */
+        const val EXTRA_AUTOMATION = "automation"
+        private const val NOTIF_ANSWER_ID = 3103
         private const val CHANNEL_SERVICE = "murmur_service"
         private const val CHANNEL_LIMIT = "murmur_session_limit"
         const val CHANNEL_STATUS = "murmur_status"
@@ -112,6 +119,19 @@ class MurmurService : Service() {
 
         /** For the a11y-side watchdog (same process). */
         @Volatile var running = false; private set
+
+        /**
+         * The last microphone promotion: true = the service holds the microphone type, false =
+         * Android refused it, null = not tried yet. A plugin shortcut stays on screen until it is
+         * set (PluginTrampolineActivity), so the promotion happens while the app is visible.
+         */
+        @Volatile var micPromotion: Boolean? = null
+
+        const val SELECTION_CUT = "Only the first 10,000 characters of the selection are used"
+        /** Recording now (a tap on the Quick Settings tile stops it); Processing is not. */
+        @Volatile var recording = false; private set
+
+        const val MIC_REFUSED = "Android didn't let Murmur use the microphone. Open Murmur, then try again."
         private const val COPY_DELAY_MS = 2000L
         private const val COPY_AUTOHIDE_MS = 5000L
         private const val TAG = "MurmurService"
@@ -169,6 +189,7 @@ class MurmurService : Service() {
             controller.state.collect {
                 presence.onState(it)
                 app.dictationBusy.value = it is DictationState.Recording || it is DictationState.Processing
+                recording = it is DictationState.Recording
             }
         }
         scope.launch {
@@ -264,7 +285,16 @@ class MurmurService : Service() {
                 return START_STICKY
             }
             ACTION_RUN_PLUGIN -> {
-                startPlugin(intent?.getStringExtra(EXTRA_PLUGIN_ID).orEmpty())
+                overlay.attach() // a "Tap to run" tap may be the cold start
+                val id = intent?.getStringExtra(EXTRA_PLUGIN_ID).orEmpty()
+                val app = intent?.getStringExtra(EXTRA_APP)
+                val text = intent?.getStringExtra(EXTRA_TEXT)
+                val automation = intent?.getBooleanExtra(EXTRA_AUTOMATION, false) == true
+                if (!dev.murmur.automation.Automation.mayRun(automation, text, isLocked())) {
+                    Log.i(TAG, "automation: speaking run refused while locked")
+                    return START_STICKY
+                }
+                if (text != null) controller.runPluginText(id, text, app.orEmpty()) else startPlugin(id, app)
                 return START_STICKY
             }
             DebugWav.ACTION -> {
@@ -295,6 +325,8 @@ class MurmurService : Service() {
 
     override fun onDestroy() {
         running = false
+        micPromotion = null
+        recording = false
         runCatching { unregisterReceiver(screenReceiver) }
         unregisterShake()
         if (::controller.isInitialized) controller.cancel()
@@ -319,9 +351,11 @@ class MurmurService : Service() {
         return try {
             start(want)
             micPromoted = want and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
+            if (withMic) micPromotion = micPromoted
             true
         } catch (e: Exception) { // ForegroundServiceStartNotAllowedException / SecurityException
             Log.w(TAG, "startForeground($want) refused", e)
+            if (withMic) micPromotion = false
             if (want != special) runCatching { start(special) }.isSuccess else false
         }
     }
@@ -366,6 +400,22 @@ class MurmurService : Service() {
             .setContentIntent(openAppIntent())
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_LIMIT_ID, n) }
+    }
+
+    private fun isLocked() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
+
+    /** D157: a plugin answer held back on the lock screen; the lock screen sees only the public line. */
+    private fun answerWaitsNotification(name: String) {
+        fun base() = Notification.Builder(this, CHANNEL_STATUS).setSmallIcon(R.drawable.ic_murmur)
+        val n = base()
+            .setContentTitle(getString(R.string.automation_answer_title, name))
+            .setContentText(getString(R.string.automation_answer_text))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(base().setContentTitle(getString(R.string.automation_answer_public)).build())
+            .setAutoCancel(true)
+            .setContentIntent(openAppIntent())
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ANSWER_ID, n) }
     }
 
     /** Tap-to-copy notification for a dictation that did not go in; text only on tap (lock screen). */
@@ -465,6 +515,8 @@ class MurmurService : Service() {
                 Intent.ACTION_SCREEN_ON -> updateShakeListener()
                 Intent.ACTION_USER_PRESENT -> {
                     updateShakeListener()
+                    if (::controller.isInitialized) controller.unlocked()
+                    runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIF_ANSWER_ID) }
                     if (::overlay.isInitialized) overlay.ensureAttached()
                     checkHealth()
                 }
@@ -620,7 +672,15 @@ class MurmurService : Service() {
             return true
         }
 
-        override fun pluginStarted(id: String) = app.dev.countPluginRun(id)
+        override fun pluginStarted(id: String) {
+            app.dev.countPluginRun(id)
+            dev.murmur.ui.PluginShortcuts.used(this@MurmurService, id)
+            dev.murmur.ui.PluginShortcuts.sync(this@MurmurService)
+        }
+
+        override fun screenLocked() = isLocked()
+        override fun pluginAnswerWaits(name: String) = answerWaitsNotification(name)
+        override fun pluginHostAccepted(p: dev.murmur.data.PluginRow) = p.host.isEmpty() || app.settings.pluginHostAccepted(p.host)
 
         override fun pluginResent() {
             val id = pluginFailedRow ?: return
@@ -887,11 +947,17 @@ class MurmurService : Service() {
     }
 
     /** Plugins: start (or stop) a dictation for plugin [id], as the bubble's own buttons do. */
-    fun startPlugin(id: String) {
+    fun startPlugin(id: String, appLabel: String? = null) {
         presence.touch()
         haptic(VibrationEffect.EFFECT_CLICK)
         beforeStart()
-        controller.startPlugin(id)
+        // Without the microphone type Android hands the recorder silence: say so instead of recording.
+        if (hasMic() && !micPromoted && controller.state.value !is DictationState.Recording) {
+            app.debugLog.event("plugin_mic_refused", "")
+            toast(MIC_REFUSED)
+            return
+        }
+        controller.startPlugin(id, appLabel)
     }
 
     /** On the touch that starts recording: promote FGS to microphone, pick up settings changes. */
@@ -955,16 +1021,42 @@ class MurmurService : Service() {
 
         override fun onWheelTick() = haptic(VibrationEffect.EFFECT_TICK)
 
-        /** Release on a slice (or a TalkBack action, or a list row): listening starts hands-free in that mode. */
-        override fun onWheelPick(item: WheelItem) {
-            app.debugLog.event("wheel", "pick=${if (item is WheelItem.Plugin) "plugin" else item.label.lowercase().replace(' ', '_')}")
+        /** Slice 11: asked once per hold; the text stays in the wheel's content, never logged (D21). */
+        override fun readSelection(): dev.murmur.command.SelectionRead.Selection? =
+            runCatching { app.accessibility?.readSelection() }.getOrNull()
+
+        /**
+         * Release on a slice (or a TalkBack action, or a list row): listening starts hands-free in that mode.
+         * With a [selection], Read aloud reads it and a plugin gets it as its text, with no listening.
+         */
+        override fun onWheelPick(item: WheelItem, selection: dev.murmur.command.SelectionRead.Selection?) {
+            app.debugLog.event("wheel", "pick=${if (item is WheelItem.Plugin) "plugin" else item.label.lowercase().replace(' ', '_')} selection=${selection != null}")
+            if (selection != null && (item is WheelItem.Plugin || item == WheelItem.ReadAloud)) {
+                presence.touch()
+                val started = if (item is WheelItem.Plugin) controller.sendText(item.id, selection.text, selection.app, ::recordSelectionSend)
+                else controller.readAloud(selection.text)
+                if (started) { haptic(VibrationEffect.EFFECT_CLICK); if (selection.cut) toast(SELECTION_CUT) }
+                return
+            }
             when (item) {
                 // Command Mode: say the instruction; it ends on silence, ✓ or a tap.
                 WheelItem.Command -> { presence.touch(); haptic(VibrationEffect.EFFECT_CLICK); beforeStart(); controller.toggleCommand() }
                 // D90: speak; it is typed translated. Ends on silence, ✓ or a tap.
                 WheelItem.Translate -> { presence.touch(); haptic(VibrationEffect.EFFECT_CLICK); beforeStart(); controller.toggleTranslate() }
                 is WheelItem.Plugin -> startPlugin(item.id)
-                WheelItem.More, WheelItem.Back -> Unit
+                WheelItem.ReadAloud, WheelItem.More, WheelItem.Back -> Unit
+            }
+        }
+
+        /** A selection sent to a plugin goes into History like a shared text (no insights: nothing was dictated). */
+        private fun recordSelectionSend(send: dev.murmur.data.PluginSend, outcome: String) {
+            app.debugLog.event("plugin_run", "source=selection outcome=$outcome")
+            val row = HistoryRow(0, send.nowMs, send.app.ifEmpty { null }, CommitStatus.RAW_TRANSCRIPT.name, send.raw, send.text, false, 0, insertOutcome = outcome)
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    val id = app.history.add(row, app.settings.load().retention)
+                    if (outcome == dev.murmur.debug.InsertOutcome.PLUGIN_FAILED) pluginFailedRow = id
+                }.onFailure { Log.w(TAG, "history: ${it.message}") }
             }
         }
 

@@ -710,3 +710,50 @@ export function edgeChoices(a: VoiceAction, from: string): { id: string; on: boo
       return { id: s.id, on, refused: typeof r === "string" ? r : "" };
     });
 }
+
+// ------------------------------------------------------------ plugins file (D155)
+
+/** What an import does with one plugin of the file (`murmur_core::plugins_file::Choice`). */
+export type ImportChoice = "add" | "replace" | "keep_both" | "skip";
+
+/** One plugin of a plugins file in the import preview (`plugins_import_preview`). */
+export interface ImportRow {
+  id: string;
+  name: string;
+  /** new; same_id = an update of a saved one; same_name = another id, same name. */
+  match: "new" | "same_id" | "same_name";
+  existing_id: string;
+  existing_name: string;
+  /** The default, the first of `choices`. */
+  choice: ImportChoice;
+  choices: ImportChoice[];
+  /** Why it arrives off or can't be imported here (only Skip then); "" = as in the file. */
+  note?: string;
+}
+
+export const IMPORT_LABEL: Record<ImportChoice, string> = { add: "Import", replace: "Replace", keep_both: "Keep both", skip: "Skip" };
+
+/** `murmur-plugins-2026-12-07.json` on `d`'s local date (the phone names it the same way). */
+export function pluginsFileName(d: Date): string {
+  const two = (n: number): string => String(n).padStart(2, "0");
+  return `murmur-plugins-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.json`;
+}
+
+/** The row's second line: how it relates to the saved plugins. */
+export function importWhy(r: ImportRow): string {
+  if (r.match === "same_id") return `An update of your “${r.existing_name}”`;
+  if (r.match === "same_name") return `You have another plugin named “${r.existing_name}”`;
+  return "New";
+}
+
+/** "2 new, 1 replaced, 1 skipped": what Import does with the current choices. */
+export function importCounts(rows: ImportRow[], chosen: Record<string, ImportChoice>): string {
+  const c = (r: ImportRow): ImportChoice => chosen[r.id] ?? r.choice;
+  const n = (f: (r: ImportRow) => boolean): number => rows.filter(f).length;
+  const parts: [number, string][] = [
+    [n((r) => c(r) === "add" || c(r) === "keep_both"), "new"],
+    [n((r) => c(r) === "replace"), "replaced"],
+    [n((r) => c(r) === "skip"), "skipped"],
+  ];
+  return parts.filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`).join(", ") || "Nothing to import";
+}

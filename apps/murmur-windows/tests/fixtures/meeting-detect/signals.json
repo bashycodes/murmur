@@ -141,6 +141,44 @@
       { "exe": "ciscojabber.exe", "flow": "render", "active": true }
     ]
   },
+  "jabber_chat": {
+    "_about": "The hub and a chat window open, a chat ping plays: no microphone.",
+    "processes": ["explorer.exe", "ciscojabber.exe"],
+    "windows": [
+      { "exe": "ciscojabber.exe", "class": "HwndWrapper[CiscoJabber.exe;;0]", "title": "Cisco Jabber" },
+      { "exe": "ciscojabber.exe", "class": "HwndWrapper[CiscoJabber.exe;;1]", "title": "Chat" }
+    ],
+    "audio": [{ "exe": "ciscojabber.exe", "flow": "render", "active": true }]
+  },
+  "jabber_call_muted": {
+    "_about": "Muted: assumes the worst, the mic stream stops and only the speaker runs.",
+    "processes": ["explorer.exe", "ciscojabber.exe"],
+    "audio": [
+      { "exe": "ciscojabber.exe", "flow": "capture", "active": false },
+      { "exe": "ciscojabber.exe", "flow": "render", "active": true }
+    ]
+  },
+  "jabber_call_minimised": {
+    "_about": "The call window minimised: no visible window, both streams run.",
+    "processes": ["explorer.exe", "ciscojabber.exe"],
+    "audio": [
+      { "exe": "ciscojabber.exe", "flow": "capture", "active": true },
+      { "exe": "ciscojabber.exe", "flow": "render", "active": true }
+    ]
+  },
+  "jabber_mic_only": {
+    "_about": "Only the mic stream runs: the level meter in audio settings, or a call whose speaker stream we don't see.",
+    "processes": ["explorer.exe", "ciscojabber.exe"],
+    "audio": [{ "exe": "ciscojabber.exe", "flow": "capture", "active": true }]
+  },
+  "jabber_ringing_mic_open": {
+    "_about": "A softphone that opens the mic while the call still rings: looks like a call (known limit, D161).",
+    "processes": ["explorer.exe", "ciscojabber.exe"],
+    "audio": [
+      { "exe": "ciscojabber.exe", "flow": "capture", "active": true },
+      { "exe": "ciscojabber.exe", "flow": "render", "active": true }
+    ]
+  },
   "jabber_ringing": {
     "_about": "An incoming call rings (render only) before it is answered.",
     "processes": ["explorer.exe", "ciscojabber.exe"],

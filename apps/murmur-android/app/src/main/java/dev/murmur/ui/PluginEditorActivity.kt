@@ -23,8 +23,9 @@ import dev.murmur.service.MurmurService
 /**
  * The plugin editor (docs/proposals/android-plugins.md, Screens 3–4): the PC's plugin as a linear
  * form (name, On, output: paste / webhook / card, and the web address with "Sends to" and an
- * http:// hint), Save, Test run and Delete. A plugin the phone can't change (a script, an AI step,
- * a graph, a newer version's) opens read-only with a banner saying why. The first save or test
+ * http:// hint), the optional AI step (what it is, its fields, Preview on a sample sentence), Save,
+ * Test run, Add to home screen ([PluginShortcuts]) and Delete. A plugin the phone can't change (a
+ * script, a graph, a newer version's) opens read-only with a banner saying why. The first save or test
  * for a new webhook host shows the privacy sheet (what leaves the phone; once per address).
  *
  * Test run saves and starts the plugin on the bubble ([MurmurService.ACTION_RUN_PLUGIN]): speak,
@@ -43,6 +44,14 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var whatIsSent: View? = null
     private var sendsTo: android.widget.TextView? = null
     private lateinit var status: DevUi.Result
+    private lateinit var aiSection: View
+    internal lateinit var aiOn: DevUi.ToggleRow
+    private lateinit var aiBox: View
+    private lateinit var aiPrompt: DevUi.FieldRow
+    private lateinit var aiFields: DevUi.FieldRow
+    private lateinit var aiSample: DevUi.FieldRow
+    private lateinit var aiTry: android.widget.Button
+    internal lateinit var aiOut: DevUi.Result
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,7 +64,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         // A trigger (bubble, Test run, later the wheel or a shortcut) found this host not yet accepted.
         val r = row
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_CONSENT, false) && r != null && r.host.isNotEmpty()) {
-            privacySheet(this, ui, r.host) { app.settings.acceptPluginHost(r.host); run(r) }
+            privacySheet(this, ui, r.host, r.hasAi) { app.settings.acceptPluginHost(r.host); run(r) }
         }
     }
 
@@ -65,6 +74,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val r = row
         screen(t.bgSettings, header = { topBar(if (r == null) "New plugin" else "Edit plugin", DevUi.TopNav.BACK, { finish() }) }) {
             if (readOnly) banner().show(readOnlyWhy(r!!), Tone.WARN)
+            else if (!r?.problem.isNullOrEmpty()) banner().show("${r!!.problem}: it can't run until you fix it.", Tone.WARN)
             card {
                 name = fieldRow("Name", r?.name ?: template?.title?.takeIf { template?.id != "blank" }.orEmpty(),
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, hint = "Send to my notes") { name.setError(null) }
@@ -87,20 +97,74 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 }
                 sendsTo = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), 0, dp(20), dp(14)) }.also(::addView)
             }
-            whatIsSent = note(WHAT_IS_SENT)
+            val (prompt, fields) = r?.ai?.let(Plugins::aiOf) ?: template?.ai ?: ("" to emptyList())
+            aiSection = LinearLayout(this@PluginEditorActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                sectionLabel("AI step")
+                card {
+                    aiOn = toggleRow("AI reads fields", "Before the output, the AI fills in fields from what you say", r?.hasAi ?: (template?.ai != null))
+                    aiOn.onChange { showAi() }
+                    aiBox = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        aiPrompt = fieldRow("What it is", prompt, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+                            hint = "A task for my to-do list.", minLines = 2) {}
+                        aiFields = fieldRow("Fields, one per line (name: what it looks like)", Plugins.fieldsText(fields),
+                            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                            hint = "title\ndue: YYYY-MM-DD or null", help = AI_HINT, minLines = 3) { aiFields.setError(null) }
+                        aiSample = fieldRow("Preview with", SAMPLE, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) {}
+                    }.also(::addView)
+                }
+                aiTry = action("Preview") { preview() }
+                aiOut = result()
+            }.also(::addView)
+            whatIsSent = note("")
             status = result()
             if (!readOnly) {
                 action("Save", DevUi.Style.PRIMARY) { save { status.show("Saved", Tone.OK); status.view.postDelayed({ if (status.text == "Saved") status.show("") }, 3_000) } }
                 action("Test run") { test() }
+            }
+            if (r != null && r.offered && PluginShortcuts.canPin(this@PluginEditorActivity)) action(ADD_TO_HOME) {
+                if (!PluginShortcuts.pin(this@PluginEditorActivity, r)) status.show("Your home screen can't add it.", Tone.WARN)
             }
             if (r != null) action("Delete", DevUi.Style.DANGER) {
                 confirm("Delete ${r.name}?", "It goes from this phone. A copy on your PC stays.", "Delete", onYes = { delete(r) })
             }
             if (readOnly) {
                 name.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false
+                aiOn.isEnabled = false; aiPrompt.edit.isEnabled = false; aiFields.edit.isEnabled = false
             }
         }
         showUrl()
+    }
+
+    /** The AI card: off for a paste output (paste ignores fields), its box only while on. */
+    private fun showAi() {
+        aiSection.visibility = if (sink == "paste" && !aiOn.isChecked) View.GONE else View.VISIBLE
+        aiBox.visibility = if (aiOn.isChecked) View.VISIBLE else View.GONE
+        aiTry.visibility = aiBox.visibility
+        if (!aiOn.isChecked) aiOut.show("")
+        aiFields.help.text = if (sink == "paste") AI_PASTE_NOTE else AI_HINT
+        (whatIsSent as? android.widget.TextView)?.text = if (aiOn.isChecked) "$WHAT_IS_SENT_START and the AI's fields." else "$WHAT_IS_SENT_START and the time."
+    }
+
+    /** The AI step to save (null = off). */
+    private fun aiEdit() = if (aiOn.isChecked) Plugins.ai(aiPrompt.text.trim(), Plugins.parseFields(aiFields.text)) else null
+
+    /** Preview: the fields the AI reads out of the sample, on the engine Command Mode uses (D128). */
+    private fun preview() {
+        val ai = aiEdit() ?: return
+        val text = aiSample.text
+        Plugins.checkPreview(Plugins.parseFields(aiFields.text), text)?.let { aiOut.show(it, Tone.BAD); return }
+        val names = Plugins.parseFields(aiFields.text).map { it.name }
+        aiOut.show("Reading…"); aiTry.isEnabled = false
+        Thread {
+            val r = Plugins.interpret({ app.engine.current() }, ai.toString(), text, System.currentTimeMillis())
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                aiTry.isEnabled = true
+                r.fold({ aiOut.show(previewText(it, names), Tone.OK) }, { aiOut.show(it.message ?: Plugins.NO_FIELDS, Tone.BAD) })
+            }
+        }.start()
     }
 
     private fun readOnlyWhy(r: PluginRow) = when {
@@ -112,6 +176,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         urlBox?.visibility = if (sink == "webhook") View.VISIBLE else View.GONE
         whatIsSent?.visibility = urlBox?.visibility ?: View.GONE
         showSendsTo()
+        showAi()
     }
 
     /** "Sends to: host" from the shared URL check, and the cleartext hint for http://. */
@@ -134,16 +199,20 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val n = name.text.trim()
         if (n.isEmpty()) { name.setError("Give it a name"); return }
         val s = app.settings
-        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty())
+        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit())
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
-            if (sink == "webhook" && hostOf(url?.text?.trim().orEmpty()) == null) url?.setError(m) else status.show(m, Tone.BAD)
+            when {
+                sink == "webhook" && hostOf(url?.text?.trim().orEmpty()) == null -> url?.setError(m)
+                aiOn.isChecked && "field" in m -> aiFields.setError(m)
+                else -> status.show(m, Tone.BAD)
+            }
             return
         }
         val saved = Plugins.rows(json).getOrNull()?.firstOrNull { it.id == id } ?: return
         fun commit() { s.voiceActions = json; row = saved; template = null; then(saved) }
         if (saved.sink == "webhook" && saved.host.isNotEmpty() && !s.pluginHostAccepted(saved.host)) {
-            privacySheet(this, ui, saved.host) { s.acceptPluginHost(saved.host); commit() }
+            privacySheet(this, ui, saved.host, saved.hasAi) { s.acceptPluginHost(saved.host); commit() }
         } else commit()
     }
 
@@ -176,8 +245,19 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val EXTRA_ID = "plugin_id"
         const val EXTRA_TEMPLATE = "template"
         const val EXTRA_CONSENT = "consent"
+        const val ADD_TO_HOME = "Add to home screen"
         const val HINT = "n8n, Make, Zapier or Home Assistant give you one. A token goes in the address."
-        const val WHAT_IS_SENT = "What is sent: the cleaned text, the raw transcript, the app's name and the time."
+        const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"
+        const val AI_HINT = "The AI engine you chose for commands reads these out of the cleaned text. If it can't, nothing is sent and the text stays in History."
+        // shortcut: the phone types a paste plugin's text as is (DictationController); run the step first if that must change.
+        const val AI_PASTE_NOTE = "With Paste here, the phone skips this step: what you say is typed as is."
+        const val SAMPLE = "Remind me to water the plants tomorrow morning"
+
+        /** A Preview's fields in the step's order, `name: value` like the pop-up ("—" = not said). */
+        internal fun previewText(fieldsJson: String, names: List<String>): String {
+            val o = org.json.JSONObject(fieldsJson)
+            return names.joinToString("\n") { k -> "$k: " + (if (o.isNull(k)) "—" else o.optString(k)) }
+        }
 
         internal val OUTPUTS = listOf(
             DevUi.Choice("paste", "Paste here", "Types it into the field you are in"),
@@ -194,7 +274,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
          * Screen 4, the privacy sheet: the host in bold, what is sent, Send / Cancel, "Shown once per
          * address". [onSend] runs on Send only.
          */
-        internal fun privacySheet(a: Activity, ui: DevUi, host: String, onSend: () -> Unit): Dialog = with(ui) {
+        internal fun privacySheet(a: Activity, ui: DevUi, host: String, ai: Boolean = false, onSend: () -> Unit): Dialog = with(ui) {
             val d = Dialog(a)
             val lead = SpannableStringBuilder("Text leaves this phone for ").apply {
                 val s = length; append(host); setSpan(StyleSpan(android.graphics.Typeface.BOLD), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); append(".")
@@ -203,10 +283,11 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(20), dp(24), dp(20), dp(16))
                 background = rounded(t.bgSettings, 28)
+                filterTouchesWhenObscured = true // Send lets text leave the phone: no taps through an overlay
                 addView(tv("Before it sends", TypeScale.HEADING, p.text, TypeScale.W_BOLD).apply { isAccessibilityHeading = true })
                 addView(tv(lead, TypeScale.SUB, p.text).apply { setPadding(0, dp(10), 0, dp(6)) })
                 card {
-                    for (w in listOf("Your cleaned text", "The raw transcript", "The app's name", "The time")) addView(tv("•  $w", TypeScale.SUB, p.text).apply { setPadding(dp(20), dp(10), dp(20), dp(10)) })
+                    for (w in listOf("Your cleaned text", "The raw transcript", "The app's name", "The time") + listOfNotNull("The AI's fields".takeIf { ai })) addView(tv("•  $w", TypeScale.SUB, p.text).apply { setPadding(dp(20), dp(10), dp(20), dp(10)) })
                 }
                 note("Shown once per address.")
                 addView(LinearLayout(a).apply {

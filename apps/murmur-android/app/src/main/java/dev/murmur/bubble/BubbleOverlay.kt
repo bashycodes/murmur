@@ -48,7 +48,10 @@ class BubbleOverlay(
         fun onWheelEmpty(notice: Boolean)
         /** The hovered slice changed: a short haptic tick. */
         fun onWheelTick()
-        fun onWheelPick(item: WheelItem)
+        /** The selected text on screen, asked once per hold that opens the wheel (slice 11); null = none. */
+        fun readSelection(): dev.murmur.command.SelectionRead.Selection? = null
+        /** [selection]: the one the wheel opened with; a plugin then sends it instead of listening. */
+        fun onWheelPick(item: WheelItem, selection: dev.murmur.command.SelectionRead.Selection?)
     }
 
     private val wm = context.getSystemService(WindowManager::class.java)
@@ -83,7 +86,7 @@ class BubbleOverlay(
                 if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK && c.plugins.isNotEmpty()) { chooser.show(c.plugins); return true }
                 val i = WHEEL_ACTIONS.indexOf(action)
                 val item = ModeWheel.accessibilityActions(c).getOrNull(i) ?: return super.performAccessibilityAction(host, action, args)
-                if (item == WheelItem.More) chooser.show(c.plugins) else wheelHost.onWheelPick(item)
+                if (item == WheelItem.More) chooser.show(c.plugins) else wheelHost.onWheelPick(item, null)
                 return true
             }
         }
@@ -340,15 +343,18 @@ class BubbleOverlay(
 
     private fun closeWheel() { wheel.hide(); chooser.hide() }
 
+    /** The open hold's wheel, for tests; null when closed. */
+    internal val wheelSession: WheelSession? get() = wheel.session
+
     /** Long press: the mode wheel round the bubble's main button; with TalkBack's touch exploration, the list. */
     private fun openWheel() {
         chooser.hide()
-        val c = wheelHost.wheelContent() ?: return
+        val c = wheelHost.wheelContent()?.let { ModeWheel.forSelection(it, wheelHost.readSelection()) } ?: return
         if (c.isEmpty) { wheelHost.onWheelEmpty(wheelHost.onWheelOpen()); return }
         val a11y = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
         if (a11y?.isTouchExplorationEnabled == true) {
             wheelHost.onWheelOpen()
-            if (c.plugins.isNotEmpty()) chooser.show(c.plugins) else wheelHost.onWheelEmpty(false)
+            if (c.plugins.isNotEmpty()) chooser.show(c.plugins, c.selection) else wheelHost.onWheelEmpty(false)
             return
         }
         wheel.show(c, wheelHost.onWheelOpen())
@@ -378,7 +384,12 @@ class BubbleOverlay(
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START; windowAnimations = 0; title = "MurmurWheel"; alpha = maxAlpha }
 
+        /** What this hold offers, selection included: a release on More lists these, not a fresh read. */
+        private var content: WheelContent? = null
+        val session: WheelSession? get() = v.session
+
         fun show(c: WheelContent, notice: Boolean) {
+            content = c
             val loc = IntArray(2).also(view::getLocationOnScreen)
             val h = view.height.toFloat()
             val cx = loc[0] + h / 2; val cy = loc[1] + h / 2
@@ -405,10 +416,11 @@ class BubbleOverlay(
             val s = v.session ?: return
             val c = s.items
             val out = s.release(x, y, android.os.SystemClock.uptimeMillis())
+            val content = content
             hide()
             when (out) {
-                is WheelSession.Outcome.Pick -> wheelHost.onWheelPick(out.item)
-                WheelSession.Outcome.List -> chooser.show(wheelHost.wheelContent()?.plugins ?: return)
+                is WheelSession.Outcome.Pick -> wheelHost.onWheelPick(out.item, content?.selection)
+                WheelSession.Outcome.List -> content?.let { chooser.show(it.plugins, it.selection) }
                 WheelSession.Outcome.Cancel -> log("wheel", "cancel options=${c.size}")
             }
         }
@@ -416,6 +428,7 @@ class BubbleOverlay(
         fun hide() {
             main.removeCallbacks(dwell)
             v.session = null
+            content = null
             if (shown) runCatching { wm.removeView(v) }
             shown = false
         }
@@ -431,10 +444,10 @@ class BubbleOverlay(
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START; windowAnimations = 0; title = "MurmurChooser" }
 
-        fun show(plugins: List<WheelItem>) {
+        fun show(plugins: List<WheelItem>, selection: dev.murmur.command.SelectionRead.Selection? = null) {
             hide()
             val ps = plugins.filterIsInstance<WheelItem.Plugin>()
-            val card = WheelChooserView(context, ps, { hide(); wheelHost.onWheelPick(it) }, ::hide)
+            val card = WheelChooserView(context, ps, { hide(); wheelHost.onWheelPick(it, selection) }, ::hide)
             val root = object : FrameLayout(context) {
                 override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
                     if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) hide()

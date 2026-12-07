@@ -223,6 +223,15 @@ class DictationController(
          */
         fun askPluginConsent(p: PluginRow): Boolean = false
 
+        /** D157: [p]'s webhook host was accepted on the privacy sheet (or it has none). */
+        fun pluginHostAccepted(p: PluginRow): Boolean = false
+
+        /** D157: the keyguard is up: a plugin's answer card must not draw over it. */
+        fun screenLocked(): Boolean = false
+
+        /** D157: plugin [name]'s answer waits for the unlock; a lock-screen-private notice says so. Must return at once. */
+        fun pluginAnswerWaits(name: String) = Unit
+
         /** Plugins: Send again went through; the last "Plugin: failed" History row is now sent. */
         fun pluginResent() = Unit
 
@@ -533,9 +542,10 @@ class DictationController(
     /**
      * Plugins: starts a hands-free dictation that goes to plugin [id]'s output (it ends on silence,
      * ✓ or a second call), or stops one. The plugin is read now and run by id at the end; one
-     * deleted or changed meanwhile runs nothing (D124). Debounced with [toggle].
+     * deleted or changed meanwhile runs nothing (D124). Debounced with [toggle]. [app]: the automation
+     * intent's label for the body's `app` (D157); null = the focused app.
      */
-    fun startPlugin(id: String) {
+    fun startPlugin(id: String, app: String? = null) {
         val t = now()
         if (t - lastToggleAt < TOGGLE_DEBOUNCE_MS) return
         when (_state.value) {
@@ -545,12 +555,95 @@ class DictationController(
                 val p = runCatching { host.plugin(id) }.getOrNull() ?: return failCommand(Plugins.GONE)
                 if (p.sink == "webhook" && host.askPluginConsent(p)) return
                 host.pluginStarted(p.id)
+                pluginApp = app
                 start(hold = false, plugin = p)
             }
             is DictationState.Recording -> { lastToggleAt = t; stopAndSubmit() }
             is DictationState.Processing -> Unit
         }
     }
+
+    /**
+     * The mode wheel with a selection (slice 11): read [text] aloud, as Command Mode's "read this" does.
+     * Only from rest (Idle, Ready, an error card); a running dictation is left alone. True = it reads.
+     */
+    fun readAloud(text: String): Boolean {
+        if (!resting()) return false
+        lastToggleAt = now()
+        stopSpeech()
+        speak(text, "")
+        return true
+    }
+
+    /**
+     * The mode wheel with a selection (slice 11): send [text] to plugin [id] with no recording and no
+     * cleanup (`text` = `raw`, the share target's send), [app] = the package it was selected in. The
+     * AI step and the output run as after a dictation: Sent flash, card, or Send again / Copy / Dismiss.
+     * [record] gets the History outcome. A paste plugin is refused (the wheel never offers one). True = it
+     * sends now (false: busy, refused, or the privacy sheet opened instead).
+     */
+    fun sendText(id: String, text: String, app: String, record: (PluginSend, outcome: String) -> Unit): Boolean {
+        if (!resting()) return false
+        lastToggleAt = now()
+        val p = runCatching { host.plugin(id) }.getOrNull()?.takeIf { it.sink != "paste" } ?: run { failCommand(Plugins.GONE); return false }
+        if (p.sink == "webhook" && host.askPluginConsent(p)) return false
+        stopSpeech()
+        runText(p, text, app, record)
+        return true
+    }
+
+    /** At rest and free to start: no dictation, start, retry or replay running; debounced with [toggle]. */
+    private fun resting(): Boolean {
+        val s = _state.value
+        if (s != DictationState.Idle && s != DictationState.Ready && s !is DictationState.Error) return false
+        return started?.isActive != true && !retrying && !replaying && now() - lastToggleAt >= TOGGLE_DEBOUNCE_MS
+    }
+
+    /**
+     * D157 automation with text: no recording and no cleanup; [text] is both `text` and `raw`, and the
+     * plugin's AI step (D156) and output run as after a dictation (bubble outcome, History row). Ignored while a dictation
+     * records or processes. A webhook whose host was never accepted is refused, not asked about: the privacy
+     * sheet's Send records, which this caller never asked for.
+     */
+    fun runPluginText(id: String, text: String, app: String) {
+        when (_state.value) {
+            is DictationState.Recording, is DictationState.Processing -> return
+            else -> if (started?.isActive == true || retrying || replaying) return
+        }
+        val p = runCatching { host.plugin(id) }.getOrNull() ?: return failCommand(Plugins.GONE)
+        if (p.sink == "webhook" && !host.pluginHostAccepted(p)) return failCommand(consentFirst(p))
+        val result = CommitResult(CommitStatus.RAW_TRANSCRIPT, asrText = text, finalText = text, plainText = text)
+        runText(p, text, app) { _, outcome -> host.recordHistory(result, false, app.ifEmpty { null }, outcome) }
+    }
+
+    /**
+     * Text without speaking (D157 automation, D160 wheel selection): [text] is both `text` and `raw`, then the
+     * plugin's AI step and output run as after a dictation; [record] gets the History outcome.
+     */
+    private fun runText(p: PluginRow, text: String, app: String, record: (PluginSend, outcome: String) -> Unit) {
+        host.pluginStarted(p.id)
+        val gen = ++generation
+        // The AI step runs as on the bubble (a paste plugin's is skipped there too).
+        val send = PluginSend(p.json, p.name, text, text, app, wallClock(), if (p.sink == "paste") "" else p.ai)
+        traceStart = null // no dictation: an X here must not trace the last one again
+        _state.value = DictationState.Processing(false, now(), plugin = p.name)
+        processingJob = scope.launch { runPlugin(send, gen) { outcome, _ -> record(send, outcome) } }
+    }
+
+    /** D157: a plugin answer that came while locked; [unlocked] shows it. */
+    private var lockedAnswer: String? = null
+
+    /** The user unlocked: show the answer card held back on the lock screen, if nothing else is on. */
+    fun unlocked() {
+        val text = lockedAnswer ?: return
+        lockedAnswer = null
+        when (_state.value) {
+            DictationState.Idle, DictationState.Ready -> _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(text))
+            else -> Unit
+        }
+    }
+
+    private fun consentFirst(p: PluginRow) = "Run ${p.name} once from the bubble to allow ${p.host}"
 
     private var resending = false
 
@@ -561,11 +654,13 @@ class DictationController(
         if (resending) return
         resending = true
         scope.launch {
-            val out = try { withContext(commitDispatcher) { host.runPlugin(k.send) } } finally { resending = false }
+            val (send, out) = try { withContext(commitDispatcher) { sendOnce(k.send) } } finally { resending = false }
             if (_state.value !== s) return@launch
             when (out) {
                 is PluginOutcome.Sent -> { host.pluginResent(); showHint(DictationHint.PluginSent(out.message)); _state.value = restingState() }
-                is PluginOutcome.Failed -> _state.value = DictationState.Error(k.copy(message = out.message))
+                is PluginOutcome.Failed -> _state.value = DictationState.Error(k.copy(message = out.message, send = send))
+                // An AI step that failed before: its pop-up shows now.
+                is PluginOutcome.Popup -> { host.pluginResent(); _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(out.text)) }
                 else -> _state.value = restingState()
             }
         }
@@ -764,6 +859,9 @@ class DictationController(
 
     /** Plugins: the plugin the recording / processing dictation goes to; null = typed as usual. */
     private var plugin: PluginRow? = null
+
+    /** D157: an automation call's `app` label for the body; null = the focused app. */
+    private var pluginApp: String? = null
 
     /** Bubble everywhere: the dictation started with no field focused, so its text goes to the answer card. */
     private var noField = false
@@ -1072,6 +1170,7 @@ class DictationController(
         translating = false
         val plug = plugin
         plugin = null
+        val plugApp = pluginApp
         val toCard = noField
         val start = started ?: return
         val gen = generation
@@ -1201,6 +1300,7 @@ class DictationController(
                 return@launch
             }
             // Plugins: a paste plugin types it as usual (below); the others never touch the field.
+            // shortcut: a paste plugin's AI step is skipped (paste ignores fields); run it first if a failure there must block the paste.
             if (plug != null) {
                 val now = runCatching { host.plugin(plug.id) }.getOrNull()
                 if (now?.json != plug.json) {
@@ -1211,7 +1311,7 @@ class DictationController(
                 }
                 if (plug.sink != "paste") {
                     val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
-                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, appId.orEmpty(), wallClock()), gen) { outcome, error ->
+                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai), gen) { outcome, error ->
                         host.recordHistory(result, false, appId, outcome, recording, sentLevel, sentStyle)
                         done(outcome, result, error = error)
                     }
@@ -1342,17 +1442,7 @@ class DictationController(
                     return
                 }
                 record(null, InsertOutcome.SPOKEN)
-                _state.value = DictationState.Error(DictationState.ErrorKind.Speaking(selected))
-                // This read's card, paused or not (same text object); a stopped or newer read is left alone.
-                fun card() = ((_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking)?.takeIf { it.text === selected }
-                host.speak(selected, answer.lang, notice = { n ->
-                    scope.launch { card()?.let { _state.value = DictationState.Error(it.copy(notice = n)) } }
-                }) { error ->
-                    scope.launch {
-                        if (card() == null) return@launch
-                        if (error == null) _state.value = restingState() else failCommand(error)
-                    }
-                }
+                speak(selected, answer.lang)
                 done(InsertOutcome.SPOKEN, result, null, null)
                 return
             }
@@ -1383,13 +1473,28 @@ class DictationController(
         done(outcome, result, null, text)
     }
 
+    /** Read aloud [text] with the Speaking card (pause, stop); [lang] BCP-47, "" = unknown. */
+    private fun speak(text: String, lang: String) {
+        _state.value = DictationState.Error(DictationState.ErrorKind.Speaking(text))
+        // This read's card, paused or not (same text object); a stopped or newer read is left alone.
+        fun card() = ((_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking)?.takeIf { it.text === text }
+        host.speak(text, lang, notice = { n ->
+            scope.launch { card()?.let { _state.value = DictationState.Error(it.copy(notice = n)) } }
+        }) { error ->
+            scope.launch {
+                if (card() == null) return@launch
+                if (error == null) _state.value = restingState() else failCommand(error)
+            }
+        }
+    }
+
     /**
      * Plugins: [send] to a webhook or pop-up output (off the caller's thread). Sent: a "Sent to …"
      * flash; pop-up: the Command Mode answer card; failed: error tone and round Send again / Copy /
      * Dismiss. [done] gets the History / debug-log outcome and the failure text (never the URL).
      */
-    private suspend fun runPlugin(send: PluginSend, gen: Long, done: (outcome: String, error: String?) -> Unit) {
-        val out = withContext(commitDispatcher) { runCatching { host.runPlugin(send) }.getOrElse { PluginOutcome.Failed("Plugin failed") } }
+    private suspend fun runPlugin(first: PluginSend, gen: Long, done: (outcome: String, error: String?) -> Unit) {
+        val (send, out) = withContext(commitDispatcher) { sendOnce(first) }
         if (generation != gen) return
         when (out) {
             is PluginOutcome.Sent -> {
@@ -1400,7 +1505,14 @@ class DictationController(
             // A paste answer can't come here (paste plugins are typed as usual): shown, not lost.
             is PluginOutcome.Popup, is PluginOutcome.Paste -> {
                 val text = if (out is PluginOutcome.Popup) out.text else (out as PluginOutcome.Paste).text
-                _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(text))
+                // D157: never over the keyguard (an automation text call runs locked); shown at the unlock.
+                if (host.screenLocked()) {
+                    lockedAnswer = text
+                    _state.value = restingState()
+                    host.pluginAnswerWaits(send.name)
+                } else {
+                    _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(text))
+                }
                 done(InsertOutcome.PLUGIN_SHOWN, null)
             }
             is PluginOutcome.Failed -> {
@@ -1409,6 +1521,16 @@ class DictationController(
                 done(InsertOutcome.PLUGIN_FAILED, out.message)
             }
         }
+    }
+
+    /**
+     * Plugins (blocking): the AI step's fields first when [send] has an AI step and none yet (a
+     * failure there sends nothing: design "Run pipeline" 3), then the output. The send as it went,
+     * fields included, so Send again posts the same body.
+     */
+    private fun sendOnce(send: PluginSend): Pair<PluginSend, PluginOutcome> {
+        val s = Plugins.withFields(core, send).getOrElse { return send to PluginOutcome.Failed(it.message ?: Plugins.NO_FIELDS) }
+        return s to runCatching { host.runPlugin(s) }.getOrElse { PluginOutcome.Failed("Plugin failed") }
     }
 
     /**

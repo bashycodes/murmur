@@ -25,6 +25,17 @@ class PluginsTest {
         assertNull("gone", Plugins.find("", "va_none"))
     }
 
+    @Test fun importRowsAndErrorsParse() {
+        fake.preview = """{"ok":true,"rows":[{"id":"va_a7q2","name":"Start agent","match":"same_name","existing_id":"va_x","existing_name":"Start agent",
+            "choice":"keep_both","choices":["keep_both","replace","skip"],"problem":"Windows only"}]}"""
+        assertEquals(listOf(ImportRow("va_a7q2", "Start agent", "same_name", "Start agent", listOf("keep_both", "replace", "skip"), "Windows only")), Plugins.importPreview("", "f").getOrThrow())
+        fake.preview = """{"ok":false,"error":"This plugins file was made by a newer version of Murmur. Update Murmur to import it."}"""
+        assertTrue(Plugins.importPreview("", "f").exceptionOrNull()!!.message!!.contains("Update Murmur"))
+        assertEquals("imported" to 2, Plugins.importApply("saved", "f", mapOf("va_a7q2" to "skip")).getOrThrow())
+        assertEquals(listOf("saved", "f", """{"va_a7q2":"skip"}"""), fake.applied.single())
+        assertEquals("murmur-plugins-2026-12-07.json", Plugins.fileName(java.time.LocalDate.of(2026, 12, 7)))
+    }
+
     @Test fun outcomesParse() {
         val s = PluginSend("{}", "Notes", "Hi.", "hi", "", 0)
         fake.reply = """{"outcome":"failed","message":"Webhook failed (HTTP 500)"}"""
@@ -52,5 +63,36 @@ class PluginsTest {
         assertEquals("Shows in a card", Plugins.does(popup))
         assertEquals("Pastes where you are", Plugins.does(paste))
         assertEquals("https://hooks.example.com/in?…", Plugins.redact(hook.url))
+    }
+
+    @Test fun theFieldsBoxReadsLikeThePcs() {
+        val f = Plugins.parseFields(" title \n due: YYYY-MM-DD or null\n\n; list ")
+        assertEquals(listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"), PluginField("list")), f)
+        assertEquals("title\ndue: YYYY-MM-DD or null\nlist", Plugins.fieldsText(f))
+        val (prompt, back) = Plugins.aiOf(Plugins.ai("A task.", f).toString())
+        assertEquals("A task." to f, prompt to back)
+        assertEquals("" to emptyList<PluginField>(), Plugins.aiOf(""))
+    }
+
+    @Test fun interpretGivesTheFieldsOrWhyNot() {
+        val core: () -> dev.murmur.core.MurmurCore = { throw IllegalStateException("not used by the fake") }
+        val f = org.json.JSONObject(Plugins.interpret(core, "{}", "x", 0).getOrThrow())
+        assertEquals("Water the plants" to "2026-12-08", f.getString("title") to f.getString("due"))
+        fake.interpretReply = """{"ok":false,"error":"AI couldn't read fields: its answer wasn't JSON"}"""
+        assertEquals("AI couldn't read fields: its answer wasn't JSON", Plugins.interpret(core, "{}", "x", 0).exceptionOrNull()?.message)
+        Plugins.native = object : PluginsNative by fake {
+            override fun interpret(core: () -> dev.murmur.core.MurmurCore, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String = core().pluginInterpret(aiJson, text, nowMs, offsetMin)
+        }
+        assertTrue("an engine still loading is a failure, not a crash",
+            Plugins.interpret({ throw dev.murmur.core.CoreException("Speech model is still loading…", dev.murmur.core.CoreException.KIND_LOADING) }, "{}", "x", 0)
+                .exceptionOrNull()!!.message!!.startsWith("AI couldn't read fields: Speech model is still loading"))
+    }
+
+    @Test fun previewChecksLikeThePc() {
+        val f = listOf(PluginField("title"))
+        assertEquals("List at least one field.", Plugins.checkPreview(emptyList(), "buy milk"))
+        assertEquals("Type some sample text.", Plugins.checkPreview(f, " "))
+        assertEquals("Sample text is longer than 4000 characters.", Plugins.checkPreview(f, "x".repeat(4001)))
+        assertNull(Plugins.checkPreview(f, "x".repeat(4000)))
     }
 }
