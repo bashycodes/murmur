@@ -542,6 +542,44 @@ class DictationController(
         }
     }
 
+    /**
+     * The mode wheel with a selection (slice 11): read [text] aloud, as Command Mode's "read this" does.
+     * Only from rest (Idle, Ready, an error card); a running dictation is left alone.
+     */
+    fun readAloud(text: String) {
+        if (!resting()) return
+        lastToggleAt = now()
+        stopSpeech()
+        speak(text, "")
+    }
+
+    /**
+     * The mode wheel with a selection (slice 11): send [text] to plugin [id] with no recording and no
+     * cleanup (`text` = `raw`, the share target's send), [app] = the package it was selected in. The
+     * AI step and the output run as after a dictation: Sent flash, card, or Send again / Copy / Dismiss.
+     * [record] gets the History outcome. A paste plugin is refused (the wheel never offers one).
+     */
+    fun sendText(id: String, text: String, app: String, record: (PluginSend, outcome: String) -> Unit) {
+        if (!resting()) return
+        lastToggleAt = now()
+        val p = runCatching { host.plugin(id) }.getOrNull()?.takeIf { it.sink != "paste" } ?: return failCommand(Plugins.GONE)
+        if (p.sink == "webhook" && host.askPluginConsent(p)) return
+        host.pluginStarted(p.id)
+        stopSpeech()
+        val gen = ++generation
+        val send = PluginSend(p.json, p.name, text, text, app, wallClock(), p.ai)
+        traceStart = null // no dictation: a cancel here writes no trace line
+        _state.value = DictationState.Processing(hold = false, since = now(), plugin = p.name)
+        processingJob = scope.launch { runPlugin(send, gen) { outcome, _ -> record(send, outcome) } }
+    }
+
+    /** At rest and free to start: no dictation, start, retry or replay running; debounced with [toggle]. */
+    private fun resting(): Boolean {
+        val s = _state.value
+        if (s != DictationState.Idle && s != DictationState.Ready && s !is DictationState.Error) return false
+        return started?.isActive != true && !retrying && !replaying && now() - lastToggleAt >= TOGGLE_DEBOUNCE_MS
+    }
+
     private var resending = false
 
     /** A failed plugin's Send again: the same body once more; the card stays until it goes through. */
@@ -1332,17 +1370,7 @@ class DictationController(
                     return
                 }
                 record(null, InsertOutcome.SPOKEN)
-                _state.value = DictationState.Error(DictationState.ErrorKind.Speaking(selected))
-                // This read's card, paused or not (same text object); a stopped or newer read is left alone.
-                fun card() = ((_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking)?.takeIf { it.text === selected }
-                host.speak(selected, answer.lang, notice = { n ->
-                    scope.launch { card()?.let { _state.value = DictationState.Error(it.copy(notice = n)) } }
-                }) { error ->
-                    scope.launch {
-                        if (card() == null) return@launch
-                        if (error == null) _state.value = restingState() else failCommand(error)
-                    }
-                }
+                speak(selected, answer.lang)
                 done(InsertOutcome.SPOKEN, result, null, null)
                 return
             }
@@ -1371,6 +1399,21 @@ class DictationController(
             _state.value = DictationState.Error(DictationState.ErrorKind.FailedToPaste(text))
         }
         done(outcome, result, null, text)
+    }
+
+    /** Read aloud [text] with the Speaking card (pause, stop); [lang] BCP-47, "" = unknown. */
+    private fun speak(text: String, lang: String) {
+        _state.value = DictationState.Error(DictationState.ErrorKind.Speaking(text))
+        // This read's card, paused or not (same text object); a stopped or newer read is left alone.
+        fun card() = ((_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking)?.takeIf { it.text === text }
+        host.speak(text, lang, notice = { n ->
+            scope.launch { card()?.let { _state.value = DictationState.Error(it.copy(notice = n)) } }
+        }) { error ->
+            scope.launch {
+                if (card() == null) return@launch
+                if (error == null) _state.value = restingState() else failCommand(error)
+            }
+        }
     }
 
     /**

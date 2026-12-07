@@ -423,6 +423,9 @@ interface AccessibilityBridge {
     fun captureCommand(): dev.murmur.command.CommandTarget =
         dev.murmur.command.CommandTarget.Refused(dev.murmur.command.CommandTarget.NO_FIELD_MESSAGE)
 
+    /** The mode wheel: the selected text on screen, read once per open ([dev.murmur.command.SelectionRead]); null = none. */
+    fun readSelection(): dev.murmur.command.SelectionRead.Selection? = null
+
     /** Command Mode: replace [target]'s selection with [text] (at the cursor without one). False = field unchanged. */
     suspend fun applyCommand(target: dev.murmur.command.CommandTarget.Field, text: String): Boolean = false
 }

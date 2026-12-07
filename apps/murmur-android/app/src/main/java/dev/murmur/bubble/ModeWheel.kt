@@ -13,6 +13,8 @@ sealed interface WheelItem {
     /** TalkBack's name for the bubble's custom action. */
     val action: String get() = label
 
+    /** Reads the selection the wheel opened with (slice 11). */
+    data object ReadAloud : WheelItem { override val label = "Read aloud" }
     data object Command : WheelItem { override val label = "Command Mode" }
     data object Translate : WheelItem { override val label = "Translate" }
     /** [detail]: what it does ("Sends to hooks.example.com"), for the list chooser. */
@@ -29,10 +31,14 @@ sealed interface WheelItem {
 
 /**
  * What the wheel can offer now: Command Mode and Translate under today's extras rules, and the runnable
- * plugins, most-used first ([ModeWheel.byUsage]).
+ * plugins, most-used first ([ModeWheel.byUsage]). With a [selection] (read once when the wheel opened),
+ * Read aloud comes first and a plugin pick sends the selection instead of listening ([ModeWheel.forSelection]).
  */
-data class WheelContent(val command: Boolean, val translate: Boolean, val plugins: List<WheelItem.Plugin>) {
-    val isEmpty: Boolean get() = !command && !translate && plugins.isEmpty()
+data class WheelContent(
+    val command: Boolean, val translate: Boolean, val plugins: List<WheelItem.Plugin>,
+    val selection: dev.murmur.command.SelectionRead.Selection? = null,
+) {
+    val isEmpty: Boolean get() = selection == null && !command && !translate && plugins.isEmpty()
 }
 
 /** The wheel's pages, geometry and hit-testing: pure, so all of it is JVM-tested. */
@@ -62,6 +68,15 @@ object ModeWheel {
     /** A finger farther than this from every slice hovers none. */
     const val REACH_DP = 60f
 
+    /**
+     * [c] with a [selection]: Read aloud; Command Mode only in a text field (it rewrites the field's
+     * selection); no Translate (a speech mode); only the plugins that can take text without speaking
+     * (webhook, card: a paste plugin would paste the selection back). None = [c] unchanged.
+     */
+    fun forSelection(c: WheelContent, selection: dev.murmur.command.SelectionRead.Selection?): WheelContent =
+        if (selection == null) c
+        else WheelContent(c.command && selection.editable, false, c.plugins.filter { it.sink == "webhook" || it.sink == "popup" }, selection)
+
     /** Most-used first; ties keep list order (stable sort). */
     fun byUsage(plugins: List<WheelItem.Plugin>, usage: Map<String, Int>): List<WheelItem.Plugin> =
         plugins.sortedByDescending { usage[it.id] ?: 0 }
@@ -70,7 +85,9 @@ object ModeWheel {
     fun page(c: WheelContent, page: Int): List<WheelItem> {
         val ps = c.plugins
         if (page == 0) {
-            val modes = listOfNotNull(WheelItem.Command.takeIf { c.command }, WheelItem.Translate.takeIf { c.translate })
+            val modes = listOfNotNull(
+                WheelItem.ReadAloud.takeIf { c.selection != null }, WheelItem.Command.takeIf { c.command }, WheelItem.Translate.takeIf { c.translate },
+            )
             return if (ps.size <= FIRST_PAGE_PLUGINS) modes + ps else modes + ps.take(FIRST_PAGE_PLUGINS) + WheelItem.More
         }
         val from = FIRST_PAGE_PLUGINS + (page - 1) * PAGE_PLUGINS
@@ -211,6 +228,8 @@ class WheelSession(private val content: WheelContent, private val dp: Float, pri
         null -> if (outside) "Release to cancel" else "Slide to a mode, release to start"
         WheelItem.More -> "Hold for more, release for the list"
         WheelItem.Back -> "Hold to go back"
+        WheelItem.ReadAloud -> "Release to read the selection aloud"
+        is WheelItem.Plugin -> if (content.selection != null) "Release to send the selection to ${it.label}" else "Release to start ${it.label}"
         else -> "Release to start ${it.label}"
     }
 }

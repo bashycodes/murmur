@@ -258,4 +258,64 @@ class PluginRunTest {
         val k = (c.state.value as DictationState.Error).kind as ErrorKind.PluginFailed
         assertTrue(k.message, k.message.startsWith("AI couldn't read fields: "))
     }
+
+    // ---- the mode wheel with a selection (slice 11) ----
+
+    @Test fun aSelectionGoesToTheWebhookWithNoRecordingAndNoCleanup() = runTest {
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        val recorded = mutableListOf<Pair<PluginSend, String>>()
+        c.sendText("va_1", "Call the plumber on Monday", "com.example.reader") { s, o -> recorded += s to o }
+        assertEquals("Sending to Notes…", PreviewContent.line(c.state.value, null, null, true)!!.text)
+        runCurrent()
+        assertEquals(PluginSend("{\"v\":1}", "Notes", "Call the plumber on Monday", "Call the plumber on Monday", "com.example.reader", 1_793_096_130_123L), host.sends.single())
+        assertTrue("no microphone", audio.sink == null)
+        assertEquals(null, core.lastConfig)
+        assertEquals(DictationState.Ready, c.state.value)
+        assertEquals(DictationHint.PluginSent("Sent to Notes"), c.hint.value)
+        assertEquals(listOf("va_1"), host.started)
+        assertEquals(InsertOutcome.PLUGIN_SENT, recorded.single().second)
+    }
+
+    @Test fun aFailedSelectionSendOffersSendAgain() = runTest {
+        host.replies += PluginOutcome.Failed("Webhook failed (HTTP 500)")
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        c.sendText("va_1", "Sample selected words", "") { _, _ -> }
+        runCurrent()
+        assertTrue(((c.state.value as DictationState.Error).kind) is ErrorKind.PluginFailed)
+        c.resendPlugin(); runCurrent()
+        assertEquals(DictationState.Ready, c.state.value)
+        assertEquals(1, host.sends.toSet().size)
+    }
+
+    @Test fun aSelectionSendKeepsThePrivacySheetAndRefusesPastePlugins() = runTest {
+        host.accepted = false
+        val c = controller()
+        c.sendText("va_1", "Sample selected words", "") { _, _ -> }
+        runCurrent()
+        assertEquals(listOf("hooks.example.com"), host.asked)
+        assertTrue(host.sends.isEmpty())
+        host.saved = hook.copy(sink = "paste")
+        advanceTimeBy(1_000)
+        c.sendText("va_1", "Sample selected words", "") { _, _ -> }
+        runCurrent()
+        assertEquals(DictationState.Error(ErrorKind.CommandFailed(Plugins.GONE)), c.state.value)
+        assertTrue(host.sends.isEmpty())
+    }
+
+    @Test fun readAloudSpeaksTheSelectionWithTheStopCard() = runTest {
+        val spoken = mutableListOf<String>()
+        val h = object : DictationController.Host by host {
+            override fun speak(text: String, lang: String, notice: (String) -> Unit, done: (error: String?) -> Unit) { spoken += text }
+        }
+        val c = DictationController(
+            scope = backgroundScope, audio = audio, host = h, core = { core },
+            commitDispatcher = StandardTestDispatcher(testScheduler), now = { currentTime }, wallClock = { 0L },
+        ).also { it.onFieldFocusChanged(true) }
+        c.readAloud("Sample selected words")
+        assertEquals(listOf("Sample selected words"), spoken)
+        assertEquals(DictationState.Error(ErrorKind.Speaking("Sample selected words")), c.state.value)
+        assertEquals(listOf(BubbleButton.PAUSE, BubbleButton.DISMISS), BubbleGeometry.slots(BubbleUi(c.state.value), 352f, 112f, { it * 2 }).map { it.button })
+    }
 }

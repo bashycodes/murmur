@@ -394,6 +394,33 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         return CommandTarget.Field(appPkg, fromNode ?: fromIme)
     }
 
+    // ---- Selected text on the mode wheel ----
+
+    override fun readSelection(): dev.murmur.command.SelectionRead.Selection? {
+        val pkg = currentPackageName
+        if (dev.murmur.debug.DebugRedact.isProtectedApp(pkg, app.settings.load().userDenylist) || ownAppBlocked(pkg)) return null
+        val focused = runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+        val editor = inputMethod?.focusedEditor
+        val imeProtected = editor?.packageName != null && dev.murmur.policy.EditorInputType.let { it.isPassword(editor.inputType) || it.isContentExtractionExcluded(editor.inputType) }
+        return dev.murmur.command.SelectionRead.read(
+            focused?.let(::SelectionNode),
+            ime = { if (imeProtected) null else inputMethod?.selectedText() },
+            root = { rootInActiveWindow?.let(::SelectionNode) },
+        )?.copy(app = pkg.orEmpty())
+    }
+
+    /** [dev.murmur.command.SelectionRead.Node] over a live node. */
+    private class SelectionNode(private val n: AccessibilityNodeInfo) : dev.murmur.command.SelectionRead.Node {
+        override val text: String? get() = n.text?.toString()
+        override val selStart: Int get() = n.textSelectionStart
+        override val selEnd: Int get() = n.textSelectionEnd
+        override val isProtected: Boolean
+            get() = FocusedNodeFinder.isExcludedField(n) || (Build.VERSION.SDK_INT >= 34 && n.isAccessibilityDataSensitive)
+        override val isEditable: Boolean get() = FocusedNodeFinder.isEditable(n)
+        override val childCount: Int get() = n.childCount
+        override fun child(i: Int) = n.getChild(i)?.let(::SelectionNode)
+    }
+
     override suspend fun applyCommand(target: CommandTarget.Field, text: String): Boolean = withContext(Dispatchers.Main) {
         val sel = target.selection?.takeIf { it.hasSelection }
             // Nothing selected: the answer goes in at the cursor like a dictation.
