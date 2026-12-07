@@ -22,6 +22,7 @@ import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +70,20 @@ class CleanupTimeoutUiTest {
         val cloud = app.dev.load().cloud
         assertEquals(8_000L, cloud.cleanup.timeoutMs)
         assertEquals(8_000L, cloud.customCleanup.timeoutMs)
+    }
+
+    @Test fun theHintIsShownOnceAcrossARestart() {
+        assertTrue(dev.murmur.data.DevStore(ctx).takeCleanupTimeoutHint())
+        // A new store over the same saved prefs, as after the app restarts.
+        assertFalse(dev.murmur.data.DevStore(ctx).takeCleanupTimeoutHint())
+    }
+
+    @Test fun theCloudPagesTimeLimitOpensGiveUpAfter() {
+        val a = Robolectric.buildActivity(CloudActivity::class.java, android.content.Intent(ctx, CloudActivity::class.java)).setup().visible().get()
+        assertTrue(texts(a).any { it.endsWith("set in AI cleanup › Give up after") })
+        rowTitled(a, "Time limit").performClick(); idle()
+        val next = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
+        assertEquals(SettingsActivity::class.java.name, next.component!!.className)
     }
 
     @Test fun theHintLineByTheBubble() {

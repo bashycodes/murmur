@@ -417,6 +417,9 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
 
 /** Cloud wording for the Cloud page, the Developer hub and the bubble; pure for the JVM tests. */
 object CloudText {
+    /** The Cloud page's Time limit row: the cloud's own limit, set by AI cleanup › Give up after. */
+    fun giveUpAfterLine(ms: Long) = "${LlmOutcome.seconds(ms)} s, set in AI cleanup › Give up after"
+
 
     /** The page's first line (D78): one provider; nothing is sent until a use is turned on. */
     const val INTRO = "Bigger models that run somewhere else. Pick one provider: OpenRouter (openrouter.ai) or your own " +
@@ -617,15 +620,6 @@ object CloudInput {
         else -> v.toString()
     }
 
-    /** Cloud cleanup timeout, 800-8000 ms (`CleanupConfig.timeout_ms`). */
-    fun timeout(raw: String): Parsed<Long> {
-        val v = raw.trim().toLongOrNull()
-        if (v == null || v !in OpenRouter.CLEANUP_TIMEOUT_MIN..OpenRouter.CLEANUP_TIMEOUT_MAX) {
-            return Parsed(null, "Timeout must be a whole number ${OpenRouter.CLEANUP_TIMEOUT_MIN}-${OpenRouter.CLEANUP_TIMEOUT_MAX} ms")
-        }
-        return Parsed(v, null)
-    }
-
     /** D52 base URL as typed → the router's normalised URL ([LiteLLM.address]). */
     fun baseUrl(raw: String): Parsed<String> {
         if (raw.isBlank()) return Parsed(null, "Enter http(s)://host[:port][/path], e.g. http://192.168.1.20:4000")
@@ -642,15 +636,6 @@ object CloudInput {
             !LiteLLM.validModelId(m) -> Parsed(null, "A model id is at most 256 characters, without spaces")
             else -> Parsed(m, null)
         }
-    }
-
-    /** D52 custom server timeout, 800-30000 ms. */
-    fun customTimeout(raw: String): Parsed<Long> {
-        val v = raw.trim().toLongOrNull()
-        if (v == null || v !in LiteLLM.TIMEOUT_MIN..LiteLLM.TIMEOUT_MAX) {
-            return Parsed(null, "Timeout must be a whole number ${LiteLLM.TIMEOUT_MIN}-${LiteLLM.TIMEOUT_MAX} ms")
-        }
-        return Parsed(v, null)
     }
 
     /** STT language: "" = follow the dictation languages, else an ISO code (en, de, pt-br). */

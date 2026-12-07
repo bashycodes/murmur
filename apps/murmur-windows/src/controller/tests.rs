@@ -3885,3 +3885,17 @@ fn a_cleanup_timeout_shows_its_hint_once_after_the_paste() {
     assert!(!r.fake.log().iter().any(|l| l.contains("Notice")));
     assert!(!r.c.prefs.read().unwrap().cleanup_timeout_hinted);
 }
+
+#[test]
+fn the_processing_limit_follows_give_up_after() {
+    let prefs = Prefs {
+        llm_timeout_ms: 15_000,
+        ..Prefs::default()
+    };
+    let mut r = rig(Fake::default(), prefs);
+    r.at(0, Input::Tick);
+    assert_eq!(r.c.machine().policy().processing_timeout_ms, 71_000);
+    r.c.prefs.write().unwrap().llm_timeout_ms = 3000;
+    r.at(10, Input::Tick);
+    assert_eq!(r.c.machine().policy().processing_timeout_ms, 35_000);
+}

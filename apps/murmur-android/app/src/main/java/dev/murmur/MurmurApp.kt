@@ -12,6 +12,7 @@ import dev.murmur.debug.DebugLogger
 import dev.murmur.core.BlockingCalls
 import dev.murmur.insert.ClipboardGuard
 import dev.murmur.service.AndroidClipPort
+import dev.murmur.data.CloudPage
 import dev.murmur.data.EngineMismatch
 import dev.murmur.data.HebrewModels
 import dev.murmur.core.AsrEngine
@@ -230,6 +231,13 @@ class MurmurApp : Application() {
         runCatching { dev.migrateCleanupD36(phoneAiWasOn = settings.load().llmEnabled) }
             .onFailure { Log.w("MurmurEngine", "cleanup order migration: ${it.message}") }
         migrateCloud()
+        if (dev.takeGiveUpAfterMigration()) runCatching {
+            val d = dev.load()
+            val s = settings.load()
+            val ms = CloudPage.giveUpAfterFrom(s.llmTimeoutMs, d)
+            if (ms != s.llmTimeoutMs) settings.save(s.copy(llmTimeoutMs = ms))
+            dev.saveCloud(cloud = CloudPage.withCleanupTimeouts(d, ms).cloud)
+        }.onFailure { Log.w("MurmurEngine", "give up after migration: ${it.message}") }
         engine = EngineHolder(this)
         // D68: the first dictionary word switches Parakeet to beam search, the last one back to greedy.
         dictionary.onChange = { engine.dictionaryChanged() }

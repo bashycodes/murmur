@@ -21,6 +21,16 @@ class CleanupTimeoutTest {
         assertEquals(1_500L to 1_500L, limits(1_500))
     }
 
+    @Test fun theMoveToOneLimitNeverWaitsLess() {
+        val off = DevSettings.defaults()
+        assertEquals("cloud cleanup off: kept", 3_000L, CloudPage.giveUpAfterFrom(3_000, off))
+        val custom = CloudPage.withCustom(CloudPage.withProvider(off.copy(allowCloudCleanup = true), CleanupProvider.CUSTOM)) { copy(timeoutMs = 4_000) }
+        assertEquals("your own AI server's 4 s: the next choice up", 5_000L, CloudPage.giveUpAfterFrom(3_000, custom))
+        assertEquals("a longer pick is kept", 8_000L, CloudPage.giveUpAfterFrom(8_000, custom))
+        val openRouter = off.copy(allowCloudCleanup = true)
+        assertEquals(3_000L, CloudPage.giveUpAfterFrom(3_000, openRouter))
+    }
+
     @Test fun aTimeoutSaysHowLongItWaited() {
         assertEquals("AI cleanup timed out after 4.5 s — rules used", LlmOutcome.label("llm_timeout", llmMs = 4_520))
         assertEquals("AI cleanup timed out after 3 s — rules used", LlmOutcome.label("llm_timeout", llmMs = 3_010))
@@ -33,7 +43,7 @@ class CleanupTimeoutTest {
         fun limit(ms: Long) = dev.murmur.session.DictationController.processingTimeoutMs(ms)
         assertEquals(base, limit(1_500))
         assertEquals(base, limit(3_000))
-        assertEquals("the cleanup and one fallback engine, 12 s longer each", base + 24_000, limit(15_000))
+        assertEquals("each of the three engines may wait 12 s longer", base + 36_000, limit(15_000))
     }
 
     @Test fun theHintIsShownOnce() {

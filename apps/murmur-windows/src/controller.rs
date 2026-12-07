@@ -670,14 +670,15 @@ impl Controller {
         let tick = input == Input::Tick;
         let ptt_down = input == Input::Hotkey(HotkeyAction::PttDown);
         let was_processing = matches!(self.machine.phase(), Phase::Processing { .. });
-        let auto = self
-            .prefs
-            .read()
-            .unwrap()
-            .transforms
-            .auto_apply_item()
-            .is_some();
+        let (auto, processing_ms) = {
+            let p = self.prefs.read().unwrap();
+            (
+                p.transforms.auto_apply_item().is_some(),
+                p.policy().processing_timeout_ms,
+            )
+        };
         self.machine.set_auto_transform(auto);
+        self.machine.set_processing_timeout_ms(processing_ms);
         let effects = self.machine.handle(input, now);
         // A Tick that ends processing with an error = the processing timeout.
         self.cancel_outcome =
@@ -728,10 +729,14 @@ impl Controller {
         if !dictation || self.prefs.read().unwrap().cleanup_timeout_hinted || !timed_out() {
             return;
         }
-        self.prefs.write().unwrap().cleanup_timeout_hinted = true;
-        self.platform.save_prefs();
-        self.machine
-            .notice_after_paste(session, CLEANUP_TIMED_OUT_HINT);
+        // Only a queued pill counts as shown.
+        if self
+            .machine
+            .notice_after_paste(session, CLEANUP_TIMED_OUT_HINT)
+        {
+            self.prefs.write().unwrap().cleanup_timeout_hinted = true;
+            self.platform.save_prefs();
+        }
     }
 
     /// Debug log `mode`: push-to-talk = `hold`, locked by a double tap of

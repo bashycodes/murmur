@@ -77,7 +77,6 @@ class CloudSettingsTest {
         assertNull(CloudInput.budget(" ").value); assertNull(CloudInput.budget(" ").error)
         assertTrue(CloudInput.budget("-1").error != null)
         assertEquals("5", CloudInput.budgetText(5.0)); assertEquals("2.5", CloudInput.budgetText(2.5)); assertEquals("", CloudInput.budgetText(null))
-        assertEquals(800L, CloudInput.timeout("800").value); assertTrue(CloudInput.timeout("799").error != null); assertTrue(CloudInput.timeout("8001").error != null)
         assertEquals("pt-br", CloudInput.language(" PT-BR ").value); assertTrue(CloudInput.language("english").error != null)
     }
 
@@ -316,10 +315,6 @@ class CloudSettingsTest {
     @Test fun customModelIdsAreFreeText() {
         assertEquals("Qwen/Qwen2.5-7B", CloudInput.customModel("  Qwen/Qwen2.5-7B ").value)
         assertTrue(CloudInput.customModel(" ").error!!.isNotEmpty())
-        assertEquals(30_000L, CloudInput.customTimeout("30000").value)
-        assertEquals(800L, CloudInput.customTimeout("800").value)
-        assertTrue(CloudInput.customTimeout("799").error!!.contains("800-30000"))
-        assertTrue(CloudInput.customTimeout("30001").error != null)
     }
 
     @Test fun customReadinessAndRouterJson() {

@@ -269,10 +269,10 @@ class DictationController(
 
         /**
          * The dictation's limit with AI cleanup › Give up after at [llmTimeoutMs]: a longer wait than
-         * the default adds its extra twice (the cleanup, then one fallback engine).
+         * the default may run on each of the three cleanup engines (phone, server, cloud), as on Windows.
          */
         fun processingTimeoutMs(llmTimeoutMs: Long) =
-            PROCESSING_TIMEOUT_MS + 2 * (llmTimeoutMs - dev.murmur.data.Settings.ANDROID_LLM_TIMEOUT_MS).coerceAtLeast(0L)
+            PROCESSING_TIMEOUT_MS + 3 * (llmTimeoutMs - dev.murmur.data.Settings.ANDROID_LLM_TIMEOUT_MS).coerceAtLeast(0L)
         /** How often the preview tick polls the core (partial, endpoint, live route). */
         const val PARTIAL_POLL_MS = 250L
         const val NO_SPEECH_HINT_AFTER_MS = 3_000L

@@ -679,7 +679,7 @@ class SettingsActivity : Activity() {
                     app.engine.applyDevSettings(app.dev.load())
                 }
             }
-            note("How long each AI engine may take before the next one tries; after the last, the formatted transcript is used. A slow AI server may need longer.")
+            note("How long each AI engine may take before the next one tries; after the last, the formatted transcript is used. A slow AI server may need longer. OpenRouter stops at 8 s.")
             engines.renderCommandRoute(this)
         }
     }
