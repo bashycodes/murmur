@@ -41,6 +41,9 @@ import dev.murmur.bubble.ShakeDetector
 import dev.murmur.bubble.BubbleUi
 import dev.murmur.bubble.BubbleView
 import dev.murmur.bubble.ErrorTap
+import dev.murmur.bubble.ModeWheel
+import dev.murmur.bubble.WheelContent
+import dev.murmur.bubble.WheelItem
 import dev.murmur.core.CommitResult
 import dev.murmur.core.FieldContext
 import dev.murmur.core.NativeMurmurCore
@@ -157,7 +160,8 @@ class MurmurService : Service() {
             loadWait = { app.engine.loadWait() },
         )
         presence = BubblePresence(scope) { app.settings.load().shrinkBubble }
-        overlay = BubbleOverlay(this, app.settings.bubblePosition, BubbleListener(), ::snoozeDrop) { e, m -> app.debugLog.event(e, m) }
+        val bubble = BubbleListener()
+        overlay = BubbleOverlay(this, app.settings.bubblePosition, bubble, ::snoozeDrop, { e, m -> app.debugLog.event(e, m) }, bubble)
         app.engine.ensureLoaded()
         scope.launch { app.fieldFocus.collect { controller.onFieldFocusChanged(it != null) } }
         scope.launch { app.keyboardTop.collect { overlay.setKeyboardTop(it) } }
@@ -169,17 +173,12 @@ class MurmurService : Service() {
         }
         scope.launch {
             // "Bubble size" and "Shrink to a dot" ride along with repair, so either applies to the live bubble at once.
-            // Command Mode's ✎ rides along too: shown per the "Command button" setting and the field's selection.
-            // D90: and the ⇄ (Translate button setting; unset = while 2+ keyboard languages are enabled).
-            val command = combine(app.settings.commandButton, app.settings.translateButton, app.fieldSelection) { mode, tr, sel ->
-                Extras(mode.shows(sel), tr ?: (app.keyboardLanguages().size >= 2))
-            }
             // Our own screens in front ride along too: no resting bubble over them (OwnScreens). An Error
             // raised meanwhile stays in the state, so leaving the app shows it unless it timed out.
             // "Show the bubble: Everywhere" rides along with it: the resting bubble over any allowed app.
             val place = combine(app.ownScreens.front.map { it.hidesBubble }, app.bubbleAnywhere, ::Pair)
-            val repairAndLook = combine(repair, app.settings.bubbleScale, app.settings.shrinkToDot, command, place) { r, scale, dot, cmd, pl ->
-                Look(r, scale, dot, cmd, pl.first, pl.second)
+            val repairAndLook = combine(repair, app.settings.bubbleScale, app.settings.shrinkToDot, place) { r, scale, dot, pl ->
+                Look(r, scale, dot, pl.first, pl.second)
             }
             combine(controller.state, controller.level, showCopy, presence.presence, repairAndLook) { s, l, c, p, look ->
                 val hidden = presence.hidden(s, look.ownScreen, look.anywhere)
@@ -188,8 +187,7 @@ class MurmurService : Service() {
                 BubbleUi(
                     // With no field the bubble rests as the minimised dot until touched.
                     s, c && s == DictationState.Ready, l, minimized = p.minimized || (s == DictationState.Idle && look.anywhere), repair = look.repair, visible = hidden == null,
-                    scale = look.scale, dot = look.dot, showCommand = look.command.command && s == DictationState.Ready,
-                    showTranslate = look.command.translate && s == DictationState.Ready,
+                    scale = look.scale, dot = look.dot,
                 )
             }.collect { if (::overlay.isInitialized) overlay.render(it) }
         }
@@ -886,6 +884,9 @@ class MurmurService : Service() {
 
     /** Plugins: start (or stop) a dictation for plugin [id], as the bubble's own buttons do. */
     fun startPlugin(id: String) {
+        // Most-used order on the wheel: count starts, not the tap that stops one.
+        val s = controller.state.value
+        if (s == DictationState.Ready || s == DictationState.Idle || s is DictationState.Error) app.dev.countPluginRun(id)
         presence.touch()
         haptic(VibrationEffect.EFFECT_CLICK)
         beforeStart()
@@ -919,30 +920,56 @@ class MurmurService : Service() {
         if (w != null) app.debugLog.event("bubble_hidden", "why=${w.name.lowercase()}")
     }
 
-    /** Repair, bubble look settings, Command Mode's ✎, "our screen is in front" and "Everywhere" (one flow, so the bubble combine stays at five inputs). */
-    private data class Look(val repair: Boolean, val scale: Float, val dot: Boolean, val command: Extras, val ownScreen: Boolean, val anywhere: Boolean)
+    /** Repair, bubble look settings, "our screen is in front" and "Everywhere" (one flow, so the bubble combine stays at five inputs). */
+    private data class Look(val repair: Boolean, val scale: Float, val dot: Boolean, val ownScreen: Boolean, val anywhere: Boolean)
 
-    /** The resting extras next to the mic: Command Mode's ✎ and the Translate ⇄ (D90). */
-    private data class Extras(val command: Boolean, val translate: Boolean)
+    private inner class BubbleListener : BubbleView.Listener, BubbleOverlay.WheelHost {
+        /**
+         * D154: holding the bubble opens the mode wheel. Command Mode and Translate show where their buttons
+         * did (a field is focused: Ready; the "Command button" setting and the selection; the "Translate button"
+         * setting, unset = 2+ keyboard languages, D90), then the runnable plugins, most-used first.
+         */
+        override fun wheelContent(): WheelContent? {
+            val s = controller.state.value
+            if (s != DictationState.Ready && s != DictationState.Idle) return null
+            if (repair.value) return null
+            val set = app.settings.load()
+            val field = s == DictationState.Ready
+            val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
+                .map { WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it)) }
+            return WheelContent(
+                command = field && set.commandButton.shows(app.fieldSelection.value),
+                translate = field && (set.translateButton ?: (app.keyboardLanguages().size >= 2)),
+                plugins = ModeWheel.byUsage(plugins, app.dev.pluginUsage()),
+            )
+        }
 
-    private inner class BubbleListener : BubbleView.Listener {
+        override fun onWheelOpen(): Boolean {
+            presence.touch()
+            haptic(VibrationEffect.EFFECT_HEAVY_CLICK)
+            return app.dev.takeWheelNotice()
+        }
+
+        override fun onWheelEmpty(notice: Boolean) = toast(if (notice) ModeWheel.NOTICE else ModeWheel.NOTHING)
+
+        override fun onWheelTick() = haptic(VibrationEffect.EFFECT_TICK)
+
+        /** Release on a slice (or a TalkBack action, or a list row): listening starts hands-free in that mode. */
+        override fun onWheelPick(item: WheelItem) {
+            app.debugLog.event("wheel", "pick=${if (item is WheelItem.Plugin) "plugin" else item.label.lowercase().replace(' ', '_')}")
+            when (item) {
+                // Command Mode: say the instruction; it ends on silence, ✓ or a tap.
+                WheelItem.Command -> { presence.touch(); haptic(VibrationEffect.EFFECT_CLICK); beforeStart(); controller.toggleCommand() }
+                // D90: speak; it is typed translated. Ends on silence, ✓ or a tap.
+                WheelItem.Translate -> { presence.touch(); haptic(VibrationEffect.EFFECT_CLICK); beforeStart(); controller.toggleTranslate() }
+                is WheelItem.Plugin -> startPlugin(item.id)
+                WheelItem.More, WheelItem.Back -> Unit
+            }
+        }
+
         override fun onTap(button: BubbleButton) {
             val s = controller.state.value
             when (button) {
-                BubbleButton.COMMAND -> {
-                    // Command Mode: tap ✎, say the instruction; it ends on silence, ✓ or a second tap.
-                    presence.touch()
-                    haptic(VibrationEffect.EFFECT_CLICK)
-                    beforeStart()
-                    controller.toggleCommand()
-                }
-                BubbleButton.TRANSLATE -> {
-                    // D90: tap ⇄ and speak; it is typed translated. Ends on silence, ✓ or a second tap.
-                    presence.touch()
-                    haptic(VibrationEffect.EFFECT_CLICK)
-                    beforeStart()
-                    controller.toggleTranslate()
-                }
                 BubbleButton.CANCEL -> controller.cancel()
                 BubbleButton.DONE -> { haptic(VibrationEffect.EFFECT_CLICK); controller.release() }
                 BubbleButton.PASTE -> controller.pasteRetry()
@@ -988,19 +1015,6 @@ class MurmurService : Service() {
             haptic(VibrationEffect.EFFECT_CLICK)
             beforeStart()
             controller.toggle(hold = false)
-        }
-
-        override fun onHoldStart() {
-            if (repair.value && controller.state.value.let { it == DictationState.Ready || it == DictationState.Idle }) return
-            presence.touch()
-            haptic(VibrationEffect.EFFECT_HEAVY_CLICK)
-            if (controller.state.value is DictationState.Ready || controller.state.value is DictationState.Error) beforeStart()
-            controller.toggle(hold = true)
-        }
-
-        override fun onHoldEnd() {
-            haptic(VibrationEffect.EFFECT_CLICK)
-            controller.release()
         }
 
         override fun onDragStart() = haptic(VibrationEffect.EFFECT_TICK)

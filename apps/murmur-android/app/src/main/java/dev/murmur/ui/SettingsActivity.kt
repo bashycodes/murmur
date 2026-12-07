@@ -682,7 +682,7 @@ class SettingsActivity : Activity() {
             card {
                 fieldRows[Field.ENDPOINT] = fieldRow(
                     "Stop after silence (ms)", i.endpointMs, InputType.TYPE_CLASS_NUMBER,
-                    help = "Tap-to-talk ends by itself after this much silence and inserts the text. 300–10000; 0 = only when you tap. Hold-to-talk is not affected.",
+                    help = "Tap-to-talk ends by itself after this much silence and inserts the text. 300–10000; 0 = only when you tap.",
                 ) { validate() }
             }
             sectionLabel("SESSION LIMIT")
@@ -734,9 +734,9 @@ class SettingsActivity : Activity() {
             card {
                 choiceRows(
                     listOf(
-                        DevUi.Choice(dev.murmur.data.CommandButton.WITH_SELECTION, "When text is selected", "Select text, tap ✎ next to the mic and say what to do (\"make it shorter\")"),
-                        DevUi.Choice(dev.murmur.data.CommandButton.ALWAYS, "Always", "Also without a selection: say what to write at the cursor (the bubble no longer shrinks)"),
-                        DevUi.Choice(dev.murmur.data.CommandButton.OFF, "Off", "No ✎ button"),
+                        DevUi.Choice(dev.murmur.data.CommandButton.WITH_SELECTION, "When text is selected", "Select text, hold the bubble, slide to ✎ and say what to do (\"make it shorter\")"),
+                        DevUi.Choice(dev.murmur.data.CommandButton.ALWAYS, "Always", "Also without a selection: say what to write at the cursor"),
+                        DevUi.Choice(dev.murmur.data.CommandButton.OFF, "Off", "No ✎ on the mode wheel"),
                     ),
                     s.commandButton,
                 ) { v -> applyNow { copy(commandButton = v) } }
@@ -745,7 +745,7 @@ class SettingsActivity : Activity() {
             sectionLabel("TRANSLATE")
             card {
                 // D90: unset = on while two or more keyboard languages are enabled; a flip makes it explicit.
-                toggleRow("Translate button", "Shows ⇄ next to the mic: tap it, speak, and what you said is typed cleaned up and translated", s.showsTranslate(app.keyboardLanguages().size))
+                toggleRow("Translate button", "Puts ⇄ on the mode wheel (hold the bubble): pick it, speak, and what you said is typed cleaned up and translated", s.showsTranslate(app.keyboardLanguages().size))
                     .onChange { on -> applyNow { copy(translateButton = on) } }
             }
             card {

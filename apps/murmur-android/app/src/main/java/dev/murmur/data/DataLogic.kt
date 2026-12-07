@@ -78,10 +78,10 @@ data class Settings(
     val shrinkToDot: Boolean = true,
     /** "Bubble size": multiplies every bubble dimension; 0.75..1.5 on a 5 % grid ([bubbleScaleOf]). */
     val bubbleScale: Float = 1f,
-    /** Command Mode's ✎ button next to the mic: off, while text is selected (default), or always (also speak-to-generate). */
+    /** Command Mode's ✎ on the bubble's mode wheel (D154): off, while text is selected (default), or always (also speak-to-generate). */
     val commandButton: CommandButton = CommandButton.WITH_SELECTION,
     /**
-     * D90: the Translate button (⇄) next to the mic: dictate, and it is typed translated.
+     * D90: the Translate slice (⇄) on the bubble's mode wheel (D154): dictate, and it is typed translated.
      * null = automatic: shown while two or more keyboard languages are enabled ([showsTranslate]).
      */
     val translateButton: Boolean? = null,

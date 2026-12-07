@@ -1,0 +1,183 @@
+package dev.murmur.bubble
+
+import dev.murmur.bubble.BubblePositioner.Side
+import dev.murmur.bubble.ModeWheel.Hit
+import dev.murmur.bubble.WheelSession.Outcome
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.hypot
+
+class ModeWheelTest {
+    private val dp = 2.625f
+    /** A 411×891dp phone, the bubble's 56dp tile 20dp from either edge. */
+    private val area = ModeWheel.Area(0f, 24 * dp, 411 * dp, 891 * dp)
+    private fun cx(side: Side) = if (side == Side.LEFT) 48 * dp else (411 - 48) * dp
+    private fun plugins(n: Int) = List(n) { WheelItem.Plugin("p$it", "Plugin $it", "webhook") }
+    private fun content(n: Int, command: Boolean = true, translate: Boolean = true) = WheelContent(command, translate, plugins(n))
+
+    // ---- pages ----
+
+    @Test fun upToThreePluginsGetASliceEach() {
+        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + plugins(1), ModeWheel.page(content(1), 0))
+        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + plugins(3), ModeWheel.page(content(3), 0))
+    }
+
+    @Test fun fourOrMoreShowTheTopThreeThenMore() {
+        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + plugins(3) + WheelItem.More, ModeWheel.page(content(4), 0))
+        assertEquals(plugins(6).drop(3) + WheelItem.Back, ModeWheel.page(content(6), 1))
+    }
+
+    @Test fun manyPluginsPageOnWithMoreUntilTheLast() {
+        val c = content(12)
+        assertEquals(plugins(12).subList(3, 8) + WheelItem.More + WheelItem.Back, ModeWheel.page(c, 1))
+        assertEquals(plugins(12).subList(8, 12) + WheelItem.Back, ModeWheel.page(c, 2))
+    }
+
+    @Test fun modesFollowTheirSettings() {
+        assertEquals(plugins(2), ModeWheel.page(content(2, command = false, translate = false), 0))
+        assertEquals(listOf(WheelItem.Translate), ModeWheel.page(content(0, command = false), 0))
+        assertTrue(content(0, command = false, translate = false).isEmpty)
+    }
+
+    @Test fun mostUsedFirstTiesKeepListOrder() {
+        val ps = plugins(5)
+        val order = ModeWheel.byUsage(ps, mapOf("p3" to 4, "p1" to 4, "p4" to 1)).map { it.id }
+        assertEquals(listOf("p1", "p3", "p4", "p0", "p2"), order)
+        assertEquals(ps, ModeWheel.byUsage(ps, emptyMap()))
+    }
+
+    @Test fun talkBackGetsOneActionPerFirstPageSlice() {
+        assertEquals(
+            listOf("Command Mode", "Translate", "Run Plugin 0", "Run Plugin 1", "Run Plugin 2", "More modes"),
+            ModeWheel.accessibilityActions(content(6)).map { it.action },
+        )
+        assertEquals(listOf("Run Plugin 0"), ModeWheel.accessibilityActions(content(1, command = false, translate = false)).map { it.action })
+    }
+
+    // ---- geometry ----
+
+    private fun assertOnScreenAndApart(l: ModeWheel.Layout, why: String) {
+        val r = ModeWheel.SLICE_DP * ModeWheel.HOVER_SCALE * dp
+        for (p in l.slices) {
+            assertTrue("$why: $p off-screen", p.x - r >= area.left && p.x + r <= area.right && p.y - r >= area.top && p.y + r <= area.bottom)
+        }
+        for (i in l.slices.indices) for (j in i + 1 until l.slices.size) {
+            val d = hypot(l.slices[i].x - l.slices[j].x, l.slices[i].y - l.slices[j].y)
+            assertTrue("$why: slices $i and $j overlap ($d)", d >= 2 * ModeWheel.SLICE_DP * dp)
+        }
+    }
+
+    @Test fun neverOffScreenNorOverlappingAtAnyEdgeHeightOrCount() {
+        for (side in Side.entries) for (n in listOf(1, 2, 3, 4, 5, 6, 7)) {
+            var y = area.top + 28 * dp
+            while (y <= area.bottom - 28 * dp) {
+                assertOnScreenAndApart(ModeWheel.layout(n, cx(side), y, side, area, dp), "$side n=$n y=${y / dp}dp")
+                y += 13 * dp
+            }
+        }
+    }
+
+    @Test fun opensAwayFromTheDockedEdge() {
+        for (n in listOf(3, 6)) {
+            val right = ModeWheel.layout(n, cx(Side.RIGHT), 450 * dp, Side.RIGHT, area, dp)
+            assertTrue(right.slices.all { it.x < right.cx })
+            val left = ModeWheel.layout(n, cx(Side.LEFT), 450 * dp, Side.LEFT, area, dp)
+            assertTrue(left.slices.all { it.x > left.cx })
+        }
+    }
+
+    @Test fun midScreenItIsASymmetricHalfCircleTopToBottom() {
+        val l = ModeWheel.layout(5, cx(Side.RIGHT), 450 * dp, Side.RIGHT, area, dp)
+        assertEquals(ModeWheel.RADIUS_DP * dp, l.radius, 0.01f)
+        assertTrue("first slice on top", l.slices.first().y < l.cy && l.slices.last().y > l.cy)
+        assertEquals(l.cy, l.slices[2].y, 0.5f) // the middle one straight out
+        assertEquals(l.cx - l.radius, l.slices[2].x, 0.5f)
+    }
+
+    @Test fun nearTheTopOrBottomTheArcTurnsToTheMiddle() {
+        val top = ModeWheel.layout(6, cx(Side.RIGHT), area.top + 60 * dp, Side.RIGHT, area, dp)
+        assertTrue(top.slices.count { it.y > top.cy } > top.slices.count { it.y < top.cy })
+        val bottom = ModeWheel.layout(6, cx(Side.LEFT), area.bottom - 60 * dp, Side.LEFT, area, dp)
+        assertTrue(bottom.slices.count { it.y < bottom.cy } > bottom.slices.count { it.y > bottom.cy })
+    }
+
+    @Test fun aKeyboardIsTheBottomEdge() {
+        val kb = area.copy(bottom = 560 * dp)
+        val l = ModeWheel.layout(6, cx(Side.RIGHT), 500 * dp, Side.RIGHT, kb, dp)
+        assertTrue(l.slices.all { it.y + ModeWheel.SLICE_DP * ModeWheel.HOVER_SCALE * dp <= kb.bottom })
+    }
+
+    // ---- hit-testing ----
+
+    private val mid = ModeWheel.layout(5, cx(Side.RIGHT), 450 * dp, Side.RIGHT, area, dp)
+
+    @Test fun hitByDistanceThenNearestSlice() {
+        assertEquals(Hit.Centre, ModeWheel.hit(mid, mid.cx + 10 * dp, mid.cy, dp))
+        assertEquals(Hit.Outside, ModeWheel.hit(mid, mid.cx - mid.radius - 80 * dp, mid.cy, dp))
+        for ((i, p) in mid.slices.withIndex()) {
+            assertEquals(Hit.Slice(i), ModeWheel.hit(mid, p.x, p.y, dp))
+            assertEquals(Hit.Slice(i), ModeWheel.hit(mid, p.x + 20 * dp, p.y - 10 * dp, dp))
+        }
+        // Inside the ring, past the centre zone, but far from every slice (behind the bubble, toward the edge).
+        assertEquals(Hit.Gap, ModeWheel.hit(mid, mid.cx + 90 * dp, mid.cy, dp))
+    }
+
+    // ---- one hold ----
+
+    private fun session(c: WheelContent) =
+        WheelSession(c, dp) { n -> ModeWheel.layout(n, cx(Side.RIGHT), 450 * dp, Side.RIGHT, area, dp) }
+
+    @Test fun releaseOnASlicePicksIt() {
+        val s = session(content(3))
+        val p = s.layout.slices[2]
+        assertTrue("hover change ticks", s.move(p.x, p.y, 0))
+        assertTrue("same slice: no second tick", !s.move(p.x + 2, p.y, 10))
+        assertEquals("Release to start Plugin 0", s.tip())
+        assertEquals(Outcome.Pick(plugins(1)[0]), s.release(p.x, p.y, 20))
+    }
+
+    @Test fun releaseAtTheCentreOrOutsideCancels() {
+        val s = session(content(3))
+        assertEquals(Outcome.Cancel, s.release(s.layout.cx, s.layout.cy, 0))
+        val o = session(content(3))
+        o.move(0f, 0f, 0)
+        assertEquals("Release to cancel", o.tip())
+        assertEquals(Outcome.Cancel, o.release(0f, 0f, 0))
+        assertEquals(Outcome.Cancel, session(content(3)).release(mid.cx + 90 * dp, mid.cy, 0))
+    }
+
+    @Test fun dwellOnMorePagesToTheNextAndBackReturns() {
+        val s = session(content(6))
+        val more = s.layout.slices.last()
+        s.move(more.x, more.y, 1000)
+        assertTrue("not yet", !s.tick(1000 + ModeWheel.DWELL_MS - 1))
+        assertTrue(s.tick(1000 + ModeWheel.DWELL_MS))
+        assertEquals(plugins(6).drop(3) + WheelItem.Back, s.items)
+        assertEquals(null, s.hovered)
+        val back = s.layout.slices.last()
+        s.move(back.x, back.y, 2000)
+        assertEquals("Hold to go back", s.tip())
+        assertTrue(s.tick(2000 + ModeWheel.DWELL_MS))
+        assertEquals(0, s.page)
+    }
+
+    @Test fun releaseOnMoreOpensTheListAndOnBackCancels() {
+        val s = session(content(6))
+        val more = s.layout.slices.last()
+        assertEquals(Outcome.List, s.release(more.x, more.y, 0))
+        val b = session(content(6))
+        val m = b.layout.slices.last()
+        b.move(m.x, m.y, 0); b.tick(ModeWheel.DWELL_MS)
+        val back = b.layout.slices.last()
+        assertEquals(Outcome.Cancel, b.release(back.x, back.y, ModeWheel.DWELL_MS + 1))
+    }
+
+    @Test fun aPluginSliceDoesNotDwell() {
+        val s = session(content(6))
+        val p = s.layout.slices[2]
+        s.move(p.x, p.y, 0)
+        assertTrue(!s.tick(10_000))
+        assertEquals(0, s.page)
+    }
+}
