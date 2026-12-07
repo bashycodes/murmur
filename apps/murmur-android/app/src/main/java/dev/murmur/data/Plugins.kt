@@ -1,6 +1,8 @@
 package dev.murmur.data
 
+import dev.murmur.core.MurmurCore
 import dev.murmur.core.NativeMurmurCore
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -18,6 +20,8 @@ data class PluginRow(
     /** Where a webhook sends ("hooks.example.com"); "" otherwise. */
     val host: String = "",
     val hasAi: Boolean = false,
+    /** The AI step as `{prompt, fields:[{name, hint?}]}` ("" = none): what [Plugins.interpret] reads. */
+    val ai: String = "",
     /** It runs on the phone; else [problem] says why ("Windows only"). */
     val runnable: Boolean = true,
     /** The phone's linear editor can change it; else the editor is read-only. */
@@ -29,11 +33,20 @@ data class PluginRow(
     val offered: Boolean get() = enabled && runnable
 }
 
-/** One send to a plugin's output, kept whole for Send again so it posts the same body. */
-data class PluginSend(val json: String, val name: String, val text: String, val raw: String, val app: String, val nowMs: Long) {
-    /** D21: [json] holds the webhook URL (maybe a token) and [text] the dictation: never printed. */
+/**
+ * One send to a plugin's output, kept whole for Send again so it posts the same body. [ai] = the
+ * plugin's AI step ("" = none); [fields] = what it read (null = not yet: Send again reads them first).
+ */
+data class PluginSend(
+    val json: String, val name: String, val text: String, val raw: String, val app: String, val nowMs: Long,
+    val ai: String = "", val fields: String? = null,
+) {
+    /** D21: [json] holds the webhook URL (maybe a token), [text] and [fields] the dictation: never printed. */
     override fun toString() = "PluginSend(name=$name)"
 }
+
+/** An AI step's field as the editor shows it (`name: hint`). */
+data class PluginField(val name: String, val hint: String = "")
 
 /**
  * One plugin of a plugins file in the import preview ([Plugins.importPreview]). [match] is `new`,
@@ -61,7 +74,10 @@ sealed interface PluginOutcome {
 interface PluginsNative {
     fun summary(actionsJson: String): String
     fun save(actionsJson: String, editJson: String): String
-    fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long): String
+    fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String): String
+    /** The AI step on [core] (its Command Mode engine, D128). Blocking. */
+    fun interpret(core: () -> MurmurCore, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String =
+        core().pluginInterpret(aiJson, text, nowMs, offsetMin)
     fun export(actionsJson: String): String
     fun importPreview(actionsJson: String, fileText: String): String
     fun importApply(actionsJson: String, fileText: String, choicesJson: String): String
@@ -76,8 +92,8 @@ object Plugins {
     @Volatile var native: PluginsNative = object : PluginsNative {
         override fun summary(actionsJson: String) = NativeMurmurCore.pluginsSummary(actionsJson)
         override fun save(actionsJson: String, editJson: String) = NativeMurmurCore.pluginsSave(actionsJson, editJson)
-        override fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long) =
-            NativeMurmurCore.pluginRun(pluginJson, text, raw, app, nowMs)
+        override fun run(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fields: String) =
+            NativeMurmurCore.pluginRun(pluginJson, text, raw, app, nowMs, fields)
         override fun export(actionsJson: String) = NativeMurmurCore.pluginsExport(actionsJson)
         override fun importPreview(actionsJson: String, fileText: String) = NativeMurmurCore.pluginsImportPreview(actionsJson, fileText)
         override fun importApply(actionsJson: String, fileText: String, choicesJson: String) =
@@ -97,8 +113,8 @@ object Plugins {
             val r = a.getJSONObject(i)
             PluginRow(
                 r.getString("id"), r.getString("name"), r.getBoolean("enabled"), r.getString("sink_kind"),
-                r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optBoolean("runnable_here"),
-                r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"),
+                r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
+                r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"),
             )
         })
     }
@@ -114,15 +130,64 @@ object Plugins {
         else Result.failure(IllegalArgumentException(o.optString("error", "not saved")))
     }
 
-    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = ""): JSONObject =
+    /** [ai] = the AI step to save before the output (null = none). */
+    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null): JSONObject =
         JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template)
+            .apply { if (ai != null) put("ai", ai) }
+
+    /** An AI step as Rust takes it. */
+    fun ai(prompt: String, fields: List<PluginField>): JSONObject = JSONObject().put("prompt", prompt).put("fields", JSONArray(fields.map {
+        JSONObject().put("name", it.name).apply { if (it.hint.isNotEmpty()) put("hint", it.hint) }
+    }))
+
+    /** [aiJson]'s prompt and fields ("" = none), to fill the editor. */
+    fun aiOf(aiJson: String): Pair<String, List<PluginField>> {
+        if (aiJson.isEmpty()) return "" to emptyList()
+        val o = JSONObject(aiJson)
+        val a = o.optJSONArray("fields") ?: JSONArray()
+        return o.optString("prompt") to List(a.length()) { a.getJSONObject(it).let { f -> PluginField(f.optString("name"), f.optString("hint")) } }
+    }
+
+    /** The editor's fields box, one per line, `name: what it looks like` (the PC's `parseFields`). */
+    fun parseFields(text: String): List<PluginField> = text.split('\n', ';').mapNotNull { line ->
+        val at = line.indexOf(':')
+        val name = (if (at < 0) line else line.substring(0, at)).trim()
+        name.takeIf { it.isNotEmpty() }?.let { PluginField(it, if (at < 0) "" else line.substring(at + 1).trim()) }
+    }
+
+    fun fieldsText(fields: List<PluginField>): String = fields.joinToString("\n") { if (it.hint.isEmpty()) it.name else "${it.name}: ${it.hint}" }
+
+    /**
+     * The fields AI step [aiJson] reads out of [text] (a `fields` JSON object), or why not ("AI
+     * couldn't read fields: …"). Blocking (≤ 8 s): off the main thread.
+     */
+    fun interpret(core: () -> MurmurCore, aiJson: String, text: String, nowMs: Long): Result<String> {
+        val offsetMin = java.util.TimeZone.getDefault().getOffset(nowMs) / 60_000
+        val o = runCatching { JSONObject(native.interpret(core, aiJson, text, nowMs, offsetMin)) }
+            .getOrElse { e -> return Result.failure(IllegalStateException("$NO_FIELDS: ${e.message ?: "the AI is not ready"}")) }
+        return if (o.optBoolean("ok")) Result.success(o.optJSONObject("fields")?.toString() ?: "{}")
+        else Result.failure(IllegalStateException(o.optString("error", NO_FIELDS)))
+    }
+
+    const val NO_FIELDS = "AI couldn't read fields"
+
+    /** murmur_core::command::MAX_SELECTION_CHARS: the PC's limit on a Preview's sample. */
+    const val MAX_SAMPLE = 4000
+
+    /** Why Preview can't run yet (the PC's `check_try`), or null. */
+    fun checkPreview(fields: List<PluginField>, sample: String): String? = when {
+        fields.isEmpty() -> "List at least one field."
+        sample.isBlank() -> "Type some sample text."
+        sample.codePointCount(0, sample.length) > MAX_SAMPLE -> "Sample text is longer than $MAX_SAMPLE characters."
+        else -> null
+    }
 
     fun enable(id: String, on: Boolean): JSONObject = JSONObject().put("op", "enable").put("id", id).put("enabled", on)
     fun delete(id: String): JSONObject = JSONObject().put("op", "delete").put("id", id)
 
     /** Blocking for a webhook: call off the main thread. */
     fun run(s: PluginSend): PluginOutcome {
-        val o = runCatching { JSONObject(native.run(s.json, s.text, s.raw, s.app, s.nowMs)) }.getOrElse { return PluginOutcome.Failed("Plugin failed") }
+        val o = runCatching { JSONObject(native.run(s.json, s.text, s.raw, s.app, s.nowMs, s.fields.orEmpty())) }.getOrElse { return PluginOutcome.Failed("Plugin failed") }
         return when (o.optString("outcome")) {
             "paste" -> PluginOutcome.Paste(o.optString("text"))
             "popup" -> PluginOutcome.Popup(o.optString("text"))
@@ -189,13 +254,16 @@ object Plugins {
         return if (cut < 0) u else u.substring(0, cut) + "?…"
     }
 
-    /** A template in the "New plugin" picker. */
-    data class Template(val id: String, val title: String, val description: String, val sink: String)
+    /** A template in the "New plugin" picker; [ai] = its AI step's prompt and fields (null = none). */
+    data class Template(val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null)
 
-    // shortcut: no AI-fields templates until the AI step reaches the phone (design slice 4).
+    private val TASK = "A task for my to-do list." to listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"))
+
     val TEMPLATES = listOf(
         Template("webhook", "Send to a webhook", "Posts what you say as JSON to a web address (n8n, Make, Zapier, Home Assistant).", "webhook"),
+        Template("webhook_ai", "Webhook with AI fields", "The AI reads a task's title and due date out of what you say and sends them with it.", "webhook", TASK),
         Template("popup", "Show in a card", "Shows the cleaned text in a card above the bubble, with Copy.", "popup"),
+        Template("popup_ai", "Card with AI fields", "The AI reads a task's title and due date out of what you say and shows them.", "popup", TASK),
         Template("blank", "Paste here", "Pastes where you are, like a dictation; change it to anything.", "paste"),
     )
 }

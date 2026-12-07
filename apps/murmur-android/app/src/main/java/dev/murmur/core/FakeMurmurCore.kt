@@ -77,6 +77,16 @@ class FakeMurmurCore(@Volatile var transcript: String = "", private val hasLlm: 
     /** Every [command] call as (instruction, selected). */
     val commands: MutableList<Pair<String, String?>> = java.util.Collections.synchronizedList(mutableListOf())
 
+    /** Plugins' AI step: what [pluginInterpret] answers (null = no AI) and the texts it got. */
+    @Volatile var interpretReply: String? = null
+    val interprets: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
+    override fun pluginInterpret(aiJson: String, text: String, nowMs: Long, offsetMin: Int): String {
+        BlockingCalls.check("pluginInterpret")
+        interprets += text
+        return interpretReply ?: NO_AI_FIELDS
+    }
+
     override fun command(instruction: String, selected: String?): CommandOutcome {
         BlockingCalls.check("command")
         commands += instruction to selected

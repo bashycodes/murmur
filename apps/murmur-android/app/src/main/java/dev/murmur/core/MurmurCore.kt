@@ -80,6 +80,13 @@ interface MurmurCore {
     fun command(instruction: String, selected: String?): CommandOutcome = CommandOutcome.noLlm
 
     /**
+     * Plugins (`nativePluginInterpret`): a plugin's AI step [aiJson] (`{prompt, fields}`) reads its
+     * fields out of [text] on Command Mode's engine (D128); "today" is [nowMs] at [offsetMin] from
+     * UTC. `{"ok":true,"fields":{…}}` or `{"ok":false,"error"}`. **Blocking** (≤ 8 s): never on Main.
+     */
+    fun pluginInterpret(aiJson: String, text: String, nowMs: Long, offsetMin: Int): String = NO_AI_FIELDS
+
+    /**
      * D90 (`nativeTranslate`): clean [text] (spoken in [source], when known) and translate it
      * into [target] (null = the first of [installed], the keyboard languages, that is not the
      * dictation's). The AI cleanup route with the server and cloud tried before the on-device
@@ -96,6 +103,9 @@ interface MurmurCore {
      */
     fun keepLlm(): Boolean = false
 }
+
+/** [MurmurCore.pluginInterpret] of an engine with no AI (a bare core, an old library). */
+const val NO_AI_FIELDS = """{"ok":false,"error":"AI couldn't read fields: turn on AI cleanup or choose an engine for commands"}"""
 
 /** `load_models(ModelConfig) -> Handle`. */
 fun interface MurmurCoreLoader {

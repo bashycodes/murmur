@@ -355,3 +355,42 @@ fn android_names_this_phone_when_its_model_is_off() {
     );
     assert_eq!(k.calls(), (0, 0, 0));
 }
+
+/// A plugin's AI step on the phone (`nativePluginInterpret`) takes the
+/// command engine (D128), never another one.
+#[test]
+fn android_ai_fields_follow_the_command_engine() {
+    use murmur_core::actions::{Field, InterpretError};
+    let fields = [Field {
+        name: "title".into(),
+        hint: String::new(),
+    }];
+    let today = murmur_core::insights::LocalDate::from_ymd(2026, 12, 7);
+    let json = include_str!("../fixtures/router_config_command.json");
+    let k = rig(serde_json::from_str(json).unwrap());
+    let e = k
+        .router
+        .interpret("A task.", &fields, today, "buy oat milk", T, "this phone")
+        .unwrap_err();
+    // The fake answers prose, not JSON: what matters is who was asked.
+    assert_eq!(
+        e,
+        InterpretError::NotJson {
+            raw: OWN_OUT.into()
+        }
+    );
+    assert_eq!(k.calls(), (0, 1, 0), "own AI server only");
+
+    let k = rig(server_cleans_cfg(CommandRoute::Local));
+    let e = k
+        .router
+        .interpret("A task.", &fields, today, "buy oat milk", T, "this phone")
+        .unwrap_err();
+    assert!(matches!(e, InterpretError::Unavailable(_)), "{e:?}");
+    assert!(
+        e.to_string()
+            .starts_with("AI couldn't read fields: Commands and transforms are set to the AI model on this phone"),
+        "{e}"
+    );
+    assert_eq!(k.calls(), (0, 0, 0));
+}
