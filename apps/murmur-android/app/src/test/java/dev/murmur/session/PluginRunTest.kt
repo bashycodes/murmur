@@ -50,6 +50,8 @@ class PluginRunTest {
         var accepted = true
         val asked = mutableListOf<String>()
         var resent = 0
+        val started = mutableListOf<String>()
+        override fun pluginStarted(id: String) { started += id }
         override fun askPluginConsent(p: PluginRow): Boolean { if (accepted) return false; asked += p.host; return true }
         override fun pluginResent() { resent++ }
         override fun plugin(id: String) = saved?.takeIf { it.id == id }
@@ -178,6 +180,20 @@ class PluginRunTest {
         assertEquals(listOf("hooks.example.com"), host.asked)
         assertEquals(null, audio.sink)
         assertFalse(c.state.value is DictationState.Recording)
+    }
+
+    @Test fun onlyARealStartCountsAsAUse() = runTest {
+        val c = controller()
+        c.startPlugin("va_gone")
+        assertTrue("an unknown plugin is not a use", host.started.isEmpty())
+        advanceTimeBy(600)
+        host.replies += PluginOutcome.Sent("ok")
+        dictate(c)
+        assertEquals("the stopping call is not a second use", listOf("va_1"), host.started)
+        host.accepted = false
+        advanceTimeBy(600)
+        c.startPlugin("va_1")
+        assertEquals("waiting on the privacy sheet is not a use", listOf("va_1"), host.started)
     }
 
     @Test fun cancelDropsThePlugin() = runTest {

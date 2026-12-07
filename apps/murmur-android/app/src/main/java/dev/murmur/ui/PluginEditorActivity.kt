@@ -23,8 +23,9 @@ import dev.murmur.service.MurmurService
 /**
  * The plugin editor (docs/proposals/android-plugins.md, Screens 3–4): the PC's plugin as a linear
  * form (name, On, output: paste / webhook / card, and the web address with "Sends to" and an
- * http:// hint), Save, Test run and Delete. A plugin the phone can't change (a script, an AI step,
- * a graph, a newer version's) opens read-only with a banner saying why. The first save or test
+ * http:// hint), Save, Test run, Add to home screen ([PluginShortcuts]) and Delete. A plugin the
+ * phone can't change (a script, an AI step, a graph, a newer version's) opens read-only with a
+ * banner saying why. The first save or test
  * for a new webhook host shows the privacy sheet (what leaves the phone; once per address).
  *
  * Test run saves and starts the plugin on the bubble ([MurmurService.ACTION_RUN_PLUGIN]): speak,
@@ -92,6 +93,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
             if (!readOnly) {
                 action("Save", DevUi.Style.PRIMARY) { save { status.show("Saved", Tone.OK); status.view.postDelayed({ if (status.text == "Saved") status.show("") }, 3_000) } }
                 action("Test run") { test() }
+            }
+            if (r != null && r.offered && PluginShortcuts.canPin(this@PluginEditorActivity)) action(ADD_TO_HOME) {
+                if (!PluginShortcuts.pin(this@PluginEditorActivity, r)) status.show("Your home screen can't add it.", Tone.WARN)
             }
             if (r != null) action("Delete", DevUi.Style.DANGER) {
                 confirm("Delete ${r.name}?", "It goes from this phone. A copy on your PC stays.", "Delete", onYes = { delete(r) })
@@ -176,6 +180,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val EXTRA_ID = "plugin_id"
         const val EXTRA_TEMPLATE = "template"
         const val EXTRA_CONSENT = "consent"
+        const val ADD_TO_HOME = "Add to home screen"
         const val HINT = "n8n, Make, Zapier or Home Assistant give you one. A token goes in the address."
         const val WHAT_IS_SENT = "What is sent: the cleaned text, the raw transcript, the app's name and the time."
 

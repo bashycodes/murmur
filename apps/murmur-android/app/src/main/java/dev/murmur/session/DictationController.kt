@@ -211,6 +211,9 @@ class DictationController(
         /** Plugins: plugin [id] as saved now, if it runs on the phone (on, runnable); else null. */
         fun plugin(id: String): PluginRow? = null
 
+        /** Plugins: a dictation for plugin [id] just started (its use count; the launcher's ranking). */
+        fun pluginStarted(id: String) = Unit
+
         /** Plugins: send to the plugin's output. Blocking for a webhook (runs on the commit dispatcher). */
         fun runPlugin(send: PluginSend): PluginOutcome = PluginOutcome.Failed(Plugins.GONE)
 
@@ -531,6 +534,7 @@ class DictationController(
                 lastToggleAt = t
                 val p = runCatching { host.plugin(id) }.getOrNull() ?: return failCommand(Plugins.GONE)
                 if (p.sink == "webhook" && host.askPluginConsent(p)) return
+                host.pluginStarted(p.id)
                 start(hold = false, plugin = p)
             }
             is DictationState.Recording -> { lastToggleAt = t; stopAndSubmit() }
