@@ -41,10 +41,10 @@ Platform facts that decide this:
 
 | Surface | UX | Feasibility and limits | Effort | v1? |
 |---|---|---|---|---|
-| **Bubble plugin button** | A ⚡ extra next to ✎ and ⇄ (D90). Tap: one plugin runs at once. With several, a chooser list opens above the bubble; tapping a row starts it. Hands-free: it ends on silence, ✓ or a second tap, like Command Mode. | Pure reuse: `Extras`, `BubbleButton`, `controller.toggleCommand()` as the pattern. Long-press is untouched, so hold-to-talk cannot regress. | M | **yes** |
+| **Bubble plugin button** | A plugin button on the bubble. Its placement and the chooser's style are **open** (owner wants interactive demos first; see Open questions). Behaviour either way: with one plugin, tapping the button runs it at once. With several, a chooser opens; picking a plugin starts it. Hands-free: it ends on silence, ✓ or a second tap, like Command Mode. | Pure reuse: `Extras`, `BubbleButton`, `controller.toggleCommand()` as the pattern. Long-press is untouched, so hold-to-talk cannot regress. | M | **yes** |
 | **Launcher shortcuts** | Long-press the icon: the first plugins appear next to New note (dynamic shortcuts). "Add to home screen" in the editor pins one per plugin. | Dynamic and static shortcuts together: most launchers show 4. Pinned shortcuts have no limit and need `isRequestPinShortcutSupported()` ([shortcuts](https://developer.android.com/develop/ui/views/launch/shortcuts/creating-shortcuts)). A shortcut opens an activity: a transparent, non-exported `PluginTrampolineActivity` sends `ACTION_RUN_PLUGIN(id)` to the service and finishes. The app is visible at that moment, so even a cold service start is allowed. | S | **yes** |
 | **Quick Settings tile** | One "Murmur plugin" tile, labelled with the chosen plugin's name. Tap to start, tap again to stop. With none chosen, the tap opens the Plugins page. | `TileService.onClick` → intent to the running service; otherwise the trampoline through `startActivityAndCollapse(PendingIntent)` (the PendingIntent form is required from API 34; [tiles](https://developer.android.com/develop/ui/views/quicksettings-tiles), [API ref](https://developer.android.com/reference/android/service/quicksettings/TileService#startActivityAndCollapse(android.app.PendingIntent))). When the phone is locked, use `unlockAndRun`, so a locked phone never sends dictation out. Per-plugin tiles need one declared `TileService` per slot, so they come later. | S | **yes** |
-| **Share target** | Share text from any app → "Murmur plugin" → pick one. No speech: the shared text is both `text` and `raw`. | `ACTION_SEND` `text/plain` on an exported activity; the user confirms first ([receive](https://developer.android.com/training/sharing/receive)). Useful, but it is a second pipeline entry with no audio. | S | later (v1.1) |
+| **Share target** | Share text from any app: either pick "Murmur plugin" then a plugin, or pick a plugin directly from the share sheet's top row. No speech. | See [Share target](#share-target) below. | M | **yes** (owner 2026-12-07) |
 | **Automation intent (Tasker and similar)** | Another app starts plugin X, either to speak or with text it supplies. | See [Automation intent](#automation-intent) below: an explicit broadcast, protected by an opt-in switch and a key. | M | **yes** (owner 2026-12-07) |
 | **Voice prefix** ("plugin notes, …") | Say the name at the start. | Every dictation would need a parse before pasting, and normal speech would misfire. Rejected. | - | no |
 
@@ -87,6 +87,27 @@ The Plugins settings screen shows this block ready to copy, with the key filled 
 
 **Result.** v1 sends no reply broadcast. The outcome shows on the bubble and in History, the same as any run. A reply carrying status (for Tasker flows that branch on success) is later.
 
+## Share target
+
+**Component.** `PluginShareActivity`: exported, translucent, shown as a bottom sheet over the sharing app. Its intent filter is `ACTION_SEND` + `DEFAULT` + `text/plain` only ([receive](https://developer.android.com/training/sharing/receive)). Files, images and `SEND_MULTIPLE` are not accepted. It reads `EXTRA_TEXT` and ignores `EXTRA_SUBJECT`.
+
+**Picking the plugin: both ways, one activity.**
+- **One "Murmur plugin" target, then a chooser.** It always works and lists every runnable webhook or pop-up plugin.
+- **Direct share per plugin.** The dynamic shortcuts from slice 4 also get a share-target category, so the share sheet's top row can offer up to 4 plugins by name. Tapping one opens the same sheet with that plugin already picked and the run started ([direct share targets](https://developer.android.com/training/sharing/direct-share-targets)). The shortcut carries the plugin id, and a removed or changed plugin falls back to the chooser.
+- Which plugins the top row shows is the launcher's choice. Ranking comes from our usage reports (`pushDynamicShortcut` after each run), so it cannot be relied on, and the chooser stays the main path.
+
+**Which plugins are offered.** Plugins with a `webhook` or `popup` output. A `paste` plugin is hidden: a share has no field to paste into, and the sharing app already holds the text. If none qualify, the sheet says so and links to Plugins.
+
+**What runs.**
+- `text` = `raw` = the shared text, trimmed. Cleanup is **skipped** because the text is not speech. `app` = `""`, since Android does not reliably name the sharing app.
+- **No AI step:** the output runs at once. A webhook gets the envelope; a pop-up shows the text in the sheet itself (the app is visible, so no bubble is needed).
+- **With an AI step:** `run_interpret` on the shared text through the D128 route, 8 s, with "Reading fields…" in the sheet. On failure nothing is sent; the sheet shows the error with Copy.
+- First use for a host shows the privacy sheet, as in the editor. That also serves as the "let users confirm" step the docs ask for. After that, tapping a plugin is the confirmation and nothing more is asked.
+
+**Size limit.** 10,000 characters after trim (a few pages of text, under any webhook body limit, and enough for the AI step's prompt). Longer text is refused before anything runs: "Too long to send (10,000 characters max)". It is not cut silently. Empty or blank text: "Nothing to send". For a plugin with an AI step, `run_interpret`'s own limits apply on top.
+
+**Feedback.** In the sheet, not the bubble: "Sending…" → "Sent to Notes" (the sheet closes after 1.5 s) or the error with Send again / Copy / Close. History records the run with source `share`.
+
 ## Run pipeline
 
 1. **Start.** A trigger calls `controller.startPlugin(id)` (a hands-free session like Command Mode, `rawMode` as for dictation). The id is read at start and run by id at the end. A plugin that was deleted or changed meanwhile shows "Plugin was removed or changed" and runs nothing (D124).
@@ -102,7 +123,7 @@ The Plugins settings screen shows this block ready to copy, with the key filled 
 
    The POST moves from `apps/murmur-windows/src/webhook.rs` into a shared crate: `murmur-cloud`, behind a `webhook` feature, since it already links `reqwest` + rustls and the Android library already builds with `cloud`. Windows then calls the same code. `check_url`, `redact`, `outcome` text and `TIMEOUT` move with it.
 6. **HTTP client and http:// policy.** It is Rust's reqwest, so no OkHttp or `HttpURLConnection` is added. Android's cleartext policy ([network security config](https://developer.android.com/privacy-and-security/security-config)) covers only platform HTTP stacks. Native sockets are not covered, which is already how `ws://` to the user's server works (D111, manifest comment). So `http://` behaves as on Windows (D116), and `usesCleartextTraffic=false` stays. The editor shows a one-line hint under an `http://` URL: "Sent unencrypted."
-7. **Offline queue: no for v1.** The user is in front of the phone right after speaking: the screen is on, so Doze is not active. A failure is shown at once, and the card offers **Send again** (the same body, kept in memory) and **Copy**. A queue would need WorkManager with network constraints ([define work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work)), and Doze defers it to maintenance windows ([Doze](https://developer.android.com/training/monitoring-device-state/doze-standby)). That means a dictation sent minutes later with a stale `time`, plus a stored-text store to secure. Windows has no queue either.
+7. **Offline queue: no for v1.** The user is in front of the phone right after speaking: the screen is on, so Doze is not active. A failure is shown at once with **Send again** (the same body, kept in memory), **Copy** and **Dismiss**: on the bubble these are round buttons, the same as today's paste-error state (owner 2026-12-07, variant A). A queue would need WorkManager with network constraints ([define work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work)), and Doze defers it to maintenance windows ([Doze](https://developer.android.com/training/monitoring-device-state/doze-standby)). That means a dictation sent minutes later with a stale `time`, plus a stored-text store to secure. Windows has no queue either.
 8. **History.** A plugin run writes a normal History row plus `plugin` (name) and `outcome`, so Retry and Copy keep working.
 9. **Logs (D21).** Logcat and the debug log get only `mode=plugin`, sink kind, `redact(url)` (no query) and the status. Text goes into the debug log only when that opt-in is on, as today. URLs are never logged with their query.
 
@@ -135,35 +156,38 @@ The Plugins settings screen shows this block ready to copy, with the key filled 
 5. **Quick Settings tile** (S). One tile, the plugin picker in Settings, `unlockAndRun`, a cold start through the trampoline. Blocked by: 4 (trampoline).
 6. **Export / import between phone and PC** (M). File on both platforms, merge preview, backup inclusion. Blocked by: 2.
 7. **Automation intent** (M). The receiver, "Allow automation apps", the key in `SecretVault`, `text` / `plugin` / `app` extras, the tap-to-run notification fallback, the locked-phone rule, the copyable Tasker block, and tests (wrong key, unknown or duplicate name, text path skips recording, switch off drops everything). Blocked by: 2. The text-only path needs nothing from 3–6. An AI step in a plugin run this way needs 3.
-8. **Share-sheet target** (S, later). Shared text runs a plugin without speech. Blocked by: 2.
+8. **Share target** (M). `PluginShareActivity` (sheet, chooser, the paste-plugin filter, the 10,000-character limit, in-sheet result with Send again / Copy), plus direct-share categories on the per-plugin dynamic shortcuts. Blocked by: 2 for the sheet and chooser, 4 for direct share. An AI step in a shared run needs 3.
 
 ## Open questions for the owner
 
-Answered 2026-12-07: the automation intent is in v1; backup and export include webhook URLs with no warning; a failure offers Send again and Copy, with no queue.
+Answered 2026-12-07: the automation intent and the share target are in v1; a failure on the bubble shows round Send again / Copy / Dismiss buttons like the paste error (variant A); backup and export include webhook URLs with no warning; a failure offers Send again and Copy, with no queue.
 
-1. **Share target (later).** In any app you select text and tap Share, then pick "Murmur plugin" and a plugin, and that text goes through the plugin (AI step, then webhook, card or paste) without speaking. Example: forward a received message to your notes webhook. *Recommend: later; it ships separately.*
-2. **Tile slots (later).** Android's pull-down Quick Settings panel can hold Murmur tiles. v1 has one tile that runs the plugin chosen in Settings. "3 slots" would mean three separate tiles, each tied to its own plugin, so three plugins are each one tap away. *Recommend: one tile for v1, slots later if the one tile gets used.*
-3. **Preset templates:** which ones ship? *Recommend: Blank webhook, Webhook with AI fields ("task": title, due date), Pop-up with AI fields. Hints in the URL field name n8n, Make, Zapier and Home Assistant webhook URL shapes. No per-vendor code.*
-4. **Offline queue later?** *Recommend: only if Send again proves not enough in real use.*
+1. **Bubble plugin button placement:** still open. The owner wants interactive demos first. Candidates: a third extra beside ✎ and ⇄; replacing ⇄ when translation is off; or inside a small menu opened by a double tap. *No recommendation until the demos.*
+2. **Bubble chooser style:** still open, demos first. Candidates: a vertical list above the bubble; a fan of round icons around the bubble; a horizontal chip row on the preview line. *No recommendation until the demos.*
+3. **Tile slots (later).** Android's pull-down Quick Settings panel can hold Murmur tiles. v1 has one tile that runs the plugin chosen in Settings. "3 slots" would mean three separate tiles, each tied to its own plugin, so three plugins are each one tap away. *Recommend: one tile for v1, slots later if the one tile gets used.*
+4. **Preset templates:** which ones ship? *Recommend: Blank webhook, Webhook with AI fields ("task": title, due date), Pop-up with AI fields. Hints in the URL field name n8n, Make, Zapier and Home Assistant webhook URL shapes. No per-vendor code.*
+5. **Offline queue later?** *Recommend: only if Send again proves not enough in real use.*
 
 ## Screens
 
 For the visual designer. Each item lists what the screen must show.
 
 1. **Plugins list.** A drawer entry "Plugins". Rows: name, output icon (paste / webhook / pop-up), host for webhooks, an "AI" chip when there is an AI step, an On switch, and a "Windows only" or "Needs a newer version" badge (row greyed, switch disabled). Header actions: New plugin, Import, Export. **Empty state:** one line on what a plugin is, plus New plugin and Import from PC.
-2. **Template picker.** A sheet with the presets (question 3), each with a one-line description and an output icon.
+2. **Template picker.** A sheet with the presets (question 4), each with a one-line description and an output icon.
 3. **Editor.** Name (≤ 40), On, Output selector (Paste here / Send to a webhook / Show in a card). For a webhook: URL field (query masked until tapped), "Sends to: host", and an http hint. The optional AI step card (prompt, fields `name: hint`, Preview). A "What is sent" line. Buttons: Test, Save ("Saved" for 3 s), Delete, Add to home screen. **Read-only state** for script, graph-shaped or unknown plugins: a banner saying why, and every field disabled.
 4. **Privacy sheet.** The host name in bold, the list of what is sent (text, raw, app, time, fields), Send / Cancel, "Shown once per address".
 5. **Test result sheet.** The JSON body as sent (with fields), the status ("HTTP 200 in 340 ms" or the error sentence), Copy body.
-6. **Bubble, resting:** a ⚡ button beside ✎ and ⇄ (shown only when at least one plugin can run).
-7. **Bubble chooser:** a short list above the bubble (name and output icon; scrolls past 5) with a close affordance.
+6. **Bubble, resting:** a plugin button, shown only when at least one plugin can run. **Placement is open** (Open question 1): the designer prepares interactive demos of the candidates.
+7. **Bubble chooser:** each plugin's name and output icon, a way to close it, and room for more than 5. **Style is open** (Open question 2): demos of the candidates.
 8. **Bubble, recording / processing for a plugin:** the plugin's name as a chip on the preview line ("Notes ▸ recording", "Sending to Notes…", "Reading fields…").
-9. **Bubble outcomes:** a success flash ("Sent to Notes"); the pop-up card (text or `name: value` lines, Copy, Close); the error card ("Webhook failed (HTTP 500)" / "…could not connect" / "AI couldn't read fields: …" / "Plugin was removed or changed") with Send again, Copy, Dismiss.
+9. **Bubble outcomes:** a success flash ("Sent to Notes"); the pop-up card (text or `name: value` lines, Copy, Close); the error card ("Webhook failed (HTTP 500)" / "…could not connect" / "AI couldn't read fields: …" / "Plugin was removed or changed") as round Send again / Copy / Dismiss buttons on the bubble, styled like today's paste-error state (variant A).
 10. **Quick Settings tile:** states for a plugin chosen (its name, inactive), recording (active), no plugin chosen (subtitle "Choose a plugin"), and mic not ready (opens the app).
 11. **Tile setting:** Settings › Plugins tile, a picker of runnable plugins.
 12. **Launcher:** the shortcut icon style for plugins (one generic glyph with the name), and the "Add to home screen" system dialog trigger.
 13. **Import preview:** counts (new / replace / Windows only), per-row Replace toggles, Import / Cancel. **Export:** file name, Save / Share.
 14. **History row:** a plugin badge with name and outcome (sent / failed / shown), and Send again on a failed one.
-15. **Automation settings** (Settings › Plugins): the "Allow automation apps" switch with one line on the risk; when on, the key (masked, Copy, Regenerate with a confirm saying old flows stop working) and the copyable Tasker block (action, package, class, extras).
-16. **Automation notifications:** "Tap to run <plugin>" (service not ready or phone locked); "An app tried to run a plugin with a wrong key" (at most hourly).
-17. **Mic not ready** (trigger fired after a reboot): the existing open-the-app prompt, worded for plugins.
+15. **Share sheet:** a bottom sheet over the sharing app. It shows the first lines of the shared text and its length, the plugin list (name, output icon, host), and "Sends to: host" for the picked plugin. States: running ("Reading fields…", "Sending…"), sent (auto-closes), pop-up result (text or fields, Copy, Close), error (Send again / Copy / Close), too long, nothing to send, and no plugins (link to Plugins).
+16. **Direct-share targets:** the per-plugin icon and label in the share sheet's top row (the same glyph as the launcher shortcut).
+17. **Automation settings** (Settings › Plugins): the "Allow automation apps" switch with one line on the risk; when on, the key (masked, Copy, Regenerate with a confirm saying old flows stop working) and the copyable Tasker block (action, package, class, extras).
+18. **Automation notifications:** "Tap to run <plugin>" (service not ready or phone locked); "An app tried to run a plugin with a wrong key" (at most hourly).
+19. **Mic not ready** (trigger fired after a reboot): the existing open-the-app prompt, worded for plugins.
