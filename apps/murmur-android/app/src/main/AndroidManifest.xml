@@ -103,6 +103,11 @@
         <!-- Plugin editor: a dictation screen (the bubble shows over it), so Test run's recording and outcome are seen. -->
         <activity android:name=".ui.PluginEditorActivity" android:exported="false" android:label="Plugin"
             android:theme="@style/Theme.Murmur.Shell" android:windowSoftInputMode="adjustResize" />
+        <!-- A plugin's launcher shortcut (long-press menu or pinned): starts the plugin and finishes.
+             Not exported: the launcher starts shortcuts as this app, so nothing else can reach it. -->
+        <activity android:name=".ui.PluginTrampolineActivity" android:exported="false"
+            android:theme="@style/Theme.Murmur.Trampoline" android:taskAffinity="" android:excludeFromRecents="true"
+            android:noHistory="true" />
         <activity android:name=".ui.UsersKeysActivity" android:exported="false" android:label="Users &amp; keys"
             android:theme="@style/Theme.Murmur.Shell" />
 

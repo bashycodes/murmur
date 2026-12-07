@@ -118,8 +118,15 @@ class MurmurService : Service() {
 
         /** For the a11y-side watchdog (same process). */
         @Volatile var running = false; private set
-        /** Promoted with the microphone type, so an automation call may record without a tap (D155). */
-        @Volatile var micReady = false; private set
+
+        /**
+         * The last microphone promotion: true = the service holds the microphone type, false =
+         * Android refused it, null = not tried yet. A plugin shortcut stays on screen until it is
+         * set (PluginTrampolineActivity), so the promotion happens while the app is visible.
+         */
+        @Volatile var micPromotion: Boolean? = null
+
+        const val MIC_REFUSED = "Android didn't let Murmur use the microphone. Open Murmur, then try again."
         private const val COPY_DELAY_MS = 2000L
         private const val COPY_AUTOHIDE_MS = 5000L
         private const val TAG = "MurmurService"
@@ -312,7 +319,7 @@ class MurmurService : Service() {
 
     override fun onDestroy() {
         running = false
-        micReady = false
+        micPromotion = null
         runCatching { unregisterReceiver(screenReceiver) }
         unregisterShake()
         if (::controller.isInitialized) controller.cancel()
@@ -337,10 +344,11 @@ class MurmurService : Service() {
         return try {
             start(want)
             micPromoted = want and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
-            micReady = micPromoted
+            if (withMic) micPromotion = micPromoted
             true
         } catch (e: Exception) { // ForegroundServiceStartNotAllowedException / SecurityException
             Log.w(TAG, "startForeground($want) refused", e)
+            if (withMic) micPromotion = false
             if (want != special) runCatching { start(special) }.isSuccess else false
         }
     }
@@ -657,7 +665,11 @@ class MurmurService : Service() {
             return true
         }
 
-        override fun pluginStarted(id: String) = app.dev.countPluginRun(id)
+        override fun pluginStarted(id: String) {
+            app.dev.countPluginRun(id)
+            dev.murmur.ui.PluginShortcuts.used(this@MurmurService, id)
+            dev.murmur.ui.PluginShortcuts.sync(this@MurmurService)
+        }
 
         override fun screenLocked() = isLocked()
         override fun pluginAnswerWaits(name: String) = answerWaitsNotification(name)
@@ -926,11 +938,17 @@ class MurmurService : Service() {
     }
 
     /** Plugins: start (or stop) a dictation for plugin [id], as the bubble's own buttons do. */
-    fun startPlugin(id: String, app: String? = null) {
+    fun startPlugin(id: String, appLabel: String? = null) {
         presence.touch()
         haptic(VibrationEffect.EFFECT_CLICK)
         beforeStart()
-        controller.startPlugin(id, app)
+        // Without the microphone type Android hands the recorder silence: say so instead of recording.
+        if (hasMic() && !micPromoted && controller.state.value !is DictationState.Recording) {
+            app.debugLog.event("plugin_mic_refused", "")
+            toast(MIC_REFUSED)
+            return
+        }
+        controller.startPlugin(id, appLabel)
     }
 
     /** On the touch that starts recording: promote FGS to microphone, pick up settings changes. */

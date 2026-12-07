@@ -97,11 +97,7 @@ class PluginsActivity : Activity() {
 
     /** One plugin: icon, name (+ AI chip), what it does or its badge, and its switch (off-limits when it can't run here). */
     private fun row(r: PluginRow): View = with(ui) {
-        val (bg, fg) = if (!r.runnable) t.badgeNeutralBg to t.badgeNeutralFg else when (Plugins.accent(r.id)) {
-            Plugins.Accent.FATHOM -> t.routePhoneBg to t.routePhoneFg
-            Plugins.Accent.DAWN -> t.routeServerBg to t.routeServerFg
-            Plugins.Accent.GLOW -> t.routeCloudBg to t.routeCloudFg
-        }
+        val (bg, fg) = colors(t, r)
         val glyph = android.widget.FrameLayout(this@PluginsActivity).apply {
             background = rounded(bg, 12)
             addView(icon(iconFor(r.sink), fg, 20), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
@@ -186,6 +182,13 @@ class PluginsActivity : Activity() {
         const val AUTOMATION = "Allow automation apps"
         const val AUTOMATION_RISK = "Apps like Tasker can run a plugin, or make Murmur listen for one, if they have the key below."
         const val INTRO = "Speak, and the cleaned text goes where the plugin says: a web address, a card, or the field you are in."
+
+        /** The glyph's background and ink: the plugin's colour, grey when it can't run here. */
+        internal fun colors(t: Tokens, r: PluginRow): Pair<Int, Int> = if (!r.runnable) t.badgeNeutralBg to t.badgeNeutralFg else when (Plugins.accent(r.id)) {
+            Plugins.Accent.FATHOM -> t.routePhoneBg to t.routePhoneFg
+            Plugins.Accent.DAWN -> t.routeServerBg to t.routeServerFg
+            Plugins.Accent.GLOW -> t.routeCloudBg to t.routeCloudFg
+        }
 
         fun iconFor(sink: String): Int = when (sink) {
             "webhook" -> R.drawable.ic_lw_plugin_webhook

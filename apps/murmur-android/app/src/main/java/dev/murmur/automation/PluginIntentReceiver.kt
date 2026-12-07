@@ -33,7 +33,7 @@ class PluginIntentReceiver : BroadcastReceiver() {
             enabled = store.enabled, storedKey = store::key, call = call,
             rows = { Plugins.rows(MurmurApp.of(ctx).settings.voiceActions).getOrNull().orEmpty() },
             now = now, lastRunAt = lastRunAt,
-            serviceRunning = MurmurService.running, micReady = MurmurService.micReady,
+            serviceRunning = MurmurService.running, micReady = MurmurService.micPromotion == true,
             locked = ctx.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true,
         )
         Log.i(TAG, "verdict=${v::class.simpleName}")

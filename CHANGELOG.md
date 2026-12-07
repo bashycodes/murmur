@@ -18,6 +18,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Android: automation apps such as Tasker can run a plugin. Turn on "Allow automation apps" in Settings › Plugins (off by default) and copy the ready-made Tasker setup with its automation key. A call with `text` sends that text straight to the plugin; without it Murmur listens for that plugin. When the phone is locked or Murmur isn't ready to listen, a "Tap to run" notification waits for you instead, and it asks you to unlock first. An answer card that arrives while the phone is locked waits until you unlock. A wrong key runs nothing.
 
+## [1.15.2] - 2026-12-07
+
+- Android: plugins as launcher shortcuts. Long-press the Murmur icon to start one of your two most used plugins (next to New note and Quick note), and "Add to home screen" in a plugin's editor puts it on the home screen with its icon and colour. A shortcut works right after a restart too: it starts Murmur and then the plugin. A shortcut to a plugin that was deleted, switched off or runs only on the PC says so instead of doing nothing, and so does one used before Murmur has its permissions.
+
 ## [1.15.1] - 2026-12-07
 
 - Android: holding the bubble now opens a mode wheel instead of recording; **hold-to-talk is gone** (tap still dictates, tap again to stop). Slide to Command Mode, Translate or a plugin and let go to start listening in that mode; let go in the middle or outside to cancel. With more than three plugins the wheel shows your three most-used and More: rest on More to see the next ones, or let go on it for the full list. The separate Command Mode (✎) and Translate (⇄) buttons beside the bubble are gone too; their settings now decide whether they appear on the wheel. With TalkBack, the bubble's actions menu lists every mode.
@@ -1710,7 +1714,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.1...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.2...HEAD
+[1.15.2]: https://github.com/bashycodes/murmur/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/bashycodes/murmur/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/bashycodes/murmur/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/bashycodes/murmur/compare/v1.13.0...v1.14.0
