@@ -70,6 +70,7 @@ class SettingsStore(context: Context) {
         readAloudServerModel = sp.getString("read_aloud_server_model", null).orEmpty(),
         readAloudServerVoice = sp.getString("read_aloud_server_voice", null).orEmpty(),
         readAloudMurmurVoice = sp.getString("read_aloud_murmur_voice", null).orEmpty(),
+        llmTimeoutMs = sp.getLong("llm_timeout_ms", Settings.ANDROID_LLM_TIMEOUT_MS).coerceIn(200L, 30_000L),
     )
 
     /** D27: nothing stored (every install before 0.3) = the [dev.murmur.core.Styles] defaults. */
@@ -144,6 +145,7 @@ class SettingsStore(context: Context) {
             .putBoolean(CODE_GROUP_MIGRATED, true)
             .putBoolean("learn_from_edits", s.learnFromEdits)
             .putBoolean("keep_both_languages", s.keepBothLanguages)
+            .putLong("llm_timeout_ms", s.llmTimeoutMs)
             .putFloat("read_aloud_speed", s.readAloudSpeed)
             .putString("read_aloud_voices", Settings.formatVoices(s.readAloudVoices))
             .remove("read_aloud_voice")

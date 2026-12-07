@@ -11,7 +11,9 @@ use crate::audio::LevelMeter;
 use crate::context::{build_field_context, RawSnapshot};
 use crate::core_api::{to_outcome, CommitResult, CommitStatus, CoreApi, FieldContext, PasteKey};
 use crate::debug_log::{outcome, DebugLog, Entry, Insert, SilenceTracker};
-use crate::dictation::{Dictation, Effect, Input, OverlayState, Phase, SessionId, Sound};
+use crate::dictation::{
+    Dictation, Effect, Input, OverlayState, Phase, SessionId, Sound, CLEANUP_TIMED_OUT_HINT,
+};
 use crate::history::{self, History};
 use crate::hotkeys::HotkeyAction;
 use crate::insights::InsightsStore;
@@ -116,6 +118,9 @@ pub trait Platform: Send + Sync + 'static {
     fn history_changed(&self) {}
     /// The Insights counts changed (the Insights tab refreshes).
     fn insights_changed(&self) {}
+    /// Write the shared prefs to disk as they are now (a flag the
+    /// controller set). Any thread.
+    fn save_prefs(&self) {}
     /// New dictionary suggestions are waiting (`pending` in total).
     fn suggestions_changed(&self, _pending: usize) {}
     /// The Scratchpad shortcut: show (or create) the Scratchpad window.
@@ -530,6 +535,13 @@ impl Controller {
             }
             input = Input::Hotkey(HotkeyAction::HandsFreeToggle);
         }
+        if let Input::Committed {
+            session,
+            outcome: crate::dictation::CommitOutcome::Text(_),
+        } = &input
+        {
+            self.hint_cleanup_timeout(*session);
+        }
         match &input {
             Input::Hotkey(HotkeyAction::PasteLast) => {
                 self.stop_speaking();
@@ -695,6 +707,31 @@ impl Controller {
             self.platform.live_route(None);
         }
         self.drop_finished_sessions();
+    }
+
+    /// The one-time pill after the paste of a dictation whose AI cleanup
+    /// gave up on time (no pill for any other failure).
+    fn hint_cleanup_timeout(&mut self, session: SessionId) {
+        let dictation = matches!(
+            self.machine.phase(),
+            Phase::Processing { session: s, command: false, .. } if *s == session
+        );
+        let timed_out = || {
+            self.shared
+                .sessions
+                .lock()
+                .unwrap()
+                .get(&session)
+                .and_then(|i| i.result.as_ref())
+                .is_some_and(|r| r.fallback_reason.as_deref() == Some("llm_timeout"))
+        };
+        if !dictation || self.prefs.read().unwrap().cleanup_timeout_hinted || !timed_out() {
+            return;
+        }
+        self.prefs.write().unwrap().cleanup_timeout_hinted = true;
+        self.platform.save_prefs();
+        self.machine
+            .notice_after_paste(session, CLEANUP_TIMED_OUT_HINT);
     }
 
     /// Debug log `mode`: push-to-talk = `hold`, locked by a double tap of

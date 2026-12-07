@@ -239,6 +239,14 @@ impl Platform for WinPlatform {
         let _ = self.app.emit_to(SETTINGS, "insights:changed", ());
     }
 
+    fn save_prefs(&self) {
+        let st = self.app.state::<AppState>();
+        let prefs = st.prefs.read().unwrap().clone();
+        if let Err(e) = prefs.save(&st.path) {
+            eprintln!("[prefs] {e}");
+        }
+    }
+
     fn suggestions_changed(&self, pending: usize) {
         show_suggestion_count(&self.app, pending);
     }

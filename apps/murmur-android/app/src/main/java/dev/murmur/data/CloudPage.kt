@@ -85,6 +85,14 @@ object CloudPage {
         else -> null
     }
 
+    /** AI cleanup › Give up after: both cloud providers' own limits follow it, each within its range (as on Windows). */
+    fun withCleanupTimeouts(s: DevSettings, ms: Long) = s.copy(
+        cloud = s.cloud.copy(
+            cleanup = s.cloud.cleanup.copy(timeoutMs = ms.coerceIn(OpenRouter.CLEANUP_TIMEOUT_MIN, OpenRouter.CLEANUP_TIMEOUT_MAX)),
+            customCleanup = s.cloud.customCleanup.copy(timeoutMs = ms.coerceIn(LiteLLM.TIMEOUT_MIN, LiteLLM.TIMEOUT_MAX)),
+        ),
+    )
+
     fun disableCleanup(s: DevSettings) = s.copy(allowCloudCleanup = false)
 
     // ---- D121: the user's own AI server, set up with an address, a key and Test connection ----

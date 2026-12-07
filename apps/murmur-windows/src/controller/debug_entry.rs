@@ -93,10 +93,16 @@ pub(super) fn result_details(
             .or_else(|| llm?.model.clone()),
         // `<engine>:<outcome>`, e.g. `server:llm_timeout`: a failed or
         // skipped cleanup is visible, not just "no AI text".
-        cleanup: outcome.map(|o| match engine {
-            Some(e) => format!("{e}:{o}"),
-            None => o,
-        }),
+        // A timeout keeps how long it waited (`server:llm_timeout:4520`).
+        cleanup: outcome
+            .map(|o| match o.as_str() {
+                "llm_timeout" if r.timings.llm_ms > 0 => format!("{o}:{}", r.timings.llm_ms),
+                _ => o,
+            })
+            .map(|o| match engine {
+                Some(e) => format!("{e}:{o}"),
+                None => o,
+            }),
         level: level
             .and_then(|l| serde_json::to_value(l).ok())
             .and_then(|v| v.as_str().map(String::from)),

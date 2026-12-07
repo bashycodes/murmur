@@ -948,6 +948,17 @@ mod tests {
         assert_eq!(json["total_ms"], 640);
         assert_eq!(json["cleanup"], "server:llm_timeout");
         assert_eq!(json["cleanup_label"], "AI too slow, formatted text used");
+        let timed = Item::from(Entry {
+            details: Details {
+                cleanup: Some("cloud:llm_timeout:4520".into()),
+                ..Details::default()
+            },
+            ..entry(5, "x")
+        });
+        assert_eq!(
+            timed.cleanup_label.as_deref(),
+            Some("AI cleanup timed out after 4.5 s — rules used")
+        );
         // A retry is made with today's settings: its details replace the old ones.
         let retried = Details {
             level: Some("high".into()),

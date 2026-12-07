@@ -820,6 +820,8 @@ class MurmurService : Service() {
 
         override fun keyboardLanguages(): List<String> = app.keyboardLanguages()
 
+        override fun takeCleanupTimeoutHint(): Boolean = app.dev.takeCleanupTimeoutHint()
+
         // D58: the keyboard active when the recording stops decides; the source goes on the debug line.
         override fun stopLanguage(): DictationController.StopLanguage? {
             val s = app.settings.load()

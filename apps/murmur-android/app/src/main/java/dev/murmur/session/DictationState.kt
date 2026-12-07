@@ -82,6 +82,8 @@ sealed interface DictationHint {
     data class NotTranslated(val kind: String, val target: String = "", val targetName: String = "") : DictationHint
     /** D90: no server or cloud could, so the phone's own model translated (lower quality). */
     data object TranslatedOnDevice : DictationHint
+    /** Once ever: the AI cleanup timed out, the rules' text was inserted; a longer "Give up after" can help. */
+    data object CleanupTimedOut : DictationHint
     /** A plugin's webhook took it: [message] = "Sent to Notes". */
     data class PluginSent(val message: String) : DictationHint
 }

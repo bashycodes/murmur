@@ -488,6 +488,10 @@ pub const READ_ALOUD_NO_SELECTION: &str = "Select text to read aloud";
 /// was pasted.
 pub const TRANSFORM_SKIPPED: &str = "Transform skipped";
 
+/// The one-time pill after a dictation whose AI cleanup timed out.
+pub const CLEANUP_TIMED_OUT_HINT: &str =
+    "AI cleanup timed out, rules used. To wait longer: AI cleanup › Give up after";
+
 /// Pill text of the processing timeout once a voice action is running.
 pub const ACTION_TIMED_OUT: &str = "Plugin timed out";
 
@@ -1235,6 +1239,14 @@ impl Dictation {
             linger_ms: self.policy.notice_linger_ms(&message),
         };
         vec![Effect::Overlay(OverlayState::Notice { message })]
+    }
+
+    /// Show `message` once `session`'s text is pasted (unless another
+    /// pill is already due then).
+    pub fn notice_after_paste(&mut self, session: SessionId, message: &str) {
+        if self.after_paste.as_ref().is_none_or(|(s, _)| *s != session) {
+            self.after_paste = Some((session, message.into()));
+        }
     }
 
     fn cancel_listening(&mut self, session: SessionId) -> Vec<Effect> {

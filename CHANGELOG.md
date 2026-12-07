@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: Settings › AI cleanup › Give up after (1.5 to 15 seconds, as on Windows) sets how long each AI engine may take, your own AI server and OpenRouter included, so a slower AI server can finish instead of falling back to the formatting rules.
+- Android and Windows: when AI cleanup gives up on time, History details say so ("AI cleanup timed out after 4.5 s — rules used"), and the first time a hint points to Give up after.
+- Android and Windows: with cloud speech to text, a slow provider no longer gets the cleanup's waiting time added to its own before Murmur falls back.
+
 ## [1.15.1] - 2026-12-07
 
 - Android: holding the bubble now opens a mode wheel instead of recording; **hold-to-talk is gone** (tap still dictates, tap again to stop). Slide to Command Mode, Translate or a plugin and let go to start listening in that mode; let go in the middle or outside to cancel. With more than three plugins the wheel shows your three most-used and More: rest on More to see the next ones, or let go on it for the full list. The separate Command Mode (✎) and Translate (⇄) buttons beside the bubble are gone too; their settings now decide whether they appear on the wheel. With TalkBack, the bubble's actions menu lists every mode.

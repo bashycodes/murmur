@@ -117,15 +117,22 @@ object LlmOutcome {
         else -> r.fallbackReason
     }
 
-    fun label(code: String?): String? = when (code) {
+    /** [llmMs]: how long the AI step took (History rows); a timeout then says how long it waited. */
+    fun label(code: String?, llmMs: Long = 0): String? = when (code) {
         null -> null
         FORMATTED -> "AI cleaned"
         SKIPPED_CLEAN -> "AI not needed (already clean)"
-        "llm_timeout" -> "AI too slow, formatted text used"
+        "llm_timeout" -> if (llmMs > 0) "AI cleanup timed out after ${seconds(llmMs)} s — rules used" else "AI too slow, formatted text used"
         // D28: refused up front (cloud cleanup: no consent / key / budget, open circuit, no private route).
         else -> if (code.startsWith("llm_error:")) code.removePrefix("llm_error:").trim().let { c ->
             "AI unavailable (${CloudText.hint(c) ?: c}), formatted text used"
         } else "AI result not used ($code), formatted text used"
+    }
+
+    /** 4520 → "4.5", 3000 → "3" (to a tenth). */
+    fun seconds(ms: Long): String {
+        val tenths = (ms + 50) / 100
+        return if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
     }
 
     fun isNormal(code: String?): Boolean = code == null || code == FORMATTED || code == SKIPPED_CLEAN

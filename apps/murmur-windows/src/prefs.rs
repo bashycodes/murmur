@@ -287,6 +287,9 @@ pub struct Prefs {
     pub llm_model_path: Option<String>,
     /// Cleanup budget per dictation before falling back to RAW_TRANSCRIPT.
     pub llm_timeout_ms: u64,
+    /// The one-time "AI cleanup timed out" pill was shown (set by the
+    /// controller; a settings save keeps it).
+    pub cleanup_timeout_hinted: bool,
     /// Watch the field after a paste and suggest dictionary words from the
     /// user's corrections. Suggestions are never auto-added.
     pub learn_from_edits: bool,
@@ -360,6 +363,7 @@ impl Default for Prefs {
             llm_enabled: false,
             llm_model_path: None,
             llm_timeout_ms: DEFAULT_LLM_TIMEOUT_MS,
+            cleanup_timeout_hinted: false,
             learn_from_edits: true,
             learn_window_ms: 45_000,
             learn_poll_ms: crate::learn::DEFAULT_POLL_MS,

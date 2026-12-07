@@ -71,6 +71,8 @@ object PreviewContent {
     const val NO_AI_FOR_TRANSLATION = "No AI set up for translation."
     /** D90: no server or cloud could, so the phone's own model translated. */
     const val TRANSLATED_ON_DEVICE = "Translated on this phone: lower quality"
+    /** Shown once ([dev.murmur.session.DictationHint.CleanupTimedOut]); Windows' pill says the same. */
+    const val CLEANUP_TIMED_OUT = "AI cleanup timed out, rules used. To wait longer: AI cleanup › Give up after"
 
     /**
      * D90: why a translation failed, by `TranslateError::kind()` ([target] = the language asked for;
@@ -124,6 +126,7 @@ object PreviewContent {
             DictationHint.OnlyFiller -> return Line(ONLY_FILLER, dim = false)
             is DictationHint.NotTranslated -> return Line(notTranslated(hint.kind, hint.target, hint.targetName), dim = false)
             DictationHint.TranslatedOnDevice -> return Line(TRANSLATED_ON_DEVICE, dim = false)
+            DictationHint.CleanupTimedOut -> return Line(CLEANUP_TIMED_OUT, dim = false)
             is DictationHint.PluginSent -> return Line(hint.message, dim = false)
             DictationHint.NoSpeechYet -> if (state is DictationState.Recording) return Line(CANT_HEAR, dim = false)
             null -> Unit

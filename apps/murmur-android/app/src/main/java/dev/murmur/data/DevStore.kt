@@ -380,6 +380,13 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         return true
     }
 
+    /** True once: the first dictation whose AI cleanup timed out shows [dev.murmur.bubble.PreviewContent.CLEANUP_TIMED_OUT]. */
+    fun takeCleanupTimeoutHint(): Boolean {
+        if (kv.getBoolean(CLEANUP_TIMEOUT_HINT, false)) return false
+        kv.edit { putBoolean(CLEANUP_TIMEOUT_HINT, true) }
+        return true
+    }
+
     companion object {
         const val FILE = "dev"
         private const val HOST = "server.host"
@@ -405,5 +412,6 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         const val SERVER_ASR_MODEL = "server.last_asr_model"
         const val PLUGIN_USAGE = "plugin_usage"
         const val WHEEL_NOTICE = "wheel_notice_shown"
+        const val CLEANUP_TIMEOUT_HINT = "cleanup_timeout_hint_shown"
     }
 }

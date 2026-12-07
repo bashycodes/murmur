@@ -342,8 +342,26 @@ pub fn llm_outcome_label(code: Option<&str>) -> Option<String> {
         "formatted" => "AI cleaned".into(),
         "llm_skipped_clean" => "AI not needed (already clean)".into(),
         "llm_timeout" => "AI too slow, formatted text used".into(),
+        // History: `llm_timeout:<ms waited>`.
+        other if other.starts_with("llm_timeout:") => match other[12..].parse::<u64>() {
+            Ok(ms) => format!(
+                "AI cleanup timed out after {} s — rules used",
+                seconds_label(ms)
+            ),
+            Err(_) => "AI too slow, formatted text used".into(),
+        },
         other => format!("AI result not used ({other}), formatted text used"),
     })
+}
+
+/// `4520` ms → `4.5`, `3000` → `3` (the seconds, to a tenth).
+pub fn seconds_label(ms: u64) -> String {
+    let tenths = (ms + 50) / 100;
+    if tenths % 10 == 0 {
+        (tenths / 10).to_string()
+    } else {
+        format!("{}.{}", tenths / 10, tenths % 10)
+    }
 }
 
 /// `provider_name(id)` = the provider's display name and host (cloud).

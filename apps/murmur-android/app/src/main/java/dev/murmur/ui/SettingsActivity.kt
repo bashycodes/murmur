@@ -667,6 +667,19 @@ class SettingsActivity : Activity() {
                 ) { l -> applyNow { copy(cleanup = l) } }
                 strength.isEnabled = anyOn()
             }
+            // Windows' Advanced › Give up after: one limit for every engine, the cloud's own limits included.
+            sectionLabel("GIVE UP AFTER")
+            card {
+                choiceRows(
+                    Settings.GIVE_UP_AFTER_MS.map { DevUi.Choice(it, "${dev.murmur.data.LlmOutcome.seconds(it)} seconds") },
+                    s.llmTimeoutMs,
+                ) { ms ->
+                    applyNow { copy(llmTimeoutMs = ms) }
+                    app.dev.saveCloud(cloud = dev.murmur.data.CloudPage.withCleanupTimeouts(app.dev.load(), ms).cloud)
+                    app.engine.applyDevSettings(app.dev.load())
+                }
+            }
+            note("How long each AI engine may take before the next one tries; after the last, the formatted transcript is used. A slow AI server may need longer.")
             engines.renderCommandRoute(this)
         }
     }

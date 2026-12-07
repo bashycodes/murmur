@@ -188,6 +188,9 @@ class DictationController(
          */
         fun languageDetected(language: String) = Unit
 
+        /** True once ever: the first AI cleanup timeout shows [DictationHint.CleanupTimedOut]. */
+        fun takeCleanupTimeoutHint(): Boolean = false
+
         /** D90: the language a translation types in; null = automatic (the other keyboard language). */
         fun translateTarget(): String? = null
 
@@ -254,6 +257,13 @@ class DictationController(
         const val SPEAK_UNAVAILABLE = "Read aloud isn't available"
         const val TOGGLE_DEBOUNCE_MS = 500L
         const val PROCESSING_TIMEOUT_MS = 20_000L
+
+        /**
+         * The dictation's limit with AI cleanup › Give up after at [llmTimeoutMs]: a longer wait than
+         * the default adds its extra twice (the cleanup, then one fallback engine).
+         */
+        fun processingTimeoutMs(llmTimeoutMs: Long) =
+            PROCESSING_TIMEOUT_MS + 2 * (llmTimeoutMs - dev.murmur.data.Settings.ANDROID_LLM_TIMEOUT_MS).coerceAtLeast(0L)
         /** How often the preview tick polls the core (partial, endpoint, live route). */
         const val PARTIAL_POLL_MS = 250L
         const val NO_SPEECH_HINT_AFTER_MS = 3_000L
@@ -1141,7 +1151,7 @@ class DictationController(
                 // Not a child: a hung native commit must be abandonable.
                 Rerun(first, CoroutineScope(commitDispatcher).async {
                     first.commit().also { diag = try { first.lastRouteDiag() } catch (_: Throwable) { null } }
-                }, PROCESSING_TIMEOUT_MS)
+                }, processingTimeoutMs(begun?.llmTimeoutMs ?: 0L))
             } else rerun(first, relangCfg) ?: return@launch
             var c = run.core
             var result = await(c, run.pending, run.budget) ?: return@launch
@@ -1239,6 +1249,9 @@ class DictationController(
             val unpasted = paste(typed)
             val inserted = unpasted == null
             host.recordHistory(res, inserted, appId, if (inserted) InsertOutcome.INSERTED else InsertOutcome.PASTE_FAILED, recording, sentLevel, sentStyle)
+            if (inserted && res.fallbackReason == "llm_timeout" && runCatching { host.takeCleanupTimeoutHint() }.getOrDefault(false)) {
+                showHint(DictationHint.CleanupTimedOut)
+            }
             if (!inserted) notInserted(res, unpasted!!, InsertOutcome.PASTE_FAILED)
             // D90: a translation is the AI's wording: nothing to learn from.
             else if (!wasTranslated) try {
