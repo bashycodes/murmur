@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/murmur-build-info", "crates/murmur-core", "crates/murmur-ffi", "crates/murmur-cli", "crates/murmur-llm", "crates/murmur-whisper", "crates/murmur-asr-sherpa", "crates/murmur-protocol", "crates/murmur-router", "crates/murmur-remote", "crates/murmur-server", "crates/murmur-contract-tests", "crates/murmur-cloud", "crates/murmur-replay"]
+members = ["crates/murmur-build-info", "crates/murmur-core", "crates/murmur-ffi", "crates/murmur-cli", "crates/murmur-llm", "crates/murmur-whisper", "crates/murmur-asr-sherpa", "crates/murmur-protocol", "crates/murmur-router", "crates/murmur-remote", "crates/murmur-server", "crates/murmur-contract-tests", "crates/murmur-cloud", "crates/murmur-replay", "crates/murmur-tls"]
 
 [workspace.package]
 edition = "2021"

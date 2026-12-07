@@ -448,6 +448,10 @@ pub enum Failure {
     /// keys (HTTP 429). [`BackendError::retry_after_s`] says for how long;
     /// nothing should reconnect before then.
     Throttled,
+    /// D162: the TLS handshake failed because this device does not trust
+    /// the server's certificate (company or self-signed CA, wrong name,
+    /// expired). Not a network problem: the hint is to install the CA.
+    CertUntrusted,
 }
 
 impl Failure {
@@ -470,6 +474,7 @@ impl Failure {
             Failure::NoPrivateRoute => "no_private_route",
             Failure::CloudCleanupNotConfigured => "cloud_cleanup_not_configured",
             Failure::Throttled => "throttled",
+            Failure::CertUntrusted => "cert_untrusted",
         }
     }
 }

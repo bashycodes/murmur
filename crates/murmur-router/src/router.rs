@@ -191,9 +191,10 @@ impl Circuit {
                 self.sticky = true;
                 self.reason = Some(kind);
             }
-            Failure::ConnectFailed | Failure::Timeout | Failure::Disconnected => {
-                self.back_off(kind, now)
-            }
+            Failure::ConnectFailed
+            | Failure::CertUntrusted
+            | Failure::Timeout
+            | Failure::Disconnected => self.back_off(kind, now),
             Failure::ProviderError if self.cloud => self.back_off(kind, now),
             Failure::Busy if self.cloud => {
                 self.open_until = Some(now + BACKOFF_MIN);

@@ -1,5 +1,6 @@
-//! `wss://` (feature `tls`): rustls with Mozilla roots, or a pinned leaf
-//! certificate (SHA-256 of its DER) for self-signed servers.
+//! `wss://` (feature `tls`): rustls with the roots this device trusts
+//! (murmur-tls, D162), or a pinned leaf certificate (SHA-256 of its DER)
+//! for self-signed servers.
 
 use std::sync::Arc;
 
@@ -93,12 +94,9 @@ pub fn client_config(cfg: &ServerConfig) -> Result<rustls::ClientConfig, Backend
                 .with_custom_certificate_verifier(Arc::new(PinVerifier { pin, provider }))
                 .with_no_client_auth()
         }
-        None => {
-            let roots = rustls::RootCertStore {
-                roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-            };
-            builder.with_root_certificates(roots).with_no_client_auth()
-        }
+        None => builder
+            .with_root_certificates(murmur_tls::root_store())
+            .with_no_client_auth(),
     };
     Ok(c)
 }
@@ -114,5 +112,11 @@ pub async fn connect(
     tokio_rustls::TlsConnector::from(Arc::new(c))
         .connect(name, tcp)
         .await
-        .map_err(|e| BackendError::new(Failure::ConnectFailed, format!("TLS: {e}")))
+        .map_err(|e| {
+            if murmur_tls::is_cert_error(&e) {
+                BackendError::new(Failure::CertUntrusted, murmur_tls::untrusted_text(host))
+            } else {
+                BackendError::new(Failure::ConnectFailed, format!("TLS: {e}"))
+            }
+        })
 }
