@@ -174,8 +174,15 @@ fn classify_levels() {
     assert_eq!(level("zoom_meeting_sharing")[0].level, Level::Meeting);
     assert_eq!(level("zoom_window_of_other_app"), vec![]);
     assert_eq!(level("webex_meeting")[0].app, App::Webex);
-    assert_eq!(level("webex_meeting")[0].level, Level::Mic);
+    // Webex / Jabber have no meeting window: mic + speaker is their fast
+    // signal; Zoom's mic test runs both too, so Zoom stays at Mic.
+    assert_eq!(level("webex_meeting")[0].level, Level::Duplex);
+    assert_eq!(level("webex_classic_meeting")[0].level, Level::Duplex);
     assert_eq!(level("jabber_call")[0].app, App::Jabber);
+    assert_eq!(level("jabber_call")[0].level, Level::Duplex);
+    assert_eq!(level("jabber_mic_only")[0].level, Level::Mic);
+    assert_eq!(level("jabber_call_muted")[0].level, Level::Alive);
+    assert_eq!(level("jabber_chat")[0].level, Level::Alive);
     // CptHost.exe without Zoom running (a leftover) is not a meeting.
     assert_eq!(classify(&snap(&["cpthost.exe"])), vec![]);
 }
@@ -243,6 +250,45 @@ fn describe_lists_signals_without_titles() {
     );
     assert!(!d.contains("Zoom Meeting"));
     assert_eq!(describe(&sig["nothing"]), "no meeting app running");
+}
+
+#[test]
+fn cause_names_the_signal_without_titles() {
+    let sig = signals();
+    assert_eq!(
+        cause(&sig["zoom_meeting"], App::Zoom),
+        "window zoom.exe:ZPContentViewWndClass"
+    );
+    assert_eq!(
+        cause(&sig["jabber_call"], App::Jabber),
+        "mic ciscojabber.exe + out ciscojabber.exe"
+    );
+    assert_eq!(
+        cause(&sig["jabber_mic_only"], App::Jabber),
+        "mic ciscojabber.exe"
+    );
+    assert_eq!(cause(&sig["nothing"], App::Jabber), "nothing");
+}
+
+#[test]
+fn a_detected_call_logs_its_signal() {
+    let sig = signals();
+    let w = Arc::new(Watched {
+        snap: sig["jabber_call"].clone(),
+        ..Watched::default()
+    });
+    let auto = AutoDetect::new(w.clone(), Tuning::default());
+    let mut probe = w.clone();
+    for _ in 0..3 {
+        auto.look(&mut probe, Mode::Ask);
+    }
+    let logs = w.logs.lock().unwrap();
+    let hits: Vec<_> = logs.iter().filter(|l| l.contains("detected by")).collect();
+    assert_eq!(
+        hits,
+        vec!["Jabber call detected by mic ciscojabber.exe + out ciscojabber.exe"]
+    );
+    assert!(!logs.iter().any(|l| l.contains("Cisco Jabber")), "{logs:?}");
 }
 
 /// Counts what the detector asks of the system.
