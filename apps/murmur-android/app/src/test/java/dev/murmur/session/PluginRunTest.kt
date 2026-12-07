@@ -51,6 +51,11 @@ class PluginRunTest {
         val asked = mutableListOf<String>()
         var resent = 0
         override fun askPluginConsent(p: PluginRow): Boolean { if (accepted) return false; asked += p.host; return true }
+        override fun pluginHostAccepted(p: PluginRow) = accepted
+        var locked = false
+        val waiting = mutableListOf<String>()
+        override fun screenLocked() = locked
+        override fun pluginAnswerWaits(name: String) { waiting += name }
         override fun pluginResent() { resent++ }
         val started = mutableListOf<String>()
         override fun pluginStarted(id: String) { started += id }
@@ -104,6 +109,78 @@ class PluginRunTest {
         assertEquals(listOf<String>(), host.inserted)
         assertEquals(listOf<String?>(InsertOutcome.PLUGIN_SENT), host.outcomes)
         assertEquals("plugin", host.traces.single().mode)
+    }
+
+    @Test fun automationTextSkipsRecordingAndCleanupAndSendsItAsTextAndRaw() = runTest {
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        c.runPluginText("va_1", "call the dentist", "tasker")
+        assertEquals("Sending to Notes…", PreviewContent.line(c.state.value, null, null, true)!!.text)
+        assertEquals("the mic never opened", null, audio.sink)
+        runCurrent()
+        assertEquals(PluginSend("{\"v\":1}", "Notes", "call the dentist", "call the dentist", "tasker", 1_793_096_130_123L), host.sends.single())
+        assertEquals(null, core.lastConfig)
+        assertEquals(DictationHint.PluginSent("Sent to Notes"), c.hint.value)
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_SENT), host.outcomes)
+        assertEquals(listOf("va_1"), host.started)
+    }
+
+    @Test fun automationTextRunsThePluginsAiStepLikeTheBubble() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = """{"prompt":"A task.","fields":[{"name":"title"}]}""")
+        core.interpretReply = """{"ok":true,"fields":{"title":"Call the dentist"}}"""
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        c.runPluginText("va_1", "call the dentist", "tasker")
+        runCurrent()
+        assertEquals(listOf("call the dentist"), core.interprets)
+        assertEquals("""{"title":"Call the dentist"}""", host.sends.single().fields)
+        assertEquals(null, audio.sink)
+    }
+
+    @Test fun anAnswerWhileLockedWaitsForTheUnlock() = runTest {
+        host.saved = hook.copy(sink = "popup", host = "")
+        host.replies += PluginOutcome.Popup("secret reply")
+        host.locked = true
+        val c = controller()
+        c.runPluginText("va_1", "read my message", "tasker")
+        runCurrent()
+        assertEquals("no card over the keyguard", DictationState.Ready, c.state.value)
+        assertEquals(listOf("Notes"), host.waiting)
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_SHOWN), host.outcomes)
+        host.locked = false
+        c.unlocked()
+        assertEquals(ErrorKind.CommandAnswer("secret reply"), (c.state.value as DictationState.Error).kind)
+        c.unlocked()
+        assertEquals("shown once", ErrorKind.CommandAnswer("secret reply"), (c.state.value as DictationState.Error).kind)
+    }
+
+    @Test fun automationTextToANewHostIsRefusedNotRecorded() = runTest {
+        host.accepted = false
+        val c = controller()
+        c.runPluginText("va_1", "call the dentist", "")
+        assertEquals(listOf<PluginSend>(), host.sends)
+        assertEquals(listOf<String>(), host.asked)
+        val k = (c.state.value as DictationState.Error).kind as ErrorKind.CommandFailed
+        assertEquals("Run Notes once from the bubble to allow hooks.example.com", k.message)
+        assertEquals(null, audio.sink)
+    }
+
+    @Test fun automationTextWaitsForNoDictation() = runTest {
+        val c = controller()
+        c.startPlugin("va_1")
+        c.runPluginText("va_1", "hello", "")
+        assertTrue(c.state.value is DictationState.Recording)
+        assertEquals(listOf<PluginSend>(), host.sends)
+    }
+
+    @Test fun automationAppLabelsTheBodyOfASpokenRun() = runTest {
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        c.startPlugin("va_1", "tasker")
+        audio.speak(); advanceTimeBy(600)
+        c.startPlugin("va_1")
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals("tasker", host.sends.single().app)
     }
 
     @Test fun aFailedSendOffersSendAgainCopyAndDismissAndResendsTheSameBody() = runTest {
