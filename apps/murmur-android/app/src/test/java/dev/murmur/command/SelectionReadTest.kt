@@ -14,6 +14,8 @@ class SelectionReadTest {
         override val selEnd: Int = -1,
         override val isProtected: Boolean = false,
         override val isEditable: Boolean = false,
+        override val isVisible: Boolean = true,
+        override val pkg: String? = "com.example.reader",
         val kids: List<N> = emptyList(),
     ) : SelectionRead.Node {
         var asked = 0
@@ -21,8 +23,9 @@ class SelectionReadTest {
         override fun child(i: Int): SelectionRead.Node { asked++; return kids[i] }
     }
 
+    private val bank = "com.example.bank"
     private fun read(focused: N? = null, ime: String? = null, root: N? = null) =
-        SelectionRead.read(focused, { ime }, { root })
+        SelectionRead.read(focused, { ime }, { root }, blocked = { it == bank })
 
     @Test fun theFocusedFieldsSelectionComesFirstAndIsEditable() {
         val s = read(N("Pick up the parcel tomorrow", 8, 18, isEditable = true), ime = "other", root = N("x", 0, 1))!!
@@ -50,6 +53,35 @@ class SelectionReadTest {
         val s = read(root = root)!!
         assertEquals("the corner", s.text)
         assertFalse(s.editable)
+        assertEquals("the app is the node's", "com.example.reader", s.app)
+    }
+
+    @Test fun aFieldTheWalkFindsIsNeverEditable() {
+        assertFalse(read(root = N(kids = listOf(N("an unfocused field", 0, 2, isEditable = true))))!!.editable)
+    }
+
+    @Test fun aBlockedAppIsCheckedOnTheNodeTheTextComesFrom() {
+        assertNull(read(N("transfer sample", 0, 8, isEditable = true, pkg = bank)))
+        assertNull(read(N("", isEditable = true, pkg = bank), ime = "sample"))
+        assertNull(read(root = N(pkg = bank, kids = listOf(N("account sample", 0, 7, pkg = bank)))))
+        assertEquals("com.example.notes", read(N("note sample", 0, 4, isEditable = true, pkg = "com.example.notes"))!!.app)
+    }
+
+    @Test fun hiddenNodesAndWhatIsUnderThemAreSkipped() {
+        val hidden = N(isVisible = false, kids = listOf(N("offscreen sample", 0, 9)))
+        assertNull(read(root = N(kids = listOf(hidden))))
+        assertEquals(0, hidden.asked)
+    }
+
+    @Test fun aSlowReadTimesOutToNone() {
+        val pool = java.util.concurrent.Executors.newCachedThreadPool()
+        try {
+            assertEquals("quick", SelectionRead.bounded(pool, 1_000) { "quick" })
+            val t0 = System.nanoTime()
+            assertNull(SelectionRead.bounded(pool, 50) { Thread.sleep(2_000); "late" })
+            assertTrue((System.nanoTime() - t0) / 1_000_000 < 1_000)
+            assertNull(SelectionRead.bounded<String>(pool, 1_000) { error("boom") })
+        } finally { pool.shutdownNow() }
     }
 
     @Test fun aPasswordFieldIsNeverRead() {
@@ -88,7 +120,7 @@ class SelectionReadTest {
     @Test fun theWalkStopsAtItsTimeBudget() {
         var t = 0L
         val root = N(kids = listOf(N("a"), N("b"), N("late", 0, 4)))
-        val s = SelectionRead.read(null, { null }, { root }, now = { t.also { t += 30 } })
+        val s = SelectionRead.read(null, { null }, { root }, blocked = { false }, now = { t.also { t += 30 } })
         assertNull(s)
     }
 

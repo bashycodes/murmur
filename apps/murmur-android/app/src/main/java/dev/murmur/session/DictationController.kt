@@ -544,26 +544,28 @@ class DictationController(
 
     /**
      * The mode wheel with a selection (slice 11): read [text] aloud, as Command Mode's "read this" does.
-     * Only from rest (Idle, Ready, an error card); a running dictation is left alone.
+     * Only from rest (Idle, Ready, an error card); a running dictation is left alone. True = it reads.
      */
-    fun readAloud(text: String) {
-        if (!resting()) return
+    fun readAloud(text: String): Boolean {
+        if (!resting()) return false
         lastToggleAt = now()
         stopSpeech()
         speak(text, "")
+        return true
     }
 
     /**
      * The mode wheel with a selection (slice 11): send [text] to plugin [id] with no recording and no
      * cleanup (`text` = `raw`, the share target's send), [app] = the package it was selected in. The
      * AI step and the output run as after a dictation: Sent flash, card, or Send again / Copy / Dismiss.
-     * [record] gets the History outcome. A paste plugin is refused (the wheel never offers one).
+     * [record] gets the History outcome. A paste plugin is refused (the wheel never offers one). True = it
+     * sends now (false: busy, refused, or the privacy sheet opened instead).
      */
-    fun sendText(id: String, text: String, app: String, record: (PluginSend, outcome: String) -> Unit) {
-        if (!resting()) return
+    fun sendText(id: String, text: String, app: String, record: (PluginSend, outcome: String) -> Unit): Boolean {
+        if (!resting()) return false
         lastToggleAt = now()
-        val p = runCatching { host.plugin(id) }.getOrNull()?.takeIf { it.sink != "paste" } ?: return failCommand(Plugins.GONE)
-        if (p.sink == "webhook" && host.askPluginConsent(p)) return
+        val p = runCatching { host.plugin(id) }.getOrNull()?.takeIf { it.sink != "paste" } ?: run { failCommand(Plugins.GONE); return false }
+        if (p.sink == "webhook" && host.askPluginConsent(p)) return false
         host.pluginStarted(p.id)
         stopSpeech()
         val gen = ++generation
@@ -571,6 +573,7 @@ class DictationController(
         traceStart = null // no dictation: a cancel here writes no trace line
         _state.value = DictationState.Processing(hold = false, since = now(), plugin = p.name)
         processingJob = scope.launch { runPlugin(send, gen) { outcome, _ -> record(send, outcome) } }
+        return true
     }
 
     /** At rest and free to start: no dictation, start, retry or replay running; debounced with [toggle]. */

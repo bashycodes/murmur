@@ -988,10 +988,10 @@ class MurmurService : Service() {
         override fun onWheelPick(item: WheelItem, selection: dev.murmur.command.SelectionRead.Selection?) {
             app.debugLog.event("wheel", "pick=${if (item is WheelItem.Plugin) "plugin" else item.label.lowercase().replace(' ', '_')} selection=${selection != null}")
             if (selection != null && (item is WheelItem.Plugin || item == WheelItem.ReadAloud)) {
-                presence.touch(); haptic(VibrationEffect.EFFECT_CLICK)
-                if (selection.cut) toast(SELECTION_CUT)
-                if (item is WheelItem.Plugin) controller.sendText(item.id, selection.text, selection.app, ::recordSelectionSend)
+                presence.touch()
+                val started = if (item is WheelItem.Plugin) controller.sendText(item.id, selection.text, selection.app, ::recordSelectionSend)
                 else controller.readAloud(selection.text)
+                if (started) { haptic(VibrationEffect.EFFECT_CLICK); if (selection.cut) toast(SELECTION_CUT) }
                 return
             }
             when (item) {
