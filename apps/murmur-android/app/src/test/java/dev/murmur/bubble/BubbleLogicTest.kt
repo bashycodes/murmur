@@ -27,17 +27,17 @@ class BubbleGestureTest {
         assertEquals(listOf(Action.Tap), g.up(3f, 3f))
     }
 
-    @Test fun longPressStartsHoldAndReleaseEndsIt() {
+    @Test fun longPressOpensTheWheelAndReleaseReportsWhere() {
         g.down(0f, 0f)
         assertEquals(listOf(Action.HoldStart), g.longPressTimeout())
-        assertEquals(listOf(Action.HoldEnd), g.up(0f, 0f))
+        assertEquals(listOf(Action.HoldEnd(0f, 0f)), g.up(0f, 0f))
     }
 
-    @Test fun holdThenDragStillSubmitsOnRelease() {
+    @Test fun slidingAfterTheHoldAimsTheWheelAndNeverDragsTheBubble() {
         g.down(0f, 0f)
         g.longPressTimeout()
-        assertEquals(listOf(Action.DragStart, Action.DragBy(20f, 0f)), g.move(20f, 0f))
-        assertEquals(listOf(Action.HoldEnd, Action.DragEnd), g.up(20f, 0f))
+        assertEquals(listOf(Action.HoldMove(-120f, 30f)), g.move(-120f, 30f))
+        assertEquals(listOf(Action.HoldEnd(-120f, 30f)), g.up(-120f, 30f))
     }
 
     @Test fun movePastSlopBeforeTimeoutIsDragNotTapOrHold() {

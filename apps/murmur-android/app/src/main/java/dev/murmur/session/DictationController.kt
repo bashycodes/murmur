@@ -211,9 +211,6 @@ class DictationController(
         /** Plugins: plugin [id] as saved now, if it runs on the phone (on, runnable); else null. */
         fun plugin(id: String): PluginRow? = null
 
-        /** Plugins: a dictation for plugin [id] just started (its use count; the launcher's ranking). */
-        fun pluginStarted(id: String) = Unit
-
         /** Plugins: send to the plugin's output. Blocking for a webhook (runs on the commit dispatcher). */
         fun runPlugin(send: PluginSend): PluginOutcome = PluginOutcome.Failed(Plugins.GONE)
 
@@ -225,6 +222,9 @@ class DictationController(
 
         /** Plugins: Send again went through; the last "Plugin: failed" History row is now sent. */
         fun pluginResent() = Unit
+
+        /** Plugins: [id] passed every check and starts recording now (the wheel's most-used count, D154). */
+        fun pluginStarted(id: String) = Unit
     }
 
     /** D58: [languages] in the [SessionConfig.languages] shape; [source] = debug log `language_source`. */

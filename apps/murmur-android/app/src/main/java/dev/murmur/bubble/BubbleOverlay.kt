@@ -25,7 +25,8 @@ import dev.murmur.session.DictationState
  * click-through, so showing it again is instant.
  *
  * Also owns two click-through satellite windows: the live-preview line and the bottom
- * snooze target shown while the Ready bubble is dragged.
+ * snooze target shown while the Ready bubble is dragged; and the mode wheel a hold opens (D154), with
+ * its list chooser.
  */
 class BubbleOverlay(
     private val context: Context,
@@ -35,7 +36,21 @@ class BubbleOverlay(
     private val onSnoozeDrop: () -> Boolean,
     /** Debug log (event, message); never text content. */
     private val log: (String, String) -> Unit,
+    private val wheelHost: WheelHost,
 ) {
+    /** What the mode wheel offers and what its picks do (the service). */
+    interface WheelHost {
+        /** Null: a hold does nothing now (the repair alert). */
+        fun wheelContent(): WheelContent?
+        /** The wheel opened; true = show the one-time [ModeWheel.NOTICE] (and remember it was shown). */
+        fun onWheelOpen(): Boolean
+        /** A hold with nothing to offer. [notice]: the one-time notice is due. */
+        fun onWheelEmpty(notice: Boolean)
+        /** The hovered slice changed: a short haptic tick. */
+        fun onWheelTick()
+        fun onWheelPick(item: WheelItem)
+    }
+
     private val wm = context.getSystemService(WindowManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val density = context.resources.displayMetrics.density
@@ -43,8 +58,36 @@ class BubbleOverlay(
         override fun onDragStart() { snapAnim?.cancel(); dragStarted(); listener.onDragStart() }
         override fun onDragBy(dx: Float, dy: Float) { moveBy(dx, dy); listener.onDragBy(dx, dy) }
         override fun onDragEnd() { dragEnded(); listener.onDragEnd() }
+        override fun onHoldStart() = openWheel()
+        override fun onHoldMove(x: Float, y: Float) = wheel.move(x, y)
+        override fun onHoldEnd(x: Float, y: Float) = wheel.release(x, y)
+        override fun onHoldCancel() = wheel.hide()
     }
-    val view = BubbleView(context, forwarding)
+    val view = BubbleView(context, forwarding).apply {
+        contentDescription = "Murmur"
+        // TalkBack: no slide needed. One action per first-page slice, and the long press opens the list.
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                val c = wheelHost.wheelContent() ?: return
+                ModeWheel.accessibilityActions(c).take(WHEEL_ACTIONS.size).forEachIndexed { i, it ->
+                    info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(WHEEL_ACTIONS[i], it.action))
+                }
+                if (c.plugins.isNotEmpty()) info.addAction(
+                    android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, "Choose a plugin"),
+                )
+            }
+
+            override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean {
+                val c = wheelHost.wheelContent() ?: return super.performAccessibilityAction(host, action, args)
+                if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK && c.plugins.isNotEmpty()) { chooser.show(c.plugins); return true }
+                val i = WHEEL_ACTIONS.indexOf(action)
+                val item = ModeWheel.accessibilityActions(c).getOrNull(i) ?: return super.performAccessibilityAction(host, action, args)
+                if (item == WheelItem.More) chooser.show(c.plugins) else wheelHost.onWheelPick(item)
+                return true
+            }
+        }
+    }
     /** Transparent margin round the bubble so its drop shadow is not clipped by the window edge. */
     private val shadowPad = (BubbleColors.SHADOW_PAD_DP * density).toInt()
     private val root = FrameLayout(context).apply {
@@ -98,6 +141,7 @@ class BubbleOverlay(
     fun setKeyboardTop(top: Int?) {
         if (top == keyboardTop) return
         keyboardTop = top
+        closeWheel() // its area and centre were for the old keyboard
         update()
     }
 
@@ -127,6 +171,7 @@ class BubbleOverlay(
     fun refit(): Boolean {
         val m = context.resources.displayMetrics
         val p = positioner().refit(placedW, placedH, bubbleW(), bubbleH()) ?: return false
+        closeWheel() // rotated or resized: the wheel was laid out for the old screen
         snapAnim?.cancel()
         params.x = p.x; params.y = p.y
         placedW = m.widthPixels; placedH = m.heightPixels
@@ -140,6 +185,8 @@ class BubbleOverlay(
         window.detach()
         preview.hide()
         target.hide()
+        wheel.hide()
+        chooser.hide()
     }
 
     fun render(ui: BubbleUi) {
@@ -167,6 +214,8 @@ class BubbleOverlay(
         }
         applyVisibility(ui.visible)
         if (!ui.visible) preview.hide()
+        // The wheel and the list belong to a resting, shown bubble: a dictation starting or the bubble hiding closes them.
+        if (!ui.visible || !ui.resting) closeWheel()
     }
 
     /** Live preview / hint line (null hides it). */
@@ -270,6 +319,13 @@ class BubbleOverlay(
         }, 15_000)
     }
 
+    private companion object {
+        val WHEEL_ACTIONS = intArrayOf(
+            dev.murmur.R.id.wheel_action_0, dev.murmur.R.id.wheel_action_1, dev.murmur.R.id.wheel_action_2,
+            dev.murmur.R.id.wheel_action_3, dev.murmur.R.id.wheel_action_4, dev.murmur.R.id.wheel_action_5,
+        )
+    }
+
     private fun satelliteParams(w: Int, h: Int, gravity: Int, title: String) = WindowManager.LayoutParams(
         w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -279,6 +335,131 @@ class BubbleOverlay(
 
     private val preview = PreviewWindow()
     private val target = TargetWindow()
+    private val wheel = WheelWindow()
+    private val chooser = ChooserWindow()
+
+    private fun closeWheel() { wheel.hide(); chooser.hide() }
+
+    /** Long press: the mode wheel round the bubble's main button; with TalkBack's touch exploration, the list. */
+    private fun openWheel() {
+        chooser.hide()
+        val c = wheelHost.wheelContent() ?: return
+        if (c.isEmpty) { wheelHost.onWheelEmpty(wheelHost.onWheelOpen()); return }
+        val a11y = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        if (a11y?.isTouchExplorationEnabled == true) {
+            wheelHost.onWheelOpen()
+            if (c.plugins.isNotEmpty()) chooser.show(c.plugins) else wheelHost.onWheelEmpty(false)
+            return
+        }
+        wheel.show(c, wheelHost.onWheelOpen())
+    }
+
+    /** The area the wheel may use, screen px: below the status bar, above the keyboard (overlays sit under it). */
+    private fun wheelArea(): ModeWheel.Area {
+        val m = context.resources.displayMetrics
+        val bottom = keyboardTop?.takeIf { it >= m.heightPixels * BubblePositioner.MIN_KEYBOARD_TOP_FRACTION } ?: m.heightPixels
+        return ModeWheel.Area(0f, 24 * density, m.widthPixels.toFloat(), bottom.toFloat())
+    }
+
+    private inner class WheelWindow {
+        private val v = ModeWheelView(context)
+        private var shown = false
+        private val dwell = object : Runnable {
+            override fun run() {
+                val s = v.session ?: return
+                if (s.tick(android.os.SystemClock.uptimeMillis())) { wheelHost.onWheelTick(); v.notice = false; v.invalidate() }
+            }
+        }
+        private val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START; windowAnimations = 0; title = "MurmurWheel"; alpha = maxAlpha }
+
+        fun show(c: WheelContent, notice: Boolean) {
+            val loc = IntArray(2).also(view::getLocationOnScreen)
+            val h = view.height.toFloat()
+            val cx = loc[0] + h / 2; val cy = loc[1] + h / 2
+            val side = if (cx < context.resources.displayMetrics.widthPixels / 2) BubblePositioner.Side.LEFT else BubblePositioner.Side.RIGHT
+            val area = wheelArea()
+            val s = WheelSession(c, density) { n -> ModeWheel.layout(n, cx, cy, side, area, density) }
+            v.area = area; v.notice = notice; v.session = s
+            if (!shown) runCatching { wm.addView(v, lp) }.onSuccess { shown = true }
+            v.post { IntArray(2).also(v::getLocationOnScreen).let { v.originX = it[0].toFloat(); v.originY = it[1].toFloat() }; v.invalidate() }
+            v.announceForAccessibility("Modes, ${s.items.size} options")
+        }
+
+        fun move(x: Float, y: Float) {
+            val s = v.session ?: return
+            if (s.move(x, y, android.os.SystemClock.uptimeMillis())) {
+                main.removeCallbacks(dwell)
+                if (s.hovered != null) wheelHost.onWheelTick()
+                if (s.hoveredItem == WheelItem.More || s.hoveredItem == WheelItem.Back) main.postDelayed(dwell, ModeWheel.DWELL_MS)
+            }
+            v.invalidate()
+        }
+
+        fun release(x: Float, y: Float) {
+            val s = v.session ?: return
+            val c = s.items
+            val out = s.release(x, y, android.os.SystemClock.uptimeMillis())
+            hide()
+            when (out) {
+                is WheelSession.Outcome.Pick -> wheelHost.onWheelPick(out.item)
+                WheelSession.Outcome.List -> chooser.show(wheelHost.wheelContent()?.plugins ?: return)
+                WheelSession.Outcome.Cancel -> log("wheel", "cancel options=${c.size}")
+            }
+        }
+
+        fun hide() {
+            main.removeCallbacks(dwell)
+            v.session = null
+            if (shown) runCatching { wm.removeView(v) }
+            shown = false
+        }
+    }
+
+    /** The list chooser card next to the bubble; a touch outside it or its ✕ closes it. */
+    private inner class ChooserWindow {
+        private var v: View? = null
+        private val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or Gravity.START; windowAnimations = 0; title = "MurmurChooser" }
+
+        fun show(plugins: List<WheelItem>) {
+            hide()
+            val ps = plugins.filterIsInstance<WheelItem.Plugin>()
+            val card = WheelChooserView(context, ps, { hide(); wheelHost.onWheelPick(it) }, ::hide)
+            val root = object : FrameLayout(context) {
+                override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+                    if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) hide()
+                    return super.onTouchEvent(e)
+                }
+            }.apply { addView(card) }
+            val m = context.resources.displayMetrics
+            root.measure(View.MeasureSpec.makeMeasureSpec(m.widthPixels, View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED)
+            val w = root.measuredWidth; val h = root.measuredHeight
+            val gap = (8 * density).toInt()
+            val area = wheelArea()
+            // Beside the bubble on its docked side, above it when there is room, else below; always on screen.
+            lp.x = if (params.x + bubbleW() / 2 < m.widthPixels / 2) params.x else params.x + bubbleW() - w
+            lp.x = lp.x.coerceIn(0, maxOf(0, m.widthPixels - w))
+            val above = drawnY() - gap - h
+            lp.y = (if (above >= area.top) above else drawnY() + bubbleH() + gap).coerceIn(area.top.toInt(), maxOf(area.top.toInt(), area.bottom.toInt() - h))
+            runCatching { wm.addView(root, lp) }.onSuccess { v = root }
+            root.announceForAccessibility("Choose a plugin, ${ps.size} options")
+        }
+
+        fun hide() {
+            v?.let { runCatching { wm.removeView(it) } }
+            v = null
+        }
+    }
 
     private inner class PreviewWindow {
         var shown = false; private set

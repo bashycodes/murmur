@@ -70,7 +70,7 @@ class PluginShortcutsTest {
         change(listOf(row("c", "Gamma")))
         assertEquals("deleted leaves", listOf("Gamma"), menu())
         change(listOf(row("a", "Alpha"), row("c", "Gamma")))
-        app.settings.notePluginUse("c")
+        app.dev.countPluginRun("c"); PluginShortcuts.sync(ctx)
         assertEquals("most used first", listOf("Gamma", "Alpha"), menu())
         assertEquals(PluginShortcuts.PREFIX + "c", sm.dynamicShortcuts.first { it.rank == 0 }.id)
     }

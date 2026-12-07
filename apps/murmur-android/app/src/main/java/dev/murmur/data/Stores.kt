@@ -205,20 +205,8 @@ class SettingsStore(context: Context) {
         get() = sp.getString("voice_actions", null).orEmpty()
         set(v) { sp.edit().putString("voice_actions", v).commit(); onPluginsChange?.invoke() }
 
-    /** Called after [voiceActions] or a plugin's use count changes (the launcher shortcuts follow). */
+    /** Called after [voiceActions] changes (the launcher shortcuts follow). */
     var onPluginsChange: (() -> Unit)? = null
-
-    /** How often each plugin was started on this phone, by id (device state, not plugin data). */
-    fun pluginUses(): Map<String, Int> {
-        val o = runCatching { org.json.JSONObject(sp.getString("plugin_uses", null) ?: "{}") }.getOrElse { org.json.JSONObject() }
-        return o.keys().asSequence().associateWith { o.optInt(it) }
-    }
-
-    fun notePluginUse(id: String) {
-        val o = org.json.JSONObject(pluginUses())
-        sp.edit().putString("plugin_uses", o.put(id, o.optInt(id) + 1).toString()).apply()
-        onPluginsChange?.invoke()
-    }
 
     /** Webhook hosts the privacy sheet was accepted for (shown once per address). */
     fun pluginHostAccepted(host: String): Boolean = host in sp.getString("plugin_hosts_ok", null).orEmpty().split('\n')

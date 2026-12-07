@@ -8,7 +8,8 @@ import kotlin.math.roundToInt
  * `ViewConfiguration.getLongPressTimeout()`.
  *
  * - tap → [Action.Tap] (toggle, POPO)
- * - long-press → [Action.HoldStart]; release → [Action.HoldEnd] (PTT), even after dragging
+ * - long-press → [Action.HoldStart] (the mode wheel opens); the finger then aims it ([Action.HoldMove], never a
+ *   drag) and the release says where ([Action.HoldEnd]). Hold-to-talk is gone (D154).
  * - move past touch slop before the timeout → drag only
  * - in gesture-blocked states (Recording / Processing / Error / Repair) the bubble only
  *   moves; a release without drag is reported as [Action.BlockedTap] for button hit-testing.
@@ -17,7 +18,8 @@ class BubbleGesture(private val touchSlopPx: Float, private val blocked: () -> B
     sealed interface Action {
         data object Tap : Action
         data object HoldStart : Action
-        data object HoldEnd : Action
+        data class HoldMove(val x: Float, val y: Float) : Action
+        data class HoldEnd(val x: Float, val y: Float) : Action
         data object DragStart : Action
         data class DragBy(val dx: Float, val dy: Float) : Action
         data object DragEnd : Action
@@ -39,6 +41,7 @@ class BubbleGesture(private val touchSlopPx: Float, private val blocked: () -> B
 
     fun move(x: Float, y: Float): List<Action> {
         if (phase == Phase.NONE) return emptyList()
+        if (phase == Phase.HOLD) return listOf(Action.HoldMove(x, y))
         val out = mutableListOf<Action>()
         if (!dragging) {
             val dx = x - downX; val dy = y - downY
@@ -62,7 +65,7 @@ class BubbleGesture(private val touchSlopPx: Float, private val blocked: () -> B
         phase = Phase.NONE
         return when (p) {
             Phase.NONE -> emptyList()
-            Phase.HOLD -> if (dragging) listOf(Action.HoldEnd, Action.DragEnd) else listOf(Action.HoldEnd)
+            Phase.HOLD -> listOf(Action.HoldEnd(x, y))
             Phase.PRESSED -> if (dragging) listOf(Action.DragEnd) else listOf(Action.Tap)
             Phase.BLOCKED_PRESSED -> if (dragging) listOf(Action.DragEnd) else listOf(Action.BlockedTap(x, y))
         }

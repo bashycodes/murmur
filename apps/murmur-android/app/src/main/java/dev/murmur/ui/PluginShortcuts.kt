@@ -34,7 +34,7 @@ object PluginShortcuts {
             val s = MurmurApp.of(ctx).settings
             val rows = Plugins.rows(s.voiceActions).getOrNull() ?: return
             val room = (sm.maxShortcutCountPerActivity - sm.manifestShortcuts.size).coerceIn(0, MAX)
-            val want = top(rows, s.pluginUses(), room)
+            val want = top(rows, MurmurApp.of(ctx).dev.pluginUsage(), room)
             // Calls are rate-limited in the background: only when the menu's plugins, order or names change.
             val have = sm.dynamicShortcuts.sortedBy { it.rank }.map { it.id to it.shortLabel.toString() }
             if (want.map { PREFIX + it.id to it.name } != have) sm.setDynamicShortcuts(want.mapIndexed { i, r -> info(ctx, r, i) })
