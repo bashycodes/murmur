@@ -16,9 +16,14 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: share text to a plugin. Share text from any app and pick "Murmur plugin", then a webhook or card plugin (paste plugins are not offered: there is no field to paste into). Your most used plugins can also appear directly in the share sheet's top row; they open with that plugin picked and send on one tap. The text is sent as it is, without cleanup, up to 10,000 characters; longer text is not sent unless you choose "Send the first 10,000". The result shows in the sheet: Sent, the card's text with Copy, or the error with Send again and Copy. The first send to a new web address asks first, as in the editor. A plugin with an AI step reads its fields from the shared text first; if the AI can't, nothing is sent and the sheet offers Send again and Copy.
+- Android: automation apps such as Tasker can run a plugin. Turn on "Allow automation apps" in Settings › Plugins (off by default) and copy the ready-made Tasker setup with its automation key. A call with `text` sends that text straight to the plugin; without it Murmur listens for that plugin. When the phone is locked or Murmur isn't ready to listen, a "Tap to run" notification waits for you instead, and it asks you to unlock first. An answer card that arrives while the phone is locked waits until you unlock. A wrong key runs nothing.
+- Android: a "Run plugin" Quick Settings tile. It runs the plugin picked in Settings › Plugins (until you pick one, your most used), shows the plugin's name and icon, lights up while you dictate, and a tap while recording stops. On a locked phone it asks you to unlock first. It works right after a restart too; if the plugin was deleted or switched off, the tile says so and opens Plugins.
+
+## [1.15.4] - 2026-12-07
+
 - Windows: releases carry only the hybrid installer (the setup `.exe` and the `.msi`), and `SHA256SUMS-windows` lists just those, so there is no client-only installer to pick by mistake (D158). A client-only build can still be made from source.
 - Android: plugins can have an AI step, like on the PC: in the editor, say what it is and list the fields (one per line, `name: what it looks like`), and Preview them on a sample sentence. The AI engine you chose for commands reads the fields after you speak; a webhook gets them as `fields` (the same body as the PC), a card shows them as `name: value` lines. If the AI can't, nothing is sent and the bubble offers Send again / Copy / Dismiss with the reason. PC plugins with an AI step now run and can be edited on the phone. Two new templates: Webhook with AI fields and Card with AI fields.
-- Android: a "Run plugin" Quick Settings tile. It runs the plugin picked in Settings › Plugins (until you pick one, your most used), shows the plugin's name and icon, lights up while you dictate, and a tap while recording stops. On a locked phone it asks you to unlock first. It works right after a restart too; if the plugin was deleted or switched off, the tile says so and opens Plugins.
 
 ## [1.15.3] - 2026-12-07
 
@@ -1720,7 +1725,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.3...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.4...HEAD
+[1.15.4]: https://github.com/bashycodes/murmur/compare/v1.15.3...v1.15.4
 [1.15.3]: https://github.com/bashycodes/murmur/compare/v1.15.2...v1.15.3
 [1.15.2]: https://github.com/bashycodes/murmur/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/bashycodes/murmur/compare/v1.15.0...v1.15.1

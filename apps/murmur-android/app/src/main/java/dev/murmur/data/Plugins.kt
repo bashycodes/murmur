@@ -171,6 +171,14 @@ object Plugins {
 
     const val NO_FIELDS = "AI couldn't read fields"
 
+    /**
+     * [send] with its AI step's fields read (as is when it has no AI step or already has them), or
+     * why not: then nothing may be sent (design "Run pipeline" 3). Blocking (≤ 8 s).
+     */
+    fun withFields(core: () -> MurmurCore, send: PluginSend): Result<PluginSend> =
+        if (send.ai.isEmpty() || send.fields != null) Result.success(send)
+        else interpret(core, send.ai, send.text, send.nowMs).map { send.copy(fields = it) }
+
     /** murmur_core::command::MAX_SELECTION_CHARS: the PC's limit on a Preview's sample. */
     const val MAX_SAMPLE = 4000
 

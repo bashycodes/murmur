@@ -84,6 +84,16 @@ class PluginShortcutsTest {
         assertEquals(PluginShortcuts.PREFIX + "c", sm.dynamicShortcuts.first { it.rank == 0 }.id)
     }
 
+    @Test fun anOlderInstallsShortcutsGetTheShareCategoryAndFollowAnOutputChange() {
+        // Published before the share target: same id and label, no output, no category.
+        val old = ShortcutInfo.Builder(ctx, PluginShortcuts.PREFIX + "a").setShortLabel("Alpha").setIntent(PluginTrampolineActivity.intent(ctx, "a")).build()
+        sm.setDynamicShortcuts(listOf(old))
+        change(listOf(row("a", "Alpha")))
+        assertEquals(setOf(PluginShareActivity.CATEGORY), sm.dynamicShortcuts.single().categories)
+        change(listOf(PluginRow("a", "Alpha", true, "paste", json = "{}")))
+        assertTrue("a paste plugin is no share target", sm.dynamicShortcuts.single().categories.isNullOrEmpty())
+    }
+
     @Test fun theMenuLeavesRoomForTheStaticShortcutsAndStopsAtMax() {
         val static = listOf("new_note", "scratchpad").map { ShortcutInfo.Builder(ctx, it).setShortLabel(it).setIntent(android.content.Intent(android.content.Intent.ACTION_VIEW)).build() }
         shadowOf(sm).setManifestShortcuts(static)

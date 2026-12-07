@@ -14,6 +14,8 @@
     <string name="title_insights">Insights</string>
     <string name="shortcut_scratchpad_short">Quick note</string>
     <string name="shortcut_scratchpad_long">Dictate into the Quick note</string>
+    <!-- The share sheet's entry for PluginShareActivity. -->
+    <string name="share_target_label">Murmur plugin</string>
     <string name="shortcut_new_note_short">New note</string>
     <string name="shortcut_new_note_long">Dictate a new note</string>
     <string name="title_developer">Developer settings</string>
@@ -44,4 +46,9 @@
     <string name="notif_snooze_text">Tap here or shake your phone to show it again.</string>
     <string name="notif_boot_title">Turn Murmur back on</string>
     <string name="notif_boot_text">Accessibility for Murmur is off, so the dictation bubble can\'t appear. Tap to fix.</string>
+    <string name="automation_tap_to_run">Tap to run %1$s</string>
+    <string name="automation_wrong_key">An app tried to run a plugin with a wrong key</string>
+    <string name="automation_answer_title">%1$s has an answer</string>
+    <string name="automation_answer_text">Unlock to see it on the bubble.</string>
+    <string name="automation_answer_public">Plugin answer ready. Unlock to see it.</string>
 </resources>

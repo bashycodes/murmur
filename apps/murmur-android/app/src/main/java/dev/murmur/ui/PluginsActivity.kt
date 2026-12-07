@@ -58,22 +58,54 @@ class PluginsActivity : Activity() {
         }
         if (rows.isEmpty()) {
             box.card { emptyState("No plugins yet", INTRO) }
-            return@with
+        } else {
+            box.note(INTRO)
+            val (here, pc) = rows.partition { it.runnable }
+            if (here.isNotEmpty()) { box.sectionLabel("On this phone"); box.card { here.forEach { addView(row(it)) } } }
+            if (pc.isNotEmpty()) { box.sectionLabel("Only on your PC"); box.card { pc.forEach { addView(row(it)) } } }
+            here.filter { it.offered }.takeIf { it.isNotEmpty() }?.let { tilePicker(box, it) }
         }
-        box.note(INTRO)
-        val (here, pc) = rows.partition { it.runnable }
-        if (here.isNotEmpty()) { box.sectionLabel("On this phone"); box.card { here.forEach { addView(row(it)) } } }
-        if (pc.isNotEmpty()) { box.sectionLabel("Only on your PC"); box.card { pc.forEach { addView(row(it)) } } }
-        here.filter { it.offered }.takeIf { it.isNotEmpty() }?.let { tilePicker(box, it) }
+        automation(box, rows.firstOrNull { it.offered }?.name ?: "Notes")
     }
+
+    /**
+     * D157 (Screens 17): "Allow automation apps" (off by default) and, when on, the key masked with Copy and
+     * Regenerate, and the Tasker block (key masked on screen, whole in the copy; both copies are sensitive clips).
+     */
+    private fun automation(box: LinearLayout, example: String): Unit = with(ui) {
+        val store = dev.murmur.automation.AutomationStore(this@PluginsActivity)
+        box.sectionLabel("Automation")
+        box.card {
+            toggleRow(AUTOMATION, AUTOMATION_RISK, store.enabled).onChange { on -> store.enabled = on; fill() }
+            val key = store.key()
+            if (!store.enabled || key == null) return@card
+            item {
+                infoRow("Automation key", dev.murmur.data.CloudText.mask(key))
+                chipRow(
+                    chip("Copy") { copy("Automation key", key) },
+                    chip("Regenerate") {
+                        confirm("New automation key?", "Flows that use the old key stop working until you paste the new one.", "Regenerate", onYes = {
+                            store.regenerate(); fill()
+                        })
+                    },
+                )
+            }
+            item {
+                addView(tv("Tasker: Send Intent", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(12), dp(20), 0) })
+                selectableText(dev.murmur.automation.Automation.taskerBlock(dev.murmur.data.CloudText.mask(key), example), TypeScale.SUB).apply {
+                    typeface = android.graphics.Typeface.MONOSPACE
+                }
+                chipRow(chip("Copy Tasker setup") { copy("Tasker setup", dev.murmur.automation.Automation.taskerBlock(key, example)) })
+            }
+        }
+    }
+
+    private fun copy(label: String, secret: String) =
+        ui.announce(if (dev.murmur.admin.SecretClip.copy(this, label, secret)) "Copied" else "Couldn't copy")
 
     /** One plugin: icon, name (+ AI chip), what it does or its badge, and its switch (off-limits when it can't run here). */
     private fun row(r: PluginRow): View = with(ui) {
-        val (bg, fg) = colors(t, r)
-        val glyph = android.widget.FrameLayout(this@PluginsActivity).apply {
-            background = rounded(bg, 12)
-            addView(icon(iconFor(r.sink), fg, 20), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-        }
+        val glyph = glyph(ui, r)
         val name = LinearLayout(this@PluginsActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(tv(r.name, TypeScale.ROW, if (r.runnable) p.text else p.muted, TypeScale.W_MEDIUM).apply {
@@ -217,6 +249,8 @@ class PluginsActivity : Activity() {
         const val TILE = "Quick Settings tile"
         const val MOST_USED = "Most used"
         const val TILE_HELP = "The Run plugin tile in the pull-down panel runs this plugin."
+        const val AUTOMATION = "Allow automation apps"
+        const val AUTOMATION_RISK = "Apps like Tasker can run a plugin, or make Murmur listen for one, if they have the key below."
         const val INTRO = "Speak, and the cleaned text goes where the plugin says: a web address, a card, or the field you are in."
 
         /** The glyph's background and ink: the plugin's colour, grey when it can't run here. */
@@ -224,6 +258,15 @@ class PluginsActivity : Activity() {
             Plugins.Accent.FATHOM -> t.routePhoneBg to t.routePhoneFg
             Plugins.Accent.DAWN -> t.routeServerBg to t.routeServerFg
             Plugins.Accent.GLOW -> t.routeCloudBg to t.routeCloudFg
+        }
+
+        /** The plugin's 40 dp tile: its output's icon on its colour (also the share sheet's rows). */
+        internal fun glyph(ui: DevUi, r: PluginRow): View = with(ui) {
+            val (bg, fg) = colors(t, r)
+            android.widget.FrameLayout(ctx).apply {
+                background = rounded(bg, 12)
+                addView(icon(iconFor(r.sink), fg, 20), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            }
         }
 
         fun iconFor(sink: String): Int = when (sink) {
