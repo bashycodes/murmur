@@ -16,6 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: Settings › Plugins lists your plugins like the PC (icon, colour, what each does, a switch), with templates and a simple editor: paste here, show in a card, or send to a webhook (http:// allowed, with an "unencrypted" note). The first send to a new address asks first. Test run records on the bubble; a failed send offers Send again, Copy and Dismiss. Plugins from the PC with a script or AI step show as "Windows only" or "AI fields: not on the phone yet".
 - Windows: the Plugins page shows each plugin as a full-width card: an icon and colour for what it does (script, webhook, paste, bubble or AI step), its name, a line saying where the dictation goes, its shortcut and its switch. A plugin that is off is greyed out.
 - Android and Windows: cloud AI cleanup no longer comes back empty with newer reasoning models (such as Qwen 3.8 27B) before the model list is refreshed; an empty answer now tries your next cleanup option before falling back to the formatting rules.
 
