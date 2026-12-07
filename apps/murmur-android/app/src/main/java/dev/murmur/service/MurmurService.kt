@@ -620,6 +620,8 @@ class MurmurService : Service() {
             return true
         }
 
+        override fun pluginStarted(id: String) = app.dev.countPluginRun(id)
+
         override fun pluginResent() {
             val id = pluginFailedRow ?: return
             pluginFailedRow = null
@@ -884,9 +886,6 @@ class MurmurService : Service() {
 
     /** Plugins: start (or stop) a dictation for plugin [id], as the bubble's own buttons do. */
     fun startPlugin(id: String) {
-        // Most-used order on the wheel: count starts, not the tap that stops one.
-        val s = controller.state.value
-        if (s == DictationState.Ready || s == DictationState.Idle || s is DictationState.Error) app.dev.countPluginRun(id)
         presence.touch()
         haptic(VibrationEffect.EFFECT_CLICK)
         beforeStart()

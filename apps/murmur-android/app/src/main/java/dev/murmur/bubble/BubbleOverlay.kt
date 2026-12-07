@@ -141,6 +141,7 @@ class BubbleOverlay(
     fun setKeyboardTop(top: Int?) {
         if (top == keyboardTop) return
         keyboardTop = top
+        closeWheel() // its area and centre were for the old keyboard
         update()
     }
 
@@ -170,6 +171,7 @@ class BubbleOverlay(
     fun refit(): Boolean {
         val m = context.resources.displayMetrics
         val p = positioner().refit(placedW, placedH, bubbleW(), bubbleH()) ?: return false
+        closeWheel() // rotated or resized: the wheel was laid out for the old screen
         snapAnim?.cancel()
         params.x = p.x; params.y = p.y
         placedW = m.widthPixels; placedH = m.heightPixels
@@ -212,6 +214,8 @@ class BubbleOverlay(
         }
         applyVisibility(ui.visible)
         if (!ui.visible) preview.hide()
+        // The wheel and the list belong to a resting, shown bubble: a dictation starting or the bubble hiding closes them.
+        if (!ui.visible || !ui.resting) closeWheel()
     }
 
     /** Live preview / hint line (null hides it). */
@@ -333,6 +337,8 @@ class BubbleOverlay(
     private val target = TargetWindow()
     private val wheel = WheelWindow()
     private val chooser = ChooserWindow()
+
+    private fun closeWheel() { wheel.hide(); chooser.hide() }
 
     /** Long press: the mode wheel round the bubble's main button; with TalkBack's touch exploration, the list. */
     private fun openWheel() {

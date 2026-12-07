@@ -147,22 +147,39 @@ class ModeWheelTest {
         assertEquals(Outcome.Cancel, session(content(3)).release(mid.cx + 90 * dp, mid.cy, 0))
     }
 
-    @Test fun dwellOnMorePagesToTheNextAndBackReturns() {
+    /** Leave the slice for the centre zone and come back: a real re-entry. */
+    private fun reenter(s: WheelSession, p: ModeWheel.Pt, now: Long) { s.move(s.layout.cx, s.layout.cy, now); s.move(p.x, p.y, now) }
+
+    @Test fun dwellOnMorePagesToTheNextAndBackReturnsAfterAReentry() {
         val s = session(content(6))
         val more = s.layout.slices.last()
         s.move(more.x, more.y, 1000)
         assertTrue("not yet", !s.tick(1000 + ModeWheel.DWELL_MS - 1))
         assertTrue(s.tick(1000 + ModeWheel.DWELL_MS))
         assertEquals(plugins(6).drop(3) + WheelItem.Back, s.items)
-        assertEquals(null, s.hovered)
         val back = s.layout.slices.last()
-        s.move(back.x, back.y, 2000)
+        reenter(s, back, 2000)
         assertEquals("Hold to go back", s.tip())
         assertTrue(s.tick(2000 + ModeWheel.DWELL_MS))
         assertEquals(0, s.page)
     }
 
-    @Test fun releaseOnMoreOpensTheListAndOnBackCancels() {
+    @Test fun aStationaryFingerOnMorePagesOnceAndNeverPingPongs() {
+        val s = session(content(6))
+        val more = s.layout.slices.last()
+        s.move(more.x, more.y, 0)
+        assertTrue(s.tick(ModeWheel.DWELL_MS))
+        // The finger stays put (wiggles inside the same spot): whatever sits under it, the page holds.
+        for (t in 1..10) {
+            s.move(more.x + 1, more.y, t * ModeWheel.DWELL_MS)
+            assertTrue("no flip at tick $t", !s.tick(t * ModeWheel.DWELL_MS + ModeWheel.DWELL_MS))
+        }
+        assertEquals(1, s.page)
+        assertEquals("Release for the list, or slide to a plugin", s.tip())
+        assertEquals("rested on More, never left: the list", Outcome.List, s.release(more.x, more.y, 20_000))
+    }
+
+    @Test fun releaseOnMoreOpensTheListAndOnAReenteredBackCancels() {
         val s = session(content(6))
         val more = s.layout.slices.last()
         assertEquals(Outcome.List, s.release(more.x, more.y, 0))
@@ -170,7 +187,17 @@ class ModeWheelTest {
         val m = b.layout.slices.last()
         b.move(m.x, m.y, 0); b.tick(ModeWheel.DWELL_MS)
         val back = b.layout.slices.last()
-        assertEquals(Outcome.Cancel, b.release(back.x, back.y, ModeWheel.DWELL_MS + 1))
+        reenter(b, back, ModeWheel.DWELL_MS + 1)
+        assertEquals(Outcome.Cancel, b.release(back.x, back.y, ModeWheel.DWELL_MS + 2))
+    }
+
+    @Test fun afterPagingAPluginUnderTheFingerIsPickedOnceItIsReached() {
+        val s = session(content(6))
+        val m = s.layout.slices.last()
+        s.move(m.x, m.y, 0); s.tick(ModeWheel.DWELL_MS)
+        val p = s.layout.slices[0]
+        s.move(p.x, p.y, 500)
+        assertEquals(Outcome.Pick(plugins(6)[3]), s.release(p.x, p.y, 600))
     }
 
     @Test fun aPluginSliceDoesNotDwell() {

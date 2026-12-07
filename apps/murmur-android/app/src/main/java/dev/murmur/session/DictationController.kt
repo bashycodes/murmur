@@ -222,6 +222,9 @@ class DictationController(
 
         /** Plugins: Send again went through; the last "Plugin: failed" History row is now sent. */
         fun pluginResent() = Unit
+
+        /** Plugins: [id] passed every check and starts recording now (the wheel's most-used count, D154). */
+        fun pluginStarted(id: String) = Unit
     }
 
     /** D58: [languages] in the [SessionConfig.languages] shape; [source] = debug log `language_source`. */
@@ -531,6 +534,7 @@ class DictationController(
                 lastToggleAt = t
                 val p = runCatching { host.plugin(id) }.getOrNull() ?: return failCommand(Plugins.GONE)
                 if (p.sink == "webhook" && host.askPluginConsent(p)) return
+                host.pluginStarted(p.id)
                 start(hold = false, plugin = p)
             }
             is DictationState.Recording -> { lastToggleAt = t; stopAndSubmit() }

@@ -42,10 +42,13 @@ so it never takes a key away from another app.
 Settings sidebar and pick a match: its page opens at that setting.
 *How:* **Ctrl+F** while Settings is open, then the arrow keys and Enter.
 
-**Hold the bubble to talk** (Android). Tapping the bubble starts a
-hands-free dictation. Pressing and holding it records only while you hold,
-like a walkie-talkie, and sends when you let go.
-*How:* long-press the bubble.
+**Hold the bubble for modes** (Android). Tapping the bubble starts a
+hands-free dictation. Holding it opens a half circle of modes: Command Mode,
+Translate and your plugins (the three most-used, then More). Slide to one and
+let go to start listening in that mode; let go in the middle to cancel. It
+replaced hold-to-talk (D154). With TalkBack, the bubble's actions menu lists
+every mode.
+*How:* long-press the bubble, slide, let go.
 
 **Snooze the bubble, then shake it back** (Android). Drag the bubble onto
 the target at the bottom of the screen to hide it for 10 minutes. Shake

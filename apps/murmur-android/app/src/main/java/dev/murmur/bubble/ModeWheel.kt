@@ -157,6 +157,15 @@ class WheelSession(private val content: WheelContent, private val dp: Float, pri
     var hovered: Int? = null; private set
     var outside = false; private set
     private var hoverSince = 0L
+    private var lastX = Float.NaN
+    private var lastY = Float.NaN
+    /**
+     * Since the last page turn the finger has not left the slice it rested on: no dwell (the new page's
+     * Back may sit right under it, which would flip back and forth), and a release there answers the
+     * slice that turned the page ([turnedBy]).
+     */
+    private var armed = true
+    private var turnedBy: WheelItem? = null
 
     val hoveredItem: WheelItem? get() = hovered?.let(items::getOrNull)
 
@@ -166,24 +175,30 @@ class WheelSession(private val content: WheelContent, private val dp: Float, pri
         val sel = (h as? ModeWheel.Hit.Slice)?.index
         val out = h == ModeWheel.Hit.Outside
         val changed = sel != hovered
-        if (changed) hoverSince = now
+        if (changed) { hoverSince = now; armed = true }
         hovered = sel; outside = out
+        lastX = x; lastY = y
         return changed
     }
 
     /** A dwell on More / Back turns the page; true = it did. */
     fun tick(now: Long): Boolean {
         val it = hoveredItem ?: return false
-        if (it != WheelItem.More && it != WheelItem.Back || now - hoverSince < ModeWheel.DWELL_MS) return false
+        if (!armed || it != WheelItem.More && it != WheelItem.Back || now - hoverSince < ModeWheel.DWELL_MS) return false
         page = if (it == WheelItem.More) page + 1 else 0
         items = ModeWheel.page(content, page)
         layout = place(items.size)
-        hovered = null
+        // What is under the resting finger now, without arming it (see [armed]).
+        hovered = if (lastX.isNaN()) null else (ModeWheel.hit(layout, lastX, lastY, dp) as? ModeWheel.Hit.Slice)?.index
+        armed = false
+        turnedBy = it
         return true
     }
 
     fun release(x: Float, y: Float, now: Long): Outcome {
         move(x, y, now)
+        // Released without leaving the slice that turned the page: More's release opens the list, Back's cancels.
+        if (!armed) return if (turnedBy == WheelItem.More) Outcome.List else Outcome.Cancel
         return when (val it = hoveredItem) {
             null, WheelItem.Back -> Outcome.Cancel
             WheelItem.More -> Outcome.List
@@ -192,7 +207,7 @@ class WheelSession(private val content: WheelContent, private val dp: Float, pri
     }
 
     /** The line above the wheel. */
-    fun tip(): String = when (val it = hoveredItem) {
+    fun tip(): String = if (!armed && turnedBy == WheelItem.More) "Release for the list, or slide to a plugin" else when (val it = hoveredItem) {
         null -> if (outside) "Release to cancel" else "Slide to a mode, release to start"
         WheelItem.More -> "Hold for more, release for the list"
         WheelItem.Back -> "Hold to go back"
