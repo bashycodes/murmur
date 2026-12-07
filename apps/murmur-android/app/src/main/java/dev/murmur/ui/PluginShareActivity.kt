@@ -26,7 +26,7 @@ import kotlin.concurrent.thread
  * The share target (docs/proposals/android-plugins.md, Share target; slice 9): text shared from any
  * app (`ACTION_SEND` `text/plain`, `EXTRA_TEXT` only) goes to a webhook or card plugin, with no
  * speech and no cleanup (`text` = `raw` = the shared text, `app` = ""). A bottom sheet over the
- * sharing app: the text's first lines and length, the plugins, then Sending… → Sent (closes after
+ * sharing app: the text's first lines and length, the plugins (the Plugins list's coloured tiles), then Sending… → Sent (closes after
  * [CLOSE_MS]) / the card's text with Copy / the error with Send again and Copy. A new webhook host
  * gets the privacy sheet first.
  *
@@ -75,7 +75,7 @@ class PluginShareActivity : Activity() {
                     title(if (s.picked == null) "Send to a plugin" else s.picked.name)
                     preview(s.text)
                     val list = s.picked?.let { listOf(it) } ?: s.plugins
-                    card { for (r in list) navRow(PluginsActivity.iconFor(r.sink), r.name, Plugins.does(r), chevron = false) { pick(s.text, r) } }
+                    card { for (r in list) pluginRow(r) { pick(s.text, r) } }
                     if (s.picked != null) buttons("Other plugin" to { show(s.copy(picked = null)) }, "Send to ${s.picked.name}" to { pick(s.text, s.picked) })
                     else buttons("Cancel" to { finish() })
                 }
@@ -115,6 +115,25 @@ class PluginShareActivity : Activity() {
     private fun LinearLayout.title(text: String) = addView(ui.tv(text, TypeScale.HEADING, ui.p.text, TypeScale.W_BOLD).apply {
         isAccessibilityHeading = true; setPadding(ui.dp(4), 0, ui.dp(4), ui.dp(8))
     })
+
+    /** A plugin as the Plugins list shows it: its coloured tile, name and what it does; one touch target. */
+    private fun LinearLayout.pluginRow(r: PluginRow, onClick: () -> Unit) = with(ui) {
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(14), dp(16), dp(14))
+            minimumHeight = dp(72)
+            background = ripple(null); isClickable = true; isFocusable = true
+            setOnClickListener { onClick() }
+            contentDescription = "${r.name}, ${Plugins.does(r)}"
+            addView(PluginsActivity.glyph(ui, r), LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                addView(tv(r.name, TypeScale.ROW, p.text, TypeScale.W_MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                addView(tv(Plugins.does(r), TypeScale.SUB, p.muted).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        })
+    }
 
     /** The first lines of the shared text and its length. */
     private fun LinearLayout.preview(text: String) = with(ui) {

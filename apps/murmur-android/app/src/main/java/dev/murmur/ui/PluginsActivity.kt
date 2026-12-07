@@ -68,11 +68,7 @@ class PluginsActivity : Activity() {
 
     /** One plugin: icon, name (+ AI chip), what it does or its badge, and its switch (off-limits when it can't run here). */
     private fun row(r: PluginRow): View = with(ui) {
-        val (bg, fg) = colors(t, r)
-        val glyph = android.widget.FrameLayout(this@PluginsActivity).apply {
-            background = rounded(bg, 12)
-            addView(icon(iconFor(r.sink), fg, 20), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-        }
+        val glyph = glyph(ui, r)
         val name = LinearLayout(this@PluginsActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(tv(r.name, TypeScale.ROW, if (r.runnable) p.text else p.muted, TypeScale.W_MEDIUM).apply {
@@ -211,6 +207,15 @@ class PluginsActivity : Activity() {
             Plugins.Accent.FATHOM -> t.routePhoneBg to t.routePhoneFg
             Plugins.Accent.DAWN -> t.routeServerBg to t.routeServerFg
             Plugins.Accent.GLOW -> t.routeCloudBg to t.routeCloudFg
+        }
+
+        /** The plugin's 40 dp tile: its output's icon on its colour (also the share sheet's rows). */
+        internal fun glyph(ui: DevUi, r: PluginRow): View = with(ui) {
+            val (bg, fg) = colors(t, r)
+            android.widget.FrameLayout(ctx).apply {
+                background = rounded(bg, 12)
+                addView(icon(iconFor(r.sink), fg, 20), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            }
         }
 
         fun iconFor(sink: String): Int = when (sink) {
