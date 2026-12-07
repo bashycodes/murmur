@@ -17,6 +17,11 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ## [Unreleased]
 
 - Android: automation apps such as Tasker can run a plugin. Turn on "Allow automation apps" in Settings › Plugins (off by default) and copy the ready-made Tasker setup with its automation key. A call with `text` sends that text straight to the plugin; without it Murmur listens for that plugin. When the phone is locked or Murmur isn't ready to listen, a "Tap to run" notification waits for you instead, and it asks you to unlock first. An answer card that arrives while the phone is locked waits until you unlock. A wrong key runs nothing.
+- Windows: releases carry only the hybrid installer (the setup `.exe` and the `.msi`), and `SHA256SUMS-windows` lists just those, so there is no client-only installer to pick by mistake (D158). A client-only build can still be made from source.
+- Android: plugins can have an AI step, like on the PC: in the editor, say what it is and list the fields (one per line, `name: what it looks like`), and Preview them on a sample sentence. The AI engine you chose for commands reads the fields after you speak; a webhook gets them as `fields` (the same body as the PC), a card shows them as `name: value` lines. If the AI can't, nothing is sent and the bubble offers Send again / Copy / Dismiss with the reason. PC plugins with an AI step now run and can be edited on the phone. Two new templates: Webhook with AI fields and Card with AI fields.
+
+## [1.15.3] - 2026-12-07
+
 - Android and Windows: plugins move between the phone and the PC as a file. Export saves `murmur-plugins-<date>.json` (Windows: Export… on the Plugins page; Android: the share icon on Plugins, then Save or Share), with webhook addresses included. Import shows what the file holds first: new plugins, updates of ones you have (Replace or Skip) and ones with the name of one you have under another id (Keep both, Replace or Skip). Nothing you have is deleted, and a PC plugin the phone can't run (a script) comes in marked "Windows only". Replacing keeps this device's on/off switch, and on the PC its shortcut when the file has none. On the PC, a plugin that runs a program, one whose shortcut is already taken (it loses the shortcut) and a phone plugin without a shortcut arrive switched off, and the preview says so; one the PC can't save (such as a script without a full path) is skipped. A file from a newer version of Murmur is refused with a message. Android's "Export all data" backup already holds your plugins.
 
 ## [1.15.2] - 2026-12-07
@@ -1715,7 +1720,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.2...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.3...HEAD
+[1.15.3]: https://github.com/bashycodes/murmur/compare/v1.15.2...v1.15.3
 [1.15.2]: https://github.com/bashycodes/murmur/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/bashycodes/murmur/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/bashycodes/murmur/compare/v1.14.0...v1.15.0

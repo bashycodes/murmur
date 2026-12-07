@@ -555,7 +555,7 @@ class DictationController(
 
     /**
      * D157 automation with text: no recording and no cleanup; [text] is both `text` and `raw`, and the
-     * plugin's output runs as after a dictation (bubble outcome, History row). Ignored while a dictation
+     * plugin's AI step (D156) and output run as after a dictation (bubble outcome, History row). Ignored while a dictation
      * records or processes. A webhook whose host was never accepted is refused, not asked about: the privacy
      * sheet's Send records, which this caller never asked for.
      */
@@ -572,7 +572,8 @@ class DictationController(
         traceStart = null // no dictation: an X here must not trace the last one again
         _state.value = DictationState.Processing(false, now(), plugin = p.name)
         processingJob = scope.launch {
-            runPlugin(PluginSend(p.json, p.name, text, text, app, wallClock()), gen) { outcome, _ ->
+            // The AI step runs as on the bubble (a paste plugin's is skipped there too).
+            runPlugin(PluginSend(p.json, p.name, text, text, app, wallClock(), if (p.sink == "paste") "" else p.ai), gen) { outcome, _ ->
                 host.recordHistory(result, false, app.ifEmpty { null }, outcome)
             }
         }
@@ -602,11 +603,13 @@ class DictationController(
         if (resending) return
         resending = true
         scope.launch {
-            val out = try { withContext(commitDispatcher) { host.runPlugin(k.send) } } finally { resending = false }
+            val (send, out) = try { withContext(commitDispatcher) { sendOnce(k.send) } } finally { resending = false }
             if (_state.value !== s) return@launch
             when (out) {
                 is PluginOutcome.Sent -> { host.pluginResent(); showHint(DictationHint.PluginSent(out.message)); _state.value = restingState() }
-                is PluginOutcome.Failed -> _state.value = DictationState.Error(k.copy(message = out.message))
+                is PluginOutcome.Failed -> _state.value = DictationState.Error(k.copy(message = out.message, send = send))
+                // An AI step that failed before: its pop-up shows now.
+                is PluginOutcome.Popup -> { host.pluginResent(); _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(out.text)) }
                 else -> _state.value = restingState()
             }
         }
@@ -1246,6 +1249,7 @@ class DictationController(
                 return@launch
             }
             // Plugins: a paste plugin types it as usual (below); the others never touch the field.
+            // shortcut: a paste plugin's AI step is skipped (paste ignores fields); run it first if a failure there must block the paste.
             if (plug != null) {
                 val now = runCatching { host.plugin(plug.id) }.getOrNull()
                 if (now?.json != plug.json) {
@@ -1256,7 +1260,7 @@ class DictationController(
                 }
                 if (plug.sink != "paste") {
                     val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
-                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock()), gen) { outcome, error ->
+                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai), gen) { outcome, error ->
                         host.recordHistory(result, false, appId, outcome, recording, sentLevel, sentStyle)
                         done(outcome, result, error = error)
                     }
@@ -1430,8 +1434,8 @@ class DictationController(
      * flash; pop-up: the Command Mode answer card; failed: error tone and round Send again / Copy /
      * Dismiss. [done] gets the History / debug-log outcome and the failure text (never the URL).
      */
-    private suspend fun runPlugin(send: PluginSend, gen: Long, done: (outcome: String, error: String?) -> Unit) {
-        val out = withContext(commitDispatcher) { runCatching { host.runPlugin(send) }.getOrElse { PluginOutcome.Failed("Plugin failed") } }
+    private suspend fun runPlugin(first: PluginSend, gen: Long, done: (outcome: String, error: String?) -> Unit) {
+        val (send, out) = withContext(commitDispatcher) { sendOnce(first) }
         if (generation != gen) return
         when (out) {
             is PluginOutcome.Sent -> {
@@ -1458,6 +1462,20 @@ class DictationController(
                 done(InsertOutcome.PLUGIN_FAILED, out.message)
             }
         }
+    }
+
+    /**
+     * Plugins (blocking): the AI step's fields first when [send] has an AI step and none yet (a
+     * failure there sends nothing: design "Run pipeline" 3), then the output. The send as it went,
+     * fields included, so Send again posts the same body.
+     */
+    private fun sendOnce(send: PluginSend): Pair<PluginSend, PluginOutcome> {
+        val s = if (send.ai.isEmpty() || send.fields != null) send
+        else Plugins.interpret(core, send.ai, send.text, send.nowMs).fold(
+            { send.copy(fields = it) },
+            { return send to PluginOutcome.Failed(it.message ?: Plugins.NO_FIELDS) },
+        )
+        return s to runCatching { host.runPlugin(s) }.getOrElse { PluginOutcome.Failed("Plugin failed") }
     }
 
     /**

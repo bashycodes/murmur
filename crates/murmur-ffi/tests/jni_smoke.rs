@@ -215,8 +215,8 @@ fn contract_symbols_exported() {
     // D46: +7 meeting transcription; D52: +2 custom cleanup server; Load 3: +3 load
     // timings / keep LLM / release it; D55: +1 local-only start; D90: +1 translate;
     // D137: +2 read aloud; D151: +1 server voices; D153: +3 plugins;
-    // D155: +3 plugins file.
-    assert_eq!(want.len(), 68, "{want:?}");
+    // D155: +3 plugins file; D156: +1 plugin AI step.
+    assert_eq!(want.len(), 69, "{want:?}");
     let src = include_str!("../src/jni_api.rs");
     let have: std::collections::BTreeSet<&str> = src
         .split(|c: char| !c.is_alphanumeric() && c != '_')
