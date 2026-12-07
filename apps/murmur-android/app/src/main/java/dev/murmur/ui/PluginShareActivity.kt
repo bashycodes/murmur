@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.core.CommitStatus
 import dev.murmur.core.MurmurCore
@@ -22,6 +23,9 @@ import dev.murmur.data.PluginSend
 import dev.murmur.data.Plugins
 import dev.murmur.debug.InsertOutcome
 import kotlin.concurrent.thread
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The share target (docs/proposals/android-plugins.md, Share target; slice 9): text shared from any
@@ -44,6 +48,8 @@ class PluginShareActivity : Activity() {
     private var shortcut: String? = null
     /** History row of the first send, marked sent when Send again goes through. */
     private var historyId: Long? = null
+    /** The privacy sheet now open: a second fast tap must not open another. */
+    private var asking: android.app.Dialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +57,7 @@ class PluginShareActivity : Activity() {
         sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true // a tap on the sheet is not a tap outside it
+            filterTouchesWhenObscured = true // its taps send text out: none through another app's overlay
             val r = ui.dp(28).toFloat()
             background = android.graphics.drawable.GradientDrawable().apply { setColor(ui.t.bgSettings); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
             setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(16))
@@ -64,7 +71,7 @@ class PluginShareActivity : Activity() {
             addView(sheet, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         })
         rows = Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty()
-        shortcut = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)
+        shortcut = runCatching { intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID) }.getOrNull()
         show(start(shared(intent), rows, shortcut))
     }
 
@@ -155,8 +162,9 @@ class PluginShareActivity : Activity() {
     /** The first send to a new webhook host asks first (the privacy sheet); then the tap is the confirmation. */
     private fun pick(text: String, r: PluginRow) {
         val send = PluginSend(r.json, r.name, text, text, "", System.currentTimeMillis(), r.ai)
+        if (asking?.isShowing == true) return
         if (r.sink == "webhook" && r.host.isNotEmpty() && !app.settings.pluginHostAccepted(r.host)) {
-            PluginEditorActivity.privacySheet(this, ui, r.host) { app.settings.acceptPluginHost(r.host); go(send, id = r.id) }
+            asking = PluginEditorActivity.privacySheet(this, ui, r.host) { app.settings.acceptPluginHost(r.host); go(send, id = r.id) }
         } else go(send, id = r.id)
     }
 
@@ -164,6 +172,8 @@ class PluginShareActivity : Activity() {
     private fun go(send: PluginSend, id: String = "", again: Boolean = false) {
         show(Sheet.Running(send.name, if (send.ai.isNotEmpty() && send.fields == null) "Reading fields…" else "Sending…"))
         io {
+            // A cold start: the AI step needs the engine, which may still be loading.
+            if (send.ai.isNotEmpty() && send.fields == null) awaitEngine(app) { runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Getting ready…")) } }
             val (sent, out) = runCatching { run({ app.engine.current() }, send) }.getOrElse { send to PluginOutcome.Failed("Plugin failed") }
             val outcome = when (out) {
                 is PluginOutcome.Sent -> InsertOutcome.PLUGIN_SENT
@@ -215,6 +225,18 @@ class PluginShareActivity : Activity() {
         /** shortcuts.xml's share-target category: a shareable plugin's shortcut is also a direct-share target. */
         const val CATEGORY = "dev.murmur.category.PLUGIN_SHARE"
         private const val SCRIM = 0x99000000.toInt()
+
+        const val ENGINE_WAIT_MS = 5_000L
+
+        /** Blocks (≤ [ENGINE_WAIT_MS]) until the engine is loaded or failed; [onWait] when it must wait. Tests swap it. */
+        internal var awaitEngine: (MurmurApp, onWait: () -> Unit) -> Unit = { a, onWait ->
+            val e = a.engine
+            if (e.state.value !is EngineHolder.State.Ready) {
+                onWait()
+                e.ensureLoaded()
+                runBlocking { withTimeoutOrNull(ENGINE_WAIT_MS) { e.state.first { it is EngineHolder.State.Ready || it is EngineHolder.State.Failed } } }
+            }
+        }
 
         /** Off the main thread; tests run it inline. */
         internal var io: (() -> Unit) -> Unit = { thread(name = "plugin-share") { it() } }

@@ -283,6 +283,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(20), dp(24), dp(20), dp(16))
                 background = rounded(t.bgSettings, 28)
+                filterTouchesWhenObscured = true // Send lets text leave the phone: no taps through an overlay
                 addView(tv("Before it sends", TypeScale.HEADING, p.text, TypeScale.W_BOLD).apply { isAccessibilityHeading = true })
                 addView(tv(lead, TypeScale.SUB, p.text).apply { setPadding(0, dp(10), 0, dp(6)) })
                 card {

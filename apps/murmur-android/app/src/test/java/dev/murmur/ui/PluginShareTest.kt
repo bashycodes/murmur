@@ -44,6 +44,8 @@ class PluginShareTest {
     private val fake = FakePluginsNative()
     private val before = Plugins.native.also { Plugins.native = fake }
     private val ioBefore = PluginShareActivity.io
+    private val engineBefore = PluginShareActivity.awaitEngine
+    private val waited = mutableListOf<String>()
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
@@ -57,8 +59,8 @@ class PluginShareTest {
     private val off = PluginRow("va_o6", "Old hook", false, "webhook", host = "old.example.com", json = "{}")
     private val all = listOf(notes, lights, card, paste, ai, off)
 
-    @Before fun sync() { PluginShareActivity.io = { it() } }
-    @After fun restore() { Plugins.native = before; PluginShareActivity.io = ioBefore }
+    @Before fun sync() { PluginShareActivity.io = { it() }; PluginShareActivity.awaitEngine = { _, onWait -> waited += "wait"; onWait() } }
+    @After fun restore() { Plugins.native = before; PluginShareActivity.io = ioBefore; PluginShareActivity.awaitEngine = engineBefore }
 
     private fun share(text: CharSequence?, shortcut: String? = null) = Intent(ctx, PluginShareActivity::class.java)
         .setAction(Intent.ACTION_SEND).setType("text/plain")
@@ -184,6 +186,7 @@ class PluginShareTest {
         val a = open(share("water the plants tomorrow"))
         tap(a, "Task with fields")
         assertEquals(listOf(ai.ai), fake.interprets)
+        assertEquals("the AI step waits for the engine first", listOf("wait"), waited)
         assertTrue("nothing sent when the AI fails", fake.runs.isEmpty())
         assertTrue("AI couldn't read fields: its answer wasn't JSON" in texts(a))
         click(a, "Copy")
@@ -207,6 +210,33 @@ class PluginShareTest {
         click(a, "Send again")
         assertEquals("fields read once", 1, fake.interprets.size)
         assertEquals("the same body again", fake.runs[0], fake.runs[1])
+    }
+
+    @Test fun aPlainPluginDoesNotWaitForTheEngine() {
+        fake.rows = all
+        open(share("hi")).also { tap(it, "Summary card") }
+        assertTrue(waited.isEmpty())
+    }
+
+    @Test fun aRotationAfterASendKeepsTheResultAndSendsNothingAgain() {
+        fake.rows = all
+        fake.reply = """{"outcome":"popup","text":"Three points."}"""
+        val c = Robolectric.buildActivity(PluginShareActivity::class.java, share("article")).setup()
+        tap(c.get(), "Summary card")
+        val turned = android.content.res.Configuration(c.get().resources.configuration).apply { orientation = android.content.res.Configuration.ORIENTATION_LANDSCAPE }
+        val a = c.configurationChange(turned).get()
+        assertTrue("the same sheet", a === c.get())
+        assertTrue("Three points." in texts(a))
+        assertEquals(1, fake.runs.size)
+    }
+
+    @Test fun aFastDoubleTapOpensOnePrivacySheet() {
+        fake.rows = all
+        val a = open(share("hi"))
+        UiTestKit.rowsTitled(a, "Notes").last().performClick()
+        val first = ShadowDialog.getLatestDialog()
+        UiTestKit.rowsTitled(a, "Notes").last().performClick(); idle()
+        assertTrue(first === ShadowDialog.getLatestDialog())
     }
 
     @Test fun aDirectShareOpensWithItsPluginPickedAndWaitsForATap() {
