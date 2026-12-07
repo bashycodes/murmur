@@ -101,13 +101,13 @@ The bubble overlay and `MurmurService` already run all the time. Only the drawin
 
 ### New rule
 
-- Setting **"Show the bubble": In text fields / Everywhere**, default **Everywhere** (owner question 1).
+- Setting **"Show the bubble": In text fields / Everywhere**, default **Everywhere** for every user, existing installs included (owner 2026-12-07).
 - With Everywhere, the bubble shows over any app window, except:
   - restricted apps and the user's denylist (as today);
   - our own screens (as today);
   - the lock screen and keyguard;
-  - a fullscreen app: no status bar visible, judged from the accessibility windows (best effort; video and games mostly);
   - while the notification shade or the recents screen is open.
+  - Fullscreen apps (video, games) are **not** excluded: the bubble always shows there (owner 2026-12-07), and the hide list is the opt-out per app.
 - A sensitive focused field still hides it, as today.
 - **With no field,** the bubble rests in the existing small dot look ("Shrink to a dot") until touched. When a field gets the keyboard, it lifts above the keyboard, as today.
 - **Tap with no field:** dictation runs as usual, but the result goes to the answer card (the Command Mode card) with **Copy** and a dismiss, because there is nowhere to paste. History keeps it as usual. With a field focused, tap behaves exactly as today.
@@ -119,15 +119,14 @@ The bubble overlay and `MurmurService` already run all the time. Only the drawin
 
 ### Getting the selected text
 
-Two routes. The bubble is the fast one, and the system text toolbar is the reliable one.
+One route: select text in any app, then hold the Murmur bubble (owner 2026-12-07: no entry in the text selection toolbar).
 
 1. **Bubble, read on hold.** When the wheel opens, the service reads the selection once:
    - the focused editable node's `textSelectionStart/End` (as Command Mode does today);
    - else the IME's `getSelectedText` (as today);
    - else a bounded walk of the active window for a node whose text has a non-empty selection. Non-editable `TextView`s with selectable text report one ([AccessibilityNodeInfo](https://developer.android.com/reference/android/view/accessibility/AccessibilityNodeInfo#getTextSelectionStart())).
 
-   The walk is capped at 500 nodes, 50 ms, and never descends into sensitive nodes. **Limit:** selections in web content (Chrome, WebView) and custom-drawn text are often not exposed through accessibility nodes, so this route can miss them. Check on the device per app; it is not something to promise.
-2. **"Murmur" in the text selection toolbar** (`ACTION_PROCESS_TEXT`, `text/plain`). It is the official way to act on a selection, and it works in apps that use the standard toolbar, Chrome and WebView included. The text comes in `EXTRA_PROCESS_TEXT` ([Intent.ACTION_PROCESS_TEXT](https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT)). It is handled by the same sheet as the share target (below), with Read aloud added. We never return replacement text, so `EXTRA_PROCESS_TEXT_READONLY` does not matter. There is one toolbar entry, not one per plugin, to keep the toolbar short.
+   The walk is capped at 500 nodes, 50 ms, and never descends into sensitive nodes. **Risk:** selections in web content (Chrome, WebView) and custom-drawn text are often not exposed through accessibility nodes, and with no toolbar entry there is no fallback for them. Slice 11 must test this on the phone (Chrome, a WebView app, a messaging app, a reader app) and report which apps work, before the feature is announced.
 
 **Selection-aware wheel.** When the hold finds a selection, the wheel shows:
 - **Read aloud**: reads the selection.
@@ -192,9 +191,9 @@ The Plugins settings screen shows this block ready to copy, with the key filled 
 
 **Result.** v1 sends no reply broadcast. The outcome shows on the bubble and in History, the same as any run. A reply carrying status (for Tasker flows that branch on success) is later.
 
-## Share target and text toolbar
+## Share target
 
-**Component.** `PluginShareActivity`: exported, translucent, shown as a bottom sheet over the sharing app. It also handles `ACTION_PROCESS_TEXT` (the "Murmur" entry in the selection toolbar, previous section). In that case the sheet adds **Read aloud** at the top of the list. For sharing, its intent filter is `ACTION_SEND` + `DEFAULT` + `text/plain` only ([receive](https://developer.android.com/training/sharing/receive)). Files, images and `SEND_MULTIPLE` are not accepted. It reads `EXTRA_TEXT` and ignores `EXTRA_SUBJECT`.
+**Component.** `PluginShareActivity`: exported, translucent, shown as a bottom sheet over the sharing app. Its intent filter is `ACTION_SEND` + `DEFAULT` + `text/plain` only ([receive](https://developer.android.com/training/sharing/receive)). Files, images and `SEND_MULTIPLE` are not accepted. It reads `EXTRA_TEXT` and ignores `EXTRA_SUBJECT`.
 
 **Picking the plugin: both ways, one activity.**
 - **One "Murmur plugin" target, then a chooser.** It always works and lists every runnable webhook or pop-up plugin.
@@ -265,30 +264,27 @@ The Plugins settings screen shows this block ready to copy, with the key filled 
 | 6 | Quick Settings tile | One tile, the plugin picker in Settings, `unlockAndRun`, a cold start through the trampoline. | S | 5 |
 | 7 | Export / import phone ⇄ PC | A plugins file on both platforms, the merge preview, inclusion in the backup. | M | 2 |
 | 8 | Automation intent | The exported receiver, "Allow automation apps", the key in `SecretVault`, `plugin` / `text` / `app` extras, the tap-to-run fallback, the locked-phone rule, the copyable Tasker block. | M | 2 (an AI step needs 4) |
-| 9 | Text from other apps → plugins / read aloud | One `PluginShareActivity` for `ACTION_SEND` (share sheet) and `ACTION_PROCESS_TEXT` ("Murmur" in the selection toolbar): sheet, chooser, Read aloud entry (toolbar only), paste plugins hidden, 10,000-character limit, result in the sheet; direct share on the per-plugin shortcuts. | M | 2; direct share needs 5 (an AI step needs 4) |
-| 10 | Bubble everywhere | The "Show the bubble: In text fields / Everywhere" setting (default Everywhere); the new visibility rule (lock screen, fullscreen, shade, restricted, denylist, own screens); the dot look with no field; tap with no field → the answer card with Copy; a battery and jank check. | M | none |
-| 11 | Selected text on the wheel | Read the selection when the wheel opens (focused node, IME, bounded walk for non-editable nodes); selection-aware slices: Read aloud, plugins fed the selection without speaking, Command Mode in fields; limits and sensitive-node guard. | M | 3, 10 |
+| 9 | Share target | `PluginShareActivity` for `ACTION_SEND` `text/plain`: sheet, chooser, paste plugins hidden, 10,000-character limit, result in the sheet; direct share on the per-plugin shortcuts. No text-toolbar entry, no Read aloud here. | M | 2; direct share needs 5 (an AI step needs 4) |
+| 10 | Bubble everywhere | "Show the bubble: In text fields / Everywhere", default Everywhere for all users including upgraders; visibility rule (lock screen, shade, restricted, hide list, own screens; fullscreen apps still show it); dot look with no field; tap with no field → answer card with Copy; battery and jank check. | M | none |
+| 11 | Selected text on the wheel | The only selection route: read the selection when the wheel opens (focused node, IME, bounded walk for non-editable nodes); selection-aware slices (Read aloud, plugins fed the selection without speaking, Command Mode in fields); limits and sensitive-node guard. **Must test Chrome / WebView selection on the phone and report per app.** | M | 3, 10 |
 | 12 | Read aloud with murmur-server's voice | murmur-server's `tts` voice as the first source (curated D148 list, F4 default) through a new FFI call on the remote client; own AI server, then phone voice as fallbacks; voice picker in Settings › Read aloud; Speaking card stop and pause unchanged. | M | none |
 
 Slices 3–9 can run in parallel once 2 lands, except 6 (after 5). Slices 10 and 12 need no plugin work and can start at once. Slice 11 needs the wheel (3) and the bubble everywhere (10).
 
 ## Open questions for the owner
 
-Answered 2026-12-07: the bubble trigger is the W1 mode wheel and hold-to-talk is removed; the automation intent and the share target are in v1; a failure on the bubble shows round Send again / Copy / Dismiss buttons like the paste error (variant A); backup and export include webhook URLs with no warning; a failure offers Send again and Copy, with no queue.
+Answered 2026-12-07: the bubble shows everywhere by default for all users, fullscreen apps included; there is no text-toolbar entry, so the bubble is the only selection route; the bubble trigger is the W1 mode wheel and hold-to-talk is removed; the automation intent and the share target are in v1; a failure on the bubble shows round Send again / Copy / Dismiss buttons like the paste error (variant A); backup and export include webhook URLs with no warning; a failure offers Send again and Copy, with no queue.
 
-1. **Bubble everywhere by default, for existing users too?** *Recommend: yes, Everywhere for everyone. It is what the owner asked for, the dot look keeps it small, and the setting goes back to "In text fields".*
-2. **Hide over fullscreen apps (video, games)?** *Recommend: yes, best effort from the window list; the denylist covers any app it misses.*
-3. **Selection toolbar: one "Murmur" entry, or one per plugin?** *Recommend: one entry that opens the sheet, so the toolbar is not crowded.*
-4. **Tile slots (later).** Android's pull-down Quick Settings panel can hold Murmur tiles. v1 has one tile that runs the plugin chosen in Settings. "3 slots" would mean three separate tiles, each tied to its own plugin, so three plugins are each one tap away. *Recommend: one tile for v1, slots later if the one tile gets used.*
-5. **Preset templates:** which ones ship? *Recommend: Blank webhook, Webhook with AI fields ("task": title, due date), Pop-up with AI fields. Hints in the URL field name n8n, Make, Zapier and Home Assistant webhook URL shapes. No per-vendor code.*
-6. **Offline queue later?** *Recommend: only if Send again proves not enough in real use.*
+1. **Tile slots (later).** Android's pull-down Quick Settings panel can hold Murmur tiles. v1 has one tile that runs the plugin chosen in Settings. "3 slots" would mean three separate tiles, each tied to its own plugin, so three plugins are each one tap away. *Recommend: one tile for v1, slots later if the one tile gets used.*
+2. **Preset templates:** which ones ship? *Recommend: Blank webhook, Webhook with AI fields ("task": title, due date), Pop-up with AI fields. Hints in the URL field name n8n, Make, Zapier and Home Assistant webhook URL shapes. No per-vendor code.*
+3. **Offline queue later?** *Recommend: only if Send again proves not enough in real use.*
 
 ## Screens
 
 For the visual designer. Each item lists what the screen must show.
 
 1. **Plugins list.** A drawer entry "Plugins". Rows: name, output icon (paste / webhook / pop-up), host for webhooks, an "AI" chip when there is an AI step, an On switch, and a "Windows only" or "Needs a newer version" badge (row greyed, switch disabled). Header actions: New plugin, Import, Export. **Empty state:** one line on what a plugin is, plus New plugin and Import from PC.
-2. **Template picker.** A sheet with the presets (question 5), each with a one-line description and an output icon.
+2. **Template picker.** A sheet with the presets (question 2), each with a one-line description and an output icon.
 3. **Editor.** Name (≤ 40), On, Output selector (Paste here / Send to a webhook / Show in a card). For a webhook: URL field (query masked until tapped), "Sends to: host", and an http hint. The optional AI step card (prompt, fields `name: hint`, Preview). A "What is sent" line. Buttons: Test, Save ("Saved" for 3 s), Delete, Add to home screen. **Read-only state** for script, graph-shaped or unknown plugins: a banner saying why, and every field disabled.
 4. **Privacy sheet.** The host name in bold, the list of what is sent (text, raw, app, time, fields), Send / Cancel, "Shown once per address".
 5. **Test result sheet.** The JSON body as sent (with fields), the status ("HTTP 200 in 340 ms" or the error sentence), Copy body.
@@ -309,5 +305,4 @@ For the visual designer. Each item lists what the screen must show.
 20. **Bubble with no field:** the dot look resting over any app (both docked sides), its lift above the keyboard when a field opens, and the "Show the bubble" setting (In text fields / Everywhere).
 21. **No-field dictation result:** the answer card with the dictated text, Copy and dismiss.
 22. **Selection-aware wheel:** the wheel with Read aloud first, plugin slices marked as "send selection" (no mic glyph), and Command Mode only in a field. Also a short hint when the selection is too long or comes from a sensitive field.
-23. **Text toolbar sheet:** the share sheet opened from "Murmur" in the selection toolbar, with Read aloud as the first row.
-24. **Read aloud voice picker:** server voices (curated labels), own AI server, phone voices per language, and the Speaking card (pause, stop, notice line) on the bubble.
+23. **Read aloud voice picker:** server voices (curated labels), own AI server, phone voices per language, and the Speaking card (pause, stop, notice line) on the bubble.
