@@ -3,7 +3,8 @@
 const CLOUD_HINTS: Record<string, string> = {
   auth_failed: "key rejected",
   quota_exceeded: "out of credits",
-  connect_failed: "can't reach openrouter.ai",
+  connect_failed: "can't reach the server",
+  cert_untrusted: "certificate not trusted by this PC",
   budget_exceeded: "monthly budget reached",
   cloud_not_configured: "save a key and accept the consent",
   cloud_cleanup_not_configured: "turn on cleanup, accept its consent and save a key",
