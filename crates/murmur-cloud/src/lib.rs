@@ -648,11 +648,17 @@ impl Backend for CloudBackend {
         let Some((core, asr)) = &self.inner else {
             return Err(Self::not_configured());
         };
+        let session_ms = *self
+            .llm_timeout_ms
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        // The router's deadline holds the whole cleanup budget (a cloud
+        // cleaner's own limit, one per hop of a chain), as the cleanup
+        // after the speech request gets it.
         let llm = Duration::from_millis(
-            *self
-                .llm_timeout_ms
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()),
+            core.active_cleaner()
+                .map_or(session_ms, |c| c.budget_ms(session_ms, ""))
+                .max(session_ms),
         );
         let asr_deadline = deadline.checked_sub(llm).unwrap_or(deadline);
         asr.set_deadline(Some(

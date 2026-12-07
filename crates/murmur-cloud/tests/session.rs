@@ -155,6 +155,53 @@ fn commit_deadline_is_honoured() {
     );
 }
 
+/// A cleaner with its own (cloud) time limit, like the custom AI server's.
+struct SlowCloudCleaner;
+
+impl murmur_core::cleanup::Cleaner for SlowCloudCleaner {
+    fn clean(
+        &self,
+        _: &murmur_core::cleanup::CleanPrompt,
+        _: Instant,
+    ) -> Result<String, murmur_core::cleanup::CleanError> {
+        Err(murmur_core::cleanup::CleanError::Unavailable("test".into()))
+    }
+    fn engine(&self) -> &'static str {
+        "cloud"
+    }
+    fn timeout_ms(&self) -> Option<u64> {
+        Some(3000)
+    }
+}
+
+/// The router's deadline holds the whole cleanup budget (the cleaner's own
+/// limit, not the session's `llm_timeout_ms`): the speech request must not
+/// get the cleanup's time on top of its own.
+#[test]
+fn asr_deadline_leaves_the_whole_cleanup_budget() {
+    let _srv = mock_fixed(reply("late").delayed(Duration::from_secs(3)));
+    let b = CloudBackend::new(
+        settings(murmur_cloud::DEFAULT_STT_MODEL),
+        SecretString::new(KEY),
+        Some(Arc::new(SlowCloudCleaner)),
+    );
+    b.start_session(&SessionConfig {
+        llm_timeout_ms: 500,
+        ..Default::default()
+    })
+    .unwrap();
+    say(&b, &speech_i16(1000));
+    let t = Instant::now();
+    // 3.7 s = 0.7 s for speech + the cleaner's 3 s.
+    let r = b.commit(Instant::now() + Duration::from_millis(3700));
+    assert_eq!(r.unwrap_err().kind, Failure::Timeout);
+    assert!(
+        t.elapsed() < Duration::from_millis(2000),
+        "{:?}",
+        t.elapsed()
+    );
+}
+
 #[test]
 fn empty_provider_answer_is_final_blank_asr() {
     let srv = mock_fixed(reply(""));
