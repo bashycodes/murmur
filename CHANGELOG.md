@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.15.3] - 2026-12-07
+
 - Android and Windows: plugins move between the phone and the PC as a file. Export saves `murmur-plugins-<date>.json` (Windows: Export… on the Plugins page; Android: the share icon on Plugins, then Save or Share), with webhook addresses included. Import shows what the file holds first: new plugins, updates of ones you have (Replace or Skip) and ones with the name of one you have under another id (Keep both, Replace or Skip). Nothing you have is deleted, and a PC plugin the phone can't run (a script) comes in marked "Windows only". Replacing keeps this device's on/off switch, and on the PC its shortcut when the file has none. On the PC, a plugin that runs a program, one whose shortcut is already taken (it loses the shortcut) and a phone plugin without a shortcut arrive switched off, and the preview says so; one the PC can't save (such as a script without a full path) is skipped. A file from a newer version of Murmur is refused with a message. Android's "Export all data" backup already holds your plugins.
 
 ## [1.15.2] - 2026-12-07
@@ -1714,7 +1716,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.2...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.3...HEAD
+[1.15.3]: https://github.com/bashycodes/murmur/compare/v1.15.2...v1.15.3
 [1.15.2]: https://github.com/bashycodes/murmur/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/bashycodes/murmur/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/bashycodes/murmur/compare/v1.14.0...v1.15.0
