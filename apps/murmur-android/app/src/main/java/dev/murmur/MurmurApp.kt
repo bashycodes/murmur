@@ -45,6 +45,7 @@ import dev.murmur.core.MurmurCore
 import dev.murmur.core.MurmurCoreLoader
 import dev.murmur.session.LoadWait
 import dev.murmur.session.LoadedEngine
+import dev.murmur.ui.PluginShortcuts
 import dev.murmur.ui.ThemeMode
 import kotlinx.coroutines.flow.first
 import dev.murmur.core.NativeMurmurCore
@@ -210,6 +211,7 @@ class MurmurApp : Application() {
         BlockingCalls.isMainThread = { android.os.Looper.myLooper() == android.os.Looper.getMainLooper() }
         BlockingCalls.onViolation = { Log.e("MurmurEngine", "blocking native call on the main thread: $it", Throwable("C2")) }
         settings = SettingsStore(this)
+        settings.onPluginsChange = { PluginShortcuts.sync(this) }
         ThemeMode.apply(this, settings.load().theme)
         dictionary = DictionaryStore(this)
         suggestions = SuggestionStore(this)
@@ -234,6 +236,8 @@ class MurmurApp : Application() {
         // Team words count as dictionary words (hotwords, D68); cache first, then the server.
         team.onChange = { engine.dictionaryChanged() }
         Thread({ runCatching { team.load(); team.refreshNow() } }, "murmur-team-dict").apply { isDaemon = true }.start()
+        // The long-press menu and pinned shortcuts catch up with plugins changed while the app was not running (a restore, an update).
+        Thread({ PluginShortcuts.sync(this) }, "murmur-shortcuts").apply { isDaemon = true }.start()
         calls = CallJobs(
             callsStore,
             decoder = { r -> Decoders.open(this, android.net.Uri.parse(r.uri)) },

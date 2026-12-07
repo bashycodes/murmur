@@ -17,6 +17,13 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ## [Unreleased]
 
 - Android: plugins can have an AI step, like on the PC: in the editor, say what it is and list the fields (one per line, `name: what it looks like`), and Preview them on a sample sentence. The AI engine you chose for commands reads the fields after you speak; a webhook gets them as `fields` (the same body as the PC), a card shows them as `name: value` lines. If the AI can't, nothing is sent and the bubble offers Send again / Copy / Dismiss with the reason. PC plugins with an AI step now run and can be edited on the phone. Two new templates: Webhook with AI fields and Card with AI fields.
+
+## [1.15.2] - 2026-12-07
+
+- Android: plugins as launcher shortcuts. Long-press the Murmur icon to start one of your two most used plugins (next to New note and Quick note), and "Add to home screen" in a plugin's editor puts it on the home screen with its icon and colour. A shortcut works right after a restart too: it starts Murmur and then the plugin. A shortcut to a plugin that was deleted, switched off or runs only on the PC says so instead of doing nothing, and so does one used before Murmur has its permissions.
+
+## [1.15.1] - 2026-12-07
+
 - Android: holding the bubble now opens a mode wheel instead of recording; **hold-to-talk is gone** (tap still dictates, tap again to stop). Slide to Command Mode, Translate or a plugin and let go to start listening in that mode; let go in the middle or outside to cancel. With more than three plugins the wheel shows your three most-used and More: rest on More to see the next ones, or let go on it for the full list. The separate Command Mode (✎) and Translate (⇄) buttons beside the bubble are gone too; their settings now decide whether they appear on the wheel. With TalkBack, the bubble's actions menu lists every mode.
 - Android: Settings › Plugins lists your plugins like the PC (icon, colour, what each does, a switch), with templates and a simple editor: paste here, show in a card, or send to a webhook (http:// allowed, with an "unencrypted" note). The first send to a new address asks first. Test run records on the bubble; a failed send offers Send again, Copy and Dismiss. Plugins from the PC with a script or AI step show as "Windows only" or "AI fields: not on the phone yet".
 - Android: Read aloud now uses your murmur-server's voice first whenever a server address and token are saved (also when dictation runs on the phone), with the same four voices as Windows (American female by default, British female, American male, British male) in Settings › Read aloud. It reads sentence by sentence; when the server is offline, your own AI server's voice reads, else the phone's, with no error shown, and Murmur doesn't ask that server again for 10 minutes unless its settings change. Murmur server reads English; a sentence in another language (such as Hebrew inside English text) is read by your own AI server's voice or the phone's voice for that language, and the reading goes on.
@@ -1707,7 +1714,9 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.0...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.2...HEAD
+[1.15.2]: https://github.com/bashycodes/murmur/compare/v1.15.1...v1.15.2
+[1.15.1]: https://github.com/bashycodes/murmur/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/bashycodes/murmur/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/bashycodes/murmur/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/bashycodes/murmur/compare/v1.12.0...v1.13.0
