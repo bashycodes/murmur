@@ -63,6 +63,7 @@ class PluginsActivity : Activity() {
             val (here, pc) = rows.partition { it.runnable }
             if (here.isNotEmpty()) { box.sectionLabel("On this phone"); box.card { here.forEach { addView(row(it)) } } }
             if (pc.isNotEmpty()) { box.sectionLabel("Only on your PC"); box.card { pc.forEach { addView(row(it)) } } }
+            here.filter { it.offered }.takeIf { it.isNotEmpty() }?.let { tilePicker(box, it) }
         }
         automation(box, rows.firstOrNull { it.offered }?.name ?: "Notes")
     }
@@ -157,6 +158,15 @@ class PluginsActivity : Activity() {
             .onFailure { ui.announce(it.message.orEmpty()); fill() }
     }
 
+    /** Screen 11: the plugin the Quick Settings tile runs; until one is picked, the most used. */
+    private fun tilePicker(box: LinearLayout, offered: List<PluginRow>) = with(ui) {
+        box.sectionLabel(TILE)
+        box.note(TILE_HELP)
+        val top = PluginTileService.chosen(offered, null, app.dev.pluginUsage())?.name.orEmpty()
+        val choices = listOf(DevUi.Choice("", MOST_USED, "Now: $top")) + offered.map { DevUi.Choice(it.id, it.name) }
+        box.card { choiceRows(choices, app.dev.tilePlugin.orEmpty()) { app.dev.tilePlugin = it.ifEmpty { null } } }
+    }
+
     /** Screen 2: the templates, each with its output icon and one line; picking one opens the editor. */
     private fun pickTemplate() = with(ui) {
         val d = Dialog(this@PluginsActivity)
@@ -236,6 +246,9 @@ class PluginsActivity : Activity() {
         private const val REQ_EXPORT = 41
         const val NEW = "New plugin"
         const val WINDOWS_ONLY = "Windows only"
+        const val TILE = "Quick Settings tile"
+        const val MOST_USED = "Most used"
+        const val TILE_HELP = "The Run plugin tile in the pull-down panel runs this plugin."
         const val AUTOMATION = "Allow automation apps"
         const val AUTOMATION_RISK = "Apps like Tasker can run a plugin, or make Murmur listen for one, if they have the key below."
         const val INTRO = "Speak, and the cleaned text goes where the plugin says: a web address, a card, or the field you are in."

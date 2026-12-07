@@ -126,6 +126,9 @@ class MurmurService : Service() {
          */
         @Volatile var micPromotion: Boolean? = null
 
+        /** Recording now (a tap on the Quick Settings tile stops it); Processing is not. */
+        @Volatile var recording = false; private set
+
         const val MIC_REFUSED = "Android didn't let Murmur use the microphone. Open Murmur, then try again."
         private const val COPY_DELAY_MS = 2000L
         private const val COPY_AUTOHIDE_MS = 5000L
@@ -184,6 +187,7 @@ class MurmurService : Service() {
             controller.state.collect {
                 presence.onState(it)
                 app.dictationBusy.value = it is DictationState.Recording || it is DictationState.Processing
+                recording = it is DictationState.Recording
             }
         }
         scope.launch {
@@ -320,6 +324,7 @@ class MurmurService : Service() {
     override fun onDestroy() {
         running = false
         micPromotion = null
+        recording = false
         runCatching { unregisterReceiver(screenReceiver) }
         unregisterShake()
         if (::controller.isInitialized) controller.cancel()
