@@ -89,7 +89,7 @@ class CleanupTimeoutUiTest {
             override fun onWheelOpen() = false
             override fun onWheelEmpty(notice: Boolean) = Unit
             override fun onWheelTick() = Unit
-            override fun onWheelPick(item: dev.murmur.bubble.WheelItem) = Unit
+            override fun onWheelPick(item: dev.murmur.bubble.WheelItem, selection: dev.murmur.command.SelectionRead.Selection?) = Unit
         }
         val overlay = BubbleOverlay(ctx, store, listener, { false }, { _, _ -> }, host)
         overlay.attach()

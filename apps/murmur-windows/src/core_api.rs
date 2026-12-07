@@ -357,7 +357,7 @@ pub fn llm_outcome_label(code: Option<&str>) -> Option<String> {
 /// `4520` ms → `4.5`, `3000` → `3` (the seconds, to a tenth).
 pub fn seconds_label(ms: u64) -> String {
     let tenths = (ms + 50) / 100;
-    if tenths % 10 == 0 {
+    if tenths.is_multiple_of(10) {
         (tenths / 10).to_string()
     } else {
         format!("{}.{}", tenths / 10, tenths % 10)
