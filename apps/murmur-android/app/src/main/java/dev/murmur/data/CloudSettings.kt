@@ -502,6 +502,7 @@ object CloudText {
         "auth_failed" -> "key rejected"
         "quota_exceeded" -> "out of OpenRouter credits"
         "connect_failed" -> "no internet"
+        "cert_untrusted" -> "this phone doesn't trust the server's certificate"
         "budget_exceeded" -> "monthly budget reached"
         "cloud_not_configured" -> "add a key and accept the consent"
         "cloud_cleanup_not_configured" -> "turn on cleanup, accept its consent and add a key"

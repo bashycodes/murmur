@@ -268,6 +268,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             state?.let { return it }
             val s = try {
                 System.loadLibrary(LIBRARY)
+                trustDeviceCertificates()
                 LibraryState.Loaded(nativeVersion())
             } catch (e: UnsatisfiedLinkError) {
                 LibraryState.Unavailable("Speech engine library lib$LIBRARY.so is missing or incompatible: ${e.message}")
@@ -276,6 +277,21 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             }
             state = s
             return s
+        }
+
+        /**
+         * D162: hand the native TLS clients every CA this phone trusts: the system's plus the ones the
+         * user or their company installed (Settings → Encryption & credentials), so a self-hosted or
+         * company server works without a pin. Before any client is built, hence here, synchronously.
+         */
+        private fun trustDeviceCertificates() {
+            try {
+                val ks = java.security.KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+                val ders = ks.aliases().toList().mapNotNull { runCatching { ks.getCertificate(it)?.encoded }.getOrNull() }
+                nativeAddTrustedRoots(ders.toTypedArray())
+            } catch (_: UnsatisfiedLinkError) { // client-only build: no network code
+            } catch (_: Exception) { // no AndroidCAStore (host JVM tests): Mozilla's roots only
+            }
         }
 
         const val LLM_LIBRARY = "murmur_llm"
@@ -484,6 +500,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
 
         // ---- JNI surface (static natives on dev.murmur.core.NativeMurmurCore) ----
         @JvmStatic external fun nativeVersion(): String
+        @JvmStatic external fun nativeAddTrustedRoots(certs: Array<ByteArray>)
         @JvmStatic external fun nativeLastError(): String?
         @JvmStatic external fun nativeLoadModels(modelConfigJson: String): Long
         @JvmStatic external fun nativeUnload(handle: Long)

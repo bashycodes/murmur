@@ -19,11 +19,11 @@ parakeet = ["murmur-core/parakeet"]
 # D17: the server route (WebSocket client, wss with rustls). Client-only builds
 # leave it off: murmur-router is always linked, murmur-remote (the only network
 # code) is not (I3; tools/check-build-matrix.sh).
-remote = ["dep:murmur-remote"]
+remote = ["dep:murmur-remote", "dep:murmur-tls"]
 # D18: third-party cloud STT (murmur-cloud: reqwest + rustls). The Android app's
 # library enables it (tools/build-native.sh); client-only builds must not link it
 # (C2; tools/check-build-matrix.sh).
-cloud = ["dep:murmur-cloud", "murmur-cloud/webhook"]
+cloud = ["dep:murmur-cloud", "murmur-cloud/webhook", "dep:murmur-tls"]
 # D39: the admin API client (murmur_remote::admin) for the Android "Users & keys"
 # page (it needs `remote`).
 admin = ["remote", "dep:murmur-protocol"]
@@ -38,6 +38,8 @@ murmur-core = { path = "../murmur-core" }
 murmur-router = { path = "../murmur-router" }
 murmur-remote = { path = "../murmur-remote", optional = true, features = ["tls"] }
 murmur-cloud = { path = "../murmur-cloud", optional = true }
+# D162: the app hands over AndroidCAStore (system + user CAs).
+murmur-tls = { path = "../murmur-tls", optional = true }
 murmur-protocol = { path = "../murmur-protocol", optional = true }
 serde.workspace = true
 serde_json.workspace = true

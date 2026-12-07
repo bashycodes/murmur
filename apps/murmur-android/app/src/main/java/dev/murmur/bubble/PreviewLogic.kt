@@ -27,6 +27,7 @@ object RouteLabel {
 
     fun reason(fallback: String): String = when (fallback) {
         "connect_failed", "disconnected", "timeout" -> "server unreachable"
+        "cert_untrusted" -> "certificate not trusted"
         "throttled" -> "too many wrong keys"
         "busy" -> "server busy"
         "auth_failed" -> "token or key rejected"
