@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.15.2] - 2026-12-07
+
 - Android: plugins as launcher shortcuts. Long-press the Murmur icon to start one of your two most used plugins (next to New note and Quick note), and "Add to home screen" in a plugin's editor puts it on the home screen with its icon and colour. A shortcut works right after a restart too: it starts Murmur and then the plugin. A shortcut to a plugin that was deleted, switched off or runs only on the PC says so instead of doing nothing, and so does one used before Murmur has its permissions.
 
 ## [1.15.1] - 2026-12-07
@@ -1710,7 +1712,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.1...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.2...HEAD
+[1.15.2]: https://github.com/bashycodes/murmur/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/bashycodes/murmur/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/bashycodes/murmur/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/bashycodes/murmur/compare/v1.13.0...v1.14.0
