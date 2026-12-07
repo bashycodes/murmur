@@ -192,14 +192,14 @@
       ]
     },
     {
-      "name": "webex app meeting auto: the microphone stream starts it, mute keeps it",
+      "name": "webex app meeting auto: mic and speaker start it in 2 s, mute keeps it, it stops 4 s after the end",
       "mode": "auto",
       "steps": [
         { "look": "webex_open", "times": 5, "expect": [] },
-        { "look": "webex_meeting", "times": 11, "expect": [] },
+        { "look": "webex_meeting", "times": 1, "expect": [] },
         { "look": "webex_meeting", "times": 1, "expect": ["start:Webex"] },
         { "look": "webex_meeting_muted", "times": 30, "expect": [], "recording": true },
-        { "look": "webex_after_meeting_lingering", "times": 11, "expect": [], "recording": true },
+        { "look": "webex_after_meeting_lingering", "times": 3, "expect": [], "recording": true },
         { "look": "webex_after_meeting_lingering", "times": 1, "expect": ["stop:m1"], "recording": false }
       ]
     },
@@ -216,9 +216,43 @@
       "mode": "ask",
       "steps": [
         { "look": "jabber_ringing", "times": 15, "expect": [] },
-        { "look": "jabber_call", "times": 12, "expect": ["prompt:Jabber"] },
+        { "look": "jabber_call", "times": 1, "expect": [] },
+        { "look": "jabber_call", "times": 1, "expect": ["prompt:Jabber"] },
         { "answer": true, "expect": ["prompt:-", "start:Jabber"] },
-        { "look": "jabber_open", "times": 12, "expect": ["stop:m1"], "recording": false }
+        { "look": "jabber_open", "times": 3, "expect": [], "recording": true },
+        { "look": "jabber_open", "times": 1, "expect": ["stop:m1"], "recording": false }
+      ]
+    },
+    {
+      "name": "jabber call auto: mute, a minimised call window and a 3 s drop keep it; hang-up stops it in 4 s",
+      "mode": "auto",
+      "steps": [
+        { "look": "jabber_chat", "times": 20, "expect": [] },
+        { "look": "jabber_call", "times": 2, "expect": ["start:Jabber"] },
+        { "look": "jabber_call_muted", "times": 60, "expect": [], "recording": true },
+        { "look": "jabber_call_minimised", "times": 20, "expect": [], "recording": true },
+        { "look": "jabber_open", "times": 3, "expect": [], "recording": true },
+        { "look": "jabber_call", "times": 5, "expect": [], "recording": true },
+        { "look": "jabber_open", "times": 4, "expect": ["stop:m1"], "recording": false },
+        { "look": "jabber_call", "times": 2, "expect": ["start:Jabber"], "recording": true }
+      ]
+    },
+    {
+      "name": "jabber mic level meter in settings (mic only) is too short to count",
+      "mode": "auto",
+      "steps": [
+        { "look": "jabber_mic_only", "times": 11, "expect": [] },
+        { "look": "jabber_open", "times": 2, "expect": [], "recording": false }
+      ]
+    },
+    {
+      "name": "jabber call with no speaker stream: the microphone alone keeps D48's 12 s",
+      "mode": "auto",
+      "steps": [
+        { "look": "jabber_mic_only", "times": 11, "expect": [] },
+        { "look": "jabber_mic_only", "times": 1, "expect": ["start:Jabber"] },
+        { "look": "jabber_open", "times": 11, "expect": [], "recording": true },
+        { "look": "jabber_open", "times": 1, "expect": ["stop:m1"], "recording": false }
       ]
     },
     {

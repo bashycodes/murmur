@@ -16,6 +16,9 @@
 //!   Once a call has shown its meeting window, sound alone no longer keeps
 //!   it alive (the window, helper or microphone do): Zoom stays open after
 //!   the call with its speaker stream running (`docs/findings/2026-12-04-notetaker-zoom-call-end.md`).
+//!   For a client with no known meeting window (Webex, Jabber), microphone
+//!   *and* speaker streams active together count like a meeting window
+//!   (D160, `docs/findings/2026-12-07-notetaker-jabber-check.md`).
 //!
 //! The pure part ([`classify`], [`Detector`], [`AutoDetect`]) runs on
 //! [`Snapshot`]s, so the tests replay synthetic signal fixtures
@@ -164,6 +167,10 @@ pub enum Level {
     /// Its microphone stream runs; a mic test does that too, so it has to
     /// last longer before it counts ([`Tuning::mic_polls`]).
     Mic,
+    /// Microphone and speaker streams together, of a client with no known
+    /// meeting window (Webex, Jabber): counts as fast as a meeting window,
+    /// and ends as fast, but its sound alone still keeps the call (mute).
+    Duplex,
     /// A meeting-only window or helper process.
     Meeting,
 }
@@ -178,53 +185,74 @@ pub struct Sighting {
 /// What `snap` says about each running client. `Alive` is reported only
 /// for a client that plays sound (render session active).
 pub fn classify(snap: &Snapshot) -> Vec<Sighting> {
-    let mut out = Vec::new();
-    for p in PROFILES {
-        let mine = |exe: &str| p.exes.contains(&exe);
-        if !snap.processes.iter().any(|e| mine(e)) {
-            continue;
-        }
-        let window = snap
-            .windows
-            .iter()
-            .any(|w| mine(&w.exe) && p.meeting_windows.contains(&w.class.as_str()));
-        let helper = snap
-            .processes
-            .iter()
-            .any(|e| p.meeting_procs.contains(&e.as_str()));
-        let session = |f: Dataflow| {
-            snap.audio
-                .iter()
-                .any(|s| s.active && s.flow == f && mine(&s.exe))
-        };
-        let level = if window || helper {
-            Some(Level::Meeting)
-        } else if session(Dataflow::Capture) {
-            Some(Level::Mic)
-        } else if session(Dataflow::Render) {
-            Some(Level::Alive)
-        } else {
-            None
-        };
-        if let Some(level) = level {
-            out.push(Sighting { app: p.app, level });
-        }
+    PROFILES
+        .iter()
+        .filter_map(|p| evidence(p, snap).map(|(level, _)| Sighting { app: p.app, level }))
+        .collect()
+}
+
+/// The strongest signal of client `p` in `snap`, and what it was (window
+/// class or exe names only, for the debug log).
+fn evidence(p: &Profile, snap: &Snapshot) -> Option<(Level, String)> {
+    let mine = |exe: &str| p.exes.contains(&exe);
+    if !snap.processes.iter().any(|e| mine(e)) {
+        return None;
     }
-    out
+    if let Some(w) = snap
+        .windows
+        .iter()
+        .find(|w| mine(&w.exe) && p.meeting_windows.contains(&w.class.as_str()))
+    {
+        return Some((Level::Meeting, format!("window {}:{}", w.exe, w.class)));
+    }
+    if let Some(h) = snap
+        .processes
+        .iter()
+        .find(|e| p.meeting_procs.contains(&e.as_str()))
+    {
+        return Some((Level::Meeting, format!("helper {h}")));
+    }
+    let session = |f: Dataflow| {
+        snap.audio
+            .iter()
+            .find(|s| s.active && s.flow == f && mine(&s.exe))
+    };
+    match (session(Dataflow::Capture), session(Dataflow::Render)) {
+        // A client with a meeting window has a better signal; Zoom's own
+        // mic test runs both streams too.
+        (Some(c), Some(r)) if p.meeting_windows.is_empty() => {
+            Some((Level::Duplex, format!("mic {} + out {}", c.exe, r.exe)))
+        }
+        (Some(c), _) => Some((Level::Mic, format!("mic {}", c.exe))),
+        (None, Some(r)) => Some((Level::Alive, format!("out {}", r.exe))),
+        (None, None) => None,
+    }
+}
+
+/// Which signal says `app` is in a call, for the debug log line when a
+/// call is detected (never titles).
+pub fn cause(snap: &Snapshot, app: App) -> String {
+    PROFILES
+        .iter()
+        .filter(|p| p.app == app)
+        .find_map(|p| evidence(p, snap))
+        .map_or_else(|| "nothing".into(), |(_, why)| why)
 }
 
 /// Debounce, in looks ([`POLL`] apart, so seconds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Tuning {
-    /// Looks in a row with a meeting window / helper before it counts.
+    /// Looks in a row with a meeting window / helper (or, for Webex and
+    /// Jabber, mic and speaker together) before it counts.
     pub meeting_polls: u32,
     /// Looks in a row with the microphone running before it counts.
     pub mic_polls: u32,
     /// Looks in a row with no sign of a call that showed its meeting
-    /// window / helper before it has ended.
+    /// window / helper (or mic and speaker together) before it has ended.
     pub end_polls: u32,
-    /// The same for a call known only by its microphone (Webex, Jabber,
-    /// a Zoom window class we don't know).
+    /// The same for a call known only by its microphone (a Webex or
+    /// Jabber call that never ran both streams at once, a Zoom window
+    /// class we don't know).
     pub mic_end_polls: u32,
 }
 
@@ -274,13 +302,17 @@ enum State {
 pub struct Detector {
     tuning: Tuning,
     state: State,
-    /// Looks in a row the candidate (`app`, its best level) was seen.
-    streak: Option<(App, u32, u32)>,
+    /// Looks in a row the candidate `app` was seen: all, with a fast
+    /// signal (window, helper, mic + speaker), with a window / helper.
+    streak: Option<(App, u32, u32, bool)>,
     misses: u32,
     /// This call has shown its meeting window / helper: from then on only
     /// those or the microphone keep it going. Zoom stays open after a call
     /// with its speaker stream still running, which must not hold it open.
     by_window: bool,
+    /// This call has shown a fast signal (`by_window`, or Webex / Jabber
+    /// mic and speaker together): it ends after [`Tuning::end_polls`].
+    quick: bool,
 }
 
 impl Detector {
@@ -291,6 +323,7 @@ impl Detector {
             streak: None,
             misses: 0,
             by_window: false,
+            quick: false,
         }
     }
 
@@ -332,13 +365,14 @@ impl Detector {
                 }
                 let level = seen.iter().filter(|s| s.app == app).map(|s| s.level).max();
                 self.by_window |= level == Some(Level::Meeting);
+                self.quick |= level >= Some(Level::Duplex);
                 let on = level.is_some_and(|l| !self.by_window || l >= Level::Mic);
                 if on {
                     self.misses = 0;
                     return out;
                 }
                 self.misses += 1;
-                let end = if self.by_window {
+                let end = if self.quick {
                     self.tuning.end_polls
                 } else {
                     self.tuning.mic_end_polls
@@ -366,13 +400,13 @@ impl Detector {
             self.streak = None;
             return Vec::new();
         };
-        let (n, meet) = match self.streak {
-            Some((app, n, meet)) if app == best.app => {
-                (n + 1, meet + (best.level == Level::Meeting) as u32)
-            }
-            _ => (1, (best.level == Level::Meeting) as u32),
+        let fast = (best.level >= Level::Duplex) as u32;
+        let window = best.level == Level::Meeting;
+        let (n, meet, win) = match self.streak {
+            Some((app, n, meet, win)) if app == best.app => (n + 1, meet + fast, win || window),
+            _ => (1, fast, window),
         };
-        self.streak = Some((best.app, n, meet));
+        self.streak = Some((best.app, n, meet, win));
         let due = n >= self.tuning.mic_polls || meet >= self.tuning.meeting_polls;
         if !due {
             return Vec::new();
@@ -380,7 +414,8 @@ impl Detector {
         let app = best.app;
         self.streak = None;
         self.misses = 0;
-        self.by_window = meet > 0;
+        self.by_window = win;
+        self.quick = meet > 0;
         if recording {
             self.state = State::Ignoring(app);
             return Vec::new();
@@ -412,6 +447,7 @@ impl Detector {
         self.streak = None;
         self.misses = 0;
         self.by_window = false;
+        self.quick = false;
     }
 
     /// The user's answer to the prompt (closing it / its timeout = no).
@@ -509,6 +545,7 @@ impl AutoDetect {
             self.host.log(&format!("signals: {signals}"));
             g.last = signals;
         }
+        let was = g.detector.current();
         let rec = self.host.recording();
         // "Ours" only while the recording running is the one we started.
         let ours_running = matches!((&g.ours, &rec), (Some(a), Some(b)) if a == b);
@@ -518,6 +555,11 @@ impl AutoDetect {
             rec.is_some()
         };
         let actions = g.detector.step(&seen, mode, recording);
+        if let (None, Some(app)) = (was, g.detector.current()) {
+            let why = cause(snap, app);
+            self.host
+                .log(&format!("{} call detected by {why}", app.label()));
+        }
         self.run(&mut g, actions);
     }
 
