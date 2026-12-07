@@ -99,6 +99,25 @@ pub fn revoke_key(server_json: &str, id: &str) -> String {
     answer(client(server_json).and_then(|c| c.revoke_key(id)))
 }
 
+/// Read aloud with murmur-server's voice (D137), blocking: `text` as a WAV
+/// in `voice` ("" = the server's default) for BCP-47 `lang` at `speed`.
+/// `None` = no address or token saved (nothing is sent), or any failure
+/// (unreachable, no voice model, a language it doesn't read): the shell
+/// then tries its next voice. Uses the saved server whatever the dictation
+/// switch says, like Windows (D141).
+pub fn server_speech(
+    server_json: &str,
+    text: &str,
+    voice: &str,
+    lang: &str,
+    speed: f32,
+) -> Option<Vec<u8>> {
+    client(server_json)
+        .ok()?
+        .speech(text, voice, lang, speed)
+        .ok()
+}
+
 /// The team dictionary cache for `server_json`'s server at `cache_path`.
 fn team(server_json: &str, cache_path: &str) -> Result<(AdminClient, TeamDictCache), AdminError> {
     if cache_path.trim().is_empty() {
@@ -254,6 +273,81 @@ mod tests {
         assert_eq!(r["value"]["entries"][0]["word"], "Quillon");
         assert_eq!(r["value"]["changed"], false);
         assert_eq!(r["value"]["error"]["code"], code::CONNECT_FAILED);
+    }
+
+    #[test]
+    fn server_speech_without_a_saved_server_sends_nothing() {
+        assert_eq!(
+            server_speech(r#"{"host":"","token":""}"#, "Hi.", "F4", "en", 1.0),
+            None
+        );
+        assert_eq!(
+            server_speech(r#"{"host":"127.0.0.1","token":""}"#, "Hi.", "F4", "en", 1.0),
+            None
+        );
+        assert_eq!(server_speech("not json", "Hi.", "F4", "en", 1.0), None);
+    }
+
+    /// A one-request HTTP server on loopback: answers `reply` and hands
+    /// back the request it got.
+    fn mock(reply: &'static [u8]) -> (u16, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut req = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = c.read(&mut buf).unwrap();
+                req.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&req).to_string();
+                if let Some(head) = text.find("\r\n\r\n") {
+                    let len = text[..head]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if req.len() >= head + 4 + len || n == 0 {
+                        break;
+                    }
+                }
+            }
+            c.write_all(reply).unwrap();
+            String::from_utf8_lossy(&req).to_string()
+        });
+        (port, h)
+    }
+
+    #[test]
+    fn server_speech_posts_the_voice_language_and_text_and_returns_the_wav() {
+        let (port, h) = mock(b"HTTP/1.1 200 OK\r\ncontent-type: audio/wav\r\ncontent-length: 12\r\nconnection: close\r\n\r\nRIFF\0\0\0\0WAVE");
+        let cfg = format!(
+            r#"{{"host":"127.0.0.1","port":{port},"tls":false,"token":"secret-token-0123456789"}}"#
+        );
+        let wav = server_speech(&cfg, "A synthetic sentence.", "F4", "en-US", 1.5);
+        let req = h.join().unwrap();
+        assert_eq!(wav.as_deref(), Some(&b"RIFF\0\0\0\0WAVE"[..]));
+        assert!(req.starts_with("POST /v1/audio/speech "), "{req}");
+        let body: serde_json::Value = v(&req[req.find("\r\n\r\n").unwrap() + 4..]);
+        assert_eq!(body["input"], "A synthetic sentence.");
+        assert_eq!(body["voice"], "F4");
+        assert_eq!(body["language"], "en-US");
+        assert_eq!(body["response_format"], "wav");
+        assert_eq!(body["speed"], 1.5);
+    }
+
+    #[test]
+    fn server_speech_refused_is_none_so_the_next_voice_reads() {
+        let (port, h) = mock(b"HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}");
+        let cfg = format!(
+            r#"{{"host":"127.0.0.1","port":{port},"tls":false,"token":"secret-token-0123456789"}}"#
+        );
+        assert_eq!(server_speech(&cfg, "Shalom.", "F4", "he", 1.0), None);
+        h.join().unwrap();
     }
 
     #[test]

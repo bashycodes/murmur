@@ -1089,6 +1089,22 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeReadAloudChun
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }
 
+/// Read aloud: murmur-server's curated voices
+/// (`murmur_core::read_aloud::SERVER_VOICES`), one `id\tlabel` per line,
+/// the default first. Pure, no handle.
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeServerVoices(
+    mut env: JNIEnv,
+    _c: JClass,
+) -> jstring {
+    let r = murmur_core::read_aloud::SERVER_VOICES
+        .iter()
+        .map(|(id, label)| format!("{id}\t{label}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
 // ---- D44/D46 meeting transcription (JNI_CONTRACT.md "Meeting transcription") --
 // A job owns its engine handle (`nativeMeetingOpen` takes it over), so it never
 // shares a session with the shell's dictation engine. `push` / `finish` block

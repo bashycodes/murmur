@@ -84,22 +84,12 @@ pub fn server_speaks(languages: &[String], lang: &str) -> bool {
         || languages.iter().any(|l| l.eq_ignore_ascii_case(base))
 }
 
-/// D141 (D148: F1 dropped): the murmur-server voices Read aloud offers, in
-/// this order, with their labels; the first one offered is the default. The
-/// rest are hidden.
-const CURATED_VOICES: [(&str, &str); 4] = [
-    ("F4", "American female"),
-    ("F5", "British female"),
-    ("M3", "American male"),
-    ("M5", "British male"),
-];
-
-/// The [`CURATED_VOICES`] murmur-server `offered` (id, label), in their
-/// order.
+/// The curated voices (`murmur_core::read_aloud::SERVER_VOICES`)
+/// murmur-server `offered` (id, label), in their order.
 fn offered_curated(
     offered: &[String],
 ) -> impl Iterator<Item = &'static (&'static str, &'static str)> + '_ {
-    CURATED_VOICES
+    murmur_core::read_aloud::SERVER_VOICES
         .iter()
         .filter(|(id, _)| offered.iter().any(|o| o == id))
 }

@@ -69,6 +69,7 @@ class SettingsStore(context: Context) {
             ?: Settings.migrateVoice(sp.getString("read_aloud_voice", null).orEmpty()),
         readAloudServerModel = sp.getString("read_aloud_server_model", null).orEmpty(),
         readAloudServerVoice = sp.getString("read_aloud_server_voice", null).orEmpty(),
+        readAloudMurmurVoice = sp.getString("read_aloud_murmur_voice", null).orEmpty(),
     )
 
     /** D27: nothing stored (every install before 0.3) = the [dev.murmur.core.Styles] defaults. */
@@ -148,6 +149,7 @@ class SettingsStore(context: Context) {
             .remove("read_aloud_voice")
             .putString("read_aloud_server_model", s.readAloudServerModel)
             .putString("read_aloud_server_voice", s.readAloudServerVoice)
+            .putString("read_aloud_murmur_voice", s.readAloudMurmurVoice)
             .apply()
         _bubbleScale.value = s.bubbleScale
         _shrinkToDot.value = s.shrinkToDot

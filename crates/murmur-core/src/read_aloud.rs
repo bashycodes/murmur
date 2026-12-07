@@ -3,6 +3,16 @@
 //! engine never has to synthesise a whole selection inside one timeout.
 //! Windows and Android (through murmur-ffi) both split with [`chunks`].
 
+/// D141 / D148: the murmur-server voices Read aloud offers (Windows and
+/// Android), in this order, with their labels (id, label); the first one
+/// the server offers is the default. The server's other voices are hidden.
+pub const SERVER_VOICES: [(&str, &str); 4] = [
+    ("F4", "American female"),
+    ("F5", "British female"),
+    ("M3", "American male"),
+    ("M5", "British male"),
+];
+
 /// Longest chunk, in chars (a sentence longer than this is split).
 pub const MAX_CHUNK_CHARS: usize = 300;
 

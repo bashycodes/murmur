@@ -197,3 +197,34 @@ pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeTeamDictionaryRem
         }
     })
 }
+
+/// Read aloud with murmur-server's voice (D137), blocking: the WAV, or null
+/// (no address or token saved, or any failure: the shell tries its next
+/// voice). Never logs the text.
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeServerSpeech(
+    mut env: JNIEnv,
+    _c: JClass,
+    server: JString,
+    text: JString,
+    voice: JString,
+    lang: JString,
+    speed: jni::sys::jfloat,
+) -> jni::sys::jbyteArray {
+    catch_unwind(AssertUnwindSafe(|| {
+        let (cfg, t) = (arg(&mut env, &server)?, arg(&mut env, &text)?);
+        let (v, l) = (
+            arg(&mut env, &voice).unwrap_or_default(),
+            arg(&mut env, &lang).unwrap_or_default(),
+        );
+        let wav = admin_api::server_speech(&cfg, &t, &v, &l, speed)?;
+        let a = env.byte_array_from_slice(&wav);
+        if a.is_err() {
+            clear(&mut env);
+        }
+        a.ok().map(|a| a.into_raw())
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(std::ptr::null_mut())
+}

@@ -567,10 +567,27 @@ class MurmurService : Service() {
     /** Sensitive clip, taken off the clipboard again after a minute (or once the text is inserted). */
     private fun copySensitive(text: String) = app.clipboard.copy(text)
 
-    /** Read aloud (Command Mode "read this to me"): the own AI server's voice when set, else the system voice, offline voices only. */
+    /**
+     * Read aloud (Command Mode "read this to me"): murmur-server's voice when its address and token are saved (the
+     * dictation switch doesn't matter, D141), then the own AI server's when set, then the phone's offline voices.
+     */
     private val speech by lazy {
         val main = android.os.Handler(android.os.Looper.getMainLooper())
-        ReadAloud(SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, { NativeMurmurCore.readAloudChunks(it) }, { kotlin.concurrent.thread(name = "read-aloud") { it() } }, { main.post(it) })
+        val server = { config: String, text: String, voice: String, lang: String, speed: Float ->
+            val id = ReadAloud.serverVoiceId(voice, NativeMurmurCore.serverVoices().map { it.first })
+            dev.murmur.admin.NativeAdmin.serverSpeech(config, text, id, lang, speed)
+        }
+        // The config itself is the key (memory only): any change to the server settings tries the server again.
+        val key = { app.dev.load().effective().takeIf { it.host.isNotBlank() && it.token.isNotBlank() }?.toServerConfigJson()?.toString() }
+        // One worker (gone after 30 s idle): a stop leaves at most the request in flight, and the queued ones then see
+        // the read is over, so stop / start never piles up threads.
+        val worker = java.util.concurrent.ThreadPoolExecutor(
+            0, 1, 30, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue(),
+        ) { Thread(it, "read-aloud") }
+        ReadAloud(
+            SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, server, key,
+            { NativeMurmurCore.readAloudChunks(it) }, { worker.execute(it) }, { main.post(it) },
+        )
     }
 
     private inner class Host : DictationController.Host {
