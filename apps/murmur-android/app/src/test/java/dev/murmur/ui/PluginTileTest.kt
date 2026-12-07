@@ -45,27 +45,35 @@ class PluginTileTest {
     @After fun restore() { Plugins.native = before }
 
     @Test fun noPluginAsksToChooseOneAndOpensPlugins() {
-        val l = PluginTileService.look(emptyList(), null, emptyMap(), busy = false)
+        val l = PluginTileService.look(emptyList(), null, emptyMap(), busy = false, recording = false)
         assertEquals(PluginTileService.CHOOSE, l.subtitle)
         assertEquals(Tile.STATE_INACTIVE, l.state)
         assertNull(l.plugin)
     }
 
-    @Test fun anOffOrDeletedChoiceIsUnavailable() {
-        val off = PluginTileService.look(rows, "va_0002", emptyMap(), busy = false)
-        assertEquals("Reply politely" to Tile.STATE_UNAVAILABLE, off.label to off.state)
+    @Test fun anOffOrDeletedChoiceSaysWhyAndOpensPlugins() {
+        val off = PluginTileService.look(rows, "va_0002", emptyMap(), busy = false, recording = false)
+        assertEquals("Reply politely" to Tile.STATE_INACTIVE, off.label to off.state)
+        assertNull(off.plugin)
         assertEquals(PluginTileService.OFF, off.subtitle)
-        val gone = PluginTileService.look(rows, "va_gone", emptyMap(), busy = false)
-        assertEquals(PluginTileService.GONE to Tile.STATE_UNAVAILABLE, gone.subtitle to gone.state)
-        val pc = PluginTileService.look(rows, "va_a7q2", emptyMap(), busy = false)
-        assertEquals("Windows only" to Tile.STATE_UNAVAILABLE, pc.subtitle to pc.state)
+        val gone = PluginTileService.look(rows, "va_gone", emptyMap(), busy = false, recording = false)
+        assertEquals(PluginTileService.GONE to Tile.STATE_INACTIVE, gone.subtitle to gone.state)
+        assertNull(gone.plugin)
+        val pc = PluginTileService.look(rows, "va_a7q2", emptyMap(), busy = false, recording = false)
+        assertEquals("Windows only" to null, pc.subtitle to pc.plugin)
     }
 
     @Test fun theChosenPluginNamesTheTileAndShowsActiveWhileDictating() {
-        val l = PluginTileService.look(rows, "va_abcd", emptyMap(), busy = false)
+        val l = PluginTileService.look(rows, "va_abcd", emptyMap(), busy = false, recording = false)
         assertEquals("Ask my notes" to Tile.STATE_INACTIVE, l.label to l.state)
         assertEquals(PluginsActivity.iconFor("popup"), l.icon)
-        assertEquals(Tile.STATE_ACTIVE, PluginTileService.look(rows, "va_abcd", emptyMap(), busy = true).state)
+        val rec = PluginTileService.look(rows, "va_abcd", emptyMap(), busy = true, recording = true)
+        assertEquals(Tile.STATE_ACTIVE to PluginTileService.STOP, rec.state to rec.subtitle)
+    }
+
+    @Test fun processingShowsWorkingWithoutPromisingAStop() {
+        val l = PluginTileService.look(rows, "va_abcd", emptyMap(), busy = true, recording = false)
+        assertEquals(Tile.STATE_ACTIVE to PluginTileService.WORKING, l.state to l.subtitle)
     }
 
     @Test fun withoutAChoiceTheMostUsedPluginThatIsOnRuns() {
@@ -99,6 +107,42 @@ class PluginTileTest {
         assertEquals("va_abcd", shadowOf(ctx).nextStartedActivity.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
     }
 
+    @Test fun noPluginOrADeletedChoiceOpensThePluginsPage() {
+        val s = Robolectric.buildService(PluginTileService::class.java).create().get()
+        s.onClick()
+        assertEquals(PluginsActivity::class.java.name, shadowOf(ctx).nextStartedActivity.component?.className)
+        fake.rows = rows
+        app.dev.tilePlugin = "va_gone"
+        s.onClick()
+        assertEquals(PluginsActivity::class.java.name, shadowOf(ctx).nextStartedActivity.component?.className)
+    }
+
+    /** Android 14+: the PendingIntent overload goes to System UI (IQSService, faked here) with the trampoline in it. */
+    @Config(sdk = [34])
+    @Test fun onAndroid14TheTapHandsSystemUiAPendingIntent() {
+        fake.rows = rows
+        app.dev.tilePlugin = "va_abcd"
+        val s = Robolectric.buildService(PluginTileService::class.java).create().get()
+        val qs = Class.forName("android.service.quicksettings.IQSService")
+        var sent: PendingIntent? = null
+        val fakeQs = java.lang.reflect.Proxy.newProxyInstance(qs.classLoader, arrayOf(qs)) { _, m, args ->
+            if (m.name == "startActivity") sent = args?.filterIsInstance<PendingIntent>()?.firstOrNull()
+            null
+        }
+        org.robolectric.util.ReflectionHelpers.setField(s, "mService", fakeQs)
+        s.onClick()
+        val i = shadowOf(sent!!).savedIntent
+        assertEquals(PluginTrampolineActivity::class.java.name, i.component?.className)
+        assertEquals("va_abcd", i.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
+    }
+
+    @Test fun theTileChoiceIsDeviceStateInTheDevPrefs() {
+        app.dev.tilePlugin = "va_abcd"
+        val prefs = ctx.getSharedPreferences(dev.murmur.data.Backup.DEV_PREFS, android.content.Context.MODE_PRIVATE)
+        assertEquals("va_abcd", prefs.getString("plugin_tile", null))
+        assertFalse("not plugin data", "va_abcd" in app.settings.voiceActions)
+    }
+
     @Test fun thePickerDefaultsToTheMostUsedAndSavesTheChoice() {
         fake.rows = rows
         app.dev.countPluginRun("va_q1w2")
@@ -106,15 +150,18 @@ class PluginTileTest {
         val texts = walk(a.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }
         assertTrue(PluginsActivity.TILE.uppercase() in texts.map { it.uppercase() })
         val radios = walk(a.window.decorView).filterIsInstance<RadioButton>()
-        assertEquals("one per plugin that is on", 3, radios.size)
-        assertEquals("Home lights is the most used", 2, radios.indexOfFirst { it.isChecked })
+        assertEquals("Most used, then one per plugin that is on", 4, radios.size)
+        assertEquals("Most used by default", 0, radios.indexOfFirst { it.isChecked })
+        assertTrue("Now: Home lights" in texts)
         // Drawn before the tap: the default picked, no radio mid-animation.
         val root = a.window.decorView
         val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bmp))
         val out = File("build/reports/screens/plugins-tile.png").apply { parentFile!!.mkdirs() }
         out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        (radios[1].parent as android.view.View).performClick(); idle()
+        (radios[2].parent as android.view.View).performClick(); idle()
         assertEquals("va_abcd", app.dev.tilePlugin)
+        (radios[0].parent as android.view.View).performClick(); idle()
+        assertNull("back to most used", app.dev.tilePlugin)
     }
 }

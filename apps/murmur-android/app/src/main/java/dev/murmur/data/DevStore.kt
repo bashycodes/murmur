@@ -373,7 +373,10 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         kv.edit { putString(PLUGIN_USAGE, org.json.JSONObject(m as Map<*, *>).toString()) }
     }
 
-    /** The plugin the Quick Settings tile runs (id), or null: then the most used one; never synced. */
+    /**
+     * The plugin the Quick Settings tile runs (id), or null: the most used one. Device state, not
+     * plugin data: never in the plugins file; the app backup has it with the rest of these prefs.
+     */
     var tilePlugin: String?
         get() = kv.getString(TILE_PLUGIN)
         set(v) = kv.edit { putString(TILE_PLUGIN, v) }
@@ -410,6 +413,6 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         const val SERVER_ASR_MODEL = "server.last_asr_model"
         const val PLUGIN_USAGE = "plugin_usage"
         const val WHEEL_NOTICE = "wheel_notice_shown"
-        const val TILE_PLUGIN = "tile_plugin"
+        const val TILE_PLUGIN = "plugin_tile"
     }
 }

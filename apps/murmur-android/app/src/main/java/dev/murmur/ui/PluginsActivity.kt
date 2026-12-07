@@ -130,8 +130,9 @@ class PluginsActivity : Activity() {
     private fun tilePicker(box: LinearLayout, offered: List<PluginRow>) = with(ui) {
         box.sectionLabel(TILE)
         box.note(TILE_HELP)
-        val now = PluginTileService.chosen(offered, app.dev.tilePlugin, app.dev.pluginUsage())?.id.orEmpty()
-        box.card { choiceRows(offered.map { DevUi.Choice(it.id, it.name) }, now) { app.dev.tilePlugin = it } }
+        val top = PluginTileService.chosen(offered, null, app.dev.pluginUsage())?.name.orEmpty()
+        val choices = listOf(DevUi.Choice("", MOST_USED, "Now: $top")) + offered.map { DevUi.Choice(it.id, it.name) }
+        box.card { choiceRows(choices, app.dev.tilePlugin.orEmpty()) { app.dev.tilePlugin = it.ifEmpty { null } } }
     }
 
     /** Screen 2: the templates, each with its output icon and one line; picking one opens the editor. */
@@ -214,6 +215,7 @@ class PluginsActivity : Activity() {
         const val NEW = "New plugin"
         const val WINDOWS_ONLY = "Windows only"
         const val TILE = "Quick Settings tile"
+        const val MOST_USED = "Most used"
         const val TILE_HELP = "The Run plugin tile in the pull-down panel runs this plugin."
         const val INTRO = "Speak, and the cleaned text goes where the plugin says: a web address, a card, or the field you are in."
 

@@ -11,19 +11,21 @@ import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
+import dev.murmur.service.MurmurService
 
 /**
  * The "Run plugin" Quick Settings tile (docs/proposals/android-plugins.md, slice 6): runs the plugin
  * chosen in Settings › Plugins (by default the most used one), through [PluginTrampolineActivity]
  * like a launcher shortcut, so warm, cold and after-reboot starts behave the same. A tap while
- * dictating stops it, as a tap on the bubble does. On a locked phone the tap asks to unlock first,
- * so a locked phone never sends dictation out.
+ * recording stops it, as a tap on the bubble does. A deleted or switched-off choice opens the
+ * Plugins page instead. On a locked phone the tap asks to unlock first, so a locked phone never
+ * sends dictation out.
  */
 class PluginTileService : TileService() {
     private fun look(): Look {
         val app = MurmurApp.of(this)
         val rows = Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty()
-        return look(rows, app.dev.tilePlugin, app.dev.pluginUsage(), app.dictationBusy.value)
+        return look(rows, app.dev.tilePlugin, app.dev.pluginUsage(), app.dictationBusy.value, MurmurService.recording)
     }
 
     override fun onStartListening() {
@@ -60,19 +62,22 @@ class PluginTileService : TileService() {
         const val GONE = "Plugin not found"
         const val OFF = "Off"
         const val STOP = "Tap to stop"
+        const val WORKING = "Working…"
 
         /** The tile's plugin: the one picked in Settings, else the most used one that is on (list order on a tie). */
         fun chosen(rows: List<PluginRow>, choice: String?, uses: Map<String, Int>): PluginRow? =
             if (choice != null) rows.firstOrNull { it.id == choice } else PluginShortcuts.top(rows, uses, 1).firstOrNull()
 
-        fun look(rows: List<PluginRow>, choice: String?, uses: Map<String, Int>, busy: Boolean): Look {
+        /** [busy]: recording or processing; only [recording] can be stopped by a tap. */
+        fun look(rows: List<PluginRow>, choice: String?, uses: Map<String, Int>, busy: Boolean, recording: Boolean): Look {
             val r = chosen(rows, choice, uses)
             return when {
-                // A picked plugin that was deleted or switched off greys out; picking another revives the tile.
-                r == null && choice != null -> Look(LABEL, GONE, Tile.STATE_UNAVAILABLE, R.drawable.ic_lw_plugin_paste, choice)
+                // A picked plugin that was deleted or switched off: the tap opens Plugins, where the reason shows.
+                r == null && choice != null -> Look(LABEL, GONE, Tile.STATE_INACTIVE, R.drawable.ic_lw_plugin_paste, null)
                 r == null -> Look(LABEL, CHOOSE, Tile.STATE_INACTIVE, R.drawable.ic_lw_plugin_paste, null)
-                !r.offered -> Look(r.name, r.problem.ifEmpty { OFF }, Tile.STATE_UNAVAILABLE, PluginsActivity.iconFor(r.sink), r.id)
-                busy -> Look(r.name, STOP, Tile.STATE_ACTIVE, PluginsActivity.iconFor(r.sink), r.id)
+                !r.offered -> Look(r.name, r.problem.ifEmpty { OFF }, Tile.STATE_INACTIVE, PluginsActivity.iconFor(r.sink), null)
+                recording -> Look(r.name, STOP, Tile.STATE_ACTIVE, PluginsActivity.iconFor(r.sink), r.id)
+                busy -> Look(r.name, WORKING, Tile.STATE_ACTIVE, PluginsActivity.iconFor(r.sink), r.id)
                 else -> Look(r.name, null, Tile.STATE_INACTIVE, PluginsActivity.iconFor(r.sink), r.id)
             }
         }
