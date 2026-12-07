@@ -41,7 +41,7 @@ The Cloud provider that is the user's own OpenAI-compatible server (typically Li
 _Avoid_: custom server (in UI copy), local server (that is murmur-server), your server (that is murmur-server)
 
 **Command Mode**:
-Speaking an instruction about the selected text instead of dictating ("make this more formal", "translate to Spanish"): the AI rewrites the selection, or writes new text at the cursor when nothing is selected. A question about the selection is answered in a card, and a request to read it aloud starts **Read aloud**; neither changes the text (D86). Android starts it with the ✎ button, Windows with Ctrl+Win+Alt.
+Speaking an instruction about the selected text instead of dictating ("make this more formal", "translate to Spanish"): the AI rewrites the selection, or writes new text at the cursor when nothing is selected. A question about the selection is answered in a card, and a request to read it aloud starts **Read aloud**; neither changes the text (D86). Android starts it from the bubble's mode wheel (hold the bubble, slide to ✎; D154), Windows with Ctrl+Win+Alt.
 _Avoid_: edit mode, AI command, transform (a saved one-shot instruction on Windows)
 
 **Read aloud**:

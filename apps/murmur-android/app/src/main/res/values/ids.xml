@@ -4,4 +4,11 @@
     <item name="note_editor" type="id" />
     <!-- DevUi.screen's scroll view, found by DevUi.currentScroll (rebuild keeps its position). -->
     <item name="screen_scroll" type="id" />
+    <!-- Bubble mode wheel: TalkBack custom actions, one per first-page slice (ModeWheel.accessibilityActions). -->
+    <item name="wheel_action_0" type="id" />
+    <item name="wheel_action_1" type="id" />
+    <item name="wheel_action_2" type="id" />
+    <item name="wheel_action_3" type="id" />
+    <item name="wheel_action_4" type="id" />
+    <item name="wheel_action_5" type="id" />
 </resources>
