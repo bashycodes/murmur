@@ -434,6 +434,24 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             return try { nativeReadAloudChunks(text).split('\n').filter { it.isNotEmpty() } } catch (e: UnsatisfiedLinkError) { listOf(text) }
         }
 
+        /**
+         * Plugins (JNI_CONTRACT.md "Plugins"): pure JSON over the shared Rust model. A library without them
+         * answers like a failed call, so the page says why instead of crashing (rebuild the native libs).
+         */
+        private inline fun plugins(fallback: String, f: () -> String): String =
+            if (loadLibrary() !is LibraryState.Loaded) fallback else try { f() } catch (e: UnsatisfiedLinkError) { fallback }
+
+        private const val NO_PLUGINS = """{"ok":false,"error":"Plugins are not in this build's native library"}"""
+
+        fun pluginsSummary(actionsJson: String): String = plugins(NO_PLUGINS) { nativePluginsSummary(actionsJson) }
+        fun pluginsSave(actionsJson: String, editJson: String): String = plugins(NO_PLUGINS) { nativePluginsSave(actionsJson, editJson) }
+
+        /** Blocking (a webhook POST, ≤ 10 s): call off the main thread. */
+        fun pluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long): String =
+            plugins("""{"outcome":"failed","message":"Plugins are not in this build's native library"}""") {
+                nativePluginRun(pluginJson, text, raw, app, nowMs)
+            }
+
         /** A library without D52 (rebuild the native libs). */
         private val NO_CUSTOM = CustomModels(error = "error", message = "not in this build's native library")
 
@@ -514,6 +532,9 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativeCustomCleanupAddress(baseUrl: String, model: String): String
 
         // ---- Command Mode (JNI_CONTRACT.md "Command Mode"); never null ----
+        @JvmStatic external fun nativePluginsSummary(actionsJson: String): String
+        @JvmStatic external fun nativePluginsSave(actionsJson: String, editJson: String): String
+        @JvmStatic external fun nativePluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long): String
         @JvmStatic external fun nativeCommand(handle: Long, instruction: String, selected: String?): String
 
         // ---- D90 translation (JNI_CONTRACT.md "Translation"); never null ----

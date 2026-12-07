@@ -85,10 +85,14 @@ object HistoryPages {
      * worth recovering. [HistoryRow.inserted] decides (rows saved before v3 have no outcome);
      * [reason] says why from [HistoryRow.insertOutcome].
      */
-    fun notInserted(r: HistoryRow) = !r.inserted && hasText(r) &&
+    fun notInserted(r: HistoryRow) = !r.inserted && hasText(r) && !pluginDone(r) &&
         runCatching { dev.murmur.core.CommitStatus.valueOf(r.status) }.getOrNull().let {
             it == dev.murmur.core.CommitStatus.FORMATTED || it == dev.murmur.core.CommitStatus.RAW_TRANSCRIPT
         }
+
+    /** A plugin sent it or showed it: it was never meant for a field. */
+    private fun pluginDone(r: HistoryRow) =
+        r.insertOutcome == dev.murmur.debug.InsertOutcome.PLUGIN_SENT || r.insertOutcome == dev.murmur.debug.InsertOutcome.PLUGIN_SHOWN
 
     fun flag(r: HistoryRow): String? = if (notInserted(r)) "Not inserted — tap to copy" else null
 
@@ -97,6 +101,7 @@ object HistoryPages {
         dev.murmur.debug.InsertOutcome.TARGET_CHANGED -> "You switched apps"
         dev.murmur.debug.InsertOutcome.TARGET_PROTECTED -> "Protected field"
         dev.murmur.debug.InsertOutcome.PASTE_FAILED -> "Couldn't paste"
+        dev.murmur.debug.InsertOutcome.PLUGIN_FAILED -> "The plugin didn't send it"
         else -> null
     }
 
@@ -123,6 +128,9 @@ object HistoryPages {
             "Type" to when {
                 r.isCommand -> "Command Mode"
                 r.transform != null -> "Dictation, then ${r.transform}"
+                r.insertOutcome == dev.murmur.debug.InsertOutcome.PLUGIN_SENT -> "Plugin: sent"
+                r.insertOutcome == dev.murmur.debug.InsertOutcome.PLUGIN_SHOWN -> "Plugin: shown"
+                r.insertOutcome == dev.murmur.debug.InsertOutcome.PLUGIN_FAILED -> "Plugin: failed"
                 else -> "Dictation"
             },
             "Speech ran on" to (routeLabel(r) ?: NOT_RECORDED),

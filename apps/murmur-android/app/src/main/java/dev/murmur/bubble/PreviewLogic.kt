@@ -101,6 +101,8 @@ object PreviewContent {
         // A command's answer is the card itself, whatever the live-preview setting.
         val answer = ((state as? DictationState.Error)?.kind as? DictationState.ErrorKind.CommandAnswer)?.text
         if (answer != null) return Line(answer, dim = false, card = true)
+        val failed = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginFailed
+        if (failed != null) return Line(failed.message, dim = false)
         val spoken = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking
         if (spoken != null) {
             // A missing voice ("No Hebrew voice installed") leads while the default one reads.
@@ -122,6 +124,7 @@ object PreviewContent {
             DictationHint.OnlyFiller -> return Line(ONLY_FILLER, dim = false)
             is DictationHint.NotTranslated -> return Line(notTranslated(hint.kind, hint.target, hint.targetName), dim = false)
             DictationHint.TranslatedOnDevice -> return Line(TRANSLATED_ON_DEVICE, dim = false)
+            is DictationHint.PluginSent -> return Line(hint.message, dim = false)
             DictationHint.NoSpeechYet -> if (state is DictationState.Recording) return Line(CANT_HEAR, dim = false)
             null -> Unit
         }
@@ -130,6 +133,13 @@ object PreviewContent {
             // Always shown (the only cue that this is a command); the instruction itself only with the live preview on.
             val said = partial?.takeIf { enabled && it.isNotBlank() }?.let { "Command: " + tail(it, MAX_CHARS - 9) }
             return if (state is DictationState.Recording) Line(said ?: COMMAND_LISTENING, dim = false) else Line(COMMAND_WORKING, dim = true)
+        }
+        val plugin = (state as? DictationState.Recording)?.plugin ?: (state as? DictationState.Processing)?.plugin
+        if (plugin != null) {
+            // Always shown: the only cue that this dictation goes to a plugin, not the field.
+            val said = partial?.takeIf { enabled && it.isNotBlank() }?.let { tail(it, MAX_CHARS - plugin.length - 3) }
+            return if (state is DictationState.Recording) Line("$plugin ▸ ${said ?: "recording"}", dim = false)
+            else Line("Sending to $plugin…", dim = true)
         }
         if (!enabled || partial.isNullOrBlank()) return null
         return when (state) {

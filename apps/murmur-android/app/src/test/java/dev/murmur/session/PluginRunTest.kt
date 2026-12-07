@@ -1,0 +1,176 @@
+package dev.murmur.session
+
+import dev.murmur.bubble.BubbleButton
+import dev.murmur.bubble.BubbleGeometry
+import dev.murmur.bubble.BubbleUi
+import dev.murmur.bubble.PreviewContent
+import dev.murmur.core.CommitResult
+import dev.murmur.core.FakeMurmurCore
+import dev.murmur.core.FieldContext
+import dev.murmur.core.SessionConfig
+import dev.murmur.data.PluginOutcome
+import dev.murmur.data.PluginRow
+import dev.murmur.data.PluginSend
+import dev.murmur.data.Plugins
+import dev.murmur.debug.DictationTrace
+import dev.murmur.debug.InsertOutcome
+import dev.murmur.session.DictationState.ErrorKind
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** startPlugin: record → STT → cleanup → the plugin's output; failure buttons; removed meanwhile. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PluginRunTest {
+    private class FakeAudio : AudioSource {
+        var sink: ((ShortArray, Int) -> Unit)? = null
+        override fun start(onFrame: (ShortArray, Int) -> Unit): Boolean { sink = onFrame; return true }
+        override fun stop() { sink = null }
+        fun speak(ms: Int = 1000) { repeat(ms / 100) { sink?.invoke(ShortArray(1600) { 3000 }, 1600) } }
+    }
+
+    private val hook = PluginRow("va_1", "Notes", true, "webhook", "https://hooks.example.com/in?token=s3cret", "hooks.example.com", json = "{\"v\":1}")
+
+    private class Host : DictationController.Host {
+        var saved: PluginRow? = null
+        val sends = mutableListOf<PluginSend>()
+        val replies = ArrayDeque<PluginOutcome>()
+        val inserted = mutableListOf<String>()
+        val outcomes = mutableListOf<String?>()
+        val events = mutableListOf<FeedbackEvent>()
+        val traces = mutableListOf<DictationTrace>()
+        override fun plugin(id: String) = saved?.takeIf { it.id == id }
+        override fun runPlugin(send: PluginSend): PluginOutcome { sends += send; return replies.removeFirst() }
+        override fun feedback(e: FeedbackEvent) { events += e }
+        override suspend fun insert(text: String): Boolean { inserted += text; return true }
+        override fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?) { outcomes += outcome }
+        override fun hasMicPermission() = true
+        override fun captureContext() = FieldContext(appId = "com.example.notes")
+        override fun sessionConfig() = SessionConfig(languages = listOf("en"))
+        override fun onRecordingActive(active: Boolean) = Unit
+        override fun endpointSilenceMs(): Int? = 2000
+        override fun onDictationTrace(trace: DictationTrace) { traces += trace }
+    }
+
+    private val audio = FakeAudio()
+    private val host = Host().apply { saved = hook }
+    private val core = FakeMurmurCore(transcript = "buy oat milk")
+
+    private fun TestScope.controller() = DictationController(
+        scope = backgroundScope, audio = audio, host = host, core = { core },
+        commitDispatcher = StandardTestDispatcher(testScheduler), now = { currentTime }, wallClock = { 1_793_096_130_123L },
+    ).also { it.onFieldFocusChanged(true) }
+
+    private fun TestScope.dictate(c: DictationController, id: String = "va_1") {
+        c.startPlugin(id)
+        audio.speak(); advanceTimeBy(600)
+        c.startPlugin(id) // a second call stops it, like the bubble's ✓
+        advanceTimeBy(1_000); runCurrent()
+    }
+
+    @Test fun aWebhookGetsTheCleanedTextRawAndAppAndTheBubbleFlashes() = runTest {
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        c.startPlugin("va_1")
+        val rec = c.state.value as DictationState.Recording
+        assertEquals("Notes", rec.plugin)
+        assertFalse("hands-free", rec.hold)
+        assertFalse("a plugin's dictation is cleaned up", core.lastConfig!!.rawMode)
+        assertEquals("Notes ▸ recording", PreviewContent.line(rec, null, null, true)!!.text)
+        audio.speak(); advanceTimeBy(600)
+        c.startPlugin("va_1")
+        assertEquals("Sending to Notes…", PreviewContent.line(c.state.value, null, null, true)!!.text)
+        advanceTimeBy(1_000); runCurrent()
+        val s = host.sends.single()
+        assertEquals(PluginSend("{\"v\":1}", "Notes", "buy oat milk", "buy oat milk", "com.example.notes", 1_793_096_130_123L), s)
+        assertEquals(DictationState.Ready, c.state.value)
+        assertEquals(DictationHint.PluginSent("Sent to Notes"), c.hint.value)
+        assertEquals("Sent to Notes", PreviewContent.line(c.state.value, null, c.hint.value, true)!!.text)
+        assertEquals(listOf<String>(), host.inserted)
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_SENT), host.outcomes)
+        assertEquals("plugin", host.traces.single().mode)
+    }
+
+    @Test fun aFailedSendOffersSendAgainCopyAndDismissAndResendsTheSameBody() = runTest {
+        host.replies += PluginOutcome.Failed("Webhook failed (HTTP 500)")
+        host.replies += PluginOutcome.Failed("Webhook failed: could not connect")
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        dictate(c)
+        val k = (c.state.value as DictationState.Error).kind as ErrorKind.PluginFailed
+        assertEquals("Webhook failed (HTTP 500)", k.message)
+        assertTrue(FeedbackEvent.CommandFailed in host.events)
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_FAILED), host.outcomes)
+        val u = BubbleUi(c.state.value)
+        assertEquals(176f, BubbleGeometry.widthDp(u))
+        assertEquals(listOf(BubbleButton.RESEND, BubbleButton.COPY, BubbleButton.DISMISS), BubbleGeometry.slots(u, 352f, 112f, { it * 2 }).map { it.button })
+        assertEquals("Webhook failed (HTTP 500)", PreviewContent.line(c.state.value, null, null, true)!!.text)
+        // D21: the failure the debug log keeps names the status, never the URL.
+        val t = host.traces.single()
+        assertEquals(InsertOutcome.PLUGIN_FAILED, t.insert.outcome)
+        assertFalse(t.toString().contains("s3cret") || t.toString().contains("hooks.example.com"))
+
+        c.resendPlugin(); runCurrent()
+        assertEquals("Webhook failed: could not connect", ((c.state.value as DictationState.Error).kind as ErrorKind.PluginFailed).message)
+        c.resendPlugin(); runCurrent()
+        assertEquals(DictationState.Ready, c.state.value)
+        assertEquals("Send again posts the same body", 1, host.sends.toSet().size)
+        assertEquals(3, host.sends.size)
+    }
+
+    @Test fun aPopUpShowsTheAnswerCardWithCopy() = runTest {
+        host.saved = hook.copy(sink = "popup")
+        host.replies += PluginOutcome.Popup("Buy oat milk.")
+        val c = controller()
+        dictate(c)
+        assertEquals(DictationState.Error(ErrorKind.CommandAnswer("Buy oat milk.")), c.state.value)
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_SHOWN), host.outcomes)
+    }
+
+    @Test fun aPastePluginTypesLikeADictation() = runTest {
+        host.saved = hook.copy(sink = "paste")
+        val c = controller()
+        dictate(c)
+        assertEquals(1, host.inserted.size)
+        assertTrue("paste never goes through the output call", host.sends.isEmpty())
+        assertEquals(listOf<String?>(InsertOutcome.INSERTED), host.outcomes)
+    }
+
+    @Test fun aPluginRemovedOrChangedWhileRecordingRunsNothing() = runTest {
+        val c = controller()
+        c.startPlugin("va_1")
+        host.saved = hook.copy(json = "{\"v\":2}")
+        audio.speak(); advanceTimeBy(600)
+        c.startPlugin("va_1"); advanceTimeBy(1_000); runCurrent()
+        assertEquals(DictationState.Error(ErrorKind.CommandFailed(Plugins.GONE)), c.state.value)
+        assertTrue(host.sends.isEmpty())
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_FAILED), host.outcomes)
+    }
+
+    @Test fun anUnknownOrOffPluginNeverRecords() = runTest {
+        val c = controller()
+        c.startPlugin("va_gone")
+        assertEquals(DictationState.Error(ErrorKind.CommandFailed(Plugins.GONE)), c.state.value)
+        assertEquals(null, audio.sink)
+    }
+
+    @Test fun cancelDropsThePlugin() = runTest {
+        val c = controller()
+        c.startPlugin("va_1")
+        c.cancel()
+        assertEquals(DictationState.Ready, c.state.value)
+        advanceTimeBy(600)
+        c.toggle(hold = false) // the next tap is a plain dictation again
+        audio.speak(); advanceTimeBy(600); c.toggle(hold = false); advanceTimeBy(1_000); runCurrent()
+        assertTrue(host.sends.isEmpty())
+        assertEquals(1, host.inserted.size)
+    }
+}

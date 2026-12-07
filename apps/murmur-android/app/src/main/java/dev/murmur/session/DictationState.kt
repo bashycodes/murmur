@@ -82,6 +82,8 @@ sealed interface DictationHint {
     data class NotTranslated(val kind: String, val target: String = "", val targetName: String = "") : DictationHint
     /** D90: no server or cloud could, so the phone's own model translated (lower quality). */
     data object TranslatedOnDevice : DictationHint
+    /** A plugin's webhook took it: [message] = "Sent to Notes". */
+    data class PluginSent(val message: String) : DictationHint
 }
 
 /** Idle → Ready → Recording(hold|tap) → Processing → Ready | Error. */
@@ -89,9 +91,12 @@ sealed interface DictationState {
     /** No allowed field focused: bubble hidden. */
     data object Idle : DictationState
     data object Ready : DictationState
-    /** [command] = Command Mode: the speech is an instruction for the selection, not text to type. */
-    data class Recording(val hold: Boolean, val startedAt: Long, val command: Boolean = false) : DictationState
-    data class Processing(val hold: Boolean, val since: Long, val command: Boolean = false) : DictationState
+    /**
+     * [command] = Command Mode: the speech is an instruction for the selection, not text to type.
+     * [plugin] = the name of the plugin the dictation goes to (null = typed as usual).
+     */
+    data class Recording(val hold: Boolean, val startedAt: Long, val command: Boolean = false, val plugin: String? = null) : DictationState
+    data class Processing(val hold: Boolean, val since: Long, val command: Boolean = false, val plugin: String? = null) : DictationState
     data class Error(val kind: ErrorKind) : DictationState
 
     sealed interface ErrorKind {
@@ -111,6 +116,11 @@ sealed interface DictationState {
          * (copy or dismiss); the field is unchanged. Not a failure: no error tone.
          */
         data class CommandAnswer(val text: String) : ErrorKind
+        /**
+         * A plugin's output failed ([message]: "Webhook failed (HTTP 500)"): round Send again (the same
+         * [send], so the same body), Copy (its text) and Dismiss, like a failed paste.
+         */
+        data class PluginFailed(val message: String, val send: dev.murmur.data.PluginSend) : ErrorKind
         /**
          * Read aloud: the selection [text] is being spoken ([paused]: held, Resume goes on); the card
          * shows its start, Pause/Resume and Stop, and [notice] when the voice it wanted is missing ("No

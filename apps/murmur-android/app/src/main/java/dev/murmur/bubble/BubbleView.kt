@@ -153,6 +153,12 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
                     circleButton(canvas, null, BubbleButton.COPY) { cx, cy -> drawGlyph(canvas, "⧉", cx, cy) }
                     circleButton(canvas, null, BubbleButton.DISMISS) { cx, cy -> drawCross(canvas, cx, cy, onSurface = true) }
                 }
+                is ErrorKind.PluginFailed -> {
+                    // Send again (the primary action, like Paste here) · Copy · Dismiss.
+                    circleButton(canvas, primary, BubbleButton.RESEND) { cx, cy -> drawIcon(canvas, cx, cy, 24f, false, RESEND) }
+                    circleButton(canvas, null, BubbleButton.COPY) { cx, cy -> drawGlyph(canvas, "⧉", cx, cy) }
+                    circleButton(canvas, null, BubbleButton.DISMISS) { cx, cy -> drawCross(canvas, cx, cy, onSurface = true) }
+                }
                 is ErrorKind.CommandAnswer -> {
                     circleButton(canvas, null, BubbleButton.COPY) { cx, cy -> drawGlyph(canvas, "⧉", cx, cy) }
                     circleButton(canvas, null, BubbleButton.DISMISS) { cx, cy -> drawCross(canvas, cx, cy, onSurface = true) }
@@ -223,6 +229,14 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
     private companion object {
         val CROSS = listOf(floatArrayOf(6f, 6f, 18f, 18f), floatArrayOf(18f, 6f, 6f, 18f))
         val CHECK = listOf(floatArrayOf(5f, 12.5f, 9.5f, 17f, 19f, 7f))
+        /** Send again: an open circle (7 units, from 1 o'clock round to 11) with its arrowhead at the top. */
+        val RESEND = listOf(
+            FloatArray(2 * 21) { i ->
+                val a = Math.toRadians(-60.0 - 300.0 * (i / 2) / 20)
+                (if (i % 2 == 0) 12 + 7 * Math.cos(a) else 12 + 7 * Math.sin(a)).toFloat()
+            },
+            floatArrayOf(15.5f, 2.5f, 15.5f, 6f, 19f, 6f),
+        )
     }
 
     private fun drawGlyph(c: Canvas, g: String, cx: Float, cy: Float) {
