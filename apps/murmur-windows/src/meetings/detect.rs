@@ -18,7 +18,7 @@
 //!   the call with its speaker stream running (`docs/findings/2026-12-04-notetaker-zoom-call-end.md`).
 //!   For a client with no known meeting window (Webex, Jabber), microphone
 //!   *and* speaker streams active together count like a meeting window
-//!   (D160, `docs/findings/2026-12-07-notetaker-jabber-check.md`).
+//!   (D161, `docs/findings/2026-12-07-notetaker-jabber-check.md`).
 //!
 //! The pure part ([`classify`], [`Detector`], [`AutoDetect`]) runs on
 //! [`Snapshot`]s, so the tests replay synthetic signal fixtures

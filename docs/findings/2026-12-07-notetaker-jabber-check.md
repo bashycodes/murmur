@@ -1,6 +1,6 @@
 # Notetaker: Jabber call check, slow start and stop, 2026-12-07
 
-> **Status:** fixed on `feat/notetaker-jabber-fast` (ticket "Notetaker 12", D160). Found in the
+> **Status:** fixed on `feat/notetaker-jabber-fast` (ticket "Notetaker 12", D161). Found in the
 > owner's real-call check of the Notetaker on Cisco Jabber calls (Windows).
 
 ## Result
