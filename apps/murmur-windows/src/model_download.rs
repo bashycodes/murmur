@@ -1022,15 +1022,15 @@ impl HttpFetch {
 impl Fetch for HttpFetch {
     fn open(&self, url: &str) -> Result<Box<dyn Read + Send>, String> {
         check_download_url(url)?;
-        let r =
-            self.client
-                .get(url)
-                .send()
-                .map_err(|e| match e.url().and_then(|u| u.host_str()) {
-                    // A company proxy re-signing HTTPS (D162).
-                    Some(host) if murmur_tls::is_cert_error(&e) => murmur_tls::untrusted_text(host),
-                    _ => format!("could not reach Hugging Face: {e}"),
-                })?;
+        let r = self.client.get(url).send().map_err(|e| {
+            let host = e
+                .url()
+                .and_then(|u| u.host_str())
+                .unwrap_or("huggingface.co");
+            // A company proxy re-signing HTTPS (D162).
+            murmur_tls::cert_error_text(&e, host)
+                .unwrap_or_else(|| format!("could not reach Hugging Face: {e}"))
+        })?;
         if !r.status().is_success() {
             return Err(format!("Hugging Face answered {}", r.status()));
         }

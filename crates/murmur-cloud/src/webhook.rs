@@ -34,10 +34,9 @@ fn post_with(
         .body(body.to_string())
         .send()
         .map_err(|e| {
-            Failure::Other(if murmur_tls::is_cert_error(&e) {
-                murmur_tls::untrusted_text(
-                    e.url().and_then(|u| u.host_str()).unwrap_or("the server"),
-                )
+            let host = e.url().and_then(|u| u.host_str()).unwrap_or("the server");
+            Failure::Other(if let Some(why) = murmur_tls::cert_error_text(&e, host) {
+                why
             } else if e.is_timeout() {
                 timeout_message()
             } else if e.is_connect() {

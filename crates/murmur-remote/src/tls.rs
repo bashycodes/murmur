@@ -112,11 +112,8 @@ pub async fn connect(
     tokio_rustls::TlsConnector::from(Arc::new(c))
         .connect(name, tcp)
         .await
-        .map_err(|e| {
-            if murmur_tls::is_cert_error(&e) {
-                BackendError::new(Failure::CertUntrusted, murmur_tls::untrusted_text(host))
-            } else {
-                BackendError::new(Failure::ConnectFailed, format!("TLS: {e}"))
-            }
+        .map_err(|e| match murmur_tls::cert_error_text(&e, host) {
+            Some(why) => BackendError::new(Failure::CertUntrusted, why),
+            None => BackendError::new(Failure::ConnectFailed, format!("TLS: {e}")),
         })
 }

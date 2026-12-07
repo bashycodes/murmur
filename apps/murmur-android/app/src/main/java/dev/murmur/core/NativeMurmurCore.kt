@@ -268,7 +268,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             state?.let { return it }
             val s = try {
                 System.loadLibrary(LIBRARY)
-                trustDeviceCertificates()
+                Thread(::trustDeviceCertificates, "murmur-ca-roots").start()
                 LibraryState.Loaded(nativeVersion())
             } catch (e: UnsatisfiedLinkError) {
                 LibraryState.Unavailable("Speech engine library lib$LIBRARY.so is missing or incompatible: ${e.message}")
@@ -282,16 +282,18 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         /**
          * D162: hand the native TLS clients every CA this phone trusts: the system's plus the ones the
          * user or their company installed (Settings → Encryption & credentials), so a self-hosted or
-         * company server works without a pin. Before any client is built, hence here, synchronously.
+         * company server works without a pin. Off the main thread (loading the store reads ~150
+         * files); a native client built before it arrives waits for it, up to 3 s
+         * (`murmur_tls::ROOTS_WAIT`). Always sends, even an empty list, so nothing waits in vain.
          */
         private fun trustDeviceCertificates() {
-            try {
+            val ders = try {
                 val ks = java.security.KeyStore.getInstance("AndroidCAStore").apply { load(null) }
-                val ders = ks.aliases().toList().mapNotNull { runCatching { ks.getCertificate(it)?.encoded }.getOrNull() }
-                nativeAddTrustedRoots(ders.toTypedArray())
-            } catch (_: UnsatisfiedLinkError) { // client-only build: no network code
+                ks.aliases().toList().mapNotNull { runCatching { ks.getCertificate(it)?.encoded }.getOrNull() }
             } catch (_: Exception) { // no AndroidCAStore (host JVM tests): Mozilla's roots only
+                emptyList()
             }
+            try { nativeAddTrustedRoots(ders.toTypedArray()) } catch (_: UnsatisfiedLinkError) { } // client-only build: no network code
         }
 
         const val LLM_LIBRARY = "murmur_llm"

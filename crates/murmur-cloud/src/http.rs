@@ -26,8 +26,8 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(2);
 pub enum CloudError {
     /// DNS / TCP / TLS failure (the kind, never the URL).
     Connect(String),
-    /// D162: this device does not trust the server's certificate (the
-    /// host only, never the URL).
+    /// D162: the server's certificate was rejected: the text for the user
+    /// (host and cause, never the URL).
     Certificate(String),
     /// HTTP 401 / 403 (not a limit or moderation): key rejected.
     Auth,
@@ -115,7 +115,7 @@ impl std::fmt::Display for CloudError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CloudError::Connect(k) => write!(f, "cannot reach the provider ({k})"),
-            CloudError::Certificate(host) => f.write_str(&murmur_tls::untrusted_text(host)),
+            CloudError::Certificate(why) => f.write_str(why),
             CloudError::Auth => f.write_str("the provider rejected the API key"),
             CloudError::Quota => {
                 f.write_str("the provider account or key is out of credits or over its limit")
@@ -178,9 +178,9 @@ pub fn remaining(deadline: Instant) -> Result<Duration, CloudError> {
 }
 
 fn transport(e: reqwest::Error) -> CloudError {
-    if murmur_tls::is_cert_error(&e) {
-        let host = e.url().and_then(|u| u.host_str()).unwrap_or("the server");
-        CloudError::Certificate(host.to_string())
+    let host = e.url().and_then(|u| u.host_str()).unwrap_or("the server");
+    if let Some(why) = murmur_tls::cert_error_text(&e, host) {
+        CloudError::Certificate(why)
     } else if e.is_timeout() {
         CloudError::Timeout
     } else if e.is_connect() {

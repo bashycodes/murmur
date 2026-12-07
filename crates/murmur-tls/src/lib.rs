@@ -3,27 +3,57 @@
 //! server behind a company or home CA that the device trusts works too.
 //!
 //! - Windows: the current user's `ROOT` store (it includes the machine's,
-//!   Group Policy's and enterprise roots).
+//!   Group Policy's and enterprise roots), minus anything in `Disallowed`.
+//!   A root's EKU restrictions in the store are not carried over.
 //! - Linux: `SSL_CERT_FILE` or the distro's CA bundle.
 //! - Android: the app hands over `AndroidCAStore` (system + user-installed
-//!   CAs) with [`add_roots`] at start-up; Rust cannot read user CAs itself.
+//!   CAs) with [`add_roots`] from a background thread at start-up; Rust
+//!   cannot read user CAs itself. Until it arrives (at most
+//!   [`ROOTS_WAIT`]) a client build waits for it.
 //!
 //! shortcut: roots are copied into rustls, not checked by the OS verifier
 //! (no OS revocation checks or intermediate fetching); upgrade to
 //! rustls-platform-verifier once it is in the offline registry.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
 
 pub use rustls;
 use rustls::pki_types::CertificateDer;
 
-static EXTRA: Mutex<Vec<CertificateDer<'static>>> = Mutex::new(Vec::new());
+/// Roots from [`add_roots`], and whether the app's hand-over is still due
+/// (Android only: the app sends `AndroidCAStore` once, off the main thread).
+struct Extra {
+    roots: Vec<CertificateDer<'static>>,
+    pending: bool,
+}
+
+static EXTRA: Mutex<Extra> = Mutex::new(Extra {
+    roots: Vec::new(),
+    pending: cfg!(target_os = "android"),
+});
+static ARRIVED: Condvar = Condvar::new();
+
+/// How long a client build waits for the app's roots (Android).
+pub const ROOTS_WAIT: Duration = Duration::from_secs(3);
 
 /// Trust these DER certificates as roots too, for clients built from now
-/// on (Android's `AndroidCAStore`; tests).
+/// on (Android's `AndroidCAStore`, possibly empty; tests).
 pub fn add_roots(ders: impl IntoIterator<Item = Vec<u8>>) {
     let mut extra = EXTRA.lock().unwrap_or_else(|e| e.into_inner());
-    extra.extend(ders.into_iter().map(CertificateDer::from));
+    extra
+        .roots
+        .extend(ders.into_iter().map(CertificateDer::from));
+    extra.pending = false;
+    ARRIVED.notify_all();
+}
+
+fn extra_roots() -> Vec<CertificateDer<'static>> {
+    let extra = EXTRA.lock().unwrap_or_else(|e| e.into_inner());
+    let (extra, _) = ARRIVED
+        .wait_timeout_while(extra, ROOTS_WAIT, |x| x.pending)
+        .unwrap_or_else(|e| e.into_inner());
+    extra.roots.clone()
 }
 
 /// Mozilla's roots, the OS store's and [`add_roots`]'. Certificates that
@@ -33,7 +63,7 @@ pub fn root_store() -> rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
     roots.add_parsable_certificates(os_roots().iter().cloned());
-    roots.add_parsable_certificates(EXTRA.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    roots.add_parsable_certificates(extra_roots());
     roots
 }
 
@@ -55,37 +85,49 @@ pub fn reqwest_builder() -> reqwest::blocking::ClientBuilder {
         .user_agent(concat!("murmur/", env!("CARGO_PKG_VERSION")))
 }
 
-/// Whether `e` (or anything in its source chain) is a rejected server
-/// certificate: untrusted issuer, wrong name, expired, self-signed.
-pub fn is_cert_error(e: &(dyn std::error::Error + 'static)) -> bool {
+/// What the user is told when `e` (or anything in its source chain) is a
+/// rejected server certificate from `host`; `None` for any other error.
+/// Names the cause when rustls gives it; the install-a-CA hint only for an
+/// unknown issuer.
+pub fn cert_error_text(e: &(dyn std::error::Error + 'static), host: &str) -> Option<String> {
+    use rustls::CertificateError as C;
+    let why = match cert_error(e)? {
+        rustls::Error::InvalidCertificate(C::UnknownIssuer) => {
+            "isn't trusted by this device: install the CA certificate that issued it \
+             (ask your IT team), then try again"
+        }
+        rustls::Error::InvalidCertificate(
+            C::Expired | C::ExpiredContext { .. } | C::NotValidYet | C::NotValidYetContext { .. },
+        ) => "has expired or is not valid yet (check the server's certificate and this device's clock)",
+        rustls::Error::InvalidCertificate(C::NotValidForName | C::NotValidForNameContext { .. }) => {
+            "was issued for another name: use the address the certificate names"
+        }
+        _ => "was rejected (not trusted by this device, expired, or issued for another name)",
+    };
+    Some(format!("{host}'s certificate {why}"))
+}
+
+fn cert_error<'a>(e: &'a (dyn std::error::Error + 'static)) -> Option<&'a rustls::Error> {
     let mut cur = Some(e);
     while let Some(e) = cur {
         if let Some(r) = e.downcast_ref::<rustls::Error>() {
             return matches!(
                 r,
                 rustls::Error::InvalidCertificate(_) | rustls::Error::NoCertificatesPresented
-            );
+            )
+            .then_some(r);
         }
         // io::Error::source() skips the error it wraps; look inside.
-        if let Some(inner) = e
+        if let Some(r) = e
             .downcast_ref::<std::io::Error>()
             .and_then(|io| io.get_ref())
+            .and_then(|inner| cert_error(inner))
         {
-            if is_cert_error(inner) {
-                return true;
-            }
+            return Some(r);
         }
         cur = e.source();
     }
-    false
-}
-
-/// What the user is told when `host`'s certificate is rejected.
-pub fn untrusted_text(host: &str) -> String {
-    format!(
-        "{host}'s certificate isn't trusted by this device: install the CA \
-         certificate that issued it (ask your IT team), then try again"
-    )
+    None
 }
 
 /// The OS store, read once per process.
@@ -96,10 +138,21 @@ fn os_roots() -> &'static [CertificateDer<'static>] {
 
 #[cfg(windows)]
 fn load_os_roots() -> Vec<CertificateDer<'static>> {
+    let disallowed = store_certs("Disallowed");
+    store_certs("ROOT")
+        .into_iter()
+        .filter(|c| !disallowed.contains(c))
+        .collect()
+}
+
+/// Every certificate in the current user's `name` store (which includes
+/// the machine's store of that name).
+#[cfg(windows)]
+fn store_certs(name: &str) -> Vec<CertificateDer<'static>> {
     use windows_sys::Win32::Security::Cryptography::{
         CertCloseStore, CertEnumCertificatesInStore, CertOpenSystemStoreW,
     };
-    let name: Vec<u16> = "ROOT\0".encode_utf16().collect();
+    let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
     let mut out = Vec::new();
     // SAFETY: the store handle is checked and closed; each context is only
     // read (its encoded bytes copied) before the next enum call frees it.
@@ -159,12 +212,41 @@ mod tests {
     }
 
     #[test]
-    fn a_rejected_certificate_is_found_inside_io_errors() {
-        let tls = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
-        let io = std::io::Error::new(std::io::ErrorKind::InvalidData, tls);
-        assert!(is_cert_error(&io));
-        assert!(!is_cert_error(&std::io::Error::from(
-            std::io::ErrorKind::ConnectionRefused
-        )));
+    fn a_rejected_certificate_is_found_inside_io_errors_and_named_by_cause() {
+        use rustls::CertificateError as C;
+        let text = |c: C| {
+            let io = std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                rustls::Error::InvalidCertificate(c),
+            );
+            cert_error_text(&io, "ai.example.com").unwrap()
+        };
+        assert_eq!(
+            text(C::UnknownIssuer),
+            "ai.example.com's certificate isn't trusted by this device: install the CA \
+             certificate that issued it (ask your IT team), then try again"
+        );
+        assert!(text(C::Expired).contains("has expired"));
+        assert!(text(C::NotValidForName).contains("issued for another name"));
+        let other = text(C::BadSignature);
+        assert!(
+            other.contains("was rejected") && !other.contains("install"),
+            "{other}"
+        );
+        let refused = std::io::Error::from(std::io::ErrorKind::ConnectionRefused);
+        assert_eq!(cert_error_text(&refused, "x"), None);
+    }
+
+    #[test]
+    fn a_pending_handover_releases_waiters() {
+        EXTRA.lock().unwrap().pending = true;
+        let t = std::thread::spawn(|| {
+            let start = std::time::Instant::now();
+            let _ = root_store();
+            start.elapsed()
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        add_roots([]);
+        assert!(t.join().unwrap() < ROOTS_WAIT, "waited for the timeout");
     }
 }

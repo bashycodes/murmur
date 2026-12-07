@@ -81,11 +81,11 @@ fn an_untrusted_ca_is_a_certificate_error_until_the_device_trusts_it() {
     let deadline = || Instant::now() + Duration::from_secs(10);
 
     let e = http::send(http::client().get(&url), deadline()).unwrap_err();
-    assert_eq!(e, CloudError::Certificate("localhost".into()));
+    assert!(matches!(e, CloudError::Certificate(_)), "{e:?}");
     assert_eq!(e.code(), "cert_untrusted");
     let text = e.to_string();
     assert!(
-        text.starts_with("localhost's certificate isn't trusted by this device"),
+        text.starts_with("localhost's certificate isn't trusted by this device: install"),
         "{text}"
     );
     assert!(

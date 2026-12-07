@@ -12,6 +12,9 @@ const FORBIDDEN: &[&str] = &[
     "RootCertStore {",
     "RootCertStore::empty(",
     "ureq::",
+    "connect_async_tls",
+    "client_async_tls",
+    "Connector::Rustls",
 ];
 
 /// `pat` in `line`, not as the tail of a longer name (`LibraryClient::new(`).
