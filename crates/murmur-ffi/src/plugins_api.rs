@@ -41,6 +41,7 @@ fn sink_kind(a: &Action) -> &'static str {
         Some(StepKind::Webhook { .. }) => "webhook",
         Some(StepKind::Popup) => "popup",
         Some(StepKind::Script { .. }) => "script",
+        Some(StepKind::Tasker) => "tasker",
         _ => "",
     }
 }
@@ -72,8 +73,8 @@ fn problem(a: &Action) -> &'static str {
     }
 }
 
-/// The phone's linear editor can change it: one output (paste, webhook or
-/// pop-up) straight from speech, or after one AI step, nothing else.
+/// The phone's linear editor can change it: one output (paste, webhook,
+/// pop-up or Tasker) straight from speech, or after one AI step, nothing else.
 fn editable(a: &Action) -> bool {
     let (Some(sink), [entry]) = (a.sink(), a.entry.as_slice()) else {
         return false;
@@ -85,7 +86,7 @@ fn editable(a: &Action) -> bool {
         }),
         _ => false,
     };
-    a.runnable() && matches!(sink_kind(a), "paste" | "webhook" | "popup") && linear
+    a.runnable() && matches!(sink_kind(a), "paste" | "webhook" | "popup" | "tasker") && linear
 }
 
 /// An AI step as the editor and [`interpret`] take it: `{prompt, fields}`
@@ -153,6 +154,7 @@ fn sink_step(kind: &str, url: &str) -> Result<StepKind, String> {
     Ok(match kind {
         "paste" => StepKind::Paste,
         "popup" => StepKind::Popup,
+        "tasker" => StepKind::Tasker,
         "webhook" => {
             if url.trim().is_empty() {
                 return Err("set the web address to send to".into());
@@ -288,7 +290,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup","url"?,"template"?,"ai"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker","url"?,"template"?,"ai"?}`
 /// (`ai` = `{prompt, fields:[{name, hint?}]}`, the optional AI step before the output)
 /// (no or unknown `id` = a new plugin), `{"op":"delete","id"}` or
 /// `{"op":"enable","id","enabled"}`. `{"ok":true,"json":<the new block>,"id"}`
@@ -430,7 +432,8 @@ pub fn interpret(ai: &str, text: &str, today: LocalDate, engine: Box<Interpreter
 /// AI step needs them): `{"outcome":"paste","text"}` (after an AI step,
 /// its `text` or first field: `actions::paste_field`) /
 /// `{"outcome":"popup","text"}` (the shell shows it; with fields, their
-/// `name: value` lines), `{"outcome":"sent","message":"Sent to <name>"}` or
+/// `name: value` lines), `{"outcome":"tasker","body"}` (the shell broadcasts
+/// envelope `body` to Tasker, D165), `{"outcome":"sent","message":"Sent to <name>"}` or
 /// `{"outcome":"failed","message":…}`. The same arguments send the same
 /// body bytes, so the shell's Send again repeats the call.
 pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64, fields: &str) -> String {
@@ -456,6 +459,7 @@ pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64, fields: 
         }
         "popup" => json!({"outcome": "popup", "text": murmur_core::actions::popup_text(&a, &body)})
             .to_string(),
+        "tasker" => json!({"outcome": "tasker", "body": body}).to_string(),
         _ => match webhook::outcome(post(url_of(&a), &body)) {
             Ok(()) => json!({"outcome": "sent", "message": format!("Sent to {}", a.name.trim())})
                 .to_string(),
@@ -620,7 +624,7 @@ mod tests {
         let file = pc["file"].as_str().unwrap();
         let p = v(&import_preview("", file));
         let rows = p["rows"].as_array().unwrap();
-        assert_eq!(rows.len(), 5);
+        assert_eq!(rows.len(), 6);
         let by = |name: &str| rows.iter().find(|r| r["name"] == name).unwrap().clone();
         assert_eq!(by("Start agent")["problem"], "Windows only");
         assert_eq!(
@@ -629,8 +633,9 @@ mod tests {
             "a PC-only plugin is imported too"
         );
         assert_eq!(by("Show it")["problem"], "");
+        assert_eq!(by("Diary note")["problem"], "");
         let r = v(&import_apply("", file, ""));
-        assert_eq!(r["imported"], 5);
+        assert_eq!(r["imported"], 6);
         let phone = r["json"].as_str().unwrap();
         assert_eq!(v(&export(phone))["file"].as_str().unwrap(), file);
         // Back on the PC: each one updates itself.
@@ -641,7 +646,7 @@ mod tests {
             .iter()
             .all(|r| r["match"] == "same_id"));
         let skip = v(&import_apply(phone, file, r#"{"va_k3m9":"skip"}"#));
-        assert_eq!(skip["imported"], 4);
+        assert_eq!(skip["imported"], 5);
     }
 
     #[test]
@@ -894,6 +899,36 @@ mod tests {
         assert_eq!(
             v(&run(&p, "Buy milk.", "buy milk", "", 0, ""))["outcome"],
             "failed"
+        );
+    }
+
+    #[test]
+    fn a_tasker_plugin_is_made_on_the_phone_and_hands_back_the_envelope() {
+        let ai = json!({"prompt":"Tidy my diary note.","fields":[{"name":"note"}]});
+        let r = v(&save(
+            "",
+            &json!({"op":"put","name":"Diary","sink":"tasker","ai":ai}).to_string(),
+        ));
+        assert_eq!(r["ok"], true, "{r}");
+        let it = &items(r["json"].as_str().unwrap())[0];
+        assert_eq!(it["sink_kind"], "tasker");
+        assert_eq!(
+            (it["runnable_here"].clone(), it["editable_here"].clone()),
+            (json!(true), json!(true))
+        );
+        let out = v(&run(
+            it["json"].as_str().unwrap(),
+            "Calm day.",
+            "calm day",
+            "notes",
+            0,
+            r#"{"note":"A calm day."}"#,
+        ));
+        assert_eq!(out["outcome"], "tasker");
+        assert_eq!(
+            v(out["body"].as_str().unwrap()),
+            json!({"text":"Calm day.","raw":"calm day","app":"notes",
+                "time":"1970-01-01T00:00:00.000Z","fields":{"note":"A calm day."}})
         );
     }
 

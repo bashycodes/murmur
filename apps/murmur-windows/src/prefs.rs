@@ -679,6 +679,9 @@ impl Prefs {
                         a.trigger.chord().trim()
                     );
                 }
+                if crate::voice_actions::phone_only(a) {
+                    return crate::voice_actions::PHONE_ONLY.into();
+                }
                 if crate::voice_actions::runs_program(a) && a.enabled {
                     return RUNS_PROGRAM.into();
                 }
@@ -971,6 +974,7 @@ mod tests {
                 plugin("va_ptt", &ptt, r#""kind":"popup""#),
                 plugin("va_rel", "", r#""kind":"script","path":"tools\\x.py""#),
                 plugin("va_ok", "Ctrl+Alt+K", r#""kind":"paste""#),
+                plugin("va_tasker", "", r#""kind":"tasker""#),
             ]
             .join(","),
         );
@@ -987,6 +991,7 @@ mod tests {
         assert!(notes[2].contains("is taken here"), "{}", notes[2]);
         assert!(notes[3].starts_with("Can't import:"), "{}", notes[3]);
         assert_eq!(notes[4], "");
+        assert_eq!(notes[5], crate::voice_actions::PHONE_ONLY);
         p.import_plugins(&file, &Default::default()).unwrap();
         let by = |id: &str| p.voice_actions.items.iter().find(|a| a.id == id).cloned();
         assert!(
@@ -999,6 +1004,11 @@ mod tests {
         assert!(!by("va_phone").unwrap().enabled);
         assert!(by("va_rel").is_none(), "skipped, the rest imported");
         assert!(by("va_ok").unwrap().enabled);
+        let tasker = serde_json::to_string(&by("va_tasker").unwrap()).unwrap();
+        assert!(
+            tasker.contains(r#""kind":"tasker""#),
+            "kept as saved: {tasker}"
+        );
     }
 
     #[test]

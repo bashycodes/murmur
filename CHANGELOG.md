@@ -17,6 +17,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ## [Unreleased]
 
 - Plugins (Android and Windows): a "Paste where you are" plugin can now have an AI step first, and pastes what it wrote: its field named "text", else its first field (for example a "Paste with emojis" plugin); when that field is empty, the dictation is pasted as before.
+- Android: a plugin can send its result to Tasker (Send to Tasker), with each AI field as its own Tasker variable, and the new "Daylio note" template tidies a dictated note and hands it to Tasker to open Daylio. The PC keeps such plugins and marks them phone only.
 
 ## [1.15.7] - 2026-12-08
 

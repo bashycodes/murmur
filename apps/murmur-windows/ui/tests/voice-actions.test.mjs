@@ -125,6 +125,15 @@ test("a newer app's step or trigger: on its chip, never 'ready'", () => {
   assert.equal(statusOf({ ...a, steps: [], entry: [] }).text, "Off until you add an output: + Add step.");
 });
 
+test("a phone-only Tasker output is kept and labelled, never ready", () => {
+  const a = fromLinear(linear(), { id: "va_1" });
+  const tasker = { ...a, steps: [{ id: "send", kind: "tasker", next: [] }] };
+  assert.equal(pluginChip(tasker).output, "Send to Tasker (phone only)");
+  assert.equal(pluginDoes(tasker), "Send to Tasker (phone only)");
+  assert.deepEqual(statusOf(tasker), { ready: false, text: "Sends to Tasker on the phone: it never runs on this PC." });
+  assert.deepEqual(tidyAction(tasker).steps, tasker.steps);
+});
+
 test("a script sink keeps its full path and says what it runs", () => {
   const script = (path) => ({ kind: "script", url: "", path });
   const l = linear({ primary: script("C:\\Tools\\note.py") });

@@ -245,6 +245,7 @@ mod tests {
             r#""chord":"Ctrl+Alt+N""#,
             r#""layout":{"send":{"x":420,"y":80}}"#,
             r#""kind":"script""#,
+            r#""kind":"tasker""#,
             r#""kind":"interpret""#,
             r#""colour":"teal""#,
             r#""kind":"wake_word""#,
@@ -365,8 +366,8 @@ mod tests {
         let (m, ids) = merge(&saved, &incoming, &BTreeMap::new()).unwrap();
         assert_eq!(m.items[0].name, "Send to notes", "replaced in place");
         assert_eq!(m.items[1].id, "va_a7q2", "same name kept");
-        assert_eq!(m.items.len(), 2 + 4);
-        assert_eq!(ids.len(), 5);
+        assert_eq!(m.items.len(), 2 + 5);
+        assert_eq!(ids.len(), 6);
         // Replace by name takes the saved one's place; skip leaves it.
         let mut c = all(Choice::Skip, &incoming);
         c.insert("va_other".into(), Choice::Replace);

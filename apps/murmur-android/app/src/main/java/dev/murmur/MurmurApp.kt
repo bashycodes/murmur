@@ -12,6 +12,8 @@ import dev.murmur.debug.DebugLogger
 import dev.murmur.core.BlockingCalls
 import dev.murmur.insert.ClipboardGuard
 import dev.murmur.service.AndroidClipPort
+import dev.murmur.data.TaskerOutput
+import dev.murmur.data.Plugins
 import dev.murmur.data.CloudPage
 import dev.murmur.data.EngineMismatch
 import dev.murmur.data.HebrewModels
@@ -213,6 +215,7 @@ class MurmurApp : Application() {
         BlockingCalls.onViolation = { Log.e("MurmurEngine", "blocking native call on the main thread: $it", Throwable("C2")) }
         settings = SettingsStore(this)
         settings.onPluginsChange = { PluginShortcuts.sync(this) }
+        Plugins.tasker = { name, body -> TaskerOutput.send(this, name, body) }
         ThemeMode.apply(this, settings.load().theme)
         dictionary = DictionaryStore(this)
         suggestions = SuggestionStore(this)
