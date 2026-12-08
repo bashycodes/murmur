@@ -102,6 +102,9 @@ class MurmurService : Service() {
          */
         const val ACTION_RUN_PLUGIN = "dev.murmur.action.RUN_PLUGIN"
         const val EXTRA_PLUGIN_ID = "plugin_id"
+        /** D163 the text selection menu's "Read aloud": read [EXTRA_TEXT] with the Speaking card, as the wheel does. */
+        const val ACTION_READ_ALOUD = "dev.murmur.action.READ_ALOUD"
+        const val READ_BUSY = "Murmur is busy. Try again when it's done."
         /** D157 automation: run [EXTRA_PLUGIN_ID] on this text instead of recording; [EXTRA_APP] labels the body's `app`. */
         const val EXTRA_TEXT = "text"
         const val EXTRA_APP = "app"
@@ -295,6 +298,12 @@ class MurmurService : Service() {
                     return START_STICKY
                 }
                 if (text != null) controller.runPluginText(id, text, app.orEmpty()) else startPlugin(id, app)
+                return START_STICKY
+            }
+            ACTION_READ_ALOUD -> {
+                overlay.attach() // the first read may be the cold start
+                val text = intent?.getStringExtra(EXTRA_TEXT).orEmpty()
+                if (text.isNotBlank() && !controller.readAloud(text)) toast(READ_BUSY)
                 return START_STICKY
             }
             DebugWav.ACTION -> {
