@@ -43,24 +43,25 @@ Settings sidebar and pick a match: its page opens at that setting.
 *How:* **Ctrl+F** while Settings is open, then the arrow keys and Enter.
 
 **Hold the bubble for modes** (Android). Tapping the bubble starts a
-hands-free dictation. Holding it opens a half circle of modes: Command Mode,
-Translate and your plugins (the three most-used, then More). Slide to one and
-let go to start listening in that mode; let go in the middle to cancel. It
-replaced hold-to-talk (D154). With TalkBack, the bubble's actions menu lists
-every mode.
-*How:* long-press the bubble, slide, let go.
+hands-free dictation. Holding it opens the Carousel, a half circle of modes:
+Read aloud, Command Mode, Translate, Copy last and your plugins (three plugins,
+then More). Slide to one and let go to start listening in that mode; let go in
+the middle to cancel. It replaced hold-to-talk (D154). You choose what it shows
+and in what order, most used first or your own (D168). With TalkBack, the
+bubble's actions menu lists every mode.
+*How:* long-press the bubble, slide, let go. *Settings → Carousel* to choose.
 
 **Snooze the bubble, then shake it back** (Android). Drag the bubble onto
 the target at the bottom of the screen to hide it for 10 minutes. Shake
 the phone to bring it back sooner, or to show a hidden bubble for a few
 seconds.
 *How:* drag it down to snooze. Shaking is on by default: *Settings →
-Bubble & commands → Shake to restore*.
+Carousel → Shake to restore*.
 
 **A smaller bubble while you're not using it** (Android). After a few idle
 seconds the bubble shrinks, down to a small dot if you like. You can also
 change its size.
-*How:* *Settings → Bubble & commands* (Shrink, Shrink to a dot, size 75–150%).
+*How:* *Settings → Carousel*, Bubble card (Shrink, Shrink to a dot, size 75–150%).
 
 **Launcher shortcuts for notes** (Android). Long-press the Murmur icon to
 dictate straight into a **New note** or the **Quick note**.
@@ -108,10 +109,9 @@ transforms ("Make it friendlier"), and set one to run on every dictation.
 shorter", "turn this into bullet points". The selection is replaced with
 the result. Ask a question instead ("what does this mean?") and the answer
 shows in a card, and your text is left alone. With nothing selected, what
-you say is written new at the cursor (Android: only with Command Mode set
-to *Always*).
-*How:* Windows: hold **Ctrl+Win+Alt** and speak. Android: tap ✎ next to
-the bubble; *Settings → Bubble & commands → Command Mode* sets when ✎ shows. You need
+you say is written new at the cursor (Windows only).
+*How:* Windows: hold **Ctrl+Win+Alt** and speak. Android: select text, hold
+the bubble and slide to ✎ (*Settings → Carousel* can hide it). You need
 AI cleanup on the device or in the cloud; your server is not used for
 Command Mode. The cloud is used only if you allow it to get the text
 around the cursor (Windows: *AI cleanup → Advanced → Also send to the
@@ -184,9 +184,9 @@ typed, cleaned up, in another. By default the other language is your
 second keyboard language, so with English and Hebrew keyboards, English
 comes out as Hebrew and Hebrew as English.
 *How:* Windows: hold **Ctrl+Win+Shift**. The target language is under
-*Settings → Shortcuts → Translate into*. Android: tap ⇄ next to the bubble.
-It shows while two or more keyboard languages are on; see *Settings →
-Bubble & commands → Translate*. It works best with your server or the cloud; the
+*Settings → Shortcuts → Translate into*. Android: hold the bubble and slide to ⇄.
+It shows in a text field while two or more keyboard languages are on or a
+language is set; see *Settings → Carousel → Translate into*. It works best with your server or the cloud; the
 on-device model translates poorly. English into Hebrew needs the cloud or a
 stronger model on your server: the server's default 1.5B model can't do it
 reliably. When one AI's answer isn't fully in the target language, Murmur

@@ -445,7 +445,7 @@ current value and open a page:
 | General · *Language* | Auto-format; dictation language (Phone language first) | at once |
 | General · *Writing style* | Formal / Casual / Very casual for Personal messages, Work messages, Email, Other, each with an example line (default: chats casual, email + other formal); *Style per app*. The *Style* tab sets the same choices | at once |
 | Writing style · *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
-| General · *Bubble & commands* | Live preview, Shrink to a dot, Shake to restore, Bubble size; *Command mode* (✎ on the mode wheel: When text is selected / Always / Off); *Translate* (⇄ on the wheel) | at once |
+| General · *Carousel* | What holding the bubble shows: Read aloud, Command Mode, Translate (with *Translate into*), Copy last and each plugin that is on, each with a switch; *Change order* (↑ / ↓); Most used first / In this order; *Bubble* card: Show the bubble, Bubble size, Shrink, Shrink to a dot, Shake to restore, Live preview | at once |
 | General · *Read aloud* | Reading speed (0.5–2×); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed; your own AI server's speech model and voice | at once |
 | General · *Excluded apps* | package names, one per line (checked) | *Save* |
 | General · *Timing and limits* | Stop after silence (ms, 0 or 300–10000), session limit (1–20 min) | *Save* |

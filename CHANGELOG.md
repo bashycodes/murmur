@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: **Settings → Carousel** (was "Bubble & commands") lists everything holding the bubble can show (Read aloud, Command Mode, Translate, Copy last and each plugin that is on), each with its own switch and a place in "Change order", plus **Most used first** (as before) or **In this order**. A plugin can now be on but kept off the Carousel. The "Command Mode: When text is selected / Always / Off" choice and the "Translate button" switch are gone: Command Mode shows when text is selected in a field, Translate in a text field. "Translate into" is on the Translate row, and the bubble's look settings sit in one Bubble card. Your current Carousel is kept as it was.
+
 ## [1.15.8] - 2026-12-08
 
 - Plugins (Android and Windows): a "Paste where you are" plugin can now have an AI step first, and pastes what it wrote: its field named "text", else its first field (for example a "Paste with emojis" plugin); when that field is empty, the dictation is pasted as before.
