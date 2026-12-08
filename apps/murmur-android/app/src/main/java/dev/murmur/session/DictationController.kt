@@ -277,6 +277,8 @@ class DictationController(
         const val PARTIAL_POLL_MS = 250L
         const val NO_SPEECH_HINT_AFTER_MS = 3_000L
         const val HINT_MS = 2_500L
+        /** "Sent to <plugin>" is a confirmation, not something to read: shorter. */
+        const val SENT_HINT_MS = 1_500L
         /** `Break` segment: let the app react (e.g. open an @-mention popup) before the next run. */
         const val BREAK_PAUSE_MS = 150L
         /**
@@ -1570,7 +1572,7 @@ class DictationController(
 
     private fun showHint(h: DictationHint) {
         _hint.value = h
-        hintJob = scope.launch { delay(HINT_MS); if (_hint.value == h) _hint.value = null }
+        hintJob = scope.launch { delay(if (h is DictationHint.PluginSent) SENT_HINT_MS else HINT_MS); if (_hint.value == h) _hint.value = null }
     }
 
     /**

@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: "Sent to <plugin>" now shows for 1.5 s after a webhook plugin finishes (was 2.5 s); other hints are unchanged.
+
 ## [1.15.7] - 2026-12-08
 
 - Android: in apps where holding the bubble says "Nothing to pick" (many browsers and chat apps), select text and pick Murmur in the selection menu (Copy, Share, ⋮) to read it aloud with the bubble or send it to a webhook or card plugin.

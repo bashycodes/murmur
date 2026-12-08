@@ -125,6 +125,18 @@ class PluginRunTest {
         assertEquals(listOf("va_1"), host.started)
     }
 
+    @Test fun sentHintShowsForOneAndAHalfSeconds() = runTest {
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        c.runPluginText("va_1", "call the dentist", "tasker")
+        runCurrent()
+        assertEquals(DictationHint.PluginSent("Sent to Notes"), c.hint.value)
+        advanceTimeBy(DictationController.SENT_HINT_MS - 1); runCurrent()
+        assertEquals(DictationHint.PluginSent("Sent to Notes"), c.hint.value)
+        advanceTimeBy(2); runCurrent()
+        assertEquals(null, c.hint.value)
+    }
+
     @Test fun automationTextRunsThePluginsAiStepLikeTheBubble() = runTest {
         host.saved = hook.copy(hasAi = true, ai = """{"prompt":"A task.","fields":[{"name":"title"}]}""")
         core.interpretReply = """{"ok":true,"fields":{"title":"Call the dentist"}}"""
