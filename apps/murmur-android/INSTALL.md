@@ -545,6 +545,23 @@ page says why (*You switched apps*, *Protected field*, *Couldn't paste*) and off
 the bubble*: go back to the app, tap the field, then ✓ on the bubble. The badge names where it was
 transcribed (*Phone*, *Server*, *Cloud*) for dictations saved from 0.4.0 on.
 
+### Dictate from a button (side key, Routines, Edge panel)
+
+The second launcher entry **Murmur: dictate** starts a hands-free dictation with no screen: the
+bubble shows it recording. Usually that is at once; the first press after Murmur was stopped may
+wait a moment while the speech model loads. Open it again (or tap the bubble, or ✓) to stop. The text
+goes where a bubble dictation goes: the focused field, or the tap-to-copy card when no field has
+focus. On a locked phone it asks for the unlock first. If a permission is missing it says which,
+as the *Run plugin* tile does.
+
+- **Good Lock → RegiStar → Side key → Press and hold → Open app** → *Murmur: dictate*. (Or
+  Settings → Advanced features → Side button → Press and hold → Open app, where offered.)
+- **Bixby Routines (Modes and Routines)**: a routine whose action is *Apps → Open an app* →
+  *Murmur: dictate*.
+- **Edge panel / launcher**: add *Murmur: dictate* like any app.
+- **Automation apps** that send intents: activity intent, action `dev.murmur.action.DICTATE`,
+  package `dev.murmur` (or component `dev.murmur/.ui.DictateAlias`).
+
 ## Screens
 
 Every screen uses the app design (top bar, cards, light and dark):

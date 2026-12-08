@@ -102,6 +102,8 @@ class MurmurService : Service() {
          */
         const val ACTION_RUN_PLUGIN = "dev.murmur.action.RUN_PLUGIN"
         const val EXTRA_PLUGIN_ID = "plugin_id"
+        /** D166 "Murmur: dictate": start a tap dictation, or stop the one recording, as a tap on the bubble does. */
+        const val ACTION_DICTATE = "dev.murmur.action.DICTATE"
         /** D163 the text selection menu's "Read aloud": read [EXTRA_TEXT] with the Speaking card, as the wheel does. */
         const val ACTION_READ_ALOUD = "dev.murmur.action.READ_ALOUD"
         const val READ_BUSY = "Murmur is busy. Try again when it's done."
@@ -298,6 +300,11 @@ class MurmurService : Service() {
                     return START_STICKY
                 }
                 if (text != null) controller.runPluginText(id, text, app.orEmpty()) else startPlugin(id, app)
+                return START_STICKY
+            }
+            ACTION_DICTATE -> {
+                overlay.attach() // the entry may be the cold start
+                dictate()
                 return START_STICKY
             }
             ACTION_READ_ALOUD -> {
@@ -967,6 +974,22 @@ class MurmurService : Service() {
             return
         }
         controller.startPlugin(id, appLabel)
+    }
+
+    /** D166: start a tap dictation (the bubble's main button) or stop the one recording. */
+    private fun dictate() {
+        when (controller.state.value) {
+            DictationState.Ready, DictationState.Idle, is DictationState.Error -> {
+                presence.touch()
+                haptic(VibrationEffect.EFFECT_CLICK)
+                beforeStart()
+                // Without the microphone type Android hands the recorder silence: say so instead of recording.
+                if (hasMic() && !micPromoted) return toast(MIC_REFUSED)
+                controller.toggle(hold = false)
+            }
+            is DictationState.Recording -> controller.toggle(hold = false)
+            is DictationState.Processing -> Unit
+        }
     }
 
     /** On the touch that starts recording: promote FGS to microphone, pick up settings changes. */
