@@ -273,10 +273,20 @@ fn assert_no_cloud_cleanup(k: &Rig, why: &str) {
     );
 }
 
+/// D167: the cloud is AI cleanup's engine but refuses up front: nothing is
+/// sent, and the on-device LLM doesn't step in.
+fn assert_cloud_refused(k: &Rig, why: &str) {
+    let r = dictate(&k.router);
+    assert_eq!(k.cloud.calls(), 0, "{why}: cloud cleaner called");
+    assert_eq!(local_calls(k), 0, "{why}: no other engine: {r:?}");
+    assert!(!r.final_text.contains(LOCAL_OUT), "{why}: {r:?}");
+    assert!(r.fallback_reason.is_some(), "{why}: says why: {r:?}");
+}
+
 #[test]
 fn each_missing_condition_means_no_cloud_request() {
     assert_no_cloud_cleanup(&rig_opts(cfg(), false, true, true), "no factory");
-    assert_no_cloud_cleanup(&rig_opts(cfg(), true, true, false), "no key");
+    assert_cloud_refused(&rig_opts(cfg(), true, true, false), "no key");
     let mut c = cfg();
     c.allow_cloud_cleanup = false;
     assert_no_cloud_cleanup(&rig(c), "toggle off");
@@ -288,10 +298,10 @@ fn each_missing_condition_means_no_cloud_request() {
     assert_no_cloud_cleanup(&rig(c), "empty order = pre-D28");
     let mut c = cfg();
     c.cloud.openrouter.cleanup.consent_at_ms = 0;
-    assert_no_cloud_cleanup(&rig(c), "no consent");
+    assert_cloud_refused(&rig(c), "no consent");
     let mut c = cfg();
     c.cloud.openrouter.cleanup.consent_host = "api.example.com".into();
-    assert_no_cloud_cleanup(&rig(c), "consent for another host");
+    assert_cloud_refused(&rig(c), "consent for another host");
 }
 
 #[test]
@@ -302,7 +312,7 @@ fn stt_consent_does_not_grant_cleanup_consent() {
     o.stt.consent_at_ms = 1;
     o.cleanup.consent_at_ms = 0;
     let k = rig(c);
-    assert_no_cloud_cleanup(&k, "only STT consent");
+    assert_cloud_refused(&k, "only STT consent");
     assert_eq!(
         k.router.cleanup_status().blocked.as_deref(),
         Some("cloud_cleanup_not_configured")
@@ -323,7 +333,7 @@ fn consent_revoked_mid_session_stops_the_cloud_call() {
     k.router.update_config(c);
     let r = k.router.commit();
     assert_eq!(k.cloud.calls(), 0);
-    assert!(r.final_text.contains(LOCAL_OUT), "{r:?}");
+    assert!(!r.final_text.contains(LOCAL_OUT), "D167: {r:?}");
 }
 
 #[test]
@@ -377,22 +387,22 @@ fn cloud_only_order_without_local_llm_works_and_falls_back_to_deterministic() {
 // ---- circuit ------------------------------------------------------------------
 
 #[test]
-fn auth_failure_falls_back_now_and_is_sticky_until_the_key_changes() {
+fn auth_failure_is_final_and_sticky_until_the_key_changes() {
     let k = rig(cfg());
     k.cloud
         .fail(Some(CleanError::Unavailable("auth_failed".into())));
     let r = dictate(&k.router);
     assert!(
-        r.final_text.contains(LOCAL_OUT),
-        "fast failure → local LLM: {r:?}"
+        !r.final_text.contains(LOCAL_OUT),
+        "D167: no local LLM after a fast failure: {r:?}"
     );
-    assert_eq!((k.cloud.calls(), local_calls(&k)), (1, 1));
+    assert_eq!((k.cloud.calls(), local_calls(&k)), (1, 0));
     let cc = k.router.route_status().cleanup_circuit.unwrap();
     assert!(cc.open && cc.until_config_change);
     assert_eq!(cc.reason.as_deref(), Some("auth_failed"));
-    // Circuit open: no request, straight to the local LLM.
+    // Circuit open: no request, and still not the local LLM.
     dictate(&k.router);
-    assert_eq!(k.cloud.calls(), 1);
+    assert_eq!((k.cloud.calls(), local_calls(&k)), (1, 0));
     // STT circuit untouched.
     assert!(k.router.route_status().cloud_circuit.is_none());
     // New key: retried.
@@ -404,28 +414,27 @@ fn auth_failure_falls_back_now_and_is_sticky_until_the_key_changes() {
 }
 
 #[test]
-fn provider_error_backs_off_and_falls_back_to_the_local_pipeline() {
+fn provider_error_backs_off_and_leaves_the_rules_text() {
     let k = rig(cfg());
     k.cloud
         .fail(Some(CleanError::Backend("provider_error".into())));
     let r = dictate(&k.router);
-    // D30: any AI cleanup failure runs today's pipeline (rules + local LLM).
-    assert_eq!(local_calls(&k), 1);
-    assert!(r.final_text.contains(LOCAL_OUT), "{r:?}");
+    // D167: the fallback rules only; the local LLM is another engine.
+    assert_eq!(local_calls(&k), 0);
+    assert!(!r.final_text.contains(LOCAL_OUT), "{r:?}");
     let rt = r.route.unwrap();
-    assert_eq!(rt.cleanup_route.as_deref(), Some("local"));
+    assert_eq!(rt.cleanup_route.as_deref(), Some("rules"));
     assert_eq!(
         rt.cloud_fallback.as_deref(),
         Some("llm_error: provider_error")
     );
     // The detail reaches the route for the debug log.
     assert_eq!(rt.fallback_detail.as_deref(), Some("error: provider_error"));
-    assert_eq!(rt.llm_engine.as_deref(), Some("local"));
     let cc = k.router.cleanup_status().circuit.unwrap();
     assert!(cc.open && !cc.until_config_change);
     let r = dictate(&k.router);
     assert_eq!(k.cloud.calls(), 1, "open circuit skips the cloud");
-    assert_eq!(local_calls(&k), 2, "…to the local LLM");
+    assert_eq!(local_calls(&k), 0, "…but not to the local LLM");
     assert_eq!(
         r.route.unwrap().cloud_fallback.as_deref(),
         Some("llm_error: circuit_open")
@@ -470,7 +479,7 @@ fn budget_uses_the_estimate_before_the_call() {
     // Estimate 0.001 > budget 0.0005: skipped before any request.
     let r = dictate(&k.router);
     assert_eq!(k.cloud.calls(), 0);
-    assert!(r.final_text.contains(LOCAL_OUT));
+    assert!(!r.final_text.contains(LOCAL_OUT), "D167: {r:?}");
     assert_eq!(
         k.router.cleanup_status().blocked,
         None,
@@ -520,7 +529,7 @@ fn unpriced_model_with_a_budget_waits_for_a_real_cost() {
 // ---- never blocks dictation ---------------------------------------------------
 
 #[test]
-fn slow_cloud_hits_the_deadline_and_falls_back_to_the_local_pipeline() {
+fn slow_cloud_hits_the_deadline_and_leaves_the_rules_text() {
     let mut c = cfg();
     c.cloud.openrouter.cleanup.timeout_ms = 800;
     let k = rig(c);
@@ -530,12 +539,12 @@ fn slow_cloud_hits_the_deadline_and_falls_back_to_the_local_pipeline() {
     let t = Instant::now();
     let r = k.router.commit();
     let took = t.elapsed();
-    // D30: the timeout runs today's pipeline; the local LLM answers.
-    assert!(r.final_text.contains(LOCAL_OUT), "{r:?}");
+    // D167: the fallback rules; the local LLM is another engine.
+    assert!(!r.final_text.contains(LOCAL_OUT), "{r:?}");
     assert_eq!(r.cloud_fallback.as_deref(), Some("llm_timeout"));
-    assert_eq!(r.cleanup_route.as_deref(), Some("local"));
+    assert_eq!(r.cleanup_route.as_deref(), Some("rules"));
     assert!(took < Duration::from_millis(800 + 600), "{took:?}");
-    assert_eq!(local_calls(&k), 1);
+    assert_eq!(local_calls(&k), 0);
 }
 
 #[test]

@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- AI cleanup, translation, meeting summaries and commands now run on one engine: the first one switched on and set up in your list. If it fails (server unreachable, timeout, no key), the formatting rules' text is used and the reason names that engine; another engine is no longer tried behind your back. Your existing order picks the engine, so nothing changes when your first choice works.
+
 ## [1.15.8] - 2026-12-08
 
 - Plugins (Android and Windows): a "Paste where you are" plugin can now have an AI step first, and pastes what it wrote: its field named "text", else its first field (for example a "Paste with emojis" plugin); when that field is empty, the dictation is pasted as before.

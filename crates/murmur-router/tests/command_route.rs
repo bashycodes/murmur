@@ -294,7 +294,8 @@ fn voice_action_ai_steps_reach_openrouter_only_with_its_consent() {
         );
     };
     // OpenRouter switched on for dictation cleanup, never consented: the
-    // default route keeps the AI step on this device.
+    // default route's engine is OpenRouter, which refuses; nothing is sent
+    // and this device doesn't step in (D167).
     let mut c = server_cleans_cfg(CommandRoute::Cleanup);
     c.cloud.provider = CloudProvider::OpenRouter;
     c.allow_cloud_cleanup = true;
@@ -302,7 +303,7 @@ fn voice_action_ai_steps_reach_openrouter_only_with_its_consent() {
     c.cleanup_off.clear();
     let k = rig(c.clone());
     ask(&k);
-    assert_eq!(k.calls(), (0, 0, 1), "this device only");
+    assert_eq!(k.calls(), (0, 0, 0), "refused, no other engine");
     // The own AI server chosen: it alone, no consent needed.
     c.command_route = CommandRoute::OwnServer;
     let k = rig(c.clone());

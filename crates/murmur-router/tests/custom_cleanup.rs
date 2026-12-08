@@ -222,7 +222,7 @@ fn custom_consent_is_bound_to_the_typed_host() {
     c.cloud.openrouter.cleanup.consent_at_ms = 1;
     let k = rig(c, None);
     let r = dictate(&k.router);
-    assert!(r.final_text.contains(LOCAL_OUT), "{r:?}");
+    assert!(!r.final_text.contains(LOCAL_OUT), "D167: {r:?}");
     assert_eq!((k.custom.calls(), k.or.calls()), (0, 0));
     assert_eq!(
         k.router.cleanup_status().blocked.as_deref(),
@@ -232,7 +232,7 @@ fn custom_consent_is_bound_to_the_typed_host() {
     let mut c = custom_cfg();
     c.cloud.custom_cleanup.base_url = "http://10.0.0.99:4000/v1".into();
     let k = rig(c, None);
-    assert!(dictate(&k.router).final_text.contains(LOCAL_OUT));
+    assert!(!dictate(&k.router).final_text.contains(LOCAL_OUT));
     assert_eq!(k.custom.calls(), 0);
 }
 
@@ -326,8 +326,8 @@ fn custom_spend_does_not_count_against_the_openrouter_budget() {
     k.router.update_config(c);
     // Unpriced OpenRouter model, no OpenRouter cost recorded: refused (spec
     // §2.6 rule 5) — the custom server's cost for the same id does not
-    // stand in for it.
-    assert!(dictate(&k.router).final_text.contains(LOCAL_OUT));
+    // stand in for it (and, D167, no other engine cleans).
+    assert!(!dictate(&k.router).final_text.contains(LOCAL_OUT));
     assert_eq!(k.or.calls(), 0);
     // Priced: runs, because custom spend is not in the budget.
     *k.or.est.lock().unwrap() = Some(0.0005);

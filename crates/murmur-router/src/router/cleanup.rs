@@ -198,12 +198,16 @@ impl Router {
         st.command_built = built;
         self.refresh_server_clean(st);
         st.cleanup_plan = Some(self.plan(&st.cfg, false));
+        // D167: a cloud entry that isn't set up is skipped, like AI
+        // cleanup's (`RouterConfig::engine`).
+        let cloud_set_up = st.cfg.cloud.cleanup_ready();
         let legacy: Vec<CleanupRoute> = st
             .cfg
             .cleanup_order
             .iter()
             .copied()
             .filter(|r| *r != CleanupRoute::Server && !st.cfg.cleanup_off.contains(r))
+            .filter(|r| *r != CleanupRoute::Cloud || cloud_set_up)
             .collect();
         st.command_plan = match st.cfg.command_route {
             CommandRoute::Cleanup => wanted.then(|| self.legacy_plan(&legacy)),
@@ -241,7 +245,7 @@ impl Router {
         // text to the server outside its own sessions.
         let wanted = self.remote_factory.is_some()
             && st.cfg.server.is_configured()
-            && !st.cfg.cleanup_order.is_empty()
+            && !st.cfg.cleanup_pre_d36()
             && st
                 .cfg
                 .effective_cleanup_order()
@@ -260,30 +264,53 @@ impl Router {
         g.backend = backend;
     }
 
-    /// The dictation cleaner for an engine with built-in cleaner `base`
-    /// (D36): the cleanup order as a [`ChainCleaner`] of the on-device LLM
-    /// (`base`, when loaded), the server (when wanted; not with
-    /// `skip_server`) and the cloud gate (when wanted), tried in order.
-    /// Nothing listed but a `base` loaded: [`NoCleanup`] (the user switched
-    /// the on-device LLM off too).
+    /// The dictation cleaner for an engine with built-in cleaner `base`.
+    /// D167: one engine, the first of the cleanup order that is set up
+    /// ([`FirstAvailable`]): the on-device LLM (`base`, when loaded), the
+    /// server (configured and not known to lack an AI model) or the cloud
+    /// gate (allowed, and the own AI server has its address and model).
+    /// When it fails, nothing else is tried. With `skip_server` (the server
+    /// was meant to clean this server-route dictation and could not) the
+    /// server is an [`EngineUnavailable`] naming it. Nothing set up but a
+    /// `base` loaded: [`NoCleanup`] (the user switched the on-device LLM
+    /// off too). The pre-D36 empty order keeps its chain.
     pub(super) fn plan(&self, cfg: &crate::RouterConfig, skip_server: bool) -> CleanupPlan {
-        let gate: Option<Arc<dyn Cleaner>> = self
-            .cloud_cleanup_on(cfg)
-            .then(|| self.gate.clone() as Arc<dyn Cleaner>);
-        let server: Option<Arc<dyn Cleaner>> = (!skip_server
-            && self.server_clean.backend().is_some())
-        .then(|| self.server_clean.clone() as Arc<dyn Cleaner>);
-        let order = cfg.effective_cleanup_order();
+        self.plan_for(cfg, skip_server, cfg.effective_cleanup_order())
+    }
+
+    /// [`Self::plan`] over `order` (D90: translation's, the device last).
+    fn plan_for(
+        &self,
+        cfg: &crate::RouterConfig,
+        skip_server: bool,
+        order: Vec<CleanupRoute>,
+    ) -> CleanupPlan {
+        let gate: Option<Arc<dyn Cleaner>> = (self.cloud_cleanup_on(cfg)
+            && cfg.cloud.cleanup_ready())
+        .then(|| self.gate.clone() as Arc<dyn Cleaner>);
+        let backend = self.server_clean.backend().is_some();
+        let server: Option<Arc<dyn Cleaner>> = match skip_server {
+            false => backend.then(|| self.server_clean.clone() as Arc<dyn Cleaner>),
+            true => (backend && self.server_clean.server_llm() != Some(false))
+                .then(|| EngineUnavailable::cleaner(Engine::Server)),
+        };
+        let pre_d36 = cfg.cleanup_pre_d36();
         Arc::new(move |base: Option<Arc<dyn Cleaner>>| {
             let hops: Vec<Arc<dyn Cleaner>> = order
                 .iter()
                 .filter_map(|r| match r {
                     CleanupRoute::Local => base.clone(),
+                    CleanupRoute::Server if pre_d36 && skip_server => None,
                     CleanupRoute::Server => server.clone(),
                     CleanupRoute::Cloud => gate.clone(),
                 })
                 .collect();
-            ChainCleaner::build(hops).or_else(|| {
+            let one = if pre_d36 {
+                ChainCleaner::build(hops)
+            } else {
+                FirstAvailable::build(hops)
+            };
+            one.or_else(|| {
                 base.is_some()
                     .then(|| Arc::new(NoCleanup) as Arc<dyn Cleaner>)
             })
@@ -297,21 +324,15 @@ impl Router {
     /// known). Then a server-route session is one pass; otherwise the
     /// server skips its LLM and the client cleans the transcript.
     pub(super) fn server_cleans(&self, st: &State) -> bool {
-        if st.cfg.cleanup_order.is_empty() {
+        if st.cfg.cleanup_pre_d36() {
             // Pre-D36: the server cleans its own sessions.
             return true;
         }
+        // D167: only when the server is AI cleanup's engine.
         let local = st.warm_local().and_then(|l| l.llm_cleaner()).is_some();
-        let cloud = self.cloud_cleanup_on(&st.cfg) && self.gate.not_ready().is_none();
-        for r in st.cfg.effective_cleanup_order() {
-            match r {
-                CleanupRoute::Local if local => return false,
-                CleanupRoute::Cloud if cloud => return false,
-                CleanupRoute::Server if self.server_clean.ready() => return true,
-                _ => {}
-            }
-        }
-        false
+        let server_ai = self.server_clean.server_llm() != Some(false);
+        st.cfg.engine_now(Function::Cleanup, local, server_ai) == Some(Engine::Server)
+            && self.server_clean.ready()
     }
 
     /// The cleaner that re-cleans a server-route result on the client
@@ -342,7 +363,7 @@ impl Router {
                 st.warm_local().and_then(|l| l.llm_cleaner()),
             )
         };
-        if cfg.cleanup_order.is_empty() {
+        if cfg.cleanup_pre_d36() {
             // Pre-D36: the server's result stands.
             return None;
         }
@@ -350,30 +371,17 @@ impl Router {
     }
 
     /// Command Mode's cleaner for `order` (D28 §2.5, local/cloud only).
-    /// `[cloud, …]`: cloud first, `base` on a fast failure when `local` is
-    /// listed. `[local, cloud]`: `base` when loaded (full on-device
-    /// prompt), else the cloud.
+    /// D167: one engine, the first of `order` that can run: the on-device
+    /// LLM when `base` is loaded (`None` here: the caller uses `base`),
+    /// else the cloud gate. A cloud that fails is not followed by `base`.
     pub(super) fn legacy_plan(&self, order: &[CleanupRoute]) -> CleanupPlan {
         let gate: Arc<dyn Cleaner> = self.gate.clone();
         let order = order.to_vec();
         Arc::new(move |base: Option<Arc<dyn Cleaner>>| {
-            let local_ok = order.contains(&CleanupRoute::Local);
-            match order.first() {
-                Some(CleanupRoute::Cloud) => {
-                    let fb = base.filter(|_| local_ok);
-                    Some(match fb {
-                        Some(fb) => {
-                            Arc::new(RoutedCleaner::new(gate.clone(), Some(fb))) as Arc<dyn Cleaner>
-                        }
-                        None => gate.clone(),
-                    })
-                }
-                Some(CleanupRoute::Local) if base.is_some() => None,
-                Some(CleanupRoute::Local) => {
-                    order.contains(&CleanupRoute::Cloud).then(|| gate.clone())
-                }
-                _ => None,
-            }
+            let first = order
+                .iter()
+                .find(|r| **r == CleanupRoute::Cloud || base.is_some());
+            (first == Some(&CleanupRoute::Cloud)).then(|| gate.clone())
         })
     }
 
@@ -469,8 +477,11 @@ impl Router {
         req: &murmur_core::translate::Request,
         timeout: std::time::Duration,
     ) -> Result<murmur_core::translate::Translation, murmur_core::translate::TranslateError> {
-        let base = self.one_off_llm(&req.text, |b| self.cleanup_cleaner(b));
-        murmur_core::translate::run(self.cleanup_cleaner(base), req, timeout)
+        let cfg = self.state.lk().cfg.clone();
+        let plan = self.plan_for(&cfg, false, cfg.translate_order());
+        let route = |b| plan(b).filter(|c| c.available());
+        let base = self.one_off_llm(&req.text, route);
+        murmur_core::translate::run(route(base), req, timeout)
     }
 
     /// The on-device LLM for a one-off request outside a dictation

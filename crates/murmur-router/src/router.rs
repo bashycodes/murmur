@@ -19,7 +19,7 @@ use murmur_core::{CommitResult, CommitStatus, RouteInfo, SessionPoll};
 
 use murmur_core::asr::AbortFlag;
 use murmur_core::cleanup::{
-    ChainCleaner, CleanError, CleanPrompt, CleanUsage, Cleaner, RoutedCleaner,
+    ChainCleaner, CleanError, CleanPrompt, CleanUsage, Cleaner, FirstAvailable,
 };
 use murmur_core::config::CleanupLevel;
 
@@ -35,9 +35,9 @@ use crate::server_clean::ServerClean;
 use crate::{
     effective_connect_timeout_ms, now_unix_ms, Backend, BackendError, Capabilities, CircuitStatus,
     CleanupFactory, CleanupPlan, CleanupStatus, CloudCapabilities, CloudFactory, CommandRoute,
-    CustomCleanupFactory, CustomSttFactory, EngineKind, Failure, HealthReport, Prefer,
-    RemoteFactory, RouteCheck, RouteDiag, RouteStatus, RouterConfig, RouterError, RouterPoll,
-    ServerConfig, SessionRoute, StartInfo,
+    CustomCleanupFactory, CustomSttFactory, Engine, EngineKind, Failure, Function, HealthReport,
+    Prefer, RemoteFactory, RouteCheck, RouteDiag, RouteStatus, RouterConfig, RouterError,
+    RouterPoll, ServerConfig, SessionRoute, StartInfo,
 };
 
 mod cleanup;
@@ -531,6 +531,51 @@ impl Cleaner for NoCleanup {
     /// The LLM step is skipped altogether (no refusal reported).
     fn available(&self) -> bool {
         false
+    }
+}
+
+/// D167: AI cleanup's engine can't run now. Every call fails with the
+/// sentence naming it (the dictation keeps its fallback-rules text); no
+/// other engine is tried.
+struct EngineUnavailable {
+    engine: &'static str,
+    why: String,
+}
+
+impl EngineUnavailable {
+    fn cleaner(e: Engine) -> Arc<dyn Cleaner> {
+        Arc::new(Self {
+            engine: match e {
+                Engine::Device => "local",
+                Engine::Server => "server",
+                Engine::OwnAi | Engine::OpenRouter => "cloud",
+            },
+            why: murmur_core::engines::unavailable(
+                Function::Cleanup,
+                e,
+                "this device",
+                "isn't available",
+            ),
+        })
+    }
+}
+
+impl Cleaner for EngineUnavailable {
+    fn clean(&self, _p: &CleanPrompt, _d: Instant) -> Result<String, CleanError> {
+        Err(CleanError::Unavailable(self.why.clone()))
+    }
+
+    fn clean_metered(
+        &self,
+        p: &CleanPrompt,
+        d: Instant,
+        _c: &AbortFlag,
+    ) -> (Result<String, CleanError>, CleanUsage) {
+        (self.clean(p, d), CleanUsage::default())
+    }
+
+    fn engine(&self) -> &'static str {
+        self.engine
     }
 }
 
