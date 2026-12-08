@@ -159,6 +159,8 @@ test("an AI step comes first and its fields edge to the sink", () => {
   });
   assert.equal(a.steps.length, 2);
   assert.match(actionStatus(l).text, /AI reads the fields, then the text is sent to/);
+  // A paste pastes the AI step's text field (D164).
+  assert.match(actionStatus(linear({ ai, primary: PASTE })).text, /AI reads the fields, then what it wrote is pasted where you are\.$/);
   // Switching it off drops the step; the sinks keep their ids.
   const b = fromLinear({ ...l, ai: null }, a);
   assert.deepEqual(b.entry, ["send"]);

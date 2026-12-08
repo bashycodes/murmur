@@ -323,7 +323,25 @@ impl Controller {
         let paste = action
             .sink()
             .is_some_and(|s| matches!(s.kind, murmur_core::actions::StepKind::Paste))
-            .then(|| -> PasteJob { Box::new(self.paste_job(session, &text, prefs.clone())) });
+            .then(|| -> PasteJob {
+                let job = self.paste_job(session, &text, prefs.clone());
+                let (shared, name) = (self.shared.clone(), action.name.clone());
+                Box::new(move |over: Option<String>| {
+                    // An AI step's text: History shows it like an auto-apply
+                    // transform, and no edit is watched against the dictation.
+                    if let Some(t) = &over {
+                        if let Some(i) = shared.sessions.lock().unwrap().get_mut(&session) {
+                            let original = i.result.as_ref().map(|r| r.plain()).unwrap_or_default();
+                            i.applied = Some(AppliedTransform {
+                                name,
+                                original,
+                                result: t.clone(),
+                            });
+                        }
+                    }
+                    job(over)
+                })
+            });
         let shared = self.shared.clone();
         let read = move || {
             // The app comes from the field snapshot, which may still run.

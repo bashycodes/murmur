@@ -1515,7 +1515,7 @@ impl Controller {
                 let job = self.paste_job(session, &text, prefs);
                 let tx = self.tx.clone();
                 std::thread::spawn(move || {
-                    let result = job();
+                    let result = job(None);
                     let _ = tx.send(Input::PasteFinished { session, result });
                 });
             }
@@ -1612,7 +1612,7 @@ impl Controller {
         session: SessionId,
         text: &str,
         prefs: Prefs,
-    ) -> impl FnOnce() -> Result<(), String> + Send + 'static {
+    ) -> impl FnOnce(Option<String>) -> Result<(), String> + Send + 'static {
         // The core's paste plan (core-p1): text runs, Tab/Break and
         // a trailing Enter. `text` is only the fallback for a result
         // without one, and all there is for a command (its result
@@ -1653,7 +1653,15 @@ impl Controller {
             }
         };
         let plain = crate::paste::plain_text(text);
-        move || {
+        move |over: Option<String>| {
+            // D164: a paste plugin's AI step result replaces the plan.
+            let (steps, plain) = match over {
+                Some(t) => (
+                    crate::paste::plan(&murmur_core::paste::segments(&t, false)),
+                    crate::paste::plain_text(&t),
+                ),
+                None => (steps, plain),
+            };
             // S13: only into the window the dictation started in,
             // and never into a password field that appeared since.
             let guard = |password_now: Option<bool>| {

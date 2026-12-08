@@ -18,8 +18,9 @@ use std::time::{Duration, Instant};
 /// Opens the pop-up sink's window with its text (`Platform::show_popup`).
 pub type PopupShow = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// A paste sink's work (the controller's `paste_job`).
-pub type PasteJob = Box<dyn FnOnce() -> Result<(), String> + Send>;
+/// A paste sink's work (the controller's `paste_job`), given what an AI
+/// step made for it to paste instead (`actions::paste_field`, D164).
+pub type PasteJob = Box<dyn FnOnce(Option<String>) -> Result<(), String> + Send>;
 
 /// The AI step's fields, or why it could not read them.
 type Fields = Result<Map<String, Value>, String>;
@@ -211,7 +212,13 @@ impl Runner {
         let t = Instant::now();
         let mut detail = None;
         let o = match &s.kind {
-            StepKind::Paste => match job.map(|j| j()) {
+            StepKind::Paste => match job.map(|j| {
+                let env: Value = serde_json::from_str(body).unwrap_or_default();
+                j(murmur_core::actions::paste_field(
+                    a,
+                    env["fields"].as_object(),
+                ))
+            }) {
                 Some(Ok(())) => Outcome::Done,
                 Some(Err(m)) if m != PASTE_CANCELLED => Outcome::Failed(m),
                 Some(Err(_)) => Outcome::Cancelled,

@@ -151,12 +151,19 @@ class PluginsUiTest {
         assertTrue(fake.interprets.isEmpty())
     }
 
-    @Test fun aPastePluginSaysTheAiStepIsSkipped() {
+    @Test fun aPastePluginSaysWhichFieldItTypes() {
         fake.rows = listOf(FakePluginsNative.SAMPLE.last().copy(sink = "paste", url = "", host = ""))
         val a = editor("va_t5x1")
         val t = texts(a)
         assertTrue(PluginEditorActivity.AI_PASTE_NOTE in t)
         assertFalse(PluginEditorActivity.AI_HINT in t)
+    }
+
+    @Test fun aNewPastePluginOffersTheAiStep() {
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(RuntimeEnvironment.getApplication(), "blank")).setup().get()
+        assertTrue("AI reads fields" in texts(a))
+        a.aiOn.isChecked = true; idle()
+        assertTrue(PluginEditorActivity.AI_PASTE_NOTE in texts(a))
     }
 
     @Test fun anAiStepWithNoFieldsSaysItCantRun() {

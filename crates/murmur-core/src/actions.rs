@@ -801,6 +801,24 @@ pub fn popup_text(a: &Action, body: &str) -> String {
         .join("\n")
 }
 
+/// What a paste sink pastes instead of the cleaned text (D164): after an
+/// AI step, its field named `text` (any case) if it has one, else its
+/// first field. `None` (paste the cleaned text) without an AI step or
+/// `fields`, or when that value is null or blank.
+pub fn paste_field(a: &Action, fields: Option<&Map<String, Value>>) -> Option<String> {
+    let (_, declared) = a.interpret()?;
+    let name = declared
+        .iter()
+        .find(|f| f.name.trim().eq_ignore_ascii_case("text"))
+        .or(declared.first())?
+        .name
+        .trim();
+    match fields?.get(name)? {
+        Value::String(s) if !s.trim().is_empty() => Some(s.clone()),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1414,5 +1432,40 @@ mod tests {
             "{slow:?}"
         );
         assert_eq!(INTERPRET_TIMEOUT, Duration::from_secs(8));
+    }
+
+    #[test]
+    fn a_paste_after_an_ai_step_takes_its_text_field_else_the_first() {
+        let with = |fields: &str| {
+            action(&format!(
+                r#"{{"id":"va_1","name":"Emoji","enabled":true,
+                "trigger":{{"kind":"hold","chord":""}},"entry":["ai"],
+                "steps":[{{"id":"ai","kind":"interpret","prompt":"Add emojis.",
+                          "fields":{fields},"next":["p"]}},
+                         {{"id":"p","kind":"paste","next":[]}}]}}"#
+            ))
+        };
+        let got = |v: Value| v.as_object().cloned();
+        let two = with(r#"[{"name":"mood"},{"name":" Text "}]"#);
+        let f = got(serde_json::json!({"mood": "glad", "Text": "Lunch at noon 🍜"}));
+        assert_eq!(
+            paste_field(&two, f.as_ref()).as_deref(),
+            Some("Lunch at noon 🍜")
+        );
+        // No field named text: the first, in the step's order.
+        let one = with(r#"[{"name":"out"},{"name":"mood"}]"#);
+        let f = got(serde_json::json!({"mood": "glad", "out": "Hi 👋"}));
+        assert_eq!(paste_field(&one, f.as_ref()).as_deref(), Some("Hi 👋"));
+        // Null, blank, missing or no fields: the cleaned text.
+        for v in [
+            serde_json::json!({"out": null}),
+            serde_json::json!({"out": "  "}),
+            serde_json::json!({}),
+        ] {
+            assert_eq!(paste_field(&one, got(v).as_ref()), None);
+        }
+        assert_eq!(paste_field(&one, None), None);
+        // Without an AI step there is nothing to take.
+        assert_eq!(paste_field(&action(ONE_SINK), f.as_ref()), None);
     }
 }
