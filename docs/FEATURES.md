@@ -109,8 +109,8 @@ transforms ("Make it friendlier"), and set one to run on every dictation.
 shorter", "turn this into bullet points". The selection is replaced with
 the result. Ask a question instead ("what does this mean?") and the answer
 shows in a card, and your text is left alone. With nothing selected, what
-you say is written new at the cursor (Windows only).
-*How:* Windows: hold **Ctrl+Win+Alt** and speak. Android: select text, hold
+you say is written new at the cursor.
+*How:* Windows: hold **Ctrl+Win+Alt** and speak. Android: in a text field, hold
 the bubble and slide to ✎ (*Settings → Carousel* can hide it). You need
 AI cleanup on the device or in the cloud; your server is not used for
 Command Mode. The cloud is used only if you allow it to get the text

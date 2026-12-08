@@ -1026,7 +1026,7 @@ class MurmurService : Service() {
     private inner class BubbleListener : BubbleView.Listener, BubbleOverlay.WheelHost {
         /**
          * D154 / D168: holding the bubble opens the Carousel: the items shown in Settings → Carousel, in its
-         * order, that can show now. Command Mode needs a selection in the focused field; Translate a field and a
+         * order, that can show now. Command Mode a focused text field (with a selection it rewrites it, without one it writes at the cursor); Translate a field and a
          * language to translate into (the setting, else a second keyboard language, D90); Copy last a dictation.
          */
         override fun wheelContent(): WheelContent? {
@@ -1040,7 +1040,7 @@ class MurmurService : Service() {
             val items = set.carousel.wheel(plugins.keys.toList(), app.dev.pluginUsage()).mapNotNull { key ->
                 when (key) {
                     Carousel.READ_ALOUD -> WheelItem.ReadAloud
-                    Carousel.COMMAND -> WheelItem.Command.takeIf { field && app.fieldSelection.value }
+                    Carousel.COMMAND -> WheelItem.Command.takeIf { field }
                     Carousel.TRANSLATE -> WheelItem.Translate.takeIf { field && (set.translateTo.isNotBlank() || app.keyboardLanguages().size >= 2) }
                     Carousel.COPY_LAST -> WheelItem.CopyLast.takeIf { lastText != null }
                     else -> plugins[key.removePrefix(Carousel.PLUGIN)]

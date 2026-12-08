@@ -730,7 +730,7 @@ class SettingsActivity : Activity() {
                 addView(order.view)
             }
             fillCarousel(box)
-            note("Hold the bubble to open the Carousel. Each item shows only where it works: Read aloud with selected text, Command Mode with text selected in a field, Translate in a text field, Copy last after a dictation. Plugins that are off are not listed.")
+            note("Hold the bubble to open the Carousel. Each item shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field, Copy last after a dictation. Plugins that are off are not listed.")
             sectionLabel("ORDER")
             card {
                 choiceRows(
@@ -781,7 +781,7 @@ class SettingsActivity : Activity() {
             val p = plugins.firstOrNull { Carousel.plugin(it.id) == key }
             val (title, desc) = when (key) {
                 Carousel.READ_ALOUD -> "Read aloud" to "With selected text: reads it to you"
-                Carousel.COMMAND -> "Command Mode" to "With text selected in a field: say what to do (\"make it shorter\")"
+                Carousel.COMMAND -> "Command Mode" to "In a text field: say what to do with the selection (\"make it shorter\") or what to write"
                 Carousel.TRANSLATE -> "Translate" to "In a text field: speak, and it is typed translated"
                 Carousel.COPY_LAST -> "Copy last" to "Copies your last dictation again"
                 else -> (p?.name ?: key) to (p?.let(dev.murmur.data.Plugins::does) ?: "")

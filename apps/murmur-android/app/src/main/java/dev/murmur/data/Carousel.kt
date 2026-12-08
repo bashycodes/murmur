@@ -3,7 +3,7 @@ package dev.murmur.data
 /**
  * D168: what the bubble's Carousel (the mode wheel, D154) shows and in what order (Settings → Carousel).
  * Items are keys: the built-in modes ([BUILT_IN]) and one [plugin] key per plugin. When an item can show is
- * not stored here: Read aloud and Command Mode need a selection, Translate a text field (D160).
+ * not stored here: Read aloud needs a selection (D160), Command Mode and Translate a text field.
  */
 data class Carousel(
     /** The user's order; items not in it follow, built-ins first ([BUILT_IN] order), then plugins in list order. */
@@ -53,7 +53,7 @@ data class Carousel(
         /**
          * The wheel as the settings it replaces left it: Command Mode "Off" ([commandButton] "off") and a
          * Translate button switched off hide theirs; "When text is selected" / "Always" and an unset Translate
-         * button show them (when they can show is automatic now).
+         * button show them. Command Mode then shows in any text field, selection or not (as "Always" did).
          */
         fun migrate(commandButton: String?, translateButton: Boolean?) = Carousel(
             hidden = setOfNotNull(COPY_LAST, COMMAND.takeIf { commandButton == "off" }, TRANSLATE.takeIf { translateButton == false }),

@@ -198,7 +198,6 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
         app.fieldFocus.value = null
         app.bubbleAnywhere.value = false
         lastDecision = null // else the first field after a rebind matches it and is never published
-        app.fieldSelection.value = false
         app.keyboardTop.value = null
     }
 
@@ -246,10 +245,6 @@ class MurmurAccessibilityService : AccessibilityService(), AccessibilityBridge {
             } == true,
         )
         if (app.bubbleAnywhere.value != anywhere) app.bubbleAnywhere.value = anywhere
-        // Command Mode's ✎: the IME's selection, else the node's (apps that report one but not the other).
-        val selected = published != null && (inputMethod?.hasSelection == true ||
-            (node != null && node.textSelectionStart >= 0 && node.textSelectionEnd != node.textSelectionStart))
-        if (app.fieldSelection.value != selected) app.fieldSelection.value = selected
     }
 
     /** The focused input field is sensitive, keyboard up or not ([node], else the input focus: hardware keyboard, dismissed keyboard). */

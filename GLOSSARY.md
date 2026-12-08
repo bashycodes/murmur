@@ -41,11 +41,11 @@ The Cloud provider that is the user's own OpenAI-compatible server (typically Li
 _Avoid_: custom server (in UI copy), local server (that is murmur-server), your server (that is murmur-server)
 
 **Carousel**:
-The half circle of modes that opens round the Android bubble while it is held (D154): Command Mode, Translate, Read aloud, Copy last and the plugins that are on. Settings → Carousel chooses which of them it shows and in what order, most used first or a fixed order (D168). An item still shows only where it works: Read aloud with selected text, Command Mode with text selected in a field, Translate in a text field. The code calls it the mode wheel (`ModeWheel`, `WheelItem`); the UI says Carousel.
+The half circle of modes that opens round the Android bubble while it is held (D154): Command Mode, Translate, Read aloud, Copy last and the plugins that are on. Settings → Carousel chooses which of them it shows and in what order, most used first or a fixed order (D168). An item still shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field. The code calls it the mode wheel (`ModeWheel`, `WheelItem`); the UI says Carousel.
 _Avoid_: mode wheel, weapon picker, radial menu (in the UI)
 
 **Command Mode**:
-Speaking an instruction about the selected text instead of dictating ("make this more formal", "translate to Spanish"): the AI rewrites the selection, or writes new text at the cursor when nothing is selected. A question about the selection is answered in a card, and a request to read it aloud starts **Read aloud**; neither changes the text (D86). Android starts it from the bubble's **Carousel** (select text, hold the bubble, slide to ✎; D154, D168), Windows with Ctrl+Win+Alt.
+Speaking an instruction about the selected text instead of dictating ("make this more formal", "translate to Spanish"): the AI rewrites the selection, or writes new text at the cursor when nothing is selected. A question about the selection is answered in a card, and a request to read it aloud starts **Read aloud**; neither changes the text (D86). Android starts it from the bubble's **Carousel** (hold the bubble in a text field, slide to ✎; D154, D168), Windows with Ctrl+Win+Alt.
 _Avoid_: edit mode, AI command, transform (a saved one-shot instruction on Windows)
 
 **Read aloud**:
