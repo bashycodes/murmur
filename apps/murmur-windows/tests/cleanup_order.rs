@@ -298,3 +298,81 @@ fn an_upgrade_with_ai_cleanup_off_keeps_it_off_but_a_fresh_install_has_the_serve
     let _ = std::fs::remove_dir_all(&dir);
     assert!(back.developer.cleanup_on(Server));
 }
+
+/// D167 golden: the one engine per function a Windows prefs.json migrates
+/// to (`RouterConfig::engine`; `pc_ai` = this PC's AI model is loaded).
+/// Made-up prefs in the shape the app writes.
+#[test]
+fn prefs_migrate_to_one_engine_per_function() {
+    use murmur_router::{Engine, Function};
+    let table = |p: &Prefs, pc_ai: bool| {
+        let cfg = router(&p.developer, ALL);
+        [
+            Function::Speech,
+            Function::Cleanup,
+            Function::Commands,
+            Function::Translate,
+            Function::Summaries,
+        ]
+        .map(|f| cfg.engine(f, pc_ai))
+    };
+    let server = serde_json::json!({"host": "100.64.0.10", "port": 7313});
+    // Defaults with a server: this PC's model cleans when loaded, else the
+    // server; translation keeps the server first (D90); speech the server.
+    let p = load(
+        "golden-default",
+        serde_json::json!({"allow_server": true, "server": server.clone(), "route_order": ["server", "client"]}),
+    );
+    use Engine::{Device, OpenRouter, Server as Srv};
+    assert_eq!(
+        table(&p, true),
+        [
+            Some(Srv),
+            Some(Device),
+            Some(Device),
+            Some(Srv),
+            Some(Device)
+        ]
+    );
+    assert_eq!(
+        table(&p, false),
+        [Some(Srv), Some(Srv), None, Some(Srv), Some(Srv)]
+    );
+    // OpenRouter first and on (consented), the server switched off for
+    // dictation and cleanup, commands on OpenRouter.
+    let p = load(
+        "golden-cloud",
+        serde_json::json!({
+            "server": server,
+            "allow_server": false,
+            "cleanup_engines": [
+                {"route": "cloud", "enabled": true},
+                {"route": "local", "enabled": true},
+                {"route": "server", "enabled": false}
+            ],
+            "command_route": "openrouter",
+            "cloud": {"schema": 2, "openrouter": {"cleanup": {
+                "consent_host": "openrouter.ai", "consent_at_ms": 1}}}
+        }),
+    );
+    assert_eq!(
+        table(&p, true),
+        [
+            Some(Device),
+            Some(OpenRouter),
+            Some(OpenRouter),
+            Some(OpenRouter),
+            Some(OpenRouter)
+        ]
+    );
+    // Every cleanup engine off: no engine; speech still this PC.
+    let p = load(
+        "golden-off",
+        serde_json::json!({"cleanup_engines": [
+            {"route": "local", "enabled": false},
+            {"route": "server", "enabled": false},
+            {"route": "cloud", "enabled": false}
+        ]}),
+    );
+    assert_eq!(table(&p, true), [Some(Device), None, None, None, None]);
+}

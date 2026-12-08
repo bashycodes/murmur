@@ -549,12 +549,14 @@ fn server_first_cleans_before_the_local_llm() {
 }
 
 #[test]
-fn local_failure_falls_back_to_the_server() {
+fn local_failure_does_not_fall_back_to_the_server() {
+    // D167: one engine per function; its failure is final.
     let k = rig(cfg(&[L, S]));
     *k.local.fail.lock().unwrap() = true;
     let r = dictate(&k.router);
-    assert!(has(&r, SERVER_OUT), "{r:?}");
-    assert_eq!((k.local_calls(), k.server.cleans()), (1, 1));
+    assert!(!has(&r, SERVER_OUT), "{r:?}");
+    assert_eq!(r.fallback_reason.as_deref(), Some("llm_error: llm_crashed"));
+    assert_eq!((k.local_calls(), k.server.cleans()), (1, 0));
 }
 
 #[test]
@@ -568,13 +570,14 @@ fn server_without_llm_is_skipped_without_a_request() {
 }
 
 #[test]
-fn server_refusal_falls_to_the_next_engine() {
+fn server_refusal_is_final() {
     for e in ["no_llm", "busy", "llm_timeout", "llm_error: backend"] {
         let k = rig(cfg(&[S, L]));
         *k.server.answer.lock().unwrap() = Answer::Error(e);
         let r = dictate(&k.router);
-        assert!(has(&r, LOCAL_OUT), "{e}: {r:?}");
-        assert_eq!((k.server.cleans(), k.local_calls()), (1, 1), "{e}");
+        assert!(!has(&r, LOCAL_OUT), "{e}: {r:?}");
+        assert!(r.fallback_reason.is_some(), "{e}: {r:?}");
+        assert_eq!((k.server.cleans(), k.local_calls()), (1, 0), "{e}");
     }
 }
 
@@ -582,25 +585,26 @@ fn server_refusal_falls_to_the_next_engine() {
 fn unreachable_server_opens_its_circuit() {
     let k = rig(cfg(&[S, L]));
     *k.server.answer.lock().unwrap() = Answer::Disconnected;
-    assert!(has(&dictate(&k.router), LOCAL_OUT));
+    let r = dictate(&k.router);
+    assert!(!has(&r, LOCAL_OUT), "{r:?}");
+    assert!(r.fallback_reason.is_some(), "{r:?}");
     let c = k.router.cleanup_status().server_circuit.unwrap();
     assert!(c.open, "{c:?}");
-    // Open circuit: the next dictation does not wait for the server.
-    assert!(has(&dictate(&k.router), LOCAL_OUT));
-    assert_eq!((k.server.cleans(), k.local_calls()), (1, 2));
+    // Open circuit: the next dictation does not wait for the server, and
+    // the on-device model still doesn't step in (D167).
+    assert!(!has(&dictate(&k.router), LOCAL_OUT));
+    assert_eq!((k.server.cleans(), k.local_calls()), (1, 0));
     k.router.reset_circuit();
     *k.server.answer.lock().unwrap() = Answer::Text;
     assert!(has(&dictate(&k.router), SERVER_OUT));
 }
 
 #[test]
-fn unreachable_server_before_the_cloud_leaves_the_cloud_first() {
-    // 2026-11-02 local-cleanup-skipped: phone AI off, order local → server
-    // → cloud (the default), server unreachable. Once its circuit is open
-    // the cloud is the first engine that can clean, so D30 applies: raw
-    // transcript in and no "already clean" skip (which used to stop the
-    // whole chain on a tidy-looking dictation).
-    // Tidy already (the rules leave the LLM nothing obvious to do).
+fn unreachable_server_is_not_followed_by_the_cloud() {
+    // Phone AI off, order local → server → cloud (the default), server
+    // unreachable. D167: the server is AI cleanup's engine, so its failure
+    // is final (the cloud is never asked). D43: a tidy dictation is still
+    // sent to the server, never skipped as "already clean".
     let heard = CLOUD_OUT;
     let k = rig_heard(cfg(&[L, S, C]), false, heard);
     *k.server.answer.lock().unwrap() = Answer::Disconnected;
@@ -617,30 +621,19 @@ fn unreachable_server_before_the_cloud_leaves_the_cloud_first() {
         assert!(k.router.push_audio(&pcm));
         k.router.commit()
     };
-    // D43: the first tidy dictation after the drop (circuit still closed,
-    // the server believed reachable) is no longer skipped: the server is
-    // tried, fails, and the cloud cleans it.
     let r = go(&k, true);
     assert_ne!(
         r.fallback_reason.as_deref(),
         Some("llm_skipped_clean"),
         "{r:?}"
     );
-    assert_eq!(r.status, CommitStatus::Formatted, "{r:?}");
-    assert_eq!((k.server.cleans(), k.cloud_calls()), (1, 1), "{r:?}");
+    assert_eq!(r.status, CommitStatus::RawTranscript, "{r:?}");
+    assert_eq!((k.server.cleans(), k.cloud_calls()), (1, 0), "{r:?}");
     assert!(k.router.cleanup_status().server_circuit.unwrap().open);
-    let before = k.cloud_calls();
     let r = go(&k, true);
-    assert_ne!(
-        r.fallback_reason.as_deref(),
-        Some("llm_skipped_clean"),
-        "{r:?}"
-    );
-    assert_eq!(k.cloud_calls(), before + 1, "{r:?}");
+    assert!(r.fallback_reason.is_some(), "{r:?}");
     assert_eq!(k.server.cleans(), 1, "open circuit: not asked again");
-    assert_eq!(r.cleanup_route.as_deref(), Some("cloud"), "{r:?}");
-    let seen = k.cloud.seen.lock().unwrap().last().unwrap().clone();
-    assert_eq!(seen.transcript, heard, "raw transcript in");
+    assert_eq!(k.cloud_calls(), 0, "{r:?}");
 }
 
 #[test]
@@ -669,16 +662,17 @@ fn local_left_out_of_the_order_is_never_used() {
 }
 
 #[test]
-fn cloud_first_then_server_on_cloud_refusal() {
+fn cloud_refusal_is_not_followed_by_the_server() {
     let mut c = cfg(&[C, S, L]);
-    // No consent: the gate refuses fast.
+    // No consent: the gate refuses fast, and nothing else is tried (D167).
     c.cloud.openrouter.cleanup.consent_at_ms = 0;
     let k = rig(c);
     let r = dictate(&k.router);
-    assert!(has(&r, SERVER_OUT), "{r:?}");
+    assert!(!has(&r, SERVER_OUT), "{r:?}");
+    assert!(r.fallback_reason.is_some(), "{r:?}");
     assert_eq!(
         (k.cloud_calls(), k.server.cleans(), k.local_calls()),
-        (0, 1, 0)
+        (0, 0, 0)
     );
 }
 
@@ -742,18 +736,25 @@ fn server_stt_with_cloud_first_sends_the_cloud_a_narrowed_prompt() {
 }
 
 #[test]
-fn server_meant_to_clean_but_without_llm_hands_over_to_the_rest() {
+fn server_meant_to_clean_but_without_llm_says_so() {
     let k = rig_with(server_stt(&[S, C]), false);
     // hello not seen yet: the server is assumed able, but has no LLM.
     *k.server.hello_known.lock().unwrap() = false;
     *k.server.llm.lock().unwrap() = false;
     let r = dictate(&k.router);
-    assert!(has(&r, CLOUD_OUT), "{r:?}");
+    assert!(!has(&r, CLOUD_OUT), "{r:?}");
+    assert!(
+        r.fallback_reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("your server"),
+        "{r:?}"
+    );
     assert_eq!(k.server.levels(), vec![session().cleanup_level]);
     assert_eq!(
         (k.server.cleans(), k.cloud_calls()),
-        (0, 1),
-        "server not asked twice"
+        (0, 0),
+        "server not asked twice, the cloud not at all (D167)"
     );
 }
 
@@ -920,12 +921,11 @@ fn summaries_follow_the_cleanup_order_server_included() {
 }
 
 #[test]
-fn an_older_server_is_skipped_for_summaries() {
+fn an_older_server_fails_summaries() {
     let k = rig(cfg(&[S, C]));
     *k.server.summary.lock().unwrap() = false;
-    let s = summarise(&k).unwrap();
-    assert_eq!(s.engine, "cloud");
-    assert_eq!(k.cloud_calls(), 1);
+    assert!(summarise(&k).is_err());
+    assert_eq!(k.cloud_calls(), 0, "D167: no other engine");
     // Still a good server for dictations: no circuit opened.
     assert!(!k.router.cleanup_status().server_circuit.unwrap().open);
 }
@@ -1002,36 +1002,32 @@ fn a_translation_goes_to_the_server_before_the_local_model() {
 }
 
 #[test]
-fn an_older_server_is_skipped_for_translations() {
+fn an_older_server_fails_translations() {
     let k = rig(cfg(&[L, S, C]));
     *k.server.translate.lock().unwrap() = false;
-    assert_eq!(translate(&k).unwrap(), CLOUD_OUT);
-    assert_eq!((k.local_calls(), k.cloud_calls()), (0, 1));
-    assert!(k.cloud.seen.lock().unwrap()[0]
-        .user
-        .starts_with("TARGET LANGUAGE: English"));
+    assert!(translate(&k).is_err());
+    assert_eq!(
+        (k.local_calls(), k.cloud_calls()),
+        (0, 0),
+        "D167: no other engine"
+    );
     // Still a good server for dictations: no circuit opened.
     assert!(!k.router.cleanup_status().server_circuit.unwrap().open);
 }
 
 #[test]
 fn translations_keep_the_cloud_consent_gate() {
-    // No consent: the cloud is never asked; the local model is the last resort.
+    // No consent: the cloud (translation's engine, the device last, D90)
+    // is never asked, and the local model doesn't step in (D167).
     let mut c = cfg(&[C, L]);
     c.cloud.openrouter.cleanup.consent_at_ms = 0;
-    let k = rig(c.clone());
-    let r = translated(&k);
-    assert_eq!(k.cloud_calls(), 0, "nothing sent without consent");
-    assert_eq!(k.local_calls(), 1);
-    // The fake local model answers in English: used, and flagged as the
-    // on-device fallback (the shells say the quality is lower).
-    let t = r.unwrap();
-    assert_eq!((t.text.as_str(), t.on_device), (LOCAL_OUT, true));
-    // Cloud alone without consent: refused, nothing sent.
-    c.cleanup_order = vec![C];
     let k = rig(c);
     assert!(translate(&k).is_err());
-    assert_eq!(k.cloud_calls(), 0);
+    assert_eq!(
+        (k.cloud_calls(), k.local_calls()),
+        (0, 0),
+        "nothing sent without consent"
+    );
 }
 
 #[test]
