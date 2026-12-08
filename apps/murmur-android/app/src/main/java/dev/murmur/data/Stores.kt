@@ -32,8 +32,6 @@ class SettingsStore(context: Context) {
         const val CODE_GROUP_MIGRATED = "app_buckets_code_group"
         const val CAROUSEL_ORDER = "carousel_order"
         const val CAROUSEL_HIDDEN = "carousel_hidden"
-        /** Only on builds of this branch before the order was fixed; removed on save. */
-        const val CAROUSEL_MOST_USED = "carousel_most_used"
     }
 
     fun load(): Settings {
@@ -132,7 +130,6 @@ class SettingsStore(context: Context) {
             .putFloat("bubble_scale", s.bubbleScale)
             .putString(CAROUSEL_ORDER, s.carousel.order.joinToString("\n"))
             .putStringSet(CAROUSEL_HIDDEN, s.carousel.hidden)
-            .remove(CAROUSEL_MOST_USED)
             .remove("command_button").remove("translate_button")
             .putString("translate_to", s.translateTo)
             .putBoolean("spoken_cleanup", s.spokenCleanup)
