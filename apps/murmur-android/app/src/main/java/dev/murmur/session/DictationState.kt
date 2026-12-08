@@ -84,6 +84,8 @@ sealed interface DictationHint {
     data object TranslatedOnDevice : DictationHint
     /** Once ever: the AI cleanup timed out, the rules' text was inserted; a longer "Give up after" can help. */
     data object CleanupTimedOut : DictationHint
+    /** D167: AI cleanup's one engine failed ([engine] = `local` | `server` | `cloud`); the rules' text was inserted. */
+    data class CleanupFailed(val engine: String) : DictationHint
     /** A plugin's webhook took it: [message] = "Sent to Notes". */
     data class PluginSent(val message: String) : DictationHint
 }

@@ -273,8 +273,8 @@ class SettingsPagesTest {
         assertEquals("Medium · Cloud, then rules", SettingsSummary.cleanupRow(s.copy(cleanup = CleanupLevel.MEDIUM), cloud))
         assertEquals("High · Cloud, then rules", SettingsSummary.cleanupRow(s.copy(llmEnabled = true, cleanup = CleanupLevel.HIGH), cloud))
         assertEquals("Medium · This phone", SettingsSummary.cleanupRow(s.copy(llmEnabled = true, spokenCleanup = false), cloud.copy(cleanupOrder = DevSettings.DEFAULT_CLEANUP_ORDER)))
-        // No consent recorded: the cloud is not used, so not named.
-        assertEquals("Rules only", SettingsSummary.cleanupRow(s, noServer.copy(allowCloudCleanup = true)))
+        // D167: switched on without consent, the cloud is still the engine (and refuses), so it is named.
+        assertEquals("Medium · Cloud, then rules", SettingsSummary.cleanupRow(s, noServer.copy(allowCloudCleanup = true)))
         // D36: your server (on by default) cleans even with the phone's AI off; named only once set up.
         assertEquals("Medium · Your server, then rules", SettingsSummary.cleanupRow(s, dev))
         assertEquals("Medium · This phone, then rules", SettingsSummary.cleanupRow(s.copy(llmEnabled = true), dev))

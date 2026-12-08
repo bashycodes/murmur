@@ -679,7 +679,7 @@ class SettingsActivity : Activity() {
                     app.engine.applyDevSettings(app.dev.load())
                 }
             }
-            note("How long each AI engine may take before the next one tries; after the last, the formatted transcript is used. A slow AI server may need longer. OpenRouter stops at 8 s.")
+            note("How long the AI engine may take; after that, you get the text with the formatting rules only. A slow AI server may need longer. OpenRouter stops at 8 s.")
             engines.renderCommandRoute(this)
         }
     }
@@ -757,7 +757,7 @@ class SettingsActivity : Activity() {
                     .onChange { on -> applyNow { copy(livePreview = on) } }
             }
             note("Never on the lock screen, in banking apps, in apps you exclude, or over Murmur itself. Drag the bubble onto the target at the bottom of the screen to snooze it for 10 minutes.")
-            note("Command Mode uses the engine set under AI cleanup → Commands; Translate uses your server or the cloud first, under the same consent as AI cleanup. Never in password, sensitive or banking fields.")
+            note("Command Mode uses the engine set under AI cleanup → Commands; Translate uses the first of AI cleanup's engines that is set up, your server or the cloud before this phone, under the same consent as AI cleanup; if it fails, the dictation is typed as said. Never in password, sensitive or banking fields.")
         }
     }
 

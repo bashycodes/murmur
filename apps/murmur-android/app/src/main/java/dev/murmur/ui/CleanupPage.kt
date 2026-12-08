@@ -56,7 +56,7 @@ internal class CleanupPage(
             }.also(::addView)
             if (CleanupEngines.engines(app.dev.load()).size > 1) orderRow = OrderRow { reordering = !reordering; refresh(); reordering }.also { addView(it.view) }
         }
-        col.note("Tried top to bottom: the first one that is on and ready cleans the text, whichever engine transcribed it. If it fails, the next one takes over.")
+        col.note("Top to bottom: the first engine that is on and set up cleans the text, whichever engine transcribed it. If it fails, you get the text with the formatting rules only.")
         refresh()
     }
 
