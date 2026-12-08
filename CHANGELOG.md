@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: in apps where holding the bubble says "Nothing to pick" (many browsers and chat apps), select text and pick Murmur in the selection menu (Copy, Share, ⋮) to read it aloud with the bubble or send it to a webhook or card plugin.
+
 ## [1.15.6] - 2026-12-07
 
 - Android: Settings › AI cleanup › Give up after (1.5 to 15 seconds, as on Windows) sets how long each AI engine may take, your own AI server and OpenRouter included, so a slower AI server can finish instead of falling back to the formatting rules.

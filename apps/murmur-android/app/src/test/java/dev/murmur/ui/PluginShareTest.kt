@@ -66,6 +66,10 @@ class PluginShareTest {
         .setAction(Intent.ACTION_SEND).setType("text/plain")
         .apply { if (text != null) putExtra(Intent.EXTRA_TEXT, text); if (shortcut != null) putExtra(Intent.EXTRA_SHORTCUT_ID, shortcut) }
 
+    private fun select(text: CharSequence?, readonly: Boolean = true) = Intent(ctx, PluginShareActivity::class.java)
+        .setAction(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
+        .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, readonly).apply { if (text != null) putExtra(Intent.EXTRA_PROCESS_TEXT, text) }
+
     private fun open(i: Intent) = Robolectric.buildActivity(PluginShareActivity::class.java, i).setup().get()
     private fun click(a: android.app.Activity, label: String) { walk(a.window.decorView).first { it is Button && it.text == label }.performClick(); idle() }
     private fun tap(a: android.app.Activity, name: String) { UiTestKit.rowsTitled(a, name).last().performClick(); idle() }
@@ -130,6 +134,65 @@ class PluginShareTest {
         shadowOf(ctx.getSystemService(ShortcutManager::class.java)).setMaxShortcutCountPerActivity(15)
         app.settings.voiceActions = "v1"
         assertEquals(card, PluginShareActivity.direct(PluginShareActivity.choices(fake.rows), ctx.getSystemService(ShortcutManager::class.java).dynamicShortcuts.single().id))
+    }
+
+    // ---- the text selection menu (D163) ----
+
+    @Test fun theSelectionMenuListsMurmur() {
+        val found = ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain"), 0)
+        val ours = found.single { it.activityInfo.packageName == ctx.packageName }
+        assertEquals(PluginShareActivity::class.java.name, ours.activityInfo.name)
+        // The menu shows the filter's label ("Murmur", not the share sheet's "Murmur plugin"); Robolectric doesn't resolve filter labels.
+        val filter = Regex("""<intent-filter android:label="@string/app_name">\s*<action android:name="android.intent.action.PROCESS_TEXT" />""")
+        assertTrue(filter.containsMatchIn(File("src/main/AndroidManifest.xml").readText()))
+        assertEquals("Murmur", ctx.getString(dev.murmur.R.string.app_name))
+        assertTrue(ours.activityInfo.exported)
+    }
+
+    @Test fun theSelectedTextIsRead() {
+        assertEquals("picked words", PluginShareActivity.shared(select("  picked words ")))
+        assertEquals("", PluginShareActivity.shared(select(null)))
+        assertEquals("an image", "", PluginShareActivity.shared(select("x").setType("image/png")))
+        assertEquals("a SEND's extra is not a selection", "", PluginShareActivity.shared(share("x").setAction(Intent.ACTION_PROCESS_TEXT)))
+    }
+
+    @Test fun aSelectionOffersReadAloudFirstThenWebhookAndCardPlugins() {
+        assertEquals(Sheet.Pick("hi", PluginShareActivity.choices(all), null, read = true), PluginShareActivity.start("hi", all, null, read = true))
+        assertEquals("no plugin: Read aloud alone", Sheet.Pick("hi", emptyList(), null, read = true), PluginShareActivity.start("hi", listOf(paste, off), null, read = true))
+        fake.rows = all
+        val a = open(select("Some selected words.", readonly = false))
+        val t = texts(a)
+        assertTrue(t.toString(), PluginShareActivity.SELECTION in t)
+        assertTrue("Read aloud before the plugins", t.indexOf(PluginShareActivity.READ_ALOUD) in 0 until t.indexOf("Notes"))
+        assertFalse("paste hidden", "Reply politely" in t)
+        // Command Mode is not offered, editable or not (D163: nothing goes back to the app).
+        assertFalse(t.any { "Command" in it })
+        assertEquals(android.app.Activity.RESULT_CANCELED, shadowOf(a).resultCode)
+    }
+
+    @Test fun readAloudStartsTheServiceIfNeededThenReadsAndCloses() {
+        val read = PluginShareActivity.reads(ctx, "hello", running = true).single()
+        assertEquals(dev.murmur.service.MurmurService.ACTION_READ_ALOUD, read.action)
+        assertEquals("hello", read.getStringExtra(dev.murmur.service.MurmurService.EXTRA_TEXT))
+        assertEquals(listOf(dev.murmur.service.MurmurService.ACTION_SHOW, dev.murmur.service.MurmurService.ACTION_READ_ALOUD),
+            PluginShareActivity.reads(ctx, "hello", running = false).map { it.action })
+        fake.rows = all
+        val a = open(select("Read me, please."))
+        tap(a, PluginShareActivity.READ_ALOUD)
+        val started = generateSequence { shadowOf(ctx).nextStartedService }.toList()
+        assertEquals("Read me, please.", started.last().getStringExtra(dev.murmur.service.MurmurService.EXTRA_TEXT))
+        assertTrue(fake.runs.isEmpty())
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun aTooLongSelectionAsksAndKeepsReadAloud() {
+        fake.rows = all
+        val a = open(select("w".repeat(10_001)))
+        assertTrue(PluginShareActivity.TOO_LONG in texts(a))
+        click(a, PluginShareActivity.SEND_FIRST)
+        tap(a, PluginShareActivity.READ_ALOUD)
+        val read = generateSequence { shadowOf(ctx).nextStartedService }.toList().last()
+        assertEquals(PluginShareActivity.MAX, read.getStringExtra(dev.murmur.service.MurmurService.EXTRA_TEXT)!!.length)
     }
 
     // ---- the sheet ----
@@ -307,6 +370,10 @@ class PluginShareTest {
         fake.rows = listOf(paste)
         shot(open(share(text)), "07-no-plugins")
         shot(open(share("  ")), "08-nothing")
+        fake.rows = all
+        shot(open(select(text)), "09-selection")
+        fake.rows = listOf(paste)
+        shot(open(select(text)), "10-selection-no-plugins")
         assertTrue(File(outDir, "01-chooser.png").length() > 0)
     }
 }

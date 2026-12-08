@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
+import dev.murmur.R
 import dev.murmur.core.CommitStatus
 import dev.murmur.core.MurmurCore
 import dev.murmur.data.HistoryRow
@@ -22,6 +23,7 @@ import dev.murmur.data.PluginRow
 import dev.murmur.data.PluginSend
 import dev.murmur.data.Plugins
 import dev.murmur.debug.InsertOutcome
+import dev.murmur.service.MurmurService
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -38,6 +40,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * A direct-share target (a plugin's shortcut in the share sheet's top row, [PluginShortcuts]) opens
  * with that plugin picked but waits for one tap: this activity is exported, so any app could start
  * it with a shortcut id and text of its choosing. A removed or changed plugin falls back to the list.
+ * The text selection menu (D163, `ACTION_PROCESS_TEXT` `text/plain`, labelled "Murmur") opens the same
+ * sheet with Read aloud first (the bubble reads it, as the mode wheel's Read aloud) and the same plugins;
+ * for apps that don't let accessibility read their selection. Nothing goes back to the app.
+ *
  * The shared text is never logged.
  */
 class PluginShareActivity : Activity() {
@@ -46,6 +52,8 @@ class PluginShareActivity : Activity() {
     private lateinit var sheet: LinearLayout
     private var rows: List<PluginRow> = emptyList()
     private var shortcut: String? = null
+    /** Opened from a text selection menu: Read aloud is offered too. */
+    private var selection = false
     /** History row of the first send, marked sent when Send again goes through. */
     private var historyId: Long? = null
     /** The privacy sheet now open: a second fast tap must not open another. */
@@ -72,7 +80,8 @@ class PluginShareActivity : Activity() {
         })
         rows = Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty()
         shortcut = runCatching { intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID) }.getOrNull()
-        show(start(shared(intent), rows, shortcut))
+        selection = intent.action == Intent.ACTION_PROCESS_TEXT
+        show(start(shared(intent), rows, shortcut, selection))
     }
 
     private fun show(s: Sheet): Unit = with(ui) {
@@ -80,10 +89,13 @@ class PluginShareActivity : Activity() {
         sheet.apply {
             when (s) {
                 is Sheet.Pick -> {
-                    title(if (s.picked == null) "Send to a plugin" else s.picked.name)
+                    title(if (s.picked != null) s.picked.name else if (s.read) SELECTION else "Send to a plugin")
                     preview(s.text)
                     val list = s.picked?.let { listOf(it) } ?: s.plugins
-                    card { for (r in list) pluginRow(r) { pick(s.text, r) } }
+                    card {
+                        if (s.read) row(R.drawable.ic_lw_read_aloud, READ_ALOUD, "The bubble reads it to you") { readAloud(s.text) }
+                        for (r in list) row(r) { pick(s.text, r) }
+                    }
                     if (s.picked != null) buttons("Other plugin" to { show(s.copy(picked = null)) }, "Send to ${s.picked.name}" to { pick(s.text, s.picked) })
                     else buttons("Cancel" to { finish() })
                 }
@@ -96,7 +108,7 @@ class PluginShareActivity : Activity() {
                 is Sheet.TooLong -> {
                     title(TOO_LONG)
                     note("This text has ${"%,d".format(s.chars)} characters. Nothing was sent.")
-                    buttons("Cancel" to { finish() }, SEND_FIRST to { show(start(first(s.text), rows, shortcut)) })
+                    buttons("Cancel" to { finish() }, SEND_FIRST to { show(start(first(s.text), rows, shortcut, selection)) })
                 }
                 is Sheet.Running -> { title(s.name); note(s.note) }
                 is Sheet.Sent -> {
@@ -125,20 +137,29 @@ class PluginShareActivity : Activity() {
     })
 
     /** A plugin as the Plugins list shows it: its coloured tile, name and what it does; one touch target. */
-    private fun LinearLayout.pluginRow(r: PluginRow, onClick: () -> Unit) = with(ui) {
+    private fun LinearLayout.row(r: PluginRow, onClick: () -> Unit) = row(PluginsActivity.glyph(ui, r), r.name, Plugins.does(r), onClick)
+
+    private fun LinearLayout.row(icon: Int, name: String, does: String, onClick: () -> Unit) = row(
+        android.widget.FrameLayout(context).apply {
+            background = ui.rounded(ui.p.accent, 12)
+            addView(ui.icon(icon, ui.p.onAccent, 20), FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
+        }, name, does, onClick,
+    )
+
+    private fun LinearLayout.row(glyph: View, name: String, does: String, onClick: () -> Unit) = with(ui) {
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(14), dp(16), dp(14))
             minimumHeight = dp(72)
             background = ripple(null); isClickable = true; isFocusable = true
             setOnClickListener { onClick() }
-            contentDescription = "${r.name}, ${Plugins.does(r)}"
-            addView(PluginsActivity.glyph(ui, r), LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
+            contentDescription = "$name, $does"
+            addView(glyph, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                addView(tv(r.name, TypeScale.ROW, p.text, TypeScale.W_MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                addView(tv(Plugins.does(r), TypeScale.SUB, p.muted).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
+                addView(tv(name, TypeScale.ROW, p.text, TypeScale.W_MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                addView(tv(does, TypeScale.SUB, p.muted).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(3), 0, 0) })
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         })
     }
@@ -158,6 +179,14 @@ class PluginShareActivity : Activity() {
             addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = ui.dp(8) })
         }
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(8) })
+
+    /** Read aloud on the bubble (its Speaking card has pause and stop); a stopped service is started first, as a plugin shortcut does. */
+    private fun readAloud(text: String) {
+        for (i in reads(this, text, MurmurService.running)) {
+            runCatching { if (i.action == MurmurService.ACTION_SHOW) startForegroundService(i) else startService(i) }
+        }
+        finish()
+    }
 
     /** The first send to a new webhook host asks first (the privacy sheet); then the tap is the confirmation. */
     private fun pick(text: String, r: PluginRow) {
@@ -205,7 +234,7 @@ class PluginShareActivity : Activity() {
 
     sealed interface Sheet {
         /** The list, or with [picked] (a direct share) that plugin alone, waiting for a tap. */
-        data class Pick(val text: String, val plugins: List<PluginRow>, val picked: PluginRow?) : Sheet
+        data class Pick(val text: String, val plugins: List<PluginRow>, val picked: PluginRow?, val read: Boolean = false) : Sheet
         data object Empty : Sheet
         data object NoPlugins : Sheet
         data class TooLong(val text: String, val chars: Int) : Sheet
@@ -221,6 +250,8 @@ class PluginShareActivity : Activity() {
         const val SEND_FIRST = "Send the first 10,000"
         const val NOTHING = "Nothing to send"
         const val NO_PLUGINS = "No plugin can take shared text"
+        const val SELECTION = "Selected text"
+        const val READ_ALOUD = "Read aloud"
         const val CLOSE_MS = 1_500L
         /** shortcuts.xml's share-target category: a shareable plugin's shortcut is also a direct-share target. */
         const val CATEGORY = "dev.murmur.category.PLUGIN_SHARE"
@@ -251,19 +282,36 @@ class PluginShareActivity : Activity() {
             return s to Plugins.run(s)
         }
 
-        /** The shared text, trimmed; "" unless it is a `SEND` of `text/plain` with `EXTRA_TEXT` (files, streams and the subject are ignored). */
-        fun shared(i: Intent): String =
-            if (i.action == Intent.ACTION_SEND && Intent.normalizeMimeType(i.type) == "text/plain")
-                runCatching { i.getCharSequenceExtra(Intent.EXTRA_TEXT) }.getOrNull()?.toString()?.trim().orEmpty()
-            else ""
+        /**
+         * The shared text, trimmed; "" unless it is a `SEND` of `text/plain` with `EXTRA_TEXT` (files, streams and the subject are
+         * ignored) or a `PROCESS_TEXT` of `text/plain` with `EXTRA_PROCESS_TEXT`.
+         */
+        fun shared(i: Intent): String {
+            val extra = when (i.action) {
+                Intent.ACTION_SEND -> Intent.EXTRA_TEXT
+                Intent.ACTION_PROCESS_TEXT -> Intent.EXTRA_PROCESS_TEXT
+                else -> return ""
+            }
+            if (Intent.normalizeMimeType(i.type) != "text/plain") return ""
+            return runCatching { i.getCharSequenceExtra(extra) }.getOrNull()?.toString()?.trim().orEmpty()
+        }
 
-        /** The first sheet: refused before anything runs when blank or over [MAX] characters (never cut silently). */
-        fun start(text: String, rows: List<PluginRow>, shortcutId: String?): Sheet {
+        /**
+         * The first sheet: refused before anything runs when blank or over [MAX] characters (never cut silently).
+         * [read] (a text selection) offers Read aloud, so it opens even with no plugin.
+         */
+        fun start(text: String, rows: List<PluginRow>, shortcutId: String?, read: Boolean = false): Sheet {
             if (text.isEmpty()) return Sheet.Empty
             val n = text.codePointCount(0, text.length)
             if (n > MAX) return Sheet.TooLong(text, n)
             val plugins = choices(rows)
-            return if (plugins.isEmpty()) Sheet.NoPlugins else Sheet.Pick(text, plugins, direct(plugins, shortcutId))
+            return if (plugins.isEmpty() && !read) Sheet.NoPlugins else Sheet.Pick(text, plugins, direct(plugins, shortcutId), read)
+        }
+
+        /** What to send the service to read [text]: the read alone when it is up; otherwise the normal start first. */
+        fun reads(c: android.content.Context, text: String, running: Boolean): List<Intent> {
+            val read = Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_READ_ALOUD).putExtra(MurmurService.EXTRA_TEXT, text)
+            return if (running) listOf(read) else listOf(Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_SHOW), read)
         }
 
         /** The first [MAX] characters (a surrogate pair is never split): "Send the first 10,000". */

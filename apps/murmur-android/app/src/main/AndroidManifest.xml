@@ -122,6 +122,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- D163: "Murmur" in a text selection's menu (Copy / Share / ⋮): Read aloud or a plugin; returns nothing. -->
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
         <activity android:name=".ui.UsersKeysActivity" android:exported="false" android:label="Users &amp; keys"
             android:theme="@style/Theme.Murmur.Shell" />
