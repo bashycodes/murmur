@@ -427,7 +427,8 @@ pub fn interpret(ai: &str, text: &str, today: LocalDate, engine: Box<Interpreter
 /// Send dictation `text` (cleaned) / `raw` from `app` at `now_ms` to the
 /// output of `plugin` (one item's `json` from [`summary`]), with `fields`
 /// (the `fields` object [`interpret`] read, `""` = none; a plugin with an
-/// AI step needs them): `{"outcome":"paste","text"}` /
+/// AI step needs them): `{"outcome":"paste","text"}` (after an AI step,
+/// its `text` or first field: `actions::paste_field`) /
 /// `{"outcome":"popup","text"}` (the shell shows it; with fields, their
 /// `name: value` lines), `{"outcome":"sent","message":"Sent to <name>"}` or
 /// `{"outcome":"failed","message":…}`. The same arguments send the same
@@ -447,9 +448,12 @@ pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64, fields: 
         (Some(_), Ok(Value::Object(f))) => Some(f),
         (Some(_), _) => return fail("AI couldn't read fields: try again".into()),
     };
+    let pasted = murmur_core::actions::paste_field(&a, fields.as_ref());
     let body = webhook::body(text, raw, app, now_ms, fields);
     match sink_kind(&a) {
-        "paste" => json!({"outcome": "paste", "text": text}).to_string(),
+        "paste" => {
+            json!({"outcome": "paste", "text": pasted.as_deref().unwrap_or(text)}).to_string()
+        }
         "popup" => json!({"outcome": "popup", "text": murmur_core::actions::popup_text(&a, &body)})
             .to_string(),
         _ => match webhook::outcome(post(url_of(&a), &body)) {
@@ -665,6 +669,19 @@ mod tests {
         assert_eq!(
             v(&run(&p, "Hi.", "hi", "", 0, "")),
             json!({"outcome":"paste","text":"Hi."})
+        );
+        // After an AI step a paste takes its first field; null = the text.
+        let ai = p.replace(
+            r#""steps":[{"id":"s","#,
+            r#""steps":[{"id":"ai","kind":"interpret","prompt":"Emojis.","fields":[{"name":"out"}],"next":["s"]},{"id":"s","#,
+        ).replace(r#""entry":["s"]"#, r#""entry":["ai"]"#);
+        assert_eq!(
+            v(&run(&ai, "Hi.", "hi", "", 0, r#"{"out":"Hi 👋"}"#))["text"],
+            "Hi 👋"
+        );
+        assert_eq!(
+            v(&run(&ai, "Hi.", "hi", "", 0, r#"{"out":null}"#))["text"],
+            "Hi."
         );
         let script = items(WINDOWS)
             .into_iter()

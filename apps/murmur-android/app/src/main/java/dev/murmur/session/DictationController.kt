@@ -623,8 +623,8 @@ class DictationController(
     private fun runText(p: PluginRow, text: String, app: String, record: (PluginSend, outcome: String) -> Unit) {
         host.pluginStarted(p.id)
         val gen = ++generation
-        // The AI step runs as on the bubble (a paste plugin's is skipped there too).
-        val send = PluginSend(p.json, p.name, text, text, app, wallClock(), if (p.sink == "paste") "" else p.ai)
+        // The AI step runs as on the bubble; a paste plugin's answer shows as a card (D164: its text field).
+        val send = PluginSend(p.json, p.name, text, text, app, wallClock(), p.ai)
         traceStart = null // no dictation: an X here must not trace the last one again
         _state.value = DictationState.Processing(false, now(), plugin = p.name)
         processingJob = scope.launch { runPlugin(send, gen) { outcome, _ -> record(send, outcome) } }
@@ -659,8 +659,9 @@ class DictationController(
             when (out) {
                 is PluginOutcome.Sent -> { host.pluginResent(); showHint(DictationHint.PluginSent(out.message)); _state.value = restingState() }
                 is PluginOutcome.Failed -> _state.value = DictationState.Error(k.copy(message = out.message, send = send))
-                // An AI step that failed before: its pop-up shows now.
+                // An AI step that failed before: its pop-up, or a paste plugin's text (the field is gone), shows now.
                 is PluginOutcome.Popup -> { host.pluginResent(); _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(out.text)) }
+                is PluginOutcome.Paste -> { host.pluginResent(); _state.value = DictationState.Error(DictationState.ErrorKind.CommandAnswer(out.text)) }
                 else -> _state.value = restingState()
             }
         }
@@ -1286,7 +1287,7 @@ class DictationController(
                 return@launch
             }
             // core-p1: paste `segments` (text runs + Break/Tab/Enter) instead of final_text + press_enter.
-            val plan = result.pastePlan()
+            var plan = result.pastePlan()
             if (result.status == CommitStatus.EMPTY || plan.none { it is PasteSegment.Text && it.text.isNotBlank() }) {
                 if (cmd == null) host.recordHistory(result, false, appId, InsertOutcome.EMPTY, recording, sentLevel, sentStyle)
                 host.feedback(FeedbackEvent.NoSpeech)
@@ -1299,8 +1300,8 @@ class DictationController(
                 runCommand(c, cmd, result, appId, gen) { outcome, r, error, text -> done(outcome, r, error, text) }
                 return@launch
             }
-            // Plugins: a paste plugin types it as usual (below); the others never touch the field.
-            // shortcut: a paste plugin's AI step is skipped (paste ignores fields); run it first if a failure there must block the paste.
+            // Plugins: a paste plugin types it as usual (below), after its AI step's text if it has one (D164);
+            // the others never touch the field.
             if (plug != null) {
                 val now = runCatching { host.plugin(plug.id) }.getOrNull()
                 if (now?.json != plug.json) {
@@ -1316,6 +1317,26 @@ class DictationController(
                         done(outcome, result, error = error)
                     }
                     return@launch
+                }
+                if (plug.ai.isNotEmpty()) {
+                    val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
+                    val first = PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai)
+                    val (send, out) = withContext(commitDispatcher) { sendOnce(first) }
+                    if (generation != gen) return@launch
+                    if (out is PluginOutcome.Failed) {
+                        host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
+                        host.feedback(FeedbackEvent.CommandFailed)
+                        _state.value = DictationState.Error(DictationState.ErrorKind.PluginFailed(out.message, send))
+                        done(InsertOutcome.PLUGIN_FAILED, result, error = out.message)
+                        return@launch
+                    }
+                    // The core's pick (actions::paste_field); the dictation itself when it fell back.
+                    val picked = (out as? PluginOutcome.Paste)?.text
+                    if (picked != null && picked != text) {
+                        // Typed like a translation (D90): History keeps both, nothing is learned from it.
+                        result = result.copy(applied = dev.murmur.core.AppliedTransform(plug.name, picked))
+                        plan = listOf(PasteSegment.Text(picked))
+                    }
                 }
             }
             // D90: a translation types the translated text (the dictation as said when it fails).

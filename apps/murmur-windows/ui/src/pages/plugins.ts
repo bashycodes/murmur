@@ -196,7 +196,7 @@ ${PICKER}
 d = json.load(sys.stdin)
 print("Got", len(d["text"].split()), "words")</pre></div>
       </div>
-      <p class="lw-tf-hint" id="va_paste_hint">Pastes the text where you are, as a dictation does.</p>
+      <p class="lw-tf-hint" id="va_paste_hint">Pastes the text where you are, as a dictation does. After an AI step it pastes the field named text (else the first field) instead; if that is empty, the text.</p>
       <p class="lw-tf-hint" id="va_popup_hint">${POPUP_HINT}</p>
       <p class="lw-tf-hint" id="va_unknown_hint">A newer version of the app made this step. You can connect, move or delete it here, but it only runs there.</p>
       <fieldset class="lw-pge-next" id="va_next_box"><legend>Goes to</legend><div id="va_next"></div></fieldset>

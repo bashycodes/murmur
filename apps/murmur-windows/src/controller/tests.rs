@@ -672,6 +672,43 @@ fn a_paste_plugin_pastes_and_the_bar_says_so() {
     assert!(e.pasted.is_some(), "the paste sink pasted it");
 }
 
+#[test]
+fn a_paste_after_an_ai_step_pastes_its_text_field_and_history_keeps_both() {
+    let mut prefs = Prefs::default();
+    prefs.voice_actions.items = vec![serde_json::from_str(
+        r#"{"id":"va_1","name":"Emojis","enabled":true,
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+B"},"entry":["ai"],
+            "steps":[{"id":"ai","kind":"interpret","prompt":"Add emojis.",
+                      "fields":[{"name":"text"}],"next":["paste"]},
+                     {"id":"paste","kind":"paste"}]}"#,
+    )
+    .unwrap()];
+    let (mut r, _) = action_rig(prefs, Ok(200));
+    r.core
+        .set_interpret_reply(Ok(r#"{"text":"Lunch at noon 🍜"}"#));
+    dictate_to_webhook(&mut r);
+    let log = r.fake.log();
+    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
+    assert_eq!(pastes, ["paste Lunch at noon 🍜"], "{log:?}");
+    let e = history_latest(&r).expect("kept in History");
+    assert_eq!(e.pasted.as_deref(), Some("Lunch at noon 🍜"));
+    assert_eq!(e.original.as_deref(), Some("[stub: 1.0 s of audio]"));
+    assert_eq!(e.transform.as_deref(), Some("Emojis"));
+
+    // A null field pastes the dictation as usual.
+    let mut r2 = r;
+    r2.core.set_interpret_reply(Ok(r#"{"text":null}"#));
+    dictate_to_webhook(&mut r2);
+    let log = r2.fake.log();
+    assert_eq!(
+        log.iter()
+            .rfind(|l| l.starts_with("paste"))
+            .map(String::as_str),
+        Some("paste [stub: 1.0 s of audio]"),
+        "{log:?}"
+    );
+}
+
 fn two_actions() -> Prefs {
     let mut prefs = Prefs::default();
     prefs.voice_actions.items = ["a", "b"]

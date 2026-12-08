@@ -44,7 +44,6 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var whatIsSent: View? = null
     private var sendsTo: android.widget.TextView? = null
     private lateinit var status: DevUi.Result
-    private lateinit var aiSection: View
     internal lateinit var aiOn: DevUi.ToggleRow
     private lateinit var aiBox: View
     private lateinit var aiPrompt: DevUi.FieldRow
@@ -98,7 +97,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 sendsTo = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), 0, dp(20), dp(14)) }.also(::addView)
             }
             val (prompt, fields) = r?.ai?.let(Plugins::aiOf) ?: template?.ai ?: ("" to emptyList())
-            aiSection = LinearLayout(this@PluginEditorActivity).apply {
+            LinearLayout(this@PluginEditorActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 sectionLabel("AI step")
                 card {
@@ -137,9 +136,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
         showUrl()
     }
 
-    /** The AI card: off for a paste output (paste ignores fields), its box only while on. */
+    /** The AI card; its box only while on. */
     private fun showAi() {
-        aiSection.visibility = if (sink == "paste" && !aiOn.isChecked) View.GONE else View.VISIBLE
         aiBox.visibility = if (aiOn.isChecked) View.VISIBLE else View.GONE
         aiTry.visibility = aiBox.visibility
         if (!aiOn.isChecked) aiOut.show("")
@@ -249,8 +247,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val HINT = "n8n, Make, Zapier or Home Assistant give you one. A token goes in the address."
         const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"
         const val AI_HINT = "The AI engine you chose for commands reads these out of the cleaned text. If it can't, nothing is sent and the text stays in History."
-        // shortcut: the phone types a paste plugin's text as is (DictationController); run the step first if that must change.
-        const val AI_PASTE_NOTE = "With Paste here, the phone skips this step: what you say is typed as is."
+        const val AI_PASTE_NOTE = "With Paste here, it types the field named text (else the first field) instead of what you said; if that is empty, what you said."
         const val SAMPLE = "Remind me to water the plants tomorrow morning"
 
         /** A Preview's fields in the step's order, `name: value` like the pop-up ("—" = not said). */

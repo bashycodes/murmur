@@ -232,6 +232,41 @@ class PluginRunTest {
         assertEquals(listOf<String?>(InsertOutcome.INSERTED), host.outcomes)
     }
 
+    @Test fun aPastePluginWithAnAiStepTypesWhatTheCorePicked() = runTest {
+        host.saved = hook.copy(sink = "paste", hasAi = true, ai = """{"prompt":"Add emojis.","fields":[{"name":"text"}]}""")
+        core.interpretReply = """{"ok":true,"fields":{"text":"Buy oat milk 🥛"}}"""
+        host.replies += PluginOutcome.Paste("Buy oat milk 🥛")
+        val c = controller()
+        dictate(c)
+        assertEquals(listOf("buy oat milk"), core.interprets)
+        assertEquals("""{"text":"Buy oat milk 🥛"}""", host.sends.single().fields)
+        assertEquals(listOf("Buy oat milk 🥛"), host.inserted)
+        assertEquals(listOf<String?>(InsertOutcome.INSERTED), host.outcomes)
+    }
+
+    @Test fun aPastePluginWhoseAiFieldIsEmptyTypesTheDictation() = runTest {
+        host.saved = hook.copy(sink = "paste", hasAi = true, ai = """{"prompt":"Add emojis.","fields":[{"name":"text"}]}""")
+        core.interpretReply = """{"ok":true,"fields":{"text":null}}"""
+        host.replies += PluginOutcome.Paste("buy oat milk") // the core's fallback
+        val c = controller()
+        dictate(c)
+        assertEquals(listOf("buy oat milk"), host.inserted)
+    }
+
+    @Test fun aPastePluginsFailedAiStepTypesNothingAndSendAgainShowsTheText() = runTest {
+        host.saved = hook.copy(sink = "paste", hasAi = true, ai = """{"prompt":"Add emojis.","fields":[{"name":"text"}]}""")
+        core.interpretReply = """{"ok":false,"error":"AI couldn't read fields: its answer wasn't JSON"}"""
+        val c = controller()
+        dictate(c)
+        assertTrue(((c.state.value as DictationState.Error).kind) is ErrorKind.PluginFailed)
+        assertTrue(host.inserted.isEmpty())
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_FAILED), host.outcomes)
+        core.interpretReply = """{"ok":true,"fields":{"text":"Buy oat milk 🥛"}}"""
+        host.replies += PluginOutcome.Paste("Buy oat milk 🥛")
+        c.resendPlugin(); runCurrent()
+        assertEquals(DictationState.Error(ErrorKind.CommandAnswer("Buy oat milk 🥛")), c.state.value)
+    }
+
     @Test fun aPluginRemovedOrChangedWhileRecordingRunsNothing() = runTest {
         val c = controller()
         c.startPlugin("va_1")

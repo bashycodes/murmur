@@ -226,7 +226,7 @@ export function actionStatus(a) {
     const pasted = s.kind === "paste";
     return {
         ready: true,
-        text: `On: hold ${k}, speak and let go. ${ai ? "AI reads the fields, then the text is" : "The text is"} ${where}${pasted ? "" : " and not pasted"}.`,
+        text: `On: hold ${k}, speak and let go. ${ai ? `AI reads the fields, then ${pasted ? "what it wrote" : "the text"} is` : "The text is"} ${where}${pasted ? "" : " and not pasted"}.`,
     };
 }
 // ------------------------------------------------------------ graph view
