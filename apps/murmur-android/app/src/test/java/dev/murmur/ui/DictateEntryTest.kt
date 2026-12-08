@@ -38,6 +38,7 @@ import java.io.File
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DictateEntryTest {
+    private val ALIAS = "dev.murmur.ui.DictateAlias" // the manifest's activity-alias
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val ready = SetupChecklist.State(mic = true, overlay = true, a11y = AccessibilityHealth.Status.OK, batteryExempt = true, notifications = true)
     private val setupBefore = PluginTrampolineActivity.setup
@@ -46,7 +47,7 @@ class DictateEntryTest {
     @After fun restore() { PluginTrampolineActivity.setup = setupBefore; MurmurService.micPromotion = null }
 
     /** What RegiStar or the launcher sends; a plugin id slipped in by another app must be ignored. */
-    private fun entry() = Intent("dev.murmur.action.DICTATE").setComponent(ComponentName(ctx, PluginTrampolineActivity.DICTATE_ALIAS))
+    private fun entry() = Intent("dev.murmur.action.DICTATE").setComponent(ComponentName(ctx, ALIAS))
         .putExtra(PluginTrampolineActivity.EXTRA_ID, "some_plugin")
 
     private fun lock(locked: Boolean) {
@@ -79,6 +80,20 @@ class DictateEntryTest {
         assertEquals(MurmurService.ACTION_SHOW, shadowOf(open).nextStartedService.action)
     }
 
+    @Test fun unlockingStartsTheDictationCancellingFinishesWithNothing() {
+        lock(true)
+        val ok = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
+        lock(false) // the shadow reports the dismiss request as succeeded
+        assertEquals(MurmurService.ACTION_SHOW, shadowOf(ok).nextStartedService.action)
+        assertEquals(MurmurService.ACTION_DICTATE, shadowOf(ok).nextStartedService.action)
+
+        lock(true)
+        val no = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
+        lock(true) // still locked: the shadow reports the request as cancelled
+        assertNull(shadowOf(no).nextStartedService)
+        assertTrue(no.isFinishing)
+    }
+
     @Test fun aMissingPermissionSaysWhatToDictateNeedsAndStartsNothing() {
         PluginTrampolineActivity.setup = { ready.copy(overlay = false) }
         val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
@@ -90,7 +105,7 @@ class DictateEntryTest {
 
     @Test fun theAliasIsALauncherEntryAndAnIntent() {
         val pm = ctx.packageManager
-        val alias = ComponentName(ctx, PluginTrampolineActivity.DICTATE_ALIAS)
+        val alias = ComponentName(ctx, ALIAS)
         assertEquals("Murmur: dictate", ctx.getString(R.string.dictate_label))
         val launcher = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(ctx.packageName), 0)
         assertTrue(launcher.map { it.activityInfo.name }.toString(), launcher.any { it.activityInfo.name == alias.className })

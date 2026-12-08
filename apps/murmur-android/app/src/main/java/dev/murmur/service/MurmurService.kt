@@ -978,14 +978,18 @@ class MurmurService : Service() {
 
     /** D166: start a tap dictation (the bubble's main button) or stop the one recording. */
     private fun dictate() {
-        if (controller.state.value !is DictationState.Recording) {
-            presence.touch()
-            haptic(VibrationEffect.EFFECT_CLICK)
-            beforeStart()
-            // Without the microphone type Android hands the recorder silence: say so instead of recording.
-            if (hasMic() && !micPromoted) return toast(MIC_REFUSED)
+        when (controller.state.value) {
+            DictationState.Ready, DictationState.Idle, is DictationState.Error -> {
+                presence.touch()
+                haptic(VibrationEffect.EFFECT_CLICK)
+                beforeStart()
+                // Without the microphone type Android hands the recorder silence: say so instead of recording.
+                if (hasMic() && !micPromoted) return toast(MIC_REFUSED)
+                controller.toggle(hold = false)
+            }
+            is DictationState.Recording -> controller.toggle(hold = false)
+            is DictationState.Processing -> Unit
         }
-        controller.toggle(hold = false)
     }
 
     /** On the touch that starts recording: promote FGS to microphone, pick up settings changes. */

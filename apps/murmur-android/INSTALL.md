@@ -547,8 +547,9 @@ transcribed (*Phone*, *Server*, *Cloud*) for dictations saved from 0.4.0 on.
 
 ### Dictate from a button (side key, Routines, Edge panel)
 
-The second launcher entry **Murmur: dictate** starts a hands-free dictation at once, with no
-screen: the bubble shows it recording. Open it again (or tap the bubble, or ✓) to stop. The text
+The second launcher entry **Murmur: dictate** starts a hands-free dictation with no screen: the
+bubble shows it recording. Usually that is at once; the first press after Murmur was stopped may
+wait a moment while the speech model loads. Open it again (or tap the bubble, or ✓) to stop. The text
 goes where a bubble dictation goes: the focused field, or the tap-to-copy card when no field has
 focus. On a locked phone it asks for the unlock first. If a permission is missing it says which,
 as the *Run plugin* tile does.

@@ -38,8 +38,8 @@ class PluginTrampolineActivity : Activity() {
     }
 
     private fun go() {
-        // D166: the exported "Murmur: dictate" alias only dictates; its extras are ignored, so it can't run a plugin.
-        val id = if (intent.component?.className == DICTATE_ALIAS) null else intent.getStringExtra(EXTRA_ID).orEmpty()
+        // D166: only our own (non-exported) component runs a plugin; anything else, the exported alias included, dictates.
+        val id = if (intent.component?.className == PluginTrampolineActivity::class.java.name) intent.getStringExtra(EXTRA_ID).orEmpty() else null
         if (id != null) {
             val r = Plugins.rows(MurmurApp.of(this).settings.voiceActions).getOrNull()?.firstOrNull { it.id == id }
             problem(r)?.let { return show(it, OPEN, Intent(this, PluginsActivity::class.java)) }
@@ -74,8 +74,6 @@ class PluginTrampolineActivity : Activity() {
         const val OPEN_PERMISSIONS = "Open Permissions"
         const val SETUP_TITLE = "Finish setup first"
         const val MIC_WAIT_MS = 1_000L
-        /** D166: the exported launcher entry "Murmur: dictate" (an activity-alias of this class). */
-        const val DICTATE_ALIAS = "dev.murmur.ui.DictateAlias"
 
         /** What the phone allows now; tests swap it. */
         internal var setup: (Context) -> SetupChecklist.State = PermissionsActivity::setupState
