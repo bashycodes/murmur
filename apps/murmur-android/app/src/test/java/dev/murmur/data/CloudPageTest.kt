@@ -210,7 +210,9 @@ class CloudPageTest {
         assertFalse("OpenRouter's consent is untouched", on.cloud.cleanup.consentOk)
         assertTrue(on.offPhoneCleanup)
         val moved = CloudPage.withCustom(on) { copy(baseUrl = "http://10.0.0.9:4000") }
-        assertFalse(moved.cloud.cleanupConsentOk); assertFalse(moved.offPhoneCleanup)
+        // D167: still the engine (switched on, set up); the router refuses it until the new host's
+        // consent is recorded, and says so, instead of quietly using another engine.
+        assertFalse(moved.cloud.cleanupConsentOk); assertTrue(moved.offPhoneCleanup)
         assertEquals("Given on D for 10.0.0.5", CloudPage.cleanupConsentLine(on.cloud) { "D" })
         assertEquals("Not needed for your own server", CloudPage.cleanupConsentLine(moved.cloud) { "D" })
         assertEquals("Given on D for openrouter.ai", CloudPage.cleanupConsentLine(CloudPage.enableCleanup(base, now).cloud) { "D" })

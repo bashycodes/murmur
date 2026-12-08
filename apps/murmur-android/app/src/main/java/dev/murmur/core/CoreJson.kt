@@ -132,6 +132,7 @@ object CoreJson {
             ),
             pressEnter = o.optBoolean("press_enter"),
             fallbackReason = o.optStringOrNull("fallback_reason"),
+            fallbackEngine = o.optStringOrNull("fallback_engine"),
             truncated = o.optBoolean("truncated"),
             error = o.optStringOrNull("error"),
             segments = decodeSegments(o.optJSONArray("segments")),

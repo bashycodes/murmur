@@ -525,6 +525,8 @@ data class CommitResult(
     val timings: Timings = Timings(),
     val pressEnter: Boolean = false,
     val fallbackReason: String? = null,
+    /** D167: the AI cleanup engine that failed (`local` | `server` | `cloud`), with [fallbackReason]. */
+    val fallbackEngine: String? = null,
     val truncated: Boolean = false,
     val error: String? = null,
     /** Paste plan: [finalText] split at {{BREAK}}/{{TAB}}, plus a trailing Enter for press_enter. */

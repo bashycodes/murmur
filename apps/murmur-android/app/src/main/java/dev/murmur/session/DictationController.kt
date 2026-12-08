@@ -1374,6 +1374,9 @@ class DictationController(
             host.recordHistory(res, inserted, appId, if (inserted) InsertOutcome.INSERTED else InsertOutcome.PASTE_FAILED, recording, sentLevel, sentStyle)
             if (inserted && res.fallbackReason == "llm_timeout" && runCatching { host.takeCleanupTimeoutHint() }.getOrDefault(false)) {
                 showHint(DictationHint.CleanupTimedOut)
+            } else if (inserted && res.fallbackEngine != null) {
+                // D167: no other engine stepped in; say which one failed.
+                showHint(DictationHint.CleanupFailed(res.fallbackEngine))
             }
             if (!inserted) notInserted(res, unpasted!!, InsertOutcome.PASTE_FAILED)
             // D90: a translation is the AI's wording: nothing to learn from.

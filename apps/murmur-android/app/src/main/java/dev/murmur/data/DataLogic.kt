@@ -128,7 +128,7 @@ data class Settings(
      * ("" = the default, the first one; `ReadAloud.serverVoiceId`), or [SERVER_VOICE_OFF].
      */
     val readAloudMurmurVoice: String = "",
-    /** AI cleanup › Give up after: each engine's time before the next one tries ([GIVE_UP_AFTER_MS]). */
+    /** AI cleanup › Give up after: the engine's time before the formatting rules are used ([GIVE_UP_AFTER_MS]). */
     val llmTimeoutMs: Long = ANDROID_LLM_TIMEOUT_MS,
 ) {
     /** D37 / D58: the dictation language follows the keyboard (read at the start and again at the stop). */

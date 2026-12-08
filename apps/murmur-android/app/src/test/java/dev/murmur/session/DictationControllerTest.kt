@@ -906,6 +906,13 @@ class DictationControllerTest {
         assertFalse(host.timeoutHintDue)
     }
 
+    @Test fun aFailedCleanupEngineIsNamedAfterTheInsert() = runTest {
+        // D167: no other engine stepped in, so the bar says which one failed.
+        val c = dictate(CommitResult(dev.murmur.core.CommitStatus.RAW_TRANSCRIPT, finalText = "Send it.", fallbackReason = "llm_error: connect_failed", fallbackEngine = "server"))
+        assertEquals(DictationHint.CleanupFailed("server"), c.hint.value)
+        assertEquals("AI cleanup: your server failed — rules only", dev.murmur.bubble.PreviewContent.line(DictationState.Ready, null, c.hint.value, enabled = false)!!.text)
+    }
+
     @Test fun serverOnlyFailureSaysServerUnreachable() = runTest {
         val c = dictate(CommitResult(dev.murmur.core.CommitStatus.ERROR, error = "server_unavailable: connect_failed"))
         val s = c.state.value as DictationState.Error

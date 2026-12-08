@@ -679,7 +679,7 @@ class SettingsActivity : Activity() {
                     app.engine.applyDevSettings(app.dev.load())
                 }
             }
-            note("How long each AI engine may take before the next one tries; after the last, the formatted transcript is used. A slow AI server may need longer. OpenRouter stops at 8 s.")
+            note("How long the AI engine may take; after that, you get the text with the formatting rules only. A slow AI server may need longer. OpenRouter stops at 8 s.")
             engines.renderCommandRoute(this)
         }
     }
@@ -776,7 +776,7 @@ class SettingsActivity : Activity() {
                     s.translateTo,
                 ) { v -> applyNow { copy(translateTo = v) } }
             }
-            note("Translation uses your server or the cloud first (the on-device model translates poorly), under the same consent as AI cleanup. If it fails, the dictation is typed as said.")
+            note("Translation uses the first of AI cleanup's engines that is set up, your server or the cloud before this phone (its model translates poorly), under the same consent as AI cleanup. If it fails, the dictation is typed as said.")
             note("Drag the bubble onto the target at the bottom of the screen to snooze it for 10 minutes. Changes apply at once.")
         }
     }
