@@ -53,7 +53,7 @@ ${heading(
     ${engineRow("aieng", "cleanup", "local", ICON.chip, "This PC", toggle("llm_enabled", "Use this PC for cleanup", `data-save="prefs"`), `data-needs="local"`)}
     ${engineRow("aieng", "cleanup", "server", ICON.server, "Your server", toggle("aieng_server_on", "Use your server for cleanup"), `data-needs="remote"`)}
     ${engineRow("aieng", "cleanup", "cloud", ICON.cloud, "Cloud", toggle("or_cleanup_allow", "Use the cloud for cleanup"), `data-needs="cloud"`)}
-    <div class="fl-row lw-foot-row"><div class="fl-row-desc">The first ready engine is used; if it fails, the next one tries. <span id="or_cleanup_consent"></span> <span id="cleanup_order_msg" class="hint"></span></div></div>
+    <div class="fl-row lw-foot-row"><div class="fl-row-desc">The first engine that's set up cleans; if it fails, you get the text with formatting rules only. <span id="or_cleanup_consent"></span> <span id="cleanup_order_msg" class="hint"></span></div></div>
   </div>
   <ul id="ai_warnings" class="lw-warnings" role="status"></ul>
 </section>
@@ -114,7 +114,7 @@ ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
 ${advanced(
   row(
     `<label for="llm_timeout_ms">Give up after</label>`,
-    `Then the next engine tries.<span class="lw-status-sub" id="cleanup_timeout_note" hidden></span>`,
+    `Then you get the text with formatting rules only.<span class="lw-status-sub" id="cleanup_timeout_note" hidden></span>`,
     `<select id="llm_timeout_ms" class="fl-select lw-w160" data-save="prefs">
       <option value="1500">1.5 seconds</option>
       <option value="3000">3 seconds</option>

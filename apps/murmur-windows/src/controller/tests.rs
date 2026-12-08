@@ -3914,12 +3914,25 @@ fn a_cleanup_timeout_shows_its_hint_once_after_the_paste() {
     let log = r.fake.log();
     assert!(log.contains(&"paste Send it.".to_string()), "{log:?}");
     assert!(!log.iter().any(|l| l.contains("Notice")), "{log:?}");
-    // Any other failure: no hint.
+    // Any other failure without an engine named: no hint.
     let mut other = timed_out;
     other.fallback_reason = Some("llm_error: provider_error".into());
-    let mut r = rig_with(Fake::default(), Prefs::default(), scripted(other));
+    let mut r = rig_with(Fake::default(), Prefs::default(), scripted(other.clone()));
     dictate_then(&mut r, |_| {});
     assert!(!r.fake.log().iter().any(|l| l.contains("Notice")));
+    assert!(!r.c.prefs.read().unwrap().cleanup_timeout_hinted);
+    // D167: the engine that failed is named, every time.
+    other.fallback_engine = Some("server".into());
+    let mut r = rig_with(Fake::default(), Prefs::default(), scripted(other));
+    dictate_then(&mut r, |_| {});
+    let want = crate::dictation::cleanup_failed_hint("server");
+    assert_eq!(want, "AI cleanup: your server failed — rules only");
+    let log = r.fake.log();
+    assert!(
+        log.iter()
+            .any(|l| l.contains("Notice") && l.contains(&want)),
+        "{log:?}"
+    );
     assert!(!r.c.prefs.read().unwrap().cleanup_timeout_hinted);
 }
 

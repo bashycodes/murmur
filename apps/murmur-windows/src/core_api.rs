@@ -204,6 +204,10 @@ pub struct CommitResult {
     /// skipped, or every cleaner refused up front).
     #[serde(default)]
     pub llm: Option<murmur_core::cleanup::CleanUsage>,
+    /// D167: the AI cleanup engine whose failure `fallback_reason` reports
+    /// (`local` / `server` / `cloud`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_engine: Option<String>,
 }
 
 impl CommitResult {
@@ -223,6 +227,7 @@ impl CommitResult {
             truncated: false,
             route: None,
             llm: None,
+            fallback_engine: None,
         }
     }
 
