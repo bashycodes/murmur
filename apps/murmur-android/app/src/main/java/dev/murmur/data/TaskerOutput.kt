@@ -25,12 +25,17 @@ object TaskerOutput {
     fun installed(c: Context): String? = PACKAGES.firstOrNull { p -> runCatching { c.packageManager.getPackageInfo(p, 0) }.isSuccess }
 
     /**
-     * Field [name] as a Tasker local variable: lower case, `_` for anything else, `f_` in front when it
-     * would not start with a letter or be one character (Tasker's rules).
+     * Field [name], the [position]th (from 1), as a Tasker local variable: lower case, `_` for anything
+     * else, `f_` in front when it would not start with a letter or be one character (Tasker's rules).
+     * A name with no Latin letter or digit (another alphabet) is `f<position>`: underscores alone collide.
      */
-    fun varName(name: String): String {
+    fun varName(name: String, position: Int): String {
         val n = name.trim().lowercase().replace(Regex("[^a-z0-9_]"), "_")
-        return if (VALID.matches(n)) n else "f_$n"
+        return when {
+            n.none { it.isLetterOrDigit() } -> "f$position"
+            VALID.matches(n) -> n
+            else -> "f_$n"
+        }
     }
 
     /**
@@ -45,8 +50,8 @@ object TaskerOutput {
         val fields = env.optJSONObject("fields") ?: return i
         i.putExtra("fields", fields.toString())
         val taken = FIXED.toMutableSet()
-        for (k in fields.keys()) {
-            val v = varName(k)
+        for ((at, k) in fields.keys().asSequence().withIndex()) {
+            val v = varName(k, at + 1)
             if (taken.add(v)) i.putExtra(v, if (fields.isNull(k)) "" else fields.optString(k))
         }
         return i
@@ -63,7 +68,8 @@ object TaskerOutput {
 Action: $ACTION
 Then a task that uses these variables:
 %text (cleaned text), %raw, %plugin, %app, %time
-%fields (the AI's fields as JSON), and one per field, like %title"""
+%fields (the AI's fields as JSON), and one per field, like %title
+(a field named in another alphabet is %f1, %f2… by its place)"""
 
     /** The "Daylio note" template's extra steps. */
     const val DAYLIO_SETUP = """Daylio note task:

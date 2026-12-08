@@ -107,6 +107,7 @@ fn item(a: &Action) -> Value {
         "url": url,
         "host": webhook::host(url).unwrap_or_default(),
         "has_ai": a.interpret().is_some(),
+        "template": a.template,
         "ai": ai_json(a),
         "runnable_here": problem(a).is_empty(),
         "editable_here": editable(a),
@@ -116,7 +117,7 @@ fn item(a: &Action) -> Value {
 }
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
-/// (`id, name, enabled, sink_kind, url, host, has_ai, ai, runnable_here,
+/// (`id, name, enabled, sink_kind, url, host, has_ai, template, ai, runnable_here,
 /// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?}]}`
 /// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
@@ -912,6 +913,7 @@ mod tests {
         assert_eq!(r["ok"], true, "{r}");
         let it = &items(r["json"].as_str().unwrap())[0];
         assert_eq!(it["sink_kind"], "tasker");
+        assert_eq!(it["template"], "");
         assert_eq!(
             (it["runnable_here"].clone(), it["editable_here"].clone()),
             (json!(true), json!(true))

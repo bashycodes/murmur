@@ -100,7 +100,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             // D165: what to set up in Tasker; the Daylio template adds its task.
             taskerBox = card {
                 addView(tv("Tasker setup", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(12), dp(20), 0) })
-                val setup = listOfNotNull(dev.murmur.data.TaskerOutput.SETUP, dev.murmur.data.TaskerOutput.DAYLIO_SETUP.takeIf { template?.id == "tasker_note" })
+                val setup = listOfNotNull(dev.murmur.data.TaskerOutput.SETUP, dev.murmur.data.TaskerOutput.DAYLIO_SETUP.takeIf { (template?.id ?: r?.template) == "tasker_note" })
                     .joinToString("\n\n")
                 selectableText(setup, TypeScale.SUB).apply { typeface = android.graphics.Typeface.MONOSPACE }
                 chipRow(chip("Copy Tasker setup") { copy(setup) })

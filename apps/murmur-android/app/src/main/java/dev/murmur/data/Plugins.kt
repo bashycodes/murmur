@@ -28,6 +28,8 @@ data class PluginRow(
     val editable: Boolean = true,
     val problem: String = "",
     val json: String = "",
+    /** The template it was made from (`tasker_note`, …; "" = none): the editor's extra help. */
+    val template: String = "",
 ) {
     /** Offered on the phone: on and runnable here. */
     val offered: Boolean get() = enabled && runnable
@@ -120,7 +122,7 @@ object Plugins {
             PluginRow(
                 r.getString("id"), r.getString("name"), r.getBoolean("enabled"), r.getString("sink_kind"),
                 r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
-                r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"),
+                r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
             )
         })
     }

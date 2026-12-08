@@ -28,7 +28,7 @@ class TaskerOutputTest {
     private val fake = FakePluginsNative()
     private val before = Plugins.native.also { Plugins.native = fake }
     private val body = """{"text":"Calm day.","raw":"calm day","app":"notes","time":"2026-12-08T09:00:00.000Z",
-        "fields":{"note":"A calm day.","Mood Score":"4","text":"clash","x":null}}"""
+        "fields":{"note":"A calm day.","Mood Score":"4","text":"clash","x":null,"מצב":"טוב","יום":"שני"}}"""
 
     @After fun restore() { Plugins.native = before }
 
@@ -52,6 +52,7 @@ class TaskerOutputTest {
         assertEquals("4", e.getString("mood_score"))
         assertEquals("a null field is blank", "", e.getString("f_x"))
         assertEquals("a field never overwrites a fixed extra", "Calm day.", e.getString("text"))
+        assertEquals("Hebrew names by place, no collision", listOf("טוב", "שני"), listOf("f5", "f6").map { e.getString(it) })
         assertEquals("clash", org.json.JSONObject(e.getString("fields")!!).getString("text"))
     }
 
@@ -61,7 +62,8 @@ class TaskerOutputTest {
     }
 
     @Test fun fieldNamesBecomeTaskerVariables() {
-        assertEquals(listOf("title", "due_date", "f_1st", "f_a", "gr__e"), listOf("Title", "due date", "1st", "a", "Größe").map(TaskerOutput::varName))
+        assertEquals(listOf("title", "due_date", "f_1st", "f_a", "gr__e", "f6", "f7"),
+            listOf("Title", "due date", "1st", "a", "Größe", "כותרת", "תאריך").mapIndexed { i, n -> TaskerOutput.varName(n, i + 1) })
     }
 
     @Test fun aRunHandsTheEnvelopeToTasker() {
@@ -73,6 +75,12 @@ class TaskerOutputTest {
             assertEquals(PluginOutcome.Sent("Sent to Tasker"), Plugins.run(PluginSend("{}", "Diary", "Calm day.", "calm day", "", 0)))
             assertEquals("Diary" to body, got)
         } finally { Plugins.tasker = hook }
+    }
+
+    @Test fun aSavedDaylioPluginStillShowsItsTask() {
+        fake.rows = listOf(PluginRow("va_d1", "Daylio note", true, "tasker", template = "tasker_note", json = "{}"))
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(app, "va_d1")).setup().get()
+        assertTrue(texts(a).any { "Set Clipboard: %note" in it })
     }
 
     @Test fun theEditorShowsTheSetupForTheDaylioTemplate() {
