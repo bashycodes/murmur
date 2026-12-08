@@ -556,6 +556,11 @@ fn local_failure_does_not_fall_back_to_the_server() {
     let r = dictate(&k.router);
     assert!(!has(&r, SERVER_OUT), "{r:?}");
     assert_eq!(r.fallback_reason.as_deref(), Some("llm_error: llm_crashed"));
+    assert_eq!(
+        r.fallback_engine.as_deref(),
+        Some("local"),
+        "names the engine"
+    );
     assert_eq!((k.local_calls(), k.server.cleans()), (1, 0));
 }
 
@@ -659,6 +664,33 @@ fn local_left_out_of_the_order_is_never_used() {
         (k.local_calls(), k.cloud_calls(), k.server.cleans()),
         (0, 0, 0)
     );
+}
+
+#[test]
+fn cloud_as_the_engine_gets_the_raw_transcript() {
+    // D30 with D167: the cloud first in the order (phone model loaded, so
+    // set up too) cleans the raw transcript, a tidy one included (no
+    // "already clean" skip), and alone.
+    let heard = CLOUD_OUT;
+    let k = rig_heard(cfg(&[C, L, S]), true, heard);
+    k.router
+        .start_session(SessionConfig {
+            llm_skip_clean: true,
+            ..session()
+        })
+        .unwrap();
+    let pcm: Vec<i16> = (0..300 * 16)
+        .map(|i| ((i as f32 * 0.05).sin() * 8000.0) as i16)
+        .collect();
+    assert!(k.router.push_audio(&pcm));
+    let r = k.router.commit();
+    assert_eq!(r.cleanup_route.as_deref(), Some("cloud"), "{r:?}");
+    assert_eq!(
+        (k.cloud_calls(), k.local_calls(), k.server.cleans()),
+        (1, 0, 0)
+    );
+    let seen = k.cloud.seen.lock().unwrap().last().unwrap().clone();
+    assert_eq!(seen.transcript, heard, "raw transcript in");
 }
 
 #[test]

@@ -554,7 +554,7 @@ impl EngineUnavailable {
                 Function::Cleanup,
                 e,
                 "this device",
-                "isn't available",
+                "can't be reached",
             ),
         })
     }

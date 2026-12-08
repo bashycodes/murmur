@@ -2526,6 +2526,46 @@ mod tests {
     }
 
     #[test]
+    fn first_available_runs_the_first_set_up_engine_only() {
+        // D167: a hop that isn't set up is passed over; the picked one's
+        // failure is final.
+        struct Hop(&'static str, bool, std::sync::atomic::AtomicUsize);
+        impl Cleaner for Hop {
+            fn clean(&self, _p: &CleanPrompt, _d: Instant) -> Result<String, CleanError> {
+                self.2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Err(CleanError::Unavailable(format!("{}_down", self.0)))
+            }
+            fn engine(&self) -> &'static str {
+                self.0
+            }
+            fn available(&self) -> bool {
+                self.1
+            }
+        }
+        let hop = |e, up| Arc::new(Hop(e, up, Default::default()));
+        let (server, cloud) = (hop("server", false), hop("cloud", true));
+        let one =
+            FirstAvailable::build(vec![server.clone(), cloud.clone(), hop("local", true)]).unwrap();
+        assert_eq!(one.engine(), "cloud");
+        let p = build_prompt(
+            "a test",
+            CleanupLevel::Medium,
+            Style::Casual,
+            &ctx(AppCategory::Email),
+            &Dictionary::default(),
+        );
+        let r = one.clean(&p, Instant::now() + Duration::from_secs(1));
+        assert_eq!(r.unwrap_err().code(), "cloud_down", "no handover");
+        assert_eq!(cloud.2.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(server.2.load(std::sync::atomic::Ordering::SeqCst), 0);
+        // Nothing set up: the first, which refuses with its own reason.
+        let none = FirstAvailable::build(vec![hop("server", false), hop("cloud", false)]).unwrap();
+        assert!(!none.available());
+        assert_eq!(none.engine(), "server");
+        assert!(FirstAvailable::build(vec![]).is_none());
+    }
+
+    #[test]
     fn ai_split_finds_the_cloud_part() {
         struct Cloud;
         impl Cleaner for Cloud {

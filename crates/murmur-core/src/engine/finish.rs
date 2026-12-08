@@ -74,6 +74,7 @@ pub(super) fn finish_text(
             cleanup::PromptVersion::V6,
             language.as_deref(),
         );
+        let engine = cloud.engine();
         let timeout_ms = cloud.budget_ms(cfg.llm_budget_ms(&r.asr_text), &r.asr_text);
         let t = Instant::now();
         let (outcome, usage, detail) = cleanup::run_ai_cleanup_for(
@@ -102,6 +103,7 @@ pub(super) fn finish_text(
                 r.cloud_fallback = Some(why.clone());
                 r.fallback_reason = Some(why);
                 r.fallback_detail = detail;
+                r.fallback_engine = Some(engine.into());
             }
         }
     }
@@ -184,7 +186,10 @@ pub(super) fn finish_text(
             // has nothing to run (first contact with a server without an
             // LLM): as if there were no cleaner.
             CleanOutcome::Fallback(_) if r.llm.is_none() && !cl.available() => {}
-            CleanOutcome::Fallback(why) => r.fallback_reason = Some(why.as_str()),
+            CleanOutcome::Fallback(why) => {
+                r.fallback_reason = Some(why.as_str());
+                r.fallback_engine = Some(cl.engine().into());
+            }
         }
         // After a failed AI cleanup this adds to its time.
         r.timings.llm_ms += t.elapsed().as_millis() as u64;
@@ -251,6 +256,7 @@ pub fn refinish(
     r.cleanup_route = None;
     r.cloud_fallback = None;
     r.fallback_detail = None;
+    r.fallback_engine = None;
     r.empty_reason = None;
     let server_llm_ms = r.timings.llm_ms;
     r.timings.llm_ms = 0;

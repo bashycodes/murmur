@@ -197,6 +197,12 @@ pub struct CommitResult {
     /// which is not the one language ID chose. Omitted while `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language_wanted: Option<String>,
+    /// D167: the AI cleanup engine whose failure `fallback_reason` reports
+    /// (the cleaner's engine: `local`, `server` or `cloud`), so the shells
+    /// can say "AI cleanup: your server failed". Set only with a failure
+    /// (an error, timeout or empty answer); omitted while `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_engine: Option<String>,
 }
 
 /// One poll of the live session (`MurmurCore::poll`, `Router::poll`): the
@@ -340,6 +346,7 @@ impl CommitResult {
             cloud_fallback: None,
             fallback_detail: None,
             language_wanted: None,
+            fallback_engine: None,
         }
     }
     fn error(msg: impl Into<String>) -> Self {
