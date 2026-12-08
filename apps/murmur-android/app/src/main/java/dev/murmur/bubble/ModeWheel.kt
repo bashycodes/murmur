@@ -71,11 +71,11 @@ object ModeWheel {
     /**
      * [c] with a [selection]: Read aloud; Command Mode only in a text field (it rewrites the field's
      * selection); no Translate (a speech mode); only the plugins that can take text without speaking
-     * (webhook, card: a paste plugin would paste the selection back). None = [c] unchanged.
+     * (webhook, card, Tasker: a paste plugin would paste the selection back). None = [c] unchanged.
      */
     fun forSelection(c: WheelContent, selection: dev.murmur.command.SelectionRead.Selection?): WheelContent =
         if (selection == null) c
-        else WheelContent(c.command && selection.editable, false, c.plugins.filter { it.sink == "webhook" || it.sink == "popup" }, selection)
+        else WheelContent(c.command && selection.editable, false, c.plugins.filter { it.sink in dev.murmur.data.Plugins.TAKES_TEXT }, selection)
 
     /** Most-used first; ties keep list order (stable sort). */
     fun byUsage(plugins: List<WheelItem.Plugin>, usage: Map<String, Int>): List<WheelItem.Plugin> =

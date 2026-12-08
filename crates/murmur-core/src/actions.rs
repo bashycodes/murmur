@@ -156,6 +156,9 @@ pub enum StepKind {
     /// Show the result in a pop-up (the cleaned text, or the AI step's
     /// fields as `name: value` lines); nothing is typed or sent (D135).
     Popup,
+    /// Hand the envelope to Tasker on the phone as a broadcast (D165); the
+    /// PC can't run it and keeps it as saved.
+    Tasker,
     /// Ask the AI to pull `fields` out of the cleaned text, following
     /// `prompt` (may be blank); the steps after it get them as the
     /// envelope's `fields` ([`run_interpret`]).
@@ -199,6 +202,9 @@ impl Serialize for Step {
             StepKind::Popup => {
                 rest.insert("kind".into(), "popup".into());
             }
+            StepKind::Tasker => {
+                rest.insert("kind".into(), "tasker".into());
+            }
             StepKind::Script { path } => {
                 rest.insert("kind".into(), "script".into());
                 rest.insert("path".into(), path.as_str().into());
@@ -235,6 +241,7 @@ impl<'de> Deserialize<'de> for Step {
         let (kind, own) = match rest.get("kind").and_then(Value::as_str) {
             Some("paste") => (Some(StepKind::Paste), &[][..]),
             Some("popup") => (Some(StepKind::Popup), &[][..]),
+            Some("tasker") => (Some(StepKind::Tasker), &[][..]),
             Some("webhook") => (
                 field("url").map(|url| StepKind::Webhook { url }),
                 &["url"][..],
@@ -282,7 +289,11 @@ impl StepKind {
     pub fn is_sink(&self) -> bool {
         matches!(
             self,
-            StepKind::Paste | StepKind::Webhook { .. } | StepKind::Script { .. } | StepKind::Popup
+            StepKind::Paste
+                | StepKind::Webhook { .. }
+                | StepKind::Script { .. }
+                | StepKind::Popup
+                | StepKind::Tasker
         )
     }
 }
@@ -369,6 +380,7 @@ impl Action {
             StepKind::Webhook { .. } => " (webhook)",
             StepKind::Script { .. } => " (script)",
             StepKind::Popup => " (pop-up)",
+            StepKind::Tasker => " (Tasker)",
             _ => " (paste)",
         };
         let name: String = self
@@ -449,7 +461,7 @@ impl Action {
         // D133: one output per plugin.
         if self.sink_steps().count() > 1 {
             return Err(format!(
-                "plugin \"{name}\": a plugin sends to one place (paste, webhook, script or pop-up)"
+                "plugin \"{name}\": a plugin sends to one place (paste, webhook, script, pop-up or Tasker)"
             ));
         }
         Ok(())
@@ -876,6 +888,27 @@ mod tests {
                 "entry":["s"],"steps":[{"id":"s","kind":"script","path":{"x":1}}]}"#,
         );
         assert_eq!(odd.steps[0].kind, StepKind::Unknown);
+    }
+
+    #[test]
+    fn a_tasker_step_round_trips_and_is_the_one_sink() {
+        let saved = r#"{"id":"va_1","name":"Diary","enabled":true,
+            "trigger":{"kind":"hold","chord":""},"entry":["ai"],
+            "steps":[{"id":"ai","kind":"interpret","prompt":"A diary note.",
+                      "fields":[{"name":"note"}],"next":["send"]},
+                     {"id":"send","kind":"tasker","next":[],"x_new":1}]}"#;
+        let a = action(saved);
+        assert_eq!(a.steps[1].kind, StepKind::Tasker);
+        assert!(a.runnable() && a.steps[1].kind.is_sink());
+        assert_eq!(a.sink().map(|s| s.id.as_str()), Some("send"));
+        same_json(&serde_json::to_string(&a).unwrap(), saved);
+        let mut two = a.clone();
+        two.steps.push(step("p", StepKind::Paste));
+        let v = VoiceActions {
+            items: vec![two],
+            ..Default::default()
+        };
+        assert!(v.validate().unwrap_err().contains("one place"));
     }
 
     #[test]

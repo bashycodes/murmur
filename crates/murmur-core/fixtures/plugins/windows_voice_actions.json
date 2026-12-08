@@ -35,6 +35,15 @@
       "trigger": {"kind": "hold", "chord": "Ctrl+Alt+P"},
       "entry": ["send"],
       "steps": [{"id": "send", "kind": "popup", "next": []}]
+    },
+    {
+      "id": "va_d1a7", "name": "Diary note", "enabled": false, "template": "tasker_note",
+      "trigger": {"kind": "hold", "chord": ""},
+      "entry": ["ai"],
+      "steps": [
+        {"id": "ai", "kind": "interpret", "prompt": "Tidy my diary note.", "fields": [{"name": "note"}], "next": ["send"]},
+        {"id": "send", "kind": "tasker", "next": []}
+      ]
     }
   ]
 }

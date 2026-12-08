@@ -317,10 +317,10 @@ class PluginShareActivity : Activity() {
         /** The first [MAX] characters (a surrogate pair is never split): "Send the first 10,000". */
         fun first(text: String): String = text.substring(0, text.offsetByCodePoints(0, minOf(MAX, text.codePointCount(0, text.length))))
 
-        /** Plugins that can take shared text: on, runnable here, a webhook or a card (a paste one has no field to paste into). */
+        /** Plugins that can take shared text: on, runnable here, a webhook, a card or Tasker (a paste one has no field to paste into). */
         fun choices(rows: List<PluginRow>): List<PluginRow> = rows.filter { shareable(it) }
 
-        fun shareable(r: PluginRow): Boolean = r.offered && (r.sink == "webhook" || r.sink == "popup")
+        fun shareable(r: PluginRow): Boolean = r.offered && r.sink in Plugins.TAKES_TEXT
 
         /** The plugin a direct-share shortcut id names, if it can still take the text; null = the list. */
         fun direct(choices: List<PluginRow>, shortcutId: String?): PluginRow? {

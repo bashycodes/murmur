@@ -14,7 +14,7 @@ data class PluginRow(
     val id: String,
     val name: String,
     val enabled: Boolean,
-    /** `paste`, `webhook`, `popup`, `script` or `""` (no output). */
+    /** `paste`, `webhook`, `popup`, `tasker`, `script` or `""` (no output). */
     val sink: String,
     val url: String = "",
     /** Where a webhook sends ("hooks.example.com"); "" otherwise. */
@@ -28,6 +28,8 @@ data class PluginRow(
     val editable: Boolean = true,
     val problem: String = "",
     val json: String = "",
+    /** The template it was made from (`tasker_note`, …; "" = none): the editor's extra help. */
+    val template: String = "",
 ) {
     /** Offered on the phone: on and runnable here. */
     val offered: Boolean get() = enabled && runnable
@@ -100,6 +102,12 @@ object Plugins {
             NativeMurmurCore.pluginsImportApply(actionsJson, fileText, choicesJson)
     }
 
+    /** D165: hands a Tasker output's envelope on; [dev.murmur.MurmurApp] wires it to [TaskerOutput.send]. */
+    @Volatile var tasker: (plugin: String, body: String) -> PluginOutcome = { _, _ -> PluginOutcome.Failed(TaskerOutput.NOT_INSTALLED) }
+
+    /** Outputs that need no text field, so they take selected or shared text too (D159, D163, D165). */
+    val TAKES_TEXT = setOf("webhook", "popup", "tasker")
+
     /** Shown when the run's plugin was deleted or edited while it recorded (D124). */
     const val GONE = "Plugin was removed or changed"
     const val MAX_NAME = 40
@@ -114,7 +122,7 @@ object Plugins {
             PluginRow(
                 r.getString("id"), r.getString("name"), r.getBoolean("enabled"), r.getString("sink_kind"),
                 r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
-                r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"),
+                r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
             )
         })
     }
@@ -200,6 +208,7 @@ object Plugins {
             "paste" -> PluginOutcome.Paste(o.optString("text"))
             "popup" -> PluginOutcome.Popup(o.optString("text"))
             "sent" -> PluginOutcome.Sent(o.optString("message"))
+            "tasker" -> tasker(s.name, o.optString("body"))
             else -> PluginOutcome.Failed(o.optString("message", "Plugin failed"))
         }
     }
@@ -252,6 +261,7 @@ object Plugins {
         "popup" -> "Shows in a card"
         "webhook" -> if (r.host.isNotEmpty()) "Sends to ${r.host}" else "Sends to a webhook"
         "script" -> "Runs a script"
+        "tasker" -> "Sends to Tasker"
         else -> "No output yet"
     }
 
@@ -267,11 +277,14 @@ object Plugins {
 
     private val TASK = "A task for my to-do list." to listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"))
 
+    private val NOTE = "Tidy my dictated diary note: fix the grammar, keep my words." to listOf(PluginField("note"))
+
     val TEMPLATES = listOf(
         Template("webhook", "Send to a webhook", "Posts what you say as JSON to a web address (n8n, Make, Zapier, Home Assistant).", "webhook"),
         Template("webhook_ai", "Webhook with AI fields", "The AI reads a task's title and due date out of what you say and sends them with it.", "webhook", TASK),
         Template("popup", "Show in a card", "Shows the cleaned text in a card above the bubble, with Copy.", "popup"),
         Template("popup_ai", "Card with AI fields", "The AI reads a task's title and due date out of what you say and shows them.", "popup", TASK),
+        Template("tasker_note", "Daylio note", "The AI tidies your note and hands it to Tasker, which opens Daylio for you to paste it.", "tasker", NOTE),
         Template("blank", "Paste here", "Pastes where you are, like a dictation; change it to anything.", "paste"),
     )
 }

@@ -18,7 +18,7 @@ pub fn chord(a: &Action) -> Option<Chord> {
 }
 
 /// `a`'s shortcut is installed: on, with a shortcut, and its sink runs in
-/// this build.
+/// this build (never a phone-only Tasker output, D165).
 pub fn installed(a: &Action) -> bool {
     let webhook = a
         .steps
@@ -26,7 +26,7 @@ pub fn installed(a: &Action) -> bool {
         .any(|s| matches!(s.kind, StepKind::Webhook { .. }));
     a.enabled
         && a.runnable()
-        && a.sink().is_some()
+        && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some())
         && (crate::webhook::CAN_WEBHOOK || !webhook)
         && chord(a).is_some()
 }
@@ -118,6 +118,11 @@ pub fn runs_program(a: &Action) -> bool {
     matches!(a.sink().map(|s| &s.kind), Some(StepKind::Script { .. }))
 }
 
+/// Its output is the phone's Tasker broadcast (D165): kept here, never run.
+pub fn phone_only(a: &Action) -> bool {
+    matches!(a.sink().map(|s| &s.kind), Some(StepKind::Tasker))
+}
+
 /// The editor's AI step Preview input: the save check
 /// (`actions::check_interpret`), at least one field, and sample text
 /// within Command Mode's selection limit.
@@ -191,7 +196,8 @@ impl Sink {
             StepKind::Webhook { .. } => Some(Sink::Webhook),
             StepKind::Script { .. } => Some(Sink::Script),
             StepKind::Popup => Some(Sink::Popup),
-            StepKind::Interpret { .. } | StepKind::Unknown => None,
+            // Phone only (D165): kept as saved, never run here.
+            StepKind::Tasker | StepKind::Interpret { .. } | StepKind::Unknown => None,
         }
     }
 }
@@ -241,6 +247,9 @@ pub fn steps_payload(
         "source": if spoken { "spoken" } else { "typed" },
     })
 }
+
+/// Why a Tasker output (D165) doesn't run here: it is the phone's.
+pub const PHONE_ONLY: &str = "Sends to Tasker: runs on the phone only";
 
 /// Bar text of a pasted sink.
 pub const PASTED: &str = "Pasted";
@@ -435,13 +444,15 @@ mod tests {
         off.enabled = false;
         v.items.push(off);
         v.items.push(linear("d", "Ctrl+Alt+W", &[hook()]));
+        v.items.push(linear("e", "Ctrl+Alt+T", &[StepKind::Tasker]));
         let c = chords(&v);
+        assert!(c[4].is_none(), "a phone-only output is never installed");
         assert_eq!(c[0].as_ref().unwrap().to_string(), "Ctrl+Alt+P");
         assert!(c[1].is_none() && c[2].is_none());
         assert_eq!(c[3].is_some(), crate::webhook::CAN_WEBHOOK);
         assert_eq!(
             all_chords(&v).len(),
-            3,
+            4,
             "an action that is off still holds its keys"
         );
     }
