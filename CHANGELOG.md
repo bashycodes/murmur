@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.15.7] - 2026-12-08
+
 - Android: in apps where holding the bubble says "Nothing to pick" (many browsers and chat apps), select text and pick Murmur in the selection menu (Copy, Share, ⋮) to read it aloud with the bubble or send it to a webhook or card plugin.
 
 ## [1.15.6] - 2026-12-07
@@ -1738,7 +1740,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.6...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.7...HEAD
+[1.15.7]: https://github.com/bashycodes/murmur/compare/v1.15.6...v1.15.7
 [1.15.6]: https://github.com/bashycodes/murmur/compare/v1.15.5...v1.15.6
 [1.15.5]: https://github.com/bashycodes/murmur/compare/v1.15.4...v1.15.5
 [1.15.4]: https://github.com/bashycodes/murmur/compare/v1.15.3...v1.15.4
