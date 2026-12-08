@@ -100,10 +100,10 @@ class ShellPagesTest {
         val ai = Settings(llmEnabled = true)
         val cloudFirst = CloudPage.enableCleanup(base, NOW).copy(cleanupOrder = listOf(CleanupRoute.CLOUD, CleanupRoute.LOCAL, CleanupRoute.SERVER))
         val cloud = ShellPages.cleanupLine(ai, cloudFirst)
-        assertEquals("Medium · Cloud, then this phone, then rules" to Dot.CLOUD, cloud.text to cloud.dot)
-        // The dot is the first engine's: the phone first, the cloud only as a fallback.
+        assertEquals("Medium · Cloud, then rules" to Dot.CLOUD, cloud.text to cloud.dot)
+        // The dot is the engine's: the phone (D167: the cloud is never a fallback).
         val phoneFirst = ShellPages.cleanupLine(ai, CloudPage.enableCleanup(base, NOW))
-        assertEquals("Medium · This phone, then cloud, then rules" to Dot.OK, phoneFirst.text to phoneFirst.dot)
+        assertEquals("Medium · This phone, then rules" to Dot.OK, phoneFirst.text to phoneFirst.dot)
         assertEquals("Medium · This phone, then rules" to Dot.OK, ShellPages.cleanupLine(ai, base).let { it.text to it.dot })
         assertEquals("Off" to Dot.OFF, ShellPages.cleanupLine(Settings(spokenCleanup = false), base).let { it.text to it.dot })
         // The phone's model is off for the router when its cleanup switch is off.
