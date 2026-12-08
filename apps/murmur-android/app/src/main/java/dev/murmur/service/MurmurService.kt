@@ -48,7 +48,6 @@ import dev.murmur.core.CommitResult
 import dev.murmur.core.FieldContext
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.core.CommitStatus
-import dev.murmur.data.Carousel
 import dev.murmur.data.HistoryRow
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.session.DictationController
@@ -1037,16 +1036,10 @@ class MurmurService : Service() {
             val field = s == DictationState.Ready
             val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
                 .associate { it.id to WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it)) }
-            val items = set.carousel.wheel(plugins.keys.toList()).mapNotNull { key ->
-                when (key) {
-                    Carousel.READ_ALOUD -> WheelItem.ReadAloud
-                    Carousel.COMMAND -> WheelItem.Command.takeIf { field }
-                    Carousel.TRANSLATE -> WheelItem.Translate.takeIf { field && (set.translateTo.isNotBlank() || app.keyboardLanguages().size >= 2) }
-                    Carousel.COPY_LAST -> WheelItem.CopyLast.takeIf { lastText != null }
-                    else -> plugins[key.removePrefix(Carousel.PLUGIN)]
-                }
-            }
-            return WheelContent(items)
+            return WheelContent(ModeWheel.items(
+                set.carousel.wheel(plugins.keys.toList()), plugins, field,
+                translateTarget = field && (set.translateTo.isNotBlank() || app.keyboardLanguages().size >= 2), lastText = lastText != null,
+            ))
         }
 
         override fun onWheelOpen(): Boolean {

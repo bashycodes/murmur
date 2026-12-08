@@ -125,8 +125,9 @@ class CarouselUiTest {
             listOf(Carousel.READ_ALOUD, Carousel.COMMAND, Carousel.TRANSLATE, Carousel.COPY_LAST, Carousel.plugin("va_q1w2"), Carousel.plugin("va_abcd"), Carousel.plugin("va_k3m9")),
             c.keys(listOf("va_k3m9", "va_abcd", "va_q1w2")),
         )
-        app.settings.save(app.settings.load())
-        assertFalse("the old keys go once saved", sp.contains("command_button") || sp.contains("translate_button"))
+        assertFalse("stored on that first load: the old keys are gone", sp.contains("command_button") || sp.contains("translate_button"))
+        // Later starts never reorder it, even if Settings is never opened.
+        repeat(5) { app.dev.countPluginRun("va_k3m9") }
         assertEquals(c, SettingsStore(ctx).load().carousel)
     }
 

@@ -14,7 +14,7 @@ class ModeWheelTest {
     private val area = ModeWheel.Area(0f, 24 * dp, 411 * dp, 891 * dp)
     private fun cx(side: Side) = if (side == Side.LEFT) 48 * dp else (411 - 48) * dp
     private fun plugins(n: Int) = List(n) { WheelItem.Plugin("p$it", "Plugin $it", "webhook") }
-    private fun content(n: Int, command: Boolean = true, translate: Boolean = true) = WheelContent(command, translate, plugins(n))
+    private fun content(n: Int, command: Boolean = true, translate: Boolean = true) = wheel(command, translate, plugins(n))
 
     // ---- pages ----
 
@@ -23,15 +23,26 @@ class ModeWheelTest {
         assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + plugins(3), ModeWheel.page(content(3), 0))
     }
 
-    @Test fun fourOrMoreShowTheTopThreeThenMore() {
-        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + plugins(3) + WheelItem.More, ModeWheel.page(content(4), 0))
+    @Test fun sixSlicesFitThenFiveAndMore() {
+        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + plugins(4), ModeWheel.page(content(4), 0))
+        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + plugins(3) + WheelItem.More, ModeWheel.page(content(5), 0))
         assertEquals(plugins(6).drop(3) + WheelItem.Back, ModeWheel.page(content(6), 1))
     }
 
     @Test fun manyPluginsPageOnWithMoreUntilTheLast() {
         val c = content(12)
-        assertEquals(plugins(12).subList(3, 8) + WheelItem.More + WheelItem.Back, ModeWheel.page(c, 1))
-        assertEquals(plugins(12).subList(8, 12) + WheelItem.Back, ModeWheel.page(c, 2))
+        assertEquals(plugins(12).subList(3, 7) + WheelItem.More + WheelItem.Back, ModeWheel.page(c, 1))
+        assertEquals(plugins(12).subList(7, 12) + WheelItem.Back, ModeWheel.page(c, 2))
+    }
+
+    @Test fun everyPageHasAtMostSixSlicesAndEveryItemIsOnExactlyOne() {
+        for (n in 0..30) {
+            val c = WheelContent(listOf(WheelItem.CopyLast, WheelItem.Command, WheelItem.Translate) + plugins(n))
+            val pages = ModeWheel.pages(c)
+            assertTrue("$n", pages.all { it.size <= ModeWheel.PAGE_SLICES })
+            assertEquals("$n", c.shown, pages.flatten().filter { it != WheelItem.More && it != WheelItem.Back })
+            assertEquals("$n: More on all pages but the last", pages.size - 1, pages.count { WheelItem.More in it })
+        }
     }
 
     @Test fun modesFollowTheirSettings() {
@@ -49,29 +60,29 @@ class ModeWheelTest {
     )
 
     @Test fun withoutASelectionTheWheelIsUnchanged() {
-        val c = WheelContent(true, true, mixed)
+        val c = wheel(true, true, mixed)
         assertEquals(c, ModeWheel.forSelection(c, null))
-        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + mixed.take(3) + WheelItem.More, ModeWheel.page(c, 0))
+        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + mixed, ModeWheel.page(c, 0))
     }
 
     @Test fun aSelectionInAFieldOffersReadAloudCommandModeAndTextPlugins() {
-        val c = ModeWheel.forSelection(WheelContent(true, true, mixed), sel(editable = true))
+        val c = ModeWheel.forSelection(wheel(true, true, mixed), sel(editable = true))
         assertEquals(listOf(WheelItem.ReadAloud, WheelItem.Command) + mixed.take(2), ModeWheel.page(c, 0))
     }
 
     @Test fun aSelectionOutsideAFieldHasNoCommandMode() {
-        val c = ModeWheel.forSelection(WheelContent(true, true, mixed), sel(editable = false))
+        val c = ModeWheel.forSelection(wheel(true, true, mixed), sel(editable = false))
         assertEquals(listOf(WheelItem.ReadAloud) + mixed.take(2), ModeWheel.page(c, 0))
         // No field focused at all: Command Mode was already off.
-        assertEquals(listOf(WheelItem.ReadAloud), ModeWheel.page(ModeWheel.forSelection(WheelContent(false, false, emptyList()), sel(true)), 0))
+        assertEquals(listOf(WheelItem.ReadAloud), ModeWheel.page(ModeWheel.forSelection(wheel(false, false, emptyList()), sel(true)), 0))
     }
 
     @Test fun aSelectionAloneIsNotAnEmptyWheel() {
-        assertTrue(!ModeWheel.forSelection(WheelContent(false, false, emptyList()), sel(false)).isEmpty)
+        assertTrue(!ModeWheel.forSelection(wheel(false, false, emptyList()), sel(false)).isEmpty)
     }
 
     @Test fun theTipSaysTheSelectionIsSent() {
-        val c = ModeWheel.forSelection(WheelContent(false, false, mixed), sel(false))
+        val c = ModeWheel.forSelection(wheel(false, false, mixed), sel(false))
         val s = WheelSession(c, dp) { n -> ModeWheel.layout(n, cx(Side.RIGHT), 500 * dp, Side.RIGHT, area, dp) }
         s.layout.slices[0].let { s.move(it.x, it.y, 0) }
         assertEquals("Release to read the selection aloud", s.tip())
@@ -79,8 +90,8 @@ class ModeWheelTest {
         assertEquals("Release to send the selection to Add a task", s.tip())
     }
 
-    @Test fun theCarouselOrderIsKeptAndPagesAfterTheThirdPlugin() {
-        // D168: a mode the user put after the plugins stays there; More appears where the 4th plugin would be.
+    @Test fun theCarouselOrderIsKeptAcrossPages() {
+        // D168: a mode the user put after the plugins stays there.
         val ps = plugins(5)
         val c = WheelContent(listOf(ps[0], WheelItem.CopyLast, ps[1], ps[2], WheelItem.Command, ps[3], ps[4], WheelItem.Translate))
         assertEquals(listOf(ps[0], WheelItem.CopyLast, ps[1], ps[2], WheelItem.Command, WheelItem.More), ModeWheel.page(c, 0))
@@ -89,6 +100,15 @@ class ModeWheelTest {
         val r = WheelContent(listOf(ps[0], WheelItem.ReadAloud))
         assertEquals(listOf(ps[0]), ModeWheel.page(r, 0))
         assertEquals(listOf(ps[0], WheelItem.ReadAloud), ModeWheel.page(ModeWheel.forSelection(r, sel(false)), 0))
+    }
+
+    @Test fun carouselKeysBecomeTheItemsThatCanShowNow() {
+        // D168: Command Mode in any text field (selection or not); Translate in a field with a target; Copy last after a dictation.
+        val keys = listOf(dev.murmur.data.Carousel.COPY_LAST, dev.murmur.data.Carousel.READ_ALOUD, "plugin:p1", dev.murmur.data.Carousel.TRANSLATE, dev.murmur.data.Carousel.COMMAND, "plugin:gone")
+        val ps = plugins(2).associateBy { it.id }
+        assertEquals(listOf(WheelItem.CopyLast, WheelItem.ReadAloud, ps["p1"], WheelItem.Translate, WheelItem.Command), ModeWheel.items(keys, ps, field = true, translateTarget = true, lastText = true))
+        assertEquals("no target: no Translate", listOf(WheelItem.ReadAloud, ps["p1"], WheelItem.Command), ModeWheel.items(keys, ps, field = true, translateTarget = false, lastText = false))
+        assertEquals("no field", listOf(WheelItem.ReadAloud, ps["p1"]), ModeWheel.items(keys, ps, field = false, translateTarget = true, lastText = false))
     }
 
     @Test fun talkBackGetsOneActionPerFirstPageSlice() {
@@ -219,7 +239,7 @@ class ModeWheelTest {
             assertTrue("no flip at tick $t", !s.tick(t * ModeWheel.DWELL_MS + ModeWheel.DWELL_MS))
         }
         assertEquals(1, s.page)
-        assertEquals("Release for the list, or slide to a plugin", s.tip())
+        assertEquals("Release for the list, or slide to a mode", s.tip())
         assertEquals("rested on More, never left: the list", Outcome.List, s.release(more.x, more.y, 20_000))
     }
 

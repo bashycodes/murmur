@@ -68,25 +68,25 @@ class BubbleOverlay(
     }
     val view = BubbleView(context, forwarding).apply {
         contentDescription = "Murmur"
-        // TalkBack: no slide needed. One action per first-page slice, and the long press opens the list.
+        // TalkBack: no slide needed. One action per first-page slice; More and the long press open the list of every item.
         accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)
                 val c = wheelHost.wheelContent() ?: return
-                ModeWheel.accessibilityActions(c).take(WHEEL_ACTIONS.size).forEachIndexed { i, it ->
+                ModeWheel.accessibilityActions(c).forEachIndexed { i, it ->
                     info.addAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(WHEEL_ACTIONS[i], it.action))
                 }
-                if (c.plugins.isNotEmpty()) info.addAction(
-                    android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, "Choose a plugin"),
+                if (!c.isEmpty) info.addAction(
+                    android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK, "Choose a mode"),
                 )
             }
 
             override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean {
                 val c = wheelHost.wheelContent() ?: return super.performAccessibilityAction(host, action, args)
-                if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK && c.plugins.isNotEmpty()) { chooser.show(c.plugins); return true }
+                if (action == android.view.accessibility.AccessibilityNodeInfo.ACTION_LONG_CLICK && !c.isEmpty) { chooser.show(c.shown); return true }
                 val i = WHEEL_ACTIONS.indexOf(action)
                 val item = ModeWheel.accessibilityActions(c).getOrNull(i) ?: return super.performAccessibilityAction(host, action, args)
-                if (item == WheelItem.More) chooser.show(c.plugins) else wheelHost.onWheelPick(item, null)
+                if (item == WheelItem.More) chooser.show(c.shown) else wheelHost.onWheelPick(item, null)
                 return true
             }
         }
@@ -343,6 +343,9 @@ class BubbleOverlay(
 
     private fun closeWheel() { wheel.hide(); chooser.hide() }
 
+    /** The open list chooser, for tests; null when closed. */
+    internal val chooserView: View? get() = chooser.v
+
     /** The open hold's wheel, for tests; null when closed. */
     internal val wheelSession: WheelSession? get() = wheel.session
 
@@ -354,7 +357,7 @@ class BubbleOverlay(
         val a11y = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
         if (a11y?.isTouchExplorationEnabled == true) {
             wheelHost.onWheelOpen()
-            if (c.plugins.isNotEmpty()) chooser.show(c.plugins, c.selection) else wheelHost.onWheelEmpty(false)
+            chooser.show(c.shown, c.selection)
             return
         }
         wheel.show(c, wheelHost.onWheelOpen())
@@ -420,7 +423,7 @@ class BubbleOverlay(
             hide()
             when (out) {
                 is WheelSession.Outcome.Pick -> wheelHost.onWheelPick(out.item, content?.selection)
-                WheelSession.Outcome.List -> content?.let { chooser.show(it.plugins, it.selection) }
+                WheelSession.Outcome.List -> content?.let { chooser.show(it.shown, it.selection) }
                 WheelSession.Outcome.Cancel -> log("wheel", "cancel options=${c.size}")
             }
         }
@@ -436,7 +439,7 @@ class BubbleOverlay(
 
     /** The list chooser card next to the bubble; a touch outside it or its ✕ closes it. */
     private inner class ChooserWindow {
-        private var v: View? = null
+        var v: View? = null; private set
         private val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
@@ -444,9 +447,10 @@ class BubbleOverlay(
             PixelFormat.TRANSLUCENT,
         ).apply { gravity = Gravity.TOP or Gravity.START; windowAnimations = 0; title = "MurmurChooser" }
 
-        fun show(plugins: List<WheelItem>, selection: dev.murmur.command.SelectionRead.Selection? = null) {
+        /** [items]: every item the wheel offers (built-ins and plugins), so each is reachable from the list. */
+        fun show(items: List<WheelItem>, selection: dev.murmur.command.SelectionRead.Selection? = null) {
             hide()
-            val ps = plugins.filterIsInstance<WheelItem.Plugin>()
+            val ps = items.filter { it != WheelItem.More && it != WheelItem.Back }
             val card = WheelChooserView(context, ps, { hide(); wheelHost.onWheelPick(it, selection) }, ::hide)
             val root = object : FrameLayout(context) {
                 override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
@@ -465,7 +469,7 @@ class BubbleOverlay(
             val above = drawnY() - gap - h
             lp.y = (if (above >= area.top) above else drawnY() + bubbleH() + gap).coerceIn(area.top.toInt(), maxOf(area.top.toInt(), area.bottom.toInt() - h))
             runCatching { wm.addView(root, lp) }.onSuccess { v = root }
-            root.announceForAccessibility("Choose a plugin, ${ps.size} options")
+            root.announceForAccessibility("Choose a mode, ${ps.size} options")
         }
 
         fun hide() {

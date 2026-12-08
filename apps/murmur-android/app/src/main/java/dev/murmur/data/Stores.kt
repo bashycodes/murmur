@@ -161,13 +161,19 @@ class SettingsStore(context: Context) {
         _shrinkToDot.value = s.shrinkToDot
     }
 
-    /** D168: until the Carousel is saved (and from an older backup), it is migrated from the settings it replaced. */
+    /**
+     * D168: the first load with no Carousel stored (an upgrade, or an older backup restored) migrates it from
+     * the settings it replaced and stores it at once, so the frozen order never follows later plugin starts.
+     */
     private fun loadCarousel(): Carousel {
         val hidden = sp.getStringSet(CAROUSEL_HIDDEN, null)
             ?: return Carousel.migrate(
                 sp.getString("command_button", null), if (sp.contains("translate_button")) sp.getBoolean("translate_button", true) else null,
                 DevStore.usageOf(devPrefs.getString(DevStore.PLUGIN_USAGE, null)),
-            )
+            ).also { c ->
+                sp.edit().putString(CAROUSEL_ORDER, c.order.joinToString("\n")).putStringSet(CAROUSEL_HIDDEN, c.hidden)
+                    .remove("command_button").remove("translate_button").apply()
+            }
         return Carousel(
             order = sp.getString(CAROUSEL_ORDER, null).orEmpty().split('\n').filter { it.isNotEmpty() },
             hidden = hidden.toSet(),
