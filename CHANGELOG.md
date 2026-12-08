@@ -16,7 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
-- AI cleanup, translation, meeting summaries and commands now run on one engine: the first one switched on and set up in your list. If it fails (server unreachable, timeout, no key), the formatting rules' text is used and the reason names that engine; another engine is no longer tried behind your back. Your existing order picks the engine, so nothing changes when your first choice works.
+- AI cleanup, translation, meeting summaries and commands now run on one engine: the first one switched on and set up in your list. If it fails (server unreachable, timeout, no key), you get the text with formatting rules only and a short note says which engine failed ("AI cleanup: your server failed — rules only"); another engine is no longer tried behind your back. Your existing order picks the engine, so nothing changes when your first choice works.
 
 ## [1.15.8] - 2026-12-08
 

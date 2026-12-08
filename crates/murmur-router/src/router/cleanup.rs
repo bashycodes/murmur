@@ -201,12 +201,12 @@ impl Router {
         // D167: a cloud entry that isn't set up is skipped, like AI
         // cleanup's (`RouterConfig::engine`).
         let cloud_set_up = st.cfg.cloud.cleanup_ready();
+        // `effective_cleanup_order`, so an explicit D167 cleanup engine counts.
         let legacy: Vec<CleanupRoute> = st
             .cfg
-            .cleanup_order
-            .iter()
-            .copied()
-            .filter(|r| *r != CleanupRoute::Server && !st.cfg.cleanup_off.contains(r))
+            .effective_cleanup_order()
+            .into_iter()
+            .filter(|r| *r != CleanupRoute::Server)
             .filter(|r| *r != CleanupRoute::Cloud || cloud_set_up)
             .collect();
         st.command_plan = match st.cfg.command_route {
