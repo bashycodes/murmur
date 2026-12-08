@@ -45,12 +45,12 @@ class CloudPageTest {
     @Test fun cleanupOrder() {
         val cl = CloudPage.enableCleanup(base, now)
         val cloudFirst = cl.copy(cleanupOrder = listOf(CleanupRoute.CLOUD, CleanupRoute.LOCAL, CleanupRoute.SERVER))
-        assertEquals("Medium · This phone, then cloud", line(cl, phoneAi = true))
-        assertEquals("Medium · Cloud, then this phone", line(cloudFirst, phoneAi = true))
-        // A configured server is named; a switched-off engine is not.
+        assertEquals("Medium · This phone", line(cl, phoneAi = true))
+        assertEquals("Medium · Cloud", line(cloudFirst, phoneAi = true))
+        // D167: only the engine that cleans is named; a switched-off one is skipped.
         val withServer = cl.copy(host = "100.64.0.10")
-        assertEquals("Medium · This phone, then your server, then cloud", line(withServer, phoneAi = true))
-        assertEquals("Medium · Your server, then cloud", line(withServer.withCleanup(CleanupRoute.LOCAL, false), phoneAi = true))
+        assertEquals("Medium · This phone", line(withServer, phoneAi = true))
+        assertEquals("Medium · Your server", line(withServer.withCleanup(CleanupRoute.LOCAL, false), phoneAi = true))
         // A chosen order survives off → on.
         assertEquals(cloudFirst.cleanupOrder, CloudPage.enableCleanup(CloudPage.disableCleanup(cloudFirst), now).cleanupOrder)
         assertNull(line(base, phoneAi = false))

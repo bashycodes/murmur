@@ -7,8 +7,9 @@ import dev.murmur.data.DevSettings.CleanupRoute
 /**
  * D36 Settings → AI cleanup's ranked engine list (ui/CleanupPage), the same widget as Speech to
  * text's: every engine in the stored [DevSettings.cleanupOrder], each with a switch, "Change
- * order" for ↑ / ↓. Each dictation is cleaned by the first switched-on engine that can (phone
- * model loaded; server reachable with an AI model; OpenRouter consented, keyed, in budget).
+ * order" for ↑ / ↓. D167: each dictation is cleaned by the first switched-on engine that is set up
+ * (phone model loaded; server set up and not known to lack an AI model; the cloud allowed and set
+ * up) and by no other: when it fails, the formatting rules alone.
  *
  * The phone's switch is also the on-device AI itself ([Settings.llmEnabled]: off unloads the
  * model), so it shows on only when both are on.
@@ -27,7 +28,8 @@ object CleanupEngines {
      * The engines a dictation's AI cleanup will try, in order, as the router plans it ([d] = the
      * effective settings; [phoneAi] = the on-device AI is on in a build that has it): switched on,
      * the server set up and not known to lack an AI model ([serverLlm] = `cleanup_status.server_llm`,
-     * null = not known yet), the cloud consented and usable. Empty = no AI cleanup.
+     * null = not known yet), the cloud consented and usable. Empty = no AI cleanup. D167: at most one,
+     * the router's engine for AI cleanup (`RouterConfig::engine`); the rest are never tried.
      */
     fun planned(d: DevSettings, phoneAi: Boolean, serverLlm: Boolean? = null): List<CleanupRoute> = d.cleanupOrder.filter {
         d.cleanupOn(it) && when (it) {
@@ -35,7 +37,7 @@ object CleanupEngines {
             CleanupRoute.SERVER -> d.serverConfigured && serverLlm != false
             CleanupRoute.CLOUD -> d.cloudCleanupRouted && d.cloud.cleanupConsentOk && !d.cloud.customNotSetUp
         }
-    }
+    }.take(1)
 
     /**
      * [planned] for these settings: the phone's AI counts only when it is on.
