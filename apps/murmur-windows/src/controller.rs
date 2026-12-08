@@ -710,32 +710,42 @@ impl Controller {
         self.drop_finished_sessions();
     }
 
-    /// The one-time pill after the paste of a dictation whose AI cleanup
-    /// gave up on time (no pill for any other failure).
+    /// The pill after the paste of a dictation whose AI cleanup failed:
+    /// once, a timeout's advice ("Give up after"); otherwise (D167) which
+    /// engine failed, since no other engine stepped in.
     fn hint_cleanup_timeout(&mut self, session: SessionId) {
         let dictation = matches!(
             self.machine.phase(),
             Phase::Processing { session: s, command: false, .. } if *s == session
         );
-        let timed_out = || {
-            self.shared
-                .sessions
-                .lock()
-                .unwrap()
-                .get(&session)
-                .and_then(|i| i.result.as_ref())
-                .is_some_and(|r| r.fallback_reason.as_deref() == Some("llm_timeout"))
-        };
-        if !dictation || self.prefs.read().unwrap().cleanup_timeout_hinted || !timed_out() {
+        let (timed_out, engine) = self
+            .shared
+            .sessions
+            .lock()
+            .unwrap()
+            .get(&session)
+            .and_then(|i| i.result.as_ref())
+            .map_or((false, None), |r| {
+                (
+                    r.fallback_reason.as_deref() == Some("llm_timeout"),
+                    r.fallback_engine.clone(),
+                )
+            });
+        if !dictation {
             return;
         }
-        // Only a queued pill counts as shown.
-        if self
-            .machine
-            .notice_after_paste(session, CLEANUP_TIMED_OUT_HINT)
-        {
-            self.prefs.write().unwrap().cleanup_timeout_hinted = true;
-            self.platform.save_prefs();
+        if timed_out && !self.prefs.read().unwrap().cleanup_timeout_hinted {
+            // Only a queued pill counts as shown.
+            if self
+                .machine
+                .notice_after_paste(session, CLEANUP_TIMED_OUT_HINT)
+            {
+                self.prefs.write().unwrap().cleanup_timeout_hinted = true;
+                self.platform.save_prefs();
+            }
+        } else if let Some(e) = engine {
+            self.machine
+                .notice_after_paste(session, &crate::dictation::cleanup_failed_hint(&e));
         }
     }
 

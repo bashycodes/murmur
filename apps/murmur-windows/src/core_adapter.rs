@@ -1657,6 +1657,7 @@ pub fn from_core_result(r: murmur_core::CommitResult) -> CommitResult {
         truncated: r.truncated,
         route: r.route,
         llm: r.llm,
+        fallback_engine: r.fallback_engine,
     }
 }
 
