@@ -134,6 +134,17 @@ test("a phone-only Tasker output is kept and labelled, never ready", () => {
   assert.deepEqual(tidyAction(tasker).steps, tasker.steps);
 });
 
+test("a phone-app output is kept and labelled phone only, never ready", () => {
+  const a = fromLinear(linear(), { id: "va_1" });
+  const cal = { ...a, steps: [{ id: "send", kind: "system", action: "calendar", next: [] }] };
+  assert.equal(pluginChip(cal).output, "Calendar event (phone only)");
+  assert.equal(pluginDoes(cal), "Calendar event (phone only)");
+  assert.deepEqual(statusOf(cal), { ready: false, text: "Opens an app on the phone: it never runs on this PC." });
+  assert.deepEqual(tidyAction(cal).steps, cal.steps);
+  const newer = { ...a, steps: [{ id: "send", kind: "system", action: "notes_app", next: [] }] };
+  assert.equal(pluginDoes(newer), "Phone app (phone only)");
+});
+
 test("a script sink keeps its full path and says what it runs", () => {
   const script = (path) => ({ kind: "script", url: "", path });
   const l = linear({ primary: script("C:\\Tools\\note.py") });

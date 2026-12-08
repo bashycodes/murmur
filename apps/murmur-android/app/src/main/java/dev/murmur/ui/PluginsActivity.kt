@@ -272,6 +272,7 @@ class PluginsActivity : Activity() {
         fun iconFor(sink: String): Int = when (sink) {
             "webhook", "tasker" -> R.drawable.ic_lw_plugin_webhook
             "popup" -> R.drawable.ic_lw_plugin_popup
+            "system" -> R.drawable.ic_lw_external
             "script" -> R.drawable.ic_lw_plugin_script
             else -> R.drawable.ic_lw_plugin_paste
         }

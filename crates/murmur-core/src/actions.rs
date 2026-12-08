@@ -141,6 +141,10 @@ pub struct Step {
     pub extra: Map<String, Value>,
 }
 
+/// The phone apps a [`StepKind::System`] output opens (D169): calendar
+/// event, timer, alarm, contact, email draft, text message draft.
+pub const SYSTEM_ACTIONS: [&str; 6] = ["calendar", "timer", "alarm", "contact", "email", "sms"];
+
 /// What a step does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepKind {
@@ -159,6 +163,10 @@ pub enum StepKind {
     /// Hand the envelope to Tasker on the phone as a broadcast (D165); the
     /// PC can't run it and keeps it as saved.
     Tasker,
+    /// Open a phone app pre-filled from the fields (D169): `action` is one
+    /// of [`SYSTEM_ACTIONS`] (another, a newer build's, is kept as saved);
+    /// the user confirms there. The PC can't run it and keeps it as saved.
+    System { action: String },
     /// Ask the AI to pull `fields` out of the cleaned text, following
     /// `prompt` (may be blank); the steps after it get them as the
     /// envelope's `fields` ([`run_interpret`]).
@@ -205,6 +213,10 @@ impl Serialize for Step {
             StepKind::Tasker => {
                 rest.insert("kind".into(), "tasker".into());
             }
+            StepKind::System { action } => {
+                rest.insert("kind".into(), "system".into());
+                rest.insert("action".into(), action.as_str().into());
+            }
             StepKind::Script { path } => {
                 rest.insert("kind".into(), "script".into());
                 rest.insert("path".into(), path.as_str().into());
@@ -242,6 +254,10 @@ impl<'de> Deserialize<'de> for Step {
             Some("paste") => (Some(StepKind::Paste), &[][..]),
             Some("popup") => (Some(StepKind::Popup), &[][..]),
             Some("tasker") => (Some(StepKind::Tasker), &[][..]),
+            Some("system") => (
+                field("action").map(|action| StepKind::System { action }),
+                &["action"][..],
+            ),
             Some("webhook") => (
                 field("url").map(|url| StepKind::Webhook { url }),
                 &["url"][..],
@@ -294,6 +310,7 @@ impl StepKind {
                 | StepKind::Script { .. }
                 | StepKind::Popup
                 | StepKind::Tasker
+                | StepKind::System { .. }
         )
     }
 }
@@ -381,6 +398,7 @@ impl Action {
             StepKind::Script { .. } => " (script)",
             StepKind::Popup => " (pop-up)",
             StepKind::Tasker => " (Tasker)",
+            StepKind::System { .. } => " (phone app)",
             _ => " (paste)",
         };
         let name: String = self
@@ -461,7 +479,7 @@ impl Action {
         // D133: one output per plugin.
         if self.sink_steps().count() > 1 {
             return Err(format!(
-                "plugin \"{name}\": a plugin sends to one place (paste, webhook, script, pop-up or Tasker)"
+                "plugin \"{name}\": a plugin sends to one place (paste, webhook, script, pop-up, Tasker or a phone app)"
             ));
         }
         Ok(())
@@ -909,6 +927,27 @@ mod tests {
             ..Default::default()
         };
         assert!(v.validate().unwrap_err().contains("one place"));
+    }
+
+    #[test]
+    fn a_system_step_round_trips_and_is_the_one_sink() {
+        let saved = r#"{"id":"va_1","name":"Meeting","enabled":true,
+            "trigger":{"kind":"hold","chord":""},"entry":["send"],
+            "steps":[{"id":"send","kind":"system","action":"calendar","next":[]}]}"#;
+        let a = action(saved);
+        assert_eq!(
+            a.steps[0].kind,
+            StepKind::System {
+                action: "calendar".into()
+            }
+        );
+        assert!(a.runnable() && a.steps[0].kind.is_sink());
+        same_json(&serde_json::to_string(&a).unwrap(), saved);
+        // A newer build's app is kept as saved; a non-text one is an unknown step.
+        let newer = saved.replace("calendar", "notes_app");
+        same_json(&serde_json::to_string(&action(&newer)).unwrap(), &newer);
+        let odd = action(&saved.replace(r#""calendar""#, "3"));
+        assert_eq!(odd.steps[0].kind, StepKind::Unknown);
     }
 
     #[test]

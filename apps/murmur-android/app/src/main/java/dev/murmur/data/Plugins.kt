@@ -14,7 +14,7 @@ data class PluginRow(
     val id: String,
     val name: String,
     val enabled: Boolean,
-    /** `paste`, `webhook`, `popup`, `tasker`, `script` or `""` (no output). */
+    /** `paste`, `webhook`, `popup`, `tasker`, `system`, `script` or `""` (no output). */
     val sink: String,
     val url: String = "",
     /** Where a webhook sends ("hooks.example.com"); "" otherwise. */
@@ -30,6 +30,8 @@ data class PluginRow(
     val json: String = "",
     /** The template it was made from (`tasker_note`, …; "" = none): the editor's extra help. */
     val template: String = "",
+    /** A `system` output's phone app ([SystemOutput.APPS]: `calendar`, `timer`, …); "" otherwise. */
+    val system: String = "",
 ) {
     /** Offered on the phone: on and runnable here. */
     val offered: Boolean get() = enabled && runnable
@@ -105,8 +107,11 @@ object Plugins {
     /** D165: hands a Tasker output's envelope on; [dev.murmur.MurmurApp] wires it to [TaskerOutput.send]. */
     @Volatile var tasker: (plugin: String, body: String) -> PluginOutcome = { _, _ -> PluginOutcome.Failed(TaskerOutput.NOT_INSTALLED) }
 
-    /** Outputs that need no text field, so they take selected or shared text too (D159, D163, D165). */
-    val TAKES_TEXT = setOf("webhook", "popup", "tasker")
+    /** D169: opens a phone-app output; [dev.murmur.MurmurApp] wires it to [SystemOutput.open]. */
+    @Volatile var system: (action: String, body: String) -> PluginOutcome = { _, _ -> PluginOutcome.Failed("Plugin failed") }
+
+    /** Outputs that need no text field, so they take selected or shared text too (D159, D163, D165, D169). */
+    val TAKES_TEXT = setOf("webhook", "popup", "tasker", "system")
 
     /** Shown when the run's plugin was deleted or edited while it recorded (D124). */
     const val GONE = "Plugin was removed or changed"
@@ -123,6 +128,7 @@ object Plugins {
                 r.getString("id"), r.getString("name"), r.getBoolean("enabled"), r.getString("sink_kind"),
                 r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
                 r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
+                r.optString("system"),
             )
         })
     }
@@ -139,9 +145,9 @@ object Plugins {
     }
 
     /** [ai] = the AI step to save before the output (null = none). */
-    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null): JSONObject =
+    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = ""): JSONObject =
         JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template)
-            .apply { if (ai != null) put("ai", ai) }
+            .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system) }
 
     /** An AI step as Rust takes it. */
     fun ai(prompt: String, fields: List<PluginField>): JSONObject = JSONObject().put("prompt", prompt).put("fields", JSONArray(fields.map {
@@ -209,6 +215,7 @@ object Plugins {
             "popup" -> PluginOutcome.Popup(o.optString("text"))
             "sent" -> PluginOutcome.Sent(o.optString("message"))
             "tasker" -> tasker(s.name, o.optString("body"))
+            "system" -> system(o.optString("action"), o.optString("body"))
             else -> PluginOutcome.Failed(o.optString("message", "Plugin failed"))
         }
     }
@@ -262,6 +269,7 @@ object Plugins {
         "webhook" -> if (r.host.isNotEmpty()) "Sends to ${r.host}" else "Sends to a webhook"
         "script" -> "Runs a script"
         "tasker" -> "Sends to Tasker"
+        "system" -> SystemOutput.app(r.system)?.let { "Opens ${it.noun}" } ?: "Opens an app"
         else -> "No output yet"
     }
 
@@ -273,7 +281,7 @@ object Plugins {
     }
 
     /** A template in the "New plugin" picker; [ai] = its AI step's prompt and fields (null = none). */
-    data class Template(val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null)
+    data class Template(val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null, val system: String = "")
 
     private val TASK = "A task for my to-do list." to listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"))
 
@@ -285,6 +293,10 @@ object Plugins {
         Template("popup", "Show in a card", "Shows the cleaned text in a card above the bubble, with Copy.", "popup"),
         Template("popup_ai", "Card with AI fields", "The AI reads a task's title and due date out of what you say and shows them.", "popup", TASK),
         Template("tasker_note", "Daylio note", "The AI tidies your note and hands it to Tasker, which opens Daylio for you to paste it.", "tasker", NOTE),
+    ) + SystemOutput.APPS.map {
+        // D169: one per phone app; the AI reads its fields and the app opens with them for you to confirm.
+        Template("system_${it.id}", it.title, "The AI reads ${it.noun} out of what you say and opens it in your phone's app to confirm.", "system", it.prompt to it.fields, it.id)
+    } + listOf(
         Template("blank", "Paste here", "Pastes where you are, like a dictation; change it to anything.", "paste"),
     )
 }

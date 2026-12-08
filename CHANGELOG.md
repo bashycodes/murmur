@@ -16,6 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Plugins (Android): new "Open a phone app" output: the AI fills in a calendar event, timer, alarm, contact, email draft or text message draft and the phone's own app opens with it for you to confirm. One template per app. Windows keeps these plugins and labels them phone only.
 - Plugins (Android and Windows): a "Paste where you are" plugin can now have an AI step first, and pastes what it wrote: its field named "text", else its first field (for example a "Paste with emojis" plugin); when that field is empty, the dictation is pasted as before.
 - Android: "Sent to <plugin>" now shows for 1.5 s after a webhook plugin finishes (was 2.5 s); other hints are unchanged.
 - Android: a second app icon, **Murmur: dictate**, starts dictating at once with no screen (open it again to stop), so a side key (Good Lock RegiStar), Bixby Routines, the Edge panel or an automation app (intent `dev.murmur.action.DICTATE`) can start a dictation. On a locked phone it asks for the unlock first, and so do plugin shortcuts.
