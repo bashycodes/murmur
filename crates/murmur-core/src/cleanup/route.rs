@@ -405,3 +405,106 @@ impl Cleaner for ChainCleaner {
         })
     }
 }
+
+/// D167: one engine per function. Of `cands` (in the user's order), the
+/// first that is set up ([`Cleaner::available`]: a server known to have no
+/// AI model is not) does everything; when it fails nothing else is tried.
+/// Picked per call, so a server's "no model" learnt at first contact
+/// counts. None set up: the first, which then refuses with its own reason.
+pub struct FirstAvailable {
+    cands: Vec<Arc<dyn Cleaner>>,
+}
+
+impl FirstAvailable {
+    /// No candidate: `None`; one: that cleaner itself.
+    pub fn build(mut cands: Vec<Arc<dyn Cleaner>>) -> Option<Arc<dyn Cleaner>> {
+        match cands.len() {
+            0 => None,
+            1 => cands.pop(),
+            _ => Some(Arc::new(Self { cands })),
+        }
+    }
+
+    fn pick(&self) -> &Arc<dyn Cleaner> {
+        self.cands
+            .iter()
+            .find(|c| c.available())
+            .unwrap_or(&self.cands[0])
+    }
+}
+
+impl Cleaner for FirstAvailable {
+    fn clean(&self, prompt: &CleanPrompt, deadline: Instant) -> Result<String, CleanError> {
+        self.pick().clean(prompt, deadline)
+    }
+
+    fn clean_cancellable(
+        &self,
+        prompt: &CleanPrompt,
+        deadline: Instant,
+        cancel: &AbortFlag,
+    ) -> Result<String, CleanError> {
+        self.pick().clean_cancellable(prompt, deadline, cancel)
+    }
+
+    fn clean_metered(
+        &self,
+        prompt: &CleanPrompt,
+        deadline: Instant,
+        cancel: &AbortFlag,
+    ) -> (Result<String, CleanError>, CleanUsage) {
+        self.pick().clean_metered(prompt, deadline, cancel)
+    }
+
+    fn prefill(&self, prompt: &CleanPrompt) {
+        self.pick().prefill(prompt)
+    }
+
+    fn cancel_prefill(&self) {
+        self.pick().cancel_prefill()
+    }
+
+    fn info_json(&self) -> Option<String> {
+        self.pick().info_json()
+    }
+
+    fn prompt_scope(&self) -> PromptScope {
+        self.pick().prompt_scope()
+    }
+
+    fn engine(&self) -> &'static str {
+        self.pick().engine()
+    }
+
+    fn model(&self) -> Option<String> {
+        self.pick().model()
+    }
+
+    fn destination(&self) -> Option<String> {
+        self.pick().destination()
+    }
+
+    fn timeout_ms(&self) -> Option<u64> {
+        self.pick().timeout_ms()
+    }
+
+    fn budget_ms(&self, session_ms: u64, text: &str) -> u64 {
+        self.pick().budget_ms(session_ms, text)
+    }
+
+    fn estimate_cost_usd(&self, prompt: &CleanPrompt) -> Option<f64> {
+        self.pick().estimate_cost_usd(prompt)
+    }
+
+    fn ai_parts(&self) -> Option<AiParts> {
+        ai_split(self.pick())
+    }
+
+    fn available(&self) -> bool {
+        self.cands.iter().any(|c| c.available())
+    }
+
+    fn ready(&self) -> bool {
+        self.pick().ready()
+    }
+}
