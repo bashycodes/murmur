@@ -110,6 +110,20 @@
         <activity android:name=".ui.PluginTrampolineActivity" android:exported="false"
             android:theme="@style/Theme.Murmur.Trampoline" android:taskAffinity="" android:excludeFromRecents="true"
             android:noHistory="true" />
+        <!-- D166 "Murmur: dictate": a second launcher entry and intent (RegiStar, Routines, Edge panel)
+             that starts or stops a tap dictation with no screen. Exported, so the trampoline ignores
+             its extras (it can't run a plugin); asks for the unlock on a locked phone. -->
+        <activity-alias android:name=".ui.DictateAlias" android:targetActivity=".ui.PluginTrampolineActivity"
+            android:exported="true" android:label="@string/dictate_label">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="dev.murmur.action.DICTATE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
         <!-- Share target (android-plugins.md slice 9): text/plain SEND only, read as EXTRA_TEXT (no
              files, no SEND_MULTIPLE). Exported for the share sheet; it runs nothing without a tap in
              its own sheet, so another app starting it directly can't post anything. -->

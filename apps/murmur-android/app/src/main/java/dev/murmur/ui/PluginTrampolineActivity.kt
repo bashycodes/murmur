@@ -2,6 +2,7 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -19,15 +20,31 @@ import dev.murmur.service.MurmurService
  * the service reports its microphone promotion (at most [MIC_WAIT_MS]), so even a cold start adds
  * the microphone type while the app is visible (Android 14+ refuses that from the background). A
  * shortcut to a plugin that was deleted, switched off or runs only on the PC, or while a permission
- * is missing, says so in a small dialog instead of doing nothing.
+ * is missing, says so in a small dialog instead of doing nothing. D166: its alias "Murmur: dictate"
+ * (launcher entry and intent `dev.murmur.action.DICTATE`) starts or stops a tap dictation the same way.
  */
 class PluginTrampolineActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val id = intent.getStringExtra(EXTRA_ID).orEmpty()
-        val r = Plugins.rows(MurmurApp.of(this).settings.voiceActions).getOrNull()?.firstOrNull { it.id == id }
-        problem(r)?.let { return show(it, OPEN, Intent(this, PluginsActivity::class.java)) }
-        setupProblem(setup(this))?.let { return show(it, OPEN_PERMISSIONS, PermissionsActivity.intent(this)) }
+        // D166: started on the lock screen (RegiStar, Routines), it asks for the unlock first, as the tile does.
+        val km = getSystemService(KeyguardManager::class.java)
+        if (km?.isKeyguardLocked != true) return go()
+        setShowWhenLocked(true) // so the dismiss request can show the bouncer
+        km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() = go()
+            override fun onDismissCancelled() = finish()
+            override fun onDismissError() = finish()
+        })
+    }
+
+    private fun go() {
+        // D166: the exported "Murmur: dictate" alias only dictates; its extras are ignored, so it can't run a plugin.
+        val id = if (intent.component?.className == DICTATE_ALIAS) null else intent.getStringExtra(EXTRA_ID).orEmpty()
+        if (id != null) {
+            val r = Plugins.rows(MurmurApp.of(this).settings.voiceActions).getOrNull()?.firstOrNull { it.id == id }
+            problem(r)?.let { return show(it, OPEN, Intent(this, PluginsActivity::class.java)) }
+        }
+        setupProblem(setup(this), if (id == null) "dictate" else "run plugins")?.let { return show(it, OPEN_PERMISSIONS, PermissionsActivity.intent(this)) }
         val ready = MurmurService.running && MurmurService.micPromotion == true
         if (!ready) MurmurService.micPromotion = null
         for (i in starts(this, id, MurmurService.running)) {
@@ -57,6 +74,8 @@ class PluginTrampolineActivity : Activity() {
         const val OPEN_PERMISSIONS = "Open Permissions"
         const val SETUP_TITLE = "Finish setup first"
         const val MIC_WAIT_MS = 1_000L
+        /** D166: the exported launcher entry "Murmur: dictate" (an activity-alias of this class). */
+        const val DICTATE_ALIAS = "dev.murmur.ui.DictateAlias"
 
         /** What the phone allows now; tests swap it. */
         internal var setup: (Context) -> SetupChecklist.State = PermissionsActivity::setupState
@@ -76,21 +95,22 @@ class PluginTrampolineActivity : Activity() {
         }
 
         /** The permissions a plugin run needs that are missing (title, message), or null. */
-        fun setupProblem(s: SetupChecklist.State): Pair<String, String>? {
+        fun setupProblem(s: SetupChecklist.State, what: String = "run plugins"): Pair<String, String>? {
             val missing = listOfNotNull(
                 "the microphone".takeIf { !s.mic },
                 "display over other apps".takeIf { !s.overlay },
                 "the accessibility service".takeIf { s.a11y == AccessibilityHealth.Status.DISABLED },
             )
-            return if (missing.isEmpty()) null else SETUP_TITLE to "To run plugins, Murmur needs ${(missing.dropLast(1).joinToString(", ").ifEmpty { null }?.let { "$it and " } ?: "") + missing.last()}."
+            return if (missing.isEmpty()) null else SETUP_TITLE to "To $what, Murmur needs ${(missing.dropLast(1).joinToString(", ").ifEmpty { null }?.let { "$it and " } ?: "") + missing.last()}."
         }
 
         /**
-         * What to send the service: the run alone when it is up; otherwise first the normal start
-         * (bubble shown, "stopped by you" cleared), then the run, delivered in that order.
+         * What to send the service: the run (plugin [id], or a dictation when null) alone when it is up;
+         * otherwise first the normal start (bubble shown, "stopped by you" cleared), then the run, in that order.
          */
-        fun starts(c: Context, id: String, running: Boolean): List<Intent> {
-            val run = Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_RUN_PLUGIN).putExtra(MurmurService.EXTRA_PLUGIN_ID, id)
+        fun starts(c: Context, id: String?, running: Boolean): List<Intent> {
+            val run = if (id == null) Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_DICTATE)
+            else Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_RUN_PLUGIN).putExtra(MurmurService.EXTRA_PLUGIN_ID, id)
             return if (running) listOf(run) else listOf(Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_SHOW), run)
         }
     }

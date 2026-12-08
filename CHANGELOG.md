@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: a second app icon, **Murmur: dictate**, starts dictating at once with no screen (open it again to stop), so a side key (Good Lock RegiStar), Bixby Routines, the Edge panel or an automation app (intent `dev.murmur.action.DICTATE`) can start a dictation. On a locked phone it asks for the unlock first.
+
 ## [1.15.7] - 2026-12-08
 
 - Android: in apps where holding the bubble says "Nothing to pick" (many browsers and chat apps), select text and pick Murmur in the selection menu (Copy, Share, ⋮) to read it aloud with the bubble or send it to a webhook or card plugin.
