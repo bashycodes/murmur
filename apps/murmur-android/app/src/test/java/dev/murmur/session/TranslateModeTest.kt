@@ -5,7 +5,6 @@ import dev.murmur.core.FakeMurmurCore
 import dev.murmur.core.FieldContext
 import dev.murmur.core.SessionConfig
 import dev.murmur.core.TranslateOutcome
-import dev.murmur.data.showsTranslate
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -106,14 +105,6 @@ class TranslateModeTest {
             dev.murmur.bubble.PreviewContent.TRANSLATED_ON_DEVICE,
             dev.murmur.bubble.PreviewContent.line(DictationState.Ready, null, c.hint.value, enabled = false)?.text,
         )
-    }
-
-    @Test fun theButtonShowsByItselfOnlyWithTwoKeyboardLanguages() {
-        val auto = dev.murmur.data.Settings()
-        assertFalse(auto.showsTranslate(1))
-        assertTrue(auto.showsTranslate(2))
-        assertFalse("the setting overrides", auto.copy(translateButton = false).showsTranslate(2))
-        assertTrue(auto.copy(translateButton = true).showsTranslate(0))
     }
 
     @Test fun aFailedTranslationTypesTheDictationAndSaysSo() = runTest {

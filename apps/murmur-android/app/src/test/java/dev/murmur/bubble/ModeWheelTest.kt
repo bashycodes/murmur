@@ -79,11 +79,16 @@ class ModeWheelTest {
         assertEquals("Release to send the selection to Add a task", s.tip())
     }
 
-    @Test fun mostUsedFirstTiesKeepListOrder() {
+    @Test fun theCarouselOrderIsKeptAndPagesAfterTheThirdPlugin() {
+        // D168: a mode the user put after the plugins stays there; More appears where the 4th plugin would be.
         val ps = plugins(5)
-        val order = ModeWheel.byUsage(ps, mapOf("p3" to 4, "p1" to 4, "p4" to 1)).map { it.id }
-        assertEquals(listOf("p1", "p3", "p4", "p0", "p2"), order)
-        assertEquals(ps, ModeWheel.byUsage(ps, emptyMap()))
+        val c = WheelContent(listOf(ps[0], WheelItem.CopyLast, ps[1], ps[2], WheelItem.Command, ps[3], ps[4], WheelItem.Translate))
+        assertEquals(listOf(ps[0], WheelItem.CopyLast, ps[1], ps[2], WheelItem.Command, WheelItem.More), ModeWheel.page(c, 0))
+        assertEquals(listOf(ps[3], ps[4], WheelItem.Translate, WheelItem.Back), ModeWheel.page(c, 1))
+        // Read aloud keeps its place but needs the selection.
+        val r = WheelContent(listOf(ps[0], WheelItem.ReadAloud))
+        assertEquals(listOf(ps[0]), ModeWheel.page(r, 0))
+        assertEquals(listOf(ps[0], WheelItem.ReadAloud), ModeWheel.page(ModeWheel.forSelection(r, sel(false)), 0))
     }
 
     @Test fun talkBackGetsOneActionPerFirstPageSlice() {

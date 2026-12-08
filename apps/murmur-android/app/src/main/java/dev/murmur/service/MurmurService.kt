@@ -48,6 +48,7 @@ import dev.murmur.core.CommitResult
 import dev.murmur.core.FieldContext
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.core.CommitStatus
+import dev.murmur.data.Carousel
 import dev.murmur.data.HistoryRow
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.session.DictationController
@@ -1024,9 +1025,9 @@ class MurmurService : Service() {
 
     private inner class BubbleListener : BubbleView.Listener, BubbleOverlay.WheelHost {
         /**
-         * D154: holding the bubble opens the mode wheel. Command Mode and Translate show where their buttons
-         * did (a field is focused: Ready; the "Command button" setting and the selection; the "Translate button"
-         * setting, unset = 2+ keyboard languages, D90), then the runnable plugins, most-used first.
+         * D154 / D168: holding the bubble opens the Carousel: the items shown in Settings → Carousel, in its
+         * order, that can show now. Command Mode needs a selection in the focused field; Translate a field and a
+         * language to translate into (the setting, else a second keyboard language, D90); Copy last a dictation.
          */
         override fun wheelContent(): WheelContent? {
             val s = controller.state.value
@@ -1035,12 +1036,17 @@ class MurmurService : Service() {
             val set = app.settings.load()
             val field = s == DictationState.Ready
             val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
-                .map { WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it)) }
-            return WheelContent(
-                command = field && set.commandButton.shows(app.fieldSelection.value),
-                translate = field && (set.translateButton ?: (app.keyboardLanguages().size >= 2)),
-                plugins = ModeWheel.byUsage(plugins, app.dev.pluginUsage()),
-            )
+                .associate { it.id to WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it)) }
+            val items = set.carousel.wheel(plugins.keys.toList(), app.dev.pluginUsage()).mapNotNull { key ->
+                when (key) {
+                    Carousel.READ_ALOUD -> WheelItem.ReadAloud
+                    Carousel.COMMAND -> WheelItem.Command.takeIf { field && app.fieldSelection.value }
+                    Carousel.TRANSLATE -> WheelItem.Translate.takeIf { field && (set.translateTo.isNotBlank() || app.keyboardLanguages().size >= 2) }
+                    Carousel.COPY_LAST -> WheelItem.CopyLast.takeIf { lastText != null }
+                    else -> plugins[key.removePrefix(Carousel.PLUGIN)]
+                }
+            }
+            return WheelContent(items)
         }
 
         override fun onWheelOpen(): Boolean {
@@ -1076,6 +1082,7 @@ class MurmurService : Service() {
                 // D90: speak; it is typed translated. Ends on silence, ✓ or a tap.
                 WheelItem.Translate -> { presence.touch(); haptic(VibrationEffect.EFFECT_CLICK); beforeStart(); controller.toggleTranslate() }
                 is WheelItem.Plugin -> startPlugin(item.id)
+                WheelItem.CopyLast -> lastText?.let { haptic(VibrationEffect.EFFECT_CLICK); copySensitive(it); showCopy.value = false }
                 WheelItem.ReadAloud, WheelItem.More, WheelItem.Back -> Unit
             }
         }

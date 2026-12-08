@@ -111,7 +111,7 @@ class ModeWheelView(context: Context) : View(context) {
         } else {
             glyph.color = fg
             glyph.textSize = box * 0.85f
-            c.drawText(if (it == WheelItem.Command) "✎" else "⇄", p.x, p.y - (glyph.descent() + glyph.ascent()) / 2, glyph)
+            c.drawText(when (it) { WheelItem.Command -> "✎"; WheelItem.CopyLast -> "⧉"; else -> "⇄" }, p.x, p.y - (glyph.descent() + glyph.ascent()) / 2, glyph)
         }
     }
 
