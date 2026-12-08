@@ -17,6 +17,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ## [Unreleased]
 
 - Plugins (Android and Windows): a "Paste where you are" plugin can now have an AI step first, and pastes what it wrote: its field named "text", else its first field (for example a "Paste with emojis" plugin); when that field is empty, the dictation is pasted as before.
+- Android: "Sent to <plugin>" now shows for 1.5 s after a webhook plugin finishes (was 2.5 s); other hints are unchanged.
 
 ## [1.15.7] - 2026-12-08
 
