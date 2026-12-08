@@ -27,7 +27,11 @@ object SystemOutput {
      * One app: what the editor calls it, the fields it reads (the first is where the cleaned text goes
      * when the plugin has no AI step), and the AI step its template starts with.
      */
-    data class App(val id: String, val title: String, val noun: String, val fields: List<PluginField>, val prompt: String)
+    data class App(val id: String, val title: String, val noun: String, val fields: List<PluginField>, val prompt: String) {
+        /** What happens: the clock sets a timer or alarm at once (it opens to show it); the rest wait for the user. */
+        val does: String get() = if (id == "timer" || id == "alarm") "Sets $noun right away; the clock app opens to show it."
+            else "Opens $noun in your phone's app for you to confirm."
+    }
 
     private const val WHEN = "ISO-8601, like 2026-12-10T15:00, or null"
     private const val HOW_LONG = "ISO-8601 duration, like PT10M, or minutes"
@@ -49,16 +53,17 @@ object SystemOutput {
     /** Opens [action]'s app from envelope [body] (Rust's `{text, raw, app, time, fields?}`). */
     fun open(c: Context, action: String, body: String): PluginOutcome {
         val a = app(action) ?: return PluginOutcome.Failed("This plugin needs a newer version of Murmur")
-        val i = intent(a, body, ZoneId.systemDefault()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         // The overlay permission lets the service start it from the background; while locked it waits
         // behind the lock screen until the user unlocks (nothing is drawn over the keyguard).
         return try {
-            c.startActivity(i)
+            c.startActivity(intent(a, body, ZoneId.systemDefault()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             PluginOutcome.Sent("Opened ${a.noun}")
         } catch (_: ActivityNotFoundException) {
             PluginOutcome.Failed("No app on this phone can make ${a.noun}")
         } catch (_: SecurityException) {
-            PluginOutcome.Failed("No app on this phone can make ${a.noun}")
+            PluginOutcome.Failed("The phone's app refused to open ${a.noun}")
+        } catch (_: Exception) {
+            PluginOutcome.Failed("Couldn't make ${a.noun} from the AI's fields")
         }
     }
 
@@ -78,13 +83,14 @@ object SystemOutput {
                 if (start != null) {
                     putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start.first)
                     if (start.second) putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true)
-                    val end = f("end")?.let { moment(it, zone)?.first } ?: f("duration")?.let(::duration)?.let { start.first + it.toMillis() }
+                    // A date-only end is the last day, inclusive.
+                    val end = f("end")?.let { moment(it, zone) }?.let { (ms, day) -> if (day) ms + 86_400_000 else ms } ?: f("duration")?.let(::duration)?.let { start.first + it.toMillis() }
                     if (end != null && end > start.first) putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
                 }
             }
             "timer" -> Intent(AlarmClock.ACTION_SET_TIMER).apply {
                 put(AlarmClock.EXTRA_MESSAGE, f("label"))
-                f("length")?.let(::duration)?.seconds?.takeIf { it in 1..86_400 }?.let { putExtra(AlarmClock.EXTRA_LENGTH, it.toInt()) }
+                f("length")?.let(::duration)?.seconds?.takeIf { it >= 1 }?.let { putExtra(AlarmClock.EXTRA_LENGTH, it.toInt()) }
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
             }
             "alarm" -> Intent(AlarmClock.ACTION_SET_ALARM).apply {
@@ -99,7 +105,8 @@ object SystemOutput {
                 put(ContactsContract.Intents.Insert.NOTES, f("note"))
             }
             "email" -> Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
-                f("to")?.let { putExtra(Intent.EXTRA_EMAIL, arrayOf(it)) }
+                f("to")?.split(',', ';')?.map { it.trim() }?.filter { it.isNotEmpty() }?.takeIf { it.isNotEmpty() }
+                    ?.let { putExtra(Intent.EXTRA_EMAIL, it.toTypedArray()) }
                 put(Intent.EXTRA_SUBJECT, f("subject"))
                 put(Intent.EXTRA_TEXT, f("body"))
             }
@@ -117,12 +124,19 @@ object SystemOutput {
         return runCatching { LocalDate.parse(t).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli() to true }.getOrNull()
     }
 
-    /** An ISO-8601 duration ("PT10M") or a number of minutes; null = unreadable. */
+    private val MAX_LENGTH: Duration = Duration.ofHours(24)
+
+    /** An ISO-8601 duration ("PT10M") or a number of minutes, up to 24 h; null = unreadable or out of range. */
     internal fun duration(s: String): Duration? = s.trim().let { t ->
-        runCatching { Duration.parse(t) }.getOrNull() ?: t.toDoubleOrNull()?.takeIf { it > 0 }?.let { Duration.ofSeconds((it * 60).toLong()) }
+        val d = runCatching { Duration.parse(t) }.getOrNull()
+            ?: t.toDoubleOrNull()?.takeIf { it > 0 && it <= MAX_LENGTH.toMinutes() }?.let { Duration.ofSeconds((it * 60).toLong()) }
+        d?.takeIf { !it.isNegative && !it.isZero && it <= MAX_LENGTH }
     }
 
-    /** A time of day ("07:30", or the local time of a whole moment); null = unreadable. */
+    private val H_MM = java.time.format.DateTimeFormatter.ofPattern("H:mm")
+
+    /** A time of day ("07:30", "7:30", or the local time of a whole moment); null = unreadable. */
     internal fun clock(s: String, zone: ZoneId): LocalTime? = runCatching { LocalTime.parse(s.trim()) }.getOrNull()
+        ?: runCatching { LocalTime.parse(s.trim(), H_MM) }.getOrNull()
         ?: moment(s, zone)?.takeIf { !it.second }?.let { java.time.Instant.ofEpochMilli(it.first).atZone(zone).toLocalTime() }
 }

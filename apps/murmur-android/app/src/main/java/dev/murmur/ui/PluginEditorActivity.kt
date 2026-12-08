@@ -202,7 +202,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
 
     private fun showSystem() {
         val a = SystemOutput.app(system) ?: return
-        systemFields?.text = "Opens ${a.noun} for you to confirm. AI fields it reads: ${a.fields.joinToString(", ") { it.name }}. " +
+        systemFields?.text = "${a.does} AI fields it reads: ${a.fields.joinToString(", ") { it.name }}. " +
             "Without an AI step, what you say goes in ${a.fields.first().name}."
     }
 
@@ -295,7 +295,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             DevUi.Choice("webhook", "Send to a webhook", "Posts it as JSON to a web address"),
             DevUi.Choice("popup", "Show in a card", "Shows it above the bubble, with Copy"),
             DevUi.Choice("tasker", "Send to Tasker", "Hands it to a Tasker task on this phone"),
-            DevUi.Choice("system", "Open a phone app", "Calendar, timer, alarm, contact, email or text, filled in for you to confirm"),
+            DevUi.Choice("system", "Open a phone app", "Fills in an event, contact, email or text for you to confirm, or sets a timer or alarm"),
         )
 
         fun edit(c: Context, id: String): Intent = Intent(c, PluginEditorActivity::class.java).putExtra(EXTRA_ID, id)

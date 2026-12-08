@@ -295,7 +295,7 @@ object Plugins {
         Template("tasker_note", "Daylio note", "The AI tidies your note and hands it to Tasker, which opens Daylio for you to paste it.", "tasker", NOTE),
     ) + SystemOutput.APPS.map {
         // D169: one per phone app; the AI reads its fields and the app opens with them for you to confirm.
-        Template("system_${it.id}", it.title, "The AI reads ${it.noun} out of what you say and opens it in your phone's app to confirm.", "system", it.prompt to it.fields, it.id)
+        Template("system_${it.id}", it.title, "The AI reads ${it.noun} out of what you say. ${it.does}", "system", it.prompt to it.fields, it.id)
     } + listOf(
         Template("blank", "Paste here", "Pastes where you are, like a dictation; change it to anything.", "paste"),
     )

@@ -58,7 +58,10 @@ class SystemOutputTest {
         val o = intent("calendar", """{"title":"Call","start":"2026-12-10T15:00Z","end":"2026-12-10T16:30Z","duration":"PT5M"}""")
         assertEquals(java.time.Instant.parse("2026-12-10T15:00:00Z").toEpochMilli(), o.getLongExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, 0))
         assertEquals(java.time.Instant.parse("2026-12-10T16:30:00Z").toEpochMilli(), o.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, 0))
-        assertTrue(intent("calendar", """{"title":"Trip","start":"2026-12-24"}""").getBooleanExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, false))
+        val trip = intent("calendar", """{"title":"Trip","start":"2026-12-24","end":"2026-12-26"}""")
+        assertTrue(trip.getBooleanExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, false))
+        assertEquals("a date-only end is inclusive", java.time.Instant.parse("2026-12-27T00:00:00Z").toEpochMilli(),
+            trip.getLongExtra(CalendarContract.EXTRA_EVENT_END_TIME, 0))
         assertFalse("unreadable: left for the user", intent("calendar", """{"start":"next week"}""").hasExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME))
     }
 
@@ -69,7 +72,10 @@ class SystemOutputTest {
         assertEquals("Tea", t.getStringExtra(AlarmClock.EXTRA_MESSAGE))
         assertFalse(t.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, true))
         assertEquals("a number is minutes", 90, intent("timer", """{"length":"1.5"}""").getIntExtra(AlarmClock.EXTRA_LENGTH, 0))
-        val a = intent("alarm", """{"label":"Run","time":"06:45"}""")
+        assertFalse("over 24 h is left out", intent("timer", """{"length":"1e18"}""").hasExtra(AlarmClock.EXTRA_LENGTH))
+        assertFalse(intent("calendar", """{"start":"2026-12-10T15:00","duration":"Infinity"}""").hasExtra(CalendarContract.EXTRA_EVENT_END_TIME))
+        assertFalse(intent("timer", """{"length":"PT100000000H"}""").hasExtra(AlarmClock.EXTRA_LENGTH))
+        val a = intent("alarm", """{"label":"Run","time":"6:45"}""")
         assertEquals(AlarmClock.ACTION_SET_ALARM, a.action)
         assertEquals(6 to 45, a.getIntExtra(AlarmClock.EXTRA_HOUR, -1) to a.getIntExtra(AlarmClock.EXTRA_MINUTES, -1))
         val at = intent("alarm", """{"time":"2026-12-10T07:15"}""")
@@ -83,9 +89,9 @@ class SystemOutputTest {
         assertEquals(listOf("Sam Lee", "+1 555 0100", "sam@example.com", "Met at the fair"),
             listOf(ContactsContract.Intents.Insert.NAME, ContactsContract.Intents.Insert.PHONE, ContactsContract.Intents.Insert.EMAIL,
                 ContactsContract.Intents.Insert.NOTES).map { c.getStringExtra(it) })
-        val e = intent("email", """{"To":"sam@example.com","subject":"Hi","body":"See you."}""")
+        val e = intent("email", """{"To":"sam@example.com; kim@example.com,","subject":"Hi","body":"See you."}""")
         assertEquals(Intent.ACTION_SENDTO to "mailto:", e.action to e.dataString)
-        assertArrayEquals("field names in any case", arrayOf("sam@example.com"), e.getStringArrayExtra(Intent.EXTRA_EMAIL))
+        assertArrayEquals("field names in any case", arrayOf("sam@example.com", "kim@example.com"), e.getStringArrayExtra(Intent.EXTRA_EMAIL))
         assertEquals("Hi" to "See you.", e.getStringExtra(Intent.EXTRA_SUBJECT) to e.getStringExtra(Intent.EXTRA_TEXT))
         val s = intent("sms", """{"to":"+1 555 0100","body":"On my way"}""")
         assertEquals(Intent.ACTION_SENDTO to "smsto:%2B1%20555%200100", s.action to s.dataString)
@@ -103,12 +109,14 @@ class SystemOutputTest {
         val i = shadowOf(app).nextStartedActivity
         assertEquals(AlarmClock.ACTION_SET_TIMER, i.action)
         assertTrue(i.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertEquals("a huge length opens with none, never crashes", PluginOutcome.Sent("Opened a timer"), SystemOutput.open(app, "timer", body("""{"length":"1e18"}""")))
     }
 
     @Test fun noAppIsAClearFailure() {
         shadowOf(app).checkActivities(true)
         assertEquals(PluginOutcome.Failed("No app on this phone can make a contact"), SystemOutput.open(app, "contact", body(null)))
         assertEquals(PluginOutcome.Failed("This plugin needs a newer version of Murmur"), SystemOutput.open(app, "notes_app", body(null)))
+        assertEquals("a broken envelope fails, never crashes", PluginOutcome.Failed("Couldn't make a timer from the AI's fields"), SystemOutput.open(app, "timer", "not json"))
     }
 
     @Test fun aRunHandsTheAppAndEnvelopeOn() {
