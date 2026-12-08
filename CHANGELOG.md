@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.15.8] - 2026-12-08
+
 - Plugins (Android and Windows): a "Paste where you are" plugin can now have an AI step first, and pastes what it wrote: its field named "text", else its first field (for example a "Paste with emojis" plugin); when that field is empty, the dictation is pasted as before.
 - Android: "Sent to <plugin>" now shows for 1.5 s after a webhook plugin finishes (was 2.5 s); other hints are unchanged.
 - Android: a second app icon, **Murmur: dictate**, starts dictating at once with no screen (open it again to stop), so a side key (Good Lock RegiStar), Bixby Routines, the Edge panel or an automation app (intent `dev.murmur.action.DICTATE`) can start a dictation. On a locked phone it asks for the unlock first, and so do plugin shortcuts.
@@ -1745,7 +1747,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.7...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.8...HEAD
+[1.15.8]: https://github.com/bashycodes/murmur/compare/v1.15.7...v1.15.8
 [1.15.7]: https://github.com/bashycodes/murmur/compare/v1.15.6...v1.15.7
 [1.15.6]: https://github.com/bashycodes/murmur/compare/v1.15.5...v1.15.6
 [1.15.5]: https://github.com/bashycodes/murmur/compare/v1.15.4...v1.15.5
