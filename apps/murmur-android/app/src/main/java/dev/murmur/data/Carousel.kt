@@ -6,12 +6,10 @@ package dev.murmur.data
  * not stored here: Read aloud needs a selection (D160), Command Mode and Translate a text field.
  */
 data class Carousel(
-    /** The user's order; items not in it follow, built-ins first ([BUILT_IN] order), then plugins in list order. */
+    /** The user's order, which the wheel always uses; items not in it follow (built-ins in [BUILT_IN] order, then new plugins at the end). */
     val order: List<String> = emptyList(),
     /** Items kept off the wheel. A new plugin shows; Copy last starts hidden (it was never on the wheel). */
     val hidden: Set<String> = setOf(COPY_LAST),
-    /** True ("Most used first", D154): the shown built-ins in order, then the plugins most-started first. False: exactly [order]. */
-    val mostUsed: Boolean = true,
 ) {
     /** Every item the Carousel page lists, in order, for these plugins (the ones that are on). */
     fun keys(pluginIds: List<String>): List<String> {
@@ -32,13 +30,8 @@ data class Carousel(
         return copy(order = keys.toMutableList().apply { this[i] = keys[j]; this[j] = key })
     }
 
-    /** The shown items in wheel order; [usage] = plugin id → starts on this phone (ties keep list order). */
-    fun wheel(pluginIds: List<String>, usage: Map<String, Int>): List<String> {
-        val shown = keys(pluginIds).filter(::shows)
-        if (!mostUsed) return shown
-        val (plugins, modes) = shown.partition { it.startsWith(PLUGIN) }
-        return modes + plugins.sortedByDescending { usage[it.removePrefix(PLUGIN)] ?: 0 }
-    }
+    /** The shown items, in the list's order: what the wheel offers. */
+    fun wheel(pluginIds: List<String>): List<String> = keys(pluginIds).filter(::shows)
 
     companion object {
         const val READ_ALOUD = "read_aloud"
@@ -54,8 +47,12 @@ data class Carousel(
          * The wheel as the settings it replaces left it: Command Mode "Off" ([commandButton] "off") and a
          * Translate button switched off hide theirs; "When text is selected" / "Always" and an unset Translate
          * button show them. Command Mode then shows in any text field, selection or not (as "Always" did).
+         * The order freezes the D154 most-used order of that moment ([usage]: plugin id → starts), so nothing
+         * moves on upgrade: built-ins first, then used plugins, then the rest in list order.
          */
-        fun migrate(commandButton: String?, translateButton: Boolean?) = Carousel(
+        fun migrate(commandButton: String?, translateButton: Boolean?, usage: Map<String, Int> = emptyMap()) = Carousel(
+            // shortcut: plugins with equal non-zero counts keep the usage map's order, not the plugin list's (list order isn't known here); rare.
+            order = if (usage.isEmpty()) emptyList() else BUILT_IN + usage.filterValues { it > 0 }.entries.sortedByDescending { it.value }.map { plugin(it.key) },
             hidden = setOfNotNull(COPY_LAST, COMMAND.takeIf { commandButton == "off" }, TRANSLATE.takeIf { translateButton == false }),
         )
     }

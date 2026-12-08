@@ -14,6 +14,8 @@ import java.io.File
 /** SharedPreferences-backed [Settings] + model path + bubble position. */
 class SettingsStore(context: Context) {
     private val sp = context.getSharedPreferences("murmur_settings", Context.MODE_PRIVATE)
+    /** The `dev` prefs, read only for the Carousel migration's plugin usage (D168). */
+    private val devPrefs = context.getSharedPreferences(DevStore.FILE, Context.MODE_PRIVATE)
     private val kv = PrefsKeyValue(sp)
 
     // Before anything else writes here: only a store that is still empty is a fresh install.
@@ -30,6 +32,7 @@ class SettingsStore(context: Context) {
         const val CODE_GROUP_MIGRATED = "app_buckets_code_group"
         const val CAROUSEL_ORDER = "carousel_order"
         const val CAROUSEL_HIDDEN = "carousel_hidden"
+        /** Only on builds of this branch before the order was fixed; removed on save. */
         const val CAROUSEL_MOST_USED = "carousel_most_used"
     }
 
@@ -129,7 +132,7 @@ class SettingsStore(context: Context) {
             .putFloat("bubble_scale", s.bubbleScale)
             .putString(CAROUSEL_ORDER, s.carousel.order.joinToString("\n"))
             .putStringSet(CAROUSEL_HIDDEN, s.carousel.hidden)
-            .putBoolean(CAROUSEL_MOST_USED, s.carousel.mostUsed)
+            .remove(CAROUSEL_MOST_USED)
             .remove("command_button").remove("translate_button")
             .putString("translate_to", s.translateTo)
             .putBoolean("spoken_cleanup", s.spokenCleanup)
@@ -164,11 +167,13 @@ class SettingsStore(context: Context) {
     /** D168: until the Carousel is saved (and from an older backup), it is migrated from the settings it replaced. */
     private fun loadCarousel(): Carousel {
         val hidden = sp.getStringSet(CAROUSEL_HIDDEN, null)
-            ?: return Carousel.migrate(sp.getString("command_button", null), if (sp.contains("translate_button")) sp.getBoolean("translate_button", true) else null)
+            ?: return Carousel.migrate(
+                sp.getString("command_button", null), if (sp.contains("translate_button")) sp.getBoolean("translate_button", true) else null,
+                DevStore.usageOf(devPrefs.getString(DevStore.PLUGIN_USAGE, null)),
+            )
         return Carousel(
             order = sp.getString(CAROUSEL_ORDER, null).orEmpty().split('\n').filter { it.isNotEmpty() },
             hidden = hidden.toSet(),
-            mostUsed = sp.getBoolean(CAROUSEL_MOST_USED, true),
         )
     }
 

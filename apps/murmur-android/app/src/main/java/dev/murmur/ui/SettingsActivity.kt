@@ -730,17 +730,7 @@ class SettingsActivity : Activity() {
                 addView(order.view)
             }
             fillCarousel(box)
-            note("Hold the bubble to open the Carousel. Each item shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field, Copy last after a dictation. Plugins that are off are not listed.")
-            sectionLabel("ORDER")
-            card {
-                choiceRows(
-                    listOf(
-                        DevUi.Choice(true, "Most used first", "The modes in the order above, then the plugins you start most"),
-                        DevUi.Choice(false, "In this order", "Exactly the order above"),
-                    ),
-                    s.carousel.mostUsed,
-                ) { v -> applyNow { copy(carousel = carousel.copy(mostUsed = v)) } }
-            }
+            note("Hold the bubble to open the Carousel: the items switched on, in this order. Each item shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field, Copy last after a dictation. Plugins that are off are not listed.")
             sectionLabel("BUBBLE")
             card {
                 choiceRows(

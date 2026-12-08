@@ -47,7 +47,7 @@ hands-free dictation. Holding it opens the Carousel, a half circle of modes:
 Read aloud, Command Mode, Translate, Copy last and your plugins (three plugins,
 then More). Slide to one and let go to start listening in that mode; let go in
 the middle to cancel. It replaced hold-to-talk (D154). You choose what it shows
-and in what order, most used first or your own (D168). With TalkBack, the
+and in what order, and the order stays put (D168). With TalkBack, the
 bubble's actions menu lists every mode.
 *How:* long-press the bubble, slide, let go. *Settings → Carousel* to choose.
 

@@ -235,9 +235,8 @@ object SettingsSummary {
     fun timing(s: Settings): String =
         (if (s.endpointSilenceMs > 0) "Stops after a ${seconds(s.endpointSilenceMs)} s pause" else "Stops when you tap") + " · ${s.capMinutes} min max"
 
-    /** Carousel row (D168): the order, the bubble's size ("100%"), then what else its Bubble card has on. */
+    /** Carousel row (D168): the bubble's size ("100%"), then what else its Bubble card has on. */
     fun bubble(s: Settings): String = listOfNotNull(
-        if (s.carousel.mostUsed) "Most used first" else "Your order",
         "${bubbleSizePercent(s.bubbleScale)}%",
         if (s.livePreview) "live preview" else null,
         if (!s.shrinkBubble) null else if (s.shrinkToDot) "shrinks to a dot" else "shrinks when idle",

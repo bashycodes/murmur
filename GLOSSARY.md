@@ -41,7 +41,7 @@ The Cloud provider that is the user's own OpenAI-compatible server (typically Li
 _Avoid_: custom server (in UI copy), local server (that is murmur-server), your server (that is murmur-server)
 
 **Carousel**:
-The half circle of modes that opens round the Android bubble while it is held (D154): Command Mode, Translate, Read aloud, Copy last and the plugins that are on. Settings → Carousel chooses which of them it shows and in what order, most used first or a fixed order (D168). An item still shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field. The code calls it the mode wheel (`ModeWheel`, `WheelItem`); the UI says Carousel.
+The half circle of modes that opens round the Android bubble while it is held (D154): Command Mode, Translate, Read aloud, Copy last and the plugins that are on. Settings → Carousel chooses which of them it shows and in what order; the wheel always keeps that order (D168). An item still shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field. The code calls it the mode wheel (`ModeWheel`, `WheelItem`); the UI says Carousel.
 _Avoid_: mode wheel, weapon picker, radial menu (in the UI)
 
 **Command Mode**:

@@ -92,12 +92,12 @@ class SettingsUiTest {
     @Test fun hubRowsShowTheirCurrentValue() {
         val a = launch()
         val t = texts(a)
-        assertTrue(t.toString(), "Most used first · 100% · shrinks to a dot · shake to restore" in t)
+        assertTrue(t.toString(), "100% · shrinks to a dot · shake to restore" in t)
         assertTrue("Banking apps" in t)
         assertTrue("Until you delete it. Stored only on this phone." in t)
         assertTrue("D104: a fresh install never auto-ends", t.any { it.startsWith("Stops when you tap") })
         val row = rowTitled(a, "Carousel")
-        assertTrue(row.contentDescription.toString(), row.contentDescription.startsWith("Carousel, Most used first · 100%"))
+        assertTrue(row.contentDescription.toString(), row.contentDescription.startsWith("Carousel, 100%"))
     }
 
     @Test fun debugLogRowAppliesAtOnce() {

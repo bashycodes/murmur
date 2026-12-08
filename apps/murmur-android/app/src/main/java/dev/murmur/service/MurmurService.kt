@@ -1037,7 +1037,7 @@ class MurmurService : Service() {
             val field = s == DictationState.Ready
             val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
                 .associate { it.id to WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it)) }
-            val items = set.carousel.wheel(plugins.keys.toList(), app.dev.pluginUsage()).mapNotNull { key ->
+            val items = set.carousel.wheel(plugins.keys.toList()).mapNotNull { key ->
                 when (key) {
                     Carousel.READ_ALOUD -> WheelItem.ReadAloud
                     Carousel.COMMAND -> WheelItem.Command.takeIf { field }

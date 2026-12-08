@@ -37,7 +37,7 @@ import java.io.File
 
 /**
  * D168: Settings → Carousel lists every item the wheel can show (the plugins that are on included) with a
- * switch each, ↑ / ↓ under "Change order", Most used first or this order, Translate into on the Translate row,
+ * switch each, ↑ / ↓ under "Change order" (the wheel always uses that order), Translate into on the Translate row,
  * and the bubble's look in one card. Draws the page (light, dark) and a wheel in a custom order to
  * app/build/reports/screens/carousel/.
  */
@@ -74,9 +74,9 @@ class CarouselUiTest {
     @Test fun listsEveryItemThePluginsThatAreOnAndNoOldToggles() {
         val t = texts(launch())
         for (want in listOf("ON THE CAROUSEL", "Read aloud", "Command Mode", "Translate", "Translate into", "Copy last", "Add a task", "Ask my notes", "Home lights",
-            "Most used first", "In this order", "BUBBLE", "Everywhere", "Bubble size", "Shrink to a dot", "Shake to restore", "Live preview")) assertTrue(want, want in t)
+            "BUBBLE", "Everywhere", "Bubble size", "Shrink to a dot", "Shake to restore", "Live preview")) assertTrue(want, want in t)
         // Off ("Reply politely", "Meeting digest") or not runnable here ("Start coding agent"): not listed.
-        for (gone in listOf("Reply politely", "Meeting digest", "Start coding agent", "Translate button", "When text is selected")) assertFalse(gone, gone in t)
+        for (gone in listOf("Reply politely", "Meeting digest", "Start coding agent", "Translate button", "When text is selected", "Most used first", "In this order")) assertFalse(gone, gone in t)
         assertTrue("Copy last starts hidden", !rowTitled(launch(), "Copy last").createAccessibilityNodeInfo().isChecked)
     }
 
@@ -90,7 +90,7 @@ class CarouselUiTest {
         assertTrue(app.settings.load().carousel.shows(Carousel.plugin("va_abcd")))
     }
 
-    @Test fun changeOrderMovesItemsAndFixedOrderIsSaved() {
+    @Test fun changeOrderMovesItemsAndTheOrderIsSaved() {
         val a = launch()
         rowTitled(a, "Change order").performClick(); idle()
         val down = walk(a.window.decorView).first { it.contentDescription == "Move Read aloud down" }
@@ -98,9 +98,7 @@ class CarouselUiTest {
         assertEquals(Carousel.COMMAND, app.settings.load().carousel.keys(listOf("va_k3m9", "va_abcd", "va_q1w2")).first())
         walk(a.window.decorView).first { it.contentDescription == "Move Home lights up" }.performClick(); idle()
         rowTitled(a, "Done").performClick(); idle()
-        rowTitled(a, "In this order").performClick(); idle()
         val c = SettingsStore(ctx).load().carousel
-        assertFalse(c.mostUsed)
         assertEquals(
             listOf(Carousel.COMMAND, Carousel.READ_ALOUD, Carousel.TRANSLATE, Carousel.COPY_LAST, Carousel.plugin("va_k3m9"), Carousel.plugin("va_q1w2"), Carousel.plugin("va_abcd")),
             c.keys(listOf("va_k3m9", "va_abcd", "va_q1w2")),
@@ -119,9 +117,14 @@ class CarouselUiTest {
     @Test fun anOlderInstallKeepsItsWheel() {
         val sp = ctx.getSharedPreferences("murmur_settings", android.content.Context.MODE_PRIVATE)
         sp.edit().remove("carousel_hidden").putString("command_button", "off").putBoolean("translate_button", false).commit()
+        app.dev.countPluginRun("va_q1w2"); app.dev.countPluginRun("va_q1w2"); app.dev.countPluginRun("va_abcd")
         val c = SettingsStore(ctx).load().carousel
         assertEquals(setOf(Carousel.COPY_LAST, Carousel.COMMAND, Carousel.TRANSLATE), c.hidden)
-        assertTrue(c.mostUsed)
+        assertEquals(
+            "today's most-used order, frozen",
+            listOf(Carousel.READ_ALOUD, Carousel.COMMAND, Carousel.TRANSLATE, Carousel.COPY_LAST, Carousel.plugin("va_q1w2"), Carousel.plugin("va_abcd"), Carousel.plugin("va_k3m9")),
+            c.keys(listOf("va_k3m9", "va_abcd", "va_q1w2")),
+        )
         app.settings.save(app.settings.load())
         assertFalse("the old keys go once saved", sp.contains("command_button") || sp.contains("translate_button"))
         assertEquals(c, SettingsStore(ctx).load().carousel)
@@ -138,8 +141,8 @@ class CarouselUiTest {
 
     @Test fun drawTheWheelInACustomOrder() {
         val ps = FakePluginsNative.SAMPLE.filter { it.offered }.map { WheelItem.Plugin(it.id, it.name, it.sink, Plugins.does(it)) }
-        val items = Carousel(order = listOf(Carousel.plugin("va_q1w2"), Carousel.TRANSLATE, Carousel.plugin("va_k3m9"), Carousel.COMMAND), mostUsed = false)
-            .wheel(ps.map { it.id }, emptyMap())
+        val items = Carousel(order = listOf(Carousel.plugin("va_q1w2"), Carousel.TRANSLATE, Carousel.plugin("va_k3m9"), Carousel.COMMAND))
+            .wheel(ps.map { it.id })
             .mapNotNull { k -> ps.firstOrNull { Carousel.plugin(it.id) == k } ?: mapOf(Carousel.COMMAND to WheelItem.Command, Carousel.TRANSLATE to WheelItem.Translate)[k] }
         val content = WheelContent(items)
         assertEquals(listOf("Home lights", "Translate", "Add a task", "Command Mode", "Ask my notes"), ModeWheel.page(content, 0).map { it.label })

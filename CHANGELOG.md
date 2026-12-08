@@ -16,7 +16,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
-- Android: **Settings → Carousel** (was "Bubble & commands") lists everything holding the bubble can show (Read aloud, Command Mode, Translate, Copy last and each plugin that is on), each with its own switch and a place in "Change order", plus **Most used first** (as before) or **In this order**. A plugin can now be on but kept off the Carousel. The "Command Mode: When text is selected / Always / Off" choice and the "Translate button" switch are gone: Command Mode and Translate show in any text field (Command Mode rewrites the selection, or writes at the cursor with none). "Translate into" is on the Translate row, and the bubble's look settings sit in one Bubble card. Your current Carousel is kept as it was.
+- Android: **Settings → Carousel** (was "Bubble & commands") lists everything holding the bubble can show (Read aloud, Command Mode, Translate, Copy last and each plugin that is on), each with its own switch and a place in "Change order". The Carousel always keeps that order: plugins no longer move up as you use them (your current order is kept on upgrade; new plugins go last). A plugin can now be on but kept off the Carousel. The "Command Mode: When text is selected / Always / Off" choice and the "Translate button" switch are gone: Command Mode and Translate show in any text field (Command Mode rewrites the selection, or writes at the cursor with none). "Translate into" is on the Translate row, and the bubble's look settings sit in one Bubble card. Your current Carousel is kept as it was.
 
 ## [1.15.8] - 2026-12-08
 

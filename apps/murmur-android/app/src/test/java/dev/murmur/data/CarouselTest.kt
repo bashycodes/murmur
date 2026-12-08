@@ -17,18 +17,19 @@ class CarouselTest {
     @Test fun byDefaultEveryItemButCopyLastShowsBuiltInsFirst() {
         val c = Carousel()
         assertEquals(listOf(READ_ALOUD, COMMAND, TRANSLATE, COPY_LAST, plugin("a"), plugin("b"), plugin("c")), c.keys(ids))
-        assertEquals(listOf(READ_ALOUD, COMMAND, TRANSLATE, plugin("a"), plugin("b"), plugin("c")), c.wheel(ids, emptyMap()))
-    }
-
-    @Test fun mostUsedFirstKeepsTheModesThenSortsPluginsTiesInListOrder() {
-        val c = Carousel(order = listOf(plugin("a"), TRANSLATE, plugin("b"), COMMAND))
-        assertEquals(listOf(TRANSLATE, COMMAND, READ_ALOUD, plugin("c"), plugin("b"), plugin("a")), c.wheel(ids, mapOf("c" to 3, "b" to 1)))
-        assertEquals("ties keep the user's order", listOf(plugin("a"), plugin("b"), plugin("c")), c.wheel(ids, emptyMap()).filter { it.startsWith(Carousel.PLUGIN) })
+        assertEquals(listOf(READ_ALOUD, COMMAND, TRANSLATE, plugin("a"), plugin("b"), plugin("c")), c.wheel(ids))
     }
 
     @Test fun fixedOrderIsExactlyTheShownItemsInOrder() {
-        val c = Carousel(order = listOf(plugin("b"), TRANSLATE, plugin("a"), READ_ALOUD), hidden = setOf(plugin("a"), COMMAND), mostUsed = false)
-        assertEquals(listOf(plugin("b"), TRANSLATE, READ_ALOUD, COPY_LAST, plugin("c")), c.wheel(ids, mapOf("c" to 9)))
+        val c = Carousel(order = listOf(plugin("b"), TRANSLATE, plugin("a"), READ_ALOUD), hidden = setOf(plugin("a"), COMMAND))
+        assertEquals(listOf(plugin("b"), TRANSLATE, READ_ALOUD, COPY_LAST, plugin("c")), c.wheel(ids))
+    }
+
+    @Test fun migrationFreezesTodaysMostUsedOrderThenNewPluginsGoLast() {
+        val c = Carousel.migrate(null, null, mapOf("c" to 3, "b" to 1, "a" to 0))
+        assertEquals("nothing moves on upgrade", listOf(READ_ALOUD, COMMAND, TRANSLATE, plugin("c"), plugin("b"), plugin("a")), c.wheel(ids))
+        assertEquals(listOf(READ_ALOUD, COMMAND, TRANSLATE, plugin("c"), plugin("b"), plugin("a"), plugin("new")), c.wheel(ids + "new"))
+        assertEquals("starts no longer reorder it", c.wheel(ids), c.wheel(ids))
     }
 
     @Test fun deletedPluginsDropOutAndNewOnesFollowShown() {
