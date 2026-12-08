@@ -320,19 +320,14 @@ fn a_model_reload_keeps_the_server_hop() {
 }
 
 #[test]
-fn a_failing_server_hands_over_to_openrouter_then_the_rules() {
+fn a_failing_server_gives_the_rules_without_trying_openrouter() {
+    // D167: one engine per function; a failing server is not handed over.
     let k = Rig::new(cfg(&[L, S, C], &[]), false, HEARD);
     k.server.fail.store(true, Ordering::SeqCst);
     let r = k.dictate(false);
-    assert_eq!(r.final_text.trim(), CLOUD_OUT, "{r:?}");
-    assert_eq!(k.calls(), (0, 1, 1));
-    assert_eq!(engines(&r).1.as_deref(), Some("cloud"));
-    // OpenRouter off too: the rules alone, and the dictation still lands.
-    let k = Rig::new(cfg(&[L, S, C], &[C]), false, HEARD);
-    k.server.fail.store(true, Ordering::SeqCst);
-    let r = k.dictate(false);
-    assert_eq!(k.calls(), (0, 1, 0));
+    assert_eq!(k.calls(), (0, 1, 0), "no OpenRouter call");
     assert_eq!(r.error, None, "{r:?}");
+    assert_eq!(r.fallback_engine.as_deref(), Some("server"), "{r:?}");
     assert!(
         r.final_text.to_lowercase().contains(HEARD),
         "rules output: {r:?}"
