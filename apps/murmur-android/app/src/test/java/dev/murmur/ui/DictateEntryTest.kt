@@ -134,8 +134,8 @@ internal fun shortcutIntent(ctx: android.content.Context, id: String): Intent {
             "shortcut" -> inIt = xml.getAttributeValue(ns, "shortcutId") == id
             "intent" -> if (inIt) out = Intent(xml.getAttributeValue(ns, "action"))
                 .setClassName(xml.getAttributeValue(ns, "targetPackage"), xml.getAttributeValue(ns, "targetClass"))
-            "extra" -> if (inIt) out!!.putExtra(xml.getAttributeValue(ns, "name"), xml.getAttributeValue(ns, "value"))
+            "extra" -> if (inIt) checkNotNull(out) { "shortcut $id: <extra> before <intent>" }.putExtra(xml.getAttributeValue(ns, "name"), xml.getAttributeValue(ns, "value"))
         }
     }
-    return out!!
+    return checkNotNull(out) { "no static shortcut \"$id\" with an <intent> in shortcuts.xml" }
 }

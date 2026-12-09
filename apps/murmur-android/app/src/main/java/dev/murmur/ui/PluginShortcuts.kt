@@ -19,7 +19,10 @@ import dev.murmur.data.Plugins
 object PluginShortcuts {
     const val PREFIX = "plugin:"
     const val DELETED = "Plugin deleted"
-    /** Most launchers show 4 entries in the long-press menu, and New note and Quick note take 2 of them. */
+    /**
+     * Published for RegiStar, automation apps and pinning. Since D175 the 4 static shortcuts (Dictate, Auto,
+     * New note, Quick note) fill a long-press menu cut at ~4, so there these may not show.
+     */
     const val MAX = 2
 
     /** The menu's plugins: on and runnable here, most used first, list order on a tie. */

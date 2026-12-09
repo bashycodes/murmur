@@ -107,6 +107,16 @@ class AssistantTest {
         assertEquals(Plugins.AUTO, s.last().getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
     }
 
+    @Test fun theAliasDictatesForAnyOtherPluginIdEvenWhenAutoCouldRun() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        app.settings.save(app.settings.load().copy(llmEnabled = true))
+        val i = dev.murmur.ui.shortcutIntent(ctx, "auto").putExtra(PluginTrampolineActivity.EXTRA_ID, "va_k3m9") // an enabled sample plugin
+        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
+        val s = generateSequence { shadowOf(a).nextStartedService }.toList()
+        assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_DICTATE), s.map { it.action })
+        assertNull(s.last().getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
+    }
+
     @Test fun theAutoShortcutDictatesWithoutAnAi() {
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
         assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_DICTATE), autoShortcut().map { it.action })

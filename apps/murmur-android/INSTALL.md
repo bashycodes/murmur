@@ -556,6 +556,9 @@ focus. On a locked phone it asks for the unlock first. If a permission is missin
 as the *Run plugin* tile does.
 
 There is no second icon (D175): pick the shortcut, or make Murmur the digital assistant (below).
+**Upgrading:** a RegiStar or Routines "open app" mapping, or a home-screen icon, for the old
+*Murmur: dictate* icon stops working. Map it again to *Murmur › Dictate* or *Murmur › Auto*, or
+set Murmur as the digital assistant.
 
 - **Good Lock → RegiStar → Side key → Press and hold → App shortcut** → *Murmur › Dictate*. (Or
   make Murmur the digital assistant and set the side button's Press and hold to it, below.)
