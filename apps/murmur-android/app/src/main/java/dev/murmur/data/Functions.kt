@@ -46,7 +46,20 @@ object Functions {
         val hebrewModel: Boolean = false,
         /** An AI model (GGUF) is imported. */
         val phoneAi: Boolean = false,
+        /** Your server transcribes Hebrew ([serverHebrew]); null = not known. */
+        val serverHebrew: Boolean? = null,
     )
+
+    /**
+     * Does your server read Hebrew, from its last health report this process saw (D98 `models`)?
+     * Yes with a Hebrew model or a Whisper default (multilingual); no only when it names its speech
+     * model and that is neither; null when unknown (no report, or an older server that names none).
+     */
+    fun serverHebrew(h: dev.murmur.core.HealthReport?): Boolean? {
+        val m = h?.takeIf { it.ok }?.models ?: return null
+        val speech = m.speech ?: return null
+        return "he" in m.languages || speech.id.contains("whisper", ignoreCase = true)
+    }
 
     private val TEXT = setOf(Fn.CLEANUP, Fn.TRANSLATE)
     private fun speechLike(f: Fn) = f == Fn.SPEECH || f == Fn.HEBREW_SPEECH
@@ -108,9 +121,9 @@ object Functions {
      *
      * OpenRouter counts only with its key and consent and the own AI server only when ready: a cloud
      * entry first in a list without them is skipped to the next engine, so a working function never
-     * becomes a failing one on upgrade. Hebrew speech: the router sends it where speech goes, but
-     * your server reads Hebrew only when its own config has a Hebrew model; with the phone's Hebrew
-     * model installed the phone is what reliably reads it.
+     * becomes a failing one on upgrade. Hebrew speech: the router sends it where speech goes; only
+     * when your server is known not to read Hebrew ([Setup.serverHebrew] false) and the phone has its
+     * Hebrew model does it move to the phone. Unknown keeps speech's engine.
      */
     fun today(d0: DevSettings, s: Settings, setup: Setup, f: Fn): Engine? {
         val d = d0.copy(functions = emptyMap()).effective()
@@ -123,7 +136,7 @@ object Functions {
             }
         }?.let { engineOf(it, d) }
         return when (f) {
-            Fn.HEBREW_SPEECH -> today(d0, s, setup, Fn.SPEECH).let { if (it == Engine.SERVER && setup.hebrewModel) Engine.DEVICE else it }
+            Fn.HEBREW_SPEECH -> today(d0, s, setup, Fn.SPEECH).let { if (it == Engine.SERVER && setup.hebrewModel && setup.serverHebrew == false) Engine.DEVICE else it }
             Fn.SPEECH -> {
                 val allowed = SpeechEngines.on(d)
                 val r = allowed.firstOrNull {
