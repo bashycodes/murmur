@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.16.3] - 2026-12-09
+
 - Android: Murmur can be your **digital assistant**. Choose it under Settings › Apps › Default apps › Digital assistant app (Murmur's Settings has a shortcut there), and set the side button's press and hold to Digital assistant: a long press then starts a dictation that Auto sends to the plugin that fits, or types it as a normal dictation when Auto can't pick. There is no assistant screen; the bubble shows the recording, and a locked phone asks for the unlock first.
 
 ## [1.16.2] - 2026-12-09
@@ -1762,7 +1764,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.2...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.3...HEAD
+[1.16.3]: https://github.com/bashycodes/murmur/compare/v1.16.2...v1.16.3
 [1.16.2]: https://github.com/bashycodes/murmur/compare/v1.16.1...v1.16.2
 [1.16.1]: https://github.com/bashycodes/murmur/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/bashycodes/murmur/compare/v1.15.8...v1.16.0
