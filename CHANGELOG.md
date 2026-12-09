@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.16.2] - 2026-12-09
+
 - Plugins (Windows and Android): **Auto** picks the plugin for you. Say what you want ("remind me to call the dentist tomorrow") and one AI call chooses the plugin that fits and fills in its AI fields, then runs it; when nothing fits, what you said is typed as a normal dictation. Each plugin has a new optional "Use when…" line in its editor that tells Auto what it is for. Windows: set the Auto plugin shortcut under Shortcuts; a plugin can now be on without a shortcut of its own, and then only Auto runs it. Android: Auto is on the Carousel once you have two or more plugins. It uses the Commands engine.
 
 ## [1.16.1] - 2026-12-09
@@ -1758,7 +1760,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.1...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.2...HEAD
+[1.16.2]: https://github.com/bashycodes/murmur/compare/v1.16.1...v1.16.2
 [1.16.1]: https://github.com/bashycodes/murmur/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/bashycodes/murmur/compare/v1.15.8...v1.16.0
 [1.15.8]: https://github.com/bashycodes/murmur/compare/v1.15.7...v1.15.8
