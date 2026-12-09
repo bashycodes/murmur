@@ -84,6 +84,7 @@ function fill(prefs) {
     setValue("copy_last", prefs.shortcuts.copy_last);
     setValue("scratchpad", prefs.shortcuts.scratchpad ?? "");
     setValue("new_note", prefs.shortcuts.new_note ?? "");
+    setValue("auto", prefs.shortcuts.auto ?? "");
     setValue("meeting", prefs.shortcuts.meeting ?? "");
     $("microphone").value = prefs.microphone ?? "";
     for (const f of BOOL_FIELDS)
@@ -361,6 +362,7 @@ export function collectGeneral() {
             copy_last: $("copy_last").value.trim(),
             scratchpad: $("scratchpad").value.trim(),
             new_note: $("new_note").value.trim(),
+            auto: $("auto").value.trim(),
             meeting: $("meeting").value.trim(),
         },
     };

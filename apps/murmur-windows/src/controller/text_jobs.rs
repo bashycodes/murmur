@@ -272,11 +272,13 @@ impl Controller {
         if let Some(info) = g.get_mut(&l.session) {
             info.action.get_or_insert_with(|| {
                 let p = self.prefs.read().unwrap();
-                p.voice_actions
-                    .items
-                    .get(usize::from(i))
-                    .map(|a| a.id.clone())
-                    .unwrap_or_default()
+                let items = &p.voice_actions.items;
+                match items.get(usize::from(i)) {
+                    Some(a) => a.id.clone(),
+                    // The Auto shortcut follows the actions' (`Prefs::hotkey_bindings`).
+                    None if usize::from(i) == items.len() => crate::voice_actions::AUTO_ID.into(),
+                    None => String::new(),
+                }
             });
         }
     }
@@ -308,40 +310,51 @@ impl Controller {
                 None => (Arc::default(), None, None),
             }
         };
+        // Auto (D170): the plugin is picked after the dictation, among these.
+        let auto = id.as_deref() == Some(crate::voice_actions::AUTO_ID);
+        let offered: Vec<murmur_core::actions::Action> =
+            crate::voice_actions::auto_offered(&prefs.voice_actions)
+                .into_iter()
+                .filter(|_| auto)
+                .cloned()
+                .collect();
         let action = id
             .and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id))
             .filter(|a| a.runnable() && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some()))
             .cloned();
-        let Some(action) = action else {
+        if action.is_none() && !auto {
             // Deleted or changed while it was held: say so, never run
             // another action or nothing in silence.
             let report = Report(vec![(Sink::Action, Outcome::Failed(ACTION_GONE.into()))]);
             let _ = self.tx.send(Input::ActionFinished { session, report });
             return;
+        }
+        let is_paste = |a: &murmur_core::actions::Action| {
+            a.sink()
+                .is_some_and(|s| matches!(s.kind, murmur_core::actions::StepKind::Paste))
         };
         // Built here (it reads the session); runs on the paste sink's thread.
-        let paste = action
-            .sink()
-            .is_some_and(|s| matches!(s.kind, murmur_core::actions::StepKind::Paste))
-            .then(|| -> PasteJob {
-                let job = self.paste_job(session, &text, prefs.clone());
-                let (shared, name) = (self.shared.clone(), action.name.clone());
-                Box::new(move |over: Option<String>| {
-                    // An AI step's text: History shows it like an auto-apply
-                    // transform, and no edit is watched against the dictation.
-                    if let Some(t) = &over {
-                        if let Some(i) = shared.sessions.lock().unwrap().get_mut(&session) {
-                            let original = i.result.as_ref().map(|r| r.plain()).unwrap_or_default();
-                            i.applied = Some(AppliedTransform {
-                                name,
-                                original,
-                                result: t.clone(),
-                            });
-                        }
+        let job = (auto || action.as_ref().is_some_and(is_paste))
+            .then(|| self.paste_job(session, &text, prefs.clone()));
+        let shared = self.shared.clone();
+        let paste_for = move |name: String| -> Option<PasteJob> {
+            let job = job?;
+            Some(Box::new(move |over: Option<String>| {
+                // An AI step's text: History shows it like an auto-apply
+                // transform, and no edit is watched against the dictation.
+                if let Some(t) = &over {
+                    if let Some(i) = shared.sessions.lock().unwrap().get_mut(&session) {
+                        let original = i.result.as_ref().map(|r| r.plain()).unwrap_or_default();
+                        i.applied = Some(AppliedTransform {
+                            name,
+                            original,
+                            result: t.clone(),
+                        });
                     }
-                    job(over)
-                })
-            });
+                }
+                job(over)
+            }))
+        };
         let shared = self.shared.clone();
         let read = move || {
             // The app comes from the field snapshot, which may still run.
@@ -376,8 +389,44 @@ impl Controller {
         let spawned = std::thread::Builder::new()
             .name("murmur-action".into())
             .spawn(move || {
-                let (report, steps) = runner.run(&action, &read(), paste, false);
-                let _ = tx.send(Input::ActionFinished { session, report });
+                let d = read();
+                let finish = |report| {
+                    let _ = tx.send(Input::ActionFinished { session, report });
+                };
+                let refs: Vec<_> = offered.iter().collect();
+                let picked = match action {
+                    Some(a) => Some((a, None)),
+                    // No plugin to pick: no AI call, a normal dictation.
+                    None if refs.is_empty() => None,
+                    None => match runner.route(&refs, &d.text).0 {
+                        // Esc: nothing ran, the text stays in History.
+                        None => return finish(Report(vec![(Sink::Action, Outcome::Done)])),
+                        Some(Err(m)) => {
+                            return finish(Report(vec![(Sink::Action, Outcome::Failed(m))]))
+                        }
+                        Some(Ok(r)) => r.and_then(|r| {
+                            Some((offered.iter().find(|a| a.id == r.id)?.clone(), r.fields))
+                        }),
+                    },
+                };
+                let Some((action, routed)) = picked else {
+                    // No plugin fits: a normal dictation, pasted.
+                    let o = match paste_for(String::new()).map(|j| j(None)) {
+                        Some(Err(m)) => Outcome::Failed(m),
+                        _ => Outcome::Done,
+                    };
+                    return finish(Report(vec![(Sink::Paste, o)]));
+                };
+                let paste = is_paste(&action)
+                    .then(|| paste_for(action.name.clone()))
+                    .flatten();
+                let (mut report, steps) = runner.run(&action, &d, paste, false, routed);
+                if auto && !report.cancelled() {
+                    // The pill says which plugin Auto ran: "→ Tasks · Sent to webhook".
+                    let to = Outcome::Replied(format!("→ {}", action.name.trim()));
+                    report.0.insert(0, (Sink::Action, to));
+                }
+                finish(report);
                 // An open plugin editor shows how the held shortcut's run went.
                 platform.action_steps(&action.id, &steps, false, true);
             });
@@ -467,7 +516,7 @@ impl Controller {
                             app: String::new(),
                             now_ms: crate::debug_log::now_unix_ms(),
                         };
-                        let (report, steps) = runner.run(&action, &d, None, dry_run);
+                        let (report, steps) = runner.run(&action, &d, None, dry_run, None);
                         // A real run shows a pop-up output as a dictation would.
                         if let Some(t) = report.bubble() {
                             let _ = tx.send(Input::ShowAnswer { message: t.into() });

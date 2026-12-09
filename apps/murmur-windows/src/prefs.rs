@@ -593,6 +593,9 @@ impl Prefs {
         if let Some(c) = &s.meeting {
             check("meeting", c)?;
         }
+        if let Some(c) = &s.auto {
+            check("Auto", c)?;
+        }
         check("command", &s.command)?;
         check("translate", &s.translate)?;
         let t = &self.translate_to;
@@ -651,6 +654,7 @@ impl Prefs {
         all.extend(s.scratchpad.as_ref());
         all.extend(s.new_note.as_ref());
         all.extend(s.meeting.as_ref());
+        all.extend(s.auto.as_ref());
         all.extend(self.transforms.all_chords());
         let mut all: Vec<Chord> = all.into_iter().cloned().collect();
         all.extend(crate::voice_actions::all_chords(&self.voice_actions));
@@ -762,6 +766,10 @@ impl Prefs {
         }
         b.legacy_webhook = None;
         b.actions = crate::voice_actions::chords(&self.voice_actions);
+        // Auto (D170) is held like an action; its index is one past them.
+        if let Some(c) = b.auto.take() {
+            b.actions.push(Some(c));
+        }
         b
     }
 
@@ -980,10 +988,8 @@ mod tests {
             .join(","),
         );
         let notes = p.import_notes(&file);
-        assert_eq!(
-            notes[0],
-            "Arrives off: plugin \"va_phone\" needs a shortcut"
-        );
+        // D170: on with no shortcut: Auto runs it.
+        assert_eq!(notes[0], "");
         assert!(
             notes[1].starts_with("Its shortcut Ctrl+Alt+N is taken here"),
             "{}",
@@ -1003,7 +1009,7 @@ mod tests {
         let clash = by("va_clash").unwrap();
         assert!(!clash.enabled && clash.trigger.chord().is_empty());
         assert!(!by("va_ptt").unwrap().enabled);
-        assert!(!by("va_phone").unwrap().enabled);
+        assert!(by("va_phone").unwrap().enabled);
         assert!(by("va_rel").is_none(), "skipped, the rest imported");
         assert!(by("va_ok").unwrap().enabled);
         let tasker = serde_json::to_string(&by("va_tasker").unwrap()).unwrap();

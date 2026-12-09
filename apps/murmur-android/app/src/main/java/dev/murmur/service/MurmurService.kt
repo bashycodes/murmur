@@ -673,6 +673,7 @@ class MurmurService : Service() {
         override fun stopSpeaking() = speech.stop()
         override fun pauseSpeaking(paused: Boolean) = speech.pause(paused)
         override fun plugin(id: String) = dev.murmur.data.Plugins.find(app.settings.voiceActions, id)
+        override fun plugins(): String = app.settings.voiceActions
         override fun runPlugin(send: dev.murmur.data.PluginSend): dev.murmur.data.PluginOutcome {
             val out = dev.murmur.data.Plugins.run(send)
             // D21: the outcome only; never the URL, the plugin's JSON or the text.
@@ -1032,10 +1033,11 @@ class MurmurService : Service() {
             val s = controller.state.value
             if (s != DictationState.Ready && s != DictationState.Idle) return null
             if (repair.value) return null
-            val set = app.settings.load()
             val field = s == DictationState.Ready
             val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
                 .associate { it.id to WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it)) }
+            // D170: Auto goes last the first time it shows, and stays there.
+            val set = app.settings.load().let { st -> st.carousel.withAutoPlaced(plugins.keys.toList())?.let { st.copy(carousel = it).also(app.settings::save) } ?: st }
             return WheelContent(ModeWheel.items(
                 set.carousel.wheel(plugins.keys.toList()), plugins, field,
                 translateTarget = field && (set.translateTo.isNotBlank() || app.keyboardLanguages().size >= 2), lastText = lastText != null,

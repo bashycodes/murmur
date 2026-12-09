@@ -1240,6 +1240,31 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginInterpr
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }
 
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativePluginRoute(
+    mut env: JNIEnv,
+    _c: JClass,
+    h: jlong,
+    actions: JString,
+    text: JString,
+    now_ms: jlong,
+    offset_min: jint,
+) -> jstring {
+    let mut s = |j: &JString| guard(None, || opt_jstr(&mut env, j)).unwrap_or_default();
+    let (a, t) = (s(&actions), s(&text));
+    let r = guard(
+        r#"{"ok":false,"error":"AI couldn't read fields: panic inside murmur-core"}"#.to_owned(),
+        || match handle(h) {
+            Some(h) => json_api::plugin_route(h, &a, &t, now_ms, offset_min),
+            None => {
+                r#"{"ok":false,"error":"AI couldn't read fields: the speech engine was unloaded"}"#
+                    .to_owned()
+            }
+        },
+    );
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
 /// Read aloud: murmur-server's curated voices
 /// (`murmur_core::read_aloud::SERVER_VOICES`), one `id\tlabel` per line,
 /// the default first. Pure, no handle.

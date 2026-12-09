@@ -343,6 +343,13 @@ pub struct Bindings {
         deserialize_with = "optional_chord"
     )]
     pub meeting: Option<Chord>,
+    /// Hold to dictate, and Auto (D170) runs the plugin that fits. Unset by
+    /// default. Installed as the last of `actions` (`Prefs::hotkey_bindings`).
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "optional_chord"
+    )]
+    pub auto: Option<Chord>,
     /// The webhook shortcut of D105, read from an older file only: the
     /// settings migration moves it into a voice action and clears it
     /// (`Prefs::take_legacy_webhook`). Never installed.
@@ -386,6 +393,7 @@ impl Default for Bindings {
             copy_last: Chord::new([Key::Shift, Key::Alt, Key::Vk(b'X' as u16)]),
             scratchpad: None,
             new_note: None,
+            auto: None,
             meeting: None,
             legacy_webhook: None,
             actions: Vec::new(),

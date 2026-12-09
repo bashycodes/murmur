@@ -104,6 +104,7 @@ function fill(prefs: Prefs): void {
   setValue("copy_last", prefs.shortcuts.copy_last);
   setValue("scratchpad", prefs.shortcuts.scratchpad ?? "");
   setValue("new_note", prefs.shortcuts.new_note ?? "");
+  setValue("auto", prefs.shortcuts.auto ?? "");
   setValue("meeting", prefs.shortcuts.meeting ?? "");
   $<HTMLSelectElement>("microphone").value = prefs.microphone ?? "";
   for (const f of BOOL_FIELDS) $<HTMLInputElement>(f).checked = Boolean(prefs[f]);
@@ -368,6 +369,7 @@ export function collectGeneral(): Partial<Prefs> {
       copy_last: $<HTMLInputElement>("copy_last").value.trim(),
       scratchpad: $<HTMLInputElement>("scratchpad").value.trim(),
       new_note: $<HTMLInputElement>("new_note").value.trim(),
+      auto: $<HTMLInputElement>("auto").value.trim(),
       meeting: $<HTMLInputElement>("meeting").value.trim(),
     },
   };

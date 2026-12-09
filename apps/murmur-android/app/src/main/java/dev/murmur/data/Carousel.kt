@@ -11,14 +11,21 @@ data class Carousel(
     /** Items kept off the wheel. A new plugin shows; Copy last starts hidden (it was never on the wheel). */
     val hidden: Set<String> = setOf(COPY_LAST),
 ) {
-    /** Every item the Carousel page lists, in order, for these plugins (the ones that are on). */
+    /** Every item the Carousel page lists, in order, for these plugins (the ones that are on); Auto with 2 or more (D170). */
     fun keys(pluginIds: List<String>): List<String> {
-        val all = BUILT_IN + pluginIds.map(::plugin)
+        val all = BUILT_IN + pluginIds.map(::plugin) + listOfNotNull(AUTO.takeIf { pluginIds.size >= Plugins.AUTO_MIN })
         val known = order.filter { it in all }.distinct()
         return known + all.filterNot { it in known }
     }
 
     fun shows(key: String) = key !in hidden
+
+    /**
+     * D170: the first time Auto is listed, the whole list stored with it last (D168: new items go last), so plugins
+     * added later follow it; null = nothing to store.
+     */
+    fun withAutoPlaced(pluginIds: List<String>): Carousel? =
+        keys(pluginIds).takeIf { AUTO in it && AUTO !in order }?.let { copy(order = it) }
 
     fun withShown(key: String, on: Boolean) = copy(hidden = if (on) hidden - key else hidden + key)
 
@@ -39,6 +46,8 @@ data class Carousel(
         const val TRANSLATE = "translate"
         const val COPY_LAST = "copy_last"
         const val PLUGIN = "plugin:"
+        /** D170: Auto picks the plugin after the dictation; shown by default, listed only with 2+ plugins. */
+        const val AUTO = PLUGIN + Plugins.AUTO
         val BUILT_IN = listOf(READ_ALOUD, COMMAND, TRANSLATE, COPY_LAST)
 
         fun plugin(id: String) = PLUGIN + id

@@ -12,7 +12,7 @@
 
 use murmur_core::actions::{
     Action, Field, InterpretError, Step, StepKind, Trigger, VoiceActions, MAX_NAME_CHARS,
-    MODEL_VERSION, SYSTEM_ACTIONS,
+    MAX_USE_WHEN_CHARS, MODEL_VERSION, SYSTEM_ACTIONS,
 };
 use murmur_core::insights::LocalDate;
 use murmur_core::plugins_file;
@@ -127,6 +127,7 @@ fn item(a: &Action) -> Value {
         "host": webhook::host(url).unwrap_or_default(),
         "has_ai": a.interpret().is_some(),
         "template": a.template,
+        "use_when": a.use_when,
         "ai": ai_json(a),
         "runnable_here": problem(a).is_empty(),
         "editable_here": editable(a),
@@ -136,7 +137,7 @@ fn item(a: &Action) -> Value {
 }
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
-/// (`id, name, enabled, sink_kind, system, url, host, has_ai, template, ai, runnable_here,
+/// (`id, name, enabled, sink_kind, system, url, host, has_ai, template, use_when, ai, runnable_here,
 /// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?}]}`
 /// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
@@ -260,6 +261,11 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
             let kind = sink_step(s("sink"), s("url"), s("system"))?;
             let ai = ai_step(edit.get("ai"))?;
             let enabled = edit.get("enabled").and_then(Value::as_bool).unwrap_or(true);
+            let use_when: String = s("use_when")
+                .trim()
+                .chars()
+                .take(MAX_USE_WHEN_CHARS)
+                .collect();
             match at {
                 Some(i) => {
                     let a = &mut va.items[i];
@@ -268,6 +274,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                     }
                     a.name = name;
                     a.enabled = enabled;
+                    a.use_when = use_when;
                     // Keep the PC's step ids (its layout is keyed by them) and unknown keys.
                     let mut sink = a.sink().cloned().ok_or("that plugin is gone")?;
                     let old_ai = a
@@ -287,6 +294,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                         name,
                         enabled,
                         template: s("template").to_string(),
+                        use_when,
                         // No chord: on the PC it stays off until it gets a shortcut (D139).
                         trigger: Trigger::Hold {
                             chord: String::new(),
@@ -314,7 +322,8 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"url"?,"template"?,"ai"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"url"?,"template"?,"use_when"?,"ai"?}`
+/// (`use_when` = the one-line "Use when…" Auto reads, D170)
 /// (`system` = one of [`SYSTEM_ACTIONS`] for a phone-app output, D169)
 /// (`ai` = `{prompt, fields:[{name, hint?}]}`, the optional AI step before the output)
 /// (no or unknown `id` = a new plugin), `{"op":"delete","id"}` or
@@ -446,6 +455,37 @@ pub fn interpret(ai: &str, text: &str, today: LocalDate, engine: Box<Interpreter
         });
     match r {
         Ok(f) => json!({"ok": true, "fields": f}),
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+    .to_string()
+}
+
+/// Auto (D170): which plugin of the saved block `json` that is offered here
+/// (on and runnable on the phone) dictation `text` is for, read in one AI
+/// step on `engine` (as [`interpret`]): `{"ok":true,"id":<id>|null,
+/// "fields":{…}|null}` (`id` null = none fits: a normal dictation; `fields`
+/// = the picked plugin's AI step fields, for [`run`]) or
+/// `{"ok":false,"error":"AI couldn't read fields: …"}`.
+pub fn route(json: &str, text: &str, today: LocalDate, engine: Box<Interpreter>) -> String {
+    let r = load(json).and_then(|va| {
+        let offered: Vec<&Action> = va
+            .items
+            .iter()
+            .filter(|a| a.enabled && problem(a).is_empty())
+            .collect();
+        if offered.is_empty() {
+            return Ok(None);
+        }
+        let (prompt, fields) = murmur_core::actions::route_step(&offered);
+        let got = engine(&prompt, &fields, today, text).map_err(|e| e.to_string())?;
+        Ok(murmur_core::actions::route_pick(&offered, &got))
+    });
+    match r {
+        Ok(p) => json!({
+            "ok": true,
+            "id": p.as_ref().map(|p| p.id.clone()),
+            "fields": p.and_then(|p| p.fields),
+        }),
         Err(e) => json!({"ok": false, "error": e}),
     }
     .to_string()
@@ -1123,5 +1163,74 @@ mod tests {
         assert!(req.ends_with(
             r#"{"text":"Buy oat milk.","raw":"buy oat milk","app":"notepad.exe","time":"1970-01-01T00:00:00.000Z","fields":{"due":null,"list":"errands","title":"Buy oat milk"}}"#
         ), "{req}");
+    }
+
+    #[test]
+    fn auto_routes_among_the_plugins_offered_here() {
+        let block = |items: Value| json!({"v": 1, "items": items}).to_string();
+        let hook = |id: &str, name: &str, on: bool| {
+            json!({"id": id, "name": name, "enabled": on, "use_when": format!("{name} things"),
+                "trigger": {"kind": "hold", "chord": ""}, "entry": ["ai"],
+                "steps": [{"id": "ai", "kind": "interpret", "prompt": "P", "fields": [{"name": "title"}], "next": ["send"]},
+                          {"id": "send", "kind": "webhook", "url": "https://hooks.example.com/x", "next": []}]})
+        };
+        let json = block(json!([
+            hook("va_a", "Tasks", true),
+            hook("va_off", "Off", false),
+            hook("va_b", "Notes", true)
+        ]));
+        let today = LocalDate::from_ymd(2026, 12, 1);
+        let r = v(&route(
+            &json,
+            "note this down",
+            today,
+            Box::new(|p, f, _, t| {
+                // The plugin that is off is never offered.
+                assert!(p.contains("1. Tasks (use when: Tasks things)") && p.contains("2. Notes"));
+                assert!(!p.contains("Off"));
+                assert_eq!(t, "note this down");
+                assert_eq!(f.len(), 3);
+                Ok(v(r#"{"plugin":"2","2.title":"This"}"#)
+                    .as_object()
+                    .unwrap()
+                    .clone())
+            }),
+        ));
+        assert_eq!(
+            r,
+            json!({"ok": true, "id": "va_b", "fields": {"title": "This"}})
+        );
+        let none = v(&route(
+            &json,
+            "hi",
+            today,
+            Box::new(|_, _, _, _| Ok(Map::new())),
+        ));
+        assert_eq!(none, json!({"ok": true, "id": null, "fields": null}));
+        let failed = v(&route(
+            &json,
+            "hi",
+            today,
+            Box::new(|_, _, _, _| Err(InterpretError::NotJson { raw: "x".into() })),
+        ));
+        assert_eq!(failed["ok"], false);
+        // No plugin offered: no AI call, a normal dictation.
+        let empty = v(&route(
+            "",
+            "hi",
+            today,
+            Box::new(|_, _, _, _| unreachable!()),
+        ));
+        assert_eq!(empty["id"], Value::Null);
+        // The editor's "Use when…" line is saved and listed.
+        let r = v(&save(
+            "",
+            &json!({"op":"put","name":"N","sink":"paste","use_when":" when I say note "})
+                .to_string(),
+        ));
+        assert_eq!(
+            items(r["json"].as_str().unwrap())[0]["use_when"],
+            "when I say note"
+        );
     }
 }

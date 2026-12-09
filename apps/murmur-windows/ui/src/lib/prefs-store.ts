@@ -25,6 +25,8 @@ export interface Prefs {
     scratchpad?: string;
     new_note?: string;
     meeting?: string;
+    /** D170: hold, speak, and Auto runs the plugin that fits ("" / absent = off). */
+    auto?: string;
   };
   microphone: string | null;
   languages: string[];

@@ -808,6 +808,31 @@ pub mod json_api {
         )
     }
 
+    /// Auto (D170, [`crate::plugins_api::route`]): which plugin of `actions`
+    /// dictation `text` is for, in one AI step on [`plugin_interpret`]'s engine.
+    /// Blocking (as [`plugin_interpret`]).
+    pub fn plugin_route(
+        h: &MurmurHandle,
+        actions: &str,
+        text: &str,
+        now_ms: i64,
+        offset_min: i32,
+    ) -> String {
+        let timeout = murmur_core::actions::INTERPRET_TIMEOUT;
+        let today = murmur_core::insights::LocalDate::from_unix_ms(now_ms, offset_min);
+        crate::plugins_api::route(
+            actions,
+            text,
+            today,
+            Box::new(|p, f, d, t| match h {
+                MurmurHandle::Router(r) => r.interpret(p, f, d, t, timeout, "this phone"),
+                MurmurHandle::Core(c) => {
+                    murmur_core::actions::run_interpret(c.cleaner(), p, f, d, t, timeout)
+                }
+            }),
+        )
+    }
+
     pub fn command_json(
         r: Result<murmur_core::command::CommandOutput, murmur_core::command::CommandError>,
     ) -> String {

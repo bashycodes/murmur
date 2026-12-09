@@ -739,6 +739,142 @@ fn the_second_actions_keys_post_to_the_second_actions_url() {
     assert_eq!(sent[0].0, "https://hooks.example.com/b");
 }
 
+/// D170: hold the Auto shortcut (one past the plugins of `prefs`), and the
+/// fake AI's `reply` answers every AI call.
+fn dictate_auto_with(mut prefs: Prefs, reply: &str) -> (Rig, Sent) {
+    prefs.shortcuts.auto = Some("Ctrl+Alt+Q".parse().unwrap());
+    let i = prefs.voice_actions.items.len();
+    assert_eq!(prefs.hotkey_bindings().actions.len(), i + 1);
+    let (mut r, sent) = action_rig(prefs, Ok(200));
+    r.core.set_interpret_reply(Ok(reply));
+    let i = i as u8;
+    r.at(0, Input::Hotkey(HotkeyAction::ActionDown(i)));
+    r.fake.feed_audio(&[1000; 16_000]);
+    r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(i)));
+    r.pump(); // Committed -> RunAction
+    r.pump(); // ActionFinished
+    (r, sent)
+}
+
+/// Two paste plugins, "a" and "b": outputs every build runs (a webhook
+/// isn't offered in a build that can't send).
+fn dictate_auto_plugin(reply: &str) -> (Rig, Sent) {
+    let mut prefs = Prefs::default();
+    prefs.voice_actions.items = ["a", "b"]
+        .iter()
+        .map(|n| {
+            serde_json::from_str(&format!(
+                r#"{{"id":"va_{n}","name":"{n}","enabled":true,
+                    "trigger":{{"kind":"hold","chord":"Ctrl+Alt+{}"}},"entry":["p"],
+                    "steps":[{{"id":"p","kind":"paste"}}]}}"#,
+                n.to_ascii_uppercase()
+            ))
+            .unwrap()
+        })
+        .collect();
+    dictate_auto_with(prefs, reply)
+}
+
+/// An AI pop-up plugin with no shortcut of its own (D170: on, Auto only),
+/// and a paste plugin with an AI step (D164).
+fn ai_plugins() -> Prefs {
+    let mut prefs = Prefs::default();
+    prefs.voice_actions.items = vec![
+        serde_json::from_str(
+            r#"{"id":"va_t","name":"Tasks","enabled":true,
+            "trigger":{"kind":"hold","chord":""},"entry":["ai"],
+            "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
+                      "fields":[{"name":"title"}],"next":["h"]},
+                     {"id":"h","kind":"popup"}]}"#,
+        )
+        .unwrap(),
+        serde_json::from_str(
+            r#"{"id":"va_e","name":"Emojis","enabled":true,
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+B"},"entry":["ai"],
+            "steps":[{"id":"ai","kind":"interpret","prompt":"Add emojis.",
+                      "fields":[{"name":"text"}],"next":["paste"]},
+                     {"id":"paste","kind":"paste"}]}"#,
+        )
+        .unwrap(),
+    ];
+    crate::voice_actions::validate(&prefs.voice_actions).expect("on without a shortcut saves");
+    prefs
+}
+
+#[test]
+fn auto_injects_its_fields_and_skips_the_plugins_own_ai_step() {
+    let (r, _) = dictate_auto_with(
+        ai_plugins(),
+        r#"{"plugin":"1","1.title":"Water the plants","2.text":null}"#,
+    );
+    assert_eq!(r.core.interprets().len(), 1, "one AI call, the routing one");
+    // The pop-up shows the routed fields (name: value).
+    let log = r.fake.log();
+    assert!(
+        log.iter().any(|l| l.contains("title: Water the plants")),
+        "{log:?}"
+    );
+    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+}
+
+#[test]
+fn auto_into_a_paste_plugin_with_an_ai_step_pastes_its_field() {
+    let (r, sent) = dictate_auto_with(
+        ai_plugins(),
+        r#"{"plugin":"2","1.title":null,"2.text":"Lunch at noon 🍜"}"#,
+    );
+    assert_eq!(r.core.interprets().len(), 1);
+    assert!(sent.lock().unwrap().is_empty());
+    let log = r.fake.log();
+    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
+    assert_eq!(pastes, ["paste Lunch at noon 🍜"], "{log:?}");
+    let e = history_latest(&r).expect("kept in History");
+    assert_eq!(e.transform.as_deref(), Some("Emojis"));
+}
+
+#[test]
+fn auto_with_no_plugin_on_pastes_without_an_ai_call() {
+    let (r, _) = dictate_auto_with(Prefs::default(), r#"{"plugin":"1"}"#);
+    assert!(r.core.interprets().is_empty());
+    let log = r.fake.log();
+    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
+    assert_eq!(pastes, ["paste [stub: 1.0 s of audio]"], "{log:?}");
+}
+
+#[test]
+fn auto_runs_the_plugin_the_ai_picked_and_the_bar_names_it() {
+    let (r, _) = dictate_auto_plugin(r#"{"plugin":"2"}"#);
+    assert_eq!(
+        r.core.interprets(),
+        ["[stub: 1.0 s of audio]"],
+        "one AI call"
+    );
+    let log = r.fake.log();
+    assert!(log.iter().any(|l| l.contains("→ b · Pasted")), "{log:?}");
+    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
+    assert_eq!(pastes, ["paste [stub: 1.0 s of audio]"], "{log:?}");
+}
+
+#[test]
+fn auto_with_no_plugin_that_fits_pastes_the_dictation() {
+    let (r, sent) = dictate_auto_plugin(r#"{"plugin":null}"#);
+    assert!(sent.lock().unwrap().is_empty());
+    assert_eq!(r.core.interprets().len(), 1);
+    let log = r.fake.log();
+    assert!(!log.iter().any(|l| l.contains('→')), "{log:?}");
+    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
+    assert_eq!(pastes, ["paste [stub: 1.0 s of audio]"], "{log:?}");
+}
+
+#[test]
+fn auto_that_cant_pick_sends_and_pastes_nothing() {
+    let (r, sent) = dictate_auto_plugin("no json here");
+    assert!(sent.lock().unwrap().is_empty());
+    let log = r.fake.log();
+    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+    assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
+}
+
 #[test]
 fn an_action_deleted_while_held_runs_nothing_and_says_so() {
     let (mut r, sent) = action_rig(two_actions(), Ok(200));

@@ -41,6 +41,8 @@ export interface VoiceAction {
   name: string;
   enabled: boolean;
   template?: string;
+  /** D170: one line telling the Auto plugin shortcut what this plugin is for. */
+  use_when?: string;
   /** `hold` + `chord`, or a newer build's trigger (kept, never run here). */
   trigger: { kind: string; chord?: string; [k: string]: unknown };
   entry: string[];
@@ -58,6 +60,8 @@ export interface VoiceActions {
 /** Most actions (`murmur_core::actions::MAX_ACTIONS`; the backend checks again). */
 export const MAX_ACTIONS = 20;
 export const MAX_NAME = 40;
+/** `murmur_core::actions::MAX_USE_WHEN_CHARS`. */
+export const MAX_USE_WHEN = 200;
 
 export type SinkKind = "paste" | "webhook" | "script" | "popup";
 
@@ -332,18 +336,19 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
     return { ready: false, text: "A step needs a newer version of the app." };
   }
   const k = (a.trigger.chord ?? "").trim();
-  if (!k) return { ready: false, text: "Off until you set a shortcut." };
   if (!a.enabled) return { ready: false, text: "Switched off." };
+  // D170: on without a shortcut of its own: the Auto plugin shortcut runs it.
+  const on = k ? `On: hold ${k}, speak and let go.` : "On, with no shortcut: the Auto plugin shortcut picks it.";
   if (s.kind === "popup") {
     const what = ai ? "AI reads the fields; they are" : "The text is";
-    return { ready: true, text: `On: hold ${k}, speak and let go. ${what} shown in ${POPUP_WHERE}, not typed or sent.` };
+    return { ready: true, text: `${on} ${what} shown in ${POPUP_WHERE}, not typed or sent.` };
   }
   const where =
     s.kind === "paste" ? "pasted where you are" : s.kind === "script" ? `given to ${fileName(s.path ?? "")}` : `sent to ${redactUrl(s.url)}`;
   const pasted = s.kind === "paste";
   return {
     ready: true,
-    text: `On: hold ${k}, speak and let go. ${ai ? `AI reads the fields, then ${pasted ? "what it wrote" : "the text"} is` : "The text is"} ${where}${pasted ? "" : " and not pasted"}.`,
+    text: `${on} ${ai ? `AI reads the fields, then ${pasted ? "what it wrote" : "the text"} is` : "The text is"} ${where}${pasted ? "" : " and not pasted"}.`,
   };
 }
 
@@ -670,16 +675,15 @@ export const MAX_FIELD_NAME = 100;
 
 const chars = (s: string): number => [...s].length;
 
-/** What Save stores (D139): a plugin switched on that can't run yet (no
- *  shortcut, URL, script or fields) is saved switched off, with a short
+/** What Save stores (D139, D170): a plugin switched on that can't run yet
+ *  (no URL, script or fields; a missing shortcut is fine since D170) is saved switched off, with a short
  *  note why, instead of being refused. */
 export function forSave(a: VoiceAction): { action: VoiceAction; note: string } {
   const st = actionStatus({ ...a, enabled: true });
   // A newer app's trigger or step: never run here, kept as the user set it.
   const newer = a.trigger.kind !== "hold" || a.steps.some((s) => s.kind !== "interpret" && !isSinkKind(s.kind));
   if (!a.enabled || st.ready || newer) return { action: a, note: "" };
-  const note = (a.trigger.chord ?? "").trim() ? st.text : "Add a shortcut to turn it on.";
-  return { action: { ...a, enabled: false }, note };
+  return { action: { ...a, enabled: false }, note: st.text };
 }
 
 /** Why core's `Action::check` would refuse `a` (as `tidyAction` saves it),

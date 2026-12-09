@@ -49,6 +49,11 @@ ${group(
         ["es", "Spanish"],
       ]),
     ) +
+    row(
+      "Auto plugin",
+      "Hold and say what you want: the AI picks the plugin that fits (by its Use when… line) and runs it. Nothing fits: pasted as a dictation.",
+      key("auto", "Auto plugin"),
+    ) +
     row("Paste last dictation", "", key("paste_last", "Paste last dictation")) +
     row("Copy last dictation", "", key("copy_last", "Copy last dictation")) +
     row("Open Scratchpad", "", key("scratchpad", "Open Scratchpad")) +
@@ -62,6 +67,6 @@ ${group(
       `<span class="fl-kbd-group" id="open_settings_keys">${OPEN_SETTINGS_KEYS.map((k) => `<kbd class="fl-kbd">${k}</kbd>`).join("")}</span>`,
     ),
 )}
-<p class="fl-help lw-group-help" id="keys_help" hidden>Type the keys joined by +, e.g. <code>Ctrl+Win</code>. Keys: Ctrl, Win, Alt, Shift, Space, Esc, A–Z, 0–9, F1–F24. Ctrl/Alt/Shift match either side; Left Alt, Right Alt (also Left/Right Ctrl, Shift) match one side only, e.g. Right Alt (the push-to-talk default). Max 3 keys, at least one modifier. Empty = off (Scratchpad, New note${NOTETAKER_ENABLED ? ", meeting recording" : ""}). Enter saves, Esc cancels.</p>
+<p class="fl-help lw-group-help" id="keys_help" hidden>Type the keys joined by +, e.g. <code>Ctrl+Win</code>. Keys: Ctrl, Win, Alt, Shift, Space, Esc, A–Z, 0–9, F1–F24. Ctrl/Alt/Shift match either side; Left Alt, Right Alt (also Left/Right Ctrl, Shift) match one side only, e.g. Right Alt (the push-to-talk default). Max 3 keys, at least one modifier. Empty = off (Auto plugin, Scratchpad, New note${NOTETAKER_ENABLED ? ", meeting recording" : ""}). Enter saves, Esc cancels.</p>
 <p class="fl-help lw-group-help">Send a dictation to a webhook, or paste and send it at once: <span style="white-space:nowrap"><button type="button" class="lw-link" data-go="plugins">Plugins</button>.</span></p>`,
 };

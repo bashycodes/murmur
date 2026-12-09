@@ -39,6 +39,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var template: Plugins.Template? = null
     private var sink = "paste"
     private lateinit var name: DevUi.FieldRow
+    private lateinit var useWhen: DevUi.FieldRow
     private lateinit var on: DevUi.ToggleRow
     private var url: DevUi.FieldRow? = null
     private var urlBox: View? = null
@@ -84,6 +85,10 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 name = fieldRow("Name", r?.name ?: template?.title?.takeIf { template?.id != "blank" }.orEmpty(),
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, hint = "Send to my notes") { name.setError(null) }
                 name.edit.filters = arrayOf(android.text.InputFilter.LengthFilter(Plugins.MAX_NAME))
+                // D170: what Auto reads to pick this plugin.
+                useWhen = fieldRow("Use when…", r?.useWhen.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
+                    hint = "I ask to add a task or a reminder", help = "One line for Auto, which picks the plugin that fits what you say.") {}
+                useWhen.edit.filters = arrayOf(android.text.InputFilter.LengthFilter(Plugins.MAX_USE_WHEN))
                 on = toggleRow("On", "Offered on the phone; off keeps it here unused", r?.enabled ?: true)
             }
             sectionLabel("Output")
@@ -149,7 +154,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 confirm("Delete ${r.name}?", "It goes from this phone. A copy on your PC stays.", "Delete", onYes = { delete(r) })
             }
             if (readOnly) {
-                name.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false
+                name.edit.isEnabled = false; useWhen.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false
                 aiOn.isEnabled = false; aiPrompt.edit.isEnabled = false; aiFields.edit.isEnabled = false
             }
         }
@@ -226,7 +231,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val n = name.text.trim()
         if (n.isEmpty()) { name.setError("Give it a name"); return }
         val s = app.settings
-        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system)
+        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim())
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {

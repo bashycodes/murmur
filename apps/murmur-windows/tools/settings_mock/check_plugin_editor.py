@@ -7,8 +7,8 @@ Probe (Playwright + its bundled Chromium):
 A new plugin from the Blank template: the name and On sit above the graph
 and are editable with the Trigger card not selected; Test run works before
 any save and sends the draft; Save without a shortcut keeps the editor
-open, says "Saved" and stores the plugin off with "Add a shortcut to turn
-it on."; Test runs again after the save. Writes shots/plugin-editor-*.png
+open, says "Saved" and stores the plugin on (D170: the Auto plugin shortcut
+runs it); Test runs again after the save. Writes shots/plugin-editor-*.png
 (gitignored). Exits non-zero on a failed check.
 """
 import pathlib
@@ -62,16 +62,16 @@ with sync_playwright() as p:
         check(f"{scheme}: Test sends the draft", len(sent) == 1 and sent[0]["action"]["name"] == "Read back")
         check(f"{scheme}: the step shows a badge", pg.locator(".lw-pg-badge").count() >= 1)
         pg.screenshot(path=str(out / f"plugin-editor-draft-test-{scheme}.png"))
-        # Save with no shortcut: stays open, saved off with a note.
+        # Save with no shortcut: stays open, saved on (D170: Auto runs it).
         pg.click("#va_save")
         pg.wait_for_timeout(150)
         check(f"{scheme}: Save keeps the editor open", pg.locator("#va_editor").is_visible())
         check(f"{scheme}: Saved shown", pg.inner_text("#va_saved") == "Saved")
         check(f"{scheme}: title is Edit plugin", pg.inner_text("#va_title") == "Edit plugin")
-        check(f"{scheme}: switched off", not pg.locator("#va_enabled").is_checked())
-        check(f"{scheme}: note why", pg.inner_text("#va_off_note") == "Add a shortcut to turn it on.")
+        check(f"{scheme}: still on", pg.locator("#va_enabled").is_checked())
+        check(f"{scheme}: no off note", pg.inner_text("#va_off_note") == "")
         saved = pg.evaluate("window.__mockCalls.filter(c => c[0] === 'set_prefs').map(c => c[1].prefs.voice_actions.items)")
-        check(f"{scheme}: stored off", saved and saved[-1][-1]["enabled"] is False and saved[-1][-1]["name"] == "Read back")
+        check(f"{scheme}: stored on", saved and saved[-1][-1]["enabled"] is True and saved[-1][-1]["name"] == "Read back")
         pg.screenshot(path=str(out / f"plugin-editor-saved-{scheme}.png"))
         # Dry run again after the save.
         pg.click("#va_test")

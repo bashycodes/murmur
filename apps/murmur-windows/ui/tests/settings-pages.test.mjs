@@ -18,7 +18,7 @@ const PAGES = [settingsDictationPage, settingsShortcutsPage, settingsReadAloudPa
 const IDS = {
   "settings-shortcuts": [
     "ptt", "hands_free", "command", "translate", "translate_to", "paste_last",
-    "copy_last", "scratchpad", "new_note", "meeting", "open_settings_keys", "keys_help",
+    "copy_last", "auto", "scratchpad", "new_note", "meeting", "open_settings_keys", "keys_help",
   ],
   "settings-dictation": [
     "microphone", "language_pick", "languages", "hands_free_silence_s", "max_dictation_minutes",

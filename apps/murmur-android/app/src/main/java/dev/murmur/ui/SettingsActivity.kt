@@ -764,8 +764,9 @@ class SettingsActivity : Activity() {
     /** The Carousel's rows: a show / hide switch each (Translate with its language), or ↑ / ↓ while reordering. */
     private fun fillCarousel(box: LinearLayout): Unit = with(ui) {
         box.removeAllViews()
-        val s = app.settings.load()
         val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
+        // D170: Auto goes last the first time it is listed, and stays there.
+        val s = app.settings.load().let { s -> s.carousel.withAutoPlaced(plugins.map { it.id })?.let { s.copy(carousel = it).also(app.settings::save) } ?: s }
         val keys = s.carousel.keys(plugins.map { it.id })
         keys.forEachIndexed { i, key ->
             val p = plugins.firstOrNull { Carousel.plugin(it.id) == key }
@@ -774,6 +775,7 @@ class SettingsActivity : Activity() {
                 Carousel.COMMAND -> "Command Mode" to "In a text field: say what to do with the selection (\"make it shorter\") or what to write"
                 Carousel.TRANSLATE -> "Translate" to "In a text field: speak, and it is typed translated"
                 Carousel.COPY_LAST -> "Copy last" to "Copies your last dictation again"
+                Carousel.AUTO -> "Auto" to "Say what you want: picks the plugin that fits, or types it as a dictation"
                 else -> (p?.name ?: key) to (p?.let(dev.murmur.data.Plugins::does) ?: "")
             }
             if (reorderingCarousel) box.addView(orderRow(i, keys.size, title) { dir ->

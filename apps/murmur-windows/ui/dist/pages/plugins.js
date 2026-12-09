@@ -21,7 +21,7 @@ import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -63,6 +63,8 @@ ${PICKER}
       <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
     <label class="lw-pge-on"><input type="checkbox" id="va_enabled" /> On</label>
     <span class="lw-tf-hint" id="va_off_note"></span>
+    <label class="lw-tf-field lw-pge-use"><span>Use when… <span class="lw-tf-hint">(for the Auto plugin shortcut)</span></span>
+      <input class="fl-input" id="va_use_when" maxlength="${MAX_USE_WHEN}" placeholder="I ask to add a task or a reminder" /></label>
   </div>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
   <p class="lw-tf-err" id="va_err" role="alert"></p>
@@ -706,6 +708,7 @@ function open(id, start = blankAction) {
     draft = ensureLayout(a ? structuredClone(a) : start(fresh));
     $("va_title").textContent = a ? "Edit plugin" : "New plugin";
     $("va_name").value = draft.name;
+    $("va_use_when").value = draft.use_when ?? "";
     const hold = draft.trigger.kind === "hold";
     $("va_chord").value = hold ? (draft.trigger.chord ?? "") : triggerLabel(draft);
     $("va_chord").disabled = !hold;
@@ -1073,6 +1076,11 @@ export const pluginsPage = {
         listen("va_name", "input", (t) => {
             draft = { ...draft, name: t.value };
             drawGraph();
+        });
+        listen("va_use_when", "input", (t) => {
+            // Not saved when empty, as the backend writes it.
+            const { use_when: _, ...rest } = draft;
+            draft = t.value.trim() ? { ...rest, use_when: t.value } : rest;
         });
         listen("va_chord", "input", (t) => {
             stopRecording();

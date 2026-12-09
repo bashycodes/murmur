@@ -32,6 +32,8 @@ data class PluginRow(
     val template: String = "",
     /** A `system` output's phone app ([SystemOutput.APPS]: `calendar`, `timer`, …); "" otherwise. */
     val system: String = "",
+    /** D170: the one-line "Use when…" Auto reads ("" = none). */
+    val useWhen: String = "",
 ) {
     /** Offered on the phone: on and runnable here. */
     val offered: Boolean get() = enabled && runnable
@@ -82,6 +84,9 @@ interface PluginsNative {
     /** The AI step on [core] (its Command Mode engine, D128). Blocking. */
     fun interpret(core: () -> MurmurCore, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String =
         core().pluginInterpret(aiJson, text, nowMs, offsetMin)
+    /** Auto's pick (D170) on [core], as [interpret]. Blocking. */
+    fun route(core: () -> MurmurCore, actionsJson: String, text: String, nowMs: Long, offsetMin: Int): String =
+        core().pluginRoute(actionsJson, text, nowMs, offsetMin)
     fun export(actionsJson: String): String
     fun importPreview(actionsJson: String, fileText: String): String
     fun importApply(actionsJson: String, fileText: String, choicesJson: String): String
@@ -113,6 +118,15 @@ object Plugins {
     /** Outputs that need no text field, so they take selected or shared text too (D159, D163, D165, D169). */
     val TAKES_TEXT = setOf("webhook", "popup", "tasker", "system")
 
+    /**
+     * D170: Auto, the mode that picks the plugin after the dictation. Its id never clashes with a plugin's
+     * (`va_…`); it is offered (Carousel, tile, shortcut) only with at least [AUTO_MIN] plugins.
+     */
+    const val AUTO = "auto"
+    const val AUTO_MIN = 2
+    const val MAX_USE_WHEN = 200
+    val AUTO_ROW = PluginRow(AUTO, "Auto", enabled = true, sink = AUTO)
+
     /** Shown when the run's plugin was deleted or edited while it recorded (D124). */
     const val GONE = "Plugin was removed or changed"
     const val MAX_NAME = 40
@@ -128,7 +142,7 @@ object Plugins {
                 r.getString("id"), r.getString("name"), r.getBoolean("enabled"), r.getString("sink_kind"),
                 r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
                 r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
-                r.optString("system"),
+                r.optString("system"), r.optString("use_when"),
             )
         })
     }
@@ -144,9 +158,9 @@ object Plugins {
         else Result.failure(IllegalArgumentException(o.optString("error", "not saved")))
     }
 
-    /** [ai] = the AI step to save before the output (null = none). */
-    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = ""): JSONObject =
-        JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template)
+    /** [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170). */
+    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = ""): JSONObject =
+        JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template).put("use_when", useWhen)
             .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system) }
 
     /** An AI step as Rust takes it. */
@@ -184,6 +198,20 @@ object Plugins {
     }
 
     const val NO_FIELDS = "AI couldn't read fields"
+
+    /**
+     * D170: the id of the plugin of [actionsJson] that [text] is for, among those offered here (on, runnable),
+     * with the fields Auto read for its AI step (null = it has none); null = none fits (a normal dictation);
+     * or why not. Blocking (≤ 8 s): off the main thread.
+     */
+    fun route(core: () -> MurmurCore, actionsJson: String, text: String, nowMs: Long): Result<Pair<String, String?>?> {
+        val offsetMin = java.util.TimeZone.getDefault().getOffset(nowMs) / 60_000
+        val o = runCatching { JSONObject(native.route(core, actionsJson, text, nowMs, offsetMin)) }
+            .getOrElse { e -> return Result.failure(IllegalStateException("$NO_FIELDS: ${e.message ?: "the AI is not ready"}")) }
+        if (!o.optBoolean("ok")) return Result.failure(IllegalStateException(o.optString("error", NO_FIELDS)))
+        if (o.isNull("id")) return Result.success(null)
+        return Result.success(o.getString("id") to o.optJSONObject("fields")?.toString())
+    }
 
     /**
      * [send] with its AI step's fields read (as is when it has no AI step or already has them), or
