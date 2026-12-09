@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-09
+
 - Plugins (Android): new "Open a phone app" output: the AI fills in a calendar event, timer, alarm, contact, email draft or text message draft and the phone's own app opens with it: you confirm the event, contact, email or text there; a timer starts and an alarm is set right away, and the clock app opens to show it. One template per app. Windows keeps these plugins and labels them phone only.
 - Android: **Settings → Carousel** (was "Bubble & commands") lists everything holding the bubble can show (Read aloud, Command Mode, Translate, Copy last and each plugin that is on), each with its own switch and a place in "Change order". The Carousel always keeps that order: plugins no longer move up as you use them (your current order is kept on upgrade; new plugins go last). A plugin can now be on but kept off the Carousel. The "Command Mode: When text is selected / Always / Off" choice and the "Translate button" switch are gone: Command Mode and Translate show in any text field (Command Mode rewrites the selection, or writes at the cursor with none). "Translate into" is on the Translate row, and the bubble's look settings sit in one Bubble card. Your current Carousel is kept as it was.
 
@@ -1750,7 +1752,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.15.8...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.0...HEAD
+[1.16.0]: https://github.com/bashycodes/murmur/compare/v1.15.8...v1.16.0
 [1.15.8]: https://github.com/bashycodes/murmur/compare/v1.15.7...v1.15.8
 [1.15.7]: https://github.com/bashycodes/murmur/compare/v1.15.6...v1.15.7
 [1.15.6]: https://github.com/bashycodes/murmur/compare/v1.15.5...v1.15.6
