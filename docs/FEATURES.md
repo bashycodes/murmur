@@ -97,14 +97,16 @@ when AI cleanup is on.
 (English). For other lists, turn on AI cleanup on the device, your server
 or the cloud.
 
-**Transforms: Polish and Prompt Builder** (Windows). Select text in any
-app, press a shortcut, and the AI rewrites it in place. **Polish** makes
-it clearer and shorter. **Prompt Builder** turns a rough request into a
-well-structured prompt for an AI assistant. You can add your own
-transforms ("Make it friendlier"), and set one to run on every dictation.
-*How:* on for everyone, nothing to turn on (the left sidebar's
-**Transforms** page edits them). **Win+Shift+Q** runs Polish, **Win+Shift+W** runs Prompt Builder, and
-**Win+Alt+O** shows what the last transform changed.
+**Selected-text plugins** (Both). A plugin can run on the text you select
+instead of what you say: select text in any app, press its shortcut
+(Windows) or hold the bubble and pick it (Android), and the AI rewrites
+it in place. The New plugin list has ready-made ones: **Polish** (clearer
+and shorter) and **Prompt Builder** (a rough request turned into a clear
+prompt for an AI assistant) on Windows, Fix grammar, Make it shorter and
+Arabic letters on Android.
+*How:* Plugins → New plugin → pick one, or set "Runs on: Selected text"
+on any plugin. Windows' old Transforms became these plugins on update,
+with the same names and shortcuts.
 
 **Command Mode** (Both). Select text and say what to do with it: "make it
 shorter", "turn this into bullet points". The selection is replaced with

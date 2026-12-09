@@ -18,7 +18,12 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Added
 
-- Android: plugins can run on selected text. Set "Runs on: Selected text" in the plugin editor; select text, hold the bubble and pick the plugin (or choose Murmur in the selection menu or Share). It runs at once with no speaking, and a Paste here output replaces the selection with the AI's text; read-only text shows the result in a card. New templates: "Arabic letters" (Arabic typed in Latin letters, rewritten in Arabic script), "Fix grammar" and "Make it shorter". The setting travels in the plugins file; Windows keeps it but doesn't run these plugins yet (D187).
+- Android: plugins can run on selected text. Set "Runs on: Selected text" in the plugin editor; select text, hold the bubble and pick the plugin (or choose Murmur in the selection menu or Share). It runs at once with no speaking, and a Paste here output replaces the selection with the AI's text; read-only text shows the result in a card. New templates: "Arabic letters" (Arabic typed in Latin letters, rewritten in Arabic script), "Fix grammar" and "Make it shorter". The setting travels in the plugins file (D187).
+- Windows: plugins can run on selected text too. Set "Runs on: Selected text" in the plugin editor, then select text in any app and press the plugin's shortcut: it runs at once with no speaking, and a Paste here output replaces the selection. Polish and Prompt Builder are new templates in the New plugin list (D189).
+
+### Changed
+
+- Windows: Transforms are now plugins. On update each transform becomes a selected-text plugin with the same name, instruction and shortcut (switched off if Transforms was off), and the Transforms page is gone. Auto apply (a transform on every dictation) and the "view changes" shortcut (Win+Alt+O) are dropped: plugins have no equivalent (D189).
 
 ## [2.0.2] - 2026-12-09
 

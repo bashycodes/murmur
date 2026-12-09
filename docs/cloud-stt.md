@@ -211,7 +211,7 @@ Default scope sends nothing beyond transcript, category/style and dictionary
 
 `cloud.cleanup_provider = "custom"` points the `cloud` entry of the cleanup order at
 `cloud.custom_cleanup` instead of OpenRouter; dictation cleanup, Command Mode and
-Transforms follow (they all use the cleanup gate). Cloud STT is not affected: it stays
+plugins follow (they all use the cleanup gate). Cloud STT is not affected: it stays
 OpenRouter with its own settings, consent and key, and the pages say so.
 
 * **Base URL** as typed, `http://` or `https://`, any host (owner's choice: on http the

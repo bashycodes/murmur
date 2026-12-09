@@ -29,8 +29,8 @@ A saved "hold these keys, speak, let go" shortcut that sends the cleaned-up dict
 _Avoid_: voice action (in the UI), webhook shortcut, send to webhook (as a setting), recipe
 
 **Selected-text plugin**:
-A **Plugin** whose "Runs on" is Selected text: it runs on the text the user selected with one tap, no speaking, and a Paste here output replaces the selection (D187). Android only for now. Command Mode stays the way to give a one-off spoken instruction.
-_Avoid_: transform (the Windows feature of D32), text plugin
+A **Plugin** whose "Runs on" is Selected text: it runs on the text the user selected with one tap (Android) or its shortcut (Windows), no speaking, and a Paste here output replaces the selection (D187, D189). Windows' transforms (D32) became these plugins (D189); code and History's `transform` column keep that name. Command Mode stays the way to give a one-off spoken instruction.
+_Avoid_: transform (in the UI; the retired Windows feature of D32), text plugin
 
 **Auto**:
 The built-in mode that picks the **Plugin** after the dictation: one AI call reads what was said against each plugin's name, "Use when…" line and AI fields, then runs the plugin that fits with the fields it read; when none fits, the text is typed as a normal dictation (D170). Windows: the Auto plugin shortcut; Android: a **Carousel** item.
@@ -58,7 +58,7 @@ _Avoid_: mode wheel, weapon picker, radial menu (in the UI)
 
 **Command Mode**:
 Speaking an instruction about the selected text instead of dictating ("make this more formal", "translate to Spanish"): the AI rewrites the selection, or writes new text at the cursor when nothing is selected. A question about the selection is answered in a card, and a request to read it aloud starts **Read aloud**; neither changes the text (D86). Android starts it from the bubble's **Carousel** (hold the bubble in a text field, slide to ✎; D154, D168), Windows with Ctrl+Win+Alt.
-_Avoid_: edit mode, AI command, transform (a saved one-shot instruction on Windows)
+_Avoid_: edit mode, AI command, transform (a saved instruction is a **Selected-text plugin**)
 
 **Read aloud**:
 Command Mode's third outcome: asked to read, speak or say the selection aloud, the AI replies `[SPEAK]` and the selection's language, and the app speaks the selected text itself (never the AI's reply) with a voice installed on the device or one of your server's voices. Nothing is written; starting any dictation or command stops it first. On Android it is also a mode wheel slice while text is selected (D160) and the first row when Murmur is picked in a text selection menu (D163).
