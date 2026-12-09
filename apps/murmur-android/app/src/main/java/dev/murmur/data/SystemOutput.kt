@@ -54,9 +54,9 @@ object SystemOutput {
     fun open(c: Context, action: String, body: String): PluginOutcome {
         val a = app(action) ?: return PluginOutcome.Failed("This plugin needs a newer version of Murmur")
         // The overlay permission lets the service start it from the background; while locked it waits
-        // behind the lock screen until the user unlocks (nothing is drawn over the keyguard).
+        // behind the lock screen until the user unlocks (D176: the assistant's run asks for the unlock).
         return try {
-            c.startActivity(intent(a, body, ZoneId.systemDefault()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            dev.murmur.assistant.Assistant.open(c, intent(a, body, ZoneId.systemDefault()))
             PluginOutcome.Sent("Opened ${a.noun}")
         } catch (_: ActivityNotFoundException) {
             PluginOutcome.Failed("No app on this phone can make ${a.noun}")

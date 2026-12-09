@@ -135,6 +135,8 @@ class MurmurService : Service() {
         const val SELECTION_CUT = "Only the first 10,000 characters of the selection are used"
         /** Recording now (a tap on the Quick Settings tile stops it); Processing is not. */
         @Volatile var recording = false; private set
+        /** D176: a run, its card or the copy card is on (the assistant's trampoline stays over the keyguard meanwhile). */
+        @Volatile var onScreen = false; private set
 
         const val MIC_REFUSED = "Android didn't let Murmur use the microphone. Open Murmur, then try again."
         private const val COPY_DELAY_MS = 2000L
@@ -196,6 +198,10 @@ class MurmurService : Service() {
                 app.dictationBusy.value = it is DictationState.Recording || it is DictationState.Processing
                 recording = it is DictationState.Recording
             }
+        }
+        scope.launch {
+            combine(controller.state, showCopy) { s, c -> c || s is DictationState.Recording || s is DictationState.Processing || s is DictationState.Error }
+                .collect { onScreen = it }
         }
         scope.launch {
             // "Bubble size" and "Shrink to a dot" ride along with repair, so either applies to the live bubble at once.
@@ -343,6 +349,7 @@ class MurmurService : Service() {
         running = false
         micPromotion = null
         recording = false
+        onScreen = false
         runCatching { unregisterReceiver(screenReceiver) }
         unregisterShake()
         if (::controller.isInitialized) controller.cancel()
@@ -686,7 +693,7 @@ class MurmurService : Service() {
 
         override fun askPluginConsent(p: dev.murmur.data.PluginRow): Boolean {
             if (p.host.isEmpty() || app.settings.pluginHostAccepted(p.host)) return false
-            startActivity(dev.murmur.ui.PluginEditorActivity.consent(this@MurmurService, p.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            dev.murmur.assistant.Assistant.open(this@MurmurService, dev.murmur.ui.PluginEditorActivity.consent(this@MurmurService, p.id))
             return true
         }
 
@@ -696,7 +703,8 @@ class MurmurService : Service() {
             dev.murmur.ui.PluginShortcuts.sync(this@MurmurService)
         }
 
-        override fun screenLocked() = isLocked()
+        // D176: the assistant's run over the lock screen shows its answer there (the user is present).
+        override fun screenLocked() = isLocked() && !dev.murmur.assistant.Assistant.overLockScreen()
         override fun pluginAnswerWaits(name: String) = answerWaitsNotification(name)
         override fun pluginHostAccepted(p: dev.murmur.data.PluginRow) = p.host.isEmpty() || app.settings.pluginHostAccepted(p.host)
 
@@ -714,7 +722,7 @@ class MurmurService : Service() {
                 FeedbackEvent.CapWarning -> haptic(VibrationEffect.EFFECT_HEAVY_CLICK)
                 FeedbackEvent.CapReached -> limitNotification()
                 FeedbackEvent.NeedMicPermission ->
-                    startActivity(PermissionsActivity.intent(this@MurmurService).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    dev.murmur.assistant.Assistant.open(this@MurmurService, PermissionsActivity.intent(this@MurmurService))
                 // Sounds: CueSound.of above. CommandFailed: the error cue; the reason is the bubble's toast.
                 FeedbackEvent.StartSound, FeedbackEvent.StopSound, FeedbackEvent.CommandFailed,
                 FeedbackEvent.PasteRetryFailed, FeedbackEvent.NoSpeech, FeedbackEvent.TargetChanged,
@@ -1115,14 +1123,14 @@ class MurmurService : Service() {
                 BubbleButton.DISMISS -> when ((s as? DictationState.Error)?.let { ErrorTap.of(it.kind) } ?: ErrorTap.Action.DISMISS) {
                     ErrorTap.Action.RECHECK -> recheck()
                     ErrorTap.Action.OPEN_APP -> {
-                        startActivity(Intent(this@MurmurService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        dev.murmur.assistant.Assistant.open(this@MurmurService, Intent(this@MurmurService, MainActivity::class.java))
                         controller.dismissError()
                     }
                     ErrorTap.Action.DISMISS -> controller.dismissError()
                 }
                 BubbleButton.MAIN -> if (repair.value && (s == DictationState.Ready || s == DictationState.Idle)) {
                     // The repair alert (Accessibility stopped): straight to where it is fixed.
-                    startActivity(PermissionsActivity.intent(this@MurmurService).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    dev.murmur.assistant.Assistant.open(this@MurmurService, PermissionsActivity.intent(this@MurmurService))
                 } else when (s) {
                     DictationState.Ready, DictationState.Idle -> {
                         presence.touch()

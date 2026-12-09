@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- D172: Murmur as the digital assistant. The system requires a session service and a recognizer;
-     supportsAssist makes it qualify for the Digital assistant app choice. -->
+     supportsAssist makes it qualify for the Digital assistant app choice. D176: it also runs from the lock screen. -->
 <voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:sessionService="dev.murmur.assistant.AssistantSessionService"
     android:recognitionService="dev.murmur.assistant.AssistantRecognizer"
-    android:supportsAssist="true" />
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />

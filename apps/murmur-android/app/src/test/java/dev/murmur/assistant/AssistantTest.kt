@@ -1,6 +1,9 @@
 package dev.murmur.assistant
 
 import android.app.Activity
+import android.app.KeyguardManager
+import android.os.Looper
+import java.time.Duration
 import android.app.role.RoleManager
 import android.content.AttributionSource
 import android.content.IntentFilter
@@ -60,12 +63,15 @@ class AssistantTest {
 
     @Before fun setUp() { PluginTrampolineActivity.setup = { ready }; MurmurService.micPromotion = null }
     @After fun restore() {
+        keyguard.setKeyguardLocked(false); Assistant.overKeyguard = null
         PluginTrampolineActivity.setup = setupBefore; Plugins.native = nativeBefore; MurmurService.micPromotion = null
         app.settings.save(app.settings.load().copy(llmEnabled = llmBefore))
     }
 
     /** What the side key's long press does: the session's hand-off, then the trampoline it starts. */
-    private fun pressAndHold(): List<Intent> {
+    private fun pressAndHold(): List<Intent> = pressAndHoldActivity().let { a -> generateSequence { shadowOf(a).nextStartedService }.toList() }
+
+    private fun pressAndHoldActivity(): PluginTrampolineActivity {
         var started: Intent? = null
         var finished = false
         val session = object : AssistantSession(ctx) {
@@ -74,8 +80,75 @@ class AssistantTest {
         }
         session.onShow(null, 0)
         assertTrue("the session shows no screen of its own", finished)
-        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, started!!).setup().get()
-        return generateSequence { shadowOf(a).nextStartedService }.toList()
+        return Robolectric.buildActivity(PluginTrampolineActivity::class.java, started!!).setup().get()
+    }
+
+    private val keyguard get() = shadowOf(ctx.getSystemService(KeyguardManager::class.java))
+
+    @Test fun onTheLockScreenTheAssistantDictatesWithoutTheUnlock() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val a = pressAndHoldActivity()
+        val s = generateSequence { shadowOf(a).nextStartedService }.toList()
+        assertEquals("started at once, no unlock asked", listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_DICTATE), s.map { it.action })
+        assertTrue(shadowOf(a).showWhenLocked)
+        assertTrue(shadowOf(a).turnScreenOn)
+        assertTrue(Assistant.overLockScreen())
+        // Nothing shows (no service here): it gives up after the grace and the lock screen is back.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PluginTrampolineActivity.MIC_WAIT_MS + PluginTrampolineActivity.HOLD_GRACE_MS + 500))
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun onTheLockScreenTheAssistantStartsAutoToo() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        app.settings.save(app.settings.load().copy(llmEnabled = true))
+        keyguard.setKeyguardLocked(true)
+        assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_RUN_PLUGIN), pressAndHold().map { it.action })
+    }
+
+    @Test fun theLockScreenAffordanceStartsTheAssistantRun() {
+        Robolectric.buildService(AssistantService::class.java).create().get().onLaunchVoiceAssistFromKeyguard()
+        val i = shadowOf(ctx).nextStartedActivity
+        assertEquals(PluginTrampolineActivity::class.java.name, i.component!!.className)
+        assertTrue(i.getBooleanExtra(PluginTrampolineActivity.EXTRA_ASSISTANT, false))
+    }
+
+    /** The shortcuts, the DICTATE intent and plugin shortcuts keep unlock-first, the assistant flag or not. */
+    @Test fun onTheLockScreenShortcutsStillAskForTheUnlock() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        for (i in listOf(
+            dev.murmur.ui.shortcutIntent(ctx, "auto").putExtra(PluginTrampolineActivity.EXTRA_ASSISTANT, true), // the exported alias
+            PluginTrampolineActivity.intent(ctx, "va_k3m9"), // a plugin's shortcut
+        )) {
+            keyguard.setKeyguardLocked(true)
+            val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
+            assertNull("nothing before the unlock", shadowOf(a).nextStartedService)
+            keyguard.setKeyguardLocked(false) // the user unlocks
+            assertTrue("runs after the unlock", generateSequence { shadowOf(a).nextStartedService }.toList().isNotEmpty())
+        }
+        assertTrue(!Assistant.overLockScreen())
+    }
+
+    @Test fun overTheLockScreenOpeningAScreenAsksForTheUnlockFirst() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        pressAndHoldActivity()
+        val history = Intent(ctx, dev.murmur.ui.HistoryActivity::class.java)
+        Assistant.open(ctx, history)
+        assertNull("not over the keyguard", shadowOf(ctx).nextStartedActivity)
+        keyguard.setKeyguardLocked(false)
+        assertEquals(history.component, shadowOf(ctx).nextStartedActivity.component)
+    }
+
+    /** No private screen (History, Settings, …) is declared or made to show over the lock screen. */
+    @Test fun onlyTheUiLessEntriesShowOverTheLockScreen() {
+        val acts = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_ACTIVITIES).activities.orEmpty()
+        assertTrue(acts.size > 5)
+        val showWhenLocked = 0x800000 // ActivityInfo.FLAG_SHOW_WHEN_LOCKED (hidden API), set by android:showWhenLocked
+        for (a in acts) assertEquals(a.name, 0, a.flags and showWhenLocked)
+        val callers = File("src/main/java").walk().filter { it.isFile && it.readText().contains("setShowWhenLocked(true") }.map { it.name }.toSet()
+        assertEquals(setOf("PluginTrampolineActivity.kt", "AutomationRunActivity.kt"), callers)
     }
 
     @Test fun withPluginsAndAnAiTheLongPressStartsAuto() {
@@ -149,6 +222,7 @@ class AssistantTest {
         assertEquals(AssistantSessionService::class.java.name, xml.getAttributeValue(ns, "sessionService"))
         assertEquals(AssistantRecognizer::class.java.name, xml.getAttributeValue(ns, "recognitionService"))
         assertEquals("true", xml.getAttributeValue(ns, "supportsAssist"))
+        assertEquals("true", xml.getAttributeValue(ns, "supportsLaunchVoiceAssistFromKeyguard"))
     }
 
     @Test fun theRowSaysOnWhileMurmurIsTheAssistant() {

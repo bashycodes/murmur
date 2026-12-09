@@ -19,6 +19,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Android: the second app icon "Murmur: dictate" is gone; long-press the Murmur icon and pick Dictate instead (RegiStar, Routines and the home screen can use that shortcut too). The `dev.murmur.action.DICTATE` intent and the digital assistant work as before.
 - Android: a new "Auto" shortcut on the Murmur icon starts Auto, which sends what you say to the plugin that fits (a normal dictation with fewer than two plugins or no AI), so RegiStar can put Auto on the side key. Automation apps can start it with the `dev.murmur.action.DICTATE` intent and the extra `plugin_id` = `auto`.
 - Android, action needed: a RegiStar or Routines "open app" mapping, or a home-screen icon, for "Murmur: dictate" stops working. Map it again to the Murmur › Dictate or Murmur › Auto app shortcut, or set Murmur as the digital assistant.
+- Android: with Murmur as the digital assistant, the side key's long press now works on the lock screen without unlocking: dictate, or let Auto run any plugin. A result with nowhere to go shows its card over the lock screen; Murmur's own screens still ask for the unlock. The shortcuts, the Quick Settings tile and the Dictate intent still ask for the unlock first.
 
 ## [1.16.5] - 2026-12-09
 
