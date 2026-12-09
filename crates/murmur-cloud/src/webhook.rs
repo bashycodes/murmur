@@ -20,6 +20,7 @@ fn post_with(
     configure: &dyn Fn(reqwest::blocking::ClientBuilder) -> reqwest::blocking::ClientBuilder,
 ) -> Result<u16, Failure> {
     check_url(url).map_err(Failure::Other)?;
+    let deadline = std::time::Instant::now() + TIMEOUT;
     let builder = murmur_tls::reqwest_builder()
         .redirect(reqwest::redirect::Policy::none())
         .referer(false)
@@ -47,10 +48,49 @@ fn post_with(
         })?;
     let code = r.status().as_u16();
     if r.status().is_success() {
-        Ok(code)
-    } else {
-        Err(Failure::Status(code))
+        return Ok(code);
     }
+    let ct = r
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    Err(
+        match read_capped(r, deadline).and_then(|b| server_message(ct.as_deref(), &b)) {
+            Some(text) => Failure::Said(code, text),
+            None => Failure::Status(code),
+        },
+    )
+}
+
+/// The whole body of a failed send, if it ends by `deadline` within
+/// [`MESSAGE_BODY_MAX`] bytes; `None` if it is longer, slower, or the
+/// read fails (never part of a body). The client's timeout restarts at
+/// each read, so a server trickling bytes is cut off here instead: the
+/// reader gives up by `deadline`, its thread at the next read after it.
+fn read_capped<R: std::io::Read + Send + 'static>(
+    r: R,
+    deadline: std::time::Instant,
+) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // One byte past the cap, so an oversized body is seen without reading it all.
+        let mut r = r.take(MESSAGE_BODY_MAX as u64 + 1);
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 512];
+        let whole = loop {
+            match r.read(&mut chunk) {
+                Ok(0) => break buf.len() <= MESSAGE_BODY_MAX,
+                Ok(n) if std::time::Instant::now() < deadline => buf.extend_from_slice(&chunk[..n]),
+                Ok(_) | Err(_) => break false,
+            }
+        };
+        let _ = tx.send(whole.then_some(buf));
+    });
+    rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        .ok()
+        .flatten()
 }
 
 #[cfg(test)]
@@ -61,6 +101,15 @@ mod tests {
     /// A one-request HTTP server on loopback: answers `status`, after
     /// `delay`, and hands back the request it read.
     fn mock(status: &'static str, delay: Duration) -> (String, std::thread::JoinHandle<String>) {
+        mock_body(status, delay, "")
+    }
+
+    /// [`mock`] answering with `reply` as a plain-text body.
+    fn mock_body(
+        status: &'static str,
+        delay: Duration,
+        reply: &'static str,
+    ) -> (String, std::thread::JoinHandle<String>) {
         use std::io::{Read, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
@@ -94,7 +143,8 @@ mod tests {
             std::thread::sleep(delay);
             let _ = write!(
                 s,
-                "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
             );
             String::from_utf8_lossy(&req).to_string()
         });
@@ -146,6 +196,96 @@ mod tests {
             "no redirect follow"
         );
         h.join().unwrap();
+    }
+
+    #[test]
+    fn a_non_2xx_answer_carries_the_servers_short_message() {
+        let (url, h) = mock_body(
+            "422 Unprocessable Entity",
+            Duration::ZERO,
+            "No matching device",
+        );
+        assert_eq!(
+            post(&url, "{}"),
+            Err(Failure::Said(422, "No matching device".into()))
+        );
+        h.join().unwrap();
+        let huge: &'static str = "y".repeat(64 * 1024).leak();
+        let (url, h) = mock_body("500 Internal Server Error", Duration::ZERO, huge);
+        assert_eq!(post(&url, "{}"), Err(Failure::Status(500)));
+        h.join().unwrap();
+    }
+
+    /// A body that yields `step` bytes per read, after `pause`, `total`
+    /// in all (then fails if `fail`), counting what was read.
+    struct Body {
+        step: usize,
+        pause: Duration,
+        total: usize,
+        fail: bool,
+        read: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl std::io::Read for Body {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            use std::sync::atomic::Ordering;
+            std::thread::sleep(self.pause);
+            let done = self.read.load(Ordering::SeqCst);
+            let n = self.step.min(out.len()).min(self.total - done);
+            if n == 0 && self.fail {
+                return Err(std::io::ErrorKind::UnexpectedEof.into());
+            }
+            out[..n].fill(b'y');
+            self.read.fetch_add(n, Ordering::SeqCst);
+            Ok(n)
+        }
+    }
+
+    fn body_of(
+        step: usize,
+        pause: Duration,
+        total: usize,
+        fail: bool,
+    ) -> (Body, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let read = std::sync::Arc::default();
+        let b = Body {
+            step,
+            pause,
+            total,
+            fail,
+            read: std::sync::Arc::clone(&read),
+        };
+        (b, read)
+    }
+
+    #[test]
+    fn a_huge_body_is_refused_after_reading_one_byte_past_the_cap() {
+        use std::sync::atomic::Ordering;
+        let far = std::time::Instant::now() + TIMEOUT;
+        let (b, read) = body_of(4096, Duration::ZERO, 64 * 1024, false);
+        assert_eq!(read_capped(b, far), None);
+        assert_eq!(read.load(Ordering::SeqCst), MESSAGE_BODY_MAX + 1);
+        let (b, _) = body_of(4096, Duration::ZERO, MESSAGE_BODY_MAX, false);
+        assert_eq!(read_capped(b, far).map(|v| v.len()), Some(MESSAGE_BODY_MAX));
+    }
+
+    #[test]
+    fn a_trickling_body_is_given_up_at_the_deadline() {
+        let t = std::time::Instant::now();
+        let (b, _) = body_of(1, Duration::from_millis(200), 100, false);
+        assert_eq!(read_capped(b, t + Duration::from_millis(500)), None);
+        assert!(
+            t.elapsed() < Duration::from_millis(800),
+            "{:?}",
+            t.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_body_cut_short_is_not_used() {
+        let far = std::time::Instant::now() + TIMEOUT;
+        let (b, _) = body_of(8, Duration::ZERO, 16, true);
+        assert_eq!(read_capped(b, far), None);
     }
 
     #[test]

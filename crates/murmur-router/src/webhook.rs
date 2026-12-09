@@ -20,6 +20,8 @@ pub const TIMEOUT: Duration = Duration::from_secs(10);
 pub enum Failure {
     /// The server answered with a non-2xx status.
     Status(u16),
+    /// A non-2xx status with the server's short message ([`server_message`]).
+    Said(u16, String),
     /// No answer: connection, timeout, bad URL.
     Other(String),
 }
@@ -30,6 +32,16 @@ pub fn outcome(r: Result<u16, Failure>) -> Result<(), String> {
     match r {
         Ok(_) => Ok(()),
         Err(Failure::Status(code)) => Err(format!("Webhook failed (HTTP {code})")),
+        Err(Failure::Said(code, text)) => {
+            let tail = format!(" (HTTP {code})");
+            let room = PILL_CHARS_MAX - tail.chars().count();
+            Err(if text.chars().count() > room {
+                let cut: String = text.chars().take(room - 1).collect();
+                format!("{}…{tail}", cut.trim_end())
+            } else {
+                format!("{text}{tail}")
+            })
+        }
         Err(Failure::Other(why)) => Err(format!("Webhook failed: {why}")),
     }
 }
@@ -127,6 +139,99 @@ pub fn body(
     .to_json()
 }
 
+/// The most body bytes a failed send reads for its message.
+pub const MESSAGE_BODY_MAX: usize = 2048;
+/// The longest pill line a server's message makes, `(HTTP n)` included.
+const PILL_CHARS_MAX: usize = 80;
+
+/// The short message a non-2xx answer carries, fit for the pill: the body
+/// as short plain text, or a JSON body's top-level `message` / `error` /
+/// `detail` string, folded to one line ([`outcome`] caps its length).
+/// `None` (the caller keeps "Webhook failed (HTTP n)") unless the type is
+/// `text/plain`, `application/json` or absent; and for HTML, a body over
+/// [`MESSAGE_BODY_MAX`] bytes, an empty body, JSON that does not parse or
+/// has no such string, control or invisible format characters, or text
+/// that looks like a URL or a credential.
+pub fn server_message(content_type: Option<&str>, body: &[u8]) -> Option<String> {
+    let typed_ok = content_type.is_none_or(|c| {
+        let c = c.to_ascii_lowercase();
+        let mime = c.split(';').next().unwrap_or("").trim();
+        mime == "text/plain" || mime == "application/json"
+    });
+    if body.len() > MESSAGE_BODY_MAX || !typed_ok {
+        return None;
+    }
+    let text = std::str::from_utf8(body).ok()?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text).trim();
+    if text.starts_with('<') {
+        return None;
+    }
+    let text = match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(serde_json::Value::Object(o)) => ["message", "error", "detail"]
+            .iter()
+            .find_map(|k| o.get(*k)?.as_str())?
+            .to_string(),
+        Ok(serde_json::Value::String(s)) => s,
+        Ok(_) => return None,
+        // Broken or cut-off JSON: never show a piece of it.
+        Err(_) if text.starts_with(['{', '[', '"']) => return None,
+        Err(_) => text.to_string(),
+    };
+    // Line breaks and tabs fold to spaces; any other control or format
+    // character (bidi overrides, zero-width, ESC, NUL) refuses the text.
+    if text
+        .chars()
+        .any(|c| (c.is_control() && !c.is_whitespace()) || is_format(c))
+    {
+        return None;
+    }
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words: Vec<&str> = line.split(' ').collect();
+    let basic = words.windows(2).any(|w| {
+        w[0].eq_ignore_ascii_case("basic")
+            && w[1].len() >= 8
+            && w[1]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
+    });
+    if line.is_empty() || basic || words.iter().any(|w| secretish(w)) {
+        return None;
+    }
+    Some(line)
+}
+
+/// Unicode's format characters (category Cf): invisible, and some reorder
+/// the text around them.
+fn is_format(c: char) -> bool {
+    matches!(c as u32,
+        0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891
+        | 0x08E2 | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064
+        | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD
+        | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A
+        | 0xE0001 | 0xE0020..=0xE007F)
+}
+
+/// A word that may be a URL, an address with a user name, or a token.
+fn secretish(word: &str) -> bool {
+    let w = word.to_ascii_lowercase();
+    let run = word
+        .split(|c: char| !(c.is_ascii_alphanumeric() || "-_+/=.".contains(c)))
+        .any(|r| {
+            r.len() >= 20
+                && r.chars().any(|c| c.is_ascii_digit())
+                && r.chars().any(|c| c.is_ascii_alphabetic())
+        });
+    run || w.contains("://")
+        || w.contains('@')
+        || w.starts_with("www.")
+        || w.starts_with("bearer")
+        || w.starts_with("sk-")
+        || w.starts_with("gsk_")
+        || ["token", "key", "secret", "password", "auth"]
+            .iter()
+            .any(|k| w.contains(&format!("{k}=")) || w.contains(&format!("{k}:")))
+}
+
 /// The failure text of a send that got no answer in time.
 pub fn timeout_message() -> String {
     format!("no answer within {} s", TIMEOUT.as_secs())
@@ -186,6 +291,77 @@ mod tests {
         assert_eq!(host("http://[fd00::1]:9000/").as_deref(), Some("fd00::1"));
         assert_eq!(host("ftp://example.com/"), None);
         assert_eq!(host(""), None);
+    }
+
+    #[test]
+    fn a_short_server_message_is_shown_with_the_status() {
+        let said = |ct: Option<&str>, b: &[u8]| server_message(ct, b);
+        assert_eq!(
+            said(Some("text/plain"), b"No matching device\n").as_deref(),
+            Some("No matching device")
+        );
+        assert_eq!(
+            outcome(Err(Failure::Said(422, "No matching device".into()))),
+            Err("No matching device (HTTP 422)".into())
+        );
+        let json = br#"{"error": "Quota\nreached", "code": 9}"#;
+        assert_eq!(
+            said(Some("application/json"), json).as_deref(),
+            Some("Quota reached")
+        );
+        assert_eq!(
+            said(None, br#"{"detail":"Not found","message":1}"#).as_deref(),
+            Some("Not found")
+        );
+        assert_eq!(
+            said(
+                Some("text/plain; charset=utf-8"),
+                "\u{feff}Device offline".as_bytes()
+            )
+            .as_deref(),
+            Some("Device offline")
+        );
+        assert_eq!(
+            said(None, b"Basic plan expired").as_deref(),
+            Some("Basic plan expired")
+        );
+        let long = "word ".repeat(40);
+        let pill = outcome(Err(Failure::Said(
+            422,
+            said(None, long.as_bytes()).unwrap(),
+        )))
+        .unwrap_err();
+        assert!(pill.ends_with("… (HTTP 422)"), "{pill}");
+        assert_eq!(pill.chars().count(), 80, "{pill}");
+    }
+
+    #[test]
+    fn unfit_bodies_keep_the_plain_failure() {
+        for (ct, b) in [
+            (Some("text/html; charset=utf-8"), b"Bad gateway".as_slice()),
+            (None, b"<!DOCTYPE html><html>Oops</html>".as_slice()),
+            (None, b"".as_slice()),
+            (None, b"   \n ".as_slice()),
+            (None, br#"{"status":"bad"}"#.as_slice()),
+            (None, br#"[1,2]"#.as_slice()),
+            (None, b"Denied for token=abc".as_slice()),
+            (None, b"Bad key sk-or-v1-0123456789abcdef".as_slice()),
+            (None, b"Use https://user:pw@hooks.example.com/x".as_slice()),
+            (None, b"Bearer abc".as_slice()),
+            (
+                None,
+                br#"{"error":"bad Ab3dE5fG7hJ9kL1mN3pQ5rS"}"#.as_slice(),
+            ),
+        ] {
+            assert_eq!(
+                server_message(ct, b),
+                None,
+                "{:?}",
+                String::from_utf8_lossy(b)
+            );
+        }
+        let huge = "x ".repeat(MESSAGE_BODY_MAX);
+        assert_eq!(server_message(None, huge.as_bytes()), None);
     }
 
     #[test]
