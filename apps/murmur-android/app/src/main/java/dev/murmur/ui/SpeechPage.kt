@@ -195,9 +195,9 @@ internal class SpeechPage(
 
     /** The page that sets an engine up: your server's address and key, the phone's model, OpenRouter's key. */
     private fun openSettings(r: Route) = when (r) {
-        Route.SERVER -> DeveloperActivity.open(activity, DevPages.Page.SERVER)
+        Route.SERVER -> EnginesActivity.open(activity)
         Route.CLIENT -> openEngine()
-        Route.CLOUD -> CloudActivity.open(activity)
+        Route.CLOUD -> EnginesActivity.open(activity)
     }
 
     /** TalkBack reads the view as [className] saying [text]; [checked] makes it checkable, [clickLabel] names its tap. */
@@ -299,7 +299,7 @@ internal class SpeechPage(
             app.engine.applyDevSettings(app.dev.load())
             refresh()
             if (!app.cloudKeys.has(OpenRouter.ID)) {
-                android.widget.Toast.makeText(activity, "Add your OpenRouter API key on the Cloud page: nothing is sent without one.", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(activity, CloudActivity.NO_KEY, android.widget.Toast.LENGTH_LONG).show()
             }
         }
         if (!CloudPage.sttNeedsConsent(s)) { go(); return }

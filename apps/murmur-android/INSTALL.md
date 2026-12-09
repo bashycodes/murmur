@@ -58,9 +58,8 @@ Murmur → ⋮ → *Allow restricted settings*, then retry) → *Notifications* 
 background* (each is a row on the *Permissions* page, menu ☰ → Permissions: tap it). The Permissions page's *Status* card must show
 *Native engine* `murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26).
 
-**3. Point it at the server.** Menu ☰ → *Settings* → *Your server* (or Menu ☰ → *Developer settings* → *Server*): host = the PC's
-`100.x.y.z` (or its VPN DNS name), port `7313`, *Paste* the key, *Use TLS* off, *Save* (top
-bar), then *Test connection* (bottom) → `OK · median N ms … · parakeet`. *Settings → Speech to text*:
+**3. Point it at the server.** Menu ☰ → *Settings* → *Engines* → *Your server*: host = the PC's
+`100.x.y.z` (or its VPN DNS name), port `7313`, *Paste* the key, *Save*, then *Test connection* → `OK · median N ms … · parakeet`. *Settings → Speech to text*:
 *Use your server* + *Use this phone* on (the defaults; they apply at once). Plain `ws://`
 works to any address. For on-device fallback, either import a model (§2, §5) or tick
 *Settings → Mock engine*.
@@ -362,12 +361,12 @@ debug log says "Hebrew model failed: …". Auto-detect stays English-first.
    to its VPN `100.x` address or the LAN; `murmur-server keys add <name>` prints the key to
    paste into the app as the token.
 2. Phone: join the same VPN (or be on the same LAN). No extra permission is needed.
-3. Menu ☰ → **Settings** → **Your server** (the same page as Menu ☰ → *Developer settings* → *Server*):
+3. Menu ☰ → **Settings** → **Engines** → *Your server* (Developer settings' old *Server* page opens it too):
    host = the server's `100.x.y.z` or its VPN DNS name, port `7313`, *Paste* the key,
-   *Save* (top bar), then *Test connection* → "OK · median N ms (…) · murmur-server … · parakeet".
+   *Save*, then *Test connection* → "OK · median N ms (…) · murmur-server … · parakeet".
 4. Dictate: the hub's status card shows *Last dictation* `Server · client N ms`; *Status &
    server info → Active engine* shows `Server 100.x.y.z:7313 · …`.
-5. **Server → Timeouts → Connect timeout** (default **2500 ms** since D24; a stored 800, the old default, becomes 2500
+5. **Engines → Your server · Timeouts → Connect timeout** (default **2500 ms** since D24; a stored 800, the old default, becomes 2500
    once). Over a VPN relay the handshake is 3+ round trips of 150-300 ms, which 800 ms
    could not fit. After a successful *Test connection* the router raises it further to
    `RTT × 6` (1.5-10 s) on slow paths; it never lowers what you set.
@@ -391,17 +390,18 @@ choices, and only one is on at a time:
 Each use is off by default and has its own consent; turning one on never turns the other on.
 LiteLLM's consent is tied to the host you typed. No extra permission: it uses `INTERNET`.
 
-The steps below are for OpenRouter. With LiteLLM picked, the page hides OpenRouter's *API key*
-and *Privacy* cards and, under *Text cleanup*, the *Model*, *Provider choice* and *Time limit*
-rows, and shows *Your LiteLLM proxy* instead (*Address*, optional *API key*, *Test connection*,
-*Model*, *Time limit*).
+The credentials live on *Settings → Engines*: the *OpenRouter* card (key) and the *Your own AI
+server* card (*Address*, optional *API key*, *Test connection*, *Model*). The Cloud page's
+*Set up in Engines →* row opens it and says what is set ("OpenRouter · key saved"). The steps
+below are for OpenRouter. With LiteLLM picked, the page hides the *Privacy* card and, under
+*Text cleanup*, the *Model*, *Provider choice* and *Time limit* rows.
 
 Open it from *Settings → Cloud* (under *Connections*) or *Developer settings → Cloud*:
 
-1. **API key**: paste a key from openrouter.ai/keys (*Paste*), *Save key*. It is stored only
-   Keystore-encrypted; the page shows `••••` + the last 4 characters and other accessibility
-   services only see "set (hidden)". *Check key* → "Key OK · <label> · credit left $x of $y ·
-   this month $z" (and a warning if the key has no credit limit). One key serves both uses.
+1. **API key** (*Settings → Engines → OpenRouter*): paste a key from openrouter.ai/keys (*Paste*),
+   *Save key*. It is stored only Keystore-encrypted; the card shows `••••` + the last 4 characters
+   and other accessibility services only see "set (hidden)". *Test* → "Key OK · <label> · credit
+   left $x of $y · this month $z" (and a warning if the key has no credit limit). One key serves both uses.
 2. **Privacy**: *Zero-retention providers only* and *Deny data collection* are on; turning
    either off asks first ("Some providers may keep or train on your audio and text").
 3. **Speech-to-text**: switch on *Use the cloud for speech*. The dialog "Send your voice to
@@ -446,13 +446,13 @@ current value and open a page:
 | General · *Writing style* | Formal / Casual / Very casual for Personal messages, Work messages, Email, Other, each with an example line (default: chats casual, email + other formal); *Style per app*. The *Style* tab sets the same choices | at once |
 | Writing style · *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
 | General · *Carousel* | What holding the bubble shows: Read aloud, Command Mode, Translate (with *Translate into*), Copy last and each plugin that is on, each with a switch; *Change order* (↑ / ↓; the wheel always uses this order); *Bubble* card: Show the bubble, Bubble size, Shrink, Shrink to a dot, Shake to restore, Live preview | at once |
-| General · *Read aloud* | Reading speed (0.5–2×); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed; your own AI server's speech model and voice | at once |
+| General · *Read aloud* | Reading speed (0.5–2×); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed; your own AI server's speech model and voice (its address and key: *Set up in Engines →*) | at once |
 | General · *Excluded apps* | package names, one per line (checked) | *Save* |
 | General · *Timing and limits* | Stop after silence (ms, 0 or 300–10000), session limit (1–20 min) | *Save* |
 | Digital assistant | *Use Murmur as the digital assistant* (On / Off) opens the system's Digital assistant app choice; a note says what the side key's long press then does and how to switch back (D172) | system screen |
 | Models · *Speech to text* | *Engines*: one switch per engine (Use your server / Use this phone / Use the cloud for speech; the cloud asks for consent) in try order, *Change order* (↑ / ↓). *On this phone*: the model in use → *Model on this phone* (Whisper or Parakeet, *Speech model (whisper)* / *Parakeet model folder* imports), *Import another model*, *Keep loaded while the server is used* (hybrid) | at once (reloads) |
 | Models · *AI cleanup* | *Engines*: one switch per engine (Clean up on this phone / Clean up on your server / Clean up in the cloud; the cloud asks for consent) in try order, *Change order* (↑ / ↓); *AI cleanup model* import; strength. The row says e.g. "Medium · Cloud, then rules". In `remote` it opens the Cloud page | at once (reloads) |
-| Connections · *Your server* | Developer settings' *Server* page; the row shows the last check ("Connected · 41 ms") | top bar |
+| Connections · *Engines* | One card per engine, each with a status badge (*Not set up* / *Not tested* / *Connected* / *Error* with the cause; TalkBack reads the card's name and status and announces a change): *This phone* (speech, Hebrew and AI models → their import pages), *Your server* (host, port, certificate pin, token, timeouts; *Save*, *Test connection*; *Users & keys* with an admin key), *Your own AI server* (address, optional key, *Test connection*, model), *OpenRouter* (key: *Save key*, *Test*; the consents given). Which engine each function uses stays on its page. The row shows the server's last check ("Your server: connected · 41 ms") | *Save* (server), at once (keys) |
 | Connections · *Cloud* | The Cloud page (§5c); the row shows this month's cost | at once |
 | Data & privacy | *Keep history* (Keep / 24 hours / Never save, asks before deleting); *Learn from my edits*; *Debug log* | at once |
 | Back up & restore | *Export all data*, *Restore from a backup* | – |
@@ -473,7 +473,7 @@ A hub with grouped cards; each row shows its current value and opens a focused p
 | *Status* card | route in use, last dictation engine + `client_ms`, circuit; *Status & server info* → active engine, circuits, server info (last probe), native library; *Reset circuit* | – |
 | *Speech to text* | Opens *Settings → Speech to text* (engines on/off and their order moved there) | at once |
 | *Engine options* | Engine badge, Parakeet decoding (both apply at once); *Test session* | – |
-| *Server* | host, port, Use TLS, certificate pin, token (masked; Show / Paste / Clear), timeouts; *Test connection* | top bar |
+| *Engines* | Opens *Settings → Engines* (your server's address and token moved there; an old link to the *Server* page lands there too) | – |
 | *Cloud* | The Cloud page (§5c); the row says "Speech on/off · Cleanup on/off" (+ "no key", budget). A one-time migration notice sits on top of the hub until dismissed | at once |
 | *Debug log & audio* | Debug log, Keep last dictation audio (apply at once); View / Share / Clear | – |
 | *Build* | native library, *Reset to defaults* (asks first), *Lock* | – |
@@ -614,7 +614,8 @@ Every screen uses the app design (top bar, cards, light and dark):
 | Notes | **+** (*New note*), search (by content), notes as cards (first line, last changed · more text, *Pinned* badge) under *Pinned* and *Notes*; tap opens the note editor, ⋮ / long-press / TalkBack actions: *Pin* or *Unpin*, *Share*, *Delete* (asks). The *Quick note* (the old Scratchpad) is one of them, pinned by default |
 | Note editor (Quick note, any note) | word count, *Copy all*, *Share*, *Clear* (asks), one big field; saves as you go; the only screen of ours with the bubble |
 | Speech model / Parakeet model / AI cleanup model | *Status* (Active model, Size, Engine), *Import model file…* / *Import model folder…* with progress and errors under it, *Recommended* (tap = copy download link), *Imported* (*Use*, *Delete* asks first) |
-| Cloud (Settings → Cloud, Developer settings) | *Provider* (OpenRouter / LiteLLM), *API key* (masked; Show / Paste / Clear, *Save key*, *Check key*), *Privacy*, *Your LiteLLM proxy* (LiteLLM only), *Speech-to-text* (opt-in + consent, Model, Language, Send dictionary words, *Test*), *Text cleanup* (opt-in + its own consent, Model, order, Provider choice, Time limit, Status), *What cleanup sends*, *Usage* (budget, Reset counters) |
+| Engines (Settings → Engines) | *This phone*, *Your server*, *Your own AI server*, *OpenRouter* cards, each with its status badge and Test |
+| Cloud (Settings → Cloud, Developer settings) | *Provider* (OpenRouter / LiteLLM) and *Set up in Engines →*, *Privacy*, *Speech-to-text* (opt-in + consent, Model, Language, Send dictionary words, *Test*), *Text cleanup* (opt-in + its own consent, Model, order, Provider choice, Time limit, Status), *What cleanup sends*, *Usage* (budget, Reset counters) |
 | Model picker (Cloud → Model) | *In use*, list source + *Refresh*, search, filter chips, rows (name, id, price, context, badges), *Use custom model id…* |
 
 ## Device test checklist

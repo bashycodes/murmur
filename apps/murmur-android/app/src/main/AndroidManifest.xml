@@ -102,6 +102,8 @@
             android:theme="@style/Theme.Murmur.Shell" />
         <activity android:name=".ui.CloudActivity" android:exported="false" android:label="Cloud server"
             android:theme="@style/Theme.Murmur.Shell" />
+        <activity android:name=".ui.EnginesActivity" android:exported="false" android:label="Engines"
+            android:theme="@style/Theme.Murmur.Shell" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.ModelPickerActivity" android:exported="false" android:label="Model"
             android:theme="@style/Theme.Murmur.Shell" />
         <activity android:name=".ui.PluginsActivity" android:exported="false" android:label="Plugins"

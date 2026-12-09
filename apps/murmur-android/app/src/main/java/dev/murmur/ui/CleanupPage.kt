@@ -172,7 +172,7 @@ internal class CleanupPage(
             saveCleanup(CloudPage.enableCleanup(app.dev.load(), System.currentTimeMillis()))
             // A custom server's key is optional.
             if (!s.cloud.customProvider && !app.cloudKeys.has(OpenRouter.ID)) {
-                android.widget.Toast.makeText(activity, "Add your OpenRouter API key on the Cloud page: nothing is sent without one.", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(activity, CloudActivity.NO_KEY, android.widget.Toast.LENGTH_LONG).show()
             }
         }
         CloudPage.keyElsewhere(s, app.cloudKeys.has(dev.murmur.data.LiteLLM.ID))?.let {

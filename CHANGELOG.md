@@ -17,6 +17,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ## [Unreleased]
 
 - Windows: a new Settings → **Engines** page sets up every engine in one place: This PC (whether its speech and AI models are installed or loaded, with a link to manage them), your server (address, access token, certificate fingerprint), your own AI server (address, API key) and OpenRouter (key). Each card has a Test button and a status: Connected, Not set up, or Error with the cause. Your server, AI provider and Read aloud now link there instead of repeating those fields; saved addresses, keys and tokens are kept as they are. Which engine each function uses is still chosen on its own page.
+- Android: a new Settings → **Engines** page sets up every engine in one place: This phone (its speech, Hebrew and AI models, with links to manage them), your server (address, port, certificate pin, access token, timeouts), your own AI server (address, API key, model) and OpenRouter (key, and the consents you gave). Each card has a Test and a status: Not set up, Not tested, Connected, or Error with the cause; TalkBack reads and announces it. The Server page under Server & diagnostics and the key and address fields on the Cloud page moved here; every link that opened them (Speech to text, Permissions, the Home card, model downloads) now opens Engines. Saved addresses, keys and tokens are kept as they are. Which engine each function uses is still chosen on its own page. Testing your own AI server here no longer switches the cloud away from OpenRouter while an OpenRouter use is on.
+- An OpenRouter key check that fails on a certificate now names the host and the cause, and a failed test of your own AI server no longer uses OpenRouter's wording.
 
 ## [1.16.6] - 2026-12-09
 

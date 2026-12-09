@@ -163,7 +163,7 @@ class MainActivity : Activity() {
                 serverAi = app.engine.router()?.cleanupStatus()?.serverLlm == true,
                 phoneAi = ready?.llm is dev.murmur.data.EnginePlan.LlmStatus.Loaded,
             )) out += HomeTab.Notice(SETUP_CLEANUP, SETUP_CLEANUP_TEXT, onDismiss = { app.dev.setupCleanupDismissed = true; updateNotices() }) {
-            CloudActivity.open(this, ownServer = true)
+            EnginesActivity.open(this)
         }
         home.setNotices(out)
     }

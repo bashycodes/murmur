@@ -217,11 +217,11 @@ object RouterErrors {
 
     /** User-facing text for the bubble / main screen (§5 "Errors in normal UI"). */
     fun userMessage(kind: String?, message: String): String = when (kind) {
-        NO_ENGINE_ENABLED -> "Dictation disabled — enable server or client in Server & diagnostics"
+        NO_ENGINE_ENABLED -> "Dictation disabled — set up an engine in Settings → Engines and turn it on in Settings → Speech to text"
         // D171: the router's sentence naming speech to text's engine.
         SERVER_UNAVAILABLE -> message.substringAfter(':', message).trim()
         THROTTLED -> message.ifBlank { Lockout.text(null) }
-        SERVER_NOT_CONFIGURED -> "No server configured — set the host in Server & diagnostics"
+        SERVER_NOT_CONFIGURED -> "No server configured — set it up in Settings → Engines"
         LOCAL_NOT_READY -> "On-device speech model is not ready"
         "model_not_found" -> "Speech model file is missing (${message.substringAfter(':').trim()}). Re-import it."
         else -> message

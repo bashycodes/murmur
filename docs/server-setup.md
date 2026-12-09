@@ -73,7 +73,7 @@ like `192.168.1.20`, a VPN one like `100.x.y.z`).
   `ws://`, no port), and `7313` in the port box next to it. **Access
   token**: the key. **Save**, then **Test connection**: it says
   `Connected.`
-* **Android:** Settings → Your server. **Host or IP**: `192.168.1.20`;
+* **Android:** Settings → Engines → Your server. **Host or IP**: `192.168.1.20`;
   **Port**: `7313`; **Token**: the key. Press **Test connection**.
 
 A wrong key fails with `auth_failed`; a wrong address, a stopped server or

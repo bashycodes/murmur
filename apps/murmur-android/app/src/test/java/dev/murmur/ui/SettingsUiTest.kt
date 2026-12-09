@@ -58,7 +58,7 @@ class SettingsUiTest {
         // Omitted on purpose: no opacity setting, no screen reading; the Bubble row names its read-aloud and command sections.
         for (gone in listOf("Bubble opacity", "Use what's on screen", "Bubble size")) assertFalse(gone, gone in t)
         assertTrue("AI cleanup" in t)
-        for (want in listOf("Connections", "Your server", CloudActivity.TITLE, "Server & diagnostics")) assertTrue(want, want in t)
+        for (want in listOf("Connections", EnginesActivity.TITLE, CloudActivity.TITLE, "Server & diagnostics")) assertTrue(want, want in t)
         assertTrue(t.any { it.startsWith("Version ") && "(" !in it })
     }
 

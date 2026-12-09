@@ -91,14 +91,13 @@ class SpeechUiTest {
         engineRow(a, Route.SERVER).performClick(); idle()
         assertEquals("the row body does not toggle", was, DevPages.engineOn(app.dev.load(), Route.SERVER))
         val next = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
-        assertEquals(DeveloperActivity::class.java.name, next.component?.className)
-        assertEquals(DevPages.Page.SERVER.name, next.getStringExtra(DeveloperActivity.EXTRA_PAGE))
+        assertEquals(EnginesActivity::class.java.name, next.component?.className)
     }
 
     @Test fun tappingTheOpenRouterRowOpensItsPage() {
         val a = launch()
         engineRow(a, Route.CLOUD).performClick(); idle()
-        assertEquals(CloudActivity::class.java.name, org.robolectric.Shadows.shadowOf(a).nextStartedActivity.component?.className)
+        assertEquals(EnginesActivity::class.java.name, org.robolectric.Shadows.shadowOf(a).nextStartedActivity.component?.className)
         assertFalse(app.dev.load().cloudRouted)
     }
 
