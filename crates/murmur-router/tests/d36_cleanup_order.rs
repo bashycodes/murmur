@@ -1062,3 +1062,36 @@ fn no_engine_on_means_no_translation() {
         murmur_core::translate::TranslateError::NoLlm
     );
 }
+
+// ---- D171: an explicit choice per text function is authoritative -----------
+
+#[test]
+fn an_explicit_translate_or_summaries_engine_wins_over_the_cleanup_order() {
+    // AI cleanup on this device only; translation chose the server.
+    let mut c = cfg(&[L]);
+    c.functions = Functions([(Function::Translate, Engine::Server)].into());
+    let k = rig(c);
+    assert_eq!(translate(&k).unwrap(), SERVER_OUT);
+    assert_eq!((k.local_calls(), k.cloud_calls()), (0, 0));
+    assert!(has(&dictate(&k.router), LOCAL_OUT), "dictations unchanged");
+    // Summaries chose OpenRouter (the Cloud provider) while cleanup is local.
+    let mut c = cfg(&[L]);
+    c.functions = Functions([(Function::Summaries, Engine::OpenRouter)].into());
+    let k = rig(c);
+    let base = Some(k.local.clone() as Arc<dyn Cleaner>);
+    let cl = k.router.function_cleaner(Function::Summaries, base).unwrap();
+    assert_eq!(cl.engine(), "cloud");
+    // An explicit cloud engine must be the Cloud provider.
+    let mut c = cfg(&[L]);
+    c.functions = Functions([(Function::Translate, Engine::OwnAi)].into());
+    assert!(c.validate().is_err());
+}
+
+#[test]
+fn an_explicit_commands_engine_wins_over_command_route() {
+    let mut c = cfg(&[L, C]);
+    c.command_route = CommandRoute::OpenRouter;
+    c.functions = Functions([(Function::Commands, Engine::Device)].into());
+    assert_eq!(c.effective_command_route(), CommandRoute::Local);
+    assert_eq!(c.engine(Function::Commands, true), Some(Engine::Device));
+}

@@ -30,7 +30,7 @@ impl Router {
         cfg: &RouterConfig,
         custom_key_saved: bool,
     ) -> Option<CloudConfig> {
-        let (provider, supported) = match cfg.command_route {
+        let (provider, supported) = match cfg.effective_command_route() {
             CommandRoute::OwnServer => (
                 CloudProvider::LiteLlm,
                 self.custom_cleanup_factory.is_some(),
@@ -209,7 +209,7 @@ impl Router {
             .filter(|r| *r != CleanupRoute::Server)
             .filter(|r| *r != CleanupRoute::Cloud || cloud_set_up)
             .collect();
-        st.command_plan = match st.cfg.command_route {
+        st.command_plan = match st.cfg.effective_command_route() {
             CommandRoute::Cleanup => wanted.then(|| self.legacy_plan(&legacy)),
             CommandRoute::Local => Some(Arc::new(|base| base) as CleanupPlan),
             CommandRoute::OwnServer | CommandRoute::OpenRouter => {
@@ -245,11 +245,12 @@ impl Router {
         // text to the server outside its own sessions.
         let wanted = self.remote_factory.is_some()
             && st.cfg.server.is_configured()
-            && !st.cfg.cleanup_pre_d36()
-            && st
-                .cfg
-                .effective_cleanup_order()
-                .contains(&CleanupRoute::Server);
+            && (st.cfg.chosen_for_text(Engine::Server)
+                || !st.cfg.cleanup_pre_d36()
+                    && st
+                        .cfg
+                        .effective_cleanup_order()
+                        .contains(&CleanupRoute::Server));
         let backend = wanted.then(|| self.remote_for(st));
         let mut g = self.server_clean.st.lk();
         g.ttl = Duration::from_secs(st.cfg.server.health_ttl_s);
@@ -396,7 +397,7 @@ impl Router {
     pub fn command_cleaner(&self, base: Option<Arc<dyn Cleaner>>) -> Option<Arc<dyn Cleaner>> {
         let (plan, route) = {
             let st = self.state.lk();
-            (st.command_plan.clone(), st.cfg.command_route)
+            (st.command_plan.clone(), st.cfg.effective_command_route())
         };
         match plan {
             Some(p) if route != CommandRoute::Cleanup => p(base),
@@ -416,7 +417,7 @@ impl Router {
             let st = self.state.lk();
             (st.cfg.clone(), st.custom_key.is_some())
         };
-        let name = match cfg.command_route {
+        let name = match cfg.effective_command_route() {
             CommandRoute::Cleanup => return None,
             CommandRoute::Local if local => return None,
             CommandRoute::Local => {
@@ -456,8 +457,19 @@ impl Router {
     /// nothing to run on. Unlike [`Self::command_cleaner`] the server is
     /// included.
     pub fn cleanup_cleaner(&self, base: Option<Arc<dyn Cleaner>>) -> Option<Arc<dyn Cleaner>> {
+        self.function_cleaner(Function::Cleanup, base)
+    }
+
+    /// D171: [`Self::cleanup_cleaner`] for the text function `f`
+    /// (summaries, translate): its explicit engine, else its order
+    /// ([`RouterConfig::function_order`]).
+    pub fn function_cleaner(
+        &self,
+        f: Function,
+        base: Option<Arc<dyn Cleaner>>,
+    ) -> Option<Arc<dyn Cleaner>> {
         let cfg = self.state.lk().cfg.clone();
-        let cl = self.plan(&cfg, false)(base)?;
+        let cl = self.plan_for(&cfg, false, cfg.function_order(f))(base)?;
         // Everything off but a loaded on-device model: no engine.
         cl.available().then_some(cl)
     }
@@ -478,7 +490,7 @@ impl Router {
         timeout: std::time::Duration,
     ) -> Result<murmur_core::translate::Translation, murmur_core::translate::TranslateError> {
         let cfg = self.state.lk().cfg.clone();
-        let plan = self.plan_for(&cfg, false, cfg.translate_order());
+        let plan = self.plan_for(&cfg, false, cfg.function_order(Function::Translate));
         let route = |b| plan(b).filter(|c| c.available());
         let base = self.one_off_llm(&req.text, route);
         murmur_core::translate::run(route(base), req, timeout)

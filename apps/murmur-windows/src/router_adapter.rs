@@ -1051,7 +1051,10 @@ impl CoreApi for RouterAdapter {
         timeout: std::time::Duration,
     ) -> Result<murmur_core::translate::Translation, murmur_core::translate::TranslateError> {
         let base = self.local.as_ref().and_then(|a| a.cleaner());
-        let cleaner = self.router.cleanup_cleaner(base);
+        // D171: translation's own engine (an explicit one, else D90's order).
+        let cleaner = self
+            .router
+            .function_cleaner(murmur_router::Function::Translate, base);
         if cleaner.is_none() && self.local_llm_loading() && !req.text.trim().is_empty() {
             return Err(murmur_core::translate::TranslateError::Backend(
                 LLM_LOADING_MSG.into(),
@@ -1110,7 +1113,8 @@ impl RouterAdapter {
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
         let base = self.local.as_ref().and_then(|a| a.cleaner());
-        self.router.cleanup_cleaner(base)
+        self.router
+            .function_cleaner(murmur_router::Function::Summaries, base)
     }
 }
 
