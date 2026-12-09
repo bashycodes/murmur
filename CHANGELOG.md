@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-09
+
 - AI cleanup, translation, meeting summaries and commands now run on one engine: the first one switched on and set up in your list. If it fails (server unreachable, timeout, no key), you get the text with formatting rules only and a short note says which engine failed ("AI cleanup: your server failed — rules only"); another engine is no longer tried behind your back. Your existing order picks the engine, so nothing changes when your first choice works.
 
 ## [1.16.0] - 2026-12-09
@@ -1754,7 +1756,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.0...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.1...HEAD
+[1.16.1]: https://github.com/bashycodes/murmur/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/bashycodes/murmur/compare/v1.15.8...v1.16.0
 [1.15.8]: https://github.com/bashycodes/murmur/compare/v1.15.7...v1.15.8
 [1.15.7]: https://github.com/bashycodes/murmur/compare/v1.15.6...v1.15.7
