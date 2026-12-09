@@ -428,4 +428,23 @@ mod tests {
         // 2.0 writes the same format back.
         assert_eq!(read(&export(&again)).unwrap().items.len(), 2);
     }
+
+    /// D187: "Runs on: Selected text" travels in the file, and a value a
+    /// newer build writes comes back unchanged.
+    #[test]
+    fn runs_on_survives_the_file() {
+        let file = r#"{"format": "murmur-plugins", "version": 1, "voice_actions": {"v": 1, "items": [
+      {"id": "va_s3l1", "name": "Make it shorter", "enabled": true, "runs_on": "selection",
+       "trigger": {"kind": "hold", "chord": ""}, "entry": ["send"],
+       "steps": [{"id": "send", "kind": "paste", "next": []}]},
+      {"id": "va_s3l2", "name": "Later", "enabled": true, "runs_on": "screen",
+       "trigger": {"kind": "hold", "chord": ""}, "entry": ["send"],
+       "steps": [{"id": "send", "kind": "paste", "next": []}]}]}}"#;
+        let va = read(file).unwrap();
+        assert!(va.items[0].on_selection() && va.items[0].runnable());
+        assert!(!va.items[1].runnable());
+        let again = read(&export(&va)).unwrap();
+        assert_eq!(again, va);
+        assert_eq!(again.items[1].runs_on, "screen");
+    }
 }

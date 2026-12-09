@@ -72,6 +72,11 @@ pub struct Action {
     /// for; `""` = none (Auto then has only its name and fields).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub use_when: String,
+    /// What the plugin runs on (D187): `""` = what I say (a dictation),
+    /// [`RUNS_ON_SELECTION`] = the selected text, with no recording. Any
+    /// other value is a newer build's: kept, and the plugin never runs here.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub runs_on: String,
     pub trigger: Trigger,
     /// The trigger's out-edges: ids of the steps that get the envelope
     /// first.
@@ -86,6 +91,9 @@ pub struct Action {
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
+
+/// [`Action::runs_on`] for a plugin that runs on the selected text (D187).
+pub const RUNS_ON_SELECTION: &str = "selection";
 
 /// What starts an action.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -337,10 +345,17 @@ impl Action {
         self.steps.iter().find(|s| s.id == id)
     }
 
-    /// This build can run it: a known trigger and no [`StepKind::Unknown`].
+    /// This build can run it: a known trigger, a known [`Action::runs_on`]
+    /// and no [`StepKind::Unknown`].
     pub fn runnable(&self) -> bool {
         !matches!(self.trigger, Trigger::Unknown(_))
+            && (self.runs_on.is_empty() || self.on_selection())
             && !self.steps.iter().any(|s| s.kind == StepKind::Unknown)
+    }
+
+    /// It runs on the selected text, not on a dictation (D187).
+    pub fn on_selection(&self) -> bool {
+        self.runs_on == RUNS_ON_SELECTION
     }
 
     /// The prompt and fields of the action's AI step, if it has one
@@ -612,8 +627,11 @@ impl Envelope {
 /// How long an AI step may take (as a transform's auto-apply).
 pub const INTERPRET_TIMEOUT: Duration = crate::transform::AUTO_APPLY_TIMEOUT;
 
-/// Longest value an AI step keeps for one field (characters).
-pub const MAX_FIELD_CHARS: usize = 2000;
+/// Longest value an AI step keeps for one field (characters): a whole
+/// selection (at most 10,000 characters, D160) rewritten by a selected-text
+/// plugin fits, so its paste never replaces the selection with a cut answer
+/// (D187).
+pub const MAX_FIELD_CHARS: usize = 10_000;
 
 /// Longest AI step prompt (as a transform's instruction).
 pub const MAX_PROMPT_CHARS: usize = crate::transform::MAX_INSTRUCTION_CHARS;
@@ -1571,7 +1589,7 @@ mod tests {
         let got = parse_interpret(
             &format!(
                 r#"{{"title":"{}","due":5,"where":["a"]}}"#,
-                "x".repeat(3000)
+                "x".repeat(MAX_FIELD_CHARS + 1000)
             ),
             &f,
         )
@@ -1799,6 +1817,28 @@ mod tests {
         let (_, f) = route_step(&[]);
         assert_eq!(f.len(), 1);
         assert_eq!(route_pick(&[], &Map::new()), None);
+    }
+
+    #[test]
+    fn runs_on_round_trips_and_an_unknown_value_is_kept_but_never_runs() {
+        let a = action(ONE_SINK);
+        assert!(!a.on_selection() && a.runnable());
+        assert!(!serde_json::to_string(&a).unwrap().contains("runs_on"));
+        let mut b = a.clone();
+        b.runs_on = RUNS_ON_SELECTION.into();
+        let back: Action = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert!(back.on_selection() && back.runnable());
+        assert_eq!(back, b);
+        // A newer build's value: loads, validates, round-trips, never runs here.
+        b.runs_on = "screen".into();
+        let back: Action = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert_eq!(back.runs_on, "screen");
+        assert!(!back.runnable() && !back.on_selection());
+        let va = VoiceActions {
+            v: MODEL_VERSION,
+            items: vec![back],
+        };
+        assert_eq!(va.validate(), Ok(()));
     }
 
     #[test]

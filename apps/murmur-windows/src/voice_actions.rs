@@ -18,7 +18,8 @@ pub fn chord(a: &Action) -> Option<Chord> {
 }
 
 /// `a` runs here: on, and its sink runs in this build (never a phone-only
-/// Tasker or phone-app output, D165, D169).
+/// Tasker or phone-app output, D165, D169, nor a selected-text plugin,
+/// which only the phone runs for now, D187).
 pub fn runs_here(a: &Action) -> bool {
     let webhook = a
         .steps
@@ -26,6 +27,7 @@ pub fn runs_here(a: &Action) -> bool {
         .any(|s| matches!(s.kind, StepKind::Webhook { .. }));
     a.enabled
         && a.runnable()
+        && !a.on_selection()
         && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some())
         && (crate::webhook::CAN_WEBHOOK || !webhook)
 }
@@ -180,6 +182,7 @@ pub fn from_legacy_webhook(url: &str, chord: Option<&Chord>) -> Option<Action> {
         enabled: !url.is_empty() && chord.is_some(),
         template: "webhook".into(),
         use_when: String::new(),
+        runs_on: String::new(),
         trigger: Trigger::Hold {
             chord: chord.map(Chord::to_string).unwrap_or_default(),
         },
@@ -442,6 +445,7 @@ mod tests {
             enabled: true,
             template: String::new(),
             use_when: String::new(),
+            runs_on: String::new(),
             trigger: Trigger::Hold {
                 chord: chord.into(),
             },
@@ -501,6 +505,11 @@ mod tests {
         let bare = linear("a", "", &[StepKind::Paste]);
         assert_eq!(check(bare.clone()), Ok(()));
         assert!(!installed(&bare) && runs_here(&bare));
+        // D187: a selected-text plugin is kept but only the phone runs it.
+        let mut sel = bare.clone();
+        sel.runs_on = murmur_core::actions::RUNS_ON_SELECTION.into();
+        assert_eq!(check(sel.clone()), Ok(()));
+        assert!(!runs_here(&sel));
         let empty = StepKind::Webhook { url: " ".into() };
         assert!(
             check(linear("a", "Ctrl+Alt+W", std::slice::from_ref(&empty)))
