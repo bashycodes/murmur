@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-09
+
 ### Fixed
 
 - Read aloud set to Off on the Functions page no longer speaks: every Read aloud (bubble wheel, selection menu, Share, Windows Command Mode) now says "Read aloud has no engine chosen. Pick one in Settings › Functions." On Android, Read aloud with no choice saved while other functions have one counts as Off too, as the page shows it (D178).
@@ -1822,7 +1824,8 @@ Murmur 2.0: every engine is set up in one place and every function runs on the o
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/bashycodes/murmur/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/bashycodes/murmur/compare/v1.16.9...v2.0.0
 [1.16.9]: https://github.com/bashycodes/murmur/compare/v1.16.8...v1.16.9
 [1.16.8]: https://github.com/bashycodes/murmur/compare/v1.16.7...v1.16.8
