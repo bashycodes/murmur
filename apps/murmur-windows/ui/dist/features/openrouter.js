@@ -606,7 +606,7 @@ async function cuApply(provider, consent) {
         timeout_ms: cloudTimeout("custom", views.or?.cleanup.custom.timeout_ms ?? 4000),
         consent,
         stt_model: $("cu_stt_model").value,
-        confirm: false,
+        confirm: "",
     };
     const saved = "Saved — applies to the next dictation";
     let r;
@@ -622,7 +622,7 @@ async function cuApply(provider, consent) {
             r = null;
         }
         else if (await confirmMoves(msg.slice(CONFIRM.length))) {
-            form.confirm = true;
+            form.confirm = msg;
             r = await orCall("dev_or_set_custom_cleanup", { form }, "or_cleanup_msg", saved);
         }
         else {

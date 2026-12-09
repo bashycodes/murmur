@@ -1134,7 +1134,7 @@ mod tests {
                 consent: false,
                 stt_model: None,
                 key_saved: false,
-                confirm: false,
+                confirm: String::new(),
             },
             5,
         )

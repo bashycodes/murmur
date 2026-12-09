@@ -8,8 +8,8 @@
 //!   step (the chosen engine first and on), so what loads at start (this
 //!   PC's models, the server probe, the cloud key) and an older build
 //!   reading the same `prefs.json` agree with it.
-//! * [`follow`]: setup still writes the old lists; a setup change to them
-//!   carries over to the function it moves.
+//! * After the migration the choices are the only source of truth: a
+//!   write to the old lists (setup, the Cloud page) never moves one.
 //! * [`follow_provider`]: D78's one Cloud provider is shared by AI cleanup,
 //!   Translate, Summaries (and, D85, speech): a provider change moves the
 //!   functions on the other cloud engine with it, only once the user
@@ -165,8 +165,13 @@ pub fn legacy(p: &Prefs, caps: BuildCaps, or_key: bool, f: Function) -> Option<E
             // old list skips to its next entry (`first_cleaner` can't see
             // either).
             let or = CloudProvider::OpenRouter;
-            if dev.cloud.provider == or && !(or_key && dev.cloud.openrouter.cleanup.consent_ok()) {
-                dev.set_cleanup_on(CleanupRoute::Cloud, false);
+            if !(or_key && dev.cloud.openrouter.cleanup.consent_ok()) {
+                if dev.cloud.provider == or {
+                    dev.set_cleanup_on(CleanupRoute::Cloud, false);
+                }
+                if dev.command_route == CommandRoute::OpenRouter {
+                    dev.command_route = CommandRoute::Cleanup;
+                }
             }
             let rc: RouterConfig = serde_json::from_value(dev.router_config_json(caps, "")).ok()?;
             rc.engine_now(f, caps.local && p.llm_enabled, true)
@@ -205,35 +210,6 @@ pub fn migrate(p: &mut Prefs, caps: BuildCaps, or_key: bool) -> bool {
     changed
 }
 
-/// The old setting `f`'s pick came from (setup still writes them).
-fn inputs(d: &DevSettings, f: Function) -> String {
-    let j = match f {
-        Function::Speech => {
-            serde_json::json!([d.order(), d.allow_server, d.allow_client, d.allow_cloud])
-        }
-        Function::Meetings => serde_json::json!(d.meeting_order()),
-        Function::Commands => serde_json::json!([d.command_route, d.cleanup()]),
-        Function::ReadAloud => serde_json::Value::Null,
-        _ => serde_json::json!(d.cleanup()),
-    };
-    j.to_string()
-}
-
-/// Setup changed old settings in `after` (it still writes them): each
-/// function whose own old setting changed takes that setting's pick now.
-/// Anything else (an address, a key) never moves a choice.
-pub fn follow(before: &Prefs, after: &mut Prefs, caps: BuildCaps, or_key: bool) {
-    for f in WINDOWS {
-        if inputs(&before.developer, f) == inputs(&after.developer, f) {
-            continue;
-        }
-        match legacy(after, caps, or_key, f) {
-            Some(e) => after.developer.functions.0.insert(f, e),
-            None => after.developer.functions.0.remove(&f),
-        };
-    }
-}
-
 /// D78/D85: functions on a cloud engine take the one their gate uses now
 /// (text: the Cloud provider; speech: the provider with speech). Returns
 /// the ones that moved.
@@ -265,18 +241,19 @@ fn function_name(f: Function) -> &'static str {
 }
 
 /// The page's write: `f` runs on `e` from now on. Other functions that
-/// move with the one cloud provider (D78) need `consent`, else a
-/// [`CONFIRM`] error names them; so does OpenRouter without its consent
-/// (`consent` = the user just said yes to sending audio or text there).
+/// move with the one cloud provider (D78), and OpenRouter, need a yes:
+/// the error is the prompt to show ([`CONFIRM`] for moves, else
+/// OpenRouter's consent); the page calls again with it as `answered`.
 pub fn set(
     p: &mut Prefs,
     caps: BuildCaps,
-    or_key: bool,
+    keys: Keys,
     f: Function,
     e: Engine,
-    consent: bool,
+    answered: &str,
     now_ms: u64,
 ) -> Result<(), String> {
+    let or_key = keys.openrouter;
     if !WINDOWS.contains(&f) || !offered(caps, f, e) {
         return Err(format!(
             "{} can't run on {}.",
@@ -288,11 +265,6 @@ pub fn set(
         .map_err(|_| format!("Set up {} in Engines first.", e.name("this PC")))?;
     let mut next = p.clone();
     let dev = &mut next.developer;
-    let own_ok = if is_speech(f) {
-        dev.cloud.openrouter.stt.consent_ok()
-    } else {
-        dev.cloud.openrouter.cleanup.consent_ok()
-    };
     // One Cloud provider (D78): the pick decides it for its gate.
     match (e, f) {
         (Engine::OwnAi, f) if TEXT.contains(&f) || is_speech(f) => {
@@ -312,22 +284,28 @@ pub fn set(
     dev.functions.0.insert(f, e);
     follow_provider(dev);
     let moves = moves(&p.developer, dev, Some(f));
-    if !moves.is_empty() && !consent {
-        let mine = (e == Engine::OpenRouter && !own_ok).then_some((f, e));
-        return Err(confirm_text(mine.iter().chain(&moves)));
+    // What the user must say yes to: every move, and OpenRouter for this
+    // pick (asked on each pick: an older consent never counts).
+    let mine = (e == Engine::OpenRouter).then_some((f, e));
+    let prompt = if !moves.is_empty() {
+        Some(confirm_text(mine.iter().chain(&moves)))
+    } else {
+        mine.map(|_| {
+            let what = if is_speech(f) { "audio" } else { "text" };
+            format!("Accept sending {what} to OpenRouter first.")
+        })
+    };
+    // `answered` must be the very prompt shown: if anything changed since,
+    // the user is asked again.
+    if let Some(prompt) = prompt.filter(|q| q != answered) {
+        return Err(prompt);
     }
-    if e == Engine::OpenRouter && !own_ok && !consent {
-        let what = if is_speech(f) { "audio" } else { "text" };
-        return Err(format!("Accept sending {what} to OpenRouter first."));
+    accept(dev, mine.into_iter().chain(moves), now_ms);
+    // Your own AI server needs no consent (it's yours): implied (D121; a
+    // saved key stays bound to its host).
+    if e == Engine::OwnAi {
+        crate::openrouter::imply_own_server_consent(&mut dev.cloud, now_ms, keys.custom);
     }
-    // The user said yes to all of it: OpenRouter's consent for each
-    // function now on it (asked again for a move), and the own AI server
-    // needs none (it's yours), so its audio consent is implied.
-    accept(
-        dev,
-        std::iter::once((f, e)).filter(|_| consent).chain(moves),
-        now_ms,
-    );
     let cc = &mut dev.cloud.custom_cleanup;
     if WINDOWS
         .iter()
@@ -387,6 +365,14 @@ pub fn set(
     crate::router_adapter::router_config(&dev.for_meetings(), caps)?;
     *p = next;
     Ok(())
+}
+
+/// Which keys are saved in Credential Manager.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Keys {
+    pub openrouter: bool,
+    /// The own AI server's (bound to its host, D121).
+    pub custom: bool,
 }
 
 /// Starts an error that asks the user to confirm moving other functions;
@@ -656,6 +642,18 @@ mod tests {
             "no consent"
         );
 
+        // Commands set to OpenRouter without its key or consent: it fails
+        // today, so the cleanup order's next engine (D28) runs it.
+        let mut p = prefs(
+            serde_json::json!({ "command_route": "open_router" }),
+            serde_json::json!({}),
+        );
+        migrate(&mut p, ALL, true);
+        assert_eq!(
+            p.developer.functions.get(Function::Commands),
+            Some(Engine::Device)
+        );
+
         // A build without this PC's engine never picks it.
         let mut p = prefs(
             serde_json::json!({ "allow_server": true, "server": server() }),
@@ -674,6 +672,24 @@ mod tests {
         assert_eq!(p.developer.functions.get(Function::Commands), None);
     }
 
+    const OR_KEY: Keys = Keys {
+        openrouter: true,
+        custom: false,
+    };
+
+    /// A small `set` for the tests (OpenRouter key saved, no own AI key,
+    /// time 9); `answered` = the prompt the user said yes to.
+    fn pick(p: &mut Prefs, f: Function, e: Engine, answered: &str) -> Result<(), String> {
+        set(p, ALL, OR_KEY, f, e, answered, 9)
+    }
+
+    /// `pick`, saying yes to whatever it asks.
+    fn yes(p: &mut Prefs, f: Function, e: Engine) {
+        if let Err(q) = pick(p, f, e, "") {
+            pick(p, f, e, &q).unwrap();
+        }
+    }
+
     #[test]
     fn the_choice_goes_to_the_router_and_wins() {
         let mut p = prefs(
@@ -681,16 +697,7 @@ mod tests {
             serde_json::json!({}),
         );
         migrate(&mut p, ALL, false);
-        set(
-            &mut p,
-            ALL,
-            false,
-            Function::Speech,
-            Engine::Device,
-            false,
-            1,
-        )
-        .unwrap();
+        pick(&mut p, Function::Speech, Engine::Device, "").unwrap();
         let rc = crate::router_adapter::router_config(&p.developer, ALL).unwrap();
         assert_eq!(rc.functions.get(Function::Speech), Some(Engine::Device));
         assert_eq!(p.developer.order()[0], Route::Client, "old list in step");
@@ -706,67 +713,27 @@ mod tests {
         let e = set(
             &mut p,
             ALL,
-            false,
+            Keys::default(),
             Function::Speech,
             Engine::Server,
-            false,
+            "",
             1,
         )
         .unwrap_err();
         assert!(e.contains("Set up your server"), "{e}");
-        let e = set(
-            &mut p,
-            ALL,
-            true,
-            Function::Cleanup,
-            Engine::OpenRouter,
-            false,
-            1,
-        )
-        .unwrap_err();
-        assert!(e.contains("Accept sending text"), "{e}");
-        assert!(set(
-            &mut p,
-            ALL,
-            false,
-            Function::Commands,
-            Engine::Server,
-            false,
-            1
-        )
-        .is_err());
-        assert!(set(
-            &mut p,
-            ALL,
-            true,
-            Function::ReadAloud,
-            Engine::OpenRouter,
-            false,
-            1
-        )
-        .is_err());
-        set(
-            &mut p,
-            ALL,
-            true,
-            Function::Cleanup,
-            Engine::OpenRouter,
-            true,
-            1,
-        )
-        .unwrap();
+        assert!(pick(&mut p, Function::ReadAloud, Engine::OpenRouter, "").is_err());
+        let ask = pick(&mut p, Function::Cleanup, Engine::OpenRouter, "").unwrap_err();
+        assert_eq!(ask, "Accept sending text to OpenRouter first.");
+        pick(&mut p, Function::Cleanup, Engine::OpenRouter, &ask).unwrap();
         assert!(p.developer.cloud.openrouter.cleanup.consent_ok());
         assert_eq!(p.developer.cleanup()[0].route, CleanupRoute::Cloud);
+        // A stored consent never counts: each OpenRouter pick asks.
+        let e = pick(&mut p, Function::Translate, Engine::OpenRouter, "").unwrap_err();
+        assert_eq!(e, ask);
     }
 
-    /// A small `set` for the tests (key saved, time 9).
-    fn pick(p: &mut Prefs, f: Function, e: Engine, consent: bool) -> Result<(), String> {
-        set(p, ALL, true, f, e, consent, 9)
-    }
-
-    #[test]
-    fn a_pick_that_moves_others_asks_first() {
-        // Speech and AI cleanup on the own AI server (no consent: it's yours).
+    /// Speech, AI cleanup and Translate on the own AI server.
+    fn own_ai() -> Prefs {
         let mut p = prefs(
             serde_json::json!({
                 "allow_cloud": true,
@@ -775,25 +742,39 @@ mod tests {
             }),
             serde_json::json!({}),
         );
-        pick(&mut p, Function::Speech, Engine::OwnAi, false).unwrap();
+        for f in [Function::Speech, Function::Cleanup, Function::Translate] {
+            pick(&mut p, f, Engine::OwnAi, "").unwrap();
+        }
+        p
+    }
+
+    #[test]
+    fn a_pick_that_moves_others_asks_first() {
+        let mut p = own_ai();
         assert!(p.developer.cloud.custom_cleanup.stt_consent_ok(), "implied");
-        pick(&mut p, Function::Cleanup, Engine::OwnAi, false).unwrap();
-        pick(&mut p, Function::Translate, Engine::OwnAi, false).unwrap();
         // An old OpenRouter audio consent never lets speech move silently.
         let at = 5;
         p.developer.cloud.openrouter.stt.consent_host =
             murmur_router::cloud::OPENROUTER_HOST.into();
         p.developer.cloud.openrouter.stt.consent_at_ms = at;
         let before = p.clone();
-        let e = pick(&mut p, Function::Cleanup, Engine::OpenRouter, false).unwrap_err();
+        let ask = pick(&mut p, Function::Cleanup, Engine::OpenRouter, "").unwrap_err();
         assert_eq!(p, before, "nothing changes until confirmed");
         assert_eq!(
-            e,
+            ask,
             "Confirm: AI cleanup runs on OpenRouter; Speech to text runs on OpenRouter; \
              Translate runs on OpenRouter. They share one cloud provider. \
              Your audio will be sent to OpenRouter. Your text will be sent to OpenRouter."
         );
-        pick(&mut p, Function::Cleanup, Engine::OpenRouter, true).unwrap();
+        // A yes to a different list (stale page) is asked again.
+        let stale = "Confirm: AI cleanup runs on OpenRouter. They share one cloud provider. \
+                     Your text will be sent to OpenRouter.";
+        assert_eq!(
+            pick(&mut p, Function::Cleanup, Engine::OpenRouter, stale).unwrap_err(),
+            ask
+        );
+        assert_eq!(p, before);
+        pick(&mut p, Function::Cleanup, Engine::OpenRouter, &ask).unwrap();
         let d = &p.developer;
         for f in [Function::Speech, Function::Cleanup, Function::Translate] {
             assert_eq!(d.functions.get(f), Some(Engine::OpenRouter), "{f:?}");
@@ -803,13 +784,13 @@ mod tests {
 
         // The reverse: back to the own AI server moves them back, asked
         // too, with nothing sent to OpenRouter.
-        let e = pick(&mut p, Function::Translate, Engine::OwnAi, false).unwrap_err();
+        let ask = pick(&mut p, Function::Translate, Engine::OwnAi, "").unwrap_err();
         assert_eq!(
-            e,
+            ask,
             "Confirm: Speech to text runs on your own AI server; AI cleanup runs on your own AI server. \
              They share one cloud provider."
         );
-        pick(&mut p, Function::Translate, Engine::OwnAi, true).unwrap();
+        pick(&mut p, Function::Translate, Engine::OwnAi, &ask).unwrap();
         assert_eq!(
             p.developer.functions.get(Function::Speech),
             Some(Engine::OwnAi)
@@ -818,14 +799,7 @@ mod tests {
 
     #[test]
     fn a_cloud_provider_switch_asks_before_moving_functions() {
-        let mut p = prefs(
-            serde_json::json!({
-                "cloud": {"schema": 2, "provider": "custom",
-                    "custom_cleanup": {"base_url": "http://aibox:4000/v1", "model": "m1"}}
-            }),
-            serde_json::json!({}),
-        );
-        pick(&mut p, Function::Cleanup, Engine::OwnAi, false).unwrap();
+        let p = own_ai();
         let mut form = crate::openrouter::CustomCleanupForm {
             provider: CloudProvider::OpenRouter,
             base_url: "http://aibox:4000/v1".into(),
@@ -835,49 +809,93 @@ mod tests {
             ..Default::default()
         };
         let mut d = p.developer.clone();
-        let e = crate::openrouter::apply_custom_cleanup(&mut d, &form, 9).unwrap_err();
+        let ask = crate::openrouter::apply_custom_cleanup(&mut d, &form, 9).unwrap_err();
         assert!(
-            e.starts_with("Confirm: AI cleanup runs on OpenRouter"),
-            "{e}"
+            ask.starts_with("Confirm: Speech to text runs on OpenRouter"),
+            "{ask}"
         );
         assert_eq!(d, p.developer);
-        form.confirm = true;
+        form.confirm = "Confirm: something else".into();
+        assert!(crate::openrouter::apply_custom_cleanup(&mut d, &form, 9).is_err());
+        form.confirm = ask;
         crate::openrouter::apply_custom_cleanup(&mut d, &form, 9).unwrap();
         assert_eq!(d.functions.get(Function::Cleanup), Some(Engine::OpenRouter));
-        assert!(d.cloud.openrouter.cleanup.consent_ok());
+        assert!(d.cloud.openrouter.stt.consent_ok());
     }
 
+    /// After the migration the choices are the only truth: every writer of
+    /// the old lists (setup's steps and "keep old setup", the Cloud page,
+    /// the meeting routes, a Developer save) leaves them alone, so nothing
+    /// reaches OpenRouter without its own confirm.
     #[test]
-    fn setup_moves_a_function_only_when_it_changes_its_list() {
-        let mut before = prefs(
-            serde_json::json!({ "allow_server": true, "allow_client": true, "route_order": ["server", "client"] }),
-            serde_json::json!({}),
-        );
-        migrate(&mut before, ALL, false);
-        assert_eq!(
-            before.developer.functions.get(Function::Speech),
-            Some(Engine::Device)
-        );
-        // An address alone: the choice stays, though the old list would now pick the server.
-        let mut after = before.clone();
-        after.developer.server.host = "homebox".into();
-        follow(&before, &mut after, ALL, false);
-        assert_eq!(
-            after.developer.functions.get(Function::Speech),
-            Some(Engine::Device)
-        );
-        // Setup switches this PC off: speech follows; cleanup is untouched.
-        let mut later = after.clone();
-        later.developer.allow_client = false;
-        follow(&after, &mut later, ALL, false);
-        assert_eq!(
-            later.developer.functions.get(Function::Speech),
-            Some(Engine::Server)
-        );
-        assert_eq!(
-            later.developer.functions.get(Function::Cleanup),
-            Some(Engine::Device)
-        );
+    fn old_list_writes_never_move_a_choice() {
+        use crate::openrouter::*;
+        let mut p = own_ai();
+        yes(&mut p, Function::Commands, Engine::Device);
+        yes(&mut p, Function::Summaries, Engine::Device);
+        let chosen = p.developer.functions.clone();
+        let d = &mut p.developer;
+        // Setup's cloud step / Cloud page: OpenRouter speech and cleanup on, with their ticks.
+        let stt = SttForm {
+            allow: true,
+            consent: true,
+            ..Default::default()
+        };
+        apply_stt(d, &stt, 9).unwrap();
+        let cleanup = CleanupForm {
+            allow: true,
+            consent: true,
+            order: Some(vec![
+                CleanupRoute::Cloud,
+                CleanupRoute::Local,
+                CleanupRoute::Server,
+            ]),
+            sort: "latency".into(),
+            timeout_ms: 2500,
+        };
+        apply_cleanup(d, &cleanup, 9).unwrap();
+        // Setup's server / this PC step: the cleanup order.
+        let order: Vec<CleanupEngine> = [
+            CleanupRoute::Server,
+            CleanupRoute::Local,
+            CleanupRoute::Cloud,
+        ]
+        .map(|route| CleanupEngine {
+            route,
+            enabled: true,
+        })
+        .into();
+        apply_cleanup_engines(d, &order).unwrap();
+        // Meeting routes.
+        d.set_meeting_order(&[MeetingRoute {
+            route: Route::Client,
+            enabled: true,
+        }])
+        .unwrap();
+        // A Developer form save (setup's engine step, "keep old setup").
+        let mut form = DevSettings::default();
+        form.keep_cloud(d);
+        *d = form;
+        assert_eq!(d.functions, chosen);
+        // "Keep old setup" putting OpenRouter back as the provider: refused
+        // until confirmed (setup never confirms it).
+        let back = CustomCleanupForm {
+            provider: CloudProvider::OpenRouter,
+            base_url: "http://aibox:4000/v1".into(),
+            model: "m1".into(),
+            timeout_ms: 4000,
+            consent: true,
+            ..Default::default()
+        };
+        let mut e = d.clone();
+        assert!(apply_custom_cleanup(&mut e, &back, 9)
+            .unwrap_err()
+            .starts_with(CONFIRM));
+        assert_eq!(d.functions, chosen);
+        let rc = crate::router_adapter::router_config(d, ALL).unwrap();
+        for f in WINDOWS {
+            assert_ne!(rc.functions.get(f), Some(Engine::OpenRouter), "{f:?}");
+        }
     }
 
     #[test]

@@ -22,9 +22,7 @@ pub(super) fn save_cloud(
         prefs.developer.cloud_effective(caps),
         prefs.developer.cleanup_effective(caps),
     );
-    let before = prefs.clone();
     prefs.developer = dev;
-    follow_functions(state, &before, &mut prefs);
     if let Some(r) = state.router.get() {
         r.apply(&prefs.developer)?;
     }
@@ -312,9 +310,7 @@ pub(super) fn dev_meeting_routes_set(
     routes: Vec<crate::dev_settings::MeetingRoute>,
 ) -> Result<DevView, String> {
     let mut prefs = state.prefs.read().unwrap().clone();
-    let before = prefs.clone();
     prefs.developer.set_meeting_order(&routes)?;
-    follow_functions(&state, &before, &mut prefs);
     prefs.save(&state.path).map_err(|e| e.to_string())?;
     put_prefs(&state, prefs);
     Ok(dev_view(&state))

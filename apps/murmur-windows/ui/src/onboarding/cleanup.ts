@@ -4,7 +4,7 @@ import { $ } from "../lib/dom.js";
 import { mb, models, pickPath, recommendedLlm, type CatalogEntry } from "../features/models.js";
 import { invoke } from "../lib/ipc.js";
 import { failText } from "../lib/format.js";
-import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, ownServerFirst, pickCleanupModel, plainHttpLine } from "../lib/own-ai-server.js";
+import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel, plainHttpLine } from "../lib/own-ai-server.js";
 import { sourceHint, type SourceView } from "../lib/model-source.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { doesNotFit, fitText, fitWarning, machineLine } from "../lib/machine-fit.js";
@@ -12,7 +12,7 @@ import type { CloudProvider, KeyState, OrView } from "../lib/types.js";
 import { cloudMissingLine, enginesFor, levelWhenOn, recommendedCleanup, serverOption, type SetupCleanup } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
-import { errText, hasCleanup, keySet, type LlmStatus, own, panel, refreshDev, serverFacts, srcView, st, status } from "./state.js";
+import { chooseFunction, errText, hasCleanup, keySet, type LlmStatus, own, panel, serverFacts, srcView, st, status } from "./state.js";
 import { placeServerForm } from "./engine.js";
 import { renderProgress } from "./model.js";
 
@@ -273,32 +273,26 @@ async function applyOwn(level: string): Promise<boolean> {
     own.tested = "";
   }
   const stt = $<HTMLInputElement>("ob_ai_stt").checked && own.speech.length > 0;
-  const cu = views.or?.cleanup.custom;
+  const c = views.or?.cleanup;
+  // Its address and models, the provider as it is: the switch is the
+  // function pick below (D177), which asks before moving anything else.
   views.setOr(
     await invoke<OrView>("dev_or_set_custom_cleanup", {
       form: {
-        provider: "custom",
+        provider: c?.provider ?? "custom",
         base_url: baseUrl,
         model: $<HTMLSelectElement>("ob_ai_model").value,
-        timeout_ms: cu?.timeout_ms ?? 4000,
+        timeout_ms: c?.custom.timeout_ms ?? 4000,
         consent: false,
         stt_model: stt ? own.speech[0] : null,
-        // Setting up your own server moves the cloud functions to it (D177): nothing leaves for a third party.
-        confirm: true,
+        confirm: "",
       },
     }),
   );
-  // First in the cleanup order, the rest after it as fallbacks (also on a re-run).
-  views.setOr(await invoke<OrView>("dev_or_set_cleanup", { form: { ...cleanupForm(true, false), order: ownServerFirst(cleanupEngines()) } }));
-  if (stt) {
-    const s = views.or?.stt;
-    views.setOr(
-      await invoke<OrView>("dev_or_set_stt", {
-        form: { allow: true, consent: false, language: s?.language ?? "", send_dictionary: s?.send_dictionary ?? true, stt_path: s?.stt_path ?? "" },
-      }),
-    );
-    await refreshDev();
-  }
+  // AI cleanup (and, ticked, speech) on it, first in the old lists too.
+  await chooseFunction("cleanup", "own_ai");
+  if (stt) await chooseFunction("speech", "own_ai");
+  views.setOr(await invoke<OrView>("dev_or_get"));
   await prefsStore.save({ cleanup_level: level, spoken_cleanup: true, raw_mode: false });
   return true;
 }
@@ -309,18 +303,15 @@ async function applyOwn(level: string): Promise<boolean> {
 export async function setProvider(provider: CloudProvider, consent: boolean): Promise<void> {
   const c = views.or?.cleanup;
   if (!c || c.provider === provider) return;
-  // D177: moving functions to OpenRouter is confirmed on Settings → Functions only, never here.
-  const confirm = provider === "custom";
+  // D177: a switch that would move a function is never confirmed here: the provider stays.
   try {
     views.setOr(
       await invoke<OrView>("dev_or_set_custom_cleanup", {
-        form: { provider, base_url: c.custom.base_url, model: c.custom.model, timeout_ms: c.custom.timeout_ms, consent, stt_model: null, confirm },
+        form: { provider, base_url: c.custom.base_url, model: c.custom.model, timeout_ms: c.custom.timeout_ms, consent, stt_model: null, confirm: "" },
       }),
     );
   } catch (e) {
-    const msg = String(e);
-    if (!msg.startsWith("Confirm: ")) throw e;
-    throw `${msg.slice("Confirm: ".length)} Choose OpenRouter for them on Settings → Functions.`;
+    if (!String(e).startsWith("Confirm: ")) throw e;
   }
 }
 
@@ -353,8 +344,9 @@ export async function applyCleanup(): Promise<boolean> {
       }
       // OpenRouter; a missing key is added in Settings → AI provider
       // (until then Cloud is on but skipped, and the next cleaner runs).
-      await setProvider("openrouter", true);
-      views.setOr(await invoke<OrView>("dev_or_set_cleanup", { form: cleanupForm(true, true) }));
+      // The tick above is OpenRouter's text consent (D177: AI cleanup only).
+      await chooseFunction("cleanup", "openrouter", true);
+      views.setOr(await invoke<OrView>("dev_or_get"));
       await prefsStore.save({ cleanup_level: level, spoken_cleanup: true, raw_mode: false });
       return true;
     }
@@ -366,6 +358,8 @@ export async function applyCleanup(): Promise<boolean> {
     // command as Settings → AI cleanup's switches (features/ai.ts).
     const order = enginesFor(st.cleanup, cleanupEngines());
     if (order) views.setOr(await invoke<OrView>("dev_cleanup_set_engines", { engines: order }));
+    // D177: AI cleanup itself (the order above is only the old list).
+    if (st.cleanup === "server" || st.cleanup === "pc") await chooseFunction("cleanup", st.cleanup === "server" ? "server" : "device");
     if (st.cleanup === "server") {
       // This PC's switch stays as it was: a backup when it is on.
       await prefsStore.save({ cleanup_level: level, spoken_cleanup: true, raw_mode: false });

@@ -357,8 +357,9 @@ pub struct CustomCleanupForm {
     pub consent: bool,
     /// D85: the proxy's speech model; `None` = keep, `""` = none.
     pub stt_model: Option<String>,
-    /// D177: the user confirmed the functions this switch moves.
-    pub confirm: bool,
+    /// D177: the confirm prompt (`functions::CONFIRM`) the user said yes
+    /// to, naming the functions this switch moves; `""` = none.
+    pub confirm: String,
     /// D121: a key is saved in Credential Manager (set by the command, never
     /// by the page): the typed address is then not consent for it.
     #[serde(skip)]
@@ -569,9 +570,11 @@ pub fn apply_custom_cleanup(
     // Never silently: the user confirms each move (and, for OpenRouter,
     // what it will receive) first.
     crate::functions::follow_provider(&mut next);
+    // `confirm` must be the very list the user said yes to.
     let moves = crate::functions::moves(dev, &next, None);
-    if !moves.is_empty() && !f.confirm {
-        return Err(crate::functions::confirm_text(&moves));
+    let ask = crate::functions::confirm_text(&moves);
+    if !moves.is_empty() && f.confirm != ask {
+        return Err(ask);
     }
     crate::functions::accept(&mut next, moves, now_ms);
     // A custom server without its address or model yet is saved but not
@@ -963,7 +966,7 @@ mod tests {
             consent: false,
             stt_model: None,
             key_saved,
-            confirm: false,
+            confirm: String::new(),
         }
     }
 

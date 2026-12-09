@@ -56,30 +56,38 @@ async function load() {
  *  tries again; cancel changes nothing. */
 async function picked(f, sel) {
     const engine = sel.value;
-    const set = (consent) => invoke("dev_function_set", { function: f, engine, consent });
+    const set = (answered) => invoke("dev_function_set", { function: f, engine, answered });
     try {
         let r;
-        try {
-            r = await set(false);
-        }
-        catch (e) {
-            const msg = String(e);
-            const audio = f === "speech" || f === "meetings";
-            let ok;
-            if (msg.startsWith(CONFIRM))
-                ok = await confirmMoves(msg.slice(CONFIRM.length));
-            else if (!msg.startsWith("Accept sending"))
-                throw e;
-            else if (audio)
-                ok = await askDialog("or_stt_consent_dlg", "or_stt_consent_ok", "or_stt_consent_cancel");
-            else
-                ok = await askDialog("or_cleanup_consent_dlg", "or_cleanup_consent_ok", "or_cleanup_consent_cancel");
-            if (!ok) {
-                sel.blur();
-                render();
-                return;
+        let answered = "";
+        // The error is the question to ask; the yes sends it back word for word,
+        // so the backend knows the user saw exactly what changes.
+        for (;;) {
+            try {
+                r = await set(answered);
+                break;
             }
-            r = await set(true);
+            catch (e) {
+                const msg = String(e);
+                if (msg === answered)
+                    throw e;
+                const audio = f === "speech" || f === "meetings";
+                let ok;
+                if (msg.startsWith(CONFIRM))
+                    ok = await confirmMoves(msg.slice(CONFIRM.length));
+                else if (!msg.startsWith("Accept sending"))
+                    throw e;
+                else if (audio)
+                    ok = await askDialog("or_stt_consent_dlg", "or_stt_consent_ok", "or_stt_consent_cancel");
+                else
+                    ok = await askDialog("or_cleanup_consent_dlg", "or_cleanup_consent_ok", "or_cleanup_consent_cancel");
+                if (!ok) {
+                    sel.blur();
+                    render();
+                    return;
+                }
+                answered = msg;
+            }
         }
         tiles = r;
         setStatus(`fn_msg_${f}`, "Saved", true);

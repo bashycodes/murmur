@@ -693,7 +693,7 @@ async function cuApply(provider: CloudProvider, consent: boolean): Promise<boole
     timeout_ms: cloudTimeout("custom", views.or?.cleanup.custom.timeout_ms ?? 4000),
     consent,
     stt_model: $<HTMLSelectElement>("cu_stt_model").value,
-    confirm: false,
+    confirm: "",
   };
   const saved = "Saved — applies to the next dictation";
   let r: OrView | null;
@@ -707,7 +707,7 @@ async function cuApply(provider: CloudProvider, consent: boolean): Promise<boole
       setStatus("or_cleanup_msg", msg, false);
       r = null;
     } else if (await confirmMoves(msg.slice(CONFIRM.length))) {
-      form.confirm = true;
+      form.confirm = msg;
       r = await orCall<OrView>("dev_or_set_custom_cleanup", { form }, "or_cleanup_msg", saved);
     } else {
       if (views.or) showOr(views.or);

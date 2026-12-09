@@ -2237,6 +2237,14 @@ mod tests {
             .0
             .insert(Function::Translate, Engine::Device);
         assert!(LlmSpec::from_prefs(&p, Some("/ad")).is_some());
+        // dev_function_set compares against the prefs from before the
+        // pick: picking or leaving this PC loads or drops the model now.
+        let mut off = p.clone();
+        off.developer
+            .functions
+            .0
+            .insert(Function::Translate, Engine::Server);
+        assert!(needs_llm_reload(&p, &off) && needs_llm_reload(&off, &p));
     }
 
     #[test]

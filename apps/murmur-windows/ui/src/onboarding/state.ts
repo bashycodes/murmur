@@ -8,7 +8,7 @@ import { prefsStore, type Prefs } from "../lib/prefs-store.js";
 import { setupSteps, type SetupStep, type SpeechRow } from "../lib/setup-model.js";
 import type { SetupConfig } from "../lib/setup-diff.js";
 import type { TryLineSource } from "../lib/setup-try.js";
-import type { CleanupEngine, CloudProvider, DevForm, DevView, FieldError, KeyState, ModelStatus, OrView } from "../lib/types.js";
+import type { CleanupEngine, CloudProvider, DevForm, DevView, Engine as FnEngine, FieldError, FunctionTile, KeyState, ModelStatus, OrView } from "../lib/types.js";
 import { initialCleanup, serverOption, startCleanup, type ServerFacts, type SetupCleanup } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
@@ -77,6 +77,8 @@ export const own = {
  */
 export interface Before {
   cfg: SetupConfig;
+  /** D177: Speech to text's and AI cleanup's chosen engines. */
+  functions: Partial<Record<"speech" | "cleanup", FnEngine>>;
   dev: Pick<DevForm, "allow_client" | "allow_server" | "route_order">;
   stt: OrView["stt"] | null;
   cleanup: { allow: boolean; consent: boolean; engines: CleanupEngine[]; provider: CloudProvider } | null;
@@ -133,6 +135,29 @@ export function steps(): Step[] {
 }
 
 // ------------------------------------------------------------ helpers
+
+/** D177: a step changes one function, through Settings → Functions' own
+ *  write. `consented` = the step's own OpenRouter tick, which answers that
+ *  consent; moving any other function (one cloud provider) is never
+ *  confirmed here: the step fails, pointing at Functions. */
+export async function chooseFunction(fn: "speech" | "cleanup", engine: FnEngine, consented = false): Promise<void> {
+  const set = (answered: string): Promise<FunctionTile[]> => invoke("dev_function_set", { function: fn, engine, answered });
+  try {
+    await set("");
+  } catch (e) {
+    const msg = String(e);
+    if (consented && msg.startsWith("Accept sending")) await set(msg);
+    else if (msg.startsWith("Confirm: ")) throw `${msg.slice("Confirm: ".length)} Choose it under Settings → Functions to confirm.`;
+    else throw e;
+  }
+  await refreshDev();
+}
+
+/** The chosen engines of `fns` (`dev_functions_get`; none = an older backend). */
+export async function chosenFunctions(): Promise<Before["functions"]> {
+  const tiles = await invoke<FunctionTile[]>("dev_functions_get").catch(() => [] as FunctionTile[]);
+  return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && t.engine && !t.automatic).map((t) => [t.function, t.engine]));
+}
 
 export const panel = (s: Step): HTMLElement => document.querySelector<HTMLElement>(`#onboarding [data-ob-step="${s}"]`) as HTMLElement;
 

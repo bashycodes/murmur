@@ -157,9 +157,7 @@ pub(super) fn save_dev(
     // Its own toggle (debug_log_set) owns it; a form save keeps it.
     dev.debug_log = prefs.developer.debug_log;
     dev.keep_cloud(&prefs.developer);
-    let before = prefs.clone();
     prefs.developer = dev;
-    follow_functions(state, &before, &mut prefs);
     if let Some(r) = state.router.get() {
         r.apply(&prefs.developer)?;
     }
@@ -172,13 +170,6 @@ pub(super) fn save_dev(
     // Another server (or none) has another team dictionary.
     start_team_refresh(app);
     Ok(())
-}
-
-/// D177: setup still writes the old lists; a change there moves the
-/// function it decides ([`crate::functions::follow`]).
-pub(super) fn follow_functions(state: &AppState, before: &Prefs, after: &mut Prefs) {
-    let or_key = credentials::key_state(&*state.creds, credentials::OPENROUTER).set;
-    crate::functions::follow(before, after, BuildCaps::current(), or_key);
 }
 
 /// The server token and the OpenRouter key, so the debug log can scrub

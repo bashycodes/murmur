@@ -826,24 +826,24 @@
     },
     // D177 (functions::view / set): one engine per function; one not set up is listed with why.
     dev_functions_get: () => fnTiles(),
-    dev_function_set: ({ function: f, engine, consent }) => {
+    dev_function_set: ({ function: f, engine, answered }) => {
       const o = fnTiles().find((t) => t.function === f)?.options.find((x) => x.engine === engine);
       if (!o) throw `${f} can't run there.`;
       if (o.missing) throw "Set up that engine in Engines first.";
       const audio = f === "speech" || f === "meetings";
       const c = audio ? or.stt : or.cleanup;
-      // functions::set: the text functions share one cloud provider; moving the others asks first.
+      // functions::set: the text functions share one cloud provider; moving the others asks first,
+      // and OpenRouter asks on each pick; the yes is the prompt sent back word for word.
       const text = ["cleanup", "translate", "summaries"];
-      const moves = text.filter((g) => g !== f && text.includes(f) && ["own_ai", "openrouter"].includes(engine) &&
-        ["own_ai", "openrouter"].includes(fns[g]) && fns[g] !== engine);
-      const name = (g) => FN_TITLES[g];
+      const cloud = ["own_ai", "openrouter"];
+      const moves = text.filter((g) => g !== f && text.includes(f) && cloud.includes(engine) && cloud.includes(fns[g]) && fns[g] !== engine);
       const where = engine === "openrouter" ? "OpenRouter" : "your own AI server";
-      if (moves.length && !consent) {
-        const list = [...(engine === "openrouter" && !c.consent ? [f] : []), ...moves].map((g) => `${name(g)} runs on ${where}`);
-        throw `Confirm: ${list.join("; ")}. They share one cloud provider.${engine === "openrouter" ? " Your text will be sent to OpenRouter." : ""}`;
-      }
-      if (engine === "openrouter" && !c.consent && !consent) throw `Accept sending ${audio ? "audio" : "text"} to OpenRouter first.`;
-      if (engine === "openrouter" && consent) Object.assign(c, { consent: true, consent_at_ms: Date.now() });
+      const list = [...(engine === "openrouter" ? [f] : []), ...moves].map((g) => `${FN_TITLES[g]} runs on ${where}`);
+      const prompt = moves.length
+        ? `Confirm: ${list.join("; ")}. They share one cloud provider.${engine === "openrouter" ? " Your text will be sent to OpenRouter." : ""}`
+        : engine === "openrouter" ? `Accept sending ${audio ? "audio" : "text"} to OpenRouter first.` : "";
+      if (prompt && prompt !== answered) throw prompt;
+      if (engine === "openrouter") Object.assign(c, { consent: true, consent_at_ms: Date.now() });
       for (const g of moves) fns[g] = engine;
       fns[f] = engine;
       return fnTiles();

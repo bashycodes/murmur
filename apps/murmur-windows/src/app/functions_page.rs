@@ -35,24 +35,29 @@ pub(super) fn dev_functions_get(state: tauri::State<'_, AppState>) -> Vec<crate:
 }
 
 /// The page's dropdown: `function` runs on `engine` from the next use.
-/// `consent` = the user said yes to the page's dialog (OpenRouter's
-/// consent, or the other functions this moves: `functions::CONFIRM`).
+/// `answered` = the prompt the user just said yes to (OpenRouter's
+/// consent, or the functions this moves: `functions::CONFIRM`); any other
+/// prompt now needed comes back as the error.
 #[tauri::command]
 pub(super) fn dev_function_set(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
     function: Function,
     engine: Engine,
-    consent: bool,
+    answered: String,
 ) -> Result<Vec<crate::functions::Tile>, String> {
-    let mut p = state.prefs.read().unwrap().clone();
+    let old = state.prefs.read().unwrap().clone();
+    let mut p = old.clone();
     crate::functions::set(
         &mut p,
         BuildCaps::current(),
-        or_key(&state),
+        crate::functions::Keys {
+            openrouter: or_key(&state),
+            custom: credentials::key_state(&*state.creds, credentials::CUSTOM).set,
+        },
         function,
         engine,
-        consent,
+        &answered,
         now_unix_ms(),
     )?;
     // Saved first: a router that refuses it still starts with it next time.
@@ -64,6 +69,13 @@ pub(super) fn dev_function_set(
         r.apply(&dev)?;
     }
     let saved = state.prefs.read().unwrap().clone();
+    // This PC's AI model follows the functions on it, now (`save_prefs`
+    // compared against the developer section already stored).
+    if let Some(core) = state.core.get() {
+        if crate::core_adapter::needs_llm_reload(&old, &saved) {
+            core.load_llm(LlmSpec::from_prefs(&saved, state.appdata.as_deref()));
+        }
+    }
     ensure_local(&state, &saved);
     Ok(tiles(&state))
 }

@@ -4,7 +4,7 @@
 // the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addressValue, modelsArgs, ownServerFirst, pickCleanupModel, plainHttpLine } from "../dist/lib/own-ai-server.js";
+import { addressValue, modelsArgs, pickCleanupModel, plainHttpLine } from "../dist/lib/own-ai-server.js";
 
 const REC = "http://ai.example.lan:4000";
 
@@ -47,12 +47,6 @@ test("the cleanup model is preselected from the server's list", () => {
   assert.equal(pickCleanupModel(["text-embedding-3-small"], [], ""), "text-embedding-3-small");
   assert.equal(pickCleanupModel([], [], ""), "");
   assert.equal(pickCleanupModel([], [], "kept"), "kept");
-});
-
-test("the own AI server goes first in the cleanup order, the rest after it as fallbacks", () => {
-  const e = (route, enabled = true) => ({ route, enabled });
-  assert.deepEqual(ownServerFirst([e("server"), e("local", false), e("cloud", false)]), ["cloud", "server", "local"]);
-  assert.deepEqual(ownServerFirst([e("cloud"), e("local"), e("server")]), ["cloud", "local", "server"]);
 });
 
 test("plain http gets a one-line warning, https none", () => {
