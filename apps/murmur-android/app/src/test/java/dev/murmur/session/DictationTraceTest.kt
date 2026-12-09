@@ -110,13 +110,13 @@ class DictationTraceTest {
 
     @Test fun serverUnreachableStartIsRecorded() = runTest {
         val traces = mutableListOf<DictationTrace>()
-        core.onStart = { throw CoreException("server_unavailable: connect refused", "server_unavailable") }
+        core.onStart = { throw CoreException("server_unavailable: Speech to text is set to your server, which can't be reached.", "server_unavailable") }
         val c = controller(Host { traces += it })
         c.toggle(false); settle()
         val t = traces.single()
         assertEquals(InsertOutcome.START_FAILED, t.insert.outcome)
         assertEquals("server_unavailable", t.fallback)
-        assertTrue(t.error!!.contains("unreachable"))
+        assertEquals("Speech to text is set to your server, which can't be reached.", t.error)
         assertNotNull(t.stack)
     }
 

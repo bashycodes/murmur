@@ -750,9 +750,6 @@ class EngineHolder(
         }
     }
 
-    /** D24: why the phone route can't serve a fallback right now, or null. */
-    fun clientNote(): String? = (_state.value as? State.Ready)?.clientNote
-
     /** The on-device ASR that loaded, or null (not loaded, mock, server / cloud only). */
     fun loadedAsr(): dev.murmur.data.LoadedAsr? = (_state.value as? State.Ready)?.asr
 

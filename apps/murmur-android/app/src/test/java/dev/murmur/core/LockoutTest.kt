@@ -93,7 +93,6 @@ class LockoutTest {
         assertEquals(RouterErrors.THROTTLED, DictationController.commitKind(failed))
         assertEquals(in42, DictationController.routerFailure(failed))
         assertNull(DictationController.routerFailure(failed.copy(route = null)))
-        assertEquals(in42, DictationController.withClientNote(in42, RouterErrors.THROTTLED, "no phone model"))
     }
 
     @Test fun usersAndKeysShowsTheWait() {

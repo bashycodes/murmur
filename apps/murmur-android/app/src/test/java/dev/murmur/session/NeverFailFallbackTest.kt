@@ -44,7 +44,6 @@ class NeverFailFallbackTest {
     private class Host : DictationController.Host {
         val inserted = mutableListOf<String>()
         val traces = mutableListOf<DictationTrace>()
-        var note: String? = null
         override fun feedback(e: FeedbackEvent) = Unit
         override suspend fun insert(text: String): Boolean { inserted += text; return true }
         override fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?) = Unit
@@ -53,7 +52,6 @@ class NeverFailFallbackTest {
         override fun sessionConfig() = SessionConfig()
         override fun onRecordingActive(active: Boolean) = Unit
         override fun onDictationTrace(trace: DictationTrace) { traces += trace }
-        override fun clientFallbackNote() = note
     }
 
     /** What the router does with the server down and keep_local_warm off: starts at once, loading. */
@@ -118,33 +116,21 @@ class NeverFailFallbackTest {
         assertEquals(InsertOutcome.CANCELLED, host.traces.single().insert.outcome)
     }
 
-    @Test fun noRoutePossibleSaysExactlyWhy() = runTest {
-        host.note = "No speech model imported. Open Murmur → Speech model."
-        val dead = object : MurmurCore by FakeMurmurCore() {
-            override fun startSessionInfo(cfg: SessionConfig): StartInfo =
-                throw CoreException("server_unavailable: connect_failed: no handshake within 2500 ms", "server_unavailable")
-        }
-        val c = controller { dead }
-        c.toggle(hold = false)
-        settle()
-        val s = c.state.value as DictationState.Error
-        val msg = (s.kind as DictationState.ErrorKind.EngineUnavailable).message
-        assertEquals("Server unreachable (connect_failed: no handshake within 2500 ms) — phone fallback unavailable: No speech model imported. Open Murmur → Speech model.", msg)
-    }
-
-    @Test fun phoneModelLoadFailureIsNamedInTheError() = runTest {
+    @Test fun aPhoneModelLoadFailureIsNamedInTheError() = runTest {
+        // D171: the router's sentence, shown as is.
+        val sentence = "Speech to text is set to this device, which couldn't load its speech model (out of memory)."
         val failed = object : MurmurCore by FakeMurmurCore("x") {
             override fun commit() = CommitResult(
                 CommitStatus.ERROR,
-                error = "server_unavailable: connect_failed: no handshake within 2500 ms; phone model failed to load: out of memory",
-                route = RouteInfo(engine = "local", fallback = "connect_failed"),
+                error = "server_unavailable: $sentence",
+                route = RouteInfo(engine = "local", fallback = "local_not_ready"),
             )
         }
         val c = controller { failed }
         c.toggle(hold = false); audio.speak(500); advanceTimeBy(600); c.toggle(hold = false)
         settle()
         val msg = ((c.state.value as DictationState.Error).kind as DictationState.ErrorKind.EngineUnavailable).message
-        assertEquals("Server unreachable (connect_failed: no handshake within 2500 ms) and the phone model failed to load (out of memory)", msg)
+        assertEquals(sentence, msg)
     }
 
     @Test fun focusPrewarmsTheServerAtMostEvery20s() = runTest {

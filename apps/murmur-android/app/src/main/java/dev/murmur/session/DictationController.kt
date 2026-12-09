@@ -131,12 +131,6 @@ class DictationController(
         fun onDictationAudio(trace: DictationTrace, pcm: ShortArray): String? = null
 
         /**
-         * D24: why the phone can't take over when the server is unreachable (no model imported,
-         * …), or null when it can. Appended to a "Server unreachable" error so it says exactly why.
-         */
-        fun clientFallbackNote(): String? = null
-
-        /**
          * A transcript that did not go into the target ([outcome] = target_changed |
          * target_protected | paste_failed). D24 spirit (never lose a dictation): the app keeps it
          * recoverable beyond the bubble (tap-to-copy notification), because dismissing the bubble
@@ -313,11 +307,6 @@ class DictationController(
         /** D55: audio held while waiting: [LOAD_WAIT_MS] plus 5 s for the start (~5 MB of PCM). */
         const val LOAD_HOLD_SAMPLES = ((LOAD_WAIT_MS + 5_000L) / 1000L * SAMPLE_RATE).toInt()
         const val LOAD_TIMEOUT = "The speech model took too long to load. Try again."
-
-        /** D24: "Server unreachable (…)" + why the phone could not take over. */
-        fun withClientNote(msg: String, kind: String?, note: String?): String =
-            if (note.isNullOrBlank() || kind != RouterErrors.SERVER_UNAVAILABLE || msg.contains("phone model")) msg
-            else "$msg — phone fallback unavailable: $note"
 
         /** The router kind of a commit ERROR: a lockout by its route's fallback code (D112), else by the error's prefix. */
         fun commitKind(r: CommitResult): String? =
@@ -802,7 +791,7 @@ class DictationController(
             val r = try {
                 withTimeoutOrNull(RETRY_TIMEOUT_MS) { pending.await() }
             } catch (e: CoreException) {
-                val msg = withClientNote(RouterErrors.userMessage(e.kind, e.message ?: "start failed"), e.kind, runCatching { host.clientFallbackNote() }.getOrNull())
+                val msg = RouterErrors.userMessage(e.kind, e.message ?: "start failed")
                 return RetryOutcome.Failed(msg)
             }
             if (r == null) {
@@ -812,7 +801,7 @@ class DictationController(
             }
             if (isCancelled(r)) return RetryOutcome.Failed("Cancelled")
             if (r.status == CommitStatus.ERROR) {
-                val routed = routerFailure(r)?.let { withClientNote(it, commitKind(r), runCatching { host.clientFallbackNote() }.getOrNull()) }
+                val routed = routerFailure(r)
                 return RetryOutcome.Failed(routed ?: dev.murmur.data.RetryLogic.failure(r)!!)
             }
             dev.murmur.data.RetryLogic.failure(r)?.let { return RetryOutcome.Failed(it) }
@@ -1085,7 +1074,7 @@ class DictationController(
      * dictation recorded while its model loaded is not dropped: it goes to History for Retry (D35).
      */
     private fun failStart(e: CoreException) {
-        val msg = withClientNote(RouterErrors.userMessage(e.kind, e.message ?: "start failed"), e.kind, runCatching { host.clientFallbackNote() }.getOrNull())
+        val msg = RouterErrors.userMessage(e.kind, e.message ?: "start failed")
         trace(traceStart, InsertOutcome.START_FAILED, error = msg, fallback = e.kind, cause = e)
         if (_state.value is DictationState.Recording) endAudio()
         val lw = waiting
@@ -1279,9 +1268,7 @@ class DictationController(
             }
             if (result.status == CommitStatus.ERROR) {
                 if (cmd == null) host.recordHistory(result, false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
-                val routed = routerFailure(result)?.let {
-                    withClientNote(it, commitKind(result), runCatching { host.clientFallbackNote() }.getOrNull())
-                }
+                val routed = routerFailure(result)
                 _state.value = DictationState.Error(
                     if (routed != null) DictationState.ErrorKind.EngineUnavailable(routed) else DictationState.ErrorKind.FailedToTranscribe,
                 )
