@@ -51,14 +51,36 @@ object SystemOutput {
 
     fun app(id: String): App? = APPS.firstOrNull { it.id == id }
 
-    /** Opens [action]'s app from envelope [body] (Rust's `{text, raw, app, time, fields?}`). */
-    fun open(c: Context, action: String, body: String): PluginOutcome {
+    const val NO_TIME = "Couldn't read the alarm's time"
+
+    /** The alarm's time is missing or out of range, so nothing is set (D182). */
+    private class NoTime : RuntimeException(NO_TIME)
+
+    /**
+     * Opens [action]'s app from envelope [body] (Rust's `{text, raw, app, time, fields?}`). [skipUi]
+     * (D182): an alarm is set without opening the clock app; if the phone refuses that, the clock
+     * opens pre-filled instead.
+     */
+    fun open(c: Context, action: String, body: String, skipUi: Boolean = false): PluginOutcome {
         val a = app(action) ?: return PluginOutcome.Failed("This plugin needs a newer version of Murmur")
         // The overlay permission lets the service start it from the background; while locked it waits
         // behind the lock screen until the user unlocks (D176: the assistant's run asks for the unlock).
         return try {
-            Assistant.open(c, intent(a, body, ZoneId.systemDefault()))
+            val i = intent(a, body, ZoneId.systemDefault(), skipUi)
+            if (i.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false)) {
+                try {
+                    Assistant.open(c, i)
+                    return PluginOutcome.Sent(String.format(java.util.Locale.ROOT, "Alarm set for %02d:%02d",
+                        i.getIntExtra(AlarmClock.EXTRA_HOUR, 0), i.getIntExtra(AlarmClock.EXTRA_MINUTES, 0)))
+                } catch (e: RuntimeException) {
+                    if (e !is ActivityNotFoundException && e !is SecurityException) throw e
+                    i.putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                }
+            }
+            Assistant.open(c, i)
             PluginOutcome.Sent("Opened ${a.noun}")
+        } catch (_: NoTime) {
+            PluginOutcome.Failed(NO_TIME)
         } catch (_: ActivityNotFoundException) {
             PluginOutcome.Failed("No app on this phone can make ${a.noun}")
         } catch (_: SecurityException) {
@@ -68,8 +90,11 @@ object SystemOutput {
         }
     }
 
-    /** The pre-filled intent for [a]; dates read in [zone] when they have no offset. */
-    fun intent(a: App, body: String, zone: ZoneId): Intent {
+    /**
+     * The pre-filled intent for [a]; dates read in [zone] when they have no offset. With [skipUi] an
+     * alarm is set without its screen, and one with no readable time throws [NoTime].
+     */
+    fun intent(a: App, body: String, zone: ZoneId, skipUi: Boolean = false): Intent {
         val env = JSONObject(body)
         val fields = env.optJSONObject("fields") ?: JSONObject().put(a.fields.first().name, env.optString("text"))
         fun f(name: String): String? = fields.keys().asSequence().firstOrNull { it.trim().equals(name, ignoreCase = true) }
@@ -96,8 +121,11 @@ object SystemOutput {
             }
             "alarm" -> Intent(AlarmClock.ACTION_SET_ALARM).apply {
                 put(AlarmClock.EXTRA_MESSAGE, f("label"))
-                f("time")?.let { clock(it, zone) }?.let { putExtra(AlarmClock.EXTRA_HOUR, it.hour); putExtra(AlarmClock.EXTRA_MINUTES, it.minute) }
-                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+                // The wake-up template's fields are hour and minute (D182); the alarm template's is time.
+                val at = f("hour")?.let { clockOf(it, f("minute")) } ?: f("time")?.let { clock(it, zone) }
+                at?.let { putExtra(AlarmClock.EXTRA_HOUR, it.hour); putExtra(AlarmClock.EXTRA_MINUTES, it.minute) }
+                if (skipUi && at == null) throw NoTime()
+                putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi)
             }
             "contact" -> Intent(ContactsContract.Intents.Insert.ACTION).setType(ContactsContract.RawContacts.CONTENT_TYPE).apply {
                 put(ContactsContract.Intents.Insert.NAME, f("name"))
@@ -134,10 +162,26 @@ object SystemOutput {
         d?.takeIf { !it.isNegative && !it.isZero && it <= MAX_LENGTH }
     }
 
-    private val H_MM = java.time.format.DateTimeFormatter.ofPattern("H:mm")
+    private val TIME = Regex("""(\d{1,2})(?:[:.](\d{2}))?\s*(?:([ap])\.?\s*m\.?)?""", RegexOption.IGNORE_CASE)
 
-    /** A time of day ("07:30", "7:30", or the local time of a whole moment); null = unreadable. */
-    internal fun clock(s: String, zone: ZoneId): LocalTime? = runCatching { LocalTime.parse(s.trim()) }.getOrNull()
-        ?: runCatching { LocalTime.parse(s.trim(), H_MM) }.getOrNull()
+    /**
+     * "7:30", "18:30", "6:30 pm", "6 am" or "18" as a time of day; [minute] ("30") overrides the minutes.
+     * Null = unreadable or out of range ("25", "13 pm", "6:75").
+     */
+    internal fun clockOf(s: String, minute: String? = null): LocalTime? {
+        val m = TIME.matchEntire(s.trim()) ?: return null
+        val h = m.groupValues[1].toInt()
+        val min = if (minute != null) minute.trim().toIntOrNull() ?: return null else m.groupValues[2].ifEmpty { "0" }.toInt()
+        val hour = when (m.groupValues[3].lowercase()) {
+            "" -> h.takeIf { it in 0..23 }
+            "a" -> h.takeIf { it in 1..12 }?.rem(12)
+            else -> h.takeIf { it in 1..12 }?.let { it % 12 + 12 }
+        } ?: return null
+        return if (min in 0..59) LocalTime.of(hour, min) else null
+    }
+
+    /** A time of day ([clockOf], "07:30:00", or the local time of a whole moment); null = unreadable. */
+    internal fun clock(s: String, zone: ZoneId): LocalTime? = clockOf(s)
+        ?: runCatching { LocalTime.parse(s.trim()) }.getOrNull()
         ?: moment(s, zone)?.takeIf { !it.second }?.let { java.time.Instant.ofEpochMilli(it.first).atZone(zone).toLocalTime() }
 }

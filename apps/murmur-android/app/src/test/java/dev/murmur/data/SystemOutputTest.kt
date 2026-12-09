@@ -123,7 +123,7 @@ class SystemOutputTest {
         val hook = Plugins.system
         try {
             var got: Pair<String, String>? = null
-            Plugins.system = { a, b -> got = a to b; PluginOutcome.Sent("Opened a timer") }
+            Plugins.system = { a, b, quiet -> got = a to b; assertFalse(quiet); PluginOutcome.Sent("Opened a timer") }
             fake.reply = org.json.JSONObject().put("outcome", "system").put("action", "timer").put("body", body(null)).toString()
             assertEquals(PluginOutcome.Sent("Opened a timer"), Plugins.run(PluginSend("{}", "Tea", "Cleaned words.", "cleaned words", "", 0)))
             assertEquals("timer" to body(null), got)
@@ -131,7 +131,7 @@ class SystemOutputTest {
     }
 
     @Test fun everyAppHasATemplateAndTheEditorSavesItsApp() {
-        assertEquals(SystemOutput.APPS.map { "system_${it.id}" }, Plugins.TEMPLATES.filter { it.sink == "system" }.map { it.id })
+        assertEquals(SystemOutput.APPS.map { "system_${it.id}" } + "system_wake_alarm", Plugins.TEMPLATES.filter { it.sink == "system" }.map { it.id })
         assertTrue("system" in Plugins.TAKES_TEXT)
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(app, "system_calendar")).setup().get()
         val t = texts(a)
@@ -146,5 +146,79 @@ class SystemOutputTest {
         val e = fake.edits.last()
         assertEquals("system" to "calendar", e.getString("sink") to e.getString("system"))
         assertEquals("system_calendar", e.getString("template"))
+    }
+
+    // ---- D182: the wake-up alarm, set without opening the clock app ----
+
+    @Test fun aQuietAlarmCarriesSkipUiAndItsHourAndMinute() {
+        val i = SystemOutput.intent(SystemOutput.app("alarm")!!, body("""{"hour":"6","minute":"30","label":"Gym"}"""), zone, skipUi = true)
+        assertEquals(AlarmClock.ACTION_SET_ALARM, i.action)
+        assertTrue(i.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false))
+        assertEquals(6 to 30, i.getIntExtra(AlarmClock.EXTRA_HOUR, -1) to i.getIntExtra(AlarmClock.EXTRA_MINUTES, -1))
+        assertEquals("Gym", i.getStringExtra(AlarmClock.EXTRA_MESSAGE))
+        val pm = SystemOutput.intent(SystemOutput.app("alarm")!!, body("""{"hour":"7 pm","minute":null,"label":null}"""), zone, skipUi = true)
+        assertEquals(19 to 0, pm.getIntExtra(AlarmClock.EXTRA_HOUR, -1) to pm.getIntExtra(AlarmClock.EXTRA_MINUTES, -1))
+        assertFalse(pm.hasExtra(AlarmClock.EXTRA_MESSAGE))
+        assertFalse("off by default: the clock opens", intent("alarm", """{"hour":"6","minute":"30"}""").getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, true))
+    }
+
+    @Test fun hoursMinutesAndAmPmAreReadAndOutOfRangeIsNull() {
+        fun hm(s: String, m: String? = null) = SystemOutput.clockOf(s, m)?.let { it.hour to it.minute }
+        assertEquals(6 to 30, hm("6:30"))
+        assertEquals(6 to 30, hm("06:30"))
+        assertEquals(18 to 30, hm("18:30"))
+        assertEquals(18 to 30, hm("6:30 pm"))
+        assertEquals(6 to 30, hm("6:30 A.M."))
+        assertEquals(0 to 15, hm("12:15am"))
+        assertEquals(12 to 0, hm("12 pm"))
+        assertEquals(7 to 0, hm("7"))
+        assertEquals(6 to 45, hm("6", "45"))
+        for (bad in listOf("25", "13 pm", "0 am", "6:75", "half past six", "", "-1")) assertNull(bad, hm(bad))
+        assertNull("a minute that isn't a number", hm("6", "thirty"))
+        assertNull(hm("6", "60"))
+    }
+
+    @Test fun aQuietAlarmWithNoReadableTimeFailsClearly() {
+        assertEquals(PluginOutcome.Failed(SystemOutput.NO_TIME), SystemOutput.open(app, "alarm", body("""{"hour":"25","minute":"0"}"""), skipUi = true))
+        assertEquals(PluginOutcome.Failed(SystemOutput.NO_TIME), SystemOutput.open(app, "alarm", body("""{"label":"Wake"}"""), skipUi = true))
+        assertNull("nothing started", shadowOf(app).nextStartedActivity)
+    }
+
+    @Test fun aQuietAlarmIsSetAndTheBubbleSaysWhen() {
+        assertEquals(PluginOutcome.Sent("Alarm set for 06:30"), SystemOutput.open(app, "alarm", body("""{"hour":"6","minute":"30"}"""), skipUi = true))
+        val i = shadowOf(app).nextStartedActivity
+        assertTrue(i.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false))
+        assertTrue(i.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertEquals("off: the clock opens", PluginOutcome.Sent("Opened an alarm"), SystemOutput.open(app, "alarm", body("""{"time":"6:30"}""")))
+        val hook = Plugins.system
+        try {
+            var quiet = false
+            Plugins.system = { _, _, q -> quiet = q; PluginOutcome.Sent("x") }
+            fake.reply = org.json.JSONObject().put("outcome", "system").put("action", "alarm").put("skip_ui", true).put("body", body(null)).toString()
+            Plugins.run(PluginSend("{}", "Wake", "Cleaned words.", "cleaned words", "", 0))
+            assertTrue(quiet)
+        } finally { Plugins.system = hook }
+    }
+
+    @Test fun theWakeUpTemplateIsAQuietAlarmWithAUseWhenLine() {
+        val tpl = Plugins.TEMPLATES.single { it.id == "system_wake_alarm" }
+        assertEquals("alarm" to true, tpl.system to tpl.skipUi)
+        assertEquals(listOf("hour", "minute", "label"), tpl.ai!!.second.map { it.name })
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(app, "system_wake_alarm")).setup().get()
+        val t = texts(a)
+        assertTrue(PluginEditorActivity.QUIET in t && "Wake-up alarm" in t)
+        assertTrue(t.any { "without opening the clock app" in it })
+        val root = a.window.decorView
+        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bmp))
+        val dir = File("build/reports/screens/system-outputs").apply { mkdirs() }
+        File(dir, "02-editor-wake-alarm.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        walk(a.window.decorView).first { it is android.widget.Button && it.text == "Save" }.performClick(); idle()
+        val e = fake.edits.last()
+        assertEquals(listOf("system", "alarm", true, tpl.useWhen), listOf(e.getString("sink"), e.getString("system"), e.getBoolean("skip_ui"), e.getString("use_when")))
+        // Another phone app has no such switch, and saves it off.
+        val cal = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(app, "system_calendar")).setup().get()
+        walk(cal.window.decorView).first { it is android.widget.Button && it.text == "Save" }.performClick(); idle()
+        assertFalse(fake.edits.last().getBoolean("skip_ui"))
     }
 }

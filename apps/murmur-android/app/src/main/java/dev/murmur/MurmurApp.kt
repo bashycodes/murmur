@@ -219,7 +219,7 @@ class MurmurApp : Application() {
         settings = SettingsStore(this)
         settings.onPluginsChange = { PluginShortcuts.sync(this) }
         Plugins.tasker = { name, body -> TaskerOutput.send(this, name, body) }
-        Plugins.system = { action, body -> SystemOutput.open(this, action, body) }
+        Plugins.system = { action, body, skipUi -> SystemOutput.open(this, action, body, skipUi) }
         ThemeMode.apply(this, settings.load().theme)
         dictionary = DictionaryStore(this)
         suggestions = SuggestionStore(this)
