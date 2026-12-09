@@ -1042,7 +1042,7 @@ impl CoreApi for RouterAdapter {
             .map_err(|e| crate::openrouter::windows_destination_names(e.to_string()))
     }
 
-    /// Transforms on the same route as Command Mode (consent, budget,
+    /// A selected-text plugin's rewrite (D189) on the same route as Command Mode (consent, budget,
     /// the cloud then this PC); a selection keeps the surrounding-text
     /// gate, a dictation's transcript doesn't need it.
     fn transform(
@@ -1057,7 +1057,7 @@ impl CoreApi for RouterAdapter {
             .map_err(|e| crate::openrouter::windows_destination_names(e.to_string()))
     }
 
-    /// Voice actions' AI step on the transforms' route: a dictation, so
+    /// Voice actions' AI step on Command Mode's route: a dictation, so
     /// no surrounding-text gate; the server never runs it.
     fn interpret(
         &self,
@@ -1101,7 +1101,7 @@ impl CoreApi for RouterAdapter {
 }
 
 impl RouterAdapter {
-    /// Command Mode's and transforms' cleaner: the engine Settings chose
+    /// Command Mode's and plugins' cleaner: the engine Settings chose
     /// (D126), by default the dictation cleanup route (this PC's LLM and/or
     /// the cloud when cloud cleanup is allowed; the router's gate re-checks
     /// consent and budget per call). A chosen engine that can't run is a

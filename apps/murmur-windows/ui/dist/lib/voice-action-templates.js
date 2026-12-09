@@ -3,6 +3,8 @@
 // run it. A template with a `script` has its starter script copied to
 // %APPDATA%\Murmur\actions first (src/action_templates.rs, never
 // overwritten); the editor gets that copy's path. None sets a shortcut.
+// D189: Polish and Prompt Builder (D32's built-in transforms) run on
+// selected text; their ids match src/transforms.rs's migration.
 import { ensureLayout, fromLinear } from "./voice-actions.js";
 export const CARDS = [
     { id: "blank", title: "Blank", desc: "Pastes where you are; change it to anything.", sink: "paste" },
@@ -20,6 +22,28 @@ export const CARDS = [
     { id: "webhook", title: "Send to webhook", desc: "POSTs the dictation as JSON to a URL you set.", sink: "webhook" },
     { id: "script", title: "Python script", desc: "A starter script that gets the dictation as JSON.", script: "example.py" },
     { id: "notes", title: "Notes file", desc: "Appends each dictation to the file in MURMUR_NOTES_FILE.", script: "append_note.py" },
+    {
+        id: "polish",
+        title: "Polish",
+        desc: "Select text and press the shortcut: it is rewritten clearer and tighter in its place.",
+        sink: "paste",
+        runsOn: "selection",
+        ai: {
+            prompt: "Polish this text: make it clearer and more concise. Fix grammar, spelling and awkward phrasing, cut filler and repetition, and keep the meaning, the tone, the language and any formatting the text already has. Don't add new content.",
+            fields: [{ name: "text", hint: "the rewritten text" }],
+        },
+    },
+    {
+        id: "prompt_builder",
+        title: "Prompt Builder",
+        desc: "Select a rough request and press the shortcut: it becomes a clear prompt for an AI assistant.",
+        sink: "paste",
+        runsOn: "selection",
+        ai: {
+            prompt: "Rewrite this rough request as a clear, well-structured prompt for an AI assistant. State the goal first, then the relevant context, constraints and the expected output format. Keep every requirement the text states and invent none; write it as the request itself, addressed to the assistant.",
+            fields: [{ name: "text", hint: "the rewritten text" }],
+        },
+    },
 ];
 /** The editor's pre-fill for `card`; `path` = its script's copy. */
 export function prefill(card, path = "") {
@@ -33,5 +57,6 @@ export function prefill(card, path = "") {
 }
 /** The graph a new plugin `id` from `card` opens with (laid out). */
 export function templateAction(card, path, id) {
-    return ensureLayout(fromLinear(prefill(card, path), { id, template: card.id }));
+    const base = card.runsOn ? { id, template: card.id, runs_on: card.runsOn } : { id, template: card.id };
+    return ensureLayout(fromLinear(prefill(card, path), base));
 }

@@ -70,7 +70,7 @@ test("no AI text on a recorded row: cleanup was not used; Command Mode kinds", (
   assert.equal(value(detailRows({ ts: TS, level: "light", formatted: "Hi." }, null), "AI cleanup model"), NOT_RECORDED);
   assert.equal(value(detailRows({ ts: TS, command: true, total_ms: 300 }, null), "Processing time"), undefined, "commands hide it");
   assert.equal(value(detailRows({ ts: TS, command: true, spoken: true }, null), "Type"), "Command Mode (read aloud)");
-  assert.equal(value(detailRows({ ts: TS, command: true, transform: "Polish" }, null), "Type"), "Transform: Polish");
+  assert.equal(value(detailRows({ ts: TS, command: true, transform: "Polish" }, null), "Type"), "Plugin: Polish");
 });
 
 test("the cleanup outcome names the model and how it went", () => {

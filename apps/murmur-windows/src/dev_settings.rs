@@ -253,7 +253,7 @@ pub struct DevSettings {
     /// Empty (missing in the file) = dictation's order and switches.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub meeting_routes: Vec<MeetingRoute>,
-    /// D126: who runs Command Mode and transforms (router
+    /// D126: who runs Command Mode and plugins (router
     /// `command_route`). Missing in the file = the cleanup order.
     #[serde(default, skip_serializing_if = "CommandRoute::is_default")]
     pub command_route: CommandRoute,

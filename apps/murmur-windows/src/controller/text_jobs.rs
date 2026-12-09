@@ -1,27 +1,30 @@
-//! Jobs that run on finished text: transforms, auto-apply, translation,
-//! plugins (voice actions) and their editor's Test run.
+//! Jobs that run on finished text: translation, plugins (voice actions,
+//! selected-text ones too) and their editor's Test run.
 
 use super::*;
 
 impl Controller {
-    /// A transform shortcut: wait for its keys to be up, read the
-    /// selection, run the transform on it (off-thread); the answer comes
-    /// back as `CommandFinished` and is pasted over the selection. Nothing
-    /// selected = the "Select text to transform" notice, nothing pasted.
-    pub(super) fn run_transform(&self, session: SessionId, index: u8) {
-        let item = self
-            .prefs
-            .read()
-            .unwrap()
-            .transforms
+    /// A selected-text plugin's shortcut (D189, once D32's transforms):
+    /// wait for its keys to be up, read the selection, run the plugin's
+    /// steps on it (off-thread; `text` = `raw` = the selection, no cleanup).
+    /// A paste output's text comes back as `CommandFinished` and is pasted
+    /// over the selection; any other output reports as `ActionFinished`.
+    /// Nothing selected = the [`PLUGIN_NO_SELECTION`] notice; a selection
+    /// past [`crate::voice_actions::MAX_SELECTION_CHARS`] is refused, never
+    /// cut.
+    ///
+    /// [`PLUGIN_NO_SELECTION`]: crate::dictation::PLUGIN_NO_SELECTION
+    pub(super) fn run_selection_plugin(&self, session: SessionId, index: u8, prefs: Prefs) {
+        use crate::voice_actions::{Outcome, Report, Sink};
+        let action = prefs
+            .voice_actions
             .items
             .get(usize::from(index))
+            .filter(|a| a.on_selection() && crate::voice_actions::runs_here(a))
             .cloned();
-        let Some(item) = item else {
-            let _ = self.tx.send(Input::CommandFinished {
-                session,
-                result: Err("That transform no longer exists".into()),
-            });
+        let Some(action) = action else {
+            let report = Report(vec![(Sink::Action, Outcome::Failed(ACTION_GONE.into()))]);
+            let _ = self.tx.send(Input::ActionFinished { session, report });
             return;
         };
         let target = self.platform.focus_target();
@@ -35,136 +38,105 @@ impl Controller {
                 }),
                 target,
                 cancelled: cancelled.clone(),
-                mode: "transform",
+                mode: "plugin",
                 command: Some(CommandInfo {
-                    instruction: item.transform.instruction.clone(),
-                    transform: Some(item.transform.name.clone()),
+                    instruction: action
+                        .interpret()
+                        .map(|(p, _)| p)
+                        .unwrap_or_default()
+                        .into(),
+                    transform: Some(action.name.clone()),
                     ..CommandInfo::default()
                 }),
                 ..SessionInfo::default()
             },
         );
-        let platform = self.platform.clone();
-        let core = self.core.clone();
-        let shared = self.shared.clone();
-        let tx = self.tx.clone();
-        let debug = self.debug.clone();
-        let instruction = item.transform.instruction;
+        let runner = self.action_runner(cancelled.clone());
+        let (platform, shared, tx) = (self.platform.clone(), self.shared.clone(), self.tx.clone());
         let spawned = std::thread::Builder::new()
-            .name("murmur-transform".into())
+            .name("murmur-selection-plugin".into())
             .spawn(move || {
-                // A Ctrl+C fallback must not be read as Win+Alt+C.
+                // A Ctrl+C fallback must not be read as Win+Shift+C.
                 platform.wait_shortcut_released();
-                let result = platform.capture_selection().and_then(|sel| {
+                let sel = platform.capture_selection().and_then(|sel| {
                     let sel = sel
                         .filter(|s| !s.trim().is_empty())
-                        .ok_or_else(|| crate::dictation::TRANSFORM_NO_SELECTION.to_string())?;
+                        .ok_or_else(|| crate::dictation::PLUGIN_NO_SELECTION.to_string())?;
+                    let max = crate::voice_actions::MAX_SELECTION_CHARS;
+                    if sel.chars().count() > max {
+                        return Err(format!(
+                            "The selection is longer than {max} characters: select less text"
+                        ));
+                    }
                     if cancelled.load(Ordering::SeqCst) {
                         return Err(PASTE_CANCELLED.to_string());
                     }
-                    let set = |f: &dyn Fn(&mut CommandInfo)| {
-                        if let Some(c) = shared
-                            .sessions
-                            .lock()
-                            .unwrap()
-                            .get_mut(&session)
-                            .and_then(|i| i.command.as_mut())
-                        {
-                            f(c);
-                        }
-                    };
-                    set(&|c| c.original = Some(sel.clone()));
-                    let r = core.transform(
-                        &instruction,
-                        &sel,
-                        murmur_core::transform::Source::Selection,
-                        murmur_core::transform::SELECTION_TIMEOUT,
-                    );
-                    if let Ok(text) = &r {
-                        set(&|c| c.result = Some(text.clone()));
-                    }
-                    r
+                    Ok(sel)
                 });
-                if let (Err(e), Some(d)) = (&result, &debug) {
-                    d.event("transform", e);
+                let sel = match sel {
+                    Ok(s) => s,
+                    Err(e) => {
+                        return drop(tx.send(Input::CommandFinished {
+                            session,
+                            result: Err(e),
+                        }))
+                    }
+                };
+                let set = |f: &dyn Fn(&mut CommandInfo)| {
+                    if let Some(c) = shared
+                        .sessions
+                        .lock()
+                        .unwrap()
+                        .get_mut(&session)
+                        .and_then(|i| i.command.as_mut())
+                    {
+                        f(c);
+                    }
+                };
+                set(&|c| c.original = Some(sel.clone()));
+                // The paste output only hands its text back: the machine
+                // pastes it over the selection, as a command's answer. An
+                // AI step that wrote nothing fails: the selection stays.
+                let pasted: Arc<Mutex<Option<String>>> = Arc::default();
+                let job: PasteJob = {
+                    let (pasted, sel) = (pasted.clone(), sel.clone());
+                    let ai = action.interpret().is_some();
+                    Box::new(move |over: Option<String>| {
+                        let text = match over {
+                            Some(t) => in_place_of(&sel, &t),
+                            None if ai => return Err(AI_EMPTY.into()),
+                            None => sel,
+                        };
+                        *pasted.lock().unwrap() = Some(text);
+                        Ok(())
+                    })
+                };
+                let d = Dictated {
+                    text: sel.clone(),
+                    raw: sel,
+                    app: String::new(),
+                    now_ms: crate::debug_log::now_unix_ms(),
+                };
+                let (report, steps) = runner.run(&action, &d, Some(job), false, None);
+                let text = pasted.lock().unwrap().take();
+                match text {
+                    Some(text) => {
+                        set(&|c| c.result = Some(text.clone()));
+                        let _ = tx.send(Input::CommandFinished {
+                            session,
+                            result: Ok(text),
+                        });
+                    }
+                    None => {
+                        let _ = tx.send(Input::ActionFinished { session, report });
+                    }
                 }
-                let _ = tx.send(Input::CommandFinished { session, result });
+                // An open plugin editor shows how the shortcut's run went.
+                platform.action_steps(&action.id, &steps, false, true);
             });
         if let Err(e) = spawned {
             let _ = self.tx.send(Input::CommandFinished {
                 session,
-                result: Err(e.to_string()),
-            });
-        }
-    }
-
-    /// Auto-apply: run the chosen transform on a dictation's text before
-    /// the paste, within [`murmur_core::transform::AUTO_APPLY_TIMEOUT`]. Any
-    /// failure sends the untransformed `text` back to be pasted.
-    pub(super) fn run_auto_transform(&self, session: SessionId, text: String) {
-        let item = self
-            .prefs
-            .read()
-            .unwrap()
-            .transforms
-            .auto_apply_item()
-            .cloned();
-        let plain = self
-            .shared
-            .sessions
-            .lock()
-            .unwrap()
-            .get(&session)
-            .and_then(|i| i.result.as_ref().map(|r| r.plain()))
-            .unwrap_or_else(|| crate::paste::plain_text(&text));
-        let Some(item) = item else {
-            let _ = self.tx.send(Input::AutoTransformFinished {
-                session,
-                original: text,
-                result: Err("auto-apply is off".into()),
-            });
-            return;
-        };
-        let core = self.core.clone();
-        let shared = self.shared.clone();
-        let tx = self.tx.clone();
-        let debug = self.debug.clone();
-        let fallback = text.clone();
-        let spawned = std::thread::Builder::new()
-            .name("murmur-auto-transform".into())
-            .spawn(move || {
-                let r = core.transform(
-                    &item.transform.instruction,
-                    &plain,
-                    murmur_core::transform::Source::Dictation,
-                    murmur_core::transform::AUTO_APPLY_TIMEOUT,
-                );
-                match &r {
-                    Ok(t) => {
-                        if let Some(i) = shared.sessions.lock().unwrap().get_mut(&session) {
-                            i.applied = Some(AppliedTransform {
-                                name: item.transform.name.clone(),
-                                original: plain,
-                                result: t.clone(),
-                            });
-                        }
-                    }
-                    Err(e) => {
-                        if let Some(d) = &debug {
-                            d.event("transform", &format!("auto-apply skipped: {e}"));
-                        }
-                    }
-                }
-                let _ = tx.send(Input::AutoTransformFinished {
-                    session,
-                    original: text,
-                    result: r,
-                });
-            });
-        if let Err(e) = spawned {
-            let _ = self.tx.send(Input::AutoTransformFinished {
-                session,
-                original: fallback,
                 result: Err(e.to_string()),
             });
         }
@@ -322,7 +294,7 @@ impl Controller {
             .and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id))
             .filter(|a| {
                 a.runnable()
-                    && crate::voice_actions::not_on_pc(a).is_none()
+                    && !a.on_selection()
                     && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some())
             })
             .cloned();
@@ -482,9 +454,6 @@ impl Controller {
         if !action.runnable() {
             return refuse(ACTION_NEWER);
         }
-        if let Some(why) = crate::voice_actions::not_on_pc(action) {
-            return refuse(why);
-        }
         // The draft never went through a save: the save's checks first
         // (core's shape, script path, URL, this build's sinks). Off, so a
         // draft without a shortcut is still testable.
@@ -539,20 +508,6 @@ impl Controller {
             refuse(&e.to_string());
         }
     }
-
-    /// "View changes": Home with the last transform's row expanded.
-    pub(super) fn view_changes(&self) {
-        let row = self.history.as_ref().and_then(|h| {
-            let retention = self.prefs.read().unwrap().retention;
-            h.lock()
-                .unwrap()
-                .latest_transform(retention, history::now_ms())
-                .ok()
-                .flatten()
-                .map(|e| e.id)
-        });
-        self.platform.view_changes(row);
-    }
 }
 
 /// D90: a translation only the on-device model could make (no server or
@@ -567,6 +522,18 @@ pub const ACTION_GONE: &str = "Plugin was removed or changed; nothing sent";
 pub const ACTION_NEWER: &str = "This plugin needs a newer version of the app";
 /// A voice action's sink that stopped unexpectedly.
 pub const ACTION_FAILED: &str = "Plugin failed";
+
+/// A selected-text plugin's AI step that left its paste field empty.
+pub const AI_EMPTY: &str = "The AI returned nothing; the selection is unchanged";
+
+/// D187: `answer` in place of `selected`, keeping the selection's own
+/// leading and trailing whitespace (the words around it stay apart).
+pub fn in_place_of(selected: &str, answer: &str) -> String {
+    let rest = selected.trim_start();
+    let lead = &selected[..selected.len() - rest.len()];
+    let trail = &rest[rest.trim_end().len()..];
+    format!("{lead}{}{trail}", answer.trim())
+}
 
 /// An editor Test run refused while a dictation or action runs.
 pub const TEST_BUSY: &str = "Finish the dictation first, then test";

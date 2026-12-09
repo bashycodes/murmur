@@ -135,10 +135,17 @@ test("a phone-only Tasker output is kept and labelled, never ready", () => {
   assert.deepEqual(tidyAction(tasker).steps, tasker.steps);
 });
 
-test("a selected-text plugin from the phone is kept, never ready here (D187)", () => {
-  const sel = { ...fromLinear(linear(), { id: "va_2" }), runs_on: "selection", enabled: true };
-  assert.deepEqual(statusOf(sel), { ready: false, text: "Runs on selected text — not on Windows yet" });
-  assert.equal(pluginChip(sel).needs, "Runs on selected text — not on Windows yet");
+test("a selected-text plugin runs here from its own shortcut (D189)", () => {
+  const sel = { ...fromLinear(linear({ chord: "Win+Shift+Q", primary: { kind: "paste", url: "" }, ai: { prompt: "Fix it.", fields: [{ name: "text" }] } }), { id: "va_2" }), runs_on: "selection" };
+  assert.deepEqual(statusOf(sel), {
+    ready: true,
+    text: "On: select text, then press Win+Shift+Q. AI reads the fields, then what it wrote is pasted over the selection.",
+  });
+  assert.equal(pluginChip(sel).needs, "");
+  const bare = { ...sel, trigger: { kind: "hold", chord: "" } };
+  assert.deepEqual(statusOf(bare), { ready: false, text: "Off until you set a shortcut: Auto never runs it." });
+  const hook = { ...fromLinear(linear(), { id: "va_3" }), runs_on: "selection" };
+  assert.equal(statusOf(hook).text, "On: select text, then press Ctrl+Alt+W. The selected text is sent to https://hooks.example.com/in and not pasted.");
 });
 
 test("a phone-app output is kept and labelled phone only, never ready", () => {
@@ -208,7 +215,7 @@ test("each template opens a laid-out graph core would save", async () => {
   const { CARDS, prefill, templateAction } = await import("../dist/lib/voice-action-templates.js");
   assert.deepEqual(
     CARDS.map((c) => c.id),
-    ["blank", "ticktick", "agent", "webhook", "script", "notes"],
+    ["blank", "ticktick", "agent", "webhook", "script", "notes", "polish", "prompt_builder"],
   );
   for (const c of CARDS) {
     const l = prefill(c, c.script ? `C:\\Actions\\${c.script}` : "");
@@ -229,6 +236,11 @@ test("each template opens a laid-out graph core would save", async () => {
   assert.deepEqual(by.ticktick.primary, { kind: "script", url: "", path: "C:\\Actions\\x.py" });
   assert.deepEqual(by.ticktick.ai.fields.map((f) => f.name), ["title", "due", "list"]);
   assert.equal(by.agent.name, "Start Claude agent");
+  // D189: D32's built-in transforms, now selected-text templates.
+  const polish = templateAction(CARDS.find((c) => c.id === "polish"), "", "va_t2");
+  assert.equal(polish.runs_on, "selection");
+  assert.equal(polish.name, "Polish");
+  assert.equal(templateAction(CARDS[0], "", "va_t3").runs_on, undefined);
   assert.deepEqual(by.webhook.primary, { kind: "webhook", url: "" });
   assert.equal(actionStatus(by.webhook).text, "Off until you set a URL.");
   assert.deepEqual(by.blank, { name: "", enabled: true, chord: "", ai: null, primary: PASTE });

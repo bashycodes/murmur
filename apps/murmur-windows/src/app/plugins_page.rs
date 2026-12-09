@@ -1,54 +1,7 @@
-//! Transforms and plugins (voice actions) pages: reset, Try and Test, and
+//! The plugins (voice actions) page: templates, Preview and Test, and
 //! the plugins file's Export / Import (D155).
 
 use super::*;
-
-/// "Reset to defaults": the built-in transforms come back, custom ones
-/// stay. Returns the saved prefs for the page to adopt.
-#[tauri::command]
-pub(super) fn transforms_reset(state: tauri::State<'_, AppState>) -> Result<Prefs, String> {
-    let mut prefs = state.prefs.read().unwrap().clone();
-    prefs.transforms.reset_builtins();
-    prefs.validate()?;
-    prefs.save(&state.path).map_err(|e| e.to_string())?;
-    if let Some(h) = state.hook.lock().unwrap().as_ref() {
-        h.set_bindings(prefs.hotkey_bindings());
-    }
-    put_prefs(&state, prefs.clone());
-    Ok(prefs)
-}
-
-/// "Try on sample text": run transform `id` on `text` typed in the page, with the
-/// same route and privacy gate as a selection (the text is the user's,
-/// like a selection). Nothing is pasted or recorded.
-#[tauri::command]
-pub(super) async fn transform_try(
-    app: AppHandle,
-    id: String,
-    text: String,
-) -> Result<String, String> {
-    let state = app.state::<AppState>();
-    let instruction = state
-        .prefs
-        .read()
-        .unwrap()
-        .transforms
-        .find(&id)
-        .map(|i| i.transform.instruction.clone())
-        .ok_or("that transform no longer exists")?;
-    let router = state.router.get().cloned().ok_or("AI is not ready yet")?;
-    tauri::async_runtime::spawn_blocking(move || {
-        use crate::core_api::CoreApi;
-        router.transform(
-            &instruction,
-            &text,
-            murmur_core::transform::Source::Selection,
-            murmur_core::transform::SELECTION_TIMEOUT,
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
 
 /// A gallery card's starter script: copied to `%APPDATA%\Murmur\actions`
 /// once (never overwritten); its full path for the editor.
@@ -81,7 +34,7 @@ pub(super) async fn voice_action_try(
                 &prompt,
                 &fields,
                 &text,
-                murmur_core::actions::INTERPRET_TIMEOUT,
+                murmur_core::actions::interpret_timeout(text.chars().count()),
             )
             .map_err(|e| {
                 let m = crate::openrouter::windows_destination_names(e.to_string());

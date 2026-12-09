@@ -4,7 +4,7 @@
 //! `history(id, ts, app, url, raw, formatted, pasted, edited, duration, words, lang)`,
 //! plus `kind` / `original` for Command Mode rows (`kind` `spoken` = a
 //! selection read aloud, `answer` = a question answered), `route` (where the
-//! speech was turned into text) and `transform` (the transform applied),
+//! speech was turned into text) and `transform` (the plugin applied, D189),
 //! and the details panel's `stt_model` / `llm_model` / `level` / `style` /
 //! `total_ms` (D131) and `cleanup` (how the AI cleanup went), all added in
 //! place to older databases.
@@ -67,9 +67,10 @@ pub struct Entry {
     /// ([`route_label`]); `None` = unknown (rows from before the column, or
     /// a result without route info).
     pub route: Option<String>,
-    /// Name of the transform that produced the pasted text: a transform
-    /// shortcut row (`command`, `original` = the selection) or a dictation
-    /// passed through auto-apply (`original` = the dictation before it).
+    /// Name of the plugin (D32's transform until D189) that produced the
+    /// pasted text: a selected-text plugin's row (`command`, `original` =
+    /// the selection) or a dictation a plugin's AI step rewrote (`original`
+    /// = the dictation before it; older rows: D32's auto-apply).
     pub transform: Option<String>,
     /// What the details panel shows beyond the above (D131).
     #[serde(flatten)]
@@ -687,21 +688,6 @@ impl History {
             .optional()
     }
 
-    /// The newest row a transform produced ("view changes").
-    pub fn latest_transform(&self, r: Retention, now: i64) -> rusqlite::Result<Option<Entry>> {
-        let min_ts = cutoff(r, now).unwrap_or(i64::MIN);
-        self.conn
-            .query_row(
-                &format!(
-                    "SELECT {COLUMNS} FROM history WHERE ts >= ?1 AND transform IS NOT NULL
-                     ORDER BY ts DESC, id DESC LIMIT 1"
-                ),
-                [min_ts],
-                row_entry,
-            )
-            .optional()
-    }
-
     /// Newest first; `query` matches any text column or the app name
     /// (case-insensitive for ASCII, literally: `%`/`_` are not wildcards).
     pub fn list(
@@ -1041,9 +1027,8 @@ mod tests {
     }
 
     #[test]
-    fn transform_rows_are_stored_and_the_latest_is_found() {
+    fn plugin_rows_keep_the_plugin_name() {
         let h = History::open_in_memory().unwrap();
-        assert_eq!(h.latest_transform(Retention::Keep, 10).unwrap(), None);
         let e = Entry {
             ts: 2,
             raw: "polish instruction".into(),
@@ -1056,7 +1041,7 @@ mod tests {
         let id = h.record(&e, Retention::Keep, 10).unwrap().unwrap();
         h.record(&entry(3, "plain dictation later"), Retention::Keep, 10)
             .unwrap();
-        let got = h.latest_transform(Retention::Keep, 10).unwrap().unwrap();
+        let got = h.get(id).unwrap().unwrap();
         assert_eq!(got, Entry { id, ..e });
         let j = serde_json::to_value(Item::from(got)).unwrap();
         assert_eq!(j["transform"], "Polish");

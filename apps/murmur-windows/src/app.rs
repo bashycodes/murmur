@@ -271,7 +271,6 @@ fn save_prefs(app: &AppHandle, state: &AppState, mut prefs: Prefs) -> Result<(),
     // Whatever the page sent, what is saved now is the current schema.
     prefs.prefs_rev = crate::prefs::PREFS_REV;
     prefs.dictionary = crate::dictionary::normalize(prefs.dictionary);
-    prefs.transforms.normalize();
     // Rev 10: a page or an older build may still send D105's webhook fields.
     prefs.take_legacy_webhook();
     prefs.validate()?;
@@ -718,8 +717,6 @@ pub fn run() {
             model_folder_import,
             model_download_cancel,
             model_delete,
-            transforms_reset,
-            transform_try,
             voice_action_try,
             voice_action_template,
             voice_action_test,

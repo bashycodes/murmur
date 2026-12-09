@@ -24,7 +24,7 @@ ${heading("Functions", "Each function runs on one engine. If it fails, you see w
 ${tile("speech", "Speech to text", `Turns your voice into words. Model: ${link("settings-speech", "Speech to text")}`)}
 ${tile("meetings", "Meetings", "Transcribes a meeting after it ends.", "", NOTETAKER_ENABLED ? "" : "hidden")}
 ${tile("cleanup", "AI cleanup", `Cleans up each dictation. Level and model: ${link("settings-cleanup", "AI cleanup")}`)}
-${tile("commands", "Commands & plugins", "Command Mode, transforms and plugins.")}
+${tile("commands", "Commands & plugins", "Command Mode and plugins.")}
 ${tile("translate", "Translate", "The Translate shortcut.", row(`<label for="translate_to">Translate into</label>`, "Automatic = your other keyboard language: what you say in one is pasted in the other.", select("translate_to", [
         ["", "Automatic"],
         ["en", "English"],

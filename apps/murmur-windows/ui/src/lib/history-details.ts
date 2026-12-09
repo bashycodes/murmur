@@ -41,8 +41,8 @@ const STYLES: Record<string, string> = {
 function kind(h: DetailsRow): string {
   if (h.spoken) return "Command Mode (read aloud)";
   if (h.answered) return "Command Mode (answer)";
-  if (h.command) return h.transform ? `Transform: ${h.transform}` : "Command Mode";
-  return h.transform ? `Dictation, then transform: ${h.transform}` : "Dictation";
+  if (h.command) return h.transform ? `Plugin: ${h.transform}` : "Command Mode";
+  return h.transform ? `Dictation, then plugin: ${h.transform}` : "Dictation";
 }
 
 export const NOT_USED = "Not used";

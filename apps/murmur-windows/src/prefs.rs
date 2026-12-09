@@ -32,7 +32,9 @@ pub const FILE_NAME: &str = "prefs.json";
 /// * 13 (D138): fixed-value settings are no longer read; `developer.server.tls`
 ///   becomes a `wss://` scheme
 ///   ([`crate::dev_settings::ServerSettings::migrate_tls`], on every load).
-pub const PREFS_REV: u32 = 13;
+/// * 14 (D189): transforms become selected-text plugins
+///   ([`Prefs::take_legacy_transforms`]).
+pub const PREFS_REV: u32 = 14;
 
 /// The learn-from-edits re-read interval before D110 (rev ≤ 6).
 const OLD_LEARN_POLL_MS: u64 = 1_000;
@@ -307,10 +309,17 @@ pub struct Prefs {
     pub meeting_detection: crate::meetings::detect::Mode,
     /// Developer settings: engine routing (local / self-hosted server).
     pub developer: crate::dev_settings::DevSettings,
-    /// Transforms (docs/proposals/transforms.md): auto-apply and the
-    /// saved transforms with their shortcuts. A file without it gets the
-    /// built-ins.
-    pub transforms: crate::transforms::TransformPrefs,
+    /// D189: the retired Transforms (D32) as an older file saved them,
+    /// never read after rev 14's migration turned them into selected-text
+    /// plugins; kept with no shortcuts so a downgrade still reads them
+    /// ([`crate::transforms`]).
+    #[serde(rename = "transforms", skip_serializing_if = "Option::is_none")]
+    pub legacy_transforms: Option<serde_json::Value>,
+    /// D189: what the transforms' migration tells the user once (a dropped
+    /// shortcut, auto apply gone, more plugins than the editor's limit),
+    /// shown on the Plugins page until dismissed (`None` = nothing).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugins_notice: Option<String>,
     /// Voice actions (`crate::voice_actions`): hold a shortcut, speak, and
     /// the dictation goes where the action says. Webhook URLs are user
     /// config, not secrets, but a query string may hold a token: show and
@@ -378,7 +387,8 @@ impl Default for Prefs {
             learn_poll_ms: crate::learn::DEFAULT_POLL_MS,
             meeting_detection: crate::meetings::detect::Mode::Off,
             developer: crate::dev_settings::DevSettings::default(),
-            transforms: crate::transforms::TransformPrefs::default(),
+            legacy_transforms: None,
+            plugins_notice: None,
             voice_actions: Default::default(),
             prefs_rev: PREFS_REV,
         }
@@ -489,23 +499,6 @@ impl Prefs {
                     .developer
                     .cleanup_on(murmur_router::CleanupRoute::Cloud));
         self.developer.migrate_d36(cleanup_was_on);
-        // Transforms: a file from before them was seeded with the
-        // built-ins by serde; ids and the auto-apply choice are tidied.
-        self.transforms.normalize();
-        if self.prefs_rev < 6 {
-            // D109: a built-in still on Win+Alt+1 / 2 (the untouched old
-            // default) moves to Win+Shift+Q / W once, unless another
-            // shortcut already holds the new chord.
-            for i in 0..self.transforms.items.len() {
-                let Some(new) = self.transforms.migrated_default(i) else {
-                    continue;
-                };
-                let old = self.transforms.items[i].shortcut.replace(new);
-                if !self.shortcuts_distinct() {
-                    self.transforms.items[i].shortcut = old;
-                }
-            }
-        }
         if self.prefs_rev < 7 && self.learn_poll_ms == OLD_LEARN_POLL_MS {
             // D110: every field is saved, so 1000 is the untouched default.
             self.learn_poll_ms = crate::learn::DEFAULT_POLL_MS;
@@ -537,6 +530,9 @@ impl Prefs {
         }
         self.developer.server.migrate_tls();
         self.take_legacy_webhook();
+        if self.prefs_rev < 14 {
+            self.take_legacy_transforms();
+        }
         // D133: one output per plugin. Not tied to a revision: a page or an
         // older build may save several again; one-shot once saved.
         self.voice_actions.split_sinks();
@@ -571,6 +567,54 @@ impl Prefs {
             k += 1;
         }
         self.voice_actions.items.push(a);
+    }
+
+    /// Rev 14 (D189): each transform becomes a selected-text plugin after
+    /// the plugins already saved (D109's move of an untouched Win+Alt+1 / 2
+    /// first, for a file from before rev 6); a chord another shortcut holds
+    /// is dropped and [`Self::plugins_notice`] says so. One whose plugin
+    /// exists is skipped, so a rev 13 an older build saved after a
+    /// downgrade adds nothing twice. The transforms stay in the file with
+    /// no shortcuts, for a downgrade.
+    pub fn take_legacy_transforms(&mut self) {
+        let taken: Vec<String> = self
+            .voice_actions
+            .items
+            .iter()
+            .map(|a| a.id.clone())
+            .collect();
+        let all = self.all_shortcuts();
+        let free = |c: &Chord| !all.contains(c);
+        let mut m = crate::transforms::to_plugins(
+            self.legacy_transforms.as_ref(),
+            self.prefs_rev < 6,
+            &taken,
+            &free,
+        );
+        self.legacy_transforms = self
+            .legacy_transforms
+            .take()
+            .map(crate::transforms::without_shortcuts);
+        if m.plugins.is_empty() {
+            return;
+        }
+        self.voice_actions.items.append(&mut m.plugins);
+        let n = self.voice_actions.items.len();
+        if n > murmur_core::actions::MAX_ACTIONS {
+            m.notes.push(format!(
+                "You have {n} plugins, more than the {} you can make: delete some to add another",
+                murmur_core::actions::MAX_ACTIONS
+            ));
+        }
+        let mut notice = String::from(
+            "Your transforms are plugins now: select text and press the same shortcut.",
+        );
+        for note in &m.notes {
+            notice.push(' ');
+            notice.push_str(note);
+            notice.push('.');
+        }
+        self.plugins_notice = Some(notice);
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -610,7 +654,6 @@ impl Prefs {
                 "translate to: \"{t}\" is not a language code (he, en, …)"
             ));
         }
-        self.transforms.validate()?;
         crate::voice_actions::validate(&self.voice_actions)?;
         if !self.shortcuts_distinct() {
             return Err("shortcuts must differ from each other".into());
@@ -636,7 +679,7 @@ impl Prefs {
         Ok(())
     }
 
-    /// No two shortcuts (transforms' included) are the same chord.
+    /// No two shortcuts (plugins' included) are the same chord.
     fn shortcuts_distinct(&self) -> bool {
         let all = self.all_shortcuts();
         all.iter()
@@ -644,8 +687,8 @@ impl Prefs {
             .all(|(i, a)| !all[i + 1..].contains(a))
     }
 
-    /// Every shortcut that is set: `shortcuts`, voice actions (on or off)
-    /// and transforms.
+    /// Every shortcut that is set: `shortcuts` and voice actions (on or
+    /// off).
     fn all_shortcuts(&self) -> Vec<Chord> {
         let s = &self.shortcuts;
         let mut all = vec![
@@ -660,7 +703,6 @@ impl Prefs {
         all.extend(s.new_note.as_ref());
         all.extend(s.meeting.as_ref());
         all.extend(s.auto.as_ref());
-        all.extend(self.transforms.all_chords());
         let mut all: Vec<Chord> = all.into_iter().cloned().collect();
         all.extend(crate::voice_actions::all_chords(&self.voice_actions));
         all
@@ -760,10 +802,10 @@ impl Prefs {
     }
 
     /// The shortcuts the keyboard hook serves: `shortcuts` plus the
-    /// transform and voice action chords.
+    /// voice action chords, selected-text plugins' apart (D189).
     pub fn hotkey_bindings(&self) -> Bindings {
         let mut b = self.shortcuts.clone();
-        (b.transforms, b.view_changes) = self.transforms.chords();
+        b.selection_plugins = crate::voice_actions::selection_chords(&self.voice_actions);
         // A hidden Notetaker (D51) installs no meeting chord: a saved one
         // stays in prefs for when it comes back.
         if !crate::meetings::NOTETAKER_ENABLED {
@@ -1699,17 +1741,17 @@ mod tests {
 
     #[test]
     fn d109_untouched_transform_shortcuts_move_to_win_shift_once() {
+        // D189: the transforms are plugins now; D109 still runs first.
         let keys = |p: &Prefs| -> Vec<String> {
-            p.transforms
+            p.voice_actions
                 .items
                 .iter()
-                .map(|i| i.shortcut.as_ref().map_or(String::new(), |c| c.to_string()))
+                .map(|a| a.trigger.chord().to_string())
                 .collect()
         };
-        assert_eq!(
-            keys(&Prefs::default()),
-            ["Win+Shift+Q", "Win+Shift+W"],
-            "fresh install"
+        assert!(
+            Prefs::default().voice_actions.items.is_empty(),
+            "fresh install: Polish and Prompt Builder are templates only"
         );
         let item = |id: &str, name: &str, shortcut: &str| {
             format!(
@@ -1763,13 +1805,86 @@ mod tests {
         assert_eq!(keys(&p), ["Win+Alt+1", "Win+Shift+W"]);
         assert_eq!(p.validate(), Ok(()));
         // Win+Alt+1 picked after D109 is a choice: kept, also after a save.
-        let p = old("tf-new", PREFS_REV, "Win+Alt+1", "Win+Alt+2", "");
+        let p = old("tf-new", 13, "Win+Alt+1", "Win+Alt+2", "");
         assert_eq!(keys(&p), ["Win+Alt+1", "Win+Alt+2"]);
         let d = tmpdir("tf-rt");
         let path = d.join(FILE_NAME);
         p.save(&path).unwrap();
         assert_eq!(keys(&Prefs::load(&path).0), ["Win+Alt+1", "Win+Alt+2"]);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn d189_transforms_become_selected_text_plugins_once() {
+        // A rev-13 file (synthetic): a plugin, then two transforms, one on
+        // a chord the plugin already holds, and auto apply.
+        let file = r#"{"prefs_rev":13,
+            "voice_actions":{"v":1,"items":[{"id":"va_1","name":"Notes","enabled":true,
+                "trigger":{"kind":"hold","chord":"Ctrl+Alt+N"},"entry":["out"],
+                "steps":[{"id":"out","kind":"paste"}]}]},
+            "transforms":{"auto_apply":"polish","view_changes":"Win+Alt+O","items":[
+                {"transform":{"id":"polish","name":"Polish","description":"","instruction":"Make it clearer."},
+                 "shortcut":"Win+Shift+Q"},
+                {"transform":{"id":"casual","name":"Casual","description":"","instruction":"Make it casual."},
+                 "shortcut":"Ctrl+Alt+N"}]}}"#;
+        let (p, _) = load_str("d189", file);
+        let names: Vec<_> = p
+            .voice_actions
+            .items
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect();
+        assert_eq!(names, ["Notes", "Polish", "Casual"]);
+        let polish = &p.voice_actions.items[1];
+        assert!(polish.on_selection() && polish.enabled);
+        assert_eq!(polish.interpret().unwrap().0, "Make it clearer.");
+        assert_eq!(polish.trigger.chord(), "Win+Shift+Q");
+        assert_eq!(
+            p.voice_actions.items[2].trigger.chord(),
+            "",
+            "the plugin keeps Ctrl+Alt+N"
+        );
+        assert_eq!(p.validate(), Ok(()));
+        let b = p.hotkey_bindings();
+        assert_eq!(
+            b.selection_plugins[1].as_ref().unwrap().to_string(),
+            "Win+Shift+Q"
+        );
+        assert_eq!(b.actions[1], None, "pressed, not held");
+        // The dropped chord and auto apply are told once, on the Plugins page.
+        assert_eq!(
+            p.plugins_notice.as_deref(),
+            Some(
+                "Your transforms are plugins now: select text and press the same shortcut. \
+                 Casual has no shortcut: Ctrl+Alt+N is another shortcut's. \
+                 Running a transform on every dictation is gone: plugins can't do that."
+            )
+        );
+        // Saved: the transforms stay readable for a downgrade, with no
+        // shortcut; loading again adds nothing (idempotent).
+        let d = tmpdir("d189-rt");
+        let path = d.join(FILE_NAME);
+        p.save(&path).unwrap();
+        let j: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            j["transforms"]["items"][0]["shortcut"],
+            serde_json::Value::Null
+        );
+        assert_eq!(j["transforms"]["view_changes"], "");
+        let again = Prefs::load(&path).0;
+        assert_eq!(again.voice_actions, p.voice_actions);
+        // A downgrade: an older build saves the same file as rev 13, the
+        // transforms kept; the next upgrade migrates again and adds none.
+        let mut old = j.clone();
+        old["prefs_rev"] = 13.into();
+        std::fs::write(&path, old.to_string()).unwrap();
+        let again = Prefs::load(&path).0;
+        assert_eq!(again.voice_actions, p.voice_actions, "no duplicates");
+        let _ = std::fs::remove_dir_all(&d);
+        // A file with no transforms at rev 14 gets no plugins.
+        let (p, _) = load_str("d189-new", &format!(r#"{{"prefs_rev":{PREFS_REV}}}"#));
+        assert!(p.voice_actions.items.is_empty() && p.legacy_transforms.is_none());
     }
 
     #[test]
@@ -2168,31 +2283,6 @@ mod tests {
         assert!(p.validate().unwrap_err().contains("command"));
     }
 
-    #[test]
-    fn transform_chords_must_differ_from_every_other_shortcut() {
-        let mut p = Prefs::default();
-        p.transforms.items[0].shortcut = Some(p.shortcuts.paste_last.clone());
-        assert!(p.validate().unwrap_err().contains("differ"));
-        let mut p = Prefs::default();
-        p.transforms.items[1].shortcut = p.transforms.items[0].shortcut.clone();
-        assert!(p.validate().unwrap_err().contains("differ"));
-        let mut p = Prefs::default();
-        p.transforms.view_changes = p.transforms.items[0].shortcut.clone();
-        assert!(p.validate().unwrap_err().contains("differ"));
-        let mut p = Prefs::default();
-        p.transforms.items[0].transform.instruction = " ".into();
-        assert!(p.validate().unwrap_err().contains("instruction"));
-    }
-
-    #[test]
-    fn hotkey_bindings_carry_transform_chords() {
-        let p = Prefs::default();
-        let b = p.hotkey_bindings();
-        assert_eq!(b.ptt, p.shortcuts.ptt);
-        assert_eq!(b.transforms.len(), 2);
-        assert_eq!(b.view_changes.unwrap().to_string(), "Win+Alt+O");
-    }
-
     /// A rev-9 file with D105's webhook fields (either may be `""`).
     fn d105_file(tag: &str, url: &str, chord: &str) -> Prefs {
         load_str(
@@ -2353,27 +2443,26 @@ mod tests {
     }
 
     #[test]
-    fn loading_an_old_opt_out_clears_auto_apply_only() {
-        let old = r#"{"transforms":{"enabled":false,"auto_apply":"polish"}}"#;
-        let (p, _) = load_str("transforms-opt-out", old);
-        assert_eq!(p.transforms.auto_apply, None);
-        assert_eq!(p.hotkey_bindings().transforms.len(), 2, "chords kept");
-        let on = r#"{"transforms":{"enabled":true,"auto_apply":"polish"}}"#;
-        let (p, _) = load_str("transforms-opted-in", on);
-        assert_eq!(p.transforms.auto_apply.as_deref(), Some("polish"));
-    }
-
-    #[test]
-    fn old_prefs_get_the_builtin_transforms_and_they_round_trip() {
+    fn transforms_without_items_are_the_builtins_and_round_trip() {
         let (p, _) = load_str("transforms-old", r#"{"enable_sounds": true}"#);
-        assert_eq!(p.transforms.items.len(), 2);
+        assert!(
+            p.voice_actions.items.is_empty(),
+            "no transforms, no plugins"
+        );
+        assert!(p.legacy_transforms.is_none(), "nothing to keep");
+        let (p, _) = load_str(
+            "transforms-opt-out",
+            r#"{"prefs_rev":13,"transforms":{"enabled":false,"auto_apply":"polish"}}"#,
+        );
+        assert_eq!(p.voice_actions.items.len(), 2, "the built-ins");
+        assert!(
+            p.voice_actions.items.iter().all(|a| !a.enabled),
+            "the opt-in saved off: they arrive off"
+        );
         let d = tmpdir("transforms-rt");
         let path = d.join(FILE_NAME);
-        let mut q = p.clone();
-        q.transforms.auto_apply = Some("polish".into());
-        q.transforms.items[1].shortcut = None;
-        q.save(&path).unwrap();
-        assert_eq!(Prefs::load(&path).0, q);
+        p.save(&path).unwrap();
+        assert_eq!(Prefs::load(&path).0, p);
         let _ = std::fs::remove_dir_all(&d);
     }
 

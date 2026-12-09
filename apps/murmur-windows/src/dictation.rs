@@ -15,19 +15,17 @@
 //! first, so the mic never records the voice). The card's Pause / Resume
 //! holds it (`Input::PauseSpeech` → `Effect::PauseSpeech`). Nothing is pasted.
 //!
-//! Transforms (docs/proposals/transforms.md): a transform shortcut goes
-//! straight from rest to processing (`Effect::Transform`; nothing is
-//! recorded) and its answer comes back as `CommandFinished` like a
-//! command's. With auto-apply on, a dictation's text first goes through
-//! the chosen transform (`Effect::AutoTransform` →
-//! `Input::AutoTransformFinished`); on failure the untransformed text is
-//! pasted with a "Transform skipped" notice, so a dictation is never lost.
+//! Selected-text plugins (D189, once D32's transforms): the shortcut goes
+//! straight from rest to processing (`Effect::SelectionPlugin`; nothing is
+//! recorded). A paste output's text comes back as `CommandFinished` like a
+//! command's answer and is pasted over the selection; any other output's
+//! report comes back as `ActionFinished`.
 //!
 //! Translation (D90): a `translate` session records like push-to-talk;
 //! its transcript goes through `Effect::Translate` (one LLM call that
 //! cleans and translates) → `Input::TranslateFinished`. On failure the
 //! untranslated text is pasted with a notice that says why (wrong script,
-//! timeout, no AI), like a skipped auto-apply transform.
+//! timeout, no AI).
 //!
 //! Voice actions (D105's webhook, generalised): an `Action(i)` session
 //! records like push-to-talk and is cleaned up as usual, but its text goes
@@ -284,13 +282,6 @@ pub enum Input {
         session: SessionId,
         report: crate::voice_actions::Report,
     },
-    /// The auto-apply transform ran on a dictation's `original` text:
-    /// the transformed text, or why it was skipped.
-    AutoTransformFinished {
-        session: SessionId,
-        original: String,
-        result: Result<String, String>,
-    },
     /// History "Retry": re-transcribe row `row`'s kept recording with the
     /// settings active now (the controller handles it; the machine
     /// ignores it). Never pastes.
@@ -343,17 +334,12 @@ pub enum Effect {
         session: SessionId,
         instruction: String,
     },
-    /// Run the transform at `index` on the selection once the shortcut is
-    /// up (off-thread; reply = `CommandFinished`).
-    Transform {
+    /// Run the selected-text plugin at `index` on the selection once the
+    /// shortcut is up (off-thread; reply = `CommandFinished` for a paste,
+    /// else `ActionFinished`).
+    SelectionPlugin {
         session: SessionId,
         index: u8,
-    },
-    /// Run the auto-apply transform on a dictation's `text` before it is
-    /// pasted (off-thread; reply = `AutoTransformFinished`).
-    AutoTransform {
-        session: SessionId,
-        text: String,
     },
     /// D90: translate a dictation's `text` before it is pasted
     /// (off-thread; reply = `TranslateFinished`).
@@ -478,16 +464,13 @@ pub const ANSWER_MAX_MS: u64 = 60_000;
 /// Reading speed an answer card allows for (characters a second).
 pub const READ_CHARS_PER_SEC: u64 = 15;
 
-/// Pill text of a transform shortcut pressed with nothing selected.
-pub const TRANSFORM_NO_SELECTION: &str = "Select text to transform";
+/// Pill text of a selected-text plugin's shortcut pressed with nothing
+/// selected.
+pub const PLUGIN_NO_SELECTION: &str = "Select text first, then press the plugin's shortcut";
 
 /// Pill text when Command Mode is asked to read aloud with nothing
 /// selected. A notice, not an error.
 pub const READ_ALOUD_NO_SELECTION: &str = "Select text to read aloud";
-
-/// Notice after an auto-apply transform failed and the untransformed text
-/// was pasted.
-pub const TRANSFORM_SKIPPED: &str = "Transform skipped";
 
 /// The one-time pill after a dictation whose AI cleanup timed out.
 pub const CLEANUP_TIMED_OUT_HINT: &str =
@@ -529,8 +512,6 @@ pub struct Dictation {
     busy_tap: BusyTap,
     policy: Policy,
     next_session: SessionId,
-    /// Dictations go through the auto-apply transform before the paste.
-    auto_transform: bool,
     /// A notice to show once this session's paste is done.
     after_paste: Option<(SessionId, String)>,
     /// D58: this session is transcribed again in its stop language
@@ -553,7 +534,6 @@ impl Dictation {
             busy_tap: BusyTap::default(),
             policy,
             next_session: 1,
-            auto_transform: false,
             after_paste: None,
             rerun: None,
             translate: None,
@@ -568,15 +548,9 @@ impl Dictation {
         self.rerun = Some(session);
     }
 
-    /// Auto-apply on or off (Transforms on and a transform chosen); read
-    /// when a dictation's text arrives.
     /// The processing limit follows the prefs ("Give up after").
     pub fn set_processing_timeout_ms(&mut self, ms: u64) {
         self.policy.processing_timeout_ms = ms;
-    }
-
-    pub fn set_auto_transform(&mut self, on: bool) {
-        self.auto_transform = on;
     }
 
     pub fn phase(&self) -> &Phase {
@@ -653,13 +627,13 @@ impl Dictation {
                 }
             }
             // Another shortcut (Translate, Command, hands-free, a
-            // transform; with Ctrl+Win push-to-talk their chords start
+            // selected-text plugin; with Ctrl+Win push-to-talk their chords start
             // with a PttDown): the user meant that, not a double tap.
             HotkeyAction::TranslateDown
             | HotkeyAction::ActionDown(_)
             | HotkeyAction::CommandDown
             | HotkeyAction::HandsFreeToggle
-            | HotkeyAction::Transform(_) => *t = BusyTap::default(),
+            | HotkeyAction::SelectionPlugin(_) => *t = BusyTap::default(),
             _ => {}
         }
     }
@@ -706,8 +680,8 @@ impl Dictation {
             (_, Input::Hotkey(HotkeyAction::CommandDown)) => self.begin(Mode::Command, now_ms),
             (_, Input::Hotkey(HotkeyAction::TranslateDown)) => self.begin(Mode::Translate, now_ms),
             (_, Input::Hotkey(HotkeyAction::ActionDown(i))) => self.begin(Mode::Action(i), now_ms),
-            (_, Input::Hotkey(HotkeyAction::Transform(index))) => {
-                self.begin_transform(index, now_ms)
+            (_, Input::Hotkey(HotkeyAction::SelectionPlugin(index))) => {
+                self.begin_selection_plugin(index, now_ms)
             }
             (Phase::Pasted { since_ms }, Input::Tick)
                 if now_ms.saturating_sub(*since_ms) >= p.pasted_linger_ms =>
@@ -963,11 +937,14 @@ impl Dictation {
                 CommitOutcome::Failed(message) => self.fail(message, now_ms),
             },
             Input::CommandFinished { session: s, result } if s == session && command => {
+                // A selected-text plugin's paste: nothing more comes back.
+                if self.action_running == Some(session) {
+                    self.action_running = None;
+                }
                 match result {
                     Ok(text) => vec![Effect::Paste { session, text }],
                     Err(message)
-                        if message == TRANSFORM_NO_SELECTION
-                            || message == READ_ALOUD_NO_SELECTION =>
+                        if message == PLUGIN_NO_SELECTION || message == READ_ALOUD_NO_SELECTION =>
                     {
                         self.notice(message, now_ms)
                     }
@@ -1022,8 +999,8 @@ impl Dictation {
                     }]
                 }
             },
-            // The cleaned text goes to the action (no auto-apply
-            // transform), which pastes it only if it has a paste sink.
+            // The cleaned text goes to the action, which pastes it only if
+            // it has a paste sink.
             Input::Committed {
                 session: s,
                 outcome: CommitOutcome::Text(text),
@@ -1041,26 +1018,6 @@ impl Dictation {
             {
                 self.action_finished(&report, false, now_ms)
             }
-            Input::Committed {
-                session: s,
-                outcome: CommitOutcome::Text(text),
-            } if s == session && self.auto_transform => {
-                vec![Effect::AutoTransform { session, text }]
-            }
-            Input::AutoTransformFinished {
-                session: s,
-                original,
-                result,
-            } if s == session && !command => match result {
-                Ok(text) => vec![Effect::Paste { session, text }],
-                Err(_) => {
-                    self.after_paste = Some((session, TRANSFORM_SKIPPED.into()));
-                    vec![Effect::Paste {
-                        session,
-                        text: original,
-                    }]
-                }
-            },
             Input::Committed {
                 session: s,
                 outcome,
@@ -1093,12 +1050,13 @@ impl Dictation {
             },
             Input::Tick if now_ms.saturating_sub(since_ms) >= self.processing_limit(session) => {
                 let mut fx = vec![Effect::CancelSession(session)];
-                let why = if command {
+                // A selected-text plugin is a command session too.
+                let why = if self.action_running == Some(session) {
+                    ACTION_TIMED_OUT
+                } else if command {
                     "Command timed out"
                 } else if self.translate == Some(session) {
                     "Translation timed out"
-                } else if self.action_running == Some(session) {
-                    ACTION_TIMED_OUT
                 } else {
                     "Transcription timed out"
                 };
@@ -1139,11 +1097,12 @@ impl Dictation {
         ]
     }
 
-    /// A transform shortcut: no recording, straight to processing.
-    fn begin_transform(&mut self, index: u8, now_ms: u64) -> Vec<Effect> {
-        self.action_running = None;
+    /// A selected-text plugin's shortcut: no recording, straight to
+    /// processing. A non-paste output reports with `ActionFinished`.
+    fn begin_selection_plugin(&mut self, index: u8, now_ms: u64) -> Vec<Effect> {
         let session = self.next_session;
         self.next_session += 1;
+        self.action_running = Some(session);
         self.phase = Phase::Processing {
             session,
             since_ms: now_ms,
@@ -1151,7 +1110,7 @@ impl Dictation {
         };
         vec![
             Effect::Overlay(OverlayState::CommandProcessing),
-            Effect::Transform { session, index },
+            Effect::SelectionPlugin { session, index },
         ]
     }
 
@@ -1261,11 +1220,10 @@ impl Dictation {
     /// Show `message` once `session`'s text is pasted: a plain dictation
     /// with no other pill due then. True = queued.
     pub fn notice_after_paste(&mut self, session: SessionId, message: &str) -> bool {
-        // A translation, transform or plugin may put its own pill there
-        // (or not paste at all): only a plain dictation's paste.
-        let plain = self.translate != Some(session)
-            && !self.auto_transform
-            && self.action.is_none_or(|(a, _)| a != session);
+        // A translation or plugin may put its own pill there (or not paste
+        // at all): only a plain dictation's paste.
+        let plain =
+            self.translate != Some(session) && self.action.is_none_or(|(a, _)| a != session);
         let free = plain && self.after_paste.as_ref().is_none_or(|(s, _)| *s != session);
         if free {
             self.after_paste = Some((session, message.into()));
@@ -2493,25 +2451,25 @@ mod tests {
         );
     }
 
-    fn transform_session(fx: &[Effect]) -> SessionId {
+    fn plugin_session(fx: &[Effect]) -> SessionId {
         fx.iter()
             .find_map(|e| match e {
-                Effect::Transform { session, .. } => Some(*session),
+                Effect::SelectionPlugin { session, .. } => Some(*session),
                 _ => None,
             })
-            .expect("Effect::Transform")
+            .expect("Effect::SelectionPlugin")
     }
 
     #[test]
-    fn transform_shortcut_goes_straight_to_processing_and_pastes_the_answer() {
+    fn selection_plugin_shortcut_goes_straight_to_processing_and_pastes_the_answer() {
         let mut d = d();
-        let fx = hk(&mut d, Transform(1), 0);
-        let s = transform_session(&fx);
+        let fx = hk(&mut d, SelectionPlugin(1), 0);
+        let s = plugin_session(&fx);
         assert_eq!(
             fx,
             vec![
                 Effect::Overlay(OverlayState::CommandProcessing),
-                Effect::Transform {
+                Effect::SelectionPlugin {
                     session: s,
                     index: 1
                 },
@@ -2519,7 +2477,10 @@ mod tests {
             "no sound, no mic, no ducking"
         );
         assert!(d.is_active(), "Esc is swallowed while it runs");
-        assert!(hk(&mut d, Transform(0), 10).is_empty(), "one at a time");
+        assert!(
+            hk(&mut d, SelectionPlugin(0), 10).is_empty(),
+            "one at a time"
+        );
         let fx = d.handle(
             Input::CommandFinished {
                 session: s,
@@ -2548,7 +2509,7 @@ mod tests {
     #[test]
     fn read_aloud_with_nothing_selected_is_a_notice_not_an_error() {
         let mut d = d();
-        let s = transform_session(&hk(&mut d, Transform(0), 0));
+        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 0));
         let fx = d.handle(
             Input::CommandFinished {
                 session: s,
@@ -2567,7 +2528,7 @@ mod tests {
     #[test]
     fn a_missing_voice_notice_stays_on_the_card_through_pause() {
         let mut d = d();
-        let s = transform_session(&hk(&mut d, Transform(0), 0));
+        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 0));
         let notice = Some("No Hebrew voice installed".to_string());
         let fx = d.handle(
             Input::CommandSpeak {
@@ -2596,7 +2557,7 @@ mod tests {
     }
 
     fn speaking(d: &mut Dictation) -> SessionId {
-        let s = transform_session(&hk(d, Transform(0), 0));
+        let s = plugin_session(&hk(d, SelectionPlugin(0), 0));
         let fx = d.handle(
             Input::CommandSpeak {
                 session: s,
@@ -2638,7 +2599,7 @@ mod tests {
     #[test]
     fn the_card_says_generating_until_the_first_audio_plays() {
         let mut d = d();
-        let s = transform_session(&hk(&mut d, Transform(0), 0));
+        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 0));
         let speak = |s| Input::CommandSpeak {
             session: s,
             text: "synthetic".into(),
@@ -2668,7 +2629,7 @@ mod tests {
             .handle(Input::SpeechStarted { session: s }, 300)
             .is_empty());
         // Esc (or Stop) while generating stops it.
-        let s = transform_session(&hk(&mut d, Transform(0), 400));
+        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 400));
         d.handle(speak(s), 500);
         assert_eq!(
             hk(&mut d, Cancel, 600),
@@ -2781,7 +2742,7 @@ mod tests {
             CommandDown,
             TranslateDown,
             ActionDown(0),
-            Transform(1),
+            SelectionPlugin(1),
         ] {
             let mut d = d();
             speaking(&mut d);
@@ -2798,23 +2759,23 @@ mod tests {
     }
 
     #[test]
-    fn transform_with_nothing_selected_is_a_notice_and_esc_cancels() {
+    fn selection_plugin_with_nothing_selected_is_a_notice_and_esc_cancels() {
         let mut d = d();
-        let s = transform_session(&hk(&mut d, Transform(0), 0));
+        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 0));
         let fx = d.handle(
             Input::CommandFinished {
                 session: s,
-                result: Err(TRANSFORM_NO_SELECTION.into()),
+                result: Err(PLUGIN_NO_SELECTION.into()),
             },
             100,
         );
         assert_eq!(
             fx,
             vec![Effect::Overlay(OverlayState::Notice {
-                message: TRANSFORM_NO_SELECTION.into()
+                message: PLUGIN_NO_SELECTION.into()
             })]
         );
-        let s = transform_session(&hk(&mut d, Transform(0), 5000));
+        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 5000));
         assert_eq!(
             hk(&mut d, Cancel, 5100),
             vec![
@@ -2822,7 +2783,7 @@ mod tests {
                 Effect::Overlay(OverlayState::Resting)
             ]
         );
-        let s = transform_session(&hk(&mut d, Transform(0), 9000));
+        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 9000));
         let fx = d.handle(
             Input::CommandFinished {
                 session: s,
@@ -2840,103 +2801,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_apply_transforms_a_dictation_before_the_paste() {
-        let mut d = d();
-        d.set_auto_transform(true);
-        let s = dictated(&mut d);
-        let fx = d.handle(
-            Input::Committed {
-                session: s,
-                outcome: CommitOutcome::Text("hello there".into()),
-            },
-            1100,
-        );
-        assert_eq!(
-            fx,
-            vec![Effect::AutoTransform {
-                session: s,
-                text: "hello there".into()
-            }]
-        );
-        let fx = d.handle(
-            Input::AutoTransformFinished {
-                session: s,
-                original: "hello there".into(),
-                result: Ok("Hello there.".into()),
-            },
-            1500,
-        );
-        assert_eq!(
-            fx,
-            vec![Effect::Paste {
-                session: s,
-                text: "Hello there.".into()
-            }]
-        );
-        let fx = d.handle(
-            Input::PasteFinished {
-                session: s,
-                result: Ok(()),
-            },
-            1600,
-        );
-        assert_eq!(
-            fx,
-            vec![
-                Effect::Sound(Sound::Paste),
-                Effect::Overlay(OverlayState::Resting)
-            ]
-        );
-    }
-
-    #[test]
-    fn a_failed_auto_apply_pastes_the_original_then_says_so() {
-        let mut d = d();
-        d.set_auto_transform(true);
-        let s = dictated(&mut d);
-        d.handle(
-            Input::Committed {
-                session: s,
-                outcome: CommitOutcome::Text("keep me".into()),
-            },
-            1100,
-        );
-        let fx = d.handle(
-            Input::AutoTransformFinished {
-                session: s,
-                original: "keep me".into(),
-                result: Err("AI didn't answer within 8 s".into()),
-            },
-            9100,
-        );
-        assert_eq!(
-            fx,
-            vec![Effect::Paste {
-                session: s,
-                text: "keep me".into()
-            }],
-            "never lose a dictation"
-        );
-        let fx = d.handle(
-            Input::PasteFinished {
-                session: s,
-                result: Ok(()),
-            },
-            9200,
-        );
-        assert_eq!(
-            fx,
-            vec![
-                Effect::Sound(Sound::Paste),
-                Effect::Overlay(OverlayState::Notice {
-                    message: TRANSFORM_SKIPPED.into()
-                })
-            ]
-        );
-    }
-
-    #[test]
-    fn auto_apply_off_pastes_directly_and_commands_are_never_auto_transformed() {
+    fn a_dictation_pastes_directly_and_a_command_runs() {
         let mut d = d();
         let s = dictated(&mut d);
         let fx = d.handle(
@@ -2948,7 +2813,6 @@ mod tests {
         );
         assert!(matches!(fx[0], Effect::Paste { .. }));
         let mut d = Dictation::new(Policy::default());
-        d.set_auto_transform(true);
         let s = session_of(&hk(&mut d, CommandDown, 0));
         hk(&mut d, CommandUp, 1000);
         let fx = d.handle(
@@ -3045,12 +2909,6 @@ mod tests {
         let mut m = d();
         assert!(m.notice_after_paste(7, "hint"));
         assert!(!m.notice_after_paste(7, "again"), "one pill is due already");
-        let mut m = d();
-        m.set_auto_transform(true);
-        assert!(
-            !m.notice_after_paste(7, "hint"),
-            "a transform may replace it"
-        );
     }
 
     fn default_policy() -> Dictation {
@@ -3109,7 +2967,6 @@ mod tests {
     #[test]
     fn a_translation_pastes_the_translated_text() {
         let mut d = d();
-        d.set_auto_transform(true); // a translation is never auto-transformed
         let s = translated(&mut d);
         let fx = d.handle(
             Input::Committed {
@@ -3324,7 +3181,6 @@ mod tests {
     #[test]
     fn a_webhook_dictation_is_sent_not_pasted() {
         let mut d = d();
-        d.set_auto_transform(true); // never applied to a webhook dictation
         let s = sent_to_webhook(&mut d);
         let fx = d.handle(
             Input::Committed {

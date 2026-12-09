@@ -1,6 +1,6 @@
 """Headless check of the D96 naming: "Cloud" is OpenRouter only, the
-OpenAI-compatible path is "Your own AI server", and the Transforms line and
-Data and privacy follow the live engines.
+OpenAI-compatible path is "Your own AI server", and Data and privacy
+follow the live engines.
 
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
@@ -42,7 +42,7 @@ with sync_playwright() as p:
     pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1&cloud=custom")
     pg.wait_for_timeout(700)
     seen = {}
-    for page in ["settings-openrouter", "settings-cleanup", "settings-speech", "settings-privacy", "transforms"]:
+    for page in ["settings-openrouter", "settings-cleanup", "settings-speech", "settings-privacy"]:
         pg.evaluate(f"window.__goPage('{page}')")
         pg.wait_for_timeout(400)
         pg.screenshot(path=str(out / f"{label}-naming-{page}.png"), full_page=True)
@@ -51,7 +51,6 @@ with sync_playwright() as p:
     seen["provider button"] = text(pg, '#cloud_provider_seg [data-cloud-provider="custom"]')
     seen["cleanup card title"] = text(pg, "#or_cleanup_title")
     seen["engines card ai"] = text(pg, "#eng_ai")
-    seen["transforms line"] = text(pg, "#tf_engines")
     for k in ["leave_server_cleanup", "leave_or_text", "leave_or_audio"]:
         loc = pg.locator(f"#{k}")
         shown = loc.count() and not loc.evaluate("e => e.hidden")
@@ -62,16 +61,8 @@ with sync_playwright() as p:
         check("own AI server named", "Your own AI server" in seen["provider button"], seen["provider button"])
         check("cleanup card title names own AI server", "Your own AI server" in seen["cleanup card title"] and "Cloud" not in seen["cleanup card title"], seen["cleanup card title"])
         check("engines card: your server first", seen["engines card ai"].startswith("Your server"), seen["engines card ai"])
-        check("transforms line from the order", "your own AI server, then this PC" in seen["transforms line"] and "cloud" not in seen["transforms line"].lower(), seen["transforms line"])
         check("Text to your server row shown", seen["leave_server_cleanup"].startswith("Text to your server"), seen["leave_server_cleanup"])
         check("text row names own AI server", "own AI server" in seen["leave_or_text"], seen["leave_or_text"])
-
-    pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1")
-    pg.wait_for_timeout(700)
-    pg.evaluate("window.__goPage('transforms')")
-    pg.wait_for_timeout(300)
-    tf = text(pg, "#tf_engines")
-    print(f"  openrouter transforms line: {tf}")
 
     # Setup: the speech card (step 2) and the cleanup option (step 4).
     flat = "e => e.textContent.replace(/\\s+/g, ' ').trim()"

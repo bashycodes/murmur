@@ -13,7 +13,6 @@ export const MAIN_NAV = [
     { page: "snippets", label: "Snippets", icon: ICON.snippets },
     { page: "style", label: "Style", icon: ICON.style },
     { page: "plugins", label: "Plugins", icon: ICON.plugins },
-    { page: "transforms", label: "Transforms", icon: ICON.cleanup },
     { page: "scratchpad", label: "Scratchpad", icon: "M5 4h14v16H5zM8.5 9h7M8.5 13h4" },
 ];
 export const SETTINGS_NAV = [

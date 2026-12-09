@@ -481,9 +481,9 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<murmur_core::command::CommandOutput, String> {
         murmur_core::command::run(None, instruction, selected, timeout).map_err(|e| e.to_string())
     }
-    /// Transforms: run a saved `instruction` on `text` (a selection or a
-    /// dictation, see `murmur_core::transform::Source`) with the cleanup LLM
-    /// route, blocking up to `timeout`. `Ok` = the text to paste, `Err` =
+    /// A selected-text plugin's rewrite (D189, D32's transform prompt): run
+    /// its saved `instruction` on `text` with Command Mode's route, blocking
+    /// up to `timeout`. `Ok` = the text to paste, `Err` =
     /// pill text. Default: no LLM available.
     fn transform(
         &self,
@@ -496,7 +496,7 @@ pub trait CoreApi: Send + Sync {
             .map_err(|e| e.to_string())
     }
     /// Voice actions' AI step: read `fields` out of a dictation's `text`
-    /// following `instruction`, on the transforms' route, blocking up to
+    /// following `instruction`, on Command Mode's route, blocking up to
     /// `timeout`. Default: no LLM available.
     fn interpret(
         &self,

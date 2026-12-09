@@ -17,18 +17,12 @@ pub fn chord(a: &Action) -> Option<Chord> {
     (!c.is_empty()).then(|| c.parse().ok()).flatten()
 }
 
-/// Why this build won't run `a` though the shared model can, or `None`: a
-/// selected-text plugin, which only the phone runs for now (D187).
-pub fn not_on_pc(a: &Action) -> Option<&'static str> {
-    a.on_selection().then_some(SELECTION_ONLY)
-}
-
-/// [`not_on_pc`]'s message (the editor's status line says the same).
-pub const SELECTION_ONLY: &str = "Runs on selected text — not on Windows yet";
+/// The longest selection a selected-text plugin runs on (D187's 10,000):
+/// a longer one is refused, never cut, so a paste can't drop the rest.
+pub const MAX_SELECTION_CHARS: usize = murmur_core::actions::MAX_FIELD_CHARS;
 
 /// `a` runs here: on, and its sink runs in this build (never a phone-only
-/// Tasker or phone-app output, D165, D169, nor a selected-text plugin,
-/// [`not_on_pc`]).
+/// Tasker or phone-app output, D165, D169).
 pub fn runs_here(a: &Action) -> bool {
     let webhook = a
         .steps
@@ -36,7 +30,6 @@ pub fn runs_here(a: &Action) -> bool {
         .any(|s| matches!(s.kind, StepKind::Webhook { .. }));
     a.enabled
         && a.runnable()
-        && not_on_pc(a).is_none()
         && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some())
         && (crate::webhook::CAN_WEBHOOK || !webhook)
 }
@@ -47,11 +40,29 @@ pub fn installed(a: &Action) -> bool {
     runs_here(a) && chord(a).is_some()
 }
 
-/// The chords to register: one per action, in order (`None` = not installed).
+/// The chords to register: one per action, in order (`None` = not
+/// installed). A selected-text plugin's is in [`selection_chords`].
 pub fn chords(v: &VoiceActions) -> Vec<Option<Chord>> {
     v.items
         .iter()
-        .map(|a| installed(a).then(|| chord(a)).flatten())
+        .map(|a| {
+            (installed(a) && !a.on_selection())
+                .then(|| chord(a))
+                .flatten()
+        })
+        .collect()
+}
+
+/// The selected-text plugins' chords (D189), indexed like [`chords`]:
+/// pressed, not held, they run on the selection with no speaking.
+pub fn selection_chords(v: &VoiceActions) -> Vec<Option<Chord>> {
+    v.items
+        .iter()
+        .map(|a| {
+            (installed(a) && a.on_selection())
+                .then(|| chord(a))
+                .flatten()
+        })
         .collect()
 }
 
@@ -66,9 +77,12 @@ pub fn all_chords(v: &VoiceActions) -> Vec<Chord> {
 pub const AUTO_ID: &str = "auto";
 
 /// The plugins Auto picks among: every one that runs here, with its own
-/// shortcut or none.
+/// shortcut or none; never a selected-text one (D187).
 pub fn auto_offered(v: &VoiceActions) -> Vec<&Action> {
-    v.items.iter().filter(|a| runs_here(a)).collect()
+    v.items
+        .iter()
+        .filter(|a| runs_here(a) && !a.on_selection())
+        .collect()
 }
 
 /// The shape (`murmur_core`), then what this shell checks: each shortcut and
@@ -154,7 +168,7 @@ pub fn phone_only(a: &Action) -> bool {
 
 /// The editor's AI step Preview input: the save check
 /// (`actions::check_interpret`), at least one field, and sample text
-/// within Command Mode's selection limit.
+/// within a selection's limit ([`MAX_SELECTION_CHARS`]).
 pub fn check_try(
     prompt: &str,
     fields: &[murmur_core::actions::Field],
@@ -167,7 +181,8 @@ pub fn check_try(
     if text.trim().is_empty() {
         return Err("Type some sample text".into());
     }
-    let max = murmur_core::command::MAX_SELECTION_CHARS;
+    // A selected-text plugin's selection may be this long (D189).
+    let max = MAX_SELECTION_CHARS;
     if text.chars().count() > max {
         return Err(format!("Sample text is longer than {max} characters"));
     }
@@ -514,11 +529,22 @@ mod tests {
         let bare = linear("a", "", &[StepKind::Paste]);
         assert_eq!(check(bare.clone()), Ok(()));
         assert!(!installed(&bare) && runs_here(&bare));
-        // D187: a selected-text plugin is kept but only the phone runs it.
-        let mut sel = bare.clone();
+        // D189: a selected-text plugin runs here too, on its own chord list,
+        // and never through Auto.
+        let mut sel = linear("s", "Win+Shift+Q", &[StepKind::Paste]);
         sel.runs_on = murmur_core::actions::RUNS_ON_SELECTION.into();
         assert_eq!(check(sel.clone()), Ok(()));
-        assert!(!runs_here(&sel));
+        assert!(runs_here(&sel) && installed(&sel));
+        let v = VoiceActions {
+            items: vec![bare.clone(), sel],
+            ..Default::default()
+        };
+        assert_eq!(chords(&v), [None, None]);
+        assert_eq!(
+            selection_chords(&v),
+            [None, Some("Win+Shift+Q".parse().unwrap())]
+        );
+        assert_eq!(auto_offered(&v).len(), 1, "Auto never offers it");
         let empty = StepKind::Webhook { url: " ".into() };
         assert!(
             check(linear("a", "Ctrl+Alt+W", std::slice::from_ref(&empty)))
@@ -593,9 +619,15 @@ mod tests {
         assert!(check_try("", &[f("a")], " ")
             .unwrap_err()
             .contains("sample"));
-        assert!(check_try("", &[f("a")], &"x".repeat(4001))
-            .unwrap_err()
-            .contains("longer"));
+        assert_eq!(
+            check_try("", &[f("a")], &"x".repeat(MAX_SELECTION_CHARS)),
+            Ok(())
+        );
+        assert!(
+            check_try("", &[f("a")], &"x".repeat(MAX_SELECTION_CHARS + 1))
+                .unwrap_err()
+                .contains("longer")
+        );
     }
 
     #[test]

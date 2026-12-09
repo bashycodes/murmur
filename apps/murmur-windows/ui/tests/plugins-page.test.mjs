@@ -23,10 +23,10 @@ test("the old settings-voice-actions link opens Plugins", () => {
   assert.equal(router.active(), "plugins");
 });
 
-test("the sidebar lists Plugins between Style and Transforms, Settings has no entry", () => {
+test("the sidebar lists Plugins between Style and Scratchpad, Settings has no entry", () => {
   const main = MAIN_NAV.map((n) => n.page);
   const i = main.indexOf("plugins");
-  assert.deepEqual(main.slice(i - 1, i + 2), ["style", "plugins", "transforms"]);
+  assert.deepEqual(main.slice(i - 1, i + 2), ["style", "plugins", "scratchpad"]);
   const settings = SETTINGS_NAV.flatMap(([, items]) => items.map((n) => n.page));
   assert.ok(settings.length > 0 && !settings.includes("plugins") && !settings.includes("settings-voice-actions"));
 });
