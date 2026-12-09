@@ -28,6 +28,10 @@ _Avoid_: terminal mode, developer style, raw mode
 A saved "hold these keys, speak, let go" shortcut that sends the cleaned-up dictation where the user chose: pasted where they are, to a webhook, or both at once (Windows, D124). Stored as a small graph of steps so a node editor can open it later. It replaced the single webhook setting of D105. Called a voice action until D132; code and the `voice_actions` prefs key keep that name.
 _Avoid_: voice action (in the UI), webhook shortcut, send to webhook (as a setting), recipe
 
+**Selected-text plugin**:
+A **Plugin** whose "Runs on" is Selected text: it runs on the text the user selected with one tap, no speaking, and a Paste here output replaces the selection (D187). Android only for now. Command Mode stays the way to give a one-off spoken instruction.
+_Avoid_: transform (the Windows feature of D32), text plugin
+
 **Auto**:
 The built-in mode that picks the **Plugin** after the dictation: one AI call reads what was said against each plugin's name, "Use when…" line and AI fields, then runs the plugin that fits with the fields it read; when none fits, the text is typed as a normal dictation (D170). Windows: the Auto plugin shortcut; Android: a **Carousel** item.
 _Avoid_: router, assistant, agent (in the UI)
