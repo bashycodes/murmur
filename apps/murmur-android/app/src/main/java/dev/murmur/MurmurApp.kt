@@ -246,9 +246,7 @@ class MurmurApp : Application() {
             dev.saveCloud(cloud = CloudPage.withCleanupTimeouts(d, ms).cloud)
         }.onFailure { Log.w("MurmurEngine", "give up after migration: ${it.message}") }
         engine = EngineHolder(this)
-        // D178, once: each function's engine = what it runs on today, so the upgrade changes nothing.
-        runCatching { dev.migrateFunctions { d -> val s = settings.load(); Functions.migrate(d, s, functionsSetup(s)) } }
-            .onFailure { Log.w("MurmurEngine", "functions migration: ${it.message}") }
+        migrateFunctions()
         // D68: the first dictionary word switches Parakeet to beam search, the last one back to greedy.
         dictionary.onChange = { engine.dictionaryChanged() }
         // Team words count as dictionary words (hotwords, D68); cache first, then the server.
@@ -349,6 +347,19 @@ class MurmurApp : Application() {
      * which loads the store on every call.
      */
     @Synchronized
+    /** D178, once (also after restoring a backup from before it): each function's engine = what it runs on today. */
+    fun migrateFunctions() {
+        runCatching {
+            dev.migrateFunctions { d ->
+                val s = settings.load()
+                Functions.migrate(d, s, functionsSetup(s)).also { m ->
+                    // The phone's AI model loads only while a function runs on it.
+                    if (s.llmEnabled && !Functions.phoneAiUsed(m)) settings.save(s.copy(llmEnabled = false))
+                }
+            }
+        }.onFailure { Log.w("MurmurEngine", "functions migration: ${it.message}") }
+    }
+
     fun migrateCloud() {
         if (dev.legacyCloudJson() != null) {
             runCatching {

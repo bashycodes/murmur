@@ -262,8 +262,23 @@ class CloudActivity : Activity() {
     private fun selectProvider(p: CleanupProvider) {
         val cur = app.dev.load()
         if (cur.cloud.cleanupProvider == p) return
-        val next = CloudPage.withProvider(cur, p)
-        change { next }
+        val st = app.settings.load()
+        val setup = app.functionsSetup(st)
+        // D178: functions that move with the provider (and OpenRouter's consents) are asked first, in one dialog.
+        val pl = dev.murmur.data.Functions.providerPlan(cur, st, setup, p)
+        if (pl.ask) {
+            val (title, body, button) = dev.murmur.data.Functions.confirmText(pl, cur.cloud.stt)
+            ui.confirm(title, body, button, onYes = { switchProvider(cur, st, setup, p) }, onNo = { refresh() })
+        } else switchProvider(cur, st, setup, p)
+    }
+
+    private fun switchProvider(cur: DevSettings, st: dev.murmur.data.Settings, setup: dev.murmur.data.Functions.Setup, p: CleanupProvider) {
+        val c = dev.murmur.data.Functions.switchProvider(cur, st, setup, p, System.currentTimeMillis())
+        val next = c.dev
+        app.dev.save(next)
+        if (c.settings != st) { app.settings.save(c.settings); if (c.settings.llmEnabled != st.llmEnabled) app.engine.reload() }
+        app.engine.applyDevSettings(app.dev.load())
+        refresh()
         providerResult.show(
             listOfNotNull(
                 CloudText.LITELLM_STT_OFF_NOTICE.takeIf { cur.allowCloud && !next.allowCloud },

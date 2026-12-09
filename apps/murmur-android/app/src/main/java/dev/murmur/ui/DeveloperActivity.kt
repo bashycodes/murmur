@@ -397,6 +397,7 @@ class DeveloperActivity : Activity() {
         app.cloudKeys.remove(OpenRouter.ID); app.engine.setCloudKey(null)
         app.cloudKeys.remove(LiteLLM.ID); app.engine.setCloudKey(null, LiteLLM.ID)
         app.dev.reset()
+        app.migrateFunctions() // D178: the defaults' engines become the explicit choices again
         app.engine.applyDevSettings(app.dev.load())
         recreate()
     }
