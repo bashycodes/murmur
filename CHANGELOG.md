@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [2.0.4] - 2026-12-09
+
 ### Added
 
 - Windows: plugins can run on selected text too. Set "Runs on: Selected text" in the plugin editor, then select text in any app and press the plugin's shortcut: it runs at once with no speaking, and a Paste here output replaces the selection. Polish and Prompt Builder are new templates in the New plugin list (D189).
@@ -1848,7 +1850,8 @@ Murmur 2.0: every engine is set up in one place and every function runs on the o
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.3...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.4...HEAD
+[2.0.4]: https://github.com/bashycodes/murmur/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/bashycodes/murmur/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/bashycodes/murmur/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/bashycodes/murmur/compare/v2.0.0...v2.0.1
