@@ -7,16 +7,15 @@ import dev.murmur.data.Settings
 import java.util.Locale
 
 /**
- * Read aloud through a chain of server voices, then the phone's: murmur-server's voice ([serverSpeech], when
- * [serverKey] says its address and token are saved and a server voice is picked, D137), then the own AI server's
- * speech model ([fetch], when set). Each plays by [audio], one [split] chunk per request (blocking, on [background]);
- * the next chunk is fetched while one plays, and they play in order. Each chunk has its language ([chunkLang]): one a
- * voice doesn't read (murmur-server reads English only, D151) is read by the next voice that does, the phone last,
- * and the reading goes on. When a voice has played nothing yet (its first chunk fails, or its audio won't play), the
- * next voice reads from that chunk on; a later chunk failing stops the reading with [SpeechPlayer.FAILED]. A
- * murmur-server that fails a chunk is skipped for [REFUSED_MS] while its settings stay the same. Stop or a new read
- * drops audio that arrives late and asks for nothing more (requests [background] had not started yet are skipped); a
- * Pause before it arrives holds it. Main thread.
+ * Read aloud on one engine (D173): murmur-server's voice ([serverSpeech]) when [serverKey] says its address and token
+ * are saved and a server voice is picked (D137, D151), else the own AI server's speech model ([fetch]) when set, else
+ * the phone's voice. A server voice plays by [audio], one [split] chunk per request (blocking, on [background]); the
+ * next chunk is fetched while one plays, and they play in order. Each chunk has its language ([chunkLang]): one the
+ * server's voice doesn't read (murmur-server reads English only) is read by the phone's voice for that language, and
+ * the reading goes on. A chunk the server fails, or whose audio won't play, stops the reading with a sentence naming
+ * the engine ([failed]); no other voice takes over. Stop or a new read drops audio that arrives late and asks for
+ * nothing more (requests [background] had not started yet are skipped); a Pause before it arrives holds it. Main
+ * thread.
  */
 class ReadAloud(
     private val system: Voice,
@@ -32,7 +31,6 @@ class ReadAloud(
     private val split: (String) -> List<String>,
     private val background: (() -> Unit) -> Unit,
     private val main: (() -> Unit) -> Unit,
-    private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** The phone's voice ([SpeechPlayer]). */
     interface Voice {
@@ -48,13 +46,11 @@ class ReadAloud(
         fun stop()
     }
 
-    /** A server voice: the chunk languages it [reads], its [fetch] (null = failed), and [failed] when a chunk did. */
-    private class Source(val reads: (String) -> Boolean, val failed: () -> Unit, val fetch: (text: String, lang: String) -> ByteArray?)
+    /** A server voice: the chunk languages it [reads], its [fetch] (null = failed), and its [failed] sentence. */
+    private class Source(val reads: (String) -> Boolean, val failed: String, val fetch: (text: String, lang: String) -> ByteArray?)
 
     @Volatile private var turn = 0
     private var paused = false
-    /** The murmur-server (its [serverKey]) where a chunk failed, and when. */
-    private var refused: Pair<String, Long>? = null
 
     /** Read [text] in [lang] with the voices and speed of [s]; [notice] and [done] as `Host.speak`. */
     fun speak(text: String, lang: String, s: Settings, notice: (String) -> Unit, done: (String?) -> Unit) {
@@ -71,15 +67,14 @@ class ReadAloud(
     /** [speak] once the server settings ([key]) are loaded. */
     private fun start(text: String, lang: String, s: Settings, key: String?, notice: (String) -> Unit, done: (String?) -> Unit) {
         val speed = SpeechPlayer.rate(s.readAloudSpeed)
-        val sources = buildList {
-            val server = s.readAloudMurmurVoice
-            val skip = refused?.let { (k, at) -> k == key && now() - at in 0 until REFUSED_MS } == true
-            if (server != Settings.SERVER_VOICE_OFF && key != null && !skip) {
-                add(Source(::serverReads, { refused = key to now() }) { t, l -> serverSpeech(key, t, server, l, speed) })
-            }
-            val model = s.readAloudServerModel.trim()
-            val voice = s.readAloudServerVoice.trim()
-            if (model.isNotEmpty()) add(Source({ true }, {}) { t, _ -> fetch(t, model, voice, speed) })
+        val server = s.readAloudMurmurVoice
+        val model = s.readAloudServerModel.trim()
+        val voice = s.readAloudServerVoice.trim()
+        val source = when {
+            server != Settings.SERVER_VOICE_OFF && key != null ->
+                Source(::serverReads, failed("your server")) { t, l -> serverSpeech(key, t, server, l, speed) }
+            model.isNotEmpty() -> Source({ true }, failed("your own AI server")) { t, _ -> fetch(t, model, voice, speed) }
+            else -> null
         }
         fun phone(l: String, end: (String?) -> Unit) = { ps: List<Part> ->
             val chosen = s.readAloudVoices[Settings.voiceLanguage(Locale.forLanguageTag(l))].orEmpty()
@@ -88,20 +83,8 @@ class ReadAloud(
         }
         val parts = split(text).ifEmpty { listOf(text) }.map { it to chunkLang(it, lang) }
         // The whole text in the selection's language when the phone reads it all, as before.
-        read(parts, sources, { ps -> phone(lang, done)(if (ps == parts) listOf(text to lang) else ps) }, { l, end -> phone(l, end) }, done)
-    }
-
-    /** [parts] with the first of [sources] that reads any of them; it played nothing = the rest of them, the phone last. */
-    private fun read(
-        parts: List<Part>,
-        sources: List<Source>,
-        phone: (List<Part>) -> Unit,
-        phoneFor: (String, (String?) -> Unit) -> (List<Part>) -> Unit,
-        done: (String?) -> Unit,
-    ) {
-        val rest = sources.dropWhile { src -> parts.none { src.reads(it.second) } }
-        if (rest.isEmpty()) return phone(parts)
-        ServerRead(turn, parts, rest.first(), rest.drop(1), phoneFor, { from -> read(from, rest.drop(1), phone, phoneFor, done) }, done).request(0)
+        if (source == null || parts.none { source.reads(it.second) }) return phone(lang, done)(listOf(text to lang))
+        ServerRead(turn, parts, source, { l, end -> phone(l, end) }, done).request(0)
     }
 
     /** One read in a server's voice: [parts] in order, the next one fetched while one plays. */
@@ -109,17 +92,13 @@ class ReadAloud(
         private val t: Int,
         private val parts: List<Part>,
         private val source: Source,
-        /** The voices after this one, for a chunk it doesn't read. */
-        private val later: List<Source>,
+        /** The phone's voice for language l, for a chunk [source] doesn't read. */
         private val phoneFor: (String, (String?) -> Unit) -> (List<Part>) -> Unit,
-        private val next: (List<Part>) -> Unit,
         private val done: (String?) -> Unit,
     ) {
         private var played = 0
-        /** Chunks this voice played itself. */
-        private var own = 0
         private var playing = false
-        /** This read handed over or ended. */
+        /** This read ended. */
         private var dead = false
         /** The next chunk's answer came while one played: [waiting] (null = it failed). */
         private var arrived = false
@@ -140,37 +119,26 @@ class ReadAloud(
         /** The next chunk's answer (null = it failed, [ELSEWHERE] = another voice reads it), once the one before ended. */
         private fun take(mp3: ByteArray?) {
             val i = played
-            if (mp3 == null) {
-                source.failed()
-                return if (own > 0) end(SpeechPlayer.FAILED) else fallback(i)
-            }
+            if (mp3 == null) return end(source.failed)
             playing = true
             played++
             if (played < parts.size) request(played)
             if (mp3 === ELSEWHERE) {
                 val (_, l) = parts[i]
-                val end: (String?) -> Unit = { error -> if (live()) ended(error, i, here = true) }
-                return read(listOf(parts[i]), later, phoneFor(l, end), phoneFor, end)
+                val end: (String?) -> Unit = { error -> if (live()) ended(error, here = true) }
+                return phoneFor(l, end)(listOf(parts[i]))
             }
-            own++
-            audio.play(mp3) { error -> if (live()) ended(error, i, here = false) }
+            audio.play(mp3) { error -> if (live()) ended(error, here = false) }
             if (paused) pause(true)
         }
 
-        private fun ended(error: String?, i: Int, here: Boolean) {
+        private fun ended(error: String?, here: Boolean) {
             playing = false
             when {
-                error != null -> if (!here && own == 1) fallback(i) else end(error)
+                error != null -> end(if (here) error else source.failed)
                 played == parts.size -> done(null)
                 arrived -> { arrived = false; take(waiting.also { waiting = null }) }
             }
-        }
-
-        /** This voice played nothing: the next one reads from chunk [i] on, and this read asks for nothing more. */
-        private fun fallback(i: Int) {
-            dead = true
-            audio.stop()
-            next(parts.drop(i))
         }
 
         private fun end(error: String) {
@@ -181,8 +149,8 @@ class ReadAloud(
     }
 
     companion object {
-        /** How long a murmur-server that failed a chunk is skipped (its settings unchanged). */
-        const val REFUSED_MS = 10 * 60_000L
+        /** D173: Read aloud's engine [name] failed; nothing else reads. */
+        fun failed(name: String) = "Read aloud is set to $name, which failed."
 
         /** A chunk answer meaning "another voice reads this chunk". */
         private val ELSEWHERE = ByteArray(0)

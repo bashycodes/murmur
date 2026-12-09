@@ -645,8 +645,9 @@ class MurmurService : Service() {
     private fun copySensitive(text: String) = app.clipboard.copy(text)
 
     /**
-     * Read aloud (Command Mode "read this to me"): murmur-server's voice when its address and token are saved (the
-     * dictation switch doesn't matter, D141), then the own AI server's when set, then the phone's offline voices.
+     * Read aloud (Command Mode "read this to me") on one engine (D173): murmur-server's voice when its address and token
+     * are saved (the dictation switch doesn't matter, D141), else the own AI server's when set, else the phone's offline
+     * voices. A failure names it; nothing else reads.
      */
     private val speech by lazy {
         val main = android.os.Handler(android.os.Looper.getMainLooper())

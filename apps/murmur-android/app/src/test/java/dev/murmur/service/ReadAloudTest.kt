@@ -17,7 +17,6 @@ class ReadAloudTest {
     /** murmur-server's address and token are saved; its answer for one chunk. */
     private var saved = false
     private var serverKey = "server-a"
-    private var clock = 1_000L
     private var keyLoads = 0
     private var serverAnswer: (String) -> ByteArray? = { WAV }
     private val voices = mutableListOf<String>()
@@ -41,7 +40,6 @@ class ReadAloudTest {
         serverKey = { keyLoads++; if (saved) serverKey else null },
         split = { it.split('|') },
         background = { jobs += it }, main = { jobs += it },
-        now = { clock },
     )
     private val own = Settings(readAloudSpeed = 2f, readAloudServerModel = " tts-1 ", readAloudServerVoice = "alloy")
 
@@ -63,17 +61,19 @@ class ReadAloudTest {
         assertEquals(listOf("phone en $TEXT 1.0"), log.filter { !it.contains("pause") })
     }
 
-    @Test fun noAnswerOrAudioThatWontPlayReadsWithThePhone() {
+    @Test fun noAnswerOrAudioThatWontPlayStopsNamingTheEngine() {
         reply = null
-        speak(own)
+        var ended: String? = "not yet"
+        speak(own) { ended = it }
         runJobs()
-        assertTrue(log.toString(), log.contains("phone en $TEXT 2.0"))
+        assertEquals("Read aloud is set to your own AI server, which failed.", ended)
         log.clear()
         reply = MP3
-        speak(own)
+        speak(own) { ended = it }
         runJobs()
         audioDone!!(SpeechPlayer.FAILED)
-        assertEquals(listOf("play synthetic-mp3", "phone en $TEXT 2.0"), log.filter { !it.startsWith("fetch") && !it.contains("pause") })
+        assertEquals(ReadAloud.failed("your own AI server"), ended)
+        assertEquals("the phone never takes over", listOf("play synthetic-mp3"), log.filter { !it.startsWith("fetch") && !it.contains("pause") })
     }
 
     @Test fun thePhoneReadsWithTheVoiceSavedForTheSelectionsLanguageElseAutomatic() {
@@ -140,20 +140,20 @@ class ReadAloudTest {
         runJobs()
         assertEquals("not yet", ended)
         audioDone!!(null)
-        assertEquals(SpeechPlayer.FAILED, ended)
+        assertEquals(ReadAloud.failed("your own AI server"), ended)
         runJobs()
         assertEquals(listOf("play mp3-one"), plays())
         assertEquals(listOf("one", "two"), fetches())
     }
 
-    @Test fun aLaterChunksAudioFailingStopsWithItsErrorNotThePhone() {
+    @Test fun aLaterChunksAudioFailingStopsNamingTheEngineNotThePhone() {
         var ended: String? = "not yet"
         speakChunks { ended = it }
         runJobs()
         audioDone!!(null)
         runJobs()
         audioDone!!("bad audio")
-        assertEquals("bad audio", ended)
+        assertEquals(ReadAloud.failed("your own AI server"), ended)
         assertEquals(listOf("play mp3-one", "play mp3-two"), plays())
     }
 
@@ -180,27 +180,29 @@ class ReadAloudTest {
         assertEquals(null, ended)
     }
 
-    @Test fun murmurServerFailingFallsToTheOwnServerThenThePhone() {
+    @Test fun murmurServerFailingStopsNamingItAndNothingElseReads() {
         saved = true
         serverAnswer = { null }
-        reply = null
+        var ended: String? = "not yet"
+        speak(own) { ended = it }
+        runJobs()
+        assertEquals(listOf("server  en 2.0 $TEXT"), sent())
+        assertEquals("Read aloud is set to your server, which failed.", ended)
+        log.clear()
         speak(own)
         runJobs()
-        assertEquals(listOf("server  en 2.0 $TEXT", "fetch tts-1 alloy 2.0 $TEXT", "phone en $TEXT 2.0"), sent())
-        log.clear()
-        serverKey = "server-b"
-        speak(Settings(readAloudMurmurVoice = "M3"))
-        runJobs()
-        assertEquals("no own server: the phone right after", listOf("server M3 en 1.0 $TEXT", "phone en $TEXT 1.0"), sent())
+        assertEquals("asked again next time", listOf("server  en 2.0 $TEXT"), sent())
     }
 
-    @Test fun murmurServerAudioThatWontPlayFallsToTheNextVoice() {
+    @Test fun murmurServerAudioThatWontPlayStopsNamingIt() {
         saved = true
-        speak(own)
+        var ended: String? = "not yet"
+        speak(own) { ended = it }
         runJobs()
         audioDone!!(SpeechPlayer.FAILED)
         runJobs()
-        assertEquals(listOf("server  en 2.0 $TEXT", "fetch tts-1 alloy 2.0 $TEXT"), sent())
+        assertEquals(listOf("server  en 2.0 $TEXT"), sent())
+        assertEquals(ReadAloud.failed("your server"), ended)
     }
 
     @Test fun notSavedOrTurnedOffNothingGoesToMurmurServer() {
@@ -233,31 +235,20 @@ class ReadAloudTest {
         repeat(10) { runJobs(); audioDone?.let { d -> audioDone = null; d(null) }; phoneDone?.let { d -> phoneDone = null; d(null) } }
     }
 
-    @Test fun aHebrewSentenceInAnEnglishSelectionGoesToTheOwnServerAndTheReadingGoesOn() {
+    @Test fun aHebrewSentenceInAnEnglishSelectionIsThePhonesAndTheReadingGoesOn() {
         var ended: String? = "not yet"
         mixed(ownReadsHebrew = true) { ended = it }
         playThrough()
-        // "Three." is asked for while the Hebrew sentence is read (one ahead); they play in order.
-        assertEquals(listOf("server  en 2.0 One.", "server  en 2.0 Three.", "fetch tts-1 alloy 2.0 \u05e9\u05dc\u05d5\u05dd."), sent())
-        assertEquals(listOf("play wav-One.", "play mp3-\u05e9\u05dc\u05d5\u05dd.", "play wav-Three."), log.filter { it.startsWith("play") })
-        assertEquals(null, ended)
-    }
-
-    @Test fun aHebrewSentenceTheOwnServerCantReadIsThePhonesAndTheReadingGoesOn() {
-        var ended: String? = "not yet"
-        mixed(ownReadsHebrew = false) { ended = it }
-        playThrough()
-        assertEquals(
-            listOf("server  en 2.0 One.", "server  en 2.0 Three.", "fetch tts-1 alloy 2.0 \u05e9\u05dc\u05d5\u05dd.", "phone he \u05e9\u05dc\u05d5\u05dd. 2.0"),
-            log.filter { it.startsWith("server") || it.startsWith("fetch") || it.startsWith("phone he") },
-        )
+        // "Three." is asked for while the Hebrew sentence is read (one ahead); they play in order. The own AI server
+        // is not murmur-server's fallback (D173).
+        assertEquals(listOf("server  en 2.0 One.", "server  en 2.0 Three."), sent().filter { !it.startsWith("phone en") })
         assertEquals(
             listOf("play wav-One.", "phone he \u05e9\u05dc\u05d5\u05dd. 2.0", "play wav-Three."),
             log.filter { it.startsWith("play") || it.startsWith("phone he") },
         )
-        assertEquals("murmur-server stays in use", "server  en 1.0 $TEXT", refusedAfter())
         assertEquals(null, ended)
     }
+
 
     @Test fun anAllHebrewSelectionNeverAsksMurmurServer() {
         saved = true
@@ -267,38 +258,23 @@ class ReadAloudTest {
     }
 
     /** The server request a plain read sends now (null = none). */
-    private fun refusedAfter(): String? {
+    private fun readNow(): String? {
         log.clear()
         speak(Settings())
         runJobs()
         return log.firstOrNull { it.startsWith("server") }
     }
 
-    @Test fun aServerThatFailedIsSkippedForTenMinutesOrUntilItsSettingsChange() {
-        saved = true
-        serverAnswer = { null }
-        speak(Settings())
-        runJobs()
-        assertEquals("server  en 1.0 $TEXT", log.first())
-        assertEquals("no failed request on the next reading", null, refusedAfter())
-        clock += ReadAloud.REFUSED_MS - 1
-        assertEquals(null, refusedAfter())
-        clock += 1
-        assertEquals("asked again after ten minutes", "server  en 1.0 $TEXT", refusedAfter())
-        assertEquals(null, refusedAfter())
-        serverKey = "server-b"
-        assertEquals("new server settings: asked again", "server  en 1.0 $TEXT", refusedAfter())
-    }
 
-    @Test fun aFrenchSelectionNeverGoesToMurmurServerAndKeepsItInUse() {
+    @Test fun aFrenchSelectionOnMurmurServersVoiceIsThePhonesAndKeepsItInUse() {
         saved = true
         read.speak("Bonjour.", "fr-FR", own, {}, {})
         runJobs()
-        assertEquals(listOf("fetch tts-1 alloy 2.0 Bonjour."), sent())
-        assertEquals("not skipped afterwards", "server  en 1.0 $TEXT", refusedAfter())
+        assertEquals(listOf("phone fr-FR Bonjour. 2.0"), log.filter { it.startsWith("server") || it.startsWith("fetch") || it.startsWith("phone") })
+        assertEquals("server  en 1.0 $TEXT", readNow())
     }
 
-    @Test fun aLaterChunkFailingAlsoSkipsTheServer() {
+    @Test fun aLaterChunkFailingStopsNamingTheServer() {
         saved = true
         serverAnswer = { if (it == "two") null else "wav-$it".toByteArray() }
         var ended: String? = "not yet"
@@ -306,8 +282,8 @@ class ReadAloudTest {
         runJobs()
         audioDone!!(null)
         runJobs()
-        assertEquals(SpeechPlayer.FAILED, ended)
-        assertEquals(null, refusedAfter())
+        assertEquals(ReadAloud.failed("your server"), ended)
+        assertEquals("asked again next time", "server  en 1.0 $TEXT", readNow())
     }
 
     @Test fun theServerSettingsLoadOffTheMainThreadAndStopStartAsksForNothing() {

@@ -1,5 +1,7 @@
-//! Read aloud with a server's voice, chunk by chunk, falling back to the
-//! system voice.
+//! Read aloud with a server's voice, chunk by chunk. D173: that server is
+//! Read aloud's one engine; when it fails the reading ends with a sentence
+//! naming it (this PC's voice reads only what the server can't: another
+//! language).
 
 use super::*;
 
@@ -8,8 +10,9 @@ pub(super) enum Chunk {
     Audio(Vec<u8>),
     /// Not for the server's voice (this language): this PC reads it.
     Here(String),
-    /// The server failed (or is gone): this PC reads the rest.
-    Failed,
+    /// The server failed (or is gone): the reading ends with this
+    /// sentence naming it (D173).
+    Failed(String),
 }
 
 pub(super) type Fetch = Arc<dyn Fn(&str) -> Chunk + Send + Sync>;
@@ -17,11 +20,10 @@ pub(super) type Fetch = Arc<dyn Fn(&str) -> Chunk + Send + Sync>;
 /// Read aloud with a server's voice (the own AI server's, or
 /// murmur-server's, D137), one sentence chunk
 /// (`murmur_core::read_aloud::chunks`) per request: chunk `n + 1` is
-/// fetched while chunk `n` plays, and they play in order. With nothing
-/// played yet (the first chunk failed, or its audio won't play) the system
-/// voice reads the whole text; a later failure ends the reading with its
-/// error. A new turn (Esc, another read) drops what arrives and asks for
-/// nothing more.
+/// fetched while chunk `n` plays, and they play in order. A chunk that
+/// fails, or whose audio won't play, ends the reading with the sentence
+/// naming the engine (D173: no other voice takes over). A new turn (Esc,
+/// another read) drops what arrives and asks for nothing more.
 pub(super) struct OwnVoiceReading {
     pub(super) platform: Arc<dyn Platform>,
     /// `Controller::speech_turn`: (turn, paused).
@@ -31,6 +33,22 @@ pub(super) struct OwnVoiceReading {
     /// Audio began to play (the card stops "Generating…"): passed to the
     /// first chunk's voice only.
     pub(super) started: Started,
+    /// The engine, for a failure ([`read_aloud_failed`]).
+    pub(super) engine: Engine,
+}
+
+/// D173: Read aloud's engine failed; `why` as in `engines::why`.
+pub(super) fn read_aloud_failed(e: Engine, why: &str) -> String {
+    murmur_core::engines::unavailable(Function::ReadAloud, e, "this PC", why)
+}
+
+/// A server voice's answer for one chunk ([`Chunk::Failed`] names `e`).
+pub(super) fn chunk(e: Engine, r: Option<Result<Vec<u8>, String>>) -> Chunk {
+    match r {
+        Some(Ok(a)) => Chunk::Audio(a),
+        Some(Err(why)) => Chunk::Failed(read_aloud_failed(e, &format!("failed ({why})"))),
+        None => Chunk::Failed(read_aloud_failed(e, "isn't set up")),
+    }
 }
 
 /// A `SpeechStarted` shared by every voice a reading may hand it to.
@@ -51,14 +69,7 @@ impl OwnVoiceReading {
     }
 
     /// Blocking: run it on its own thread.
-    pub(super) fn run(
-        self,
-        text: String,
-        lang: String,
-        voice: String,
-        rate: f64,
-        done: SpeechDone,
-    ) {
+    pub(super) fn run(self, text: String, voice: String, rate: f64, done: SpeechDone) {
         let mut parts = murmur_core::read_aloud::chunks(&text);
         if parts.is_empty() {
             parts.push(text.clone());
@@ -75,22 +86,12 @@ impl OwnVoiceReading {
                     return;
                 }
                 let chunk = fetch(&part);
-                let failed = matches!(chunk, Chunk::Failed);
+                let failed = matches!(chunk, Chunk::Failed(_));
                 if tx.send(chunk).is_err() || failed {
                     return;
                 }
             }
         });
-        // This PC's voice reads chunk `i` onwards (all of it from the start).
-        let rest = |i: usize, done: SpeechDone| {
-            let (rest, started) = if i == 0 {
-                (text.clone(), boxed(self.started.clone()))
-            } else {
-                (parts[i..].join(" "), quiet())
-            };
-            self.platform
-                .speak(&rest, &lang, &voice, rate, started, done)
-        };
         for (i, chunk) in rx.iter().enumerate() {
             let here = matches!(chunk, Chunk::Here(_));
             let end_rx = {
@@ -112,13 +113,7 @@ impl OwnVoiceReading {
                     Chunk::Here(l) => self
                         .platform
                         .speak(&parts[i], &l, &voice, rate, started, end),
-                    Chunk::Failed => {
-                        rest(i, done);
-                        if t.1 {
-                            self.platform.pause_speech(true);
-                        }
-                        return;
-                    }
+                    Chunk::Failed(why) => return done(Err(why)),
                 }
                 if t.1 {
                     self.platform.pause_speech(true);
@@ -138,7 +133,12 @@ impl OwnVoiceReading {
             }
             match ended {
                 Err(e) if here => return done(Err(e)),
-                Err(_) => return rest(i, done),
+                Err(e) => {
+                    return done(Err(read_aloud_failed(
+                        self.engine,
+                        &format!("sent audio that won't play ({e})"),
+                    )))
+                }
                 Ok(()) if i + 1 == n => return done(Ok(())),
                 Ok(()) => {}
             }
