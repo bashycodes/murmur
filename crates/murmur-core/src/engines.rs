@@ -157,6 +157,34 @@ pub fn unavailable(f: Function, e: Engine, device: &str, why: &str) -> String {
     format!("{} is set to {}, which {why}.", f.title(), e.name(device))
 }
 
+/// D173: the engine a text function's cleaner runs on: its `engine()`
+/// (`local` / `server` / `cloud`) and, for the cloud, its `destination()`
+/// (OpenRouter, else the user's own AI server).
+pub fn of_cleaner(c: &dyn crate::cleanup::Cleaner) -> Engine {
+    match c.engine() {
+        "local" => Engine::Device,
+        "server" => Engine::Server,
+        _ => match c.destination() {
+            Some(d) if !d.starts_with("OpenRouter") => Engine::OwnAi,
+            _ => Engine::OpenRouter,
+        },
+    }
+}
+
+/// D173: text function `f` failed on cleaner `c` with `msg` (a failure
+/// code or a message): "Translate is set to your server, which can't be
+/// reached." A message that already names its engine (a router refusal)
+/// is kept as it is.
+pub fn text_failed(f: Function, c: &dyn crate::cleanup::Cleaner, msg: &str) -> String {
+    if msg.contains(" is set to ") {
+        return msg.to_string();
+    }
+    let why = why(msg)
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("failed ({msg})"));
+    unavailable(f, of_cleaner(c), "this device", &why)
+}
+
 /// The `why` of [`unavailable`] for a router failure code
 /// (`murmur_router::Failure`, `CommitResult.fallback_reason`); `None` for a
 /// code without a sentence (the caller says "failed" with its detail).
@@ -176,6 +204,10 @@ pub fn why(code: &str) -> Option<&'static str> {
         "cert_untrusted" => "has a certificate this device doesn't trust",
         "no_private_route" => "has no zero-retention provider for this model",
         "provider_error" => "returned an error",
+        "server_no_llm" => "has no AI model",
+        "server_no_summary" => "is too old to write summaries",
+        "server_no_translate" => "is too old to translate",
+        "cloud_consent_required" => "needs your consent first",
         _ => return None,
     })
 }
@@ -223,5 +255,45 @@ mod tests {
         assert_eq!(why("connect_failed"), Some("can't be reached"));
         assert_eq!(why("auth_failed"), Some("refused the key"));
         assert_eq!(why("error"), None);
+    }
+
+    struct Named(&'static str, Option<&'static str>);
+    impl crate::cleanup::Cleaner for Named {
+        fn clean(
+            &self,
+            _: &crate::cleanup::CleanPrompt,
+            _: std::time::Instant,
+        ) -> Result<String, crate::cleanup::CleanError> {
+            Err(crate::cleanup::CleanError::Unavailable("x".into()))
+        }
+        fn engine(&self) -> &'static str {
+            self.0
+        }
+        fn destination(&self) -> Option<String> {
+            self.1.map(str::to_string)
+        }
+    }
+
+    #[test]
+    fn a_text_failure_names_the_cleaners_engine() {
+        let f = |c: Named, m| text_failed(Function::Translate, &c, m);
+        assert_eq!(
+            f(Named("server", None), "connect_failed"),
+            "Translate is set to your server, which can't be reached."
+        );
+        assert_eq!(
+            f(Named("cloud", Some("LiteLLM (10.0.0.5)")), "HTTP 500"),
+            "Translate is set to your own AI server, which failed (HTTP 500)."
+        );
+        assert_eq!(
+            f(Named("cloud", Some("OpenRouter")), "auth_failed"),
+            "Translate is set to OpenRouter, which refused the key."
+        );
+        assert_eq!(
+            f(Named("local", None), "timeout"),
+            "Translate is set to this device, which took too long."
+        );
+        let named = "AI cleanup is set to your server, which can't be reached.";
+        assert_eq!(f(Named("server", None), named), named);
     }
 }

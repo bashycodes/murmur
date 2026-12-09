@@ -48,6 +48,11 @@
       "input": {"err": "backend", "detail": "cloud_consent_required"},
       "json": {"ok": false, "kind": "backend", "error": "Translation failed: cloud_consent_required"},
       "notice": "Not translated. Typed as said."
+    },
+    {
+      "input": {"err": "engine", "detail": "Translate is set to your server, which can't be reached."},
+      "json": {"ok": false, "kind": "engine", "error": "Translate is set to your server, which can't be reached."},
+      "notice": "Translate is set to your server, which can't be reached. Typed as said."
     }
   ]
 }

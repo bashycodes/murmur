@@ -79,7 +79,7 @@ sealed interface DictationHint {
      * [target] = the language asked for ("" = unknown); [targetName] = the core's name for it ("" =
      * name it here).
      */
-    data class NotTranslated(val kind: String, val target: String = "", val targetName: String = "") : DictationHint
+    data class NotTranslated(val kind: String, val target: String = "", val targetName: String = "", val message: String = "") : DictationHint
     /** D90: no server or cloud could, so the phone's own model translated (lower quality). */
     data object TranslatedOnDevice : DictationHint
     /** Once ever: the AI cleanup timed out, the rules' text was inserted; a longer "Give up after" can help. */

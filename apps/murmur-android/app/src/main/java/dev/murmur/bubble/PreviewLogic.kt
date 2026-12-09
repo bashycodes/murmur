@@ -85,10 +85,12 @@ object PreviewContent {
     /**
      * D90: why a translation failed, by `TranslateError::kind()` ([target] = the language asked for;
      * [targetName] = the core's name for it, preferred so both shells name it alike, else named
-     * here). The core's `TranslateError::notice` says the same; both are pinned by
+     * here; [message] = the core's sentence for [TranslateOutcome.ENGINE]). The core's `TranslateError::notice` says the same; both are pinned by
      * crates/murmur-core/fixtures/translate/translate_results.json.
      */
-    fun notTranslated(kind: String, target: String, targetName: String = ""): String = when (kind) {
+    fun notTranslated(kind: String, target: String, targetName: String = "", message: String = ""): String = when (kind) {
+        // D173: the engine failed; the core's sentence names it.
+        TranslateOutcome.ENGINE -> "$message Typed as said."
         TranslateOutcome.NOT_TRANSLATED -> when {
             targetName.isNotBlank() -> "Couldn't translate to $targetName. Typed as said."
             target.isBlank() -> NOT_TRANSLATED
@@ -132,7 +134,7 @@ object PreviewContent {
         when (hint) {
             DictationHint.NoSpeechDetected -> return Line(NO_SPEECH, dim = false)
             DictationHint.OnlyFiller -> return Line(ONLY_FILLER, dim = false)
-            is DictationHint.NotTranslated -> return Line(notTranslated(hint.kind, hint.target, hint.targetName), dim = false)
+            is DictationHint.NotTranslated -> return Line(notTranslated(hint.kind, hint.target, hint.targetName, hint.message), dim = false)
             DictationHint.TranslatedOnDevice -> return Line(TRANSLATED_ON_DEVICE, dim = false)
             DictationHint.CleanupTimedOut -> return Line(CLEANUP_TIMED_OUT, dim = false)
             is DictationHint.CleanupFailed -> return Line(cleanupFailed(hint.engine), dim = false)

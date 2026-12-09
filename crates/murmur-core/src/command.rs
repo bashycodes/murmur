@@ -625,11 +625,11 @@ pub(crate) fn ask_once(
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = AbortFlag(Some(cancel.clone()));
     let (tx, rx) = mpsc::channel();
-    let cl = cl.clone();
+    let call = cl.clone();
     std::thread::Builder::new()
         .name("murmur-command".into())
         .spawn(move || {
-            let _ = tx.send(cl.clean_metered(&prompt, deadline, &flag).0);
+            let _ = tx.send(call.clean_metered(&prompt, deadline, &flag).0);
         })
         .map_err(|e| CommandError::Backend(e.to_string()))?;
     let answer = match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
@@ -642,8 +642,11 @@ pub(crate) fn ask_once(
             });
         }
     };
+    // D173: the failure names the engine.
     answer.map_err(|e| match e {
-        CleanError::Backend(m) | CleanError::Unavailable(m) => CommandError::Backend(m),
+        CleanError::Backend(m) | CleanError::Unavailable(m) => CommandError::Unavailable(
+            crate::engines::text_failed(crate::engines::Function::Commands, &**cl, &m),
+        ),
     })
 }
 
@@ -980,7 +983,9 @@ mod tests {
         });
         assert_eq!(
             run_text(dynamic(&f), "shorten", Some("x"), T),
-            Err(CommandError::Backend("auth_failed".into()))
+            Err(CommandError::Unavailable(
+                "Commands and plugins is set to this device, which refused the key.".into()
+            ))
         );
         let f = Fake::ok("Here is the result:  \"\" ");
         assert_eq!(

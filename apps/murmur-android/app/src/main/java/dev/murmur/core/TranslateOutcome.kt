@@ -37,6 +37,8 @@ sealed interface TranslateOutcome {
         /** The answer kept the dictation's script although the target is written in another one. */
         const val NOT_TRANSLATED = "not_translated"
         const val BACKEND = "backend"
+        /** D173: the engine failed; the message names it ("Translate is set to your server, which …"). */
+        const val ENGINE = "engine"
 
         /** Same wording as the core's `TranslateError::NoLlm` (engines / libraries without translation). */
         const val NO_LLM_MESSAGE = "Translation needs AI: turn on AI cleanup (your server, the cloud or a local model)"

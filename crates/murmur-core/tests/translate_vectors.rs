@@ -37,6 +37,7 @@ fn input(v: &Value) -> Result<Translation, TranslateError> {
             target: v["target"].as_str().unwrap().into(),
         },
         "backend" => TranslateError::Backend(v["detail"].as_str().unwrap().into()),
+        "engine" => TranslateError::Engine(v["detail"].as_str().unwrap().into()),
         other => panic!("unknown kind {other}"),
     })
 }
@@ -53,7 +54,7 @@ fn result_json_matches_the_shared_vectors() {
         }
         assert_eq!(result_json(&r), c["json"], "{}", c["input"]);
     }
-    assert_eq!(kinds.len(), 8, "every TranslateError kind has a vector");
+    assert_eq!(kinds.len(), 9, "every TranslateError kind has a vector");
 }
 
 #[test]

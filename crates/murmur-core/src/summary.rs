@@ -370,6 +370,8 @@ pub enum SummaryError {
     Cancelled,
     /// Every engine failed; the last one's reason.
     Failed(String),
+    /// D173: the engine failed; the sentence names it.
+    Engine(String),
 }
 
 impl std::fmt::Display for SummaryError {
@@ -382,6 +384,7 @@ impl std::fmt::Display for SummaryError {
             ),
             SummaryError::Cancelled => write!(f, "cancelled"),
             SummaryError::Failed(e) => write!(f, "The summary failed: {e}"),
+            SummaryError::Engine(e) => write!(f, "{e}"),
         }
     }
 }
@@ -579,7 +582,11 @@ fn call(
             }
             if Instant::now() >= deadline {
                 flag.store(true, Ordering::Relaxed);
-                return Err(SummaryError::Failed("timeout".into()));
+                return Err(SummaryError::Engine(crate::engines::text_failed(
+                    crate::engines::Function::Summaries,
+                    &**hop,
+                    "timeout",
+                )));
             }
             if !yielded && preempted < MAX_PREEMPTIONS && opts.dictating() {
                 // Free the engine for the dictation now; ask again after.
@@ -596,7 +603,11 @@ fn call(
         return match r {
             Some((Ok(t), u)) => Ok((t, u)),
             Some((Err(CleanError::Backend(e) | CleanError::Unavailable(e)), _)) => {
-                Err(SummaryError::Failed(e))
+                Err(SummaryError::Engine(crate::engines::text_failed(
+                    crate::engines::Function::Summaries,
+                    &**hop,
+                    &e,
+                )))
             }
             None => Err(SummaryError::Failed("the engine stopped".into())),
         };

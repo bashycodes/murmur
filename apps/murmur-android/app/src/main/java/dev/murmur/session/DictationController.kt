@@ -1610,7 +1610,7 @@ class DictationController(
             }
             is TranslateOutcome.Failed -> {
                 val asked = answer.target.ifEmpty { target.orEmpty() }
-                showHint(DictationHint.NotTranslated(answer.kind, asked, answer.targetName))
+                showHint(DictationHint.NotTranslated(answer.kind, asked, answer.targetName, answer.message))
                 result to plan
             }
         }

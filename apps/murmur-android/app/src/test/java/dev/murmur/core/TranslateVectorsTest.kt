@@ -35,7 +35,7 @@ class TranslateVectorsTest {
                 assertEquals(
                     "the bar's text is the core's TranslateError::notice",
                     c.getString("notice"),
-                    dev.murmur.bubble.PreviewContent.notTranslated(got.kind, got.target, got.targetName),
+                    dev.murmur.bubble.PreviewContent.notTranslated(got.kind, got.target, got.targetName, got.message),
                 )
                 kinds += got.kind
             }
@@ -43,7 +43,7 @@ class TranslateVectorsTest {
         val all = setOf(
             TranslateOutcome.NO_TEXT, TranslateOutcome.TEXT_TOO_LONG, TranslateOutcome.NO_TARGET,
             TranslateOutcome.NO_LLM, TranslateOutcome.TIMEOUT, TranslateOutcome.EMPTY,
-            TranslateOutcome.NOT_TRANSLATED, TranslateOutcome.BACKEND,
+            TranslateOutcome.NOT_TRANSLATED, TranslateOutcome.BACKEND, TranslateOutcome.ENGINE,
         )
         assertEquals("the Kotlin kind constants are the core's", all, kinds)
     }
