@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-09
+
 ### Highlights
 
 Murmur 2.0: every engine is set up in one place and every function runs on the one engine you pick.
@@ -1816,7 +1818,8 @@ Murmur 2.0: every engine is set up in one place and every function runs on the o
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.9...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/bashycodes/murmur/compare/v1.16.9...v2.0.0
 [1.16.9]: https://github.com/bashycodes/murmur/compare/v1.16.8...v1.16.9
 [1.16.8]: https://github.com/bashycodes/murmur/compare/v1.16.7...v1.16.8
 [1.16.7]: https://github.com/bashycodes/murmur/compare/v1.16.6...v1.16.7
