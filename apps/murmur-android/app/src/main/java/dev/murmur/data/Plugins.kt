@@ -266,7 +266,9 @@ object Plugins {
             "paste" -> PluginOutcome.Paste(o.optString("text"))
             "popup" -> PluginOutcome.Popup(o.optString("text"))
             "sent" -> PluginOutcome.Sent(o.optString("message"))
-            "tasker" -> tasker(s.name, o.optString("body"))
+            "tasker" -> if (runCatching { JSONObject(s.json).optString("template") }.getOrNull() == DoNotDisturb.TEMPLATE)
+                DoNotDisturb.run(o.optString("body"), System.currentTimeMillis()) { tasker(s.name, it) }
+            else tasker(s.name, o.optString("body"))
             "system" -> system(o.optString("action"), o.optString("body"))
             else -> PluginOutcome.Failed(o.optString("message", "Plugin failed"))
         }
@@ -333,7 +335,10 @@ object Plugins {
     }
 
     /** A template in the "New plugin" picker; [ai] = its AI step's prompt and fields (null = none). */
-    data class Template(val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null, val system: String = "")
+    data class Template(
+        val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null, val system: String = "",
+        val useWhen: String = "",
+    )
 
     private val TASK = "A task for my to-do list." to listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"))
 
@@ -345,6 +350,9 @@ object Plugins {
         Template("popup", "Show in a card", "Shows the cleaned text in a card above the bubble, with Copy.", "popup"),
         Template("popup_ai", "Card with AI fields", "The AI reads a task's title and due date out of what you say and shows them.", "popup", TASK),
         Template("tasker_note", "Daylio note", "The AI tidies your note and hands it to Tasker, which opens Daylio for you to paste it.", "tasker", NOTE),
+        // D185: the AI reads the end time or a length; Tasker turns Do not disturb on, then off again.
+        Template(DoNotDisturb.TEMPLATE, "Do not disturb", "Say until when or for how long; Tasker silences the phone and turns it back on then.", "tasker", DoNotDisturb.AI,
+            useWhen = "I ask to silence or mute my phone, or for do not disturb, until a time or for a while"),
     ) + SystemOutput.APPS.map {
         // D169: one per phone app; the AI reads its fields and the app opens with them for you to confirm.
         Template("system_${it.id}", it.title, "The AI reads ${it.noun} out of what you say. ${it.does}", "system", it.prompt to it.fields, it.id)
