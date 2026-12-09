@@ -108,6 +108,10 @@ const TEMPLATE = `
 <div class="lw-page" id="va_home">
 <div class="lw-page-head"><h1 class="fl-page-title">Plugins</h1></div>
 <p class="lw-intro">Hold a plugin's shortcut, speak and let go: the cleaned-up dictation goes where the plugin says, instead of (or as well as) being pasted. A plugin that runs on selected text works on the text you select when you press its shortcut.</p>
+<div class="fl-card lw-plugin-notice" id="va_notice" role="status" hidden>
+  <p class="fl-row-desc" id="va_notice_text"></p>
+  <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_notice_ok">Got it</button>
+</div>
 <section class="lw-section">
   <div class="lw-plugin-chips" id="va_list" role="group" aria-label="Your plugins"></div>
   <p class="fl-help lw-group-help"><span id="va_status" role="status"></span></p>
@@ -643,6 +647,10 @@ function render(p: Prefs): void {
       ? chips(items, open, setOn)
       : [el("p", "fl-help", "No plugins yet. Make one to send a dictation to a webhook or a script, or to paste and send it at once.")]),
   );
+  // D189: what the transforms' migration has to say, until dismissed.
+  const notice = typeof p.plugins_notice === "string" ? p.plugins_notice : "";
+  $<HTMLElement>("va_notice").hidden = !notice;
+  $<HTMLElement>("va_notice_text").textContent = notice;
   const full = items.length >= MAX_ACTIONS;
   $<HTMLButtonElement>("va_new").disabled = full;
   $<HTMLElement>("va_full").hidden = !full;
@@ -1216,6 +1224,15 @@ export const pluginsPage: Page = {
       const bs = [...$<HTMLElement>("va_add_menu").querySelectorAll<HTMLButtonElement>("button")];
       const i = bs.indexOf(document.activeElement as HTMLButtonElement);
       bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus();
+    });
+    listen("va_notice_ok", "click", () => {
+      void writes.run(async () => {
+        try {
+          await prefsStore.save({ plugins_notice: null });
+        } catch (e) {
+          say(String(e), false);
+        }
+      });
     });
     listen<HTMLInputElement>("va_name", "input", (t) => {
       draft = { ...draft, name: t.value };

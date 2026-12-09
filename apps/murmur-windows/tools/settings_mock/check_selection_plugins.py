@@ -8,7 +8,8 @@ Probe (Playwright + its bundled Chromium):
 "Runs on: Selected text", hides "Use when…", says "Press these keys" and
 how it runs, and Test run sends the sample as the selection. The New
 plugin list offers Polish and Prompt Builder; picking Polish opens a
-selected-text draft. Switching Runs on back to What I say brings "Use
+selected-text draft. The migration's notice shows above the chips until
+"Got it". Switching Runs on back to What I say brings "Use
 when…" and "Hold these keys" back. Writes selection-*.png to the shots dir
 (default shots/, gitignored). Exits non-zero on a failed check.
 """
@@ -40,6 +41,13 @@ with sync_playwright() as p:
         pg.wait_for_timeout(400)
         pg.evaluate("window.__goPage('plugins')")
         pg.wait_for_timeout(200)
+        notice = pg.inner_text("#va_notice_text") if pg.locator("#va_notice").is_visible() else ""
+        check(f"{scheme}: migration notice names the dropped chord", "Prompt Builder has no shortcut: Win+Shift+W" in notice, notice)
+        pg.screenshot(path=str(out / f"selection-notice-{scheme}.png"), full_page=True)
+        pg.click("#va_notice_ok")
+        pg.wait_for_timeout(150)
+        check(f"{scheme}: Got it dismisses it for good", not pg.locator("#va_notice").is_visible()
+              and pg.evaluate("window.__TAURI__.core.invoke('get_prefs')").get("plugins_notice") is None)
         pg.locator(".lw-plugin-chip-open").first.click()
         pg.wait_for_timeout(200)
         check(f"{scheme}: Runs on = Selected text", pg.input_value("#va_runs_on") == "selection")

@@ -315,6 +315,11 @@ pub struct Prefs {
     /// ([`crate::transforms`]).
     #[serde(rename = "transforms", skip_serializing_if = "Option::is_none")]
     pub legacy_transforms: Option<serde_json::Value>,
+    /// D189: what the transforms' migration tells the user once (a dropped
+    /// shortcut, auto apply gone, more plugins than the editor's limit),
+    /// shown on the Plugins page until dismissed (`None` = nothing).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugins_notice: Option<String>,
     /// Voice actions (`crate::voice_actions`): hold a shortcut, speak, and
     /// the dictation goes where the action says. Webhook URLs are user
     /// config, not secrets, but a query string may hold a token: show and
@@ -383,6 +388,7 @@ impl Default for Prefs {
             meeting_detection: crate::meetings::detect::Mode::Off,
             developer: crate::dev_settings::DevSettings::default(),
             legacy_transforms: None,
+            plugins_notice: None,
             voice_actions: Default::default(),
             prefs_rev: PREFS_REV,
         }
@@ -566,8 +572,10 @@ impl Prefs {
     /// Rev 14 (D189): each transform becomes a selected-text plugin after
     /// the plugins already saved (D109's move of an untouched Win+Alt+1 / 2
     /// first, for a file from before rev 6); a chord another shortcut holds
-    /// is dropped. The transforms stay in the file with no shortcuts, for
-    /// a downgrade.
+    /// is dropped and [`Self::plugins_notice`] says so. One whose plugin
+    /// exists is skipped, so a rev 13 an older build saved after a
+    /// downgrade adds nothing twice. The transforms stay in the file with
+    /// no shortcuts, for a downgrade.
     pub fn take_legacy_transforms(&mut self) {
         let taken: Vec<String> = self
             .voice_actions
@@ -577,17 +585,36 @@ impl Prefs {
             .collect();
         let all = self.all_shortcuts();
         let free = |c: &Chord| !all.contains(c);
-        let plugins = crate::transforms::to_plugins(
+        let mut m = crate::transforms::to_plugins(
             self.legacy_transforms.as_ref(),
             self.prefs_rev < 6,
             &taken,
             &free,
         );
-        self.voice_actions.items.extend(plugins);
         self.legacy_transforms = self
             .legacy_transforms
             .take()
             .map(crate::transforms::without_shortcuts);
+        if m.plugins.is_empty() {
+            return;
+        }
+        self.voice_actions.items.append(&mut m.plugins);
+        let n = self.voice_actions.items.len();
+        if n > murmur_core::actions::MAX_ACTIONS {
+            m.notes.push(format!(
+                "You have {n} plugins, more than the {} you can make: delete some to add another",
+                murmur_core::actions::MAX_ACTIONS
+            ));
+        }
+        let mut notice = String::from(
+            "Your transforms are plugins now: select text and press the same shortcut.",
+        );
+        for note in &m.notes {
+            notice.push(' ');
+            notice.push_str(note);
+            notice.push('.');
+        }
+        self.plugins_notice = Some(notice);
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -1824,6 +1851,15 @@ mod tests {
             "Win+Shift+Q"
         );
         assert_eq!(b.actions[1], None, "pressed, not held");
+        // The dropped chord and auto apply are told once, on the Plugins page.
+        assert_eq!(
+            p.plugins_notice.as_deref(),
+            Some(
+                "Your transforms are plugins now: select text and press the same shortcut. \
+                 Casual has no shortcut: Ctrl+Alt+N is another shortcut's. \
+                 Running a transform on every dictation is gone: plugins can't do that."
+            )
+        );
         // Saved: the transforms stay readable for a downgrade, with no
         // shortcut; loading again adds nothing (idempotent).
         let d = tmpdir("d189-rt");
@@ -1838,6 +1874,13 @@ mod tests {
         assert_eq!(j["transforms"]["view_changes"], "");
         let again = Prefs::load(&path).0;
         assert_eq!(again.voice_actions, p.voice_actions);
+        // A downgrade: an older build saves the same file as rev 13, the
+        // transforms kept; the next upgrade migrates again and adds none.
+        let mut old = j.clone();
+        old["prefs_rev"] = 13.into();
+        std::fs::write(&path, old.to_string()).unwrap();
+        let again = Prefs::load(&path).0;
+        assert_eq!(again.voice_actions, p.voice_actions, "no duplicates");
         let _ = std::fs::remove_dir_all(&d);
         // A file with no transforms at rev 14 gets no plugins.
         let (p, _) = load_str("d189-new", &format!(r#"{{"prefs_rev":{PREFS_REV}}}"#));

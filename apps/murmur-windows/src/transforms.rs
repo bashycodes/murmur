@@ -29,6 +29,8 @@ struct Saved {
     items: Vec<Item>,
     /// D32's opt-in, retired by D120 but still in files saved before it.
     enabled: Option<bool>,
+    /// The transform run on every dictation (dropped by D189).
+    auto_apply: Option<String>,
 }
 
 impl Default for Saved {
@@ -44,6 +46,7 @@ impl Default for Saved {
                 })
                 .collect(),
             enabled: None,
+            auto_apply: None,
         }
     }
 }
@@ -72,8 +75,10 @@ fn template(id: &str) -> &'static str {
 }
 
 /// The plugins `saved` (the file's `transforms`; `None` = a file from
-/// before D32: none) becomes, in its order. Ids are
-/// `va_tf_<transform id>`, never one in `taken`. `d109`: the file is from
+/// before D32: none) becomes, in its order, with what the user should be
+/// told ([`Migrated::notes`]). Ids are `va_tf_<transform id>`; a transform
+/// whose id is in `taken` already has its plugin (a downgraded build saved
+/// rev 13 again) and is skipped. `d109`: the file is from
 /// before D109 (rev < 6), so a built-in still on Win+Alt+1 / 2 moves to
 /// Win+Shift+Q / W. `free` says whether a chord is free; one that is not
 /// is dropped (the plugin keeps no shortcut). With the opt-in saved off
@@ -84,16 +89,19 @@ pub fn to_plugins(
     d109: bool,
     taken: &[String],
     free: &dyn Fn(&Chord) -> bool,
-) -> Vec<Action> {
+) -> Migrated {
+    let mut m = Migrated::default();
     let Some(Ok(saved)) = saved.map(Saved::deserialize) else {
-        return Vec::new();
+        return m;
     };
     let enabled = saved.enabled != Some(false);
-    let mut ids: Vec<String> = taken.to_vec();
     let mut chords: Vec<Chord> = Vec::new();
-    let mut out = Vec::new();
     for it in saved.items {
         let t = it.transform;
+        let id = format!("va_tf_{}", t.id.trim());
+        if taken.contains(&id) {
+            continue;
+        }
         let mut chord = it.shortcut;
         if d109 {
             if let Some((old, new)) = builtin_shortcuts(&t.id) {
@@ -102,21 +110,22 @@ pub fn to_plugins(
                 }
             }
         }
-        let chord = chord.filter(|c| free(c) && !chords.contains(c));
-        chords.extend(chord.clone());
-        let base = format!("va_tf_{}", t.id.trim());
-        let mut id = base.clone();
-        let mut k = 2;
-        while ids.contains(&id) {
-            id = format!("{base}_{k}");
-            k += 1;
+        let name = t.name.trim().to_string();
+        if let Some(c) = chord.as_ref().filter(|c| !free(c) || chords.contains(c)) {
+            m.notes
+                .push(format!("{name} has no shortcut: {c} is another shortcut's"));
+            chord = None;
         }
-        ids.push(id.clone());
-        out.push(Action {
+        chords.extend(chord.clone());
+        // An edited built-in is the user's own, not the template.
+        let builtin = core::builtins()
+            .into_iter()
+            .any(|b| b.id == t.id && b.instruction.trim() == t.instruction.trim());
+        m.plugins.push(Action {
             id,
-            name: t.name.trim().to_string(),
+            name,
             enabled,
-            template: template(&t.id).into(),
+            template: if builtin { template(&t.id) } else { "" }.into(),
             use_when: String::new(),
             runs_on: RUNS_ON_SELECTION.into(),
             trigger: Trigger::Hold {
@@ -147,7 +156,20 @@ pub fn to_plugins(
             extra: Default::default(),
         });
     }
-    out
+    if saved.auto_apply.is_some_and(|a| !a.trim().is_empty()) && !m.plugins.is_empty() {
+        m.notes
+            .push("Running a transform on every dictation is gone: plugins can't do that".into());
+    }
+    m
+}
+
+/// What [`to_plugins`] made.
+#[derive(Debug, Default)]
+pub struct Migrated {
+    pub plugins: Vec<Action>,
+    /// One line per thing the user should know: a shortcut dropped, auto
+    /// apply gone.
+    pub notes: Vec<String>,
 }
 
 /// `saved` with every shortcut cleared (items' and "view changes"), for an
@@ -173,6 +195,15 @@ mod tests {
         true
     }
 
+    fn plugins(
+        saved: Option<&Value>,
+        d109: bool,
+        taken: &[String],
+        free: &dyn Fn(&Chord) -> bool,
+    ) -> Vec<Action> {
+        to_plugins(saved, d109, taken, free).plugins
+    }
+
     /// A rev-13 `transforms` with a renamed built-in, a custom one and the
     /// opt-in as `on` (synthetic text).
     fn saved(on: Option<bool>) -> Value {
@@ -194,7 +225,7 @@ mod tests {
 
     #[test]
     fn each_transform_becomes_a_selected_text_plugin_golden() {
-        let got = to_plugins(Some(&saved(None)), false, &[], &any);
+        let got = plugins(Some(&saved(None)), false, &[], &any);
         let got: Vec<Value> = got
             .iter()
             .map(|a| serde_json::to_value(a).unwrap())
@@ -202,8 +233,9 @@ mod tests {
         assert_eq!(
             got,
             [
+                // Its instruction was edited: the user's own, not the template.
                 json!({"id": "va_tf_polish", "name": "Tidy up", "enabled": true,
-                    "template": "polish", "runs_on": "selection",
+                    "runs_on": "selection",
                     "trigger": {"kind": "hold", "chord": "Win+Shift+Q"}, "entry": ["ai"],
                     "steps": [
                         {"id": "ai", "kind": "interpret", "prompt": "Make this clearer.",
@@ -223,33 +255,49 @@ mod tests {
     #[test]
     fn the_opt_in_saved_off_leaves_them_off() {
         for (on, enabled) in [(Some(false), false), (Some(true), true), (None, true)] {
-            let got = to_plugins(Some(&saved(on)), false, &[], &any);
+            let got = plugins(Some(&saved(on)), false, &[], &any);
             assert!(got.iter().all(|a| a.enabled == enabled), "{on:?}");
         }
     }
 
     #[test]
     fn no_items_are_the_builtins_and_no_transforms_none() {
-        assert!(to_plugins(None, false, &[], &any).is_empty());
-        let got = to_plugins(Some(&json!({"enabled": true})), false, &[], &any);
+        assert!(plugins(None, false, &[], &any).is_empty());
+        let got = plugins(Some(&json!({"enabled": true})), false, &[], &any);
         let names: Vec<_> = got.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, ["Polish", "Prompt Builder"]);
         let keys: Vec<_> = got.iter().map(|a| a.trigger.chord()).collect();
         assert_eq!(keys, ["Win+Shift+Q", "Win+Shift+W"]);
         assert_eq!(got[1].template, "prompt_builder");
-        assert!(to_plugins(Some(&json!({"items": []})), false, &[], &any).is_empty());
+        assert!(plugins(Some(&json!({"items": []})), false, &[], &any).is_empty());
         assert!(
-            to_plugins(Some(&json!({"items": "junk"})), false, &[], &any).is_empty(),
+            plugins(Some(&json!({"items": "junk"})), false, &[], &any).is_empty(),
             "an unreadable value gives none"
         );
     }
 
     #[test]
-    fn a_taken_chord_or_id_is_never_reused() {
-        let qw = |c: &Chord| c.to_string() != "Win+Shift+Q";
-        let got = to_plugins(Some(&saved(None)), false, &["va_tf_polish".into()], &qw);
-        assert_eq!(got[0].id, "va_tf_polish_2");
-        assert_eq!(got[0].trigger.chord(), "", "its chord was taken");
+    fn a_taken_chord_is_dropped_and_said() {
+        let no_q = |c: &Chord| c.to_string() != "Win+Shift+Q";
+        let m = to_plugins(Some(&saved(None)), false, &[], &no_q);
+        assert_eq!(m.plugins[0].trigger.chord(), "", "its chord was taken");
+        assert_eq!(
+            m.notes,
+            [
+                "Tidy up has no shortcut: Win+Shift+Q is another shortcut's",
+                "Running a transform on every dictation is gone: plugins can't do that",
+            ]
+        );
+        let m = to_plugins(Some(&json!({"items": []})), false, &[], &any);
+        assert!(m.notes.is_empty(), "nothing migrated, nothing to say");
+    }
+
+    #[test]
+    fn a_transform_whose_plugin_exists_is_skipped() {
+        // A downgraded build saved rev 13 again: no "Tidy up 2".
+        let got = plugins(Some(&saved(None)), false, &["va_tf_polish".into()], &any);
+        let ids: Vec<_> = got.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["va_tf_bullets"]);
     }
 
     #[test]
@@ -259,7 +307,7 @@ mod tests {
             {"transform": {"id": "prompt_engineer", "name": "Prompt Builder", "instruction": "y"},
              "shortcut": "Win+Alt+2"}]});
         let chords = |d109, free: &dyn Fn(&Chord) -> bool| -> Vec<String> {
-            to_plugins(Some(&v), d109, &[], free)
+            plugins(Some(&v), d109, &[], free)
                 .iter()
                 .map(|a| a.trigger.chord().to_string())
                 .collect()
@@ -289,7 +337,7 @@ mod tests {
         assert_eq!(kept["items"][0]["shortcut"], Value::Null);
         assert_eq!(kept["view_changes"], "");
         assert_eq!(kept["auto_apply"], "polish");
-        let again = to_plugins(Some(&kept), false, &[], &any);
+        let again = plugins(Some(&kept), false, &[], &any);
         assert_eq!(again.len(), 2);
         assert!(again.iter().all(|a| a.trigger.chord().is_empty()));
     }

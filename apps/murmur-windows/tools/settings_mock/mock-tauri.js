@@ -277,8 +277,10 @@
     };
   }
   // ?plugins=selection: one selected-text plugin (D189), Polish as rev 14
-  // migrates it: trigger → AI → paste over the selection.
+  // migrates it: trigger → AI → paste over the selection, and the
+  // migration's notice.
   if (new URLSearchParams(location.search).get("plugins") === "selection") {
+    prefs.plugins_notice = "Your transforms are plugins now: select text and press the same shortcut. Prompt Builder has no shortcut: Win+Shift+W is another shortcut's.";
     prefs.voice_actions = {
       v: 1,
       items: [
