@@ -56,29 +56,26 @@ object SystemOutput {
     /** The alarm's time is missing or out of range, so nothing is set (D182). */
     private class NoTime : RuntimeException(NO_TIME)
 
+    const val UNLOCK = "Unlock to finish"
+
     /**
      * Opens [action]'s app from envelope [body] (Rust's `{text, raw, app, time, fields?}`). [skipUi]
-     * (D182): an alarm is set without opening the clock app; if the phone refuses that, the clock
-     * opens pre-filled instead.
+     * (D182): an alarm is set without opening the clock app, even on the lock screen.
      */
     fun open(c: Context, action: String, body: String, skipUi: Boolean = false): PluginOutcome {
         val a = app(action) ?: return PluginOutcome.Failed("This plugin needs a newer version of Murmur")
-        // The overlay permission lets the service start it from the background; while locked it waits
-        // behind the lock screen until the user unlocks (D176: the assistant's run asks for the unlock).
+        // The overlay permission lets the service start it from the background; over the lock screen a
+        // screen waits for the unlock (D176), so the bubble says so rather than claiming it opened.
         return try {
             val i = intent(a, body, ZoneId.systemDefault(), skipUi)
             if (i.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false)) {
-                try {
-                    Assistant.open(c, i)
-                    return PluginOutcome.Sent(String.format(java.util.Locale.ROOT, "Alarm set for %02d:%02d",
-                        i.getIntExtra(AlarmClock.EXTRA_HOUR, 0), i.getIntExtra(AlarmClock.EXTRA_MINUTES, 0)))
-                } catch (e: RuntimeException) {
-                    if (e !is ActivityNotFoundException && e !is SecurityException) throw e
-                    i.putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-                }
+                // No screen opens, so nothing private shows over the keyguard: no unlock (D182).
+                c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val at = java.time.LocalTime.of(i.getIntExtra(AlarmClock.EXTRA_HOUR, 0), i.getIntExtra(AlarmClock.EXTRA_MINUTES, 0))
+                val pattern = if (android.text.format.DateFormat.is24HourFormat(c)) "HH:mm" else "h:mm a"
+                return PluginOutcome.Sent("Alarm set for " + at.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.getDefault())))
             }
-            Assistant.open(c, i)
-            PluginOutcome.Sent("Opened ${a.noun}")
+            if (Assistant.open(c, i)) PluginOutcome.Sent("Opened ${a.noun}") else PluginOutcome.Sent(UNLOCK)
         } catch (_: NoTime) {
             PluginOutcome.Failed(NO_TIME)
         } catch (_: ActivityNotFoundException) {
@@ -165,13 +162,14 @@ object SystemOutput {
     private val TIME = Regex("""(\d{1,2})(?:[:.](\d{2}))?\s*(?:([ap])\.?\s*m\.?)?""", RegexOption.IGNORE_CASE)
 
     /**
-     * "7:30", "18:30", "6:30 pm", "6 am" or "18" as a time of day; [minute] ("30") overrides the minutes.
+     * "7:30", "18:30", "6.30", "6:30 pm", "6 am" or "18" as a time of day; [minute] ("30") gives the minutes when [s] has none.
      * Null = unreadable or out of range ("25", "13 pm", "6:75").
      */
     internal fun clockOf(s: String, minute: String? = null): LocalTime? {
         val m = TIME.matchEntire(s.trim()) ?: return null
         val h = m.groupValues[1].toInt()
-        val min = if (minute != null) minute.trim().toIntOrNull() ?: return null else m.groupValues[2].ifEmpty { "0" }.toInt()
+        // The hour's own minutes ("6:30") win over a minute field the AI defaulted to 0.
+        val min = m.groupValues[2].takeIf { it.isNotEmpty() }?.toInt() ?: minute?.let { it.trim().toIntOrNull() ?: return null } ?: 0
         val hour = when (m.groupValues[3].lowercase()) {
             "" -> h.takeIf { it in 0..23 }
             "a" -> h.takeIf { it in 1..12 }?.rem(12)

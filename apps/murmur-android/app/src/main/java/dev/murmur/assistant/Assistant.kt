@@ -1,5 +1,6 @@
 package dev.murmur.assistant
 
+import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
@@ -53,10 +54,20 @@ object Assistant {
     /** D176: the assistant runs over the lock screen now (its run and cards may draw; answers need not wait). */
     fun overLockScreen(): Boolean = overKeyguard?.get()?.isFinishing == false
 
-    /** D176: opens a screen; while the assistant runs over the lock screen, asks for the unlock first (nothing private over the keyguard). */
-    fun open(c: Context, i: Intent) {
+    /**
+     * D176: opens a screen; while the assistant runs over the locked keyguard, asks for the unlock first
+     * (nothing private over the keyguard). True = started now; false = it waits for the unlock (and is
+     * dropped if that is cancelled or the start then fails: the caller can't report it).
+     */
+    fun open(c: Context, i: Intent): Boolean {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        overKeyguard?.get()?.takeIf { !it.isFinishing }?.unlockThen { c.startActivity(i) } ?: c.startActivity(i)
+        val t = overKeyguard?.get()?.takeIf { !it.isFinishing }
+        if (t == null || c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) {
+            c.startActivity(i)
+            return true
+        }
+        t.unlockThen { runCatching { c.startActivity(i) } }
+        return false
     }
 
     /** Murmur holds the assistant role now. */

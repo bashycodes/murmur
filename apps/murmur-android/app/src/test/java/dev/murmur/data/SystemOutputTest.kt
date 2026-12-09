@@ -173,9 +173,17 @@ class SystemOutputTest {
         assertEquals(12 to 0, hm("12 pm"))
         assertEquals(7 to 0, hm("7"))
         assertEquals(6 to 45, hm("6", "45"))
+        assertEquals("the hour's own minutes win over a defaulted minute", 6 to 30, hm("6:30", "0"))
+        assertEquals(6 to 30, hm("6.30"))
         for (bad in listOf("25", "13 pm", "0 am", "6:75", "half past six", "", "-1")) assertNull(bad, hm(bad))
         assertNull("a minute that isn't a number", hm("6", "thirty"))
         assertNull(hm("6", "60"))
+    }
+
+    @Test fun aQuietAlarmWithNoClockAppFailsClearly() {
+        shadowOf(app).checkActivities(true)
+        assertEquals(PluginOutcome.Failed("No app on this phone can make an alarm"), SystemOutput.open(app, "alarm", body("""{"hour":"6","minute":"30"}"""), skipUi = true))
+        assertNull("nothing started", shadowOf(app).nextStartedActivity)
     }
 
     @Test fun aQuietAlarmWithNoReadableTimeFailsClearly() {
@@ -185,6 +193,11 @@ class SystemOutputTest {
     }
 
     @Test fun aQuietAlarmIsSetAndTheBubbleSaysWhen() {
+        val cr = app.contentResolver
+        android.provider.Settings.System.putString(cr, android.provider.Settings.System.TIME_12_24, "12")
+        assertEquals("the phone's 12-hour clock", PluginOutcome.Sent("Alarm set for 6:30 PM"), SystemOutput.open(app, "alarm", body("""{"hour":"18","minute":"30"}"""), skipUi = true))
+        shadowOf(app).nextStartedActivity
+        android.provider.Settings.System.putString(cr, android.provider.Settings.System.TIME_12_24, "24")
         assertEquals(PluginOutcome.Sent("Alarm set for 06:30"), SystemOutput.open(app, "alarm", body("""{"hour":"6","minute":"30"}"""), skipUi = true))
         val i = shadowOf(app).nextStartedActivity
         assertTrue(i.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, false))
