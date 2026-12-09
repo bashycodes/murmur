@@ -53,7 +53,7 @@ test("own AI server without an address: asks for it, not for consent or a key", 
     status({ provider: "custom", host: "", consent: false, blocked: "cloud_cleanup_not_configured" }),
     view({ keySet: false }),
   );
-  assert.equal(l.text, "Not used: enter your own AI server's address on the AI provider page.");
+  assert.equal(l.text, "Not used: enter your own AI server's address on the Engines page.");
 });
 
 test("custom server without a model: asks for one", () => {

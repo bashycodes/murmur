@@ -510,7 +510,7 @@ More info → Run anyway.
 3. **Server** (hybrid build): on the server, `murmur-server gen-token --out
    <file>` and start it bound to its VPN/LAN address (see
    `crates/murmur-server/dist/config.example.toml`). On Windows: Settings →
-   Your server → Address = the server's VPN/LAN IP or name (no path, no
+   Engines → Your server → Address = the server's VPN/LAN IP or name (no path, no
    port), Port = 7313, Token = the file's contents (Paste); start the address with `https://` only if the
    server has `[tls]` (then paste the certificate pin), Save. **Test
    connection** must say `OK · median N ms · murmur-server … · parakeet`;

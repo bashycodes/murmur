@@ -13,5 +13,8 @@ test("needs-AI text opens the AI cleanup page", () => {
 
 test("other texts keep their pages", () => {
   assert.equal(fixFor("Cloud STT failed (timeout); used your server")?.page, "settings-openrouter");
+  assert.equal(fixFor("Cloud STT failed (key rejected)")?.page, "settings-engines");
+  assert.equal(fixFor("Cloud STT failed (this PC doesn't trust the provider's certificate)")?.page, "settings-engines");
+  assert.equal(fixFor("Speech to text is set to OpenRouter, which isn't set up.")?.page, "settings-engines");
   assert.equal(fixFor("No speech heard"), null);
 });

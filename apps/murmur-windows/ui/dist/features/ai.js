@@ -149,7 +149,7 @@ function describe(r) {
         const st = views.or?.cleanup.status;
         const d = $("aieng_desc_server");
         if (!host)
-            d.replaceChildren("Not set up yet. ", goLink("settings-server", "Set up →"));
+            d.replaceChildren("Not set up yet. ", goLink("settings-engines", "Set up →"));
         else
             d.textContent = serverCleanupLine(host, st?.server_llm, st?.server_llm_model);
         if (!on)

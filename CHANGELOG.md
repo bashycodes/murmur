@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: a new Settings → **Engines** page sets up every engine in one place: This PC (whether its speech and AI models are installed or loaded, with a link to manage them), your server (address, access token, certificate fingerprint), your own AI server (address, API key) and OpenRouter (key). Each card has a Test button and a status: Connected, Not set up, or Error with the cause. Your server, AI provider and Read aloud now link there instead of repeating those fields; saved addresses, keys and tokens are kept as they are. Which engine each function uses is still chosen on its own page.
+
 ## [1.16.6] - 2026-12-09
 
 - Android: the second app icon "Murmur: dictate" is gone; long-press the Murmur icon and pick Dictate instead (RegiStar, Routines and the home screen can use that shortcut too). The `dev.murmur.action.DICTATE` intent and the digital assistant work as before.

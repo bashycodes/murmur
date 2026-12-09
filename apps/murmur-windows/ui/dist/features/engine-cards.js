@@ -1,0 +1,71 @@
+// Settings → Engines (pages/settings/engines.ts): each card's status badge.
+// This PC's models come from `get_model_status` and their events; the
+// connection engines show "Not set up" until saved, then the last Test of
+// the saved settings (features/engines.ts and features/openrouter.ts report
+// it here). Saving another address, port, fingerprint, token or key
+// forgets the result (`forgetTest` from the save paths, and a changed view).
+import { engineBadge, localModelBadge } from "../lib/engine-status.js";
+import { invoke, onEvent } from "../lib/ipc.js";
+import { views } from "../lib/views.js";
+const tested = { server: null, own_ai: null, openrouter: null };
+/** What the page can see of the saved settings each result is for (the
+ *  token and keys themselves never come back: their savers call forgetTest). */
+const testedFor = { server: "", own_ai: "", openrouter: "" };
+function show(id, [text, kind]) {
+    const b = document.getElementById(`engine_badge_${id}`);
+    if (!b)
+        return;
+    b.textContent = text;
+    b.className = `fl-badge fl-badge-${kind}`;
+}
+function savedSetup(id) {
+    if (id === "server") {
+        const f = views.dev?.form;
+        return f?.host ? JSON.stringify([f.host, f.port, f.tls_pin_sha256, f.token_saved]) : "";
+    }
+    if (id === "own_ai") {
+        const c = views.or?.cleanup.custom;
+        return c?.base_url ? JSON.stringify([c.base_url, c.key.masked]) : "";
+    }
+    return views.or?.key.set ? views.or.key.masked : "";
+}
+function render() {
+    for (const id of ["server", "own_ai", "openrouter"]) {
+        const s = savedSetup(id);
+        const ok = s === testedFor[id] ? tested[id] : null;
+        show(id, engineBadge(s !== "", ok));
+    }
+}
+/** A Test of the saved settings finished (or the server's last health check came in). */
+export function testResult(id, ok) {
+    testedFor[id] = savedSetup(id);
+    tested[id] = ok;
+    render();
+}
+/** New settings were saved: the last result no longer applies. */
+export function forgetTest(id) {
+    tested[id] = null;
+    render();
+}
+function showLocal(id, m) {
+    show(id, localModelBadge(m.state));
+    const stem = (m.path ?? "").split(/[\\/]/).pop() ?? "";
+    const line = m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem);
+    const e = document.getElementById(`engine_${id}_text`);
+    if (e)
+        e.textContent = line;
+}
+export const engineCards = {
+    init() {
+        views.onDev(render);
+        views.onOr(render);
+        void onEvent("model:status", (e) => showLocal("device_speech", e.payload));
+        void onEvent("llm:status", (e) => showLocal("device_ai", e.payload));
+        render();
+    },
+    async load() {
+        const m = await invoke("get_model_status");
+        showLocal("device_speech", m.status);
+        showLocal("device_ai", m.llm);
+    },
+};

@@ -168,7 +168,7 @@ function describe(r: CleanupRoute): void {
     const host = views.dev?.form.host;
     const st = views.or?.cleanup.status;
     const d = $<HTMLElement>("aieng_desc_server");
-    if (!host) d.replaceChildren("Not set up yet. ", goLink("settings-server", "Set up →"));
+    if (!host) d.replaceChildren("Not set up yet. ", goLink("settings-engines", "Set up →"));
     else d.textContent = serverCleanupLine(host, st?.server_llm, st?.server_llm_model);
     if (!on) setBadge(r, "Off", "light");
     else if (!host) setBadge(r, "Not set up", "warning");

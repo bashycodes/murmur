@@ -362,6 +362,7 @@ const OVERLAY_SETTINGS_PAGES: &[&str] = &[
     "settings-cleanup",
     "settings-openrouter",
     "settings-server",
+    "settings-engines",
 ];
 
 fn overlay_settings_page(page: Option<&str>) -> Result<&'static str, String> {

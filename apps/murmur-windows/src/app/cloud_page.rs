@@ -226,7 +226,7 @@ pub(super) fn key_info(router: &RouterAdapter) -> serde_json::Value {
                 }
                 Err(e) => {
                     debug_log::event("cloud_key_info", &format!("error={}", e.code()));
-                    serde_json::json!({"error": e.code()})
+                    crate::cloud::key_check_error(&e)
                 }
             },
         })

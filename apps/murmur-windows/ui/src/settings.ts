@@ -6,6 +6,7 @@
 // save on change through the prefs store (the only caller of set_prefs).
 
 import { enginesCard } from "./engines-card.js";
+import { engineCards } from "./features/engine-cards.js";
 import { ai, collectAi } from "./features/ai.js";
 import { engines } from "./features/engines.js";
 import { collectGeneral, general } from "./features/general.js";
@@ -34,6 +35,7 @@ import { scratchpadPage } from "./pages/scratchpad.js";
 import { settingsAppPage } from "./pages/settings/app.js";
 import { settingsCleanupPage } from "./pages/settings/cleanup.js";
 import { settingsDictationPage } from "./pages/settings/dictation.js";
+import { settingsEnginesPage } from "./pages/settings/engines.js";
 import { adminStore, settingsKeysPage } from "./pages/settings/keys.js";
 import { settingsOpenrouterPage } from "./pages/settings/openrouter.js";
 import { settingsPrivacyPage } from "./pages/settings/privacy.js";
@@ -64,12 +66,13 @@ const PAGES: Page[] = [
   settingsPrivacyPage,
   settingsSpeechPage,
   settingsCleanupPage,
+  settingsEnginesPage,
   settingsServerPage,
   settingsKeysPage,
   settingsOpenrouterPage,
 ];
 
-const FEATURES: Feature[] = [general, ai, engines, openrouter, modelsFeature, modelFolderFeature];
+const FEATURES: Feature[] = [general, ai, engines, openrouter, modelsFeature, modelFolderFeature, engineCards];
 
 /** Old tray / event tab names -> pages (the tray still sends `settings:tab`). */
 const OLD_TABS: Record<string, string> = {
@@ -227,8 +230,6 @@ function applyNeeds(): void {
   // Lost admin (key revoked, server changed) while on the page: leave it.
   if (!admin && router.active() === "settings-keys") router.go("settings-server");
   $<HTMLElement>("tab_openrouter").hidden = !views.or || (!views.or.supported && !views.or.notice);
-  $<HTMLElement>("nav_connections").hidden =
-    $<HTMLElement>("tab_server").hidden && $<HTMLElement>("tab_openrouter").hidden;
 }
 
 // ------------------------------------------------------------ boot
