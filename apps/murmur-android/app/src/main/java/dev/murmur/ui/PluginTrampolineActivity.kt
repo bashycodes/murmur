@@ -3,8 +3,10 @@ package dev.murmur.ui
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Bundle
 import android.os.SystemClock
 import dev.murmur.MurmurApp
@@ -16,6 +18,7 @@ import dev.murmur.data.Plugins
 import dev.murmur.data.SetupChecklist
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.service.MurmurService
+import java.lang.ref.WeakReference
 
 /**
  * A plugin's launcher shortcut lands here (docs/proposals/android-plugins.md, Triggers): a
@@ -41,7 +44,8 @@ class PluginTrampolineActivity : Activity() {
         if (intent.component?.className == PluginTrampolineActivity::class.java.name && intent.getBooleanExtra(EXTRA_ASSISTANT, false)) {
             overKeyguard = true
             setShowWhenLocked(true); setTurnScreenOn(true)
-            Assistant.overKeyguard = java.lang.ref.WeakReference(this)
+            Assistant.overKeyguard = WeakReference(this)
+            registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
             return go()
         }
         // D166: started on the lock screen (RegiStar, Routines, shortcuts), it asks for the unlock first, as the tile does.
@@ -69,7 +73,7 @@ class PluginTrampolineActivity : Activity() {
         setupProblem(setup(this), if (id == null) "dictate" else "run plugins")?.let { return show(it, OPEN_PERMISSIONS, PermissionsActivity.intent(this)) }
         val ready = MurmurService.running && MurmurService.micPromotion == true
         if (!ready) MurmurService.micPromotion = null
-        for (i in starts(this, id, MurmurService.running)) {
+        for (i in starts(this, id, MurmurService.running, overKeyguard)) {
             runCatching { if (i.action == MurmurService.ACTION_SHOW) startForegroundService(i) else startService(i) }
         }
         if (ready) done() else waitForMic(SystemClock.uptimeMillis() + MIC_WAIT_MS)
@@ -83,11 +87,34 @@ class PluginTrampolineActivity : Activity() {
 
     private fun done() = if (overKeyguard) hold(SystemClock.uptimeMillis() + HOLD_GRACE_MS) else finish()
 
-    /** D176: over the keyguard, stays while the run or its card is on (overlays draw only while the lock screen is covered). */
-    private fun hold(grace: Long) {
+    /**
+     * D176: over the keyguard, stays while the run is on (overlays draw only while the lock screen is covered),
+     * and a card at most [CARD_HOLD_MS] after the run (an answer card never times out by itself).
+     * [until]: the grace for the run to show, then the card's end.
+     */
+    private fun hold(until: Long) {
         val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        if (!locked || (!unlocking && !MurmurService.onScreen && SystemClock.uptimeMillis() >= grace)) finish()
-        else window.decorView.postDelayed({ hold(grace) }, HOLD_POLL_MS)
+        val now = SystemClock.uptimeMillis()
+        val next = when (MurmurService.onScreen) {
+            MurmurService.OnScreen.RUN -> { ran = true; now + CARD_HOLD_MS } // the card that follows gets its full time
+            MurmurService.OnScreen.CARD -> until
+            MurmurService.OnScreen.NONE -> if (ran) now else until
+        }
+        if (!locked || (!unlocking && now >= next)) finish()
+        else window.decorView.postDelayed({ hold(next) }, HOLD_POLL_MS)
+    }
+
+    /** D176: the run showed (after it, nothing on means done). */
+    private var ran = false
+
+    /** D176: the screen went off: leave the lock screen to the keyguard (the next wake shows no card). */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { if (!unlocking) finish() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (overKeyguard && !unlocking) finish()
     }
 
     /** D176: over the keyguard, [run] (which opens an app screen) waits for the unlock; nothing runs if it is cancelled. */
@@ -106,6 +133,14 @@ class PluginTrampolineActivity : Activity() {
     private var unlocking = false
 
     override fun onDestroy() {
+        if (overKeyguard) {
+            runCatching { unregisterReceiver(screenOff) }
+            // Gone while still locked (screen off, Back, time up): the card it held up must not wait for the next wake.
+            val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+            if (Assistant.overKeyguard?.get() === this && locked && MurmurService.running) {
+                runCatching { startService(Intent(this, MurmurService::class.java).setAction(MurmurService.ACTION_LOCK_LEFT)) }
+            }
+        }
         if (Assistant.overKeyguard?.get() === this) Assistant.overKeyguard = null
         super.onDestroy()
     }
@@ -129,6 +164,8 @@ class PluginTrampolineActivity : Activity() {
         const val EXTRA_ASSISTANT = "assistant"
         /** D176: how long the trampoline over the keyguard waits for the run to show before it gives up. */
         const val HOLD_GRACE_MS = 3_000L
+        /** D176: how long a card (answer, failure, copy) keeps the lock screen covered after the run. */
+        const val CARD_HOLD_MS = MurmurService.COPY_AUTOHIDE_MS
         private const val HOLD_POLL_MS = 250L
 
         /** What the phone allows now; tests swap it. */
@@ -169,12 +206,13 @@ class PluginTrampolineActivity : Activity() {
         }
 
         /**
-         * What to send the service: the run (plugin [id], or a dictation when null) alone when it is up;
+         * What to send the service: the run (plugin [id], or a dictation when null; [assistant] marks D176's lock-screen run) alone when it is up;
          * otherwise first the normal start (bubble shown, "stopped by you" cleared), then the run, in that order.
          */
-        fun starts(c: Context, id: String?, running: Boolean): List<Intent> {
-            val run = if (id == null) Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_DICTATE)
-            else Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_RUN_PLUGIN).putExtra(MurmurService.EXTRA_PLUGIN_ID, id)
+        fun starts(c: Context, id: String?, running: Boolean, assistant: Boolean = false): List<Intent> {
+            val run = (if (id == null) Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_DICTATE)
+            else Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_RUN_PLUGIN).putExtra(MurmurService.EXTRA_PLUGIN_ID, id))
+                .also { if (assistant) it.putExtra(MurmurService.EXTRA_ASSISTANT, true) }
             return if (running) listOf(run) else listOf(Intent(c, MurmurService::class.java).setAction(MurmurService.ACTION_SHOW), run)
         }
     }

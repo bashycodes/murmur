@@ -63,7 +63,7 @@ class AssistantTest {
 
     @Before fun setUp() { PluginTrampolineActivity.setup = { ready }; MurmurService.micPromotion = null }
     @After fun restore() {
-        keyguard.setKeyguardLocked(false); Assistant.overKeyguard = null
+        keyguard.setKeyguardLocked(false); Assistant.overKeyguard = null; MurmurService.onScreen = MurmurService.OnScreen.NONE
         PluginTrampolineActivity.setup = setupBefore; Plugins.native = nativeBefore; MurmurService.micPromotion = null
         app.settings.save(app.settings.load().copy(llmEnabled = llmBefore))
     }
@@ -139,6 +139,59 @@ class AssistantTest {
         assertNull("not over the keyguard", shadowOf(ctx).nextStartedActivity)
         keyguard.setKeyguardLocked(false)
         assertEquals(history.component, shadowOf(ctx).nextStartedActivity.component)
+    }
+
+    @Test fun overTheLockScreenACancelledUnlockOpensNothing() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val a = pressAndHoldActivity()
+        Assistant.open(ctx, Intent(ctx, dev.murmur.ui.HistoryActivity::class.java))
+        keyguard.setKeyguardLocked(true) // the user backs out of the bouncer
+        assertNull(shadowOf(ctx).nextStartedActivity)
+        assertTrue(a.isFinishing)
+    }
+
+    private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    @Test fun overTheLockScreenItHoldsWhileTheRunIsOnThenTheCardAWhile() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val a = pressAndHoldActivity()
+        MurmurService.onScreen = MurmurService.OnScreen.RUN
+        idle(60_000)
+        assertTrue("held while recording", !a.isFinishing)
+        MurmurService.onScreen = MurmurService.OnScreen.CARD // an answer card, which never times out by itself
+        idle(PluginTrampolineActivity.CARD_HOLD_MS - 1_000)
+        assertTrue("the card shows a while", !a.isFinishing)
+        idle(2_000)
+        assertTrue("then the lock screen is back", a.isFinishing)
+    }
+
+    @Test fun overTheLockScreenItEndsAtTheUnlock() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val a = pressAndHoldActivity()
+        MurmurService.onScreen = MurmurService.OnScreen.RUN
+        idle(1_000)
+        keyguard.setKeyguardLocked(false)
+        idle(500)
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun overTheLockScreenItEndsAtScreenOff() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val a = pressAndHoldActivity()
+        MurmurService.onScreen = MurmurService.OnScreen.CARD
+        ctx.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        idle(0)
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun theAssistantMarksItsRunForTheService() {
+        val run = PluginTrampolineActivity.starts(ctx, null, running = true, assistant = true).single()
+        assertTrue(run.getBooleanExtra(MurmurService.EXTRA_ASSISTANT, false))
+        assertTrue(!PluginTrampolineActivity.starts(ctx, null, running = true).single().hasExtra(MurmurService.EXTRA_ASSISTANT))
     }
 
     /** No private screen (History, Settings, …) is declared or made to show over the lock screen. */

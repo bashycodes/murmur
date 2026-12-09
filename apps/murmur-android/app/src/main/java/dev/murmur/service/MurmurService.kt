@@ -33,6 +33,7 @@ import android.util.Log
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
+import dev.murmur.assistant.Assistant
 import dev.murmur.bubble.BubbleButton
 import dev.murmur.bubble.BubbleOverlay
 import dev.murmur.bubble.BubblePresence
@@ -135,14 +136,23 @@ class MurmurService : Service() {
         const val SELECTION_CUT = "Only the first 10,000 characters of the selection are used"
         /** Recording now (a tap on the Quick Settings tile stops it); Processing is not. */
         @Volatile var recording = false; private set
-        /** D176: a run, its card or the copy card is on (the assistant's trampoline stays over the keyguard meanwhile). */
-        @Volatile var onScreen = false; private set
+        /** D176: what is on: a run, or a card (the assistant's trampoline stays over the keyguard meanwhile). */
+        @Volatile var onScreen = OnScreen.NONE; internal set
+        /**
+         * D176: the trampoline over the keyguard went away while locked (screen off, Back, time up): hide the
+         * card it held up, so the next wake shows only the lock screen. A recording goes on.
+         */
+        const val ACTION_LOCK_LEFT = "dev.murmur.action.LOCK_LEFT"
+        /** D176: the run comes from the assistant over the lock screen (this service is not exported). */
+        const val EXTRA_ASSISTANT = "assistant"
 
         const val MIC_REFUSED = "Android didn't let Murmur use the microphone. Open Murmur, then try again."
         private const val COPY_DELAY_MS = 2000L
-        private const val COPY_AUTOHIDE_MS = 5000L
+        const val COPY_AUTOHIDE_MS = 5000L
         private const val TAG = "MurmurService"
     }
+
+    enum class OnScreen { NONE, RUN, CARD }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = MurmurApp.of(this)
@@ -154,6 +164,8 @@ class MurmurService : Service() {
     @Volatile private var lastText: String? = null
     /** The newest dictation that did not go in, until copied (never lose a dictation). */
     @Volatile private var unsentText: String? = null
+    /** D176: the last run started by an intent came from the assistant over the lock screen. */
+    @Volatile private var assistantRun = false
     private var copyJob: Job? = null
     private val cues = CuePlayer()
     private var micPromoted = false
@@ -200,8 +212,13 @@ class MurmurService : Service() {
             }
         }
         scope.launch {
-            combine(controller.state, showCopy) { s, c -> c || s is DictationState.Recording || s is DictationState.Processing || s is DictationState.Error }
-                .collect { onScreen = it }
+            combine(controller.state, showCopy) { s, c ->
+                when {
+                    s is DictationState.Recording || s is DictationState.Processing -> OnScreen.RUN
+                    c || s is DictationState.Error -> OnScreen.CARD
+                    else -> OnScreen.NONE
+                }
+            }.collect { onScreen = it }
         }
         scope.launch {
             // "Bubble size" and "Shrink to a dot" ride along with repair, so either applies to the live bubble at once.
@@ -297,6 +314,7 @@ class MurmurService : Service() {
             }
             ACTION_RUN_PLUGIN -> {
                 overlay.attach() // a "Tap to run" tap may be the cold start
+                assistantRun = intent?.getBooleanExtra(EXTRA_ASSISTANT, false) == true
                 val id = intent?.getStringExtra(EXTRA_PLUGIN_ID).orEmpty()
                 val app = intent?.getStringExtra(EXTRA_APP)
                 val text = intent?.getStringExtra(EXTRA_TEXT)
@@ -310,7 +328,12 @@ class MurmurService : Service() {
             }
             ACTION_DICTATE -> {
                 overlay.attach() // the entry may be the cold start
+                assistantRun = intent?.getBooleanExtra(EXTRA_ASSISTANT, false) == true
                 dictate()
+                return START_STICKY
+            }
+            ACTION_LOCK_LEFT -> {
+                if (isLocked()) { showCopy.value = false; if (controller.state.value is DictationState.Error) controller.dismissError() }
                 return START_STICKY
             }
             ACTION_READ_ALOUD -> {
@@ -349,7 +372,7 @@ class MurmurService : Service() {
         running = false
         micPromotion = null
         recording = false
-        onScreen = false
+        onScreen = OnScreen.NONE
         runCatching { unregisterReceiver(screenReceiver) }
         unregisterShake()
         if (::controller.isInitialized) controller.cancel()
@@ -693,7 +716,7 @@ class MurmurService : Service() {
 
         override fun askPluginConsent(p: dev.murmur.data.PluginRow): Boolean {
             if (p.host.isEmpty() || app.settings.pluginHostAccepted(p.host)) return false
-            dev.murmur.assistant.Assistant.open(this@MurmurService, dev.murmur.ui.PluginEditorActivity.consent(this@MurmurService, p.id))
+            Assistant.open(this@MurmurService, dev.murmur.ui.PluginEditorActivity.consent(this@MurmurService, p.id))
             return true
         }
 
@@ -703,8 +726,8 @@ class MurmurService : Service() {
             dev.murmur.ui.PluginShortcuts.sync(this@MurmurService)
         }
 
-        // D176: the assistant's run over the lock screen shows its answer there (the user is present).
-        override fun screenLocked() = isLocked() && !dev.murmur.assistant.Assistant.overLockScreen()
+        // D176: the assistant's own run over the lock screen shows its answer there (the user is present).
+        override fun screenLocked() = isLocked() && !(assistantRun && Assistant.overLockScreen())
         override fun pluginAnswerWaits(name: String) = answerWaitsNotification(name)
         override fun pluginHostAccepted(p: dev.murmur.data.PluginRow) = p.host.isEmpty() || app.settings.pluginHostAccepted(p.host)
 
@@ -722,7 +745,7 @@ class MurmurService : Service() {
                 FeedbackEvent.CapWarning -> haptic(VibrationEffect.EFFECT_HEAVY_CLICK)
                 FeedbackEvent.CapReached -> limitNotification()
                 FeedbackEvent.NeedMicPermission ->
-                    dev.murmur.assistant.Assistant.open(this@MurmurService, PermissionsActivity.intent(this@MurmurService))
+                    Assistant.open(this@MurmurService, PermissionsActivity.intent(this@MurmurService))
                 // Sounds: CueSound.of above. CommandFailed: the error cue; the reason is the bubble's toast.
                 FeedbackEvent.StartSound, FeedbackEvent.StopSound, FeedbackEvent.CommandFailed,
                 FeedbackEvent.PasteRetryFailed, FeedbackEvent.NoSpeech, FeedbackEvent.TargetChanged,
@@ -1123,14 +1146,14 @@ class MurmurService : Service() {
                 BubbleButton.DISMISS -> when ((s as? DictationState.Error)?.let { ErrorTap.of(it.kind) } ?: ErrorTap.Action.DISMISS) {
                     ErrorTap.Action.RECHECK -> recheck()
                     ErrorTap.Action.OPEN_APP -> {
-                        dev.murmur.assistant.Assistant.open(this@MurmurService, Intent(this@MurmurService, MainActivity::class.java))
+                        Assistant.open(this@MurmurService, Intent(this@MurmurService, MainActivity::class.java))
                         controller.dismissError()
                     }
                     ErrorTap.Action.DISMISS -> controller.dismissError()
                 }
                 BubbleButton.MAIN -> if (repair.value && (s == DictationState.Ready || s == DictationState.Idle)) {
                     // The repair alert (Accessibility stopped): straight to where it is fixed.
-                    dev.murmur.assistant.Assistant.open(this@MurmurService, PermissionsActivity.intent(this@MurmurService))
+                    Assistant.open(this@MurmurService, PermissionsActivity.intent(this@MurmurService))
                 } else when (s) {
                     DictationState.Ready, DictationState.Idle -> {
                         presence.touch()

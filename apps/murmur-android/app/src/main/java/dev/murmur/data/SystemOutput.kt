@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.ContactsContract
+import dev.murmur.assistant.Assistant
 import org.json.JSONObject
 import java.time.Duration
 import java.time.LocalDate
@@ -56,7 +57,7 @@ object SystemOutput {
         // The overlay permission lets the service start it from the background; while locked it waits
         // behind the lock screen until the user unlocks (D176: the assistant's run asks for the unlock).
         return try {
-            dev.murmur.assistant.Assistant.open(c, intent(a, body, ZoneId.systemDefault()))
+            Assistant.open(c, intent(a, body, ZoneId.systemDefault()))
             PluginOutcome.Sent("Opened ${a.noun}")
         } catch (_: ActivityNotFoundException) {
             PluginOutcome.Failed("No app on this phone can make ${a.noun}")
