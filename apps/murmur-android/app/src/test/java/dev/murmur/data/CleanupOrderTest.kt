@@ -121,24 +121,6 @@ class CleanupOrderTest {
         assertTrue(CleanupEngines.on(d, Settings(), SERVER)); assertFalse(CleanupEngines.on(d, Settings(), CLOUD))
     }
 
-    @Test fun theFirstCleanupModelSwitchesThePhoneEngineOn() {
-        val d = DevSettings.defaults()
-        // Fresh install: the phone first in the order, but the on-device AI off.
-        val off = Settings(llmEnabled = false)
-        assertFalse(CleanupEngines.on(d, off, LOCAL))
-        val (s, cleanupOff) = CleanupEngines.phoneOnForFirstModel(hadModel = false, off, d)!!
-        assertTrue(CleanupEngines.on(d.copy(cleanupOff = cleanupOff), s, LOCAL))
-        // The row was switched off too: both come on.
-        val rowOff = d.withCleanup(LOCAL, false)
-        val (s2, off2) = CleanupEngines.phoneOnForFirstModel(hadModel = false, off, rowOff)!!
-        assertTrue(CleanupEngines.on(rowOff.copy(cleanupOff = off2), s2, LOCAL))
-        // The server's switch is left as it was.
-        assertFalse(CleanupEngines.phoneOnForFirstModel(false, off, d.withCleanup(SERVER, false))!!.second.let { SERVER !in it })
-        // Already on, or a model was there before (the user's off stays off): nothing to change.
-        assertEquals(null, CleanupEngines.phoneOnForFirstModel(false, Settings(llmEnabled = true), d))
-        assertEquals(null, CleanupEngines.phoneOnForFirstModel(hadModel = true, off, d))
-    }
-
     @Test fun anUpgradeWithAiCleanupOffKeepsItOffButAFreshInstallHasTheServerOn() {
         // (pre-D36 prefs, phone AI was on, server on after the upgrade)
         val cases = listOf(
@@ -174,14 +156,24 @@ class CleanupOrderTest {
     }
 
     @Test fun anUnusableLiteLlmSaysCloudCleanupIsOff() {
-        // Custom selected, then its model cleared: the router gets OpenRouter without cleanup
-        // consent; the summaries must say so, never "OpenRouter".
-        val d = DevSettings.defaults()
-        val cc = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = "", consentHost = "10.0.0.5", consentAtMs = 1)
-        val c = d.copy(cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = cc), allowCloudCleanup = true)
-        assertTrue(c.cloud.customNotSetUp)
-        assertEquals(LiteLLM.NOT_SET_UP, c.cloud.cleanupProviderName)
-        assertFalse(c.cloud.routerJson().has("cleanup_provider"))
-        assertEquals(0L, c.cloud.routerJson().getJSONObject("openrouter").getJSONObject("cleanup").getLong("consent_at_ms"))
+        val prev = LiteLLM.check
+        FakeCustomAddress.install()
+        try {
+            val d = DevSettings.defaults()
+            fun custom(model: String) = d.copy(
+                cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = model, consentHost = "10.0.0.5", consentAtMs = 1)),
+                allowCloudCleanup = true,
+            )
+            // Model not chosen yet: sent as it is, so a function on it fails naming it (D178), never OpenRouter.
+            val blank = custom("")
+            assertTrue(blank.cloud.customNotSetUp)
+            assertEquals(LiteLLM.NOT_SET_UP, blank.cloud.cleanupProviderName)
+            assertEquals("custom", blank.cloud.routerJson().getString("cleanup_provider"))
+            // A malformed model the router would refuse: OpenRouter without cleanup consent, and the pages never say "OpenRouter".
+            val bad = custom("bad model")
+            assertEquals(LiteLLM.NOT_SET_UP, bad.cloud.cleanupProviderName)
+            assertFalse(bad.cloud.routerJson().has("cleanup_provider"))
+            assertEquals(0L, bad.cloud.routerJson().getJSONObject("openrouter").getJSONObject("cleanup").getLong("consent_at_ms"))
+        } finally { LiteLLM.check = prev }
     }
 }

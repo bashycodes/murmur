@@ -340,19 +340,18 @@ class MurmurApp : Application() {
     }
 
     /**
-     * D28, once: stored D18 cloud settings (schema 1) become the one OpenRouter config. The rules
-     * are the router's (`nativeMigrateCloud`, pure and fast); only runs (and only loads the native
-     * library this early) while a schema-1 config is stored. A failure leaves it for the next start.
-     * Then D78's one-provider rule (a saved LiteLLM + cloud speech mix: speech off, one notice),
-     * which loads the store on every call.
+     * D178, once: each function's engine = what it runs on today. Also after restoring a backup from
+     * before D178 ([restored]): then nothing lands on OpenRouter (its key isn't in a backup, and an
+     * old consent never counts for a new use); a newer backup keeps its own choices (already migrated).
      */
     @Synchronized
-    /** D178, once (also after restoring a backup from before it): each function's engine = what it runs on today. */
-    fun migrateFunctions() {
+    fun migrateFunctions(restored: Boolean = false) {
         runCatching {
             dev.migrateFunctions { d ->
                 val s = settings.load()
-                Functions.migrate(d, s, functionsSetup(s)).also { m ->
+                Functions.migrate(d, s, functionsSetup(s))
+                    .mapValues { (_, e) -> if (restored && e == Functions.Engine.OPENROUTER) Functions.Engine.OFF else e }
+                    .also { m ->
                     // The phone's AI model loads only while a function runs on it.
                     if (s.llmEnabled && !Functions.phoneAiUsed(m)) settings.save(s.copy(llmEnabled = false))
                 }
@@ -360,6 +359,14 @@ class MurmurApp : Application() {
         }.onFailure { Log.w("MurmurEngine", "functions migration: ${it.message}") }
     }
 
+    /**
+     * D28, once: stored D18 cloud settings (schema 1) become the one OpenRouter config. The rules
+     * are the router's (`nativeMigrateCloud`, pure and fast); only runs (and only loads the native
+     * library this early) while a schema-1 config is stored. A failure leaves it for the next start.
+     * Then D78's one-provider rule (a saved LiteLLM + cloud speech mix: speech off, one notice),
+     * which loads the store on every call.
+     */
+    @Synchronized
     fun migrateCloud() {
         if (dev.legacyCloudJson() != null) {
             runCatching {

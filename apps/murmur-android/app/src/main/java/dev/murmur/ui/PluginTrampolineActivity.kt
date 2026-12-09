@@ -109,6 +109,8 @@ class PluginTrampolineActivity : Activity() {
         /** An AI engine is set for plugins' AI step (Command Mode's engine, D126): its own, or AI cleanup's. */
         private fun ai(app: MurmurApp): Boolean {
             val d = app.dev.load()
+            // D178: Commands' chosen engine is the truth (set up or not: its failure names it).
+            d.functions[dev.murmur.data.Functions.Fn.COMMANDS]?.let { return it != dev.murmur.data.Functions.Engine.OFF }
             return d.commandRoute != DevSettings.CommandRoute.CLEANUP || CleanupEngines.plannedFor(app.settings.load(), d.effective()).isNotEmpty()
         }
 

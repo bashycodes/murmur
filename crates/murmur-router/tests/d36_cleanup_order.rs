@@ -1067,9 +1067,17 @@ fn no_engine_on_means_no_translation() {
 
 #[test]
 fn an_explicit_translate_or_summaries_engine_wins_over_the_cleanup_order() {
-    // AI cleanup on this device only; translation chose the server.
+    // AI cleanup on this device; translation chose the server. D178: with
+    // any choice made, speech and cleanup are chosen too (no fallback).
     let mut c = cfg(&[L]);
-    c.functions = Functions([(Function::Translate, Engine::Server)].into());
+    c.functions = Functions(
+        [
+            (Function::Translate, Engine::Server),
+            (Function::Speech, Engine::Device),
+            (Function::Cleanup, Engine::Device),
+        ]
+        .into(),
+    );
     let k = rig(c);
     assert_eq!(translate(&k).unwrap(), SERVER_OUT);
     assert_eq!((k.local_calls(), k.cloud_calls()), (0, 0));

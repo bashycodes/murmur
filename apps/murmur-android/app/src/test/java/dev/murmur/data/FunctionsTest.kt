@@ -5,6 +5,7 @@ import dev.murmur.data.DevSettings.CommandRoute
 import dev.murmur.data.DevSettings.Route
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Engine.DEVICE
+import dev.murmur.data.Functions.Engine.OFF
 import dev.murmur.data.Functions.Engine.OPENROUTER
 import dev.murmur.data.Functions.Engine.OWN_AI
 import dev.murmur.data.Functions.Engine.SERVER
@@ -59,6 +60,20 @@ class FunctionsTest {
         assertNull("calls store nothing", m[Fn.CALLS])
     }
 
+    /** D178: migration writes a value for every function, Off when nothing runs it, so nothing falls back later. */
+    @Test fun migrationWritesEveryFunctionOffIncluded() {
+        val m = migrated(prefs("allow_server" to false, "allow_client" to false, "allow_cloud_cleanup" to false, "cleanup_off" to "server,local,cloud"), Settings(), all.copy(phoneSpeech = false, phoneAi = false))
+        assertEquals(Fn.entries.toSet() - Fn.CALLS, m.keys)
+        assertEquals(OFF, m[Fn.CLEANUP]); assertEquals(OFF, m[Fn.TRANSLATE])
+    }
+
+    /** The router gets Off too; a cloud choice it can't take is sent as Off, never moved to OpenRouter. */
+    @Test fun theRouterGetsOffAndNeverAMovedChoice() {
+        val c = DevSettings.defaults().cloud
+        val sent = Functions.forRouter(mapOf(Fn.CLEANUP to OFF, Fn.TRANSLATE to OWN_AI, Fn.SPEECH to SERVER, Fn.CALLS to DEVICE), c)
+        assertEquals(mapOf(Fn.CLEANUP to OFF, Fn.TRANSLATE to OFF, Fn.SPEECH to SERVER), sent)
+    }
+
     @Test fun aPhoneOnlyUserWithTheCloudAndTheOwnServer() {
         val d = prefs(
             "allow_server" to false, "allow_client" to true, "route_order" to "cloud,client,server", "allow_cloud" to true,
@@ -80,15 +95,15 @@ class FunctionsTest {
         // No server address: speech skips it to the phone; AI model off: cleanup skips the phone.
         val noHost = prefs("allow_server" to true, "allow_client" to true, "route_order" to "server,client", "cleanup_order" to "local,server,cloud")
         assertEquals(DEVICE, migrated(noHost)[Fn.SPEECH])
-        assertNull("AI model off, no server address, cloud off: no cleanup engine", migrated(noHost)[Fn.CLEANUP])
+        assertEquals("AI model off, no server address, cloud off: Off, stored", OFF, migrated(noHost)[Fn.CLEANUP])
         // Every route on but none set up: the first allowed one, so its failure names it (D171).
         val cloudOnly = prefs("allow_server" to false, "allow_client" to false, "allow_cloud" to true, "route_order" to "cloud,server,client")
         assertEquals(OPENROUTER, migrated(cloudOnly, setup = all.copy(openRouterKey = false))[Fn.SPEECH])
         // Everything off: no speech engine, the tile asks for one.
         val off = prefs("allow_server" to false, "allow_client" to false)
-        assertNull(migrated(off)[Fn.SPEECH])
+        assertEquals(OFF, migrated(off)[Fn.SPEECH])
         // An AI model imported but switched off is not the phone's engine.
-        assertNull(migrated(noHost, Settings(llmEnabled = true), all.copy(phoneAi = false))[Fn.CLEANUP])
+        assertEquals(OFF, migrated(noHost, Settings(llmEnabled = true), all.copy(phoneAi = false))[Fn.CLEANUP])
         // The own AI server picked but not ready: it isn't set up, so cleanup takes the next entry.
         val ownHalf = prefs(
             "cleanup_order" to "cloud,local,server", "allow_cloud_cleanup" to true,
@@ -137,8 +152,8 @@ class FunctionsTest {
         val cmd = (Functions.set(d.copy(cloud = CloudSettings(customCleanup = own)), s, all, Fn.COMMANDS, OWN_AI, false, now) as Functions.Outcome.Done).change
         assertEquals(CommandRoute.OWN_SERVER, cmd.dev.commandRoute)
 
-        val off = (Functions.set(clean.dev, clean.settings, all, Fn.CLEANUP, null, false, now) as Functions.Outcome.Done).change
-        assertNull(off.dev.functions[Fn.CLEANUP])
+        val off = (Functions.set(clean.dev, clean.settings, all, Fn.CLEANUP, OFF, false, now) as Functions.Outcome.Done).change
+        assertEquals(OFF, off.dev.functions[Fn.CLEANUP])
         assertTrue(CleanupEngines.plannedFor(off.settings, off.dev).isEmpty())
         assertFalse(off.settings.llmEnabled)
     }
@@ -247,7 +262,7 @@ class FunctionsTest {
         assertEquals(OPENROUTER, keyed[Fn.CLEANUP]); assertEquals(OPENROUTER, keyed[Fn.COMMANDS])
         val noConsent = prefs("cleanup_order" to "cloud,server,local", "allow_cloud_cleanup" to true, "server.host" to "203.0.113.5", "command_route" to "openrouter")
         assertEquals(SERVER, migrated(noConsent)[Fn.CLEANUP])
-        assertNull("AI model off and no other cleaner", migrated(noConsent)[Fn.COMMANDS])
+        assertEquals("AI model off and no other cleaner", OFF, migrated(noConsent)[Fn.COMMANDS])
     }
 
     @Test fun whetherYourServerReadsHebrewComesFromItsHealthReport() {
@@ -281,9 +296,9 @@ class FunctionsTest {
         assertEquals("server", o.getString("speech"))
         assertEquals("openrouter", o.getString("cleanup"))
         assertEquals(DevSettings.fromRouterConfigJson(d.routerJson()).functions, d.functions)
-        // The own AI server picked but no longer set up is sent as OpenRouter: its choice stays out.
+        // The own AI server picked but not set up is sent as chosen, so it fails naming it (D178).
         val half = d.copy(functions = mapOf(Fn.CLEANUP to OWN_AI), cloud = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM))
-        assertFalse(JSONObject(half.routerJson()).has("functions"))
+        assertEquals(OWN_AI.wire, JSONObject(half.routerJson()).getJSONObject("functions").getString("cleanup"))
         assertFalse("none chosen: nothing sent", JSONObject(DevSettings.defaults().routerJson()).has("functions"))
     }
 }

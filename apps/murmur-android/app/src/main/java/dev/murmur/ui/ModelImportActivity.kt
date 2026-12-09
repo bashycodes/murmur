@@ -9,7 +9,6 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
-import dev.murmur.data.CleanupEngines
 import dev.murmur.data.HebrewImport
 import dev.murmur.data.HebrewModels
 import dev.murmur.data.ModelFiles
@@ -433,26 +432,16 @@ class ModelImportActivity : Activity() {
     }
 
     private fun activate(f: File) {
-        val hadModel = activePath?.let { File(it).exists() } == true
         activePath = f.absolutePath
-        if (llm) phoneOnForFirstModel(hadModel)
         reloadEngine()
-        val phoneOn = CleanupEngines.on(app.dev.load(), app.settings.load(), dev.murmur.data.DevSettings.CleanupRoute.LOCAL)
-        val hint = if (llm && !phoneOn) " Turn on This phone under AI cleanup → Engines to use it." else ""
+        // D178: importing never changes which engine a function uses; Functions does.
+        val used = dev.murmur.data.Functions.phoneAiUsed(app.dev.load().functions)
+        val hint = if (llm && !used) " Pick This phone in Settings › Functions to use it." else ""
         Toast.makeText(this, "Using ${f.name}.$hint", Toast.LENGTH_LONG).show()
         render()
     }
 
     private fun reloadEngine() = app.engine.reload()
-
-    /** The first cleanup model switches the phone engine on ([CleanupEngines.phoneOnForFirstModel]); the reload after reads both. */
-    private fun phoneOnForFirstModel(hadModel: Boolean) {
-        val d = app.dev.load()
-        val (s, off) = CleanupEngines.phoneOnForFirstModel(hadModel, app.settings.load(), d) ?: return
-        app.dev.saveCloud(cloud = d.cloud, cleanupOff = off)
-        app.engine.applyDevSettings(app.dev.load())
-        app.settings.save(s)
-    }
 
     companion object {
         private const val REQ_PICK = 10

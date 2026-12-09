@@ -50,7 +50,7 @@ internal class FunctionsPage(
     private var shown: String? = null
 
     /** One dropdown entry: an engine ([missing] = why it can't be picked), "Off", or the "Choose an engine" prompt. */
-    private data class Item(val engine: Engine?, val label: String, val enabled: Boolean)
+    private data class Item(val engine: Engine, val label: String, val enabled: Boolean)
 
     fun render(col: LinearLayout) = with(ui) {
         col.note(INTRO)
@@ -88,11 +88,11 @@ internal class FunctionsPage(
         }
     }
 
-    /** "Engine" and its dropdown; TalkBack reads "<function> engine, <choice>, drop down list". */
-    private fun LinearLayout.engineRow(f: Fn, e: Engine?, opts: List<Pair<Engine, String?>>) = with(ui) {
+    /** "Engine" and its dropdown, labelled "<function> engine" (labelFor), so TalkBack reads the choice too. */
+    private fun LinearLayout.engineRow(f: Fn, e0: Engine?, opts: List<Pair<Engine, String?>>) = with(ui) {
+        val e = e0 ?: Engine.OFF
         val items = buildList {
-            if (e == null && f != Fn.CLEANUP) add(Item(null, "Choose an engine", false))
-            if (f == Fn.CLEANUP) add(Item(null, "Off", true))
+            if (f != Fn.CALLS) add(Item(Engine.OFF, Engine.OFF.label, true))
             for ((o, why) in opts) add(Item(o, if (why == null) o.label else "${o.label} · $why", why == null || o == e))
         }
         val selected = items.indexOfFirst { it.engine == e }.coerceAtLeast(0)
@@ -107,7 +107,7 @@ internal class FunctionsPage(
             }.apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
             setSelection(selected, false)
             isEnabled = items.count { it.enabled } > 1
-            contentDescription = "${f.title} engine"
+            id = View.generateViewId()
             minimumHeight = dp(DevUi.ROW_MIN_DP)
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
@@ -123,7 +123,8 @@ internal class FunctionsPage(
             minimumHeight = dp(DevUi.ROW_MIN_DP)
             setPadding(dp(20), dp(4), dp(8), dp(4))
             addView(tv("Engine", TypeScale.ROW, p.text, TypeScale.W_MEDIUM).apply {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                contentDescription = "${f.title} engine"
+                labelFor = spinner.id
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(spinner)
         })
@@ -191,7 +192,7 @@ internal class FunctionsPage(
     }
 
     /** [f] runs on [e] from now on (null: AI cleanup off); [confirmed] once its dialog (moves, consents) was accepted. */
-    private fun pick(f: Fn, e: Engine?, confirmed: Boolean = false) {
+    private fun pick(f: Fn, e: Engine, confirmed: Boolean = false) {
         val d = app.dev.load()
         val s = app.settings.load()
         val redraw = { shown = null; refresh() }
@@ -205,7 +206,7 @@ internal class FunctionsPage(
                 app.dev.save(o.change.dev)
                 if (o.change.settings != s) update { o.change.settings }
                 app.engine.applyDevSettings(app.dev.load())
-                ui.announce("${f.title}: ${e?.label ?: "Off"}")
+                ui.announce("${f.title}: ${e.label}")
                 redraw()
             }
         }

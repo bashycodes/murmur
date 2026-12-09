@@ -36,7 +36,12 @@ object Functions {
         SERVER("server", "Your server"),
         OWN_AI("own_ai", LiteLLM.NAME),
         OPENROUTER("openrouter", OpenRouter.NAME),
+        /** Turned off: AI cleanup doesn't clean, any other function fails with [noEngine]. Never a place to run. */
+        OFF("off", "Off"),
     }
+
+    /** `murmur_core::engines::no_engine`: [f] is [Engine.OFF] (or has no choice). */
+    fun noEngine(f: Fn) = "${f.title} has no engine chosen. Pick one in Settings › Functions."
 
     /** What the page knows of the setup besides [DevSettings] and [Settings] (never a key itself). */
     data class Setup(
@@ -68,7 +73,7 @@ object Functions {
     /** The engines [f]'s dropdown lists: commands never your server, Read aloud never OpenRouter, calls only the phone. */
     fun offered(f: Fn): List<Engine> = when (f) {
         Fn.SPEECH, Fn.HEBREW_SPEECH -> listOf(Engine.DEVICE, Engine.SERVER, Engine.OPENROUTER)
-        Fn.CLEANUP, Fn.TRANSLATE -> Engine.entries
+        Fn.CLEANUP, Fn.TRANSLATE -> listOf(Engine.DEVICE, Engine.SERVER, Engine.OWN_AI, Engine.OPENROUTER)
         Fn.COMMANDS -> listOf(Engine.DEVICE, Engine.OWN_AI, Engine.OPENROUTER)
         Fn.READ_ALOUD -> listOf(Engine.DEVICE, Engine.SERVER, Engine.OWN_AI)
         Fn.CALLS -> listOf(Engine.DEVICE)
@@ -87,6 +92,7 @@ object Functions {
             if (f == Fn.READ_ALOUD) d.cloud.customCleanup.baseUrl.isBlank() else !d.cloud.customCleanup.ready
         }
         Engine.OPENROUTER -> NOT_SET_UP.takeIf { !setup.openRouterKey }
+        Engine.OFF -> null
     }
 
     const val NOT_SET_UP = "Not set up"
@@ -100,16 +106,20 @@ object Functions {
     /** The cloud engine the text functions' gate uses: the D78 Cloud provider. */
     fun providerEngine(c: CloudSettings) = if (c.customProvider) Engine.OWN_AI else Engine.OPENROUTER
 
+    /** Null = [Engine.OFF]. */
     fun routeOf(e: Engine) = when (e) {
         Engine.DEVICE -> Route.CLIENT
         Engine.SERVER -> Route.SERVER
         Engine.OWN_AI, Engine.OPENROUTER -> Route.CLOUD
+        Engine.OFF -> null
     }
 
+    /** Null = [Engine.OFF]. */
     fun cleanupRouteOf(e: Engine) = when (e) {
         Engine.DEVICE -> CleanupRoute.LOCAL
         Engine.SERVER -> CleanupRoute.SERVER
         Engine.OWN_AI, Engine.OPENROUTER -> CleanupRoute.CLOUD
+        Engine.OFF -> null
     }
 
     /**
@@ -181,20 +191,19 @@ object Functions {
     fun engine(d: DevSettings, f: Fn): Engine? =
         if (f == Fn.CALLS) Engine.DEVICE else d.functions[f]
 
-    /** Each function without a choice gets [today]'s engine (none when nothing is on). Calls store nothing. */
+    /** Every function gets an explicit engine: its choice, else [today]'s, else [Engine.OFF]. Calls store nothing. */
     fun migrate(d: DevSettings, s: Settings, setup: Setup): Map<Fn, Engine> =
-        Fn.entries.filter { it != Fn.CALLS }.mapNotNull { f -> (d.functions[f] ?: today(d, s, setup, f))?.let { f to it } }.toMap()
+        Fn.entries.filter { it != Fn.CALLS }.associateWith { f -> d.functions[f] ?: today(d, s, setup, f) ?: Engine.OFF }
 
     /** What [set] changed. */
     data class Change(val dev: DevSettings, val settings: Settings)
 
     /**
      * What a pick or a Cloud provider switch also does, asked in one dialog first ([confirmText]):
-     * [moves] = other functions moving with the one Cloud provider (D78; null = no engine chosen
-     * any more, its old list decides), [audio] / [text] = OpenRouter consents asked for what newly
+     * [moves] = other functions moving with the one Cloud provider (D78), [audio] / [text] = OpenRouter consents asked for what newly
      * lands there (always, even with an older consent stored). Nothing to ask = [ask] false.
      */
-    data class Plan(val moves: Map<Fn, Engine?> = emptyMap(), val audio: Boolean = false, val text: Boolean = false) {
+    data class Plan(val moves: Map<Fn, Engine> = emptyMap(), val audio: Boolean = false, val text: Boolean = false) {
         val ask get() = moves.isNotEmpty() || audio || text
     }
 
@@ -208,22 +217,22 @@ object Functions {
     /**
      * The other functions that move when the Cloud provider becomes [p]: AI cleanup's and Translate's
      * cloud choice follows it (one gate), and speech on OpenRouter can't stay with the own AI server
-     * (no cloud speech then, [DevSettings.oneCloudProvider]): it goes to what its old list runs.
+     * (no cloud speech then, [DevSettings.oneCloudProvider]): it goes to what its old list runs, else Off.
      */
-    fun providerMoves(d: DevSettings, s: Settings, setup: Setup, p: CleanupProvider): Map<Fn, Engine?> {
+    fun providerMoves(d: DevSettings, s: Settings, setup: Setup, p: CleanupProvider): Map<Fn, Engine> {
         val to = if (p == CleanupProvider.CUSTOM) Engine.OWN_AI else Engine.OPENROUTER
         val after = CloudPage.withProvider(d, p).copy(functions = emptyMap())
         return d.functions.mapNotNull { (f, e) ->
             when {
                 f in TEXT && (e == Engine.OWN_AI || e == Engine.OPENROUTER) && e != to -> f to to
-                speechLike(f) && e == Engine.OPENROUTER && to == Engine.OWN_AI -> f to today(after, s, setup, f)
+                speechLike(f) && e == Engine.OPENROUTER && to == Engine.OWN_AI -> f to (today(after, s, setup, f) ?: Engine.OFF)
                 else -> null
             }
         }.toMap()
     }
 
     /** [moves] asked about, [landing] (the moves plus the pick) checked for OpenRouter's consents. */
-    private fun plan(moves: Map<Fn, Engine?>, landing: Map<Fn, Engine?>): Plan {
+    private fun plan(moves: Map<Fn, Engine>, landing: Map<Fn, Engine>): Plan {
         val toOr = landing.filterValues { it == Engine.OPENROUTER }.keys
         return Plan(
             moves,
@@ -242,18 +251,16 @@ object Functions {
         apply(d, s, providerPlan(d, s, setup, p), p, emptyMap(), nowMs)
 
     /**
-     * The page's write: [f] runs on [e] from now on (null: AI cleanup off, its only "no engine").
+     * The page's write: [f] runs on [e] from now on ([Engine.OFF]: none; AI cleanup then doesn't clean).
      * Anything else it does (other functions moving with the Cloud provider, OpenRouter consent) is
      * [Outcome.Confirm]ed first; [confirmed] = the user said yes to that dialog.
      */
-    fun set(d: DevSettings, s: Settings, setup: Setup, f: Fn, e: Engine?, confirmed: Boolean, nowMs: Long): Outcome {
-        if (e == null) {
-            if (f != Fn.CLEANUP) return Outcome.Refused("${f.title} needs an engine.")
-            val fns = d.functions - f
-            return Outcome.Done(Change(
-                d.copy(functions = fns, allowCloudCleanup = false, cleanupOff = setOf(CleanupRoute.LOCAL, CleanupRoute.SERVER)),
-                s.copy(llmEnabled = phoneAiUsed(fns)),
-            ))
+    fun set(d: DevSettings, s: Settings, setup: Setup, f: Fn, e: Engine, confirmed: Boolean, nowMs: Long): Outcome {
+        if (e == Engine.OFF && f != Fn.CALLS) {
+            val fns = d.functions + (f to Engine.OFF)
+            val n = if (f != Fn.CLEANUP) d.copy(functions = fns)
+            else d.copy(functions = fns, allowCloudCleanup = false, cleanupOff = setOf(CleanupRoute.LOCAL, CleanupRoute.SERVER))
+            return Outcome.Done(Change(n, s.copy(llmEnabled = phoneAiUsed(fns))))
         }
         if (e !in offered(f) || f == Fn.CALLS) return Outcome.Refused("${f.title} can't run on ${e.label.lowercase()}.")
         if (missing(d, setup, f, e) != null) return Outcome.Refused("Set up ${e.label.lowercase()} in Engines first.")
@@ -270,16 +277,14 @@ object Functions {
         var n = c.dev
         var st = c.settings
         // The old lists, in step: the chosen engine first and on.
+        val r = routeOf(e) ?: return Outcome.Done(c)
         when (f) {
-            Fn.SPEECH -> {
-                val r = routeOf(e)
-                n = on(n.copy(routeOrder = listOf(r) + n.routeOrder.filter { it != r }), r)
-            }
-            Fn.HEBREW_SPEECH -> n = on(if (routeOf(e) in n.routeOrder) n else n.copy(routeOrder = n.routeOrder + routeOf(e)), routeOf(e))
+            Fn.SPEECH -> n = on(n.copy(routeOrder = listOf(r) + n.routeOrder.filter { it != r }), r)
+            Fn.HEBREW_SPEECH -> n = on(if (r in n.routeOrder) n else n.copy(routeOrder = n.routeOrder + r), r)
             Fn.CLEANUP -> {
-                val r = cleanupRouteOf(e)
-                n = n.copy(cleanupOrder = listOf(r) + DevSettings.fullCleanupOrder(n.cleanupOrder).filter { it != r })
-                n = if (r == CleanupRoute.CLOUD) CloudPage.enableCleanup(n, nowMs) else n.withCleanup(r, true)
+                val cr = cleanupRouteOf(e) ?: return Outcome.Done(c)
+                n = n.copy(cleanupOrder = listOf(cr) + DevSettings.fullCleanupOrder(n.cleanupOrder).filter { it != cr })
+                n = if (cr == CleanupRoute.CLOUD) CloudPage.enableCleanup(n, nowMs) else n.withCleanup(cr, true)
             }
             Fn.COMMANDS -> n = n.copy(commandRoute = when (e) {
                 Engine.DEVICE -> CommandRoute.LOCAL
@@ -303,7 +308,7 @@ object Functions {
         if (pl.text) c = c.copy(cleanup = c.cleanup.withConsent(nowMs))
         var n = d.copy(cloud = c)
         if (p != null) n = CloudPage.withProvider(n, p)
-        val fns = (n.functions + pl.moves + picked).mapNotNull { (f, e) -> e?.let { f to it } }.toMap()
+        val fns = n.functions + pl.moves + picked
         n = n.copy(functions = fns)
         if (n.functions.containsValue(Engine.OWN_AI) && n.cloud.customCleanup.ready && !n.cloud.customCleanup.consentOk) {
             n = CloudPage.withCustom(n) { withConsent(nowMs) }
@@ -319,7 +324,7 @@ object Functions {
             pl.audio -> Triple(CloudText.STT_CONSENT_TITLE, consents.single(), CloudText.STT_CONSENT_BUTTON)
             else -> CloudText.cleanupConsent()
         }
-        val moved = pl.moves.entries.joinToString("; ") { (f, e) -> "${f.title} → ${e?.label ?: "no engine chosen"}" }
+        val moved = pl.moves.entries.joinToString("; ") { (f, e) -> "${f.title} → ${e.label}" }
         val body = "The phone uses one cloud provider, so this also moves: $moved." + consents.joinToString("") { "\n\n$it" }
         return Triple("Move other functions too?", body, if (consents.isEmpty()) "Move" else "Move and send to OpenRouter")
     }
@@ -347,17 +352,18 @@ object Functions {
     fun parse(raw: String?): Map<Fn, Engine> = raw?.let { runCatching { fromJson(JSONObject(it)) }.getOrNull() } ?: emptyMap()
 
     /**
-     * What the router gets: the choices it can take. Calls stay out (the phone runs them), and a
-     * cloud choice for AI cleanup or Translate that isn't the provider the router is sent (the own
-     * AI server not set up is sent as OpenRouter, [CloudSettings.routerJson]) is left out, since
-     * the router refuses the whole config for it; that function then runs on its old list.
-     * shortcut: the left-out choice fails quietly on the old list instead of naming the own AI server; upgrade when each function has its own cloud gate.
+     * What the router gets: the choices, Off included (D178: with any choice there, a function
+     * missing or Off has no engine and fails naming that; nothing falls back to the old lists).
+     * Calls stay out (the phone runs them). The own AI server chosen but not set up is sent as
+     * chosen and fails naming it. A cloud choice for AI cleanup or Translate that isn't the provider
+     * sent is sent as Off (the router refuses the whole config for it): that only happens when the
+     * own AI server's saved address or model is malformed ([CloudSettings.routerJson]).
      */
     fun forRouter(m: Map<Fn, Engine>, c: CloudSettings): Map<Fn, Engine> {
-        val sent = if (c.customNotSetUp) Engine.OPENROUTER else providerEngine(c)
-        return m.filter { (f, e) ->
-            f != Fn.CALLS && !(f in TEXT && (e == Engine.OWN_AI || e == Engine.OPENROUTER) && e != sent) &&
-                !(speechLike(f) && e == Engine.OWN_AI)
+        val sent = if (c.customProvider && !c.customCleanup.routable) Engine.OPENROUTER else providerEngine(c)
+        return m.filterKeys { it != Fn.CALLS }.mapValues { (f, e) ->
+            val wrongCloud = f in TEXT && (e == Engine.OWN_AI || e == Engine.OPENROUTER) && e != sent
+            if (wrongCloud || (speechLike(f) && e == Engine.OWN_AI)) Engine.OFF else e
         }
     }
 }

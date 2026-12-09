@@ -374,7 +374,7 @@ class SettingsActivity : Activity() {
                 val models = health.serverModelNames(st?.serverLlmModel)
                 speechRow.setSubtitle(SettingsSummary.speech(d, app.engine.phoneSpeechReady(s), models))
                 cleanup.setSubtitle(SettingsSummary.cleanupRow(s, d.effective(), serverLlm = st?.serverLlm, server = models))
-                functions.setSubtitle(SettingsSummary.functions(d, s, app.functionsSetup(s)))
+                functions.setSubtitle(SettingsSummary.functions(d))
                 engines.setSubtitle("Your server: " + SettingsSummary.server(d, health, checking))
                 cloudRow.setSubtitle(
                     SettingsSummary.cloud(d, app.cloudKeys.has(OpenRouter.ID), CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)),
@@ -666,7 +666,7 @@ class SettingsActivity : Activity() {
             sectionLabel("ENGINE")
             card {
                 val engine = navRow(R.drawable.ic_set_sparkle, SettingsSummary.ENGINE_ROW, "") { open(Page.FUNCTIONS) }
-                refreshers += { engine.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.CLEANUP, app.dev.load(), app.settings.load(), app.functionsSetup())) }
+                refreshers += { engine.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.CLEANUP, app.dev.load())) }
             }
             val anyOn = { app.settings.load().llmEnabled || app.dev.load().effective().offPhoneCleanup }
             refreshers += { strength.isEnabled = anyOn() }
@@ -860,7 +860,7 @@ class SettingsActivity : Activity() {
             // D178: which engine reads (and its voice) is chosen on Functions.
             card {
                 val engine = navRow(R.drawable.ic_scr_play, SettingsSummary.ENGINE_ROW, "") { open(Page.FUNCTIONS) }
-                refreshers += { engine.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.READ_ALOUD, app.dev.load(), app.settings.load(), app.functionsSetup())) }
+                refreshers += { engine.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.READ_ALOUD, app.dev.load())) }
             }
             sectionLabel("VOICE PER LANGUAGE")
             val rows = card { }
