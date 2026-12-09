@@ -47,10 +47,23 @@ fn post_with(
         })?;
     let code = r.status().as_u16();
     if r.status().is_success() {
-        Ok(code)
-    } else {
-        Err(Failure::Status(code))
+        return Ok(code);
     }
+    let ct = r
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    // One byte past the cap, so an oversized body is seen without reading it all.
+    let mut buf = Vec::new();
+    let _ = std::io::Read::read_to_end(
+        &mut std::io::Read::take(r, MESSAGE_BODY_MAX as u64 + 1),
+        &mut buf,
+    );
+    Err(match server_message(ct.as_deref(), &buf) {
+        Some(text) => Failure::Said(code, text),
+        None => Failure::Status(code),
+    })
 }
 
 #[cfg(test)]
@@ -61,6 +74,15 @@ mod tests {
     /// A one-request HTTP server on loopback: answers `status`, after
     /// `delay`, and hands back the request it read.
     fn mock(status: &'static str, delay: Duration) -> (String, std::thread::JoinHandle<String>) {
+        mock_body(status, delay, "")
+    }
+
+    /// [`mock`] answering with `reply` as a plain-text body.
+    fn mock_body(
+        status: &'static str,
+        delay: Duration,
+        reply: &'static str,
+    ) -> (String, std::thread::JoinHandle<String>) {
         use std::io::{Read, Write};
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();
@@ -94,7 +116,8 @@ mod tests {
             std::thread::sleep(delay);
             let _ = write!(
                 s,
-                "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
             );
             String::from_utf8_lossy(&req).to_string()
         });
@@ -145,6 +168,24 @@ mod tests {
             Err(Failure::Status(302)),
             "no redirect follow"
         );
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn a_non_2xx_answer_carries_the_servers_short_message() {
+        let (url, h) = mock_body(
+            "422 Unprocessable Entity",
+            Duration::ZERO,
+            "No matching device",
+        );
+        assert_eq!(
+            post(&url, "{}"),
+            Err(Failure::Said(422, "No matching device".into()))
+        );
+        h.join().unwrap();
+        let huge: &'static str = "y".repeat(64 * 1024).leak();
+        let (url, h) = mock_body("500 Internal Server Error", Duration::ZERO, huge);
+        assert_eq!(post(&url, "{}"), Err(Failure::Status(500)));
         h.join().unwrap();
     }
 
