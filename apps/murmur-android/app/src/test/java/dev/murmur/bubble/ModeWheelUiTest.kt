@@ -244,6 +244,9 @@ class ModeWheelUiTest {
         shot("10-selection-in-field", BubblePositioner.Side.RIGHT, 520f, ModeWheel.forSelection(three, inField)) { hover(it, 0) }
         shot("11-selection-on-page-hover-plugin", BubblePositioner.Side.RIGHT, 520f, ModeWheel.forSelection(six, onPage)) { hover(it, 1) }
         shot("12-selection-left-no-plugins", BubblePositioner.Side.LEFT, 520f, ModeWheel.forSelection(wheel(false, false, emptyList()), onPage)) { hover(it, 0) }
+        // D170: Auto's slice, the lightning bolt, hovered.
+        val auto = ModeWheel.items(listOf(dev.murmur.data.Carousel.AUTO), emptyMap(), field = false, translateTarget = false, lastText = false)
+        shot("13-right-auto-hover", BubblePositioner.Side.RIGHT, 520f, wheel(false, false, plugins(2) + auto.filterIsInstance<WheelItem.Plugin>())) { hover(it, 2) }
         // The list chooser behind More.
         val d = ctx.resources.displayMetrics.density
         val card = WheelChooserView(ctx, listOf(WheelItem.Command, WheelItem.Translate) + plugins(4), {}, {})

@@ -17,7 +17,7 @@
     <shortcut
         android:shortcutId="auto"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_shortcut_auto"
         android:shortcutShortLabel="@string/shortcut_auto_short"
         android:shortcutLongLabel="@string/shortcut_auto_long">
         <!-- D175: Auto (D170) as the digital assistant starts it (D172); a plain dictation when Auto can't pick. -->
