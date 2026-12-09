@@ -49,10 +49,7 @@ with sync_playwright() as p:
     nav = pg.locator('[data-page="settings-openrouter"]').first.inner_text().strip()
     seen["nav tab"] = nav
     seen["provider button"] = text(pg, '#cloud_provider_seg [data-cloud-provider="custom"]')
-    seen["cleanup row title"] = text(pg, "#aieng_row_cloud .fl-row-title")
-    seen["cleanup row desc"] = text(pg, "#aieng_desc_cloud")
     seen["cleanup card title"] = text(pg, "#or_cleanup_title")
-    seen["speech row title"] = text(pg, "#eng_row_cloud .fl-row-title")
     seen["engines card ai"] = text(pg, "#eng_ai")
     seen["transforms line"] = text(pg, "#tf_engines")
     for k in ["leave_server_cleanup", "leave_or_text", "leave_or_audio"]:
@@ -62,8 +59,6 @@ with sync_playwright() as p:
     for k, v in seen.items():
         print(f"  {k}: {v}")
     if check_mode:
-        check("no 'Cloud' on the own-AI-server cleanup row", "Cloud" not in seen["cleanup row title"], seen["cleanup row title"])
-        check("speech row names own AI server", seen["speech row title"] == "Your own AI server", seen["speech row title"])
         check("own AI server named", "Your own AI server" in seen["provider button"], seen["provider button"])
         check("cleanup card title names own AI server", "Your own AI server" in seen["cleanup card title"] and "Cloud" not in seen["cleanup card title"], seen["cleanup card title"])
         check("engines card: your server first", seen["engines card ai"].startswith("Your server"), seen["engines card ai"])
@@ -73,16 +68,10 @@ with sync_playwright() as p:
 
     pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1")
     pg.wait_for_timeout(700)
-    pg.evaluate("window.__goPage('settings-cleanup')")
-    pg.wait_for_timeout(300)
-    or_title = text(pg, "#aieng_row_cloud .fl-row-title")
-    print(f"  openrouter cleanup row title: {or_title}")
     pg.evaluate("window.__goPage('transforms')")
     pg.wait_for_timeout(300)
     tf = text(pg, "#tf_engines")
     print(f"  openrouter transforms line: {tf}")
-    if check_mode:
-        check("OpenRouter keeps 'Cloud'", or_title.startswith("Cloud"), or_title)
 
     # Setup: the speech card (step 2) and the cleanup option (step 4).
     flat = "e => e.textContent.replace(/\\s+/g, ' ').trim()"

@@ -6,6 +6,7 @@
 // save on change through the prefs store (the only caller of set_prefs).
 import { enginesCard } from "./engines-card.js";
 import { engineCards } from "./features/engine-cards.js";
+import { functions } from "./features/functions.js";
 import { ai, collectAi } from "./features/ai.js";
 import { engines } from "./features/engines.js";
 import { collectGeneral, general } from "./features/general.js";
@@ -35,6 +36,7 @@ import { settingsAppPage } from "./pages/settings/app.js";
 import { settingsCleanupPage } from "./pages/settings/cleanup.js";
 import { settingsDictationPage } from "./pages/settings/dictation.js";
 import { settingsEnginesPage } from "./pages/settings/engines.js";
+import { settingsFunctionsPage } from "./pages/settings/functions.js";
 import { adminStore, settingsKeysPage } from "./pages/settings/keys.js";
 import { settingsOpenrouterPage } from "./pages/settings/openrouter.js";
 import { settingsPrivacyPage } from "./pages/settings/privacy.js";
@@ -64,11 +66,12 @@ const PAGES = [
     settingsSpeechPage,
     settingsCleanupPage,
     settingsEnginesPage,
+    settingsFunctionsPage,
     settingsServerPage,
     settingsKeysPage,
     settingsOpenrouterPage,
 ];
-const FEATURES = [general, ai, engines, openrouter, modelsFeature, modelFolderFeature, engineCards];
+const FEATURES = [general, ai, engines, openrouter, modelsFeature, modelFolderFeature, engineCards, functions];
 /** Old tray / event tab names -> pages (the tray still sends `settings:tab`). */
 const OLD_TABS = {
     general: "settings-dictation",

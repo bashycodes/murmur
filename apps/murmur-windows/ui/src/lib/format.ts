@@ -70,12 +70,6 @@ export function serverFailText(h: FailedHealth, hint: (code: string) => string, 
   return `${code}${h.message ? `: ${h.message}` : ""}${why ? ` — ${why}` : ""}`;
 }
 
-/** D112: a server route's badge: a lockout is "Locked out", not "Unreachable". */
-export function serverBadge(h: { ok: boolean; error?: string | null }): [string, "success" | "warning" | "destructive"] {
-  if (h.ok) return ["Connected", "success"];
-  return h.error === "throttled" ? ["Locked out", "warning"] : ["Unreachable", "destructive"];
-}
-
 /** Money from the backend: preformatted "$0.0234" strings pass through. */
 export function money(v: string | number | null | undefined): string {
   if (v == null || v === "") return "$0";

@@ -1,5 +1,5 @@
-// Settings → Speech to text (design: SettingsSpeech.dc.html): the engine
-// order and the meeting order (D47) (features/engines.ts), the model on
+// Settings → Speech to text (design: SettingsSpeech.dc.html): a link to
+// Functions, where its engine is chosen (D177), the model on
 // this PC with its status chip (features/general.ts), cloud speech to
 // text on OpenRouter or (D85) the LiteLLM proxy (features/openrouter.ts),
 // and an Advanced fold with the model plumbing
@@ -7,65 +7,25 @@
 // model files (features/model-folder.ts), model file).
 // The server's model library is on Settings → Your server. Markup only.
 
-import { ICON, iconSvg } from "../../lib/icons.js";
 import { advanced, group, heading, row, toggle } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
-import { STT_LOCK } from "../../lib/cloud-lock.js";
-import { NOTETAKER_ENABLED } from "../notetaker.js";
+import { functionsLink } from "./functions.js";
 import { FOLDER_ROW } from "../../features/model-folder.js";
 import { browseButton, DOWNLOAD_ROW, HEBREW_ROW, SOURCE_ROW } from "../../features/models.js";
-
-/** One engine in a ranked list (`<prefix>_row_<key>`, `_desc_`, `_badge_`):
- *  rank, tile, text, status badge, move up/down, switch. The feature module
- *  moves the row, numbers it and fills the text and badge. `keyAttr` names
- *  the data attribute that holds `key` (e.g. `route`). */
-export function engineRow(
-  prefix: string,
-  keyAttr: string,
-  key: string,
-  icon: string,
-  title: string,
-  control: string,
-  attrs = "",
-): string {
-  return `
-<div class="fl-row lw-engine" data-${keyAttr}="${key}" id="${prefix}_row_${key}"${attrs ? ` ${attrs}` : ""}>
-  <span class="lw-rank"></span>
-  <span class="lw-tile">${iconSvg(icon)}</span>
-  <div class="fl-row-text"><div class="fl-row-title">${title}</div><div class="fl-row-desc" id="${prefix}_desc_${key}"></div></div>
-  <span class="fl-badge fl-badge-light" id="${prefix}_badge_${key}"></span>
-  <span class="lw-move">
-    <button type="button" class="fl-iconbtn is-toolbar" data-move="up" aria-label="Move ${title} up">${iconSvg(ICON.up, 16)}</button>
-    <button type="button" class="fl-iconbtn is-toolbar" data-move="down" aria-label="Move ${title} down">${iconSvg(ICON.down, 16)}</button>
-  </span>
-  ${control}
-</div>`;
-}
 
 export const settingsSpeechPage: Page = {
   id: "settings-speech",
   area: "settings",
   template: `
-${heading("Speech to text", "Turns your voice into words on the first engine that is on and set up. If it fails, nothing else is tried.")}
-<section class="lw-section" id="eng_group">
-  <h3 class="fl-group-title">Engines</h3>
-  <div class="fl-group" id="dev_routes">
-    ${engineRow("eng", "route", "client", ICON.chip, "This PC", toggle("dev_allow_client", "Use this PC", `data-save="dev"`))}
-    ${engineRow("eng", "route", "server", ICON.server, "Your server", toggle("dev_allow_server", "Use your server", `data-save="dev"`))}
-    ${engineRow("eng", "route", "cloud", ICON.cloud, "Cloud", toggle("or_stt_allow", "Use the cloud for speech"))}
-  </div>
-  <ul id="dev_warnings" class="lw-warnings"></ul>
-</section>
-
-<section class="lw-section" id="meet_group"${NOTETAKER_ENABLED ? "" : " hidden"}>
-  <h3 class="fl-group-title">Meetings</h3>
-  <div class="fl-group" id="meet_routes">
-    ${engineRow("meet", "meeting", "client", ICON.chip, "This PC", toggle("meet_on_client", "Transcribe meetings on this PC"))}
-    ${engineRow("meet", "meeting", "server", ICON.server, "Your server", toggle("meet_on_server", "Transcribe meetings on your server"))}
-    ${engineRow("meet", "meeting", "cloud", ICON.cloud, "Cloud", toggle("meet_on_cloud", "Transcribe meetings in the cloud"))}
-    <div class="fl-row lw-foot-row"><div class="fl-row-desc">Meetings are transcribed after they end, on the first engine that is on and set up. If it fails, nothing else is tried. <span id="meet_follow"></span> <span id="meet_order_msg" class="hint"></span></div></div>
-  </div>
-</section>
+${heading("Speech to text", "Turns your voice into words on one engine. If it fails, nothing else is tried.")}
+${group(
+  "",
+  row(
+    "Engine",
+    `Which engine turns your voice, and your meetings, into words is chosen on Functions. <ul id="dev_warnings" class="lw-warnings"></ul>`,
+    functionsLink,
+  ),
+)}
 
 ${group(
   "",
@@ -84,10 +44,8 @@ ${group(
 )}
 
 <section class="lw-section" id="or_stt_group" data-needs="cloud">
-  <h3 class="fl-group-title lw-title-badge"><span id="or_stt_provider_name">Cloud · OpenRouter</span> <span class="fl-badge fl-badge-light" id="or_stt_used_badge">Used only when on above</span> <button type="button" class="lw-link lw-link-sm" data-go="settings-openrouter">Change provider →</button></h3>
-  ${STT_LOCK.banner}
+  <h3 class="fl-group-title lw-title-badge"><span id="or_stt_provider_name">Cloud · OpenRouter</span> <span class="fl-badge fl-badge-light" id="or_stt_used_badge">Used only when chosen on Functions</span> <button type="button" class="lw-link lw-link-sm" data-go="settings-openrouter">Change provider →</button></h3>
   <div class="fl-group" id="or_stt_box">
-    ${STT_LOCK.open}
     ${row(
       `<span id="or_stt_model_name"></span> <span id="or_stt_model_badges" class="pills"></span>`,
       `<span id="or_stt_model_desc"></span> <code id="or_stt_model_id" class="lw-mono"></code>`,
@@ -122,7 +80,6 @@ ${group(
       `<span id="or_stt_consent"></span> <span id="or_stt_test_out"></span> <span id="or_stt_status"></span>`,
       `<button type="button" class="fl-btn fl-btn-secondary" id="or_stt_test">Test</button>`,
     )}
-    ${STT_LOCK.close}
   </div>
 </section>
 

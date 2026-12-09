@@ -1611,10 +1611,11 @@ impl Controller {
                     let _ = tx.send(Input::SpeechStarted { session });
                 });
                 // The voice came with the command (read once, with its notice).
-                let (speed, model, server_voice) = {
+                let (speed, model, server_voice, chosen) = {
                     let p = self.prefs.read().unwrap();
                     let m = p.read_aloud_server_model.trim().to_string();
-                    (p.read_aloud_speed, m, p.read_aloud_server_voice.clone())
+                    let e = p.developer.functions.get(Function::ReadAloud);
+                    (p.read_aloud_speed, m, p.read_aloud_server_voice.clone(), e)
                 };
                 let rate = crate::tts::speaking_rate(speed);
                 let turn = {
@@ -1625,7 +1626,7 @@ impl Controller {
                 // D137: see `tts::source`.
                 let core = self.core.clone();
                 let server = self.core.server_voices();
-                let source = crate::tts::source(&voice, &model, &server.names);
+                let source = crate::tts::source(chosen, &voice, &model, &server.names);
                 let (engine, fetch): (Engine, Fetch) = match source {
                     crate::tts::Source::Server(v)
                         if crate::tts::server_speaks(&server.languages, &lang) =>

@@ -64,10 +64,10 @@ export function transformsEngineLine(t: TransformEngines): string {
   const serverNote = t.server ? " Your server doesn't run transforms." : "";
   if (names.length === 0 && t.command && t.command !== "cleanup") {
     const chosen = { local: "this PC", own_server: "your own AI server", openrouter: "OpenRouter" }[t.command];
-    return `Set to ${chosen}, which isn't set up: choose another engine under AI cleanup.${serverNote}`;
+    return `Set to ${chosen}, which isn't set up: choose another engine for Commands & plugins on Functions.${serverNote}`;
   }
   if (names.length === 0) {
-    return `Needs an AI model on this PC or ${cloudRouteInSentence(t.provider)}: turn one on under AI cleanup.${serverNote}`;
+    return `Needs an AI model on this PC or ${cloudRouteInSentence(t.provider)}: choose one for Commands & plugins on Functions.${serverNote}`;
   }
   const list = names.join(", then ");
   return `Uses ${list}.${serverNote}`;

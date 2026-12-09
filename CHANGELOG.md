@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: a new Settings → **Functions** page picks the one engine each function runs on: speech to text, meetings, AI cleanup, commands and plugins, translate, read aloud and summaries. Engines that aren't set up are listed greyed out with a link to Engines. Translate's language and Read aloud's voice moved there too. The engine lists on Speech to text and AI cleanup, "Commands and transforms use" and Read aloud's mixed voice list are gone; those pages link to Functions. On upgrade each function keeps the engine it runs on today. A pick that would move other functions with the one cloud provider asks first, naming each one and what OpenRouter would receive. A function nothing ran shows as Off and stays off until you choose an engine for it. Choosing OpenRouter always asks for consent, and setup or other settings pages never change a function's engine behind your back. This PC's AI model now loads only while a function runs on it.
+
 ## [1.16.9] - 2026-12-09
 
 - Android: Auto now has its own icon, a lightning bolt: on its Carousel slice (always in the warm accent) and on the Murmur icon's "Auto" shortcut (the bolt on the purple tile).

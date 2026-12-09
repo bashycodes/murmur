@@ -10,7 +10,7 @@ import { changesLine, savedEngine, setupChanges } from "../lib/setup-diff.js";
 import { providerOf } from "../lib/provider-names.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
-import { errText, has, savedCleanup, st } from "./state.js";
+import { chooseFunction, chosenFunctions, errText, has, savedCleanup, st } from "./state.js";
 import { activeModel } from "./model.js";
 import { cleanupForm, cloudConsent, setProvider } from "./cleanup.js";
 import { renderTry } from "./try.js";
@@ -58,6 +58,7 @@ export async function snapshot() {
         await invoke("setup_server_snapshot").catch((e) => console.error("setup_server_snapshot", e));
     return {
         cfg: savedConfig(),
+        functions: await chosenFunctions(),
         dev: { allow_client: !!dev?.allow_client, allow_server: !!dev?.allow_server, route_order: [...(dev?.route_order ?? [])] },
         stt: or?.supported ? { ...or.stt } : null,
         cleanup: or?.supported
@@ -143,6 +144,19 @@ export async function keepBefore() {
             }
             Object.assign(back, savedPrefs("llm_enabled", "cleanup_level", "spoken_cleanup", "raw_mode", "llm_model_path"));
         }
+        // D177: the functions as they were; one that can't go back without a
+        // confirm (it would move another, or OpenRouter asks) is left as is.
+        const now = await chosenFunctions();
+        const left = [];
+        for (const [fn, key] of [["speech", "engine"], ["cleanup", "cleanup"]]) {
+            const was = b.functions[fn];
+            // `null` = it was off: put back too.
+            if (!keys.has(key) || was === undefined || now[fn] === was)
+                continue;
+            await chooseFunction(fn, was).catch(() => left.push(fn === "speech" ? "Speech to text" : "AI cleanup"));
+        }
+        if (left.length)
+            $("ob_summary_text").textContent = `${left.join(" and ")}: choose it again under Settings → Functions.`;
         if (keys.has("ptt"))
             Object.assign(back, savedPrefs("shortcuts"));
         if (keys.has("mic"))

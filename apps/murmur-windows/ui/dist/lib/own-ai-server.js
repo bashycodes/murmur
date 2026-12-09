@@ -4,14 +4,6 @@
 // connection listed, and the test's arguments. Pure, so `npm test` runs it
 // on the built dist without a page.
 /**
- * The cleanup order once the own AI server is chosen: the cloud cleaner
- * (which is that server) first, every other engine after it in its current
- * order, as fallbacks. The same rule as the backend's when it becomes ready.
- */
-export function ownServerFirst(engines) {
-    return ["cloud", ...engines.map((e) => e.route).filter((r) => r !== "cloud")];
-}
-/**
  * The address field's new value, or `null` to leave it as the user left it:
  * once they edited the field this session (even to empty) nothing replaces
  * it. Otherwise the saved address, else the one their Murmur server

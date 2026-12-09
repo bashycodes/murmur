@@ -8,8 +8,7 @@ then open http://127.0.0.1:<port>/settings.html (or /scratchpad.html).
 
 The same tree is also served under /notetaker-on/ with the UI half of the
 Notetaker switch (D51, `NOTETAKER_ENABLED` in ui/src/pages/notetaker.ts)
-flipped to true, so the Meetings probes (check_meetings.py,
-check_meeting_order.py) run against the committed dist while the release
+flipped to true, so the Meetings probe (check_meetings.py) runs against the committed dist while the release
 keeps the Notetaker hidden. Open /notetaker-on/settings.html for that view.
 """
 import http.server

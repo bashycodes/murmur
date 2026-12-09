@@ -4,7 +4,7 @@ import { $, el } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
 import { providerOf, setupCloudCopy } from "../lib/provider-names.js";
 import { views } from "../lib/views.js";
-import { errText, has, refreshDev, saveKey, showCounter, srcView, st, status } from "./state.js";
+import { chooseFunction, errText, has, refreshDev, saveKey, showCounter, srcView, st, status } from "./state.js";
 const ENGINE_ROUTE = { pc: "client", server: "server", cloud: "cloud" };
 export function pickEngine(e) {
     if (!has(e))
@@ -113,10 +113,10 @@ export async function applyEngine() {
     if (st.engine === "pc") {
         // An unset server would only add a "not set up" warning.
         await devStore.save({ allow_client: true, allow_server: dev.form.allow_server && !!dev.form.host, route_order: order });
-        return true;
+        return speechOn("device");
     }
     if (st.engine === "server")
-        return saveServer({ allow_server: true, route_order: order });
+        return (await saveServer({ allow_server: true, route_order: order })) && speechOn("server");
     // OpenRouter speech: key + this use's consent (D18/D28), then cloud first.
     if (!(await saveKey("ob_stt_key", "ob_cloud_status")))
         return false;
@@ -133,11 +133,24 @@ export async function applyEngine() {
         await refreshDev();
         if (views.dev && views.dev.form.route_order[0] !== "cloud")
             await devStore.save({ route_order: order });
+        // The tick above is OpenRouter's audio consent.
+        await chooseFunction("speech", "openrouter", true);
         status("ob_cloud_status", "");
         return true;
     }
     catch (e) {
         status("ob_cloud_status", errText(e), false);
+        return false;
+    }
+}
+/** D177: Speech to text runs on the picked engine (Settings → Functions' write). */
+async function speechOn(engine) {
+    try {
+        await chooseFunction("speech", engine);
+        return true;
+    }
+    catch (e) {
+        status(engine === "server" ? "ob_server_status" : "ob_cloud_status", errText(e), false);
         return false;
     }
 }

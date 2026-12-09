@@ -1,28 +1,20 @@
-// Engines: hybrid local/server routing (docs/hybrid-architecture.md §5)
-// and the server connection, on the Speech to text and Engines
-// settings pages (designs:
-// SettingsSpeech / SettingsServer .dc.html). The backend
+// The server connection on the Engines settings page (design:
+// SettingsServer.dc.html) and Speech to text's "Keep model loaded"; the
+// engine each function uses is on Functions (D177). The backend
 // owns validation (`dev_validate`), so the inline errors and Save use the
 // same rules; the token is typed here but stored DPAPI-encrypted. Saves go
 // through the dev store: switches save at once, the server form on Save.
 import { $, el, setStatus } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
 import { forgetTest, testResult } from "./engine-cards.js";
-import { serverBadge, serverFailText, urlTls } from "../lib/format.js";
+import { serverFailText, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
-import { prefsStore } from "../lib/prefs-store.js";
-import { moveShown, onMove, rankRows } from "../lib/ranked-list.js";
-import { serverSpeechLine } from "../lib/model-pages.js";
 import { views } from "../lib/views.js";
-import { NOTETAKER_ENABLED } from "../pages/notetaker.js";
-/** Engine switches that save at once (checkbox id = `dev_<field>`). */
-const DEV_SWITCHES = ["allow_server", "allow_client", "keep_local_warm"];
+/** Switches that save at once (checkbox id = `dev_<field>`). */
+const DEV_SWITCHES = ["keep_local_warm"];
 /** The server form (Engines page), saved with its Save button. */
 const SRV_NUM = ["port", "connect_timeout_ms", "commit_timeout_base_ms"];
 const SRV_TEXT = ["host", "tls_pin_sha256", "token"];
-let devOrder = ["server", "client", "cloud"];
-/** The speech model on this PC (get_model_status / `model:status`), for its engine badge. */
-let pcModel = { state: "loading", path: "" };
 /** A Test button's result is on screen: the last known health must not replace it. */
 let testShown = false;
 let devValid = true;
@@ -87,10 +79,11 @@ function fillServer(f) {
 function fillDev(f) {
     for (const k of DEV_SWITCHES)
         $(`dev_${k}`).checked = f[k];
-    devOrder = [...f.route_order];
     if (!serverDirty)
         fillServer(f);
-    renderRoutes();
+    showPinRow();
+    // Keeping this PC's model loaded means nothing while this PC is off.
+    $("dev_keep_local_warm").disabled = !f.allow_client;
 }
 // The saved token never comes back to the page: an empty field
 // keeps it; typing replaces it; Clear removes it on Save.
@@ -98,182 +91,6 @@ function showTokenSaved(saved) {
     $("dev_token").placeholder = saved
         ? "saved (hidden) — leave empty to keep it"
         : "from murmur-server gen-token";
-}
-/** Which engines this build (and the OpenRouter page) offers. */
-function available(r) {
-    const caps = views.dev?.caps;
-    if (r === "server")
-        return !!caps?.remote;
-    if (r === "client")
-        return !!caps?.local;
-    return !!caps?.cloud && !!views.or?.supported;
-}
-function engineOn(r) {
-    if (r === "server")
-        return $("dev_allow_server").checked;
-    if (r === "client")
-        return $("dev_allow_client").checked;
-    return !!views.or?.stt.allow;
-}
-function setBadge(r, text, kind) {
-    const b = $(`eng_badge_${r}`);
-    b.textContent = text;
-    b.className = `fl-badge fl-badge-${kind}`;
-}
-/** A link to another settings page inside a row's description. */
-function goLink(page, text) {
-    const b = el("button", "lw-link", text);
-    b.type = "button";
-    b.dataset.go = page;
-    return b;
-}
-function fileStem(path) {
-    return ((path ?? "").split(/[\\/]/).pop() ?? "").replace(/\.(bin|onnx)$/i, "");
-}
-/** One line per engine: what it is and whether it answers. */
-function describe(r) {
-    const on = engineOn(r);
-    const d = $(`eng_desc_${r}`);
-    if (r === "server") {
-        const f = views.dev?.form;
-        const h = views.dev?.route.health;
-        if (f?.host)
-            d.replaceChildren(`${serverSpeechLine(f.host, h)}. `, goLink("settings-engines", "Connection →"));
-        else
-            d.replaceChildren("Not set up yet. ", goLink("settings-engines", "Set up →"));
-        if (!on)
-            setBadge(r, "Off", "light");
-        else if (!h)
-            setBadge(r, "On", "light");
-        else
-            setBadge(r, ...serverBadge(h));
-    }
-    else if (r === "client") {
-        const parakeet = prefsStore.get()?.asr_engine === "parakeet";
-        const stem = fileStem(pcModel.path);
-        const name = parakeet ? "Parakeet TDT 0.6B" : `Whisper${stem ? ` (${stem})` : ""}`;
-        d.textContent = `${name}. Private and works offline.`;
-        const st = pcModel.state;
-        if (!on)
-            setBadge(r, "Off", "light");
-        else if (st === "ready")
-            setBadge(r, "Ready", "success");
-        else if (st === "loading")
-            setBadge(r, "Loading", "light");
-        // D24: kept cold behind the server, loaded when it is needed.
-        else if (st === "idle")
-            setBadge(r, "On standby", "light");
-        else if (st === "missing")
-            setBadge(r, "Model missing", "destructive");
-        else
-            setBadge(r, "Failed", "destructive");
-    }
-    else {
-        const or = views.or;
-        d.textContent =
-            on && or ? `${or.stt.model.split("/").pop()}. Sends your audio to openrouter.ai.` : "Sends your audio to openrouter.ai. Asks first.";
-        setBadge(r, on ? "On" : "Off", on ? "success" : "light");
-    }
-}
-function renderRoutes() {
-    const shown = rankRows({
-        list: $("dev_routes"),
-        row: (r) => $(`eng_row_${r}`),
-        shown: available,
-        on: engineOn,
-    }, devOrder);
-    shown.forEach(describe);
-    // Builds with one engine and no server or cloud: nothing to choose.
-    $("eng_group").hidden = shown.length <= 1;
-    showPinRow();
-    // Keeping this PC's model loaded means nothing while this PC is off.
-    $("dev_keep_local_warm").disabled = !engineOn("client");
-    renderMeetings();
-}
-function move(r, dir) {
-    const order = moveShown(devOrder, (x) => x, available, r, dir);
-    if (order)
-        void saveSwitch({ route_order: order });
-}
-// ------------------------------------------- meeting order (D47)
-/** The saved meeting order; an older backend without it = dictation's. */
-function meetingRoutes() {
-    return (views.dev?.meetings?.routes ?? devOrder.map((route) => ({ route, enabled: route === "cloud" ? !!views.or?.stt.allow : engineOn(route) })));
-}
-function meetingOn(r) {
-    return meetingRoutes().some((e) => e.route === r && e.enabled);
-}
-function setMeetingBadge(r, text, kind) {
-    const b = $(`meet_badge_${r}`);
-    b.textContent = text;
-    b.className = `fl-badge fl-badge-${kind}`;
-}
-/** One line per meeting engine: what it is and whether it would answer. */
-function describeMeeting(r) {
-    const on = meetingOn(r);
-    const d = $(`meet_desc_${r}`);
-    if (r === "server") {
-        const f = views.dev?.form;
-        const h = views.dev?.route.health;
-        if (f?.host)
-            d.textContent = `${f.host}. Uses the server's model.`;
-        else
-            d.replaceChildren("Not set up yet. ", goLink("settings-engines", "Set up →"));
-        if (!on)
-            setMeetingBadge(r, "Off", "light");
-        else if (!f?.host)
-            setMeetingBadge(r, "Not set up", "warning");
-        else if (!h)
-            setMeetingBadge(r, "On", "light");
-        else
-            setMeetingBadge(r, ...serverBadge(h));
-    }
-    else if (r === "client") {
-        d.textContent = "Uses its own copy of the model while a meeting is transcribed. Private and works offline.";
-        setMeetingBadge(r, on ? "On" : "Off", on ? "success" : "light");
-    }
-    else {
-        d.textContent = "Sends the meeting's audio to openrouter.ai.";
-        setMeetingBadge(r, on ? "On" : "Off", on ? "success" : "light");
-    }
-}
-function renderMeetings() {
-    const routes = meetingRoutes();
-    for (const r of ["server", "client", "cloud"])
-        $(`meet_on_${r}`).checked = meetingOn(r);
-    const shown = rankRows({
-        list: $("meet_routes"),
-        row: (r) => $(`meet_row_${r}`),
-        shown: available,
-        on: meetingOn,
-        before: $("meet_routes").querySelector(".lw-foot-row"),
-    }, routes.map((e) => e.route));
-    shown.forEach(describeMeeting);
-    $("meet_group").hidden = !NOTETAKER_ENABLED || !views.dev?.meetings || shown.length === 0 || shown.length === 1;
-    $("meet_follow").textContent = views.dev?.meetings?.follows_dictation
-        ? "Same as the engines above until you change it here."
-        : "";
-}
-/** Save the meeting order and switches; the answer is the new DevView. */
-async function saveMeetings(routes) {
-    try {
-        views.setDev(await invoke("dev_meeting_routes_set", { routes }));
-        $("meet_order_msg").textContent = "";
-        setStatus("status", "Saved — applies to the next meeting", true);
-    }
-    catch (e) {
-        setStatus("meet_order_msg", String(e), false);
-        renderMeetings(); // back to what is saved
-    }
-}
-function moveMeeting(r, dir) {
-    const routes = moveShown(meetingRoutes(), (e) => e.route, available, r, dir);
-    if (routes)
-        void saveMeetings(routes);
-}
-function meetingToggled(r) {
-    const on = $(`meet_on_${r}`).checked;
-    void saveMeetings(meetingRoutes().map((e) => (e.route === r ? { ...e, enabled: on } : { ...e })));
 }
 function showCheck(c) {
     for (const s of document.querySelectorAll("[data-err]"))
@@ -298,7 +115,6 @@ function showCheck(c) {
 }
 let checkTimer = 0;
 function scheduleCheck() {
-    renderRoutes();
     clearTimeout(checkTimer);
     checkTimer = setTimeout(() => {
         if (!views.dev)
@@ -386,12 +202,6 @@ function showDev(v) {
 }
 async function loadDev() {
     try {
-        pcModel = (await invoke("get_model_status")).status;
-    }
-    catch {
-        /* the badge stays "Loading" */
-    }
-    try {
         views.setDev(await invoke("dev_get"));
     }
     catch (e) {
@@ -461,16 +271,6 @@ export const engines = {
             const box = $(`dev_${k}`);
             box.addEventListener("change", () => void saveSwitch({ [k]: box.checked }));
         }
-        $("asr_engine").addEventListener("change", () => views.dev && renderRoutes());
-        void onEvent("model:status", (e) => {
-            pcModel = e.payload;
-            if (views.dev)
-                renderRoutes();
-        });
-        onMove($("dev_routes"), "route", move);
-        onMove($("meet_routes"), "meeting", moveMeeting);
-        for (const r of ["server", "client", "cloud"])
-            $(`meet_on_${r}`).addEventListener("change", () => meetingToggled(r));
         for (const i of document.querySelectorAll("[data-dev-field]")) {
             const edited = () => {
                 serverDirty = true;
@@ -509,23 +309,10 @@ export const engines = {
             scheduleCheck();
         });
         views.onDev(showDev);
-        // Turning STT on put `cloud` first in the saved route order (backend):
-        // show that order here too.
-        views.onOr((v, prev) => {
-            if (v?.stt.allow && prev && !prev.stt.allow && v.route_order)
-                devOrder = [...v.route_order];
-            renderRoutes();
-        });
-        prefsStore.subscribe(() => {
-            if (views.dev)
-                renderRoutes();
-        });
         void onEvent("dev:route", (e) => {
             showRoute(e.payload);
-            if (views.dev) {
+            if (views.dev)
                 views.dev.route = e.payload;
-                renderRoutes();
-            }
         });
     },
     load: loadDev,

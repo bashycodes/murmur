@@ -65,7 +65,7 @@ A place a function runs: this device (phone or PC), your server (murmur-server),
 _Avoid_: route (the old speech list's entries), provider (a Cloud provider is one of the two cloud engines), backend
 
 **Function**:
-Something the app does that needs an engine: speech to text, Hebrew speech (Android), meetings (Windows), AI cleanup, commands and plugins, translate, read aloud, summaries (Windows), calls (Android, on the device only). Its own options (model, voice, target language) stay with it (D167).
+Something the app does that needs an engine: speech to text, Hebrew speech (Android), meetings (Windows), AI cleanup, commands and plugins, translate, read aloud, summaries (Windows), calls (Android, on the device only). Its own options (model, voice, target language) stay with it (D167). Windows picks each one's engine on Settings → **Functions** (D177).
 _Avoid_: feature (too broad), task (`CleanTask` is a prompt kind)
 
 **Fallback rules**:

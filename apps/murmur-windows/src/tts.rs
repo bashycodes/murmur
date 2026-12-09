@@ -49,11 +49,35 @@ pub enum Source {
 /// Speech model setting reads when filled; automatic then takes the
 /// server's default voice while it offers one, and the rest is this PC's
 /// voice. Whichever it is, nothing else reads when it fails.
-pub fn source(chosen: &str, own_model: &str, server: &[String]) -> Source {
+///
+/// D177: an engine chosen on Settings → Functions (`engine`) decides
+/// alone; the voice then only picks among that engine's voices.
+pub fn source(
+    engine: Option<murmur_core::engines::Engine>,
+    chosen: &str,
+    own_model: &str,
+    server: &[String],
+) -> Source {
+    use murmur_core::engines::Engine;
+    let server_voice = || {
+        let v = chosen.strip_prefix(SERVER_VOICE).unwrap_or("");
+        Source::Server(
+            server
+                .iter()
+                .find(|s| *s == v)
+                .or(server.first())
+                .map_or(v.to_string(), Clone::clone),
+        )
+    };
+    match engine {
+        Some(Engine::Server) => return server_voice(),
+        Some(Engine::OwnAi) => return Source::OwnAiServer,
+        Some(Engine::Device | Engine::OpenRouter) => return Source::System,
+        None => {}
+    }
     let own = !own_model.trim().is_empty();
-    if let Some(v) = chosen.strip_prefix(SERVER_VOICE) {
-        let v = server.iter().find(|s| *s == v).or(server.first());
-        return Source::Server(v.map_or(chosen[SERVER_VOICE.len()..].to_string(), Clone::clone));
+    if chosen.starts_with(SERVER_VOICE) {
+        return server_voice();
     }
     match server.first() {
         _ if own => Source::OwnAiServer,
@@ -441,29 +465,32 @@ mod tests {
     fn the_server_voice_reads_while_the_server_offers_one() {
         let srv = offered(&["F1", "M1"]);
         assert_eq!(
-            source("", "", &srv),
+            source(None, "", "", &srv),
             Source::Server("F1".into()),
             "automatic"
         );
-        assert_eq!(source("server:M1", "", &srv), Source::Server("M1".into()));
         assert_eq!(
-            source("server:gone", "", &srv),
+            source(None, "server:M1", "", &srv),
+            Source::Server("M1".into())
+        );
+        assert_eq!(
+            source(None, "server:gone", "", &srv),
             Source::Server("F1".into()),
             "a voice it no longer has = its default"
         );
         assert_eq!(
-            source("voice-en-US", "", &srv),
+            source(None, "voice-en-US", "", &srv),
             Source::System,
             "a PC voice stays here"
         );
-        assert_eq!(source(PC_VOICE, "", &srv), Source::System);
+        assert_eq!(source(None, PC_VOICE, "", &srv), Source::System);
     }
 
     #[test]
     fn without_a_server_voice_this_pc_reads() {
-        assert_eq!(source("", "", &[]), Source::System);
+        assert_eq!(source(None, "", "", &[]), Source::System);
         assert_eq!(
-            source("server:F1", "", &[]),
+            source(None, "server:F1", "", &[]),
             Source::Server("F1".into()),
             "D173: the chosen engine, whose failure names it"
         );
@@ -473,17 +500,39 @@ mod tests {
     fn a_chosen_server_voice_beats_the_speech_model_and_automatic_does_not() {
         let srv = offered(&["F1"]);
         assert_eq!(
-            source("server:F1", "tts-1", &srv),
+            source(None, "server:F1", "tts-1", &srv),
             Source::Server("F1".into())
         );
-        assert_eq!(source("", "tts-1", &srv), Source::OwnAiServer, "automatic");
-        assert_eq!(source(PC_VOICE, "tts-1", &srv), Source::OwnAiServer);
         assert_eq!(
-            source("server:F1", "tts-1", &[]),
+            source(None, "", "tts-1", &srv),
+            Source::OwnAiServer,
+            "automatic"
+        );
+        assert_eq!(source(None, PC_VOICE, "tts-1", &srv), Source::OwnAiServer);
+        assert_eq!(
+            source(None, "server:F1", "tts-1", &[]),
             Source::Server("F1".into()),
             "D173: no server voice now is the server's failure"
         );
-        assert_eq!(source("", " ", &[]), Source::System, "blank = unset");
+        assert_eq!(source(None, "", " ", &[]), Source::System, "blank = unset");
+    }
+
+    #[test]
+    fn a_chosen_engine_decides_alone() {
+        use murmur_core::engines::Engine;
+        let srv = offered(&["F1"]);
+        assert_eq!(
+            source(Some(Engine::Device), "server:F1", "tts-1", &srv),
+            Source::System
+        );
+        assert_eq!(
+            source(Some(Engine::Server), "", "tts-1", &srv),
+            Source::Server("F1".into())
+        );
+        assert_eq!(
+            source(Some(Engine::OwnAi), "server:F1", "", &srv),
+            Source::OwnAiServer
+        );
     }
 
     #[test]
@@ -526,9 +575,13 @@ mod tests {
                 "British male"
             ]
         );
-        assert_eq!(source("", "", &v), Source::Server("F4".into()), "default");
         assert_eq!(
-            source("server:F1", "", &v),
+            source(None, "", "", &v),
+            Source::Server("F4".into()),
+            "default"
+        );
+        assert_eq!(
+            source(None, "server:F1", "", &v),
             Source::Server("F4".into()),
             "a saved F1 (no longer listed) falls back to F4"
         );

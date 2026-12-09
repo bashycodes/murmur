@@ -327,18 +327,6 @@ pub(super) fn dev_cleanup_set_engines(
     })
 }
 
-/// D126: who runs Command Mode and transforms (AI cleanup page).
-#[tauri::command]
-pub(super) fn dev_command_route_set(
-    app: AppHandle,
-    state: tauri::State<'_, AppState>,
-    route: murmur_router::CommandRoute,
-) -> Result<crate::openrouter::OrView, String> {
-    edit_cloud(&app, &state, |d| {
-        crate::openrouter::apply_command_route(d, route)
-    })
-}
-
 #[tauri::command]
 pub(super) fn dev_or_set_privacy(
     app: AppHandle,

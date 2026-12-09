@@ -29,3 +29,8 @@ export function localModelBadge(state: string): Badge {
       return ["Error", "destructive"];
   }
 }
+
+/** An engine's name in Settings → Functions' dropdowns (D177). */
+export function engineLabel(e: string): string {
+  return ({ device: "This PC", server: "Your server", own_ai: "Your own AI server", openrouter: "OpenRouter" } as Record<string, string>)[e] ?? e;
+}

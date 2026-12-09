@@ -61,12 +61,6 @@ export function serverFailText(h, hint, nowMs = Date.now()) {
     const why = hint(code);
     return `${code}${h.message ? `: ${h.message}` : ""}${why ? ` — ${why}` : ""}`;
 }
-/** D112: a server route's badge: a lockout is "Locked out", not "Unreachable". */
-export function serverBadge(h) {
-    if (h.ok)
-        return ["Connected", "success"];
-    return h.error === "throttled" ? ["Locked out", "warning"] : ["Unreachable", "destructive"];
-}
 /** Money from the backend: preformatted "$0.0234" strings pass through. */
 export function money(v) {
     if (v == null || v === "")

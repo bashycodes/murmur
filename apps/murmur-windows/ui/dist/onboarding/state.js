@@ -92,6 +92,31 @@ export function steps() {
     return setupSteps(has("pc"), st.engine);
 }
 // ------------------------------------------------------------ helpers
+/** D177: a step changes one function, through Settings → Functions' own
+ *  write. `consented` = the step's own OpenRouter tick, which answers that
+ *  consent; moving any other function (one cloud provider) is never
+ *  confirmed here: the step fails, pointing at Functions. */
+export async function chooseFunction(fn, engine, consented = false) {
+    const set = (answered) => invoke("dev_function_set", { function: fn, engine, answered });
+    try {
+        await set("");
+    }
+    catch (e) {
+        const msg = String(e);
+        if (consented && msg.startsWith("Accept sending"))
+            await set(msg);
+        else if (msg.startsWith("Confirm: "))
+            throw `${msg.slice("Confirm: ".length)} Choose it under Settings → Functions to confirm.`;
+        else
+            throw e;
+    }
+    await refreshDev();
+}
+/** Speech to text's and AI cleanup's choices, `null` = off (`dev_functions_get`; none = an older backend). */
+export async function chosenFunctions() {
+    const tiles = await invoke("dev_functions_get").catch(() => []);
+    return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && !t.automatic).map((t) => [t.function, t.engine]));
+}
 export const panel = (s) => document.querySelector(`#onboarding [data-ob-step="${s}"]`);
 export function status(id, text, ok) {
     const e = $(id);

@@ -2,7 +2,7 @@
 // wait, never as "can't reach the server". Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { serverBadge, serverFailText, throttledLeft, throttledText } from "../dist/lib/format.js";
+import { serverFailText, throttledLeft, throttledText } from "../dist/lib/format.js";
 
 const hint = (code) => (code === "connect_failed" ? "is murmur-server running?" : "");
 const later = "Too many wrong keys from this address. Try again later. Your key isn't checked until then.";
@@ -40,8 +40,3 @@ test("other failures keep code, message and hint", () => {
   assert.equal(serverFailText({ error: null, message: null }, hint), "error");
 });
 
-test("the server badge says Locked out for a lockout", () => {
-  assert.deepEqual(serverBadge({ ok: false, error: "throttled" }), ["Locked out", "warning"]);
-  assert.deepEqual(serverBadge({ ok: false, error: "connect_failed" }), ["Unreachable", "destructive"]);
-  assert.deepEqual(serverBadge({ ok: true, error: null }), ["Connected", "success"]);
-});

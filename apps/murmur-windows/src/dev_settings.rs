@@ -23,6 +23,7 @@
 //! ([`DevSettings::keep_cloud`]). Older on-disk shapes are migrated once
 //! ([`DevSettings::migrate_d28`], [`DevSettings::migrate_d36`]).
 
+use murmur_core::engines::Functions;
 use murmur_router::{CleanupRoute, CloudConfig, CommandRoute, MigrationReport};
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -256,6 +257,15 @@ pub struct DevSettings {
     /// `command_route`). Missing in the file = the cleanup order.
     #[serde(default, skip_serializing_if = "CommandRoute::is_default")]
     pub command_route: CommandRoute,
+    /// D177: each function's engine, chosen on Settings → Functions
+    /// ([`crate::functions`]); it wins over the lists above (router
+    /// `functions`). Missing in the file = filled once on load.
+    #[serde(default, skip_serializing_if = "Functions::is_empty")]
+    pub functions: Functions,
+    /// D177: functions explicitly off (nothing ran them at the migration):
+    /// they fail named, never falling back to the lists above.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub functions_off: std::collections::BTreeSet<murmur_core::engines::Function>,
     /// Pre-D36 `allow_cloud_cleanup`: read by the migration, never written.
     #[serde(rename = "allow_cloud_cleanup", skip_serializing)]
     pub legacy_allow_cloud_cleanup: bool,
@@ -293,6 +303,8 @@ impl DevSettings {
             cleanup_engines: DEFAULT_CLEANUP.to_vec(),
             meeting_routes: Vec::new(),
             command_route: CommandRoute::Cleanup,
+            functions: Functions::default(),
+            functions_off: Default::default(),
             legacy_allow_cloud_cleanup: false,
             legacy_cleanup_order: Vec::new(),
             cloud_notice: None,
@@ -309,9 +321,25 @@ impl DevSettings {
         self.cleanup_engines = saved.cleanup();
         self.meeting_routes = saved.meeting_routes.clone();
         self.command_route = saved.command_route;
+        self.functions = saved.functions.clone();
+        self.functions_off = saved.functions_off.clone();
         self.legacy_allow_cloud_cleanup = false;
         self.legacy_cleanup_order = Vec::new();
         self.cloud_notice = saved.cloud_notice.clone();
+        // D177: speech's routes follow its choice (or off) on Functions only.
+        if saved.speech_decided() {
+            self.allow_server = saved.allow_server;
+            self.allow_client = saved.allow_client;
+            self.route_order = saved.route_order.clone();
+        }
+    }
+
+    /// D177: Speech to text has a choice on Functions (an engine or off):
+    /// the route switches and order are then that page's alone.
+    pub fn speech_decided(&self) -> bool {
+        use murmur_core::engines::Function;
+        self.functions.get(Function::Speech).is_some()
+            || self.functions_off.contains(&Function::Speech)
     }
 
     /// One-time D28 migration of a D18 provider list (openrouter-only-cloud.md §2.1, rules in
@@ -357,7 +385,14 @@ impl DevSettings {
     /// before D78) has that switch turned off, with a one-time notice.
     /// `true` when something changed (the caller saves prefs.json).
     pub fn one_cloud_provider(&mut self) -> bool {
-        if self.cloud.offers_stt() || !self.allow_cloud {
+        // D177: a speech engine chosen on Functions decides alone.
+        if self.cloud.offers_stt()
+            || !self.allow_cloud
+            || self
+                .functions
+                .get(murmur_core::engines::Function::Speech)
+                .is_some()
+        {
             return false;
         }
         self.allow_cloud = false;
@@ -573,6 +608,11 @@ impl DevSettings {
     /// clear token only exists in memory.
     pub fn router_config_json(&self, caps: BuildCaps, token: &str) -> serde_json::Value {
         let (srv, cli) = self.effective(caps);
+        // D177: speech off = no route at all for the router.
+        let speech_off = self
+            .functions_off
+            .contains(&murmur_core::engines::Function::Speech);
+        let (srv, cli) = (srv && !speech_off, cli && !speech_off);
         let s = &self.server;
         let mut j = serde_json::json!({
             "allow_server": srv,
@@ -606,13 +646,20 @@ impl DevSettings {
         j["cleanup_order"] =
             serde_json::to_value(cleanup.iter().map(|e| e.route).collect::<Vec<_>>())
                 .expect("cleanup order serialises");
+        // D177: AI cleanup off = every engine off for it.
+        let cleanup_off = self
+            .functions_off
+            .contains(&murmur_core::engines::Function::Cleanup);
         let off: Vec<CleanupRoute> = cleanup
             .iter()
-            .filter(|e| !e.enabled || !built(e.route))
+            .filter(|e| cleanup_off || !e.enabled || !built(e.route))
             .map(|e| e.route)
             .collect();
         if !off.is_empty() {
             j["cleanup_off"] = serde_json::to_value(off).expect("cleanup off serialises");
+        }
+        if !self.functions.is_empty() {
+            j["functions"] = serde_json::to_value(&self.functions).expect("functions serialise");
         }
         if !self.command_route.is_default() {
             j["command_route"] =
@@ -622,7 +669,7 @@ impl DevSettings {
         // the router's own serialisation) only while not default, so the
         // D17 fixtures stay byte-identical.
         if caps.cloud {
-            if self.allow_cloud {
+            if self.allow_cloud && !speech_off {
                 j["allow_cloud"] = true.into();
                 j["order"] = self
                     .order()
@@ -752,11 +799,11 @@ pub const OPENROUTER_NAME: &str = "OpenRouter (openrouter.ai)";
 
 /// Turning the cloud on for meetings before its audio consent (D47).
 pub const MEETING_CLOUD_CONSENT_MSG: &str =
-    "Accept sending audio to OpenRouter first: turn Cloud on under Engines above";
+    "Accept sending audio to OpenRouter first: choose it for Meetings on Functions";
 
 /// A meeting job when no route is on for meetings (D47).
 pub const NO_MEETING_ROUTE_MSG: &str =
-    "Meeting transcription is off: turn on an engine under Settings → Speech to text → Meetings";
+    "Meeting transcription is off: pick an engine for Meetings under Settings → Functions";
 
 /// Normal-UI error when both engines are off (§5).
 pub const NO_ENGINE_MSG: &str =
@@ -933,6 +980,8 @@ impl DevForm {
             cleanup_engines: DEFAULT_CLEANUP.to_vec(),
             meeting_routes: Vec::new(),
             command_route: CommandRoute::Cleanup,
+            functions: Functions::default(),
+            functions_off: Default::default(),
             legacy_allow_cloud_cleanup: false,
             legacy_cleanup_order: Vec::new(),
             cloud_notice: None,

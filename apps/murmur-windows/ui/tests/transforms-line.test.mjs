@@ -45,7 +45,7 @@ test("the banner sentence", () => {
   );
   assert.equal(
     transformsEngineLine(t(order(["server", true], ["local", true], ["cloud", false]), { cloudAllowed: false, local: false, server: true })),
-    "Needs an AI model on this PC or OpenRouter in the cloud: turn one on under AI cleanup. Your server doesn't run transforms.",
+    "Needs an AI model on this PC or OpenRouter in the cloud: choose one for Commands & plugins on Functions. Your server doesn't run transforms.",
   );
 });
 
@@ -63,7 +63,7 @@ test("D126: a chosen engine alone, never another", () => {
   assert.deepEqual(transformEngines(t(all, { command: "cleanup" })), ["cloud", "local"]);
   assert.equal(
     transformsEngineLine(t(all, { command: "own_server" })),
-    "Set to your own AI server, which isn't set up: choose another engine under AI cleanup.",
+    "Set to your own AI server, which isn't set up: choose another engine for Commands & plugins on Functions.",
   );
 });
 

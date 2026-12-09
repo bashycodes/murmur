@@ -102,7 +102,7 @@ pub(super) struct DevView {
     full: &'static str,
     check: DevCheck,
     route: Option<RouteView>,
-    /// D47: the meeting transcription order (Speech to text → Meetings).
+    /// D47: the meeting transcription order (setup's; D177 Functions decides).
     meetings: MeetingOrderView,
 }
 

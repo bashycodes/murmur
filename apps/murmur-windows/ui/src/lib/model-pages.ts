@@ -5,7 +5,7 @@
 // engine lines (D98) and `languageNames` ("he" → "Hebrew"). No DOM, so
 // node tests run them on the built dist.
 
-import type { CloudProvider, Health, ServerModel } from "./types.js";
+import type { CloudProvider } from "./types.js";
 
 /** A speech model in the catalogue, as far as the chip needs it. */
 export interface PcModelEntry {
@@ -109,16 +109,6 @@ export function timeoutNote(localMs: number, provider: CloudProvider, cloudMs: n
   return `The cloud still waits ${seconds(cloudMs)}; pick a time to use one for all.`;
 }
 
-/**
- * The AI cleanup Your server row's line once a host is set: names the
- * server's cleanup model when its hello does (D98); an older server, or
- * one not reached yet, gets the line without it.
- */
-export function serverCleanupLine(host: string, serverLlm: boolean | null | undefined, model: string | null | undefined): string {
-  if (serverLlm === false) return `${host} has no AI cleanup model: skipped.`;
-  return model ? `${host} · ${model}. Cleans the text with its own AI model.` : `${host}. Cleans the text with its own AI model.`;
-}
-
 /** English names of language codes ("he" → "Hebrew"); the codes without Intl.DisplayNames. */
 export function languageNames(codes: string[]): string[] {
   try {
@@ -135,30 +125,3 @@ export function languageNames(codes: string[]): string[] {
   }
 }
 
-/**
- * What to show for a server's model: its title, else its id; "" when both
- * are empty. Mirrors murmur-protocol's `ServerModel::name` (D98).
- */
-export const modelName = (m: ServerModel | null | undefined): string => m?.title || m?.id || "";
-
-/**
- * The Speech Your server row's first part once a host is set: the host,
- * the server's default speech model and each per-language one by name
- * (`health.models`, D98), then the median round trip ("23 ms") of a probe
- * that answered. An older server names none, and a server not probed yet
- * has no `health`: the line is then the host (and round trip) alone.
- */
-export function serverSpeechLine(host: string, health: Pick<Health, "ok" | "rtt_ms" | "models"> | null | undefined): string {
-  const models = health?.models;
-  const langs = Object.entries(models?.languages ?? {})
-    .map(([code, m]) => [code, modelName(m)] as const)
-    .filter(([, name]) => name);
-  const names = languageNames(langs.map(([code]) => code));
-  const speech = modelName(models?.speech);
-  return [
-    host,
-    ...(speech ? [speech] : []),
-    ...langs.map(([, model], i) => `${names[i]}: ${model}`),
-    ...(health?.ok && health.rtt_ms ? [`${health.rtt_ms.median} ms`] : []),
-  ].join(" · ");
-}
