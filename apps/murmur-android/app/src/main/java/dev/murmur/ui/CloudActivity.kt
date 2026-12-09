@@ -36,9 +36,9 @@ import kotlin.concurrent.thread
  *   PROVIDER         your own AI server | OpenRouter switch (one provider at a time, [CloudPage.withProvider]),
  *                    what each one is and offers, and "Set up in Engines →"
  *   PRIVACY          OpenRouter: zero-retention providers only, deny data collection (confirm to turn off)
- *   SPEECH-TO-TEXT   opt-in + its consent dialog, model → picker, language, dictionary; Test.
- *                    "Not available" with your own AI server (cleanup only)
- *   TEXT CLEANUP     opt-in + the provider's own consent dialog, model → picker, provider choice,
+ *   SPEECH-TO-TEXT   whether speech uses it (D178: chosen on Functions, which asks the consent), model →
+ *                    picker, language, dictionary; Test. "Not available" with your own AI server (cleanup only)
+ *   TEXT CLEANUP     whether cleanup uses it (Functions), model → picker, provider choice,
  *                    time limit, what is sent (PromptScope), live status
  *   USAGE            this month's cost (total / speech / cleanup), requests, budget, reset; your own server's line
  * Every change applies at once (store + live router).
@@ -117,7 +117,7 @@ class CloudActivity : Activity() {
                     budget.setSubtitle(s.cloud.monthlyBudgetUsd?.let { "${CloudText.usd(it)} per month for OpenRouter speech and cleanup together; both pause once it is reached" } ?: "None")
                 }
             }
-            note("The cloud's place among your server and the phone: Server & diagnostics → Engine test.")
+            note("Which functions use the cloud: Settings → Functions.")
         }
     }
 
@@ -153,20 +153,19 @@ class CloudActivity : Activity() {
     private fun LinearLayout.sttCard(s0: DevSettings) = with(ui) {
         sectionLabel("SPEECH-TO-TEXT")
         card {
-            val on = toggleRow(STT_SWITCH, STT_DESC, s0.allowCloud)
+            // D178: whether speech uses the cloud is Speech to text's engine on Functions.
+            val use = navRow(R.drawable.ic_dev_route, SettingsSummary.ENGINE_ROW, "") { openFunctions() }
             val notAvailable = note(CloudText.CUSTOM_STT_NOTE)
             val model = navRow(R.drawable.ic_set_mic, "Model") { ModelPickerActivity.open(this@CloudActivity, CloudCatalog.Use.STT) }
             val lang = navRow(R.drawable.ic_set_language, "Language") { editLanguage() }
             val dict = toggleRow("Send dictionary words", "Helps spell names (Whisper on Groq only)", s0.cloud.stt.sendDictionary)
             val consent = infoRow("Consent to send audio")
-            on.onChange { v -> if (!quiet) onStt(on, v) }
             dict.onChange { v -> if (!quiet) change { CloudPage.withStt(it) { copy(sendDictionary = v) } } }
             refreshers += { s ->
                 // D78: the own server does cleanup only; the switch stays off and says why.
                 val available = CloudPage.sttAvailable(s)
-                quietly { on.isChecked = s.allowCloud && available; dict.isChecked = s.cloud.stt.sendDictionary }
-                on.isEnabled = available
-                on.setDescription(if (available) STT_DESC else CloudText.STT_NOT_AVAILABLE)
+                quietly { dict.isChecked = s.cloud.stt.sendDictionary }
+                use.setSubtitle(if (available) functionLine(dev.murmur.data.Functions.Fn.SPEECH, s) else CloudText.STT_NOT_AVAILABLE)
                 notAvailable.visibility = if (available) View.GONE else View.VISIBLE
                 for (row in listOf(model.view, lang.view, dict.row, consent.parent as View)) row.visibility = if (available) View.VISIBLE else View.GONE
                 model.setSubtitle(CloudCatalog.modelSummary(s.cloud.stt.model, s.cloud.stt.sttPath))
@@ -183,16 +182,15 @@ class CloudActivity : Activity() {
     private fun LinearLayout.cleanupCard(s0: DevSettings) = with(ui) {
         sectionLabel("TEXT CLEANUP")
         card {
-            val on = toggleRow(CLEANUP_SWITCH, "Sends the dictated text (not your voice) after each dictation; off by default", s0.allowCloudCleanup)
+            val use = navRow(R.drawable.ic_dev_route, SettingsSummary.ENGINE_ROW, "") { openFunctions() }
             val model = navRow(R.drawable.ic_set_sparkle, "Model") { ModelPickerActivity.open(this@CloudActivity, CloudCatalog.Use.CLEANUP) }
             val sort = navRow(R.drawable.ic_dev_route, "Provider choice") { editSort() }
             val timeout = navRow(R.drawable.ic_set_timer, "Time limit") { openGiveUpAfter() }
             val consent = infoRow("Consent to send text")
             val status = infoRow("Status")
-            on.onChange { v -> if (!quiet) onCleanup(on, v) }
             refreshers += { s ->
                 val custom = s.cloud.customProvider
-                quietly { on.isChecked = s.allowCloudCleanup }
+                use.setSubtitle(functionLine(dev.murmur.data.Functions.Fn.CLEANUP, s))
                 // The own server's model is on Engines, its time limit is AI cleanup's.
                 for (row in listOf(model, sort, timeout)) row.view.visibility = if (custom) View.GONE else View.VISIBLE
                 model.setSubtitle(CloudCatalog.modelSummary(s.cloud.cleanup.model))
@@ -211,7 +209,7 @@ class CloudActivity : Activity() {
                     "before and 150 after, and a selection; the words on screen are up to 2000 characters. Never the app's name.",
             )
         }
-        note("Which engine cleans first (this phone, your server or the cloud) is set in Settings → AI cleanup. About half of dictations need no AI and send nothing.")
+        note("Which engine each function uses (this phone, your server or the cloud) is chosen in Settings → Functions. About half of dictations need no AI and send nothing.")
     }
 
     // ---- changes ----
@@ -229,81 +227,44 @@ class CloudActivity : Activity() {
         refresh()
     }
 
-    private fun onStt(row: DevUi.ToggleRow, on: Boolean) {
-        if (!on) { change(CloudPage::disableStt); return }
-        val s = app.dev.load()
-        // D78: the switch is disabled with the own server; a stale tap still says why instead of turning it on.
-        if (!CloudPage.sttAvailable(s)) { quietly { row.isChecked = false }; providerResult.show(CloudText.LITELLM_NO_STT, Tone.WARN); return }
-        val enable = { change { CloudPage.enableStt(it, System.currentTimeMillis()) }; refreshCatalog(); warnNoKey() }
-        if (!CloudPage.sttNeedsConsent(s)) { enable(); return }
-        ui.confirm(CloudText.STT_CONSENT_TITLE, CloudText.sttConsentBody(s.cloud.stt), CloudText.STT_CONSENT_BUTTON, onYes = enable,
-            onNo = { quietly { row.isChecked = false } })
-    }
+    private fun openFunctions() = SettingsActivity.open(this, dev.murmur.data.SettingsPages.Page.FUNCTIONS)
 
-    private fun onCleanup(row: DevUi.ToggleRow, on: Boolean) {
-        if (!on) { change(CloudPage::disableCleanup); return }
-        val s = app.dev.load()
-        if (s.cloud.customNotSetUp) {
-            quietly { row.isChecked = false }
-            providerResult.show((CloudPage.customMissing(s.cloud.customCleanup) ?: "Check the time limit") + " in Engines, then turn cleanup on.", Tone.WARN)
-            return
-        }
-        if (keyElsewhere(s) { quietly { row.isChecked = false } }) return
-        val enable = {
-            change { CloudPage.enableCleanup(it, System.currentTimeMillis()) }
-            if (!app.dev.load().cloud.customProvider) { refreshCatalog(); warnNoKey() }
-        }
-        if (!CloudPage.cleanupNeedsConsent(s)) { enable(); return }
-        val (title, body, button) = CloudText.cleanupConsent()
-        ui.confirm(title, body, button, onYes = enable, onNo = { quietly { row.isChecked = false } })
-    }
-
-    /**
-     * D52: after the provider changed while cleanup is on, OpenRouter's consent is asked; declining
-     * turns cleanup off. D121: the own server's is implied, unless its saved key is for another
-     * address (cleanup off, and the page asks for this server's key).
-     */
-    private fun askConsentIfNeeded() {
-        val s = app.dev.load()
-        if (!s.allowCloudCleanup || s.cloud.customNotSetUp || s.cloud.cleanupConsentOk) return
-        if (s.cloud.customProvider) {
-            if (!keyElsewhere(s) { change(CloudPage::disableCleanup) }) change { CloudPage.enableCleanup(it, System.currentTimeMillis()) }
-            return
-        }
-        val (title, body, button) = CloudText.cleanupConsent()
-        ui.confirm(title, body, button,
-            onYes = { change { CloudPage.enableCleanup(it, System.currentTimeMillis()) } },
-            onNo = { change(CloudPage::disableCleanup) })
-    }
-
-    /** D121: the own server's saved key is for another address: [off] keeps cleanup off and the page says why. */
-    private fun keyElsewhere(s: DevSettings, off: () -> Unit): Boolean {
-        val line = CloudPage.keyElsewhere(s, app.cloudKeys.has(LiteLLM.ID)) ?: return false
-        off(); providerResult.show("$line (Engines)", Tone.WARN)
-        return true
-    }
-
-    private fun warnNoKey() {
-        if (!app.cloudKeys.has(OpenRouter.ID)) providerResult.show(NO_KEY, Tone.WARN)
-    }
+    private fun functionLine(f: dev.murmur.data.Functions.Fn, s: DevSettings) =
+        SettingsSummary.functionLine(f, s)
 
     // ---- provider (D78) and the user's own AI server (D52) ----
 
     private fun selectProvider(p: CleanupProvider) {
         val cur = app.dev.load()
         if (cur.cloud.cleanupProvider == p) return
-        val next = CloudPage.withProvider(cur, p)
-        change { next }
+        val st = app.settings.load()
+        val setup = app.functionsSetup(st)
+        // D178: functions that move with the provider (and OpenRouter's consents) are asked first, in one dialog.
+        val pl = dev.murmur.data.Functions.providerPlan(cur, st, setup, p)
+        if (pl.ask) {
+            val (title, body, button) = dev.murmur.data.Functions.confirmText(pl, cur.cloud.stt)
+            ui.confirm(title, body, button, onYes = { switchProvider(cur, st, setup, p) }, onNo = { refresh() })
+        } else switchProvider(cur, st, setup, p)
+    }
+
+    private fun switchProvider(cur: DevSettings, st: dev.murmur.data.Settings, setup: dev.murmur.data.Functions.Setup, p: CleanupProvider) {
+        val c = dev.murmur.data.Functions.switchProvider(cur, st, setup, p, System.currentTimeMillis())
+        val next = c.dev
+        app.dev.save(next)
+        if (c.settings != st) { app.settings.save(c.settings); if (c.settings.llmEnabled != st.llmEnabled) app.engine.reload() }
+        app.engine.applyDevSettings(app.dev.load())
+        refresh()
         providerResult.show(
             listOfNotNull(
                 CloudText.LITELLM_STT_OFF_NOTICE.takeIf { cur.allowCloud && !next.allowCloud },
                 next.cloud.customNotSetUp.takeIf { it }?.let {
                     (CloudPage.customMissing(next.cloud.customCleanup) ?: "Check the time limit") + " in Engines; cleanup uses your own AI server once its address and model are set."
                 },
+                // D121: a saved key bound to another address; D178: said, never acted on here.
+                CloudPage.keyElsewhere(next, app.cloudKeys.has(LiteLLM.ID))?.let { "$it (Engines)" },
             ).joinToString("\n"),
             Tone.WARN,
         )
-        askConsentIfNeeded()
     }
 
     /** The cloud's time limit is AI cleanup › Give up after's (one limit for every engine, as on Windows). */
@@ -397,11 +358,6 @@ class CloudActivity : Activity() {
     companion object {
         /** D78: the umbrella name; the provider is named only in the switch and its fields. */
         const val TITLE = SettingsSummary.CLOUD
-        const val STT_SWITCH = "Use the cloud for speech"
-        /** The cleanup switch keeps one title whichever provider is picked. */
-        const val CLEANUP_SWITCH = "Use the cloud for cleanup"
-        private const val STT_DESC = "Sends the audio of your dictations to OpenRouter; off by default"
-        const val NO_KEY = "Add your OpenRouter API key in Engines: nothing is sent without one."
         /** The switch's segments, in order: the own AI server above the cloud. */
         val PROVIDERS = listOf(CleanupProvider.CUSTOM to LiteLLM.NAME, CleanupProvider.OPENROUTER to OpenRouter.NAME)
         fun open(ctx: Context) = ctx.startActivity(Intent(ctx, CloudActivity::class.java))

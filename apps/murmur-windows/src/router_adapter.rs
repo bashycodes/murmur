@@ -606,7 +606,13 @@ impl RouterAdapter {
 
     /// D177: takes `dev`'s functions that are off.
     pub fn set_off(&self, dev: &DevSettings) {
-        *self.off.lock().unwrap() = dev.functions_off.clone();
+        *self.off.lock().unwrap() = dev
+            .functions
+            .0
+            .iter()
+            .filter(|(_, e)| **e == murmur_core::engines::Engine::Off)
+            .map(|(f, _)| *f)
+            .collect();
     }
 
     /// The sentence for a function that is off; `None` when it isn't.
@@ -1206,11 +1212,11 @@ pub fn meeting_plan(dev: &DevSettings, caps: BuildCaps) -> Result<MeetingPlan, S
     use murmur_core::engines::Function;
     // D177: an explicit engine is the meeting's only route (the router
     // fails naming it when this build can't run it).
-    if dev.functions_off.contains(&Function::Meetings) {
+    if crate::functions::is_off(dev, Function::Meetings) {
         return Err(crate::dev_settings::NO_MEETING_ROUTE_MSG.into());
     }
     let usable = match dev.functions.get(Function::Meetings) {
-        Some(e) => vec![crate::functions::route_of(e)],
+        Some(e) => crate::functions::route_of(e).into_iter().collect(),
         None => dev.meeting_routes_usable(caps),
     };
     if usable.is_empty() {
@@ -1565,7 +1571,9 @@ mod tests {
         use murmur_router::Function;
         let r = command_rig(true);
         let mut d = dev(false, true);
-        d.functions_off = [Function::Translate, Function::Commands, Function::Summaries].into();
+        for f in [Function::Translate, Function::Commands, Function::Summaries] {
+            d.functions.0.insert(f, murmur_core::engines::Engine::Off);
+        }
         r.set_off(&d);
         let t = std::time::Duration::from_secs(5);
         let req = murmur_core::translate::Request {
@@ -1579,7 +1587,9 @@ mod tests {
             )
         );
         // Speech off: a dictation never starts (no route switch is read).
-        d.functions_off.insert(Function::Speech);
+        d.functions
+            .0
+            .insert(Function::Speech, murmur_core::engines::Engine::Off);
         r.set_off(&d);
         let e = r.start_session(SessionConfig::default()).unwrap_err();
         assert_eq!(
@@ -1590,7 +1600,9 @@ mod tests {
         assert!(e.starts_with("Commands & plugins is off"), "{e}");
         assert!(r.summary_cleaner(std::time::Duration::ZERO).is_none());
         // AI cleanup off: no engine in the order the router sees.
-        d.functions_off.insert(Function::Cleanup);
+        d.functions
+            .0
+            .insert(Function::Cleanup, murmur_core::engines::Engine::Off);
         let cfg = router_config(&d, BOTH).unwrap();
         assert_eq!(cfg.engine_now(Function::Cleanup, true, true), None);
     }

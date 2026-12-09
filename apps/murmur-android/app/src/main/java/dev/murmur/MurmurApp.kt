@@ -16,6 +16,7 @@ import dev.murmur.data.TaskerOutput
 import dev.murmur.data.SystemOutput
 import dev.murmur.data.Plugins
 import dev.murmur.data.CloudPage
+import dev.murmur.data.Functions
 import dev.murmur.data.EngineMismatch
 import dev.murmur.data.HebrewModels
 import dev.murmur.core.AsrEngine
@@ -245,6 +246,7 @@ class MurmurApp : Application() {
             dev.saveCloud(cloud = CloudPage.withCleanupTimeouts(d, ms).cloud)
         }.onFailure { Log.w("MurmurEngine", "give up after migration: ${it.message}") }
         engine = EngineHolder(this)
+        migrateFunctions()
         // D68: the first dictionary word switches Parakeet to beam search, the last one back to greedy.
         dictionary.onChange = { engine.dictionaryChanged() }
         // Team words count as dictionary words (hotwords, D68); cache first, then the server.
@@ -338,6 +340,26 @@ class MurmurApp : Application() {
     }
 
     /**
+     * D178, once: each function's engine = what it runs on today. Also after restoring a backup from
+     * before D178 ([restored]): then nothing lands on OpenRouter (its key isn't in a backup, and an
+     * old consent never counts for a new use); a newer backup keeps its own choices (already migrated).
+     */
+    @Synchronized
+    fun migrateFunctions(restored: Boolean = false) {
+        runCatching {
+            dev.migrateFunctions { d ->
+                val s = settings.load()
+                Functions.migrate(d, s, functionsSetup(s))
+                    .mapValues { (_, e) -> if (restored && e == Functions.Engine.OPENROUTER) Functions.Engine.OFF else e }
+                    .also { m ->
+                    // The phone's AI model loads only while a function runs on it.
+                    if (s.llmEnabled && !Functions.phoneAiUsed(m)) settings.save(s.copy(llmEnabled = false))
+                }
+            }
+        }.onFailure { Log.w("MurmurEngine", "functions migration: ${it.message}") }
+    }
+
+    /**
      * D28, once: stored D18 cloud settings (schema 1) become the one OpenRouter config. The rules
      * are the router's (`nativeMigrateCloud`, pure and fast); only runs (and only loads the native
      * library this early) while a schema-1 config is stored. A failure leaves it for the next start.
@@ -359,6 +381,13 @@ class MurmurApp : Application() {
             debugLog.event("own_server_consent", "implied")
         }
     }
+
+    /** What Settings → Functions needs besides the stores (D178): which engines have their models and keys. */
+    fun functionsSetup(s: Settings = settings.load()) = Functions.Setup(
+        openRouterKey = cloudKeys.has(OpenRouter.ID), phoneSpeech = engine.phoneSpeechReady(s),
+        hebrewModel = engine.hebrewModel() != null, phoneAi = settings.llmModelPath != null,
+        serverHebrew = Functions.serverHebrew(serverHealth.latest(dev.load().effective(), null)?.report),
+    )
 
     /** Server token + the stored OpenRouter and custom-server keys (runs on the debug-log thread, never throws). */
     private fun debugSecrets(): List<String> {

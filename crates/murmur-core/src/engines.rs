@@ -3,10 +3,13 @@
 //! engine that can't run makes the function fail with a sentence naming it
 //! ([`unavailable`]).
 //!
-//! An explicit choice lives in [`Functions`]; a function without one takes
-//! the first switched-on, set-up entry of its old ranked list (the
-//! migration, done by whoever owns that list: `murmur_router::RouterConfig`
-//! for the router's functions).
+//! An explicit choice lives in [`Functions`]. Without any choice (an empty
+//! map, a shell that has no Functions page yet) a function takes the first
+//! switched-on, set-up entry of its old ranked list (the migration, done
+//! by whoever owns that list: `murmur_router::RouterConfig` for the
+//! router's functions). D178: once the map has any choice it is the only
+//! truth: a function missing from it, or [`Engine::Off`], has no engine
+//! and fails naming that ([`no_engine`]); nothing falls back to the lists.
 
 use std::collections::BTreeMap;
 
@@ -27,6 +30,9 @@ pub enum Engine {
     /// OpenRouter.
     #[serde(rename = "openrouter")]
     OpenRouter,
+    /// D178: the user turned the function off (AI cleanup: none; any other:
+    /// it fails with [`no_engine`]). Never a place anything runs.
+    Off,
 }
 
 impl Engine {
@@ -38,6 +44,7 @@ impl Engine {
             Engine::Server => "your server".into(),
             Engine::OwnAi => "your own AI server".into(),
             Engine::OpenRouter => "OpenRouter".into(),
+            Engine::Off => "no engine".into(),
         }
     }
 
@@ -102,6 +109,15 @@ impl Function {
             _ => true,
         }
     }
+
+    /// D178: `f` is set to [`Engine::Off`], or has no choice once others do.
+    /// AI cleanup that is off just doesn't clean.
+    pub fn off_in(self, fns: &Functions) -> bool {
+        match fns.get(self) {
+            Some(e) => e == Engine::Off,
+            None => !fns.is_empty(),
+        }
+    }
 }
 
 /// The user's explicit engine per function (D167). A function missing here
@@ -150,6 +166,25 @@ impl<'de> Deserialize<'de> for Functions {
     }
 }
 
+/// D178: the failure of a function with no engine ([`Function::off_in`]):
+/// "Translate has no engine chosen. Pick one in Settings › Functions."
+pub fn no_engine(f: Function) -> String {
+    format!(
+        "{} has no engine chosen. Pick one in Settings › Functions.",
+        f.title()
+    )
+}
+
+/// D178: the failure of a function on OpenRouter without its own OK (the
+/// phone asks per function; the router is sent it as off, see
+/// `RouterConfig::functions_unconsented`).
+pub fn needs_consent(f: Function) -> String {
+    format!(
+        "{} needs your OK to send to OpenRouter — pick OpenRouter again in Settings › Functions.",
+        f.title()
+    )
+}
+
 /// The failure of a function whose engine can't run (`why` = "can't be
 /// reached", "isn't set up", …): "AI cleanup is set to your server, which
 /// can't be reached." No other engine is tried (D167).
@@ -193,7 +228,7 @@ pub fn text_failed(
     usage: &crate::cleanup::CleanUsage,
     msg: &str,
 ) -> String {
-    if msg.contains(" is set to ") {
+    if msg.contains(" is set to ") || msg.contains(" needs your OK ") {
         return msg.to_string();
     }
     let why = why(msg)

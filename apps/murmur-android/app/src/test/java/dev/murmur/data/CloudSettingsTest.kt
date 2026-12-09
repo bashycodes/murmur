@@ -323,8 +323,10 @@ class CloudSettingsTest {
         assertTrue(custom.ready)
         val ready = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = custom)
         assertEquals(ready.toJson().toString(), ready.routerJson().toString())
-        // An unusable server would make the router refuse the whole config: sent as OpenRouter without cleanup consent.
-        val broken = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, cleanup = CleanupSettings().withConsent(now))
+        // Not set up (blank): sent as it is, so a function on it fails naming it (D178).
+        assertEquals("custom", CloudSettings(cleanupProvider = CleanupProvider.CUSTOM).routerJson().getString("cleanup_provider"))
+        // Malformed, which would make the router refuse the whole config: sent as OpenRouter without cleanup consent.
+        val broken = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = custom.copy(model = "bad model"), cleanup = CleanupSettings().withConsent(now))
         val j = broken.routerJson()
         assertFalse(j.has("cleanup_provider"))
         assertEquals(0L, j.getJSONObject("openrouter").getJSONObject("cleanup").getLong("consent_at_ms"))

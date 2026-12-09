@@ -59,7 +59,7 @@ class DeveloperUiTest {
         rowTitled(a, "Speech to text").performClick()
         val next = shadowOf(a).nextStartedActivity
         assertEquals(SettingsActivity::class.java.name, next.component?.className)
-        assertEquals(SettingsPages.Page.SPEECH.name, next.getStringExtra(SettingsActivity.EXTRA_PAGE))
+        assertEquals(SettingsPages.Page.FUNCTIONS.name, next.getStringExtra(SettingsActivity.EXTRA_PAGE))
         UiTestKit.assertTouchTargets(a, "dev hub")
     }
 

@@ -103,10 +103,10 @@ class DeveloperActivity : Activity() {
 
             sectionLabel("DICTATION")
             card {
-                val speech = navRow(R.drawable.ic_dev_route, "Speech to text", "") { SettingsActivity.open(this@DeveloperActivity, dev.murmur.data.SettingsPages.Page.SPEECH) }
+                val speech = navRow(R.drawable.ic_dev_route, "Speech to text", "") { SettingsActivity.open(this@DeveloperActivity, dev.murmur.data.SettingsPages.Page.FUNCTIONS) }
                 navRow(R.drawable.ic_dev_engine, TITLES.getValue(Page.ENGINES), TEST_SESSION_NOTE) { open(Page.ENGINES) }
                 refreshers += {
-                    speech.setSubtitle("Engines and order · " + SettingsSummary.speech(app.dev.load(), app.engine.phoneSpeechReady()))
+                    speech.setSubtitle("Engine · " + SettingsSummary.speech(app.dev.load(), app.engine.phoneSpeechReady()))
                 }
             }
 
@@ -162,14 +162,14 @@ class DeveloperActivity : Activity() {
     }
 
     // =====================================================================================
-    // Engine test (engines + order: Settings → Speech to text)
+    // Engine test (each function's engine: Settings → Functions)
     // =====================================================================================
 
     private var sessionResult: DevUi.Result? = null
 
     private fun renderEngines() = with(ui) {
         page {
-            note("Which engines are on and their order: Settings → Speech to text.")
+            note("Which engine each function uses: Settings → Functions.")
             action("Test session") { onTestSession() }
             sessionResult = result()
             note("$TEST_SESSION_NOTE; expect EMPTY (no_speech).")
@@ -397,6 +397,7 @@ class DeveloperActivity : Activity() {
         app.cloudKeys.remove(OpenRouter.ID); app.engine.setCloudKey(null)
         app.cloudKeys.remove(LiteLLM.ID); app.engine.setCloudKey(null, LiteLLM.ID)
         app.dev.reset()
+        app.migrateFunctions() // D178: the defaults' engines become the explicit choices again
         app.engine.applyDevSettings(app.dev.load())
         recreate()
     }

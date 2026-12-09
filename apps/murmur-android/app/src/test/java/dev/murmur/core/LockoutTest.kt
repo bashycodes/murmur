@@ -5,7 +5,6 @@ import dev.murmur.admin.AdminJson
 import dev.murmur.admin.AdminResult
 import dev.murmur.admin.UsersKeys
 import dev.murmur.bubble.RouteLabel
-import dev.murmur.data.CleanupEngines
 import dev.murmur.data.DevSettings
 import dev.murmur.data.ServerHealth
 import dev.murmur.data.SettingsSummary
@@ -54,7 +53,6 @@ class LockoutTest {
         assertNull(RouterJson.decodeHealth("""{"ok":false,"error":"connect_failed"}""").retryAfterS)
         // The Settings rows say it too, instead of "Not reachable".
         assertEquals(in42, SettingsSummary.server(saved, h))
-        assertEquals(in42, CleanupEngines.serverLine(saved, null, circuitOpen = true, h = h))
     }
 
     @Test fun aLockoutStaysFreshForItsWholeWait() {

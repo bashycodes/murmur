@@ -92,6 +92,32 @@ class BackupIoTest {
         assertEquals("Automatic everywhere stays so", emptyMap<String, String>(), SettingsStore(app).load().readAloudVoices)
     }
 
+    /** D178: a backup from before the Functions page migrates with OpenRouter left out; a newer one keeps its choices but no OpenRouter consent. */
+    @Test fun restoringAnOldBackupPutsNoFunctionOnOpenRouter() {
+        prefs(DevStore.FILE).edit().putString(CloudKeyStore.PREFIX + "openrouter", sealed).commit()
+        val d0 = CloudPage.enableCleanup(app.dev.load(), 1_792_540_900_000)
+        app.dev.save(d0.copy(cleanupOrder = listOf(DevSettings.CleanupRoute.CLOUD) + DevSettings.fullCleanupOrder(d0.cleanupOrder).filter { it != DevSettings.CleanupRoute.CLOUD }))
+        val s = app.settings.load()
+        assertEquals("sanity: today it runs on OpenRouter", Functions.Engine.OPENROUTER, Functions.migrate(app.dev.load().copy(functions = emptyMap()), s, app.functionsSetup(s))[Functions.Fn.CLEANUP])
+        val data = (Backup.decode(BackupIo(app).export()) as Backup.Parsed.Ok).data
+        val old = data.copy(developer = data.developer!! - DevStore.FUNCTIONS - DevStore.FUNCTIONS_MIGRATED)
+
+        BackupIo(app).restore(old)
+        val fns = app.dev.load().functions
+        assertTrue(fns.isNotEmpty()); assertFalse(fns.toString(), Functions.Engine.OPENROUTER in fns.values)
+
+        // A newer backup: its own choices, untouched.
+        app.dev.save(app.dev.load().let { it.copy(functions = fns + (Functions.Fn.SPEECH to Functions.Engine.OPENROUTER), openRouterConsent = setOf(Functions.Fn.SPEECH), cloud = it.cloud.copy(stt = it.cloud.stt.withConsent(1_792_540_900_000))) })
+        val newer = (Backup.decode(BackupIo(app).export()) as Backup.Parsed.Ok).data
+        app.dev.save(app.dev.load().copy(functions = fns))
+        BackupIo(app).restore(newer)
+        val back = app.dev.load()
+        assertEquals("the choice comes back", Functions.Engine.OPENROUTER, back.functions[Functions.Fn.SPEECH])
+        assertTrue("…its consent doesn't", back.openRouterConsent.isEmpty())
+        assertFalse(back.cloud.stt.consentOk); assertFalse(back.cloud.cleanup.consentOk)
+        assertEquals("no audio to OpenRouter until asked again", "off", org.json.JSONObject(back.routerJson()).getJSONObject("functions").getString("speech"))
+    }
+
     @Test fun restoreReplacesDataAndKeepsThisInstallsSecretsAndModels() {
         seed()
         val insights = app.insights.load().days

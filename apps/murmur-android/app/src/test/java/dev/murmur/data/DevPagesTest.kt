@@ -98,24 +98,11 @@ class DevPagesTest {
         val all = listOf(DevSettingsForm.BOTH_OFF, DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN, DevSettingsForm.CLOUD_NO_CONSENT, order)
         assertEquals(listOf(DevSettingsForm.BOTH_OFF), DevPages.warningsFor(Page.HUB, all))
         assertEquals(listOf(DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN), DevPages.warningsFor(Page.SERVER, all))
-        // Engines, consent and the cloud's place: on Settings → Speech to text, in its words.
-        assertEquals(listOf(DevPages.NO_ENGINE, DevSettingsForm.CLOUD_NO_CONSENT, order), DevPages.speechWarnings(all))
         // D78: the consent warning names the page by its umbrella name, not one provider.
         assertEquals("Cloud speech-to-text has no consent yet, so dictation won't use it (Cloud page).", DevSettingsForm.CLOUD_NO_CONSENT)
-        // every warning is shown somewhere
-        for (w in all) assertTrue(w, Page.entries.any { w in DevPages.warningsFor(it, all) } || w in DevPages.speechWarnings(all))
     }
 
     // ---- route order ----
-
-    @Test fun moveSwapsVisibleNeighboursOnly() {
-        val order = listOf(Route.CLOUD, Route.SERVER, Route.CLIENT)
-        val shown = { r: Route -> r != Route.CLOUD }
-        assertEquals(listOf(Route.CLOUD, Route.CLIENT, Route.SERVER), DevPages.move(order, Route.CLIENT, -1, shown))
-        assertEquals(order, DevPages.move(order, Route.SERVER, -1, shown))
-        assertEquals(order, DevPages.move(order, Route.CLIENT, +1, shown))
-        assertEquals(order, DevPages.move(order, Route.CLOUD, +1, shown))
-    }
 
     // ---- Speech to text: ranked engines ----
 
@@ -127,23 +114,7 @@ class DevPagesTest {
 
     @Test fun engineSwitches() {
         assertTrue(DevPages.engineOn(saved, Route.SERVER)); assertTrue(DevPages.engineOn(saved, Route.CLIENT)); assertFalse(DevPages.engineOn(saved, Route.CLOUD))
-        assertFalse(DevPages.withEngine(saved, Route.SERVER, false).allowServer)
-        assertFalse(DevPages.withEngine(saved, Route.CLIENT, false).allowClient)
-        val on = CloudPage.enableStt(DevPages.placeCloud(saved), 5)
-        assertTrue(DevPages.engineOn(on, Route.CLOUD))
-        // Turned on from its listed place (3rd), it stays 3rd instead of jumping to the top.
-        assertEquals(listOf(Route.SERVER, Route.CLIENT, Route.CLOUD), on.routeOrder)
-        val off = DevPages.withEngine(on, Route.CLOUD, false)
-        assertFalse(off.allowCloud); assertTrue("consent kept", off.cloud.stt.consentOk)
-        assertEquals(on.routeOrder, off.routeOrder)
-    }
-
-    @Test fun reorderSwapsListedNeighbours() {
-        assertEquals(listOf(Route.CLIENT, Route.SERVER), DevPages.reorder(saved, Route.CLIENT, -1))
-        assertEquals(listOf(Route.SERVER, Route.CLIENT), DevPages.reorder(saved, Route.SERVER, -1))
-        // Moving the never-placed cloud up puts it in the order; moving another engine leaves it out.
-        assertEquals(listOf(Route.SERVER, Route.CLOUD, Route.CLIENT), DevPages.reorder(saved, Route.CLOUD, -1))
-        assertEquals(listOf(Route.CLIENT, Route.SERVER), DevPages.reorder(saved, Route.SERVER, +1))
+        assertTrue(DevPages.engineOn(CloudPage.enableStt(saved, 5), Route.CLOUD))
     }
 
     // ---- hub subtitles ----

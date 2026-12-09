@@ -47,6 +47,13 @@ data class DevSettings(
     val cleanupOff: Set<CleanupRoute> = emptySet(),
     /** D126: who runs Command Mode and transforms (router `command_route`). */
     val commandRoute: CommandRoute = CommandRoute.CLEANUP,
+    /** D178: each function's one engine, chosen on Settings → Functions (router `functions`; wins over the lists above). */
+    val functions: Map<Functions.Fn, Functions.Engine> = emptyMap(),
+    /**
+     * D178: the functions whose OpenRouter use was consented to, each on its own (Hebrew's yes never
+     * covers Speech). One on OpenRouter without it is sent to the router as Off ([Functions.forRouter]).
+     */
+    val openRouterConsent: Set<Functions.Fn> = emptySet(),
 ) {
     /** `murmur_router::CommandRoute`. Never the server. */
     enum class CommandRoute(val wire: String) {
@@ -57,13 +64,6 @@ data class DevSettings(
             fun fromWire(w: String?) = entries.firstOrNull { it.wire == w } ?: CLEANUP
         }
     }
-
-    /**
-     * D126: why [r] can't be chosen now, or null. OpenRouter needs the consent it already has for
-     * cleanup; the own AI server needs none (D121; the router keeps a saved key on its host).
-     */
-    fun commandRouteRefusal(r: CommandRoute): String? =
-        if (r == CommandRoute.OPENROUTER && !cloud.cleanup.consentOk) COMMAND_OPENROUTER_NO_CONSENT else null
 
     /** `murmur_router::CleanupRoute`. */
     enum class CleanupRoute(val wire: String) { LOCAL("local"), SERVER("server"), CLOUD("cloud") }
@@ -120,7 +120,7 @@ data class DevSettings(
      * on and set up and whose breaker is closed ([serverOpen] / [cloudOpen]); null = none. Call
      * it on [effective] settings. D171: if it fails, nothing else is tried.
      */
-    fun expectedRoute(serverOpen: Boolean = false, cloudOpen: Boolean = false): Route? = routeOrder.firstOrNull {
+    fun expectedRoute(serverOpen: Boolean = false, cloudOpen: Boolean = false): Route? = functions[Functions.Fn.SPEECH]?.let(Functions::routeOf) ?: routeOrder.firstOrNull {
         when (it) {
             Route.SERVER -> allowServer && serverConfigured && !serverOpen
             Route.CLIENT -> allowClient
@@ -189,6 +189,8 @@ data class DevSettings(
         if (Route.CLOUD in routeOrder) put("order", org.json.JSONArray(routeOrder.map { it.wire }))
         // Omitted while default, like the router's `skip_serializing_if`.
         if (commandRoute != CommandRoute.CLEANUP) put("command_route", commandRoute.wire)
+        Functions.forRouter(functions, cloud, openRouterConsent).takeIf { it.isNotEmpty() }?.let { put("functions", Functions.toJson(it)) }
+        Functions.unconsented(functions, openRouterConsent).takeIf { it.isNotEmpty() }?.let { u -> put("functions_unconsented", org.json.JSONArray(u.map { it.wire })) }
     }
 
     /** What the router gets: the [effective] settings. */
@@ -218,7 +220,6 @@ data class DevSettings(
         const val DEFAULT_PORT = 7313
         /** The router's health-probe cache; fixed, no longer a setting. */
         const val HEALTH_TTL_S = 30L
-        const val COMMAND_OPENROUTER_NO_CONSENT = "Turn on OpenRouter for AI cleanup once to give it permission, then choose it here"
         const val MIN_TOKEN_LEN = 16
         val DEFAULT_ORDER = listOf(Route.SERVER, Route.CLIENT)
 
@@ -303,6 +304,7 @@ data class DevSettings(
                 cleanupOrder = cleanup.order,
                 cleanupOff = cleanup.off,
                 commandRoute = CommandRoute.fromWire(o.optString("command_route")),
+                functions = Functions.fromJson(o.optJSONObject("functions")),
             )
         }
     }
@@ -445,12 +447,14 @@ object DevSettingsForm {
         val cleanupOrder: List<DevSettings.CleanupRoute> = DevSettings.DEFAULT_CLEANUP_ORDER,
         val cleanupOff: Set<DevSettings.CleanupRoute> = emptySet(),
         val commandRoute: DevSettings.CommandRoute = DevSettings.CommandRoute.CLEANUP,
+        val functions: Map<Functions.Fn, Functions.Engine> = emptyMap(),
+        val openRouterConsent: Set<Functions.Fn> = emptySet(),
     ) {
         companion object {
             fun of(s: DevSettings) = Input(
                 s.allowServer, s.allowClient, s.routeOrder, s.host, s.port.toString(), s.tlsPinSha256, s.token,
                 s.connectTimeoutMs.toString(), s.commitTimeoutBaseMs.toString(), s.keepLocalWarm,
-                s.allowCloud, s.cloud, s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff, s.commandRoute,
+                s.allowCloud, s.cloud, s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff, s.commandRoute, s.functions, s.openRouterConsent,
             )
         }
     }
@@ -513,7 +517,7 @@ object DevSettingsForm {
             keepLocalWarm = i.keepLocalWarm,
             allowCloud = allowCloud, routeOrder = i.routeOrder,
             cloud = i.cloud, allowCloudCleanup = i.allowCloudCleanup, cleanupOrder = i.cleanupOrder, cleanupOff = i.cleanupOff,
-            commandRoute = i.commandRoute,
+            commandRoute = i.commandRoute, functions = i.functions, openRouterConsent = i.openRouterConsent,
         ) else null
         return Result(settings, errors, warnings)
     }

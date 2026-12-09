@@ -45,7 +45,7 @@ class CloudUiTest {
         for (want in listOf(
             "PROVIDER", "OpenRouter", "Your own AI server", "PRIVACY", "SPEECH-TO-TEXT", "TEXT CLEANUP", "WHAT CLEANUP SENDS", "USAGE",
             EnginesActivity.SET_UP_IN_ENGINES, "OpenRouter · no key",
-            "Zero-retention providers only", "Deny data collection", CloudActivity.STT_SWITCH, CloudActivity.CLEANUP_SWITCH,
+            "Zero-retention providers only", "Deny data collection", dev.murmur.data.SettingsSummary.ENGINE_ROW,
             "Model", "Monthly budget", "Reset counters",
             "Test speech-to-text", "this month", "speech", "cleanup",
         )) assertTrue(want, want in t)
@@ -54,48 +54,21 @@ class CloudUiTest {
         // The cleanup scope is fixed: no switches, a note says what is sent.
         for (gone in listOf("Send text around the cursor", "Send on-screen words", "Send app name")) assertFalse(gone, gone in t)
         assertTrue(t.any { it.startsWith("Sent with each cleanup: ") && it.contains("words on your screen") })
-        for (off in listOf(CloudActivity.STT_SWITCH, CloudActivity.CLEANUP_SWITCH)) {
-            assertFalse(off, switchOf(a, off).isChecked)
-        }
+        // D178: whether speech and cleanup use the cloud is chosen on Functions, not by switches here.
+        for (gone in listOf("Use the cloud for speech", "Use the cloud for cleanup")) assertFalse(gone, gone in t)
         assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_STT_MODEL) })
         assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_CLEANUP_MODEL) })
         // The credentials moved to Engines (D167).
         for (gone in listOf("API KEY", "Stored key", "Save key", "Check key")) assertFalse(gone, gone in t)
-        assertEquals(android.widget.Switch::class.java.name, rowTitled(a, CloudActivity.STT_SWITCH).createAccessibilityNodeInfo().className)
         UiTestKit.assertTouchTargets(a, "openrouter")
     }
 
-    @Test fun cleanupHasItsOwnConsentAndCancelLeavesItOff() {
+    /** D178: the Engine rows open Settings → Functions. */
+    @Test fun theEngineRowsOpenFunctions() {
         val a = launch()
-        rowTitled(a, CloudActivity.CLEANUP_SWITCH).performClick(); idle()
-        val d = ShadowAlertDialog.getLatestAlertDialog()
-        val sd = org.robolectric.Shadows.shadowOf(d)
-        assertEquals("Send dictated text to OpenRouter?", sd.title.toString())
-        assertTrue(sd.message.toString().startsWith("After each dictation, the text (and your dictionary words) is sent to OpenRouter (openrouter.ai)"))
-        assertEquals("Send text to OpenRouter", d.getButton(DialogInterface.BUTTON_POSITIVE).text.toString())
-        d.getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle()
-        assertFalse(switchOf(a, CloudActivity.CLEANUP_SWITCH).isChecked)
-        assertFalse(app.dev.load().allowCloudCleanup); assertFalse(app.dev.load().cloud.cleanup.consentOk)
-
-        rowTitled(a, CloudActivity.CLEANUP_SWITCH).performClick(); idle()
-        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
-        val s = app.dev.load()
-        assertTrue(s.allowCloudCleanup); assertTrue(s.cloud.cleanup.consentOk); assertTrue(s.cloudCleanupRouted)
-        assertFalse("cleanup never turns speech-to-text on", s.allowCloud); assertFalse(s.cloud.stt.consentOk)
-        assertTrue(switchOf(a, CloudActivity.CLEANUP_SWITCH).isChecked)
-    }
-
-    @Test fun speechToTextConsentNamesTheAudio() {
-        val a = launch()
-        rowTitled(a, CloudActivity.STT_SWITCH).performClick(); idle()
-        val d = ShadowAlertDialog.getLatestAlertDialog()
-        val sd = org.robolectric.Shadows.shadowOf(d)
-        assertEquals("Send your voice to OpenRouter?", sd.title.toString())
-        assertTrue(sd.message.toString().contains("audio of each dictation leaves this phone"))
-        d.getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
-        val s = app.dev.load()
-        assertTrue(s.allowCloud); assertTrue(s.cloud.stt.consentOk); assertFalse(s.allowCloudCleanup)
-        assertEquals(dev.murmur.data.DevSettings.Route.CLOUD, s.routeOrder.first())
+        rowTitled(a, dev.murmur.data.SettingsSummary.ENGINE_ROW).performClick(); idle()
+        val next = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
+        assertEquals(dev.murmur.data.SettingsPages.Page.FUNCTIONS.name, next.getStringExtra(SettingsActivity.EXTRA_PAGE))
     }
 
     @Test fun turningZeroRetentionOffAsksFirst() {
@@ -138,7 +111,7 @@ class CloudUiTest {
             ))
             val c = Robolectric.buildActivity(CloudActivity::class.java, Intent(ctx, CloudActivity::class.java)).setup().visible()
             assertTrue("custom card shown", "10.0.0.5" in texts(c.get()).joinToString())
-            assertTrue("switch title does not follow the provider", CloudActivity.CLEANUP_SWITCH in texts(c.get()))
+            assertTrue(dev.murmur.data.SettingsSummary.ENGINE_ROW in texts(c.get()))
             calls = 0
             c.pause().resume()
             assertEquals(1, calls)
@@ -166,7 +139,6 @@ class CloudUiTest {
         // D78: one provider at a time. Cloud speech on with OpenRouter first.
         app.dev.saveCloud(allowCloud = true, cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1)))
         val a = launch()
-        assertTrue(switchOf(a, CloudActivity.STT_SWITCH).isChecked)
         segment(a, "Your own AI server").performClick(); idle()
         val s = app.dev.load()
         assertTrue(s.cloud.customProvider); assertFalse(s.allowCloud)
@@ -178,13 +150,11 @@ class CloudUiTest {
         // One result line: speech went off, and the address is still missing (set in Engines).
         assertTrue(t.any { it.startsWith(dev.murmur.data.CloudText.LITELLM_STT_OFF_NOTICE) && it.endsWith("once its address and model are set.") })
         for (gone in listOf("PRIVACY", "Test speech-to-text", "Load models", "Address")) assertFalse(gone, gone in t)
-        val stt = switchOf(a, CloudActivity.STT_SWITCH)
-        assertFalse(stt.isChecked); assertFalse("the speech switch refuses", stt.isEnabled)
         // Back to OpenRouter: its fields return, speech stays off until turned on again.
         segment(a, "OpenRouter").performClick(); idle()
         assertFalse(app.dev.load().cloud.customProvider); assertFalse(app.dev.load().allowCloud)
         assertTrue("PRIVACY" in texts(a))
-        assertTrue(switchOf(a, CloudActivity.STT_SWITCH).isEnabled)
+        assertFalse(dev.murmur.data.CloudText.STT_NOT_AVAILABLE in texts(a))
     }
 
     @Test fun aSavedMixIsFixedWhenThePageOpensWithANotice() {
@@ -232,23 +202,6 @@ class CloudUiTest {
     }
 
     // ---- D121: the own AI server ----
-
-    @Test fun ownServerCleanupAsksNoConsent() {
-        val prev = dev.murmur.data.LiteLLM.check
-        dev.murmur.data.FakeCustomAddress.install()
-        try {
-            app.dev.saveCloud(cloud = app.dev.load().cloud.copy(
-                cleanupProvider = dev.murmur.data.CleanupProvider.CUSTOM,
-                customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m"),
-            ))
-            val a = launch()
-            rowTitled(a, CloudActivity.CLEANUP_SWITCH).performClick(); idle()
-            assertNull("no dialog", ShadowAlertDialog.getLatestAlertDialog())
-            val s = app.dev.load()
-            assertTrue(s.allowCloudCleanup); assertTrue(s.cloud.cleanupConsentOk)
-            assertEquals("10.0.0.5", s.cloud.customCleanup.consentHost)
-        } finally { dev.murmur.data.LiteLLM.check = prev }
-    }
 
     @Test fun oldOwnServerSettingsGetTheirConsentOnLoad() {
         val prev = dev.murmur.data.LiteLLM.check

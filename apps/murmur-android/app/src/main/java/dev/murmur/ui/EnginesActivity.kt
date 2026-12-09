@@ -51,8 +51,8 @@ import kotlin.concurrent.thread
  *   Your own AI server  D52/D121 address, optional key, Test connection (saves both and picks the
  *                       model), model. Formerly on the Cloud page
  *   OpenRouter          the key (Save, Test), the consents given. Formerly on the Cloud page
- * Which engine each function uses stays on that function's page (Speech to text, AI cleanup, the
- * Cloud page's switches). Keys and the token never reach the a11y tree, logs or the badges.
+ * Which engine each function uses is chosen on Settings → Functions (D178). Keys and the token never
+ * reach the a11y tree, logs or the badges.
  * The server form saves like the old Server page: Save, or valid edits when leaving ([DevDraft]).
  */
 class EnginesActivity : Activity() {
@@ -553,7 +553,7 @@ class EnginesActivity : Activity() {
             }
         }
         keyResult = result()
-        note("Each use asks for its own consent when you turn it on: Speech to text and AI cleanup, or the Cloud page's switches.")
+        note("Each use asks for its own consent when you choose OpenRouter for it in Functions.")
     }
 
     private fun saveKey() {
@@ -621,7 +621,7 @@ class EnginesActivity : Activity() {
 
     companion object {
         const val TITLE = "Engines"
-        const val INTRO = "Where speech to text, AI cleanup and the other functions can run. Set each one up here once; each function's page picks the engine it uses."
+        const val INTRO = "Where speech to text, AI cleanup and the other functions can run. Set each one up here once; Functions picks the engine each one uses."
         const val PHONE = "This phone"
         const val SERVER = "Your server"
         const val OWN_AI = "Your own AI server"

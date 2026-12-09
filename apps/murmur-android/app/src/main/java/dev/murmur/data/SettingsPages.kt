@@ -20,12 +20,12 @@ import java.util.Locale
 object SettingsPages {
     /**
      * [STYLE] = Writing style (D27); [APP_STYLES] = its per-app bucket list, opened from [STYLE] (not a hub row).
-     * [SPEECH] = Speech to text (AndroidSpeech.dc.html: ranked engines, the phone's model); [ENGINE]
+     * [FUNCTIONS] = each function's one engine (D178). [SPEECH] = Speech to text (the phone's model); [ENGINE]
      * = the on-device engine choice and model imports, opened from [SPEECH] (not a hub row).
-     * [READ_ALOUD] = Reading speed, a voice per language and the own AI server's voice; [VOICE] = one
+     * [READ_ALOUD] = Reading speed and a voice per language; [VOICE] = one
      * language's voice picker, opened from [READ_ALOUD] (not a hub row).
      */
-    enum class Page { HUB, LANGUAGE, STYLE, APP_STYLES, SPEECH, ENGINE, CLEANUP, TIMING, BUBBLE, READ_ALOUD, VOICE, APPS, HISTORY }
+    enum class Page { HUB, LANGUAGE, STYLE, APP_STYLES, SPEECH, ENGINE, CLEANUP, TIMING, BUBBLE, READ_ALOUD, VOICE, APPS, HISTORY, FUNCTIONS }
 
     enum class Field { ENDPOINT, CAP, DENYLIST }
 
@@ -38,6 +38,7 @@ object SettingsPages {
         Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.STYLE to "Writing style", Page.APP_STYLES to "Style per app", Page.SPEECH to "Speech to text",
         Page.ENGINE to "Model on this phone", Page.CLEANUP to "AI cleanup",
         Page.TIMING to "Timing & limits", Page.BUBBLE to "Carousel", Page.READ_ALOUD to "Read aloud", Page.VOICE to "Voice", Page.APPS to "Excluded apps", Page.HISTORY to "History",
+        Page.FUNCTIONS to "Functions",
     )
 
     /** Whisper language codes offered in the picker, after Automatic, Keyboard language and Phone language ([languageChoices]). */
@@ -285,6 +286,19 @@ object SettingsSummary {
         // D78: "Cloud" everywhere; the provider is named only on the Cloud page.
         DevSettings.Route.CLOUD -> CLOUD
     }
+
+    /** D178: where an engine picker used to be, a row that opens Settings → Functions. */
+    const val ENGINE_ROW = "Engine"
+
+    /** That row's line: "Your server · chosen in Functions" ("Off" when off or none chosen). */
+    fun functionLine(f: Functions.Fn, d: DevSettings): String =
+        (Functions.engine(d, f) ?: Functions.Engine.OFF).label + " · chosen in Functions"
+
+    /** Settings hub "Functions" row: "Speech to text: Your server · AI cleanup: This phone". */
+    fun functions(d: DevSettings): String =
+        listOf(Functions.Fn.SPEECH, Functions.Fn.CLEANUP).joinToString(" · ") { f ->
+            "${f.title}: " + (Functions.engine(d, f) ?: Functions.Engine.OFF).label
+        }
 
     /** D78: the umbrella name of the online models (the Cloud page, engine rows, summaries). */
     const val CLOUD = "Cloud"

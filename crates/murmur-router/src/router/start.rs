@@ -98,11 +98,16 @@ impl Router {
             _ => fns.get(f),
         };
         if let Some(e) = explicit {
-            return vec![match e {
-                Engine::Device => Route::Client,
-                Engine::Server => Route::Server,
-                Engine::OwnAi | Engine::OpenRouter => Route::Cloud,
-            }];
+            return match e {
+                Engine::Device => vec![Route::Client],
+                Engine::Server => vec![Route::Server],
+                Engine::OwnAi | Engine::OpenRouter => vec![Route::Cloud],
+                Engine::Off => Vec::new(),
+            };
+        }
+        // D178: chosen functions are the only truth; no list to fall back to.
+        if !fns.is_empty() {
+            return Vec::new();
         }
         let all = self.ranked_routes(st);
         let set_up = |r: &&Route| match r {
@@ -231,6 +236,14 @@ impl Router {
                     Err(RouterError::LocalNotReady),
                 );
             }
+        }
+        if routes.is_empty() && !st.cfg.functions.is_empty() {
+            // D178: speech is off or not chosen: name it, not "disabled".
+            let msg = st.cfg.no_engine(f);
+            return (
+                Active::dead(cfg, msg.clone(), None),
+                Err(RouterError::ServerUnavailable(msg)),
+            );
         }
         if routes.is_empty() {
             return (
