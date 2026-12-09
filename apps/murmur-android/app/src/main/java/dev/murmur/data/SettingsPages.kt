@@ -292,12 +292,12 @@ object SettingsSummary {
 
     /** That row's line: "Your server · chosen in Functions" (AI cleanup with none: "Off"). */
     fun functionLine(f: Functions.Fn, d: DevSettings, s: Settings, setup: Functions.Setup): String =
-        (Functions.engine(d, s, setup, f)?.label ?: if (f == Functions.Fn.CLEANUP) "Off" else "None chosen") + " · chosen in Functions"
+        (Functions.engine(d, f)?.label ?: if (f == Functions.Fn.CLEANUP) "Off" else "None chosen") + " · chosen in Functions"
 
     /** Settings hub "Functions" row: "Speech to text: Your server · AI cleanup: This phone". */
     fun functions(d: DevSettings, s: Settings, setup: Functions.Setup): String =
         listOf(Functions.Fn.SPEECH, Functions.Fn.CLEANUP).joinToString(" · ") { f ->
-            "${f.title}: " + (Functions.engine(d, s, setup, f)?.label ?: if (f == Functions.Fn.CLEANUP) "Off" else "None")
+            "${f.title}: " + (Functions.engine(d, f)?.label ?: if (f == Functions.Fn.CLEANUP) "Off" else "None")
         }
 
     /** D78: the umbrella name of the online models (the Cloud page, engine rows, summaries). */

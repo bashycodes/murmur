@@ -31,7 +31,7 @@ import java.io.File
  * Settings → Functions (D178; Windows' Functions page, D177): one tile per function, each with one
  * engine dropdown and that function's own options (model, voice, the phone's voice per language,
  * the target language). An engine that isn't set up is listed disabled with why, and the tile
- * links to Engines. A pick applies at once ([Functions.set]); OpenRouter asks its consent first.
+ * links to Engines. A pick applies at once ([Functions.set]); what else it moves and OpenRouter's consent are asked first, in one dialog.
  * Calls run on this phone only and are listed for clarity.
  */
 internal class FunctionsPage(
@@ -64,7 +64,7 @@ internal class FunctionsPage(
         val s = app.settings.load()
         val setup = app.functionsSetup(s)
         val rows = Fn.entries.map { f ->
-            Triple(f, Functions.engine(d, s, setup, f), Functions.offered(f).map { it to Functions.missing(d, setup, f, it) })
+            Triple(f, Functions.engine(d, f), Functions.offered(f).map { it to Functions.missing(d, setup, f, it) })
         }
         val key = rows.joinToString("|") + d.functions + s.translateTo + s.readAloudMurmurVoice + d.cloud.stt.model + d.cloud.cleanup.model +
             d.cloud.customCleanup.model + s.llmEnabled + app.settings.llmModelPath + app.settings.modelPath + app.settings.parakeetPath
@@ -190,26 +190,22 @@ internal class FunctionsPage(
             .setNegativeButton("Cancel", null).show()
     }
 
-    /** [f] runs on [e] from now on (null: AI cleanup off); [consent] once OpenRouter's dialog was accepted. */
-    private fun pick(f: Fn, e: Engine?, consent: Boolean = false) {
+    /** [f] runs on [e] from now on (null: AI cleanup off); [confirmed] once its dialog (moves, consents) was accepted. */
+    private fun pick(f: Fn, e: Engine?, confirmed: Boolean = false) {
         val d = app.dev.load()
         val s = app.settings.load()
         val redraw = { shown = null; refresh() }
-        when (val o = Functions.set(d, s, app.functionsSetup(s), f, e, consent, System.currentTimeMillis())) {
+        when (val o = Functions.set(d, s, app.functionsSetup(s), f, e, confirmed, System.currentTimeMillis())) {
             is Functions.Outcome.Refused -> { Toast.makeText(activity, o.message, Toast.LENGTH_LONG).show(); redraw() }
-            is Functions.Outcome.AskConsent -> if (o.audio) {
-                ui.confirm(CloudText.STT_CONSENT_TITLE, CloudText.sttConsentBody(d.cloud.stt), CloudText.STT_CONSENT_BUTTON, onYes = { pick(f, e, true) }, onNo = redraw)
-            } else {
-                val (title, body, button) = CloudText.cleanupConsent()
+            is Functions.Outcome.Confirm -> {
+                val (title, body, button) = Functions.confirmText(o.plan, d.cloud.stt)
                 ui.confirm(title, body, button, onYes = { pick(f, e, true) }, onNo = redraw)
             }
             is Functions.Outcome.Done -> {
                 app.dev.save(o.change.dev)
                 if (o.change.settings != s) update { o.change.settings }
                 app.engine.applyDevSettings(app.dev.load())
-                val said = o.change.note ?: "${f.title}: ${e?.label ?: "Off"}"
-                ui.announce(said)
-                o.change.note?.let { Toast.makeText(activity, it, Toast.LENGTH_LONG).show() }
+                ui.announce("${f.title}: ${e?.label ?: "Off"}")
                 redraw()
             }
         }

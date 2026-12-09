@@ -220,7 +220,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         kv.edit { putFunctions(m); putBoolean(FUNCTIONS_MIGRATED, true) }
     }
 
-    /** Missing = none chosen; D78: a cloud choice follows the Cloud provider ([Functions.followProvider]). */
+    /** Missing = none chosen. After the migration the choices are the only truth: only a pick changes them (D178). */
     private fun KeyValue.Editor.putFunctions(m: Map<Functions.Fn, Functions.Engine>) =
         if (m.isEmpty()) remove(FUNCTIONS) else putString(FUNCTIONS, Functions.toJson(m).toString())
 
@@ -288,7 +288,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         putString("cloud", if (s.cloud.isDefault) null else s.cloud.toJson().toString())
         putCleanup(s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff)
         putCommandRoute(s.commandRoute)
-        putFunctions(Functions.followProvider(s.functions, s.cloud))
+        putFunctions(s.functions)
     }
 
     /** Missing = the default, so old files and backups read unchanged. */
@@ -319,8 +319,6 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
             putString("cloud", cloud.toJson().toString())
             routeOrder?.let { o -> putString("route_order", o.joinToString(",") { it.wire }) }
             if (cur != null) putCleanup(allowCloudCleanup ?: cur.allowCloudCleanup, cleanupOrder ?: cur.cleanupOrder, cleanupOff ?: cur.cleanupOff)
-            // A provider change (Cloud page, Engines' Test connection) moves the cloud choices with it.
-            putFunctions(Functions.followProvider(functions(), cloud))
         }
     }
 

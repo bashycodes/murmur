@@ -47,7 +47,8 @@ class FunctionsTest {
         )
         val m = migrated(d, Settings(llmEnabled = true))
         assertEquals(SERVER, m[Fn.SPEECH])
-        assertEquals("no Hebrew list: speech's engine", SERVER, m[Fn.HEBREW_SPEECH])
+        assertEquals("your server reads Hebrew only with its own Hebrew model: the phone's", DEVICE, m[Fn.HEBREW_SPEECH])
+        assertEquals("no Hebrew model on the phone: speech's engine", SERVER, migrated(d, Settings(llmEnabled = true), all.copy(hebrewModel = false))[Fn.HEBREW_SPEECH])
         assertEquals(SERVER, m[Fn.CLEANUP])
         assertEquals(SERVER, m[Fn.TRANSLATE])
         assertEquals("commands never on the server: the next cleaner", DEVICE, m[Fn.COMMANDS])
@@ -60,13 +61,16 @@ class FunctionsTest {
             "allow_server" to false, "allow_client" to true, "route_order" to "cloud,client,server", "allow_cloud" to true,
             "cleanup_order" to "local,server,cloud", "cleanup_off" to "server", "allow_cloud_cleanup" to true,
             "command_route" to "own_server",
-            "cloud" to CloudSettings(stt = SttSettings().withConsent(now), cleanup = CleanupSettings().withConsent(now)).toJson().toString(),
+            "cloud" to CloudSettings(stt = SttSettings().withConsent(now), cleanup = CleanupSettings().withConsent(now), customCleanup = own).toJson().toString(),
         )
         val m = migrated(d, Settings(llmEnabled = true))
         assertEquals(OPENROUTER, m[Fn.SPEECH])
+        assertEquals("OpenRouter reads Hebrew", OPENROUTER, m[Fn.HEBREW_SPEECH])
         assertEquals(DEVICE, m[Fn.CLEANUP])
         assertEquals("translation tries this phone last (D90)", OPENROUTER, m[Fn.TRANSLATE])
         assertEquals(OWN_AI, m[Fn.COMMANDS])
+        val ownGone = d.copy(cloud = d.cloud.copy(customCleanup = CustomCleanupSettings()))
+        assertEquals("the own AI server not set up: what cleanup runs", DEVICE, migrated(ownGone, Settings(llmEnabled = true))[Fn.COMMANDS])
     }
 
     @Test fun oddCases() {
@@ -142,8 +146,17 @@ class FunctionsTest {
         assertTrue(Functions.set(bare, Settings(), none, Fn.SPEECH, SERVER, false, now) is Functions.Outcome.Refused)
         assertTrue("commands never on your server", Functions.set(bare, Settings(), all, Fn.COMMANDS, SERVER, false, now) is Functions.Outcome.Refused)
         assertTrue(Functions.set(bare, Settings(), all, Fn.CALLS, SERVER, false, now) is Functions.Outcome.Refused)
-        assertEquals(Functions.Outcome.AskConsent(audio = true), Functions.set(bare, Settings(), all, Fn.SPEECH, OPENROUTER, false, now))
-        assertEquals(Functions.Outcome.AskConsent(audio = false), Functions.set(bare, Settings(), all, Fn.TRANSLATE, OPENROUTER, false, now))
+        assertEquals(Functions.Outcome.Confirm(Functions.Plan(audio = true)), Functions.set(bare, Settings(), all, Fn.SPEECH, OPENROUTER, false, now))
+        assertEquals(Functions.Outcome.Confirm(Functions.Plan(text = true)), Functions.set(bare, Settings(), all, Fn.TRANSLATE, OPENROUTER, false, now))
+        // An older stored consent never covers a new use: it asks again.
+        val consented = bare.copy(cloud = CloudSettings(cleanup = CleanupSettings().withConsent(1)))
+        assertEquals(Functions.Outcome.Confirm(Functions.Plan(text = true)), Functions.set(consented, Settings(), all, Fn.COMMANDS, OPENROUTER, false, now))
+        // The own AI server, not a third party, never asks; its consent is recorded for the router.
+        val ownSet = bare.copy(cloud = CloudSettings(customCleanup = own))
+        val ownC = (Functions.set(ownSet, Settings(), all, Fn.COMMANDS, OWN_AI, false, now) as Functions.Outcome.Done).change.dev
+        assertTrue(ownC.cloud.customCleanup.consentOk)
+        val ownT = (Functions.set(ownSet, Settings(), all, Fn.TRANSLATE, OWN_AI, false, now) as Functions.Outcome.Done).change.dev
+        assertTrue(ownT.cloud.customProvider); assertTrue(ownT.cloud.cleanupConsentOk)
         val ok = (Functions.set(bare, Settings(), all, Fn.SPEECH, OPENROUTER, true, now) as Functions.Outcome.Done).change.dev
         assertTrue(ok.cloud.stt.consentOk)
         assertEquals(Route.CLOUD, ok.routeOrder.first())
@@ -153,21 +166,97 @@ class FunctionsTest {
         assertEquals(Functions.NOT_SET_UP, Functions.missing(bare.copy(host = "203.0.113.5"), none, Fn.READ_ALOUD, SERVER))
     }
 
-    @Test fun oneCloudProviderMovesTheTextFunctionsTogether() {
-        val d = DevSettings.defaults().copy(cloud = CloudSettings(customCleanup = own, cleanup = CleanupSettings().withConsent(now)))
-        val first = (Functions.set(d, Settings(), all, Fn.TRANSLATE, OPENROUTER, false, now) as Functions.Outcome.Done).change.dev
-        val c = (Functions.set(first, Settings(), all, Fn.CLEANUP, OWN_AI, false, now) as Functions.Outcome.Done).change
-        assertTrue(c.dev.cloud.customProvider)
-        assertEquals(OWN_AI, c.dev.functions[Fn.TRANSLATE])
-        assertEquals("Translate moved too: the phone uses one cloud provider.", c.note)
-        // The Cloud page's provider switch (saveCloud) moves them back.
-        val m = MemKV()
-        val store = DevStore(m, SecretVault("t", FakeVaultKeys()))
-        store.save(c.dev)
-        store.saveCloud(cloud = c.dev.cloud.copy(cleanupProvider = CleanupProvider.OPENROUTER))
-        assertEquals(mapOf(Fn.CLEANUP to OPENROUTER, Fn.TRANSLATE to OPENROUTER), store.load().functions)
-        // Speech on OpenRouter is dropped once the own AI server is the provider (no cloud speech then, D78).
-        assertEquals(emptyMap<Fn, Engine>(), Functions.followProvider(mapOf(Fn.SPEECH to OPENROUTER), CloudSettings(cleanupProvider = CleanupProvider.CUSTOM)))
+    private fun done(o: Functions.Outcome) = (o as Functions.Outcome.Done).change
+
+    @Test fun aPickToOpenRouterThatMovesTranslateAsksOnceWithItsConsent() {
+        // Speech on this phone, AI cleanup and Translate on the own AI server; cleanup → OpenRouter.
+        val d = DevSettings.defaults().copy(
+            cloud = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = own),
+            functions = mapOf(Fn.SPEECH to DEVICE, Fn.CLEANUP to OWN_AI, Fn.TRANSLATE to OWN_AI),
+        )
+        val o = Functions.set(d, Settings(), all, Fn.CLEANUP, OPENROUTER, false, now)
+        val plan = Functions.Plan(moves = mapOf(Fn.TRANSLATE to OPENROUTER), text = true)
+        assertEquals("nothing changes before the yes", Functions.Outcome.Confirm(plan), o)
+        val (title, body, button) = Functions.confirmText(plan, d.cloud.stt)
+        assertEquals("Move other functions too?", title)
+        assertTrue(body, body.startsWith("The phone uses one cloud provider, so this also moves: Translate → OpenRouter."))
+        assertTrue(body, "Send" !in title && "is sent to OpenRouter" in body)
+        assertEquals("Move and send to OpenRouter", button)
+        val c = done(Functions.set(d, Settings(), all, Fn.CLEANUP, OPENROUTER, true, now)).dev
+        assertEquals(mapOf(Fn.SPEECH to DEVICE, Fn.CLEANUP to OPENROUTER, Fn.TRANSLATE to OPENROUTER), c.functions)
+        assertFalse(c.cloud.customProvider); assertTrue(c.cloud.cleanup.consentOk)
+    }
+
+    @Test fun theReverseMovesSpeechOffOpenRouterAndAsksNoConsent() {
+        // Everything on OpenRouter (consents given); AI cleanup → the own AI server.
+        val d = DevSettings.defaults().copy(
+            allowClient = true, allowCloud = true, routeOrder = listOf(Route.CLOUD, Route.CLIENT),
+            cloud = CloudSettings(stt = SttSettings().withConsent(1), cleanup = CleanupSettings().withConsent(1), customCleanup = own),
+            functions = mapOf(Fn.SPEECH to OPENROUTER, Fn.CLEANUP to OPENROUTER, Fn.TRANSLATE to OPENROUTER),
+        )
+        val plan = Functions.Plan(moves = mapOf(Fn.TRANSLATE to OWN_AI, Fn.SPEECH to DEVICE))
+        assertEquals(Functions.Outcome.Confirm(plan), Functions.set(d, Settings(), all, Fn.CLEANUP, OWN_AI, false, now))
+        assertEquals("Move", Functions.confirmText(plan, d.cloud.stt).third)
+        val c = done(Functions.set(d, Settings(), all, Fn.CLEANUP, OWN_AI, true, now)).dev
+        assertEquals(mapOf(Fn.SPEECH to DEVICE, Fn.CLEANUP to OWN_AI, Fn.TRANSLATE to OWN_AI), c.functions)
+        assertTrue(c.cloud.customProvider); assertTrue(c.cloud.customCleanup.consentOk)
+    }
+
+    @Test fun theCloudPagesProviderSwitchAsksTheSame() {
+        val d = DevSettings.defaults().copy(
+            cloud = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = own),
+            functions = mapOf(Fn.CLEANUP to OWN_AI, Fn.COMMANDS to OWN_AI),
+        )
+        val plan = Functions.providerPlan(d, Settings(), all, CleanupProvider.OPENROUTER)
+        assertEquals("commands keep their own engine", Functions.Plan(moves = mapOf(Fn.CLEANUP to OPENROUTER), text = true), plan)
+        val c = Functions.switchProvider(d, Settings(), all, CleanupProvider.OPENROUTER, now).dev
+        assertEquals(mapOf(Fn.CLEANUP to OPENROUTER, Fn.COMMANDS to OWN_AI), c.functions)
+        assertTrue(c.cloud.cleanup.consentOk)
+        assertFalse("nothing moves: nothing to ask", Functions.providerPlan(d.copy(functions = mapOf(Fn.COMMANDS to OWN_AI)), Settings(), all, CleanupProvider.OPENROUTER).ask)
+    }
+
+    @Test fun writingTheOldListsNeverMovesAFunction() {
+        val store = DevStore(MemKV(), SecretVault("t", FakeVaultKeys()))
+        val fns = mapOf(Fn.CLEANUP to OWN_AI, Fn.TRANSLATE to OWN_AI, Fn.COMMANDS to OPENROUTER)
+        store.save(DevSettings.defaults().copy(cloud = CloudSettings(customCleanup = own), functions = fns))
+        assertEquals(fns, store.load().functions)
+        store.saveCloud(cloud = store.load().cloud.copy(cleanupProvider = CleanupProvider.CUSTOM), allowCloudCleanup = false, cleanupOrder = listOf(CleanupRoute.SERVER))
+        assertEquals(fns, store.load().functions)
+        // The Developer page's Save passes them through.
+        store.save(DevSettingsForm.validate(DevSettingsForm.Input.of(store.load())).settings!!)
+        assertEquals(fns, store.load().functions)
+        // AI cleanup's pick keeps the old lists in step, but never moves Translate or Commands.
+        val c = done(Functions.set(store.load().copy(host = "203.0.113.5"), Settings(), all, Fn.CLEANUP, SERVER, false, now)).dev
+        assertEquals(fns + (Fn.CLEANUP to SERVER), c.functions)
+    }
+
+    @Test fun theCloudCountsInTheMigrationOnlyWithItsKeyAndConsent() {
+        val cloudFirst = prefs(
+            "cleanup_order" to "cloud,server,local", "allow_cloud_cleanup" to true, "server.host" to "203.0.113.5",
+            "command_route" to "openrouter",
+            "cloud" to CloudSettings(cleanup = CleanupSettings().withConsent(now)).toJson().toString(),
+        )
+        val noKey = migrated(cloudFirst, Settings(llmEnabled = true), all.copy(openRouterKey = false))
+        assertEquals("no key: the next engine that works", SERVER, noKey[Fn.CLEANUP])
+        assertEquals(SERVER, noKey[Fn.TRANSLATE])
+        assertEquals("commands on OpenRouter without a key: what cleanup runs, without the server", DEVICE, noKey[Fn.COMMANDS])
+        val keyed = migrated(cloudFirst, Settings(llmEnabled = true))
+        assertEquals(OPENROUTER, keyed[Fn.CLEANUP]); assertEquals(OPENROUTER, keyed[Fn.COMMANDS])
+        val noConsent = prefs("cleanup_order" to "cloud,server,local", "allow_cloud_cleanup" to true, "server.host" to "203.0.113.5", "command_route" to "openrouter")
+        assertEquals(SERVER, migrated(noConsent)[Fn.CLEANUP])
+        assertNull("AI model off and no other cleaner", migrated(noConsent)[Fn.COMMANDS])
+    }
+
+    @Test fun thePhonesAiModelLoadsOnlyWhileAFunctionRunsOnIt() {
+        val d = DevSettings.defaults().copy(host = "203.0.113.5")
+        val on = done(Functions.set(d, Settings(llmEnabled = false), all, Fn.CLEANUP, DEVICE, false, now))
+        assertTrue(on.settings.llmEnabled)
+        val withTranslate = done(Functions.set(on.dev, on.settings, all, Fn.TRANSLATE, DEVICE, false, now))
+        val away = done(Functions.set(withTranslate.dev, withTranslate.settings, all, Fn.CLEANUP, SERVER, false, now))
+        assertTrue("Translate still uses it", away.settings.llmEnabled)
+        val off = done(Functions.set(away.dev, away.settings, all, Fn.TRANSLATE, SERVER, false, now))
+        assertFalse("nothing on this phone: unloaded", off.settings.llmEnabled)
+        assertFalse(Functions.phoneAiUsed(mapOf(Fn.SPEECH to DEVICE, Fn.READ_ALOUD to DEVICE)))
     }
 
     @Test fun theRouterGetsTheChoicesItCanTake() {

@@ -186,11 +186,12 @@ object CloudPage {
 
     /**
      * D174: Settings → Engines' Test connection of the own AI server: [useOwnServer], unless an OpenRouter
-     * use is on (D78: one Cloud provider). Then only its address, model and consent are saved, and
+     * use is on (D78: one Cloud provider; D178: a function on OpenRouter counts). Then only its address, model and consent are saved, and
      * OpenRouter stays the Cloud provider until the user picks the own server on the Cloud page.
      */
     fun ownServerTested(s: DevSettings, url: String, ids: List<String>, nowMs: Long): DevSettings {
-        if (s.cloud.customProvider || (!s.allowCloud && !s.allowCloudCleanup)) return useOwnServer(s, url, ids, nowMs)
+        val openRouterUsed = s.allowCloud || s.allowCloudCleanup || Functions.Engine.OPENROUTER in s.functions.values
+        if (s.cloud.customProvider || !openRouterUsed) return useOwnServer(s, url, ids, nowMs)
         val c = s.cloud.customCleanup.copy(baseUrl = url, model = pickCleanupModel(ids, s.cloud.customCleanup.model))
         return s.copy(cloud = s.cloud.copy(customCleanup = if (c.consentOk) c else c.withConsent(nowMs)))
     }

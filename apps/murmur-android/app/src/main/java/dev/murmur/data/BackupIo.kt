@@ -61,6 +61,7 @@ class BackupIo(private val app: MurmurApp) {
         // Refresh what is cached from prefs (the bubble's flows), then whatever the settings drive.
         app.settings.save(app.settings.load())
         app.migrateCloud()
+        app.migrateFunctions()
         app.engine.reload()
     }
 

@@ -9,6 +9,8 @@ import android.view.View
 import android.widget.ScrollView
 import android.widget.Spinner
 import dev.murmur.MurmurApp
+import dev.murmur.data.CleanupProvider
+import dev.murmur.data.CustomCleanupSettings
 import dev.murmur.data.DevSettings
 import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
@@ -120,6 +122,45 @@ class FunctionsUiTest {
         pickLabel(spinner(a, Fn.CLEANUP), "Off")
         assertNull(app.dev.load().functions[Fn.CLEANUP])
         assertEquals("Off", spinner(a, Fn.CLEANUP).selectedItem)
+    }
+
+    @Test fun pickingThisPhoneLoadsTheAiModelAndLeavingItUnloads() {
+        val keep = app.settings.llmModelPath
+        app.settings.llmModelPath = File(ctx.filesDir, "qwen2.5-0.5b-instruct-q4_k_m.gguf").path
+        app.settings.save(app.settings.load().copy(llmEnabled = false))
+        try {
+            val a = launch()
+            pickLabel(spinner(a, Fn.CLEANUP), "This phone")
+            assertTrue(app.settings.load().llmEnabled)
+            pickLabel(spinner(a, Fn.CLEANUP), "Off")
+            assertFalse(app.settings.load().llmEnabled)
+        } finally { app.settings.llmModelPath = keep }
+    }
+
+    @Test fun aProviderSwitchThatMovesAFunctionAsksFirstAndCancelChangesNothing() {
+        val prev = dev.murmur.data.LiteLLM.check
+        dev.murmur.data.FakeCustomAddress.install()
+        try {
+            val d = app.dev.load()
+            app.dev.save(d.copy(
+                cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = CustomCleanupSettings("http://10.0.0.5:4000", "m")),
+                functions = mapOf(Fn.CLEANUP to Engine.OWN_AI),
+            ))
+            val a = Robolectric.buildActivity(CloudActivity::class.java, Intent(ctx, CloudActivity::class.java)).setup().visible().get()
+            val before = app.dev.load()
+            val segment = { walk(a.window.decorView).first { it is android.widget.TextView && it.isClickable && it.text.toString() == "OpenRouter" } }
+            segment().performClick(); idle()
+            val dlg = ShadowAlertDialog.getLatestAlertDialog()
+            assertEquals("Move other functions too?", shadowOf(dlg).title.toString())
+            assertTrue(shadowOf(dlg).message.toString().contains("AI cleanup → OpenRouter"))
+            dlg.getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle()
+            assertEquals(before, app.dev.load())
+            segment().performClick(); idle()
+            ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
+            val after = app.dev.load()
+            assertEquals(Engine.OPENROUTER, after.functions[Fn.CLEANUP])
+            assertFalse(after.cloud.customProvider); assertTrue(after.cloud.cleanup.consentOk)
+        } finally { dev.murmur.data.LiteLLM.check = prev }
     }
 
     @Test fun everyOldWayInLandsHere() {
