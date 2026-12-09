@@ -581,6 +581,19 @@ than 2 plugins on, or no AI set up, it is a plain dictation. Same unlock and per
   `plugin_id` is ignored there (it dictates); to run a named plugin, use the automation intent of
   Settings › Plugins › *Allow automation apps* (D157).
 
+### Read aloud or a plugin on selected text
+
+Three ways in, for the apps that allow each (D160, D163, D183):
+
+- **Selection menu → Murmur** (D163): select text, then *Murmur* in the menu (often under ⋮). Shown
+  by apps that use Android's own selection menu (most text fields, Chrome, many apps). Apps with a
+  menu of their own may leave it out.
+- **Selection menu → Share → Murmur** (D183): works wherever the menu has *Share*, e.g. a chat
+  app whose menu has only *Copy* and *Share*. The sheet lists *Read aloud* first, then the webhook and
+  card plugins.
+- **Hold the bubble** (D160): with text selected, the wheel offers *Read aloud* and the plugins.
+  Needs accessibility to read the selection; some apps don't expose it ("Nothing to pick").
+
 ### Murmur as the digital assistant (side key, Auto)
 
 Murmur can be the phone's digital assistant (D172). A long press on the side key (or the assist

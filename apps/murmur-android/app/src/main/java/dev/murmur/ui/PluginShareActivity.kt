@@ -43,6 +43,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The text selection menu (D163, `ACTION_PROCESS_TEXT` `text/plain`, labelled "Murmur") opens the same
  * sheet with Read aloud first (the bubble reads it, as the mode wheel's Read aloud) and the same plugins;
  * for apps that don't let accessibility read their selection. Nothing goes back to the app.
+ * A share offers Read aloud too (D183), for apps whose selection menu leaves out "Murmur" but has Share.
  *
  * The shared text is never logged.
  */
@@ -52,7 +53,7 @@ class PluginShareActivity : Activity() {
     private lateinit var sheet: LinearLayout
     private var rows: List<PluginRow> = emptyList()
     private var shortcut: String? = null
-    /** Opened from a text selection menu: Read aloud is offered too. */
+    /** Opened from a text selection menu (titled "Selected text"). */
     private var selection = false
     /** History row of the first send, marked sent when Send again goes through. */
     private var historyId: Long? = null
@@ -81,7 +82,7 @@ class PluginShareActivity : Activity() {
         rows = Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty()
         shortcut = runCatching { intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID) }.getOrNull()
         selection = intent.action == Intent.ACTION_PROCESS_TEXT
-        show(start(shared(intent), rows, shortcut, selection))
+        show(start(shared(intent), rows, shortcut))
     }
 
     private fun show(s: Sheet): Unit = with(ui) {
@@ -89,26 +90,21 @@ class PluginShareActivity : Activity() {
         sheet.apply {
             when (s) {
                 is Sheet.Pick -> {
-                    title(if (s.picked != null) s.picked.name else if (s.read) SELECTION else "Send to a plugin")
+                    title(s.picked?.name ?: if (selection) SELECTION else SHARED)
                     preview(s.text)
                     val list = s.picked?.let { listOf(it) } ?: s.plugins
                     card {
-                        if (s.read) row(R.drawable.ic_lw_read_aloud, READ_ALOUD, "The bubble reads it to you") { readAloud(s.text) }
+                        if (s.picked == null) row(R.drawable.ic_lw_read_aloud, READ_ALOUD, "The bubble reads it to you") { readAloud(s.text) }
                         for (r in list) row(r) { pick(s.text, r) }
                     }
                     if (s.picked != null) buttons("Other plugin" to { show(s.copy(picked = null)) }, "Send to ${s.picked.name}" to { pick(s.text, s.picked) })
                     else buttons("Cancel" to { finish() })
                 }
                 Sheet.Empty -> { title(NOTHING); note("The app shared no text."); buttons("Close" to { finish() }) }
-                Sheet.NoPlugins -> {
-                    title(NO_PLUGINS)
-                    note("Make a plugin that sends to a webhook or shows a card. Paste plugins can't take shared text.")
-                    buttons("Close" to { finish() }, PluginTrampolineActivity.OPEN to { startActivity(Intent(this@PluginShareActivity, PluginsActivity::class.java)); finish() })
-                }
                 is Sheet.TooLong -> {
                     title(TOO_LONG)
                     note("This text has ${"%,d".format(s.chars)} characters. Nothing was sent.")
-                    buttons("Cancel" to { finish() }, SEND_FIRST to { show(start(first(s.text), rows, shortcut, selection)) })
+                    buttons("Cancel" to { finish() }, SEND_FIRST to { show(start(first(s.text), rows, shortcut)) })
                 }
                 is Sheet.Running -> { title(s.name); note(s.note) }
                 is Sheet.Sent -> {
@@ -233,10 +229,9 @@ class PluginShareActivity : Activity() {
     }
 
     sealed interface Sheet {
-        /** The list, or with [picked] (a direct share) that plugin alone, waiting for a tap. */
-        data class Pick(val text: String, val plugins: List<PluginRow>, val picked: PluginRow?, val read: Boolean = false) : Sheet
+        /** Read aloud and the list (maybe empty), or with [picked] (a direct share) that plugin alone, waiting for a tap. */
+        data class Pick(val text: String, val plugins: List<PluginRow>, val picked: PluginRow?) : Sheet
         data object Empty : Sheet
-        data object NoPlugins : Sheet
         data class TooLong(val text: String, val chars: Int) : Sheet
         data class Running(val name: String, val note: String) : Sheet
         data class Sent(val message: String) : Sheet
@@ -249,7 +244,7 @@ class PluginShareActivity : Activity() {
         const val TOO_LONG = "Too long to send (10,000 characters max)"
         const val SEND_FIRST = "Send the first 10,000"
         const val NOTHING = "Nothing to send"
-        const val NO_PLUGINS = "No plugin can take shared text"
+        const val SHARED = "Shared text"
         const val SELECTION = "Selected text"
         const val READ_ALOUD = "Read aloud"
         const val CLOSE_MS = 1_500L
@@ -298,14 +293,14 @@ class PluginShareActivity : Activity() {
 
         /**
          * The first sheet: refused before anything runs when blank or over [MAX] characters (never cut silently).
-         * [read] (a text selection) offers Read aloud, so it opens even with no plugin.
+         * Read aloud is always offered, so it opens even with no plugin.
          */
-        fun start(text: String, rows: List<PluginRow>, shortcutId: String?, read: Boolean = false): Sheet {
+        fun start(text: String, rows: List<PluginRow>, shortcutId: String?): Sheet {
             if (text.isEmpty()) return Sheet.Empty
             val n = text.codePointCount(0, text.length)
             if (n > MAX) return Sheet.TooLong(text, n)
             val plugins = choices(rows)
-            return if (plugins.isEmpty() && !read) Sheet.NoPlugins else Sheet.Pick(text, plugins, direct(plugins, shortcutId), read)
+            return Sheet.Pick(text, plugins, direct(plugins, shortcutId))
         }
 
         /** What to send the service to read [text]: the read alone when it is up; otherwise the normal start first. */
