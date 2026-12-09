@@ -97,7 +97,10 @@ object HistoryPages {
     fun flag(r: HistoryRow): String? = if (notInserted(r)) "Not inserted — tap to copy" else null
 
     /** Why it was not inserted ([HistoryRow.insertOutcome]); null when inserted or unknown. */
-    fun reason(r: HistoryRow): String? = if (r.inserted) null else when (r.insertOutcome) {
+    fun reason(r: HistoryRow): String? = if (r.inserted) null else reasonOf(r.insertOutcome)
+
+    /** Why a dictation with [outcome] was not inserted; null when unknown. */
+    fun reasonOf(outcome: String?): String? = when (outcome) {
         dev.murmur.debug.InsertOutcome.TARGET_CHANGED -> "You switched apps"
         dev.murmur.debug.InsertOutcome.TARGET_PROTECTED -> "Protected field"
         dev.murmur.debug.InsertOutcome.PASTE_FAILED -> "Couldn't paste"
@@ -152,6 +155,32 @@ object HistoryPages {
         ?: if (r.cleanupLevel != null && !r.isCommand && r.status != dev.murmur.core.CommitStatus.FORMATTED.name) NOT_USED else NOT_RECORDED
 
     const val NOT_USED = "Not used"
+
+    /**
+     * D180: the detail page's "Plugin run" rows for [t]: the plugin, Auto's pick, the AI engine, then each
+     * step with its outcome and time, the AI step's fields under it ("· name" → value).
+     */
+    fun pluginRun(t: PluginTrace): List<Pair<String, String>> = buildList {
+        add("Plugin" to if (t.auto != null && t.auto.picked != null) "Auto → ${t.plugin}" else t.plugin)
+        t.auto?.let { a ->
+            add("Auto picked" to listOfNotNull(
+                when {
+                    a.error != null -> "Failed: ${a.error}"
+                    a.picked != null -> a.picked
+                    else -> "No plugin fitted: typed as a dictation"
+                },
+                seconds(a.ms),
+            ).joinToString(" · "))
+        }
+        t.engine?.let { add("AI engine" to it) }
+        for (s in t.steps) {
+            add(s.label to listOfNotNull(if (s.ok) "OK" else "Failed" + (s.error?.let { ": $it" } ?: ""), seconds(s.ms)).joinToString(" · "))
+            for ((k, v) in s.fields) add("· $k" to v)
+        }
+    }
+
+    /** "0.8 s"; null for 0 (not timed). */
+    private fun seconds(ms: Long): String? = if (ms <= 0) null else "${ms / 100 / 10.0} s"
 
     fun summary(count: Int): String = when (count) {
         0 -> "No dictations saved"

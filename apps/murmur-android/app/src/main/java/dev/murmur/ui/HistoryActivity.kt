@@ -40,7 +40,8 @@ import kotlin.concurrent.thread
  *           copy"), which copies; Clear all in the top bar
  *   detail  full text (+ raw transcript when it differs), when / app / result / per-stage
  *           timings (the device latency checklist in INSTALL.md reads them), how it was made
- *           (D131: models, level, style, language; "Not recorded" on old rows), Copy, Retry, earlier
+ *           (D131: models, level, style, language; "Not recorded" on old rows), what a plugin run did
+ *           (D180: plugin, Auto's pick, AI engine, each step's outcome, time and fields), Copy, Retry, earlier
  *           versions, Delete
  * [dev.murmur.data.HistoryStore] calls: purge on open, recent, delete, clear.
  */
@@ -264,6 +265,10 @@ class HistoryActivity : Activity() {
                     }
                 }
             }
+            dev.murmur.data.PluginTrace.parse(r.pluginTrace)?.let { t ->
+                sectionLabel(PLUGIN_RUN)
+                card { for ((k, v) in HistoryPages.pluginRun(t)) infoRow(k, v) }
+            }
             sectionLabel("DETAILS")
             card {
                 infoRow("When", DateFormat.getLongDateFormat(this@HistoryActivity).format(Date(r.createdAt)) + ", " + time(r))
@@ -390,6 +395,8 @@ class HistoryActivity : Activity() {
         const val REINSERT_NEEDS_SERVICE = "Turn on the bubble first (menu → Start / show bubble), then try again"
         const val LIST_TITLE = "History"
         const val DETAIL_TITLE = "Dictation"
+        /** D180: the detail page's section for what a plugin run did. */
+        const val PLUGIN_RUN = "PLUGIN RUN"
         /** The top bar's Clear all button (TalkBack label). */
         const val CLEAR_ALL = "Clear all history"
 

@@ -536,6 +536,8 @@ data class CommitResult(
     val llm: CleanUsage? = null,
     /** D90: a transform applied after the commit (the translation); not from the core's JSON. */
     val applied: AppliedTransform? = null,
+    /** D180: what the plugin run did (History's detail page); not from the core's JSON. */
+    val plugin: dev.murmur.data.PluginTrace? = null,
     /**
      * D119: language ID chose a language whose model the phone did not have loaded (the text
      * is from the loaded one): `he`, or `en` for the default model. Null otherwise.

@@ -706,6 +706,7 @@ class MurmurService : Service() {
         override fun pauseSpeaking(paused: Boolean) = speech.pause(paused)
         override fun plugin(id: String) = dev.murmur.data.Plugins.find(app.settings.voiceActions, id)
         override fun plugins(): String = app.settings.voiceActions
+        override fun aiEngine(): String? = dev.murmur.data.PluginTrace.engineName(app.dev.load())
         override fun runPlugin(send: dev.murmur.data.PluginSend): dev.murmur.data.PluginOutcome {
             val out = dev.murmur.data.Plugins.run(send)
             // D21: the outcome only; never the URL, the plugin's JSON or the text.
@@ -798,7 +799,7 @@ class MurmurService : Service() {
                 insertOutcome = outcome, route = result.route?.engine, appCategory = recording?.appCategory,
                 transform = result.applied?.name, transformed = result.applied?.text,
                 sttModel = dev.murmur.data.RetryLogic.sttModel(result), llmModel = dev.murmur.data.RetryLogic.llmModel(result),
-                cleanupLevel = level, style = style, language = result.language,
+                cleanupLevel = level, style = style, language = result.language, pluginTrace = result.plugin?.toJson(),
             )
             // D35: never from a password / sensitive field, a banking or denylisted app, or a protected target.
             val keep = recording?.takeIf {
@@ -1115,9 +1116,9 @@ class MurmurService : Service() {
         }
 
         /** A selection sent to a plugin goes into History like a shared text (no insights: nothing was dictated). */
-        private fun recordSelectionSend(send: dev.murmur.data.PluginSend, outcome: String) {
+        private fun recordSelectionSend(send: dev.murmur.data.PluginSend, outcome: String, trace: dev.murmur.data.PluginTrace?) {
             app.debugLog.event("plugin_run", "source=selection outcome=$outcome")
-            val row = HistoryRow(0, send.nowMs, send.app.ifEmpty { null }, CommitStatus.RAW_TRANSCRIPT.name, send.raw, send.text, false, 0, insertOutcome = outcome)
+            val row = HistoryRow(0, send.nowMs, send.app.ifEmpty { null }, CommitStatus.RAW_TRANSCRIPT.name, send.raw, send.text, false, 0, insertOutcome = outcome, pluginTrace = trace?.toJson())
             scope.launch(Dispatchers.IO) {
                 runCatching {
                     val id = app.history.add(row, app.settings.load().retention)

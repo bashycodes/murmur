@@ -221,6 +221,30 @@ object Plugins {
         if (send.ai.isEmpty() || send.fields != null) Result.success(send)
         else interpret(core, send.ai, send.text, send.nowMs).map { send.copy(fields = it) }
 
+    /**
+     * D180: [send]'s AI step when it still needs one, then [run] on the send as it went, each timed on
+     * [clock] (ms). [output] = the output step's label for the trace ([does]); null = not traced here (a
+     * paste plugin's paste comes later). An AI failure runs no output. Blocking (≤ 8 s plus the output).
+     */
+    fun traced(
+        core: () -> MurmurCore, send: PluginSend, output: String?, clock: () -> Long, run: (PluginSend) -> PluginOutcome,
+    ): Triple<PluginSend, PluginOutcome, List<PluginTrace.Step>> {
+        val steps = mutableListOf<PluginTrace.Step>()
+        // Fields already there on a first run: Auto read them in its pick (D170).
+        if (send.ai.isNotEmpty() && send.fields != null) steps += PluginTrace.Step(PluginTrace.AI_FIELDS_BY_AUTO, true, fields = PluginTrace.fields(send.fields))
+        var t = clock()
+        val s = withFields(core, send).getOrElse {
+            val why = it.message ?: NO_FIELDS
+            steps += PluginTrace.Step(PluginTrace.AI_FIELDS, false, clock() - t, PluginTrace.redact(why))
+            return Triple(send, PluginOutcome.Failed(why), steps)
+        }
+        if (send.fields == null && s.fields != null) steps += PluginTrace.Step(PluginTrace.AI_FIELDS, true, clock() - t, fields = PluginTrace.fields(s.fields))
+        t = clock()
+        val out = runCatching { run(s) }.getOrElse { PluginOutcome.Failed("Plugin failed") }
+        if (output != null) steps += PluginTrace.Step(output, out !is PluginOutcome.Failed, clock() - t, (out as? PluginOutcome.Failed)?.message?.let(PluginTrace::redact))
+        return Triple(s, out, steps)
+    }
+
     /** murmur_core::command::MAX_SELECTION_CHARS: the PC's limit on a Preview's sample. */
     const val MAX_SAMPLE = 4000
 

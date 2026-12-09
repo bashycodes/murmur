@@ -158,7 +158,15 @@ class HistoryStoreTest {
         assertNull(old.commandOriginal)
         assertEquals(false, old.isCommand)
         assertNull("D131 fields: not recorded", old.sttModel ?: old.llmModel ?: old.cleanupLevel ?: old.style ?: old.language)
+        assertNull("D180: no plugin run recorded", old.pluginTrace)
         s.close()
+    }
+
+    /** D180: a plugin run's trace survives the restart with its row. */
+    @Test fun pluginTraceRoundTrips() {
+        val t = PluginTrace("Notes", PluginTrace.Auto("Notes", 800), "This phone", listOf(PluginTrace.Step("Shows in a card", true, 12)))
+        HistoryStore(ctx).use { it.add(HistoryRow(0, 1L, "a", "RAW_TRANSCRIPT", "x", "x", false, 100, pluginTrace = t.toJson()), Retention.KEEP) }
+        HistoryStore(ctx).use { assertEquals(t, PluginTrace.parse(it.recent().single().pluginTrace)) }
     }
 
     private companion object { const val NAME = "history.db" }
