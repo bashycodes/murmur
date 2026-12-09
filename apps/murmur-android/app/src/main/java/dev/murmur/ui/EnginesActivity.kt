@@ -1,0 +1,645 @@
+package dev.murmur.ui
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import dev.murmur.MurmurApp
+import dev.murmur.R
+import dev.murmur.core.DevText
+import dev.murmur.core.HealthReport
+import dev.murmur.core.NativeMurmurCore
+import dev.murmur.data.CloudInput
+import dev.murmur.data.CloudPage
+import dev.murmur.data.CloudText
+import dev.murmur.data.DevDraft
+import dev.murmur.data.DevPages
+import dev.murmur.data.DevSettings
+import dev.murmur.data.DevSettingsForm
+import dev.murmur.data.DevSettingsForm.Field
+import dev.murmur.data.DevSummary
+import dev.murmur.data.EngineStatus
+import dev.murmur.data.EngineStatus.Badge
+import dev.murmur.data.HostRules
+import dev.murmur.data.LiteLLM
+import dev.murmur.data.OpenRouter
+import dev.murmur.data.SettingsPages
+import dev.murmur.data.SettingsSummary
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+import kotlin.concurrent.thread
+
+/**
+ * Settings → Engines (D167, D174; Windows' Engines page): where the functions can run, each set up once
+ * here, as a card with its status badge (Not set up / Not tested / Connected / Error with the cause):
+ *   This phone          its speech, Hebrew and AI models, with links to manage them
+ *   Your server         address (its scheme sets TLS), port, pin, token (secret), timeouts; Save,
+ *                       Test connection; with an admin key (D39) USERS & KEYS. Formerly Server &
+ *                       diagnostics → Server ([DevPages.Page.SERVER] now opens this page)
+ *   Your own AI server  D52/D121 address, optional key, Test connection (saves both and picks the
+ *                       model), model. Formerly on the Cloud page
+ *   OpenRouter          the key (Save, Test), the consents given. Formerly on the Cloud page
+ * Which engine each function uses stays on that function's page (Speech to text, AI cleanup, the
+ * Cloud page's switches). Keys and the token never reach the a11y tree, logs or the badges.
+ * The server form saves like the old Server page: Save, or valid edits when leaving ([DevDraft]).
+ */
+class EnginesActivity : Activity() {
+    private val app get() = MurmurApp.of(this)
+    private lateinit var ui: DevUi
+    private val refreshers = ArrayList<() -> Unit>()
+    private var backCallback: OnBackInvokedCallback? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = TITLE
+        ui = DevUi(this)
+        app.migrateCloud()
+        draft = DevDraft.of(app.dev.load(), DevPages.Page.SERVER)
+        render()
+        backCallback = OnBackInvokedCallback { confirmLeave() }.also {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
+        }
+        savedInstanceState?.getStringArray(STATE_DRAFT)?.let { restoreFields(it) }
+        validate()
+    }
+
+    override fun onDestroy() {
+        backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        super.onDestroy()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        draft = draft.rebase(app.dev.load())
+        validate()
+        refresh()
+        main.postDelayed(prefillPoll, 2_000)
+    }
+
+    /** Backgrounding (home, recents, another app to copy a token from) keeps valid server edits. */
+    override fun onPause() {
+        main.removeCallbacks(prefillPoll)
+        super.onPause()
+        validate()
+        if (draft.onLeave() == DevDraft.Leave.SAVE) onSave("Server settings saved")
+    }
+
+    /** Server edits that do not validate yet outlive a process death too (never the token: it is a secret). */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (draft.dirty) outState.putStringArray(STATE_DRAFT, readFields())
+    }
+
+    private fun refresh() { for (r in refreshers) r() }
+
+    private fun alive() = !isFinishing && !isDestroyed
+
+    private fun render() = with(ui) {
+        screen(header = { topBar(TITLE, DevUi.TopNav.BACK, onNav = ::confirmLeave) }) {
+            note(INTRO)
+            phoneCard()
+            serverCard()
+            ownAiCard()
+            openRouterCard()
+        }
+    }
+
+    /** Back: valid server edits are saved on the way out; ones that cannot be saved yet are asked about. */
+    private fun confirmLeave() {
+        validate()
+        when (draft.onLeave()) {
+            DevDraft.Leave.CLOSE -> finish()
+            DevDraft.Leave.SAVE -> { onSave(); finish() }
+            DevDraft.Leave.ASK -> AlertDialog.Builder(this)
+                .setTitle("Discard changes?")
+                .setMessage("Some server values are not valid yet, so your changes can't be saved.")
+                .setNegativeButton("Keep editing", null)
+                .setPositiveButton("Discard") { _, _ -> finish() }
+                .show()
+        }
+    }
+
+    // =====================================================================================
+    // Card headers: the engine's name, its badge, and its setup or the cause of an error
+    // =====================================================================================
+
+    /** A card's first row; one TalkBack stop that announces a new status (a live region). */
+    private fun LinearLayout.header(name: String, icon: Int): DevUi.StateRow = with(ui) {
+        stateRow(icon, name, "", Badge.NOT_SET_UP.text, Tone.OK).also {
+            it.view.isAccessibilityHeading = true
+            it.view.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+    }
+
+    private fun DevUi.StateRow.show(name: String, b: Badge, line: String, cause: String? = null) {
+        val sub = if (b == Badge.ERROR && !cause.isNullOrBlank()) cause else line
+        val spoken = EngineStatus.spoken(name, b, cause) + if (sub.isNotEmpty() && sub != cause) ". $sub" else ""
+        if (view.contentDescription == spoken) return
+        state.text = b.text
+        ui.styleBadge(state, when (b) {
+            Badge.CONNECTED, Badge.READY -> DevUi.BadgeTone.SUCCESS
+            Badge.ERROR -> DevUi.BadgeTone.DANGER
+            Badge.NOT_SET_UP, Badge.NOT_TESTED -> DevUi.BadgeTone.NEUTRAL
+        })
+        subtitle.text = sub
+        subtitle.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
+        view.contentDescription = spoken
+    }
+
+    // =====================================================================================
+    // This phone: its models (managed on their own pages)
+    // =====================================================================================
+
+    private fun fileName(path: String?) = path?.let { File(it).name }
+
+    private fun LinearLayout.phoneCard() = with(ui) {
+        sectionLabel("THIS PHONE")
+        card {
+            val head = header(PHONE, R.drawable.ic_scr_phone)
+            val speech = navRow(R.drawable.ic_set_mic, "Speech model") { SettingsActivity.open(this@EnginesActivity, SettingsPages.Page.ENGINE) }
+            val hebrew = navRow(R.drawable.ic_set_language, "Hebrew model") { startActivity(ModelImportActivity.hebrewIntent(this@EnginesActivity)) }
+            val ai = navRow(R.drawable.ic_set_sparkle, "AI model") { startActivity(ModelImportActivity.llmIntent(this@EnginesActivity)) }
+            refreshers += {
+                val s = app.settings.load()
+                head.show(PHONE, EngineStatus.phone(app.engine.phoneSpeechReady(s)), "Works offline; nothing leaves the phone")
+                speech.setSubtitle(SettingsSummary.engine(s, fileName(app.settings.modelPath), fileName(app.settings.parakeetPath)))
+                hebrew.setSubtitle(SettingsSummary.hebrewModel(app.engine.hebrewModel()?.second?.label))
+                ai.setSubtitle(SettingsSummary.shortModel(fileName(app.settings.llmModelPath)) ?: "None imported")
+            }
+        }
+    }
+
+    // =====================================================================================
+    // Your server (murmur-server): the form formerly on Server & diagnostics → Server
+    // =====================================================================================
+
+    private lateinit var draft: DevDraft
+    private lateinit var host: DevUi.FieldRow
+    private lateinit var port: DevUi.FieldRow
+    private lateinit var pin: DevUi.FieldRow
+    private lateinit var token: DevUi.FieldRow
+    private lateinit var connectTimeout: DevUi.FieldRow
+    private lateinit var commitTimeout: DevUi.FieldRow
+    private lateinit var saveAction: View
+    private var banner: DevUi.Result? = null
+    private var probeResult: DevUi.Result? = null
+    private var usersKeys: UsersKeysActivity.Entry? = null
+    private val fieldRows = HashMap<Field, DevUi.FieldRow>()
+
+    private fun LinearLayout.serverCard() = with(ui) {
+        val s = app.dev.load()
+        val edit = { if (fieldRows.isNotEmpty()) validate(); Unit }
+        sectionLabel("YOUR SERVER")
+        // Fixed height: its lines come and go while you type, and a banner that grew and shrank
+        // above the fields moved them under your finger.
+        banner = fixedBanner(BANNER_LINES)
+        card {
+            val head = header(SERVER, R.drawable.ic_dev_server)
+            host = fieldRow("Host or IP", s.host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+                help = "Start with https:// to encrypt the connection (your server needs TLS). No port", hint = "100.64.0.10 or https://desktop.local", onEdit = edit)
+            port = fieldRow("Port", s.port.toString(), InputType.TYPE_CLASS_NUMBER, onEdit = edit)
+            pin = fieldRow("Certificate pin (optional)", s.tlsPinSha256, InputType.TYPE_CLASS_TEXT,
+                help = "With https:// only. SHA-256 of the leaf certificate, 64 hex", onEdit = edit)
+            token = secretRow("Token", s.token, TOKEN_HELP, "token", onEdit = edit)
+            refreshers += {
+                val d = app.dev.load()
+                val e = d.effective()
+                // The newest probe of the saved server: a Test of other values never counts for it.
+                val h = app.serverHealth.latest(e, app.engine.router()?.let { r -> runCatching { r.routeStatus().health }.getOrNull() })?.report
+                head.show(SERVER, EngineStatus.of(d.serverConfigured, h?.ok), DevSummary.server(d), h?.takeIf { !it.ok }?.let(DevText::probe))
+            }
+        }
+        saveAction = action("Save", DevUi.Style.PRIMARY) { onSave() }
+        note("Changes are also saved when you leave this page.")
+        action("Test connection") { onTestConnection() }.contentDescription = "Test the connection to your server"
+        probeResult = result()
+        note("Uses the values above, saved or not.")
+        sectionLabel("YOUR SERVER · TIMEOUTS")
+        card {
+            connectTimeout = fieldRow("Connect timeout (ms)", s.connectTimeoutMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "100-10000; default ${DevSettings.DEFAULT_CONNECT_TIMEOUT_MS}, raised to RTT × 6 after a Test connection", onEdit = edit)
+            commitTimeout = fieldRow("Commit timeout base (ms)", s.commitTimeoutBaseMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "500-60000", onEdit = edit)
+        }
+        // D39: only for an admin key (saved settings); hidden otherwise and in the local flavour.
+        usersKeys = UsersKeysActivity.entry(this@EnginesActivity, ui, this@serverCard)
+        fieldRows += mapOf(
+            Field.HOST to host, Field.PORT to port, Field.PIN to pin, Field.TOKEN to token,
+            Field.CONNECT_TIMEOUT to connectTimeout, Field.COMMIT_TIMEOUT to commitTimeout,
+        )
+        chainAddress()
+        imeChain(connectTimeout, commitTimeout)
+    }
+
+    private var chainedTls: Boolean? = null
+
+    /** TLS as the typed host's scheme says ([HostRules.tls]). */
+    private val typedTls get() = HostRules.tls(host.text)
+
+    /** Keyboard Next: host → port → (pin, with https://) → token → Done. Re-chained when TLS flips. */
+    private fun chainAddress() {
+        if (chainedTls == typedTls) return
+        chainedTls = typedTls
+        ui.imeChain(*listOfNotNull(host, port, pin.takeIf { typedTls }, token).toTypedArray())
+    }
+
+    private fun readViews(i: DevSettingsForm.Input): DevSettingsForm.Input = i.copy(
+        host = host.text, port = port.text, pin = pin.text, token = token.text,
+        connectTimeoutMs = connectTimeout.text, commitTimeoutBaseMs = commitTimeout.text,
+    )
+
+    /** The server form's views, in [restoreFields] order; the token is left out on purpose. */
+    private fun readFields(): Array<String> = arrayOf(host.text, port.text, pin.text, connectTimeout.text, commitTimeout.text)
+
+    private fun restoreFields(v: Array<String>) {
+        if (v.size != 5) return
+        host.text = v[0]; port.text = v[1]; pin.text = v[2]
+        connectTimeout.text = v[3]; commitTimeout.text = v[4]
+    }
+
+    private fun validate(): DevSettingsForm.Result {
+        draft = draft.edit { readViews(this) }
+        val r = draft.result()
+        for ((f, row) in fieldRows) row.setError(r.errors[f])
+        pin.edit.isEnabled = typedTls
+        pin.edit.alpha = if (typedTls) 1f else 0.5f
+        chainAddress()
+        // Every server field is on this page; "no engine is on" is Speech to text's.
+        val lines = DevPages.warningsFor(DevPages.Page.SERVER, r.warnings)
+        if (lines.isEmpty()) banner?.show(NO_WARNINGS) else banner?.show(lines.joinToString("\n"), Tone.WARN)
+        val can = draft.canSave()
+        if (saveAction.isEnabled != can) { saveAction.isEnabled = can; saveAction.alpha = if (can) 1f else 0.35f }
+        return r
+    }
+
+    private fun onSave(savedText: String = "Saved: applies to the next dictation") {
+        val r = validate()
+        val s = r.settings ?: return
+        if (!draft.dirty) return
+        app.dev.save(s)
+        app.engine.applyDevSettings(s)
+        Toast.makeText(this, if (s.effective().bothOff) DevSettingsForm.BOTH_OFF else savedText, Toast.LENGTH_LONG).show()
+        draft = DevDraft.of(app.dev.load(), DevPages.Page.SERVER)
+        validate()
+        usersKeys?.check()
+        // Another server (or none) has another team dictionary.
+        app.team.refresh()
+        // §5: a probe runs after each save; its result fills the badge and Status → Server info.
+        if (s.effective().allowServer && s.serverConfigured) {
+            val router = app.engine.router()
+            if (router == null) probe(s) else {
+                probeResult?.show("Probing ${s.host}:${s.port}…")
+                thread(name = "engines-probe-saved") {
+                    val h = runCatching { router.probeSaved() }.getOrElse { HealthReport(ok = false, error = "error", message = it.message) }
+                    probed(s, h)
+                    runOnUiThread { if (alive()) { probeResult?.show(DevText.probe(h), if (h.ok) Tone.OK else Tone.BAD); refresh() } }
+                }
+            }
+        }
+        refresh()
+    }
+
+    private fun onTestConnection() {
+        val line = probeResult ?: return
+        val s = validate().settings ?: run { line.show("Fix the highlighted fields first.", Tone.BAD); return }
+        probe(s)
+    }
+
+    /** `probe_server()` with the form's (unsaved) values, off the UI thread. */
+    private fun probe(s: DevSettings) {
+        probeResult?.show("Testing ${s.host}:${s.port}…")
+        val json = s.effective().toServerConfigJson().toString()
+        thread(name = "engines-probe") {
+            val h = NativeMurmurCore.probeServer(json)
+            probed(s, h)
+            runOnUiThread { if (alive()) { probeResult?.show(DevText.probe(h), if (h.ok) Tone.OK else Tone.BAD); refresh() } }
+        }
+    }
+
+    /**
+     * A probe of [s] finished: log a failure, keep the server's model, and share the result (the
+     * badge counts it only for the saved server: [dev.murmur.data.ServerHealth] keys it by server).
+     */
+    private fun probed(s: DevSettings, h: HealthReport) {
+        if (!h.ok) app.debugLog.event("server_probe", DevText.probe(h)) else (h.asrModel ?: h.asrBackend)?.let { app.dev.serverAsrModel = it }
+        app.serverHealth.record(s.effective(), h, System.currentTimeMillis())
+    }
+
+    // =====================================================================================
+    // Your own AI server (D52, D121): formerly on the Cloud page
+    // =====================================================================================
+
+    private lateinit var customUrlField: DevUi.FieldRow
+    private lateinit var customKeyField: EditText
+    private lateinit var customResult: DevUi.Result
+    /** D121: the user typed in the address field on this page: nothing refills it. */
+    private var addressEdited = false
+    private var quiet = false
+    /** The own server's models from the last Test connection (the Model row picks from them). */
+    private var proxyModels: List<String> = emptyList()
+    /** D121: the server's recommended address can arrive after the page opened (its first hello). */
+    private val prefillPoll = object : Runnable {
+        override fun run() {
+            if (!addressEdited && customUrlField.text.isEmpty()) prefill(app.dev.load().cloud.customCleanup.baseUrl)
+            main.postDelayed(this, 2_000)
+        }
+    }
+
+    /** What the page can see of the own server's saved setup (a masked key at most): a Test counts for it. */
+    private fun ownSetup(d: DevSettings = app.dev.load()) = d.cloud.customCleanup.baseUrl + "|" + app.cloudKeys.masked(LiteLLM.ID)
+
+    private fun openRouterSetup() = app.cloudKeys.masked(OpenRouter.ID)
+
+    private fun LinearLayout.ownAiCard() = with(ui) {
+        sectionLabel("YOUR OWN AI SERVER")
+        card {
+            val head = header(OWN_AI, R.drawable.ic_set_sparkle)
+            var http: TextView? = null
+            customUrlField = fieldRow(
+                "Address", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+                "Any OpenAI-compatible server, such as LiteLLM. ${LiteLLM.URL_HINT}", hint = URL_EXAMPLE,
+            ) {
+                if (!quiet) addressEdited = true
+                http?.visibility = if (customUrlField.text.trim().startsWith("http://", ignoreCase = true)) View.VISIBLE else View.GONE
+            }
+            http = note(CloudText.HTTP_WARNING, color = p.danger).apply { visibility = View.GONE }
+            val keyLine = infoRow("Stored key")
+            val key = secretRow(
+                "API key (optional)", "", "Only if your server asks for one (e.g. a LiteLLM virtual key). Saved once Test connection succeeds, Keystore-sealed on this phone, sent only to this address.",
+                "server key", onEdit = {}, clearLabel = "Clear", onClear = { confirmClearCustomKey() },
+            )
+            customKeyField = key.edit
+            imeChain(customUrlField, key)
+            chipRow(chip("Test connection") { testCustom() }.apply { contentDescription = "Test the connection to your own AI server and save it" })
+            val model = navRow(R.drawable.ic_set_sparkle, "Model") { pickCustomModel() }
+            refreshers += {
+                val d = app.dev.load()
+                val c = d.cloud.customCleanup
+                prefill(c.baseUrl)
+                keyLine.text = app.cloudKeys.masked(LiteLLM.ID)
+                model.setSubtitle(c.model.ifEmpty { if (proxyModels.isEmpty()) "Not set: Test connection loads the list" else "Not set: pick one of ${proxyModels.size}" })
+                val setup = ownSetup(d)
+                val setUp = LiteLLM.normalizeBaseUrl(c.baseUrl) != null
+                head.show(
+                    OWN_AI, EngineStatus.of(setUp, app.engineTests.result(OWN_AI, setup)),
+                    if (setUp) c.host + (if (c.model.isNotEmpty()) " · ${c.model}" else "") else "Add its address, then Test connection",
+                    app.engineTests.cause(OWN_AI, setup),
+                )
+            }
+        }
+        customResult = result()
+    }
+
+    /** The address field from the saved or recommended address ([CloudPage.ownAddressValue]); a non-blocking status read. */
+    private fun prefill(saved: String) {
+        val recommended = app.engine.router()?.cleanupStatus()?.serverAiUrl
+        CloudPage.ownAddressValue(saved, addressEdited, recommended)?.let { v -> if (customUrlField.text != v) quietly { customUrlField.text = v } }
+    }
+
+    private fun quietly(f: () -> Unit) { quiet = true; try { f() } finally { quiet = false } }
+
+    /** Store + live router, then redraw. */
+    private fun change(f: (DevSettings) -> DevSettings) {
+        val s = f(app.dev.load())
+        app.dev.saveCloud(
+            allowCloud = s.allowCloud, cloud = s.cloud, routeOrder = s.routeOrder,
+            allowCloudCleanup = s.allowCloudCleanup, cleanupOrder = s.cleanupOrder, cleanupOff = s.cleanupOff,
+        )
+        app.engine.applyDevSettings(app.dev.load())
+        refresh()
+    }
+
+    private fun editCustomModel() = textDialog(
+        "Model", app.dev.load().cloud.customCleanup.model, "gpt-4o-mini", InputType.TYPE_CLASS_TEXT,
+        "As your server lists it (Test connection loads the list).", { CloudInput.customModel(it).error },
+    ) { raw -> val v = CloudInput.customModel(raw).value!!; change { CloudPage.withCustom(it) { copy(model = v) } } }
+
+    /** The Model row: the list from the last Test connection (and typing one), else typing. */
+    private fun pickCustomModel() {
+        val models = proxyModels
+        if (models.isEmpty()) { editCustomModel(); return }
+        val cur = app.dev.load().cloud.customCleanup.model
+        val items = models + TYPE_MODEL
+        AlertDialog.Builder(this).setTitle("Model")
+            .setSingleChoiceItems(items.toTypedArray(), models.indexOf(cur)) { d, i ->
+                d.dismiss()
+                if (i == models.size) { editCustomModel(); return@setSingleChoiceItems }
+                val v = models[i]
+                if (LiteLLM.validModelId(v)) change { CloudPage.withCustom(it) { copy(model = v) } }
+                else customResult.show("That id has spaces or is too long: type it with $TYPE_MODEL instead.", Tone.BAD)
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmClearCustomKey() {
+        if (!app.cloudKeys.has(LiteLLM.ID)) { customKeyField.setText(""); return }
+        ui.confirm("Delete the server key?", "Removes your own AI server's key from this phone. Requests then go without one.", "Delete", onYes = {
+            app.cloudKeys.remove(LiteLLM.ID)
+            app.engine.setCloudKey(null, LiteLLM.ID)
+            customKeyField.setText("")
+            customResult.show("Key deleted from this phone.")
+            refresh()
+        })
+    }
+
+    /**
+     * D121 Test connection: `GET {base}/models` off the main thread with the typed key, else the
+     * stored one only for its own host (the router lends it; another host gets
+     * [CloudPage.KEY_FOR_ANOTHER_ADDRESS] and no request). When it answers, the address and a typed
+     * key are saved and the model picked from its list ([CloudPage.ownServerTested]).
+     */
+    private fun testCustom() {
+        val parsed = CloudInput.baseUrl(customUrlField.text)
+        val url = parsed.value ?: run { customUrlField.setError(parsed.error); return }
+        customUrlField.setError(null)
+        val typed = dev.murmur.data.CustomModelsKey.typedOnly(customKeyField.text.toString())
+        if (CloudPage.savedKeyWithheld(typed, app.cloudKeys.has(LiteLLM.ID), app.dev.load().cloud.customCleanup, url)) {
+            customResult.show(CloudPage.KEY_FOR_ANOTHER_ADDRESS, Tone.WARN); return
+        }
+        customResult.show("Connecting to your own AI server…")
+        thread(name = "custom-models") {
+            val m = runCatching { app.engine.customCleanupModels(url, typed) }
+                .getOrElse { dev.murmur.core.CustomModels(error = "error", message = it.javaClass.simpleName) }
+            m.error?.let { app.debugLog.event("custom_models", "error=$it") }
+            runOnUiThread { if (alive()) ownServerTested(url, typed, m) }
+        }
+    }
+
+    /**
+     * A test answered. On success, and only while the field still holds the tested address, the
+     * address, model and order are saved and a typed key bound to it, in the order
+     * [CloudPage.bindKeyInOrder] gives (never one host's key with another's address). The badge
+     * counts a result only for the saved address: a failed test of a new one leaves it as it was.
+     */
+    private fun ownServerTested(url: String, typed: String?, m: dev.murmur.core.CustomModels) {
+        val line = CloudText.customModelsLine(m)
+        customResult.show(line, if (m.error != null) Tone.BAD else if (m.models.isEmpty()) Tone.WARN else Tone.OK)
+        if (m.error != null) {
+            val saved = app.dev.load().cloud.customCleanup
+            if (typed == null && LiteLLM.normalizeBaseUrl(saved.baseUrl) == url) app.engineTests.record(OWN_AI, ownSetup(), false, line)
+            refresh(); return
+        }
+        if (CloudInput.baseUrl(customUrlField.text).value != url) {
+            customResult.show("$line. The address was changed during the test: tap Test connection again to use it.", Tone.WARN); return
+        }
+        proxyModels = m.models
+        addressEdited = false
+        val before = app.dev.load()
+        try {
+            CloudPage.bindKeyInOrder(typed, ::setOwnKey) { change { CloudPage.ownServerTested(it, url, m.models, System.currentTimeMillis()) } }
+        } catch (e: Exception) {
+            customResult.show("Could not store the key on this phone (${e.javaClass.simpleName}).", Tone.BAD); return
+        }
+        if (typed != null) customKeyField.setText("")
+        app.engineTests.record(OWN_AI, ownSetup(), true)
+        val now = app.dev.load()
+        refresh()
+        when {
+            now.cloud.customNotSetUp && now.cloud.customProvider -> pickCustomModel()
+            !now.cloud.customProvider -> customResult.show("$line. Saved. The cloud uses OpenRouter now: pick your own AI server on the Cloud page to use it.", Tone.OK)
+            before.allowCloud && !now.allowCloud -> customResult.show("$line. ${CloudText.LITELLM_STT_OFF_NOTICE}", Tone.WARN)
+            now.cloudCleanupRouted -> customResult.show("$line. Cleanup uses ${now.cloud.customCleanup.model}.", Tone.OK)
+        }
+    }
+
+    /** The own server's key in the Keystore and the live router; null removes it. */
+    private fun setOwnKey(k: String?) {
+        if (k == null) app.cloudKeys.remove(LiteLLM.ID) else app.cloudKeys.set(LiteLLM.ID, k)
+        app.engine.setCloudKey(k, LiteLLM.ID)
+    }
+
+    // =====================================================================================
+    // OpenRouter: the key and the consents (formerly the Cloud page's API KEY card)
+    // =====================================================================================
+
+    private lateinit var keyField: EditText
+    private lateinit var keyResult: DevUi.Result
+
+    private fun LinearLayout.openRouterCard() = with(ui) {
+        sectionLabel("OPENROUTER")
+        card {
+            val head = header(OpenRouter.NAME, R.drawable.ic_dev_cloud)
+            val keyLine = infoRow("Stored key")
+            keyField = secretRow(
+                "OpenRouter API key", "", "Paste a key from openrouter.ai/keys (${OpenRouter.KEY_HINT}). Stored only Keystore-sealed on this phone; one key for both uses.",
+                "API key", onEdit = {}, clearLabel = "Clear", onClear = { confirmClearKey() },
+            ).edit
+            chipRow(
+                chip("Save key") { saveKey() }.apply { contentDescription = "Save the API key" },
+                chip("Test") { checkKey() }.apply { contentDescription = "Test the stored API key with OpenRouter" },
+            )
+            val consent = infoRow("Consent")
+            refreshers += {
+                val d = app.dev.load()
+                keyLine.text = app.cloudKeys.masked(OpenRouter.ID)
+                consent.text = CloudPage.consentLine(d.cloud.stt.consentAtMs, d.cloud.stt.consentOk, "speech-to-text", ::date) + "\n" +
+                    CloudPage.consentLine(d.cloud.cleanup.consentAtMs, d.cloud.cleanup.consentOk, "cleanup", ::date)
+                val setup = openRouterSetup()
+                head.show(
+                    OpenRouter.NAME, EngineStatus.of(app.cloudKeys.has(OpenRouter.ID), app.engineTests.result(OpenRouter.NAME, setup)),
+                    if (app.cloudKeys.has(OpenRouter.ID)) "Key saved" else "Paste a key, then Save key",
+                    app.engineTests.cause(OpenRouter.NAME, setup),
+                )
+            }
+        }
+        keyResult = result()
+        note("Each use asks for its own consent when you turn it on: Speech to text and AI cleanup, or the Cloud page's switches.")
+    }
+
+    private fun saveKey() {
+        val k = keyField.text.toString().trim()
+        if (k.isEmpty()) { keyResult.show("Paste the key first.", Tone.BAD); return }
+        try {
+            app.cloudKeys.set(OpenRouter.ID, k)
+        } catch (e: Exception) {
+            // Keystore unavailable (never the key in the message).
+            keyResult.show("Could not store the key on this phone (${e.javaClass.simpleName}).", Tone.BAD); return
+        }
+        app.engine.setCloudKey(k)
+        app.engineTests.forget(OpenRouter.NAME)
+        keyField.setText("")
+        keyResult.show("Key saved on this phone.", Tone.OK)
+        refresh()
+    }
+
+    private fun confirmClearKey() {
+        if (!app.cloudKeys.has(OpenRouter.ID)) { keyField.setText(""); return }
+        ui.confirm("Delete the API key?", "Removes the OpenRouter key from this phone. Cloud speech-to-text and cleanup stop until you add one.", "Delete", onYes = {
+            app.cloudKeys.remove(OpenRouter.ID)
+            app.engine.setCloudKey(null)
+            app.engineTests.forget(OpenRouter.NAME)
+            keyField.setText("")
+            keyResult.show("Key deleted from this phone.")
+            refresh()
+        })
+    }
+
+    private fun checkKey() {
+        val r = app.engine.router() ?: run { keyResult.show("The speech engine is not loaded yet; try again in a moment.", Tone.BAD); return }
+        if (!app.cloudKeys.has(OpenRouter.ID)) { keyResult.show("No key stored: paste one and tap Save key.", Tone.BAD); return }
+        keyResult.show("Checking the key with OpenRouter…")
+        val setup = openRouterSetup()
+        thread(name = "or-key-info") {
+            val k = runCatching { r.cloudKeyInfo() }.getOrElse { dev.murmur.core.CloudKeyInfo(error = "error") }
+            k.limitRemaining?.let { rem -> app.debugLog.event("cloud_key_info", "limit_remaining=$rem usage_monthly=${k.usageMonthly}") }
+            runOnUiThread {
+                val text = DevText.keyInfo(k)
+                // A key saved or deleted during the check: the result is for the old one.
+                if (setup == openRouterSetup()) app.engineTests.record(OpenRouter.NAME, setup, k.error == null, text)
+                if (alive()) { keyResult.show(text, if (k.error == null) (if (k.warnNoLimit) Tone.WARN else Tone.OK) else Tone.BAD); refresh() }
+            }
+        }
+    }
+
+    // ---- small dialogs ----
+
+    private fun textDialog(title: String, value: String, hint: String, type: Int, help: String, parse: (String) -> String?, onOk: (String) -> Unit) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0) }
+        val edit = EditText(this).apply { setText(value); this.hint = hint; inputType = type; isSingleLine = true; minHeight = ui.dp(48) }
+        val err = TextView(this).apply { textSize = 13f; setTextColor(ui.p.danger); text = help }
+        box.addView(edit); box.addView(err)
+        val d = AlertDialog.Builder(this).setTitle(title).setView(box)
+            .setNegativeButton("Cancel", null).setPositiveButton("Save", null).show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val e = parse(edit.text.toString())
+            if (e != null) { err.text = e; return@setOnClickListener }
+            onOk(edit.text.toString()); d.dismiss()
+        }
+    }
+
+    private fun date(ms: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
+
+    companion object {
+        const val TITLE = "Engines"
+        const val INTRO = "Where speech to text, AI cleanup and the other functions can run. Set each one up here once; each function's page picks the engine it uses."
+        const val PHONE = "This phone"
+        const val SERVER = "Your server"
+        const val OWN_AI = "Your own AI server"
+        /** Where a credential used to be: a row that opens this page. */
+        const val SET_UP_IN_ENGINES = "Set up in Engines →"
+        /** The server CLI command that makes a key (crates/murmur-server `keys add`). */
+        const val TOKEN_HELP = "Run `murmur-server keys add <name>` on your server and paste the key it prints (at least ${DevSettings.MIN_TOKEN_LEN} characters)."
+        /** The server banner's fixed height: room for the no-address warning on a phone. */
+        private const val BANNER_LINES = 3
+        /** The banner's line while nothing needs fixing (it keeps its height either way). */
+        const val NO_WARNINGS = "Nothing to fix here. Changes apply from the next dictation."
+        private const val STATE_DRAFT = "server_draft"
+        private const val URL_EXAMPLE = "http://ai.example.lan:4000"
+        private const val TYPE_MODEL = "Type a model id…"
+
+        fun intent(ctx: Context): Intent = Intent(ctx, EnginesActivity::class.java)
+
+        fun open(ctx: Context) = ctx.startActivity(intent(ctx))
+    }
+}

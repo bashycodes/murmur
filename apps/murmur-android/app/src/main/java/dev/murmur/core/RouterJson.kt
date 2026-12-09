@@ -127,6 +127,8 @@ data class CustomModels(
 /** D28 `nativeCloudKeyInfo` (`GET /api/v1/key`; never the key itself), or [error]. */
 data class CloudKeyInfo(
     val error: String? = null,
+    /** D162: a certificate failure's own text (names the host and the cause); null otherwise. */
+    val message: String? = null,
     val label: String? = null,
     val limit: Double? = null,
     val limitRemaining: Double? = null,
@@ -314,7 +316,7 @@ object RouterJson {
     fun decodeKeyInfo(json: String?): CloudKeyInfo = try {
         val o = JSONObject(json ?: "{}")
         CloudKeyInfo(
-            error = o.optStringOrNull("error"), label = o.optStringOrNull("label"),
+            error = o.optStringOrNull("error"), message = o.optStringOrNull("message"), label = o.optStringOrNull("label"),
             limit = o.optDoubleOrNull("limit"), limitRemaining = o.optDoubleOrNull("limit_remaining"),
             limitReset = o.optStringOrNull("limit_reset"), usage = o.optDoubleOrNull("usage"),
             usageMonthly = o.optDoubleOrNull("usage_monthly"), isFreeTier = o.optBoolean("is_free_tier"),
@@ -350,7 +352,7 @@ object DevText {
 
     /** D28 "Check key": label, credit left, this month's usage; a warning for a key without a limit. */
     fun keyInfo(k: CloudKeyInfo): String {
-        k.error?.let { e -> return "$e" + (dev.murmur.data.CloudText.hint(e)?.let { ": $it" } ?: "") }
+        k.error?.let { e -> return k.message?.takeIf { it.isNotBlank() } ?: ("$e" + (dev.murmur.data.CloudText.hint(e)?.let { ": $it" } ?: "")) }
         val u = dev.murmur.data.CloudText::usd
         val credit = when {
             k.limitRemaining != null && k.limit != null -> "credit left ${u(k.limitRemaining)} of ${u(k.limit)}"

@@ -608,6 +608,19 @@ pub mod json_api {
     /// `KeyInfo` JSON (`label, limit, limit_remaining, usage_monthly,
     /// is_free_tier, …`; never the key), or `{"error": code}`
     /// (`cloud_not_configured` without a key / cloud support).
+    /// A failed key check: the code, plus (D162) a certificate failure's
+    /// own text, which names the host and the cause. Other failures keep
+    /// the code only: the app words them.
+    #[cfg(feature = "cloud")]
+    pub fn key_check_error(e: &murmur_cloud::CloudError) -> serde_json::Value {
+        match e {
+            murmur_cloud::CloudError::Certificate(_) => {
+                serde_json::json!({"error": e.code(), "message": e.to_string()})
+            }
+            _ => serde_json::json!({"error": e.code()}),
+        }
+    }
+
     pub fn cloud_key_info(h: &MurmurHandle) -> String {
         #[cfg(feature = "cloud")]
         if let Some(r) = h.router() {
@@ -621,7 +634,7 @@ pub mod json_api {
                         }
                         v.to_string()
                     }
-                    Err(e) => serde_json::json!({"error": e.code()}).to_string(),
+                    Err(e) => key_check_error(&e).to_string(),
                 },
             });
         }
@@ -965,6 +978,22 @@ pub mod json_api {
         #[cfg(not(feature = "cloud"))]
         let presets: Vec<CloudProviderConfig> = Vec::new();
         serde_json::to_string(&presets).unwrap_or_else(|_| "[]".into())
+    }
+
+    #[cfg(all(test, feature = "cloud"))]
+    mod tests {
+        use super::key_check_error;
+        use murmur_cloud::CloudError;
+
+        #[test]
+        fn key_check_names_a_certificate_failure_only() {
+            let why = "openrouter.ai's certificate has expired";
+            let cert = key_check_error(&CloudError::Certificate(why.into()));
+            assert_eq!(cert["error"], "cert_untrusted");
+            assert_eq!(cert["message"], why);
+            let auth = key_check_error(&CloudError::Auth);
+            assert_eq!(auth, serde_json::json!({"error": "auth_failed"}));
+        }
     }
 }
 

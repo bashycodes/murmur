@@ -974,20 +974,25 @@ internal class DevUi(val activity: Activity) {
     enum class BadgeTone { SUCCESS, WARNING, DANGER, NEUTRAL }
 
     /** `.fl-badge`: 22 dp tall, 6 dp radius, 12 sp medium ("Granted", "Off", "1 to fix"). Not attached. */
-    fun badge(text: String, tone: BadgeTone = BadgeTone.NEUTRAL): TextView {
+    fun badge(text: String, tone: BadgeTone = BadgeTone.NEUTRAL): TextView =
+        tv(text, TypeScale.BADGE, p.text, TypeScale.W_MEDIUM).apply {
+            styleBadge(this, tone)
+            gravity = Gravity.CENTER
+            minHeight = dp(22)
+            setPadding(dp(8), dp(1), dp(8), dp(1))
+            maxLines = 1
+        }
+
+    /** A [badge]'s colours for [tone] (a badge whose state changes in place). */
+    fun styleBadge(b: TextView, tone: BadgeTone) {
         val (bg, fg) = when (tone) {
             BadgeTone.SUCCESS -> t.badgeOkBg to t.badgeOkFg
             BadgeTone.WARNING -> t.badgeWarnBg to t.badgeWarnFg
             BadgeTone.DANGER -> p.dangerBg to p.danger
             BadgeTone.NEUTRAL -> t.badgeNeutralBg to t.badgeNeutralFg
         }
-        return tv(text, TypeScale.BADGE, fg, TypeScale.W_MEDIUM).apply {
-            background = rounded(bg, 6)
-            gravity = Gravity.CENTER
-            minHeight = dp(22)
-            setPadding(dp(8), dp(1), dp(8), dp(1))
-            maxLines = 1
-        }
+        b.background = rounded(bg, 6)
+        b.setTextColor(fg)
     }
 
     /** Where a dictation ran (`.lw-route`). */

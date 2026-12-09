@@ -5,32 +5,23 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.text.InputType
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.CommitStatus
 import dev.murmur.core.CoreException
 import dev.murmur.core.DevText
-import dev.murmur.core.HealthReport
 import dev.murmur.core.NativeMurmurCore
 import dev.murmur.core.SessionConfig
-import dev.murmur.data.CloudText
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.LiteLLM
-import dev.murmur.data.DevDraft
 import dev.murmur.data.DevPages
 import dev.murmur.data.DevPages.Page
-import dev.murmur.data.DevSettings
 import dev.murmur.data.DevSettingsForm
-import dev.murmur.data.DevSettingsForm.Field
 import dev.murmur.data.DevSummary
-import dev.murmur.data.HostRules
 import dev.murmur.data.SettingsSummary
 import java.text.DateFormat
 import java.util.Date
@@ -38,116 +29,47 @@ import kotlin.concurrent.thread
 
 /**
  * Developer settings (docs/hybrid-architecture.md §5) as a hub + focused sub-pages, one
- * activity instance per page ([EXTRA_PAGE]), under the design's top bar (back, title, Save):
+ * activity instance per page ([EXTRA_PAGE]), under the design's top bar (back, title):
  *   hub      status card (route in use, last dictation engine + client_ms, circuit) and one
  *            row per page showing its current value; build info, reset, lock
  *   engines  Test session. Which engines are on and their order: Settings → Speech to text
  *            ([SpeechPage])
- *   server   host (its scheme sets TLS), port, pin, token (secret), timeouts; Test connection; with an admin
- *            key (D39) a USERS & KEYS row → [UsersKeysActivity]
+ *   server   moved to Settings → Engines ([EnginesActivity]); opening it lands there
  *   debug    debug log, keep last dictation audio (both apply at once)
  *   status   active engine, circuits, server info, native capabilities; Reset circuit
- * The cloud has its own page, [CloudActivity], opened from the hub's CONNECTION card.
- * The Server page has Save in the top bar and a Save button under the form, enabled once
- * something changed and the whole form validates. Save writes the whole [DevSettings]
- * ([DevDraft], [DevSettingsForm]); settings apply from the next dictation.
- * Leaving the page saves valid edits (back, the app going to the background) and asks about
- * ones that do not validate yet ([DevDraft.onLeave]): typed values are never dropped silently.
+ * The hub's CONNECTION card opens Engines and the Cloud page ([CloudActivity]).
  */
 class DeveloperActivity : Activity() {
     private val app get() = MurmurApp.of(this)
     private lateinit var ui: DevUi
     private lateinit var page: Page
-    private lateinit var draft: DevDraft
-    private var saveButton: View? = null
-    private var saveAction: View? = null
     private val refreshers = ArrayList<() -> Unit>()
-    private var backCallback: OnBackInvokedCallback? = null
-    private var banner: DevUi.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         page = intent.getStringExtra(EXTRA_PAGE)?.let { n -> Page.entries.firstOrNull { it.name == n } } ?: Page.HUB
+        // The Server page moved to Settings → Engines: an old link lands there.
+        if (page == Page.SERVER) { EnginesActivity.open(this); finish(); return }
         ui = DevUi(this)
         title = TITLES.getValue(page)
-        load()
         when (page) {
             Page.HUB -> renderHub()
             Page.ENGINES -> renderEngines()
-            Page.SERVER -> renderServer()
+            Page.SERVER -> Unit
             Page.DEBUG -> renderDebug()
             Page.STATUS -> renderStatus()
         }
-        if (hasForm) {
-            backCallback = OnBackInvokedCallback { confirmLeave() }.also {
-                onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
-            }
-            savedInstanceState?.getStringArray(STATE_DRAFT)?.let { restoreFields(it) }
-            validate()
-        }
-    }
-
-    override fun onDestroy() {
-        backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
-        super.onDestroy()
-    }
-
-    /** Backgrounding (home, recents, another app to copy a token from) keeps valid edits. */
-    override fun onPause() {
-        super.onPause()
-        if (!hasForm) return
-        validate()
-        if (draft.onLeave() == DevDraft.Leave.SAVE) onSave("Server settings saved")
-    }
-
-    /** Edits that do not validate yet outlive a process death too (never the token: it is a secret). */
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        if (hasForm && draft.dirty) outState.putStringArray(STATE_DRAFT, readFields())
     }
 
     override fun onResume() {
         super.onResume()
-        // The Cloud page / another sub-page may have saved meanwhile.
-        val stored = app.dev.load()
-        draft = draft.rebase(stored)
-        if (hasForm) validate()
         refresh()
     }
 
-    private fun load() {
-        draft = DevDraft.of(app.dev.load(), page)
-    }
-
-    private val hasForm get() = page == Page.SERVER
-
     private fun refresh() { for (r in refreshers) r() }
 
-    // ---- top bar (back, Save on the Server page) ----
-
     private fun page(build: LinearLayout.() -> Unit): LinearLayout = with(ui) {
-        screen(header = {
-            val bar = topBar(
-                TITLES.getValue(page), DevUi.TopNav.BACK, onNav = { if (hasForm) confirmLeave() else finish() },
-                actions = if (hasForm) listOf(DevUi.TopAction(R.drawable.ic_lw_check, "Save ${TITLES.getValue(page)}") { onSave() }) else emptyList(),
-            )
-            saveButton = bar.actions.firstOrNull()
-        }, build = build)
-    }
-
-    /** Back: valid edits are saved on the way out; ones that cannot be saved yet are asked about. */
-    private fun confirmLeave() {
-        validate()
-        when (draft.onLeave()) {
-            DevDraft.Leave.CLOSE -> finish()
-            DevDraft.Leave.SAVE -> { onSave(); finish() }
-            DevDraft.Leave.ASK -> AlertDialog.Builder(this)
-                .setTitle("Discard changes?")
-                .setMessage("Some values on this page are not valid yet, so your changes can't be saved.")
-                .setNegativeButton("Keep editing", null)
-                .setPositiveButton("Discard") { _, _ -> finish() }
-                .show()
-        }
+        screen(header = { topBar(TITLES.getValue(page), DevUi.TopNav.BACK, onNav = ::finish) }, build = build)
     }
 
     // =====================================================================================
@@ -190,7 +112,7 @@ class DeveloperActivity : Activity() {
 
             sectionLabel("CONNECTION")
             card {
-                val server = navRow(R.drawable.ic_dev_server, "Server") { open(Page.SERVER) }
+                val server = navRow(R.drawable.ic_dev_server, EnginesActivity.TITLE) { EnginesActivity.open(this@DeveloperActivity) }
                 val cloud = navRow(R.drawable.ic_dev_cloud, CloudActivity.TITLE) { CloudActivity.open(this@DeveloperActivity) }
                 refreshers += {
                     val s = app.dev.load()
@@ -272,100 +194,6 @@ class DeveloperActivity : Activity() {
             }
             runOnUiThread { line.show(text, if (ok) Tone.OK else Tone.BAD); refresh() }
         }
-    }
-
-    // =====================================================================================
-    // Server
-    // =====================================================================================
-
-    private lateinit var host: DevUi.FieldRow
-    private lateinit var port: DevUi.FieldRow
-    private lateinit var pin: DevUi.FieldRow
-    private lateinit var token: DevUi.FieldRow
-    private lateinit var connectTimeout: DevUi.FieldRow
-    private lateinit var commitTimeout: DevUi.FieldRow
-    private var probeResult: DevUi.Result? = null
-    private var usersKeys: UsersKeysActivity.Entry? = null
-    private val fieldRows = HashMap<Field, DevUi.FieldRow>()
-
-    private fun renderServer() = with(ui) {
-        val s = app.dev.load()
-        val edit = { if (::draft.isInitialized && fieldRows.isNotEmpty()) validate(); Unit }
-        page {
-            // Fixed height: its lines come and go while you type (no host yet, no token), and a
-            // banner that grew and shrank above the fields moved them under your finger.
-            banner = fixedBanner(BANNER_LINES)
-            sectionLabel("ADDRESS")
-            card {
-                host = fieldRow("Host or IP", s.host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                    help = "Start with https:// to encrypt the connection (your server needs TLS). No port", hint = "100.64.0.10 or https://desktop.local", onEdit = edit)
-                port = fieldRow("Port", s.port.toString(), InputType.TYPE_CLASS_NUMBER, onEdit = edit)
-                pin = fieldRow("Certificate pin (optional)", s.tlsPinSha256, InputType.TYPE_CLASS_TEXT,
-                    help = "With https:// only. SHA-256 of the leaf certificate, 64 hex", onEdit = edit)
-            }
-            sectionLabel("AUTHENTICATION")
-            card {
-                token = secretRow("Token", s.token, TOKEN_HELP, "token", onEdit = edit)
-            }
-            sectionLabel("TIMEOUTS")
-            card {
-                connectTimeout = fieldRow("Connect timeout (ms)", s.connectTimeoutMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "100-10000; default ${DevSettings.DEFAULT_CONNECT_TIMEOUT_MS}, raised to RTT × 6 after a Test connection", onEdit = edit)
-                commitTimeout = fieldRow("Commit timeout base (ms)", s.commitTimeoutBaseMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "500-60000", onEdit = edit)
-            }
-            saveAction = action("Save", DevUi.Style.PRIMARY) { onSave() }
-            note("Changes are also saved when you leave this page.")
-            action("Test connection") { onTestConnection() }
-            probeResult = result()
-            note("Uses the values on this page, saved or not.")
-            // D39: only for an admin key (saved settings); hidden otherwise and in the local flavour.
-            usersKeys = UsersKeysActivity.entry(this@DeveloperActivity, ui, this)
-        }
-        fieldRows += mapOf(
-            Field.HOST to host, Field.PORT to port, Field.PIN to pin, Field.TOKEN to token,
-            Field.CONNECT_TIMEOUT to connectTimeout, Field.COMMIT_TIMEOUT to commitTimeout,
-        )
-        chainAddress()
-        imeChain(connectTimeout, commitTimeout)
-    }
-
-    private var chainedTls: Boolean? = null
-
-    /** TLS as the typed host's scheme says ([HostRules.tls]). */
-    private val typedTls get() = HostRules.tls(host.text)
-
-    /** Keyboard Next: host → port → (pin, with https://) → token → Done. Re-chained when TLS flips. */
-    private fun chainAddress() {
-        if (chainedTls == typedTls) return
-        chainedTls = typedTls
-        ui.imeChain(*listOfNotNull(host, port, pin.takeIf { typedTls }, token).toTypedArray())
-    }
-
-    private fun onTestConnection() {
-        val line = probeResult ?: return
-        val s = validate().settings ?: run { line.show("Fix the highlighted fields first.", Tone.BAD); return }
-        probe(s)
-    }
-
-    /** `probe_server()` with the form's (unsaved) values, off the UI thread. */
-    private fun probe(s: DevSettings) {
-        probeResult?.show("Testing ${s.host}:${s.port}…")
-        val json = s.effective().toServerConfigJson().toString()
-        thread(name = "dev-probe") {
-            val h = NativeMurmurCore.probeServer(json)
-            probed(s, h)
-            runOnUiThread { lastProbe = h; probeResult?.show(DevText.probe(h), if (h.ok) Tone.OK else Tone.BAD); refresh() }
-        }
-    }
-
-    /** A probe of [s] finished: log a failure, keep the server's model, and share the result with the Settings pages. */
-    private fun probed(s: DevSettings, h: HealthReport) {
-        if (!h.ok) app.debugLog.event("server_probe", DevText.probe(h)) else rememberServerModel(h)
-        app.serverHealth.record(s.effective(), h, System.currentTimeMillis())
-    }
-
-    /** The debug log's `model` for server dictations: what the server says it runs. */
-    private fun rememberServerModel(h: HealthReport) {
-        (h.asrModel ?: h.asrBackend)?.let { app.dev.serverAsrModel = it }
     }
 
     // =====================================================================================
@@ -528,7 +356,7 @@ class DeveloperActivity : Activity() {
                 val lc = rs?.cleanupCircuit
                 cleanupCircuit?.text = if (lc == null) "Not loaded" else DevText.circuit(lc, System.currentTimeMillis(), "the key or cleanup settings change") { DateFormat.getTimeInstance().format(Date(it)) }
                 cleanup?.text = app.engine.router()?.let { DevText.cleanupStatus(it.cleanupStatus()) } ?: "Not loaded"
-                info.text = DevText.serverInfo(lastProbe ?: rs?.health)
+                info.text = DevText.serverInfo(app.serverHealth.latest(app.dev.load().effective(), rs?.health)?.report)
             }
         }
     }
@@ -555,76 +383,6 @@ class DeveloperActivity : Activity() {
         return "native: local=${c.local} remote=${c.remote} cloud=${cc.cloud} asr=${c.asrEngines.joinToString("/").ifEmpty { "-" }} llm=${c.llm} proto=${c.proto} core ${c.coreVersion}$mismatch"
     }
 
-    // =====================================================================================
-    // Form: validate / save (the whole DevSettings) / reset
-    // =====================================================================================
-
-    /** This page's views → the draft (other pages' values stay as stored). */
-    private fun readViews(i: DevSettingsForm.Input): DevSettingsForm.Input = when (page) {
-        Page.SERVER -> i.copy(
-            host = host.text, port = port.text, pin = pin.text, token = token.text,
-            connectTimeoutMs = connectTimeout.text, commitTimeoutBaseMs = commitTimeout.text,
-        )
-        else -> i
-    }
-
-    /** The Server form's views, in [restoreFields] order; the token is left out on purpose. */
-    private fun readFields(): Array<String> = arrayOf(
-        host.text, port.text, pin.text, connectTimeout.text, commitTimeout.text,
-    )
-
-    private fun restoreFields(v: Array<String>) {
-        if (v.size != 5) return
-        host.text = v[0]; port.text = v[1]; pin.text = v[2]
-        connectTimeout.text = v[3]; commitTimeout.text = v[4]
-    }
-
-    private fun validate(): DevSettingsForm.Result {
-        if (!hasForm) return draft.result()
-        draft = draft.edit { readViews(this) }
-        val r = draft.result()
-        for ((f, row) in fieldRows) row.setError(r.errors[f])
-        if (page == Page.SERVER) {
-            pin.edit.isEnabled = typedTls
-            pin.edit.alpha = if (typedTls) 1f else 0.5f
-            chainAddress()
-        }
-        val off = DevPages.offPageErrors(r, page)
-        val lines = DevPages.warningsFor(page, r.warnings) + off.map { (f, e) -> "$e (on the ${TITLES.getValue(DevPages.pageOf(f))} page)" }
-        if (lines.isEmpty()) banner?.show(NO_WARNINGS)
-        else banner?.show(lines.joinToString("\n"), if (off.isNotEmpty() || DevSettingsForm.BOTH_OFF in lines) Tone.BAD else Tone.WARN)
-        val can = draft.canSave()
-        for (b in listOfNotNull(saveButton, saveAction)) if (b.isEnabled != can) { b.isEnabled = can; b.alpha = if (can) 1f else 0.35f }
-        return r
-    }
-
-    private fun onSave(savedText: String = "Saved: applies to the next dictation") {
-        val r = validate()
-        val s = r.settings ?: return
-        if (!draft.dirty) return
-        app.dev.save(s)
-        app.engine.applyDevSettings(s)
-        Toast.makeText(this, if (s.effective().bothOff) DevSettingsForm.BOTH_OFF else savedText, Toast.LENGTH_LONG).show()
-        draft = DevDraft.of(app.dev.load(), page)
-        validate()
-        usersKeys?.check()
-        // Another server (or none) has another team dictionary.
-        if (page == Page.SERVER) app.team.refresh()
-        // §5: a probe runs after each save; its result fills "Server info".
-        if (s.effective().allowServer && s.serverConfigured) {
-            val router = app.engine.router()
-            if (router == null) probe(s) else {
-                probeResult?.show("Probing ${s.host}:${s.port}…")
-                thread(name = "dev-probe-saved") {
-                    val h = runCatching { router.probeSaved() }.getOrElse { HealthReport(ok = false, error = "error", message = it.message) }
-                    probed(s, h)
-                    runOnUiThread { lastProbe = h; probeResult?.show(DevText.probe(h), if (h.ok) Tone.OK else Tone.BAD); refresh() }
-                }
-            }
-        }
-        refresh()
-    }
-
     private fun confirmResetDefaults() {
         AlertDialog.Builder(this)
             .setTitle("Reset server & diagnostics settings?")
@@ -640,31 +398,22 @@ class DeveloperActivity : Activity() {
         app.cloudKeys.remove(LiteLLM.ID); app.engine.setCloudKey(null, LiteLLM.ID)
         app.dev.reset()
         app.engine.applyDevSettings(app.dev.load())
-        lastProbe = null
         recreate()
     }
 
     companion object {
         const val EXTRA_PAGE = "page"
-        /** The server CLI command that makes a key (crates/murmur-server `keys add`). */
-        const val TOKEN_HELP = "Run `murmur-server keys add <name>` on your server and paste the key it prints (at least ${DevSettings.MIN_TOKEN_LEN} characters)."
-        /** The Server page banner's fixed height: room for the no-address warning on a phone. */
-        private const val BANNER_LINES = 3
         private const val TEST_SESSION_NOTE = "Sends 1 s of silence through the saved routes"
-        /** The banner's line while nothing needs fixing (it keeps its height either way). */
-        const val NO_WARNINGS = "Nothing to fix here. Changes apply from the next dictation."
-        private const val STATE_DRAFT = "server_draft"
         private const val PROBE_ACTIVITY = "dev.murmur.probe.EnglishProbeActivity"
 
         val TITLES = mapOf(
-            Page.HUB to "Server & diagnostics", Page.ENGINES to "Engine test", Page.SERVER to "Server",
+            Page.HUB to "Server & diagnostics", Page.ENGINES to "Engine test",
             Page.DEBUG to "Debug log & audio", Page.STATUS to "Status",
         )
 
-        /** Last server probe of this process (Status page "Server info"); else the router's cached health. */
-        @Volatile private var lastProbe: HealthReport? = null
-
-        fun open(ctx: Context, p: Page) = ctx.startActivity(Intent(ctx, DeveloperActivity::class.java).putExtra(EXTRA_PAGE, p.name))
+        /** [Page.SERVER] is Settings → Engines now. */
+        fun open(ctx: Context, p: Page) =
+            if (p == Page.SERVER) EnginesActivity.open(ctx) else ctx.startActivity(Intent(ctx, DeveloperActivity::class.java).putExtra(EXTRA_PAGE, p.name))
 
         private fun String.cap() = replaceFirstChar { it.uppercase() }
     }

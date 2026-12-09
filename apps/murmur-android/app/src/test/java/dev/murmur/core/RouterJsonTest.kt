@@ -181,6 +181,9 @@ class RouterJsonTest {
         val nolimit = RouterJson.decodeKeyInfo("""{"label":"x","limit":null,"limit_remaining":null,"usage_monthly":0,"warn_no_limit":true}""")
         assertTrue(DevText.keyInfo(nolimit).endsWith("OpenRouter recommends setting one."))
         assertEquals("auth_failed: key rejected", DevText.keyInfo(RouterJson.decodeKeyInfo("""{"error":"auth_failed"}""")))
+        // D162: a certificate failure says what the native check said (host and cause).
+        val cert = RouterJson.decodeKeyInfo("""{"error":"cert_untrusted","message":"openrouter.ai's certificate has expired"}""")
+        assertEquals("openrouter.ai's certificate has expired", DevText.keyInfo(cert))
     }
 
     @Test fun capabilitiesFixturesMatchTheFlavours() {

@@ -184,6 +184,27 @@ object CloudPage {
         )
     }
 
+    /**
+     * D174: Settings → Engines' Test connection of the own AI server: [useOwnServer], unless an OpenRouter
+     * use is on (D78: one Cloud provider). Then only its address, model and consent are saved, and
+     * OpenRouter stays the Cloud provider until the user picks the own server on the Cloud page.
+     */
+    fun ownServerTested(s: DevSettings, url: String, ids: List<String>, nowMs: Long): DevSettings {
+        if (s.cloud.customProvider || (!s.allowCloud && !s.allowCloudCleanup)) return useOwnServer(s, url, ids, nowMs)
+        val c = s.cloud.customCleanup.copy(baseUrl = url, model = pickCleanupModel(ids, s.cloud.customCleanup.model))
+        return s.copy(cloud = s.cloud.copy(customCleanup = if (c.consentOk) c else c.withConsent(nowMs)))
+    }
+
+    /** The Cloud page's "Set up in Engines →" row: the picked provider's setup at a glance (never a key). */
+    fun setupLine(s: DevSettings, openRouterKey: Boolean): String {
+        val c = s.cloud.customCleanup
+        return when {
+            !s.cloud.customProvider -> "${OpenRouter.NAME} · ${if (openRouterKey) "key saved" else "no key"}"
+            s.cloud.customNotSetUp -> "${LiteLLM.NAME} · not set up"
+            else -> "${LiteLLM.NAME} · ${c.host} · ${c.model}"
+        }
+    }
+
     /** Picker choice for one use. [sttPath] (STT only): auto | transcriptions | chat_audio. */
     fun withModel(s: DevSettings, use: CloudCatalog.Use, id: String, sttPath: String = "auto"): DevSettings {
         val m = id.trim()

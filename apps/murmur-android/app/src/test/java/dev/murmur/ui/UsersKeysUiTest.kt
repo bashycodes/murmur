@@ -19,7 +19,6 @@ import dev.murmur.admin.TeamRefresh
 import dev.murmur.core.DictEntry
 import dev.murmur.admin.UsersKeys
 import dev.murmur.admin.WhoAmI
-import dev.murmur.data.DevPages.Page
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
@@ -216,9 +215,7 @@ class UsersKeysUiTest {
         assertTrue(launch().isFinishing)
     }
 
-    private fun serverPage() = Robolectric.buildActivity(
-        DeveloperActivity::class.java, Intent(ctx, DeveloperActivity::class.java).putExtra(DeveloperActivity.EXTRA_PAGE, Page.SERVER.name),
-    ).setup().visible().get()
+    private fun serverPage() = Robolectric.buildActivity(EnginesActivity::class.java, Intent(ctx, EnginesActivity::class.java)).setup().visible().get()
 
     @Test fun serverPageShowsTheEntryOnlyForAnAdminKey() {
         use(Fake())

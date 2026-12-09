@@ -6,10 +6,9 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
-import dev.murmur.data.DevPages
 import dev.murmur.data.ModelPages
 import dev.murmur.ui.DevUi
-import dev.murmur.ui.DeveloperActivity
+import dev.murmur.ui.EnginesActivity
 import dev.murmur.ui.ServerModelsHost
 import dev.murmur.ui.ServerModelsSection
 import dev.murmur.ui.Tone
@@ -115,7 +114,7 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
         parent.sectionLabel("FROM YOUR SERVER")
         if (!s.serverConfigured) {
             parent.note("Download models from your own server instead of copying files. Set it up first.")
-            parent.action("Set up your server", DevUi.Style.TONAL) { DeveloperActivity.open(host.activity, DevPages.Page.SERVER) }
+            parent.action("Set up your server", DevUi.Style.TONAL) { EnginesActivity.open(host.activity) }
             return
         }
         val list = models

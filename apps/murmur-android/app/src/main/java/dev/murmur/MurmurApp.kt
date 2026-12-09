@@ -37,6 +37,7 @@ import dev.murmur.data.ParakeetFiles
 import dev.murmur.data.EngineRoute
 import dev.murmur.data.DevSettings
 import dev.murmur.data.DevStore
+import dev.murmur.data.EngineStatus
 import dev.murmur.data.ServerHealth
 import android.app.Application
 import android.util.Log
@@ -130,6 +131,9 @@ class MurmurApp : Application() {
 
     /** Last server health probe (Test connection, Settings pages); in-memory only. */
     val serverHealth = ServerHealth()
+
+    /** Settings → Engines: the own AI server's and OpenRouter's last Test; in-memory only. */
+    val engineTests = EngineStatus.Tests()
 
     /** D35: History rows being retried now (their Retry shows busy). */
     val retrying = MutableStateFlow<Set<Long>>(emptySet())

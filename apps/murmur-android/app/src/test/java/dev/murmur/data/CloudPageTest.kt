@@ -295,6 +295,25 @@ class CloudPageTest {
         assertEquals("http://10.0.0.5:4000/v1", empty.cloud.customCleanup.baseUrl)
     }
 
+    @Test fun enginesTestOfTheOwnServerNeverSwitchesAnOpenRouterUse() {
+        // Nothing in use: same as the old Cloud page's test (picked, switched on).
+        assertEquals(CloudPage.useOwnServer(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now),
+            CloudPage.ownServerTested(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now))
+        // OpenRouter speech on: only the address, model and consent are saved.
+        val sttOn = CloudPage.enableStt(base, now)
+        val t = CloudPage.ownServerTested(sttOn, "http://10.0.0.5:4000/v1", listOf("llama3"), now)
+        assertFalse(t.cloud.customProvider); assertTrue(t.allowCloud); assertEquals(sttOn.cleanupOrder, t.cleanupOrder)
+        assertEquals("llama3", t.cloud.customCleanup.model); assertEquals("10.0.0.5", t.cloud.customCleanup.consentHost)
+    }
+
+    @Test fun theCloudPagesSetupLineNamesNoKey() {
+        assertEquals("OpenRouter · no key", CloudPage.setupLine(base, openRouterKey = false))
+        assertEquals("OpenRouter · key saved", CloudPage.setupLine(base, openRouterKey = true))
+        assertEquals("Your own AI server · not set up", CloudPage.setupLine(CloudPage.withProvider(base, CleanupProvider.CUSTOM), true))
+        val own = CloudPage.useOwnServer(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now)
+        assertEquals("Your own AI server · 10.0.0.5 · llama3", CloudPage.setupLine(own, false))
+    }
+
     @Test fun oldSettingsGetTheOwnServerConsentOnLoadUnlessAKeyIsSaved() {
         val old = base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server), allowCloudCleanup = true)
         val fixed = CloudPage.implyOwnServerConsent(old, keySaved = false, nowMs = now)

@@ -2,8 +2,6 @@ package dev.murmur.ui
 
 import android.content.DialogInterface
 import android.content.Intent
-import android.view.accessibility.AccessibilityEvent
-import android.widget.EditText
 import dev.murmur.MurmurApp
 import dev.murmur.data.CloudCatalog
 import dev.murmur.data.OpenRouter
@@ -45,8 +43,8 @@ class CloudUiTest {
         val a = launch()
         val t = texts(a)
         for (want in listOf(
-            "PROVIDER", "OpenRouter", "Your own AI server", "API KEY", "PRIVACY", "SPEECH-TO-TEXT", "TEXT CLEANUP", "WHAT CLEANUP SENDS", "USAGE",
-            "Stored key", "Show", "Paste", "Clear", "Save key", "Check key",
+            "PROVIDER", "OpenRouter", "Your own AI server", "PRIVACY", "SPEECH-TO-TEXT", "TEXT CLEANUP", "WHAT CLEANUP SENDS", "USAGE",
+            EnginesActivity.SET_UP_IN_ENGINES, "OpenRouter · no key",
             "Zero-retention providers only", "Deny data collection", CloudActivity.STT_SWITCH, CloudActivity.CLEANUP_SWITCH,
             "Model", "Monthly budget", "Reset counters",
             "Test speech-to-text", "this month", "speech", "cleanup",
@@ -61,6 +59,8 @@ class CloudUiTest {
         }
         assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_STT_MODEL) })
         assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_CLEANUP_MODEL) })
+        // The credentials moved to Engines (D167).
+        for (gone in listOf("API KEY", "Stored key", "Save key", "Check key")) assertFalse(gone, gone in t)
         assertEquals(android.widget.Switch::class.java.name, rowTitled(a, CloudActivity.STT_SWITCH).createAccessibilityNodeInfo().className)
         UiTestKit.assertTouchTargets(a, "openrouter")
     }
@@ -105,26 +105,6 @@ class CloudUiTest {
         d.getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle()
         assertTrue(switchOf(a, "Zero-retention providers only").isChecked)
         assertTrue(app.dev.load().cloud.privacy.zdr)
-    }
-
-    @Test fun typedKeyNeverReachesTheA11yTreeAndIsStoredSealed() {
-        val a = launch()
-        val key = walk(a.window.decorView).filterIsInstance<EditText>().first { it.createAccessibilityNodeInfo().isPassword }
-        key.setText("sk-or-SUPERSECRET-0123")
-        walk(a.window.decorView).first { it is android.widget.Button && it.text == "Show" }.performClick()
-        for (v in walk(a.window.decorView)) {
-            val n = v.createAccessibilityNodeInfo()
-            val strings = listOf(n.text, n.contentDescription, n.hintText, n.stateDescription, n.error).map { it?.toString() }
-            assertFalse(v.javaClass.simpleName, strings.any { it?.contains("SUPERSECRET") == true })
-            val ev = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
-            v.onInitializeAccessibilityEvent(ev); v.dispatchPopulateAccessibilityEvent(ev)
-            assertFalse(ev.text.any { it?.contains("SUPERSECRET") == true })
-        }
-        assertEquals("set (hidden)", key.createAccessibilityNodeInfo().text.toString())
-        // Save: Robolectric has no AndroidKeyStore, so the page reports it (never with the key) instead of crashing.
-        walk(a.window.decorView).first { it is android.widget.Button && it.text == "Save key" }.performClick(); idle()
-        assertFalse(UiTestKit.a11yStrings(a).any { it.contains("SUPERSECRET") })
-        assertTrue(texts(a).any { it.startsWith("Could not store the key") || it == "Key saved on this phone." })
     }
 
     @Test fun noticeShowsOnceUntilDismissed() {
@@ -187,22 +167,23 @@ class CloudUiTest {
         app.dev.saveCloud(allowCloud = true, cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1)))
         val a = launch()
         assertTrue(switchOf(a, CloudActivity.STT_SWITCH).isChecked)
-        assertFalse("proxy fields hidden for OpenRouter", "YOUR OWN AI SERVER" in texts(a))
         segment(a, "Your own AI server").performClick(); idle()
         val s = app.dev.load()
         assertTrue(s.cloud.customProvider); assertFalse(s.allowCloud)
         assertTrue("OpenRouter's speech consent is kept", s.cloud.stt.consentOk)
         val t = texts(a)
-        for (want in listOf("YOUR OWN AI SERVER", "Address", "API key (optional)", "Test connection", "Model", "Time limit",
-            dev.murmur.data.CloudText.LITELLM_DESC, dev.murmur.data.CloudText.LITELLM_OFFERS, dev.murmur.data.CloudText.LITELLM_STT_OFF_NOTICE,
+        for (want in listOf(EnginesActivity.SET_UP_IN_ENGINES, "Your own AI server · not set up",
+            dev.murmur.data.CloudText.LITELLM_DESC, dev.murmur.data.CloudText.LITELLM_OFFERS,
             dev.murmur.data.CloudText.STT_NOT_AVAILABLE)) assertTrue("$want in $t", want in t)
-        for (gone in listOf("API KEY", "PRIVACY", "Test speech-to-text", "Load models")) assertFalse(gone, gone in t)
+        // One result line: speech went off, and the address is still missing (set in Engines).
+        assertTrue(t.any { it.startsWith(dev.murmur.data.CloudText.LITELLM_STT_OFF_NOTICE) && it.endsWith("once its address and model are set.") })
+        for (gone in listOf("PRIVACY", "Test speech-to-text", "Load models", "Address")) assertFalse(gone, gone in t)
         val stt = switchOf(a, CloudActivity.STT_SWITCH)
         assertFalse(stt.isChecked); assertFalse("the speech switch refuses", stt.isEnabled)
         // Back to OpenRouter: its fields return, speech stays off until turned on again.
         segment(a, "OpenRouter").performClick(); idle()
         assertFalse(app.dev.load().cloud.customProvider); assertFalse(app.dev.load().allowCloud)
-        assertTrue("API KEY" in texts(a))
+        assertTrue("PRIVACY" in texts(a))
         assertTrue(switchOf(a, CloudActivity.STT_SWITCH).isEnabled)
     }
 
@@ -251,24 +232,6 @@ class CloudUiTest {
     }
 
     // ---- D121: the own AI server ----
-
-    @Test fun permissionsOpensTheOwnServerSetup() {
-        val p = Robolectric.buildActivity(PermissionsActivity::class.java).setup().get()
-        rowTitled(p, PermissionsActivity.OWN_AI_SERVER).performClick()
-        val next = org.robolectric.Shadows.shadowOf(p).nextStartedActivity
-        assertTrue(next.getBooleanExtra(CloudActivity.EXTRA_OWN_SERVER, false))
-        val a = Robolectric.buildActivity(CloudActivity::class.java, next).setup().visible().get()
-        assertFalse("the card is only shown: nothing saved before a good test", app.dev.load().cloud.customProvider)
-        val t = texts(a)
-        for (want in listOf("YOUR OWN AI SERVER", "Address", "API key (optional)", "Test connection")) assertTrue("$want in $t", want in t)
-        assertFalse("a key is saved only by a good test", "Save key" in t)
-    }
-
-    @Test fun anOpenRouterUseIsNotSwitchedByTheOwnServerEntry() {
-        app.dev.saveCloud(allowCloud = true, cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1)))
-        Robolectric.buildActivity(CloudActivity::class.java, Intent(ctx, CloudActivity::class.java).putExtra(CloudActivity.EXTRA_OWN_SERVER, true)).setup()
-        assertFalse(app.dev.load().cloud.customProvider); assertTrue(app.dev.load().allowCloud)
-    }
 
     @Test fun ownServerCleanupAsksNoConsent() {
         val prev = dev.murmur.data.LiteLLM.check

@@ -16,6 +16,9 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: a new Settings → **Engines** page sets up every engine in one place: This phone (its speech, Hebrew and AI models, with links to manage them), your server (address, port, certificate pin, access token, timeouts), your own AI server (address, API key, model) and OpenRouter (key, and the consents you gave). Each card has a Test and a status: Not set up, Not tested, Connected, or Error with the cause; TalkBack reads and announces it. The Server page under Server & diagnostics and the key and address fields on the Cloud page moved here; every link that opened them (Speech to text, Permissions, the Home card, model downloads) now opens Engines. Saved addresses, keys and tokens are kept as they are. Which engine each function uses is still chosen on its own page. Testing your own AI server here no longer switches the cloud away from OpenRouter while an OpenRouter use is on.
+- An OpenRouter key check that fails on a certificate now names the host and the cause, and a failed test of your own AI server no longer uses OpenRouter's wording.
+
 - Read aloud now uses one voice engine: your server's voice, your own AI server's speech model or this device's voices, whichever it used first before. If that server fails, the reading stops with a sentence naming it, such as "Read aloud is set to your server, which failed.", instead of switching to another voice. Text in a language the server's voice can't read is still read by this device.
 - Windows meeting failures now say "Meetings is set to …" instead of "Speech to text is set to …", and Android names Hebrew speech when a Hebrew dictation fails.
 - Translate, Commands and Summaries failures now name the engine that failed, such as "Translate is set to your server, which can't be reached. Typed as said.", instead of a bare error code.

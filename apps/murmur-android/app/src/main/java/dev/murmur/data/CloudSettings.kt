@@ -185,7 +185,7 @@ object LiteLLM {
     const val TIMEOUT_MAX = 30_000L
     const val DEFAULT_TIMEOUT_MS = 4_000L
     /** The own server selected but its address or model is unusable: the router gets no cleanup consent. */
-    const val NOT_SET_UP = "Your own AI server is not set up: add its address and model on the Cloud page"
+    const val NOT_SET_UP = "Your own AI server is not set up: add its address and model in Settings → Engines"
     const val URL_HINT = "/v1 is added when no path is given; include the full path if your server uses a prefix."
 
     /** The router's reader; replaced in JVM tests. A library without D52 reads every address as unusable. */
@@ -481,7 +481,8 @@ object CloudText {
     fun customModelsLine(m: dev.murmur.core.CustomModels): String = when {
         m.error == null -> if (m.models.isEmpty()) "Connected: the server lists no models" else
             "Connected: ${m.models.size} model${if (m.models.size == 1) "" else "s"}"
-        else -> "Failed: " + (hint(m.error)?.let { if (m.error == "connect_failed") "server not reachable" else it } ?: m.error) +
+        // Never OpenRouter's wording ("no internet", "out of OpenRouter credits") for the user's own server.
+        else -> "Failed: " + (when (m.error) { "connect_failed" -> "server not reachable"; "quota_exceeded" -> "out of credits"; else -> hint(m.error) } ?: m.error) +
             (m.message?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
     }
 

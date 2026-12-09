@@ -51,8 +51,8 @@ import kotlin.math.roundToInt
  * activity instance per page ([EXTRA_PAGE]), each under the design's 64 dp top bar (back, title,
  * Save as the trailing action on form pages):
  *   hub       General (language, writing style, bubble size, excluded apps, timing), Models (speech
- *             to text, AI cleanup), Connections (your server's latency from the router's health
- *             probe, OpenRouter's key + this month's cost), Data & privacy (keep history, learn
+ *             to text, AI cleanup), Connections (Engines: your server's state from the router's health
+ *             probe; Cloud: OpenRouter's key + this month's cost), Data & privacy (keep history, learn
  *             from my edits, debug log), back up & restore, Developer settings + Mock engine,
  *             About (version, 7-tap unlock; source on GitHub). Warnings sit in a callout at the top.
  *   language  dictation language, auto-format
@@ -343,7 +343,7 @@ class SettingsActivity : Activity() {
             val cleanup = rowCard("AI cleanup") { open(Page.CLEANUP) }
 
             sectionLabel("Connections")
-            val server = rowCard("Your server") { DeveloperActivity.open(this@SettingsActivity, DevPages.Page.SERVER) }
+            val engines = rowCard(EnginesActivity.TITLE) { EnginesActivity.open(this@SettingsActivity) }
             val cloudRow = rowCard(CloudActivity.TITLE) { CloudActivity.open(this@SettingsActivity) }
 
             sectionLabel("Data & privacy")
@@ -375,7 +375,7 @@ class SettingsActivity : Activity() {
                 val models = health.serverModelNames(st?.serverLlmModel)
                 speechRow.setSubtitle(SettingsSummary.speech(d, app.engine.phoneSpeechReady(s), models))
                 cleanup.setSubtitle(SettingsSummary.cleanupRow(s, d.effective(), serverLlm = st?.serverLlm, server = models))
-                server.setSubtitle(SettingsSummary.server(d, health, checking))
+                engines.setSubtitle("Your server: " + SettingsSummary.server(d, health, checking).replaceFirstChar { it.lowercase() })
                 cloudRow.setSubtitle(
                     SettingsSummary.cloud(d, app.cloudKeys.has(OpenRouter.ID), CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)),
                 )
@@ -392,7 +392,7 @@ class SettingsActivity : Activity() {
 
             sectionLabel("Advanced")
             card {
-                navRow(null, "Server & diagnostics", "Server, engine test, debug log, status") {
+                navRow(null, "Server & diagnostics", "Engine test, debug log, status") {
                     startActivity(Intent(this@SettingsActivity, DeveloperActivity::class.java))
                 }
                 val mock = toggleRow("Mock engine", "Inserts a fixed sentence; for testing without a model", app.settings.load().mockEngine)
@@ -876,11 +876,12 @@ class SettingsActivity : Activity() {
             SpeechPlayer.installedVoices(this@SettingsActivity) { if (!isDestroyed) { labels = SpeechPlayer.labels(it); refresh() } }
             sectionLabel("YOUR OWN AI SERVER")
             card {
+                navRow(R.drawable.ic_set_sparkle, EnginesActivity.SET_UP_IN_ENGINES, "Its address and key") { EnginesActivity.open(this@SettingsActivity) }
                 lateinit var model: DevUi.FieldRow
                 lateinit var voice: DevUi.FieldRow
                 model = fieldRow(
                     "Your own AI server's speech model", s.readAloudServerModel, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "Optional: read aloud with a voice from your own AI server (Settings → Cloud), unless your server's voice reads. Empty = the phone's voice. If it fails, the reading stops and says why.",
+                    help = "Optional: read aloud with a voice from your own AI server (set up in Engines), unless your server's voice reads. Empty = the phone's voice. If it fails, the reading stops and says why.",
                     hint = "tts-1",
                 ) { applyNow { copy(readAloudServerModel = model.text.trim()) } }
                 voice = fieldRow(

@@ -83,9 +83,9 @@ class PermissionsActivity : Activity() {
             }
             if (featured != null) featuredCard(featured)
             for (r in rows) if (r !== featured) card { stateRow(null, r.title, r.subtitle, r.state, tone(r), r.action) { act(r.item) } }
-            // D121: the optional own-AI-server step (address, key, Test connection on the Cloud page).
+            // D121: the optional own-AI-server step (address, key, Test connection on Engines).
             card {
-                navRow(R.drawable.ic_set_sparkle, OWN_AI_SERVER, OWN_AI_SERVER_DESC) { CloudActivity.open(this@PermissionsActivity, ownServer = true) }
+                navRow(R.drawable.ic_set_sparkle, OWN_AI_SERVER, OWN_AI_SERVER_DESC) { EnginesActivity.open(this@PermissionsActivity) }
             }
             val oem = OemGuidance.forManufacturer(Build.MANUFACTURER)
             card {
@@ -140,7 +140,7 @@ class PermissionsActivity : Activity() {
             }
             infoRow("Version", dev.murmur.data.AppVersion.current.label())
         }
-        note("Voice dictation on this phone or on your own murmur-server (your LAN or a VPN; Server & diagnostics). Voice never goes to a third party; history stays on the phone.")
+        note("Voice dictation on this phone or on your own murmur-server (your LAN or a VPN; Settings → Engines). Voice never goes to a third party; history stays on the phone.")
     }
 
     /** Status line → its Settings page; one 48 dp+ row for TalkBack. */
