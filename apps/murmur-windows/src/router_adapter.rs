@@ -1158,8 +1158,9 @@ pub struct MeetingPlan {
     /// Meetings may use this PC: the job gets its own on-device slot.
     pub local: bool,
     /// This PC is the first route meetings try: load its model before the
-    /// first chunk. Otherwise it loads only when the earlier routes fail
-    /// (D45: a server-routed meeting loads no second model).
+    /// first chunk. Otherwise it loads on demand, only when it is the
+    /// meeting's engine after all (D173: an earlier one not set up; a
+    /// server-routed meeting loads no second model, D45).
     pub warm: bool,
 }
 
@@ -1170,8 +1171,11 @@ pub fn meeting_plan(dev: &DevSettings, caps: BuildCaps) -> Result<MeetingPlan, S
     if usable.is_empty() {
         return Err(crate::dev_settings::NO_MEETING_ROUTE_MSG.into());
     }
+    // D173: the meeting router's speech is Meetings, named in its failures.
+    let mut cfg = router_config(&dev.for_meetings(), caps)?;
+    cfg.meetings = true;
     Ok(MeetingPlan {
-        cfg: router_config(&dev.for_meetings(), caps)?,
+        cfg,
         local: usable.contains(&crate::dev_settings::Route::Client),
         warm: usable[0] == crate::dev_settings::Route::Client,
     })
@@ -1892,10 +1896,7 @@ mod tests {
         let m = meeting_engine(plan, &down);
         let r = m.transcribe_chunk(&[3000; 32_000], &cfg);
         assert_eq!(r.status, murmur_core::CommitStatus::Error, "{r:?}");
-        assert!(r
-            .error
-            .unwrap()
-            .contains("Speech to text is set to your server"));
+        assert!(r.error.unwrap().contains("Meetings is set to your server"));
         assert!(!m.adapter().local().unwrap().is_ready());
     }
 

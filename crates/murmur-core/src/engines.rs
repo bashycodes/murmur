@@ -157,6 +157,55 @@ pub fn unavailable(f: Function, e: Engine, device: &str, why: &str) -> String {
     format!("{} is set to {}, which {why}.", f.title(), e.name(device))
 }
 
+/// What a text function's failure calls this machine: Windows' "this
+/// PC", Android's (and every other build's) "this device", as the router's
+/// speech failures do.
+pub const THIS_DEVICE: &str = if cfg!(windows) {
+    "this PC"
+} else {
+    "this device"
+};
+
+/// D173: the name of the engine that failed: `local` / `server` /
+/// `cloud`, and for the cloud its destination (OpenRouter, else the user's
+/// own AI server). A cloud that doesn't say where it sends is "the cloud",
+/// never a guess.
+pub fn failed_name(by: &crate::cleanup::FailedBy) -> String {
+    match by.engine {
+        "local" => Engine::Device.name(THIS_DEVICE),
+        "server" => Engine::Server.name(THIS_DEVICE),
+        _ => match by.destination.as_deref() {
+            Some(d) if d.starts_with("OpenRouter") => Engine::OpenRouter.name(THIS_DEVICE),
+            Some(_) => Engine::OwnAi.name(THIS_DEVICE),
+            None => "the cloud".into(),
+        },
+    }
+}
+
+/// D173: text function `f` failed with `msg` (a failure code or a
+/// message): "Translate is set to your server, which can't be reached."
+/// The engine is the hop that failed (`usage.failed_by`), else the
+/// cleaner `c` called. A message that already names its engine (a router
+/// refusal) is kept as it is.
+pub fn text_failed(
+    f: Function,
+    c: &dyn crate::cleanup::Cleaner,
+    usage: &crate::cleanup::CleanUsage,
+    msg: &str,
+) -> String {
+    if msg.contains(" is set to ") {
+        return msg.to_string();
+    }
+    let why = why(msg)
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("failed ({msg})"));
+    let by = usage
+        .failed_by
+        .clone()
+        .unwrap_or_else(|| crate::cleanup::FailedBy::of(c));
+    format!("{} is set to {}, which {why}.", f.title(), failed_name(&by))
+}
+
 /// The `why` of [`unavailable`] for a router failure code
 /// (`murmur_router::Failure`, `CommitResult.fallback_reason`); `None` for a
 /// code without a sentence (the caller says "failed" with its detail).
@@ -176,6 +225,10 @@ pub fn why(code: &str) -> Option<&'static str> {
         "cert_untrusted" => "has a certificate this device doesn't trust",
         "no_private_route" => "has no zero-retention provider for this model",
         "provider_error" => "returned an error",
+        "server_no_llm" => "has no AI model",
+        "server_no_summary" => "is too old to write summaries",
+        "server_no_translate" => "is too old to translate",
+        "cloud_consent_required" => "needs your consent first",
         _ => return None,
     })
 }
@@ -223,5 +276,132 @@ mod tests {
         assert_eq!(why("connect_failed"), Some("can't be reached"));
         assert_eq!(why("auth_failed"), Some("refused the key"));
         assert_eq!(why("error"), None);
+    }
+
+    use crate::cleanup::{ChainCleaner, CleanError, CleanPrompt, CleanUsage, Cleaner, FailedBy};
+    use std::sync::Arc;
+
+    /// A hop that fails with `msg`: its engine and destination.
+    struct Named(&'static str, Option<&'static str>, &'static str);
+    impl Cleaner for Named {
+        fn clean(&self, _: &CleanPrompt, _: std::time::Instant) -> Result<String, CleanError> {
+            Err(CleanError::Backend(self.2.into()))
+        }
+        fn engine(&self) -> &'static str {
+            self.0
+        }
+        fn destination(&self) -> Option<String> {
+            self.1.map(str::to_string)
+        }
+    }
+
+    fn fails(c: Named, m: &str) -> String {
+        text_failed(Function::Translate, &c, &CleanUsage::default(), m)
+    }
+
+    #[test]
+    fn a_text_failure_names_the_cleaners_engine() {
+        assert_eq!(
+            fails(Named("server", None, ""), "connect_failed"),
+            "Translate is set to your server, which can't be reached."
+        );
+        assert_eq!(
+            fails(Named("cloud", Some("LiteLLM (10.0.0.5)"), ""), "HTTP 500"),
+            "Translate is set to your own AI server, which failed (HTTP 500)."
+        );
+        assert_eq!(
+            fails(Named("cloud", Some("OpenRouter"), ""), "auth_failed"),
+            "Translate is set to OpenRouter, which refused the key."
+        );
+        assert_eq!(
+            fails(Named("cloud", None, ""), "auth_failed"),
+            "Translate is set to the cloud, which refused the key.",
+            "an unknown cloud is never called OpenRouter"
+        );
+        assert_eq!(
+            fails(Named("local", None, ""), "timeout"),
+            format!("Translate is set to {THIS_DEVICE}, which took too long.")
+        );
+        let named = "AI cleanup is set to your server, which can't be reached.";
+        assert_eq!(fails(Named("server", None, ""), named), named);
+    }
+
+    /// The chain's error and the engine named are the same hop's.
+    fn chain_failure(hops: Vec<Arc<dyn Cleaner>>) -> String {
+        let chain = ChainCleaner::build(hops).unwrap();
+        let p = CleanPrompt {
+            system: String::new(),
+            examples: Vec::new(),
+            user: String::new(),
+            transcript: "x".into(),
+            source: None,
+            counts: Default::default(),
+        };
+        let (r, u) = chain.clean_metered(
+            &p,
+            std::time::Instant::now() + std::time::Duration::from_secs(5),
+            &Default::default(),
+        );
+        text_failed(Function::Translate, &*chain, &u, r.unwrap_err().code())
+    }
+
+    #[test]
+    fn a_chain_names_the_hop_that_failed() {
+        assert_eq!(
+            chain_failure(vec![
+                Arc::new(Named("cloud", Some("LiteLLM (10.0.0.5)"), "HTTP 502")),
+                Arc::new(Named("local", None, "model crashed")),
+            ]),
+            format!("Translate is set to {THIS_DEVICE}, which failed (model crashed).")
+        );
+        assert_eq!(
+            chain_failure(vec![
+                Arc::new(Named("server", None, "connect_failed")),
+                Arc::new(Named("cloud", Some("LiteLLM (10.0.0.5)"), "HTTP 502")),
+            ]),
+            "Translate is set to your own AI server, which failed (HTTP 502)."
+        );
+        // D167's one engine: the own AI server first and failing is named,
+        // never OpenRouter and never the device behind it.
+        let one = crate::cleanup::FirstAvailable::build(vec![
+            Arc::new(Named("cloud", Some("LiteLLM"), "HTTP 502")) as Arc<dyn Cleaner>,
+            Arc::new(Named("local", None, "unused")),
+        ])
+        .unwrap();
+        let p = CleanPrompt {
+            system: String::new(),
+            examples: Vec::new(),
+            user: String::new(),
+            transcript: "x".into(),
+            source: None,
+            counts: Default::default(),
+        };
+        let (r, u) = one.clean_metered(
+            &p,
+            std::time::Instant::now() + std::time::Duration::from_secs(5),
+            &Default::default(),
+        );
+        assert_eq!(
+            text_failed(Function::Translate, &*one, &u, r.unwrap_err().code()),
+            "Translate is set to your own AI server, which failed (HTTP 502)."
+        );
+        let by = FailedBy {
+            engine: "cloud",
+            destination: Some("LiteLLM".into()),
+        };
+        let u = CleanUsage {
+            failed_by: Some(by),
+            ..Default::default()
+        };
+        assert_eq!(
+            text_failed(
+                Function::Commands,
+                &Named("cloud", Some("OpenRouter"), ""),
+                &u,
+                "HTTP 500"
+            ),
+            "Commands and plugins is set to your own AI server, which failed (HTTP 500).",
+            "the hop that failed, not the cleaner called"
+        );
     }
 }

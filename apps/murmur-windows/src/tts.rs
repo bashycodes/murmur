@@ -5,7 +5,8 @@
 //! `Platform::stop_speech` (tests fake those), so only the voice choice
 //! and the speaking rate here are pure. With the own AI server's speech
 //! model set, the controller fetches its MP3 and `play_audio` plays it
-//! through the same player (the system voice reads when that fails).
+//! through the same player (D173: when that fails, the reading ends with
+//! a sentence naming it).
 //! D137: a murmur-server whose hello lists `tts` reads too (its WAV, the
 //! same way); [`source`] decides which, and [`chunk_lang`] /
 //! [`server_speaks`] keep text its voice cannot read on this PC.
@@ -39,18 +40,20 @@ pub enum Source {
     Server(String),
 }
 
-/// The source for the Voice setting `chosen` (`""` = automatic, a
-/// [`SERVER_VOICE`] id, [`PC_VOICE`] or a voice of this PC), the own AI
-/// server's speech `own_model` (`""` = unset) and the voices murmur-server
-/// offers now (`Router::server_tts_voices`; empty = none). A chosen server
-/// voice reads on the server while it offers voices (one it no longer has
-/// = its default). Otherwise the Speech model setting reads when filled;
-/// automatic then tries the server's default voice, and the rest is this
-/// PC's voice.
+/// Read aloud's one engine (D173) for the Voice setting `chosen` (`""` =
+/// automatic, a [`SERVER_VOICE`] id, [`PC_VOICE`] or a voice of this PC),
+/// the own AI server's speech `own_model` (`""` = unset) and the voices
+/// murmur-server offers now (`Router::server_tts_voices`; empty = none).
+/// A chosen server voice reads on the server (one it no longer offers =
+/// its default; offering none, its failure names it). Otherwise the
+/// Speech model setting reads when filled; automatic then takes the
+/// server's default voice while it offers one, and the rest is this PC's
+/// voice. Whichever it is, nothing else reads when it fails.
 pub fn source(chosen: &str, own_model: &str, server: &[String]) -> Source {
     let own = !own_model.trim().is_empty();
-    if let (Some(v), Some(default)) = (chosen.strip_prefix(SERVER_VOICE), server.first()) {
-        return Source::Server(server.iter().find(|s| *s == v).unwrap_or(default).clone());
+    if let Some(v) = chosen.strip_prefix(SERVER_VOICE) {
+        let v = server.iter().find(|s| *s == v).or(server.first());
+        return Source::Server(v.map_or(chosen[SERVER_VOICE.len()..].to_string(), Clone::clone));
     }
     match server.first() {
         _ if own => Source::OwnAiServer,
@@ -459,7 +462,11 @@ mod tests {
     #[test]
     fn without_a_server_voice_this_pc_reads() {
         assert_eq!(source("", "", &[]), Source::System);
-        assert_eq!(source("server:F1", "", &[]), Source::System, "fallback");
+        assert_eq!(
+            source("server:F1", "", &[]),
+            Source::Server("F1".into()),
+            "D173: the chosen engine, whose failure names it"
+        );
     }
 
     #[test]
@@ -473,8 +480,8 @@ mod tests {
         assert_eq!(source(PC_VOICE, "tts-1", &srv), Source::OwnAiServer);
         assert_eq!(
             source("server:F1", "tts-1", &[]),
-            Source::OwnAiServer,
-            "no server voice now"
+            Source::Server("F1".into()),
+            "D173: no server voice now is the server's failure"
         );
         assert_eq!(source("", " ", &[]), Source::System, "blank = unset");
     }

@@ -63,7 +63,7 @@ ${heading("Speech to text", "Turns your voice into words on the first engine tha
     ${engineRow("meet", "meeting", "client", ICON.chip, "This PC", toggle("meet_on_client", "Transcribe meetings on this PC"))}
     ${engineRow("meet", "meeting", "server", ICON.server, "Your server", toggle("meet_on_server", "Transcribe meetings on your server"))}
     ${engineRow("meet", "meeting", "cloud", ICON.cloud, "Cloud", toggle("meet_on_cloud", "Transcribe meetings in the cloud"))}
-    <div class="fl-row lw-foot-row"><div class="fl-row-desc">Meetings are transcribed after they end, by the first engine that answers. <span id="meet_follow"></span> <span id="meet_order_msg" class="hint"></span></div></div>
+    <div class="fl-row lw-foot-row"><div class="fl-row-desc">Meetings are transcribed after they end, on the first engine that is on and set up. If it fails, nothing else is tried. <span id="meet_follow"></span> <span id="meet_order_msg" class="hint"></span></div></div>
   </div>
 </section>
 

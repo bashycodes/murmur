@@ -221,6 +221,9 @@ class DevSettingsTest {
         val s = store.load()
         assertEquals(DevSettings.CommandRoute.OWN_SERVER, s.commandRoute)
         assertEquals("own_server", org.json.JSONObject(s.routerConfig()).getString("command_route"))
+        // D173: the router names Hebrew speech for a Hebrew dictation's failure; the fixtures' shape stays.
+        assertTrue(org.json.JSONObject(s.routerConfig()).getBoolean("hebrew_speech"))
+        assertFalse(s.toRouterConfigJson().has("hebrew_speech"))
         // The Developer page's Save rewrites every field: the route passes through it.
         store.save(DevSettingsForm.validate(DevSettingsForm.Input.of(s)).settings!!)
         assertEquals(DevSettings.CommandRoute.OWN_SERVER, store.load().commandRoute)

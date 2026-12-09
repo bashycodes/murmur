@@ -51,7 +51,10 @@ impl Cleaner for RoutedCleaner {
         deadline: Instant,
         cancel: &AbortFlag,
     ) -> (Result<String, CleanError>, CleanUsage) {
-        let (r, u) = self.primary.clean_metered(prompt, deadline, cancel);
+        let (r, u) = failed_by(
+            &*self.primary,
+            self.primary.clean_metered(prompt, deadline, cancel),
+        );
         let Err(CleanError::Unavailable(_)) = &r else {
             return (r, u);
         };
@@ -62,7 +65,7 @@ impl Cleaner for RoutedCleaner {
         if left < Duration::from_millis(self.min_fallback_ms) || cancel.is_set() {
             return (r, u);
         }
-        fb.clean_metered(prompt, deadline, cancel)
+        failed_by(&**fb, fb.clean_metered(prompt, deadline, cancel))
     }
 
     fn prefill(&self, prompt: &CleanPrompt) {
@@ -101,6 +104,10 @@ impl Cleaner for RoutedCleaner {
         self.primary.model()
     }
 
+    fn destination(&self) -> Option<String> {
+        self.primary.destination()
+    }
+
     fn timeout_ms(&self) -> Option<u64> {
         self.primary.timeout_ms()
     }
@@ -112,6 +119,18 @@ impl Cleaner for RoutedCleaner {
     fn ai_parts(&self) -> Option<AiParts> {
         (self.primary.engine() == "cloud").then(|| (self.primary.clone(), self.fallback.clone()))
     }
+}
+
+/// D173: an error from hop `c` names `c` (or the hop inside it that
+/// failed, when `c` is itself a chain).
+fn failed_by(
+    c: &dyn Cleaner,
+    (r, mut u): (Result<String, CleanError>, CleanUsage),
+) -> (Result<String, CleanError>, CleanUsage) {
+    if r.is_err() && u.failed_by.is_none() {
+        u.failed_by = Some(FailedBy::of(c));
+    }
+    (r, u)
 }
 
 /// D30: split the active cleaner into (cloud AI cleanup, on-device LLM for
@@ -313,17 +332,19 @@ impl Cleaner for ChainCleaner {
                 _ => deadline,
             };
             let n = p.counts;
-            let mut r = run_hop(hop, p, hop_deadline, deadline, cancel);
+            let mut r = failed_by(&**hop, run_hop(hop, p, hop_deadline, deadline, cancel));
             // This hop's own prompt, which may be narrower than the chain's.
             r.1.note_prompt_counts(n);
             if r.0.is_ok() {
                 return r;
             }
-            // A refusal reports no usage: keep the last hop that ran.
+            // A refusal reports no usage: keep the last hop that ran, but
+            // the error (and who failed, D173) is this hop's.
             if r.1.engine.is_some() || last.1.engine.is_none() {
                 last = r;
             } else {
                 last.0 = r.0;
+                last.1.failed_by = r.1.failed_by;
             }
         }
         last
@@ -355,6 +376,10 @@ impl Cleaner for ChainCleaner {
 
     fn engine(&self) -> &'static str {
         self.hops.first().map_or("local", |h| h.engine())
+    }
+
+    fn destination(&self) -> Option<String> {
+        self.hops.first().and_then(|h| h.destination())
     }
 
     fn model(&self) -> Option<String> {

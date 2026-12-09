@@ -386,7 +386,7 @@ object EngineRoute {
         if (eff.bothOff) {
             return Plan.Unavailable(RouterErrors.userMessage("no_engine_enabled", ""), "no_engine_enabled")
         }
-        val json = eff.toRouterConfigJson().toString()
+        val json = eff.routerJson()
         if (!needsLocal(eff)) {
             val client = eff.allowClient
             val onDemand = (local as? EnginePlan.Plan.Native)?.takeIf { client }

@@ -1522,3 +1522,74 @@ fn an_explicit_speech_engine_wins_over_the_order_and_toggles() {
         "Speech to text is set to your own AI server, which isn't the Cloud provider."
     );
 }
+
+// ---- D173: Hebrew speech and Meetings name themselves ------------------------
+
+#[test]
+fn a_hebrew_dictation_names_hebrew_speech_and_takes_its_own_engine() {
+    let hebrew = || SessionConfig {
+        languages: vec!["he-IL".into()],
+        ..Default::default()
+    };
+    let down = || Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed));
+    let mut c = cfg(true, true);
+    c.hebrew_speech = true;
+    let k = rig_with(c.clone(), Fake::new(EngineKind::Local), down());
+    assert_eq!(
+        k.router.start_session(hebrew()).unwrap_err().to_string(),
+        "server_unavailable: Hebrew speech is set to your server, which can't be reached."
+    );
+    // English on the same router still says speech to text.
+    let e = k
+        .router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("Speech to text is set to your server"),
+        "{e}"
+    );
+    // A shell without the function (Windows) keeps speech to text's name.
+    let k = rig_with(cfg(true, true), Fake::new(EngineKind::Local), down());
+    let e = k.router.start_session(hebrew()).unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("Speech to text is set to your server"),
+        "{e}"
+    );
+    // Without its own engine, Hebrew speech takes speech to text's
+    // explicit one before the order (D173).
+    let mut only_speech = c.clone();
+    only_speech.functions = Functions([(Function::Speech, Engine::Device)].into());
+    let k = rig_with(only_speech, Fake::new(EngineKind::Local), down());
+    k.router.start_session(hebrew()).unwrap();
+    assert_eq!(route(&dictate(&k.router)).engine, "local");
+    assert_eq!(k.remote.starts(), 0);
+    // Hebrew speech's own engine wins for a Hebrew dictation only.
+    c.functions = Functions([(Function::HebrewSpeech, Engine::Device)].into());
+    let k = rig_with(c, Fake::new(EngineKind::Local), down());
+    k.router.start_session(hebrew()).unwrap();
+    assert_eq!(route(&dictate(&k.router)).engine, "local");
+    assert!(k.router.start_session(SessionConfig::default()).is_err());
+}
+
+#[test]
+fn a_meeting_router_takes_the_meetings_engine() {
+    let mut c = cfg(true, true);
+    c.meetings = true;
+    c.functions = Functions(
+        [
+            (Function::Speech, Engine::Server),
+            (Function::Meetings, Engine::Device),
+        ]
+        .into(),
+    );
+    let k = rig_with(
+        c,
+        Fake::new(EngineKind::Local),
+        Fake::new(EngineKind::Remote),
+    );
+    k.router.start_session(SessionConfig::default()).unwrap();
+    assert_eq!(route(&dictate(&k.router)).engine, "local");
+    assert_eq!(k.remote.starts(), 0);
+}

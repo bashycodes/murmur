@@ -23,20 +23,28 @@ impl Router {
             let mut st = self.state.lk();
             std::mem::take(&mut a.fallbacks)
                 .into_iter()
-                .filter(|h| self.ident_allowed(&mut st, &h.ident))
+                .filter(|h| self.ident_allowed(&mut st, &h.ident, &a.cfg))
                 .collect()
         };
+        let f = self.state.lk().cfg.speech_function(&a.cfg);
         if hops.is_empty() {
-            let why = speech_error(&self.state.lk().cfg, a.kind, &e);
+            let why = speech_error(&self.state.lk().cfg, f, a.kind, &e);
             a.dead = Some(format!("server_unavailable: {why}"));
             a.buffer = None;
             return;
         }
-        self.spawn_switch(a, hops, e);
+        self.spawn_switch(f, a, hops, e);
     }
 
-    /// Start the failover to `hops` on a helper thread.
-    pub(super) fn spawn_switch(&self, a: &mut Active, hops: VecDeque<Hop>, e: BackendError) {
+    /// Start the failover to `hops` on a helper thread; `f` = the speech
+    /// function a failure names (D173).
+    pub(super) fn spawn_switch(
+        &self,
+        f: Function,
+        a: &mut Active,
+        hops: VecDeque<Hop>,
+        e: BackendError,
+    ) {
         let snapshot = a.buffer.clone().unwrap_or_default();
         if a.buffer.is_none() {
             a.buffer = Some(Vec::new());
@@ -51,7 +59,7 @@ impl Router {
             .name("murmur-router-failover".into())
             .spawn(move || {
                 let cfgs = (&cfg, &rcfg);
-                let done = run_switch(hops, snapshot, cfgs, ctx.as_ref(), &c2, &cause);
+                let done = run_switch(f, hops, snapshot, cfgs, ctx.as_ref(), &c2, &cause);
                 if let Err(mpsc::SendError(done)) = tx.send(done) {
                     // The session is gone (cancel / commit cancelled).
                     if let Some(h) = done.started {
@@ -132,7 +140,7 @@ impl Router {
             return;
         };
         // S5 at replay time: the config may have changed while connecting.
-        if !self.ident_allowed(&mut self.state.lk(), &hop.ident) {
+        if !self.ident_allowed(&mut self.state.lk(), &hop.ident, &a.cfg) {
             hop.backend.cancel();
             let cause =
                 BackendError::new(Failure::CloudNotConfigured, "route turned off mid-session");
@@ -179,6 +187,7 @@ impl Router {
 /// the buffer into it (checking every push), set the last context.
 /// `cfgs`: (the session config, what the server route gets, D36).
 fn run_switch(
+    f: Function,
     mut hops: VecDeque<Hop>,
     buf: Vec<i16>,
     cfgs: (&SessionConfig, &SessionConfig),
@@ -211,7 +220,7 @@ fn run_switch(
                     return dead(
                         format!(
                             "server_unavailable: {}",
-                            speech_failed(Engine::Device, &why)
+                            speech_failed(f, Engine::Device, &why)
                         ),
                         failures,
                         hops,
@@ -228,7 +237,10 @@ fn run_switch(
             if hops.is_empty() {
                 let why = murmur_core::engines::why("local_not_ready").unwrap_or_default();
                 return dead(
-                    format!("server_unavailable: {}", speech_failed(Engine::Device, why)),
+                    format!(
+                        "server_unavailable: {}",
+                        speech_failed(f, Engine::Device, why)
+                    ),
                     failures,
                     hops,
                     load,
@@ -249,7 +261,7 @@ fn run_switch(
                 return dead(
                     format!(
                         "server_unavailable: {}",
-                        speech_failed(Engine::Device, &why)
+                        speech_failed(f, Engine::Device, &why)
                     ),
                     failures,
                     hops,

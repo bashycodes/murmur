@@ -462,6 +462,11 @@ impl CleanupCall {
 }
 
 impl Cleaner for OpenRouterCleaner {
+    /// D173: named in a failure as OpenRouter.
+    fn destination(&self) -> Option<String> {
+        Some("OpenRouter".into())
+    }
+
     fn clean(&self, prompt: &CleanPrompt, deadline: Instant) -> Result<String, CleanError> {
         self.clean_cancellable(prompt, deadline, &AbortFlag::default())
     }

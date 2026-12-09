@@ -63,7 +63,12 @@ impl Backend for DownServer {
 }
 
 fn router(local: bool, tries: Arc<AtomicUsize>) -> Router {
+    router_for(local, tries, false)
+}
+
+fn router_for(local: bool, tries: Arc<AtomicUsize>, meetings: bool) -> Router {
     let cfg = RouterConfig {
+        meetings,
         server: ServerConfig {
             host: "100.64.0.10".into(),
             token: "dev-token-0123456789abcdef".into(),
@@ -112,6 +117,23 @@ fn a_dead_server_ends_the_job_without_trying_this_device() {
     };
     assert!(m.contains("Speech to text is set to your server"), "{m}");
     assert!(tries.load(Ordering::SeqCst) >= 1);
+}
+
+/// D173: a meeting router's failure names Meetings, not speech to text.
+#[test]
+fn a_meeting_router_names_meetings() {
+    let tries = Arc::new(AtomicUsize::new(0));
+    let r = Arc::new(router_for(true, tries, true));
+    let e = transcribe_pcm(
+        r,
+        &meeting(),
+        &SessionConfig::default(),
+        MeetingParams::default(),
+    );
+    let Err(meeting::MeetingError::Failed(m)) = e else {
+        panic!("{e:?}")
+    };
+    assert!(m.contains("Meetings is set to your server, which"), "{m}");
 }
 
 #[test]

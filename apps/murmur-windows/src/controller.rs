@@ -22,6 +22,7 @@ use crate::prefs::Prefs;
 use crate::recent_apps::RecentAppStore;
 use crate::suggestions::SuggestionStore;
 use murmur_core::command::CommandOutput;
+use murmur_core::engines::{Engine, Function};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -1625,27 +1626,31 @@ impl Controller {
                 let core = self.core.clone();
                 let server = self.core.server_voices();
                 let source = crate::tts::source(&voice, &model, &server.names);
-                let audio = |r: Option<Result<Vec<u8>, String>>| match r {
-                    Some(Ok(a)) => Chunk::Audio(a),
-                    _ => Chunk::Failed,
-                };
-                let fetch: Fetch = match source {
+                let (engine, fetch): (Engine, Fetch) = match source {
                     crate::tts::Source::Server(v)
                         if crate::tts::server_speaks(&server.languages, &lang) =>
                     {
                         let (lang, langs) = (lang.clone(), server.languages);
-                        Arc::new(move |part: &str| {
-                            // A Hebrew sentence in an English selection: here.
-                            let l = crate::tts::chunk_lang(part, &lang);
-                            if !crate::tts::server_speaks(&langs, &l) {
-                                return Chunk::Here(l);
-                            }
-                            audio(core.server_speech_audio(part, &v, &l, rate as f32))
-                        })
+                        (
+                            Engine::Server,
+                            Arc::new(move |part: &str| {
+                                // A Hebrew sentence in an English selection: here.
+                                let l = crate::tts::chunk_lang(part, &lang);
+                                if !crate::tts::server_speaks(&langs, &l) {
+                                    return Chunk::Here(l);
+                                }
+                                let r = core.server_speech_audio(part, &v, &l, rate as f32);
+                                read_aloud::chunk(Engine::Server, r)
+                            }),
+                        )
                     }
-                    crate::tts::Source::OwnAiServer => Arc::new(move |part: &str| {
-                        audio(core.read_aloud_audio(part, &model, &server_voice, rate as f32))
-                    }),
+                    crate::tts::Source::OwnAiServer => (
+                        Engine::OwnAi,
+                        Arc::new(move |part: &str| {
+                            let r = core.read_aloud_audio(part, &model, &server_voice, rate as f32);
+                            read_aloud::chunk(Engine::OwnAi, r)
+                        }),
+                    ),
                     _ => {
                         let started = boxed(started);
                         self.platform
@@ -1660,8 +1665,9 @@ impl Controller {
                     turn,
                     fetch,
                     started,
+                    engine,
                 };
-                std::thread::spawn(move || reading.run(text, lang, voice, rate, done));
+                std::thread::spawn(move || reading.run(text, voice, rate, done));
             }
             Effect::StopSpeech => {
                 let mut t = self.speech_turn.lock().unwrap();

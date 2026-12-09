@@ -189,6 +189,11 @@ pub fn cost_header(h: &reqwest::header::HeaderMap) -> Option<f64> {
 }
 
 impl Cleaner for CustomCleaner {
+    /// D173: named in a failure as the user's own AI server.
+    fn destination(&self) -> Option<String> {
+        Some("LiteLLM".into())
+    }
+
     fn clean(&self, prompt: &CleanPrompt, deadline: Instant) -> Result<String, CleanError> {
         self.clean_cancellable(prompt, deadline, &AbortFlag::default())
     }

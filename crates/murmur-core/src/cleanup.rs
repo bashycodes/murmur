@@ -374,6 +374,28 @@ pub struct CleanUsage {
     /// ran. Server log only, never on the wire.
     #[serde(skip)]
     pub prompt_counts: Option<PromptCounts>,
+    /// D173: the hop whose error this call returns (set by the
+    /// multi-hop cleaners, [`ChainCleaner`] and [`RoutedCleaner`]), so a
+    /// failure names that engine and no other. `None` = the cleaner
+    /// called. Never on the wire.
+    #[serde(skip)]
+    pub failed_by: Option<FailedBy>,
+}
+
+/// D173: which engine failed: a cleaner's `engine()` and `destination()`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedBy {
+    pub engine: &'static str,
+    pub destination: Option<String>,
+}
+
+impl FailedBy {
+    pub fn of(c: &dyn Cleaner) -> Self {
+        Self {
+            engine: c.engine(),
+            destination: c.destination(),
+        }
+    }
 }
 
 impl CleanUsage {
@@ -856,7 +878,10 @@ fn run_metered(
             // Refused before anything ran (no consent, open circuit, …):
             // no LLM step to report, only the reason.
             let usage = match e {
-                CleanError::Unavailable(_) => CleanUsage::default(),
+                CleanError::Unavailable(_) => CleanUsage {
+                    failed_by: usage.failed_by,
+                    ..Default::default()
+                },
                 CleanError::Backend(_) => usage,
             };
             return (

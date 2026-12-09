@@ -205,7 +205,9 @@ fn the_order_falls_through_to_the_next_engine() {
     let chain = crate::cleanup::ChainCleaner::build(vec![local.clone(), server.clone()]);
     assert_eq!(
         summarise(chain, &transcript(4), &Options::default()),
-        Err(SummaryError::Failed("server_no_summary".into()))
+        Err(SummaryError::Engine(
+            "Summaries is set to your server, which is too old to write summaries.".into()
+        ))
     );
 }
 

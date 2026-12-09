@@ -112,7 +112,7 @@ class TranslateModeTest {
         speakTranslated(c)
         assertEquals(1, host.inserted.size)
         assertTrue(host.inserted.single(), host.inserted.single().contains("demo"))
-        assertEquals(DictationHint.NotTranslated(TranslateOutcome.NO_LLM), c.hint.value)
+        assertEquals(DictationHint.NotTranslated(TranslateOutcome.NO_LLM, message = TranslateOutcome.NO_LLM_MESSAGE), c.hint.value)
         assertEquals(dev.murmur.bubble.PreviewContent.NO_AI_FOR_TRANSLATION, bar(c))
         assertEquals(DictationState.Ready, c.state.value)
         assertFalse("the dictation itself may be learned from", host.learned.isEmpty())

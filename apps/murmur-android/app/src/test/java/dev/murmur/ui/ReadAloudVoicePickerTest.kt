@@ -21,8 +21,8 @@ import java.io.File
 
 /**
  * Settings › Read aloud's murmur-server voice picker (D151): the curated voices from the native library, the default
- * first, plus "Don't use it"; hidden when the library is missing. With the host library (`-Pmurmur.jniLibDir`) it also
- * draws the page to app/build/reports/screens/read-aloud.png.
+ * first, plus "Don't use it"; hidden when the library is missing. It also draws the page to
+ * app/build/reports/screens/read-aloud.png (the server voices only with the host library, `-Pmurmur.jniLibDir`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
@@ -38,6 +38,11 @@ class ReadAloudVoicePickerTest {
         val app = RuntimeEnvironment.getApplication()
         val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(app, Page.READ_ALOUD)).setup().get()
         val t = walk(a.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }
+        val root = a.window.decorView
+        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bmp))
+        val out = File("build/reports/screens/read-aloud.png").apply { parentFile!!.mkdirs() }
+        out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         if (System.getProperty("murmur.jniReal") != "1") {
             assertFalse("no library: no picker", "MURMUR SERVER'S VOICE" in t)
             return
@@ -45,10 +50,5 @@ class ReadAloudVoicePickerTest {
         val voices = listOf("American female", "British female", "American male", "British male", "Don't use it")
         assertEquals(voices, t.filter { it in voices })
         assertTrue("MURMUR SERVER'S VOICE" in t)
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        val out = File("build/reports/screens/read-aloud.png").apply { parentFile!!.mkdirs() }
-        out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

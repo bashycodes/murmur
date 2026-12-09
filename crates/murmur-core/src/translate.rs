@@ -75,6 +75,10 @@ pub enum TranslateError {
     NotTranslated { target: String },
     #[error("Translation failed: {0}")]
     Backend(String),
+    /// D173: the engine failed; the sentence names it
+    /// (`engines::text_failed`).
+    #[error("{0}")]
+    Engine(String),
 }
 
 impl TranslateError {
@@ -89,6 +93,7 @@ impl TranslateError {
             TranslateError::Empty => "empty",
             TranslateError::NotTranslated { .. } => "not_translated",
             TranslateError::Backend(_) => "backend",
+            TranslateError::Engine(_) => "engine",
         }
     }
 
@@ -104,6 +109,7 @@ impl TranslateError {
             ),
             TranslateError::Timeout { .. } => TIMED_OUT_NOTICE.into(),
             TranslateError::NoLlm => NO_LLM_NOTICE.into(),
+            TranslateError::Engine(why) => format!("{why} Typed as said."),
             _ => NOT_TRANSLATED_NOTICE.into(),
         }
     }
@@ -537,6 +543,8 @@ pub fn run(
         refused: AtomicBool::new(false),
     });
     let cl = checked(&cleanup::off_device_first(&cl), &check);
+    // D173: named in a failure when no hop inside it is (`usage.failed_by`).
+    let named = cl.clone();
     let prompt = build_prompt(text, req.source.as_deref(), &target, &req.dictionary)
         .with_timeout(HOP_TIMEOUT_MS);
     let (outcome, usage, _detail) =
@@ -560,7 +568,9 @@ pub fn run(
         CleanOutcome::Fallback(_) if refused => Err(TranslateError::NotTranslated { target }),
         CleanOutcome::Fallback(FallbackReason::Timeout) => Err(timed_out()),
         CleanOutcome::Fallback(FallbackReason::Error(e)) if e == "timeout" => Err(timed_out()),
-        CleanOutcome::Fallback(FallbackReason::Error(e)) => Err(TranslateError::Backend(e)),
+        CleanOutcome::Fallback(FallbackReason::Error(e)) => Err(TranslateError::Engine(
+            crate::engines::text_failed(crate::engines::Function::Translate, &*named, &usage, &e),
+        )),
         CleanOutcome::Fallback(FallbackReason::Empty | FallbackReason::LanguageChanged) => {
             Err(TranslateError::Empty)
         }
@@ -873,6 +883,24 @@ mod tests {
         assert!(matches!(r, Err(TranslateError::Timeout { .. })), "{r:?}");
     }
 
+    /// D173: the server down, then this device failing: this device is
+    /// named, with its own error.
+    #[test]
+    fn a_chain_failure_names_the_hop_that_failed() {
+        let chain = cleanup::ChainCleaner::build(vec![
+            Fixed::new("server", Err("connect_failed")) as Arc<dyn Cleaner>,
+            Fixed::new("local", Err("model_crashed")),
+        ])
+        .unwrap();
+        assert_eq!(
+            go(chain, HE, "en"),
+            Err(TranslateError::Engine(format!(
+                "Translate is set to {}, which failed (model_crashed).",
+                crate::engines::THIS_DEVICE
+            )))
+        );
+    }
+
     /// The server alone: refused and typed as said, as before.
     #[test]
     fn with_only_the_server_a_mixed_answer_is_not_translated() {
@@ -993,11 +1021,19 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_is_a_backend_error_with_its_code() {
+    fn a_refusal_names_the_engine() {
         let cl = Fixed::new("cloud", Err("cloud_consent_required"));
+        let e = go(cl, HE, "en").unwrap_err();
         assert_eq!(
-            go(cl, HE, "en"),
-            Err(TranslateError::Backend("cloud_consent_required".into()))
+            e,
+            TranslateError::Engine(
+                "Translate is set to the cloud, which needs your consent first.".into()
+            )
+        );
+        assert_eq!(e.kind(), "engine");
+        assert_eq!(
+            e.notice(),
+            "Translate is set to the cloud, which needs your consent first. Typed as said."
         );
     }
 

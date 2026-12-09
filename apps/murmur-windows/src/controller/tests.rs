@@ -1797,21 +1797,34 @@ fn the_own_server_voice_plays_its_audio() {
     assert!(!log.iter().any(|l| l.starts_with("speak ")), "{log:?}");
 }
 
-#[test]
-fn the_own_server_failing_reads_with_the_system_voice() {
-    let mut r = own_voice_rig(Err("cannot reach the server".into()), Duration::ZERO);
-    let speak = format!("speak en {READ_ME}");
-    assert!(logged_within(&r, &speak, Duration::from_secs(1)));
-    assert!(!r.fake.log().iter().any(|l| l.starts_with("play audio")));
-    // "Generating…" stays until this PC's voice plays.
-    assert!(!r.fake.log().contains(&card(READ_ME, false)));
-    start_audio(&mut r);
-    assert_eq!(r.fake.log().last(), Some(&card(READ_ME, false)));
+/// D173: the reading ends with `msg` (an error pill); this PC's voice
+/// never takes over.
+fn ends_with(r: &mut Rig, msg: &str) {
+    let line = format!("overlay Error {{ message: {msg:?} }}");
+    for _ in 0..3 {
+        if r.fake.log().contains(&line) {
+            break;
+        }
+        r.pump();
+    }
+    let log = r.fake.log();
+    assert!(log.contains(&line), "{log:?}");
+    assert!(!log.iter().any(|l| l.starts_with("speak ")), "{log:?}");
 }
 
 #[test]
-fn audio_that_cannot_play_reads_with_the_system_voice() {
-    let r = own_voice_rig(Ok(b"not-mp3".to_vec()), Duration::ZERO);
+fn the_own_server_failing_ends_the_reading_naming_it() {
+    let mut r = own_voice_rig(Err("cannot reach the server".into()), Duration::ZERO);
+    ends_with(
+        &mut r,
+        "Read aloud is set to your own AI server, which failed (cannot reach the server).",
+    );
+    assert!(!r.fake.log().iter().any(|l| l.starts_with("play audio")));
+}
+
+#[test]
+fn audio_that_cannot_play_ends_the_reading_naming_the_engine() {
+    let mut r = own_voice_rig(Ok(b"not-mp3".to_vec()), Duration::ZERO);
     assert!(logged_within(
         &r,
         "play audio not-mp3",
@@ -1820,8 +1833,10 @@ fn audio_that_cannot_play_reads_with_the_system_voice() {
     std::thread::sleep(Duration::from_millis(20)); // the worker lets go
     let done = r.fake.speech_done.lock().unwrap().take().unwrap();
     done(Err("Couldn't read aloud".into()));
-    let speak = format!("speak en {READ_ME}");
-    assert!(logged_within(&r, &speak, Duration::from_secs(1)));
+    ends_with(
+        &mut r,
+        "Read aloud is set to your own AI server, which sent audio that won't play (Couldn't read aloud).",
+    );
 }
 
 const SENTENCES: &str = "The first synthetic line. Is this the second? Yes, the third!";
@@ -1892,16 +1907,15 @@ fn the_own_server_reads_sentence_by_sentence_one_ahead_in_order() {
 }
 
 #[test]
-fn a_later_chunk_failing_reads_the_rest_with_the_voice_of_this_pc() {
+fn a_later_chunk_failing_ends_the_reading_naming_the_engine() {
     let replies = vec![Ok(b"one".to_vec()), Err("the server timed out".into())];
-    let r = chunked_rig(replies);
+    let mut r = chunked_rig(replies);
     assert!(logged_within(&r, "play audio one", Duration::from_secs(2)));
     end_audio(&r, Ok(()));
-    assert!(logged_within(
-        &r,
-        "speak en Is this the second? Yes, the third!",
-        Duration::from_secs(2)
-    ));
+    ends_with(
+        &mut r,
+        "Read aloud is set to your own AI server, which failed (the server timed out).",
+    );
     assert_eq!(
         r.core.speech_texts().len(),
         2,
@@ -1910,18 +1924,17 @@ fn a_later_chunk_failing_reads_the_rest_with_the_voice_of_this_pc() {
 }
 
 #[test]
-fn a_later_chunk_that_will_not_play_is_read_with_the_voice_of_this_pc() {
+fn a_later_chunk_that_will_not_play_ends_the_reading() {
     let replies = ["one", "two", "three"].map(|a| Ok(a.as_bytes().to_vec()));
-    let r = chunked_rig(replies.to_vec());
+    let mut r = chunked_rig(replies.to_vec());
     assert!(logged_within(&r, "play audio one", Duration::from_secs(2)));
     end_audio(&r, Ok(()));
     assert!(logged_within(&r, "play audio two", Duration::from_secs(2)));
     end_audio(&r, Err("no audio device".into()));
-    assert!(logged_within(
-        &r,
-        "speak en Is this the second? Yes, the third!",
-        Duration::from_secs(2)
-    ));
+    ends_with(
+        &mut r,
+        "Read aloud is set to your own AI server, which sent audio that won't play (no audio device).",
+    );
     assert!(!r.fake.log().iter().any(|l| l == "play audio three"));
 }
 
@@ -1967,11 +1980,12 @@ fn a_server_voice_plays_the_first_sentence_while_the_next_is_made() {
 }
 
 #[test]
-fn the_server_voice_failing_reads_with_the_voice_of_this_pc() {
-    // e.g. a language the server's voice does not speak (a 400).
-    let r = server_voice_rig("", vec![Err("HTTP 400".into())]);
-    let speak = format!("speak en {SENTENCES}");
-    assert!(logged_within(&r, &speak, Duration::from_secs(1)));
+fn the_server_voice_failing_ends_the_reading_naming_it() {
+    let mut r = server_voice_rig("", vec![Err("HTTP 503".into())]);
+    ends_with(
+        &mut r,
+        "Read aloud is set to your server, which failed (HTTP 503).",
+    );
     assert_eq!(
         r.core.server_speech_calls(),
         ["F1 en"],

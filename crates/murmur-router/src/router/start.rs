@@ -80,7 +80,24 @@ impl Router {
     /// [`crate::RouterConfig::engine`] for speech is the config-only view of
     /// this (no keys, no build capabilities), used for the D167 migration.
     pub(super) fn routes(&self, st: &State) -> Vec<Route> {
-        if let Some(e) = st.cfg.functions.get(Function::Speech) {
+        let f = if st.cfg.meetings {
+            Function::Meetings
+        } else {
+            Function::Speech
+        };
+        self.routes_for(st, f)
+    }
+
+    /// [`Self::routes`] for speech function `f` (D173: Meetings and Hebrew
+    /// speech have their own explicit engine; Hebrew speech without one
+    /// takes speech to text's explicit one, then the order).
+    pub(super) fn routes_for(&self, st: &State, f: Function) -> Vec<Route> {
+        let fns = &st.cfg.functions;
+        let explicit = match f {
+            Function::HebrewSpeech => fns.get(f).or(fns.get(Function::Speech)),
+            _ => fns.get(f),
+        };
+        if let Some(e) = explicit {
             return vec![match e {
                 Engine::Device => Route::Client,
                 Engine::Server => Route::Server,
@@ -136,10 +153,19 @@ impl Router {
     /// Is the endpoint `id` still allowed by the *current* config, toggles,
     /// consent and key? Checked before every fallback hop / replay and when
     /// the config or a key changes mid-session.
-    pub(super) fn ident_allowed(&self, st: &mut State, id: &Ident) -> bool {
-        // Speech to text's engine, or a route the toggles allow (D55's
+    /// `session` = the session's config (D173: its speech function).
+    pub(super) fn ident_allowed(
+        &self,
+        st: &mut State,
+        id: &Ident,
+        session: &SessionConfig,
+    ) -> bool {
+        // The session's speech engine, or a route the toggles allow (D55's
         // local start runs on the client whatever the engine is).
-        if !self.routes(st).contains(&id.route) && !self.ranked_routes(st).contains(&id.route) {
+        let f = st.cfg.speech_function(session);
+        if !self.routes_for(st, f).contains(&id.route)
+            && !self.ranked_routes(st).contains(&id.route)
+        {
             return false;
         }
         match id.route {
@@ -164,13 +190,13 @@ impl Router {
         let current_ok = {
             let mut st = self.state.lk();
             a.fallbacks
-                .retain(|h| self.ident_allowed(&mut st, &h.ident));
+                .retain(|h| self.ident_allowed(&mut st, &h.ident, &a.cfg));
             // A running server session keeps going (the user's own
             // machine; the config applies from the next session), but a
             // third-party cloud upload stops now.
             a.engine.is_none()
                 || a.kind != EngineKind::Cloud
-                || self.ident_allowed(&mut st, &a.ident)
+                || self.ident_allowed(&mut st, &a.ident, &a.cfg)
         };
         if !current_ok {
             self.begin_switch(
@@ -193,7 +219,8 @@ impl Router {
         if let Err(e) = st.cfg.validate_order() {
             return (Active::dead(cfg, e.to_string(), None), Err(e));
         }
-        let mut routes = self.routes(st);
+        let f = st.cfg.speech_function(&cfg);
+        let mut routes = self.routes_for(st, f);
         if local_only {
             // D55: the phone's engine, whatever speech to text is set to.
             routes = self.ranked_routes(st);
@@ -214,7 +241,7 @@ impl Router {
         if let Some(r) = routes.iter().copied().find(|r| !self.buildable(st, *r)) {
             // An explicit engine this build lacks: name it, never "disabled".
             let e = speech_engine(&st.cfg, r.engine());
-            let msg = speech_failed(e, "isn't part of this app");
+            let msg = speech_failed(f, e, "isn't part of this app");
             return (
                 Active::dead(cfg, msg.clone(), None),
                 Err(RouterError::ServerUnavailable(msg)),
@@ -234,7 +261,7 @@ impl Router {
                         BackendError::new(Failure::LocalNotReady, "local model not loaded")
                     });
                     let remote = (rcfg, server_cleans);
-                    let a = self.start_cold(cfg, remote, route, z, cause);
+                    let a = self.start_cold(f, cfg, remote, route, z, cause);
                     return (a, Ok(false));
                 }
             }
@@ -245,7 +272,7 @@ impl Router {
                         Err(e) => {
                             // A broken local engine is final, as in D17.
                             let why = format!("failed ({})", e.message);
-                            let msg = speech_failed(Engine::Device, &why);
+                            let msg = speech_failed(f, Engine::Device, &why);
                             route.engine = EngineKind::Local.as_str().into();
                             return (
                                 Active::dead(cfg, msg.clone(), Some(route)),
@@ -311,7 +338,7 @@ impl Router {
             }
         } else {
             // D171: the one engine failed; nothing else is tried.
-            RouterError::ServerUnavailable(speech_error(&st.cfg, kind, &e))
+            RouterError::ServerUnavailable(speech_error(&st.cfg, f, kind, &e))
         };
         let msg = err.to_string();
         (Active::dead(cfg, msg, Some(route)), Err(err))
@@ -320,10 +347,11 @@ impl Router {
     /// D24: speech to text runs on this device and its engine is not
     /// loaded. The session goes live at once: audio is buffered while a
     /// helper thread loads the engine, then it is replayed; if the load
-    /// fails, the session fails naming this device.
-    /// `remote`: the server route's config and whether it cleans (D36).
+    /// fails, the session fails naming this device (for speech function
+    /// `f`). `remote`: the server route's config and whether it cleans (D36).
     pub(super) fn start_cold(
         &self,
+        f: Function,
         cfg: SessionConfig,
         remote: (SessionConfig, bool),
         mut route: RouteInfo,
@@ -347,7 +375,7 @@ impl Router {
         a.switched = true;
         a.diag.local_cold = true;
         a.buffer = Some(Vec::new());
-        self.spawn_switch(&mut a, hops, cause);
+        self.spawn_switch(f, &mut a, hops, cause);
         a
     }
 

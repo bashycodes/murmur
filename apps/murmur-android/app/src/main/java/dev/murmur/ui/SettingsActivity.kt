@@ -859,7 +859,7 @@ class SettingsActivity : Activity() {
                         chosen,
                     ) { v -> applyNow { copy(readAloudMurmurVoice = v) } }
                 }
-                note("Reads first whenever a server address and token are saved, even when dictation runs on this phone. Offline, or for a language it doesn't read, your own AI server's voice reads instead, else the phone's.")
+                note("Reads whenever a server address and token are saved, even when dictation runs on this phone. If it fails, the reading stops and says why. A language it doesn't read is read by the phone's voice.")
             }
             sectionLabel("VOICE PER LANGUAGE")
             val rows = card { }
@@ -880,7 +880,7 @@ class SettingsActivity : Activity() {
                 lateinit var voice: DevUi.FieldRow
                 model = fieldRow(
                     "Your own AI server's speech model", s.readAloudServerModel, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "Optional: read aloud with a voice from your own AI server (Settings → Cloud). Empty = the phone's voice, which also reads whenever the server fails.",
+                    help = "Optional: read aloud with a voice from your own AI server (Settings → Cloud), unless your server's voice reads. Empty = the phone's voice. If it fails, the reading stops and says why.",
                     hint = "tts-1",
                 ) { applyNow { copy(readAloudServerModel = model.text.trim()) } }
                 voice = fieldRow(
