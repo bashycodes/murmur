@@ -1229,7 +1229,7 @@ fn client_cold_loads_on_demand_and_inserts() {
     assert!(info.loading, "the shell shows Loading phone model…");
     let rt = info.route.clone().unwrap();
     assert_eq!(rt.engine, EngineKind::Local);
-    assert_eq!(rt.fallback.as_deref(), Some("local_not_ready"));
+    assert_eq!(rt.fallback, None, "loading this device's model is no fallback");
     assert!(r.poll().loading);
     // Audio pushed while the model loads is buffered, then replayed.
     let res = dictate(&r);
@@ -1329,7 +1329,7 @@ fn client_first_with_cold_local_loads_it_and_never_asks_the_server() {
     r.start_session(SessionConfig::default()).unwrap();
     let res = dictate(&r);
     assert_eq!(res.final_text, "local 16000 com.slack");
-    assert_eq!(route(&res).fallback.as_deref(), Some("local_not_ready"));
+    assert_eq!(route(&res).fallback, None);
     assert_eq!(l.loads(), 1);
     assert_eq!(remote.starts(), 0);
 }

@@ -263,11 +263,36 @@ fn cloud_never_used_without_allow_cloud() {
     assert_cloud_unused(&k);
 }
 
-/// D171: the cloud is speech to text's one engine; without consent it
-/// fails naming it, and this device is not tried instead.
+/// D171 "set up": a cloud entry first in the order without consent is not
+/// set up, so speech to text's one engine is the next one, this device.
+#[test]
+fn a_cloud_entry_without_consent_is_not_set_up() {
+    let mut c = cloud_cfg(&[Route::Cloud, Route::Client]);
+    c.cloud.openrouter.stt.consent_at_ms = 0;
+    let k = rig(c);
+    k.router.start_session(SessionConfig::default()).unwrap();
+    assert_eq!(route(&dictate(&k.router)).engine, "local");
+    assert_cloud_unused(&k);
+}
+
+/// D171: an explicit cloud speech engine in a build without cloud support
+/// fails naming it (never "dictation disabled").
+#[test]
+fn an_explicit_cloud_engine_this_build_lacks_is_named() {
+    let mut c = cloud_cfg(&[Route::Cloud, Route::Client]);
+    use murmur_core::engines::{Engine, Function, Functions};
+    c.functions = Functions([(Function::Speech, Engine::OpenRouter)].into());
+    let k = rig_opts(c, false, false);
+    let e = k.router.start_session(SessionConfig::default()).unwrap_err();
+    assert_eq!(e.to_string(), "server_unavailable: Speech to text is set to OpenRouter, which isn't part of this app.");
+    assert_eq!(k.local.starts(), 0);
+}
+
+/// D171: the cloud is speech to text's only allowed engine; without
+/// consent it fails naming it, and this device is not tried instead.
 #[test]
 fn cloud_never_used_without_consent() {
-    let mut c = cloud_cfg(&[Route::Cloud, Route::Client]);
+    let mut c = cloud_cfg(&[Route::Cloud]);
     c.cloud.openrouter.stt.consent_at_ms = 0;
     let k = rig(c);
     let e = k
@@ -284,7 +309,7 @@ fn cloud_never_used_without_consent() {
 
 #[test]
 fn cloud_never_used_when_consent_was_for_another_host() {
-    let mut c = cloud_cfg(&[Route::Cloud, Route::Client]);
+    let mut c = cloud_cfg(&[Route::Cloud]);
     c.cloud.openrouter.stt.consent_host = "api.elsewhere.example".into();
     let k = rig(c);
     assert!(k.router.start_session(SessionConfig::default()).is_err());
@@ -294,7 +319,7 @@ fn cloud_never_used_when_consent_was_for_another_host() {
 
 #[test]
 fn cloud_never_used_without_key() {
-    let k = rig_opts(cloud_cfg(&[Route::Cloud, Route::Client]), true, false);
+    let k = rig_opts(cloud_cfg(&[Route::Cloud]), true, false);
     let e = k
         .router
         .start_session(SessionConfig::default())
@@ -532,7 +557,7 @@ fn open_cloud_circuit_without_fallback_still_tries_the_cloud() {
 
 #[test]
 fn usage_counts_cloud_dictations_and_budget_stops_the_route() {
-    let mut c = cloud_cfg(&[Route::Cloud, Route::Client]);
+    let mut c = cloud_cfg(&[Route::Cloud]);
     c.cloud.monthly_budget_usd = Some(Usd(1.0));
     let k = rig(c);
     for _ in 0..2 {
@@ -562,7 +587,7 @@ fn usage_counts_cloud_dictations_and_budget_stops_the_route() {
 
 #[test]
 fn persisted_usage_is_restored_and_old_months_dropped() {
-    let mut c = cloud_cfg(&[Route::Cloud, Route::Client]);
+    let mut c = cloud_cfg(&[Route::Cloud]);
     c.cloud.monthly_budget_usd = Some(Usd(2.0));
     let k = rig(c);
     let this = CloudUsage {
@@ -781,7 +806,7 @@ fn keys_seen(k: &Rig) -> Vec<String> {
 
 #[test]
 fn keys_for_other_provider_ids_are_ignored() {
-    let k = rig_opts(cloud_cfg(&[Route::Cloud, Route::Client]), true, false);
+    let k = rig_opts(cloud_cfg(&[Route::Cloud]), true, false);
     k.router
         .set_cloud_key("elevenlabs-1", Some(SecretString::new(KEY)));
     assert!(!k.router.has_cloud_key("elevenlabs-1"));

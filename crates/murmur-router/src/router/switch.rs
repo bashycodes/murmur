@@ -1,4 +1,6 @@
-//! Mid-session failover to the next route.
+//! Handing a session to another backend with its buffered audio: the D24
+//! on-demand load of this device's engine, and leaving a cloud upload the
+//! config no longer allows. D171: nothing falls back to another engine.
 
 use super::*;
 

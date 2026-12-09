@@ -70,28 +70,39 @@ impl Router {
         }
     }
 
-    /// D171: speech to text's one route, as a list of at most one (the
-    /// fallback machinery then has nothing to fall back to). An explicit
-    /// `functions.speech` wins over the toggles and the order; otherwise
-    /// the first allowed route that is set up (the server needs an
-    /// address), else the first allowed one, so its failure names it.
+    /// D171: speech to text's one route, as a list of at most one. An
+    /// explicit `functions.speech` wins over the toggles and the order,
+    /// even when this build can't run it (the start then fails naming it);
+    /// otherwise the first allowed route that is set up (the server has an
+    /// address, the cloud passes its consent/key/budget gate), else the
+    /// first allowed one, so its failure names it.
+    ///
+    /// [`crate::RouterConfig::engine`] for speech is the config-only view of
+    /// this (no keys, no build capabilities), used for the D167 migration.
     pub(super) fn routes(&self, st: &State) -> Vec<Route> {
-        let can = |r: &Route| match r {
-            Route::Server => self.remote_factory.is_some(),
-            Route::Client => st.local_capable,
-            Route::Cloud => self.cloud_supported(&st.cfg.cloud),
-        };
         if let Some(e) = st.cfg.functions.get(Function::Speech) {
-            let r = match e {
+            return vec![match e {
                 Engine::Device => Route::Client,
                 Engine::Server => Route::Server,
                 Engine::OwnAi | Engine::OpenRouter => Route::Cloud,
-            };
-            return [r].into_iter().filter(can).collect();
+            }];
         }
         let all = self.ranked_routes(st);
-        let set_up = |r: &&Route| **r != Route::Server || st.cfg.server.is_configured();
+        let set_up = |r: &&Route| match r {
+            Route::Server => st.cfg.server.is_configured(),
+            Route::Cloud => st.cloud_check().is_ok(),
+            Route::Client => true,
+        };
         all.iter().find(set_up).or(all.first()).copied().into_iter().collect()
+    }
+
+    /// Can this build run route `r` at all?
+    pub(super) fn buildable(&self, st: &State, r: Route) -> bool {
+        match r {
+            Route::Server => self.remote_factory.is_some(),
+            Route::Client => st.local_capable,
+            Route::Cloud => self.cloud_supported(&st.cfg.cloud),
+        }
     }
 
     /// Routes this build + the user toggles allow, in the user's order.
@@ -115,70 +126,6 @@ impl Router {
                 Route::Cloud => cloud_eff,
             })
             .collect()
-    }
-
-    /// Is some route after `i` likely to serve the session (a ready local
-    /// engine, a closed-circuit server, or a closed-circuit cloud that has
-    /// a provider, consent, key and budget)? Open circuits are only
-    /// honoured when it is (an unusable cloud is no fallback).
-    pub(super) fn viable_after(&self, st: &State, routes: &[Route], i: usize) -> bool {
-        self.viable_after_with(st, routes, i, true)
-    }
-
-    /// `cold`: whether a local engine that must first be loaded on demand
-    /// counts (D24: yes for an unreachable server; no for a merely busy
-    /// one, where waiting for a worker beats loading a model).
-    pub(super) fn viable_after_with(
-        &self,
-        st: &State,
-        routes: &[Route],
-        i: usize,
-        cold: bool,
-    ) -> bool {
-        let now = Instant::now();
-        routes[i + 1..].iter().any(|r| match r {
-            Route::Client => st.warm_local().is_some() || (cold && st.lazy.is_some()),
-            Route::Server => st.cfg.server.is_configured() && !st.circuit.is_open(now),
-            Route::Cloud => !st.cloud_circuit.is_open(now) && st.cloud_check().is_ok(),
-        })
-    }
-
-    /// Resolve route `r` to a backend for the fallback chain (no network).
-    pub(super) fn hop(&self, st: &mut State, r: Route) -> Option<Hop> {
-        let mut ident = Ident::local();
-        ident.route = r;
-        let mut lazy = None;
-        let (kind, backend) = match r {
-            Route::Client => match (st.warm_local(), st.cold_local()) {
-                (Some(l), _) => (EngineKind::Local, l),
-                (None, Some(z)) => {
-                    lazy = Some(z.clone());
-                    (EngineKind::Local, z as Arc<dyn Backend>)
-                }
-                (None, None) => (EngineKind::Local, st.local.clone()?),
-            },
-            Route::Server => {
-                if !st.cfg.server.is_configured() || st.circuit.sticky {
-                    return None;
-                }
-                ident.server = Some(st.cfg.server.clone());
-                (EngineKind::Remote, self.remote_for(st))
-            }
-            Route::Cloud => {
-                if st.cloud_circuit.sticky {
-                    return None;
-                }
-                let gate = st.cloud_check().ok()?;
-                ident.cloud = Some(gate.view());
-                (EngineKind::Cloud, self.cloud_for(st, gate))
-            }
-        };
-        Some(Hop {
-            kind,
-            backend,
-            ident,
-            lazy,
-        })
     }
 
     /// Is the endpoint `id` still allowed by the *current* config, toggles,
@@ -259,21 +206,27 @@ impl Router {
                 Err(RouterError::NoEngineEnabled),
             );
         }
+        if let Some(r) = routes.iter().copied().find(|r| !self.buildable(st, *r)) {
+            // An explicit engine this build lacks: name it, never "disabled".
+            let e = speech_engine(&st.cfg, r.engine());
+            let msg = speech_failed(e, "isn't part of this app");
+            return (Active::dead(cfg, msg.clone(), None), Err(RouterError::ServerUnavailable(msg)));
+        }
         let server_cleans = self.server_cleans(st);
         let rcfg = remote_cfg(&cfg, server_cleans);
         let mut route = RouteInfo::default();
-        // Last non-local failure (engine, error, index) for the error path.
-        let mut last_fail: Option<(EngineKind, BackendError, usize)> = None;
-        for (i, r) in routes.iter().copied().enumerate() {
+        // Last non-local failure (engine, error) for the error path.
+        let mut last_fail: Option<(EngineKind, BackendError)> = None;
+        for r in routes.iter().copied() {
             let kind = r.engine();
             if r == Route::Client {
                 // D24: a cold engine is loaded on demand.
                 if let Some(z) = st.cold_local() {
-                    let cause = last_fail.map(|(_, e, _)| e).unwrap_or_else(|| {
+                    let cause = last_fail.map(|(_, e)| e).unwrap_or_else(|| {
                         BackendError::new(Failure::LocalNotReady, "local model not loaded")
                     });
                     let remote = (rcfg, server_cleans);
-                    let a = self.start_cold(st, cfg, remote, route, z, &routes[i + 1..], cause);
+                    let a = self.start_cold(cfg, remote, route, z, cause);
                     return (a, Ok(false));
                 }
             }
@@ -301,9 +254,9 @@ impl Router {
                 },
                 Route::Server => {
                     route.server = Some(st.cfg.server.addr());
-                    self.try_server(st, &rcfg, &routes, i, &mut diag.connect_ms)
+                    self.try_server(st, &rcfg, &mut diag.connect_ms)
                 }
-                Route::Cloud => self.try_cloud(st, &cfg, &routes, i, &mut route),
+                Route::Cloud => self.try_cloud(st, &cfg, &mut route),
             };
             match tried {
                 Try::Started(backend, queued) => {
@@ -311,14 +264,6 @@ impl Router {
                     if kind != EngineKind::Cloud {
                         route.provider = None;
                         route.model = None;
-                    }
-                    let mut fallbacks: VecDeque<Hop> = VecDeque::new();
-                    if kind != EngineKind::Local {
-                        for r in &routes[i + 1..] {
-                            if let Some(h) = self.hop(st, *r) {
-                                fallbacks.push_back(h);
-                            }
-                        }
                     }
                     let ident = Ident {
                         route: r,
@@ -331,22 +276,18 @@ impl Router {
                     a.ident = ident;
                     a.remote_cfg = rcfg;
                     a.server_cleans = server_cleans;
-                    if !fallbacks.is_empty() {
-                        a.buffer = Some(Vec::new());
-                    }
-                    a.fallbacks = fallbacks;
                     return (a, Ok(queued));
                 }
                 Try::Skip(e) => {
                     route.fallback.get_or_insert_with(|| e.kind.as_str().into());
                     if kind != EngineKind::Local {
-                        last_fail = Some((kind, e, i));
+                        last_fail = Some((kind, e));
                     }
                 }
             }
         }
         // Nothing started.
-        let Some((kind, e, _)) = last_fail else {
+        let Some((kind, e)) = last_fail else {
             // Only local routes, none ready.
             return (
                 Active::dead(cfg, RouterError::LocalNotReady.to_string(), None),
@@ -370,40 +311,30 @@ impl Router {
         (Active::dead(cfg, msg, Some(route)), Err(err))
     }
 
-    /// D24: no warm local engine, and the routes before the client did not
-    /// start. The session goes live at once on the client route: audio is
-    /// buffered while a helper thread loads the on-device engine, then it
-    /// is replayed (the same machinery as a mid-session failover). The
-    /// routes after the client stay fallbacks if the load fails.
+    /// D24: speech to text runs on this device and its engine is not
+    /// loaded. The session goes live at once: audio is buffered while a
+    /// helper thread loads the engine, then it is replayed; if the load
+    /// fails, the session fails naming this device.
     /// `remote`: the server route's config and whether it cleans (D36).
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn start_cold(
         &self,
-        st: &mut State,
         cfg: SessionConfig,
         remote: (SessionConfig, bool),
         mut route: RouteInfo,
         z: Arc<LazyLocal>,
-        later: &[Route],
         cause: BackendError,
     ) -> Active {
         route.engine = EngineKind::Local.as_str().into();
-        route
-            .fallback
-            .get_or_insert_with(|| cause.kind.as_str().into());
+        // Loading this device's model is not a fallback: no History badge.
+        route.fallback = None;
         route.provider = None;
         route.model = None;
-        let mut hops = VecDeque::from([Hop {
+        let hops = VecDeque::from([Hop {
             kind: EngineKind::Local,
             backend: z.clone() as Arc<dyn Backend>,
             ident: Ident::local(),
             lazy: Some(z),
         }]);
-        for r in later {
-            if let Some(h) = self.hop(st, *r) {
-                hops.push_back(h);
-            }
-        }
         let mut a = Active::dead(cfg, String::new(), Some(route));
         (a.remote_cfg, a.server_cleans) = remote;
         a.dead = None;
@@ -420,8 +351,6 @@ impl Router {
         &self,
         st: &mut State,
         cfg: &SessionConfig,
-        routes: &[Route],
-        i: usize,
         connect_ms: &mut Option<u32>,
     ) -> Try {
         if !st.cfg.server.is_configured() {
@@ -434,10 +363,6 @@ impl Router {
         // a start inside the lockout would only be refused again.
         if let Some(left) = st.circuit.throttled_left(Instant::now()) {
             return Try::Skip(BackendError::throttled(Some(left)));
-        }
-        let viable = self.viable_after(st, routes, i);
-        if viable && st.circuit.is_open(Instant::now()) {
-            return Try::Skip(BackendError::new(Failure::CircuitOpen, "circuit open"));
         }
         // Auth/proto failures are not retried until the config changes,
         // even without a fallback.
@@ -453,13 +378,6 @@ impl Router {
         let started = remote.start_session(cfg);
         *connect_ms = Some(t0.elapsed().as_millis().min(u32::MAX as u128) as u32);
         match started {
-            Ok(info) if info.queued && self.viable_after_with(st, routes, i, false) => {
-                remote.cancel();
-                Try::Skip(BackendError::new(
-                    Failure::Busy,
-                    "server queued the session",
-                ))
-            }
             Ok(i) => Try::Started(remote, i.queued),
             Err(e) => {
                 st.circuit.record(e.kind, e.retry_after_s, Instant::now());
@@ -472,8 +390,6 @@ impl Router {
         &self,
         st: &mut State,
         cfg: &SessionConfig,
-        routes: &[Route],
-        i: usize,
         route: &mut RouteInfo,
     ) -> Try {
         let gate = match st.cloud_check() {
@@ -483,12 +399,6 @@ impl Router {
         let view = gate.view();
         route.provider = Some(view.provider_id().into());
         route.model = Some(view.model());
-        if st.cloud_circuit.is_open(Instant::now()) && self.viable_after(st, routes, i) {
-            return Try::Skip(BackendError::new(
-                Failure::CircuitOpen,
-                "cloud circuit open",
-            ));
-        }
         if st.cloud_circuit.sticky {
             let kind = st.cloud_circuit.reason.unwrap_or(Failure::AuthFailed);
             return Try::Skip(BackendError::new(
