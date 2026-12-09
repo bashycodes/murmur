@@ -1070,8 +1070,8 @@ class DictationController(
     }
 
     /**
-     * The session could not start (router: no engine, server-only and unreachable, …). D55: a
-     * dictation recorded while its model loaded is not dropped: it goes to History for Retry (D35).
+     * The session could not start (router: no engine, its one engine unreachable, …). A dictation
+     * is never dropped: it goes to History as an error with its recording for Retry (D35, D55, D171).
      */
     private fun failStart(e: CoreException) {
         val msg = RouterErrors.userMessage(e.kind, e.message ?: "start failed")
@@ -1079,8 +1079,8 @@ class DictationController(
         if (_state.value is DictationState.Recording) endAudio()
         val lw = waiting
         waiting = null
-        if (lw != null && lw.dictation) {
-            val recording = lw.recording
+        if (lw?.dictation ?: (commandTarget == null)) {
+            val recording = lw?.recording
                 ?: capture?.take()?.takeIf { captureRetry && it.isNotEmpty() }?.let { Recording(it, sessionContext?.appCategory) }
             runCatching {
                 host.recordHistory(CommitResult(CommitStatus.ERROR, error = msg), false, sessionAppId, InsertOutcome.ERROR, recording, startCfg?.cleanupLevel?.wire, traceStart?.style)

@@ -479,7 +479,7 @@ class EngineHolder(
         data class Ready(
             val core: MurmurCore, val description: String, val llm: EnginePlan.LlmStatus = EnginePlan.LlmStatus.Off,
             val asr: dev.murmur.data.LoadedAsr? = null, val mock: Boolean = false,
-            /** D24: why the phone can't take over when the server is unreachable (null = it can). */
+            /** Why the phone's speech model did not load (null = it did, or loads on demand), for the load error. */
             val clientNote: String? = null,
             /** D24: the on-device ASR the router loads on demand (keep warm off), for the debug log. */
             val onDemandAsr: dev.murmur.data.LoadedAsr? = null,

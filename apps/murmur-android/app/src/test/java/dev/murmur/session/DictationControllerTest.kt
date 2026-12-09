@@ -323,6 +323,32 @@ class DictationControllerTest {
         } finally { pool.shutdownNow() }
     }
 
+    /** D171: a start that fails on its one engine is never lost: an error History row with the recording for Retry. */
+    @Test fun aFailedStartKeepsTheDictationForRetry() = runTest {
+        host.keepRetry = true
+        val gate = java.util.concurrent.CountDownLatch(1)
+        core.onStart = {
+            gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            throw dev.murmur.core.CoreException("server_unavailable: Speech to text is set to your server, which can't be reached.", "server_unavailable")
+        }
+        val pool = java.util.concurrent.Executors.newCachedThreadPool()
+        try {
+            val c = DictationController(
+                backgroundScope, audio, host, { core }, StandardTestDispatcher(testScheduler), SessionCap(), { currentTime },
+                pool.asCoroutineDispatcherForTest(),
+            ).also { it.onFieldFocusChanged(true) }
+            c.toggle(hold = false); runCurrent()
+            audio.speak(500); runCurrent()
+            gate.countDown()
+            until { c.state.value is DictationState.Error }
+            val (row, inserted) = host.history.single()
+            assertEquals(dev.murmur.core.CommitStatus.ERROR, row.status)
+            assertEquals("Speech to text is set to your server, which can't be reached.", row.error)
+            assertFalse(inserted)
+            assertEquals(8_000, host.recordings.single()!!.pcm.size)
+        } finally { pool.shutdownNow() }
+    }
+
     /** D58 review 2: a start that used up the re-run's whole budget fails as a timeout, with no re-run. */
     @Test fun aReRunWithNoBudgetLeftFailsAsATimeout() = runTest {
         val gate = java.util.concurrent.CountDownLatch(1)
