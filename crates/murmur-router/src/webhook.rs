@@ -32,7 +32,16 @@ pub fn outcome(r: Result<u16, Failure>) -> Result<(), String> {
     match r {
         Ok(_) => Ok(()),
         Err(Failure::Status(code)) => Err(format!("Webhook failed (HTTP {code})")),
-        Err(Failure::Said(code, text)) => Err(format!("{text} (HTTP {code})")),
+        Err(Failure::Said(code, text)) => {
+            let tail = format!(" (HTTP {code})");
+            let room = PILL_CHARS_MAX - tail.chars().count();
+            Err(if text.chars().count() > room {
+                let cut: String = text.chars().take(room - 1).collect();
+                format!("{}…{tail}", cut.trim_end())
+            } else {
+                format!("{text}{tail}")
+            })
+        }
         Err(Failure::Other(why)) => Err(format!("Webhook failed: {why}")),
     }
 }
@@ -132,21 +141,28 @@ pub fn body(
 
 /// The most body bytes a failed send reads for its message.
 pub const MESSAGE_BODY_MAX: usize = 2048;
-const MESSAGE_CHARS_MAX: usize = 80;
+/// The longest pill line a server's message makes, `(HTTP n)` included.
+const PILL_CHARS_MAX: usize = 80;
 
 /// The short message a non-2xx answer carries, fit for the pill: the body
 /// as short plain text, or a JSON body's top-level `message` / `error` /
-/// `detail` string; one line, at most 80 characters. `None` (the caller
-/// keeps "Webhook failed (HTTP n)") for HTML, a body over
-/// [`MESSAGE_BODY_MAX`] bytes, an empty body, or text that looks like a
-/// URL or a credential.
+/// `detail` string, folded to one line ([`outcome`] caps its length).
+/// `None` (the caller keeps "Webhook failed (HTTP n)") unless the type is
+/// `text/plain`, `application/json` or absent; and for HTML, a body over
+/// [`MESSAGE_BODY_MAX`] bytes, an empty body, JSON that does not parse or
+/// has no such string, control or invisible format characters, or text
+/// that looks like a URL or a credential.
 pub fn server_message(content_type: Option<&str>, body: &[u8]) -> Option<String> {
-    if body.len() > MESSAGE_BODY_MAX
-        || content_type.is_some_and(|c| c.to_ascii_lowercase().contains("text/html"))
-    {
+    let typed_ok = content_type.is_none_or(|c| {
+        let c = c.to_ascii_lowercase();
+        let mime = c.split(';').next().unwrap_or("").trim();
+        mime == "text/plain" || mime == "application/json"
+    });
+    if body.len() > MESSAGE_BODY_MAX || !typed_ok {
         return None;
     }
-    let text = std::str::from_utf8(body).ok()?.trim();
+    let text = std::str::from_utf8(body).ok()?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text).trim();
     if text.starts_with('<') {
         return None;
     }
@@ -157,18 +173,42 @@ pub fn server_message(content_type: Option<&str>, body: &[u8]) -> Option<String>
             .to_string(),
         Ok(serde_json::Value::String(s)) => s,
         Ok(_) => return None,
+        // Broken or cut-off JSON: never show a piece of it.
+        Err(_) if text.starts_with(['{', '[', '"']) => return None,
         Err(_) => text.to_string(),
     };
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.is_empty() || line.split(' ').any(secretish) {
+    // Line breaks and tabs fold to spaces; any other control or format
+    // character (bidi overrides, zero-width, ESC, NUL) refuses the text.
+    if text
+        .chars()
+        .any(|c| (c.is_control() && !c.is_whitespace()) || is_format(c))
+    {
         return None;
     }
-    Some(if line.chars().count() > MESSAGE_CHARS_MAX {
-        let cut: String = line.chars().take(MESSAGE_CHARS_MAX - 1).collect();
-        format!("{}…", cut.trim_end())
-    } else {
-        line
-    })
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words: Vec<&str> = line.split(' ').collect();
+    let basic = words.windows(2).any(|w| {
+        w[0].eq_ignore_ascii_case("basic")
+            && w[1].len() >= 8
+            && w[1]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
+    });
+    if line.is_empty() || basic || words.iter().any(|w| secretish(w)) {
+        return None;
+    }
+    Some(line)
+}
+
+/// Unicode's format characters (category Cf): invisible, and some reorder
+/// the text around them.
+fn is_format(c: char) -> bool {
+    matches!(c as u32,
+        0x00AD | 0x0600..=0x0605 | 0x061C | 0x06DD | 0x070F | 0x0890..=0x0891
+        | 0x08E2 | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064
+        | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD
+        | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A
+        | 0xE0001 | 0xE0020..=0xE007F)
 }
 
 /// A word that may be a URL, an address with a user name, or a token.
@@ -273,9 +313,26 @@ mod tests {
             said(None, br#"{"detail":"Not found","message":1}"#).as_deref(),
             Some("Not found")
         );
+        assert_eq!(
+            said(
+                Some("text/plain; charset=utf-8"),
+                "\u{feff}Device offline".as_bytes()
+            )
+            .as_deref(),
+            Some("Device offline")
+        );
+        assert_eq!(
+            said(None, b"Basic plan expired").as_deref(),
+            Some("Basic plan expired")
+        );
         let long = "word ".repeat(40);
-        let cut = said(None, long.as_bytes()).unwrap();
-        assert!(cut.ends_with('…') && cut.chars().count() <= 80, "{cut}");
+        let pill = outcome(Err(Failure::Said(
+            422,
+            said(None, long.as_bytes()).unwrap(),
+        )))
+        .unwrap_err();
+        assert!(pill.ends_with("… (HTTP 422)"), "{pill}");
+        assert_eq!(pill.chars().count(), 80, "{pill}");
     }
 
     #[test]
