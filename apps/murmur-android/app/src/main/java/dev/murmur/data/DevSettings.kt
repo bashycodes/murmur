@@ -192,7 +192,10 @@ data class DevSettings(
     }
 
     /** What the router gets: the [effective] settings. */
-    fun routerConfig(): String = effective().toRouterConfigJson().toString()
+    fun routerConfig(): String = effective().routerJson()
+
+    /** These settings as the router gets them; D173: a Hebrew dictation's failure names Hebrew speech, the phone's own function. */
+    fun routerJson(): String = toRouterConfigJson().put("hebrew_speech", true).toString()
 
     /** Never print the token. */
     override fun toString(): String =

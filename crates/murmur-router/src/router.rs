@@ -543,18 +543,24 @@ pub(super) fn speech_engine(cfg: &RouterConfig, kind: EngineKind) -> Engine {
     }
 }
 
-/// D171: speech to text failed on its one engine; the sentence the shells
-/// show ("Speech to text is set to your server, which can't be reached.").
-pub(super) fn speech_failed(e: Engine, why: &str) -> String {
-    murmur_core::engines::unavailable(Function::Speech, e, "this device", why)
+/// D171: speech function `f` (speech to text, Hebrew speech or Meetings,
+/// D173) failed on its one engine; the sentence the shells show ("Speech
+/// to text is set to your server, which can't be reached.").
+pub(super) fn speech_failed(f: Function, e: Engine, why: &str) -> String {
+    murmur_core::engines::unavailable(f, e, "this device", why)
 }
 
 /// [`speech_failed`] for a backend error of the engine behind `kind`.
-pub(super) fn speech_error(cfg: &RouterConfig, kind: EngineKind, e: &BackendError) -> String {
+pub(super) fn speech_error(
+    cfg: &RouterConfig,
+    f: Function,
+    kind: EngineKind,
+    e: &BackendError,
+) -> String {
     let why = murmur_core::engines::why(e.kind.as_str())
         .map(str::to_string)
         .unwrap_or_else(|| format!("failed ({})", e.message));
-    speech_failed(speech_engine(cfg, kind), &why)
+    speech_failed(f, speech_engine(cfg, kind), &why)
 }
 
 /// D167: AI cleanup's engine can't run now. Every call fails with the

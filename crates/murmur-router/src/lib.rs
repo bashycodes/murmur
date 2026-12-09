@@ -146,6 +146,16 @@ pub struct RouterConfig {
     /// ([`RouterConfig::engine`]). Omitted while empty.
     #[serde(skip_serializing_if = "Functions::is_empty")]
     pub functions: Functions,
+    /// D173: this router transcribes meetings (Windows' meeting job, D47),
+    /// so speech runs on `functions.meetings` and a failure names
+    /// Meetings. Omitted while false.
+    #[serde(skip_serializing_if = "is_false")]
+    pub meetings: bool,
+    /// D173: the shell has a Hebrew speech function (Android): a dictation
+    /// forced to Hebrew runs on `functions.hebrew_speech` and a failure
+    /// names Hebrew speech. Omitted while false.
+    #[serde(skip_serializing_if = "is_false")]
+    pub hebrew_speech: bool,
 }
 
 /// A text engine as an entry of the cleanup order.
@@ -203,6 +213,8 @@ impl Default for RouterConfig {
             cleanup_off: Vec::new(),
             command_route: CommandRoute::Cleanup,
             functions: Functions::default(),
+            meetings: false,
+            hebrew_speech: false,
         }
     }
 }
@@ -443,6 +455,25 @@ impl RouterConfig {
             Some(Engine::OwnAi) => CommandRoute::OwnServer,
             Some(Engine::OpenRouter) => CommandRoute::OpenRouter,
             Some(Engine::Server) | None => self.command_route,
+        }
+    }
+
+    /// D173: the speech function a session in `s` serves: Meetings on a
+    /// meeting router, Hebrew speech for a dictation forced to Hebrew
+    /// where the shell has that function, else Speech to text. Its
+    /// explicit engine routes the session and its name is in a failure.
+    pub fn speech_function(&self, s: &murmur_core::config::SessionConfig) -> Function {
+        let hebrew = || {
+            s.forced_language()
+                .and_then(murmur_core::config::primary_language)
+                .is_some_and(|l| l == "he")
+        };
+        if self.meetings {
+            Function::Meetings
+        } else if self.hebrew_speech && hebrew() {
+            Function::HebrewSpeech
+        } else {
+            Function::Speech
         }
     }
 
