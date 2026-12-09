@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.16.6] - 2026-12-09
+
 - Android: the second app icon "Murmur: dictate" is gone; long-press the Murmur icon and pick Dictate instead (RegiStar, Routines and the home screen can use that shortcut too). The `dev.murmur.action.DICTATE` intent and the digital assistant work as before.
 - Android: a new "Auto" shortcut on the Murmur icon starts Auto, which sends what you say to the plugin that fits (a normal dictation with fewer than two plugins or no AI), so RegiStar can put Auto on the side key. Automation apps can start it with the `dev.murmur.action.DICTATE` intent and the extra `plugin_id` = `auto`.
 - Android, action needed: a RegiStar or Routines "open app" mapping, or a home-screen icon, for "Murmur: dictate" stops working. Map it again to the Murmur › Dictate or Murmur › Auto app shortcut, or set Murmur as the digital assistant.
@@ -1778,7 +1780,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.5...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.6...HEAD
+[1.16.6]: https://github.com/bashycodes/murmur/compare/v1.16.5...v1.16.6
 [1.16.5]: https://github.com/bashycodes/murmur/compare/v1.16.4...v1.16.5
 [1.16.4]: https://github.com/bashycodes/murmur/compare/v1.16.3...v1.16.4
 [1.16.3]: https://github.com/bashycodes/murmur/compare/v1.16.2...v1.16.3
