@@ -19,7 +19,6 @@ import dev.murmur.R
 import dev.murmur.assistant.Assistant
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.HealthReport
-import dev.murmur.core.NativeMurmurCore
 import dev.murmur.data.AppTheme
 import dev.murmur.data.Backup
 import dev.murmur.data.BackupIo
@@ -40,7 +39,6 @@ import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
 import dev.murmur.data.serverModelNames
 import dev.murmur.data.ShellPages
-import dev.murmur.service.ReadAloud
 import dev.murmur.service.SpeechPlayer
 import java.io.File
 import kotlin.concurrent.thread
@@ -58,12 +56,13 @@ import kotlin.math.roundToInt
  *   language  dictation language, auto-format
  *   style     writing style per bucket (personal / work / email / other), D27
  *   app_styles  per-app bucket overrides: app list + "Add app" picker, from the style page
- *   speech    ranked engines + the phone's model (AndroidSpeech.dc.html, [SpeechPage])
+ *   functions each function's one engine and its own options (D178, [FunctionsPage])
+ *   speech    the phone's model (AndroidSpeech.dc.html, [SpeechPage]); its engine is on Functions
  *   engine    whisper / Parakeet, model imports, from Speech to text           (not in `remote`)
- *   cleanup   cleanup engines in try order (D36, [CleanupPage]), GGUF model, strength (not in `remote`)
+ *   cleanup   GGUF model, strength, give up after; its engine is on Functions (not in `remote`)
  *   timing    hands-free stop after silence, session limit                               [Save]
  *   bubble    "Carousel" (D168): what the wheel shows and its order, Translate into, the bubble's look
- *   read_aloud  Reading speed, a voice per language, the own AI server's voice
+ *   read_aloud  Reading speed, a voice per language (the engine and its voice: Functions)
  *   voice     one language's offline voices with a play-sample button ([EXTRA_LANG]), from Read aloud
  *   apps      excluded apps (package names)                                              [Save]
  *   history   retention (asks before deleting)
@@ -83,7 +82,6 @@ class SettingsActivity : Activity() {
     /** Hub warnings callout: the engine loads / reloads while the page is open, so it is polled. */
     private var status: (() -> Unit)? = null
     private var speech: SpeechPage? = null
-    private var cleanupEngines: CleanupPage? = null
     /** The Voice page's play-sample player, stopped when the page is left (onPause). */
     private var sampler: SpeechPlayer? = null
     /** The router's last server health probe (Your server row, Speech to text, AI cleanup's Engines). */
@@ -114,6 +112,7 @@ class SettingsActivity : Activity() {
             Page.VOICE -> renderVoice()
             Page.APPS -> renderApps()
             Page.HISTORY -> renderHistory()
+            Page.FUNCTIONS -> renderFunctions()
         }
         if (draft != null) {
             backCallback = OnBackInvokedCallback { confirmLeave() }.also {
@@ -135,7 +134,7 @@ class SettingsActivity : Activity() {
         if (draft != null) validate()
         refresh()
         if (status != null) poll.run()
-        if (page == Page.HUB || page == Page.SPEECH || page == Page.CLEANUP) checkServer()
+        if (page == Page.HUB) checkServer()
         // The team dictionary may have changed on the server, or the server itself (Your server).
         if (page == Page.HUB) app.team.refresh()
     }
@@ -233,8 +232,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun refreshServer() {
-        speech?.let { it.health = health; it.checking = checking; it.refresh() }
-        cleanupEngines?.let { it.health = health; it.checking = checking; it.refresh() }
+        speech?.refresh()
         refresh()
     }
 
@@ -343,6 +341,7 @@ class SettingsActivity : Activity() {
             val cleanup = rowCard("AI cleanup") { open(Page.CLEANUP) }
 
             sectionLabel("Connections")
+            val functions = rowCard(SettingsPages.TITLES.getValue(Page.FUNCTIONS)) { open(Page.FUNCTIONS) }
             val engines = rowCard(EnginesActivity.TITLE) { EnginesActivity.open(this@SettingsActivity) }
             val cloudRow = rowCard(CloudActivity.TITLE) { CloudActivity.open(this@SettingsActivity) }
 
@@ -375,6 +374,7 @@ class SettingsActivity : Activity() {
                 val models = health.serverModelNames(st?.serverLlmModel)
                 speechRow.setSubtitle(SettingsSummary.speech(d, app.engine.phoneSpeechReady(s), models))
                 cleanup.setSubtitle(SettingsSummary.cleanupRow(s, d.effective(), serverLlm = st?.serverLlm, server = models))
+                functions.setSubtitle(SettingsSummary.functions(d, s, app.functionsSetup(s)))
                 engines.setSubtitle("Your server: " + SettingsSummary.server(d, health, checking))
                 cloudRow.setSubtitle(
                     SettingsSummary.cloud(d, app.cloudKeys.has(OpenRouter.ID), CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)),
@@ -414,11 +414,24 @@ class SettingsActivity : Activity() {
     // =====================================================================================
 
     private fun renderSpeech() {
-        val sp = SpeechPage(this, ui, update = { f -> applyNow(f) }, openEngine = { open(Page.ENGINE) })
+        val sp = SpeechPage(this, ui, update = { f -> applyNow(f) }, openEngine = { open(Page.ENGINE) }, openFunctions = { open(Page.FUNCTIONS) })
         speech = sp
         val col = page { }
         sp.render(col)
         refreshers += sp::refresh
+    }
+
+    // =====================================================================================
+    // Functions (D178)
+    // =====================================================================================
+
+    private fun renderFunctions() {
+        val fp = FunctionsPage(this, ui, update = { f -> applyNow(f) }, open = ::open, pickTranslateTo = ::pickTranslateTo, translateName = ::translateName)
+        val col = page { }
+        fp.render(col)
+        refreshers += fp::refresh
+        // A model loads, or a key or address is saved elsewhere, while the page is open.
+        status = fp::refresh
     }
 
     // =====================================================================================
@@ -643,23 +656,20 @@ class SettingsActivity : Activity() {
                 "Formatting rules always run while Auto-format (Language page) is on: spoken punctuation, " +
                     "quotes and brackets, fillers, \"scratch that\", numbers, lists and your writing style. " +
                     "AI cleanup also polishes each transcript (run-on sentences, leftover fillers, corrections) with the " +
-                    "first engine below that is on and ready: a small model on this phone (pick it under Model below: import a GGUF " +
-                    "file or download one from your server; adds 1–3 s), your server's, or OpenRouter's. It is skipped when the text is already clean, and if it takes too " +
+                    "engine chosen in Functions: a small model on this phone (pick it under Model below: import a GGUF " +
+                    "file or download one from your server; adds 1–3 s), your server's, your own AI server's or OpenRouter's. It is skipped when the text is already clean, and if it takes too " +
                     "long, or changes too much, the formatted transcript is inserted instead. Dictionary replacements and " +
                     "snippets apply either way.",
             )
             lateinit var strength: DevUi.ChoiceGroup<dev.murmur.core.CleanupLevel>
-            // D36: the engines (this phone, your server, OpenRouter) in try order, as on Speech to text.
-            val engines = CleanupPage(this@SettingsActivity, ui, update = { f -> applyNow(f) })
-                .also { it.health = health; it.checking = checking; cleanupEngines = it }
-            engines.render(this)
-            val anyOn = { app.settings.load().llmEnabled || app.dev.load().effective().offPhoneCleanup }
-            refreshers += {
-                engines.refresh()
-                strength.isEnabled = anyOn()
+            // D178: the engine is chosen on Functions; this row says which and opens it.
+            sectionLabel("ENGINE")
+            card {
+                val engine = navRow(R.drawable.ic_set_sparkle, SettingsSummary.ENGINE_ROW, "") { open(Page.FUNCTIONS) }
+                refreshers += { engine.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.CLEANUP, app.dev.load(), app.settings.load(), app.functionsSetup())) }
             }
-            // The phone model loads (and the server reports its AI) while the page is open.
-            status = { engines.refresh() }
+            val anyOn = { app.settings.load().llmEnabled || app.dev.load().effective().offPhoneCleanup }
+            refreshers += { strength.isEnabled = anyOn() }
             sectionLabel("MODEL")
             card {
                 val model = navRow(R.drawable.ic_set_sparkle, "AI cleanup model") { startActivity(ModelImportActivity.llmIntent(this@SettingsActivity)) }
@@ -692,7 +702,6 @@ class SettingsActivity : Activity() {
                 }
             }
             note("How long the AI engine may take; after that, you get the text with the formatting rules only. A slow AI server may need longer. OpenRouter stops at 8 s.")
-            engines.renderCommandRoute(this)
         }
     }
 
@@ -769,7 +778,7 @@ class SettingsActivity : Activity() {
                     .onChange { on -> applyNow { copy(livePreview = on) } }
             }
             note("Never on the lock screen, in banking apps, in apps you exclude, or over Murmur itself. Drag the bubble onto the target at the bottom of the screen to snooze it for 10 minutes.")
-            note("Command Mode uses the engine set under AI cleanup → Commands; Translate uses the first of AI cleanup's engines that is set up, your server or the cloud before this phone, under the same consent as AI cleanup; if it fails, the dictation is typed as said. Never in password, sensitive or banking fields.")
+            note("Command Mode and Translate use the engines chosen in Settings → Functions; if Translate's fails, the dictation is typed as said. Never in password, sensitive or banking fields.")
         }
     }
 
@@ -795,7 +804,7 @@ class SettingsActivity : Activity() {
                 fillCarousel(box)
             }) else {
                 box.toggleRow(title, desc, s.carousel.shows(key)).onChange { on -> applyNow { copy(carousel = carousel.withShown(key, on)) } }
-                if (key == Carousel.TRANSLATE) box.navRow(null, "Translate into", translateName(s.translateTo)) { pickTranslateTo(box) }
+                if (key == Carousel.TRANSLATE) box.navRow(null, "Translate into", translateName(s.translateTo)) { pickTranslateTo { fillCarousel(box) } }
             }
         }
     }
@@ -820,15 +829,15 @@ class SettingsActivity : Activity() {
 
     private fun translateName(code: String) = TRANSLATE_INTO.firstOrNull { it.first == code }?.second ?: LanguageDefault.name(code)
 
-    /** "Translate into" (D90), on the Translate row. */
-    private fun pickTranslateTo(box: LinearLayout) {
+    /** "Translate into" (D90), on the Carousel's Translate row and the Functions page's Translate tile; [done] redraws. */
+    private fun pickTranslateTo(done: () -> Unit) {
         val now = TRANSLATE_INTO.indexOfFirst { it.first == app.settings.load().translateTo }
         AlertDialog.Builder(this)
             .setTitle("Translate into")
             .setSingleChoiceItems(TRANSLATE_INTO.map { it.second }.toTypedArray(), now) { d, w ->
                 applyNow { copy(translateTo = TRANSLATE_INTO[w].first) }
                 d.dismiss()
-                fillCarousel(box)
+                done()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -848,22 +857,14 @@ class SettingsActivity : Activity() {
                 ) { SettingsSummary.speed(it / 100f) }
                     .onChange { pct -> applyNow { copy(readAloudSpeed = pct / 100f) } }
             }
-            val serverVoices = NativeMurmurCore.serverVoices()
-            if (serverVoices.isNotEmpty()) {
-                sectionLabel("MURMUR SERVER'S VOICE")
-                val off = Settings.SERVER_VOICE_OFF
-                val chosen = s.readAloudMurmurVoice.takeIf { it == off } ?: ReadAloud.serverVoiceId(s.readAloudMurmurVoice, serverVoices.map { it.first })
-                card {
-                    choiceRows(
-                        serverVoices.map { (id, label) -> DevUi.Choice(id, label) } + DevUi.Choice(off, "Don't use it", "Your own AI server's voice or the phone's reads"),
-                        chosen,
-                    ) { v -> applyNow { copy(readAloudMurmurVoice = v) } }
-                }
-                note("Reads whenever a server address and token are saved, even when dictation runs on this phone. If it fails, the reading stops and says why. A language it doesn't read is read by the phone's voice.")
+            // D178: which engine reads (and its voice) is chosen on Functions.
+            card {
+                val engine = navRow(R.drawable.ic_scr_play, SettingsSummary.ENGINE_ROW, "") { open(Page.FUNCTIONS) }
+                refreshers += { engine.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.READ_ALOUD, app.dev.load(), app.settings.load(), app.functionsSetup())) }
             }
             sectionLabel("VOICE PER LANGUAGE")
             val rows = card { }
-            note("The voice for the selection's language reads it; Automatic picks one for that language. Only voices installed on the phone read aloud; a voice that needs the internet is never used.")
+            note("When this phone reads (or your server's voice doesn't read the selection's language), the voice for that language reads it; Automatic picks one for that language. Only voices installed on the phone read aloud; a voice that needs the internet is never used.")
             var labels = emptyMap<String, String>()
             refreshers += {
                 rows.removeAllViews()
@@ -874,22 +875,6 @@ class SettingsActivity : Activity() {
                 }
             }
             SpeechPlayer.installedVoices(this@SettingsActivity) { if (!isDestroyed) { labels = SpeechPlayer.labels(it); refresh() } }
-            sectionLabel("YOUR OWN AI SERVER")
-            card {
-                navRow(R.drawable.ic_set_sparkle, EnginesActivity.SET_UP_IN_ENGINES, "Its address and key") { EnginesActivity.open(this@SettingsActivity) }
-                lateinit var model: DevUi.FieldRow
-                lateinit var voice: DevUi.FieldRow
-                model = fieldRow(
-                    "Your own AI server's speech model", s.readAloudServerModel, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "Optional: read aloud with a voice from your own AI server (set up in Engines), unless your server's voice reads. Empty = the phone's voice. If it fails, the reading stops and says why.",
-                    hint = "tts-1",
-                ) { applyNow { copy(readAloudServerModel = model.text.trim()) } }
-                voice = fieldRow(
-                    "Server voice", s.readAloudServerVoice, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "A voice that model offers; most servers need one. Empty = the server's default, if it has one.", hint = "alloy",
-                ) { applyNow { copy(readAloudServerVoice = voice.text.trim()) } }
-                imeChain(model, voice)
-            }
             note("Changes apply at once.")
         }
     }

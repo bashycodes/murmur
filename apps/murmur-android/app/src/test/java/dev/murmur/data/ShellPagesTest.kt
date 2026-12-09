@@ -83,8 +83,8 @@ class ShellPagesTest {
         assertEquals("", ShellPages.missing(SetupChecklist.rows(after)))
     }
 
-    private val speechPage = SettingsPages.Page.SPEECH
-    private val cleanupPage = SettingsPages.Page.CLEANUP
+    private val speechPage = SettingsPages.Page.FUNCTIONS
+    private val cleanupPage = SettingsPages.Page.FUNCTIONS
 
     @Test fun engineLinesAndDots() {
         val base = DevSettings.defaults()

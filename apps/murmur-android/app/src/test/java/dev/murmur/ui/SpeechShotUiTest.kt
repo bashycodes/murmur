@@ -29,7 +29,7 @@ class SpeechShotUiTest {
     @Test fun thePageSaysOneEngineAndDrawsIt() {
         val ctx = RuntimeEnvironment.getApplication()
         val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.SPEECH)).setup().visible().get()
-        val note = "The first engine that is on and set up is used. If it fails, the dictation stops with a message naming it."
+        val note = "One engine transcribes. If it fails, the dictation stops with a message naming it."
         assertTrue(note in texts(a))
         val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
         val col = scroll.getChildAt(0)

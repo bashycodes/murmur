@@ -695,6 +695,7 @@ class MurmurService : Service() {
         ReadAloud(
             SpeechPlayer(this), AudioPlayer(), app.engine::ownServerSpeech, server, key,
             { NativeMurmurCore.readAloudChunks(it) }, { worker.execute(it) }, { main.post(it) },
+            { app.dev.functions()[dev.murmur.data.Functions.Fn.READ_ALOUD] },
         )
     }
 

@@ -3,11 +3,12 @@ package dev.murmur.service
 import android.media.AudioAttributes
 import android.media.MediaDataSource
 import android.media.MediaPlayer
+import dev.murmur.data.Functions
 import dev.murmur.data.Settings
 import java.util.Locale
 
 /**
- * Read aloud on one engine (D173): murmur-server's voice ([serverSpeech]) when [serverKey] says its address and token
+ * Read aloud on one engine (D173; the one chosen on Settings → Functions wins, D178): murmur-server's voice ([serverSpeech]) when [serverKey] says its address and token
  * are saved and a server voice is picked (D137, D151), else the own AI server's speech model ([fetch]) when set, else
  * the phone's voice. A server voice plays by [audio], one [split] chunk per request (blocking, on [background]); the
  * next chunk is fetched while one plays, and they play in order. Each chunk has its language ([chunkLang]): one the
@@ -31,6 +32,8 @@ class ReadAloud(
     private val split: (String) -> List<String>,
     private val background: (() -> Unit) -> Unit,
     private val main: (() -> Unit) -> Unit,
+    /** D178: the engine chosen on Settings → Functions; null = none yet (the voices above decide, D173). Main thread. */
+    private val chosen: () -> Functions.Engine? = { null },
 ) {
     /** The phone's voice ([SpeechPlayer]). */
     interface Voice {
@@ -56,25 +59,29 @@ class ReadAloud(
     fun speak(text: String, lang: String, s: Settings, notice: (String) -> Unit, done: (String?) -> Unit) {
         stop()
         val t = turn
-        val wantServer = s.readAloudMurmurVoice != Settings.SERVER_VOICE_OFF
+        val engine = chosen()
+        val wantServer = if (engine != null) engine == Functions.Engine.SERVER else s.readAloudMurmurVoice != Settings.SERVER_VOICE_OFF
         background {
             if (t != turn) return@background
             val key = if (wantServer) runCatching { serverKey() }.getOrNull() else null
-            main { if (t == turn) start(text, lang, s, key, notice, done) }
+            main { if (t == turn) start(text, lang, s, key, engine, notice, done) }
         }
     }
 
     /** [speak] once the server settings ([key]) are loaded. */
-    private fun start(text: String, lang: String, s: Settings, key: String?, notice: (String) -> Unit, done: (String?) -> Unit) {
+    private fun start(text: String, lang: String, s: Settings, key: String?, engine: Functions.Engine?, notice: (String) -> Unit, done: (String?) -> Unit) {
         val speed = SpeechPlayer.rate(s.readAloudSpeed)
         val server = s.readAloudMurmurVoice
         val model = s.readAloudServerModel.trim()
         val voice = s.readAloudServerVoice.trim()
-        val source = when {
-            server != Settings.SERVER_VOICE_OFF && key != null ->
-                Source(::serverReads, failed("your server")) { t, l -> serverSpeech(key, t, server, l, speed) }
-            model.isNotEmpty() -> Source({ true }, failed("your own AI server")) { t, _ -> fetch(t, model, voice, speed) }
-            else -> null
+        val serverSource = key?.let { k -> Source(::serverReads, failed("your server")) { t, l -> serverSpeech(k, t, server, l, speed) } }
+        val ownSource = model.takeIf { it.isNotEmpty() }?.let { m -> Source({ true }, failed("your own AI server")) { t, _ -> fetch(t, m, voice, speed) } }
+        // D178: the chosen engine reads, or the reading fails naming it; nothing else takes over.
+        val source = when (engine) {
+            Functions.Engine.SERVER -> serverSource ?: return done(notSetUp("your server"))
+            Functions.Engine.OWN_AI -> ownSource ?: return done(notSetUp("your own AI server"))
+            Functions.Engine.DEVICE, Functions.Engine.OPENROUTER -> null
+            null -> serverSource.takeIf { server != Settings.SERVER_VOICE_OFF } ?: ownSource
         }
         fun phone(l: String, end: (String?) -> Unit) = { ps: List<Part> ->
             val chosen = s.readAloudVoices[Settings.voiceLanguage(Locale.forLanguageTag(l))].orEmpty()
@@ -151,6 +158,9 @@ class ReadAloud(
     companion object {
         /** D173: Read aloud's engine [name] failed; nothing else reads. */
         fun failed(name: String) = "Read aloud is set to $name, which failed."
+
+        /** D178: the chosen engine has no address, token or speech model. */
+        fun notSetUp(name: String) = "Read aloud is set to $name, which isn't set up."
 
         /** A chunk answer meaning "another voice reads this chunk". */
         private val ELSEWHERE = ByteArray(0)

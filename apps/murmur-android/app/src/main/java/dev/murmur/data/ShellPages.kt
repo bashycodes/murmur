@@ -95,7 +95,7 @@ object ShellPages {
     /**
      * The drawer's Speech to text line: the same text as Settings → Speech to text's row
      * ([SettingsSummary.speech]), so the two never disagree. The dot is the first engine's that can
-     * run; red when none can (all off, or on but not set up). Opens Settings → Speech to text.
+     * run; red when none can (all off, or on but not set up). Opens Settings → Functions (D178).
      */
     fun speechLine(d: DevSettings, phoneReady: Boolean, server: ServerModelNames = ServerModelNames()): EngineLine {
         val dot = when (SpeechEngines.planned(d, phoneReady).firstOrNull()) {
@@ -103,7 +103,7 @@ object ShellPages {
             DevSettings.Route.CLOUD -> Dot.CLOUD
             else -> Dot.OK
         }
-        return EngineLine("Speech to text", SettingsSummary.speech(d, phoneReady, server), dot, SettingsPages.Page.SPEECH)
+        return EngineLine("Speech to text", SettingsSummary.speech(d, phoneReady, server), dot, SettingsPages.Page.FUNCTIONS)
     }
 
     /**
@@ -118,7 +118,7 @@ object ShellPages {
             DevSettings.CleanupRoute.CLOUD -> Dot.CLOUD
             else -> Dot.OK
         }
-        return EngineLine("AI cleanup", SettingsSummary.cleanupRow(s, d, serverLlm, server), dot, SettingsPages.Page.CLEANUP)
+        return EngineLine("AI cleanup", SettingsSummary.cleanupRow(s, d, serverLlm, server), dot, SettingsPages.Page.FUNCTIONS)
     }
 
     /**

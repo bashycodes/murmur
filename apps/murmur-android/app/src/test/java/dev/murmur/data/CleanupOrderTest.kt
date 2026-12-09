@@ -1,9 +1,6 @@
 package dev.murmur.data
 
 import dev.murmur.core.CleanupLevel
-import dev.murmur.core.HealthReport
-import dev.murmur.core.ServerModelName
-import dev.murmur.core.ServerModelNames
 import dev.murmur.data.DevSettings.CleanupRoute
 import dev.murmur.data.DevSettings.CleanupRoute.CLOUD
 import dev.murmur.data.DevSettings.CleanupRoute.LOCAL
@@ -116,64 +113,12 @@ class CleanupOrderTest {
         assertEquals(CleanupLevel.MEDIUM, st.toSessionConfig(emptyList(), cloudCleanup = server.effective().offPhoneCleanup).cleanupLevel)
     }
 
-    @Test fun pageListsThisBuildsEnginesAndMovesThemPastHiddenOnes() {
+    @Test fun thePhonesEntryIsAlsoTheOnDeviceAi() {
         val d = DevSettings.defaults()
-        assertEquals(listOf(LOCAL, SERVER, CLOUD), CleanupEngines.engines(d))
-        assertEquals(listOf(SERVER, LOCAL, CLOUD), CleanupEngines.reorder(d, SERVER, -1))
-        assertEquals(listOf(LOCAL, SERVER, CLOUD), CleanupEngines.reorder(d, LOCAL, -1))
-        // Remote: the phone keeps its stored place.
-        // The phone's switch is also the on-device AI.
         assertFalse(CleanupEngines.on(d, Settings(llmEnabled = false), LOCAL))
         assertTrue(CleanupEngines.on(d, Settings(llmEnabled = true), LOCAL))
         assertFalse(CleanupEngines.on(d.withCleanup(LOCAL, false), Settings(llmEnabled = true), LOCAL))
         assertTrue(CleanupEngines.on(d, Settings(), SERVER)); assertFalse(CleanupEngines.on(d, Settings(), CLOUD))
-    }
-
-    @Test fun rowStatusLines() {
-        val m = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
-        assertEquals("No model imported", CleanupEngines.phoneLine(true, null, null))
-        assertEquals("qwen2.5-1.5b · loaded", CleanupEngines.phoneLine(true, m, true))
-        assertEquals("qwen2.5-1.5b · loading…", CleanupEngines.phoneLine(true, m, null))
-        assertEquals("qwen2.5-1.5b · failed to load", CleanupEngines.phoneLine(true, m, false))
-        assertEquals("qwen2.5-1.5b · off, tap to use it", CleanupEngines.phoneLine(false, m, true))
-        val d = DevSettings.defaults()
-        val set = d.copy(host = "100.64.0.10")
-        assertEquals("Not set up", CleanupEngines.serverLine(d, true))
-        assertEquals("Ready · has an AI model", CleanupEngines.serverLine(set, true))
-        // D98: a ready server names its model; an older one (none) reads as before; a model never hides a down server.
-        val qwen = ServerModelNames(cleanup = ServerModelName("qwen2.5-1.5b-instruct-q4_k_m", "Qwen 2.5 1.5B (cleanup)"))
-        assertEquals("Ready · Qwen 2.5 1.5B (cleanup)", CleanupEngines.serverLine(set, true, server = qwen))
-        assertEquals("Not reachable", CleanupEngines.serverLine(set, true, circuitOpen = true, server = qwen))
-        assertEquals("Connected · no AI model on the server", CleanupEngines.serverLine(set, false, server = qwen))
-        assertEquals("Connected · no AI model on the server", CleanupEngines.serverLine(set, false))
-        assertEquals("Not checked yet", CleanupEngines.serverLine(set, null))
-        assertEquals("Not reachable", CleanupEngines.serverLine(set, true, circuitOpen = true))
-        assertEquals("OpenRouter · Sends text · asks first", CleanupEngines.cloudLine(d, hasKey = false))
-        val on = CloudPage.enableCleanup(d, now)
-        assertEquals("OpenRouter · Sends text · llama-3.3-70b-instruct · no key", CleanupEngines.cloudLine(on, hasKey = false))
-        assertEquals("OpenRouter · Sends text · llama-3.3-70b-instruct", CleanupEngines.cloudLine(on, hasKey = true))
-    }
-
-    @Test fun serverRowFallsBackToTheHealthProbeBeforeTheCleanupConnectionsHello() {
-        // Test connection passed, no dictation yet (cleanup_status has no hello): not "not connected".
-        val set = DevSettings.defaults().copy(host = "100.64.0.10")
-        fun line(h: HealthReport?, checking: Boolean = false, serverLlm: Boolean? = null, circuit: Boolean = false) =
-            CleanupEngines.serverLine(set, serverLlm, circuit, h, checking)
-        assertEquals("Ready · has an AI model", line(HealthReport(ok = true, llm = true)))
-        assertEquals("Connected · no AI model on the server", line(HealthReport(ok = true, llm = false)))
-        assertEquals("Connected", line(HealthReport(ok = true)))
-        assertEquals("Not reachable", line(HealthReport(ok = false, error = "connect_failed")))
-        assertEquals("Checking…", line(null, checking = true))
-        assertEquals("Not checked yet", line(null))
-        // The cleanup connection's own answer and an open circuit win over an older probe.
-        assertEquals("Connected · no AI model on the server", line(HealthReport(ok = true, llm = true), serverLlm = false))
-        assertEquals("Not reachable", line(HealthReport(ok = true, llm = true), circuit = true))
-        // A failed probe wins over an old hello: the router keeps "has a model" with no expiry, so a
-        // server that went down after one dictation must not stay "Ready".
-        assertEquals("Not reachable", line(HealthReport(ok = false, error = "connect_failed"), serverLlm = true))
-        assertEquals("Not reachable", line(HealthReport(ok = false, error = "connect_failed"), serverLlm = false))
-        // Not set up stays that, whatever was probed.
-        assertEquals("Not set up", CleanupEngines.serverLine(DevSettings.defaults(), null, h = HealthReport(ok = true)))
     }
 
     @Test fun theFirstCleanupModelSwitchesThePhoneEngineOn() {
@@ -228,27 +173,13 @@ class CleanupOrderTest {
         assertTrue(store(kv).load().cleanupOn(SERVER))
     }
 
-    @Test fun cloudEngineIsCloudAndItsLineNamesTheProvider() {
-        val d = DevSettings.defaults()
-        assertEquals("Cloud", CleanupEngines.name(CLOUD))
-        assertEquals("Clean up in the cloud", CleanupEngines.useLabel(CLOUD))
-        val cc = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = "gpt-4o-mini")
-        val c = d.copy(cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = cc), allowCloudCleanup = true)
-        assertEquals("This phone", CleanupEngines.name(LOCAL))
-        assertEquals("Your own AI server (10.0.0.5) · Sends text · gpt-4o-mini · unencrypted (http)", CleanupEngines.cloudLine(c, hasKey = false))
-        val ok = c.copy(cloud = c.cloud.copy(customCleanup = cc.copy(baseUrl = "https://10.0.0.5/v1").withConsent(1)))
-        assertEquals("Your own AI server (10.0.0.5) · Sends text · gpt-4o-mini", CleanupEngines.cloudLine(ok, hasKey = false))
-        assertEquals("OpenRouter · Sends text · asks first · no key", CleanupEngines.cloudLine(d.copy(allowCloudCleanup = true), hasKey = false))
-    }
-
     @Test fun anUnusableLiteLlmSaysCloudCleanupIsOff() {
         // Custom selected, then its model cleared: the router gets OpenRouter without cleanup
-        // consent; the order row must say so, never "OpenRouter".
+        // consent; the summaries must say so, never "OpenRouter".
         val d = DevSettings.defaults()
         val cc = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = "", consentHost = "10.0.0.5", consentAtMs = 1)
         val c = d.copy(cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = cc), allowCloudCleanup = true)
         assertTrue(c.cloud.customNotSetUp)
-        assertEquals(LiteLLM.NOT_SET_UP, CleanupEngines.cloudLine(c, hasKey = true))
         assertEquals(LiteLLM.NOT_SET_UP, c.cloud.cleanupProviderName)
         assertFalse(c.cloud.routerJson().has("cleanup_provider"))
         assertEquals(0L, c.cloud.routerJson().getJSONObject("openrouter").getJSONObject("cleanup").getLong("consent_at_ms"))
