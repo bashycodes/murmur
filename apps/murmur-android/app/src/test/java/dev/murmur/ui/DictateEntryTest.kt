@@ -66,27 +66,12 @@ class DictateEntryTest {
         assertEquals(listOf(MurmurService.ACTION_DICTATE), PluginTrampolineActivity.starts(ctx, null, running = true).map { it.action })
     }
 
-    @Test fun onTheLockScreenNothingStartsUntilUnlocked() {
+    /** D186: another app's DICTATE intent starts no speaking run on a locked phone (as Automation.mayRun). */
+    @Test fun onTheLockScreenTheIntentStartsNothing() {
         lock(true)
-        val locked = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
-        assertNull(shadowOf(locked).nextStartedService)
-        lock(false)
-        val open = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
-        assertEquals(MurmurService.ACTION_SHOW, shadowOf(open).nextStartedService.action)
-    }
-
-    @Test fun unlockingStartsTheDictationCancellingFinishesWithNothing() {
-        lock(true)
-        val ok = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
-        lock(false) // the shadow reports the dismiss request as succeeded
-        assertEquals(MurmurService.ACTION_SHOW, shadowOf(ok).nextStartedService.action)
-        assertEquals(MurmurService.ACTION_DICTATE, shadowOf(ok).nextStartedService.action)
-
-        lock(true)
-        val no = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
-        lock(true) // still locked: the shadow reports the request as cancelled
-        assertNull(shadowOf(no).nextStartedService)
-        assertTrue(no.isFinishing)
+        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
+        assertNull(shadowOf(a).nextStartedService)
+        assertTrue(a.isFinishing)
     }
 
     @Test fun aMissingPermissionSaysWhatToDictateNeedsAndStartsNothing() {
@@ -115,7 +100,7 @@ class DictateEntryTest {
     /** D175: the Murmur icon's static "Dictate" shortcut dictates. */
     @Test fun theIconsDictateShortcutStartsADictation() {
         val shortcut = shortcutIntent(ctx, "dictate")
-        assertEquals(ALIAS, shortcut.component!!.className)
+        assertEquals("D186: our own component", PluginTrampolineActivity::class.java.name, shortcut.component!!.className)
         val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, shortcut).setup().get()
         assertEquals(MurmurService.ACTION_SHOW, shadowOf(a).nextStartedService.action)
         assertEquals(MurmurService.ACTION_DICTATE, shadowOf(a).nextStartedService.action)

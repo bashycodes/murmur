@@ -10,6 +10,7 @@ import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 import dev.murmur.data.Plugins
+import dev.murmur.service.MurmurService
 import dev.murmur.ui.PluginTrampolineActivity
 import java.lang.ref.WeakReference
 
@@ -45,10 +46,10 @@ open class AssistantSession(context: Context) : VoiceInteractionSession(context)
 }
 
 object Assistant {
-    /** The trampoline's run for the assistant (non-exported component, so its plugin id is read and it runs over the keyguard). */
-    fun intent(c: Context): Intent = PluginTrampolineActivity.intent(c, Plugins.AUTO)
+    /** The trampoline's run for the assistant (non-exported component, so its extras are read; D186: `assistant` = over the keyguard). */
+    fun intent(c: Context): Intent = PluginTrampolineActivity.intent(c, Plugins.AUTO).putExtra(MurmurService.EXTRA_ASSISTANT, true)
 
-    /** D176/D179: the trampoline (assistant or plugin shortcut) while it shows over the keyguard, else null. */
+    /** D176: the assistant's trampoline while it shows over the keyguard, else null. */
     @Volatile var overKeyguard: WeakReference<PluginTrampolineActivity>? = null
 
     /** D176: the assistant runs over the lock screen now (its run and cards may draw; answers need not wait). */
@@ -58,13 +59,15 @@ object Assistant {
      * D176: opens a screen; while the assistant runs over the locked keyguard, asks for the unlock first
      * (nothing private over the keyguard). True = started now; false = it waits for the unlock (and is
      * dropped if that is cancelled or the start then fails: the caller can't report it).
+     * D186: locked with no assistant cover (a shortcut's run), it starts behind the keyguard and shows at the unlock: false.
      */
     fun open(c: Context, i: Intent): Boolean {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val t = overKeyguard?.get()?.takeIf { !it.isFinishing }
-        if (t == null || c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) {
+        val locked = c.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        if (t == null || !locked) {
             c.startActivity(i)
-            return true
+            return !locked
         }
         t.unlockThen { runCatching { c.startActivity(i) } }
         return false

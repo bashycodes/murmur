@@ -119,30 +119,74 @@ class AssistantTest {
         val i = shadowOf(ctx).nextStartedActivity
         assertEquals(PluginTrampolineActivity::class.java.name, i.component!!.className)
         assertEquals(Plugins.AUTO, i.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
+        assertTrue("D186: marked as the assistant's run", i.getBooleanExtra(MurmurService.EXTRA_ASSISTANT, false))
     }
 
-    /** D175's shortcuts and the DICTATE intent (the exported alias) keep unlock-first. */
-    @Test fun onTheLockScreenTheAliasStillAsksForTheUnlock() {
+    /** D186: no dismiss request was made (the shadow keeps the pending one's callback). */
+    private fun noDismissAsked() =
+        assertNull(org.robolectric.shadows.ShadowKeyguardManager::class.java.getDeclaredField("callback").apply { isAccessible = true }.get(keyguard))
+
+    /** D186: on the lock screen a shortcut starts at once and finishes, as up to 1.15.7: no unlock, no cover. */
+    private fun startsAtOnceBehindTheLock(i: Intent): List<Intent> {
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
         keyguard.setKeyguardLocked(true)
-        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, dev.murmur.ui.shortcutIntent(ctx, "auto")).setup().get()
-        assertNull("nothing before the unlock", shadowOf(a).nextStartedService)
-        keyguard.setKeyguardLocked(false) // the user unlocks
-        assertTrue("runs after the unlock", generateSequence { shadowOf(a).nextStartedService }.toList().isNotEmpty())
-        assertTrue(!Assistant.overLockScreen())
+        val c = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup()
+        val s = generateSequence { shadowOf(c.get()).nextStartedService }.toList()
+        noDismissAsked()
+        assertFalse(shadowOf(c.get()).showWhenLocked)
+        assertFalse(Assistant.overLockScreen())
+        assertTrue("not marked as the assistant's run", s.none { it.hasExtra(MurmurService.EXTRA_ASSISTANT) })
+        MurmurService.micPromotion = true
+        idle(100)
+        assertTrue("finishes once the service has the microphone", c.get().isFinishing)
+        c.destroy()
+        assertNull("no lock-left cut-off", shadowOf(ctx).nextStartedService)
+        return s
     }
 
-    /** D179: a plugin's shortcut (RegiStar's side key included) runs over the lock screen at once, as the assistant does. */
-    @Test fun onTheLockScreenAPluginShortcutRunsWithoutTheUnlock() {
-        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
-        keyguard.setKeyguardLocked(true)
-        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, PluginTrampolineActivity.intent(ctx, "va_k3m9")).setup().get()
-        val s = generateSequence { shadowOf(a).nextStartedService }.toList()
+    @Test fun onTheLockScreenAPluginShortcutStartsAtOnceAndFinishes() {
+        val s = startsAtOnceBehindTheLock(PluginTrampolineActivity.intent(ctx, "va_k3m9"))
         assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_RUN_PLUGIN), s.map { it.action })
         assertEquals("va_k3m9", s.last().getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
-        assertTrue("marked as the lock-screen run", s.last().getBooleanExtra(MurmurService.EXTRA_ASSISTANT, false))
-        assertTrue(shadowOf(a).showWhenLocked)
-        assertTrue(Assistant.overLockScreen())
+    }
+
+    @Test fun onTheLockScreenTheDictateAndAutoShortcutsStartAtOnce() {
+        assertEquals(MurmurService.ACTION_DICTATE, startsAtOnceBehindTheLock(dev.murmur.ui.shortcutIntent(ctx, "dictate")).last().action)
+        assertEquals(MurmurService.ACTION_DICTATE, startsAtOnceBehindTheLock(dev.murmur.ui.shortcutIntent(ctx, "auto")).last().action)
+    }
+
+    /** D186: the exported alias (any app's DICTATE intent, Auto included) starts nothing on a locked phone. */
+    @Test fun onTheLockScreenTheExportedAliasStartsNothing() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val i = Intent("dev.murmur.action.DICTATE").setClassName(ctx, "dev.murmur.ui.DictateAlias").putExtra(PluginTrampolineActivity.EXTRA_ID, Plugins.AUTO)
+        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
+        assertNull(shadowOf(a).nextStartedService)
+        noDismissAsked()
+        assertFalse(shadowOf(a).showWhenLocked)
+        assertTrue(a.isFinishing)
+    }
+
+    /** D186: the second press sends the same run to the running service, which stops the recording (the run toggles). */
+    @Test fun onTheLockScreenAShortcutsSecondPressSendsTheRunAgain() {
+        val running = MurmurService::class.java.getDeclaredField("running").apply { isAccessible = true }
+        startsAtOnceBehindTheLock(PluginTrampolineActivity.intent(ctx, "va_k3m9"))
+        running.setBoolean(null, true)
+        try {
+            val s = startsAtOnceBehindTheLock(PluginTrampolineActivity.intent(ctx, "va_k3m9"))
+            assertEquals(listOf(MurmurService.ACTION_RUN_PLUGIN), s.map { it.action })
+            assertEquals("va_k3m9", s.single().getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
+        } finally { running.setBoolean(null, false) }
+    }
+
+    /** D186: a shortcut's run that opens a screen on the lock screen says to unlock, not "Opened". */
+    @Test fun lockedWithoutTheAssistantCoverAScreenOpensBehindTheLockAndSaysUnlock() {
+        keyguard.setKeyguardLocked(true)
+        val history = Intent(ctx, dev.murmur.ui.HistoryActivity::class.java)
+        assertFalse(Assistant.open(ctx, history))
+        assertEquals(history.component, shadowOf(ctx).nextStartedActivity.component)
+        keyguard.setKeyguardLocked(false)
+        assertTrue(Assistant.open(ctx, history))
     }
 
     /** D179: the system hands a second start to the trampoline still up (delivered to top): it runs, never swallowed. */
@@ -295,10 +339,10 @@ class AssistantTest {
         assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_DICTATE), pressAndHold().map { it.action })
     }
 
-    /** D175: the Murmur icon's "Auto" shortcut (the alias with plugin_id auto, also the automation intent) does what the long press does. */
+    /** D175: the Murmur icon's "Auto" shortcut (D186: our trampoline with plugin_id auto) does what the long press does. */
     private fun autoShortcut(): List<Intent> {
         val i = dev.murmur.ui.shortcutIntent(ctx, "auto")
-        assertEquals("dev.murmur.ui.DictateAlias", i.component!!.className)
+        assertEquals(PluginTrampolineActivity::class.java.name, i.component!!.className)
         val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
         return generateSequence { shadowOf(a).nextStartedService }.toList()
     }
@@ -314,7 +358,7 @@ class AssistantTest {
     @Test fun theAliasDictatesForAnyOtherPluginIdEvenWhenAutoCouldRun() {
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
         app.settings.save(app.settings.load().copy(llmEnabled = true))
-        val i = dev.murmur.ui.shortcutIntent(ctx, "auto").putExtra(PluginTrampolineActivity.EXTRA_ID, "va_k3m9") // an enabled sample plugin
+        val i = Intent("dev.murmur.action.DICTATE").setClassName(ctx, "dev.murmur.ui.DictateAlias").putExtra(PluginTrampolineActivity.EXTRA_ID, "va_k3m9") // an enabled sample plugin
         val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
         val s = generateSequence { shadowOf(a).nextStartedService }.toList()
         assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_DICTATE), s.map { it.action })

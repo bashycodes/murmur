@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: on a locked phone a plugin's shortcut starts at once again, as up to 1.15.7, and the icon's Dictate and Auto shortcuts now start at once like it, instead of asking for the unlock or holding a cover over the lock screen. Only the digital assistant runs over the lock screen; another app's dictate intent starts nothing while the phone is locked (D186).
+
 ## [2.0.1] - 2026-12-09
 
 ### Fixed
