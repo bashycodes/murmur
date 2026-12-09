@@ -7,7 +7,7 @@
 // through the dev store: switches save at once, the server form on Save.
 import { $, el, setStatus } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
-import { testResult } from "./engine-cards.js";
+import { forgetTest, testResult } from "./engine-cards.js";
 import { serverBadge, serverFailText, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
@@ -363,7 +363,6 @@ function connectedLine(h) {
         .join(" · ");
 }
 function showHealth(h) {
-    testResult("server", h.ok);
     if (h.ok)
         showResult(h.postprocess_match === false ? null : true, "Connected.", connectedLine(h));
     else
@@ -374,6 +373,9 @@ function showPinRow() {
     $("dev_pin_row").hidden = !urlTls($("dev_host").value.trim());
 }
 function showRoute(r) {
+    // The backend's health is for the saved settings.
+    if (r.health)
+        testResult("server", r.health.ok);
     if (r.health && !testShown)
         showHealth(r.health);
 }
@@ -402,6 +404,7 @@ async function serverSave() {
     try {
         serverDirty = false;
         await devStore.save(readServer());
+        forgetTest("server");
         setStatus("dev_status", "Saved — applies to the next dictation", true);
     }
     catch (e) {
@@ -415,10 +418,16 @@ async function devTestConnection() {
     testShown = true;
     showResult(null, "", "Testing…");
     try {
-        showHealth(await invoke("dev_test_connection", { form: devStore.form(readServer()) }));
+        // A test of edits not saved yet says nothing about the saved settings.
+        const saved = !serverDirty;
+        const h = await invoke("dev_test_connection", { form: devStore.form(readServer()) });
+        if (saved)
+            testResult("server", h.ok);
+        showHealth(h);
     }
     catch (e) {
-        testResult("server", false);
+        if (!serverDirty)
+            testResult("server", false);
         showResult(false, "Not connected.", String(e));
     }
 }

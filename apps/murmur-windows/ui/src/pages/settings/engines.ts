@@ -19,17 +19,21 @@ const choice = (id: string, label: string, opts: [number, string][]): string =>
     .map(([v, t]) => `<option value="${v}">${t}</option>`)
     .join("")}</select>`;
 
-/** One engine: its name and status badge (`engine_badge_<id>`; this PC's
- *  models have one each instead), then its rows. */
+/** A status badge that screen readers announce when it changes. */
+const badge = (id: string): string =>
+  `<span class="fl-badge fl-badge-light" id="engine_badge_${id}" role="status" aria-live="polite"></span>`;
+
+/** One engine: its name (the heading, without the badge) and status badge
+ *  (`engine_badge_<id>`; this PC's models have one each instead), then its rows. */
 const card = (id: string, name: string, rows: string): string =>
-  `<section class="lw-section"><h3 class="fl-group-title lw-title-badge">${name}${id ? ` <span class="fl-badge fl-badge-light" id="engine_badge_${id}"></span>` : ""}</h3><div class="fl-group">${rows}</div></section>`;
+  `<section class="lw-section"><div class="fl-group-title lw-title-badge"><span role="heading" aria-level="3">${name}</span>${id ? ` ${badge(id)}` : ""}</div><div class="fl-group">${rows}</div></section>`;
 
 /** A model on this PC: its line, badge and where it is managed. */
 const localModel = (id: string, title: string, page: string): string =>
   row(
     title,
     `<span id="engine_${id}_text"></span>`,
-    `<span class="fl-badge fl-badge-light" id="engine_badge_${id}"></span><button type="button" class="lw-link" data-go="${page}">Manage models →</button>`,
+    `${badge(id)}<button type="button" class="lw-link" data-go="${page}" aria-label="Manage ${title.toLowerCase()}s">Manage models →</button>`,
   );
 
 export const settingsEnginesPage: Page = {
@@ -53,7 +57,7 @@ ${card(
   "Your server",
   row(
     `<label for="dev_host">Address</label>`,
-    `murmur-server on a computer you own. Name or IP address, e.g. homeserver; start with https:// when it has a certificate. ${extLink(SERVER_HELP, "Set up a server →")} ${err("host")}${err("port")}`,
+    `murmur-server on a computer you own. Name or IP address, e.g. homeserver. Start with https:// when your server has a certificate: then audio, text and the access token cross the network encrypted. ${extLink(SERVER_HELP, "Set up a server →")} ${err("host")}${err("port")}`,
     `<input id="dev_host" class="fl-input lw-w220" data-dev-field spellcheck="false" placeholder="100.64.0.10 or https://mybox" />
      <input id="dev_port" class="fl-input lw-w72" data-dev-field type="number" min="1" max="65535" aria-label="Port" />`,
   ) +

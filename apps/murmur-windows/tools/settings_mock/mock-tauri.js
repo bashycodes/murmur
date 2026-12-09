@@ -718,6 +718,11 @@
     // D52/D78 (openrouter::apply_custom_cleanup): the provider switch and the
     // proxy's address, model and time limit; consent binds to the typed host.
     // LiteLLM has no speech, so picking it turns cloud speech off (Windows rule).
+    // openrouter::custom_address: the address as the router normalises it.
+    dev_custom_cleanup_address: ({ baseUrl, model }) => {
+      const url = normalizeBase(baseUrl ?? "");
+      return url === null ? { error: "bad_base_url", message: "not a valid address", model_ok: !!model } : { url, host: hostOf(url), model_ok: !!model };
+    },
     dev_or_set_custom_cleanup: ({ form }) => {
       const custom = form.provider === "custom";
       const url = form.base_url.trim();
