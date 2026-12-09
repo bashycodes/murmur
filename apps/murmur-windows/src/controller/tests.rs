@@ -2742,12 +2742,18 @@ fn a_failed_start_keeps_an_error_row_with_the_recording() {
     r.fake.feed_audio(&[1000; 16_000]);
     let session = r.c.current_session().unwrap();
     let message = "Speech to text is set to your server, which can't be reached.".to_string();
-    r.c.handle(Input::StartFailed { session, message: message.clone() });
+    r.c.handle(Input::StartFailed {
+        session,
+        message: message.clone(),
+    });
     let e = history_latest(&r).expect("an error row");
     assert_eq!(e.details.error.as_deref(), Some(message.as_str()));
     assert_eq!((e.raw.as_str(), e.pasted.as_deref()), ("", None));
     assert_eq!(kept_audio(&r, e.id).unwrap().pcm, vec![1000; 16_000]);
-    assert_eq!(retry_and_wait(&mut r, e.id), format!("retry {} Ok(())", e.id));
+    assert_eq!(
+        retry_and_wait(&mut r, e.id),
+        format!("retry {} Ok(())", e.id)
+    );
 }
 
 #[test]

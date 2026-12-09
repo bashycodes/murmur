@@ -109,7 +109,10 @@ fn reference() -> CommitResult {
 fn failed_naming(k_asr: &MockAsr, r: &CommitResult, engine_name: &str) {
     assert_eq!(r.status, CommitStatus::Error, "{r:?}");
     let e = r.error.as_deref().unwrap();
-    assert!(e.contains(&format!("Speech to text is set to {engine_name}")), "{e}");
+    assert!(
+        e.contains(&format!("Speech to text is set to {engine_name}")),
+        "{e}"
+    );
     assert_eq!(k_asr.calls(), 0, "local ASR never ran");
 }
 

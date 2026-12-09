@@ -1079,7 +1079,10 @@ fn an_explicit_translate_or_summaries_engine_wins_over_the_cleanup_order() {
     c.functions = Functions([(Function::Summaries, Engine::OpenRouter)].into());
     let k = rig(c);
     let base = Some(k.local.clone() as Arc<dyn Cleaner>);
-    let cl = k.router.function_cleaner(Function::Summaries, base).unwrap();
+    let cl = k
+        .router
+        .function_cleaner(Function::Summaries, base)
+        .unwrap();
     assert_eq!(cl.engine(), "cloud");
     // An explicit cloud engine must be the Cloud provider.
     let mut c = cfg(&[L]);

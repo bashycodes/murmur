@@ -326,10 +326,16 @@ fn on_on_connect_failure_fails_naming_the_server() {
         .router
         .start_session(SessionConfig::default())
         .unwrap_err();
-    assert_eq!(e.to_string(), "server_unavailable: Speech to text is set to your server, which can't be reached.");
+    assert_eq!(
+        e.to_string(),
+        "server_unavailable: Speech to text is set to your server, which can't be reached."
+    );
     let r = dictate(&k.router);
     assert_eq!(r.status, CommitStatus::Error);
-    assert_eq!(r.error.as_deref(), Some("server_unavailable: Speech to text is set to your server, which can't be reached."));
+    assert_eq!(
+        r.error.as_deref(),
+        Some("server_unavailable: Speech to text is set to your server, which can't be reached.")
+    );
     assert_eq!(route(&r).engine, "remote");
     assert_eq!(route(&r).fallback.as_deref(), Some("connect_failed"));
     assert_eq!(k.local.starts(), 0);
@@ -426,7 +432,10 @@ fn mid_session_death_fails_naming_the_server() {
     k.router.start_session(SessionConfig::default()).unwrap();
     let r = dictate(&k.router);
     assert_eq!(r.status, CommitStatus::Error);
-    assert_eq!(r.error.as_deref(), Some("server_unavailable: Speech to text is set to your server, which can't be reached."));
+    assert_eq!(
+        r.error.as_deref(),
+        Some("server_unavailable: Speech to text is set to your server, which can't be reached.")
+    );
     assert_eq!(route(&r).fallback.as_deref(), Some("disconnected"));
     assert!(k.remote.cancels.load(Ordering::SeqCst) >= 1);
     assert_eq!(k.local.starts(), 0);
@@ -570,7 +579,10 @@ fn a_lockout_never_falls_back_to_local() {
         .start_session(SessionConfig::default())
         .unwrap_err();
     assert_eq!(e.kind(), "throttled");
-    assert_eq!(route(&dictate(&k.router)).fallback.as_deref(), Some("throttled"));
+    assert_eq!(
+        route(&dictate(&k.router)).fallback.as_deref(),
+        Some("throttled")
+    );
     assert_eq!(k.local.starts(), 0);
 }
 
@@ -1229,7 +1241,10 @@ fn client_cold_loads_on_demand_and_inserts() {
     assert!(info.loading, "the shell shows Loading phone model…");
     let rt = info.route.clone().unwrap();
     assert_eq!(rt.engine, EngineKind::Local);
-    assert_eq!(rt.fallback, None, "loading this device's model is no fallback");
+    assert_eq!(
+        rt.fallback, None,
+        "loading this device's model is no fallback"
+    );
     assert!(r.poll().loading);
     // Audio pushed while the model loads is buffered, then replayed.
     let res = dictate(&r);
@@ -1491,7 +1506,11 @@ fn local_start_with_a_cold_engine_loads_it_and_replays() {
 fn an_explicit_speech_engine_wins_over_the_order_and_toggles() {
     let mut c = cfg(true, false);
     c.functions = Functions([(Function::Speech, Engine::Device)].into());
-    let k = rig_with(c, Fake::new(EngineKind::Local), Fake::new(EngineKind::Remote));
+    let k = rig_with(
+        c,
+        Fake::new(EngineKind::Local),
+        Fake::new(EngineKind::Remote),
+    );
     k.router.start_session(SessionConfig::default()).unwrap();
     assert_eq!(route(&dictate(&k.router)).engine, "local");
     assert_eq!(k.remote.starts(), 0);

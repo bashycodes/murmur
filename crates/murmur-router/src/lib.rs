@@ -367,7 +367,11 @@ impl RouterConfig {
             (Function::Summaries, self.cloud_cleanup_engine()),
             (Function::Speech, self.cloud_speech_engine()),
         ] {
-            if let Some(e) = self.functions.get(f).filter(|e| e.is_cloud() && *e != cloud) {
+            if let Some(e) = self
+                .functions
+                .get(f)
+                .filter(|e| e.is_cloud() && *e != cloud)
+            {
                 return Err(RouterError::BadConfig(format!(
                     "{} is set to {}, which isn't the Cloud provider.",
                     f.title(),
@@ -404,8 +408,13 @@ impl RouterConfig {
         let explicit = [Function::Translate, Function::Summaries]
             .iter()
             .any(|f| self.functions.get(*f).is_some_and(Engine::is_cloud));
-        let cleanup_on = self.allow_cloud_cleanup || self.functions.get(Function::Cleanup).is_some();
-        explicit || (cleanup_on && self.effective_cleanup_order().contains(&CleanupRoute::Cloud))
+        let cleanup_on =
+            self.allow_cloud_cleanup || self.functions.get(Function::Cleanup).is_some();
+        explicit
+            || (cleanup_on
+                && self
+                    .effective_cleanup_order()
+                    .contains(&CleanupRoute::Cloud))
     }
 
     /// D171: the cleanup routes a text function runs on: its explicit

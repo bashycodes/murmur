@@ -59,6 +59,9 @@ fn loader_failure_says_why() {
     let r: serde_json::Value = serde_json::from_str(&json_api::commit(Some(&h))).unwrap();
     assert_eq!(r["status"], "ERROR");
     let e = r["error"].as_str().unwrap();
-    assert!(e.contains("this device, which couldn't load its speech model"), "{e}");
+    assert!(
+        e.contains("this device, which couldn't load its speech model"),
+        "{e}"
+    );
     assert!(!json_api::prewarm(&h), "no server route");
 }

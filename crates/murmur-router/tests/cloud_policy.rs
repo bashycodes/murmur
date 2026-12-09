@@ -283,8 +283,14 @@ fn an_explicit_cloud_engine_this_build_lacks_is_named() {
     use murmur_core::engines::{Engine, Function, Functions};
     c.functions = Functions([(Function::Speech, Engine::OpenRouter)].into());
     let k = rig_opts(c, false, false);
-    let e = k.router.start_session(SessionConfig::default()).unwrap_err();
-    assert_eq!(e.to_string(), "server_unavailable: Speech to text is set to OpenRouter, which isn't part of this app.");
+    let e = k
+        .router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "server_unavailable: Speech to text is set to OpenRouter, which isn't part of this app."
+    );
     assert_eq!(k.local.starts(), 0);
 }
 
@@ -299,7 +305,10 @@ fn cloud_never_used_without_consent() {
         .router
         .start_session(SessionConfig::default())
         .unwrap_err();
-    assert_eq!(e.to_string(), "server_unavailable: Speech to text is set to OpenRouter, which isn't set up.");
+    assert_eq!(
+        e.to_string(),
+        "server_unavailable: Speech to text is set to OpenRouter, which isn't set up."
+    );
     let r = dictate_failed(&k.router);
     assert_eq!(route(&r).engine, "cloud");
     assert_eq!(route(&r).fallback.as_deref(), Some("cloud_not_configured"));
@@ -324,7 +333,10 @@ fn cloud_never_used_without_key() {
         .router
         .start_session(SessionConfig::default())
         .unwrap_err();
-    assert_eq!(e.to_string(), "server_unavailable: Speech to text is set to OpenRouter, which isn't set up.");
+    assert_eq!(
+        e.to_string(),
+        "server_unavailable: Speech to text is set to OpenRouter, which isn't set up."
+    );
     assert_cloud_unused(&k);
     // A cleared key is the same as none.
     k.router
@@ -393,7 +405,10 @@ fn cloud_only_order_without_consent_names_the_cloud() {
     assert_eq!(r.status, CommitStatus::Error);
     assert_eq!(route(&r).engine, "cloud");
     assert_eq!(route(&r).fallback.as_deref(), Some("cloud_not_configured"));
-    assert_eq!(r.error.as_deref(), Some("server_unavailable: Speech to text is set to OpenRouter, which isn't set up."));
+    assert_eq!(
+        r.error.as_deref(),
+        Some("server_unavailable: Speech to text is set to OpenRouter, which isn't set up.")
+    );
 }
 
 // ---- order walking ---------------------------------------------------------

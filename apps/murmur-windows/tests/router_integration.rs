@@ -254,7 +254,11 @@ fn on_on_server_down_names_the_server() {
     r.dictate();
     assert!(r.os.pastes().is_empty(), "{:?}", r.os.pastes());
     let errs = r.os.errors();
-    assert!(errs.iter().any(|e| e.contains("Speech to text is set to your server, which can't be reached.")), "{errs:?}");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to your server, which can't be reached.")),
+        "{errs:?}"
+    );
     assert!(t0.elapsed() < Duration::from_secs(10));
 }
 
@@ -269,7 +273,11 @@ fn on_on_server_dies_mid_dictation_names_the_server() {
     });
     assert!(r.os.pastes().is_empty(), "{:?}", r.os.pastes());
     let errs = r.os.errors();
-    assert!(errs.iter().any(|e| e.contains("Speech to text is set to your server")), "{errs:?}");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to your server")),
+        "{errs:?}"
+    );
 }
 
 #[test]
@@ -288,7 +296,11 @@ fn on_off_server_down_names_the_server() {
     r.dictate();
     assert!(r.os.pastes().is_empty());
     let errs = r.os.errors();
-    assert!(errs.iter().any(|e| e.contains("Speech to text is set to your server, which can't be reached.")), "{errs:?}");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to your server, which can't be reached.")),
+        "{errs:?}"
+    );
 }
 
 /// An in-process murmur-server whose LLM ends the text with "!" (D36

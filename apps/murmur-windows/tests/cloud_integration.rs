@@ -321,7 +321,11 @@ fn provider_error_names_the_cloud() {
     assert!(r.os.pastes().is_empty(), "{:?}", r.os.pastes());
     assert!(srv.count() >= 1);
     let errs = r.os.errors();
-    assert!(errs.iter().any(|e| e.contains("Speech to text is set to OpenRouter, which returned an error.")), "{errs:?}");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to OpenRouter, which returned an error.")),
+        "{errs:?}"
+    );
     r.assert_no_key();
 }
 
@@ -334,7 +338,11 @@ fn rejected_key_names_the_cloud_and_stays_off_until_the_key_changes() {
     r.dictate();
     assert!(r.os.pastes().is_empty());
     let errs = r.os.errors();
-    assert!(errs.iter().any(|e| e.contains("Speech to text is set to OpenRouter, which refused the key.")), "{errs:?}");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to OpenRouter, which refused the key.")),
+        "{errs:?}"
+    );
     // Circuit: the provider is not asked again with the same key.
     r.dictate();
     assert_eq!(srv.count(), 1, "sticky auth_failed");
@@ -416,13 +424,21 @@ fn cloud_only_failure_is_an_error_pill_naming_the_cloud() {
     r.dictate();
     assert!(r.os.pastes().is_empty());
     let errs = r.os.errors();
-    assert!(errs.iter().any(|e| e.contains("Speech to text is set to OpenRouter, which refused the key.")), "{errs:?}");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to OpenRouter, which refused the key.")),
+        "{errs:?}"
+    );
     // Without a key it never starts; the pill says what is missing.
     let d = dev(true, true, vec![Route::Cloud], false);
     let mut r = rig(&d, &*MemoryStore::new());
     r.dictate();
     let errs = r.os.errors();
-    assert!(errs.iter().any(|e| e.contains("Speech to text is set to OpenRouter, which isn't set up.")), "{errs:?}");
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to OpenRouter, which isn't set up.")),
+        "{errs:?}"
+    );
 }
 
 #[test]

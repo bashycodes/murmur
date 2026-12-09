@@ -209,7 +209,10 @@ fn run_switch(
                 if hops.is_empty() {
                     let why = format!("couldn't load its speech model ({err})");
                     return dead(
-                        format!("server_unavailable: {}", speech_failed(Engine::Device, &why)),
+                        format!(
+                            "server_unavailable: {}",
+                            speech_failed(Engine::Device, &why)
+                        ),
                         failures,
                         hops,
                         load,
@@ -244,7 +247,10 @@ fn run_switch(
             Err(le) if hop.kind == EngineKind::Local => {
                 let why = format!("failed ({})", le.message);
                 return dead(
-                    format!("server_unavailable: {}", speech_failed(Engine::Device, &why)),
+                    format!(
+                        "server_unavailable: {}",
+                        speech_failed(Engine::Device, &why)
+                    ),
                     failures,
                     hops,
                     load,

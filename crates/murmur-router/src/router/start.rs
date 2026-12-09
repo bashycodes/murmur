@@ -93,7 +93,12 @@ impl Router {
             Route::Cloud => st.cloud_check().is_ok(),
             Route::Client => true,
         };
-        all.iter().find(set_up).or(all.first()).copied().into_iter().collect()
+        all.iter()
+            .find(set_up)
+            .or(all.first())
+            .copied()
+            .into_iter()
+            .collect()
     }
 
     /// Can this build run route `r` at all?
@@ -210,7 +215,10 @@ impl Router {
             // An explicit engine this build lacks: name it, never "disabled".
             let e = speech_engine(&st.cfg, r.engine());
             let msg = speech_failed(e, "isn't part of this app");
-            return (Active::dead(cfg, msg.clone(), None), Err(RouterError::ServerUnavailable(msg)));
+            return (
+                Active::dead(cfg, msg.clone(), None),
+                Err(RouterError::ServerUnavailable(msg)),
+            );
         }
         let server_cleans = self.server_cleans(st);
         let rcfg = remote_cfg(&cfg, server_cleans);
@@ -245,12 +253,10 @@ impl Router {
                             );
                         }
                     },
-                    None => {
-                        Try::Skip(BackendError::new(
-                            Failure::LocalNotReady,
-                            "local model not loaded",
-                        ))
-                    }
+                    None => Try::Skip(BackendError::new(
+                        Failure::LocalNotReady,
+                        "local model not loaded",
+                    )),
                 },
                 Route::Server => {
                     route.server = Some(st.cfg.server.addr());

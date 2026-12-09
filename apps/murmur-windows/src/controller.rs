@@ -628,8 +628,7 @@ impl Controller {
                     CommitOutcome::Failed(_) => self.debug_emit(*session, outcome::ERROR, None),
                 }
             }
-            Input::StartFailed { session, message }
-                if matches!(self.machine.phase(), Phase::Listening(l) if l.session == *session) =>
+            Input::StartFailed { session, message } if matches!(self.machine.phase(), Phase::Listening(l) if l.session == *session) =>
             {
                 if self.debug_on() {
                     self.debug_emit(*session, outcome::START_FAILED, Some(message.clone()));
@@ -964,7 +963,9 @@ impl Controller {
             }
         };
         // Never a password field's recording.
-        if let (Some(id), Some(audio), false) = (row, &info.audio, info.password_at_start == Some(true)) {
+        if let (Some(id), Some(audio), false) =
+            (row, &info.audio, info.password_at_start == Some(true))
+        {
             let pcm = std::mem::take(&mut *audio.lock().unwrap());
             let bucket = info.base_bucket.map(bucket_name);
             if let Err(e) = g.record_audio(id, &pcm, bucket, keep) {

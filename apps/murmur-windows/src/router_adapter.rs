@@ -1892,7 +1892,10 @@ mod tests {
         let m = meeting_engine(plan, &down);
         let r = m.transcribe_chunk(&[3000; 32_000], &cfg);
         assert_eq!(r.status, murmur_core::CommitStatus::Error, "{r:?}");
-        assert!(r.error.unwrap().contains("Speech to text is set to your server"));
+        assert!(r
+            .error
+            .unwrap()
+            .contains("Speech to text is set to your server"));
         assert!(!m.adapter().local().unwrap().is_ready());
     }
 
@@ -1957,7 +1960,9 @@ mod tests {
         assert_eq!(out.status, CommitStatus::Error);
         let e = out.error.unwrap();
         assert!(
-            e.starts_with("Speech to text is set to this device, which couldn't load its speech model"),
+            e.starts_with(
+                "Speech to text is set to this device, which couldn't load its speech model"
+            ),
             "{e}"
         );
     }
@@ -1968,7 +1973,10 @@ mod tests {
     fn both_on_server_down_names_the_server() {
         let r = rig(&dev(true, true));
         r.server.up.store(false, Ordering::SeqCst);
-        assert_eq!(dictate(&r.router).unwrap_err(), "Speech to text is set to your server, which can't be reached.");
+        assert_eq!(
+            dictate(&r.router).unwrap_err(),
+            "Speech to text is set to your server, which can't be reached."
+        );
     }
 
     #[test]
@@ -1984,7 +1992,10 @@ mod tests {
         }
         let out = r.router.commit();
         assert_eq!(out.status, CommitStatus::Error, "{out:?}");
-        assert_eq!(out.error.as_deref(), Some("Speech to text is set to your server, which can't be reached."));
+        assert_eq!(
+            out.error.as_deref(),
+            Some("Speech to text is set to your server, which can't be reached.")
+        );
         assert_eq!(out.route.unwrap().engine, "remote");
     }
 
@@ -2019,7 +2030,10 @@ mod tests {
             Err(e) => e,
             Ok(res) => res.error.unwrap_or_default(),
         };
-        assert_eq!(err, "Speech to text is set to your server, which can't be reached.");
+        assert_eq!(
+            err,
+            "Speech to text is set to your server, which can't be reached."
+        );
     }
 
     /// D112: a server lockout says so ("Too many wrong keys …"), not
