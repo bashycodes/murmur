@@ -1,5 +1,5 @@
 // Engines: hybrid local/server routing (docs/hybrid-architecture.md §5)
-// and the server connection, on the Speech to text and Your server
+// and the server connection, on the Speech to text and Engines
 // settings pages (designs:
 // SettingsSpeech / SettingsServer .dc.html). The backend
 // owns validation (`dev_validate`), so the inline errors and Save use the
@@ -8,6 +8,7 @@
 
 import { $, el, setStatus } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
+import { testResult } from "./engine-cards.js";
 import { serverBadge, serverFailText, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
@@ -29,7 +30,7 @@ interface SessionTest {
 
 /** Engine switches that save at once (checkbox id = `dev_<field>`). */
 const DEV_SWITCHES = ["allow_server", "allow_client", "keep_local_warm"] as const;
-/** The server form (Your server page), saved with its Save button. */
+/** The server form (Engines page), saved with its Save button. */
 const SRV_NUM = ["port", "connect_timeout_ms", "commit_timeout_base_ms"] as const;
 const SRV_TEXT = ["host", "tls_pin_sha256", "token"] as const;
 
@@ -58,7 +59,7 @@ function hint(code: string | null): string {
   return code ? (HINTS[code] ?? "") : "";
 }
 
-/** The Your server page's fields as a form patch. */
+/** The server card's fields (Engines page) as a form patch. */
 function readServer(): Partial<DevForm> {
   const f: Partial<DevForm> = {};
   for (const k of SRV_TEXT) f[k] = $<HTMLInputElement>(`dev_${k}`).value;
@@ -152,8 +153,8 @@ function describe(r: Route): void {
   if (r === "server") {
     const f = views.dev?.form;
     const h = views.dev?.route.health;
-    if (f?.host) d.replaceChildren(`${serverSpeechLine(f.host, h)}. `, goLink("settings-server", "Connection →"));
-    else d.replaceChildren("Not set up yet. ", goLink("settings-server", "Set up →"));
+    if (f?.host) d.replaceChildren(`${serverSpeechLine(f.host, h)}. `, goLink("settings-engines", "Connection →"));
+    else d.replaceChildren("Not set up yet. ", goLink("settings-engines", "Set up →"));
     if (!on) setBadge(r, "Off", "light");
     else if (!h) setBadge(r, "On", "light");
     else setBadge(r, ...serverBadge(h));
@@ -229,7 +230,7 @@ function describeMeeting(r: Route): void {
     const f = views.dev?.form;
     const h = views.dev?.route.health;
     if (f?.host) d.textContent = `${f.host}. Uses the server's model.`;
-    else d.replaceChildren("Not set up yet. ", goLink("settings-server", "Set up →"));
+    else d.replaceChildren("Not set up yet. ", goLink("settings-engines", "Set up →"));
     if (!on) setMeetingBadge(r, "Off", "light");
     else if (!f?.host) setMeetingBadge(r, "Not set up", "warning");
     else if (!h) setMeetingBadge(r, "On", "light");
@@ -349,7 +350,7 @@ function healthText(h: Health): string {
   return parts.join(" · ");
 }
 
-/** The Your server page's result box: `ok` null = neutral (running). */
+/** The server card's result box: `ok` null = neutral (running). */
 function showResult(ok: boolean | null, lead: string, rest: string): void {
   const box = $<HTMLElement>("dev_test");
   box.hidden = false;
@@ -375,6 +376,7 @@ function connectedLine(h: Health): string {
 }
 
 function showHealth(h: Health): void {
+  testResult("server", h.ok);
   if (h.ok) showResult(h.postprocess_match === false ? null : true, "Connected.", connectedLine(h));
   else showResult(false, "Not connected.", healthText(h));
 }
@@ -426,6 +428,7 @@ async function devTestConnection(): Promise<void> {
   try {
     showHealth(await invoke<Health>("dev_test_connection", { form: devStore.form(readServer()) }));
   } catch (e) {
+    testResult("server", false);
     showResult(false, "Not connected.", String(e));
   }
 }

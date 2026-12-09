@@ -2,7 +2,7 @@
 // text (src/overlay.ts). Pure, so `npm test` checks it on the built dist.
 
 // Settings pages the Murmur bar may open (src/app.rs OVERLAY_SETTINGS_PAGES).
-export type FixPage = "settings-speech" | "settings-cleanup" | "settings-openrouter" | "settings-server";
+export type FixPage = "settings-speech" | "settings-cleanup" | "settings-openrouter" | "settings-engines";
 export interface Fix {
   page: FixPage;
   label: string;
@@ -19,6 +19,7 @@ export function fixFor(text: string): Fix | null {
   if (/cloud stt|openrouter/i.test(text)) return { page: "settings-openrouter", label: "Fix →" };
   if (/cloud cleanup|ai cleanup/i.test(text)) return { page: "settings-cleanup", label: "Fix →" };
   if (/dictation disabled|local model not loaded/i.test(text)) return { page: "settings-speech", label: "Fix →" };
-  if (/server/i.test(text)) return { page: "settings-server", label: "Fix →" };
+  // The server's address and token are on the Engines page.
+  if (/server/i.test(text)) return { page: "settings-engines", label: "Fix →" };
   return null;
 }

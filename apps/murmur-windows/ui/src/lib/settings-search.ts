@@ -30,6 +30,7 @@ export const SYNONYMS: Record<string, string> = {
   "settings-read-aloud": "tts text to speech",
   "settings-speech": "stt transcription recognition asr",
   "settings-cleanup": "llm rewrite polish",
+  "settings-engines": "connection credentials api key token address litellm",
   Microphone: "audio input mic device",
   Languages: "language hebrew english",
   Theme: "dark mode light colour color",

@@ -39,7 +39,7 @@ export function cleanupBlockedLine(st: CleanupStatus, v: OrView | null): Cleanup
     return { text: `Not used: ${plainHint(st.blocked)}.`, cls: "hint err" };
   }
   let why: string;
-  if (custom && !v?.cleanup.custom.base_url) why = "enter your own AI server's address on the AI provider page";
+  if (custom && !v?.cleanup.custom.base_url) why = "enter your own AI server's address on the Engines page";
   else if (custom && !v?.cleanup.custom.model) why = "pick a model";
   else if (!st.consent) why = "accept the consent first (turn it off and on again under Engines)";
   else if (!custom && v && !v.key.set) why = "save an OpenRouter key";

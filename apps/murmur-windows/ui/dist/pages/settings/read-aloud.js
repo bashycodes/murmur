@@ -1,7 +1,6 @@
 // Settings → Read aloud: how Command Mode reads a selection to you.
 // Fields: features/general.ts (prefs).
 import { group, heading, row, select } from "../../lib/markup.js";
-import { PROVIDER_PAGE } from "../../lib/provider-names.js";
 export const settingsReadAloudPage = {
     id: "settings-read-aloud",
     area: "settings",
@@ -17,6 +16,6 @@ ${group("", row("Reading speed", "How fast the selection is read.", select("read
         ["2", "2×"],
     ])) +
         row("Voice", "Automatic reads with the Speech model below when it is set, else with your server's voice when it has one, else with a voice for the selection's language on this PC. A server voice you pick here wins over the Speech model. Text the server's voice can't read, such as Hebrew, is read on this PC.", `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs" aria-label="Voice"><option value="">Automatic</option></select>`))}
-${group("Your own AI server", row("Speech model", `Optional: read aloud with a voice from your own AI server <span style="white-space:nowrap">(<button type="button" class="lw-link" data-go="settings-openrouter">${PROVIDER_PAGE}</button>).</span> Used unless Voice is one of your server's voices. Empty = no own AI server voice. The voice on this PC reads whenever a server fails.`, `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" aria-label="Own AI server speech model" />`) +
+${group("Your own AI server", row("Speech model", `Optional: read aloud with a voice from your own AI server <span style="white-space:nowrap">(<button type="button" class="lw-link" data-go="settings-engines">Set up in Engines →</button>).</span> Used unless Voice is one of your server's voices. Empty = no own AI server voice. The voice on this PC reads whenever a server fails.`, `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" aria-label="Own AI server speech model" />`) +
         row("Server voice", "A voice that model offers. Empty = the server's default.", `<input id="read_aloud_server_voice" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="alloy" aria-label="Own AI server voice" />`))}`,
 };

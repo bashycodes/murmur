@@ -15,7 +15,8 @@ export function fixFor(text) {
         return { page: "settings-cleanup", label: "Fix →" };
     if (/dictation disabled|local model not loaded/i.test(text))
         return { page: "settings-speech", label: "Fix →" };
+    // The server's address and token are on the Engines page.
     if (/server/i.test(text))
-        return { page: "settings-server", label: "Fix →" };
+        return { page: "settings-engines", label: "Fix →" };
     return null;
 }
