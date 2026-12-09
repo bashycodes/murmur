@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: Murmur can be your **digital assistant**. Choose it under Settings › Apps › Default apps › Digital assistant app (Murmur's Settings has a shortcut there), and set the side button's press and hold to Digital assistant: a long press then starts a dictation that Auto sends to the plugin that fits, or types it as a normal dictation when Auto can't pick. There is no assistant screen; the bubble shows the recording, and a locked phone asks for the unlock first.
+
 ## [1.16.2] - 2026-12-09
 
 - Plugins (Windows and Android): **Auto** picks the plugin for you. Say what you want ("remind me to call the dentist tomorrow") and one AI call chooses the plugin that fits and fills in its AI fields, then runs it; when nothing fits, what you said is typed as a normal dictation. Each plugin has a new optional "Use when…" line in its editor that tells Auto what it is for. Windows: set the Auto plugin shortcut under Shortcuts; a plugin can now be on without a shortcut of its own, and then only Auto runs it. Android: Auto is on the Carousel once you have two or more plugins. It uses the Commands engine.

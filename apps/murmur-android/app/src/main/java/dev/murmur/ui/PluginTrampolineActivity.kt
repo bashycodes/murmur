@@ -8,6 +8,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import dev.murmur.MurmurApp
+import dev.murmur.data.CleanupEngines
+import dev.murmur.data.DevSettings
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
 import dev.murmur.data.SetupChecklist
@@ -22,6 +24,7 @@ import dev.murmur.service.MurmurService
  * shortcut to a plugin that was deleted, switched off or runs only on the PC, or while a permission
  * is missing, says so in a small dialog instead of doing nothing. D166: its alias "Murmur: dictate"
  * (launcher entry and intent `dev.murmur.action.DICTATE`) starts or stops a tap dictation the same way.
+ * D172: the digital assistant's session starts it with [Plugins.AUTO]: Auto, or a dictation when Auto can't pick.
  */
 class PluginTrampolineActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,8 +42,12 @@ class PluginTrampolineActivity : Activity() {
 
     private fun go() {
         // D166: only our own (non-exported) component runs a plugin; anything else, the exported alias included, dictates.
-        val id = if (intent.component?.className == PluginTrampolineActivity::class.java.name) intent.getStringExtra(EXTRA_ID).orEmpty() else null
-        if (id != null) {
+        val asked = if (intent.component?.className == PluginTrampolineActivity::class.java.name) intent.getStringExtra(EXTRA_ID).orEmpty() else null
+        // D172: the assistant asks for Auto; when Auto can't pick, it dictates as the alias does.
+        val id = if (asked != Plugins.AUTO) asked else autoOrDictate(
+            Plugins.rows(MurmurApp.of(this).settings.voiceActions).getOrNull(), ai(MurmurApp.of(this)),
+        )
+        if (id != null && id != Plugins.AUTO) {
             val r = Plugins.rows(MurmurApp.of(this).settings.voiceActions).getOrNull()?.firstOrNull { it.id == id }
             problem(r)?.let { return show(it, OPEN, Intent(this, PluginsActivity::class.java)) }
         }
@@ -90,6 +97,16 @@ class PluginTrampolineActivity : Activity() {
             !r.runnable -> "${r.name} can't run here" to "It runs only on your PC."
             !r.enabled -> "${r.name} is off" to "Turn it on in Plugins to use this shortcut."
             else -> null
+        }
+
+        /** D172: Auto when it can pick (an AI and [Plugins.AUTO_MIN] plugins offered), else a dictation (null). */
+        fun autoOrDictate(rows: List<PluginRow>?, ai: Boolean): String? =
+            Plugins.AUTO.takeIf { ai && rows.orEmpty().count { it.offered } >= Plugins.AUTO_MIN }
+
+        /** An AI engine is set for plugins' AI step (Command Mode's engine, D126): its own, or AI cleanup's. */
+        private fun ai(app: MurmurApp): Boolean {
+            val d = app.dev.load()
+            return d.commandRoute != DevSettings.CommandRoute.CLEANUP || CleanupEngines.plannedFor(app.settings.load(), d.effective()).isNotEmpty()
         }
 
         /** The permissions a plugin run needs that are missing (title, message), or null. */

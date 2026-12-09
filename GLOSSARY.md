@@ -32,6 +32,10 @@ _Avoid_: voice action (in the UI), webhook shortcut, send to webhook (as a setti
 The built-in mode that picks the **Plugin** after the dictation: one AI call reads what was said against each plugin's name, "Use when…" line and AI fields, then runs the plugin that fits with the fields it read; when none fits, the text is typed as a normal dictation (D170). Windows: the Auto plugin shortcut; Android: a **Carousel** item.
 _Avoid_: router, assistant, agent (in the UI)
 
+**Digital assistant**:
+Android's system choice of assistant app (Default apps › Digital assistant app, role `ROLE_ASSISTANT`). With Murmur chosen, the side key's long press starts **Auto**, or a normal dictation when Auto can't pick; Murmur shows no assistant screen (D172). Not a mode of its own: Auto is still the thing that picks.
+_Avoid_: voice assistant, Murmur assistant (for Auto)
+
 **Keyboard language**:
 The language setting (Android `keyboard`, Windows "Keyboard language" on; the default from D37 until Automatic replaced it, D113) that makes a dictation use the language of the keyboard active when the recording stops (D58): a keyboard switched mid-recording changes the language, and the whole recording is transcribed again in it. The start keyboard only opens the live session (D37).
 _Avoid_: input language, IME language, start language (as the result's language)

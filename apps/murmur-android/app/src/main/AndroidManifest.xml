@@ -45,6 +45,10 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <!-- D172: as the assistant, speech recognition requests are passed on to the phone's own recognizer. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <!-- Read aloud: the system text-to-speech engine. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
@@ -161,6 +165,26 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- D172: Murmur as the digital assistant (Settings › Default apps › Digital assistant app).
+             Only the system holds BIND_VOICE_INTERACTION, so only it can bind these. -->
+        <service android:name=".assistant.AssistantService" android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/voice_interaction" />
+        </service>
+        <service android:name=".assistant.AssistantSessionService" android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <!-- Required by the assistant declaration; passes each request on to the phone's own recognizer (D172). -->
+        <service android:name=".assistant.AssistantRecognizer" android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
             </intent-filter>
         </service>
 

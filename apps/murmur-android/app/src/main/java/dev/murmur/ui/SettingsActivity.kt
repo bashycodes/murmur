@@ -16,6 +16,7 @@ import android.window.OnBackInvokedDispatcher
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
+import dev.murmur.assistant.Assistant
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.HealthReport
 import dev.murmur.core.NativeMurmurCore
@@ -315,6 +316,16 @@ class SettingsActivity : Activity() {
             val timing = rowCard("Timing and limits") { open(Page.TIMING) }
             val plugins = rowCard(PluginsActivity.TITLE) { startActivity(Intent(this@SettingsActivity, PluginsActivity::class.java)) }
 
+            // D172: the system's assistant choice is the opt-in; this row only opens it.
+            sectionLabel(Assistant.TITLE)
+            lateinit var assistant: DevUi.NavRow
+            card {
+                assistant = navRow(null, Assistant.ROW, endIcon = R.drawable.ic_lw_external) {
+                    runCatching { startActivity(Assistant.settingsIntent()) }.recoverCatching { startActivity(Assistant.defaultAppsIntent()) }
+                }
+            }
+            note(Assistant.NOTE)
+
             sectionLabel("Theme")
             card {
                 choiceRows(
@@ -359,6 +370,7 @@ class SettingsActivity : Activity() {
                 apps.setSubtitle(SettingsSummary.apps(s))
                 timing.setSubtitle(SettingsSummary.timing(s))
                 plugins.setSubtitle(PluginsActivity.summary(app.settings.voiceActions))
+                assistant.setSubtitle(if (Assistant.held(this@SettingsActivity)) Assistant.ON else Assistant.OFF)
                 val st = if (d.serverConfigured) app.engine.router()?.cleanupStatus() else null
                 val models = health.serverModelNames(st?.serverLlmModel)
                 speechRow.setSubtitle(SettingsSummary.speech(d, app.engine.phoneSpeechReady(s), models))
