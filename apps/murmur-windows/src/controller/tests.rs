@@ -756,11 +756,26 @@ fn dictate_auto_with(mut prefs: Prefs, reply: &str) -> (Rig, Sent) {
     (r, sent)
 }
 
+/// Two paste plugins, "a" and "b": outputs every build runs (a webhook
+/// isn't offered in a build that can't send).
 fn dictate_auto_plugin(reply: &str) -> (Rig, Sent) {
-    dictate_auto_with(two_actions(), reply)
+    let mut prefs = Prefs::default();
+    prefs.voice_actions.items = ["a", "b"]
+        .iter()
+        .map(|n| {
+            serde_json::from_str(&format!(
+                r#"{{"id":"va_{n}","name":"{n}","enabled":true,
+                    "trigger":{{"kind":"hold","chord":"Ctrl+Alt+{}"}},"entry":["p"],
+                    "steps":[{{"id":"p","kind":"paste"}}]}}"#,
+                n.to_ascii_uppercase()
+            ))
+            .unwrap()
+        })
+        .collect();
+    dictate_auto_with(prefs, reply)
 }
 
-/// An AI webhook plugin with no shortcut of its own (D170: on, Auto only),
+/// An AI pop-up plugin with no shortcut of its own (D170: on, Auto only),
 /// and a paste plugin with an AI step (D164).
 fn ai_plugins() -> Prefs {
     let mut prefs = Prefs::default();
@@ -770,7 +785,7 @@ fn ai_plugins() -> Prefs {
             "trigger":{"kind":"hold","chord":""},"entry":["ai"],
             "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
                       "fields":[{"name":"title"}],"next":["h"]},
-                     {"id":"h","kind":"webhook","url":"https://hooks.example.com/t"}]}"#,
+                     {"id":"h","kind":"popup"}]}"#,
         )
         .unwrap(),
         serde_json::from_str(
@@ -788,19 +803,18 @@ fn ai_plugins() -> Prefs {
 
 #[test]
 fn auto_injects_its_fields_and_skips_the_plugins_own_ai_step() {
-    let (r, sent) = dictate_auto_with(
+    let (r, _) = dictate_auto_with(
         ai_plugins(),
         r#"{"plugin":"1","1.title":"Water the plants","2.text":null}"#,
     );
     assert_eq!(r.core.interprets().len(), 1, "one AI call, the routing one");
-    let sent = sent.lock().unwrap().clone();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].0, "https://hooks.example.com/t");
-    let body: serde_json::Value = serde_json::from_str(&sent[0].1).unwrap();
-    assert_eq!(
-        body["fields"],
-        serde_json::json!({"title": "Water the plants"})
+    // The pop-up shows the routed fields (name: value).
+    let log = r.fake.log();
+    assert!(
+        log.iter().any(|l| l.contains("title: Water the plants")),
+        "{log:?}"
     );
+    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
 }
 
 #[test]
@@ -829,25 +843,25 @@ fn auto_with_no_plugin_on_pastes_without_an_ai_call() {
 
 #[test]
 fn auto_runs_the_plugin_the_ai_picked_and_the_bar_names_it() {
-    let (r, sent) = dictate_auto_plugin(r#"{"plugin":"2"}"#);
-    let sent = sent.lock().unwrap().clone();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].0, "https://hooks.example.com/b");
+    let (r, _) = dictate_auto_plugin(r#"{"plugin":"2"}"#);
     assert_eq!(
         r.core.interprets(),
         ["[stub: 1.0 s of audio]"],
         "one AI call"
     );
     let log = r.fake.log();
-    assert!(log.iter().any(|l| l.contains("→ b")), "{log:?}");
-    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+    assert!(log.iter().any(|l| l.contains("→ b · Pasted")), "{log:?}");
+    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
+    assert_eq!(pastes, ["paste [stub: 1.0 s of audio]"], "{log:?}");
 }
 
 #[test]
 fn auto_with_no_plugin_that_fits_pastes_the_dictation() {
     let (r, sent) = dictate_auto_plugin(r#"{"plugin":null}"#);
     assert!(sent.lock().unwrap().is_empty());
+    assert_eq!(r.core.interprets().len(), 1);
     let log = r.fake.log();
+    assert!(!log.iter().any(|l| l.contains('→')), "{log:?}");
     let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
     assert_eq!(pastes, ["paste [stub: 1.0 s of audio]"], "{log:?}");
 }
