@@ -3,7 +3,7 @@
 // keycap / Change editors: features/general.ts.
 
 import { OPEN_SETTINGS_KEYS } from "../../lib/app-keys.js";
-import { group, heading, row, select } from "../../lib/markup.js";
+import { group, heading, row } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
 import { NOTETAKER_ENABLED } from "../notetaker.js";
 
@@ -32,22 +32,8 @@ ${group(
     ) +
     row(
       "Translate",
-      "Hold and speak: pastes what you said cleaned up and translated. Uses your server or the cloud first; the on-device model translates poorly.",
+      "Hold and speak: pastes what you said cleaned up and translated. Its engine and language are on Functions.",
       key("translate", "Translate"),
-    ) +
-    row(
-      "Translate into",
-      "Automatic = your other keyboard language: what you say in one is pasted in the other.",
-      select("translate_to", [
-        ["", "Automatic"],
-        ["en", "English"],
-        ["he", "Hebrew"],
-        ["ar", "Arabic"],
-        ["ru", "Russian"],
-        ["fr", "French"],
-        ["de", "German"],
-        ["es", "Spanish"],
-      ]),
     ) +
     row(
       "Auto plugin",

@@ -1,20 +1,13 @@
-// AI cleanup: the local LLM, the cleanup level and (D36) the cleanup
-// order — this PC, your server, OpenRouter, each with its switch — on the
-// AI cleanup settings page (design: SettingsCleanup.dc.html). Same widget
-// as the speech-to-text order (features/engines.ts). The order and the
-// server switch save with `dev_cleanup_set_engines`; this PC's switch is
-// the `llm_enabled` pref; OpenRouter's switch (with its consent) belongs to
-// features/openrouter.ts. Setup's "Your server" cleanup choice
-// (onboarding/index.ts) saves the same order with the same command.
-import { $, el, setStatus } from "../lib/dom.js";
-import { invoke, onEvent } from "../lib/ipc.js";
+// AI cleanup: the cleanup level, the local model's file and the time
+// limit on the AI cleanup settings page (design: SettingsCleanup.dc.html).
+// Its engine is chosen on Settings → Functions (D177); setup still saves
+// the D36 cleanup order with `dev_cleanup_set_engines` (engines() below).
+import { $, el } from "../lib/dom.js";
+import { invoke } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
-import { moveShown, onMove, rankRows } from "../lib/ranked-list.js";
-import { withEngine } from "../lib/cleanup-order.js";
-import { cloudTimeout, noAiLevel, rulesAfterLevel, seconds, serverCleanupLine, skippedWarning, timeoutNote } from "../lib/model-pages.js";
+import { cloudTimeout, noAiLevel, rulesAfterLevel, seconds, skippedWarning, timeoutNote } from "../lib/model-pages.js";
 import { views } from "../lib/views.js";
-import { cleanupTarget, setCloudTimeouts, showOr } from "./openrouter.js";
-import { providerModelLabel } from "../lib/provider-names.js";
+import { setCloudTimeouts } from "./openrouter.js";
 /** What each cleanup level does (D27), with the design's example of what is pasted. */
 const LEVELS = {
     none: [
@@ -38,7 +31,6 @@ const LEVELS = {
         "Meeting: Thursday at 3 p.m. Please bring the slides.",
     ],
 };
-let llm = { state: "off" };
 function showLevel() {
     const level = $("cleanup_level").value;
     for (const b of document.querySelectorAll("#level_seg [data-level]")) {
@@ -51,40 +43,6 @@ function showLevel() {
     $("level_desc").textContent = desc;
     $("level_sample").textContent = sample;
     showLevelState();
-}
-function llmText(st) {
-    switch (st.state) {
-        case "off":
-            return "Off: the formatting rules only.";
-        case "loading":
-            return `Loading ${st.path}… (can take a minute; dictation works meanwhile, without cleanup)`;
-        case "ready":
-            return `${fileStem(st.path)}. Private; ${where(st.backend)}loaded in ${(st.load_ms / 1000).toFixed(1)} s.`;
-        case "missing":
-            return `Model file not found: ${st.path}. Dictation keeps working without cleanup.`;
-        case "plugin_missing":
-            return `The cleanup engine is missing next to the app: ${st.message}`;
-        case "failed":
-            return `Model failed to load (${st.path}): ${st.message}`;
-    }
-}
-/** "on the GPU (Intel Arc 140V); " / "on the CPU; " / "" (older engine). */
-function where(b) {
-    if (!b)
-        return "";
-    if (b.backend.toLowerCase() !== "cpu")
-        return `on the graphics chip (${b.device}); `;
-    return b.gpu_error ? "on the CPU (the graphics chip failed to load it); " : "on the CPU; ";
-}
-function fileStem(path) {
-    return (path.split(/[\\/]/).pop() ?? path).replace(/\.gguf$/i, "");
-}
-function showLlm(st) {
-    llm = st;
-    const e = $("aieng_desc_local");
-    e.textContent = llmText(st);
-    e.classList.toggle("err", st.state === "missing" || st.state === "plugin_missing" || st.state === "failed");
-    renderEngines();
 }
 /** The D36 default, until the backend's view arrives. */
 const DEFAULT_ENGINES = [
@@ -107,7 +65,7 @@ function available(r) {
 /** The engine's switch is on. */
 function engineOn(r) {
     if (r === "local")
-        return $("llm_enabled").checked;
+        return !!prefsStore.get()?.llm_enabled;
     if (r === "cloud")
         return !!views.or?.cleanup.allow;
     return engines().some((e) => e.route === r && e.enabled);
@@ -116,130 +74,7 @@ function engineOn(r) {
 function serverUsable() {
     return engineOn("server") && !!views.dev?.form.host && views.or?.cleanup.status.server_llm !== false;
 }
-function setBadge(r, text, kind) {
-    const b = $(`aieng_badge_${r}`);
-    b.textContent = text;
-    b.className = `fl-badge fl-badge-${kind}`;
-}
-function goLink(page, text) {
-    const b = el("button", "lw-link", text);
-    b.type = "button";
-    b.dataset.go = page;
-    return b;
-}
-/** One line + badge per engine: what it is and whether it can clean now. */
-function describe(r) {
-    const on = engineOn(r);
-    if (r === "local") {
-        if (!on)
-            setBadge(r, "Off", "light");
-        else if (llm.state === "ready")
-            setBadge(r, "Ready", "success");
-        else if (llm.state === "loading" || llm.state === "off")
-            setBadge(r, "Loading", "light");
-        else if (llm.state === "plugin_missing")
-            setBadge(r, "Not installed", "destructive");
-        else if (llm.state === "missing")
-            setBadge(r, "Model missing", "destructive");
-        else
-            setBadge(r, "Failed", "destructive");
-    }
-    else if (r === "server") {
-        const host = views.dev?.form.host;
-        const st = views.or?.cleanup.status;
-        const d = $("aieng_desc_server");
-        if (!host)
-            d.replaceChildren("Not set up yet. ", goLink("settings-engines", "Set up →"));
-        else
-            d.textContent = serverCleanupLine(host, st?.server_llm, st?.server_llm_model);
-        if (!on)
-            setBadge(r, "Off", "light");
-        else if (!host)
-            setBadge(r, "Not set up", "warning");
-        else if (st?.server_llm === false)
-            setBadge(r, "No AI model", "warning");
-        else if (st?.server_circuit?.open)
-            setBadge(r, "Paused", "warning");
-        else if (st?.server_llm === true)
-            setBadge(r, "Ready", "success");
-        else
-            setBadge(r, "On", "light");
-    }
-    else {
-        const v = views.or;
-        const custom = v?.cleanup.provider === "custom";
-        const model = providerModelLabel(v, "cleanup");
-        $("aieng_desc_cloud").textContent = on
-            ? `Sends the transcript as text to ${cleanupTarget(v)} · ${model}.`
-            : `Sends the transcript as text to ${cleanupTarget(v)}. Asks first.`;
-        const st = v?.cleanup.status;
-        const cu = v?.cleanup.custom;
-        if (!on)
-            setBadge(r, "Off", "light");
-        // D52: Custom is saved when picked; until its address and model are set it is skipped.
-        else if (custom && cu?.base_url === "")
-            setBadge(r, "Enter the address", "warning");
-        else if (custom && cu?.model === "")
-            setBadge(r, "Pick a model", "warning");
-        else if (st?.blocked)
-            setBadge(r, "Not set up", "warning");
-        else if (st?.circuit?.open)
-            setBadge(r, "Paused", "warning");
-        else
-            setBadge(r, "On", "success");
-    }
-}
-/** The cleanup order: rows in the saved order, ranked among the shown ones. */
-function renderEngines() {
-    const list = $("ai_routes");
-    $("aieng_server_on").checked = engineOn("server");
-    const shown = rankRows({
-        list,
-        row: (r) => $(`aieng_row_${r}`),
-        shown: available,
-        on: engineOn,
-        before: list.querySelector(".lw-foot-row"),
-    }, engines().map((e) => e.route));
-    shown.forEach(describe);
-    showLevelState();
-}
-/** Save the order and the server switch; the answer is shown everywhere. */
-async function saveEngines(list) {
-    try {
-        showOr(await invoke("dev_cleanup_set_engines", { engines: list }));
-        $("cleanup_order_msg").textContent = "";
-    }
-    catch (e) {
-        setStatus("cleanup_order_msg", String(e), false);
-        renderEngines();
-    }
-}
-/** D126: who runs commands and transforms; a refusal (no consent) shows next to it. */
-async function saveCommandRoute() {
-    const route = $("cmd_route").value;
-    try {
-        showOr(await invoke("dev_command_route_set", { route }));
-        $("cmd_route_msg").textContent = "";
-    }
-    catch (e) {
-        setStatus("cmd_route_msg", String(e), false);
-        showCommandRoute();
-    }
-}
-function showCommandRoute() {
-    $("cmd_route").value = views.or?.cleanup.command_route ?? "cleanup";
-}
-/** Swap with the next shown engine up or down. */
-function moveEngine(r, dir) {
-    const list = moveShown(engines().map((e) => ({ ...e })), (e) => e.route, available, r, dir);
-    if (list)
-        void saveEngines(list);
-}
-function serverToggled() {
-    const on = $("aieng_server_on").checked;
-    void saveEngines(withEngine(engines(), "server", on));
-}
-/** The warning under the engines (an AI engine is on at a level without AI)
+/** The warning on the level (an AI engine is on at a level without AI)
  *  and the formatting rules switch, which only means something at an AI level. */
 function showLevelState() {
     const level = $("cleanup_level").value;
@@ -281,13 +116,12 @@ function showTimeoutNote() {
     box.hidden = !note;
 }
 function fill(p) {
-    $("llm_enabled").checked = Boolean(p.llm_enabled);
     $("cleanup_level").value = p.cleanup_level;
     showLevel();
     setField("llm_model_path", p.llm_model_path ?? "");
     ensureOption("llm_timeout_ms", String(p.llm_timeout_ms), seconds(p.llm_timeout_ms));
     showTimeoutNote();
-    renderEngines();
+    showLevelState();
 }
 /** Select `value` in a preset list, adding it as a choice when it is not a preset. */
 function ensureOption(id, value, label) {
@@ -308,7 +142,6 @@ function setField(id, v) {
  *  so Rules only can switch the formatting rules back on. */
 export function collectAi() {
     const next = {};
-    next.llm_enabled = $("llm_enabled").checked;
     const level = $("cleanup_level").value;
     next.cleanup_level = level;
     // D130: never re-save a hidden Verbatim (none with the rules off).
@@ -347,11 +180,7 @@ export async function pollCleanupStatus() {
 }
 export const ai = {
     init() {
-        $("llm_enabled").addEventListener("change", renderEngines);
         $("llm_timeout_ms").addEventListener("change", timeoutPicked);
-        $("aieng_server_on").addEventListener("change", serverToggled);
-        $("cmd_route").addEventListener("change", () => void saveCommandRoute());
-        onMove($("ai_routes"), "cleanup", moveEngine);
         const level = $("cleanup_level");
         for (const b of document.querySelectorAll("#level_seg [data-level]")) {
             b.addEventListener("click", () => {
@@ -371,16 +200,13 @@ export const ai = {
         level.addEventListener("change", showLevel);
         views.onOr(() => {
             showTimeoutNote();
-            renderEngines();
-            showCommandRoute();
+            showLevelState();
         });
-        views.onDev(renderEngines);
+        views.onDev(showLevelState);
         prefsStore.subscribe(fill);
-        void onEvent("llm:status", (e) => showLlm(e.payload));
     },
     async load() {
         const model = await invoke("get_model_status");
-        showLlm(model.llm);
         $("llm_model_path").placeholder = model.default_llm_path;
         const p = prefsStore.get();
         if (p)

@@ -7,6 +7,22 @@
 import { engineBadge, localModelBadge } from "../lib/engine-status.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { views } from "../lib/views.js";
+/** "on the graphics chip (Intel Arc 140V); " / "on the CPU; " / "" (older engine). */
+function where(b) {
+    if (!b)
+        return "";
+    if (b.backend.toLowerCase() !== "cpu")
+        return `on the graphics chip (${b.device}); `;
+    return b.gpu_error ? "on the CPU (the graphics chip failed to load it); " : "on the CPU; ";
+}
+/** This PC's AI model line (it moved here from AI cleanup's engine list, D177). */
+function aiLine(m, stem) {
+    if (m.state === "ready" && m.load_ms != null)
+        return `${stem}. Private; ${where(m.backend)}loaded in ${(m.load_ms / 1000).toFixed(1)} s.`;
+    if (m.state === "missing")
+        return `Model file not found: ${m.path}. Dictation keeps working without cleanup.`;
+    return m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem);
+}
 const tested = { server: null, own_ai: null, openrouter: null };
 /** What the page can see of the saved settings each result is for (the
  *  token and keys themselves never come back: their savers call forgetTest). */
@@ -50,7 +66,7 @@ export function forgetTest(id) {
 function showLocal(id, m) {
     show(id, localModelBadge(m.state));
     const stem = (m.path ?? "").split(/[\\/]/).pop() ?? "";
-    const line = m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem);
+    const line = id === "device_ai" ? aiLine(m, stem.replace(/\.gguf$/i, "")) : (m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem));
     const e = document.getElementById(`engine_${id}_text`);
     if (e)
         e.textContent = line;

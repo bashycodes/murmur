@@ -55,6 +55,7 @@ export const SETTINGS_NAV: [string, NavItem[], string?][] = [
     "Connections",
     [
       { page: "settings-engines", label: "Engines", icon: ICON.chip },
+      { page: "settings-functions", label: "Functions", icon: ICON.general },
       { page: "settings-server", label: "Your server", icon: ICON.server, id: "tab_server" },
       // D39: only when this app's server token is an admin key.
       { page: "settings-keys", label: "Users & keys", icon: ICON.keys, id: "tab_keys" },

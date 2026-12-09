@@ -384,3 +384,18 @@ export interface CreatedKey {
   key: KeyView;
   secret: string;
 }
+
+/** D167: a place a function runs (`murmur_core::engines::Engine`). */
+export type Engine = "device" | "server" | "own_ai" | "openrouter";
+
+/** D177: one tile of Settings → Functions (`dev_functions_get`). */
+export interface FunctionTile {
+  function: string;
+  title: string;
+  /** null = none yet (nothing was on). */
+  engine: Engine | null;
+  /** No choice saved yet: `engine` is what the old settings pick now. */
+  automatic: boolean;
+  /** `missing` = why it isn't set up (the option is disabled). */
+  options: { engine: Engine; missing: string | null }[];
+}

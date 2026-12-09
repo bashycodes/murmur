@@ -179,7 +179,7 @@ with sync_playwright() as p:
         pg.click("#dl_ok")
         pg.wait_for_timeout(1000)
         check(tag + "Llama in use", prefs(pg)["llm_model_path"].endswith("Llama-3.2-3B-Instruct-Q4_K_M.gguf") and pg.inner_text("#llm_dl_chip") == "In use", status(pg))
-        desc = pg.inner_text("#aieng_desc_local")
+        desc = pg.inner_text("#engine_device_ai_text")
         check(tag + "ready line says it runs on the graphics chip", "graphics chip (Intel(R) Arc(TM) 140V GPU)" in desc, desc)
         pg.close()
     # No model file set: the 1.5B is the default; only-the-0.5B keeps the 0.5B.

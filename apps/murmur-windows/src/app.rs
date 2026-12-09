@@ -55,6 +55,7 @@ mod bar;
 mod cloud_page;
 mod dev_page;
 mod dictionary_page;
+mod functions_page;
 mod history_page;
 mod hotkey_capture;
 mod meetings_page;
@@ -70,6 +71,7 @@ use bar::*;
 use cloud_page::*;
 use dev_page::*;
 use dictionary_page::*;
+use functions_page::*;
 use history_page::*;
 use hotkey_capture::*;
 use meetings_page::*;
@@ -535,7 +537,13 @@ pub fn run() {
         now_unix_ms(),
         credentials::key_state(&*creds, credentials::CUSTOM).set,
     );
-    if migrated.is_some() || one_provider || implied {
+    // D177: each function's engine, once, from the old lists.
+    let functions = crate::functions::migrate(
+        &mut prefs,
+        BuildCaps::current(),
+        credentials::key_state(&*creds, credentials::OPENROUTER).set,
+    );
+    if migrated.is_some() || one_provider || implied || functions {
         if let Err(e) = prefs.save(&path) {
             eprintln!("[cloud] could not save the migrated settings: {e}");
         }
@@ -744,7 +752,8 @@ pub fn run() {
             dev_or_set_custom_cleanup,
             dev_or_set_cleanup_timeouts,
             dev_cleanup_set_engines,
-            dev_command_route_set,
+            dev_functions_get,
+            dev_function_set,
             dev_meeting_routes_set,
             dev_or_set_privacy,
             dev_or_set_budget,

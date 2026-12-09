@@ -43,6 +43,20 @@
     if (dup) throw `shortcut ${dup} is used twice`;
   };
   let setupServer = null;
+  // D177: Settings → Functions.
+  const fns = { speech: "server", meetings: "server", cleanup: "device", commands: "device", translate: "server", read_aloud: "device", summaries: "device" };
+  const FN_TITLES = { speech: "Speech to text", meetings: "Meetings", cleanup: "AI cleanup", commands: "Commands & plugins", translate: "Translate", read_aloud: "Read aloud", summaries: "Summaries" };
+  const fnTiles = () => Object.keys(FN_TITLES).map((f) => ({
+    function: f, title: FN_TITLES[f], engine: fns[f], automatic: false,
+    options: ["device", "server", "own_ai", "openrouter"]
+      .filter((e) => !(f === "commands" && e === "server") && !(f === "read_aloud" && e === "openrouter"))
+      .map((e) => ({
+        engine: e,
+        missing: e === "server" ? (dev.host ? null : "Not set up")
+          : e === "own_ai" ? (!or.cleanup.custom.base_url ? "Not set up" : (f === "speech" || f === "meetings") && !or.stt.custom_model ? "Needs a speech model" : null)
+          : e === "openrouter" ? (orKey ? null : "Not set up") : null,
+      })),
+  }));
   let dev = {
     allow_server: true, allow_client: true, route_order: ["server", "client", "cloud"], host: "100.64.0.10", port: 7313,
     tls_pin_sha256: "", token: "dev-token-0123456789abcdef", connect_timeout_ms: 800,
@@ -809,6 +823,19 @@
         enabled: r === "cloud" ? or.cleanup.allow : (engines.find((e) => e.route === r) ?? { enabled: true }).enabled,
       }));
       return orView();
+    },
+    // D177 (functions::view / set): one engine per function; one not set up is listed with why.
+    dev_functions_get: () => fnTiles(),
+    dev_function_set: ({ function: f, engine, consent }) => {
+      const o = fnTiles().find((t) => t.function === f)?.options.find((x) => x.engine === engine);
+      if (!o) throw `${f} can't run there.`;
+      if (o.missing) throw "Set up that engine in Engines first.";
+      const audio = f === "speech" || f === "meetings";
+      const c = audio ? or.stt : or.cleanup;
+      if (engine === "openrouter" && !c.consent && !consent) throw `Accept sending ${audio ? "audio" : "text"} to OpenRouter first.`;
+      if (engine === "openrouter" && consent) Object.assign(c, { consent: true, consent_at_ms: Date.now() });
+      fns[f] = engine;
+      return { tiles: fnTiles(), note: null };
     },
     dev_or_set_budget: ({ budget }) => { or.budget = budget; return orView(); },
     dev_or_set_model: ({ purpose, model }) => {

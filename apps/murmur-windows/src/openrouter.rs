@@ -26,7 +26,7 @@ use murmur_router::cloud::{
     normalize_custom_base_url, valid_custom_model_id, valid_model_id, CLEANUP_TIMEOUT_RANGE_MS,
     CUSTOM_CLEANUP_TIMEOUT_RANGE_MS, OPENROUTER_HOST,
 };
-use murmur_router::{CleanupRoute, CleanupStatus, CloudProvider, CloudUsage, CommandRoute, Usd};
+use murmur_router::{CleanupRoute, CleanupStatus, CloudProvider, CloudUsage, Usd};
 use serde::{Deserialize, Serialize};
 
 /// D96: the OpenAI-compatible provider (D52, `CloudProvider::LiteLlm`) as
@@ -544,7 +544,15 @@ pub fn apply_custom_cleanup(
     // and model) it becomes the first cleaner, switched on; the others keep
     // their order after it as fallbacks (the router tries the first engine
     // that is on, then the next). Later saves keep the user's order.
-    if custom && !was_live && next.cloud.cleanup_ready() {
+    // D177: not once AI cleanup has an engine chosen on Functions.
+    if custom
+        && !was_live
+        && next.cloud.cleanup_ready()
+        && next
+            .functions
+            .get(murmur_core::engines::Function::Cleanup)
+            .is_none()
+    {
         let order: Vec<CleanupRoute> = std::iter::once(CleanupRoute::Cloud)
             .chain(next.cleanup().into_iter().map(|e| e.route))
             .collect();
@@ -555,6 +563,8 @@ pub fn apply_custom_cleanup(
     // without a speech model or a new proxy host turns cloud speech off
     // (each provider's consent is kept for a switch back).
     keep_speech_consistent(&mut next);
+    // D177: functions on the other cloud engine move with the provider.
+    crate::functions::follow_provider(&mut next);
     // A custom server without its address or model yet is saved but not
     // used (the router skips it).
     if next.cleanup_on(CleanupRoute::Cloud)
@@ -623,19 +633,6 @@ pub fn apply_privacy(
     next.cloud.openrouter.privacy.data_collection = data_collection.to_string();
     check(&next)?;
     *dev = next;
-    Ok(())
-}
-
-/// D126: who runs Command Mode and transforms. OpenRouter only with the
-/// consent it already has for cleanup (the router checks it per call too).
-pub fn apply_command_route(dev: &mut DevSettings, route: CommandRoute) -> Result<(), String> {
-    if route == CommandRoute::OpenRouter && !dev.cloud.openrouter.cleanup.consent_ok() {
-        return Err(
-            "Turn on OpenRouter for AI cleanup once to give it permission, then choose it here"
-                .into(),
-        );
-    }
-    dev.command_route = route;
     Ok(())
 }
 
@@ -1449,18 +1446,5 @@ mod tests {
         .unwrap();
         let v = custom_view(&d.cloud.custom_cleanup, v.key);
         assert!(!v.plain_http && !v.consent);
-    }
-
-    #[test]
-    fn openrouter_runs_commands_only_with_its_consent() {
-        let mut d = DevSettings::for_build(BuildCaps::current());
-        assert!(apply_command_route(&mut d, CommandRoute::OpenRouter).is_err());
-        assert_eq!(d.command_route, CommandRoute::Cleanup);
-        apply_command_route(&mut d, CommandRoute::OwnServer).unwrap();
-        assert_eq!(d.command_route, CommandRoute::OwnServer);
-        d.cloud.openrouter.cleanup.consent_host = OPENROUTER_HOST.into();
-        d.cloud.openrouter.cleanup.consent_at_ms = 1000;
-        apply_command_route(&mut d, CommandRoute::OpenRouter).unwrap();
-        assert_eq!(d.command_route, CommandRoute::OpenRouter);
     }
 }

@@ -12,7 +12,27 @@ import type { ModelStatus } from "../lib/types.js";
 import { views } from "../lib/views.js";
 
 type Conn = "server" | "own_ai" | "openrouter";
-type Local = { state: string; path?: string; message?: string };
+type Local = {
+  state: string;
+  path?: string;
+  message?: string;
+  load_ms?: number;
+  backend?: { backend: string; device: string; gpu_error?: string };
+};
+
+/** "on the graphics chip (Intel Arc 140V); " / "on the CPU; " / "" (older engine). */
+function where(b: Local["backend"]): string {
+  if (!b) return "";
+  if (b.backend.toLowerCase() !== "cpu") return `on the graphics chip (${b.device}); `;
+  return b.gpu_error ? "on the CPU (the graphics chip failed to load it); " : "on the CPU; ";
+}
+
+/** This PC's AI model line (it moved here from AI cleanup's engine list, D177). */
+function aiLine(m: Local, stem: string): string {
+  if (m.state === "ready" && m.load_ms != null) return `${stem}. Private; ${where(m.backend)}loaded in ${(m.load_ms / 1000).toFixed(1)} s.`;
+  if (m.state === "missing") return `Model file not found: ${m.path}. Dictation keeps working without cleanup.`;
+  return m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem);
+}
 
 const tested: Record<Conn, boolean | null> = { server: null, own_ai: null, openrouter: null };
 /** What the page can see of the saved settings each result is for (the
@@ -62,7 +82,7 @@ export function forgetTest(id: Conn): void {
 function showLocal(id: "device_speech" | "device_ai", m: Local): void {
   show(id, localModelBadge(m.state));
   const stem = (m.path ?? "").split(/[\\/]/).pop() ?? "";
-  const line = m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem);
+  const line = id === "device_ai" ? aiLine(m, stem.replace(/\.gguf$/i, "")) : (m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem));
   const e = document.getElementById(`engine_${id}_text`);
   if (e) e.textContent = line;
 }

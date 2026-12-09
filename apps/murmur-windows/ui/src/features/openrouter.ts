@@ -11,9 +11,8 @@
 import { $, askDialog, el, setStatus, setValue, when } from "../lib/dom.js";
 import { iconEl } from "../lib/icons.js";
 import { cleanupBlockedLine, cleanupEngineName, cleanupTestFailText, plainHint } from "../lib/cleanup-state.js";
-import { cloudRouteInSentence, cloudRouteTitle, ownServerOr, providerModelLabel } from "../lib/provider-names.js";
+import { cloudRouteTitle, ownServerOr, providerModelLabel } from "../lib/provider-names.js";
 import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel } from "../lib/own-ai-server.js";
-import { type CloudLocks, wireCloudLocks } from "../lib/cloud-lock.js";
 
 import { forgetTest, testResult } from "./engine-cards.js";
 import { cleanupMonthCost, failText, money, usd } from "../lib/format.js";
@@ -36,8 +35,6 @@ import type {
 import type { Feature } from "../lib/router.js";
 import { views } from "../lib/views.js";
 
-/** The provider cards' opt-out locks; wired in `wire()`, applied by `showOr`. */
-let locks: CloudLocks = { stt: () => {}, cleanup: () => {} };
 
 interface KeyInfo {
   label: string | null;
@@ -209,10 +206,8 @@ export function showOr(v: OrView): void {
   $<HTMLInputElement>("or_dc_deny").checked = v.privacy.data_collection === "deny";
 
   const s = v.stt;
-  $<HTMLInputElement>("or_stt_allow").checked = s.allow;
   $<HTMLElement>("or_stt_consent").textContent = consentLine(s.consent_at_ms, s.consent, "audio");
   showModelRow("or_stt", s.model, v.stt_model_info);
-  locks.stt(s.allow);
   $<HTMLElement>("or_stt_used_badge").hidden = s.allow;
   setValue("or_stt_language", s.language);
   $<HTMLInputElement>("or_stt_send_dictionary").checked = s.send_dictionary;
@@ -220,13 +215,11 @@ export function showOr(v: OrView): void {
 
   const c = v.cleanup;
   const custom = c.provider === "custom";
-  $<HTMLInputElement>("or_cleanup_allow").checked = c.allow;
   $<HTMLElement>("or_cleanup_consent").textContent = custom ? "" : consentLine(c.consent_at_ms, c.consent, "dictated text");
   showCustom(v);
   const orSpent = cleanupMonthCost(c.status).openrouter;
   const spent = orSpent > 0 ? `${money(orSpent)} so far this month` : "";
   showModelRow("or_cleanup", c.model, v.cleanup_model_info, spent);
-  locks.cleanup(c.allow);
   $<HTMLSelectElement>("or_cleanup_sort").value = c.sort;
   showCleanupStatus(c.status);
   // D78/D85: LiteLLM does speech only with a speech model set for the proxy.
@@ -329,16 +322,11 @@ function showCleanupStatus(st: CleanupStatus): void {
   if (blocked?.turnOn) e.append(" ", turnOnButton());
 }
 
-/** "Turn on": the Engines switch, so its consent ask runs as when clicked there. */
+/** "Choose on Functions": where cloud cleanup is picked (D177). */
 function turnOnButton(): HTMLButtonElement {
-  const b = el("button", "lw-link", "Turn on under Engines");
+  const b = el("button", "lw-link", "Choose on Functions");
   b.type = "button";
-  b.addEventListener("click", () => {
-    // orCleanupToggled reads the switch: on, it asks for consent when needed.
-    $<HTMLInputElement>("or_cleanup_allow").checked = true;
-    void writes.run(orCleanupToggled);
-    $("cleanup_order_group").scrollIntoView({ block: "nearest" });
-  });
+  b.dataset.go = "settings-functions";
   return b;
 }
 
@@ -515,7 +503,8 @@ async function orPrivacyChanged(): Promise<void> {
 
 async function orApplyStt(consent: boolean): Promise<boolean> {
   const form = {
-    allow: $<HTMLInputElement>("or_stt_allow").checked,
+    // Switched by Settings → Functions (D177): kept.
+    allow: views.or?.stt.allow ?? false,
     consent,
     language: $<HTMLInputElement>("or_stt_language").value.trim(),
     send_dictionary: $<HTMLInputElement>("or_stt_send_dictionary").checked,
@@ -527,37 +516,12 @@ async function orApplyStt(consent: boolean): Promise<boolean> {
   return r !== null;
 }
 
-async function orSttToggled(): Promise<void> {
-  const box = $<HTMLInputElement>("or_stt_allow");
-  if (!box.checked) {
-    await orApplyStt(false);
-    return;
-  }
-  let consent = false;
-  const s = views.or?.stt;
-  const litellm = s?.provider === "custom";
-  // D121: only OpenRouter asks; the own AI server's address is its consent.
-  if (!s?.consent && !litellm) {
-    consent = await askDialog("or_stt_consent_dlg", "or_stt_consent_ok", "or_stt_consent_cancel");
-    if (!consent) {
-      box.checked = false;
-      return;
-    }
-  }
-  if ((await orApplyStt(consent)) && !litellm) void refreshCatalog(false);
-}
-
 /** D85: the Speech page's cloud card for the speech provider: OpenRouter's
  *  model, path, language and dictionary rows, or the proxy's speech model. */
 function showSttProvider(v: OrView): void {
   const p = v.stt.provider ?? "openrouter";
   // D96: the speech heading and the cloud rows of both engine lists.
   $<HTMLElement>("or_stt_provider_name").textContent = cloudRouteTitle(p);
-  for (const id of ["eng_row_cloud", "meet_row_cloud"]) {
-    const t = document.getElementById(id)?.querySelector<HTMLElement>(".fl-row-title");
-    if (t) t.textContent = cloudRouteTitle(p);
-  }
-  $<HTMLInputElement>("or_stt_allow").setAttribute("aria-label", `Use ${cloudRouteInSentence(p)} for speech`);
   for (const r of $<HTMLElement>("or_stt_box").querySelectorAll<HTMLElement>("[data-stt-provider]")) {
     r.hidden = r.dataset.sttProvider !== p;
   }
@@ -597,7 +561,8 @@ const writes = new Serial();
 
 async function orApplyCleanup(consent: boolean): Promise<boolean> {
   const form = {
-    allow: $<HTMLInputElement>("or_cleanup_allow").checked,
+    // Switched by Settings → Functions (D177): kept.
+    allow: views.or?.cleanup.allow ?? false,
     consent,
     // The order is the AI cleanup page's (dev_cleanup_set_engines): kept.
     sort: $<HTMLSelectElement>("or_cleanup_sort").value,
@@ -619,26 +584,6 @@ export function setCloudTimeouts(ms: number): Promise<void> {
     const r = await orCall<OrView>("dev_or_set_cleanup_timeouts", { form }, "or_cleanup_msg", "");
     if (r) showOr(r);
   });
-}
-
-async function orCleanupToggled(): Promise<void> {
-  const box = $<HTMLInputElement>("or_cleanup_allow");
-  if (!box.checked) {
-    await orApplyCleanup(false);
-    return;
-  }
-  const c = views.or?.cleanup;
-  const custom = c?.provider === "custom";
-  let consent = false;
-  // D121: only OpenRouter asks; the own AI server's address is its consent.
-  if ((c?.provider ?? "openrouter") === "openrouter" && !c?.consent) {
-    consent = await askCleanupConsent();
-    if (!consent) {
-      box.checked = false;
-      return;
-    }
-  }
-  if ((await orApplyCleanup(consent)) && !custom) void refreshCatalog(false);
 }
 
 // ---- D52: custom cleanup server
@@ -718,9 +663,6 @@ function showProviderRows(provider: CloudProvider): void {
   $<HTMLElement>("cloud_provider_offers").textContent = t.offers;
   // D96: "Cloud" only for OpenRouter; the other provider is "Your own AI server".
   $<HTMLElement>("or_cleanup_title_name").textContent = cloudRouteTitle(provider);
-  const title = document.getElementById("aieng_row_cloud")?.querySelector<HTMLElement>(".fl-row-title");
-  if (title) title.textContent = cloudRouteTitle(provider);
-  $<HTMLInputElement>("or_cleanup_allow").setAttribute("aria-label", `Use ${cloudRouteInSentence(provider)} for cleanup`);
   for (const r of document.querySelectorAll<HTMLElement>("[data-cloud]")) {
     r.hidden = r.dataset.cloud !== provider;
   }
@@ -1098,27 +1040,12 @@ function wire(): void {
   $<HTMLInputElement>("or_zdr").addEventListener("change", () => void orPrivacyChanged());
   $<HTMLInputElement>("or_dc_deny").addEventListener("change", () => void orPrivacyChanged());
 
-  $<HTMLInputElement>("or_stt_allow").addEventListener("change", () => void orSttToggled());
-  // A locked card's "Turn on" is its switch: checked, then the usual consent flow.
-  locks = wireCloudLocks((id) => $(id), {
-    stt: async () => {
-      $<HTMLInputElement>("or_stt_allow").checked = true;
-      await orSttToggled();
-      return $<HTMLInputElement>("or_stt_allow").checked;
-    },
-    cleanup: async () => {
-      $<HTMLInputElement>("or_cleanup_allow").checked = true;
-      await writes.run(orCleanupToggled);
-      return $<HTMLInputElement>("or_cleanup_allow").checked;
-    },
-  });
   for (const id of ["or_stt_language", "or_stt_send_dictionary", "or_stt_path"]) {
     $<HTMLElement>(id).addEventListener("change", () => void orApplyStt(false));
   }
   $<HTMLButtonElement>("or_stt_change").addEventListener("click", () => void openPicker("stt"));
   $<HTMLButtonElement>("or_stt_test").addEventListener("click", () => void orTestStt());
 
-  $<HTMLInputElement>("or_cleanup_allow").addEventListener("change", () => void writes.run(orCleanupToggled));
   $<HTMLElement>("or_cleanup_sort").addEventListener("change", () => void writes.run(() => orApplyCleanup(false)));
   $<HTMLButtonElement>("or_cleanup_change").addEventListener("click", () => void openPicker("cleanup"));
   $<HTMLButtonElement>("or_cleanup_test").addEventListener("click", () => void orTestCleanup());

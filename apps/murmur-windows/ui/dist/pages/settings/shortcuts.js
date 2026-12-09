@@ -2,7 +2,7 @@
 // keys (docs/design/app-design/SettingsGeneral.dc.html). Fields and the
 // keycap / Change editors: features/general.ts.
 import { OPEN_SETTINGS_KEYS } from "../../lib/app-keys.js";
-import { group, heading, row, select } from "../../lib/markup.js";
+import { group, heading, row } from "../../lib/markup.js";
 import { NOTETAKER_ENABLED } from "../notetaker.js";
 /** Keycaps of the saved shortcut + Change; Change records the keys the
  *  user presses ("Type instead" swaps in the text field). */
@@ -19,17 +19,7 @@ ${heading("Shortcuts")}
 ${group("", row("Push to talk", "Hold, speak, let go to paste.", key("ptt", "Push to talk")) +
         row("Hands-free", "Or double-tap push to talk. Stops by itself when you go quiet.", key("hands_free", "Hands-free")) +
         row("Command Mode", "Hold and say an instruction: rewrites the selected text (or writes new text at the cursor) with the AI cleanup model.", key("command", "Command Mode")) +
-        row("Translate", "Hold and speak: pastes what you said cleaned up and translated. Uses your server or the cloud first; the on-device model translates poorly.", key("translate", "Translate")) +
-        row("Translate into", "Automatic = your other keyboard language: what you say in one is pasted in the other.", select("translate_to", [
-            ["", "Automatic"],
-            ["en", "English"],
-            ["he", "Hebrew"],
-            ["ar", "Arabic"],
-            ["ru", "Russian"],
-            ["fr", "French"],
-            ["de", "German"],
-            ["es", "Spanish"],
-        ])) +
+        row("Translate", "Hold and speak: pastes what you said cleaned up and translated. Its engine and language are on Functions.", key("translate", "Translate")) +
         row("Auto plugin", "Hold and say what you want: the AI picks the plugin that fits (by its Use when… line) and runs it. Nothing fits: pasted as a dictation.", key("auto", "Auto plugin")) +
         row("Paste last dictation", "", key("paste_last", "Paste last dictation")) +
         row("Copy last dictation", "", key("copy_last", "Copy last dictation")) +

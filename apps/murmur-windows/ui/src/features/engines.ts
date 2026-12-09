@@ -1,7 +1,6 @@
-// Engines: hybrid local/server routing (docs/hybrid-architecture.md §5)
-// and the server connection, on the Speech to text and Engines
-// settings pages (designs:
-// SettingsSpeech / SettingsServer .dc.html). The backend
+// The server connection on the Engines settings page (design:
+// SettingsServer.dc.html) and Speech to text's "Keep model loaded"; the
+// engine each function uses is on Functions (D177). The backend
 // owns validation (`dev_validate`), so the inline errors and Save use the
 // same rules; the token is typed here but stored DPAPI-encrypted. Saves go
 // through the dev store: switches save at once, the server form on Save.
@@ -9,15 +8,11 @@
 import { $, el, setStatus } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
 import { forgetTest, testResult } from "./engine-cards.js";
-import { serverBadge, serverFailText, urlTls } from "../lib/format.js";
+import { serverFailText, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
-import { prefsStore } from "../lib/prefs-store.js";
 import type { Feature } from "../lib/router.js";
-import { moveShown, onMove, rankRows } from "../lib/ranked-list.js";
-import { serverSpeechLine } from "../lib/model-pages.js";
-import type { DevCheck, DevForm, DevView, FieldError, Health, MeetingRoute, ModelStatus, Route, RouteView } from "../lib/types.js";
+import type { DevCheck, DevForm, DevView, FieldError, Health, RouteView } from "../lib/types.js";
 import { views } from "../lib/views.js";
-import { NOTETAKER_ENABLED } from "../pages/notetaker.js";
 
 interface SessionTest {
   status: string;
@@ -28,15 +23,12 @@ interface SessionTest {
   total_ms: number;
 }
 
-/** Engine switches that save at once (checkbox id = `dev_<field>`). */
-const DEV_SWITCHES = ["allow_server", "allow_client", "keep_local_warm"] as const;
+/** Switches that save at once (checkbox id = `dev_<field>`). */
+const DEV_SWITCHES = ["keep_local_warm"] as const;
 /** The server form (Engines page), saved with its Save button. */
 const SRV_NUM = ["port", "connect_timeout_ms", "commit_timeout_base_ms"] as const;
 const SRV_TEXT = ["host", "tls_pin_sha256", "token"] as const;
 
-let devOrder: Route[] = ["server", "client", "cloud"];
-/** The speech model on this PC (get_model_status / `model:status`), for its engine badge. */
-let pcModel: ModelStatus = { state: "loading", path: "" };
 /** A Test button's result is on screen: the last known health must not replace it. */
 let testShown = false;
 let devValid = true;
@@ -101,9 +93,10 @@ function fillServer(f: DevForm): void {
 
 function fillDev(f: DevForm): void {
   for (const k of DEV_SWITCHES) $<HTMLInputElement>(`dev_${k}`).checked = f[k];
-  devOrder = [...f.route_order];
   if (!serverDirty) fillServer(f);
-  renderRoutes();
+  showPinRow();
+  // Keeping this PC's model loaded means nothing while this PC is off.
+  $<HTMLInputElement>("dev_keep_local_warm").disabled = !f.allow_client;
 }
 
 // The saved token never comes back to the page: an empty field
@@ -112,178 +105,6 @@ function showTokenSaved(saved: boolean): void {
   $<HTMLInputElement>("dev_token").placeholder = saved
     ? "saved (hidden) — leave empty to keep it"
     : "from murmur-server gen-token";
-}
-
-/** Which engines this build (and the OpenRouter page) offers. */
-function available(r: Route): boolean {
-  const caps = views.dev?.caps;
-  if (r === "server") return !!caps?.remote;
-  if (r === "client") return !!caps?.local;
-  return !!caps?.cloud && !!views.or?.supported;
-}
-
-function engineOn(r: Route): boolean {
-  if (r === "server") return $<HTMLInputElement>("dev_allow_server").checked;
-  if (r === "client") return $<HTMLInputElement>("dev_allow_client").checked;
-  return !!views.or?.stt.allow;
-}
-
-function setBadge(r: Route, text: string, kind: "success" | "warning" | "destructive" | "light"): void {
-  const b = $<HTMLElement>(`eng_badge_${r}`);
-  b.textContent = text;
-  b.className = `fl-badge fl-badge-${kind}`;
-}
-
-/** A link to another settings page inside a row's description. */
-function goLink(page: string, text: string): HTMLButtonElement {
-  const b = el("button", "lw-link", text);
-  b.type = "button";
-  b.dataset.go = page;
-  return b;
-}
-
-function fileStem(path: string | undefined): string {
-  return ((path ?? "").split(/[\\/]/).pop() ?? "").replace(/\.(bin|onnx)$/i, "");
-}
-
-/** One line per engine: what it is and whether it answers. */
-function describe(r: Route): void {
-  const on = engineOn(r);
-  const d = $<HTMLElement>(`eng_desc_${r}`);
-  if (r === "server") {
-    const f = views.dev?.form;
-    const h = views.dev?.route.health;
-    if (f?.host) d.replaceChildren(`${serverSpeechLine(f.host, h)}. `, goLink("settings-engines", "Connection →"));
-    else d.replaceChildren("Not set up yet. ", goLink("settings-engines", "Set up →"));
-    if (!on) setBadge(r, "Off", "light");
-    else if (!h) setBadge(r, "On", "light");
-    else setBadge(r, ...serverBadge(h));
-  } else if (r === "client") {
-    const parakeet = prefsStore.get()?.asr_engine === "parakeet";
-    const stem = fileStem(pcModel.path);
-    const name = parakeet ? "Parakeet TDT 0.6B" : `Whisper${stem ? ` (${stem})` : ""}`;
-    d.textContent = `${name}. Private and works offline.`;
-    const st = pcModel.state;
-    if (!on) setBadge(r, "Off", "light");
-    else if (st === "ready") setBadge(r, "Ready", "success");
-    else if (st === "loading") setBadge(r, "Loading", "light");
-    // D24: kept cold behind the server, loaded when it is needed.
-    else if (st === "idle") setBadge(r, "On standby", "light");
-    else if (st === "missing") setBadge(r, "Model missing", "destructive");
-    else setBadge(r, "Failed", "destructive");
-  } else {
-    const or = views.or;
-    d.textContent =
-      on && or ? `${or.stt.model.split("/").pop()}. Sends your audio to openrouter.ai.` : "Sends your audio to openrouter.ai. Asks first.";
-    setBadge(r, on ? "On" : "Off", on ? "success" : "light");
-  }
-}
-
-function renderRoutes(): void {
-  const shown = rankRows(
-    {
-      list: $<HTMLElement>("dev_routes"),
-      row: (r: Route) => $<HTMLElement>(`eng_row_${r}`),
-      shown: available,
-      on: engineOn,
-    },
-    devOrder,
-  );
-  shown.forEach(describe);
-  // Builds with one engine and no server or cloud: nothing to choose.
-  $<HTMLElement>("eng_group").hidden = shown.length <= 1;
-  showPinRow();
-  // Keeping this PC's model loaded means nothing while this PC is off.
-  $<HTMLInputElement>("dev_keep_local_warm").disabled = !engineOn("client");
-  renderMeetings();
-}
-
-function move(r: Route, dir: -1 | 1): void {
-  const order = moveShown(devOrder, (x: Route) => x, available, r, dir);
-  if (order) void saveSwitch({ route_order: order });
-}
-
-// ------------------------------------------- meeting order (D47)
-
-/** The saved meeting order; an older backend without it = dictation's. */
-function meetingRoutes(): MeetingRoute[] {
-  return (
-    views.dev?.meetings?.routes ?? devOrder.map((route) => ({ route, enabled: route === "cloud" ? !!views.or?.stt.allow : engineOn(route) }))
-  );
-}
-
-function meetingOn(r: Route): boolean {
-  return meetingRoutes().some((e) => e.route === r && e.enabled);
-}
-
-function setMeetingBadge(r: Route, text: string, kind: "success" | "warning" | "destructive" | "light"): void {
-  const b = $<HTMLElement>(`meet_badge_${r}`);
-  b.textContent = text;
-  b.className = `fl-badge fl-badge-${kind}`;
-}
-
-/** One line per meeting engine: what it is and whether it would answer. */
-function describeMeeting(r: Route): void {
-  const on = meetingOn(r);
-  const d = $<HTMLElement>(`meet_desc_${r}`);
-  if (r === "server") {
-    const f = views.dev?.form;
-    const h = views.dev?.route.health;
-    if (f?.host) d.textContent = `${f.host}. Uses the server's model.`;
-    else d.replaceChildren("Not set up yet. ", goLink("settings-engines", "Set up →"));
-    if (!on) setMeetingBadge(r, "Off", "light");
-    else if (!f?.host) setMeetingBadge(r, "Not set up", "warning");
-    else if (!h) setMeetingBadge(r, "On", "light");
-    else setMeetingBadge(r, ...serverBadge(h));
-  } else if (r === "client") {
-    d.textContent = "Uses its own copy of the model while a meeting is transcribed. Private and works offline.";
-    setMeetingBadge(r, on ? "On" : "Off", on ? "success" : "light");
-  } else {
-    d.textContent = "Sends the meeting's audio to openrouter.ai.";
-    setMeetingBadge(r, on ? "On" : "Off", on ? "success" : "light");
-  }
-}
-
-function renderMeetings(): void {
-  const routes = meetingRoutes();
-  for (const r of ["server", "client", "cloud"] as Route[]) $<HTMLInputElement>(`meet_on_${r}`).checked = meetingOn(r);
-  const shown = rankRows(
-    {
-      list: $<HTMLElement>("meet_routes"),
-      row: (r: Route) => $<HTMLElement>(`meet_row_${r}`),
-      shown: available,
-      on: meetingOn,
-      before: $<HTMLElement>("meet_routes").querySelector(".lw-foot-row"),
-    },
-    routes.map((e) => e.route),
-  );
-  shown.forEach(describeMeeting);
-  $<HTMLElement>("meet_group").hidden = !NOTETAKER_ENABLED || !views.dev?.meetings || shown.length === 0 || shown.length === 1;
-  $<HTMLElement>("meet_follow").textContent = views.dev?.meetings?.follows_dictation
-    ? "Same as the engines above until you change it here."
-    : "";
-}
-
-/** Save the meeting order and switches; the answer is the new DevView. */
-async function saveMeetings(routes: MeetingRoute[]): Promise<void> {
-  try {
-    views.setDev(await invoke<DevView>("dev_meeting_routes_set", { routes }));
-    $<HTMLElement>("meet_order_msg").textContent = "";
-    setStatus("status", "Saved — applies to the next meeting", true);
-  } catch (e) {
-    setStatus("meet_order_msg", String(e), false);
-    renderMeetings(); // back to what is saved
-  }
-}
-
-function moveMeeting(r: Route, dir: -1 | 1): void {
-  const routes = moveShown(meetingRoutes(), (e: MeetingRoute) => e.route, available, r, dir);
-  if (routes) void saveMeetings(routes);
-}
-
-function meetingToggled(r: Route): void {
-  const on = $<HTMLInputElement>(`meet_on_${r}`).checked;
-  void saveMeetings(meetingRoutes().map((e) => (e.route === r ? { ...e, enabled: on } : { ...e })));
 }
 
 function showCheck(c: DevCheck): void {
@@ -309,7 +130,6 @@ function showCheck(c: DevCheck): void {
 
 let checkTimer = 0;
 function scheduleCheck(): void {
-  renderRoutes();
   clearTimeout(checkTimer);
   checkTimer = setTimeout(() => {
     if (!views.dev) return;
@@ -399,11 +219,6 @@ function showDev(v: DevView): void {
 
 async function loadDev(): Promise<void> {
   try {
-    pcModel = (await invoke<{ status: ModelStatus }>("get_model_status")).status;
-  } catch {
-    /* the badge stays "Loading" */
-  }
-  try {
     views.setDev(await invoke<DevView>("dev_get"));
   } catch (e) {
     setStatus("status", String(e), false);
@@ -472,15 +287,6 @@ export const engines: Feature = {
       const box = $<HTMLInputElement>(`dev_${k}`);
       box.addEventListener("change", () => void saveSwitch({ [k]: box.checked }));
     }
-    $<HTMLSelectElement>("asr_engine").addEventListener("change", () => views.dev && renderRoutes());
-    void onEvent<ModelStatus>("model:status", (e) => {
-      pcModel = e.payload;
-      if (views.dev) renderRoutes();
-    });
-    onMove<Route>($<HTMLElement>("dev_routes"), "route", move);
-    onMove<Route>($<HTMLElement>("meet_routes"), "meeting", moveMeeting);
-    for (const r of ["server", "client", "cloud"] as Route[])
-      $<HTMLInputElement>(`meet_on_${r}`).addEventListener("change", () => meetingToggled(r));
     for (const i of document.querySelectorAll<HTMLInputElement>("[data-dev-field]")) {
       const edited = (): void => {
         serverDirty = true;
@@ -519,21 +325,9 @@ export const engines: Feature = {
       scheduleCheck();
     });
     views.onDev(showDev);
-    // Turning STT on put `cloud` first in the saved route order (backend):
-    // show that order here too.
-    views.onOr((v, prev) => {
-      if (v?.stt.allow && prev && !prev.stt.allow && v.route_order) devOrder = [...v.route_order];
-      renderRoutes();
-    });
-    prefsStore.subscribe(() => {
-      if (views.dev) renderRoutes();
-    });
     void onEvent<RouteView>("dev:route", (e) => {
       showRoute(e.payload);
-      if (views.dev) {
-        views.dev.route = e.payload;
-        renderRoutes();
-      }
+      if (views.dev) views.dev.route = e.payload;
     });
   },
   load: loadDev,

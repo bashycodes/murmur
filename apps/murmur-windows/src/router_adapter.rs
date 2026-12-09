@@ -1167,7 +1167,15 @@ pub struct MeetingPlan {
 /// D47: the meeting engine's plan from the saved settings: the meeting
 /// order (not dictation's). Err when no route is on for meetings.
 pub fn meeting_plan(dev: &DevSettings, caps: BuildCaps) -> Result<MeetingPlan, String> {
-    let usable = dev.meeting_routes_usable(caps);
+    use murmur_core::engines::{Engine, Function};
+    // D177: an explicit engine is the meeting's only route (the router
+    // fails naming it when this build can't run it).
+    let usable = match dev.functions.get(Function::Meetings) {
+        Some(Engine::Device) => vec![crate::dev_settings::Route::Client],
+        // Not this PC (`usable` only decides the on-device slot below).
+        Some(_) => vec![crate::dev_settings::Route::Server],
+        None => dev.meeting_routes_usable(caps),
+    };
     if usable.is_empty() {
         return Err(crate::dev_settings::NO_MEETING_ROUTE_MSG.into());
     }

@@ -23,6 +23,7 @@
 //! ([`DevSettings::keep_cloud`]). Older on-disk shapes are migrated once
 //! ([`DevSettings::migrate_d28`], [`DevSettings::migrate_d36`]).
 
+use murmur_core::engines::Functions;
 use murmur_router::{CleanupRoute, CloudConfig, CommandRoute, MigrationReport};
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -256,6 +257,11 @@ pub struct DevSettings {
     /// `command_route`). Missing in the file = the cleanup order.
     #[serde(default, skip_serializing_if = "CommandRoute::is_default")]
     pub command_route: CommandRoute,
+    /// D177: each function's engine, chosen on Settings → Functions
+    /// ([`crate::functions`]); it wins over the lists above (router
+    /// `functions`). Missing in the file = filled once on load.
+    #[serde(default, skip_serializing_if = "Functions::is_empty")]
+    pub functions: Functions,
     /// Pre-D36 `allow_cloud_cleanup`: read by the migration, never written.
     #[serde(rename = "allow_cloud_cleanup", skip_serializing)]
     pub legacy_allow_cloud_cleanup: bool,
@@ -293,6 +299,7 @@ impl DevSettings {
             cleanup_engines: DEFAULT_CLEANUP.to_vec(),
             meeting_routes: Vec::new(),
             command_route: CommandRoute::Cleanup,
+            functions: Functions::default(),
             legacy_allow_cloud_cleanup: false,
             legacy_cleanup_order: Vec::new(),
             cloud_notice: None,
@@ -309,6 +316,7 @@ impl DevSettings {
         self.cleanup_engines = saved.cleanup();
         self.meeting_routes = saved.meeting_routes.clone();
         self.command_route = saved.command_route;
+        self.functions = saved.functions.clone();
         self.legacy_allow_cloud_cleanup = false;
         self.legacy_cleanup_order = Vec::new();
         self.cloud_notice = saved.cloud_notice.clone();
@@ -357,7 +365,14 @@ impl DevSettings {
     /// before D78) has that switch turned off, with a one-time notice.
     /// `true` when something changed (the caller saves prefs.json).
     pub fn one_cloud_provider(&mut self) -> bool {
-        if self.cloud.offers_stt() || !self.allow_cloud {
+        // D177: a speech engine chosen on Functions decides alone.
+        if self.cloud.offers_stt()
+            || !self.allow_cloud
+            || self
+                .functions
+                .get(murmur_core::engines::Function::Speech)
+                .is_some()
+        {
             return false;
         }
         self.allow_cloud = false;
@@ -614,6 +629,9 @@ impl DevSettings {
         if !off.is_empty() {
             j["cleanup_off"] = serde_json::to_value(off).expect("cleanup off serialises");
         }
+        if !self.functions.is_empty() {
+            j["functions"] = serde_json::to_value(&self.functions).expect("functions serialise");
+        }
         if !self.command_route.is_default() {
             j["command_route"] =
                 serde_json::to_value(self.command_route).expect("command route serialises");
@@ -752,11 +770,11 @@ pub const OPENROUTER_NAME: &str = "OpenRouter (openrouter.ai)";
 
 /// Turning the cloud on for meetings before its audio consent (D47).
 pub const MEETING_CLOUD_CONSENT_MSG: &str =
-    "Accept sending audio to OpenRouter first: turn Cloud on under Engines above";
+    "Accept sending audio to OpenRouter first: choose it for Meetings on Functions";
 
 /// A meeting job when no route is on for meetings (D47).
 pub const NO_MEETING_ROUTE_MSG: &str =
-    "Meeting transcription is off: turn on an engine under Settings → Speech to text → Meetings";
+    "Meeting transcription is off: pick an engine for Meetings under Settings → Functions";
 
 /// Normal-UI error when both engines are off (§5).
 pub const NO_ENGINE_MSG: &str =
@@ -933,6 +951,7 @@ impl DevForm {
             cleanup_engines: DEFAULT_CLEANUP.to_vec(),
             meeting_routes: Vec::new(),
             command_route: CommandRoute::Cleanup,
+            functions: Functions::default(),
             legacy_allow_cloud_cleanup: false,
             legacy_cleanup_order: Vec::new(),
             cloud_notice: None,

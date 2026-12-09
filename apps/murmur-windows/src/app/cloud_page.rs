@@ -22,7 +22,9 @@ pub(super) fn save_cloud(
         prefs.developer.cloud_effective(caps),
         prefs.developer.cleanup_effective(caps),
     );
+    let before = prefs.clone();
     prefs.developer = dev;
+    follow_functions(state, &before, &mut prefs);
     if let Some(r) = state.router.get() {
         r.apply(&prefs.developer)?;
     }
@@ -310,7 +312,9 @@ pub(super) fn dev_meeting_routes_set(
     routes: Vec<crate::dev_settings::MeetingRoute>,
 ) -> Result<DevView, String> {
     let mut prefs = state.prefs.read().unwrap().clone();
+    let before = prefs.clone();
     prefs.developer.set_meeting_order(&routes)?;
+    follow_functions(&state, &before, &mut prefs);
     prefs.save(&state.path).map_err(|e| e.to_string())?;
     put_prefs(&state, prefs);
     Ok(dev_view(&state))
@@ -324,18 +328,6 @@ pub(super) fn dev_cleanup_set_engines(
 ) -> Result<crate::openrouter::OrView, String> {
     edit_cloud(&app, &state, |d| {
         crate::openrouter::apply_cleanup_engines(d, &engines)
-    })
-}
-
-/// D126: who runs Command Mode and transforms (AI cleanup page).
-#[tauri::command]
-pub(super) fn dev_command_route_set(
-    app: AppHandle,
-    state: tauri::State<'_, AppState>,
-    route: murmur_router::CommandRoute,
-) -> Result<crate::openrouter::OrView, String> {
-    edit_cloud(&app, &state, |d| {
-        crate::openrouter::apply_command_route(d, route)
     })
 }
 
