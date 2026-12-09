@@ -1040,6 +1040,7 @@ fn build_router(
         router_adapter::router_config(&DevSettings::default(), caps).expect("default router config")
     });
     let router = RouterAdapter::new(cfg, local, router_adapter::remote_factory());
+    router.set_off(&dev);
     {
         let p = prefs.read().unwrap();
         router.set_on_demand_with(

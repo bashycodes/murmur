@@ -262,6 +262,10 @@ pub struct DevSettings {
     /// `functions`). Missing in the file = filled once on load.
     #[serde(default, skip_serializing_if = "Functions::is_empty")]
     pub functions: Functions,
+    /// D177: functions explicitly off (nothing ran them at the migration):
+    /// they fail named, never falling back to the lists above.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub functions_off: std::collections::BTreeSet<murmur_core::engines::Function>,
     /// Pre-D36 `allow_cloud_cleanup`: read by the migration, never written.
     #[serde(rename = "allow_cloud_cleanup", skip_serializing)]
     pub legacy_allow_cloud_cleanup: bool,
@@ -300,6 +304,7 @@ impl DevSettings {
             meeting_routes: Vec::new(),
             command_route: CommandRoute::Cleanup,
             functions: Functions::default(),
+            functions_off: Default::default(),
             legacy_allow_cloud_cleanup: false,
             legacy_cleanup_order: Vec::new(),
             cloud_notice: None,
@@ -317,6 +322,7 @@ impl DevSettings {
         self.meeting_routes = saved.meeting_routes.clone();
         self.command_route = saved.command_route;
         self.functions = saved.functions.clone();
+        self.functions_off = saved.functions_off.clone();
         self.legacy_allow_cloud_cleanup = false;
         self.legacy_cleanup_order = Vec::new();
         self.cloud_notice = saved.cloud_notice.clone();
@@ -621,9 +627,13 @@ impl DevSettings {
         j["cleanup_order"] =
             serde_json::to_value(cleanup.iter().map(|e| e.route).collect::<Vec<_>>())
                 .expect("cleanup order serialises");
+        // D177: AI cleanup off = every engine off for it.
+        let cleanup_off = self
+            .functions_off
+            .contains(&murmur_core::engines::Function::Cleanup);
         let off: Vec<CleanupRoute> = cleanup
             .iter()
-            .filter(|e| !e.enabled || !built(e.route))
+            .filter(|e| cleanup_off || !e.enabled || !built(e.route))
             .map(|e| e.route)
             .collect();
         if !off.is_empty() {
@@ -952,6 +962,7 @@ impl DevForm {
             meeting_routes: Vec::new(),
             command_route: CommandRoute::Cleanup,
             functions: Functions::default(),
+            functions_off: Default::default(),
             legacy_allow_cloud_cleanup: false,
             legacy_cleanup_order: Vec::new(),
             cloud_notice: None,

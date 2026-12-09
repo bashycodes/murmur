@@ -135,20 +135,21 @@ fn speech_today(dev: &DevSettings, caps: BuildCaps, or_key: bool) -> Option<Engi
     })
 }
 
-/// D173 Read aloud without a choice: a picked server voice = your server,
-/// else the Speech model = the own AI server, else this PC; `None` while
-/// it hangs on the voices the server offers (automatic with a server set
-/// up: `tts::source` keeps deciding until the user picks).
+/// D173 Read aloud without a choice: a picked server voice, or none with
+/// a server set up (its default voice), = your server; else the Speech
+/// model = the own AI server, else this PC.
 fn read_aloud_today(p: &Prefs) -> Option<Engine> {
-    if p.read_aloud_voice.starts_with(crate::tts::SERVER_VOICE) {
-        Some(Engine::Server)
+    let voice = &p.read_aloud_voice;
+    let host = !p.developer.server.host.trim().is_empty();
+    Some(if voice.starts_with(crate::tts::SERVER_VOICE) {
+        Engine::Server
     } else if !p.read_aloud_server_model.trim().is_empty() {
-        Some(Engine::OwnAi)
-    } else if p.read_aloud_voice.is_empty() && !p.developer.server.host.trim().is_empty() {
-        None
+        Engine::OwnAi
+    } else if voice.is_empty() && host {
+        Engine::Server
     } else {
-        Some(Engine::Device)
-    }
+        Engine::Device
+    })
 }
 
 /// What the old lists and switches pick for `f` (any choice ignored).
@@ -184,27 +185,30 @@ pub const SERVER_ONLY_NOTICE: &str =
     "Speech to text now runs on your server only: when it's down, \
      this PC no longer takes over. Change it under Settings → Functions.";
 
-/// Fill each function without a choice with the engine it runs on today.
-/// `true` when something was added (the caller saves).
+/// Fill each function without a choice with the engine it runs on today,
+/// or explicit off when nothing runs it: after this every function has a
+/// choice. `true` when something was added (the caller saves).
 pub fn migrate(p: &mut Prefs, caps: BuildCaps, or_key: bool) -> bool {
     let mut changed = false;
     for f in WINDOWS {
-        if p.developer.functions.get(f).is_some() {
+        if p.developer.functions.get(f).is_some() || p.developer.functions_off.contains(&f) {
             continue;
         }
-        if let Some(e) = legacy(p, caps, or_key, f) {
-            p.developer.functions.0.insert(f, e);
-            changed = true;
-            // Once: server first used to fall back to this PC.
-            let d = &mut p.developer;
-            if f == Function::Speech
-                && e == Engine::Server
-                && caps.local
-                && d.allow_client
-                && d.cloud_notice.is_none()
-            {
-                d.cloud_notice = Some(SERVER_ONLY_NOTICE.into());
-            }
+        changed = true;
+        let Some(e) = legacy(p, caps, or_key, f) else {
+            p.developer.functions_off.insert(f);
+            continue;
+        };
+        let d = &mut p.developer;
+        d.functions.0.insert(f, e);
+        // Once: server first used to fall back to this PC.
+        if f == Function::Speech
+            && e == Engine::Server
+            && caps.local
+            && d.allow_client
+            && d.cloud_notice.is_none()
+        {
+            d.cloud_notice = Some(SERVER_ONLY_NOTICE.into());
         }
     }
     changed
@@ -282,6 +286,7 @@ pub fn set(
     }
     let was = p.developer.functions.get(f);
     dev.functions.0.insert(f, e);
+    dev.functions_off.remove(&f);
     follow_provider(dev);
     let moves = moves(&p.developer, dev, Some(f));
     // What the user must say yes to: every move, and OpenRouter for this
@@ -443,7 +448,7 @@ pub fn accept(
 /// This PC's AI model loads only when a text function runs on
 /// it (no choice yet = before the migration: the old switch decides).
 pub fn uses_device_ai(dev: &DevSettings) -> bool {
-    dev.functions.is_empty()
+    (dev.functions.is_empty() && dev.functions_off.is_empty())
         || [
             Function::Cleanup,
             Function::Commands,
@@ -467,7 +472,7 @@ pub struct EngineOption {
 pub struct Tile {
     pub function: Function,
     pub title: &'static str,
-    /// The engine it runs on; `None` = none yet (nothing was on).
+    /// The engine it runs on; `None` = off (nothing ran it).
     pub engine: Option<Engine>,
     /// No choice saved yet: `engine` is what the old settings pick now.
     pub automatic: bool,
@@ -481,7 +486,9 @@ pub fn view(p: &Prefs, caps: BuildCaps, or_key: bool, read_aloud_now: Engine) ->
         .iter()
         .map(|&f| {
             let chosen = p.developer.functions.get(f);
+            let off = p.developer.functions_off.contains(&f);
             let now = match f {
+                _ if off => None,
                 Function::ReadAloud => Some(read_aloud_now),
                 _ => legacy(p, caps, or_key, f),
             };
@@ -489,7 +496,7 @@ pub fn view(p: &Prefs, caps: BuildCaps, or_key: bool, read_aloud_now: Engine) ->
                 function: f,
                 title: function_name(f),
                 engine: chosen.or(now),
-                automatic: chosen.is_none(),
+                automatic: chosen.is_none() && !off,
                 options: ENGINES
                     .iter()
                     .filter(|e| offered(caps, f, **e))
@@ -563,10 +570,12 @@ mod tests {
                 (Commands, Device),
                 // D90: this PC last for translation.
                 (Translate, Server),
+                // No voice picked, a server set up: its default voice.
+                (ReadAloud, Server),
                 (Summaries, Device),
-            ],
-            "Read aloud waits for the server's voices"
+            ]
         );
+        assert!(p.developer.functions_off.is_empty());
         assert_eq!(
             p.developer.cloud_notice.as_deref(),
             Some(SERVER_ONLY_NOTICE)
@@ -594,8 +603,21 @@ mod tests {
         migrate(&mut p, ALL, false);
         let f = &p.developer.functions;
         assert_eq!(f.get(Function::Speech), Some(Engine::Device));
+        let off = &p.developer.functions_off;
         assert_eq!(f.get(Function::Meetings), None, "every meeting route off");
         assert_eq!(f.get(Function::Cleanup), None, "nothing on and set up");
+        // Explicitly off: every function has a choice now.
+        for g in [
+            Function::Meetings,
+            Function::Cleanup,
+            Function::Translate,
+            Function::Summaries,
+        ] {
+            assert!(off.contains(&g), "{g:?}");
+        }
+        assert!(WINDOWS
+            .iter()
+            .all(|g| f.get(*g).is_some() != off.contains(g)));
         assert_eq!(f.get(Function::ReadAloud), Some(Engine::Device));
 
         // Cloud first but without its key: the next set-up route runs today.
@@ -821,6 +843,35 @@ mod tests {
         crate::openrouter::apply_custom_cleanup(&mut d, &form, 9).unwrap();
         assert_eq!(d.functions.get(Function::Cleanup), Some(Engine::OpenRouter));
         assert!(d.cloud.openrouter.stt.consent_ok());
+    }
+
+    /// Translate had nothing to run on: it stays off when AI cleanup moves
+    /// to OpenRouter (the router never falls back to the cleanup order).
+    #[test]
+    fn an_off_function_stays_off_when_cleanup_goes_to_openrouter() {
+        let mut p = prefs(
+            serde_json::json!({
+                "cleanup_engines": [
+                    {"route": "local", "enabled": false},
+                    {"route": "server", "enabled": false},
+                    {"route": "cloud", "enabled": false}
+                ]
+            }),
+            serde_json::json!({ "llm_enabled": false }),
+        );
+        migrate(&mut p, ALL, true);
+        assert!(p.developer.functions_off.contains(&Function::Translate));
+        yes(&mut p, Function::Cleanup, Engine::OpenRouter);
+        let d = &p.developer;
+        assert_eq!(d.functions.get(Function::Cleanup), Some(Engine::OpenRouter));
+        for f in [Function::Translate, Function::Summaries, Function::Commands] {
+            assert_ne!(d.functions.get(f), Some(Engine::OpenRouter), "{f:?}");
+        }
+        assert!(d.functions_off.contains(&Function::Translate));
+        assert_eq!(d.functions.get(Function::Translate), None);
+        // A pick ends off.
+        yes(&mut p, Function::Translate, Engine::Device);
+        assert!(!p.developer.functions_off.contains(&Function::Translate));
     }
 
     /// After the migration the choices are the only truth: every writer of

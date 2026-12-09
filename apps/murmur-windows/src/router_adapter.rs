@@ -397,6 +397,9 @@ pub struct RouterAdapter {
     voices: Mutex<VoiceCache>,
     /// Itself, for that probe's thread.
     me: std::sync::Weak<RouterAdapter>,
+    /// D177: the functions explicitly off ([`Self::set_off`]); the router
+    /// would fall back to the old lists for them, so they are refused here.
+    off: Mutex<std::collections::BTreeSet<murmur_router::Function>>,
 }
 
 /// D141: when Read aloud last probed the server for its voices, and the
@@ -445,6 +448,7 @@ impl RouterAdapter {
             listener: Mutex::new(None),
             voices: Mutex::new(VoiceCache::default()),
             me: me.clone(),
+            off: Mutex::default(),
         })
     }
 
@@ -596,7 +600,26 @@ impl RouterAdapter {
     /// Settings → router; applies from the next `start_session` (§5).
     pub fn apply(&self, dev: &DevSettings) -> Result<(), String> {
         self.router.update_config(router_config(dev, self.caps())?);
+        self.set_off(dev);
         Ok(())
+    }
+
+    /// D177: takes `dev`'s functions that are off.
+    pub fn set_off(&self, dev: &DevSettings) {
+        *self.off.lock().unwrap() = dev.functions_off.clone();
+    }
+
+    /// The sentence for a function that is off; `None` when it isn't.
+    fn off(&self, f: murmur_router::Function) -> Option<String> {
+        let name = match f {
+            murmur_router::Function::Commands => "Commands & plugins",
+            _ => f.title(),
+        };
+        self.off
+            .lock()
+            .unwrap()
+            .contains(&f)
+            .then(|| format!("{name} is off: choose an engine for it under Settings → Functions"))
     }
 
     pub fn last(&self) -> Option<LastDictation> {
@@ -1050,6 +1073,9 @@ impl CoreApi for RouterAdapter {
         req: &murmur_core::translate::Request,
         timeout: std::time::Duration,
     ) -> Result<murmur_core::translate::Translation, murmur_core::translate::TranslateError> {
+        if let Some(why) = self.off(murmur_router::Function::Translate) {
+            return Err(murmur_core::translate::TranslateError::Backend(why));
+        }
         let base = self.local.as_ref().and_then(|a| a.cleaner());
         // D171: translation's own engine (an explicit one, else D90's order).
         let cleaner = self
@@ -1074,6 +1100,9 @@ impl RouterAdapter {
         &self,
         input: &str,
     ) -> Result<Option<Arc<dyn murmur_core::cleanup::Cleaner>>, String> {
+        if let Some(why) = self.off(murmur_router::Function::Commands) {
+            return Err(why);
+        }
         let base = self.local.as_ref().and_then(|a| a.cleaner());
         let loading = self.local_llm_loading();
         if let Some(why) = self
@@ -1108,6 +1137,9 @@ impl RouterAdapter {
         &self,
         wait: std::time::Duration,
     ) -> Option<Arc<dyn murmur_core::cleanup::Cleaner>> {
+        if self.off(murmur_router::Function::Summaries).is_some() {
+            return None;
+        }
         let t0 = Instant::now();
         while t0.elapsed() < wait && self.local_llm_loading() {
             std::thread::sleep(std::time::Duration::from_millis(200));
@@ -1170,6 +1202,9 @@ pub fn meeting_plan(dev: &DevSettings, caps: BuildCaps) -> Result<MeetingPlan, S
     use murmur_core::engines::Function;
     // D177: an explicit engine is the meeting's only route (the router
     // fails naming it when this build can't run it).
+    if dev.functions_off.contains(&Function::Meetings) {
+        return Err(crate::dev_settings::NO_MEETING_ROUTE_MSG.into());
+    }
     let usable = match dev.functions.get(Function::Meetings) {
         Some(e) => vec![crate::functions::route_of(e)],
         None => dev.meeting_routes_usable(caps),
@@ -1518,6 +1553,34 @@ mod tests {
         );
         let e = command_rig(false).translate(&req, t).unwrap_err();
         assert_eq!(e, murmur_core::translate::TranslateError::NoLlm);
+    }
+
+    /// D177: a function that is off fails named, never on the old lists.
+    #[test]
+    fn a_function_that_is_off_never_runs() {
+        use murmur_router::Function;
+        let r = command_rig(true);
+        let mut d = dev(false, true);
+        d.functions_off = [Function::Translate, Function::Commands, Function::Summaries].into();
+        r.set_off(&d);
+        let t = std::time::Duration::from_secs(5);
+        let req = murmur_core::translate::Request {
+            text: "hello there".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            r.translate(&req, t).unwrap_err(),
+            murmur_core::translate::TranslateError::Backend(
+                "Translate is off: choose an engine for it under Settings → Functions".into()
+            )
+        );
+        let e = r.command("shout it", Some("hi"), t).unwrap_err();
+        assert!(e.starts_with("Commands & plugins is off"), "{e}");
+        assert!(r.summary_cleaner(std::time::Duration::ZERO).is_none());
+        // AI cleanup off: no engine in the order the router sees.
+        d.functions_off.insert(Function::Cleanup);
+        let cfg = router_config(&d, BOTH).unwrap();
+        assert_eq!(cfg.engine_now(Function::Cleanup, true, true), None);
     }
 
     #[test]

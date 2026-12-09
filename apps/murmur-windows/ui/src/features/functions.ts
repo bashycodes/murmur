@@ -25,7 +25,8 @@ function render(): void {
       return opt;
     });
     if (!t.engine) {
-      const none = new Option("Choose an engine", "");
+      // Off (D177): nothing ran it at the migration; it fails named until picked.
+      const none = new Option(t.automatic ? "Choose an engine" : "Off", "");
       none.disabled = true;
       opts.unshift(none);
     }
