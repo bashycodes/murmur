@@ -218,7 +218,7 @@ class MurmurApp : Application() {
         BlockingCalls.onViolation = { Log.e("MurmurEngine", "blocking native call on the main thread: $it", Throwable("C2")) }
         settings = SettingsStore(this)
         settings.onPluginsChange = { PluginShortcuts.sync(this) }
-        Plugins.tasker = { name, body -> TaskerOutput.send(this, name, body) }
+        Plugins.tasker = { name, body, action -> TaskerOutput.send(this, name, body, action) }
         Plugins.system = { action, body, skipUi -> SystemOutput.open(this, action, body, skipUi) }
         ThemeMode.apply(this, settings.load().theme)
         dictionary = DictionaryStore(this)

@@ -111,8 +111,10 @@ class PluginEditorActivity : Activity(), DictationScreen {
             // D165: what to set up in Tasker; the Daylio and Do not disturb (D185) templates add their task.
             taskerBox = card {
                 addView(tv("Tasker setup", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(12), dp(20), 0) })
-                val setup = listOfNotNull(dev.murmur.data.TaskerOutput.SETUP, TEMPLATE_SETUP[template?.id ?: r?.template])
-                    .joinToString("\n\n")
+                val t = template?.id ?: r?.template
+                // D185's template has its own action, so it replaces the shared setup.
+                val setup = if (t == dev.murmur.data.DoNotDisturb.TEMPLATE) dev.murmur.data.DoNotDisturb.SETUP
+                else listOfNotNull(dev.murmur.data.TaskerOutput.SETUP, dev.murmur.data.TaskerOutput.DAYLIO_SETUP.takeIf { t == "tasker_note" }).joinToString("\n\n")
                 selectableText(setup, TypeScale.SUB).apply { typeface = android.graphics.Typeface.MONOSPACE }
                 chipRow(chip("Copy Tasker setup") { copy(setup) })
             }
@@ -292,8 +294,6 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val EXTRA_CONSENT = "consent"
         const val ADD_TO_HOME = "Add to home screen"
         const val QUIET = "Set without opening Clock"
-        /** A Tasker template's own task, shown under the setup (D165, D185). */
-        private val TEMPLATE_SETUP = mapOf("tasker_note" to dev.murmur.data.TaskerOutput.DAYLIO_SETUP, dev.murmur.data.DoNotDisturb.TEMPLATE to dev.murmur.data.DoNotDisturb.SETUP)
         const val HINT = "n8n, Make, Zapier or Home Assistant give you one. A token goes in the address."
         const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"
         const val AI_HINT = "The AI engine you chose for commands reads these out of the cleaned text. If it can't, nothing is sent and the text stays in History."

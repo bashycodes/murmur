@@ -112,7 +112,7 @@ object Plugins {
     }
 
     /** D165: hands a Tasker output's envelope on; [dev.murmur.MurmurApp] wires it to [TaskerOutput.send]. */
-    @Volatile var tasker: (plugin: String, body: String) -> PluginOutcome = { _, _ -> PluginOutcome.Failed(TaskerOutput.NOT_INSTALLED) }
+    @Volatile var tasker: (plugin: String, body: String, action: String) -> PluginOutcome = { _, _, _ -> PluginOutcome.Failed(TaskerOutput.NOT_INSTALLED) }
 
     /** D169: opens a phone-app output; [dev.murmur.MurmurApp] wires it to [SystemOutput.open]. */
     @Volatile var system: (action: String, body: String, skipUi: Boolean) -> PluginOutcome = { _, _, _ -> PluginOutcome.Failed("Plugin failed") }
@@ -269,8 +269,8 @@ object Plugins {
             "popup" -> PluginOutcome.Popup(o.optString("text"))
             "sent" -> PluginOutcome.Sent(o.optString("message"))
             "tasker" -> if (runCatching { JSONObject(s.json).optString("template") }.getOrNull() == DoNotDisturb.TEMPLATE)
-                DoNotDisturb.run(o.optString("body"), System.currentTimeMillis()) { tasker(s.name, it) }
-            else tasker(s.name, o.optString("body"))
+                DoNotDisturb.run(o.optString("body"), System.currentTimeMillis()) { tasker(s.name, it, DoNotDisturb.ACTION) }
+            else tasker(s.name, o.optString("body"), TaskerOutput.ACTION)
             "system" -> system(o.optString("action"), o.optString("body"), o.optBoolean("skip_ui"))
             else -> PluginOutcome.Failed(o.optString("message", "Plugin failed"))
         }

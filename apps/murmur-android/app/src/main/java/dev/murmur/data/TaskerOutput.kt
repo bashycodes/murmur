@@ -42,9 +42,9 @@ object TaskerOutput {
      * The broadcast for envelope [body] (Rust's `{text, raw, app, time, fields?}`) of plugin [plugin].
      * A field whose variable name is taken (a fixed extra, an earlier field) is only in `fields`.
      */
-    fun intent(pkg: String, plugin: String, body: String): Intent {
+    fun intent(pkg: String, plugin: String, body: String, action: String = ACTION): Intent {
         val env = JSONObject(body)
-        val i = Intent(ACTION).setPackage(pkg).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+        val i = Intent(action).setPackage(pkg).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
         for (k in listOf("text", "raw", "app", "time")) i.putExtra(k, env.optString(k))
         i.putExtra("plugin", plugin)
         val fields = env.optJSONObject("fields") ?: return i
@@ -57,9 +57,10 @@ object TaskerOutput {
         return i
     }
 
-    fun send(c: Context, plugin: String, body: String): PluginOutcome {
+    /** [action] = D165's shared one, or a template's own (D185). */
+    fun send(c: Context, plugin: String, body: String, action: String = ACTION): PluginOutcome {
         val pkg = installed(c) ?: return PluginOutcome.Failed(NOT_INSTALLED)
-        c.sendBroadcast(intent(pkg, plugin, body))
+        c.sendBroadcast(intent(pkg, plugin, body, action))
         return PluginOutcome.Sent(SENT)
     }
 

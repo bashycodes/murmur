@@ -600,28 +600,28 @@ Say "do not disturb until 3pm" or "silence my phone for 45 minutes": the **Do no
 turns the phone's Do Not Disturb on through Tasker and off again at that time. No root and no
 wireless debugging; Tasker does the switching.
 
-1. In Murmur: *Plugins › New plugin › Do not disturb*, then Save. It sends to Tasker with the
-   extras `%until` (end time, `15:00`, or `2026-12-10T07:00` when not today), `%seconds` (how long
-   until then) and `%mode` (`priority`, `alarms` or `silence`; `priority` when you don't say).
-   The bubble says "Do not disturb until 15:00".
+1. In Murmur: *Plugins › New plugin › Do not disturb*, then Save. It sends to Tasker with its own
+   action, `dev.murmur.action.DND` (not the shared `PLUGIN_RESULT` of other Tasker plugins), and
+   the extras `%until` (end time, `15:00`, or `2026-12-10T07:00` when not today), `%minutes`
+   (whole minutes until then, rounded up) and `%mode` (`priority`, `alarms` or `silence`;
+   `priority` when you don't say). The bubble says "Do not disturb until 15:00". A bare hour is
+   the next one: "until 3" said at 11:20 is 15:00.
 2. Give Tasker Do Not Disturb access: Android *Settings › Notifications › Do Not Disturb access*
    (Samsung: *Settings › Notifications › Advanced settings › Do not disturb permission*) › Tasker
    on. Tasker also asks for it the first time the task runs.
 3. In Tasker, *Tasks › +*, name it `Murmur DND`. Tap the task's settings (cog) › *Collision
    Handling* › **Abort Existing Task**, so a new request replaces a waiting one. Add these actions:
-   1. *Task › Stop*, with *If* `%seconds` **Isn't Set** (other Murmur plugins send no `%seconds`).
-   2. *Audio › Do Not Disturb*, Mode **Priority**, *If* `%mode` `~` `priority`.
-   3. *Audio › Do Not Disturb*, Mode **Alarms**, *If* `%mode` `~` `alarms`.
-   4. *Audio › Do Not Disturb*, Mode **None**, *If* `%mode` `~` `silence`.
-   5. *Task › Wait*, Seconds `%seconds`.
-   6. *Audio › Do Not Disturb*, Mode **Allow All**.
+   1. *Audio › Do Not Disturb*, Mode **Priority**, *If* `%mode` `~` `priority`.
+   2. *Audio › Do Not Disturb*, Mode **Alarms**, *If* `%mode` `~` `alarms`.
+   3. *Audio › Do Not Disturb*, Mode **None**, *If* `%mode` `~` `silence`.
+   4. *Task › Wait*, Minutes `%minutes`.
+   5. *Audio › Do Not Disturb*, Mode **Allow All**.
 4. In Tasker, *Profiles › + › Event › System › Intent Received*, Action
-   `dev.murmur.action.PLUGIN_RESULT`, back, and pick the task `Murmur DND`.
+   `dev.murmur.action.DND`, back, and pick the task `Murmur DND`.
 
 The editor shows the same steps with *Copy Tasker setup*. Tasker must be allowed to run in the
 background (battery: unrestricted) for the wait to finish; after a restart the wait is gone and Do
-Not Disturb stays on until you turn it off. Another Murmur Tasker profile (the Daylio note) gets
-this broadcast too: give its task a first action *Stop* with *If* `%plugin` `!~` its plugin's name.
+Not Disturb stays on until you turn it off.
 
 ### Murmur as the digital assistant (side key, Auto)
 

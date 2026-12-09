@@ -69,11 +69,11 @@ class TaskerOutputTest {
     @Test fun aRunHandsTheEnvelopeToTasker() {
         val hook = Plugins.tasker
         try {
-            var got: Pair<String, String>? = null
-            Plugins.tasker = { name, b -> got = name to b; PluginOutcome.Sent(TaskerOutput.SENT) }
+            var got: Triple<String, String, String>? = null
+            Plugins.tasker = { name, b, action -> got = Triple(name, b, action); PluginOutcome.Sent(TaskerOutput.SENT) }
             fake.reply = org.json.JSONObject().put("outcome", "tasker").put("body", body).toString()
             assertEquals(PluginOutcome.Sent("Sent to Tasker"), Plugins.run(PluginSend("{}", "Diary", "Calm day.", "calm day", "", 0)))
-            assertEquals("Diary" to body, got)
+            assertEquals(Triple("Diary", body, TaskerOutput.ACTION), got)
         } finally { Plugins.tasker = hook }
     }
 
