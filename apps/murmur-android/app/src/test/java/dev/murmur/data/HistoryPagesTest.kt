@@ -117,4 +117,20 @@ class HistoryPagesTest {
         assertTrue(HistoryPages.empty(Retention.NEVER, "", 0).hint, "Never save" in HistoryPages.empty(Retention.NEVER, "", 0).hint)
         assertEquals("Nothing matches “bus”", HistoryPages.empty(Retention.KEEP, "bus", 3).title)
     }
+
+    /** D180: Auto that fell back to a dictation, and one that failed, say so. */
+    @Test fun pluginRunRowsForAutosFallbackAndFailure() {
+        assertEquals(
+            listOf("Plugin" to "Auto", "Auto picked" to "No plugin fitted: typed as a dictation · 0.6 s", "AI engine" to "This phone"),
+            HistoryPages.pluginRun(PluginTrace("Auto", PluginTrace.Auto(null, 640), "This phone")),
+        )
+        assertEquals(
+            listOf("Plugin" to "Auto", "Auto picked" to "Failed: AI couldn't read fields"),
+            HistoryPages.pluginRun(PluginTrace("Auto", PluginTrace.Auto(null, 0, "AI couldn't read fields"))),
+        )
+        assertEquals(
+            listOf("Plugin" to "Notes", "Shows in a card" to "OK · 0.1 s"),
+            HistoryPages.pluginRun(PluginTrace("Notes", steps = listOf(PluginTrace.Step("Shows in a card", true, 120)))),
+        )
+    }
 }

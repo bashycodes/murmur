@@ -11,6 +11,7 @@ import dev.murmur.core.SessionConfig
 import dev.murmur.data.PluginOutcome
 import dev.murmur.data.PluginRow
 import dev.murmur.data.PluginSend
+import dev.murmur.data.PluginTrace
 import dev.murmur.data.Plugins
 import dev.murmur.debug.DictationTrace
 import dev.murmur.debug.InsertOutcome
@@ -63,7 +64,9 @@ class PluginRunTest {
         override fun runPlugin(send: PluginSend): PluginOutcome { sends += send; return replies.removeFirst() }
         override fun feedback(e: FeedbackEvent) { events += e }
         override suspend fun insert(text: String): Boolean { inserted += text; return true }
-        override fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?) { outcomes += outcome }
+        val runs = mutableListOf<PluginTrace?>()
+        override fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?) { outcomes += outcome; runs += result.plugin }
+        override fun aiEngine() = "Your AI server"
         override fun hasMicPermission() = true
         override fun captureContext() = FieldContext(appId = "com.example.notes")
         override fun sessionConfig() = SessionConfig(languages = listOf("en"))
@@ -389,7 +392,7 @@ class PluginRunTest {
         host.replies += PluginOutcome.Sent("Sent to Notes")
         val c = controller()
         val recorded = mutableListOf<Pair<PluginSend, String>>()
-        assertTrue(c.sendText("va_1", "Call the plumber on Monday", "com.example.reader") { s, o -> recorded += s to o })
+        assertTrue(c.sendText("va_1", "Call the plumber on Monday", "com.example.reader") { s, o, _ -> recorded += s to o })
         assertEquals("Sending to Notes…", PreviewContent.line(c.state.value, null, null, true)!!.text)
         runCurrent()
         assertEquals(PluginSend("{\"v\":1}", "Notes", "Call the plumber on Monday", "Call the plumber on Monday", "com.example.reader", 1_793_096_130_123L), host.sends.single())
@@ -405,7 +408,7 @@ class PluginRunTest {
         host.replies += PluginOutcome.Failed("Webhook failed (HTTP 500)")
         host.replies += PluginOutcome.Sent("Sent to Notes")
         val c = controller()
-        c.sendText("va_1", "Sample selected words", "") { _, _ -> }
+        c.sendText("va_1", "Sample selected words", "") { _, _, _ -> }
         runCurrent()
         assertTrue(((c.state.value as DictationState.Error).kind) is ErrorKind.PluginFailed)
         c.resendPlugin(); runCurrent()
@@ -416,13 +419,13 @@ class PluginRunTest {
     @Test fun aSelectionSendKeepsThePrivacySheetAndRefusesPastePlugins() = runTest {
         host.accepted = false
         val c = controller()
-        assertFalse("the sheet opened instead: no haptic", c.sendText("va_1", "Sample selected words", "") { _, _ -> })
+        assertFalse("the sheet opened instead: no haptic", c.sendText("va_1", "Sample selected words", "") { _, _, _ -> })
         runCurrent()
         assertEquals(listOf("hooks.example.com"), host.asked)
         assertTrue(host.sends.isEmpty())
         host.saved = hook.copy(sink = "paste")
         advanceTimeBy(1_000)
-        assertFalse(c.sendText("va_1", "Sample selected words", "") { _, _ -> })
+        assertFalse(c.sendText("va_1", "Sample selected words", "") { _, _, _ -> })
         runCurrent()
         assertEquals(DictationState.Error(ErrorKind.CommandFailed(Plugins.GONE)), c.state.value)
         assertTrue(host.sends.isEmpty())
@@ -490,5 +493,85 @@ class PluginRunTest {
         assertEquals(listOf<PluginSend>(), host.sends)
         assertEquals(listOf<String>(), host.inserted)
         assertEquals(ErrorKind.CommandFailed(Plugins.GONE), (c.state.value as DictationState.Error).kind)
+    }
+
+    // ---- D180: what the run did, for History ----
+
+    @Test fun autoTracesItsPickTheFieldsItReadAndTheOutput() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = """{"prompt":"A task.","fields":[{"name":"title"}]}""")
+        core.routeReply = """{"ok":true,"id":"va_1","fields":{"title":"Add milk to the shopping list"}}"""
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        dictate(c, Plugins.AUTO)
+        val t = host.runs.single()!!
+        assertEquals("Notes", t.plugin)
+        assertEquals("Notes", t.auto!!.picked)
+        assertEquals(null, t.auto!!.error)
+        assertEquals("Your AI server", t.engine)
+        assertEquals(listOf(PluginTrace.AI_FIELDS_BY_AUTO, "Sends to hooks.example.com"), t.steps.map { it.label })
+        assertEquals(listOf("title" to "Add milk to the shopping list"), t.steps[0].fields)
+        assertTrue(t.steps.all { it.ok })
+    }
+
+    @Test fun autoWithNoPickTracesTheFallbackToADictation() = runTest {
+        core.routeReply = """{"ok":true,"id":null,"fields":null}"""
+        val c = controller()
+        dictate(c, Plugins.AUTO)
+        val t = host.runs.single()!!
+        assertEquals(PluginTrace.Auto(null, t.auto!!.ms), t.auto)
+        assertEquals(Plugins.AUTO_ROW.name, t.plugin)
+        assertEquals(listOf<PluginTrace.Step>(), t.steps)
+    }
+
+    @Test fun aFailedStepIsTracedWithItsErrorRedacted() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = ai)
+        core.interpretReply = """{"ok":true,"fields":{"title":"Buy oat milk"}}"""
+        host.replies += PluginOutcome.Failed("Webhook failed (HTTP 401) at https://hooks.example.com/in?token=s3cret")
+        val c = controller()
+        dictate(c)
+        val t = host.runs.single()!!
+        assertEquals(null, t.auto)
+        assertEquals(listOf(PluginTrace.AI_FIELDS, "Sends to hooks.example.com"), t.steps.map { it.label })
+        assertEquals(listOf("title" to "Buy oat milk"), t.steps[0].fields)
+        val out = t.steps[1]
+        assertFalse(out.ok)
+        assertEquals("Webhook failed (HTTP 401) at https://hooks.example.com/…", out.error)
+        assertFalse("never the token", t.toJson().contains("s3cret"))
+    }
+
+    @Test fun aPastePluginTracesItsPaste() = runTest {
+        host.saved = hook.copy(sink = "paste")
+        val c = controller()
+        dictate(c)
+        assertEquals(listOf(PluginTrace.Step("Pastes where you are", true)), host.runs.single()!!.steps)
+    }
+
+    @Test fun aPlainDictationHasNoTrace() = runTest {
+        val c = controller()
+        c.toggle(false)
+        audio.speak(); advanceTimeBy(600)
+        c.toggle(false)
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals(listOf<PluginTrace?>(null), host.runs)
+    }
+
+    @Test fun sendAgainTracesNothingAndTheNextRunGetsOnlyItsOwnSteps() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = ai)
+        core.interpretReply = """{"ok":true,"fields":{"title":"Buy oat milk"}}"""
+        host.replies += PluginOutcome.Failed("Webhook failed (HTTP 500)")
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        dictate(c)
+        val first = host.runs.single()!!
+        assertEquals(listOf(true, false), first.steps.map { it.ok })
+        // Send again, and a new dictation started while it may still run: neither writes into the other.
+        c.resendPlugin()
+        dictate(c)
+        assertEquals(2, host.runs.size)
+        assertEquals(first, host.runs[0])
+        val next = host.runs[1]!!
+        assertEquals(listOf(PluginTrace.AI_FIELDS, "Sends to hooks.example.com"), next.steps.map { it.label })
+        assertTrue(next.steps.all { it.ok })
     }
 }

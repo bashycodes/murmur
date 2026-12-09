@@ -16,11 +16,11 @@ import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.CommitStatus
-import dev.murmur.core.MurmurCore
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.PluginOutcome
 import dev.murmur.data.PluginRow
 import dev.murmur.data.PluginSend
+import dev.murmur.data.PluginTrace
 import dev.murmur.data.Plugins
 import dev.murmur.debug.InsertOutcome
 import dev.murmur.service.MurmurService
@@ -193,17 +193,18 @@ class PluginShareActivity : Activity() {
         val send = PluginSend(r.json, r.name, text, text, "", System.currentTimeMillis(), r.ai)
         if (asking?.isShowing == true) return
         if (r.sink == "webhook" && r.host.isNotEmpty() && !app.settings.pluginHostAccepted(r.host)) {
-            asking = PluginEditorActivity.privacySheet(this, ui, r.host) { app.settings.acceptPluginHost(r.host); go(send, id = r.id) }
-        } else go(send, id = r.id)
+            asking = PluginEditorActivity.privacySheet(this, ui, r.host) { app.settings.acceptPluginHost(r.host); go(send, id = r.id, output = Plugins.does(r)) }
+        } else go(send, id = r.id, output = Plugins.does(r))
     }
 
     /** Runs [send] off the main thread; the first run counts as a use and goes into History, Send again marks it sent. */
-    private fun go(send: PluginSend, id: String = "", again: Boolean = false) {
+    private fun go(send: PluginSend, id: String = "", again: Boolean = false, output: String? = null) {
         show(Sheet.Running(send.name, if (send.ai.isNotEmpty() && send.fields == null) "Reading fields…" else "Sending…"))
         io {
             // A cold start: the AI step needs the engine, which may still be loading.
             if (send.ai.isNotEmpty() && send.fields == null) awaitEngine(app) { runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Getting ready…")) } }
-            val (sent, out) = runCatching { run({ app.engine.current() }, send) }.getOrElse { send to PluginOutcome.Failed("Plugin failed") }
+            val (sent, out, steps) = runCatching { Plugins.traced({ app.engine.current() }, send, output, System::currentTimeMillis, Plugins::run) }
+                .getOrElse { Triple(send, PluginOutcome.Failed("Plugin failed"), emptyList()) }
             val outcome = when (out) {
                 is PluginOutcome.Sent -> InsertOutcome.PLUGIN_SENT
                 is PluginOutcome.Failed -> InsertOutcome.PLUGIN_FAILED
@@ -211,16 +212,17 @@ class PluginShareActivity : Activity() {
             }
             // D21: the outcome only; never the text, the URL or the plugin's JSON.
             app.debugLog.event("plugin_run", "source=share outcome=$outcome")
-            runCatching { if (again) record(outcome) else record(id, send, outcome) }
+            val trace = PluginTrace(send.name, engine = if (send.ai.isNotEmpty()) PluginTrace.engineName(app.dev.load()) else null, steps = steps)
+            runCatching { if (again) record(outcome) else record(id, send, outcome, trace) }
             runOnUiThread { if (!isFinishing && !isDestroyed) show(after(sent, out)) }
         }
     }
 
-    private fun record(id: String, send: PluginSend, outcome: String) {
+    private fun record(id: String, send: PluginSend, outcome: String, trace: PluginTrace) {
         app.dev.countPluginRun(id)
         PluginShortcuts.used(this, id)
         PluginShortcuts.sync(this)
-        val row = HistoryRow(0, send.nowMs, null, CommitStatus.RAW_TRANSCRIPT.name, send.raw, send.text, false, 0, insertOutcome = outcome)
+        val row = HistoryRow(0, send.nowMs, null, CommitStatus.RAW_TRANSCRIPT.name, send.raw, send.text, false, 0, insertOutcome = outcome, pluginTrace = trace.toJson())
         historyId = app.history.add(row, app.settings.load().retention)
     }
 
@@ -271,16 +273,6 @@ class PluginShareActivity : Activity() {
 
         /** Off the main thread; tests run it inline. */
         internal var io: (() -> Unit) -> Unit = { thread(name = "plugin-share") { it() } }
-
-        /**
-         * The plugin's AI step on the shared text (the bubble's path, D128's command engine), then its
-         * output. Blocking. The send as it went, fields included, so Send again posts the same body; an AI
-         * failure sends nothing and keeps the fields unread, so Send again reads them again.
-         */
-        fun run(core: () -> MurmurCore, send: PluginSend): Pair<PluginSend, PluginOutcome> {
-            val s = Plugins.withFields(core, send).getOrElse { return send to PluginOutcome.Failed(it.message ?: Plugins.NO_FIELDS) }
-            return s to Plugins.run(s)
-        }
 
         /**
          * The shared text, trimmed; "" unless it is a `SEND` of `text/plain` with `EXTRA_TEXT` (files, streams and the subject are

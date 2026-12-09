@@ -5,6 +5,7 @@ import dev.murmur.command.CommandTarget
 import dev.murmur.data.PluginOutcome
 import dev.murmur.data.PluginRow
 import dev.murmur.data.PluginSend
+import dev.murmur.data.PluginTrace
 import dev.murmur.data.Plugins
 import dev.murmur.core.CommandOutcome
 import dev.murmur.core.TranslateOutcome
@@ -234,6 +235,9 @@ class DictationController(
 
         /** Plugins: [id] passed every check and starts recording now (the wheel's most-used count, D154). */
         fun pluginStarted(id: String) = Unit
+
+        /** D180: Commands & plugins' engine on Settings → Functions (D178; Auto follows it), for History; null = unknown. */
+        fun aiEngine(): String? = null
     }
 
     /** D58: [languages] in the [SessionConfig.languages] shape; [source] = debug log `language_source`. */
@@ -577,7 +581,7 @@ class DictationController(
      * [record] gets the History outcome. A paste plugin is refused (the wheel never offers one). True = it
      * sends now (false: busy, refused, or the privacy sheet opened instead).
      */
-    fun sendText(id: String, text: String, app: String, record: (PluginSend, outcome: String) -> Unit): Boolean {
+    fun sendText(id: String, text: String, app: String, record: (PluginSend, outcome: String, PluginTrace?) -> Unit): Boolean {
         if (!resting()) return false
         lastToggleAt = now()
         val p = runCatching { host.plugin(id) }.getOrNull()?.takeIf { it.sink != "paste" } ?: run { failCommand(Plugins.GONE); return false }
@@ -608,21 +612,22 @@ class DictationController(
         val p = runCatching { host.plugin(id) }.getOrNull() ?: return failCommand(Plugins.GONE)
         if (p.sink == "webhook" && !host.pluginHostAccepted(p)) return failCommand(consentFirst(p))
         val result = CommitResult(CommitStatus.RAW_TRANSCRIPT, asrText = text, finalText = text, plainText = text)
-        runText(p, text, app) { _, outcome -> host.recordHistory(result, false, app.ifEmpty { null }, outcome) }
+        runText(p, text, app) { _, outcome, t -> host.recordHistory(result.copy(plugin = t), false, app.ifEmpty { null }, outcome) }
     }
 
     /**
      * Text without speaking (D157 automation, D160 wheel selection): [text] is both `text` and `raw`, then the
      * plugin's AI step and output run as after a dictation; [record] gets the History outcome.
      */
-    private fun runText(p: PluginRow, text: String, app: String, record: (PluginSend, outcome: String) -> Unit) {
+    private fun runText(p: PluginRow, text: String, app: String, record: (PluginSend, outcome: String, PluginTrace?) -> Unit) {
         host.pluginStarted(p.id)
         val gen = ++generation
         // The AI step runs as on the bubble; a paste plugin's answer shows as a card (D164: its text field).
         val send = PluginSend(p.json, p.name, text, text, app, wallClock(), p.ai)
         traceStart = null // no dictation: an X here must not trace the last one again
         _state.value = DictationState.Processing(false, now(), plugin = p.name)
-        processingJob = scope.launch { runPlugin(send, gen) { outcome, _ -> record(send, outcome) } }
+        val run = TraceRun().also { traceFor(it, p.name, p, null) }
+        processingJob = scope.launch { runPlugin(send, gen, Plugins.does(if (p.sink == "paste") p.copy(sink = "popup") else p), run) { outcome, _ -> record(send, outcome, run.trace) } }
     }
 
     /** D157: a plugin answer that came while locked; [unlocked] shows it. */
@@ -649,7 +654,9 @@ class DictationController(
         if (resending) return
         resending = true
         scope.launch {
-            val (send, out) = try { withContext(commitDispatcher) { sendOnce(k.send) } } finally { resending = false }
+            // The History row keeps the first run's trace (D180): Send again traces nothing, so it never
+            // touches a run's trace (a new dictation may already be running).
+            val (send, out) = try { withContext(commitDispatcher) { sendOnce(k.send, null, null) } } finally { resending = false }
             if (_state.value !== s) return@launch
             when (out) {
                 is PluginOutcome.Sent -> { host.pluginResent(); showHint(DictationHint.PluginSent(out.message)); _state.value = restingState() }
@@ -858,6 +865,31 @@ class DictationController(
 
     /** D157: an automation call's `app` label for the body; null = the focused app. */
     private var pluginApp: String? = null
+
+    /**
+     * D180: what one plugin run did so far, saved with its History row ([recordHistory]). One per run, passed
+     * along (never shared), so a late Send again or the next dictation can't write into it. [pasteStep] = a
+     * paste plugin's output label: its paste is traced when the row is saved.
+     */
+    private class TraceRun {
+        @Volatile var trace: PluginTrace? = null
+        @Volatile var pasteStep: String? = null
+    }
+
+    /** [run]'s new trace for plugin [p] ([auto] = Auto's pick); the engine only when an AI step may run. */
+    private fun traceFor(run: TraceRun, name: String, p: PluginRow?, auto: PluginTrace.Auto?) {
+        run.pasteStep = p?.takeIf { it.sink == "paste" }?.let(Plugins::does)
+        run.trace = PluginTrace(name, auto, if (auto != null || p?.ai?.isNotEmpty() == true) runCatching { host.aiEngine() }.getOrNull() else null)
+    }
+
+    /** [host]'s recordHistory with [run]'s trace (and a paste plugin's paste, unless a step already failed). */
+    private fun recordHistory(run: TraceRun, result: CommitResult, inserted: Boolean, appId: String?, outcome: String?, recording: Recording?, level: String?, style: String?) {
+        val t = run.trace?.let { t ->
+            val paste = run.pasteStep?.takeIf { t.steps.all { it.ok } && t.auto?.error == null }
+            if (paste == null) t else t.with(PluginTrace.Step(paste, inserted, error = if (inserted) null else dev.murmur.data.HistoryPages.reasonOf(outcome)))
+        }
+        host.recordHistory(if (t == null) result else result.copy(plugin = t), inserted, appId, outcome, recording, level, style)
+    }
 
     /** Bubble everywhere: the dictation started with no field focused, so its text goes to the answer card. */
     private var noField = false
@@ -1166,6 +1198,7 @@ class DictationController(
         translating = false
         val held = plugin
         plugin = null
+        val pluginRun = TraceRun()
         val plugApp = pluginApp
         val toCard = noField
         val start = started ?: return
@@ -1200,7 +1233,7 @@ class DictationController(
                 } catch (e: CoreException) {
                     if (generation != gen) return null
                     val msg = RouterErrors.userMessage(e.kind, e.message ?: "start failed")
-                    if (cmd == null) host.recordHistory(CommitResult(CommitStatus.ERROR, error = msg), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
+                    if (cmd == null) recordHistory(pluginRun, CommitResult(CommitStatus.ERROR, error = msg), false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
                     _route.value = null
                     _state.value = DictationState.Error(DictationState.ErrorKind.EngineUnavailable(msg))
                     done(InsertOutcome.START_FAILED, error = msg)
@@ -1271,7 +1304,7 @@ class DictationController(
                 return@launch
             }
             if (result.status == CommitStatus.ERROR) {
-                if (cmd == null) host.recordHistory(result, false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
+                if (cmd == null) recordHistory(pluginRun, result, false, appId, InsertOutcome.ERROR, recording, sentLevel, sentStyle)
                 val routed = routerFailure(result)
                 _state.value = DictationState.Error(
                     if (routed != null) DictationState.ErrorKind.EngineUnavailable(routed) else DictationState.ErrorKind.FailedToTranscribe,
@@ -1282,7 +1315,7 @@ class DictationController(
             // core-p1: paste `segments` (text runs + Break/Tab/Enter) instead of final_text + press_enter.
             var plan = result.pastePlan()
             if (result.status == CommitStatus.EMPTY || plan.none { it is PasteSegment.Text && it.text.isNotBlank() }) {
-                if (cmd == null) host.recordHistory(result, false, appId, InsertOutcome.EMPTY, recording, sentLevel, sentStyle)
+                if (cmd == null) recordHistory(pluginRun, result, false, appId, InsertOutcome.EMPTY, recording, sentLevel, sentStyle)
                 host.feedback(FeedbackEvent.NoSpeech)
                 showHint(if (result.emptyReason == "only_filler") DictationHint.OnlyFiller else DictationHint.NoSpeechDetected)
                 _state.value = restingState()
@@ -1295,26 +1328,31 @@ class DictationController(
             }
             // D170: Auto picks the plugin now, with the fields its AI step would read; none fits = a normal dictation.
             var routed: String? = null
-            val plug = if (held?.id != Plugins.AUTO) held else {
+            val plug = if (held?.id != Plugins.AUTO) held?.also { traceFor(pluginRun, it.name, it, null) } else {
                 val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
+                val routeAt = now()
                 val pick = withContext(commitDispatcher) { Plugins.route(core, runCatching { host.plugins() }.getOrDefault(""), text, wallClock()) }
                 if (generation != gen) return@launch
+                val routeMs = now() - routeAt
                 val (id, fields) = pick.getOrElse {
-                    host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
+                    traceFor(pluginRun, Plugins.AUTO_ROW.name, null, PluginTrace.Auto(null, routeMs, PluginTrace.redact(it.message ?: Plugins.NO_FIELDS)))
+                    recordHistory(pluginRun, result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
                     failCommand(it.message ?: Plugins.NO_FIELDS)
                     done(InsertOutcome.PLUGIN_FAILED, result, error = it.message)
                     return@launch
                 } ?: (null to null)
                 val p = id?.let { runCatching { host.plugin(it) }.getOrNull() }
+                traceFor(pluginRun, p?.name ?: Plugins.AUTO_ROW.name, p, PluginTrace.Auto(p?.name, routeMs, Plugins.GONE.takeIf { id != null && p == null }))
                 if (id != null && p == null) {
                     // Picked, then removed or switched off meanwhile: never typed instead.
-                    host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
+                    recordHistory(pluginRun, result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
                     failCommand(Plugins.GONE)
                     done(InsertOutcome.PLUGIN_FAILED, result, error = Plugins.GONE)
                     return@launch
                 }
                 if (p != null && p.sink == "webhook" && !host.pluginHostAccepted(p)) {
-                    host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
+                    pluginRun.trace = pluginRun.trace?.with(PluginTrace.Step(Plugins.does(p), false, error = consentFirst(p)))
+                    recordHistory(pluginRun, result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
                     failCommand(consentFirst(p))
                     done(InsertOutcome.PLUGIN_FAILED, result, error = "host not accepted")
                     return@launch
@@ -1329,15 +1367,16 @@ class DictationController(
             if (plug != null) {
                 val now = runCatching { host.plugin(plug.id) }.getOrNull()
                 if (now?.json != plug.json) {
-                    host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
+                    pluginRun.trace = pluginRun.trace?.with(PluginTrace.Step(Plugins.does(plug), false, error = Plugins.GONE))
+                    recordHistory(pluginRun, result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
                     failCommand(Plugins.GONE)
                     done(InsertOutcome.PLUGIN_FAILED, result, error = Plugins.GONE)
                     return@launch
                 }
                 if (plug.sink != "paste") {
                     val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
-                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai, routed), gen) { outcome, error ->
-                        host.recordHistory(result, false, appId, outcome, recording, sentLevel, sentStyle)
+                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai, routed), gen, Plugins.does(plug), pluginRun) { outcome, error ->
+                        recordHistory(pluginRun, result, false, appId, outcome, recording, sentLevel, sentStyle)
                         done(outcome, result, error = error)
                     }
                     return@launch
@@ -1345,10 +1384,10 @@ class DictationController(
                 if (plug.ai.isNotEmpty()) {
                     val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
                     val first = PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai, routed)
-                    val (send, out) = withContext(commitDispatcher) { sendOnce(first) }
+                    val (send, out) = withContext(commitDispatcher) { sendOnce(first, null, pluginRun) }
                     if (generation != gen) return@launch
                     if (out is PluginOutcome.Failed) {
-                        host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
+                        recordHistory(pluginRun, result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
                         host.feedback(FeedbackEvent.CommandFailed)
                         _state.value = DictationState.Error(DictationState.ErrorKind.PluginFailed(out.message, send))
                         done(InsertOutcome.PLUGIN_FAILED, result, error = out.message)
@@ -1368,7 +1407,7 @@ class DictationController(
             val wasTranslated = res.applied != null
             // Nowhere to paste: the text goes to the answer card (Copy), History keeps it.
             if (toCard) {
-                host.recordHistory(res, false, appId, InsertOutcome.NO_FIELD, recording, sentLevel, sentStyle)
+                recordHistory(pluginRun, res, false, appId, InsertOutcome.NO_FIELD, recording, sentLevel, sentStyle)
                 _state.value = DictationState.Error(
                     DictationState.ErrorKind.CommandAnswer(res.typedText.ifBlank { typed.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text } }),
                 )
@@ -1384,7 +1423,7 @@ class DictationController(
                     val text = typed.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
                     val outcome = if (protected) InsertOutcome.TARGET_PROTECTED else InsertOutcome.TARGET_CHANGED
                     // D35: never keep a recording meant for a protected field.
-                    host.recordHistory(res, false, appId, outcome, recording.takeIf { !protected }, sentLevel, sentStyle)
+                    recordHistory(pluginRun, res, false, appId, outcome, recording.takeIf { !protected }, sentLevel, sentStyle)
                     notInserted(res, text, outcome)
                     _state.value = DictationState.Error(DictationState.ErrorKind.FailedToPaste(text))
                     done(outcome, res)
@@ -1393,7 +1432,7 @@ class DictationController(
             }
             val unpasted = paste(typed)
             val inserted = unpasted == null
-            host.recordHistory(res, inserted, appId, if (inserted) InsertOutcome.INSERTED else InsertOutcome.PASTE_FAILED, recording, sentLevel, sentStyle)
+            recordHistory(pluginRun, res, inserted, appId, if (inserted) InsertOutcome.INSERTED else InsertOutcome.PASTE_FAILED, recording, sentLevel, sentStyle)
             if (inserted && res.fallbackReason == "llm_timeout" && runCatching { host.takeCleanupTimeoutHint() }.getOrDefault(false)) {
                 showHint(DictationHint.CleanupTimedOut)
             } else if (inserted && res.fallbackEngine != null) {
@@ -1541,8 +1580,8 @@ class DictationController(
      * flash; pop-up: the Command Mode answer card; failed: error tone and round Send again / Copy /
      * Dismiss. [done] gets the History / debug-log outcome and the failure text (never the URL).
      */
-    private suspend fun runPlugin(first: PluginSend, gen: Long, done: (outcome: String, error: String?) -> Unit) {
-        val (send, out) = withContext(commitDispatcher) { sendOnce(first) }
+    private suspend fun runPlugin(first: PluginSend, gen: Long, output: String, run: TraceRun, done: (outcome: String, error: String?) -> Unit) {
+        val (send, out) = withContext(commitDispatcher) { sendOnce(first, output, run) }
         if (generation != gen) return
         when (out) {
             is PluginOutcome.Sent -> {
@@ -1576,9 +1615,10 @@ class DictationController(
      * failure there sends nothing: design "Run pipeline" 3), then the output. The send as it went,
      * fields included, so Send again posts the same body.
      */
-    private fun sendOnce(send: PluginSend): Pair<PluginSend, PluginOutcome> {
-        val s = Plugins.withFields(core, send).getOrElse { return send to PluginOutcome.Failed(it.message ?: Plugins.NO_FIELDS) }
-        return s to runCatching { host.runPlugin(s) }.getOrElse { PluginOutcome.Failed("Plugin failed") }
+    private fun sendOnce(send: PluginSend, output: String?, run: TraceRun?): Pair<PluginSend, PluginOutcome> {
+        val (s, out, steps) = Plugins.traced(core, send, output, now, host::runPlugin)
+        run?.let { r -> r.trace = r.trace?.let { it.copy(steps = it.steps + steps) } }
+        return s to out
     }
 
     /**

@@ -5,6 +5,7 @@ import android.content.Intent
 import dev.murmur.MurmurApp
 import dev.murmur.data.HistoryPages
 import dev.murmur.data.HistoryRow
+import dev.murmur.data.PluginTrace
 import dev.murmur.data.Retention
 import dev.murmur.data.SettingsPages
 import dev.murmur.ui.UiTestKit.idle
@@ -184,6 +185,55 @@ class HistoryUiTest {
         assertTrue(warn)
         assertEquals(HistoryActivity.CORRECT_UNCHANGED to false, HistoryActivity.correctionMessage(null, saved = false, learned = false))
         assertEquals(HistoryActivity.CORRECT_SAVED to false, HistoryActivity.correctionMessage(null, saved = true, learned = true))
+    }
+
+    /** D180: an Auto run's detail shows the plugin it picked, the engine, each step with its fields, outcome and time. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun detailShowsWhatAnAutoPluginRunDid() {
+        val trace = PluginTrace(
+            "Shopping list", PluginTrace.Auto("Shopping list", 820), "Your AI server",
+            listOf(
+                PluginTrace.Step(PluginTrace.AI_FIELDS_BY_AUTO, true, fields = listOf("item" to "milk", "list" to "Shopping")),
+                PluginTrace.Step("Sends to hooks.example.com", false, 1_240, "Webhook failed (HTTP 500)"),
+            ),
+        )
+        app.history.add(
+            HistoryRow(0, System.currentTimeMillis(), "com.example.chat", "FORMATTED", "add milk to the shopping list", "Add milk to the shopping list.", false, 1_900,
+                insertOutcome = "plugin_failed", pluginTrace = trace.toJson()),
+            Retention.KEEP,
+        )
+        val id = app.history.recent().first().id
+        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val t = texts(a)
+        for (want in listOf(
+            HistoryActivity.PLUGIN_RUN, "Plugin", "Auto → Shopping list", "Auto picked", "Shopping list · 0.8 s", "AI engine", "Your AI server",
+            PluginTrace.AI_FIELDS_BY_AUTO, "OK", "· item", "milk", "· list", "Shopping",
+            "Sends to hooks.example.com", "Failed: Webhook failed (HTTP 500) · 1.2 s",
+        )) assertTrue("$want in $t", want in t)
+        UiTestKit.assertTouchTargets(a, "history detail, plugin run")
+        shot(a, "history-auto-run.png")
+    }
+
+    /** Old rows and dictations that ran no plugin have no plugin section. */
+    @Test fun detailWithoutATraceHasNoPluginSection() {
+        add("plain words")
+        val id = app.history.recent().first().id
+        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        assertFalse(HistoryActivity.PLUGIN_RUN in texts(a))
+    }
+
+    /** The whole scrolled page as a PNG under build/reports/screens/history (the owner's screenshot). */
+    private fun shot(a: Activity, name: String) {
+        val scroll = walk(a.window.decorView).filterIsInstance<android.widget.ScrollView>().firstOrNull() ?: return
+        val col = scroll.getChildAt(0)
+        col.measure(android.view.View.MeasureSpec.makeMeasureSpec(scroll.width.coerceAtLeast(1080), android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.UNSPECIFIED)
+        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
+        col.draw(c)
+        val out = java.io.File("build/reports/screens/history").apply { mkdirs() }
+        java.io.File(out, name).outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun insertedDetailHasNoReinsert() {

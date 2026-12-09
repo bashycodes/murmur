@@ -352,6 +352,8 @@ data class HistoryRow(
     val cleanupLevel: String? = null,
     val style: String? = null,
     val language: String? = null,
+    /** v8 (D180): what a plugin run did, [PluginTrace] JSON; null = no plugin ran, or saved before v8. */
+    val pluginTrace: String? = null,
 ) {
     val isCommand: Boolean get() = status == COMMAND
     /** Command Mode read the selection aloud ([commandOriginal]); there is no result text. */
@@ -387,7 +389,7 @@ object HistoryHygiene {
 class HistoryStore(
     context: Context,
     val audio: RetryAudioStore = RetryAudioStore(File(context.filesDir, "retry_audio")),
-) : SQLiteOpenHelper(context, "history.db", null, 7) {
+) : SQLiteOpenHelper(context, "history.db", null, 8) {
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.rawQuery(HistoryHygiene.ON_OPEN, null).use { it.moveToFirst() }
@@ -415,6 +417,12 @@ class HistoryStore(
         addV5(db)
         addV6(db)
         addV7(db)
+        addV8(db)
+    }
+
+    /** v8 (D180): what a plugin run did, for the detail page. */
+    private fun addV8(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE history ADD COLUMN plugin_trace TEXT")
     }
 
     /** v7 (D131): how the dictation was made, for the detail page. */
@@ -460,6 +468,7 @@ class HistoryStore(
         if (oldVersion < 5) addV5(db)
         if (oldVersion < 6) addV6(db)
         if (oldVersion < 7) addV7(db)
+        if (oldVersion < 8) addV8(db)
     }
 
     /** The new row's id, or null when [retention] saves nothing (or the insert failed). */
@@ -481,6 +490,7 @@ class HistoryStore(
         put("transform", row.transform); put("transformed", row.transformed)
         put("stt_model", row.sttModel); put("llm_model", row.llmModel); put("cleanup_level", row.cleanupLevel)
         put("style", row.style); put("language", row.language)
+        put("plugin_trace", row.pluginTrace)
     }
 
     fun purge(retention: Retention, now: Long = System.currentTimeMillis()) {
@@ -627,6 +637,7 @@ class HistoryStore(
                         cleanupLevel = c.getString(c.getColumnIndexOrThrow("cleanup_level")),
                         style = c.getString(c.getColumnIndexOrThrow("style")),
                         language = c.getString(c.getColumnIndexOrThrow("language")),
+                        pluginTrace = c.getString(c.getColumnIndexOrThrow("plugin_trace")),
                     ),
                 )
             }

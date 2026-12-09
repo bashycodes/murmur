@@ -97,6 +97,18 @@ class BackupTest {
         for (r in back) assertNull(r.sttModel ?: r.llmModel ?: r.cleanupLevel ?: r.style ?: r.language)
     }
 
+    /** D180: a plugin run's trace exports and imports back; a backup from before it imports none. */
+    @Test fun pluginTraceRoundTripsAndAnOlderBackupHasNone() {
+        val trace = PluginTrace("Notes", PluginTrace.Auto("Notes", 800), "This phone", listOf(PluginTrace.Step("Shows in a card", true, 12, fields = listOf("title" to "Buy oat milk"))))
+        val row = HistoryRow(0, 300, "com.chat", "FORMATTED", "buy oat milk", "Buy oat milk.", false, 900, insertOutcome = "plugin_shown", pluginTrace = trace.toJson())
+        val text = Backup.encode(meta, Backup.Data(history = listOf(row)))
+        assertEquals(listOf(row), ok(text).data.history)
+        assertEquals(trace, PluginTrace.parse(ok(text).data.history!!.single().pluginTrace))
+        val old = JSONObject(text)
+        old.getJSONObject("data").getJSONArray("history").getJSONObject(0).remove("plugin_trace")
+        assertEquals(listOf(row.copy(pluginTrace = null)), ok(old.toString()).data.history)
+    }
+
     @Test fun missingSectionsStayNullSoRestoreLeavesThemAlone() {
         val back = ok(Backup.encode(meta, Backup.Data(notes = emptyList())))
         assertEquals(emptyList<Note>(), back.data.notes)
