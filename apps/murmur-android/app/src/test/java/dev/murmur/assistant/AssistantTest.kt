@@ -91,6 +91,37 @@ class AssistantTest {
         assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_DICTATE), pressAndHold().map { it.action })
     }
 
+    /** D175: the Murmur icon's "Auto" shortcut (the alias with plugin_id auto, also the automation intent) does what the long press does. */
+    private fun autoShortcut(): List<Intent> {
+        val i = dev.murmur.ui.shortcutIntent(ctx, "auto")
+        assertEquals("dev.murmur.ui.DictateAlias", i.component!!.className)
+        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
+        return generateSequence { shadowOf(a).nextStartedService }.toList()
+    }
+
+    @Test fun theAutoShortcutStartsAuto() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        app.settings.save(app.settings.load().copy(llmEnabled = true))
+        val s = autoShortcut()
+        assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_RUN_PLUGIN), s.map { it.action })
+        assertEquals(Plugins.AUTO, s.last().getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
+    }
+
+    @Test fun theAliasDictatesForAnyOtherPluginIdEvenWhenAutoCouldRun() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        app.settings.save(app.settings.load().copy(llmEnabled = true))
+        val i = dev.murmur.ui.shortcutIntent(ctx, "auto").putExtra(PluginTrampolineActivity.EXTRA_ID, "va_k3m9") // an enabled sample plugin
+        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
+        val s = generateSequence { shadowOf(a).nextStartedService }.toList()
+        assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_DICTATE), s.map { it.action })
+        assertNull(s.last().getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
+    }
+
+    @Test fun theAutoShortcutDictatesWithoutAnAi() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_DICTATE), autoShortcut().map { it.action })
+    }
+
     @Test fun autoNeedsTwoOfferedPlugins() {
         val on = dev.murmur.data.PluginRow("va_1", "One", enabled = true, sink = "paste")
         assertEquals(null, PluginTrampolineActivity.autoOrDictate(listOf(on), ai = true))

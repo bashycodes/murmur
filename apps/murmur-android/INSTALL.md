@@ -548,27 +548,42 @@ transcribed (*Phone*, *Server*, *Cloud*) for dictations saved from 0.4.0 on.
 
 ### Dictate from a button (side key, Routines, Edge panel)
 
-The second launcher entry **Murmur: dictate** starts a hands-free dictation with no screen: the
-bubble shows it recording. Usually that is at once; the first press after Murmur was stopped may
-wait a moment while the speech model loads. Open it again (or tap the bubble, or ✓) to stop. The text
+**Murmur › Dictate**, the shortcut on the Murmur icon (long-press it), starts a hands-free
+dictation with no screen: the bubble shows it recording. Usually that is at once; the first press
+after Murmur was stopped may wait a moment while the speech model loads. Use it again (or tap the bubble, or ✓) to stop. The text
 goes where a bubble dictation goes: the focused field, or the tap-to-copy card when no field has
 focus. On a locked phone it asks for the unlock first. If a permission is missing it says which,
 as the *Run plugin* tile does.
 
-- **Good Lock → RegiStar → Side key → Press and hold → Open app** → *Murmur: dictate*. (Or
-  Settings → Advanced features → Side button → Press and hold → Open app, where offered.)
-- **Bixby Routines (Modes and Routines)**: a routine whose action is *Apps → Open an app* →
-  *Murmur: dictate*.
-- **Edge panel / launcher**: add *Murmur: dictate* like any app.
+There is no second icon (D175): pick the shortcut, or make Murmur the digital assistant (below).
+**Upgrading:** a RegiStar or Routines "open app" mapping, or a home-screen icon, for the old
+*Murmur: dictate* icon stops working. Map it again to *Murmur › Dictate* or *Murmur › Auto*, or
+set Murmur as the digital assistant.
+
+- **Good Lock → RegiStar → Side key → Press and hold → App shortcut** → *Murmur › Dictate*. (Or
+  make Murmur the digital assistant and set the side button's Press and hold to it, below.)
+- **Bixby Routines (Modes and Routines)**: a routine whose action is *Apps → App shortcut* (where
+  offered) → *Murmur › Dictate*, or an intent action as below.
+- **Home screen / Edge panel**: long-press the Murmur icon and drag *Dictate* out as its own
+  shortcut, or add the Murmur icon and use its shortcut menu.
 - **Automation apps** that send intents: activity intent, action `dev.murmur.action.DICTATE`,
   package `dev.murmur` (or component `dev.murmur/.ui.DictateAlias`).
+
+**Murmur › Auto**, the icon's other shortcut, does the same but starts **Auto** (D170): what you
+say goes to the plugin that fits, as with the digital assistant's long press (below). With fewer
+than 2 plugins on, or no AI set up, it is a plain dictation. Same unlock and permission rules.
+
+- **RegiStar / Routines / home screen**: as above, pick *Murmur › Auto*.
+- **Automation apps**: the intent above plus the string extra `plugin_id` = `auto`. Any other
+  `plugin_id` is ignored there (it dictates); to run a named plugin, use the automation intent of
+  Settings › Plugins › *Allow automation apps* (D157).
 
 ### Murmur as the digital assistant (side key, Auto)
 
 Murmur can be the phone's digital assistant (D172). A long press on the side key (or the assist
 gesture) then starts a hands-free dictation, and **Auto** sends what you said to the plugin that
 fits. When Auto can't pick (fewer than 2 plugins on, or no AI set up), it is a normal dictation, as
-*Murmur: dictate* does. There is no assistant screen: the bubble shows the recording. A second long
+*Murmur › Dictate* does. There is no assistant screen: the bubble shows the recording. A second long
 press stops it. On a locked phone it asks for the unlock first. This replaces your current
 assistant.
 

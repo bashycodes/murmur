@@ -116,15 +116,12 @@
         <activity android:name=".ui.PluginTrampolineActivity" android:exported="false"
             android:theme="@style/Theme.Murmur.Trampoline" android:taskAffinity="" android:excludeFromRecents="true"
             android:noHistory="true" />
-        <!-- D166 "Murmur: dictate": a second launcher entry and intent (RegiStar, Routines, Edge panel)
-             that starts or stops a tap dictation with no screen. Exported, so the trampoline ignores
-             its extras (it can't run a plugin); asks for the unlock on a locked phone. -->
+        <!-- D166/D175 "Murmur: dictate": an intent and the icon's Dictate shortcut (RegiStar, Routines,
+             automation apps) that start or stop a tap dictation with no screen. No launcher icon of its
+             own (D175). Exported, so the trampoline ignores its extras but plugin_id "auto" (D175: the
+             icon's "Auto" shortcut; no named plugin); asks for the unlock on a locked phone. -->
         <activity-alias android:name=".ui.DictateAlias" android:targetActivity=".ui.PluginTrampolineActivity"
             android:exported="true" android:label="@string/dictate_label">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="dev.murmur.action.DICTATE" />
                 <category android:name="android.intent.category.DEFAULT" />

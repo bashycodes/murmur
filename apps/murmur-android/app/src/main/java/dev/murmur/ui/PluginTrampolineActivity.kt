@@ -23,8 +23,9 @@ import dev.murmur.service.MurmurService
  * the microphone type while the app is visible (Android 14+ refuses that from the background). A
  * shortcut to a plugin that was deleted, switched off or runs only on the PC, or while a permission
  * is missing, says so in a small dialog instead of doing nothing. D166: its alias "Murmur: dictate"
- * (launcher entry and intent `dev.murmur.action.DICTATE`) starts or stops a tap dictation the same way.
+ * (intent `dev.murmur.action.DICTATE`, the icon's Dictate shortcut since D175) starts or stops a tap dictation the same way.
  * D172: the digital assistant's session starts it with [Plugins.AUTO]: Auto, or a dictation when Auto can't pick.
+ * D175: the alias with [EXTRA_ID] `auto` (the icon's "Auto" shortcut, automation apps) does the same.
  */
 class PluginTrampolineActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +43,9 @@ class PluginTrampolineActivity : Activity() {
 
     private fun go() {
         // D166: only our own (non-exported) component runs a plugin; anything else, the exported alias included, dictates.
-        val asked = if (intent.component?.className == PluginTrampolineActivity::class.java.name) intent.getStringExtra(EXTRA_ID).orEmpty() else null
+        // D175: the alias may ask for Auto (and nothing else), so RegiStar and automation apps can start it.
+        val own = intent.component?.className == PluginTrampolineActivity::class.java.name
+        val asked = if (own) intent.getStringExtra(EXTRA_ID).orEmpty() else Plugins.AUTO.takeIf { intent.getStringExtra(EXTRA_ID) == it }
         // D172: the assistant asks for Auto; when Auto can't pick, it dictates as the alias does.
         val id = if (asked != Plugins.AUTO) asked else autoOrDictate(
             Plugins.rows(MurmurApp.of(this).settings.voiceActions).getOrNull(), ai(MurmurApp.of(this)),
