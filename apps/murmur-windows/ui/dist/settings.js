@@ -46,6 +46,7 @@ import { settingsSpeechPage } from "./pages/settings/speech.js";
 import { settingsShortcutsPage } from "./pages/settings/shortcuts.js";
 import { stylePage } from "./pages/style.js";
 import { transformsPage } from "./pages/transforms.js";
+import { whatsNew } from "./whats-new.js";
 followSystemTheme();
 const PAGES = [
     homePage,
@@ -312,6 +313,7 @@ router.onNavigate((id, prev) => {
 // First-run setup: over the shell until finished; Settings → Appearance and app can
 // run it again. Finishing reloads every page's state from the backend.
 onboarding.init(() => void load());
+whatsNew.init();
 document.addEventListener("click", (e) => {
     if (!e.target.closest("[data-run-setup]"))
         return;
@@ -330,4 +332,6 @@ router.go("home");
 void load().then(() => {
     if (prefsStore.get()?.onboarded === false)
         void onboarding.open();
+    else if (prefsStore.get()?.whats_new_2)
+        whatsNew.show();
 });

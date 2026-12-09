@@ -394,4 +394,38 @@ mod tests {
             .unwrap_err()
             .contains("newer version"));
     }
+
+    /// D181: 2.0 keeps format version 1, so a file a 1.16 phone exported
+    /// (no layout, "Use when…", phone outputs) imports as it is.
+    #[test]
+    fn a_1_16_phone_export_imports_into_2_0() {
+        let file = r#"{
+  "format": "murmur-plugins",
+  "version": 1,
+  "voice_actions": {
+    "v": 1,
+    "items": [
+      {"id": "va_r1m2", "name": "Remind me", "enabled": true, "use_when": "A reminder for later.",
+       "trigger": {"kind": "hold", "chord": ""}, "entry": ["ai"],
+       "steps": [
+         {"id": "ai", "kind": "interpret", "prompt": "A reminder.", "fields": [{"name": "title"}, {"name": "when", "hint": "ISO-8601"}], "next": ["send"]},
+         {"id": "send", "kind": "system", "action": "calendar", "next": []}]},
+      {"id": "va_n0t3", "name": "Note to Tasker", "enabled": false,
+       "trigger": {"kind": "hold", "chord": ""}, "entry": ["send"],
+       "steps": [{"id": "send", "kind": "tasker", "next": []}]}
+    ]
+  }
+}"#;
+        let phone = read(file).unwrap();
+        assert_eq!(phone.items.len(), 2);
+        assert_eq!(phone.items[0].use_when, "A reminder for later.");
+        let (fresh, _) = merge(&VoiceActions::default(), &phone, &BTreeMap::new()).unwrap();
+        assert_eq!(fresh.items.len(), 2);
+        // Into a 2.0 install that already has them: updates, nothing doubled.
+        let (again, done) = merge(&fresh, &phone, &BTreeMap::new()).unwrap();
+        assert_eq!(again.items.len(), 2);
+        assert!(done.iter().all(|(_, c)| *c == Choice::Replace));
+        // 2.0 writes the same format back.
+        assert_eq!(read(&export(&again)).unwrap().items.len(), 2);
+    }
 }

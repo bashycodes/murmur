@@ -43,8 +43,8 @@ object Backup {
 
     fun isSecret(key: String): Boolean = SECRET.containsMatchIn(key) || key.startsWith(CloudKeyStore.PREFIX)
 
-    /** `murmur_settings` keys that only mean something on this install: imported model files, the service's stop flag. */
-    val DEVICE_LOCAL = setOf("model_path", "parakeet_path", "llm_model_path", "service_stopped_by_user")
+    /** `murmur_settings` keys that only mean something on this install: imported model files, the service's stop flag, What's new seen. */
+    val DEVICE_LOCAL = setOf("model_path", "parakeet_path", "llm_model_path", "service_stopped_by_user", WhatsNew.PENDING)
 
     /** Whether [key] of prefs file [prefs] goes into (or comes out of) a backup. */
     fun exportable(prefs: String, key: String): Boolean =

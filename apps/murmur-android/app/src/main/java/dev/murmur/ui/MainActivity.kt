@@ -82,6 +82,8 @@ class MainActivity : Activity() {
         shown = null
         refresh.run()
         if (frame.drawerOpen) fillDrawer()
+        // D181: once after the upgrade from 1.x (the page marks it seen).
+        if (app.settings.whatsNewPending) SettingsActivity.open(this, SettingsPages.Page.WHATS_NEW)
     }
 
     override fun onPause() {

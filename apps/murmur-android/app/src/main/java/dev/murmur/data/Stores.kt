@@ -19,7 +19,7 @@ class SettingsStore(context: Context) {
     private val kv = PrefsKeyValue(sp)
 
     // Before anything else writes here: only a store that is still empty is a fresh install.
-    init { keepOldDefaults(kv, empty = sp.all.isEmpty()) }
+    init { sp.all.isEmpty().let { empty -> WhatsNew.mark(kv, empty); keepOldDefaults(kv, empty) } }
 
     private companion object {
         /** The language default moved auto → phone language; set once that ran (or on any save). */
@@ -226,6 +226,11 @@ class SettingsStore(context: Context) {
         val all = sp.getString("plugin_hosts_ok", null).orEmpty().split('\n').filter { it.isNotEmpty() } + host
         sp.edit().putString("plugin_hosts_ok", all.distinct().joinToString("\n")).apply()
     }
+
+    /** "What's new in Murmur 2.0" is still to show ([WhatsNew.mark]); set false once shown. */
+    var whatsNewPending: Boolean
+        get() = WhatsNew.pending(kv)
+        set(v) { if (v) kv.edit { putBoolean(WhatsNew.PENDING, true) } else WhatsNew.seen(kv) }
 
     /** The user pressed "Stop" on the service; the watchdog and boot receiver leave it stopped. */
     var serviceStoppedByUser: Boolean

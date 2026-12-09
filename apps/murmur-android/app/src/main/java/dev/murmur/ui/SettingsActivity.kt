@@ -37,6 +37,7 @@ import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsPages.Field
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
+import dev.murmur.data.WhatsNew
 import dev.murmur.data.serverModelNames
 import dev.murmur.data.ShellPages
 import dev.murmur.service.SpeechPlayer
@@ -113,6 +114,7 @@ class SettingsActivity : Activity() {
             Page.APPS -> renderApps()
             Page.HISTORY -> renderHistory()
             Page.FUNCTIONS -> renderFunctions()
+            Page.WHATS_NEW -> renderWhatsNew()
         }
         if (draft != null) {
             backCallback = OnBackInvokedCallback { confirmLeave() }.also {
@@ -402,6 +404,7 @@ class SettingsActivity : Activity() {
             sectionLabel("About")
             card {
                 infoRow(ShellPages.APP_NAME, dev.murmur.data.AppVersion.current.label())
+                navRow(null, WhatsNew.TITLE) { open(Page.WHATS_NEW) }
                 navRow(null, ShellPages.SOURCE_TITLE, endIcon = R.drawable.ic_lw_external) {
                     openInBrowser(ShellPages.PROJECT_URL)
                 }.view.contentDescription = ShellPages.SOURCE_DESCRIPTION
@@ -432,6 +435,31 @@ class SettingsActivity : Activity() {
         refreshers += fp::refresh
         // A model loads, or a key or address is saved elsewhere, while the page is open.
         status = fp::refresh
+    }
+
+    // =====================================================================================
+    // What's new in Murmur 2.0 (D181): once after the upgrade, then from About
+    // =====================================================================================
+
+    private fun renderWhatsNew() = with(ui) {
+        app.settings.whatsNewPending = false
+        page {
+            card {
+                for (item in WhatsNew.Item.entries) navRow(null, item.title, item.body) {
+                    when (item) {
+                        WhatsNew.Item.ENGINES -> EnginesActivity.open(this@SettingsActivity)
+                        WhatsNew.Item.FUNCTIONS -> open(Page.FUNCTIONS)
+                        WhatsNew.Item.CAROUSEL -> open(Page.BUBBLE)
+                        WhatsNew.Item.PLUGINS -> startActivity(Intent(this@SettingsActivity, PluginsActivity::class.java))
+                        WhatsNew.Item.ASSISTANT -> runCatching { startActivity(Assistant.settingsIntent()) }
+                            .recoverCatching { startActivity(Assistant.defaultAppsIntent()) }
+                            .onFailure { Toast.makeText(this@SettingsActivity, WhatsNew.NO_ASSISTANT_SETTINGS, Toast.LENGTH_LONG).show() }
+                    }
+                }
+            }
+            note(WhatsNew.KEPT)
+            addView(filledButton("Got it") { finish() })
+        }
     }
 
     // =====================================================================================

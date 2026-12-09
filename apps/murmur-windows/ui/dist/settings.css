@@ -885,3 +885,12 @@ details.defaults summary {
     box-shadow: 0 0 0 2px var(--selected-border);
   }
 }
+
+/* What's new in Murmur 2.0 (D181) */
+.lw-whats-new {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+}

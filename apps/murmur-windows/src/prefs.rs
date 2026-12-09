@@ -212,6 +212,10 @@ pub struct Prefs {
     /// install: a file from before this field reads as true.
     #[serde(default = "yes")]
     pub onboarded: bool,
+    /// "What's new in Murmur 2.0" still to show (D181): a file from 1.x
+    /// (without this field) reads as true; a fresh install has nothing new.
+    #[serde(default = "yes")]
+    pub whats_new_2: bool,
     /// AI cleanup strength; `None` = "Rules only" (no AI). A fresh install
     /// starts at Medium; every released file holds the key, so only a
     /// hand-made file without it gets Medium. The setup UI's
@@ -339,6 +343,7 @@ impl Default for Prefs {
             launch_at_login: false,
             theme: Theme::default(),
             onboarded: false,
+            whats_new_2: false,
             cleanup_level: CleanupLevel::Medium,
             raw_mode: false,
             styles: default_styles(),
