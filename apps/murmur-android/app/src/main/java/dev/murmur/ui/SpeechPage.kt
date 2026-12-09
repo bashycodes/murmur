@@ -67,7 +67,7 @@ internal class SpeechPage(
     private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
 
     fun render(col: LinearLayout) = with(ui) {
-        col.note("Tried top to bottom. If one fails, the next picks up the same audio and nothing is lost.")
+        col.note("The first engine that is on and set up is used. If it fails, the dictation stops with a message naming it.")
         banner = col.banner()
         col.sectionLabel("Engines")
         col.card {
@@ -87,7 +87,7 @@ internal class SpeechPage(
             // D54: applies at the next dictation (it reloads once then).
             keepBoth = toggleRow("Keep both languages loaded", keepBothSummary(), s.keepBothLanguages)
                 .also { it.onChange { on -> update { copy(keepBothLanguages = on) } } }
-            keepWarm = toggleRow("Keep loaded while the server is used", "Instant fallback if the server drops, at the cost of memory", app.dev.load().keepLocalWarm)
+            keepWarm = toggleRow("Keep loaded while the server is used", "Ready at once when you switch to the phone, at the cost of memory", app.dev.load().keepLocalWarm)
                 .also { it.onChange { on -> saveDev(app.dev.load().copy(keepLocalWarm = on)) } }
         }
         refresh()

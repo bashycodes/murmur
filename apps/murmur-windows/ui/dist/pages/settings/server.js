@@ -34,7 +34,7 @@ ${group("Connection", row(`<label for="dev_host">Address</label>`, `Name or IP a
 </div>
 ${group("Users & keys", row("Keys for people and devices", `This app's key is an admin key, so you can give each person or device its own key and revoke it. <span id="srv_keys_who"></span>`, `<button type="button" class="fl-btn fl-btn-outline" data-go="settings-keys">Manage keys</button>`), `id="srv_keys" hidden`)}
 ${SERVER_MODELS_GROUP}
-${advanced(row("Give up connecting after", `Then the next engine takes over. ${err("connect_timeout_ms")}`, choice("connect_timeout_ms", "Give up connecting after", [
+${advanced(row("Give up connecting after", `Then the dictation fails with a message. ${err("connect_timeout_ms")}`, choice("connect_timeout_ms", "Give up connecting after", [
         [500, "0.5 seconds"],
         [800, "0.8 seconds"],
         [1500, "1.5 seconds"],

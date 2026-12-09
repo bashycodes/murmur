@@ -31,8 +31,8 @@ object CleanupEngines {
      * null = not known yet), the cloud switched on and set up (its consent and key are checked per
      * call, so a missing one is the cloud's failure, as in the router). Empty = no AI cleanup. D167: at
      * most one, the router's engine for AI cleanup (`RouterConfig::engine`); the rest are never tried.
-     * [phoneAi] means on with a model: while that model is still loading, the router cleans with the
-     * next engine that is set up.
+     * [phoneAi] means on with a model: while that model is still loading it isn't set up, so the
+     * router's engine is the next one that is (as `RouterConfig::engine` decides).
      */
     fun planned(d: DevSettings, phoneAi: Boolean, serverLlm: Boolean? = null): List<CleanupRoute> = d.cleanupOrder.filter {
         d.cleanupOn(it) && when (it) {

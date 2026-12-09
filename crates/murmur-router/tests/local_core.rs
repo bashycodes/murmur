@@ -1,7 +1,6 @@
 //! The router over a real `MurmurCore` (MockAsr): the local path behaves like
 //! MurmurCore itself, and a fallback replay loses no samples.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -57,62 +56,17 @@ fn local_route_equals_murmurcore_directly() {
     assert_eq!(strip(got), strip(want));
 }
 
-/// A remote that accepts audio until `die_at` samples, then reports the
-/// connection lost.
-struct DyingRemote {
-    got: AtomicU64,
-    die_at: u64,
-}
-
-impl Backend for DyingRemote {
-    fn kind(&self) -> EngineKind {
-        EngineKind::Remote
-    }
-    fn ready(&self) -> bool {
-        true
-    }
-    fn start_session(&self, _: &SessionConfig) -> Result<StartInfo, BackendError> {
-        Ok(StartInfo::default())
-    }
-    fn push_audio(&self, pcm: &[i16]) -> bool {
-        self.got.fetch_add(pcm.len() as u64, Ordering::SeqCst) + (pcm.len() as u64) < self.die_at
-    }
-    fn set_context(&self, _: &FieldContext) {}
-    fn partial(&self) -> Option<String> {
-        None
-    }
-    fn commit(&self, _: Instant) -> Result<CommitResult, BackendError> {
-        Err(BackendError::new(Failure::Disconnected, "gone"))
-    }
-    fn cancel(&self) {}
-    fn probe(&self) -> HealthReport {
-        HealthReport::default()
-    }
-    fn session_failure(&self) -> Option<BackendError> {
-        (self.got.load(Ordering::SeqCst) >= self.die_at)
-            .then(|| BackendError::new(Failure::Disconnected, "gone"))
-    }
-}
-
+/// D24: audio pushed while the phone's model loads on demand is replayed
+/// into the real core, even past its default 30 s ring.
 #[test]
-fn fallback_replay_of_a_long_buffer_drops_nothing() {
+fn replay_of_a_long_buffer_after_a_load_drops_nothing() {
     let asr = Arc::new(MockAsr::new("hello"));
     let core = Arc::new(MurmurCore::from_engines(asr.clone(), None));
-    let factory: RemoteFactory = Box::new(|_| {
-        Arc::new(DyingRemote {
-            got: AtomicU64::new(0),
-            // Dies after 50 s: longer than MurmurCore's default 30 s ring.
-            die_at: 16_000 * 50,
-        }) as Arc<dyn Backend>
+    let loader: LocalLoader = Arc::new(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        Ok(core.clone() as Arc<dyn Backend>)
     });
-    let cfg = RouterConfig {
-        server: ServerConfig {
-            host: "127.0.0.1".into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    let r = Router::new(cfg, Some(core as Arc<dyn Backend>), Some(factory));
+    let r = Router::new(local_cfg(), None, None).with_local_loader(loader);
     let s = SessionConfig {
         vad: false,
         ..Default::default()
@@ -127,7 +81,6 @@ fn fallback_replay_of_a_long_buffer_drops_nothing() {
     let res = r.commit();
     let route = res.route.clone().unwrap();
     assert_eq!(route.engine, "local");
-    assert_eq!(route.fallback.as_deref(), Some("disconnected"));
     assert_eq!(res.timings.dropped_samples, 0);
     assert_eq!(
         asr.last_len(),

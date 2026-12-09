@@ -313,46 +313,32 @@ fn on_on_up_uses_remote() {
     assert_eq!(k.local.starts(), 0);
 }
 
+/// D171: one engine. A server that is down fails the dictation with a
+/// sentence naming it; the phone's engine is never tried instead.
 #[test]
-fn on_on_connect_failure_falls_back_to_local_from_scratch() {
+fn on_on_connect_failure_fails_naming_the_server() {
     let k = rig_with(
         cfg(true, true),
         Fake::new(EngineKind::Local),
         Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed)),
     );
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(r.final_text, "local 16000 com.slack");
-    assert_eq!(route(&r).engine, "local");
-    assert_eq!(route(&r).fallback.as_deref(), Some("connect_failed"));
-}
-
-#[test]
-fn connect_failure_opens_the_circuit_for_the_backoff() {
-    let k = rig_with(
-        cfg(true, true),
-        Fake::new(EngineKind::Local),
-        Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed)),
-    );
-    k.router.start_session(SessionConfig::default()).unwrap();
-    dictate(&k.router);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(route(&r).fallback.as_deref(), Some("circuit_open"));
+    let e = k
+        .router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
     assert_eq!(
-        k.remote.starts(),
-        1,
-        "second session must not try the server"
+        e.to_string(),
+        "server_unavailable: Speech to text is set to your server, which can't be reached."
     );
-    let st = k.router.route_status();
-    assert!(st.circuit.open);
-    assert_eq!(st.circuit.reason.as_deref(), Some("connect_failed"));
-    assert!(st.circuit.retry_in_ms.unwrap() <= 5000);
-    assert!(!st.circuit.until_config_change);
-    assert_eq!(st.last.unwrap().fallback.as_deref(), Some("circuit_open"));
-    k.router.reset_circuit();
-    k.router.start_session(SessionConfig::default()).unwrap();
-    assert_eq!(k.remote.starts(), 2);
+    let r = dictate(&k.router);
+    assert_eq!(r.status, CommitStatus::Error);
+    assert_eq!(
+        r.error.as_deref(),
+        Some("server_unavailable: Speech to text is set to your server, which can't be reached.")
+    );
+    assert_eq!(route(&r).engine, "remote");
+    assert_eq!(route(&r).fallback.as_deref(), Some("connect_failed"));
+    assert_eq!(k.local.starts(), 0);
 }
 
 #[test]
@@ -362,22 +348,22 @@ fn auth_failure_is_not_retried_until_config_changes() {
         Fake::new(EngineKind::Local),
         Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::AuthFailed)),
     );
-    k.router.start_session(SessionConfig::default()).unwrap();
+    let e = k
+        .router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
     assert_eq!(
-        route(&dictate(&k.router)).fallback.as_deref(),
-        Some("auth_failed")
+        e.to_string(),
+        "server_unavailable: Speech to text is set to your server, which refused the key."
     );
-    k.router.start_session(SessionConfig::default()).unwrap();
-    assert_eq!(
-        route(&dictate(&k.router)).fallback.as_deref(),
-        Some("circuit_open")
-    );
+    assert!(k.router.start_session(SessionConfig::default()).is_err());
     assert_eq!(k.remote.starts(), 1);
     assert!(k.router.route_status().circuit.until_config_change);
     // Same config again: still open.
     k.router.update_config(cfg(true, true));
-    k.router.start_session(SessionConfig::default()).unwrap();
+    let _ = k.router.start_session(SessionConfig::default());
     assert_eq!(k.remote.starts(), 1);
+    assert_eq!(k.local.starts(), 0, "no fallback to this device");
     // New token: retried with a freshly built remote backend.
     let mut c = cfg(true, true);
     c.server.token = "another-token-0123456".into();
@@ -390,19 +376,16 @@ fn auth_failure_is_not_retried_until_config_changes() {
 }
 
 #[test]
-fn queued_start_cancels_remote_and_goes_local_busy() {
+fn queued_start_waits_for_the_server_even_with_the_client_on() {
     let k = rig_with(
         cfg(true, true),
         Fake::new(EngineKind::Local),
         Fake::new(EngineKind::Remote).with_start(StartMode::Queued),
     );
     k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(route(&r).engine, "local");
-    assert_eq!(route(&r).fallback.as_deref(), Some("busy"));
-    assert_eq!(k.remote.cancels.load(Ordering::SeqCst), 1);
-    // Busy does not open the circuit: the server is up.
-    assert!(!k.router.route_status().circuit.open);
+    assert_eq!(route(&dictate(&k.router)).engine, "remote");
+    assert_eq!(k.remote.cancels.load(Ordering::SeqCst), 0);
+    assert_eq!(k.local.starts(), 0);
 }
 
 #[test]
@@ -440,30 +423,26 @@ fn the_server_gets_the_raw_screen_words() {
 }
 
 #[test]
-fn mid_session_death_replays_the_whole_buffer_into_local() {
+fn mid_session_death_fails_naming_the_server() {
     let k = rig_with(
         cfg(true, true),
         Fake::new(EngineKind::Local),
         Fake::new(EngineKind::Remote).dying_after(8000),
     );
     k.router.start_session(SessionConfig::default()).unwrap();
-    k.router.set_context(FieldContext {
-        app_id: "early".into(),
-        ..Default::default()
-    });
     let r = dictate(&k.router);
-    assert_eq!(r.final_text, "local 16000 com.slack", "no sample lost");
+    assert_eq!(r.status, CommitStatus::Error);
+    assert_eq!(
+        r.error.as_deref(),
+        Some("server_unavailable: Speech to text is set to your server, which can't be reached.")
+    );
     assert_eq!(route(&r).fallback.as_deref(), Some("disconnected"));
     assert!(k.remote.cancels.load(Ordering::SeqCst) >= 1);
-    let ctxs = k.local.contexts.lock().unwrap();
-    assert_eq!(ctxs[0].app_id, "early", "last context replayed at switch");
-    // The local ring was enlarged for the replay.
-    let lc = k.local.last_cfg.lock().unwrap().clone().unwrap();
-    assert!(lc.ring_capacity_samples >= SessionConfig::default().ring_capacity_samples);
+    assert_eq!(k.local.starts(), 0);
 }
 
 #[test]
-fn commit_timeout_replays_into_local() {
+fn commit_timeout_fails_naming_the_server() {
     let k = rig_with(
         cfg(true, true),
         Fake::new(EngineKind::Local),
@@ -471,9 +450,13 @@ fn commit_timeout_replays_into_local() {
     );
     k.router.start_session(SessionConfig::default()).unwrap();
     let r = dictate(&k.router);
-    assert_eq!(r.final_text, "local 16000 com.slack");
+    assert_eq!(r.status, CommitStatus::Error);
+    assert_eq!(
+        r.error.as_deref(),
+        Some("server_unavailable: Speech to text is set to your server, which took too long.")
+    );
     assert_eq!(route(&r).fallback.as_deref(), Some("timeout"));
-    assert_eq!(k.remote.cancels.load(Ordering::SeqCst), 1);
+    assert_eq!(k.local.starts(), 0);
     assert!(k.router.route_status().circuit.open);
 }
 
@@ -583,22 +566,24 @@ fn a_lockout_ends_by_itself_after_the_wait() {
     assert_eq!(k.remote.starts(), 2, "after the wait: tried again");
 }
 
-/// D112 with a fallback: the dictation goes local, the pill says why.
+/// D112 + D171: a lockout is the dictation's error even with the client on.
 #[test]
-fn a_lockout_falls_back_to_local() {
+fn a_lockout_never_falls_back_to_local() {
     let k = rig_with(
         cfg(true, true),
         Fake::new(EngineKind::Local),
         Fake::new(EngineKind::Remote).with_start(StartMode::Throttled(30)),
     );
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(route(&r).engine, "local");
-    assert_eq!(route(&r).fallback.as_deref(), Some("throttled"));
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(route(&r).fallback.as_deref(), Some("throttled"));
-    assert_eq!(k.remote.starts(), 1);
+    let e = k
+        .router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    assert_eq!(e.kind(), "throttled");
+    assert_eq!(
+        route(&dictate(&k.router)).fallback.as_deref(),
+        Some("throttled")
+    );
+    assert_eq!(k.local.starts(), 0);
 }
 
 #[test]
@@ -659,7 +644,7 @@ fn off_off_is_no_engine_enabled() {
 }
 
 #[test]
-fn prefer_client_uses_local_and_remote_only_when_local_not_ready() {
+fn prefer_client_uses_local_and_never_the_server() {
     let mut c = cfg(true, true);
     c.prefer = Prefer::Client;
     let k = rig_with(
@@ -676,10 +661,12 @@ fn prefer_client_uses_local_and_remote_only_when_local_not_ready() {
         Fake::new(EngineKind::Local).not_ready(),
         Fake::new(EngineKind::Remote),
     );
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(route(&r).engine, "remote");
-    assert_eq!(route(&r).fallback.as_deref(), Some("local_not_ready"));
+    let e = k
+        .router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    assert_eq!(e, RouterError::LocalNotReady, "no fallback to the server");
+    assert_eq!(k.remote.starts(), 0);
 }
 
 #[test]
@@ -691,10 +678,12 @@ fn empty_host_is_server_not_configured() {
         Fake::new(EngineKind::Local),
         Fake::new(EngineKind::Remote),
     );
+    // D171: a server without an address isn't set up, so this device is
+    // speech to text's engine.
     k.router.start_session(SessionConfig::default()).unwrap();
     let r = dictate(&k.router);
     assert_eq!(route(&r).engine, "local");
-    assert_eq!(route(&r).fallback.as_deref(), Some("server_not_configured"));
+    assert_eq!(route(&r).fallback, None);
     assert_eq!(k.factory_calls.load(Ordering::SeqCst), 0);
 
     c.allow_client = false;
@@ -704,31 +693,6 @@ fn empty_host_is_server_not_configured() {
         .start_session(SessionConfig::default())
         .unwrap_err();
     assert_eq!(e.kind(), "server_not_configured");
-}
-
-#[test]
-fn local_not_ready_at_fallback_time_is_an_error() {
-    let k = rig_with(
-        cfg(true, true),
-        Fake::new(EngineKind::Local).not_ready(),
-        Fake::new(EngineKind::Remote).dying_after(8000),
-    );
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(r.status, CommitStatus::Error);
-    assert!(r.error.clone().unwrap().contains("local model not ready"));
-
-    let k = rig_with(
-        cfg(true, true),
-        Fake::new(EngineKind::Local).not_ready(),
-        Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed)),
-    );
-    let e = k
-        .router
-        .start_session(SessionConfig::default())
-        .unwrap_err();
-    assert_eq!(e.kind(), "server_unavailable");
-    assert!(e.to_string().contains("local model not ready"));
 }
 
 #[test]
@@ -787,27 +751,6 @@ fn session_api_edges() {
 }
 
 #[test]
-fn buffer_is_capped_at_max_samples() {
-    let k = rig_with(
-        cfg(true, true),
-        Fake::new(EngineKind::Local),
-        Fake::new(EngineKind::Remote).dying_after(20_000),
-    );
-    k.router
-        .start_session(SessionConfig {
-            max_samples: 12_000,
-            ..Default::default()
-        })
-        .unwrap();
-    for _ in 0..30 {
-        k.router.push_audio(&[1; 1000]);
-    }
-    k.router.commit();
-    // 12 000 replayed + the 10 000 live samples after the switch at 20 000.
-    assert_eq!(k.local.received(), 12_000 + 10_000);
-}
-
-#[test]
 fn learn_edit_uses_the_last_session_dictionary() {
     let k = rig(false, true);
     let dict = Dictionary {
@@ -860,7 +803,7 @@ fn probe_server_caches_health_and_closes_the_circuit() {
         Fake::new(EngineKind::Local),
         Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed)),
     );
-    k.router.start_session(SessionConfig::default()).unwrap();
+    let _ = k.router.start_session(SessionConfig::default());
     dictate(&k.router);
     assert!(k.router.route_status().circuit.open);
     let h = k.router.probe_server();
@@ -997,69 +940,6 @@ fn start_info_and_poll_report_the_local_route() {
 }
 
 #[test]
-fn start_route_names_the_fallback_when_the_server_is_down_at_start() {
-    let k = rig_with(
-        cfg(true, true),
-        Fake::new(EngineKind::Local),
-        Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed)),
-    );
-    let start = k
-        .router
-        .start_session_info(SessionConfig::default())
-        .unwrap()
-        .route
-        .unwrap();
-    assert_eq!(start.engine, EngineKind::Local);
-    assert_eq!(start.fallback.as_deref(), Some("connect_failed"));
-    assert_eq!(start.server, None, "server only named while it serves");
-    // A start-time fallback is already in the start route: still equal.
-    assert_start_matches_commit(&start, &dictate(&k.router));
-}
-
-#[test]
-fn poll_switches_to_local_after_a_mid_session_server_death() {
-    let k = rig_with(
-        cfg(true, true),
-        Fake::new(EngineKind::Local),
-        Fake::new(EngineKind::Remote).dying_after(8000),
-    );
-    let start = k
-        .router
-        .start_session_info(SessionConfig::default())
-        .unwrap()
-        .route
-        .unwrap();
-    assert_eq!(start.engine, EngineKind::Remote);
-    assert!(k.router.push_audio(&[100i16; 4000]));
-    assert_eq!(live(&k.router).engine, EngineKind::Remote);
-    assert!(k.router.push_audio(&[100i16; 4000]));
-    let now = live(&k.router);
-    assert_eq!(now.engine, EngineKind::Local, "pill must change live");
-    assert_eq!(now.fallback.as_deref(), Some("disconnected"));
-    assert_eq!(now.server, None);
-    // The failover connects off the push thread: partials resume once the
-    // local engine is installed.
-    let t0 = Instant::now();
-    while k.router.poll().partial.is_none() && t0.elapsed().as_secs() < 2 {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert_eq!(k.router.poll().partial.as_deref(), Some("local partial"));
-    assert_eq!(live(&k.router), now, "installed route = announced route");
-    let r = k.router.commit();
-    assert_eq!(route(&r).engine, "local");
-    assert_ne!(
-        start,
-        SessionRoute::from_route_info(&route(&r)),
-        "fallback happened"
-    );
-    assert_eq!(
-        now,
-        SessionRoute::from_route_info(&route(&r)),
-        "last poll = commit"
-    );
-}
-
-#[test]
 fn failed_start_reports_no_live_route() {
     let k = rig_with(
         cfg(true, false),
@@ -1113,51 +993,27 @@ fn router_poll_json_is_session_poll_plus_optional_route() {
     );
 }
 
-// ---- C3: a mid-session failover never blocks the audio thread ---------------
+// ---- C3: an on-demand load never blocks the audio thread ---------------------
 
 #[test]
-fn failover_connect_runs_off_the_push_thread() {
-    let k = rig_with(
-        cfg(true, true),
-        Fake::new(EngineKind::Local).slow_start(400),
-        Fake::new(EngineKind::Remote).dying_after(8000),
-    );
-    k.router.start_session(SessionConfig::default()).unwrap();
+fn audio_pushed_while_loading_reaches_the_engine() {
+    let l = Loader::new(150);
+    let (r, _) = cold_rig(cfg(false, true), Fake::new(EngineKind::Remote), &l);
+    r.start_session(SessionConfig::default()).unwrap();
     let mut worst = std::time::Duration::ZERO;
     for _ in 0..10 {
         let t = Instant::now();
-        assert!(k.router.push_audio(&[100i16; N / 10]));
+        assert!(r.push_audio(&[100i16; N / 10]));
         worst = worst.max(t.elapsed());
+        std::thread::sleep(std::time::Duration::from_millis(30));
     }
     assert!(
         worst < std::time::Duration::from_millis(100),
-        "push blocked {worst:?} on the failover connect"
+        "push blocked {worst:?} on the load"
     );
-    // Pill already names where the session is going.
-    assert_eq!(k.router.poll().route.unwrap().engine, EngineKind::Local);
-    let r = k.router.commit();
-    assert_eq!(
-        r.final_text, "local 16000 ",
-        "all audio replayed + live tail"
-    );
-    assert_eq!(route(&r).fallback.as_deref(), Some("disconnected"));
-}
-
-#[test]
-fn audio_pushed_while_switching_reaches_the_new_engine() {
-    let k = rig_with(
-        cfg(true, true),
-        Fake::new(EngineKind::Local).slow_start(150),
-        Fake::new(EngineKind::Remote).dying_after(4000),
-    );
-    k.router.start_session(SessionConfig::default()).unwrap();
-    for _ in 0..10 {
-        assert!(k.router.push_audio(&[100i16; N / 10]));
-        std::thread::sleep(std::time::Duration::from_millis(30));
-    }
-    let r = k.router.commit();
-    assert_eq!(r.final_text, "local 16000 ");
-    assert_eq!(k.local.starts(), 1);
+    let res = r.commit();
+    assert_eq!(res.final_text, "local 16000 ");
+    assert_eq!(l.local.starts(), 1);
 }
 
 // ---- C4: cancel during commit aborts it ----------------------------------------
@@ -1213,24 +1069,20 @@ fn cancel_during_a_local_commit_aborts() {
 
 #[test]
 fn replay_past_max_samples_reports_truncated() {
-    let k = rig_with(
-        cfg(true, true),
-        Fake::new(EngineKind::Local),
-        Fake::new(EngineKind::Remote).with_commit(CommitMode::Fail(Failure::Timeout)),
-    );
-    k.router
-        .start_session(SessionConfig {
-            max_samples: 12_000,
-            ..Default::default()
-        })
-        .unwrap();
+    let l = Loader::new(200);
+    let (r, _) = cold_rig(cfg(false, true), Fake::new(EngineKind::Remote), &l);
+    r.start_session(SessionConfig {
+        max_samples: 12_000,
+        ..Default::default()
+    })
+    .unwrap();
     for _ in 0..20 {
-        k.router.push_audio(&[1; 1000]);
+        r.push_audio(&[1; 1000]);
     }
-    let r = k.router.commit();
-    assert_eq!(route(&r).engine, "local");
-    assert_eq!(k.local.received(), 12_000, "replay is capped");
-    assert!(r.truncated, "audio past max_samples was lost: {r:?}");
+    let res = r.commit();
+    assert_eq!(route(&res).engine, "local");
+    assert_eq!(l.local.received(), 12_000, "replay is capped");
+    assert!(res.truncated, "audio past max_samples was lost: {res:?}");
 }
 
 #[test]
@@ -1285,41 +1137,33 @@ fn a_backend_panic_does_not_wedge_the_router() {
 }
 
 #[test]
-fn endpoint_survives_a_mid_session_failover() {
-    // P4: the endpointer lives in the router, so a server death between the
-    // speech and the trailing silence neither resets nor re-triggers it.
-    let k = rig_with(
-        cfg(true, true),
-        Fake::new(EngineKind::Local),
-        Fake::new(EngineKind::Remote).dying_after(16 * 1000),
-    );
-    k.router
-        .start_session(SessionConfig {
-            endpoint_silence_ms: Some(1000),
-            ..Default::default()
-        })
-        .unwrap();
+fn endpoint_survives_an_on_demand_load() {
+    // P4: the endpointer lives in the router, so a replay after the model
+    // loads neither resets nor re-triggers it.
+    let l = Loader::new(50);
+    let (r, _) = cold_rig(cfg(false, true), Fake::new(EngineKind::Remote), &l);
+    r.start_session(SessionConfig {
+        endpoint_silence_ms: Some(1000),
+        ..Default::default()
+    })
+    .unwrap();
     let speech: Vec<i16> = (0..16 * 1200)
         .map(|i| ((i as f32 * 0.05).sin() * 8000.0) as i16)
         .collect();
     for c in speech.chunks(640) {
-        k.router.push_audio(c);
+        r.push_audio(c);
     }
-    assert!(!k.router.endpoint_reached());
+    assert!(!r.endpoint_reached());
     for c in vec![0i16; 16 * 1100].chunks(640) {
-        k.router.push_audio(c);
+        r.push_audio(c);
     }
-    let p = k.router.poll();
-    assert_eq!(
-        p.route.as_ref().map(|r| r.engine),
-        Some(EngineKind::Local),
-        "switched"
-    );
+    let p = r.poll();
+    assert_eq!(p.route.as_ref().map(|r| r.engine), Some(EngineKind::Local));
     assert!(p.session.endpoint_reached, "{p:?}");
     assert!(p.session.speech_ms >= 1000, "{p:?}");
-    let r = k.router.commit();
-    assert_eq!(route(&r).engine, "local");
-    assert_eq!(k.local.received(), 16 * 2300, "replay + live, nothing lost");
+    let res = r.commit();
+    assert_eq!(route(&res).engine, "local");
+    assert_eq!(l.local.received(), 16 * 2300, "replay + live, nothing lost");
 }
 
 // ---- D24 never-fail fallback: the local engine is loaded on demand -------
@@ -1382,10 +1226,10 @@ fn cold_rig(
 }
 
 #[test]
-fn server_down_and_client_cold_loads_on_demand_and_inserts() {
+fn client_cold_loads_on_demand_and_inserts() {
     let l = Loader::new(150);
-    let remote = Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed));
-    let (r, _) = cold_rig(cfg(true, true), remote.clone(), &l);
+    let remote = Fake::new(EngineKind::Remote);
+    let (r, _) = cold_rig(cfg(false, true), remote.clone(), &l);
     let t0 = Instant::now();
     let info = r
         .start_session_info(SessionConfig::default())
@@ -1397,56 +1241,37 @@ fn server_down_and_client_cold_loads_on_demand_and_inserts() {
     assert!(info.loading, "the shell shows Loading phone model…");
     let rt = info.route.clone().unwrap();
     assert_eq!(rt.engine, EngineKind::Local);
-    assert_eq!(rt.fallback.as_deref(), Some("connect_failed"));
+    assert_eq!(
+        rt.fallback, None,
+        "loading this device's model is no fallback"
+    );
     assert!(r.poll().loading);
     // Audio pushed while the model loads is buffered, then replayed.
     let res = dictate(&r);
     assert_eq!(res.final_text, "local 16000 com.slack");
     assert_eq!(route(&res).engine, "local");
-    assert_eq!(route(&res).fallback.as_deref(), Some("connect_failed"));
     assert_start_matches_commit(&rt, &res);
     assert_eq!(l.loads(), 1);
     let d = r.route_status().last_diag.unwrap();
     assert!(d.local_cold);
     assert!(d.local_load_ms.unwrap() >= 150, "{d:?}");
-    assert!(d.connect_ms.is_some());
     assert_eq!(d.local_load_error, None);
-    // Next dictation: circuit open → straight to the (now warm) local engine.
+    // Next dictation: the now warm local engine.
     let info = r.start_session_info(SessionConfig::default()).unwrap();
     assert!(!info.loading);
     let res = dictate(&r);
     assert_eq!(res.final_text, "local 16000 com.slack");
-    assert_eq!(route(&res).fallback.as_deref(), Some("circuit_open"));
-    assert_eq!(remote.starts(), 1, "open circuit: no second connect wait");
+    assert_eq!(route(&res).fallback, None);
+    assert_eq!(remote.starts(), 0);
     assert_eq!(l.loads(), 1, "loaded once, kept");
     let d = r.route_status().last_diag.unwrap();
-    assert!(
-        !d.local_cold && d.local_load_ms.is_none() && d.connect_ms.is_none(),
-        "{d:?}"
-    );
-}
-
-#[test]
-fn slow_server_handshake_falls_back_to_cold_local() {
-    let l = Loader::new(20);
-    // The connect gives up after its timeout (simulated: 300 ms, then connect_failed).
-    let remote = Fake::new(EngineKind::Remote)
-        .slow_start(300)
-        .with_start(StartMode::Fail(Failure::ConnectFailed));
-    let (r, _) = cold_rig(cfg(true, true), remote, &l);
-    r.start_session(SessionConfig::default()).unwrap();
-    let res = dictate(&r);
-    assert_eq!(res.final_text, "local 16000 com.slack");
-    let d = r.route_status().last_diag.unwrap();
-    assert!(d.connect_ms.unwrap() >= 300, "{d:?}");
-    assert!(d.local_cold);
+    assert!(!d.local_cold && d.local_load_ms.is_none(), "{d:?}");
 }
 
 #[test]
 fn cancel_during_on_demand_load_inserts_nothing() {
     let l = Loader::new(300);
-    let remote = Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed));
-    let (r, _) = cold_rig(cfg(true, true), remote, &l);
+    let (r, _) = cold_rig(cfg(false, true), Fake::new(EngineKind::Remote), &l);
     r.start_session(SessionConfig::default()).unwrap();
     assert!(r.push_audio(&[100i16; 1600]));
     assert!(r.local_loading() || l.loads() == 0 || r.poll().loading);
@@ -1472,67 +1297,19 @@ fn cancel_during_on_demand_load_inserts_nothing() {
 }
 
 #[test]
-fn mid_session_server_death_replays_into_cold_local() {
-    let l = Loader::new(50);
-    let remote = Fake::new(EngineKind::Remote).dying_after(8000);
-    let (r, _) = cold_rig(cfg(true, true), remote, &l);
-    let info = r.start_session_info(SessionConfig::default()).unwrap();
-    assert_eq!(info.route.unwrap().engine, EngineKind::Remote);
-    assert!(!info.loading);
-    let res = dictate(&r);
-    assert_eq!(
-        res.final_text, "local 16000 com.slack",
-        "whole buffer replayed (I5)"
-    );
-    assert_eq!(route(&res).fallback.as_deref(), Some("disconnected"));
-    let d = r.route_status().last_diag.unwrap();
-    assert!(d.local_cold && d.local_load_ms.is_some(), "{d:?}");
-}
-
-#[test]
-fn commit_timeout_replays_into_cold_local() {
-    let l = Loader::new(30);
-    let remote = Fake::new(EngineKind::Remote).with_commit(CommitMode::Fail(Failure::Timeout));
-    let (r, _) = cold_rig(cfg(true, true), remote, &l);
-    r.start_session(SessionConfig::default()).unwrap();
-    let res = dictate(&r);
-    assert_eq!(res.final_text, "local 16000 com.slack");
-    assert_eq!(route(&res).fallback.as_deref(), Some("timeout"));
-}
-
-#[test]
-fn open_circuit_goes_straight_to_cold_local_without_connecting() {
-    let l = Loader::new(10);
-    let remote = Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed));
-    let (r, _) = cold_rig(cfg(true, true), remote.clone(), &l);
-    // A failed pre-warm (bubble shown) opens the circuit…
-    *remote.warm_fail.lock().unwrap() = Some(Failure::ConnectFailed);
-    assert!(!r.prewarm());
-    assert!(r.route_status().circuit.open);
-    // …so the dictation does not wait for the server at all.
-    let info = r.start_session_info(SessionConfig::default()).unwrap();
-    assert_eq!(
-        info.route.unwrap().fallback.as_deref(),
-        Some("circuit_open")
-    );
-    assert_eq!(remote.starts(), 0);
-    assert_eq!(dictate(&r).final_text, "local 16000 com.slack");
-}
-
-#[test]
-fn load_failure_with_no_other_route_says_why() {
+fn load_failure_says_why() {
     let mut l = Loader::new(10);
     l.fail = Some("no Parakeet model folder imported");
-    let remote = Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed));
-    let (r, _) = cold_rig(cfg(true, true), remote, &l);
+    let (r, _) = cold_rig(cfg(false, true), Fake::new(EngineKind::Remote), &l);
     r.start_session(SessionConfig::default()).unwrap();
     let res = dictate(&r);
     assert_eq!(res.status, CommitStatus::Error);
-    let e = res.error.unwrap();
-    assert!(e.starts_with("server_unavailable: connect_failed"), "{e}");
-    assert!(
-        e.contains("phone model failed to load: no Parakeet model folder imported"),
-        "{e}"
+    assert_eq!(
+        res.error.as_deref(),
+        Some(
+            "server_unavailable: Speech to text is set to this device, which couldn't load \
+             its speech model (no Parakeet model folder imported)."
+        )
     );
     let d = r.route_status().last_diag.unwrap();
     assert_eq!(
@@ -1558,24 +1335,18 @@ fn no_route_possible_still_fails_at_start() {
 }
 
 #[test]
-fn client_first_with_cold_local_uses_server_then_loads_if_server_down() {
+fn client_first_with_cold_local_loads_it_and_never_asks_the_server() {
     let l = Loader::new(10);
     let mut c = cfg(true, true);
     c.prefer = Prefer::Client;
-    let (r, _) = cold_rig(c.clone(), Fake::new(EngineKind::Remote), &l);
-    let res = {
-        r.start_session(SessionConfig::default()).unwrap();
-        dictate(&r)
-    };
-    assert_eq!(route(&res).engine, "remote");
-    assert_eq!(route(&res).fallback.as_deref(), Some("local_not_ready"));
-    assert_eq!(l.loads(), 0, "a healthy server spares the load");
-    let down = Fake::new(EngineKind::Remote).with_start(StartMode::Fail(Failure::ConnectFailed));
-    let (r, _) = cold_rig(c, down, &l);
+    let remote = Fake::new(EngineKind::Remote);
+    let (r, _) = cold_rig(c, remote.clone(), &l);
     r.start_session(SessionConfig::default()).unwrap();
     let res = dictate(&r);
     assert_eq!(res.final_text, "local 16000 com.slack");
-    assert_eq!(route(&res).fallback.as_deref(), Some("local_not_ready"));
+    assert_eq!(route(&res).fallback, None);
+    assert_eq!(l.loads(), 1);
+    assert_eq!(remote.starts(), 0);
 }
 
 #[test]
@@ -1726,5 +1497,28 @@ fn local_start_with_a_cold_engine_loads_it_and_replays() {
     assert!(
         seen.lock().unwrap().is_empty(),
         "no server backend was built"
+    );
+}
+
+// ---- D171: speech to text runs on one engine -------------------------------
+
+#[test]
+fn an_explicit_speech_engine_wins_over_the_order_and_toggles() {
+    let mut c = cfg(true, false);
+    c.functions = Functions([(Function::Speech, Engine::Device)].into());
+    let k = rig_with(
+        c,
+        Fake::new(EngineKind::Local),
+        Fake::new(EngineKind::Remote),
+    );
+    k.router.start_session(SessionConfig::default()).unwrap();
+    assert_eq!(route(&dictate(&k.router)).engine, "local");
+    assert_eq!(k.remote.starts(), 0);
+    // An explicit cloud engine must be the Cloud provider (OpenRouter here).
+    let mut c = cfg(true, true);
+    c.functions = Functions([(Function::Speech, Engine::OwnAi)].into());
+    assert_eq!(
+        c.validate().unwrap_err().to_string(),
+        "Speech to text is set to your own AI server, which isn't the Cloud provider."
     );
 }

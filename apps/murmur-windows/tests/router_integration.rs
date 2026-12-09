@@ -243,23 +243,27 @@ fn on_on_server_up_pastes_the_server_text() {
     assert_eq!(s.handle.sessions(), 1);
 }
 
+/// D171: one engine. A dead server fails the dictation naming it; this PC
+/// does not take over.
 #[test]
-fn on_on_server_down_falls_back_and_still_pastes() {
+fn on_on_server_down_names_the_server() {
     let s = Server::start();
     s.handle.kill();
     let mut r = rig(&dev(&s, true, true));
     let t0 = Instant::now();
     r.dictate();
-    assert!(said(&r.os.pastes(), LOCAL_SAYS), "{:?}", r.os.pastes());
-    assert_eq!(
-        r.last_engine(),
-        (Some("local".into()), Some("connect_failed".into()))
+    assert!(r.os.pastes().is_empty(), "{:?}", r.os.pastes());
+    let errs = r.os.errors();
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to your server, which can't be reached.")),
+        "{errs:?}"
     );
     assert!(t0.elapsed() < Duration::from_secs(10));
 }
 
 #[test]
-fn on_on_server_dies_mid_dictation_loses_nothing() {
+fn on_on_server_dies_mid_dictation_names_the_server() {
     let s = Server::start();
     let mut r = rig(&dev(&s, true, true));
     let h = &s.handle;
@@ -267,18 +271,12 @@ fn on_on_server_dies_mid_dictation_loses_nothing() {
         h.kill();
         std::thread::sleep(Duration::from_millis(200));
     });
-    assert!(said(&r.os.pastes(), LOCAL_SAYS), "{:?}", r.os.pastes());
-    let (engine, fallback) = r.last_engine();
-    assert_eq!(engine.as_deref(), Some("local"));
-    assert!(fallback.is_some());
-    // I5: the local session got the whole utterance (the router replayed
-    // what the server had received), nothing dropped.
-    let last = r.router.last().unwrap();
-    assert_eq!(last.dropped_samples, 0, "{last:?}");
+    assert!(r.os.pastes().is_empty(), "{:?}", r.os.pastes());
+    let errs = r.os.errors();
     assert!(
-        (2950..=3050).contains(&last.audio_ms),
-        "local saw {} ms of 3000",
-        last.audio_ms
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to your server")),
+        "{errs:?}"
     );
 }
 
@@ -291,7 +289,7 @@ fn on_off_server_up_uses_the_server() {
 }
 
 #[test]
-fn on_off_server_down_shows_server_unreachable() {
+fn on_off_server_down_names_the_server() {
     let s = Server::start();
     s.handle.kill();
     let mut r = rig(&dev(&s, true, false));
@@ -299,7 +297,8 @@ fn on_off_server_down_shows_server_unreachable() {
     assert!(r.os.pastes().is_empty());
     let errs = r.os.errors();
     assert!(
-        errs.iter().any(|e| e.contains("Server unreachable")),
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to your server, which can't be reached.")),
         "{errs:?}"
     );
 }

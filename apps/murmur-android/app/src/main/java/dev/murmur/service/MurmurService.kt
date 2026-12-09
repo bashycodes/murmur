@@ -811,7 +811,6 @@ class MurmurService : Service() {
             scope.launch(Dispatchers.IO) { runCatching { app.history.add(row, retention) } }
         }
 
-        override fun clientFallbackNote(): String? = app.engine.clientNote()
 
         override fun onNotInserted(text: String, outcome: String) {
             scope.launch(Dispatchers.Main) { unsentNotification(text, outcome) }

@@ -307,8 +307,10 @@ fn usage_survives_a_restart() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// D171: the cloud is speech to text's one engine; when it fails this PC
+/// does not take over and the pill names the cloud.
 #[test]
-fn provider_error_falls_back_to_local_with_all_audio() {
+fn provider_error_names_the_cloud() {
     let (srv, _g) = mock(Reply::json(
         500,
         serde_json::json!({"error": {"message": "upstream exploded"}}),
@@ -316,41 +318,34 @@ fn provider_error_falls_back_to_local_with_all_audio() {
     let d = dev(true, true, vec![Route::Cloud, Route::Client], true);
     let mut r = rig(&d, &*keyed());
     r.dictate();
-    assert!(said(&r.os.pastes(), LOCAL_SAYS), "{:?}", r.os.pastes());
+    assert!(r.os.pastes().is_empty(), "{:?}", r.os.pastes());
     assert!(srv.count() >= 1);
-    let last = r.last();
-    assert_eq!(last.engine.as_deref(), Some("local"));
-    assert_eq!(last.fallback.as_deref(), Some("provider_error"));
-    assert_eq!(last.audio_ms, 1500, "the local fallback got every sample");
-    assert_eq!(last.dropped_samples, 0);
-    assert_eq!(
-        last.notice.as_deref(),
-        Some("Cloud STT failed (the provider returned an error); used this PC")
+    let errs = r.os.errors();
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to OpenRouter, which returned an error.")),
+        "{errs:?}"
     );
-    let badge = last.badge().unwrap();
-    assert_eq!((badge.letter, badge.fallback), ("L", true));
-    assert!(badge.message.is_some() && last.always_badge());
-    assert!(r.os.errors().is_empty(), "{:?}", r.os.errors());
     r.assert_no_key();
 }
 
 #[test]
-fn rejected_key_falls_back_and_stays_off_until_the_key_changes() {
+fn rejected_key_names_the_cloud_and_stays_off_until_the_key_changes() {
     let (srv, _g) = mock(Reply::json(401, serde_json::json!({"error": "bad key"})));
     let d = dev(true, true, vec![Route::Cloud, Route::Client], true);
     let store = keyed();
     let mut r = rig(&d, &*store);
     r.dictate();
-    assert!(said(&r.os.pastes(), LOCAL_SAYS));
-    assert_eq!(r.last().fallback.as_deref(), Some("auth_failed"));
-    assert_eq!(
-        r.last().notice.as_deref(),
-        Some("Cloud STT failed (key rejected); used this PC")
+    assert!(r.os.pastes().is_empty());
+    let errs = r.os.errors();
+    assert!(
+        errs.iter()
+            .any(|e| e.contains("Speech to text is set to OpenRouter, which refused the key.")),
+        "{errs:?}"
     );
     // Circuit: the provider is not asked again with the same key.
     r.dictate();
     assert_eq!(srv.count(), 1, "sticky auth_failed");
-    assert_eq!(r.last().engine.as_deref(), Some("local"));
     // A new key (Save in the Developer tab) re-enables it.
     credentials::store_openrouter_key(&*store, "sk-or-v1-LEAKCHECK-another-key-000").unwrap();
     r.router.load_cloud_keys(&*store);
@@ -359,6 +354,8 @@ fn rejected_key_falls_back_and_stays_off_until_the_key_changes() {
     r.assert_no_key();
 }
 
+/// D171: a cloud without key or consent isn't set up, so speech to text's
+/// one engine is the next in the order, this PC.
 #[test]
 fn no_key_or_no_consent_never_contacts_the_provider() {
     let (srv, _g) = mock(ok_reply());
@@ -366,12 +363,7 @@ fn no_key_or_no_consent_never_contacts_the_provider() {
         let d = dev(consent, true, vec![Route::Cloud, Route::Client], true);
         let mut r = rig(&d, &*store);
         r.dictate();
-        assert!(said(&r.os.pastes(), LOCAL_SAYS), "{:?}", r.os.pastes());
-        assert_eq!(r.last().fallback.as_deref(), Some("cloud_not_configured"));
-        assert_eq!(
-            r.last().notice.as_deref(),
-            Some("Cloud STT failed (set a key and accept the consent); used this PC")
-        );
+        assert_eq!(r.os.pastes(), ["spoken on this pc. "]);
     }
     assert_eq!(srv.count(), 0, "C1");
 }
@@ -434,7 +426,7 @@ fn cloud_only_failure_is_an_error_pill_naming_the_cloud() {
     let errs = r.os.errors();
     assert!(
         errs.iter()
-            .any(|e| e.contains("Cloud STT failed (key rejected)")),
+            .any(|e| e.contains("Speech to text is set to OpenRouter, which refused the key.")),
         "{errs:?}"
     );
     // Without a key it never starts; the pill says what is missing.
@@ -444,7 +436,7 @@ fn cloud_only_failure_is_an_error_pill_naming_the_cloud() {
     let errs = r.os.errors();
     assert!(
         errs.iter()
-            .any(|e| e.contains("Cloud STT failed (set a key and accept the consent)")),
+            .any(|e| e.contains("Speech to text is set to OpenRouter, which isn't set up.")),
         "{errs:?}"
     );
 }
@@ -471,7 +463,7 @@ fn test_uses_the_saved_settings_and_the_typed_key() {
 }
 
 #[test]
-fn no_zero_retention_route_falls_back_and_names_the_reason() {
+fn no_zero_retention_route_names_the_reason() {
     // OpenRouter's 503 when no endpoint meets `zdr` / `data_collection`.
     let (srv, _g) = mock(Reply::json(
         503,
@@ -480,13 +472,9 @@ fn no_zero_retention_route_falls_back_and_names_the_reason() {
     let d = dev(true, true, vec![Route::Cloud, Route::Client], true);
     let mut r = rig(&d, &*keyed());
     r.dictate();
-    assert!(said(&r.os.pastes(), LOCAL_SAYS), "{:?}", r.os.pastes());
-    let last = r.last();
-    assert_eq!(last.fallback.as_deref(), Some("no_private_route"));
-    assert_eq!(
-        last.notice.as_deref(),
-        Some("Cloud STT failed (no zero-retention provider serves this model); used this PC")
-    );
+    assert!(r.os.pastes().is_empty(), "{:?}", r.os.pastes());
+    let errs = r.os.errors();
+    assert!(errs.iter().any(|e| e.contains("Speech to text is set to OpenRouter, which has no zero-retention provider for this model.")), "{errs:?}");
     // Sticky until the model or privacy changes: not asked again.
     let n = srv.count();
     r.dictate();

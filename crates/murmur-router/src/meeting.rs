@@ -1,6 +1,6 @@
 //! Meeting transcription over the router (D44): each chunk of a long
-//! recording is one ordinary dictation on the route order, with the same
-//! fallbacks (server → local → cloud …) as a dictation.
+//! recording is one ordinary dictation on speech to text's one engine
+//! (D171: the first set-up route of the order; no fallback).
 //!
 //! The router holds one session at a time: a chunk's `start_session`
 //! cancels any open dictation and vice versa. A shell that dictates while

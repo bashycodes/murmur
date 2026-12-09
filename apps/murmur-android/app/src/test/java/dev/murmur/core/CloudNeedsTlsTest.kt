@@ -11,6 +11,7 @@ class CloudNeedsTlsTest {
     }
 
     @Test fun serverErrorsAreShownAsIs() {
-        assertEquals("Server unreachable (connect_failed)", RouterErrors.userMessage(RouterErrors.SERVER_UNAVAILABLE, "server_unavailable: connect_failed"))
+        val sentence = "Speech to text is set to your server, which can't be reached."
+        assertEquals(sentence, RouterErrors.userMessage(RouterErrors.SERVER_UNAVAILABLE, "server_unavailable: $sentence"))
     }
 }

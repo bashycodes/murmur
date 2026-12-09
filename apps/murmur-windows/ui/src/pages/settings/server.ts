@@ -70,7 +70,7 @@ ${SERVER_MODELS_GROUP}
 ${advanced(
   row(
     "Give up connecting after",
-    `Then the next engine takes over. ${err("connect_timeout_ms")}`,
+    `Then the dictation fails with a message. ${err("connect_timeout_ms")}`,
     choice("connect_timeout_ms", "Give up connecting after", [
       [500, "0.5 seconds"],
       [800, "0.8 seconds"],

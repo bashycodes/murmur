@@ -772,14 +772,6 @@ impl RouterAdapter {
             RouterError::NoEngineEnabled if self.cloud_only(&cfg) => {
                 crate::cloud::failure_message(self.cloud_skip_reason(&cfg), None)
             }
-            RouterError::ServerUnavailable(why) if self.cloud_only(&cfg) => {
-                let code = why.split(':').next().unwrap_or("").trim().to_string();
-                if crate::cloud::failure_text(&code).is_some() {
-                    crate::cloud::failure_message(&code, None)
-                } else {
-                    format!("Cloud STT failed ({why})")
-                }
-            }
             RouterError::NoEngineEnabled => NO_ENGINE_MSG.into(),
             RouterError::LocalNotReady => self
                 .local
@@ -789,7 +781,8 @@ impl RouterAdapter {
             RouterError::ServerNotConfigured => {
                 "Server unreachable (no server address set under Settings → Your server)".into()
             }
-            RouterError::ServerUnavailable(why) => format!("Server unreachable ({why})"),
+            // D171: the router's sentence naming speech to text's engine.
+            RouterError::ServerUnavailable(why) => why,
             RouterError::BadConfig(m) => format!("Your server settings are invalid: {m}"),
             // D112: the sentence itself ("Too many wrong keys … Try again in N s.").
             RouterError::Throttled { message, .. } => message,
@@ -877,7 +870,10 @@ impl CoreApi for RouterAdapter {
                     .filter(|x| x.engine == "cloud")
                     .and_then(|x| x.fallback.clone())
             });
-            if let Some(code) = cloud_failed.filter(|_| self.cloud_only(&cfg)) {
+            if let Some(why) = detail.strip_prefix("server_unavailable: ") {
+                // D171: the router's sentence naming speech to text's engine.
+                r.error = Some(why.to_string());
+            } else if let Some(code) = cloud_failed.filter(|_| self.cloud_only(&cfg)) {
                 r.error = Some(crate::cloud::failure_message(&code, None));
             } else if detail.starts_with("no_engine_enabled") {
                 r.error = Some(if self.cloud_only(&cfg) {
@@ -1055,7 +1051,10 @@ impl CoreApi for RouterAdapter {
         timeout: std::time::Duration,
     ) -> Result<murmur_core::translate::Translation, murmur_core::translate::TranslateError> {
         let base = self.local.as_ref().and_then(|a| a.cleaner());
-        let cleaner = self.router.cleanup_cleaner(base);
+        // D171: translation's own engine (an explicit one, else D90's order).
+        let cleaner = self
+            .router
+            .function_cleaner(murmur_router::Function::Translate, base);
         if cleaner.is_none() && self.local_llm_loading() && !req.text.trim().is_empty() {
             return Err(murmur_core::translate::TranslateError::Backend(
                 LLM_LOADING_MSG.into(),
@@ -1114,7 +1113,8 @@ impl RouterAdapter {
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
         let base = self.local.as_ref().and_then(|a| a.cleaner());
-        self.router.cleanup_cleaner(base)
+        self.router
+            .function_cleaner(murmur_router::Function::Summaries, base)
     }
 }
 
@@ -1641,15 +1641,15 @@ mod tests {
         assert!(!last.badge().unwrap().fallback);
     }
 
-    /// D24: keep_local_warm off, server down: the slot is loaded on demand
-    /// and the dictation still produces text (it used to fail with
-    /// "server_unavailable: …; local model not ready").
+    /// D24: this PC is speech to text's engine and its slot is cold
+    /// (keep_local_warm off): the model is loaded on demand and the
+    /// dictation still produces text; the server is never asked.
     #[test]
-    fn server_down_with_a_cold_local_slot_loads_on_demand() {
+    fn a_cold_local_slot_loads_on_demand() {
         let mut d = dev(true, true);
         d.keep_local_warm = false;
+        d.route_order = vec![Route::Client, Route::Server];
         let server = FakeServer::new("from the server");
-        server.up.store(false, Ordering::SeqCst);
         let s2 = server.clone();
         let factory: RemoteFactory = Box::new(move |_cfg: &ServerConfig| {
             Arc::new(FakeRemote(s2.clone())) as Arc<dyn Backend>
@@ -1661,27 +1661,15 @@ mod tests {
             Some(local.clone()),
             Some(factory),
         );
-        // Without the on-demand loader: the old failure.
-        let e = dictate(&r).unwrap_err();
-        assert!(
-            e.contains("Server unreachable") || e.contains("server"),
-            "{e}"
-        );
-        r.router().reset_circuit();
+        assert!(dictate(&r).is_err(), "nothing would load it");
         r.set_on_demand(Some(ModelSpec::Mock {
             text: "loaded on demand".into(),
         }));
         let out = dictate(&r).unwrap();
         assert_eq!(out.final_text.trim(), "loaded on demand", "{out:?}");
-        let route = out.route.unwrap();
-        assert_eq!(route.engine, "local");
-        assert_eq!(route.fallback.as_deref(), Some("connect_failed"));
+        assert_eq!(out.route.unwrap().engine, "local");
         assert!(local.is_ready(), "stays loaded for the next dictation");
-        let diag = r.router().route_status().last_diag.unwrap();
-        assert!(diag.local_cold && diag.local_load_ms.is_some(), "{diag:?}");
-        // Next one: circuit open → straight to the now-warm slot.
-        let out = dictate(&r).unwrap();
-        assert_eq!(out.route.unwrap().fallback.as_deref(), Some("circuit_open"));
+        assert_eq!(server.starts.load(Ordering::SeqCst), 0);
     }
 
     /// D45: a meeting chunk runs on its own engine while a dictation is
@@ -1720,19 +1708,14 @@ mod tests {
         ));
     }
 
-    /// D144: server down, PC model cold: the on-demand load waits for the
-    /// Hebrew model, so the fallback chunk decodes Hebrew, not on the
-    /// default (English) model.
+    /// D47 + D171: a meeting on this PC whose model is cold loads the
+    /// Hebrew model, so the chunk decodes Hebrew, not on the default
+    /// (English) model.
     #[test]
-    fn a_fallback_meeting_chunk_waits_for_the_hebrew_model() {
+    fn a_cold_meeting_chunk_waits_for_the_hebrew_model() {
         use murmur_router::meeting::ChunkTranscriber;
-        let mut d = dev(true, true);
+        let mut d = dev(false, true);
         d.keep_local_warm = false;
-        let server = FakeServer::new("from the server");
-        server.up.store(false, Ordering::SeqCst);
-        let factory: RemoteFactory = Box::new(move |_cfg: &ServerConfig| {
-            Arc::new(FakeRemote(server.clone())) as Arc<dyn Backend>
-        });
         let he = crate::core_adapter::LanguageSpec {
             language: crate::core_adapter::HEBREW.into(),
             model: murmur_core::config::LanguageModel {
@@ -1753,7 +1736,7 @@ mod tests {
                 lang: Some(he),
                 warm: false,
             }),
-            Some(factory),
+            None,
             None,
         );
         let cfg = murmur_core::config::SessionConfig {
@@ -1829,14 +1812,8 @@ mod tests {
     #[test]
     fn a_cold_meeting_engine_loads_its_model_on_demand() {
         use murmur_router::meeting::ChunkTranscriber;
-        let mut d = dev(true, true);
+        let mut d = dev(false, true);
         d.keep_local_warm = false;
-        let server = FakeServer::new("from the server");
-        server.up.store(false, Ordering::SeqCst);
-        let s2 = server.clone();
-        let factory: RemoteFactory = Box::new(move |_cfg: &ServerConfig| {
-            Arc::new(FakeRemote(s2.clone())) as Arc<dyn Backend>
-        });
         let meeting = MeetingEngine::new(
             router_config(&d, BOTH).unwrap(),
             Some(MeetingLocal {
@@ -1846,7 +1823,7 @@ mod tests {
                 lang: None,
                 warm: false,
             }),
-            Some(factory),
+            None,
             None,
         );
         assert!(!meeting.adapter().local().unwrap().is_ready());
@@ -1885,11 +1862,11 @@ mod tests {
         )
     }
 
-    /// D47: server first for meetings, this PC second. The server answers
-    /// while it is up and no second model loads; when it is unreachable
-    /// the chunk falls back to this PC, loaded on demand.
+    /// D47 + D171: server first for meetings, this PC second. The server
+    /// answers while it is up and no second model loads; when it is
+    /// unreachable the chunk fails naming it (this PC is not tried).
     #[test]
-    fn a_meeting_follows_its_order_and_falls_back() {
+    fn a_meeting_runs_on_the_first_of_its_order() {
         use murmur_router::meeting::ChunkTranscriber;
         let mut d = dev(true, true);
         d.route_order = vec![Route::Client, Route::Server];
@@ -1914,8 +1891,12 @@ mod tests {
         down.up.store(false, Ordering::SeqCst);
         let m = meeting_engine(plan, &down);
         let r = m.transcribe_chunk(&[3000; 32_000], &cfg);
-        assert_eq!(r.final_text.trim(), "local meeting", "{r:?}");
-        assert_eq!(r.route.unwrap().fallback.as_deref(), Some("connect_failed"));
+        assert_eq!(r.status, murmur_core::CommitStatus::Error, "{r:?}");
+        assert!(r
+            .error
+            .unwrap()
+            .contains("Speech to text is set to your server"));
+        assert!(!m.adapter().local().unwrap().is_ready());
     }
 
     /// D47: this PC first for meetings while dictation prefers the server:
@@ -1964,18 +1945,12 @@ mod tests {
 
     #[test]
     fn on_demand_load_failure_says_why() {
-        let mut d = dev(true, true);
+        let mut d = dev(false, true);
         d.keep_local_warm = false;
-        let server = FakeServer::new("x");
-        server.up.store(false, Ordering::SeqCst);
-        let s2 = server.clone();
-        let factory: RemoteFactory = Box::new(move |_cfg: &ServerConfig| {
-            Arc::new(FakeRemote(s2.clone())) as Arc<dyn Backend>
-        });
         let r = RouterAdapter::new(
             router_config(&d, BOTH).unwrap(),
             Some(MurmurCoreAdapter::new()),
-            Some(factory),
+            None,
         );
         r.set_on_demand(Some(ModelSpec::Whisper {
             path: "/nonexistent/ggml-base.bin".into(),
@@ -1985,30 +1960,27 @@ mod tests {
         assert_eq!(out.status, CommitStatus::Error);
         let e = out.error.unwrap();
         assert!(
-            e.contains("phone model failed to load") || e.contains("failed to load"),
+            e.starts_with(
+                "Speech to text is set to this device, which couldn't load its speech model"
+            ),
             "{e}"
         );
     }
 
+    /// D171: one engine. With the server down this PC does not take over;
+    /// the dictation fails with a sentence naming the server.
     #[test]
-    fn both_on_server_down_falls_back_locally() {
+    fn both_on_server_down_names_the_server() {
         let r = rig(&dev(true, true));
         r.server.up.store(false, Ordering::SeqCst);
-        let out = dictate(&r.router).unwrap();
-        assert_eq!(out.final_text.trim(), "from this pc", "{out:?}");
-        let route = out.route.clone().unwrap();
-        assert_eq!(route.engine, "local");
-        assert_eq!(route.fallback.as_deref(), Some("connect_failed"));
-        let badge = r.router.last().unwrap().badge().unwrap();
-        assert_eq!((badge.letter, badge.fallback), ("L", true));
         assert_eq!(
-            badge.message, None,
-            "a server fallback is not a cloud notice"
+            dictate(&r.router).unwrap_err(),
+            "Speech to text is set to your server, which can't be reached."
         );
     }
 
     #[test]
-    fn server_dies_mid_session_local_gets_all_audio() {
+    fn server_dies_mid_session_names_the_server() {
         let r = rig(&dev(true, true));
         r.router.start_session(session()).unwrap();
         for _ in 0..5 {
@@ -2019,12 +1991,12 @@ mod tests {
             r.router.push_audio(&[3000; 1600]);
         }
         let out = r.router.commit();
-        assert_eq!(out.final_text.trim(), "from this pc", "{out:?}");
-        assert_eq!(out.timings.audio_ms, 1000, "I5: replayed + live = all");
-        assert_eq!(out.timings.dropped_samples, 0);
-        let route = out.route.unwrap();
-        assert_eq!(route.engine, "local");
-        assert!(route.fallback.is_some());
+        assert_eq!(out.status, CommitStatus::Error, "{out:?}");
+        assert_eq!(
+            out.error.as_deref(),
+            Some("Speech to text is set to your server, which can't be reached.")
+        );
+        assert_eq!(out.route.unwrap().engine, "remote");
     }
 
     #[test]
@@ -2058,7 +2030,10 @@ mod tests {
             Err(e) => e,
             Ok(res) => res.error.unwrap_or_default(),
         };
-        assert!(err.starts_with("Server unreachable"), "{err}");
+        assert_eq!(
+            err,
+            "Speech to text is set to your server, which can't be reached."
+        );
     }
 
     /// D112: a server lockout says so ("Too many wrong keys …"), not
@@ -2091,16 +2066,13 @@ mod tests {
         }
     }
 
-    /// D112 with this PC as fallback: the text still comes, the pill says why.
+    /// D112 + D171: a lockout is the dictation's error even with this PC on.
     #[test]
-    fn lockout_falls_back_with_a_reason() {
+    fn lockout_never_falls_back() {
         let r = rig(&dev(true, true));
         *r.server.locked_s.lock().unwrap() = Some(30);
-        let out = dictate(&r.router).unwrap();
-        assert_eq!(out.final_text.trim(), "from this pc");
-        let fb = out.route.unwrap().fallback.unwrap();
-        assert_eq!(fb, "throttled");
-        assert_eq!(crate::core_api::fallback_reason(&fb), "too many wrong keys");
+        let e = dictate(&r.router).unwrap_err();
+        assert!(e.starts_with("Too many wrong keys"), "{e}");
     }
 
     #[test]
@@ -2193,13 +2165,14 @@ mod tests {
         RouterAdapter::new(router_config(&d, BOTH).unwrap(), Some(local), Some(factory))
     }
 
-    /// D75: "Your server" chosen (first), no address, no model: the step
-    /// leads with the server and doesn't send the user to the model step.
+    /// D75 + D171: "Your server" first but with no address isn't set up,
+    /// so this PC is speech to text's engine and its missing model is the
+    /// reason.
     #[test]
-    fn readiness_names_the_chosen_server_not_the_missing_model() {
+    fn readiness_skips_a_server_without_an_address() {
         let m = not_ready(nothing_set_up(vec![Route::Server, Route::Client]).readiness());
-        assert!(m.contains("no server address"), "{m}");
-        assert!(!m.contains("speech model"), "{m}");
+        assert!(m.contains("no speech model on this PC"), "{m}");
+        assert!(!m.contains("server"), "{m}");
     }
 
     /// D75: "On this PC" chosen (first), no model: the model reason only.
@@ -2210,37 +2183,27 @@ mod tests {
         assert!(!m.contains("server"), "{m}");
     }
 
-    /// D24 cold slot behind a server that is down: ready only when the
+    /// D24 cold slot as speech to text's engine: ready only when the
     /// on-demand model's file is there (it used to count as ready even with
     /// no file, so setup's last step said "ready" with no model).
     #[test]
     fn readiness_with_a_cold_slot_checks_the_on_demand_file() {
-        let mut d = dev(true, true);
+        let mut d = dev(false, true);
         d.keep_local_warm = false;
-        let server = FakeServer::new("x");
-        server.up.store(false, Ordering::SeqCst);
-        let s2 = server.clone();
-        let factory: RemoteFactory = Box::new(move |_cfg: &ServerConfig| {
-            Arc::new(FakeRemote(s2.clone())) as Arc<dyn Backend>
-        });
         let r = RouterAdapter::new(
             router_config(&d, BOTH).unwrap(),
             Some(MurmurCoreAdapter::new()),
-            Some(factory),
+            None,
         );
         // Nothing would load it.
         assert!(!matches!(r.readiness(), Readiness::Ready { .. }));
-        r.router().reset_circuit();
         r.set_on_demand(Some(ModelSpec::Whisper {
             path: "/nonexistent/ggml-base.bin".into(),
             threads: None,
         }));
-        r.router().reset_circuit();
-        // Was Ready before (the raw Idle slot counted). The message names
-        // the server, the first route: the engine the user chose.
+        // Was Ready before (the raw Idle slot counted).
         let m = not_ready(r.readiness());
-        assert!(m.contains("can't be reached"), "{m}");
-        r.router().reset_circuit();
+        assert!(m.contains("no speech model on this PC"), "{m}");
         r.set_on_demand(Some(ModelSpec::Mock { text: "x".into() }));
         assert_eq!(
             r.readiness(),
@@ -2261,22 +2224,14 @@ mod tests {
         );
     }
 
-    /// Server down but a model on this PC: a dictation falls back, so
-    /// ready. The probe records the failure like a failed start: the
-    /// circuit opens, and the next check skips the server as a start would.
+    /// D171: server down with a model on this PC: a dictation fails, so
+    /// not ready, and the message names the server.
     #[test]
-    fn readiness_falls_back_like_a_dictation_and_respects_the_circuit() {
+    fn readiness_server_down_is_not_ready_even_with_this_pc_on() {
         let r = rig(&dev(true, true));
         r.server.up.store(false, Ordering::SeqCst);
-        let local = Readiness::Ready {
-            engine: EngineKind::Local,
-        };
-        assert_eq!(r.router.readiness(), local);
-        assert!(r.router.router().route_status().circuit.open);
-        let checks = r.router.router().route_checks();
-        assert_eq!(checks[0].kind, EngineKind::Remote);
-        assert!(checks[0].skip.is_some(), "{checks:?}");
-        assert_eq!(r.router.readiness(), local);
+        let m = not_ready(r.router.readiness());
+        assert!(m.contains("can't be reached"), "{m}");
     }
 
     #[test]

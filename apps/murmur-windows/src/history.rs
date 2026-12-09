@@ -96,6 +96,10 @@ pub struct Details {
     /// `server:llm_timeout` = too slow, the rules' text was used); `None` =
     /// no AI cleanup step (or a row from before the column).
     pub cleanup: Option<String>,
+    /// D171: the dictation never started (its one speech engine failed):
+    /// the message shown then. The row has no text; its recording, when
+    /// kept, can be retried.
+    pub error: Option<String>,
 }
 
 /// History / Insights name of a router engine (`RouteInfo.engine`):
@@ -218,7 +222,7 @@ fn pcm_from_bytes(b: &[u8]) -> Vec<i16> {
 }
 
 const COLUMNS: &str =
-    "id, ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform, stt_model, llm_model, level, style, total_ms, cleanup";
+    "id, ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform, stt_model, llm_model, level, style, total_ms, cleanup, error";
 
 /// `history.kind` of a Command Mode row (`''` = a dictation).
 const KIND_COMMAND: &str = "command";
@@ -254,6 +258,7 @@ fn row_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
             style: row.get(18)?,
             total_ms: row.get(19)?,
             cleanup: row.get(20)?,
+            error: row.get(21)?,
         },
     })
 }
@@ -375,6 +380,7 @@ impl History {
             ("style", "TEXT"),
             ("total_ms", "INTEGER"),
             ("cleanup", "TEXT"),
+            ("error", "TEXT"),
         ] {
             let has = conn
                 .prepare("SELECT 1 FROM pragma_table_info('history') WHERE name = ?1")?
@@ -576,7 +582,7 @@ impl History {
             "UPDATE history SET raw = ?2, formatted = ?3, pasted = ?4, edited = NULL,
                words = ?5, lang = ?6, route = ?7, transform = ?8, original = ?9,
                stt_model = ?10, llm_model = ?11, level = ?12, style = ?13, total_ms = ?14,
-               cleanup = ?15
+               cleanup = ?15, error = NULL
              WHERE id = ?1",
             params![
                 id,
@@ -618,8 +624,8 @@ impl History {
         self.conn.execute(
             "INSERT INTO history
                (ts, app, url, raw, formatted, pasted, edited, duration, words, lang, kind, original, route, transform,
-                stt_model, llm_model, level, style, total_ms, cleanup)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
+                stt_model, llm_model, level, style, total_ms, cleanup, error)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
             params![
                 e.ts,
                 e.app,
@@ -645,7 +651,8 @@ impl History {
                 e.details.level,
                 e.details.style,
                 e.details.total_ms,
-                e.details.cleanup
+                e.details.cleanup,
+                e.details.error
             ],
         )?;
         Ok(Some(self.conn.last_insert_rowid()))
@@ -935,6 +942,7 @@ mod tests {
             style: Some("casual".into()),
             total_ms: Some(640),
             cleanup: Some("server:llm_timeout".into()),
+            error: None,
         };
         let e = Entry {
             details: details.clone(),
@@ -1180,7 +1188,8 @@ mod tests {
                 "level",
                 "style",
                 "total_ms",
-                "cleanup"
+                "cleanup",
+                "error"
             ]
         );
     }

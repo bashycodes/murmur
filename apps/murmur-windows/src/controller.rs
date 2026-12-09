@@ -516,6 +516,7 @@ impl Controller {
 
     pub fn handle(&mut self, mut input: Input) {
         let mut now = (self.clock)();
+        let mut start_failed = None;
         if let Input::HotkeyAt { action, at_ms } = input {
             // D92: time the key event when the hook saw it, not when this
             // thread got to it (it may have been busy opening the mic).
@@ -627,11 +628,12 @@ impl Controller {
                     CommitOutcome::Failed(_) => self.debug_emit(*session, outcome::ERROR, None),
                 }
             }
-            Input::StartFailed { session, message }
-                if self.debug_on()
-                    && matches!(self.machine.phase(), Phase::Listening(l) if l.session == *session) =>
+            Input::StartFailed { session, message } if matches!(self.machine.phase(), Phase::Listening(l) if l.session == *session) =>
             {
-                self.debug_emit(*session, outcome::START_FAILED, Some(message.clone()));
+                if self.debug_on() {
+                    self.debug_emit(*session, outcome::START_FAILED, Some(message.clone()));
+                }
+                start_failed = Some((*session, message.clone()));
             }
             Input::Started { session, route } => {
                 if self.current_session() == Some(*session) {
@@ -691,6 +693,9 @@ impl Controller {
             .store(self.machine.is_active(), Ordering::Relaxed);
         for e in effects {
             self.execute(e);
+        }
+        if let Some((session, message)) = start_failed {
+            self.record_start_failed(session, &message);
         }
         self.note_action();
         if self.debug_on() {
@@ -913,6 +918,62 @@ impl Controller {
         if let Some(done) = snapshot {
             let _ = done.wait(CONTEXT_WAIT);
         }
+    }
+
+    /// D171: a dictation whose start failed is never lost: an error row
+    /// with its recording (when kept) for Retry. Runs after the capture
+    /// ended, so the recording is whole.
+    fn record_start_failed(&self, session: SessionId, message: &str) {
+        let Some(info) = self.take_session(session) else {
+            return;
+        };
+        let (Some(h), None) = (&self.history, &info.command) else {
+            return;
+        };
+        // No audio (the mic never opened): nothing to keep or retry.
+        if info.samples.load(Ordering::Relaxed) == 0 {
+            return;
+        }
+        let ctx = info.context.unwrap_or_default();
+        let entry = history::Entry {
+            ts: history::now_ms(),
+            app: ctx.app_id,
+            url: ctx.url_host,
+            duration_ms: (info.samples.load(Ordering::Relaxed) / 16) as i64,
+            details: history::Details {
+                level: info
+                    .level
+                    .and_then(|l| serde_json::to_value(l).ok())
+                    .and_then(|v| v.as_str().map(String::from)),
+                error: Some(message.to_string()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let (retention, keep) = {
+            let p = self.prefs.read().unwrap();
+            (p.retention, p.retry_audio_keep)
+        };
+        let g = h.lock().unwrap();
+        let row = match g.record(&entry, retention, entry.ts) {
+            Ok(id) => id,
+            Err(e) => {
+                eprintln!("[history] {e}");
+                None
+            }
+        };
+        // Never a password field's recording.
+        if let (Some(id), Some(audio), false) =
+            (row, &info.audio, info.password_at_start == Some(true))
+        {
+            let pcm = std::mem::take(&mut *audio.lock().unwrap());
+            let bucket = info.base_bucket.map(bucket_name);
+            if let Err(e) = g.record_audio(id, &pcm, bucket, keep) {
+                eprintln!("[history] audio: {e}");
+            }
+        }
+        drop(g);
+        self.platform.history_changed();
     }
 
     /// History row (and insights, learn-from-edits) of a dictation.

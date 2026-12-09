@@ -148,6 +148,15 @@ pub struct RouterConfig {
     pub functions: Functions,
 }
 
+/// A text engine as an entry of the cleanup order.
+fn cleanup_route(e: Engine) -> CleanupRoute {
+    match e {
+        Engine::Device => CleanupRoute::Local,
+        Engine::Server => CleanupRoute::Server,
+        Engine::OwnAi | Engine::OpenRouter => CleanupRoute::Cloud,
+    }
+}
+
 /// D126: the engine Command Mode and transforms use. Never the server.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -348,13 +357,24 @@ impl RouterConfig {
         self.server.validate().map_err(RouterError::BadConfig)?;
         self.validate_order()?;
         self.functions.validate().map_err(RouterError::BadConfig)?;
-        // shortcut: the cleanup gate serves the D78 Cloud provider only, so
-        // a cloud engine for AI cleanup must be that provider; the Engines
-        // page ticket gives cleanup its own gate (as Commands has, D126).
-        if let Some(e) = self.functions.get(Function::Cleanup) {
-            if e.is_cloud() && e != self.cloud_cleanup_engine() {
+        // shortcut: the cleanup gate and the cloud speech route serve the
+        // D78 / D85 Cloud provider only, so a cloud engine chosen for them
+        // must be that provider; the Engines page ticket gives each
+        // function its own gate (as Commands has, D126).
+        for (f, cloud) in [
+            (Function::Cleanup, self.cloud_cleanup_engine()),
+            (Function::Translate, self.cloud_cleanup_engine()),
+            (Function::Summaries, self.cloud_cleanup_engine()),
+            (Function::Speech, self.cloud_speech_engine()),
+        ] {
+            if let Some(e) = self
+                .functions
+                .get(f)
+                .filter(|e| e.is_cloud() && *e != cloud)
+            {
                 return Err(RouterError::BadConfig(format!(
-                    "AI cleanup is set to {}, which isn't the Cloud provider.",
+                    "{} is set to {}, which isn't the Cloud provider.",
+                    f.title(),
                     e.name("this device")
                 )));
             }
@@ -385,10 +405,45 @@ impl RouterConfig {
     /// Cloud cleanup is switched on by the user (toggle + order). Build
     /// capability, consent, key, budget and circuit are checked per call.
     pub fn cloud_cleanup_wanted(&self) -> bool {
-        (self.allow_cloud_cleanup || self.functions.get(Function::Cleanup).is_some())
-            && self
-                .effective_cleanup_order()
-                .contains(&CleanupRoute::Cloud)
+        let explicit = [Function::Translate, Function::Summaries]
+            .iter()
+            .any(|f| self.functions.get(*f).is_some_and(Engine::is_cloud));
+        let cleanup_on =
+            self.allow_cloud_cleanup || self.functions.get(Function::Cleanup).is_some();
+        explicit
+            || (cleanup_on
+                && self
+                    .effective_cleanup_order()
+                    .contains(&CleanupRoute::Cloud))
+    }
+
+    /// D171: the cleanup routes a text function runs on: its explicit
+    /// engine alone, else translation's order (D90) or AI cleanup's.
+    pub fn function_order(&self, f: Function) -> Vec<CleanupRoute> {
+        match self.functions.get(f) {
+            Some(e) => vec![cleanup_route(e)],
+            None if f == Function::Translate => self.translate_order(),
+            None => self.effective_cleanup_order(),
+        }
+    }
+
+    /// D171: a function that explicitly chose `e` (AI cleanup aside,
+    /// which [`Self::effective_cleanup_order`] covers).
+    pub fn chosen_for_text(&self, e: Engine) -> bool {
+        [Function::Translate, Function::Summaries]
+            .iter()
+            .any(|f| self.functions.get(*f) == Some(e))
+    }
+
+    /// D171: Commands' engine setting, an explicit `functions.commands`
+    /// first (never the server, `Function::allows`).
+    pub fn effective_command_route(&self) -> CommandRoute {
+        match self.functions.get(Function::Commands) {
+            Some(Engine::Device) => CommandRoute::Local,
+            Some(Engine::OwnAi) => CommandRoute::OwnServer,
+            Some(Engine::OpenRouter) => CommandRoute::OpenRouter,
+            Some(Engine::Server) | None => self.command_route,
+        }
     }
 
     /// D167: the one engine that runs `f`: the user's choice in
@@ -418,10 +473,7 @@ impl RouterConfig {
             Function::Speech => self.route_order().into_iter().find_map(|k| match k {
                 EngineKind::Remote => self.server.is_configured().then_some(Engine::Server),
                 EngineKind::Local => Some(Engine::Device),
-                EngineKind::Cloud => Some(match self.cloud.speech_provider() {
-                    CloudProvider::LiteLlm => Engine::OwnAi,
-                    CloudProvider::OpenRouter => Engine::OpenRouter,
-                }),
+                EngineKind::Cloud => Some(self.cloud_speech_engine()),
             }),
             Function::Cleanup | Function::Summaries => {
                 if self.cleanup_pre_d36() {
@@ -435,7 +487,7 @@ impl RouterConfig {
                 }
                 self.first_cleaner(&self.translate_order(), device_ai, server_ai)
             }
-            Function::Commands => match self.command_route {
+            Function::Commands => match self.effective_command_route() {
                 CommandRoute::OwnServer => Some(Engine::OwnAi),
                 CommandRoute::OpenRouter => Some(Engine::OpenRouter),
                 CommandRoute::Local => Some(Engine::Device),
@@ -488,6 +540,16 @@ impl RouterConfig {
         })
     }
 
+    /// D171: the cloud engine speech to text uses, the provider with
+    /// speech (D85: the own AI server once it has a speech model, else
+    /// OpenRouter).
+    pub fn cloud_speech_engine(&self) -> Engine {
+        match self.cloud.speech_provider() {
+            CloudProvider::LiteLlm => Engine::OwnAi,
+            CloudProvider::OpenRouter => Engine::OpenRouter,
+        }
+    }
+
     /// The cloud entry of the cleanup order as an [`Engine`]: the D78
     /// Cloud provider.
     pub fn cloud_cleanup_engine(&self) -> Engine {
@@ -502,11 +564,7 @@ impl RouterConfig {
     /// D167: an explicit AI cleanup engine is the whole order.
     pub fn effective_cleanup_order(&self) -> Vec<CleanupRoute> {
         if let Some(e) = self.functions.get(Function::Cleanup) {
-            vec![match e {
-                Engine::Device => CleanupRoute::Local,
-                Engine::Server => CleanupRoute::Server,
-                Engine::OwnAi | Engine::OpenRouter => CleanupRoute::Cloud,
-            }]
+            vec![cleanup_route(e)]
         } else if self.cleanup_order.is_empty() {
             vec![CleanupRoute::Local, CleanupRoute::Server]
         } else {

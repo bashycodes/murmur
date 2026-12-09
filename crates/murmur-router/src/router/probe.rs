@@ -157,7 +157,7 @@ impl Router {
 
     /// D75: the dictation routes a start would walk right now, in order,
     /// each with the reason a start would skip it *without trying* (no
-    /// server host, an open or sticky circuit with a viable fallback,
+    /// server host, a sticky circuit,
     /// missing cloud consent/key/budget, no local engine). Read-only and
     /// no network: a route with `skip: None` would be tried, and a server
     /// may still fail to answer. A cold local engine with an on-demand
@@ -171,9 +171,12 @@ impl Router {
         let now = Instant::now();
         routes
             .iter()
-            .enumerate()
-            .map(|(i, r)| {
+            .map(|r| {
                 let skip = match r {
+                    _ if !self.buildable(&st, *r) => Some(BackendError::new(
+                        Failure::Error,
+                        "this app can't run this engine",
+                    )),
                     Route::Client => (st.warm_local().is_none() && st.lazy.is_none()).then(|| {
                         BackendError::new(Failure::LocalNotReady, "local model not loaded")
                     }),
@@ -185,9 +188,7 @@ impl Router {
                             ))
                         } else if let Some(left) = st.circuit.throttled_left(now) {
                             Some(BackendError::throttled(Some(left)))
-                        } else if st.circuit.sticky
-                            || (st.circuit.is_open(now) && self.viable_after(&st, &routes, i))
-                        {
+                        } else if st.circuit.sticky {
                             Some(BackendError::new(
                                 st.circuit.reason.unwrap_or(Failure::CircuitOpen),
                                 "paused after recent failures",
@@ -197,9 +198,7 @@ impl Router {
                         }
                     }
                     Route::Cloud => {
-                        if st.cloud_circuit.sticky
-                            || (st.cloud_circuit.is_open(now) && self.viable_after(&st, &routes, i))
-                        {
+                        if st.cloud_circuit.sticky {
                             Some(BackendError::new(Failure::CircuitOpen, "circuit open"))
                         } else {
                             st.cloud_check().err()

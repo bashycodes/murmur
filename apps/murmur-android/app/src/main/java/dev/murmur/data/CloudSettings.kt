@@ -455,7 +455,7 @@ object CloudText {
     fun sttConsentBody(s: SttSettings): String =
         "When on, the audio of each dictation leaves this phone and is sent to OpenRouter (openrouter.ai) and to the " +
             "speech-to-text provider it routes to" + (if (s.sendDictionary) ", along with your dictionary words" else "") + ". " +
-            "It is used before your server or the phone when it is first in the route order, or as a fallback otherwise. " +
+            "It is used when it is the first engine in the list that is on and set up; if it fails, nothing else is tried. " +
             "Routed only to zero-retention providers by default.\n\nYou can turn this off at any time."
     const val STT_CONSENT_BUTTON = "Send audio to OpenRouter"
 

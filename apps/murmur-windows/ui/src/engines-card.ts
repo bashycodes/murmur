@@ -59,17 +59,6 @@ function routeLabel(r: Route): [string, string] {
   return [cloudLiveLabel(providerOf(views.or), providerModelLabel(views.or, "stt")), "var(--glow-300)"];
 }
 
-const FALLBACK: Record<Route, string> = {
-  server: "Falls back to your server",
-  client: "Falls back to this PC",
-  cloud: "Falls back to the cloud",
-};
-
-/** D96: the cloud fallback names your own AI server when that is the provider. */
-function fallbackText(r: Route): string {
-  return r === "cloud" && providerOf(views.or) === "custom" ? "Falls back to your own AI server" : FALLBACK[r];
-}
-
 /**
  * The cloud cleanup engine's label when the router can use it: consent
  * given (`consent` is the backend's `consent_ok()`, bound to the custom
@@ -119,9 +108,6 @@ function render(): void {
   const [ai, aiDot] = cleanupLabel();
   $<HTMLElement>("eng_ai").textContent = ai;
   $<HTMLElement>("eng_ai_dot").style.background = aiDot;
-  const fb = $<HTMLElement>("eng_fallback");
-  fb.hidden = order.length < 2;
-  fb.textContent = order.length > 1 ? fallbackText(order[1]) : "";
 }
 
 export const enginesCard = {

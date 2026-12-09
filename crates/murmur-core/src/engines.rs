@@ -157,6 +157,29 @@ pub fn unavailable(f: Function, e: Engine, device: &str, why: &str) -> String {
     format!("{} is set to {}, which {why}.", f.title(), e.name(device))
 }
 
+/// The `why` of [`unavailable`] for a router failure code
+/// (`murmur_router::Failure`, `CommitResult.fallback_reason`); `None` for a
+/// code without a sentence (the caller says "failed" with its detail).
+pub fn why(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "connect_failed" | "disconnected" | "circuit_open" => "can't be reached",
+        "timeout" => "took too long",
+        "busy" => "is busy",
+        "auth_failed" => "refused the key",
+        "proto_mismatch" => "runs an incompatible version",
+        "server_not_configured" | "cloud_not_configured" | "cloud_cleanup_not_configured" => {
+            "isn't set up"
+        }
+        "local_not_ready" => "has no model loaded",
+        "budget_exceeded" => "has used up its monthly budget",
+        "quota_exceeded" => "is out of credits",
+        "cert_untrusted" => "has a certificate this device doesn't trust",
+        "no_private_route" => "has no zero-retention provider for this model",
+        "provider_error" => "returned an error",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,5 +220,8 @@ mod tests {
             ),
             "AI cleanup is set to this phone, which has no AI model loaded."
         );
+        assert_eq!(why("connect_failed"), Some("can't be reached"));
+        assert_eq!(why("auth_failed"), Some("refused the key"));
+        assert_eq!(why("error"), None);
     }
 }

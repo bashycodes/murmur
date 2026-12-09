@@ -34,7 +34,7 @@ export const settingsSpeechPage = {
     id: "settings-speech",
     area: "settings",
     template: `
-${heading("Speech to text", "Turns your voice into words. If one engine fails, the next takes over.")}
+${heading("Speech to text", "Turns your voice into words on the first engine that is on and set up. If it fails, nothing else is tried.")}
 <section class="lw-section" id="eng_group">
   <h3 class="fl-group-title">Engines</h3>
   <div class="fl-group" id="dev_routes">
@@ -82,7 +82,7 @@ ${group("", row(`<label for="asr_engine">This PC model</label>`, `Parakeet is En
 </section>
 
 ${advanced(HEBREW_ROW +
-        row("Keep model loaded", "Faster fallback, uses more memory.", toggle("dev_keep_local_warm", "Keep model loaded", `data-save="dev"`), `data-needs="remote"`) +
+        row("Keep model loaded", "Ready at once when you switch to this PC, uses more memory.", toggle("dev_keep_local_warm", "Keep model loaded", `data-save="dev"`), `data-needs="remote"`) +
         SOURCE_ROW +
         DOWNLOAD_ROW +
         FOLDER_ROW +

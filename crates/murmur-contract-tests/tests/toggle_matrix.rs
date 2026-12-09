@@ -104,6 +104,18 @@ fn reference() -> CommitResult {
     dictate(&r).1
 }
 
+/// D171: the one engine failed; the error names it and this device's
+/// engine never ran.
+fn failed_naming(k_asr: &MockAsr, r: &CommitResult, engine_name: &str) {
+    assert_eq!(r.status, CommitStatus::Error, "{r:?}");
+    let e = r.error.as_deref().unwrap();
+    assert!(
+        e.contains(&format!("Speech to text is set to {engine_name}")),
+        "{e}"
+    );
+    assert_eq!(k_asr.calls(), 0, "local ASR never ran");
+}
+
 fn full_audio_reached_local(k: &Rig, r: &CommitResult) {
     assert_eq!(
         k.asr.last_len(),
@@ -130,56 +142,38 @@ fn matrix_on_on_up_uses_remote() {
 }
 
 #[test]
-fn matrix_on_on_down_falls_back_local() {
+fn matrix_on_on_down_fails_naming_the_server() {
     let k = rig(true, true);
     k.server.kill();
     let t = Instant::now();
-    k.router.start_session(session()).unwrap();
+    let (s, r) = dictate(&k.router);
     assert!(
-        t.elapsed() < Duration::from_millis(800),
+        t.elapsed() < Duration::from_secs(3),
         "start ≤ connect_timeout"
     );
-    k.router.cancel();
-    k.router.reset_circuit();
-    let (s, r) = dictate(&k.router);
-    s.unwrap();
-    assert_eq!(engine(&r), ("local".into(), Some("connect_failed".into())));
-    full_audio_reached_local(&k, &r);
+    assert_eq!(s.unwrap_err().kind(), "server_unavailable");
+    assert_eq!(engine(&r), ("remote".into(), Some("connect_failed".into())));
+    failed_naming(&k.asr, &r, "your server");
 }
 
 #[test]
-fn matrix_on_on_busy_goes_local() {
-    let k = rig(true, true);
-    k.server.set_busy(true);
-    let (_, r) = dictate(&k.router);
-    assert_eq!(engine(&r), ("local".into(), Some("busy".into())));
-    full_audio_reached_local(&k, &r);
-    std::thread::sleep(Duration::from_millis(100));
-    assert!(k.server.cancels() >= 1, "server received cancel");
-    // Busy does not open the circuit: next session tries the server again.
-    k.server.set_busy(false);
-    let (_, r) = dictate(&k.router);
-    remote_ok(&r);
-}
-
-#[test]
-fn matrix_on_on_stalls_commit_times_out_to_local() {
+fn matrix_on_on_stalls_commit_times_out_naming_the_server() {
     let k = rig(true, true);
     k.server.stall_commits(true);
     let t = Instant::now();
     let (_, r) = dictate(&k.router);
-    assert_eq!(engine(&r), ("local".into(), Some("timeout".into())));
-    full_audio_reached_local(&k, &r);
+    assert_eq!(engine(&r).1.as_deref(), Some("timeout"));
+    failed_naming(&k.asr, &r, "your server, which took too long");
     // Deadline = 500 base + 0.3 × 2000 ms audio + 0 LLM = 1.1 s, plus pushes.
     assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
 }
 
 #[test]
-fn matrix_on_on_dies_mid_session_replays_buffer() {
+fn matrix_on_on_dies_mid_session_fails_naming_the_server() {
     let k = rig(true, true);
     let (_, r) = dictate_with(&k.router, || k.server.kill());
-    assert_eq!(engine(&r), ("local".into(), Some("disconnected".into())));
-    full_audio_reached_local(&k, &r);
+    assert_eq!(engine(&r).1.as_deref(), Some("disconnected"));
+    failed_naming(&k.asr, &r, "your server");
 }
 
 #[test]
@@ -188,11 +182,12 @@ fn matrix_on_on_bad_token_auth_failed_not_retried() {
         c.server.token = "wrong-token-0123456789".into()
     });
     let (_, r) = dictate(&k.router);
-    assert_eq!(engine(&r), ("local".into(), Some("auth_failed".into())));
+    assert_eq!(engine(&r), ("remote".into(), Some("auth_failed".into())));
+    failed_naming(&k.asr, &r, "your server, which refused the key");
     let conns = k.server.connections();
     assert_eq!(conns, 1);
-    let (_, r) = dictate(&k.router);
-    assert_eq!(engine(&r), ("local".into(), Some("circuit_open".into())));
+    let (s, _) = dictate(&k.router);
+    assert!(s.is_err());
     assert_eq!(
         k.server.connections(),
         conns,
@@ -208,23 +203,6 @@ fn matrix_on_on_bad_token_auth_failed_not_retried() {
 }
 
 #[test]
-fn matrix_on_on_circuit_open_skips_remote() {
-    let k = rig(true, true);
-    k.server.stall_commits(true);
-    let (_, r) = dictate(&k.router);
-    assert_eq!(engine(&r).1.as_deref(), Some("timeout"));
-    let conns = k.server.connections();
-    let sessions = k.server.sessions();
-    let (_, r) = dictate(&k.router);
-    assert_eq!(engine(&r), ("local".into(), Some("circuit_open".into())));
-    assert_eq!(k.server.connections(), conns, "0 new connections");
-    assert_eq!(k.server.sessions(), sessions);
-    let st = k.router.route_status();
-    assert!(st.circuit.open);
-    assert!(st.circuit.retry_in_ms.unwrap() <= 5000);
-}
-
-#[test]
 fn matrix_on_on_prefer_client_uses_local() {
     let k = rig_cfg(true, true, |c| c.prefer = Prefer::Client);
     let (_, r) = dictate(&k.router);
@@ -233,17 +211,15 @@ fn matrix_on_on_prefer_client_uses_local() {
 }
 
 #[test]
-fn matrix_on_on_prefer_client_local_not_ready_uses_remote() {
+fn matrix_on_on_prefer_client_local_not_ready_never_uses_remote() {
     let server = spawn_mock_server(TEXT);
     let mut cfg = router_config(server.addr(), true, true);
     cfg.prefer = Prefer::Client;
     let router = hybrid_router(cfg, None).with_local_capability(true);
-    let (_, r) = dictate(&router);
-    assert_eq!(
-        engine(&r),
-        ("remote".into(), Some("local_not_ready".into()))
-    );
-    assert_eq!(r.status, CommitStatus::RawTranscript);
+    let (s, r) = dictate(&router);
+    assert_eq!(s.unwrap_err(), RouterError::LocalNotReady);
+    assert_eq!(r.status, CommitStatus::Error);
+    assert_eq!(server.connections(), 0);
 }
 
 // ---- server only ------------------------------------------------------------
@@ -368,7 +344,7 @@ fn matrix_update_config_applies_next_session() {
 fn matrix_plaintext_public_host_is_dialled() {
     // D111: ws:// to a public address is not refused. TEST-NET-3 goes
     // nowhere, so the dial fails for the network's reasons and the
-    // dictation falls back to local.
+    // dictation fails naming the server (D171).
     let (_, core) = local();
     let mut cfg = RouterConfig::default();
     cfg.server.host = "203.0.113.5".into();
@@ -379,8 +355,9 @@ fn matrix_plaintext_public_host_is_dialled() {
     let (_, res) = dictate(&r);
     assert_eq!(
         engine(&res),
-        ("local".into(), Some("connect_failed".into()))
+        ("remote".into(), Some("connect_failed".into()))
     );
+    assert_eq!(res.status, CommitStatus::Error);
     let h = r.probe_server();
     assert!(!h.ok);
     let m = h.message.unwrap();
@@ -455,16 +432,6 @@ fn cloud_rig(order: &[Route]) -> CloudRig {
     }
 }
 
-fn cloud_full_audio_reached_local(k: &CloudRig, r: &CommitResult) {
-    assert_eq!(
-        k.asr.last_len(),
-        AUDIO_MS * 16,
-        "local ASR saw every sample"
-    );
-    assert_eq!(r.timings.dropped_samples, 0);
-    assert_eq!(normalize(r), normalize(&reference()));
-}
-
 #[test]
 fn matrix_cloud_first_uses_the_provider() {
     let k = cloud_rig(&[Route::Cloud, Route::Client]);
@@ -478,16 +445,16 @@ fn matrix_cloud_first_uses_the_provider() {
 }
 
 #[test]
-fn matrix_cloud_401_is_auth_failed_sticky_and_local_gets_everything() {
+fn matrix_cloud_401_is_auth_failed_sticky_and_names_the_cloud() {
     let k = cloud_rig(&[Route::Cloud, Route::Client]);
     k.status.store(401, Ordering::SeqCst);
     let (_, r) = dictate(&k.router);
-    assert_eq!(engine(&r), ("local".into(), Some("auth_failed".into())));
-    cloud_full_audio_reached_local(&k, &r);
+    assert_eq!(engine(&r).1.as_deref(), Some("auth_failed"));
+    failed_naming(&k.asr, &r, "OpenRouter, which refused the key");
     // Sticky: the provider is not asked again until the key changes.
     k.status.store(200, Ordering::SeqCst);
-    let (_, r) = dictate(&k.router);
-    assert_eq!(engine(&r), ("local".into(), Some("circuit_open".into())));
+    let (s, _) = dictate(&k.router);
+    assert!(s.is_err());
     assert_eq!(k.provider.count(), 1);
     k.router.set_cloud_key(
         CLOUD_ID,
@@ -498,60 +465,30 @@ fn matrix_cloud_401_is_auth_failed_sticky_and_local_gets_everything() {
 }
 
 #[test]
-fn matrix_cloud_500_goes_local_with_all_samples() {
+fn matrix_cloud_500_names_the_cloud() {
     let k = cloud_rig(&[Route::Cloud, Route::Client]);
     k.status.store(500, Ordering::SeqCst);
     let (_, r) = dictate(&k.router);
-    assert_eq!(engine(&r), ("local".into(), Some("provider_error".into())));
-    cloud_full_audio_reached_local(&k, &r);
+    assert_eq!(engine(&r).1.as_deref(), Some("provider_error"));
+    failed_naming(&k.asr, &r, "OpenRouter, which returned an error");
 }
 
 #[test]
-fn matrix_cloud_server_down_then_cloud() {
+fn matrix_cloud_server_down_never_uses_the_cloud() {
     let k = cloud_rig(&[Route::Server, Route::Cloud, Route::Client]);
     let (_, r) = dictate(&k.router);
     assert_eq!(engine(&r), ("remote".into(), None));
-    assert_eq!(k.provider.count(), 0, "cloud only when the server is down");
     k.server.kill();
     k.router.reset_circuit();
     let (_, r) = dictate(&k.router);
-    // The first dictation left a warm connection. If the client has already
-    // read the server's close, the next start connects afresh and fails
-    // (`connect_failed`); on a loaded box its reader may not have run yet,
-    // so the start goes out on the dead warm connection and the session
-    // fails as `disconnected`. Both are "server down" and both must replay
-    // to the cloud, never to local.
-    let (eng, why) = engine(&r);
-    assert_eq!(eng, "cloud", "{r:?}");
-    assert!(
-        matches!(why.as_deref(), Some("connect_failed" | "disconnected")),
-        "{why:?}"
-    );
-    assert_eq!(r.asr_text, "cloud words");
-    assert_eq!(k.asr.calls(), 0);
+    // A dead warm connection fails as `disconnected`, a fresh one as
+    // `connect_failed`: either way the server is named and nothing else runs.
+    failed_naming(&k.asr, &r, "your server");
+    assert_eq!(k.provider.count(), 0);
 }
 
 #[test]
-fn matrix_cloud_server_dies_mid_session_replays_to_cloud() {
-    let k = cloud_rig(&[Route::Server, Route::Cloud, Route::Client]);
-    let (_, r) = dictate_with(&k.router, || k.server.kill());
-    assert_eq!(engine(&r).0, "cloud", "{r:?}");
-    assert_eq!(r.asr_text, "cloud words");
-    // FLAC of the whole replayed buffer: decode its sample count.
-    let n = claxon::FlacReader::new(std::io::Cursor::new(k.provider.uploaded_audio(0)))
-        .unwrap()
-        .streaminfo()
-        .samples
-        .unwrap();
-    assert_eq!(
-        n as usize,
-        AUDIO_MS * 16,
-        "every sample reached the provider"
-    );
-}
-
-#[test]
-fn matrix_cloud_airplane_mode_goes_local() {
+fn matrix_cloud_airplane_mode_names_the_cloud() {
     let k = cloud_rig(&[Route::Cloud, Route::Client]);
     // Provider unreachable: point the config at a closed port.
     let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -560,6 +497,6 @@ fn matrix_cloud_airplane_mode_goes_local() {
     k.provider
         .point_at(&format!("http://127.0.0.1:{port}/api/v1"));
     let (_, r) = dictate(&k.router);
-    assert_eq!(engine(&r), ("local".into(), Some("connect_failed".into())));
-    cloud_full_audio_reached_local(&k, &r);
+    assert_eq!(engine(&r).1.as_deref(), Some("connect_failed"));
+    failed_naming(&k.asr, &r, "OpenRouter, which can't be reached");
 }

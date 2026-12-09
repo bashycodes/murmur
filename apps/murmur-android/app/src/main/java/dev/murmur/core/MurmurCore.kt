@@ -215,22 +215,11 @@ object RouterErrors {
     /** The router refused a cloud base URL that is http:// to a public address (`CloudSettings::validate`). */
     fun cloudNeedsTls(message: String?) = message?.contains("https:// is required", ignoreCase = true) == true
 
-    /** D24: the router names the phone-model failure after the server's (`…; phone model failed to load: why`). */
-    private const val PHONE_MODEL_FAILED = "phone model failed to load:"
-
-    private fun serverUnavailable(message: String): String {
-        val detail = message.substringAfter(':', message).trim()
-        val i = detail.indexOf(PHONE_MODEL_FAILED)
-        if (i < 0) return "Server unreachable ($detail)"
-        val server = detail.substring(0, i).trim().trimEnd(';').trim()
-        val phone = detail.substring(i + PHONE_MODEL_FAILED.length).trim()
-        return "Server unreachable ($server) and the phone model failed to load ($phone)"
-    }
-
     /** User-facing text for the bubble / main screen (§5 "Errors in normal UI"). */
     fun userMessage(kind: String?, message: String): String = when (kind) {
         NO_ENGINE_ENABLED -> "Dictation disabled — enable server or client in Server & diagnostics"
-        SERVER_UNAVAILABLE -> serverUnavailable(message)
+        // D171: the router's sentence naming speech to text's engine.
+        SERVER_UNAVAILABLE -> message.substringAfter(':', message).trim()
         THROTTLED -> message.ifBlank { Lockout.text(null) }
         SERVER_NOT_CONFIGURED -> "No server configured — set the host in Server & diagnostics"
         LOCAL_NOT_READY -> "On-device speech model is not ready"

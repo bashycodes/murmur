@@ -98,28 +98,26 @@ fn equivalence_session_fixtures_with_segmentation() {
     assert!(n >= 40, "{n}");
 }
 
-/// Router fallback replay: a 60 s segmented session whose server dies at
-/// 50 s; the local core gets the whole buffer replayed, finds the same
-/// cuts and gives the local-only text, nothing dropped.
+/// D24 replay: a 60 s segmented session recorded while this device's
+/// model loads on demand; the core gets the whole buffer replayed, finds
+/// the same cuts and gives the local-only text, nothing dropped.
 #[test]
-fn fallback_replay_segmented_is_identical_to_local_only() {
+fn load_replay_segmented_is_identical_to_local_only() {
     let (pcm, words) = long_dictation(11); // 60.8 s
     let reference = dictate(&burst_core(), seg_cfg(), &pcm, |_| {});
     assert_eq!(reference.asr_text, words);
-    let server = spawn_core_server(burst_core());
-    let mut cfg = router_config(server.addr(), true, true);
-    cfg.server.commit_timeout_base_ms = 2000;
-    let router = hybrid_router(cfg, Some(Arc::new(burst_core())));
-    let mut killed = false;
-    let r = dictate(&router, seg_cfg(), &pcm, |ms| {
-        if ms >= 50_000 && !killed {
-            server.kill();
-            killed = true;
-        }
+    let cfg = RouterConfig {
+        allow_server: false,
+        ..Default::default()
+    };
+    let loader: murmur_router::LocalLoader = Arc::new(|| {
+        std::thread::sleep(Duration::from_millis(300));
+        Ok(Arc::new(burst_core()) as Arc<dyn murmur_router::Backend>)
     });
+    let router = murmur_router::Router::new(cfg, None, None).with_local_loader(loader);
+    let r = dictate(&router, seg_cfg(), &pcm, |_| {});
     let rt = r.route.clone().unwrap();
     assert_eq!(rt.engine, "local", "{r:?}");
-    assert_eq!(rt.fallback.as_deref(), Some("disconnected"));
     assert_eq!(r.timings.dropped_samples, 0);
     assert_eq!(normalize(&r), normalize(&reference));
     assert_eq!(r.timings.segments, reference.timings.segments);

@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Speech to text now runs on one engine: the first one switched on and set up in your list (on Windows, meetings use the first in their own list). If it fails, the dictation stops with a sentence naming it, such as "Speech to text is set to your server, which can't be reached." This device no longer takes over silently when your server is down: switch to another engine in Settings → Speech to text to keep dictating. A dictation that fails this way is kept in History with its recording, so Retry can transcribe it once the engine is back.
+
 ## [1.16.3] - 2026-12-09
 
 - Android: Murmur can be your **digital assistant**. Choose it under Settings › Apps › Default apps › Digital assistant app (Murmur's Settings has a shortcut there), and set the side button's press and hold to Digital assistant: a long press then starts a dictation that Auto sends to the plugin that fits, or types it as a normal dictation when Auto can't pick. There is no assistant screen; the bubble shows the recording, and a locked phone asks for the unlock first.
