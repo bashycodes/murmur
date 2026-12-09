@@ -278,6 +278,7 @@ class PluginsUiTest {
         val t = texts(a)
         assertTrue(t.toString(), "Runs on" in t && "What I say" in t && "Selected text" in t)
         assertTrue(PluginEditorActivity.AI_REPLACE_NOTE in t)
+        assertFalse("Auto never picks it: no Use when…", "Use when…" in t)
         val radio = { title: String -> walk(UiTestKit.rowTitled(a, title)).filterIsInstance<android.widget.RadioButton>().single() }
         assertTrue(radio("Selected text").isChecked)
         // Drawn for the owner (app/build/reports/screens/plugins/).
@@ -297,6 +298,7 @@ class PluginsUiTest {
         assertTrue(PluginEditorActivity.TRY_SELECTION in texts(a))
         UiTestKit.rowTitled(a, "What I say").performClick(); idle()
         assertTrue(PluginEditorActivity.AI_PASTE_NOTE in texts(a))
+        assertTrue("Use when…" in texts(a))
         button(a, "Save").performClick(); idle()
         assertEquals("", fake.edits.last().getString("runs_on"))
     }

@@ -127,6 +127,13 @@ object Plugins {
     /** D187: [PluginRow.runsOn] of a plugin that runs on the selected text (`murmur_core::actions::RUNS_ON_SELECTION`). */
     const val SELECTION = "selection"
 
+    /**
+     * D187: [answer] written in place of [selected], keeping the selection's own leading and trailing
+     * whitespace (the plugin got it trimmed), so the words around it stay apart as they were.
+     */
+    fun inPlaceOf(selected: String, answer: String): String =
+        selected.takeWhile { it.isWhitespace() } + answer.trim() + selected.takeLastWhile { it.isWhitespace() }
+
     /** D187: [r] runs on a selection or shared text: a selected-text plugin (any output), or one whose output needs no field. */
     fun takesText(r: PluginRow): Boolean = r.onSelection || r.sink in TAKES_TEXT
 
@@ -201,13 +208,17 @@ object Plugins {
      * The fields AI step [aiJson] reads out of [text] (a `fields` JSON object), or why not ("AI
      * couldn't read fields: …"). Blocking (≤ 8 s): off the main thread.
      */
-    fun interpret(core: () -> MurmurCore, aiJson: String, text: String, nowMs: Long): Result<String> {
+    fun interpret(core: () -> MurmurCore, aiJson: String, text: String, nowMs: Long, engine: String? = null): Result<String> {
         val offsetMin = java.util.TimeZone.getDefault().getOffset(nowMs) / 60_000
         val o = runCatching { JSONObject(native.interpret(core, aiJson, text, nowMs, offsetMin)) }
             .getOrElse { e -> return Result.failure(IllegalStateException("$NO_FIELDS: ${e.message ?: "the AI is not ready"}")) }
-        return if (o.optBoolean("ok")) Result.success(o.optJSONObject("fields")?.toString() ?: "{}")
-        else Result.failure(IllegalStateException(o.optString("error", NO_FIELDS)))
+        if (o.optBoolean("ok")) return Result.success(o.optJSONObject("fields")?.toString() ?: "{}")
+        // D187: a long selection that failed for its length names the engine it was too long for.
+        if (o.optBoolean("too_long") && engine != null) return Result.failure(IllegalStateException(tooLong(engine)))
+        return Result.failure(IllegalStateException(o.optString("error", NO_FIELDS)))
     }
+
+    fun tooLong(engine: String) = "Too long for $engine: select less text"
 
     const val NO_FIELDS = "AI couldn't read fields"
 
@@ -229,23 +240,23 @@ object Plugins {
      * [send] with its AI step's fields read (as is when it has no AI step or already has them), or
      * why not: then nothing may be sent (design "Run pipeline" 3). Blocking (≤ 8 s).
      */
-    fun withFields(core: () -> MurmurCore, send: PluginSend): Result<PluginSend> =
+    fun withFields(core: () -> MurmurCore, send: PluginSend, engine: String? = null): Result<PluginSend> =
         if (send.ai.isEmpty() || send.fields != null) Result.success(send)
-        else interpret(core, send.ai, send.text, send.nowMs).map { send.copy(fields = it) }
+        else interpret(core, send.ai, send.text, send.nowMs, engine).map { send.copy(fields = it) }
 
     /**
      * D180: [send]'s AI step when it still needs one, then [run] on the send as it went, each timed on
      * [clock] (ms). [output] = the output step's label for the trace ([does]); null = not traced here (a
-     * paste plugin's paste comes later). An AI failure runs no output. Blocking (≤ 8 s plus the output).
+     * paste plugin's paste comes later). An AI failure runs no output; [engine] names Commands & plugins' engine in a too-long failure (D187). Blocking (≤ 25 s plus the output).
      */
     fun traced(
-        core: () -> MurmurCore, send: PluginSend, output: String?, clock: () -> Long, run: (PluginSend) -> PluginOutcome,
+        core: () -> MurmurCore, send: PluginSend, output: String?, clock: () -> Long, engine: String? = null, run: (PluginSend) -> PluginOutcome,
     ): Triple<PluginSend, PluginOutcome, List<PluginTrace.Step>> {
         val steps = mutableListOf<PluginTrace.Step>()
         // Fields already there on a first run: Auto read them in its pick (D170).
         if (send.ai.isNotEmpty() && send.fields != null) steps += PluginTrace.Step(PluginTrace.AI_FIELDS_BY_AUTO, true, fields = PluginTrace.fields(send.fields))
         var t = clock()
-        val s = withFields(core, send).getOrElse {
+        val s = withFields(core, send, engine).getOrElse {
             val why = it.message ?: NO_FIELDS
             steps += PluginTrace.Step(PluginTrace.AI_FIELDS, false, clock() - t, PluginTrace.redact(why))
             return Triple(send, PluginOutcome.Failed(why), steps)

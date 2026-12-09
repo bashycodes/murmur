@@ -204,7 +204,7 @@ class PluginTrampolineActivity : Activity() {
 
         /** D172: Auto when it can pick (an AI and [Plugins.AUTO_MIN] plugins offered), else a dictation (null). */
         fun autoOrDictate(rows: List<PluginRow>?, ai: Boolean): String? =
-            Plugins.AUTO.takeIf { ai && rows.orEmpty().count { it.offered } >= Plugins.AUTO_MIN }
+            Plugins.AUTO.takeIf { ai && rows.orEmpty().count { it.offered && !it.onSelection } >= Plugins.AUTO_MIN }
 
         /** An AI engine is set for plugins' AI step (Command Mode's engine, D126): its own, or AI cleanup's. */
         private fun ai(app: MurmurApp): Boolean {

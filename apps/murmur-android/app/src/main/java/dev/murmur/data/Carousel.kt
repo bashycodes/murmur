@@ -11,9 +11,12 @@ data class Carousel(
     /** Items kept off the wheel. A new plugin shows; Copy last starts hidden (it was never on the wheel). */
     val hidden: Set<String> = setOf(COPY_LAST),
 ) {
-    /** Every item the Carousel page lists, in order, for these plugins (the ones that are on); Auto with 2 or more (D170). */
-    fun keys(pluginIds: List<String>): List<String> {
-        val all = BUILT_IN + pluginIds.map(::plugin) + listOfNotNull(AUTO.takeIf { pluginIds.size >= Plugins.AUTO_MIN })
+    /**
+     * Every item the Carousel page lists, in order, for these plugins (the ones that are on); Auto with 2 or more
+     * it can pick (D170: [routable], the plugins that aren't selected-text ones, D187).
+     */
+    fun keys(pluginIds: List<String>, routable: Int = pluginIds.size): List<String> {
+        val all = BUILT_IN + pluginIds.map(::plugin) + listOfNotNull(AUTO.takeIf { routable >= Plugins.AUTO_MIN })
         val known = order.filter { it in all }.distinct()
         return known + all.filterNot { it in known }
     }
@@ -24,8 +27,8 @@ data class Carousel(
      * D170: the first time Auto is listed, the whole list stored with it last (D168: new items go last), so plugins
      * added later follow it; null = nothing to store.
      */
-    fun withAutoPlaced(pluginIds: List<String>): Carousel? =
-        keys(pluginIds).takeIf { AUTO in it && AUTO !in order }?.let { copy(order = it) }
+    fun withAutoPlaced(pluginIds: List<String>, routable: Int = pluginIds.size): Carousel? =
+        keys(pluginIds, routable).takeIf { AUTO in it && AUTO !in order }?.let { copy(order = it) }
 
     fun withShown(key: String, on: Boolean) = copy(hidden = if (on) hidden - key else hidden + key)
 
@@ -38,7 +41,7 @@ data class Carousel(
     }
 
     /** The shown items, in the list's order: what the wheel offers. */
-    fun wheel(pluginIds: List<String>): List<String> = keys(pluginIds).filter(::shows)
+    fun wheel(pluginIds: List<String>, routable: Int = pluginIds.size): List<String> = keys(pluginIds, routable).filter(::shows)
 
     companion object {
         const val READ_ALOUD = "read_aloud"

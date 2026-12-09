@@ -815,8 +815,9 @@ class SettingsActivity : Activity() {
         box.removeAllViews()
         val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
         // D170: Auto goes last the first time it is listed, and stays there.
-        val s = app.settings.load().let { s -> s.carousel.withAutoPlaced(plugins.map { it.id })?.let { s.copy(carousel = it).also(app.settings::save) } ?: s }
-        val keys = s.carousel.keys(plugins.map { it.id })
+        val routable = plugins.count { !it.onSelection } // D187: Auto never picks a selected-text plugin
+        val s = app.settings.load().let { s -> s.carousel.withAutoPlaced(plugins.map { it.id }, routable)?.let { s.copy(carousel = it).also(app.settings::save) } ?: s }
+        val keys = s.carousel.keys(plugins.map { it.id }, routable)
         keys.forEachIndexed { i, key ->
             val p = plugins.firstOrNull { Carousel.plugin(it.id) == key }
             val (title, desc) = when (key) {

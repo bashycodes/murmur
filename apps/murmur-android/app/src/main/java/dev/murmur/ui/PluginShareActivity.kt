@@ -204,9 +204,10 @@ class PluginShareActivity : Activity() {
         io {
             // A cold start: the AI step needs the engine, which may still be loading.
             if (send.ai.isNotEmpty() && send.fields == null) awaitEngine(app) { runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Getting ready…")) } }
-            val (sent, out, steps) = runCatching { Plugins.traced({ app.engine.current() }, send, output, System::currentTimeMillis, Plugins::run) }
+            val (sent, out, steps) = runCatching { Plugins.traced({ app.engine.current() }, send, output, System::currentTimeMillis, PluginTrace.engineName(app.dev.load()), Plugins::run) }
                 .getOrElse { Triple(send, PluginOutcome.Failed("Plugin failed"), emptyList()) }
-            val replaces = editable && out is PluginOutcome.Paste
+            // D187: only an answer to the whole selection replaces it, never one to its first 10,000 characters.
+            val replaces = editable && out is PluginOutcome.Paste && sent.text == shared(intent)
             val outcome = if (replaces) InsertOutcome.INSERTED else when (out) {
                 is PluginOutcome.Sent -> InsertOutcome.PLUGIN_SENT
                 is PluginOutcome.Failed -> InsertOutcome.PLUGIN_FAILED
@@ -218,7 +219,11 @@ class PluginShareActivity : Activity() {
             runCatching { if (again) record(outcome) else record(id, send, outcome, trace) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (replaces) { setResult(RESULT_OK, Intent().putExtra(Intent.EXTRA_PROCESS_TEXT, (out as PluginOutcome.Paste).text)); finish() }
+                if (replaces) {
+                    val selected = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) }.getOrNull()?.toString().orEmpty()
+                    setResult(RESULT_OK, Intent().putExtra(Intent.EXTRA_PROCESS_TEXT, Plugins.inPlaceOf(selected, (out as PluginOutcome.Paste).text)))
+                    finish()
+                }
                 else show(after(sent, out))
             }
         }

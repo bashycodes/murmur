@@ -466,6 +466,17 @@ class PluginRunTest {
         assertEquals(listOf(InsertOutcome.INSERTED), recorded)
     }
 
+    @Test fun aSelectionWithSpacesAroundItKeepsThemAroundTheAnswer() = runTest {
+        host.saved = shorter
+        host.replies += PluginOutcome.Paste("  Sample, shorter\n")
+        // The wheel reads the selection trimmed; the field's selection has its spaces.
+        val h = FieldHost(host, " sample text that is long\n")
+        val c = fieldController(h)
+        assertTrue(c.sendText("va_s", "sample text that is long", "", editable = true) { _, _, _ -> })
+        runCurrent()
+        assertEquals(" Sample, shorter\n", h.applied.single().second)
+    }
+
     @Test fun aSelectedTextPasteShowsACardWhenTheSelectionCantBeReplaced() = runTest {
         host.saved = shorter
         // Read-only (a page the walk found), then a field whose selection is not the text the plugin got (cut at 10,000).

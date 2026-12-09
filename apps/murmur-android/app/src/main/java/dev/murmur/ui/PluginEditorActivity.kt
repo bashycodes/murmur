@@ -96,7 +96,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 on = toggleRow("On", "Offered on the phone; off keeps it here unused", r?.enabled ?: true)
             }
             sectionLabel("Runs on")
-            card { choiceRows(RUNS_ON, runsOn) { runsOn = it; showAi() }.isEnabled = !readOnly }
+            card { choiceRows(RUNS_ON, runsOn) { runsOn = it; showAi(); showRunsOn() }.isEnabled = !readOnly }
             sectionLabel("Output")
             card {
                 if (sink in OUTPUTS.map { it.value }) {
@@ -158,7 +158,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 action("Save", DevUi.Style.PRIMARY) { save { status.show("Saved", Tone.OK); status.view.postDelayed({ if (status.text == "Saved") status.show("") }, 3_000) } }
                 action("Test run") { test() }
             }
-            if (r != null && r.offered && PluginShortcuts.canPin(this@PluginEditorActivity)) action(ADD_TO_HOME) {
+            if (r != null && r.offered && !r.onSelection && PluginShortcuts.canPin(this@PluginEditorActivity)) action(ADD_TO_HOME) {
                 if (!PluginShortcuts.pin(this@PluginEditorActivity, r)) status.show("Your home screen can't add it.", Tone.WARN)
             }
             if (r != null) action("Delete", DevUi.Style.DANGER) {
@@ -170,6 +170,12 @@ class PluginEditorActivity : Activity(), DictationScreen {
             }
         }
         showUrl()
+        showRunsOn()
+    }
+
+    /** D187: "Use when…" is for Auto, which never picks a selected-text plugin. */
+    private fun showRunsOn() {
+        (useWhen.edit.parent as View).visibility = if (runsOn == Plugins.SELECTION) View.GONE else View.VISIBLE
     }
 
     /** The AI card; its box only while on. */

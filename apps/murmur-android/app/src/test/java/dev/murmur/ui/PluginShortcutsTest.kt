@@ -67,6 +67,8 @@ class PluginShortcutsTest {
         assertEquals("ties keep the list's order", listOf("c", "e", "a", "b"), top.map { it.id })
         assertEquals("two next to the note shortcuts", listOf("c", "a"), PluginShortcuts.top(rows, mapOf("c" to 5)).map { it.id })
         assertTrue(PluginShortcuts.top(rows, emptyMap(), max = 0).isEmpty())
+        // D187: a selected-text plugin has nothing to run on from a launcher shortcut.
+        assertEquals(listOf("a"), PluginShortcuts.top(listOf(row("s").copy(runsOn = Plugins.SELECTION), row("a")), mapOf("s" to 9)).map { it.id })
     }
 
     @Test fun theMenuFollowsAddRenameToggleDeleteAndUse() {

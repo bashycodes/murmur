@@ -591,7 +591,8 @@ class DictationController(
         val p = runCatching { host.plugin(id) }.getOrNull()?.takeIf { it.sink != "paste" || it.onSelection } ?: run { failCommand(Plugins.GONE); return false }
         if (p.sink == "webhook" && host.askPluginConsent(p)) return false
         // Captured now, before the AI step: the field and its selection that the answer replaces (Command Mode's rules).
-        val target = if (editable && p.sink == "paste") (host.captureCommand() as? CommandTarget.Field)?.takeIf { it.selected == text } else null
+        // The wheel's selection is trimmed (SelectionRead); the field's own whitespace is put back round the answer.
+        val target = if (editable && p.sink == "paste") (host.captureCommand() as? CommandTarget.Field)?.takeIf { it.selected?.trim() == text } else null
         stopSpeech()
         runText(p, text, app, target, record)
         return true
@@ -1546,17 +1547,7 @@ class DictationController(
             }
             is CommandOutcome.Text -> answer.text
         }
-        // Only into the field the command started in, and only while it is still allowed.
-        if (host.insertTarget(explicit = false) != InsertTarget.OK) {
-            val protected = host.insertTarget(explicit = true) == InsertTarget.PROTECTED
-            host.feedback(if (protected) FeedbackEvent.TargetProtected else FeedbackEvent.TargetChanged)
-            val outcome = if (protected) InsertOutcome.TARGET_PROTECTED else InsertOutcome.TARGET_CHANGED
-            record(text, outcome)
-            try { host.onNotInserted(text, outcome) } catch (_: Throwable) { }
-            _state.value = DictationState.Error(DictationState.ErrorKind.FailedToPaste(text))
-            done(outcome, result, null, text)
-            return
-        }
+        // Only into the field the command started in, and only while it is still allowed (applyToField).
         val outcome = applyToField(target, text)
         record(text, outcome)
         done(outcome, result, null, text)
@@ -1615,7 +1606,7 @@ class DictationController(
         val (send, out) = withContext(commitDispatcher) { sendOnce(first, output, run) }
         if (generation != gen) return
         // D187: a selected-text paste plugin's answer replaces the selection it ran on.
-        if (out is PluginOutcome.Paste && replace != null) return done(applyToField(replace, out.text), null)
+        if (out is PluginOutcome.Paste && replace != null) return done(applyToField(replace, Plugins.inPlaceOf(replace.selected.orEmpty(), out.text)), null)
         when (out) {
             is PluginOutcome.Sent -> {
                 showHint(DictationHint.PluginSent(out.message))
@@ -1649,7 +1640,7 @@ class DictationController(
      * fields included, so Send again posts the same body.
      */
     private fun sendOnce(send: PluginSend, output: String?, run: TraceRun?): Pair<PluginSend, PluginOutcome> {
-        val (s, out, steps) = Plugins.traced(core, send, output, now, host::runPlugin)
+        val (s, out, steps) = Plugins.traced(core, send, output, now, runCatching { host.aiEngine() }.getOrNull(), host::runPlugin)
         run?.let { r -> r.trace = r.trace?.let { it.copy(steps = it.steps + steps) } }
         return s to out
     }
