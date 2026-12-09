@@ -34,14 +34,14 @@ interface HistoryItem extends DetailsRow {
   ai_edited: boolean;
   /** Where speech was turned into text; null = unknown (older rows). */
   route: Route | null;
-  /** A Command Mode or transform-shortcut row (the text is all AI). */
+  /** A Command Mode or selected-text plugin row (the text is all AI). */
   command?: boolean;
   /** A Command Mode row that read the selection aloud (nothing pasted). */
   spoken?: boolean;
   /** The text before the AI rewrote it (a selection, or the dictation
-   *  before an auto-applied transform). */
+   *  before a plugin's AI step). */
   original?: string | null;
-  /** The transform's name, when one ran. */
+  /** The plugin's name, when one rewrote it (older rows: a transform's). */
   transform?: string | null;
   /** The recording is still kept: Retry is offered. */
   has_audio?: boolean;
@@ -191,7 +191,7 @@ function historyRow(h: HistoryItem): HTMLElement {
   // Only the exceptions get a badge; "AI edited" shows as the undo button.
   if (h.edited || h.pasted === null || h.transform) {
     const meta = el("div", "lw-hist-meta");
-    if (h.transform) meta.append(el("span", "fl-badge fl-badge-brandLight", `Transform: ${h.transform}`));
+    if (h.transform) meta.append(el("span", "fl-badge fl-badge-brandLight", `Plugin: ${h.transform}`));
     if (h.edited) meta.append(el("span", "fl-badge fl-badge-light", "You corrected it"));
     if (h.spoken) meta.append(el("span", "fl-badge fl-badge-light", "Read aloud"));
     else if (h.error) meta.append(el("span", "fl-badge fl-badge-destructive", "Not transcribed"));
@@ -355,26 +355,6 @@ function render(rows: HistoryItem[]): void {
       : "Hold your push-to-talk keys in any app and speak. Your dictations show up here.";
 }
 
-/** "View changes" (the Win+Alt+O chord): show the transform row `id`
- *  (null = no transform yet) with its before / after open. */
-async function viewChanges(id: number | null): Promise<void> {
-  router.go("home");
-  $<HTMLInputElement>("hist_query").value = "";
-  await reloadHistory();
-  if (id === null) {
-    setStatus("hist_status", "No transform yet: select text in any app and press a transform shortcut.", true);
-    return;
-  }
-  const row = document.querySelector<HTMLElement>(`#hist_list .lw-hist-row[data-id="${id}"]`);
-  const panel = row?.querySelector<HTMLElement>(".lw-tf-change");
-  if (!row || !panel) {
-    setStatus("hist_status", "That transform is no longer in your history.", false);
-    return;
-  }
-  panel.hidden = false;
-  row.scrollIntoView({ block: "center" });
-}
-
 let histSeq = 0;
 /** Reload the list (search, retention change, delete all). */
 export async function reloadHistory(): Promise<void> {
@@ -511,7 +491,6 @@ export const homePage: Page = {
         void loadStats();
       }
     });
-    void onEvent<number | null>("transforms:view", (e) => void viewChanges(e.payload ?? null));
     void onEvent<{ id: number; error: string | null }>("history:retry", (e) => {
       const { id, error } = e.payload;
       retrying.delete(id);

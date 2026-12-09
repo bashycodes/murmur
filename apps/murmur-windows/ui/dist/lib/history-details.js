@@ -16,8 +16,8 @@ function kind(h) {
     if (h.answered)
         return "Command Mode (answer)";
     if (h.command)
-        return h.transform ? `Transform: ${h.transform}` : "Command Mode";
-    return h.transform ? `Dictation, then transform: ${h.transform}` : "Dictation";
+        return h.transform ? `Plugin: ${h.transform}` : "Command Mode";
+    return h.transform ? `Dictation, then plugin: ${h.transform}` : "Dictation";
 }
 export const NOT_USED = "Not used";
 const ENGINES = { server: "your server", local: "this PC", cloud: "cloud" };

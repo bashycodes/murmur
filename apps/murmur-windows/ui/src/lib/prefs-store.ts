@@ -79,25 +79,9 @@ export interface Prefs {
   onboarded?: boolean;
   /** "What's new in Murmur 2.0" not seen yet (true only after an upgrade from 1.x, D181). */
   whats_new_2?: boolean;
-  transforms?: TransformPrefs;
   /** Plugins (lib/voice-actions.ts); older backends: absent. */
   voice_actions?: VoiceActions;
   [k: string]: unknown;
-}
-
-/** One saved transform (`transforms::Item`, src/transforms.rs). */
-export interface TransformItem {
-  transform: { id: string; name: string; description: string; instruction: string };
-  /** "Win+Alt+1"; null = no shortcut. */
-  shortcut: string | null;
-}
-
-/** `prefs.transforms`. */
-export interface TransformPrefs {
-  /** Transform id run on every dictation; null = off. */
-  auto_apply: string | null;
-  view_changes: string | null;
-  items: TransformItem[];
 }
 
 type Listener = (p: Prefs) => void;

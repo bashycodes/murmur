@@ -20,27 +20,6 @@
     llm_timeout_ms: 1500, learn_from_edits: true,
     asr_engine: "whisper", parakeet_model_dir: null, hebrew_model: "zipformer", model_source: "server", spoken_cleanup: true,
     theme: "system", onboarded: true,
-    transforms: {
-      auto_apply: null, view_changes: "Win+Alt+O",
-      items: [
-        { transform: { id: "polish", name: "Polish", description: "Clearer, tighter wording", instruction: "Rewrite the text so it reads clearly and concisely. Keep the meaning, the language and the voice." }, shortcut: "Win+Shift+Q" },
-        { transform: { id: "prompt_engineer", name: "Prompt Builder", description: "Turns a rough ask into a clear prompt", instruction: "Turn the text into a clear, specific prompt for an AI assistant." }, shortcut: "Win+Shift+W" },
-      ],
-    },
-  };
-  // transforms::TransformPrefs::reset_builtins + Prefs::validate (the parts the page can trip).
-  const BUILTIN_TRANSFORMS = structuredClone(prefs.transforms.items);
-  const transformsCheck = (t) => {
-    if (!t) return;
-    if (t.items.length > 20) throw "at most 20 transforms";
-    for (const i of t.items) {
-      if (!i.transform.name.trim()) throw "every transform needs a name";
-      if (!i.transform.instruction.trim()) throw `transform "${i.transform.name}" needs an instruction`;
-      if (i.shortcut && !/^((Ctrl|Alt|Shift|Win)\+)+[A-Z0-9]$/i.test(i.shortcut)) throw `transform "${i.transform.name}" shortcut: "${i.shortcut}" is not a shortcut`;
-    }
-    const all = [...t.items.map((i) => i.shortcut), t.view_changes].filter(Boolean).map((c) => c.toLowerCase());
-    const dup = all.find((c, n) => all.indexOf(c) !== n);
-    if (dup) throw `shortcut ${dup} is used twice`;
   };
   let setupServer = null;
   // D177: Settings → Functions.
@@ -294,6 +273,18 @@
         { id: "va_p", name: "Read a task", enabled: true, trigger: { kind: "hold", chord: "Ctrl+Win+R" }, entry: ["ai"],
           steps: [{ id: "ai", kind: "interpret", prompt: "A task.", fields: [{ name: "title" }, { name: "due" }], next: ["show"] },
                   { id: "show", kind: "popup", next: [] }] },
+      ],
+    };
+  }
+  // ?plugins=selection: one selected-text plugin (D189), Polish as rev 14
+  // migrates it: trigger → AI → paste over the selection.
+  if (new URLSearchParams(location.search).get("plugins") === "selection") {
+    prefs.voice_actions = {
+      v: 1,
+      items: [
+        { id: "va_tf_polish", name: "Polish", enabled: true, template: "polish", runs_on: "selection", trigger: { kind: "hold", chord: "Win+Shift+Q" }, entry: ["ai"],
+          steps: [{ id: "ai", kind: "interpret", prompt: "Polish this text: make it clearer and more concise.", fields: [{ name: "text", hint: "the rewritten text" }], next: ["paste"] },
+                  { id: "paste", kind: "paste", next: [] }] },
       ],
     };
   }
@@ -619,7 +610,6 @@
     // D37: the foreground layout's language; checks set window.__keyboardLanguage.
     keyboard_language: () => (window.__keyboardLanguage === undefined ? "en" : window.__keyboardLanguage),
     set_prefs: ({ prefs: p }) => {
-      transformsCheck(p.transforms);
       const reload = modelKey(p) !== modelKey(prefs);
       const heChanged = p.hebrew_model !== prefs.hebrew_model;
       prefs = structuredClone(p);
@@ -642,14 +632,6 @@
       llm: { state: "plugin_missing", path: "C:\\…\\qwen.gguf", message: "llm plugin not found (C:\\Program Files\\Murmur\\murmur_llm.dll: not found)" },
       default_llm_path: "C:\\…\\qwen2.5-1.5b-instruct-q4_k_m.gguf",
     }),
-    transforms_reset: () => {
-      const custom = prefs.transforms.items.filter((i) => !BUILTIN_TRANSFORMS.some((b) => b.transform.id === i.transform.id));
-      const taken = custom.map((i) => i.shortcut).filter(Boolean);
-      const items = structuredClone(BUILTIN_TRANSFORMS).map((i) => (taken.includes(i.shortcut) ? { ...i, shortcut: null } : i));
-      prefs.transforms = { ...prefs.transforms, items: items.concat(custom) };
-      if (!prefs.transforms.items.some((i) => i.transform.id === prefs.transforms.auto_apply)) prefs.transforms.auto_apply = null;
-      return structuredClone(prefs);
-    },
     // Shortcut recording (src/app.rs hotkey_capture_*): the hook's answer
     // is simulated with window.__capture("Ctrl+Win") / __capture(null)
     // (Esc) / __capture(null, "timeout"). __noHook = the hook isn't running.
@@ -659,13 +641,6 @@
       return null;
     },
     hotkey_capture_stop: () => { window.__capturing = false; return null; },
-    transform_try: async ({ id, text }) => {
-      const t = prefs.transforms.items.find((i) => i.transform.id === id);
-      if (!t) throw `no transform "${id}"`;
-      if (window.__failTransform) throw "Transforms need AI: turn on OpenRouter cleanup or a model on this PC.";
-      await new Promise((r) => setTimeout(r, 50));
-      return `${t.transform.name}: ${text.trim().replace(/^./, (c) => c.toUpperCase())}`;
-    },
     history_list: ({ query }) => history.filter((h) => !query || JSON.stringify(h).toLowerCase().includes(query.toLowerCase())),
     history_delete: ({ id }) => { history = history.filter((h) => h.id !== id); return true; },
     history_clear: () => { const n = history.length; history = []; return n; },

@@ -8,8 +8,7 @@ Settings → Shortcuts: Change starts a recording (hotkey_capture_start,
 event (window.__capture) saves the chord through set_prefs; Esc and the
 10 s timeout keep the old one; a chord the validation refuses shows the
 error; Type instead falls back to the text field; leaving the window stops
-the recording; no hook = an error and the old value. Transforms: "Press
-keys" fills the shortcut field. Writes shots/keycapture-*.png (gitignored).
+the recording; no hook = an error and the old value. Writes shots/keycapture-*.png (gitignored).
 """
 import pathlib
 import sys
@@ -121,32 +120,6 @@ with sync_playwright() as p:
     check("no hook explained", "type the shortcut" in pg.inner_text("#status"), pg.inner_text("#status"))
     check("no hook keeps the old chord", keys("copy_last") == old and pg.locator(".lw-edit.is-recording").count() == 0, keys("copy_last"))
     pg.evaluate("window.__noHook = false")
-
-    # Transforms: Press keys fills the field; Cancel puts the old one back.
-    pg.evaluate("window.__goPage('transforms')")
-    pg.wait_for_timeout(200)
-    pg.click("#tf_grid .lw-tf-card[data-id=polish]")
-    check("transform shortcut", pg.input_value("#tf_shortcut") == "Win+Shift+Q")
-    pg.click("#tf_shortcut_rec")
-    pg.wait_for_timeout(50)
-    check("transform recording", pg.evaluate("window.__capturing") is True and "Press keys" in pg.get_attribute("#tf_shortcut", "placeholder") and pg.inner_text("#tf_shortcut_rec") == "Stop")
-    pg.screenshot(path=str(out / "keycapture-transform.png"))
-    pg.click("#tf_shortcut_rec")
-    pg.wait_for_timeout(50)
-    check("transform cancel restores", pg.input_value("#tf_shortcut") == "Win+Shift+Q" and pg.evaluate("window.__capturing") is False)
-    pg.click("#tf_shortcut_rec")
-    pg.evaluate("window.__capture('Win+Alt+P')")
-    pg.wait_for_timeout(100)
-    check("transform chord filled", pg.input_value("#tf_shortcut") == "Win+Alt+P", pg.input_value("#tf_shortcut"))
-    pg.click("#tf_edit_save")
-    pg.wait_for_timeout(150)
-    tf = pg.evaluate("window.__TAURI__.core.invoke('get_prefs')")["transforms"]["items"][0]["shortcut"]
-    check("transform chord saved", tf == "Win+Alt+P", tf)
-    pg.click("#tf_grid .lw-tf-card[data-id=polish]")
-    pg.click("#tf_shortcut_rec")
-    pg.click("#tf_edit_cancel")
-    pg.wait_for_timeout(50)
-    check("closing the dialog stops capture", pg.evaluate("window.__capturing") is False)
 
     print("page errors:", errors)
     b.close()

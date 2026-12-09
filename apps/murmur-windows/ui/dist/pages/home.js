@@ -151,7 +151,7 @@ function historyRow(h) {
     if (h.edited || h.pasted === null || h.transform) {
         const meta = el("div", "lw-hist-meta");
         if (h.transform)
-            meta.append(el("span", "fl-badge fl-badge-brandLight", `Transform: ${h.transform}`));
+            meta.append(el("span", "fl-badge fl-badge-brandLight", `Plugin: ${h.transform}`));
         if (h.edited)
             meta.append(el("span", "fl-badge fl-badge-light", "You corrected it"));
         if (h.spoken)
@@ -300,25 +300,6 @@ function render(rows) {
             ? "History is off (Settings → Data and privacy), so nothing is kept."
             : "Hold your push-to-talk keys in any app and speak. Your dictations show up here.";
 }
-/** "View changes" (the Win+Alt+O chord): show the transform row `id`
- *  (null = no transform yet) with its before / after open. */
-async function viewChanges(id) {
-    router.go("home");
-    $("hist_query").value = "";
-    await reloadHistory();
-    if (id === null) {
-        setStatus("hist_status", "No transform yet: select text in any app and press a transform shortcut.", true);
-        return;
-    }
-    const row = document.querySelector(`#hist_list .lw-hist-row[data-id="${id}"]`);
-    const panel = row?.querySelector(".lw-tf-change");
-    if (!row || !panel) {
-        setStatus("hist_status", "That transform is no longer in your history.", false);
-        return;
-    }
-    panel.hidden = false;
-    row.scrollIntoView({ block: "center" });
-}
 let histSeq = 0;
 /** Reload the list (search, retention change, delete all). */
 export async function reloadHistory() {
@@ -452,7 +433,6 @@ export const homePage = {
                 void loadStats();
             }
         });
-        void onEvent("transforms:view", (e) => void viewChanges(e.payload ?? null));
         void onEvent("history:retry", (e) => {
             const { id, error } = e.payload;
             retrying.delete(id);
