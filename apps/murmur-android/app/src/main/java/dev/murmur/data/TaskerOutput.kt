@@ -71,10 +71,4 @@ Then a task that uses these variables:
 %text (cleaned text), %raw, %plugin, %app, %time
 %fields (the AI's fields as JSON), and one per field, like %title
 (a field named in another alphabet is %f1, %f2… by its place)"""
-
-    /** The "Daylio note" template's extra steps. */
-    const val DAYLIO_SETUP = """Daylio note task:
-1. Set Clipboard: %note
-2. Launch App: Daylio
-Then paste the note into a new entry. (To press the buttons too, add the AutoInput plugin.)"""
 }

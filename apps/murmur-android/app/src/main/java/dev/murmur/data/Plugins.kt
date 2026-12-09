@@ -28,7 +28,7 @@ data class PluginRow(
     val editable: Boolean = true,
     val problem: String = "",
     val json: String = "",
-    /** The template it was made from (`tasker_note`, …; "" = none): the editor's extra help. */
+    /** The template it was made from (`tasker_dnd`, …; "" = none): the editor's extra help. */
     val template: String = "",
     /** A `system` output's phone app ([SystemOutput.APPS]: `calendar`, `timer`, …); "" otherwise. */
     val system: String = "",
@@ -369,14 +369,11 @@ object Plugins {
     private val WAKE = "An alarm to set: the time of day I ask to wake up or be alerted at." to listOf(
         PluginField("hour", "0-23, 24-hour clock (6 pm is 18)"), PluginField("minute", "0-59, 0 if not said"), PluginField("label", "a short name, or null"))
 
-    private val NOTE = "Tidy my dictated diary note: fix the grammar, keep my words." to listOf(PluginField("note"))
-
     val TEMPLATES = listOf(
         Template("webhook", "Send to a webhook", "Posts what you say as JSON to a web address (n8n, Make, Zapier, Home Assistant).", "webhook"),
         Template("webhook_ai", "Webhook with AI fields", "The AI reads a task's title and due date out of what you say and sends them with it.", "webhook", TASK),
         Template("popup", "Show in a card", "Shows the cleaned text in a card above the bubble, with Copy.", "popup"),
         Template("popup_ai", "Card with AI fields", "The AI reads a task's title and due date out of what you say and shows them.", "popup", TASK),
-        Template("tasker_note", "Daylio note", "The AI tidies your note and hands it to Tasker, which opens Daylio for you to paste it.", "tasker", NOTE),
         // D185: the AI reads the end time or a length; Tasker turns Do not disturb on, then off again.
         Template(DoNotDisturb.TEMPLATE, "Do not disturb", "Say until when or for how long; Tasker silences the phone and turns it back on then.", "tasker", DoNotDisturb.AI,
             useWhen = "I ask to silence or mute my phone, or for do not disturb, until a time or for a while"),

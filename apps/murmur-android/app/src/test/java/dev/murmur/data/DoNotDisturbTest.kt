@@ -107,7 +107,7 @@ class DoNotDisturbTest {
             assertEquals("net.dinglisch.android.taskerm", i.`package`)
             assertEquals("30", i.getStringExtra("minutes"))
             fake.reply = JSONObject().put("outcome", "tasker").put("body", body("{}")).toString()
-            Plugins.run(PluginSend("""{"template":"tasker_note"}""", "Daylio note", "t", "t", "", 0))
+            Plugins.run(PluginSend("{}", "Diary", "t", "t", "", 0))
             assertEquals("other Tasker plugins keep the shared action", TaskerOutput.ACTION, shadowOf(app).broadcastIntents.last().action)
         } finally { Plugins.tasker = hook }
     }

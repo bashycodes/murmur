@@ -77,22 +77,18 @@ class TaskerOutputTest {
         } finally { Plugins.tasker = hook }
     }
 
-    @Test fun aSavedDaylioPluginStillShowsItsTask() {
-        fake.rows = listOf(PluginRow("va_d1", "Daylio note", true, "tasker", template = "tasker_note", json = "{}"))
+    // D188: a plugin saved from the removed note template keeps its template id; it opens with the shared setup.
+    @Test fun aSavedPluginFromARemovedTemplateShowsTheSharedSetup() {
+        fake.rows = listOf(PluginRow("va_d1", "Diary", true, "tasker", template = "tasker_note", json = "{}"))
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(app, "va_d1")).setup().get()
-        assertTrue(texts(a).any { "Set Clipboard: %note" in it })
-    }
-
-    @Test fun theEditorShowsTheSetupForTheDaylioTemplate() {
-        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(app, "tasker_note")).setup().get()
         val t = texts(a)
-        assertTrue(t.any { "Action: dev.murmur.action.PLUGIN_RESULT" in it && "Set Clipboard: %note" in it })
-        assertTrue("Daylio note" in t)
+        assertTrue(t.any { "Action: dev.murmur.action.PLUGIN_RESULT" in it && "%text" in it })
+        assertTrue(t.none { "Set Clipboard" in it })
         assertTrue("Send to Tasker" in t)
         val root = a.window.decorView
         val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bmp))
         val dir = File("build/reports/screens/tasker").apply { mkdirs() }
-        File(dir, "01-editor-daylio.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(dir, "01-editor-tasker.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }
