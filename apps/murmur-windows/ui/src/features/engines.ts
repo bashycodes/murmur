@@ -8,7 +8,7 @@
 
 import { $, el, setStatus } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
-import { testResult } from "./engine-cards.js";
+import { forgetTest, testResult } from "./engine-cards.js";
 import { serverBadge, serverFailText, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
@@ -376,7 +376,6 @@ function connectedLine(h: Health): string {
 }
 
 function showHealth(h: Health): void {
-  testResult("server", h.ok);
   if (h.ok) showResult(h.postprocess_match === false ? null : true, "Connected.", connectedLine(h));
   else showResult(false, "Not connected.", healthText(h));
 }
@@ -387,6 +386,8 @@ function showPinRow(): void {
 }
 
 function showRoute(r: RouteView): void {
+  // The backend's health is for the saved settings.
+  if (r.health) testResult("server", r.health.ok);
   if (r.health && !testShown) showHealth(r.health);
 }
 
@@ -414,6 +415,7 @@ async function serverSave(): Promise<void> {
   try {
     serverDirty = false;
     await devStore.save(readServer());
+    forgetTest("server");
     setStatus("dev_status", "Saved — applies to the next dictation", true);
   } catch (e) {
     serverDirty = true;
@@ -426,9 +428,13 @@ async function devTestConnection(): Promise<void> {
   testShown = true;
   showResult(null, "", "Testing…");
   try {
-    showHealth(await invoke<Health>("dev_test_connection", { form: devStore.form(readServer()) }));
+    // A test of edits not saved yet says nothing about the saved settings.
+    const saved = !serverDirty;
+    const h = await invoke<Health>("dev_test_connection", { form: devStore.form(readServer()) });
+    if (saved) testResult("server", h.ok);
+    showHealth(h);
   } catch (e) {
-    testResult("server", false);
+    if (!serverDirty) testResult("server", false);
     showResult(false, "Not connected.", String(e));
   }
 }

@@ -13,11 +13,13 @@ const err = (field) => `<small class="field-err" data-err="${field}"></small>`;
 const choice = (id, label, opts) => `<select id="dev_${id}" class="fl-select lw-w160" data-dev-field aria-label="${label}">${opts
     .map(([v, t]) => `<option value="${v}">${t}</option>`)
     .join("")}</select>`;
-/** One engine: its name and status badge (`engine_badge_<id>`; this PC's
- *  models have one each instead), then its rows. */
-const card = (id, name, rows) => `<section class="lw-section"><h3 class="fl-group-title lw-title-badge">${name}${id ? ` <span class="fl-badge fl-badge-light" id="engine_badge_${id}"></span>` : ""}</h3><div class="fl-group">${rows}</div></section>`;
+/** A status badge that screen readers announce when it changes. */
+const badge = (id) => `<span class="fl-badge fl-badge-light" id="engine_badge_${id}" role="status" aria-live="polite"></span>`;
+/** One engine: its name (the heading, without the badge) and status badge
+ *  (`engine_badge_<id>`; this PC's models have one each instead), then its rows. */
+const card = (id, name, rows) => `<section class="lw-section"><div class="fl-group-title lw-title-badge"><span role="heading" aria-level="3">${name}</span>${id ? ` ${badge(id)}` : ""}</div><div class="fl-group">${rows}</div></section>`;
 /** A model on this PC: its line, badge and where it is managed. */
-const localModel = (id, title, page) => row(title, `<span id="engine_${id}_text"></span>`, `<span class="fl-badge fl-badge-light" id="engine_badge_${id}"></span><button type="button" class="lw-link" data-go="${page}">Manage models →</button>`);
+const localModel = (id, title, page) => row(title, `<span id="engine_${id}_text"></span>`, `${badge(id)}<button type="button" class="lw-link" data-go="${page}" aria-label="Manage ${title.toLowerCase()}s">Manage models →</button>`);
 export const settingsEnginesPage = {
     id: "settings-engines",
     area: "settings",
@@ -27,7 +29,7 @@ ${heading("Engines", "Where speech to text, AI cleanup and the other functions c
 ${card("", "This PC", localModel("device_speech", "Speech model", "settings-speech") + localModel("device_ai", "AI model", "settings-cleanup"))}
 </div>
 <div class="lw-section" data-needs="remote">
-${card("server", "Your server", row(`<label for="dev_host">Address</label>`, `murmur-server on a computer you own. Name or IP address, e.g. homeserver; start with https:// when it has a certificate. ${extLink(SERVER_HELP, "Set up a server →")} ${err("host")}${err("port")}`, `<input id="dev_host" class="fl-input lw-w220" data-dev-field spellcheck="false" placeholder="100.64.0.10 or https://mybox" />
+${card("server", "Your server", row(`<label for="dev_host">Address</label>`, `murmur-server on a computer you own. Name or IP address, e.g. homeserver. Start with https:// when your server has a certificate: then audio, text and the access token cross the network encrypted. ${extLink(SERVER_HELP, "Set up a server →")} ${err("host")}${err("port")}`, `<input id="dev_host" class="fl-input lw-w220" data-dev-field spellcheck="false" placeholder="100.64.0.10 or https://mybox" />
      <input id="dev_port" class="fl-input lw-w72" data-dev-field type="number" min="1" max="65535" aria-label="Port" />`) +
         row(`<label for="dev_token">Access token</label>`, `From <code>murmur-server gen-token</code>. Stored encrypted for your Windows account; never logged. ${err("token")}`, `<input id="dev_token" class="fl-input lw-w180" data-dev-field type="password" autocomplete="off" spellcheck="false" placeholder="from murmur-server gen-token" />
        <button type="button" class="fl-btn fl-btn-secondary" id="dev_token_paste">Paste</button>

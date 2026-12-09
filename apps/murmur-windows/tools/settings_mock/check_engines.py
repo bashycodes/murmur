@@ -1,0 +1,153 @@
+"""Headless check of Settings -> Engines against mock-tauri.js.
+
+Probe (Playwright + its bundled Chromium):
+    python3 tools/settings_mock/serve.py 8765 &
+    python3 tools/settings_mock/check_engines.py [port] [shots dir]
+Each card's status badge: Not set up (own AI server, OpenRouter on a fresh
+mock), Not tested after a save, Connected after a good Test, Error after a
+failed one (a certificate failure, whose text names the host and never
+OpenRouter for another endpoint), a Test of unsaved server edits that
+leaves the badge alone, and this PC's models. The old Your server page
+links to Engines. Writes engines-*.png to the shots dir (default
+shots/, gitignored).
+"""
+import pathlib
+import sys
+
+from playwright.sync_api import sync_playwright
+
+HERE = pathlib.Path(__file__).resolve().parent
+port = sys.argv[1] if len(sys.argv) > 1 else "8765"
+out = pathlib.Path(sys.argv[2]) if len(sys.argv) > 2 else HERE / "shots"
+out.mkdir(parents=True, exist_ok=True)
+fails = []
+errors = []
+
+
+def check(name, cond, extra=""):
+    print(("ok   " if cond else "FAIL ") + name + (f"  ({extra})" if extra and not cond else ""))
+    if not cond:
+        fails.append(name)
+
+
+def badge(pg, eid):
+    return pg.locator(f"#engine_badge_{eid}").inner_text().strip()
+
+
+def stub(pg, cmd, value):
+    """The next calls of `cmd` answer `value` (a JS value; a string starting with 'throw:' throws)."""
+    pg.evaluate(
+        """([c, v]) => {
+            const inv = window.__TAURI__.core.invoke;
+            window.__TAURI__.core.invoke = async (cmd, a) => {
+                if (cmd !== c) return inv(cmd, a);
+                if (typeof v === "string" && v.startsWith("throw:")) throw v.slice(6);
+                return structuredClone(v);
+            };
+        }""",
+        [cmd, value],
+    )
+
+
+def open_page(b):
+    pg = b.new_page(viewport={"width": 1040, "height": 900})
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1")
+    pg.wait_for_timeout(600)
+    pg.evaluate("window.__goPage('settings-engines')")
+    pg.wait_for_timeout(200)
+    return pg
+
+
+def shot(pg, name, eid):
+    pg.locator(f"#engine_badge_{eid}").scroll_into_view_if_needed()
+    pg.wait_for_timeout(100)
+    pg.screenshot(path=str(out / f"engines-{name}.png"))
+
+
+CERT_OR = "openrouter.ai's certificate isn't trusted by this device: install the CA certificate that issued it"
+CERT_OWN = "10.0.0.5's certificate has expired"
+
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    pg = open_page(b)
+
+    # Fresh: the server answers (?server=1), nothing else is set up.
+    check("server: connected from its health", badge(pg, "server") == "Connected", badge(pg, "server"))
+    check("own AI server: not set up", badge(pg, "own_ai") == "Not set up", badge(pg, "own_ai"))
+    check("OpenRouter: not set up", badge(pg, "openrouter") == "Not set up", badge(pg, "openrouter"))
+    check("this PC: speech model has a status", badge(pg, "device_speech") in ("Installed", "Loaded", "Loading"), badge(pg, "device_speech"))
+    check("this PC: AI model error shown", badge(pg, "device_ai") == "Error", badge(pg, "device_ai"))
+    check("badges are live regions", pg.locator("#engine_badge_server").get_attribute("aria-live") == "polite")
+    check("badge is not inside the heading", pg.locator("[role=heading] #engine_badge_server").count() == 0)
+    pg.screenshot(path=str(out / "engines-fresh.png"))
+
+    # OpenRouter: save -> Not tested; Test -> Connected; a certificate failure -> Error, named.
+    pg.fill("#or_key", "sk-or-v1-example")
+    pg.click("#or_key_save")
+    pg.wait_for_timeout(200)
+    check("OpenRouter: saved key is not tested", badge(pg, "openrouter") == "Not tested", badge(pg, "openrouter"))
+    pg.click("#or_key_check")
+    pg.wait_for_timeout(200)
+    check("OpenRouter: test connected", badge(pg, "openrouter") == "Connected", badge(pg, "openrouter"))
+    shot(pg, "openrouter-connected", "openrouter")
+    stub(pg, "dev_or_key_info", {"error": "cert_untrusted", "message": CERT_OR})
+    pg.click("#or_key_check")
+    pg.wait_for_timeout(200)
+    status = pg.locator("#or_key_status").inner_text()
+    check("OpenRouter: certificate error", badge(pg, "openrouter") == "Error", badge(pg, "openrouter"))
+    check("OpenRouter: error names host and cause", "openrouter.ai" in status and "certificate" in status, status)
+    shot(pg, "openrouter-error", "openrouter")
+
+    # Own AI server: save an address -> Not tested; Test -> Connected; certificate -> Error, never "OpenRouter".
+    pg.fill("#cu_base_url", "http://10.0.0.5:4000")
+    pg.locator("#cu_base_url").dispatch_event("change")
+    pg.wait_for_timeout(300)
+    check("own AI server: saved address is not tested", badge(pg, "own_ai") == "Not tested", badge(pg, "own_ai"))
+    pg.click("#cu_test")
+    pg.wait_for_timeout(300)
+    check("own AI server: test connected", badge(pg, "own_ai") == "Connected", badge(pg, "own_ai"))
+    shot(pg, "own-ai-connected", "own_ai")
+    stub(pg, "dev_or_custom_models", {"error": "cert_untrusted", "message": CERT_OWN})
+    pg.click("#cu_test")
+    pg.wait_for_timeout(300)
+    text = pg.locator("#cu_test_out").inner_text()
+    check("own AI server: certificate error", badge(pg, "own_ai") == "Error", badge(pg, "own_ai"))
+    check("own AI server: error names its host, not OpenRouter", "10.0.0.5" in text and "OpenRouter" not in text, text)
+    shot(pg, "own-ai-error", "own_ai")
+
+    # Your server: a failed Test of unsaved edits leaves the saved server's badge alone.
+    stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "mybox's certificate has expired"})
+    pg.fill("#dev_host", "https://mybox")
+    pg.wait_for_timeout(300)
+    pg.click("#dev_test_conn")
+    pg.wait_for_timeout(300)
+    check("server: test of unsaved edits keeps the badge", badge(pg, "server") == "Connected", badge(pg, "server"))
+    pg.close()
+
+    # Your server: the saved settings fail their Test -> Error with the cause.
+    pg = open_page(b)
+    stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "100.64.0.10's certificate has expired"})
+    pg.click("#dev_test_conn")
+    pg.wait_for_timeout(300)
+    result = pg.locator("#dev_test_text").inner_text()
+    check("server: test error", badge(pg, "server") == "Error", badge(pg, "server"))
+    check("server: error names the cause", "certificate" in result, result)
+    shot(pg, "server-error", "server")
+
+    # The old page links here.
+    pg.evaluate("window.__goPage('settings-server')")
+    pg.wait_for_timeout(200)
+    link = pg.locator("#page_settings-server [data-go='settings-engines']")
+    check("Your server links to Engines", link.is_visible())
+    link.click()
+    pg.wait_for_timeout(200)
+    check("the link opens Engines", pg.locator("#page_settings-engines").is_visible())
+    pg.close()
+    b.close()
+
+check("no page errors", not errors, "; ".join(errors[:3]))
+if fails:
+    print("FAILED: " + ", ".join(fails))
+    sys.exit(1)
+print("all ok")

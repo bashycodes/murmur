@@ -39,6 +39,19 @@ pub fn failure_text(code: &str) -> Option<&'static str> {
     })
 }
 
+/// A failed OpenRouter key check for the Engines page: the code, plus
+/// (D162) a certificate failure's own text, which names the host and the
+/// cause. Other failures keep the code only: the page words them.
+#[cfg(feature = "cloud")]
+pub fn key_check_error(e: &murmur_cloud::CloudError) -> serde_json::Value {
+    match e {
+        murmur_cloud::CloudError::Certificate(_) => {
+            serde_json::json!({"error": e.code(), "message": e.to_string()})
+        }
+        _ => serde_json::json!({"error": e.code()}),
+    }
+}
+
 /// "Cloud STT failed (<reason>); used <fallback>" — `used` is the route
 /// that served the dictation instead (`None` = nothing did).
 pub fn failure_message(code: &str, used: Option<&str>) -> String {
@@ -325,6 +338,18 @@ pub fn migrate_d28(
 mod tests {
     use super::*;
     use murmur_router::{ProviderUsage, Usd};
+
+    #[cfg(feature = "cloud")]
+    #[test]
+    fn key_check_names_a_certificate_failure_only() {
+        use murmur_cloud::CloudError;
+        let why = "openrouter.ai's certificate has expired";
+        let cert = key_check_error(&CloudError::Certificate(why.into()));
+        assert_eq!(cert["error"], "cert_untrusted");
+        assert_eq!(cert["message"], why);
+        let auth = key_check_error(&CloudError::Auth);
+        assert_eq!(auth, serde_json::json!({"error": "auth_failed"}));
+    }
 
     #[test]
     fn failure_texts_match_the_spec() {

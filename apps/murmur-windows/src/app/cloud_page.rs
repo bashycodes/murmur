@@ -226,8 +226,7 @@ pub(super) fn key_info(router: &RouterAdapter) -> serde_json::Value {
                 }
                 Err(e) => {
                     debug_log::event("cloud_key_info", &format!("error={}", e.code()));
-                    // D162: a certificate error names the host and its cause.
-                    serde_json::json!({"error": e.code(), "message": murmur_cloud::custom::describe(&e)})
+                    crate::cloud::key_check_error(&e)
                 }
             },
         })
