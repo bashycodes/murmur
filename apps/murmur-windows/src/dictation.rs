@@ -937,6 +937,10 @@ impl Dictation {
                 CommitOutcome::Failed(message) => self.fail(message, now_ms),
             },
             Input::CommandFinished { session: s, result } if s == session && command => {
+                // A selected-text plugin's paste: nothing more comes back.
+                if self.action_running == Some(session) {
+                    self.action_running = None;
+                }
                 match result {
                     Ok(text) => vec![Effect::Paste { session, text }],
                     Err(message)

@@ -34,7 +34,7 @@ pub(super) async fn voice_action_try(
                 &prompt,
                 &fields,
                 &text,
-                murmur_core::actions::INTERPRET_TIMEOUT,
+                murmur_core::actions::interpret_timeout(text.chars().count()),
             )
             .map_err(|e| {
                 let m = crate::openrouter::windows_destination_names(e.to_string());

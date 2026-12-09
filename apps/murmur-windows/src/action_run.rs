@@ -9,6 +9,7 @@ use crate::core_api::CoreApi;
 use crate::debug_log::DebugLog;
 use crate::voice_actions::{Outcome, Report, Sink, StepResult};
 use murmur_core::actions::{Action, Field, InterpretError, Routed, Step, StepKind};
+use murmur_core::command::CommandError;
 use serde_json::{Map, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -24,6 +25,27 @@ pub type PasteJob = Box<dyn FnOnce(Option<String>) -> Result<(), String> + Send>
 
 /// The AI step's fields, or why it could not read them.
 type Fields = Result<Map<String, Value>, String>;
+
+/// Why an AI step failed: reading fields, or a selection's rewrite (D189).
+enum AiError {
+    Read(InterpretError),
+    /// Already the bar's text.
+    Rewrite(String),
+}
+
+/// Core's refusal of a rewrite with no AI engine on.
+const NO_LLM_TRANSFORM: murmur_core::transform::TransformError =
+    murmur_core::transform::TransformError::Command(CommandError::NoLlm);
+
+/// D189: `a`'s AI step rewrites a selection with D32's transform prompt
+/// (its examples and script lock, Hebrew's included) instead of reading
+/// fields: a selected-text plugin whose AI step has one field, `text`.
+pub fn rewrites(a: &Action) -> bool {
+    a.on_selection()
+        && a.interpret().is_some_and(
+            |(_, f)| matches!(f, [only] if only.name.trim().eq_ignore_ascii_case("text")),
+        )
+}
 
 /// How often an action waiting for its AI step looks for an Esc.
 const AI_POLL: Duration = Duration::from_millis(25);
@@ -84,7 +106,7 @@ impl Runner {
             None => None,
             Some(_) if routed.is_some() => routed,
             Some((id, prompt, fields)) => {
-                let (r, step) = self.interpret(id, prompt, fields, &d.text);
+                let (r, step) = self.interpret(id, prompt, fields, &d.text, rewrites(a));
                 steps.push(step);
                 match r {
                     Some(Ok(f)) => Some(f),
@@ -128,7 +150,7 @@ impl Runner {
         text: &str,
     ) -> (Option<Result<Option<Routed>, String>>, StepResult) {
         let (prompt, fields) = murmur_core::actions::route_step(offered);
-        let (r, step) = self.interpret(AUTO_STEP, &prompt, &fields, text);
+        let (r, step) = self.interpret(AUTO_STEP, &prompt, &fields, text, false);
         let r = r.map(|r| r.map(|got| murmur_core::actions::route_pick(offered, &got)));
         (r, step)
     }
@@ -138,7 +160,7 @@ impl Runner {
     pub fn retry(&self, a: &Action, id: &str, input: &str, dry_run: bool) -> StepResult {
         match a.step(id).map(|s| (s, &s.kind)) {
             Some((_, StepKind::Interpret { prompt, fields })) => {
-                self.interpret(id, prompt, fields, input).1
+                self.interpret(id, prompt, fields, input, rewrites(a)).1
             }
             Some((s, k)) if Sink::of(k).is_some() && dry_run => dry(a, s, input),
             Some((s, k)) if Sink::of(k).is_some() => self.sink(a, s, input, None).1,
@@ -155,18 +177,22 @@ impl Runner {
 
     /// The AI step on `text`: its fields, why not, or `None` after Esc.
     /// On its own thread, so Esc stops the wait at once (the answer, if it
-    /// still comes, is dropped).
+    /// still comes, is dropped). `rewrite` ([`rewrites`]): a selection within
+    /// Command Mode's limit goes through D32's transform prompt instead, and
+    /// its answer is the field `text`.
     fn interpret(
         &self,
         id: &str,
         prompt: &str,
         fields: &[Field],
         text: &str,
+        rewrite: bool,
     ) -> (Option<Fields>, StepResult) {
         let t = Instant::now();
         // D187: a long selection gets more time, up to Command Mode's.
         let chars = text.chars().count();
         let timeout = murmur_core::actions::interpret_timeout(chars);
+        let rewrite = rewrite && chars <= murmur_core::command::MAX_SELECTION_CHARS;
         let (done, answer) = mpsc::channel();
         let (core, p, f, x) = (
             self.core.clone(),
@@ -177,7 +203,15 @@ impl Runner {
         let _ = std::thread::Builder::new()
             .name("murmur-action-ai".into())
             .spawn(move || {
-                let _ = done.send(core.interpret(&p, &f, &x, timeout));
+                let r = if rewrite {
+                    use murmur_core::transform::{Source, SELECTION_TIMEOUT};
+                    core.transform(&p, &x, Source::Selection, SELECTION_TIMEOUT)
+                        .map(|t| Map::from_iter([("text".to_string(), Value::String(t))]))
+                        .map_err(AiError::Rewrite)
+                } else {
+                    core.interpret(&p, &f, &x, timeout).map_err(AiError::Read)
+                };
+                let _ = done.send(r);
             });
         let r = loop {
             if self.cancelled.load(Ordering::SeqCst) {
@@ -186,7 +220,7 @@ impl Runner {
             match answer.recv_timeout(AI_POLL) {
                 Ok(r) => break Some(r),
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(_) => break Some(Err(InterpretError::Unavailable(ACTION_FAILED.into()))),
+                Err(_) => break Some(Err(AiError::Rewrite(ACTION_FAILED.into()))),
             }
         };
         let mut step = StepResult {
@@ -207,15 +241,21 @@ impl Runner {
                 Some(Ok(f))
             }
             Some(Err(e)) => {
-                let m = if murmur_core::actions::too_long(&e, chars) {
-                    TOO_LONG.to_string()
-                } else {
-                    crate::openrouter::windows_destination_names(e.to_string())
+                let m = match &e {
+                    AiError::Read(e) if murmur_core::actions::too_long(e, chars) => {
+                        TOO_LONG.to_string()
+                    }
+                    AiError::Read(e) => crate::openrouter::windows_destination_names(e.to_string()),
+                    // Core's no-LLM text still says "Transforms".
+                    AiError::Rewrite(m) if *m == NO_LLM_TRANSFORM.to_string() => {
+                        InterpretError::Command(CommandError::NoLlm).to_string()
+                    }
+                    AiError::Rewrite(m) => m.clone(),
                 };
                 if let Some(d) = &self.debug {
                     d.event("action", &m);
                 }
-                if let InterpretError::NotJson { raw } = e {
+                if let AiError::Read(InterpretError::NotJson { raw }) = e {
                     step.output = raw;
                 }
                 step.ok = false;

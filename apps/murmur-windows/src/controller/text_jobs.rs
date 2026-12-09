@@ -95,12 +95,19 @@ impl Controller {
                 };
                 set(&|c| c.original = Some(sel.clone()));
                 // The paste output only hands its text back: the machine
-                // pastes it over the selection, as a command's answer.
+                // pastes it over the selection, as a command's answer. An
+                // AI step that wrote nothing fails: the selection stays.
                 let pasted: Arc<Mutex<Option<String>>> = Arc::default();
                 let job: PasteJob = {
                     let (pasted, sel) = (pasted.clone(), sel.clone());
+                    let ai = action.interpret().is_some();
                     Box::new(move |over: Option<String>| {
-                        *pasted.lock().unwrap() = Some(over.unwrap_or(sel));
+                        let text = match over {
+                            Some(t) => in_place_of(&sel, &t),
+                            None if ai => return Err(AI_EMPTY.into()),
+                            None => sel,
+                        };
+                        *pasted.lock().unwrap() = Some(text);
                         Ok(())
                     })
                 };
@@ -515,6 +522,18 @@ pub const ACTION_GONE: &str = "Plugin was removed or changed; nothing sent";
 pub const ACTION_NEWER: &str = "This plugin needs a newer version of the app";
 /// A voice action's sink that stopped unexpectedly.
 pub const ACTION_FAILED: &str = "Plugin failed";
+
+/// A selected-text plugin's AI step that left its paste field empty.
+pub const AI_EMPTY: &str = "The AI returned nothing; the selection is unchanged";
+
+/// D187: `answer` in place of `selected`, keeping the selection's own
+/// leading and trailing whitespace (the words around it stay apart).
+pub fn in_place_of(selected: &str, answer: &str) -> String {
+    let rest = selected.trim_start();
+    let lead = &selected[..selected.len() - rest.len()];
+    let trail = &rest[rest.trim_end().len()..];
+    format!("{lead}{}{trail}", answer.trim())
+}
 
 /// An editor Test run refused while a dictation or action runs.
 pub const TEST_BUSY: &str = "Finish the dictation first, then test";

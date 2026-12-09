@@ -469,7 +469,7 @@ fn selection_rig(selection: Result<Option<String>, String>, prefs: Prefs) -> Rig
 fn the_selection_is_read_for_commands_and_selection_plugins() {
     let prefs = selection_prefs(r#""kind":"paste""#);
     let mut r = selection_rig(Ok(Some("teh draft".into())), prefs.clone());
-    r.core.set_interpret_reply(Ok(r#"{"text":"The draft."}"#));
+    r.core.set_transform_reply(Ok("The draft.".into()));
     r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
     r.pump();
     r.pump();
@@ -503,7 +503,7 @@ fn a_selection_plugin_rewrites_the_selection_and_records_it() {
         Ok(Some("teh draft".into())),
         selection_prefs(r#""kind":"paste""#),
     );
-    r.core.set_interpret_reply(Ok(r#"{"text":"The draft."}"#));
+    r.core.set_transform_reply(Ok("The draft.".into()));
     r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
     assert!(r.c.dictating_flag().load(Ordering::SeqCst));
     r.pump(); // CommandFinished -> Paste
@@ -522,11 +522,16 @@ fn a_selection_plugin_rewrites_the_selection_and_records_it() {
         ],
         "no mic, no ducking"
     );
+    // D189: one `text` field = D32's rewrite prompt, on the raw selection.
     assert_eq!(
-        r.core.interprets(),
-        ["teh draft"],
-        "the selection, uncleaned"
+        r.core.transforms(),
+        [(
+            "Make it clearer.".to_string(),
+            "teh draft".to_string(),
+            murmur_core::transform::Source::Selection
+        )]
     );
+    assert!(r.core.interprets().is_empty(), "not the fields prompt");
     assert!(r.core.starts() == 0, "no speech session");
     let e = history_latest(&r).expect("history row");
     assert!(e.command);
@@ -542,7 +547,7 @@ fn a_selection_plugin_with_another_output_reports_it_and_pastes_nothing() {
         Ok(Some("teh draft".into())),
         selection_prefs(r#""kind":"popup""#),
     );
-    r.core.set_interpret_reply(Ok(r#"{"text":"The draft."}"#));
+    r.core.set_transform_reply(Ok("The draft.".into()));
     r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
     r.pump(); // ActionFinished -> the answer card
     let log = r.fake.log();
@@ -588,7 +593,7 @@ fn a_selection_plugin_with_nothing_selected_says_so_and_pastes_nothing() {
         !log.contains(&"play Error".to_string()),
         "a notice, not an error"
     );
-    assert!(r.core.interprets().is_empty(), "no AI call");
+    assert!(r.core.transforms().is_empty(), "no AI call");
     assert_eq!(history_latest(&r), None);
 }
 
@@ -604,7 +609,7 @@ fn a_selection_past_the_limit_is_refused_not_cut() {
         log.iter().any(|l| l.contains("select less text")),
         "{log:?}"
     );
-    assert!(r.core.interprets().is_empty(), "no AI call");
+    assert!(r.core.transforms().is_empty(), "no AI call");
 }
 
 #[test]
@@ -617,6 +622,61 @@ fn a_plugin_that_is_no_longer_a_selection_one_runs_nothing() {
     let log = r.fake.log();
     assert!(log.iter().any(|l| l.contains(ACTION_GONE)), "{log:?}");
     assert!(!log.contains(&"capture selection".to_string()));
+}
+
+#[test]
+fn a_selection_plugin_keeps_the_selections_spaces_round_the_answer() {
+    let mut r = selection_rig(
+        Ok(Some("  teh draft \n".into())),
+        selection_prefs(r#""kind":"paste""#),
+    );
+    r.core.set_transform_reply(Ok(" The draft. ".into()));
+    r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
+    r.pump();
+    r.pump();
+    let log = r.fake.log();
+    assert!(
+        log.contains(&"paste   The draft. \n".to_string()),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn a_selection_plugin_whose_ai_writes_nothing_keeps_the_selection() {
+    let mut r = selection_rig(
+        Ok(Some("teh draft".into())),
+        selection_prefs(r#""kind":"paste""#),
+    );
+    r.core.set_transform_reply(Ok("  ".into()));
+    r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
+    r.pump();
+    let log = r.fake.log();
+    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+    assert!(log.iter().any(|l| l.contains(AI_EMPTY)), "{log:?}");
+    assert_eq!(history_latest(&r), None);
+    assert!(!r.c.machine().is_active());
+}
+
+#[test]
+fn a_selection_plugin_reading_several_fields_uses_the_fields_prompt() {
+    let mut prefs = selection_prefs(r#""kind":"paste""#);
+    if let murmur_core::actions::StepKind::Interpret { fields, .. } =
+        &mut prefs.voice_actions.items[0].steps[0].kind
+    {
+        fields.push(murmur_core::actions::Field {
+            name: "tone".into(),
+            hint: String::new(),
+        });
+    }
+    let mut r = selection_rig(Ok(Some("teh draft".into())), prefs);
+    r.core
+        .set_interpret_reply(Ok(r#"{"text":"The draft.","tone":"plain"}"#));
+    r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
+    r.pump();
+    r.pump();
+    assert_eq!(r.core.interprets(), ["teh draft"]);
+    assert!(r.core.transforms().is_empty());
+    assert!(r.fake.log().contains(&"paste The draft.".to_string()));
 }
 
 // ---- voice actions (D105's webhook) ----

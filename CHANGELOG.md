@@ -23,7 +23,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
-- Windows: Transforms are now plugins. On update each transform becomes a selected-text plugin with the same name, instruction and shortcut (switched off if Transforms was off), and the Transforms page is gone. Auto apply (a transform on every dictation) and the "view changes" shortcut (Win+Alt+O) are dropped: plugins have no equivalent (D189).
+- Windows: Transforms are now plugins. On update each transform becomes a selected-text plugin with the same name, instruction and shortcut (switched off if Transforms was off; a shortcut another one already uses is dropped and the Plugins page says so once), and the Transforms page is gone. Auto apply (a transform on every dictation) and the "view changes" shortcut (Win+Alt+O) are dropped: plugins have no equivalent (D189).
 
 ## [2.0.2] - 2026-12-09
 

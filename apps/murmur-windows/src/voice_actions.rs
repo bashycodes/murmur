@@ -168,7 +168,7 @@ pub fn phone_only(a: &Action) -> bool {
 
 /// The editor's AI step Preview input: the save check
 /// (`actions::check_interpret`), at least one field, and sample text
-/// within Command Mode's selection limit.
+/// within a selection's limit ([`MAX_SELECTION_CHARS`]).
 pub fn check_try(
     prompt: &str,
     fields: &[murmur_core::actions::Field],
@@ -181,7 +181,8 @@ pub fn check_try(
     if text.trim().is_empty() {
         return Err("Type some sample text".into());
     }
-    let max = murmur_core::command::MAX_SELECTION_CHARS;
+    // A selected-text plugin's selection may be this long (D189).
+    let max = MAX_SELECTION_CHARS;
     if text.chars().count() > max {
         return Err(format!("Sample text is longer than {max} characters"));
     }
@@ -618,9 +619,15 @@ mod tests {
         assert!(check_try("", &[f("a")], " ")
             .unwrap_err()
             .contains("sample"));
-        assert!(check_try("", &[f("a")], &"x".repeat(4001))
-            .unwrap_err()
-            .contains("longer"));
+        assert_eq!(
+            check_try("", &[f("a")], &"x".repeat(MAX_SELECTION_CHARS)),
+            Ok(())
+        );
+        assert!(
+            check_try("", &[f("a")], &"x".repeat(MAX_SELECTION_CHARS + 1))
+                .unwrap_err()
+                .contains("longer")
+        );
     }
 
     #[test]
