@@ -320,7 +320,11 @@ impl Controller {
                 .collect();
         let action = id
             .and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id))
-            .filter(|a| a.runnable() && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some()))
+            .filter(|a| {
+                a.runnable()
+                    && crate::voice_actions::not_on_pc(a).is_none()
+                    && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some())
+            })
             .cloned();
         if action.is_none() && !auto {
             // Deleted or changed while it was held: say so, never run
@@ -477,6 +481,9 @@ impl Controller {
         };
         if !action.runnable() {
             return refuse(ACTION_NEWER);
+        }
+        if let Some(why) = crate::voice_actions::not_on_pc(action) {
+            return refuse(why);
         }
         // The draft never went through a save: the save's checks first
         // (core's shape, script path, URL, this build's sinks). Off, so a

@@ -42,7 +42,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * it with a shortcut id and text of its choosing. A removed or changed plugin falls back to the list.
  * The text selection menu (D163, `ACTION_PROCESS_TEXT` `text/plain`, labelled "Murmur") opens the same
  * sheet with Read aloud first (the bubble reads it, as the mode wheel's Read aloud) and the same plugins;
- * for apps that don't let accessibility read their selection. Nothing goes back to the app.
+ * for apps that don't let accessibility read their selection. Nothing goes back to the app, except a
+ * selected-text paste plugin's answer (D187) to an editable selection: `setResult` with `EXTRA_PROCESS_TEXT`, which
+ * the app puts in place of the selection; in a read-only one it shows in the card.
  * A share offers Read aloud too (D183), for apps whose selection menu leaves out "Murmur" but has Share.
  *
  * The shared text is never logged.
@@ -55,6 +57,8 @@ class PluginShareActivity : Activity() {
     private var shortcut: String? = null
     /** Opened from a text selection menu (titled "Selected text"). */
     private var selection = false
+    /** D187: the selection menu's app takes a replacement (`EXTRA_PROCESS_TEXT_READONLY` not set). */
+    private var editable = false
     /** History row of the first send, marked sent when Send again goes through. */
     private var historyId: Long? = null
     /** The privacy sheet now open: a second fast tap must not open another. */
@@ -82,6 +86,7 @@ class PluginShareActivity : Activity() {
         rows = Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty()
         shortcut = runCatching { intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID) }.getOrNull()
         selection = intent.action == Intent.ACTION_PROCESS_TEXT
+        editable = selection && !intent.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false)
         show(start(shared(intent), rows, shortcut))
     }
 
@@ -199,9 +204,11 @@ class PluginShareActivity : Activity() {
         io {
             // A cold start: the AI step needs the engine, which may still be loading.
             if (send.ai.isNotEmpty() && send.fields == null) awaitEngine(app) { runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Getting ready…")) } }
-            val (sent, out, steps) = runCatching { Plugins.traced({ app.engine.current() }, send, output, System::currentTimeMillis, Plugins::run) }
+            val (sent, out, steps) = runCatching { Plugins.traced({ app.engine.current() }, send, output, System::currentTimeMillis, PluginTrace.engineName(app.dev.load()), Plugins::run) }
                 .getOrElse { Triple(send, PluginOutcome.Failed("Plugin failed"), emptyList()) }
-            val outcome = when (out) {
+            // D187: only an answer to the whole selection replaces it, never one to its first 10,000 characters.
+            val replaces = editable && out is PluginOutcome.Paste && sent.text == shared(intent)
+            val outcome = if (replaces) InsertOutcome.INSERTED else when (out) {
                 is PluginOutcome.Sent -> InsertOutcome.PLUGIN_SENT
                 is PluginOutcome.Failed -> InsertOutcome.PLUGIN_FAILED
                 else -> InsertOutcome.PLUGIN_SHOWN
@@ -210,7 +217,15 @@ class PluginShareActivity : Activity() {
             app.debugLog.event("plugin_run", "source=share outcome=$outcome")
             val trace = PluginTrace(send.name, engine = if (send.ai.isNotEmpty()) PluginTrace.engineName(app.dev.load()) else null, steps = steps)
             runCatching { if (again) record(outcome) else record(id, send, outcome, trace) }
-            runOnUiThread { if (!isFinishing && !isDestroyed) show(after(sent, out)) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (replaces) {
+                    val selected = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) }.getOrNull()?.toString().orEmpty()
+                    setResult(RESULT_OK, Intent().putExtra(Intent.EXTRA_PROCESS_TEXT, Plugins.inPlaceOf(selected, (out as PluginOutcome.Paste).text)))
+                    finish()
+                }
+                else show(after(sent, out))
+            }
         }
     }
 
@@ -304,10 +319,13 @@ class PluginShareActivity : Activity() {
         /** The first [MAX] characters (a surrogate pair is never split): "Send the first 10,000". */
         fun first(text: String): String = text.substring(0, text.offsetByCodePoints(0, minOf(MAX, text.codePointCount(0, text.length))))
 
-        /** Plugins that can take shared text: on, runnable here, a webhook, a card or Tasker (a paste one has no field to paste into). */
+        /**
+         * Plugins that can take shared text: on, runnable here, a webhook, a card or Tasker (a paste one has no field to paste into),
+         * or a selected-text plugin (D187: its paste replaces an editable selection, else shows in the card).
+         */
         fun choices(rows: List<PluginRow>): List<PluginRow> = rows.filter { shareable(it) }
 
-        fun shareable(r: PluginRow): Boolean = r.offered && r.sink in Plugins.TAKES_TEXT
+        fun shareable(r: PluginRow): Boolean = r.offered && Plugins.takesText(r)
 
         /** The plugin a direct-share shortcut id names, if it can still take the text; null = the list. */
         fun direct(choices: List<PluginRow>, shortcutId: String?): PluginRow? {

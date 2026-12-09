@@ -431,6 +431,75 @@ class PluginRunTest {
         assertTrue(host.sends.isEmpty())
     }
 
+    // ---- D187: selected-text plugins ----
+
+    // No AI step here (the AI's field is Rust's paste_field); the output's Paste is what replaces.
+    private val shorter = PluginRow("va_s", "Make it shorter", true, "paste", json = "{\"v\":2}", runsOn = Plugins.SELECTION)
+
+    /** [host] with a focused field whose selection is [selected]; what Command Mode's write got. */
+    private class FieldHost(val base: Host, val selected: String) : DictationController.Host by base {
+        val applied = mutableListOf<Pair<dev.murmur.command.CommandTarget.Field, String>>()
+        override fun captureCommand() = dev.murmur.command.CommandTarget.Field("com.example.chat",
+            dev.murmur.command.SelectionSnapshot("Hi $selected!", 3, 3 + selected.length))
+        override suspend fun applyCommand(target: dev.murmur.command.CommandTarget.Field, text: String): Boolean { applied += target to text; return true }
+    }
+
+    private fun TestScope.fieldController(h: DictationController.Host) = DictationController(
+        scope = backgroundScope, audio = audio, host = h, core = { core },
+        commitDispatcher = StandardTestDispatcher(testScheduler), now = { currentTime }, wallClock = { 0L },
+    ).also { it.onFieldFocusChanged(true) }
+
+    @Test fun aSelectedTextPluginRunsAtOnceAndItsPasteReplacesTheSelection() = runTest {
+        host.saved = shorter
+        host.replies += PluginOutcome.Paste("Sample, shorter")
+        val h = FieldHost(host, "sample text that is long")
+        val c = fieldController(h)
+        val recorded = mutableListOf<String>()
+        assertTrue(c.sendText("va_s", "sample text that is long", "com.example.chat", editable = true) { _, o, _ -> recorded += o })
+        runCurrent()
+        assertTrue("no microphone", audio.sink == null)
+        assertEquals(null, core.lastConfig)
+        assertEquals("the selection is the text", "sample text that is long", host.sends.single().text)
+        assertEquals("Sample, shorter", h.applied.single().second)
+        assertEquals("sample text that is long", h.applied.single().first.selected)
+        assertEquals(DictationState.Ready, c.state.value)
+        assertEquals(listOf(InsertOutcome.INSERTED), recorded)
+    }
+
+    @Test fun aSelectionWithSpacesAroundItKeepsThemAroundTheAnswer() = runTest {
+        host.saved = shorter
+        host.replies += PluginOutcome.Paste("  Sample, shorter\n")
+        // The wheel reads the selection trimmed; the field's selection has its spaces.
+        val h = FieldHost(host, " sample text that is long\n")
+        val c = fieldController(h)
+        assertTrue(c.sendText("va_s", "sample text that is long", "", editable = true) { _, _, _ -> })
+        runCurrent()
+        assertEquals(" Sample, shorter\n", h.applied.single().second)
+    }
+
+    @Test fun aSelectedTextPasteShowsACardWhenTheSelectionCantBeReplaced() = runTest {
+        host.saved = shorter
+        // Read-only (a page the walk found), then a field whose selection is not the text the plugin got (cut at 10,000).
+        for ((editable, selected) in listOf(false to "sample text", true to "something else")) {
+            host.replies += PluginOutcome.Paste("Sample")
+            val h = FieldHost(host, selected)
+            val c = fieldController(h)
+            assertTrue(c.sendText("va_s", "sample text", "", editable = editable) { _, _, _ -> })
+            runCurrent()
+            assertTrue(h.applied.isEmpty())
+            assertEquals(DictationState.Error(ErrorKind.CommandAnswer("Sample")), c.state.value)
+            advanceTimeBy(1_000)
+        }
+    }
+
+    @Test fun aSelectedTextPluginNeverRecords() = runTest {
+        host.saved = shorter
+        val c = controller()
+        c.startPlugin("va_s")
+        assertTrue("no microphone", audio.sink == null)
+        assertEquals(DictationState.Error(ErrorKind.CommandFailed("Select text, then hold the bubble and pick Make it shorter")), c.state.value)
+    }
+
     @Test fun readAloudSpeaksTheSelectionWithTheStopCard() = runTest {
         val spoken = mutableListOf<String>()
         val h = object : DictationController.Host by host {

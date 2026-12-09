@@ -552,6 +552,8 @@ class DictationController(
                 lastToggleAt = t
                 // D170: Auto picks its plugin after the dictation.
                 val p = (if (id == Plugins.AUTO) Plugins.AUTO_ROW else runCatching { host.plugin(id) }.getOrNull()) ?: return failCommand(Plugins.GONE)
+                // D187: a selected-text plugin never records (tile, shortcut, Test run land here).
+                if (p.onSelection) return failCommand(selectFirst(p))
                 if (p.sink == "webhook" && host.askPluginConsent(p)) return
                 if (p !== Plugins.AUTO_ROW) host.pluginStarted(p.id)
                 pluginApp = app
@@ -578,18 +580,25 @@ class DictationController(
      * The mode wheel with a selection (slice 11): send [text] to plugin [id] with no recording and no
      * cleanup (`text` = `raw`, the share target's send), [app] = the package it was selected in. The
      * AI step and the output run as after a dictation: Sent flash, card, or Send again / Copy / Dismiss.
-     * [record] gets the History outcome. A paste plugin is refused (the wheel never offers one). True = it
-     * sends now (false: busy, refused, or the privacy sheet opened instead).
+     * [record] gets the History outcome. A paste plugin is refused (the wheel never offers one) unless it is a
+     * selected-text plugin (D187): its answer replaces the selection when [editable] and the focused field's
+     * selection is still exactly [text], else it shows in a card. True = it sends now (false: busy, refused, or
+     * the privacy sheet opened instead).
      */
-    fun sendText(id: String, text: String, app: String, record: (PluginSend, outcome: String, PluginTrace?) -> Unit): Boolean {
+    fun sendText(id: String, text: String, app: String, editable: Boolean = false, record: (PluginSend, outcome: String, PluginTrace?) -> Unit): Boolean {
         if (!resting()) return false
         lastToggleAt = now()
-        val p = runCatching { host.plugin(id) }.getOrNull()?.takeIf { it.sink != "paste" } ?: run { failCommand(Plugins.GONE); return false }
+        val p = runCatching { host.plugin(id) }.getOrNull()?.takeIf { it.sink != "paste" || it.onSelection } ?: run { failCommand(Plugins.GONE); return false }
         if (p.sink == "webhook" && host.askPluginConsent(p)) return false
+        // Captured now, before the AI step: the field and its selection that the answer replaces (Command Mode's rules).
+        // The wheel's selection is trimmed (SelectionRead); the field's own whitespace is put back round the answer.
+        val target = if (editable && p.sink == "paste") (host.captureCommand() as? CommandTarget.Field)?.takeIf { it.selected?.trim() == text } else null
         stopSpeech()
-        runText(p, text, app, record)
+        runText(p, text, app, target, record)
         return true
     }
+
+    private fun selectFirst(p: PluginRow) = "Select text, then hold the bubble and pick ${p.name}"
 
     /** At rest and free to start: no dictation, start, retry or replay running; debounced with [toggle]. */
     private fun resting(): Boolean {
@@ -619,15 +628,18 @@ class DictationController(
      * Text without speaking (D157 automation, D160 wheel selection): [text] is both `text` and `raw`, then the
      * plugin's AI step and output run as after a dictation; [record] gets the History outcome.
      */
-    private fun runText(p: PluginRow, text: String, app: String, record: (PluginSend, outcome: String, PluginTrace?) -> Unit) {
+    private fun runText(
+        p: PluginRow, text: String, app: String, replace: CommandTarget.Field? = null, record: (PluginSend, outcome: String, PluginTrace?) -> Unit,
+    ) {
         host.pluginStarted(p.id)
         val gen = ++generation
-        // The AI step runs as on the bubble; a paste plugin's answer shows as a card (D164: its text field).
+        // The AI step runs as on the bubble; a paste plugin's answer replaces [replace]'s selection, else shows as a card (D164: its text field).
         val send = PluginSend(p.json, p.name, text, text, app, wallClock(), p.ai)
         traceStart = null // no dictation: an X here must not trace the last one again
         _state.value = DictationState.Processing(false, now(), plugin = p.name)
         val run = TraceRun().also { traceFor(it, p.name, p, null) }
-        processingJob = scope.launch { runPlugin(send, gen, Plugins.does(if (p.sink == "paste") p.copy(sink = "popup") else p), run) { outcome, _ -> record(send, outcome, run.trace) } }
+        val output = Plugins.does(if (p.sink == "paste" && replace == null) p.copy(sink = "popup") else p)
+        processingJob = scope.launch { runPlugin(send, gen, output, run, replace) { outcome, _ -> record(send, outcome, run.trace) } }
     }
 
     /** D157: a plugin answer that came while locked; [unlocked] shows it. */
@@ -1535,20 +1547,28 @@ class DictationController(
             }
             is CommandOutcome.Text -> answer.text
         }
-        // Only into the field the command started in, and only while it is still allowed.
+        // Only into the field the command started in, and only while it is still allowed (applyToField).
+        val outcome = applyToField(target, text)
+        record(text, outcome)
+        done(outcome, result, null, text)
+    }
+
+    /**
+     * Puts [text] in place of [target]'s selection (Command Mode, D187's selected-text plugins), only into the
+     * field it was captured in and while that is still allowed; the outcome, with the bubble's state set. A
+     * write that didn't happen leaves the field as it was and keeps [text] recoverable (Copy).
+     */
+    private suspend fun applyToField(target: CommandTarget.Field, text: String): String {
         if (host.insertTarget(explicit = false) != InsertTarget.OK) {
             val protected = host.insertTarget(explicit = true) == InsertTarget.PROTECTED
             host.feedback(if (protected) FeedbackEvent.TargetProtected else FeedbackEvent.TargetChanged)
             val outcome = if (protected) InsertOutcome.TARGET_PROTECTED else InsertOutcome.TARGET_CHANGED
-            record(text, outcome)
             try { host.onNotInserted(text, outcome) } catch (_: Throwable) { }
             _state.value = DictationState.Error(DictationState.ErrorKind.FailedToPaste(text))
-            done(outcome, result, null, text)
-            return
+            return outcome
         }
         val applied = try { host.applyCommand(target, text) } catch (e: Exception) { false }
         val outcome = if (applied) InsertOutcome.INSERTED else InsertOutcome.PASTE_FAILED
-        record(text, outcome)
         if (applied) {
             _state.value = restingState()
         } else {
@@ -1557,7 +1577,7 @@ class DictationController(
             try { host.onNotInserted(text, outcome) } catch (_: Throwable) { }
             _state.value = DictationState.Error(DictationState.ErrorKind.FailedToPaste(text))
         }
-        done(outcome, result, null, text)
+        return outcome
     }
 
     /** Read aloud [text] with the Speaking card (pause, stop); [lang] BCP-47, "" = unknown. */
@@ -1580,9 +1600,13 @@ class DictationController(
      * flash; pop-up: the Command Mode answer card; failed: error tone and round Send again / Copy /
      * Dismiss. [done] gets the History / debug-log outcome and the failure text (never the URL).
      */
-    private suspend fun runPlugin(first: PluginSend, gen: Long, output: String, run: TraceRun, done: (outcome: String, error: String?) -> Unit) {
+    private suspend fun runPlugin(
+        first: PluginSend, gen: Long, output: String, run: TraceRun, replace: CommandTarget.Field? = null, done: (outcome: String, error: String?) -> Unit,
+    ) {
         val (send, out) = withContext(commitDispatcher) { sendOnce(first, output, run) }
         if (generation != gen) return
+        // D187: a selected-text paste plugin's answer replaces the selection it ran on.
+        if (out is PluginOutcome.Paste && replace != null) return done(applyToField(replace, Plugins.inPlaceOf(replace.selected.orEmpty(), out.text)), null)
         when (out) {
             is PluginOutcome.Sent -> {
                 showHint(DictationHint.PluginSent(out.message))
@@ -1616,7 +1640,7 @@ class DictationController(
      * fields included, so Send again posts the same body.
      */
     private fun sendOnce(send: PluginSend, output: String?, run: TraceRun?): Pair<PluginSend, PluginOutcome> {
-        val (s, out, steps) = Plugins.traced(core, send, output, now, host::runPlugin)
+        val (s, out, steps) = Plugins.traced(core, send, output, now, runCatching { host.aiEngine() }.getOrNull(), host::runPlugin)
         run?.let { r -> r.trace = r.trace?.let { it.copy(steps = it.steps + steps) } }
         return s to out
     }

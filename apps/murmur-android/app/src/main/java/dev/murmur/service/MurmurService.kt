@@ -1087,12 +1087,13 @@ class MurmurService : Service() {
             if (s != DictationState.Ready && s != DictationState.Idle) return null
             if (repair.value) return null
             val field = s == DictationState.Ready
-            val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
-                .associate { it.id to WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it)) }
+            val rows = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
+            val routable = rows.count { !it.onSelection } // D187: Auto never picks a selected-text plugin
+            val plugins = rows.associate { it.id to WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it), it.onSelection) }
             // D170: Auto goes last the first time it shows, and stays there.
-            val set = app.settings.load().let { st -> st.carousel.withAutoPlaced(plugins.keys.toList())?.let { st.copy(carousel = it).also(app.settings::save) } ?: st }
+            val set = app.settings.load().let { st -> st.carousel.withAutoPlaced(plugins.keys.toList(), routable)?.let { st.copy(carousel = it).also(app.settings::save) } ?: st }
             return WheelContent(ModeWheel.items(
-                set.carousel.wheel(plugins.keys.toList()), plugins, field,
+                set.carousel.wheel(plugins.keys.toList(), routable), plugins, field,
                 translateTarget = field && (set.translateTo.isNotBlank() || app.keyboardLanguages().size >= 2),
                 // D179: no Copy last over the lock screen (it could copy a dictation from before the lock).
                 lastText = lastText != null && !isLocked(),
@@ -1121,7 +1122,7 @@ class MurmurService : Service() {
             app.debugLog.event("wheel", "pick=${if (item is WheelItem.Plugin) "plugin" else item.label.lowercase().replace(' ', '_')} selection=${selection != null}")
             if (selection != null && (item is WheelItem.Plugin || item == WheelItem.ReadAloud)) {
                 presence.touch()
-                val started = if (item is WheelItem.Plugin) controller.sendText(item.id, selection.text, selection.app, ::recordSelectionSend)
+                val started = if (item is WheelItem.Plugin) controller.sendText(item.id, selection.text, selection.app, selection.editable, ::recordSelectionSend)
                 else controller.readAloud(selection.text)
                 if (started) { haptic(VibrationEffect.EFFECT_CLICK); if (selection.cut) toast(SELECTION_CUT) }
                 return

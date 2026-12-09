@@ -12,7 +12,7 @@
 
 use murmur_core::actions::{
     Action, Field, InterpretError, Step, StepKind, Trigger, VoiceActions, MAX_NAME_CHARS,
-    MAX_USE_WHEN_CHARS, MODEL_VERSION, SYSTEM_ACTIONS,
+    MAX_USE_WHEN_CHARS, MODEL_VERSION, RUNS_ON_SELECTION, SYSTEM_ACTIONS,
 };
 use murmur_core::insights::LocalDate;
 use murmur_core::plugins_file;
@@ -137,6 +137,7 @@ fn item(a: &Action) -> Value {
         "has_ai": a.interpret().is_some(),
         "template": a.template,
         "use_when": a.use_when,
+        "runs_on": a.runs_on,
         "ai": ai_json(a),
         "runnable_here": problem(a).is_empty(),
         "editable_here": editable(a),
@@ -146,7 +147,7 @@ fn item(a: &Action) -> Value {
 }
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
-/// (`id, name, enabled, sink_kind, system, skip_ui, url, host, has_ai, template, use_when, ai, runnable_here,
+/// (`id, name, enabled, sink_kind, system, skip_ui, url, host, has_ai, template, use_when, runs_on, ai, runnable_here,
 /// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?}]}`
 /// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
@@ -280,6 +281,11 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                 .chars()
                 .take(MAX_USE_WHEN_CHARS)
                 .collect();
+            let runs_on = match s("runs_on") {
+                "" => String::new(),
+                RUNS_ON_SELECTION => RUNS_ON_SELECTION.to_string(),
+                _ => return Err("choose what it runs on".into()),
+            };
             match at {
                 Some(i) => {
                     let a = &mut va.items[i];
@@ -289,6 +295,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                     a.name = name;
                     a.enabled = enabled;
                     a.use_when = use_when;
+                    a.runs_on = runs_on;
                     // Keep the PC's step ids (its layout is keyed by them) and unknown keys.
                     let mut sink = a.sink().cloned().ok_or("that plugin is gone")?;
                     let old_ai = a
@@ -309,6 +316,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                         enabled,
                         template: s("template").to_string(),
                         use_when,
+                        runs_on,
                         // No chord: on the PC it stays off until it gets a shortcut (D139).
                         trigger: Trigger::Hold {
                             chord: String::new(),
@@ -336,7 +344,8 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"template"?,"use_when"?,"ai"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"template"?,"use_when"?,"runs_on"?,"ai"?}`
+/// (`runs_on` = `""` what I say, or `"selection"` the selected text, D187)
 /// (`skip_ui` = set an alarm without opening the clock, D182)
 /// (`use_when` = the one-line "Use when…" Auto reads, D170)
 /// (`system` = one of [`SYSTEM_ACTIONS`] for a phone-app output, D169)
@@ -455,21 +464,31 @@ pub type Interpreter<'a> =
 /// `ai`, or the editor's unsaved one for Preview) out of `text`, dictated
 /// on `today`, with `engine` (the shell's Command Mode route, D128):
 /// `{"ok":true,"fields":{…}}` or `{"ok":false,"error":"AI couldn't read
-/// fields: …"}` (never the text or the model's answer).
+/// fields: …"}` (never the text or the model's answer), with `"too_long":true`
+/// when a long text most likely failed for its length (D187,
+/// `actions::too_long`), so the shell can name the engine.
 pub fn interpret(ai: &str, text: &str, today: LocalDate, engine: Box<Interpreter>) -> String {
+    let mut long = false;
     let r = ai_step(serde_json::from_str::<Value>(ai).ok().as_ref())
         .map_err(|e| format!("AI couldn't read fields: {e}"))
         .and_then(|k| match k {
             Some(StepKind::Interpret { fields, .. }) if fields.is_empty() => {
                 Err("AI couldn't read fields: list the fields its AI step reads".into())
             }
-            Some(StepKind::Interpret { prompt, fields }) => {
-                engine(&prompt, &fields, today, text).map_err(|e| e.to_string())
-            }
+            Some(StepKind::Interpret { prompt, fields }) => engine(&prompt, &fields, today, text)
+                .map_err(|e| {
+                    long = murmur_core::actions::too_long(&e, text.chars().count());
+                    if long {
+                        "Too long for the AI engine: select less text".into()
+                    } else {
+                        e.to_string()
+                    }
+                }),
             _ => Err("AI couldn't read fields: the plugin has no AI step".into()),
         });
     match r {
         Ok(f) => json!({"ok": true, "fields": f}),
+        Err(e) if long => json!({"ok": false, "error": e, "too_long": true}),
         Err(e) => json!({"ok": false, "error": e}),
     }
     .to_string()
@@ -486,7 +505,8 @@ pub fn route(json: &str, text: &str, today: LocalDate, engine: Box<Interpreter>)
         let offered: Vec<&Action> = va
             .items
             .iter()
-            .filter(|a| a.enabled && problem(a).is_empty())
+            // D187: Auto picks after a dictation, so never a selected-text plugin.
+            .filter(|a| a.enabled && problem(a).is_empty() && !a.on_selection())
             .collect();
         if offered.is_empty() {
             return Ok(None);
@@ -1270,6 +1290,71 @@ mod tests {
         assert_eq!(
             items(r["json"].as_str().unwrap())[0]["use_when"],
             "when I say note"
+        );
+    }
+
+    #[test]
+    fn a_selected_text_plugin_saves_lists_and_stays_out_of_auto() {
+        let r = v(&save(
+            "",
+            &json!({"op":"put","name":"Shorter","sink":"paste","runs_on":"selection"}).to_string(),
+        ));
+        let json = r["json"].as_str().unwrap().to_string();
+        let row = &items(&json)[0];
+        assert_eq!(row["runs_on"], "selection");
+        assert_eq!(row["runnable_here"], true);
+        // Edited back to "What I say": the field is left out again.
+        let id = row["id"].as_str().unwrap();
+        let back = v(&save(
+            &json,
+            &json!({"op":"put","id":id,"name":"Shorter","sink":"paste"}).to_string(),
+        ));
+        assert!(!back["json"].as_str().unwrap().contains("runs_on"));
+        let bad = v(&save(
+            "",
+            &json!({"op":"put","name":"N","sink":"paste","runs_on":"screen"}).to_string(),
+        ));
+        assert_eq!(bad["error"], "choose what it runs on");
+        // Auto never offers it: nothing to pick, no AI call.
+        let picked = v(&route(
+            &json,
+            "hi",
+            LocalDate::from_ymd(2026, 12, 1),
+            Box::new(|_, _, _, _| unreachable!()),
+        ));
+        assert_eq!(picked["id"], Value::Null);
+        // No AI step: the selection passes through as the text to paste.
+        let ran = v(&run(
+            row["json"].as_str().unwrap(),
+            "Sample text.",
+            "Sample text.",
+            "",
+            0,
+            "",
+        ));
+        assert_eq!(ran, json!({"outcome":"paste","text":"Sample text."}));
+    }
+
+    #[test]
+    fn a_long_text_that_fails_says_too_long() {
+        let ai = r#"{"prompt":"Shorter.","fields":[{"name":"text"}]}"#;
+        let today = LocalDate::from_ymd(2026, 12, 1);
+        let slow = || {
+            Box::new(|_: &str, _: &[Field], _: LocalDate, _: &str| {
+                Err(InterpretError::NotJson { raw: "{".into() })
+            }) as Box<Interpreter>
+        };
+        let long = v(&interpret(ai, &"word ".repeat(1000), today, slow()));
+        assert_eq!(long["too_long"], true);
+        assert_eq!(
+            long["error"],
+            "Too long for the AI engine: select less text"
+        );
+        let short = v(&interpret(ai, "a few words", today, slow()));
+        assert_eq!(short.get("too_long"), None);
+        assert_eq!(
+            short["error"],
+            "AI couldn't read fields: its answer wasn't JSON"
         );
     }
 }

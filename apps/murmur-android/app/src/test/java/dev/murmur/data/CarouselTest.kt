@@ -21,6 +21,12 @@ class CarouselTest {
         assertEquals(listOf(READ_ALOUD, COMMAND, TRANSLATE, plugin("a"), plugin("b"), plugin("c"), AUTO), c.wheel(ids))
     }
 
+    @Test fun autoNeedsTwoPluginsItCanPick() {
+        // D187: selected-text plugins are listed but Auto never picks one.
+        assertEquals(listOf(READ_ALOUD, COMMAND, TRANSLATE, plugin("a"), plugin("b"), plugin("c")), Carousel().wheel(ids, routable = 1))
+        assertEquals(null, Carousel().withAutoPlaced(ids, routable = 1))
+    }
+
     @Test fun fixedOrderIsExactlyTheShownItemsInOrder() {
         val c = Carousel(order = listOf(plugin("b"), TRANSLATE, plugin("a"), READ_ALOUD), hidden = setOf(plugin("a"), COMMAND))
         assertEquals(listOf(plugin("b"), TRANSLATE, READ_ALOUD, COPY_LAST, plugin("c"), AUTO), c.wheel(ids))

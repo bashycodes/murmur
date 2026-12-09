@@ -195,6 +195,66 @@ class PluginShareTest {
 
     // ---- the sheet ----
 
+    // ---- D187: selected-text plugins ----
+
+    private val shorter = PluginRow("va_s7", "Make it shorter", true, "paste", hasAi = true,
+        ai = """{"prompt":"Shorter.","fields":[{"name":"text"}]}""", json = "{\"id\":\"va_s7\"}", runsOn = Plugins.SELECTION)
+
+    @Test fun aSelectedTextPasteReplacesAnEditableSelection() {
+        fake.rows = all + shorter
+        fake.interpretReply = """{"ok":true,"fields":{"text":"Short sample."}}"""
+        fake.reply = """{"outcome":"paste","text":"Short sample."}"""
+        val a = open(select("A rather long sample sentence.", readonly = false))
+        assertTrue("listed with what it does", "Replaces the selected text" in texts(a))
+        tap(a, "Make it shorter")
+        assertEquals("the selection is the AI step's text", "A rather long sample sentence.", fake.runs.single()[1])
+        assertEquals(android.app.Activity.RESULT_OK, shadowOf(a).resultCode)
+        assertEquals("Short sample.", shadowOf(a).resultIntent.getStringExtra(Intent.EXTRA_PROCESS_TEXT))
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun aSelectedTextPasteKeepsTheSpacesAroundTheSelection() {
+        fake.rows = all + shorter
+        fake.interpretReply = """{"ok":true,"fields":{"text":"Short sample."}}"""
+        fake.reply = """{"outcome":"paste","text":"Short sample."}"""
+        val a = open(select("  A rather long sample sentence.\n", readonly = false))
+        tap(a, "Make it shorter")
+        assertEquals("  Short sample.\n", shadowOf(a).resultIntent.getStringExtra(Intent.EXTRA_PROCESS_TEXT))
+    }
+
+    @Test fun anAnswerToTheFirst10000NeverReplacesTheWholeSelection() {
+        fake.rows = all + shorter
+        fake.interpretReply = """{"ok":true,"fields":{"text":"Short sample."}}"""
+        fake.reply = """{"outcome":"paste","text":"Short sample."}"""
+        val a = open(select("word ".repeat(2_500), readonly = false))
+        click(a, PluginShareActivity.SEND_FIRST)
+        tap(a, "Make it shorter")
+        assertEquals(android.app.Activity.RESULT_CANCELED, shadowOf(a).resultCode)
+        assertTrue("shown in the card instead", "Short sample." in texts(a))
+    }
+
+    @Test fun aLongSelectionTheAiFailsOnNamesTheEngine() {
+        fake.rows = all + shorter
+        fake.interpretReply = """{"ok":false,"error":"Too long for the AI engine: select less text","too_long":true}"""
+        val a = open(select("A rather long sample sentence.", readonly = false))
+        tap(a, "Make it shorter")
+        assertEquals(android.app.Activity.RESULT_CANCELED, shadowOf(a).resultCode)
+        assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Too long for ") && it.endsWith(": select less text") })
+        assertTrue("nothing ran", fake.runs.isEmpty())
+    }
+
+    @Test fun aSelectedTextPasteShowsACardForAReadOnlySelectionOrAShare() {
+        fake.rows = all + shorter
+        fake.interpretReply = """{"ok":true,"fields":{"text":"Short sample."}}"""
+        fake.reply = """{"outcome":"paste","text":"Short sample."}"""
+        for (i in listOf(select("A rather long sample sentence.", readonly = true), share("A rather long sample sentence."))) {
+            val a = open(i)
+            tap(a, "Make it shorter")
+            assertEquals(android.app.Activity.RESULT_CANCELED, shadowOf(a).resultCode)
+            assertTrue("shown with Copy", "Short sample." in texts(a) && "Copy" in texts(a))
+        }
+    }
+
     @Test fun pickingACardShowsItsTextWithCopy() {
         fake.rows = all
         fake.reply = """{"outcome":"popup","text":"Three points: a, b, c."}"""

@@ -36,9 +36,13 @@ data class PluginRow(
     val useWhen: String = "",
     /** D182: an alarm output sets it without opening the clock app. */
     val skipUi: Boolean = false,
+    /** D187: what it runs on, "" = what I say, [Plugins.SELECTION] = the selected text (no recording). */
+    val runsOn: String = "",
 ) {
     /** Offered on the phone: on and runnable here. */
     val offered: Boolean get() = enabled && runnable
+    /** D187: it runs on selected or shared text, at once, never on a dictation. */
+    val onSelection: Boolean get() = runsOn == Plugins.SELECTION
 }
 
 /**
@@ -120,6 +124,19 @@ object Plugins {
     /** Outputs that need no text field, so they take selected or shared text too (D159, D163, D165, D169). */
     val TAKES_TEXT = setOf("webhook", "popup", "tasker", "system")
 
+    /** D187: [PluginRow.runsOn] of a plugin that runs on the selected text (`murmur_core::actions::RUNS_ON_SELECTION`). */
+    const val SELECTION = "selection"
+
+    /**
+     * D187: [answer] written in place of [selected], keeping the selection's own leading and trailing
+     * whitespace (the plugin got it trimmed), so the words around it stay apart as they were.
+     */
+    fun inPlaceOf(selected: String, answer: String): String =
+        selected.takeWhile { it.isWhitespace() } + answer.trim() + selected.takeLastWhile { it.isWhitespace() }
+
+    /** D187: [r] runs on a selection or shared text: a selected-text plugin (any output), or one whose output needs no field. */
+    fun takesText(r: PluginRow): Boolean = r.onSelection || r.sink in TAKES_TEXT
+
     /**
      * D170: Auto, the mode that picks the plugin after the dictation. Its id never clashes with a plugin's
      * (`va_…`); it is offered (Carousel, tile, shortcut) only with at least [AUTO_MIN] plugins.
@@ -144,7 +161,7 @@ object Plugins {
                 r.getString("id"), r.getString("name"), r.getBoolean("enabled"), r.getString("sink_kind"),
                 r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
                 r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
-                r.optString("system"), r.optString("use_when"), r.optBoolean("skip_ui"),
+                r.optString("system"), r.optString("use_when"), r.optBoolean("skip_ui"), r.optString("runs_on"),
             )
         })
     }
@@ -160,9 +177,9 @@ object Plugins {
         else Result.failure(IllegalArgumentException(o.optString("error", "not saved")))
     }
 
-    /** [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170); [skipUi] = D182. */
-    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = "", skipUi: Boolean = false): JSONObject =
-        JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template).put("use_when", useWhen)
+    /** [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170); [skipUi] = D182; [runsOn] = D187. */
+    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = "", skipUi: Boolean = false, runsOn: String = ""): JSONObject =
+        JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template).put("use_when", useWhen).put("runs_on", runsOn)
             .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system).put("skip_ui", skipUi) }
 
     /** An AI step as Rust takes it. */
@@ -191,13 +208,17 @@ object Plugins {
      * The fields AI step [aiJson] reads out of [text] (a `fields` JSON object), or why not ("AI
      * couldn't read fields: …"). Blocking (≤ 8 s): off the main thread.
      */
-    fun interpret(core: () -> MurmurCore, aiJson: String, text: String, nowMs: Long): Result<String> {
+    fun interpret(core: () -> MurmurCore, aiJson: String, text: String, nowMs: Long, engine: String? = null): Result<String> {
         val offsetMin = java.util.TimeZone.getDefault().getOffset(nowMs) / 60_000
         val o = runCatching { JSONObject(native.interpret(core, aiJson, text, nowMs, offsetMin)) }
             .getOrElse { e -> return Result.failure(IllegalStateException("$NO_FIELDS: ${e.message ?: "the AI is not ready"}")) }
-        return if (o.optBoolean("ok")) Result.success(o.optJSONObject("fields")?.toString() ?: "{}")
-        else Result.failure(IllegalStateException(o.optString("error", NO_FIELDS)))
+        if (o.optBoolean("ok")) return Result.success(o.optJSONObject("fields")?.toString() ?: "{}")
+        // D187: a long selection that failed for its length names the engine it was too long for.
+        if (o.optBoolean("too_long") && engine != null) return Result.failure(IllegalStateException(tooLong(engine)))
+        return Result.failure(IllegalStateException(o.optString("error", NO_FIELDS)))
     }
+
+    fun tooLong(engine: String) = "Too long for $engine: select less text"
 
     const val NO_FIELDS = "AI couldn't read fields"
 
@@ -219,23 +240,23 @@ object Plugins {
      * [send] with its AI step's fields read (as is when it has no AI step or already has them), or
      * why not: then nothing may be sent (design "Run pipeline" 3). Blocking (≤ 8 s).
      */
-    fun withFields(core: () -> MurmurCore, send: PluginSend): Result<PluginSend> =
+    fun withFields(core: () -> MurmurCore, send: PluginSend, engine: String? = null): Result<PluginSend> =
         if (send.ai.isEmpty() || send.fields != null) Result.success(send)
-        else interpret(core, send.ai, send.text, send.nowMs).map { send.copy(fields = it) }
+        else interpret(core, send.ai, send.text, send.nowMs, engine).map { send.copy(fields = it) }
 
     /**
      * D180: [send]'s AI step when it still needs one, then [run] on the send as it went, each timed on
      * [clock] (ms). [output] = the output step's label for the trace ([does]); null = not traced here (a
-     * paste plugin's paste comes later). An AI failure runs no output. Blocking (≤ 8 s plus the output).
+     * paste plugin's paste comes later). An AI failure runs no output; [engine] names Commands & plugins' engine in a too-long failure (D187). Blocking (≤ 25 s plus the output).
      */
     fun traced(
-        core: () -> MurmurCore, send: PluginSend, output: String?, clock: () -> Long, run: (PluginSend) -> PluginOutcome,
+        core: () -> MurmurCore, send: PluginSend, output: String?, clock: () -> Long, engine: String? = null, run: (PluginSend) -> PluginOutcome,
     ): Triple<PluginSend, PluginOutcome, List<PluginTrace.Step>> {
         val steps = mutableListOf<PluginTrace.Step>()
         // Fields already there on a first run: Auto read them in its pick (D170).
         if (send.ai.isNotEmpty() && send.fields != null) steps += PluginTrace.Step(PluginTrace.AI_FIELDS_BY_AUTO, true, fields = PluginTrace.fields(send.fields))
         var t = clock()
-        val s = withFields(core, send).getOrElse {
+        val s = withFields(core, send, engine).getOrElse {
             val why = it.message ?: NO_FIELDS
             steps += PluginTrace.Step(PluginTrace.AI_FIELDS, false, clock() - t, PluginTrace.redact(why))
             return Triple(send, PluginOutcome.Failed(why), steps)
@@ -320,7 +341,7 @@ object Plugins {
 
     /** The row's line under the name: what the plugin does (the badge says why it can't run). */
     fun does(r: PluginRow): String = when (r.sink) {
-        "paste" -> "Pastes where you are"
+        "paste" -> if (r.onSelection) "Replaces the selected text" else "Pastes where you are"
         "popup" -> "Shows in a card"
         "webhook" -> if (r.host.isNotEmpty()) "Sends to ${r.host}" else "Sends to a webhook"
         "script" -> "Runs a script"
@@ -339,7 +360,7 @@ object Plugins {
     /** A template in the "New plugin" picker; [ai] = its AI step's prompt and fields (null = none). */
     data class Template(
         val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null, val system: String = "",
-        val useWhen: String = "", val skipUi: Boolean = false,
+        val useWhen: String = "", val skipUi: Boolean = false, val runsOn: String = "",
     )
 
     private val TASK = "A task for my to-do list." to listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"))
@@ -366,5 +387,15 @@ object Plugins {
         Template("system_wake_alarm", "Wake-up alarm", "Say a time; the AI reads it and the alarm is set without opening the clock app.", "system", WAKE, "alarm",
             useWhen = "I ask to be woken up, or to set an alarm for a time", skipUi = true),
         Template("blank", "Paste here", "Pastes where you are, like a dictation; change it to anything.", "paste"),
+        // D187: one tap on selected text, no speaking; the answer replaces the selection.
+        Template("selection_arabic", "Arabic letters", "Select Arabic typed in Latin letters; it is rewritten in Arabic script, same words, in its place.", "paste",
+            "Write this Arabic, typed in Latin letters and digits, in Arabic script. Keep exactly the same words and their order; do not translate or reword." to
+                listOf(PluginField("text", "the same words in Arabic script")), runsOn = SELECTION),
+        Template("selection_grammar", "Fix grammar", "Select text; its spelling and grammar are fixed in its place, your words kept.", "paste",
+            "Fix the spelling, grammar and punctuation. Keep the words, meaning, tone and language; change nothing else." to
+                listOf(PluginField("text", "the corrected text")), runsOn = SELECTION),
+        Template("selection_shorter", "Make it shorter", "Select text; it is replaced with a shorter version that says the same.", "paste",
+            "Make this shorter: say the same thing in fewer words, in the same language and tone." to
+                listOf(PluginField("text", "the shorter text")), runsOn = SELECTION),
     )
 }
