@@ -139,8 +139,9 @@ class MurmurService : Service() {
         /** D176: what is on: a run, or a card (the assistant's trampoline stays over the keyguard meanwhile). */
         @Volatile var onScreen = OnScreen.NONE; internal set
         /**
-         * D176: the trampoline over the keyguard went away while locked (screen off, Back, time up): hide the
-         * card it held up, so the next wake shows only the lock screen. A recording goes on.
+         * D176: the trampoline over the keyguard went away: the bubble no longer shows over the lock screen (D179). Still
+         * locked (screen off, Back, time up): a recording ends as ✓ ends it, kept (D179), and the card it held up is hidden,
+         * so the next wake shows only the lock screen.
          */
         const val ACTION_LOCK_LEFT = "dev.murmur.action.LOCK_LEFT"
         /** D176: the run comes from the assistant over the lock screen (this service is not exported). */
@@ -315,6 +316,7 @@ class MurmurService : Service() {
             ACTION_RUN_PLUGIN -> {
                 overlay.attach() // a "Tap to run" tap may be the cold start
                 assistantRun = intent?.getBooleanExtra(EXTRA_ASSISTANT, false) == true
+                overlay.showOverLockScreen(assistantRun && Assistant.overLockScreen())
                 val id = intent?.getStringExtra(EXTRA_PLUGIN_ID).orEmpty()
                 val app = intent?.getStringExtra(EXTRA_APP)
                 val text = intent?.getStringExtra(EXTRA_TEXT)
@@ -329,11 +331,14 @@ class MurmurService : Service() {
             ACTION_DICTATE -> {
                 overlay.attach() // the entry may be the cold start
                 assistantRun = intent?.getBooleanExtra(EXTRA_ASSISTANT, false) == true
+                overlay.showOverLockScreen(assistantRun && Assistant.overLockScreen())
                 dictate()
                 return START_STICKY
             }
             ACTION_LOCK_LEFT -> {
-                if (isLocked()) { showCopy.value = false; if (controller.state.value is DictationState.Error) controller.dismissError() }
+                overlay.showOverLockScreen(false)
+                // D179: screen off (the power key) or Back while locked ends the recording as ✓ does: the dictation is kept.
+                if (isLocked()) { controller.release(); showCopy.value = false; if (controller.state.value is DictationState.Error) controller.dismissError() }
                 return START_STICKY
             }
             ACTION_READ_ALOUD -> {
@@ -766,7 +771,8 @@ class MurmurService : Service() {
             copyJob?.cancel()
             if (showCopy.value || !ok) {
                 showCopy.value = true
-                copyJob = scope.launch { delay(COPY_AUTOHIDE_MS); showCopy.value = false }
+                // D179: over the lock screen the card stays until dismissed or the screen goes off (ACTION_LOCK_LEFT).
+                if (!(assistantRun && Assistant.overLockScreen())) copyJob = scope.launch { delay(COPY_AUTOHIDE_MS); showCopy.value = false }
             }
             return ok
         }

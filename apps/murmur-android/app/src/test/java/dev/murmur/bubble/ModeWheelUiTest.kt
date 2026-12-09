@@ -77,6 +77,19 @@ class ModeWheelUiTest {
         e.recycle()
     }
 
+    /** D179: over the covered lock screen Android shows only windows with FLAG_SHOW_WHEN_LOCKED; on for that run only. */
+    @Suppress("DEPRECATION")
+    @Test fun theBubbleShowsOverTheLockScreenOnlyWhileAsked() {
+        val o = overlay(Host(wheel(true, true, plugins(3))))
+        val f = android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+        fun flags() = (o.view.rootView.layoutParams as android.view.WindowManager.LayoutParams).flags and f
+        assertEquals(0, flags())
+        o.showOverLockScreen(true)
+        assertEquals(f, flags())
+        o.showOverLockScreen(false)
+        assertEquals(0, flags())
+    }
+
     @Test fun aHoldOpensTheWheelAndNeverRecordsReleaseAtTheCentreCancels() {
         val host = Host(wheel(true, true, plugins(3)))
         val l = Listener()

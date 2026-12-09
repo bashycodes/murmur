@@ -236,6 +236,17 @@ class BubbleOverlay(
         update()
     }
 
+    /**
+     * D179: while the lock-screen run covers the keyguard, the bubble and its card line show there (Android hides an
+     * overlay over a covered lock screen unless it has this flag); off again when the run's screen goes.
+     */
+    @Suppress("DEPRECATION")
+    fun showOverLockScreen(on: Boolean) {
+        val f = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+        for (p in listOf(params, preview.lp)) p.flags = if (on) p.flags or f else p.flags and f.inv()
+        update()
+    }
+
     private fun update() {
         if (window.attached) runCatching { wm.updateViewLayout(root, win()) }
         if (preview.shown) placePreview()
@@ -488,7 +499,7 @@ class BubbleOverlay(
             setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
             background = GradientDrawable().apply { cornerRadius = 12 * density; setColor(BubbleColors.surface) }
         }
-        private val lp = satelliteParams(
+        val lp = satelliteParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START, "MurmurPreview",
         )
 

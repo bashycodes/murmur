@@ -44,10 +44,10 @@ open class AssistantSession(context: Context) : VoiceInteractionSession(context)
 }
 
 object Assistant {
-    /** The trampoline's run for the assistant (non-exported component, so its plugin id and D176's flag are read). */
-    fun intent(c: Context): Intent = PluginTrampolineActivity.intent(c, Plugins.AUTO).putExtra(PluginTrampolineActivity.EXTRA_ASSISTANT, true)
+    /** The trampoline's run for the assistant (non-exported component, so its plugin id is read and it runs over the keyguard). */
+    fun intent(c: Context): Intent = PluginTrampolineActivity.intent(c, Plugins.AUTO)
 
-    /** D176: the assistant's trampoline while it shows over the keyguard, else null. */
+    /** D176/D179: the trampoline (assistant or plugin shortcut) while it shows over the keyguard, else null. */
     @Volatile var overKeyguard: WeakReference<PluginTrampolineActivity>? = null
 
     /** D176: the assistant runs over the lock screen now (its run and cards may draw; answers need not wait). */

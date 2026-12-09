@@ -600,6 +600,18 @@ class DictationControllerTest {
         assertEquals(listOf("hello world"), host.inserted)
     }
 
+    /** D179: the power key over the lock screen ends a tap recording with release(): undebounced, the text and its History row kept. */
+    @Test fun screenOffReleaseKeepsATapDictation() = runTest {
+        val c = controller()
+        c.toggle(hold = false)
+        audio.speak(200)
+        advanceTimeBy(100)
+        c.release()
+        settle()
+        assertEquals(listOf("hello world"), host.inserted)
+        assertTrue(host.history.single().second)
+    }
+
     @Test fun tapsWithin500msAreDebounced() = runTest {
         val c = controller()
         c.toggle(hold = false)

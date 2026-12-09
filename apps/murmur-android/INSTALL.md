@@ -586,13 +586,16 @@ fits. When Auto can't pick (fewer than 2 plugins on, or no AI set up), it is a n
 *Murmur › Dictate* does. There is no assistant screen: the bubble shows the recording. A second long
 press stops it. This replaces your current assistant.
 
-**On the lock screen** (D176) it works without the unlock, for everything: a dictation, or Auto and
-the plugin it picks (Home Assistant included). Murmur stays over the lock screen while it records
-and for a few seconds while its card is up (until the screen goes off), so the bubble and the result
-show there; with no text field, the result card shows over the lock screen. Copy works while
+**On the lock screen** (D176, D179) it works without the unlock, for everything: a dictation, or Auto and
+the plugin it picks (Home Assistant included). A plugin's own shortcut works the same way, also when
+an app such as RegiStar runs it from the side key. Murmur stays over the lock screen while it
+records and while its card is up, so the bubble (with its ✓ to stop) and the result show there; with
+no text field, the result card shows over the lock screen until you close it or the screen goes off.
+To stop a recording: the side key's long press again, the bubble's ✓, or a short press on the
+power key (the screen goes off and the dictation is kept, in History as usual). Copy works while
 locked; pasting needs the unlock. Murmur's own screens (History,
 Settings, Plugins) never show over the lock screen: a tap that opens one asks for the unlock first.
-Only the assistant works this way; the Dictate and Auto shortcuts, the Quick Settings tile and the
+The Dictate and Auto shortcuts on the Murmur icon, the Quick Settings tile and the
 `dev.murmur.action.DICTATE` intent still ask for the unlock first.
 
 1. **Settings › Apps › Default apps › Digital assistant app** → *Device assistance app* → *Murmur*
