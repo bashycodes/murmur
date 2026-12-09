@@ -150,6 +150,12 @@ class MurmurService : Service() {
         const val MIC_REFUSED = "Android didn't let Murmur use the microphone. Open Murmur, then try again."
         private const val COPY_DELAY_MS = 2000L
         const val COPY_AUTOHIDE_MS = 5000L
+
+        /**
+         * D179: a lock-screen run whose cover already went (screen off before the start reached the service,
+         * e.g. a cold start): start nothing, so nothing records on a dark locked phone.
+         */
+        internal fun lockRunGone(assistant: Boolean, locked: Boolean, overLockScreen: Boolean) = assistant && locked && !overLockScreen
         private const val TAG = "MurmurService"
     }
 
@@ -316,6 +322,7 @@ class MurmurService : Service() {
             ACTION_RUN_PLUGIN -> {
                 overlay.attach() // a "Tap to run" tap may be the cold start
                 assistantRun = intent?.getBooleanExtra(EXTRA_ASSISTANT, false) == true
+                if (lockRunGone(assistantRun, isLocked(), Assistant.overLockScreen())) return START_STICKY
                 overlay.showOverLockScreen(assistantRun && Assistant.overLockScreen())
                 val id = intent?.getStringExtra(EXTRA_PLUGIN_ID).orEmpty()
                 val app = intent?.getStringExtra(EXTRA_APP)
@@ -331,6 +338,7 @@ class MurmurService : Service() {
             ACTION_DICTATE -> {
                 overlay.attach() // the entry may be the cold start
                 assistantRun = intent?.getBooleanExtra(EXTRA_ASSISTANT, false) == true
+                if (lockRunGone(assistantRun, isLocked(), Assistant.overLockScreen())) return START_STICKY
                 overlay.showOverLockScreen(assistantRun && Assistant.overLockScreen())
                 dictate()
                 return START_STICKY
@@ -339,6 +347,7 @@ class MurmurService : Service() {
                 overlay.showOverLockScreen(false)
                 // D179: screen off (the power key) or Back while locked ends the recording as ✓ does: the dictation is kept.
                 if (isLocked()) { controller.release(); showCopy.value = false; if (controller.state.value is DictationState.Error) controller.dismissError() }
+                else if (showCopy.value) autohideCopy() // unlocked: the card held over the lock screen times out as usual
                 return START_STICKY
             }
             ACTION_READ_ALOUD -> {
@@ -451,6 +460,11 @@ class MurmurService : Service() {
             .setContentIntent(openAppIntent())
             .build()
         runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_LIMIT_ID, n) }
+    }
+
+    private fun autohideCopy() {
+        copyJob?.cancel()
+        copyJob = scope.launch { delay(COPY_AUTOHIDE_MS); showCopy.value = false }
     }
 
     private fun isLocked() = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: true
@@ -772,7 +786,7 @@ class MurmurService : Service() {
             if (showCopy.value || !ok) {
                 showCopy.value = true
                 // D179: over the lock screen the card stays until dismissed or the screen goes off (ACTION_LOCK_LEFT).
-                if (!(assistantRun && Assistant.overLockScreen())) copyJob = scope.launch { delay(COPY_AUTOHIDE_MS); showCopy.value = false }
+                if (!(assistantRun && Assistant.overLockScreen())) autohideCopy()
             }
             return ok
         }
@@ -1077,7 +1091,9 @@ class MurmurService : Service() {
             val set = app.settings.load().let { st -> st.carousel.withAutoPlaced(plugins.keys.toList())?.let { st.copy(carousel = it).also(app.settings::save) } ?: st }
             return WheelContent(ModeWheel.items(
                 set.carousel.wheel(plugins.keys.toList()), plugins, field,
-                translateTarget = field && (set.translateTo.isNotBlank() || app.keyboardLanguages().size >= 2), lastText = lastText != null,
+                translateTarget = field && (set.translateTo.isNotBlank() || app.keyboardLanguages().size >= 2),
+                // D179: no Copy last over the lock screen (it could copy a dictation from before the lock).
+                lastText = lastText != null && !isLocked(),
             ))
         }
 

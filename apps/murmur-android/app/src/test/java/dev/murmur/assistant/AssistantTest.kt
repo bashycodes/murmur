@@ -188,6 +188,25 @@ class AssistantTest {
         assertTrue("then the lock screen is back", a.isFinishing)
     }
 
+    /** D179: the second start's run has yet to show; the first one's end (nothing on) must not end the cover. */
+    @Test fun aSecondStartIsNotEndedByTheFirstRunsEnd() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val c = Robolectric.buildActivity(PluginTrampolineActivity::class.java, Assistant.intent(ctx)).setup()
+        MurmurService.onScreen = MurmurService.OnScreen.RUN
+        idle(5_000)
+        c.newIntent(PluginTrampolineActivity.intent(ctx, "va_k3m9")) // the side key again
+        MurmurService.onScreen = MurmurService.OnScreen.NONE // the first run ended; the second is starting
+        idle(PluginTrampolineActivity.MIC_WAIT_MS + 1_000)
+        assertTrue("still up for the new run", !c.get().isFinishing)
+        MurmurService.onScreen = MurmurService.OnScreen.RUN
+        idle(10_000)
+        assertTrue(!c.get().isFinishing)
+        MurmurService.onScreen = MurmurService.OnScreen.NONE
+        idle(500)
+        assertTrue("then it ends", c.get().isFinishing)
+    }
+
     /** D179: the power key (screen off) ends the lock-screen run; the service is told, and ends the recording as ✓ does. */
     @Test fun overTheLockScreenScreenOffTellsTheServiceToStopAndKeep() {
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)

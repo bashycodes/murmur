@@ -46,6 +46,7 @@ class PluginTrampolineActivity : Activity() {
     /** D179: the assistant and RegiStar land on the one still up (delivered to top); never swallow the press. */
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
+        if (unlocking || dialog?.isShowing == true) return // the open question or bouncer answers first
         setIntent(i)
         start()
     }
@@ -87,30 +88,38 @@ class PluginTrampolineActivity : Activity() {
         setupProblem(setup(this), if (id == null) "dictate" else "run plugins")?.let { return show(it, OPEN_PERMISSIONS, PermissionsActivity.intent(this)) }
         val ready = MurmurService.running && MurmurService.micPromotion == true
         if (!ready) MurmurService.micPromotion = null
+        // D179: a second start replaces the first one's polling, and its run has yet to show.
+        val g = ++polls
+        ran = false
         for (i in starts(this, id, MurmurService.running, overKeyguard)) {
             runCatching { if (i.action == MurmurService.ACTION_SHOW) startForegroundService(i) else startService(i) }
         }
-        if (ready) done() else waitForMic(SystemClock.uptimeMillis() + MIC_WAIT_MS)
+        if (ready) done(g) else waitForMic(g, SystemClock.uptimeMillis() + MIC_WAIT_MS)
     }
+
+    /** D179: the newest start's polling; an older loop stops at its next tick. */
+    private var polls = 0
 
     /** Stays visible until the service promoted (or was refused: it says so itself), or the time is up. */
-    private fun waitForMic(deadline: Long) {
-        if (MurmurService.micPromotion != null || SystemClock.uptimeMillis() >= deadline) done()
-        else window.decorView.postDelayed({ waitForMic(deadline) }, 50)
+    private fun waitForMic(g: Int, deadline: Long) {
+        if (g != polls) return
+        if (MurmurService.micPromotion != null || SystemClock.uptimeMillis() >= deadline) done(g)
+        else window.decorView.postDelayed({ waitForMic(g, deadline) }, 50)
     }
 
-    private fun done() = if (overKeyguard) hold(SystemClock.uptimeMillis() + HOLD_GRACE_MS) else finish()
+    private fun done(g: Int) = if (overKeyguard) hold(g, SystemClock.uptimeMillis() + HOLD_GRACE_MS) else finish()
 
     /**
      * D176: over the keyguard, stays while the run or its card is on (overlays draw only while the lock screen is covered).
      * D179: a card stays until it is dismissed or the screen goes off (no time cap). [until]: the grace for the run to show.
      */
-    private fun hold(until: Long) {
+    private fun hold(g: Int, until: Long) {
+        if (g != polls) return
         val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         if (MurmurService.onScreen != MurmurService.OnScreen.NONE) ran = true
         val over = MurmurService.onScreen == MurmurService.OnScreen.NONE && (ran || SystemClock.uptimeMillis() >= until)
         if (!locked || (!unlocking && over)) finish()
-        else window.decorView.postDelayed({ hold(until) }, HOLD_POLL_MS)
+        else window.decorView.postDelayed({ hold(g, until) }, HOLD_POLL_MS)
     }
 
     /** D176: the run showed (after it, nothing on means done). */
@@ -154,8 +163,11 @@ class PluginTrampolineActivity : Activity() {
         super.onDestroy()
     }
 
+    /** The open problem dialog, if any (a second start waits for it). */
+    private var dialog: AlertDialog? = null
+
     private fun show(why: Pair<String, String>, open: String, target: Intent) {
-        AlertDialog.Builder(this)
+        dialog = AlertDialog.Builder(this)
             .setTitle(why.first).setMessage(why.second)
             .setNegativeButton("Close", null)
             .setPositiveButton(open) { _, _ -> unlockThen { startActivity(target) } }
