@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.16.9] - 2026-12-09
+
 - Android: Auto now has its own icon, a lightning bolt: on its Carousel slice (always in the warm accent) and on the Murmur icon's "Auto" shortcut (the bolt on the purple tile).
 
 ## [1.16.8] - 2026-12-09
@@ -1792,7 +1794,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.8...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.9...HEAD
+[1.16.9]: https://github.com/bashycodes/murmur/compare/v1.16.8...v1.16.9
 [1.16.8]: https://github.com/bashycodes/murmur/compare/v1.16.7...v1.16.8
 [1.16.7]: https://github.com/bashycodes/murmur/compare/v1.16.6...v1.16.7
 [1.16.6]: https://github.com/bashycodes/murmur/compare/v1.16.5...v1.16.6
