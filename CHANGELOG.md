@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.16.4] - 2026-12-09
+
 - Speech to text now runs on one engine: the first one switched on and set up in your list (on Windows, meetings use the first in their own list). If it fails, the dictation stops with a sentence naming it, such as "Speech to text is set to your server, which can't be reached." This device no longer takes over silently when your server is down: switch to another engine in Settings → Speech to text to keep dictating. A dictation that fails this way is kept in History with its recording, so Retry can transcribe it once the engine is back.
 
 ## [1.16.3] - 2026-12-09
@@ -1766,7 +1768,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.3...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.4...HEAD
+[1.16.4]: https://github.com/bashycodes/murmur/compare/v1.16.3...v1.16.4
 [1.16.3]: https://github.com/bashycodes/murmur/compare/v1.16.2...v1.16.3
 [1.16.2]: https://github.com/bashycodes/murmur/compare/v1.16.1...v1.16.2
 [1.16.1]: https://github.com/bashycodes/murmur/compare/v1.16.0...v1.16.1
