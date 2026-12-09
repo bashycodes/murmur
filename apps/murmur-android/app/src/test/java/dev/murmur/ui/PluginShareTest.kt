@@ -106,7 +106,7 @@ class PluginShareTest {
 
     @Test fun theChooserOffersWebhookAndCardPluginsOnly() {
         assertEquals(listOf("Notes", "Home lights", "Summary card", "Task with fields"), PluginShareActivity.choices(all).map { it.name })
-        assertEquals(Sheet.NoPlugins, PluginShareActivity.start("hi", listOf(paste, off), null))
+        assertEquals("no plugin: Read aloud alone", Sheet.Pick("hi", emptyList(), null), PluginShareActivity.start("hi", listOf(paste, off), null))
     }
 
     @Test fun aDirectShareIdNamesItsPluginOrFallsBackToTheChooser() {
@@ -142,7 +142,7 @@ class PluginShareTest {
         val found = ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain"), 0)
         val ours = found.single { it.activityInfo.packageName == ctx.packageName }
         assertEquals(PluginShareActivity::class.java.name, ours.activityInfo.name)
-        // The menu shows the filter's label ("Murmur", not the share sheet's "Murmur plugin"); Robolectric doesn't resolve filter labels.
+        // The menu shows the filter's label ("Murmur"); Robolectric doesn't resolve filter labels.
         val filter = Regex("""<intent-filter android:label="@string/app_name">\s*<action android:name="android.intent.action.PROCESS_TEXT" />""")
         assertTrue(filter.containsMatchIn(File("src/main/AndroidManifest.xml").readText()))
         assertEquals("Murmur", ctx.getString(dev.murmur.R.string.app_name))
@@ -157,8 +157,6 @@ class PluginShareTest {
     }
 
     @Test fun aSelectionOffersReadAloudFirstThenWebhookAndCardPlugins() {
-        assertEquals(Sheet.Pick("hi", PluginShareActivity.choices(all), null, read = true), PluginShareActivity.start("hi", all, null, read = true))
-        assertEquals("no plugin: Read aloud alone", Sheet.Pick("hi", emptyList(), null, read = true), PluginShareActivity.start("hi", listOf(paste, off), null, read = true))
         fake.rows = all
         val a = open(select("Some selected words.", readonly = false))
         val t = texts(a)
@@ -329,14 +327,29 @@ class PluginShareTest {
         assertEquals(PluginShareActivity.MAX, (fake.runs.single()[1] as String).length)
     }
 
-    @Test fun nothingAndNoPluginsSaySo() {
+    @Test fun nothingSaysSo() {
         fake.rows = all
         assertTrue(PluginShareActivity.NOTHING in texts(open(share("   "))))
+    }
+
+    // D183: apps whose selection menu has Share but no "Murmur" (e.g. a Compose app with its own menu).
+    @Test fun aShareOffersReadAloudFirstEvenWithNoPlugin() {
+        fake.rows = all
+        val t = texts(open(share("Some shared words.")))
+        assertTrue(t.toString(), PluginShareActivity.SHARED in t)
+        assertTrue("Read aloud before the plugins", t.indexOf(PluginShareActivity.READ_ALOUD) in 0 until t.indexOf("Notes"))
         fake.rows = listOf(paste)
-        val a = open(share("hi"))
-        assertTrue(PluginShareActivity.NO_PLUGINS in texts(a))
-        click(a, PluginTrampolineActivity.OPEN)
-        assertEquals(PluginsActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
+        val a = open(share("Read me, please."))
+        tap(a, PluginShareActivity.READ_ALOUD)
+        val started = generateSequence { shadowOf(ctx).nextStartedService }.toList()
+        assertEquals("Read me, please.", started.last().getStringExtra(dev.murmur.service.MurmurService.EXTRA_TEXT))
+        assertTrue(a.isFinishing)
+        // A direct share is for its plugin alone.
+        fake.rows = all
+        assertFalse(PluginShareActivity.READ_ALOUD in texts(open(share("hi", PluginShortcuts.PREFIX + "va_n1"))))
+        // The share sheet lists it as "Murmur", not as a plugin.
+        val found = ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_SEND).setType("text/plain"), 0)
+        assertEquals("Murmur", found.single { it.activityInfo.packageName == ctx.packageName }.loadLabel(ctx.packageManager).toString())
     }
 
     @Test fun touchTargets() {
@@ -368,7 +381,7 @@ class PluginShareTest {
         fake.reply = """{"outcome":"failed","message":"Webhook failed: could not connect"}"""
         open(share(text)).also { tap(it, "Notes"); shot(it, "06-failed") }
         fake.rows = listOf(paste)
-        shot(open(share(text)), "07-no-plugins")
+        shot(open(share(text)), "07-share-no-plugins")
         shot(open(share("  ")), "08-nothing")
         fake.rows = all
         shot(open(select(text)), "09-selection")
