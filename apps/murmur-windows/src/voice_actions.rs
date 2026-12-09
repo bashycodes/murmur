@@ -17,9 +17,18 @@ pub fn chord(a: &Action) -> Option<Chord> {
     (!c.is_empty()).then(|| c.parse().ok()).flatten()
 }
 
+/// Why this build won't run `a` though the shared model can, or `None`: a
+/// selected-text plugin, which only the phone runs for now (D187).
+pub fn not_on_pc(a: &Action) -> Option<&'static str> {
+    a.on_selection().then_some(SELECTION_ONLY)
+}
+
+/// [`not_on_pc`]'s message (the editor's status line says the same).
+pub const SELECTION_ONLY: &str = "Runs on selected text — not on Windows yet";
+
 /// `a` runs here: on, and its sink runs in this build (never a phone-only
 /// Tasker or phone-app output, D165, D169, nor a selected-text plugin,
-/// which only the phone runs for now, D187).
+/// [`not_on_pc`]).
 pub fn runs_here(a: &Action) -> bool {
     let webhook = a
         .steps
@@ -27,7 +36,7 @@ pub fn runs_here(a: &Action) -> bool {
         .any(|s| matches!(s.kind, StepKind::Webhook { .. }));
     a.enabled
         && a.runnable()
-        && !a.on_selection()
+        && not_on_pc(a).is_none()
         && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some())
         && (crate::webhook::CAN_WEBHOOK || !webhook)
 }

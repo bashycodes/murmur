@@ -220,10 +220,15 @@ export function pluginChip(a) {
     const label = `Edit ${a.name}: ${shortcut}, output ${output}${needs ? `. ${needs}` : ""}`;
     return { name: a.name, chord, on: a.enabled, output, needs, label };
 }
+/** Status of a selected-text plugin (D187); the PC's `voice_actions::SELECTION_ONLY`. */
+export const SELECTION_ONLY = "Runs on selected text — not on Windows yet";
 /** The line under the editor: what is missing, or what happens. */
 export function actionStatus(a) {
     if (a.trigger.kind !== "hold")
         return { ready: false, text: "Its trigger needs a newer version of the app." };
+    // D187: kept from the phone, never run here (no shortcut is installed for it).
+    if (a.runs_on === "selection")
+        return { ready: false, text: SELECTION_ONLY };
     const phone = phoneOnly(a);
     if (phone) {
         const does = phone === TASKER_LABEL ? "Sends to Tasker" : "Opens an app";

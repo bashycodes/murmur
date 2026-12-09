@@ -1325,6 +1325,42 @@ fn a_test_refuses_a_draft_with_a_relative_script_path() {
 }
 
 #[test]
+fn a_test_refuses_a_selected_text_plugin() {
+    // D187: only the phone runs it for now; nothing is pasted or sent.
+    let (mut r, sent, spawned) = test_tab_rig();
+    let mut draft: murmur_core::actions::Action = serde_json::from_str(
+        r#"{"id":"va_t","name":"Draft","enabled":true,"trigger":{"kind":"hold","chord":""},
+            "entry":["out"],"steps":[{"id":"out","kind":"paste"}]}"#,
+    )
+    .unwrap();
+    draft.runs_on = murmur_core::actions::RUNS_ON_SELECTION.into();
+    test_draft(&mut r, draft, false, None, "sample text");
+    let (_, steps) = wait_steps(&r, 1);
+    assert_eq!(
+        steps[0]["error"],
+        crate::voice_actions::SELECTION_ONLY,
+        "{steps:?}"
+    );
+    assert!(sent.lock().unwrap().is_empty() && spawned.lock().unwrap().is_empty());
+    assert!(!r.fake.log().iter().any(|l| l.starts_with("paste")));
+}
+
+#[test]
+fn a_selected_text_plugin_held_by_id_runs_nothing() {
+    // Made a selected-text plugin while its keys were held: never run here.
+    let (mut r, sent) = action_rig(two_actions(), Ok(200));
+    r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
+    r.fake.feed_audio(&[1000; 16_000]);
+    r.c.prefs.write().unwrap().voice_actions.items[0].runs_on =
+        murmur_core::actions::RUNS_ON_SELECTION.into();
+    r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(0)));
+    r.pump();
+    r.pump();
+    assert!(sent.lock().unwrap().is_empty());
+    assert!(r.fake.log().iter().any(|l| l.contains(ACTION_GONE)));
+}
+
+#[test]
 fn a_test_refuses_a_draft_with_a_bad_url() {
     let e = refused_draft(r#"{"id":"out","kind":"webhook","url":"ftp://hooks.example.com"}"#);
     // The save's check: the URL's own, or this build has no webhooks.

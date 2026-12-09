@@ -135,6 +135,12 @@ test("a phone-only Tasker output is kept and labelled, never ready", () => {
   assert.deepEqual(tidyAction(tasker).steps, tasker.steps);
 });
 
+test("a selected-text plugin from the phone is kept, never ready here (D187)", () => {
+  const sel = { ...fromLinear(linear(), { id: "va_2" }), runs_on: "selection", enabled: true };
+  assert.deepEqual(statusOf(sel), { ready: false, text: "Runs on selected text — not on Windows yet" });
+  assert.equal(pluginChip(sel).needs, "Runs on selected text — not on Windows yet");
+});
+
 test("a phone-app output is kept and labelled phone only, never ready", () => {
   const a = fromLinear(linear(), { id: "va_1" });
   const cal = { ...a, steps: [{ id: "send", kind: "system", action: "calendar", next: [] }] };
