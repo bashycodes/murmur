@@ -379,6 +379,7 @@ class MurmurApp : Application() {
     fun functionsSetup(s: Settings = settings.load()) = Functions.Setup(
         openRouterKey = cloudKeys.has(OpenRouter.ID), phoneSpeech = engine.phoneSpeechReady(s),
         hebrewModel = engine.hebrewModel() != null, phoneAi = settings.llmModelPath != null,
+        serverHebrew = Functions.serverHebrew(serverHealth.latest(dev.load().effective(), null)?.report),
     )
 
     /** Server token + the stored OpenRouter and custom-server keys (runs on the debug-log thread, never throws). */

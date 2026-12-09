@@ -47,8 +47,11 @@ class FunctionsTest {
         )
         val m = migrated(d, Settings(llmEnabled = true))
         assertEquals(SERVER, m[Fn.SPEECH])
-        assertEquals("your server reads Hebrew only with its own Hebrew model: the phone's", DEVICE, m[Fn.HEBREW_SPEECH])
-        assertEquals("no Hebrew model on the phone: speech's engine", SERVER, migrated(d, Settings(llmEnabled = true), all.copy(hebrewModel = false))[Fn.HEBREW_SPEECH])
+        assertEquals("not known whether your server reads Hebrew: speech's engine, as the router does", SERVER, m[Fn.HEBREW_SPEECH])
+        val notHe = all.copy(serverHebrew = false)
+        assertEquals("known not to: the phone's Hebrew model", DEVICE, migrated(d, Settings(llmEnabled = true), notHe)[Fn.HEBREW_SPEECH])
+        assertEquals("…only with one", SERVER, migrated(d, Settings(llmEnabled = true), notHe.copy(hebrewModel = false))[Fn.HEBREW_SPEECH])
+        assertEquals("it does: speech's engine", SERVER, migrated(d, Settings(llmEnabled = true), all.copy(serverHebrew = true))[Fn.HEBREW_SPEECH])
         assertEquals(SERVER, m[Fn.CLEANUP])
         assertEquals(SERVER, m[Fn.TRANSLATE])
         assertEquals("commands never on the server: the next cleaner", DEVICE, m[Fn.COMMANDS])
@@ -245,6 +248,19 @@ class FunctionsTest {
         val noConsent = prefs("cleanup_order" to "cloud,server,local", "allow_cloud_cleanup" to true, "server.host" to "203.0.113.5", "command_route" to "openrouter")
         assertEquals(SERVER, migrated(noConsent)[Fn.CLEANUP])
         assertNull("AI model off and no other cleaner", migrated(noConsent)[Fn.COMMANDS])
+    }
+
+    @Test fun whetherYourServerReadsHebrewComesFromItsHealthReport() {
+        fun h(speech: String?, vararg langs: String) = dev.murmur.core.HealthReport(ok = true, models = dev.murmur.core.ServerModelNames(
+            speech = speech?.let { dev.murmur.core.ServerModelName(it) },
+            languages = langs.associateWith { dev.murmur.core.ServerModelName("zipformer-$it") },
+        ))
+        assertEquals(true, Functions.serverHebrew(h("parakeet-tdt-0.6b-v2", "he")))
+        assertEquals("Whisper is multilingual", true, Functions.serverHebrew(h("ggml-large-v3-turbo-whisper")))
+        assertEquals(false, Functions.serverHebrew(h("parakeet-tdt-0.6b-v2")))
+        assertNull("an older server names no model", Functions.serverHebrew(h(null)))
+        assertNull("not reachable", Functions.serverHebrew(dev.murmur.core.HealthReport(ok = false)))
+        assertNull(Functions.serverHebrew(null))
     }
 
     @Test fun thePhonesAiModelLoadsOnlyWhileAFunctionRunsOnIt() {
