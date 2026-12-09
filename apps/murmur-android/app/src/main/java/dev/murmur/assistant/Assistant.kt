@@ -8,8 +8,6 @@ import android.provider.Settings
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
-import android.speech.RecognitionService
-import android.speech.SpeechRecognizer
 import dev.murmur.data.Plugins
 import dev.murmur.ui.PluginTrampolineActivity
 
@@ -38,20 +36,6 @@ open class AssistantSession(context: Context) : VoiceInteractionSession(context)
     internal open fun launch(i: Intent) = startAssistantActivity(i)
 }
 
-/**
- * The assistant declaration must name a speech recognizer, and the system makes it the default one
- * while Murmur is the assistant. Murmur has no system-wide recognizer, so this one answers every
- * request with an error. shortcut: apps that use the default recognizer get an error while Murmur
- * is the assistant; upgrade to a real recognizer if that bites.
- */
-class AssistantRecognizer : RecognitionService() {
-    override fun onStartListening(recognizerIntent: Intent?, listener: Callback?) {
-        runCatching { listener?.error(SpeechRecognizer.ERROR_CLIENT) }
-    }
-    override fun onCancel(listener: Callback?) = Unit
-    override fun onStopListening(listener: Callback?) = Unit
-}
-
 object Assistant {
     /** The trampoline's run for the assistant (non-exported component, so its plugin id is read). */
     fun intent(c: Context): Intent = PluginTrampolineActivity.intent(c, Plugins.AUTO)
@@ -72,5 +56,5 @@ object Assistant {
     const val OFF = "Off"
     const val NOTE = "Choosing Murmur replaces your current assistant. A long press on the side key (or the assist gesture) then starts a dictation that Auto sends to the plugin that fits, or types it like a normal dictation when Auto can't pick (fewer than 2 plugins on, or no AI). " +
         "On Samsung, also set Settings › Advanced features › Side button › Press and hold to Digital assistant; otherwise the long press opens the power menu. " +
-        "On a locked phone it asks for the unlock first. To switch back, choose your previous assistant on the same system screen."
+        "On a locked phone it asks for the unlock first. Apps that use the phone's speech recognition keep working: Murmur passes them on to the phone's own recognizer. To switch back, choose your previous assistant on the same system screen."
 }

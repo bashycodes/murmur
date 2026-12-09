@@ -1,6 +1,13 @@
 package dev.murmur.assistant
 
 import android.app.Activity
+import android.app.role.RoleManager
+import android.content.AttributionSource
+import android.content.IntentFilter
+import android.os.Bundle
+import android.speech.RecognitionService
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -23,6 +30,7 @@ import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -33,7 +41,10 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSpeechRecognizer
+import org.xmlpull.v1.XmlPullParser
 import java.io.File
+import java.lang.reflect.Proxy
 
 /** D172: Murmur as the digital assistant: declared for the role, a session with no screen that starts Auto. */
 @RunWith(RobolectricTestRunner::class)
@@ -45,11 +56,12 @@ class AssistantTest {
     private val ready = SetupChecklist.State(mic = true, overlay = true, a11y = AccessibilityHealth.Status.OK, batteryExempt = true, notifications = true)
     private val setupBefore = PluginTrampolineActivity.setup
     private val nativeBefore = Plugins.native
+    private val llmBefore = MurmurApp.of(RuntimeEnvironment.getApplication()).settings.load().llmEnabled
 
     @Before fun setUp() { PluginTrampolineActivity.setup = { ready }; MurmurService.micPromotion = null }
     @After fun restore() {
         PluginTrampolineActivity.setup = setupBefore; Plugins.native = nativeBefore; MurmurService.micPromotion = null
-        app.settings.save(app.settings.load().copy(llmEnabled = false))
+        app.settings.save(app.settings.load().copy(llmEnabled = llmBefore))
     }
 
     /** What the side key's long press does: the session's hand-off, then the trampoline it starts. */
@@ -98,13 +110,73 @@ class AssistantTest {
         val session = pm.getServiceInfo(ComponentName(ctx, AssistantSessionService::class.java), 0)
         assertEquals("android.permission.BIND_VOICE_INTERACTION", session.permission)
         pm.getServiceInfo(ComponentName(ctx, AssistantRecognizer::class.java), 0)
-        // The XML names the session and recognizer services above and qualifies for the role (supportsAssist).
-        val xml = File("src/main/res/xml/voice_interaction.xml").readText()
-        for (want in listOf(
-            """android:sessionService="${AssistantSessionService::class.java.name}"""",
-            """android:recognitionService="${AssistantRecognizer::class.java.name}"""",
-            """android:supportsAssist="true"""",
-        )) assertTrue(want, want in xml)
+        // The XML (read as the system reads it) names the session and recognizer services above and qualifies for the role.
+        val xml = ctx.resources.getXml(dev.murmur.R.xml.voice_interaction)
+        while (xml.eventType != XmlPullParser.START_TAG) xml.next()
+        assertEquals("voice-interaction-service", xml.name)
+        val ns = "http://schemas.android.com/apk/res/android"
+        assertEquals(AssistantSessionService::class.java.name, xml.getAttributeValue(ns, "sessionService"))
+        assertEquals(AssistantRecognizer::class.java.name, xml.getAttributeValue(ns, "recognitionService"))
+        assertEquals("true", xml.getAttributeValue(ns, "supportsAssist"))
+    }
+
+    @Test fun theRowSaysOnWhileMurmurIsTheAssistant() {
+        shadowOf(ctx.getSystemService(RoleManager::class.java)).addHeldRole(RoleManager.ROLE_ASSISTANT)
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.HUB)).setup().visible().get()
+        assertTrue(Assistant.ON in texts(a))
+    }
+
+    private val google = ComponentName("com.google.android.x", "g.Rec")
+    private val samsung = ComponentName("com.samsung.android.x", "s.Rec")
+    private val other = ComponentName("org.example.voice", "o.Rec")
+    private val ours get() = ComponentName(ctx, AssistantRecognizer::class.java)
+
+    @Test fun recognizerPicksTheDefaultThenGoogleThenSamsungNeverItself() {
+        val all = listOf(ours, other, samsung, google)
+        assertEquals(samsung, AssistantRecognizer.pick(all, samsung, ctx.packageName))
+        assertEquals(google, AssistantRecognizer.pick(all, ours, ctx.packageName))
+        assertEquals(samsung, AssistantRecognizer.pick(listOf(ours, other, samsung), null, ctx.packageName))
+        assertEquals(other, AssistantRecognizer.pick(listOf(ours, other), null, ctx.packageName))
+        assertNull(AssistantRecognizer.pick(listOf(ours), ours, ctx.packageName))
+    }
+
+    /** A caller's callback, recording what reaches it (built as the system builds it). */
+    private fun callback(svc: AssistantRecognizer, got: MutableList<String>): RecognitionService.Callback {
+        val iface = Class.forName("android.speech.IRecognitionListener")
+        val listener = Proxy.newProxyInstance(iface.classLoader, arrayOf(iface)) { _, m, args ->
+            if (m.name.startsWith("on")) got += m.name + (args?.firstOrNull()?.let { a -> (a as? Bundle)?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.toString() ?: "($a)" } ?: "")
+            null
+        }
+        val k = RecognitionService.Callback::class.java.declaredConstructors.single { it.parameterCount == 3 }.apply { isAccessible = true }
+        return k.newInstance(svc, listener, AttributionSource.Builder(android.os.Process.myUid()).setPackageName("org.example.caller").build()) as RecognitionService.Callback
+    }
+
+    private fun addRecognizer(c: ComponentName) {
+        val pm = shadowOf(ctx.packageManager)
+        pm.addServiceIfNotPresent(c)
+        pm.addIntentFilterForService(c, IntentFilter(RecognitionService.SERVICE_INTERFACE))
+    }
+
+    @Test fun recognizerPassesTheRequestOnAndRelaysTheAnswer() {
+        addRecognizer(other)
+        val svc = Robolectric.buildService(AssistantRecognizer::class.java).create().get()
+        val got = mutableListOf<String>()
+        svc.start(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), callback(svc, got))
+        shadowOf(android.os.Looper.getMainLooper()).idle() // the recognizer takes its listener on the main thread
+        val inner = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        assertEquals(RecognizerIntent.ACTION_RECOGNIZE_SPEECH, inner.lastRecognizerIntent.action)
+        inner.triggerOnReadyForSpeech(Bundle())
+        inner.triggerOnResults(Bundle().apply { putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf("hello there")) })
+        assertEquals(2, got.size)
+        assertTrue(got.first(), got.first().startsWith("onReadyForSpeech"))
+        assertEquals("onResults[hello there]", got.last())
+    }
+
+    @Test fun withNoOtherRecognizerTheCallerHearsLanguageUnavailable() {
+        val svc = Robolectric.buildService(AssistantRecognizer::class.java).create().get()
+        val got = mutableListOf<String>()
+        svc.start(null, callback(svc, got))
+        assertEquals(listOf("onError(${SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE})"), got)
     }
 
     @Test fun settingsRowOpensTheSystemChoiceAndExplainsIt() {

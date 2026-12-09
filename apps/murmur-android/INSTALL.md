@@ -579,9 +579,9 @@ assistant.
    the long press opens the power menu (the power menu stays in the quick panel).
 3. To switch back, pick your previous assistant on the same screen as step 1.
 
-While Murmur is the assistant, Android also uses it as the default speech recognizer for apps
-that ask the system for one; Murmur does not offer one, so those apps get an error (most apps
-and keyboards use their own).
+While Murmur is the assistant, Android also routes apps that ask the system for speech
+recognition to Murmur; Murmur passes those requests on to the phone's own recognizer (Google's or
+Samsung's), so they keep working.
 
 ## Screens
 

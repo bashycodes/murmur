@@ -45,6 +45,10 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <!-- D172: as the assistant, speech recognition requests are passed on to the phone's own recognizer. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <!-- Read aloud: the system text-to-speech engine. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
@@ -176,7 +180,7 @@
         </service>
         <service android:name=".assistant.AssistantSessionService" android:exported="true"
             android:permission="android.permission.BIND_VOICE_INTERACTION" />
-        <!-- Required by the assistant declaration; answers every request with an error (D172). -->
+        <!-- Required by the assistant declaration; passes each request on to the phone's own recognizer (D172). -->
         <service android:name=".assistant.AssistantRecognizer" android:exported="true"
             tools:ignore="ExportedService">
             <intent-filter>
