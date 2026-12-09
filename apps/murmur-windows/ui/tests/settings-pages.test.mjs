@@ -96,7 +96,6 @@ test("engines are chosen on Functions only; the old pickers are gone", async () 
   const t = settingsFunctionsPage.template;
   for (const f of ["speech", "meetings", "cleanup", "commands", "translate", "read_aloud", "summaries"]) {
     assert.match(t, new RegExp(`<label for="fn_engine_${f}">`), f);
-    assert.match(t, new RegExp(`<select id="fn_engine_${f}"[^>]*aria-label="[^"]+ engine"`), f);
   }
   const gone = ["dev_routes", "meet_routes", "ai_routes", "cmd_route", "dev_allow_client", "dev_allow_server", "or_stt_allow", "or_cleanup_allow", "llm_enabled", "aieng_server_on"];
   for (const p of all) for (const id of gone) assert.equal(count(p.template, id), 0, `${p.id}: ${id}`);

@@ -4,13 +4,6 @@
 use super::*;
 use murmur_core::engines::{Engine, Function};
 
-#[derive(serde::Serialize)]
-pub(super) struct FunctionsSet {
-    tiles: Vec<crate::functions::Tile>,
-    /// Other functions moved with the cloud provider.
-    note: Option<String>,
-}
-
 fn or_key(state: &AppState) -> bool {
     credentials::key_state(&*state.creds, credentials::OPENROUTER).set
 }
@@ -42,7 +35,8 @@ pub(super) fn dev_functions_get(state: tauri::State<'_, AppState>) -> Vec<crate:
 }
 
 /// The page's dropdown: `function` runs on `engine` from the next use.
-/// `consent` = the user just accepted OpenRouter's dialog.
+/// `consent` = the user said yes to the page's dialog (OpenRouter's
+/// consent, or the other functions this moves: `functions::CONFIRM`).
 #[tauri::command]
 pub(super) fn dev_function_set(
     app: AppHandle,
@@ -50,9 +44,9 @@ pub(super) fn dev_function_set(
     function: Function,
     engine: Engine,
     consent: bool,
-) -> Result<FunctionsSet, String> {
+) -> Result<Vec<crate::functions::Tile>, String> {
     let mut p = state.prefs.read().unwrap().clone();
-    let note = crate::functions::set(
+    crate::functions::set(
         &mut p,
         BuildCaps::current(),
         or_key(&state),
@@ -61,16 +55,15 @@ pub(super) fn dev_function_set(
         consent,
         now_unix_ms(),
     )?;
-    if let Some(r) = state.router.get() {
-        r.apply(&p.developer)?;
-    }
+    // Saved first: a router that refuses it still starts with it next time.
     // `save_prefs` keeps the stored developer section: store it first.
-    state.prefs.write().unwrap().developer = p.developer.clone();
+    let dev = p.developer.clone();
+    state.prefs.write().unwrap().developer = dev.clone();
     save_prefs(&app, &state, p)?;
+    if let Some(r) = state.router.get() {
+        r.apply(&dev)?;
+    }
     let saved = state.prefs.read().unwrap().clone();
     ensure_local(&state, &saved);
-    Ok(FunctionsSet {
-        tiles: tiles(&state),
-        note,
-    })
+    Ok(tiles(&state))
 }

@@ -5,7 +5,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_LEVEL, cloudMissingLine, enginesFor, initialCleanup, levelWhenOn, recommendedCleanup, serverOption } from "../dist/lib/setup-cleanup.js";
-import { withEngine } from "../dist/lib/cleanup-order.js";
 import { TEMPLATE } from "../dist/onboarding/templates.js";
 import { settingsOpenrouterPage } from "../dist/pages/settings/openrouter.js";
 
@@ -52,8 +51,11 @@ test("server without a cleanup model: still pickable, says why, This PC recommen
   assert.equal(recommendedCleanup(facts, true), "pc");
 });
 
+/** The order with `route` switched off, the rest unchanged. */
+const withOff = (list, route) => list.map((e) => (e.route === route ? { ...e, enabled: false } : { ...e }));
+
 test("choosing Your server turns its D36 switch on and puts it first", () => {
-  const off = withEngine(D36, "server", false);
+  const off = withOff(D36, "server");
   assert.deepEqual(enginesFor("server", off), [
     { route: "server", enabled: true },
     { route: "local", enabled: true },
@@ -75,12 +77,6 @@ test("choosing This PC after Your server puts this PC ahead again; otherwise the
   assert.equal(enginesFor("cloud", D36), null);
 });
 
-test("withEngine flips only that switch and does not touch the input", () => {
-  const out = withEngine(D36, "server", false);
-  assert.deepEqual(out.map((e) => e.enabled), [true, false, false]);
-  assert.equal(D36[1].enabled, true);
-});
-
 test("selection when the step opens follows the saved settings", () => {
   const base = { cloudAllow: false, aiLevel: true, llmEnabled: false, engines: D36 };
   // Fresh install with a server saved: the server cleans (D36 default on).
@@ -92,7 +88,7 @@ test("selection when the step opens follows the saved settings", () => {
   // Server first in the order wins over this PC.
   assert.equal(initialCleanup({ ...base, llmEnabled: true, engines: enginesFor("server", D36) }, true), "server");
   // Server switched off.
-  assert.equal(initialCleanup({ ...base, engines: withEngine(D36, "server", false) }, true), "rules");
+  assert.equal(initialCleanup({ ...base, engines: withOff(D36, "server") }, true), "rules");
   assert.equal(initialCleanup({ ...base, aiLevel: false }, true), "rules");
   assert.equal(initialCleanup({ ...base, cloudAllow: true }, true), "cloud");
   // D121: the cloud cleaner on with the own AI server as provider is its own option.

@@ -392,6 +392,14 @@ function confirmOr(title: string, body: string, ok: string): Promise<boolean> {
   });
 }
 
+/** Starts a backend error that asks to confirm moving functions (D177, `functions::CONFIRM`). */
+export const CONFIRM = "Confirm: ";
+
+/** One dialog naming every function a pick or provider switch moves (and what OpenRouter would receive). */
+export function confirmMoves(body: string): Promise<boolean> {
+  return confirmOr("Move these functions too?", body, "Move them");
+}
+
 // ---- account
 
 async function orSaveKey(): Promise<void> {
@@ -685,8 +693,27 @@ async function cuApply(provider: CloudProvider, consent: boolean): Promise<boole
     timeout_ms: cloudTimeout("custom", views.or?.cleanup.custom.timeout_ms ?? 4000),
     consent,
     stt_model: $<HTMLSelectElement>("cu_stt_model").value,
+    confirm: false,
   };
-  const r = await orCall<OrView>("dev_or_set_custom_cleanup", { form }, "or_cleanup_msg", "Saved — applies to the next dictation");
+  const saved = "Saved — applies to the next dictation";
+  let r: OrView | null;
+  try {
+    r = await invoke<OrView>("dev_or_set_custom_cleanup", { form });
+    setStatus("or_cleanup_msg", saved, true);
+  } catch (e) {
+    const msg = String(e);
+    // D177: a switch that moves functions asks once; cancel saves nothing.
+    if (!msg.startsWith(CONFIRM)) {
+      setStatus("or_cleanup_msg", msg, false);
+      r = null;
+    } else if (await confirmMoves(msg.slice(CONFIRM.length))) {
+      form.confirm = true;
+      r = await orCall<OrView>("dev_or_set_custom_cleanup", { form }, "or_cleanup_msg", saved);
+    } else {
+      if (views.or) showOr(views.or);
+      return false;
+    }
+  }
   if (r) {
     showOr(r);
     // Edited and saved: the field shows the address as saved (with /v1).

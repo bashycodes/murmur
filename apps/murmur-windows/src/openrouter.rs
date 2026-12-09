@@ -357,6 +357,8 @@ pub struct CustomCleanupForm {
     pub consent: bool,
     /// D85: the proxy's speech model; `None` = keep, `""` = none.
     pub stt_model: Option<String>,
+    /// D177: the user confirmed the functions this switch moves.
+    pub confirm: bool,
     /// D121: a key is saved in Credential Manager (set by the command, never
     /// by the page): the typed address is then not consent for it.
     #[serde(skip)]
@@ -564,7 +566,14 @@ pub fn apply_custom_cleanup(
     // (each provider's consent is kept for a switch back).
     keep_speech_consistent(&mut next);
     // D177: functions on the other cloud engine move with the provider.
+    // Never silently: the user confirms each move (and, for OpenRouter,
+    // what it will receive) first.
     crate::functions::follow_provider(&mut next);
+    let moves = crate::functions::moves(dev, &next, None);
+    if !moves.is_empty() && !f.confirm {
+        return Err(crate::functions::confirm_text(&moves));
+    }
+    crate::functions::accept(&mut next, moves, now_ms);
     // A custom server without its address or model yet is saved but not
     // used (the router skips it).
     if next.cleanup_on(CleanupRoute::Cloud)
@@ -954,6 +963,7 @@ mod tests {
             consent: false,
             stt_model: None,
             key_saved,
+            confirm: false,
         }
     }
 

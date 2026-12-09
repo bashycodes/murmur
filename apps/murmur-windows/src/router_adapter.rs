@@ -1167,13 +1167,11 @@ pub struct MeetingPlan {
 /// D47: the meeting engine's plan from the saved settings: the meeting
 /// order (not dictation's). Err when no route is on for meetings.
 pub fn meeting_plan(dev: &DevSettings, caps: BuildCaps) -> Result<MeetingPlan, String> {
-    use murmur_core::engines::{Engine, Function};
+    use murmur_core::engines::Function;
     // D177: an explicit engine is the meeting's only route (the router
     // fails naming it when this build can't run it).
     let usable = match dev.functions.get(Function::Meetings) {
-        Some(Engine::Device) => vec![crate::dev_settings::Route::Client],
-        // Not this PC (`usable` only decides the on-device slot below).
-        Some(_) => vec![crate::dev_settings::Route::Server],
+        Some(e) => vec![crate::functions::route_of(e)],
         None => dev.meeting_routes_usable(caps),
     };
     if usable.is_empty() {
@@ -1950,6 +1948,29 @@ mod tests {
         // Unedited: dictation's order (server first, this PC on demand).
         let plan = meeting_plan(&dev(true, true), BOTH).unwrap();
         assert!(plan.local && !plan.warm);
+    }
+
+    /// D177: Meetings chosen on the own AI server: its cloud speech, no
+    /// slot on this PC, every other route ignored.
+    #[test]
+    fn meetings_on_the_own_ai_server() {
+        use murmur_core::engines::{Engine, Function};
+        let mut d = dev(true, true);
+        meeting_order(&mut d, &[(Route::Server, false), (Route::Client, false)]);
+        d.cloud.provider = murmur_router::CloudProvider::LiteLlm;
+        let cc = &mut d.cloud.custom_cleanup;
+        cc.base_url = "http://aibox:4000/v1".into();
+        cc.model = "m".into();
+        cc.stt_model = "s".into();
+        cc.stt_consent_host = cc.host();
+        cc.stt_consent_at_ms = 1;
+        d.functions.0.insert(Function::Meetings, Engine::OwnAi);
+        let plan = meeting_plan(&d, BOTH).unwrap();
+        assert!(!plan.local && !plan.warm && plan.cfg.meetings);
+        assert_eq!(
+            plan.cfg.engine_now(Function::Meetings, true, true),
+            Some(Engine::OwnAi)
+        );
     }
 
     #[test]

@@ -505,7 +505,9 @@ pub struct LlmSpec {
 
 impl LlmSpec {
     pub fn from_prefs(prefs: &crate::prefs::Prefs, appdata: Option<&str>) -> Option<Self> {
-        prefs.llm_enabled.then(|| LlmSpec {
+        // D177: only while a text function runs on this PC.
+        let wanted = prefs.llm_enabled && crate::functions::uses_device_ai(&prefs.developer);
+        wanted.then(|| LlmSpec {
             model_path: prefs.resolved_llm_path(appdata),
             lib_path: None,
             threads: prefs.asr_threads,
@@ -2224,6 +2226,17 @@ mod tests {
         q.llm_enabled = false;
         q.llm_timeout_ms = 3000;
         assert!(needs_llm_reload(&p, &q));
+        // D177: switched on but no text function on this PC = not loaded.
+        use murmur_core::engines::{Engine, Function};
+        let fns = &mut p.developer.functions.0;
+        fns.insert(Function::Speech, Engine::Device);
+        fns.insert(Function::Cleanup, Engine::Server);
+        assert_eq!(LlmSpec::from_prefs(&p, Some("/ad")), None);
+        p.developer
+            .functions
+            .0
+            .insert(Function::Translate, Engine::Device);
+        assert!(LlmSpec::from_prefs(&p, Some("/ad")).is_some());
     }
 
     #[test]

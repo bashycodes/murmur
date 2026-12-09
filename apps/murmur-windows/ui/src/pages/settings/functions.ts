@@ -19,7 +19,7 @@ function tile(f: string, title: string, desc: string, rows = "", attrs = ""): st
     row(
       `<label for="fn_engine_${f}">Engine</label>`,
       `${desc} <span id="fn_msg_${f}" class="hint" role="status"></span>`,
-      `<select id="fn_engine_${f}" class="fl-select lw-w220" data-function="${f}" aria-label="${title} engine"></select>
+      `<select id="fn_engine_${f}" class="fl-select lw-w220" data-function="${f}"></select>
        <button type="button" class="lw-link" data-go="settings-engines" id="fn_setup_${f}" hidden>Set up →</button>`,
     ) + rows,
     `id="fn_tile_${f}"${attrs ? ` ${attrs}` : ""}`,
@@ -31,6 +31,10 @@ export const settingsFunctionsPage: Page = {
   area: "settings",
   template: `
 ${heading("Functions", "Each function runs on one engine. If it fails, you see why; nothing else is tried.")}
+<div class="fl-callout fl-callout-peach lw-section" id="fn_notice_box" hidden>
+  <div class="fl-grow"><div class="fl-callout-body" id="fn_notice"></div></div>
+  <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="fn_notice_ok">OK</button>
+</div>
 ${tile("speech", "Speech to text", `Turns your voice into words. Model: ${link("settings-speech", "Speech to text")}`)}
 ${tile("meetings", "Meetings", "Transcribes a meeting after it ends.", "", NOTETAKER_ENABLED ? "" : "hidden")}
 ${tile("cleanup", "AI cleanup", `Cleans up each dictation. Level and model: ${link("settings-cleanup", "AI cleanup")}`)}

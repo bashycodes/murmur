@@ -274,6 +274,8 @@ async function applyOwn(level) {
             timeout_ms: cu?.timeout_ms ?? 4000,
             consent: false,
             stt_model: stt ? own.speech[0] : null,
+            // Setting up your own server moves the cloud functions to it (D177): nothing leaves for a third party.
+            confirm: true,
         },
     }));
     // First in the cleanup order, the rest after it as fallbacks (also on a re-run).
@@ -295,9 +297,19 @@ export async function setProvider(provider, consent) {
     const c = views.or?.cleanup;
     if (!c || c.provider === provider)
         return;
-    views.setOr(await invoke("dev_or_set_custom_cleanup", {
-        form: { provider, base_url: c.custom.base_url, model: c.custom.model, timeout_ms: c.custom.timeout_ms, consent, stt_model: null },
-    }));
+    // D177: moving functions to OpenRouter is confirmed on Settings → Functions only, never here.
+    const confirm = provider === "custom";
+    try {
+        views.setOr(await invoke("dev_or_set_custom_cleanup", {
+            form: { provider, base_url: c.custom.base_url, model: c.custom.model, timeout_ms: c.custom.timeout_ms, consent, stt_model: null, confirm },
+        }));
+    }
+    catch (e) {
+        const msg = String(e);
+        if (!msg.startsWith("Confirm: "))
+            throw e;
+        throw `${msg.slice("Confirm: ".length)} Choose OpenRouter for them on Settings → Functions.`;
+    }
 }
 export function cleanupForm(allow, consent) {
     const c = views.or?.cleanup;

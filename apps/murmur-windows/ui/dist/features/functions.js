@@ -1,14 +1,14 @@
 // Settings → Functions (D177, pages/settings/functions.ts): each tile's
 // engine dropdown from `dev_functions_get` (engines not set up are
 // disabled, with a "Set up" link to Engines), saved at once with
-// `dev_function_set`. OpenRouter asks its consent first (the dialogs of
-// the AI provider page). Read aloud shows only its engine's voice options.
+// `dev_function_set`. OpenRouter asks its consent first, and a pick that
+// moves other functions asks once (the dialogs of the AI provider page). Read aloud shows only its engine's voice options.
 import { $, askDialog, setStatus } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { views } from "../lib/views.js";
 import { engineLabel } from "../lib/engine-status.js";
-import { showOr } from "./openrouter.js";
+import { CONFIRM, confirmMoves, showOr } from "./openrouter.js";
 let tiles = [];
 function render() {
     for (const t of tiles) {
@@ -51,7 +51,9 @@ async function load() {
         /* an older backend: the page stays empty */
     }
 }
-/** Save one dropdown; OpenRouter without its consent asks, then tries again. */
+/** Save one dropdown. A pick that moves other functions (one cloud
+ *  provider) or lands on OpenRouter without its consent asks once, then
+ *  tries again; cancel changes nothing. */
 async function picked(f, sel) {
     const engine = sel.value;
     const set = (consent) => invoke("dev_function_set", { function: f, engine, consent });
@@ -61,18 +63,26 @@ async function picked(f, sel) {
             r = await set(false);
         }
         catch (e) {
-            if (!String(e).startsWith("Accept sending"))
-                throw e;
+            const msg = String(e);
             const audio = f === "speech" || f === "meetings";
-            const ok = audio
-                ? await askDialog("or_stt_consent_dlg", "or_stt_consent_ok", "or_stt_consent_cancel")
-                : await askDialog("or_cleanup_consent_dlg", "or_cleanup_consent_ok", "or_cleanup_consent_cancel");
-            if (!ok)
+            let ok;
+            if (msg.startsWith(CONFIRM))
+                ok = await confirmMoves(msg.slice(CONFIRM.length));
+            else if (!msg.startsWith("Accept sending"))
                 throw e;
+            else if (audio)
+                ok = await askDialog("or_stt_consent_dlg", "or_stt_consent_ok", "or_stt_consent_cancel");
+            else
+                ok = await askDialog("or_cleanup_consent_dlg", "or_cleanup_consent_ok", "or_cleanup_consent_cancel");
+            if (!ok) {
+                sel.blur();
+                render();
+                return;
+            }
             r = await set(true);
         }
-        tiles = r.tiles;
-        setStatus(`fn_msg_${f}`, r.note ?? "Saved", true);
+        tiles = r;
+        setStatus(`fn_msg_${f}`, "Saved", true);
         // The old lists, the AI model switch and Read aloud's voice changed with it.
         await prefsStore.load();
         views.setDev(await invoke("dev_get"));
@@ -92,7 +102,13 @@ export const functions = {
         }
         // A key, address or model saved elsewhere can set an engine up.
         views.onDev(() => void load());
-        views.onOr(() => void load());
+        views.onOr((v) => {
+            // The one-time notices (e.g. this PC no longer takes over from your server).
+            $("fn_notice_box").hidden = !v?.notice;
+            $("fn_notice").textContent = v?.notice ?? "";
+            void load();
+        });
+        $("fn_notice_ok").addEventListener("click", () => void invoke("dev_or_ack_notice").then(showOr, () => undefined));
         prefsStore.subscribe(showVoiceRows);
     },
     load,

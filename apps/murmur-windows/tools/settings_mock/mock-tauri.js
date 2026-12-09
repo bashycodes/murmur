@@ -832,10 +832,21 @@
       if (o.missing) throw "Set up that engine in Engines first.";
       const audio = f === "speech" || f === "meetings";
       const c = audio ? or.stt : or.cleanup;
+      // functions::set: the text functions share one cloud provider; moving the others asks first.
+      const text = ["cleanup", "translate", "summaries"];
+      const moves = text.filter((g) => g !== f && text.includes(f) && ["own_ai", "openrouter"].includes(engine) &&
+        ["own_ai", "openrouter"].includes(fns[g]) && fns[g] !== engine);
+      const name = (g) => FN_TITLES[g];
+      const where = engine === "openrouter" ? "OpenRouter" : "your own AI server";
+      if (moves.length && !consent) {
+        const list = [...(engine === "openrouter" && !c.consent ? [f] : []), ...moves].map((g) => `${name(g)} runs on ${where}`);
+        throw `Confirm: ${list.join("; ")}. They share one cloud provider.${engine === "openrouter" ? " Your text will be sent to OpenRouter." : ""}`;
+      }
       if (engine === "openrouter" && !c.consent && !consent) throw `Accept sending ${audio ? "audio" : "text"} to OpenRouter first.`;
       if (engine === "openrouter" && consent) Object.assign(c, { consent: true, consent_at_ms: Date.now() });
+      for (const g of moves) fns[g] = engine;
       fns[f] = engine;
-      return { tiles: fnTiles(), note: null };
+      return fnTiles();
     },
     dev_or_set_budget: ({ budget }) => { or.budget = budget; return orView(); },
     dev_or_set_model: ({ purpose, model }) => {

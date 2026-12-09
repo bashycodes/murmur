@@ -1134,6 +1134,7 @@ mod tests {
                 consent: false,
                 stt_model: None,
                 key_saved: false,
+                confirm: false,
             },
             5,
         )
