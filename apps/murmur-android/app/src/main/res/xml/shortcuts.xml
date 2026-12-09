@@ -3,6 +3,32 @@
      "scratchpad" id so a shortcut pinned before Notes still works. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
+        android:shortcutId="dictate"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_dictate_short"
+        android:shortcutLongLabel="@string/shortcut_dictate_long">
+        <!-- D175: the D166 dictate entry, now a shortcut on the Murmur icon instead of a second icon. -->
+        <intent
+            android:action="dev.murmur.action.DICTATE"
+            android:targetPackage="dev.murmur"
+            android:targetClass="dev.murmur.ui.DictateAlias" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="auto"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_auto_short"
+        android:shortcutLongLabel="@string/shortcut_auto_long">
+        <!-- D175: Auto (D170) as the digital assistant starts it (D172); a plain dictation when Auto can't pick. -->
+        <intent
+            android:action="dev.murmur.action.DICTATE"
+            android:targetPackage="dev.murmur"
+            android:targetClass="dev.murmur.ui.DictateAlias">
+            <extra android:name="plugin_id" android:value="auto" />
+        </intent>
+    </shortcut>
+    <shortcut
         android:shortcutId="new_note"
         android:enabled="true"
         android:icon="@mipmap/ic_launcher"

@@ -16,8 +16,12 @@
     <string name="shortcut_scratchpad_long">Dictate into the Quick note</string>
     <!-- The share sheet's entry for PluginShareActivity. -->
     <string name="share_target_label">Murmur plugin</string>
-    <!-- D166: the second launcher entry (starts a dictation, no screen). -->
+    <!-- D166: the dictate entry's label (starts a dictation, no screen); no icon of its own since D175. -->
     <string name="dictate_label">Murmur: dictate</string>
+    <string name="shortcut_dictate_short">Dictate</string>
+    <string name="shortcut_dictate_long">Start dictating</string>
+    <string name="shortcut_auto_short">Auto</string>
+    <string name="shortcut_auto_long">Dictate to the plugin that fits</string>
     <string name="shortcut_new_note_short">New note</string>
     <string name="shortcut_new_note_long">Dictate a new note</string>
     <string name="title_developer">Developer settings</string>

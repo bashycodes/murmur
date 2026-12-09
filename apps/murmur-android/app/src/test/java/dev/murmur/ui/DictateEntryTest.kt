@@ -5,11 +5,6 @@ import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.view.View
-import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.R
@@ -33,7 +28,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
-/** D166 "Murmur: dictate": the exported alias of the plugin trampoline that starts a tap dictation. */
+/** D166 "Murmur: dictate": the exported alias of the plugin trampoline that starts a tap dictation; D175: no icon of its own. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -103,34 +98,44 @@ class DictateEntryTest {
         assertNull(shadowOf(a).nextStartedService)
     }
 
-    @Test fun theAliasIsALauncherEntryAndAnIntent() {
+    @Test fun theAliasIsAnIntentButNoSecondLauncherIcon() {
         val pm = ctx.packageManager
         val alias = ComponentName(ctx, ALIAS)
-        assertEquals("Murmur: dictate", ctx.getString(R.string.dictate_label))
         val launcher = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(ctx.packageName), 0)
-        assertTrue(launcher.map { it.activityInfo.name }.toString(), launcher.any { it.activityInfo.name == alias.className })
+        assertEquals(launcher.map { it.activityInfo.name }.toString(), 1, launcher.size) // D175: only the Murmur icon
+        assertTrue(launcher.none { it.activityInfo.name == alias.className })
         val byAction = pm.queryIntentActivities(Intent("dev.murmur.action.DICTATE").setPackage(ctx.packageName), PackageManager.MATCH_DEFAULT_ONLY)
         assertTrue(byAction.any { it.activityInfo.name == alias.className })
         val main = File("src/main/AndroidManifest.xml").readText()
         val tag = Regex("""<activity-alias\s+android:name="\.ui\.DictateAlias"[^>]*>""").find(main)!!.value
         assertTrue(tag.contains("""android:exported="true""""))
         assertTrue(tag.contains("""android:targetActivity=".ui.PluginTrampolineActivity""""))
-        shot()
     }
 
-    /** The launcher's view of the new entry (icon + label), for the owner. */
-    private fun shot() {
-        val dp = ctx.resources.displayMetrics.density
-        val cell = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL; setPadding((12 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt(), (12 * dp).toInt())
-            addView(ImageView(ctx).apply { setImageResource(R.mipmap.ic_launcher) }, LinearLayout.LayoutParams((56 * dp).toInt(), (56 * dp).toInt()))
-            addView(TextView(ctx).apply { text = ctx.getString(R.string.dictate_label); setTextColor(android.graphics.Color.WHITE); textSize = 12f; gravity = android.view.Gravity.CENTER; maxLines = 2 }, LinearLayout.LayoutParams((88 * dp).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-        cell.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
-        cell.layout(0, 0, cell.measuredWidth, cell.measuredHeight)
-        val bmp = Bitmap.createBitmap(cell.measuredWidth, cell.measuredHeight, Bitmap.Config.ARGB_8888)
-        Canvas(bmp).apply { drawColor(0xFF202124.toInt()) }.also(cell::draw)
-        val out = File("build/reports/screens/dictate").apply { mkdirs() }
-        File(out, "01-launcher-entry.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    /** D175: the Murmur icon's static "Dictate" shortcut dictates. */
+    @Test fun theIconsDictateShortcutStartsADictation() {
+        val shortcut = shortcutIntent(ctx, "dictate")
+        assertEquals(ALIAS, shortcut.component!!.className)
+        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, shortcut).setup().get()
+        assertEquals(MurmurService.ACTION_SHOW, shadowOf(a).nextStartedService.action)
+        assertEquals(MurmurService.ACTION_DICTATE, shadowOf(a).nextStartedService.action)
     }
+}
+
+/** D175: the intent of static shortcut [id] in res/xml/shortcuts.xml, as the launcher would send it. */
+internal fun shortcutIntent(ctx: android.content.Context, id: String): Intent {
+    val xml = ctx.resources.getXml(R.xml.shortcuts)
+    val ns = "http://schemas.android.com/apk/res/android"
+    var inIt = false
+    var out: Intent? = null
+    while (xml.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+        if (xml.eventType != org.xmlpull.v1.XmlPullParser.START_TAG) continue
+        when (xml.name) {
+            "shortcut" -> inIt = xml.getAttributeValue(ns, "shortcutId") == id
+            "intent" -> if (inIt) out = Intent(xml.getAttributeValue(ns, "action"))
+                .setClassName(xml.getAttributeValue(ns, "targetPackage"), xml.getAttributeValue(ns, "targetClass"))
+            "extra" -> if (inIt) out!!.putExtra(xml.getAttributeValue(ns, "name"), xml.getAttributeValue(ns, "value"))
+        }
+    }
+    return out!!
 }
