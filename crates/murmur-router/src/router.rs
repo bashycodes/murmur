@@ -578,6 +578,7 @@ impl EngineUnavailable {
                 Engine::Device => "local",
                 Engine::Server => "server",
                 Engine::OwnAi | Engine::OpenRouter => "cloud",
+                Engine::Off => "none",
             },
             why: murmur_core::engines::unavailable(
                 Function::Cleanup,
@@ -585,6 +586,16 @@ impl EngineUnavailable {
                 "this device",
                 "can't be reached",
             ),
+        })
+    }
+}
+
+impl EngineUnavailable {
+    /// D178: text function `f` is set to `e`, which can't run (`why`).
+    fn named(f: Function, e: Engine, why: &str) -> Arc<dyn Cleaner> {
+        Arc::new(Self {
+            engine: if e.is_cloud() { "cloud" } else { "server" },
+            why: murmur_core::engines::unavailable(f, e, "this device", why),
         })
     }
 }

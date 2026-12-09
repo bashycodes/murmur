@@ -230,32 +230,7 @@ class CloudActivity : Activity() {
     private fun openFunctions() = SettingsActivity.open(this, dev.murmur.data.SettingsPages.Page.FUNCTIONS)
 
     private fun functionLine(f: dev.murmur.data.Functions.Fn, s: DevSettings) =
-        SettingsSummary.functionLine(f, s, app.settings.load(), app.functionsSetup())
-
-    /**
-     * D52: after the provider changed while cleanup is on, OpenRouter's consent is asked; declining
-     * turns cleanup off. D121: the own server's is implied, unless its saved key is for another
-     * address (cleanup off, and the page asks for this server's key).
-     */
-    private fun askConsentIfNeeded() {
-        val s = app.dev.load()
-        if (!s.allowCloudCleanup || s.cloud.customNotSetUp || s.cloud.cleanupConsentOk) return
-        if (s.cloud.customProvider) {
-            if (!keyElsewhere(s) { change(CloudPage::disableCleanup) }) change { CloudPage.enableCleanup(it, System.currentTimeMillis()) }
-            return
-        }
-        val (title, body, button) = CloudText.cleanupConsent()
-        ui.confirm(title, body, button,
-            onYes = { change { CloudPage.enableCleanup(it, System.currentTimeMillis()) } },
-            onNo = { change(CloudPage::disableCleanup) })
-    }
-
-    /** D121: the own server's saved key is for another address: [off] keeps cleanup off and the page says why. */
-    private fun keyElsewhere(s: DevSettings, off: () -> Unit): Boolean {
-        val line = CloudPage.keyElsewhere(s, app.cloudKeys.has(LiteLLM.ID)) ?: return false
-        off(); providerResult.show("$line (Engines)", Tone.WARN)
-        return true
-    }
+        SettingsSummary.functionLine(f, s)
 
     // ---- provider (D78) and the user's own AI server (D52) ----
 
@@ -285,10 +260,11 @@ class CloudActivity : Activity() {
                 next.cloud.customNotSetUp.takeIf { it }?.let {
                     (CloudPage.customMissing(next.cloud.customCleanup) ?: "Check the time limit") + " in Engines; cleanup uses your own AI server once its address and model are set."
                 },
+                // D121: a saved key bound to another address; D178: said, never acted on here.
+                CloudPage.keyElsewhere(next, app.cloudKeys.has(LiteLLM.ID))?.let { "$it (Engines)" },
             ).joinToString("\n"),
             Tone.WARN,
         )
-        askConsentIfNeeded()
     }
 
     /** The cloud's time limit is AI cleanup › Give up after's (one limit for every engine, as on Windows). */

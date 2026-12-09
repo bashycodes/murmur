@@ -80,6 +80,7 @@ class ReadAloud(
         val source = when (engine) {
             Functions.Engine.SERVER -> serverSource ?: return done(notSetUp("your server"))
             Functions.Engine.OWN_AI -> ownSource ?: return done(notSetUp("your own AI server"))
+            Functions.Engine.OFF -> return done(Functions.noEngine(Functions.Fn.READ_ALOUD))
             Functions.Engine.DEVICE, Functions.Engine.OPENROUTER -> null
             null -> serverSource.takeIf { server != Settings.SERVER_VOICE_OFF } ?: ownSource
         }

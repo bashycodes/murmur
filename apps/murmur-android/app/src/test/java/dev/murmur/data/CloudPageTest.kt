@@ -103,10 +103,10 @@ class CloudPageTest {
     private val server = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = "gpt-4o-mini")
 
     @Test fun liteLlmIsSavedWhenPickedAndSaysWhatItStillNeeds() {
-        // D78: the switch shows what dictation uses; an unready proxy sends nothing (routerJson).
+        // D78: the switch shows what dictation uses; one not set up is sent as is (D178: a function on it fails naming it).
         val picked = CloudPage.withProvider(base, CleanupProvider.CUSTOM)
         assertTrue(picked.cloud.customProvider); assertTrue(picked.cloud.customNotSetUp)
-        assertFalse(picked.cloud.routerJson().has("cleanup_provider"))
+        assertEquals("custom", picked.cloud.routerJson().getString("cleanup_provider"))
         assertEquals("Set the server's address first", CloudPage.customMissing(picked.cloud.customCleanup))
         val url = CloudPage.withCustom(picked) { copy(baseUrl = server.baseUrl) }
         assertEquals("Set the model first", CloudPage.customMissing(url.cloud.customCleanup))
@@ -273,44 +273,24 @@ class CloudPageTest {
         assertEquals("", CloudPage.pickCleanupModel(emptyList(), ""))
     }
 
-    @Test fun aGoodTestSavesTheServerAndPutsItFirstOnce() {
-        val sttOn = CloudPage.enableStt(base, now)
-        val used = CloudPage.useOwnServer(sttOn, "http://10.0.0.5:4000/v1", listOf("whisper-1", "llama3"), now)
-        val c = used.cloud.customCleanup
-        assertTrue(used.cloud.customProvider); assertEquals("llama3", c.model); assertTrue(c.consentOk)
-        assertEquals("10.0.0.5", c.consentHost)
-        assertTrue(used.allowCloudCleanup); assertTrue(used.cloudCleanupRouted)
-        assertEquals(CleanupRoute.CLOUD, used.cleanupOrder.first())
-        assertEquals("the others keep their order after it", DevSettings.fullCleanupOrder(base.cleanupOrder).filter { it != CleanupRoute.CLOUD }, used.cleanupOrder.drop(1))
-        assertFalse("D78: one provider, cloud speech off", used.allowCloud)
-        assertFalse(CloudPage.cleanupNeedsConsent(used))
-        // Later tests keep the user's order and switch.
-        val mine = used.copy(cleanupOrder = used.cleanupOrder.reversed(), allowCloudCleanup = false)
-        val again = CloudPage.useOwnServer(mine, "http://10.0.0.5:4000/v1", listOf("llama3"), now + 1)
-        assertEquals(mine.cleanupOrder, again.cleanupOrder); assertFalse(again.allowCloudCleanup)
+    /** D178: Engines' Test only tests: the setup is saved, nothing that routes is touched. */
+    @Test fun aGoodTestSavesTheServerAndChangesNoRouting() {
+        val sttOn = CloudPage.enableStt(base, now).copy(functions = mapOf(Functions.Fn.CLEANUP to Functions.Engine.OFF))
+        val t = CloudPage.ownServerTested(sttOn, "http://10.0.0.5:4000/v1", listOf("whisper-1", "llama3"), now)
+        val c = t.cloud.customCleanup
+        assertEquals("llama3", c.model); assertTrue(c.consentOk); assertEquals("10.0.0.5", c.consentHost)
+        assertEquals(sttOn.copy(cloud = sttOn.cloud.copy(customCleanup = c)), t)
+        assertFalse(t.cloud.customProvider); assertTrue(t.allowCloud)
+        assertEquals("AI cleanup stays Off", Functions.Engine.OFF, t.functions[Functions.Fn.CLEANUP])
+        val again = CloudPage.ownServerTested(t, "http://10.0.0.5:4000/v1", listOf("llama3"), now + 1)
         assertEquals("consent time kept for the same host", now, again.cloud.customCleanup.consentAtMs)
-        // No model listed: saved, not ready, cleanup untouched.
-        val empty = CloudPage.useOwnServer(base, "http://10.0.0.5:4000/v1", emptyList(), now)
-        assertTrue(empty.cloud.customNotSetUp); assertFalse(empty.allowCloudCleanup)
-        assertEquals("http://10.0.0.5:4000/v1", empty.cloud.customCleanup.baseUrl)
-    }
-
-    @Test fun enginesTestOfTheOwnServerNeverSwitchesAnOpenRouterUse() {
-        // Nothing in use: same as the old Cloud page's test (picked, switched on).
-        assertEquals(CloudPage.useOwnServer(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now),
-            CloudPage.ownServerTested(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now))
-        // OpenRouter speech on: only the address, model and consent are saved.
-        val sttOn = CloudPage.enableStt(base, now)
-        val t = CloudPage.ownServerTested(sttOn, "http://10.0.0.5:4000/v1", listOf("llama3"), now)
-        assertFalse(t.cloud.customProvider); assertTrue(t.allowCloud); assertEquals(sttOn.cleanupOrder, t.cleanupOrder)
-        assertEquals("llama3", t.cloud.customCleanup.model); assertEquals("10.0.0.5", t.cloud.customCleanup.consentHost)
     }
 
     @Test fun theCloudPagesSetupLineNamesNoKey() {
         assertEquals("OpenRouter · no key", CloudPage.setupLine(base, openRouterKey = false))
         assertEquals("OpenRouter · key saved", CloudPage.setupLine(base, openRouterKey = true))
         assertEquals("Your own AI server · not set up", CloudPage.setupLine(CloudPage.withProvider(base, CleanupProvider.CUSTOM), true))
-        val own = CloudPage.useOwnServer(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now)
+        val own = CloudPage.withProvider(CloudPage.ownServerTested(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now), CleanupProvider.CUSTOM)
         assertEquals("Your own AI server · 10.0.0.5 · llama3", CloudPage.setupLine(own, false))
     }
 
@@ -338,6 +318,5 @@ class CloudPageTest {
 
     @Test fun theSetupCleanupCardShowsUntilSomeCleanupWorksOrItIsDismissed() {
         assertFalse(CloudPage.showSetupCleanupCard(true, base, false, false))
-        val own = CloudPage.useOwnServer(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now)
     }
 }

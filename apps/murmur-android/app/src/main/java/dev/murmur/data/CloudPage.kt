@@ -17,7 +17,7 @@ object CloudPage {
     fun sttNeedsConsent(s: DevSettings) = !s.cloud.stt.consentOk
     /**
      * Only OpenRouter asks before text is sent. D121: the user's own server asks nothing (its
-     * address is the consent, recorded by [enableCleanup] / [useOwnServer]) unless
+     * address is the consent, recorded by [enableCleanup] / [ownServerTested]) unless
      * [cleanupBlockedByKey].
      */
     fun cleanupNeedsConsent(s: DevSettings) = !s.cloud.customProvider && !s.cloud.cleanup.consentOk
@@ -166,32 +166,12 @@ object CloudPage {
         else ids.firstOrNull { !NOT_CHAT.containsMatchIn(it) } ?: ids.firstOrNull().orEmpty()
 
     /**
-     * After a good Test connection of [url] (normalised; the caller has checked [savedKeyWithheld],
-     * and saves a typed key with this): the address saved, consent recorded for its host (the
-     * typed address is the consent; a typed key is bound to it), the model preselected from [ids],
-     * the own server picked. When it first becomes ready, the cloud cleaner moves first in the D36
-     * order and is switched on; the other engines keep their order after it as fallbacks. Later
-     * tests keep the user's order and switch.
-     */
-    fun useOwnServer(s: DevSettings, url: String, ids: List<String>, nowMs: Long): DevSettings {
-        val wasReady = s.cloud.customProvider && s.cloud.customCleanup.ready
-        val c = s.cloud.customCleanup.copy(baseUrl = url, model = pickCleanupModel(ids, s.cloud.customCleanup.model))
-        val next = withProvider(s, CleanupProvider.CUSTOM).let { it.copy(cloud = it.cloud.copy(customCleanup = if (c.consentOk) c else c.withConsent(nowMs))) }
-        if (wasReady || !next.cloud.customCleanup.ready) return next
-        return next.copy(
-            allowCloudCleanup = true,
-            cleanupOrder = listOf(DevSettings.CleanupRoute.CLOUD) + DevSettings.fullCleanupOrder(s.cleanupOrder).filter { it != DevSettings.CleanupRoute.CLOUD },
-        )
-    }
-
-    /**
-     * D174: Settings → Engines' Test connection of the own AI server: [useOwnServer], unless an OpenRouter
-     * use is on (D78: one Cloud provider; D178: a function on OpenRouter counts). Then only its address, model and consent are saved, and
-     * OpenRouter stays the Cloud provider until the user picks the own server on the Cloud page.
+     * D178: Settings → Engines' Test connection of the own AI server only tests and saves its setup:
+     * the address [url] (normalised; the caller has checked [savedKeyWithheld]), the model preselected
+     * from [ids], and its consent (D121: the typed address is it; a typed key is bound to it). Which
+     * function uses it, and the Cloud provider, are chosen on Settings → Functions only.
      */
     fun ownServerTested(s: DevSettings, url: String, ids: List<String>, nowMs: Long): DevSettings {
-        val openRouterUsed = s.allowCloud || s.allowCloudCleanup || Functions.Engine.OPENROUTER in s.functions.values
-        if (s.cloud.customProvider || !openRouterUsed) return useOwnServer(s, url, ids, nowMs)
         val c = s.cloud.customCleanup.copy(baseUrl = url, model = pickCleanupModel(ids, s.cloud.customCleanup.model))
         return s.copy(cloud = s.cloud.copy(customCleanup = if (c.consentOk) c else c.withConsent(nowMs)))
     }

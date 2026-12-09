@@ -60,8 +60,11 @@ class FunctionsUiTest {
     private fun prefs() = ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE)
     private val KEY = dev.murmur.data.CloudKeyStore.PREFIX + OpenRouter.ID
 
-    private fun spinner(a: Activity, f: Fn): Spinner =
-        walk(a.window.decorView).filterIsInstance<Spinner>().single { it.contentDescription == "${f.title} engine" }
+    /** Found through its label (labelFor), as TalkBack does. */
+    private fun spinner(a: Activity, f: Fn): Spinner {
+        val label = walk(a.window.decorView).filterIsInstance<android.widget.TextView>().single { it.contentDescription == "${f.title} engine" }
+        return a.findViewById(label.labelFor)
+    }
 
     private fun pickLabel(s: Spinner, label: String) {
         val i = (0 until s.adapter.count).first { s.adapter.getItem(it) == label }
@@ -73,7 +76,7 @@ class FunctionsUiTest {
         val t = texts(a)
         for (f in Fn.entries) {
             assertTrue(f.title, f.title.uppercase() in t)
-            assertEquals("${f.title} engine", spinner(a, f).contentDescription)
+            assertNull("the spinner reads its choice, not a fixed name", spinner(a, f).contentDescription)
         }
         assertFalse("calls run on this phone only", spinner(a, Fn.CALLS).isEnabled)
         assertTrue(FunctionsPage.CALLS_NOTE in t)
@@ -105,11 +108,12 @@ class FunctionsUiTest {
         // Robolectric has no Keystore: a stored (sealed) key is all "set up" looks at.
         prefs().edit().putString(KEY, "sealed").commit()
         val a = launch()
+        val before = app.dev.load().functions[Fn.TRANSLATE]
         pickLabel(spinner(a, Fn.TRANSLATE), "OpenRouter")
         val dlg = ShadowAlertDialog.getLatestAlertDialog()
         assertEquals("Send dictated text to OpenRouter?", shadowOf(dlg).title.toString())
         dlg.getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle()
-        assertNull("cancel changes nothing", app.dev.load().functions[Fn.TRANSLATE])
+        assertEquals("cancel changes nothing", before, app.dev.load().functions[Fn.TRANSLATE])
         pickLabel(spinner(launch(), Fn.TRANSLATE), "OpenRouter")
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
         assertEquals(Engine.OPENROUTER, app.dev.load().functions[Fn.TRANSLATE])
@@ -120,7 +124,7 @@ class FunctionsUiTest {
         app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = mapOf(Fn.CLEANUP to Engine.SERVER)))
         val a = launch()
         pickLabel(spinner(a, Fn.CLEANUP), "Off")
-        assertNull(app.dev.load().functions[Fn.CLEANUP])
+        assertEquals("stored, so nothing falls back", Engine.OFF, app.dev.load().functions[Fn.CLEANUP])
         assertEquals("Off", spinner(a, Fn.CLEANUP).selectedItem)
     }
 

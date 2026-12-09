@@ -92,6 +92,28 @@ class BackupIoTest {
         assertEquals("Automatic everywhere stays so", emptyMap<String, String>(), SettingsStore(app).load().readAloudVoices)
     }
 
+    /** D178: a backup from before the Functions page migrates with OpenRouter left out; a newer one keeps its choices. */
+    @Test fun restoringAnOldBackupPutsNoFunctionOnOpenRouter() {
+        prefs(DevStore.FILE).edit().putString(CloudKeyStore.PREFIX + "openrouter", sealed).commit()
+        val d0 = CloudPage.enableCleanup(app.dev.load(), 1_792_540_900_000)
+        app.dev.save(d0.copy(cleanupOrder = listOf(DevSettings.CleanupRoute.CLOUD) + DevSettings.fullCleanupOrder(d0.cleanupOrder).filter { it != DevSettings.CleanupRoute.CLOUD }))
+        val s = app.settings.load()
+        assertEquals("sanity: today it runs on OpenRouter", Functions.Engine.OPENROUTER, Functions.migrate(app.dev.load().copy(functions = emptyMap()), s, app.functionsSetup(s))[Functions.Fn.CLEANUP])
+        val data = (Backup.decode(BackupIo(app).export()) as Backup.Parsed.Ok).data
+        val old = data.copy(developer = data.developer!! - DevStore.FUNCTIONS - DevStore.FUNCTIONS_MIGRATED)
+
+        BackupIo(app).restore(old)
+        val fns = app.dev.load().functions
+        assertTrue(fns.isNotEmpty()); assertFalse(fns.toString(), Functions.Engine.OPENROUTER in fns.values)
+
+        // A newer backup: its own choices, untouched.
+        app.dev.save(app.dev.load().copy(functions = fns + (Functions.Fn.TRANSLATE to Functions.Engine.OPENROUTER)))
+        val newer = (Backup.decode(BackupIo(app).export()) as Backup.Parsed.Ok).data
+        app.dev.save(app.dev.load().copy(functions = fns))
+        BackupIo(app).restore(newer)
+        assertEquals(Functions.Engine.OPENROUTER, app.dev.load().functions[Functions.Fn.TRANSLATE])
+    }
+
     @Test fun restoreReplacesDataAndKeepsThisInstallsSecretsAndModels() {
         seed()
         val insights = app.insights.load().days

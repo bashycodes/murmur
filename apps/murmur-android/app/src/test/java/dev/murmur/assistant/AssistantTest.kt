@@ -66,6 +66,13 @@ class AssistantTest {
         keyguard.setKeyguardLocked(false); Assistant.overKeyguard = null; MurmurService.onScreen = MurmurService.OnScreen.NONE
         PluginTrampolineActivity.setup = setupBefore; Plugins.native = nativeBefore; MurmurService.micPromotion = null
         app.settings.save(app.settings.load().copy(llmEnabled = llmBefore))
+        app.dev.save(app.dev.load().let { it.copy(functions = it.functions - dev.murmur.data.Functions.Fn.COMMANDS) })
+    }
+
+    /** D178: Commands on this phone's AI. */
+    private fun aiOn() {
+        app.settings.save(app.settings.load().copy(llmEnabled = true))
+        app.dev.save(app.dev.load().let { it.copy(functions = it.functions + (dev.murmur.data.Functions.Fn.COMMANDS to dev.murmur.data.Functions.Engine.DEVICE)) })
     }
 
     /** What the side key's long press does: the session's hand-off, then the trampoline it starts. */
@@ -206,7 +213,7 @@ class AssistantTest {
 
     @Test fun withPluginsAndAnAiTheLongPressStartsAuto() {
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
-        app.settings.save(app.settings.load().copy(llmEnabled = true))
+        aiOn()
         val s = pressAndHold()
         assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_RUN_PLUGIN), s.map { it.action })
         assertEquals(Plugins.AUTO, s.last().getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
@@ -227,7 +234,7 @@ class AssistantTest {
 
     @Test fun theAutoShortcutStartsAuto() {
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
-        app.settings.save(app.settings.load().copy(llmEnabled = true))
+        aiOn()
         val s = autoShortcut()
         assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_RUN_PLUGIN), s.map { it.action })
         assertEquals(Plugins.AUTO, s.last().getStringExtra(MurmurService.EXTRA_PLUGIN_ID))

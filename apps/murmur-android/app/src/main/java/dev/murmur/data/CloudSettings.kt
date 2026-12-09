@@ -225,6 +225,11 @@ data class CustomCleanupSettings(
     val https: Boolean get() = address.https
     val consentOk: Boolean get() = consentAtMs > 0 && consentHost.isNotEmpty() && host.isNotEmpty() && consentHost.equals(host, ignoreCase = true)
 
+    /** The router's validate passes: a blank address or model is fine there (it just isn't set up). */
+    val routable: Boolean
+        get() = (baseUrl.isBlank() || address.url != null) && (model.isBlank() || address.modelOk) &&
+            timeoutMs in LiteLLM.TIMEOUT_MIN..LiteLLM.TIMEOUT_MAX
+
     /** The router accepts it (`CustomCleanupConfig::validate`): a usable URL and model id. */
     val ready: Boolean
         get() = address.let { it.url != null && it.modelOk } && timeoutMs in LiteLLM.TIMEOUT_MIN..LiteLLM.TIMEOUT_MAX
@@ -311,13 +316,13 @@ data class CloudSettings(
     }
 
     /**
-     * [toJson] for the router: a custom server that is not [CustomCleanupSettings.ready] would make
-     * the router refuse the whole config, so it is sent as OpenRouter with no cleanup consent (no
-     * cleanup leaves the phone until the server is set up). The pages then say
-     * [LiteLLM.NOT_SET_UP] ([customNotSetUp]), never "OpenRouter".
+     * [toJson] for the router: a custom server the router can't read ([CustomCleanupSettings.routable]:
+     * a malformed address or model) would make it refuse the whole config, so it is sent as OpenRouter
+     * with no cleanup consent (no cleanup leaves the phone). One merely not set up (blank) is sent as
+     * it is, so a function chosen on it fails naming it (D178). The pages say [LiteLLM.NOT_SET_UP].
      */
     fun routerJson(): JSONObject =
-        if (customProvider && !customCleanup.ready) copy(cleanupProvider = CleanupProvider.OPENROUTER, cleanup = cleanup.withoutConsent()).toJson()
+        if (customProvider && !customCleanup.routable) copy(cleanupProvider = CleanupProvider.OPENROUTER, cleanup = cleanup.withoutConsent()).toJson()
         else toJson()
 
     companion object {

@@ -109,7 +109,7 @@ internal class SpeechPage(
     fun refresh() {
         val d = app.dev.load()
         val s = app.settings.load()
-        engineRow?.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.SPEECH, d, s, app.functionsSetup(s)))
+        engineRow?.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.SPEECH, d))
         refreshModel(s)
         keepWarm?.let { if (it.isChecked != d.keepLocalWarm) it.isChecked = d.keepLocalWarm }
         keepBoth?.let {

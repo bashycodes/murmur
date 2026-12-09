@@ -210,6 +210,7 @@ impl Router {
             .filter(|r| *r != CleanupRoute::Cloud || cloud_set_up)
             .collect();
         st.command_plan = match st.cfg.effective_command_route() {
+            _ if st.cfg.commands_off() => None,
             CommandRoute::Cleanup => wanted.then(|| self.legacy_plan(&legacy)),
             CommandRoute::Local => Some(Arc::new(|base| base) as CleanupPlan),
             CommandRoute::OwnServer | CommandRoute::OpenRouter => {
@@ -276,19 +277,33 @@ impl Router {
     /// `base` loaded: [`NoCleanup`] (the user switched the on-device LLM
     /// off too). The pre-D36 empty order keeps its chain.
     pub(super) fn plan(&self, cfg: &crate::RouterConfig, skip_server: bool) -> CleanupPlan {
-        self.plan_for(cfg, skip_server, cfg.effective_cleanup_order())
+        self.plan_for(
+            cfg,
+            skip_server,
+            Function::Cleanup,
+            cfg.effective_cleanup_order(),
+        )
     }
 
-    /// [`Self::plan`] over `order` (D90: translation's, the device last).
+    /// [`Self::plan`] for text function `f` over `order` (D90:
+    /// translation's, the device last). D178: `f` explicitly on a cloud
+    /// engine that isn't set up fails naming it, never skipped.
     fn plan_for(
         &self,
         cfg: &crate::RouterConfig,
         skip_server: bool,
+        f: Function,
         order: Vec<CleanupRoute>,
     ) -> CleanupPlan {
         let gate: Option<Arc<dyn Cleaner>> = (self.cloud_cleanup_on(cfg)
             && cfg.cloud.cleanup_ready())
         .then(|| self.gate.clone() as Arc<dyn Cleaner>);
+        let gate = gate.or_else(|| {
+            cfg.functions
+                .get(f)
+                .filter(|e| e.is_cloud())
+                .map(|e| EngineUnavailable::named(f, e, "isn't set up"))
+        });
         let backend = self.server_clean.backend().is_some();
         let server: Option<Arc<dyn Cleaner>> = match skip_server {
             false => backend.then(|| self.server_clean.clone() as Arc<dyn Cleaner>),
@@ -395,11 +410,16 @@ impl Router {
     /// `command_route` set to one engine, that engine alone (`None` when it
     /// can't run; [`Self::command_unavailable`] says why), never another.
     pub fn command_cleaner(&self, base: Option<Arc<dyn Cleaner>>) -> Option<Arc<dyn Cleaner>> {
-        let (plan, route) = {
+        let (plan, route, off) = {
             let st = self.state.lk();
-            (st.command_plan.clone(), st.cfg.effective_command_route())
+            (
+                st.command_plan.clone(),
+                st.cfg.effective_command_route(),
+                st.cfg.commands_off(),
+            )
         };
         match plan {
+            _ if off => None,
             Some(p) if route != CommandRoute::Cleanup => p(base),
             Some(p) => p(base.clone()).or(base),
             None => base,
@@ -417,6 +437,9 @@ impl Router {
             let st = self.state.lk();
             (st.cfg.clone(), st.custom_key.is_some())
         };
+        if cfg.commands_off() {
+            return Some(murmur_core::engines::no_engine(Function::Commands));
+        }
         let name = match cfg.effective_command_route() {
             CommandRoute::Cleanup => return None,
             CommandRoute::Local if local => return None,
@@ -469,7 +492,7 @@ impl Router {
         base: Option<Arc<dyn Cleaner>>,
     ) -> Option<Arc<dyn Cleaner>> {
         let cfg = self.state.lk().cfg.clone();
-        let cl = self.plan_for(&cfg, false, cfg.function_order(f))(base)?;
+        let cl = self.plan_for(&cfg, false, f, cfg.function_order(f))(base)?;
         // Everything off but a loaded on-device model: no engine.
         cl.available().then_some(cl)
     }
@@ -490,7 +513,17 @@ impl Router {
         timeout: std::time::Duration,
     ) -> Result<murmur_core::translate::Translation, murmur_core::translate::TranslateError> {
         let cfg = self.state.lk().cfg.clone();
-        let plan = self.plan_for(&cfg, false, cfg.function_order(Function::Translate));
+        if Function::Translate.off_in(&cfg.functions) {
+            return Err(murmur_core::translate::TranslateError::Engine(
+                murmur_core::engines::no_engine(Function::Translate),
+            ));
+        }
+        let plan = self.plan_for(
+            &cfg,
+            false,
+            Function::Translate,
+            cfg.function_order(Function::Translate),
+        );
         let route = |b| plan(b).filter(|c| c.available());
         let base = self.one_off_llm(&req.text, route);
         murmur_core::translate::run(route(base), req, timeout)

@@ -290,14 +290,14 @@ object SettingsSummary {
     /** D178: where an engine picker used to be, a row that opens Settings → Functions. */
     const val ENGINE_ROW = "Engine"
 
-    /** That row's line: "Your server · chosen in Functions" (AI cleanup with none: "Off"). */
-    fun functionLine(f: Functions.Fn, d: DevSettings, s: Settings, setup: Functions.Setup): String =
-        (Functions.engine(d, f)?.label ?: if (f == Functions.Fn.CLEANUP) "Off" else "None chosen") + " · chosen in Functions"
+    /** That row's line: "Your server · chosen in Functions" ("Off" when off or none chosen). */
+    fun functionLine(f: Functions.Fn, d: DevSettings): String =
+        (Functions.engine(d, f) ?: Functions.Engine.OFF).label + " · chosen in Functions"
 
     /** Settings hub "Functions" row: "Speech to text: Your server · AI cleanup: This phone". */
-    fun functions(d: DevSettings, s: Settings, setup: Functions.Setup): String =
+    fun functions(d: DevSettings): String =
         listOf(Functions.Fn.SPEECH, Functions.Fn.CLEANUP).joinToString(" · ") { f ->
-            "${f.title}: " + (Functions.engine(d, f)?.label ?: if (f == Functions.Fn.CLEANUP) "Off" else "None")
+            "${f.title}: " + (Functions.engine(d, f) ?: Functions.Engine.OFF).label
         }
 
     /** D78: the umbrella name of the online models (the Cloud page, engine rows, summaries). */

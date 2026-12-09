@@ -159,11 +159,12 @@ pub struct RouterConfig {
 }
 
 /// A text engine as an entry of the cleanup order.
-fn cleanup_route(e: Engine) -> CleanupRoute {
+fn cleanup_route(e: Engine) -> Option<CleanupRoute> {
     match e {
-        Engine::Device => CleanupRoute::Local,
-        Engine::Server => CleanupRoute::Server,
-        Engine::OwnAi | Engine::OpenRouter => CleanupRoute::Cloud,
+        Engine::Device => Some(CleanupRoute::Local),
+        Engine::Server => Some(CleanupRoute::Server),
+        Engine::OwnAi | Engine::OpenRouter => Some(CleanupRoute::Cloud),
+        Engine::Off => None,
     }
 }
 
@@ -431,9 +432,11 @@ impl RouterConfig {
 
     /// D171: the cleanup routes a text function runs on: its explicit
     /// engine alone, else translation's order (D90) or AI cleanup's.
+    /// D178: none when it is off ([`Function::off_in`]).
     pub fn function_order(&self, f: Function) -> Vec<CleanupRoute> {
         match self.functions.get(f) {
-            Some(e) => vec![cleanup_route(e)],
+            Some(e) => cleanup_route(e).into_iter().collect(),
+            None if f.off_in(&self.functions) => Vec::new(),
             None if f == Function::Translate => self.translate_order(),
             None => self.effective_cleanup_order(),
         }
@@ -454,8 +457,14 @@ impl RouterConfig {
             Some(Engine::Device) => CommandRoute::Local,
             Some(Engine::OwnAi) => CommandRoute::OwnServer,
             Some(Engine::OpenRouter) => CommandRoute::OpenRouter,
-            Some(Engine::Server) | None => self.command_route,
+            Some(Engine::Server | Engine::Off) | None => self.command_route,
         }
+    }
+
+    /// D178: Commands has no engine ([`Function::off_in`]); every command
+    /// and plugin AI step fails naming that, whatever `command_route` says.
+    pub fn commands_off(&self) -> bool {
+        Function::Commands.off_in(&self.functions)
     }
 
     /// D173: the speech function a session in `s` serves: Meetings on a
@@ -498,7 +507,11 @@ impl RouterConfig {
     /// its model, it isn't set up for the text functions.
     pub fn engine_now(&self, f: Function, device_ai: bool, server_ai: bool) -> Option<Engine> {
         if let Some(e) = self.functions.get(f) {
-            return Some(e);
+            return (e != Engine::Off).then_some(e);
+        }
+        // D178: once any function is chosen, an unchosen one has no engine.
+        if f != Function::Calls && f.off_in(&self.functions) {
+            return None;
         }
         match f {
             Function::Speech => self.route_order().into_iter().find_map(|k| match k {
@@ -550,7 +563,7 @@ impl RouterConfig {
     /// AI cleanup follows the pre-D36 rule (no order, no D167 choice): the
     /// on-device LLM for on-device dictations, the server for its own.
     pub fn cleanup_pre_d36(&self) -> bool {
-        self.cleanup_order.is_empty() && self.functions.get(Function::Cleanup).is_none()
+        self.cleanup_order.is_empty() && self.functions.is_empty()
     }
 
     /// The first of `order` that is switched on (`order` is already
@@ -595,7 +608,9 @@ impl RouterConfig {
     /// D167: an explicit AI cleanup engine is the whole order.
     pub fn effective_cleanup_order(&self) -> Vec<CleanupRoute> {
         if let Some(e) = self.functions.get(Function::Cleanup) {
-            vec![cleanup_route(e)]
+            cleanup_route(e).into_iter().collect()
+        } else if Function::Cleanup.off_in(&self.functions) {
+            Vec::new()
         } else if self.cleanup_order.is_empty() {
             vec![CleanupRoute::Local, CleanupRoute::Server]
         } else {

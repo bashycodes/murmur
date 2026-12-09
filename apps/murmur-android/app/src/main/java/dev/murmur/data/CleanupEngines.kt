@@ -29,7 +29,7 @@ object CleanupEngines {
      */
     fun planned(d: DevSettings, phoneAi: Boolean, serverLlm: Boolean? = null): List<CleanupRoute> =
         // D178: a chosen engine is the plan, set up or not (its failure names it).
-        d.functions[Functions.Fn.CLEANUP]?.let { e -> listOf(Functions.cleanupRouteOf(e)).filter { it != CleanupRoute.LOCAL || phoneAi } }
+        d.functions[Functions.Fn.CLEANUP]?.let { e -> listOfNotNull(Functions.cleanupRouteOf(e)).filter { it != CleanupRoute.LOCAL || phoneAi } }
             ?: d.cleanupOrder.filter {
         d.cleanupOn(it) && when (it) {
             CleanupRoute.LOCAL -> phoneAi
@@ -51,13 +51,4 @@ object CleanupEngines {
         CleanupRoute.SERVER -> "your server"
         CleanupRoute.CLOUD -> SettingsSummary.CLOUD.lowercase()
     }
-
-    /**
-     * A cleanup model made active when [hadModel] was false (none before): the phone engine is switched
-     * on, both its row ([DevSettings.cleanupOff]) and the on-device AI ([Settings.llmEnabled]). Null
-     * when it is on already or a model was there before (a switch turned off with a model stays off).
-     */
-    fun phoneOnForFirstModel(hadModel: Boolean, s: Settings, d: DevSettings): Pair<Settings, Set<CleanupRoute>>? =
-        if (hadModel || (s.llmEnabled && d.cleanupOn(CleanupRoute.LOCAL))) null
-        else s.copy(llmEnabled = true) to d.withCleanup(CleanupRoute.LOCAL, true).cleanupOff
 }
