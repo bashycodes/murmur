@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-09
+
 ### Fixed
 
 - Android: on a locked phone a plugin's shortcut starts at once again, as up to 1.15.7, and the icon's Dictate and Auto shortcuts now start at once like it, instead of asking for the unlock or holding a cover over the lock screen. Only the digital assistant runs over the lock screen; another app's dictate intent starts nothing while the phone is locked (D186).
@@ -1828,7 +1830,8 @@ Murmur 2.0: every engine is set up in one place and every function runs on the o
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/bashycodes/murmur/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/bashycodes/murmur/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/bashycodes/murmur/compare/v1.16.9...v2.0.0
 [1.16.9]: https://github.com/bashycodes/murmur/compare/v1.16.8...v1.16.9

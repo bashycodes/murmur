@@ -1263,7 +1263,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-asr-sherpa"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "hound",
  "serde_json",
@@ -1273,14 +1273,14 @@ dependencies = [
 
 [[package]]
 name = "murmur-build-info"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "murmur-cli"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "hound",
  "murmur-core",
@@ -1292,7 +1292,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-cloud"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "base64 0.22.1",
  "claxon",
@@ -1311,7 +1311,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-contract-tests"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "base64 0.22.1",
  "claxon",
@@ -1331,7 +1331,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-core"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "fancy-regex",
  "hound",
@@ -1348,7 +1348,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-ffi"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "jni",
  "murmur-build-info",
@@ -1368,7 +1368,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-llm"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "llama-cpp-2",
  "serde",
@@ -1377,7 +1377,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-protocol"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "murmur-core",
  "serde",
@@ -1386,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-remote"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "futures-util",
  "http-body-util",
@@ -1409,7 +1409,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-replay"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "murmur-cloud",
  "murmur-core",
@@ -1420,7 +1420,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-router"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "murmur-core",
  "murmur-protocol",
@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-server"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1461,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-tls"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "reqwest",
  "rustls",
@@ -1471,7 +1471,7 @@ dependencies = [
 
 [[package]]
 name = "murmur-whisper"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "murmur-core",
  "serde",
