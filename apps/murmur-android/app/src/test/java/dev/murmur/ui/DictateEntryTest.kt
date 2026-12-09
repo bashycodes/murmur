@@ -66,12 +66,12 @@ class DictateEntryTest {
         assertEquals(listOf(MurmurService.ACTION_DICTATE), PluginTrampolineActivity.starts(ctx, null, running = true).map { it.action })
     }
 
-    /** D186: the lock screen no longer asks for the unlock first (AssistantTest covers the details). */
-    @Test fun onTheLockScreenItStartsAtOnce() {
+    /** D186: another app's DICTATE intent starts no speaking run on a locked phone (as Automation.mayRun). */
+    @Test fun onTheLockScreenTheIntentStartsNothing() {
         lock(true)
         val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
-        assertEquals(MurmurService.ACTION_SHOW, shadowOf(a).nextStartedService.action)
-        assertEquals(MurmurService.ACTION_DICTATE, shadowOf(a).nextStartedService.action)
+        assertNull(shadowOf(a).nextStartedService)
+        assertTrue(a.isFinishing)
     }
 
     @Test fun aMissingPermissionSaysWhatToDictateNeedsAndStartsNothing() {
@@ -100,7 +100,7 @@ class DictateEntryTest {
     /** D175: the Murmur icon's static "Dictate" shortcut dictates. */
     @Test fun theIconsDictateShortcutStartsADictation() {
         val shortcut = shortcutIntent(ctx, "dictate")
-        assertEquals(ALIAS, shortcut.component!!.className)
+        assertEquals("D186: our own component", PluginTrampolineActivity::class.java.name, shortcut.component!!.className)
         val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, shortcut).setup().get()
         assertEquals(MurmurService.ACTION_SHOW, shadowOf(a).nextStartedService.action)
         assertEquals(MurmurService.ACTION_DICTATE, shadowOf(a).nextStartedService.action)

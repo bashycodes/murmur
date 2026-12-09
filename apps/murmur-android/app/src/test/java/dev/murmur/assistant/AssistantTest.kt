@@ -119,6 +119,7 @@ class AssistantTest {
         val i = shadowOf(ctx).nextStartedActivity
         assertEquals(PluginTrampolineActivity::class.java.name, i.component!!.className)
         assertEquals(Plugins.AUTO, i.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
+        assertTrue("D186: marked as the assistant's run", i.getBooleanExtra(MurmurService.EXTRA_ASSISTANT, false))
     }
 
     /** D186: no dismiss request was made (the shadow keeps the pending one's callback). */
@@ -152,6 +153,18 @@ class AssistantTest {
     @Test fun onTheLockScreenTheDictateAndAutoShortcutsStartAtOnce() {
         assertEquals(MurmurService.ACTION_DICTATE, startsAtOnceBehindTheLock(dev.murmur.ui.shortcutIntent(ctx, "dictate")).last().action)
         assertEquals(MurmurService.ACTION_DICTATE, startsAtOnceBehindTheLock(dev.murmur.ui.shortcutIntent(ctx, "auto")).last().action)
+    }
+
+    /** D186: the exported alias (any app's DICTATE intent, Auto included) starts nothing on a locked phone. */
+    @Test fun onTheLockScreenTheExportedAliasStartsNothing() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val i = Intent("dev.murmur.action.DICTATE").setClassName(ctx, "dev.murmur.ui.DictateAlias").putExtra(PluginTrampolineActivity.EXTRA_ID, Plugins.AUTO)
+        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
+        assertNull(shadowOf(a).nextStartedService)
+        noDismissAsked()
+        assertFalse(shadowOf(a).showWhenLocked)
+        assertTrue(a.isFinishing)
     }
 
     /** D186: the second press sends the same run to the running service, which stops the recording (the run toggles). */
@@ -326,10 +339,10 @@ class AssistantTest {
         assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_DICTATE), pressAndHold().map { it.action })
     }
 
-    /** D175: the Murmur icon's "Auto" shortcut (the alias with plugin_id auto, also the automation intent) does what the long press does. */
+    /** D175: the Murmur icon's "Auto" shortcut (D186: our trampoline with plugin_id auto) does what the long press does. */
     private fun autoShortcut(): List<Intent> {
         val i = dev.murmur.ui.shortcutIntent(ctx, "auto")
-        assertEquals("dev.murmur.ui.DictateAlias", i.component!!.className)
+        assertEquals(PluginTrampolineActivity::class.java.name, i.component!!.className)
         val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
         return generateSequence { shadowOf(a).nextStartedService }.toList()
     }
@@ -345,7 +358,7 @@ class AssistantTest {
     @Test fun theAliasDictatesForAnyOtherPluginIdEvenWhenAutoCouldRun() {
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
         app.settings.save(app.settings.load().copy(llmEnabled = true))
-        val i = dev.murmur.ui.shortcutIntent(ctx, "auto").putExtra(PluginTrampolineActivity.EXTRA_ID, "va_k3m9") // an enabled sample plugin
+        val i = Intent("dev.murmur.action.DICTATE").setClassName(ctx, "dev.murmur.ui.DictateAlias").putExtra(PluginTrampolineActivity.EXTRA_ID, "va_k3m9") // an enabled sample plugin
         val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
         val s = generateSequence { shadowOf(a).nextStartedService }.toList()
         assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_DICTATE), s.map { it.action })

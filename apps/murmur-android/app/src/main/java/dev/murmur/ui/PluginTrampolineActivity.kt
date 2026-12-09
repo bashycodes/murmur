@@ -32,7 +32,8 @@ import java.lang.ref.WeakReference
  * D175: the alias with [EXTRA_ID] `auto` (the icon's "Auto" shortcut, automation apps) does the same.
  * D176/D179: on the lock screen the assistant's run (its `assistant` extra, read on our own component only) shows
  * over the keyguard and stays while the run or its card is on, so the bubble and card draw over the lock screen.
- * D186: every shortcut on the lock screen starts at once and finishes, with no unlock and no cover.
+ * D186: our launcher shortcuts (plugin, Dictate, Auto) on the lock screen start at once and finish, with no unlock
+ * and no cover; the exported alias starts nothing while locked.
  * D179: a second start while it is up (the side key again) runs again: a recording stops, a new run starts.
  */
 class PluginTrampolineActivity : Activity() {
@@ -44,7 +45,7 @@ class PluginTrampolineActivity : Activity() {
         start()
     }
 
-    /** D179: the assistant and RegiStar land on the one still up (delivered to top); never swallow the press. */
+    /** D179: the assistant and a launcher shortcut land on the one still up (delivered to top); never swallow the press. */
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
         if (unlocking || dialog?.isShowing == true) return // the open question or bouncer answers first
@@ -53,11 +54,14 @@ class PluginTrampolineActivity : Activity() {
     }
 
     private fun start() {
-        // D186: only the assistant's run shows over the keyguard; a shortcut (plugin, Dictate, Auto) starts at once
-        // behind it and finishes, as up to 1.15.7 (a dismiss request was cancelled by the keyguard on a real phone).
-        val assistant = intent.component?.className == PluginTrampolineActivity::class.java.name &&
-            intent.getBooleanExtra(MurmurService.EXTRA_ASSISTANT, false)
-        if (assistant && !overKeyguard && getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
+        // D186: only the assistant's run shows over the keyguard; our launcher shortcuts (plugin, Dictate, Auto) start at
+        // once behind it and finish, as plugin shortcuts did up to 1.15.7 (a dismiss request was cancelled by the keyguard).
+        val own = intent.component?.className == PluginTrampolineActivity::class.java.name
+        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        // D186: the exported alias (any app) starts no speaking run while locked, as Automation.mayRun refuses one.
+        if (!own && locked) return finish()
+        val assistant = own && intent.getBooleanExtra(MurmurService.EXTRA_ASSISTANT, false)
+        if (assistant && !overKeyguard && locked) {
             overKeyguard = true
             setShowWhenLocked(true); setTurnScreenOn(true)
             Assistant.overKeyguard = WeakReference(this)
@@ -70,7 +74,8 @@ class PluginTrampolineActivity : Activity() {
         // D166: only our own (non-exported) component runs a plugin; anything else, the exported alias included, dictates.
         // D175: the alias may ask for Auto (and nothing else), so RegiStar and automation apps can start it.
         val own = intent.component?.className == PluginTrampolineActivity::class.java.name
-        val asked = if (own) intent.getStringExtra(EXTRA_ID).orEmpty() else Plugins.AUTO.takeIf { intent.getStringExtra(EXTRA_ID) == it }
+        // D186: our component with no id is the icon's Dictate shortcut.
+        val asked = if (own) intent.getStringExtra(EXTRA_ID) else Plugins.AUTO.takeIf { intent.getStringExtra(EXTRA_ID) == it }
         // D172: the assistant asks for Auto; when Auto can't pick, it dictates as the alias does.
         val id = if (asked != Plugins.AUTO) asked else autoOrDictate(
             Plugins.rows(MurmurApp.of(this).settings.voiceActions).getOrNull(), ai(MurmurApp.of(this)),
