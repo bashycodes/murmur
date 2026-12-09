@@ -141,7 +141,8 @@ function historyRow(h) {
     const row = el("div", "fl-list-row lw-hist-row");
     const body = el("div", "lw-hist-body");
     row.dataset.id = String(h.id);
-    const text = el("p", "lw-hist-text", h.final_text);
+    // D171: a dictation that never started shows why (Retry may recover it).
+    const text = el("p", "lw-hist-text", h.final_text || h.error || "");
     body.append(text);
     const versions = h.versions ?? [];
     if (versions.length > 1)
@@ -155,6 +156,8 @@ function historyRow(h) {
             meta.append(el("span", "fl-badge fl-badge-light", "You corrected it"));
         if (h.spoken)
             meta.append(el("span", "fl-badge fl-badge-light", "Read aloud"));
+        else if (h.error)
+            meta.append(el("span", "fl-badge fl-badge-destructive", "Not transcribed"));
         else if (h.pasted === null)
             meta.append(el("span", "fl-badge fl-badge-destructive", "Not pasted"));
         body.append(meta);

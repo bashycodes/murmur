@@ -346,6 +346,8 @@ fn rejected_key_names_the_cloud_and_stays_off_until_the_key_changes() {
     r.assert_no_key();
 }
 
+/// D171: a cloud without key or consent isn't set up, so speech to text's
+/// one engine is the next in the order, this PC.
 #[test]
 fn no_key_or_no_consent_never_contacts_the_provider() {
     let (srv, _g) = mock(ok_reply());
@@ -353,9 +355,7 @@ fn no_key_or_no_consent_never_contacts_the_provider() {
         let d = dev(consent, true, vec![Route::Cloud, Route::Client], true);
         let mut r = rig(&d, &*store);
         r.dictate();
-        assert!(r.os.pastes().is_empty(), "{:?}", r.os.pastes());
-        let errs = r.os.errors();
-        assert!(errs.iter().any(|e| e.contains("Speech to text is set to OpenRouter, which isn't set up.")), "{errs:?}");
+        assert_eq!(r.os.pastes(), ["spoken on this pc. "]);
     }
     assert_eq!(srv.count(), 0, "C1");
 }

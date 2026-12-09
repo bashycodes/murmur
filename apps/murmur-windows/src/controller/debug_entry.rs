@@ -108,6 +108,7 @@ pub(super) fn result_details(
             .and_then(|v| v.as_str().map(String::from)),
         style: style.map(String::from),
         total_ms: (r.timings.total_ms > 0).then_some(r.timings.total_ms as i64),
+        error: None,
     }
 }
 
