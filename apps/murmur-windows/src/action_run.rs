@@ -36,6 +36,8 @@ pub const NOT_PASTED: &str = "Not pasted in a test";
 pub const NOT_RUN: &str = "Not run";
 /// The routing step of an Auto run (D170), as debug and step reports name it.
 pub const AUTO_STEP: &str = "auto";
+/// An AI step that timed out or was cut on a long selection (D187).
+pub const TOO_LONG: &str = "Too long for the Commands & plugins engine: select less text";
 /// "Retry this step" on a step the saved action no longer has.
 pub const STEP_GONE: &str = "That step is no longer in the saved action";
 
@@ -162,6 +164,9 @@ impl Runner {
         text: &str,
     ) -> (Option<Fields>, StepResult) {
         let t = Instant::now();
+        // D187: a long selection gets more time, up to Command Mode's.
+        let chars = text.chars().count();
+        let timeout = murmur_core::actions::interpret_timeout(chars);
         let (done, answer) = mpsc::channel();
         let (core, p, f, x) = (
             self.core.clone(),
@@ -172,8 +177,7 @@ impl Runner {
         let _ = std::thread::Builder::new()
             .name("murmur-action-ai".into())
             .spawn(move || {
-                let _ =
-                    done.send(core.interpret(&p, &f, &x, murmur_core::actions::INTERPRET_TIMEOUT));
+                let _ = done.send(core.interpret(&p, &f, &x, timeout));
             });
         let r = loop {
             if self.cancelled.load(Ordering::SeqCst) {
@@ -203,7 +207,11 @@ impl Runner {
                 Some(Ok(f))
             }
             Some(Err(e)) => {
-                let m = crate::openrouter::windows_destination_names(e.to_string());
+                let m = if murmur_core::actions::too_long(&e, chars) {
+                    TOO_LONG.to_string()
+                } else {
+                    crate::openrouter::windows_destination_names(e.to_string())
+                };
                 if let Some(d) = &self.debug {
                     d.event("action", &m);
                 }

@@ -43,7 +43,7 @@ pub fn own_server_or(host: &str) -> String {
 }
 
 /// D96: the shared router names the own AI server "LiteLLM (host)" in
-/// Command Mode and transform refusals (`CloudConfig::cleanup_destination`,
+/// Command Mode and plugin refusals (`CloudConfig::cleanup_destination`,
 /// kept for Android); Windows says "your own AI server (host)".
 pub fn windows_destination_names(msg: String) -> String {
     let lite = CloudProvider::LiteLlm.label();
@@ -101,7 +101,7 @@ pub struct CleanupView {
     /// `model` and `timeout_ms` above are OpenRouter's.
     pub provider: CloudProvider,
     pub custom: CustomView,
-    /// D126: who runs Command Mode and transforms.
+    /// D126: who runs Command Mode and plugins.
     pub command_route: murmur_router::CommandRoute,
 }
 

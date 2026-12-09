@@ -50,8 +50,6 @@
     "allow-server-models",
     "allow-server-model-download",
     "allow-model-delete",
-    "allow-transforms-reset",
-    "allow-transform-try",
     "allow-voice-action-try",
     "allow-voice-action-template",
     "allow-voice-action-test",

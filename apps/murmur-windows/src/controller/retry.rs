@@ -61,7 +61,7 @@ pub(super) fn retry_context(
 impl Controller {
     /// History "Retry": re-run row `row`'s kept recording through the
     /// whole pipeline with the settings active now (route, engine, model,
-    /// language, dictionary, style, AI cleanup, auto-apply transform) and
+    /// language, dictionary, style, AI cleanup) and
     /// the row's original app for the style. The result becomes the row's
     /// newest version; nothing is pasted. One at a time, never during a
     /// dictation: a dictation started meanwhile waits for it (start_lock).
@@ -171,21 +171,11 @@ pub(super) fn run_retry(
         CommitStatus::Formatted | CommitStatus::RawTranscript => {}
     }
     let plain = r.plain();
-    // Auto-apply, as a dictation would run it now (a failure = skipped).
-    let transform = prefs.transforms.auto_apply_item().and_then(|item| {
-        core.transform(
-            &item.transform.instruction,
-            &plain,
-            murmur_core::transform::Source::Dictation,
-            murmur_core::transform::AUTO_APPLY_TIMEOUT,
-        )
-        .ok()
-        .map(|t| (item.transform.name.clone(), crate::paste::plain_text(&t)))
-    });
     let retried = history::Retried {
         raw: r.asr_text.clone(),
         formatted: (r.status == CommitStatus::Formatted).then(|| plain.clone()),
-        transform,
+        // D189: no auto-apply any more; a retry is the dictation alone.
+        transform: None,
         lang: r.language.clone(),
         route: result_route(&r),
         details: result_details(

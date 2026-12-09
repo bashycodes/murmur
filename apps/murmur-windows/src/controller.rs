@@ -144,10 +144,6 @@ pub trait Platform: Send + Sync + 'static {
     fn capture_selection(&self) -> Result<Option<String>, String> {
         Ok(None)
     }
-    /// Transforms' "view changes" shortcut: open Home with history row
-    /// `row` (the last transform) expanded as before / after (`None` =
-    /// just Home).
-    fn view_changes(&self, _row: Option<i64>) {}
     /// A history retry ended: `Ok` = row `row` holds a new version, `Err`
     /// = why not (shown on Home). Any thread.
     fn retry_finished(&self, _row: i64, _result: &Result<(), String>) {}
@@ -227,18 +223,19 @@ struct CommandInfo {
     instruction: String,
     original: Option<String>,
     result: Option<String>,
-    /// A transform shortcut session: the transform's name.
+    /// A selected-text plugin's run (D189): the plugin's name (History's
+    /// `transform` column, as D32's transforms had).
     transform: Option<String>,
     /// Read aloud: the language of the selection (BCP-47).
     lang: Option<String>,
 }
 
-/// A dictation passed through the auto-apply transform.
+/// A dictation a plugin's AI step rewrote before its paste.
 struct AppliedTransform {
     name: String,
     /// The dictation's text before it (plain).
     original: String,
-    /// What the transform made of it (pasted instead).
+    /// What the AI step made of it (pasted instead).
     result: String,
 }
 
@@ -311,7 +308,7 @@ struct SessionInfo {
     /// action at that index): the release runs it by id, so an edit that
     /// moves or deletes actions meanwhile can't run another one.
     action: Option<String>,
-    /// The auto-apply transform rewrote this dictation.
+    /// A plugin's AI step rewrote this dictation.
     applied: Option<AppliedTransform>,
     /// The recording, kept for History "Retry" (`None` = not kept:
     /// `retry_audio_keep` 0 or history off).
@@ -567,10 +564,6 @@ impl Controller {
                 }
                 return;
             }
-            Input::Hotkey(HotkeyAction::ViewChanges) => {
-                self.view_changes();
-                return;
-            }
             Input::Retry { row } => {
                 self.retry(*row);
                 return;
@@ -673,14 +666,7 @@ impl Controller {
         let tick = input == Input::Tick;
         let ptt_down = input == Input::Hotkey(HotkeyAction::PttDown);
         let was_processing = matches!(self.machine.phase(), Phase::Processing { .. });
-        let (auto, processing_ms) = {
-            let p = self.prefs.read().unwrap();
-            (
-                p.transforms.auto_apply_item().is_some(),
-                p.policy().processing_timeout_ms,
-            )
-        };
-        self.machine.set_auto_transform(auto);
+        let processing_ms = self.prefs.read().unwrap().policy().processing_timeout_ms;
         self.machine.set_processing_timeout_ms(processing_ms);
         let effects = self.machine.handle(input, now);
         // A Tick that ends processing with an error = the processing timeout.
@@ -848,7 +834,7 @@ impl Controller {
             return;
         }
         if let Some(cmd) = info.command {
-            // A transform shortcut has no transcript, a command has one.
+            // A selected-text plugin has no transcript, a command has one.
             if info.result.is_some() || cmd.transform.is_some() {
                 self.record_command(
                     cmd,
@@ -981,7 +967,7 @@ impl Controller {
     fn record_dictation(&self, info: SessionInfo, paste: &Result<(), String>) {
         let Some(r) = info.result else { return };
         let plain = r.plain();
-        // Auto-apply: what was pasted is the transform's text.
+        // A plugin's AI step: what was pasted is its text.
         let inserted = info
             .applied
             .as_ref()
@@ -1577,8 +1563,9 @@ impl Controller {
                 session,
                 instruction,
             } => self.run_command(session, instruction),
-            Effect::Transform { session, index } => self.run_transform(session, index),
-            Effect::AutoTransform { session, text } => self.run_auto_transform(session, text),
+            Effect::SelectionPlugin { session, index } => {
+                self.run_selection_plugin(session, index, prefs)
+            }
             Effect::Translate { session, text } => self.run_translate(session, text),
             // The action is the one captured at key-down (`note_action`),
             // by id: the index may point elsewhere after an edit.
@@ -1709,8 +1696,8 @@ impl Controller {
             .filter(|i| i.command.is_none())
             .and_then(|i| {
                 let r = i.result.as_ref()?;
-                // Auto-apply: the transform's text, with the
-                // dictation's spoken "press enter".
+                // A plugin's AI text, with the dictation's spoken
+                // "press enter".
                 Some(match &i.applied {
                     Some(_) => murmur_core::paste::segments(text, r.press_enter),
                     None => r.paste_segments(),

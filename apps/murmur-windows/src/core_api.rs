@@ -481,22 +481,8 @@ pub trait CoreApi: Send + Sync {
     ) -> Result<murmur_core::command::CommandOutput, String> {
         murmur_core::command::run(None, instruction, selected, timeout).map_err(|e| e.to_string())
     }
-    /// Transforms: run a saved `instruction` on `text` (a selection or a
-    /// dictation, see `murmur_core::transform::Source`) with the cleanup LLM
-    /// route, blocking up to `timeout`. `Ok` = the text to paste, `Err` =
-    /// pill text. Default: no LLM available.
-    fn transform(
-        &self,
-        instruction: &str,
-        text: &str,
-        source: murmur_core::transform::Source,
-        timeout: std::time::Duration,
-    ) -> Result<String, String> {
-        murmur_core::transform::run_transform(None, instruction, text, source, timeout)
-            .map_err(|e| e.to_string())
-    }
     /// Voice actions' AI step: read `fields` out of a dictation's `text`
-    /// following `instruction`, on the transforms' route, blocking up to
+    /// following `instruction`, on Command Mode's route, blocking up to
     /// `timeout`. Default: no LLM available.
     fn interpret(
         &self,
@@ -558,10 +544,6 @@ struct StubState {
     /// and the (instruction, selection) pairs it was asked.
     command_reply: Option<Result<murmur_core::command::CommandOutput, String>>,
     commands: Vec<(String, Option<String>)>,
-    /// Scripted transform answer and the (instruction, text, source)
-    /// triples it was asked.
-    transform_reply: Option<Result<String, String>>,
-    transforms: Vec<(String, String, murmur_core::transform::Source)>,
     /// Scripted AI-step answer (the LLM's raw reply, `Err` = its failure)
     /// and the texts it was asked about.
     interpret_reply: Option<Result<String, murmur_core::actions::InterpretError>>,
@@ -636,16 +618,6 @@ impl StubCore {
     /// (instruction, selection) of every `command()` call.
     pub fn commands(&self) -> Vec<(String, Option<String>)> {
         self.inner.lock().unwrap().commands.clone()
-    }
-
-    /// Script what `transform()` answers.
-    pub fn set_transform_reply(&self, reply: Result<String, String>) {
-        self.inner.lock().unwrap().transform_reply = Some(reply);
-    }
-
-    /// (instruction, text, source) of every `transform()` call.
-    pub fn transforms(&self) -> Vec<(String, String, murmur_core::transform::Source)> {
-        self.inner.lock().unwrap().transforms.clone()
     }
 
     /// Script what the LLM answers an AI step (parsed as the real one is).
@@ -725,8 +697,6 @@ impl CoreApi for StubCore {
             starts: old.starts + 1,
             command_reply: old.command_reply,
             commands: old.commands,
-            transform_reply: old.transform_reply,
-            transforms: old.transforms,
             interpret_reply: old.interpret_reply,
             interprets: old.interprets,
             interpret_delay: old.interpret_delay,
@@ -848,26 +818,6 @@ impl CoreApi for StubCore {
         match reply {
             Some(r) => r,
             None => murmur_core::command::run(None, instruction, selected, timeout)
-                .map_err(|e| e.to_string()),
-        }
-    }
-
-    fn transform(
-        &self,
-        instruction: &str,
-        text: &str,
-        source: murmur_core::transform::Source,
-        timeout: std::time::Duration,
-    ) -> Result<String, String> {
-        let reply = {
-            let mut s = self.inner.lock().unwrap();
-            s.transforms
-                .push((instruction.to_string(), text.to_string(), source));
-            s.transform_reply.clone()
-        };
-        match reply {
-            Some(r) => r,
-            None => murmur_core::transform::run_transform(None, instruction, text, source, timeout)
                 .map_err(|e| e.to_string()),
         }
     }

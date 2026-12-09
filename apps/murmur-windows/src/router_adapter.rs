@@ -1042,22 +1042,7 @@ impl CoreApi for RouterAdapter {
             .map_err(|e| crate::openrouter::windows_destination_names(e.to_string()))
     }
 
-    /// Transforms on the same route as Command Mode (consent, budget,
-    /// the cloud then this PC); a selection keeps the surrounding-text
-    /// gate, a dictation's transcript doesn't need it.
-    fn transform(
-        &self,
-        instruction: &str,
-        text: &str,
-        source: murmur_core::transform::Source,
-        timeout: std::time::Duration,
-    ) -> Result<String, String> {
-        let cleaner = self.command_cleaner_for(text)?;
-        murmur_core::transform::run_transform(cleaner, instruction, text, source, timeout)
-            .map_err(|e| crate::openrouter::windows_destination_names(e.to_string()))
-    }
-
-    /// Voice actions' AI step on the transforms' route: a dictation, so
+    /// Voice actions' AI step on Command Mode's route: a dictation, so
     /// no surrounding-text gate; the server never runs it.
     fn interpret(
         &self,
@@ -1101,7 +1086,7 @@ impl CoreApi for RouterAdapter {
 }
 
 impl RouterAdapter {
-    /// Command Mode's and transforms' cleaner: the engine Settings chose
+    /// Command Mode's and plugins' cleaner: the engine Settings chose
     /// (D126), by default the dictation cleanup route (this PC's LLM and/or
     /// the cloud when cloud cleanup is allowed; the router's gate re-checks
     /// consent and budget per call). A chosen engine that can't run is a
@@ -1473,7 +1458,7 @@ mod tests {
             if let Some(t) = p.user.split("TRANSCRIPT: \u{ab}").nth(1) {
                 return Ok(t.trim_end_matches('\u{bb}').to_uppercase());
             }
-            // Upper-case the selection (a transform's text) out of the
+            // Upper-case the selection (or a plugin's text) out of the
             // user message.
             let tag = if p.user.contains("<selected_text>") {
                 "selected_text"
@@ -1526,23 +1511,6 @@ mod tests {
                 "HELLO THERE".into()
             ))
         );
-    }
-
-    #[test]
-    fn transform_runs_on_the_local_llm_for_a_selection_and_a_dictation() {
-        use murmur_core::transform::Source;
-        let r = command_rig(true);
-        let t = std::time::Duration::from_secs(5);
-        for src in [Source::Selection, Source::Dictation] {
-            assert_eq!(
-                r.transform("shout it", "hello there", src, t).as_deref(),
-                Ok("HELLO THERE")
-            );
-        }
-        let e = command_rig(false)
-            .transform("polish", "hey", Source::Selection, t)
-            .unwrap_err();
-        assert!(e.starts_with("Transforms need AI"), "{e}");
     }
 
     #[test]

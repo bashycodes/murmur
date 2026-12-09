@@ -168,9 +168,6 @@ impl Platform for Fake {
             None => self.selection.lock().unwrap().clone().unwrap_or(Ok(None)),
         }
     }
-    fn view_changes(&self, row: Option<i64>) {
-        self.push(format!("view changes {row:?}"));
-    }
     fn retry_finished(&self, row: i64, result: &Result<(), String>) {
         self.push(format!("retry {row} {result:?}"));
     }
@@ -444,7 +441,21 @@ fn command_mode_rewrites_the_selection_and_records_it() {
     );
 }
 
-fn transform_rig(selection: Result<Option<String>, String>, prefs: Prefs) -> Rig {
+/// Prefs with one selected-text plugin (D189): an AI step, then `sink`.
+fn selection_prefs(sink: &str) -> Prefs {
+    let mut prefs = Prefs::default();
+    prefs.voice_actions.items = vec![serde_json::from_str(&format!(
+        r#"{{"id":"va_tf_polish","name":"Polish","enabled":true,"runs_on":"selection",
+            "trigger":{{"kind":"hold","chord":"Win+Shift+Q"}},"entry":["ai"],
+            "steps":[{{"id":"ai","kind":"interpret","prompt":"Make it clearer.",
+                      "fields":[{{"name":"text"}}],"next":["out"]}},
+                     {{"id":"out",{sink}}}]}}"#
+    ))
+    .unwrap()];
+    prefs
+}
+
+fn selection_rig(selection: Result<Option<String>, String>, prefs: Prefs) -> Rig {
     let fake = Fake::default();
     *fake.selection.lock().unwrap() = Some(selection);
     let mut r = rig(fake, prefs);
@@ -453,13 +464,13 @@ fn transform_rig(selection: Result<Option<String>, String>, prefs: Prefs) -> Rig
     r
 }
 
-/// Command Mode and transforms read the selection.
+/// Command Mode and selected-text plugins read the selection.
 #[test]
-fn the_selection_is_read_for_commands_and_transforms() {
-    let prefs = Prefs::default();
-    let mut r = transform_rig(Ok(Some("teh draft".into())), prefs.clone());
-    r.core.set_transform_reply(Ok("The draft.".into()));
-    r.at(0, Input::Hotkey(HotkeyAction::Transform(0)));
+fn the_selection_is_read_for_commands_and_selection_plugins() {
+    let prefs = selection_prefs(r#""kind":"paste""#);
+    let mut r = selection_rig(Ok(Some("teh draft".into())), prefs.clone());
+    r.core.set_interpret_reply(Ok(r#"{"text":"The draft."}"#));
+    r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
     r.pump();
     r.pump();
     let log = r.fake.log();
@@ -487,16 +498,21 @@ fn the_selection_is_read_for_commands_and_transforms() {
 }
 
 #[test]
-fn transform_shortcut_rewrites_the_selection_records_it_and_views_it() {
-    let mut r = transform_rig(Ok(Some("teh draft".into())), Prefs::default());
-    r.core.set_transform_reply(Ok("The draft.".into()));
-    r.at(0, Input::Hotkey(HotkeyAction::Transform(0)));
+fn a_selection_plugin_rewrites_the_selection_and_records_it() {
+    let mut r = selection_rig(
+        Ok(Some("teh draft".into())),
+        selection_prefs(r#""kind":"paste""#),
+    );
+    r.core.set_interpret_reply(Ok(r#"{"text":"The draft."}"#));
+    r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
     assert!(r.c.dictating_flag().load(Ordering::SeqCst));
     r.pump(); // CommandFinished -> Paste
     r.pump(); // PasteFinished
     let log = r.fake.log();
     assert_eq!(
-        log,
+        log.iter()
+            .filter(|l| !l.starts_with("steps"))
+            .collect::<Vec<_>>(),
         [
             "overlay CommandProcessing",
             "capture selection",
@@ -506,32 +522,60 @@ fn transform_shortcut_rewrites_the_selection_records_it_and_views_it() {
         ],
         "no mic, no ducking"
     );
-    let polish = &Prefs::default().transforms.items[0].transform;
     assert_eq!(
-        r.core.transforms(),
-        [(
-            polish.instruction.clone(),
-            "teh draft".to_string(),
-            murmur_core::transform::Source::Selection
-        )]
+        r.core.interprets(),
+        ["teh draft"],
+        "the selection, uncleaned"
     );
     assert!(r.core.starts() == 0, "no speech session");
     let e = history_latest(&r).expect("history row");
     assert!(e.command);
     assert_eq!(e.transform.as_deref(), Some("Polish"));
+    assert_eq!(e.raw, "Make it clearer.");
     assert_eq!(e.original.as_deref(), Some("teh draft"));
     assert_eq!(e.best_text(), "The draft.");
-    r.at(2000, Input::Hotkey(HotkeyAction::ViewChanges));
-    assert_eq!(
-        r.fake.log().last().unwrap(),
-        &format!("view changes Some({})", e.id)
-    );
 }
 
 #[test]
-fn transform_with_nothing_selected_says_so_and_pastes_nothing() {
-    let mut r = transform_rig(Ok(Some("  ".into())), Prefs::default());
-    r.at(0, Input::Hotkey(HotkeyAction::Transform(1)));
+fn a_selection_plugin_with_another_output_reports_it_and_pastes_nothing() {
+    let mut r = selection_rig(
+        Ok(Some("teh draft".into())),
+        selection_prefs(r#""kind":"popup""#),
+    );
+    r.core.set_interpret_reply(Ok(r#"{"text":"The draft."}"#));
+    r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
+    r.pump(); // ActionFinished -> the answer card
+    let log = r.fake.log();
+    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+    assert!(
+        log.iter().any(|l| l.contains("text: The draft.")),
+        "{log:?}"
+    );
+    assert!(!r.c.machine().is_active());
+}
+
+#[test]
+fn a_selection_plugin_whose_ai_fails_says_why_and_pastes_nothing() {
+    let mut r = selection_rig(
+        Ok(Some("teh draft".into())),
+        selection_prefs(r#""kind":"paste""#),
+    );
+    r.core
+        .set_interpret_reply(Err(murmur_core::actions::InterpretError::NotJson {
+            raw: "no".into(),
+        }));
+    r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
+    r.pump();
+    let log = r.fake.log();
+    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+    assert!(log.contains(&"play Error".to_string()), "{log:?}");
+    assert_eq!(history_latest(&r), None);
+}
+
+#[test]
+fn a_selection_plugin_with_nothing_selected_says_so_and_pastes_nothing() {
+    let mut r = selection_rig(Ok(Some("  ".into())), selection_prefs(r#""kind":"paste""#));
+    r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
     r.pump(); // CommandFinished(Err)
     let log = r.fake.log();
     assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
@@ -544,71 +588,35 @@ fn transform_with_nothing_selected_says_so_and_pastes_nothing() {
         !log.contains(&"play Error".to_string()),
         "a notice, not an error"
     );
-    assert!(r.core.transforms().is_empty(), "no AI call");
+    assert!(r.core.interprets().is_empty(), "no AI call");
     assert_eq!(history_latest(&r), None);
-    r.at(5000, Input::Hotkey(HotkeyAction::ViewChanges));
-    assert_eq!(r.fake.log().last().unwrap(), "view changes None");
-}
-
-fn auto_prefs() -> Prefs {
-    let mut p = Prefs::default();
-    p.transforms.auto_apply = Some(murmur_core::transform::POLISH.into());
-    p
-}
-
-fn dictate_auto(r: &mut Rig) {
-    r.at(0, Input::Hotkey(HotkeyAction::PttDown));
-    r.fake.feed_audio(&[1000; 16_000]);
-    r.at(1000, Input::Hotkey(HotkeyAction::PttUp));
-    r.pump(); // Committed -> AutoTransform
-    r.pump(); // AutoTransformFinished -> Paste
-    r.pump(); // PasteFinished
 }
 
 #[test]
-fn auto_apply_pastes_the_transformed_dictation_and_records_both() {
-    let mut r = transform_rig(Ok(None), auto_prefs());
-    r.core.set_transform_reply(Ok("Polished words.".into()));
-    dictate_auto(&mut r);
+fn a_selection_past_the_limit_is_refused_not_cut() {
+    let long = "x".repeat(crate::voice_actions::MAX_SELECTION_CHARS + 1);
+    let mut r = selection_rig(Ok(Some(long)), selection_prefs(r#""kind":"paste""#));
+    r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
+    r.pump();
     let log = r.fake.log();
-    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
-    assert_eq!(pastes, ["paste Polished words."]);
-    assert_eq!(
-        r.core.transforms()[0].1,
-        "[stub: 1.0 s of audio]",
-        "the dictation's text"
+    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+    assert!(
+        log.iter().any(|l| l.contains("select less text")),
+        "{log:?}"
     );
-    assert_eq!(
-        r.core.transforms()[0].2,
-        murmur_core::transform::Source::Dictation
-    );
-    let e = history_latest(&r).unwrap();
-    assert!(!e.command);
-    assert_eq!(e.transform.as_deref(), Some("Polish"));
-    assert_eq!(e.original.as_deref(), Some("[stub: 1.0 s of audio]"));
-    assert_eq!(e.pasted.as_deref(), Some("Polished words."));
-    assert_eq!(
-        r.c.shared.last_text.lock().unwrap().as_deref(),
-        Some("Polished words.")
-    );
+    assert!(r.core.interprets().is_empty(), "no AI call");
 }
 
 #[test]
-fn a_failed_auto_apply_pastes_the_dictation_with_a_notice() {
-    let mut r = transform_rig(Ok(None), auto_prefs());
-    r.core
-        .set_transform_reply(Err("AI didn't answer within 8 s".into()));
-    dictate_auto(&mut r);
+fn a_plugin_that_is_no_longer_a_selection_one_runs_nothing() {
+    let mut prefs = selection_prefs(r#""kind":"paste""#);
+    prefs.voice_actions.items[0].runs_on.clear();
+    let mut r = selection_rig(Ok(Some("teh draft".into())), prefs);
+    r.at(0, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
+    r.pump();
     let log = r.fake.log();
-    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
-    assert_eq!(pastes, ["paste [stub: 1.0 s of audio]"]);
-    // The notice follows the paste (the learn watch may log after it).
-    let notice = log.iter().position(|l| l.contains("Transform skipped"));
-    let paste = log.iter().position(|l| l.starts_with("paste"));
-    assert!(notice > paste, "{log:?}");
-    let e = history_latest(&r).unwrap();
-    assert_eq!(e.transform, None);
-    assert_eq!(e.pasted.as_deref(), Some("[stub: 1.0 s of audio]"));
+    assert!(log.iter().any(|l| l.contains(ACTION_GONE)), "{log:?}");
+    assert!(!log.contains(&"capture selection".to_string()));
 }
 
 // ---- voice actions (D105's webhook) ----
@@ -1325,8 +1333,8 @@ fn a_test_refuses_a_draft_with_a_relative_script_path() {
 }
 
 #[test]
-fn a_test_refuses_a_selected_text_plugin() {
-    // D187: only the phone runs it for now; nothing is pasted or sent.
+fn a_test_runs_a_selected_text_plugin_on_the_sample() {
+    // D189: the sample stands in for the selection; a test never pastes.
     let (mut r, sent, spawned) = test_tab_rig();
     let mut draft: murmur_core::actions::Action = serde_json::from_str(
         r#"{"id":"va_t","name":"Draft","enabled":true,"trigger":{"kind":"hold","chord":""},
@@ -1336,11 +1344,8 @@ fn a_test_refuses_a_selected_text_plugin() {
     draft.runs_on = murmur_core::actions::RUNS_ON_SELECTION.into();
     test_draft(&mut r, draft, false, None, "sample text");
     let (_, steps) = wait_steps(&r, 1);
-    assert_eq!(
-        steps[0]["error"],
-        crate::voice_actions::SELECTION_ONLY,
-        "{steps:?}"
-    );
+    assert_eq!(steps[0]["id"], "out", "{steps:?}");
+    assert_eq!(steps[0]["error"], serde_json::Value::Null, "{steps:?}");
     assert!(sent.lock().unwrap().is_empty() && spawned.lock().unwrap().is_empty());
     assert!(!r.fake.log().iter().any(|l| l.starts_with("paste")));
 }
@@ -1535,7 +1540,7 @@ fn dictate_translated(r: &mut Rig) {
 
 #[test]
 fn translate_pastes_the_translation_into_the_other_keyboard_language() {
-    let mut r = translate_rig(auto_prefs()); // auto-apply never runs on it
+    let mut r = translate_rig(Prefs::default());
     r.core.set_translate_reply(Ok(("translated words", false)));
     dictate_translated(&mut r);
     assert!(r.core.last_config().unwrap().raw_mode, "one LLM call");
@@ -1546,7 +1551,6 @@ fn translate_pastes_the_translation_into_the_other_keyboard_language() {
         (None, ["he".to_string(), "en".to_string()].as_slice()),
         "automatic: the core picks the other installed language"
     );
-    assert!(r.core.transforms().is_empty());
     let log = r.fake.log();
     let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
     assert_eq!(pastes, ["paste translated words"]);
@@ -2207,10 +2211,11 @@ fn a_voice_action_shortcut_stops_the_voice_before_the_mic_opens() {
 }
 
 #[test]
-fn a_transform_shortcut_stops_the_voice_before_it_reads_the_selection() {
+fn a_selection_plugin_shortcut_stops_the_voice_before_it_reads_the_selection() {
     let mut r = speaking_rig();
+    r.c.prefs.write().unwrap().voice_actions = selection_prefs(r#""kind":"paste""#).voice_actions;
     let before = r.fake.log().len();
-    r.at(2000, Input::Hotkey(HotkeyAction::Transform(0)));
+    r.at(2000, Input::Hotkey(HotkeyAction::SelectionPlugin(0)));
     for _ in 0..400 {
         if r.fake.log()[before..]
             .iter()

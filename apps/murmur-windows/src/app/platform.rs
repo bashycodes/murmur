@@ -255,11 +255,6 @@ impl Platform for WinPlatform {
         show_scratchpad(&self.app);
     }
 
-    fn view_changes(&self, row: Option<i64>) {
-        show_settings(&self.app);
-        let _ = self.app.emit_to(SETTINGS, "transforms:view", row);
-    }
-
     fn open_new_note(&self) -> bool {
         let st = self.app.state::<AppState>();
         let created = st.notes.lock().unwrap().create();

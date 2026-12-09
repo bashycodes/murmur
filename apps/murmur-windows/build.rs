@@ -67,8 +67,6 @@ fn main() {
             "server_models",
             "server_model_download",
             "model_delete",
-            "transforms_reset",
-            "transform_try",
             "voice_action_try",
             "voice_action_template",
             "voice_action_test",
