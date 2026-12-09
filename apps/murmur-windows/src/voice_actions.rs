@@ -473,6 +473,7 @@ mod tests {
             "Ctrl+Alt+E",
             &[StepKind::System {
                 action: "calendar".into(),
+                skip_ui: false,
             }],
         ));
         let c = chords(&v);

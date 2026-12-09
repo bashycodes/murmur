@@ -34,6 +34,8 @@ data class PluginRow(
     val system: String = "",
     /** D170: the one-line "Use when…" Auto reads ("" = none). */
     val useWhen: String = "",
+    /** D182: an alarm output sets it without opening the clock app. */
+    val skipUi: Boolean = false,
 ) {
     /** Offered on the phone: on and runnable here. */
     val offered: Boolean get() = enabled && runnable
@@ -113,7 +115,7 @@ object Plugins {
     @Volatile var tasker: (plugin: String, body: String) -> PluginOutcome = { _, _ -> PluginOutcome.Failed(TaskerOutput.NOT_INSTALLED) }
 
     /** D169: opens a phone-app output; [dev.murmur.MurmurApp] wires it to [SystemOutput.open]. */
-    @Volatile var system: (action: String, body: String) -> PluginOutcome = { _, _ -> PluginOutcome.Failed("Plugin failed") }
+    @Volatile var system: (action: String, body: String, skipUi: Boolean) -> PluginOutcome = { _, _, _ -> PluginOutcome.Failed("Plugin failed") }
 
     /** Outputs that need no text field, so they take selected or shared text too (D159, D163, D165, D169). */
     val TAKES_TEXT = setOf("webhook", "popup", "tasker", "system")
@@ -142,7 +144,7 @@ object Plugins {
                 r.getString("id"), r.getString("name"), r.getBoolean("enabled"), r.getString("sink_kind"),
                 r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
                 r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
-                r.optString("system"), r.optString("use_when"),
+                r.optString("system"), r.optString("use_when"), r.optBoolean("skip_ui"),
             )
         })
     }
@@ -158,10 +160,10 @@ object Plugins {
         else Result.failure(IllegalArgumentException(o.optString("error", "not saved")))
     }
 
-    /** [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170). */
-    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = ""): JSONObject =
+    /** [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170); [skipUi] = D182. */
+    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = "", skipUi: Boolean = false): JSONObject =
         JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template).put("use_when", useWhen)
-            .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system) }
+            .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system).put("skip_ui", skipUi) }
 
     /** An AI step as Rust takes it. */
     fun ai(prompt: String, fields: List<PluginField>): JSONObject = JSONObject().put("prompt", prompt).put("fields", JSONArray(fields.map {
@@ -267,7 +269,7 @@ object Plugins {
             "popup" -> PluginOutcome.Popup(o.optString("text"))
             "sent" -> PluginOutcome.Sent(o.optString("message"))
             "tasker" -> tasker(s.name, o.optString("body"))
-            "system" -> system(o.optString("action"), o.optString("body"))
+            "system" -> system(o.optString("action"), o.optString("body"), o.optBoolean("skip_ui"))
             else -> PluginOutcome.Failed(o.optString("message", "Plugin failed"))
         }
     }
@@ -333,9 +335,16 @@ object Plugins {
     }
 
     /** A template in the "New plugin" picker; [ai] = its AI step's prompt and fields (null = none). */
-    data class Template(val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null, val system: String = "")
+    data class Template(
+        val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null, val system: String = "",
+        val useWhen: String = "", val skipUi: Boolean = false,
+    )
 
     private val TASK = "A task for my to-do list." to listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"))
+
+    // D182: the AI turns "half past six" or "seven tomorrow" into a time of day; the output checks the range.
+    private val WAKE = "An alarm to set: the time of day I ask to wake up or be alerted at." to listOf(
+        PluginField("hour", "0-23, 24-hour clock (6 pm is 18)"), PluginField("minute", "0-59, 0 if not said"), PluginField("label", "a short name, or null"))
 
     private val NOTE = "Tidy my dictated diary note: fix the grammar, keep my words." to listOf(PluginField("note"))
 
@@ -349,6 +358,8 @@ object Plugins {
         // D169: one per phone app; the AI reads its fields and the app opens with them for you to confirm.
         Template("system_${it.id}", it.title, "The AI reads ${it.noun} out of what you say. ${it.does}", "system", it.prompt to it.fields, it.id)
     } + listOf(
+        Template("system_wake_alarm", "Wake-up alarm", "Say a time; the AI reads it and the alarm is set without opening the clock app.", "system", WAKE, "alarm",
+            useWhen = "I ask to be woken up, or to set an alarm for a time", skipUi = true),
         Template("blank", "Paste here", "Pastes where you are, like a dictation; change it to anything.", "paste"),
     )
 }

@@ -50,9 +50,17 @@ fn sink_kind(a: &Action) -> &'static str {
 /// A phone-app output's app (D169: `calendar`, `timer`, …); `""` otherwise.
 fn system_of(a: &Action) -> &str {
     match a.sink().map(|s| &s.kind) {
-        Some(StepKind::System { action }) => action,
+        Some(StepKind::System { action, .. }) => action,
         _ => "",
     }
+}
+
+/// A phone-app output sets its alarm without opening the clock (D182).
+fn skip_ui_of(a: &Action) -> bool {
+    matches!(
+        a.sink().map(|s| &s.kind),
+        Some(StepKind::System { skip_ui: true, .. })
+    )
 }
 
 fn url_of(a: &Action) -> &str {
@@ -123,6 +131,7 @@ fn item(a: &Action) -> Value {
         "enabled": a.enabled,
         "sink_kind": sink_kind(a),
         "system": system_of(a),
+        "skip_ui": skip_ui_of(a),
         "url": url,
         "host": webhook::host(url).unwrap_or_default(),
         "has_ai": a.interpret().is_some(),
@@ -137,7 +146,7 @@ fn item(a: &Action) -> Value {
 }
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
-/// (`id, name, enabled, sink_kind, system, url, host, has_ai, template, use_when, ai, runnable_here,
+/// (`id, name, enabled, sink_kind, system, skip_ui, url, host, has_ai, template, use_when, ai, runnable_here,
 /// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?}]}`
 /// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
@@ -171,13 +180,14 @@ fn new_id(va: &VoiceActions) -> String {
     }
 }
 
-fn sink_step(kind: &str, url: &str, system: &str) -> Result<StepKind, String> {
+fn sink_step(kind: &str, url: &str, system: &str, skip_ui: bool) -> Result<StepKind, String> {
     Ok(match kind {
         "paste" => StepKind::Paste,
         "popup" => StepKind::Popup,
         "tasker" => StepKind::Tasker,
         "system" if SYSTEM_ACTIONS.contains(&system) => StepKind::System {
             action: system.into(),
+            skip_ui,
         },
         "system" => return Err("choose which app it opens".into()),
         "webhook" => {
@@ -258,7 +268,11 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                     "the name is longer than {MAX_NAME_CHARS} characters"
                 ));
             }
-            let kind = sink_step(s("sink"), s("url"), s("system"))?;
+            let skip_ui = edit
+                .get("skip_ui")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let kind = sink_step(s("sink"), s("url"), s("system"), skip_ui)?;
             let ai = ai_step(edit.get("ai"))?;
             let enabled = edit.get("enabled").and_then(Value::as_bool).unwrap_or(true);
             let use_when: String = s("use_when")
@@ -322,7 +336,8 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"url"?,"template"?,"use_when"?,"ai"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"template"?,"use_when"?,"ai"?}`
+/// (`skip_ui` = set an alarm without opening the clock, D182)
 /// (`use_when` = the one-line "Use when…" Auto reads, D170)
 /// (`system` = one of [`SYSTEM_ACTIONS`] for a phone-app output, D169)
 /// (`ai` = `{prompt, fields:[{name, hint?}]}`, the optional AI step before the output)
@@ -498,8 +513,9 @@ pub fn route(json: &str, text: &str, today: LocalDate, engine: Box<Interpreter>)
 /// its `text` or first field: `actions::paste_field`) /
 /// `{"outcome":"popup","text"}` (the shell shows it; with fields, their
 /// `name: value` lines), `{"outcome":"tasker","body"}` (the shell broadcasts
-/// envelope `body` to Tasker, D165), `{"outcome":"system","action","body"}`
-/// (the shell opens phone app `action` pre-filled from `body`, D169),
+/// envelope `body` to Tasker, D165), `{"outcome":"system","action","skip_ui","body"}`
+/// (the shell opens phone app `action` pre-filled from `body`, D169; with
+/// `skip_ui`, sets it without opening the app where it can, D182),
 /// `{"outcome":"sent","message":"Sent to <name>"}` or
 /// `{"outcome":"failed","message":…}`. The same arguments send the same
 /// body bytes, so the shell's Send again repeats the call.
@@ -527,7 +543,8 @@ pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64, fields: 
         "popup" => json!({"outcome": "popup", "text": murmur_core::actions::popup_text(&a, &body)})
             .to_string(),
         "tasker" => json!({"outcome": "tasker", "body": body}).to_string(),
-        "system" => json!({"outcome": "system", "action": system_of(&a), "body": body}).to_string(),
+        "system" => json!({"outcome": "system", "action": system_of(&a), "skip_ui": skip_ui_of(&a), "body": body})
+            .to_string(),
         _ => match webhook::outcome(post(url_of(&a), &body)) {
             Ok(()) => json!({"outcome": "sent", "message": format!("Sent to {}", a.name.trim())})
                 .to_string(),
@@ -1037,6 +1054,28 @@ mod tests {
             (json!("system"), json!("timer"))
         );
         assert_eq!(v(out["body"].as_str().unwrap())["fields"]["length"], "PT5M");
+        assert_eq!(
+            (it["skip_ui"].clone(), out["skip_ui"].clone()),
+            (json!(false), json!(false))
+        );
+        // D182: set without opening the clock.
+        let mut quiet = v(&edit("alarm"));
+        quiet["skip_ui"] = json!(true);
+        let r = v(&save("", &quiet.to_string()));
+        let it = &items(r["json"].as_str().unwrap())[0];
+        assert_eq!(it["skip_ui"], true);
+        let out = v(&run(
+            it["json"].as_str().unwrap(),
+            "x",
+            "x",
+            "",
+            0,
+            r#"{"time":"06:30"}"#,
+        ));
+        assert_eq!(
+            (out["action"].clone(), out["skip_ui"].clone()),
+            (json!("alarm"), json!(true))
+        );
         // A newer build's app: kept, read-only, never run here.
         let newer = saved.replace(r#""timer""#, r#""notes_app""#);
         let it = &items(&newer)[0];
