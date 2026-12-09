@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.16.5] - 2026-12-09
+
 - Read aloud now uses one voice engine: your server's voice, your own AI server's speech model or this device's voices, whichever it used first before. If that server fails, the reading stops with a sentence naming it, such as "Read aloud is set to your server, which failed.", instead of switching to another voice. Text in a language the server's voice can't read is still read by this device.
 - Windows meeting failures now say "Meetings is set to …" instead of "Speech to text is set to …", and Android names Hebrew speech when a Hebrew dictation fails.
 - Translate, Commands and Summaries failures now name the engine that failed, such as "Translate is set to your server, which can't be reached. Typed as said.", instead of a bare error code.
@@ -1772,7 +1774,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.4...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.5...HEAD
+[1.16.5]: https://github.com/bashycodes/murmur/compare/v1.16.4...v1.16.5
 [1.16.4]: https://github.com/bashycodes/murmur/compare/v1.16.3...v1.16.4
 [1.16.3]: https://github.com/bashycodes/murmur/compare/v1.16.2...v1.16.3
 [1.16.2]: https://github.com/bashycodes/murmur/compare/v1.16.1...v1.16.2
