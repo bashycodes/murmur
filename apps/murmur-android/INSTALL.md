@@ -449,6 +449,7 @@ current value and open a page:
 | General · *Read aloud* | Reading speed (0.5–2×); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed; your own AI server's speech model and voice | at once |
 | General · *Excluded apps* | package names, one per line (checked) | *Save* |
 | General · *Timing and limits* | Stop after silence (ms, 0 or 300–10000), session limit (1–20 min) | *Save* |
+| Digital assistant | *Use Murmur as the digital assistant* (On / Off) opens the system's Digital assistant app choice; a note says what the side key's long press then does and how to switch back (D172) | system screen |
 | Models · *Speech to text* | *Engines*: one switch per engine (Use your server / Use this phone / Use the cloud for speech; the cloud asks for consent) in try order, *Change order* (↑ / ↓). *On this phone*: the model in use → *Model on this phone* (Whisper or Parakeet, *Speech model (whisper)* / *Parakeet model folder* imports), *Import another model*, *Keep loaded while the server is used* (hybrid) | at once (reloads) |
 | Models · *AI cleanup* | *Engines*: one switch per engine (Clean up on this phone / Clean up on your server / Clean up in the cloud; the cloud asks for consent) in try order, *Change order* (↑ / ↓); *AI cleanup model* import; strength. The row says e.g. "Medium · Cloud, then rules". In `remote` it opens the Cloud page | at once (reloads) |
 | Connections · *Your server* | Developer settings' *Server* page; the row shows the last check ("Connected · 41 ms") | top bar |
@@ -561,6 +562,26 @@ as the *Run plugin* tile does.
 - **Edge panel / launcher**: add *Murmur: dictate* like any app.
 - **Automation apps** that send intents: activity intent, action `dev.murmur.action.DICTATE`,
   package `dev.murmur` (or component `dev.murmur/.ui.DictateAlias`).
+
+### Murmur as the digital assistant (side key, Auto)
+
+Murmur can be the phone's digital assistant (D172). A long press on the side key (or the assist
+gesture) then starts a hands-free dictation, and **Auto** sends what you said to the plugin that
+fits. When Auto can't pick (fewer than 2 plugins on, or no AI set up), it is a normal dictation, as
+*Murmur: dictate* does. There is no assistant screen: the bubble shows the recording. A second long
+press stops it. On a locked phone it asks for the unlock first. This replaces your current
+assistant.
+
+1. **Settings › Apps › Default apps › Digital assistant app** → *Device assistance app* → *Murmur*
+   (or Murmur's Settings › Digital assistant › *Use Murmur as the digital assistant*, which opens
+   that screen).
+2. **Settings › Advanced features › Side button › Press and hold** → *Digital assistant*. Otherwise
+   the long press opens the power menu (the power menu stays in the quick panel).
+3. To switch back, pick your previous assistant on the same screen as step 1.
+
+While Murmur is the assistant, Android also uses it as the default speech recognizer for apps
+that ask the system for one; Murmur does not offer one, so those apps get an error (most apps
+and keyboards use their own).
 
 ## Screens
 
