@@ -4,6 +4,7 @@
 //! consent; a fresh install starts with every function set and a config
 //! the router takes; a 1.x plugins export imports.
 
+use murmur_core::actions::VoiceActions;
 use murmur_core::engines::{Engine, Function};
 use murmur_router::RouterConfig;
 use murmur_windows::dev_settings::BuildCaps;
@@ -63,16 +64,23 @@ fn v1(over: Value) -> Value {
     j
 }
 
-/// The fixture's plugins as a PC saved them, minus its script: a save
-/// refuses a script without a full path, and its `C:` path is one only on
-/// Windows, so leaving it out keeps the saved file valid on every host.
+/// The fixture's plugins this build could have saved (a save refuses the
+/// rest): which ones depends on the host (a `C:` script path is full only
+/// on Windows) and the features (a client-only build has no webhooks).
 fn saved_plugins() -> Value {
-    let mut va: Value = serde_json::from_str(PLUGINS).unwrap();
-    va["items"]
-        .as_array_mut()
-        .unwrap()
-        .retain(|a| a["steps"][0]["kind"] != "script");
-    va
+    let all: VoiceActions = serde_json::from_str(PLUGINS).unwrap();
+    let items = all
+        .items
+        .into_iter()
+        .filter(|a| {
+            let one = VoiceActions {
+                items: vec![a.clone()],
+                ..Default::default()
+            };
+            murmur_windows::voice_actions::validate(&one).is_ok()
+        })
+        .collect();
+    serde_json::to_value(VoiceActions { items, ..all }).unwrap()
 }
 
 /// Start 2.0 on `file` the way `app::run` does; the saved file back.
@@ -287,9 +295,8 @@ fn a_1x_plugins_export_imports_into_2_0() {
             .collect::<Vec<_>>()
     };
     let file_ids: Vec<String> = incoming.items.iter().map(|a| a.id.clone()).collect();
-    // The saved ones are updated, never doubled. The fixture's script
-    // (a `C:` path) is a full path only on Windows: there it is added, elsewhere
-    // the import skips it, so its presence is host-dependent.
+    // The saved ones are updated, never doubled. What else the import adds
+    // depends on the host and the features (see `saved_plugins`).
     let after = ids(&upgraded);
     assert!(before.iter().all(|i| after.contains(i)));
     let mut unique = after.clone();
