@@ -89,11 +89,11 @@ test("one card (a labelled button) per saved plugin, which opens its editor", as
     assert.deepEqual(sw.map((s) => s.checked), [true, false, true]);
     assert.equal(sw[1].attrs["aria-label"], "Hook on");
     assert.equal(bs[0].attrs["aria-label"], "Edit Notes: Ctrl+Alt+N, output Script");
-    assert.equal(bs[1].attrs["aria-label"], "Edit Hook: no shortcut, output Webhook. Off until you set a shortcut.");
+    assert.equal(bs[1].attrs["aria-label"], "Edit Hook: no shortcut, output Webhook");
     const text = (n) => n.textContent + n.kids.map(text).join("");
     assert.equal(text(bs[0]), "NotesRuns a scriptCtrlAltN");
-    // Not ready: said in words, not only by colour.
-    assert.equal(text(bs[1]), "HookSends to a webhookOff until you set a shortcut.No shortcut");
+    // Off with no shortcut (D170: no shortcut alone is fine).
+    assert.equal(text(bs[1]), "HookSends to a webhookNo shortcut");
     // Icon from what it does, colour from the id; off is a class (grey).
     assert.match(bs[0].kids[0].innerHTML, /<svg class="fl-icon"/);
     assert.match(bs[0].kids[0].className, /^lw-plugin-chip-icon is-(fathom|dawn|glow)$/);

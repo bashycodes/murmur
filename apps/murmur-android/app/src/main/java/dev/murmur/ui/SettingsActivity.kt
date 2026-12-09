@@ -764,8 +764,9 @@ class SettingsActivity : Activity() {
     /** The Carousel's rows: a show / hide switch each (Translate with its language), or ↑ / ↓ while reordering. */
     private fun fillCarousel(box: LinearLayout): Unit = with(ui) {
         box.removeAllViews()
-        val s = app.settings.load()
         val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
+        // D170: Auto goes last the first time it is listed, and stays there.
+        val s = app.settings.load().let { s -> s.carousel.withAutoPlaced(plugins.map { it.id })?.let { s.copy(carousel = it).also(app.settings::save) } ?: s }
         val keys = s.carousel.keys(plugins.map { it.id })
         keys.forEachIndexed { i, key ->
             val p = plugins.firstOrNull { Carousel.plugin(it.id) == key }

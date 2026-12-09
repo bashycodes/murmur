@@ -408,15 +408,11 @@ test("the pop-up output is named for the bubble while its window is shelved (D13
   assert.doesNotMatch(t, /pop-up/i);
 });
 
-test("Save without a shortcut stores the plugin off, with a note why (D139)", async () => {
+test("Save without a shortcut keeps the plugin on: Auto runs it (D139, D170)", async () => {
   const { forSave } = await import("../dist/lib/voice-actions.js");
   const paste = (chord, enabled) => act([sink("send", "paste")], ["send"], { enabled, trigger: { kind: "hold", chord } });
-  const r = forSave(paste("", true));
-  assert.equal(r.action.enabled, false);
-  assert.equal(r.note, "Add a shortcut to turn it on.");
-  assert.equal(draftProblem(r.action), null, "it saves");
-  // Ready, or already off: stored as it is.
-  for (const a of [paste("Ctrl+Alt+P", true), paste("", false)]) assert.deepEqual(forSave(a), { action: a, note: "" });
+  // Ready (with a shortcut or none), or already off: stored as it is.
+  for (const a of [paste("", true), paste("Ctrl+Alt+P", true), paste("", false)]) assert.deepEqual(forSave(a), { action: a, note: "" });
   // A shortcut but no URL yet: off too, saying what is missing.
   const hook = act([sink("send", "webhook", { url: "" })], ["send"], { trigger: { kind: "hold", chord: "Ctrl+Alt+H" } });
   assert.deepEqual(forSave(hook), { action: { ...hook, enabled: false }, note: "Off until you set a URL." });

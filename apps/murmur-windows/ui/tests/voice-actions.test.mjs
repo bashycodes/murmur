@@ -33,12 +33,13 @@ const linear = (over = {}) => ({
   ...over,
 });
 
-test("off until the URL and the shortcut are set", () => {
+test("off until the URL is set; no shortcut runs from Auto (D170)", () => {
   assert.deepEqual(actionStatus(linear({ primary: hook(""), chord: "" })), {
     ready: false,
     text: "Off until you set a URL.",
   });
-  assert.deepEqual(actionStatus(linear({ chord: "" })), { ready: false, text: "Off until you set a shortcut." });
+  assert.equal(actionStatus(linear({ chord: "" })).ready, true);
+  assert.match(actionStatus(linear({ chord: "" })).text, /^On, with no shortcut: the Auto plugin shortcut picks it\./);
   assert.deepEqual(actionStatus(linear({ primary: hook("  ") })), { ready: false, text: "Off until you set a URL." });
   assert.deepEqual(actionStatus(linear({ enabled: false })), { ready: false, text: "Switched off." });
   const s = actionStatus(linear({ primary: hook(" https://hooks.example.com/in ") }));
@@ -225,7 +226,7 @@ test("each template opens a laid-out graph core would save", async () => {
   assert.deepEqual(by.webhook.primary, { kind: "webhook", url: "" });
   assert.equal(actionStatus(by.webhook).text, "Off until you set a URL.");
   assert.deepEqual(by.blank, { name: "", enabled: true, chord: "", ai: null, primary: PASTE });
-  assert.equal(actionStatus(by.notes).text, "Off until you set a shortcut.");
+  assert.match(actionStatus(by.notes).text, /^On, with no shortcut/);
 });
 
 test("a plugin card's icon and line come from what it does, never its name", () => {

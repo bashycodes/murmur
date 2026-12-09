@@ -988,10 +988,8 @@ mod tests {
             .join(","),
         );
         let notes = p.import_notes(&file);
-        assert_eq!(
-            notes[0],
-            "Arrives off: plugin \"va_phone\" needs a shortcut"
-        );
+        // D170: on with no shortcut: Auto runs it.
+        assert_eq!(notes[0], "");
         assert!(
             notes[1].starts_with("Its shortcut Ctrl+Alt+N is taken here"),
             "{}",
@@ -1011,7 +1009,7 @@ mod tests {
         let clash = by("va_clash").unwrap();
         assert!(!clash.enabled && clash.trigger.chord().is_empty());
         assert!(!by("va_ptt").unwrap().enabled);
-        assert!(!by("va_phone").unwrap().enabled);
+        assert!(by("va_phone").unwrap().enabled);
         assert!(by("va_rel").is_none(), "skipped, the rest imported");
         assert!(by("va_ok").unwrap().enabled);
         let tasker = serde_json::to_string(&by("va_tasker").unwrap()).unwrap();

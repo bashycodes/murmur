@@ -482,4 +482,13 @@ class PluginRunTest {
         assertEquals(listOf<String?>(InsertOutcome.PLUGIN_FAILED), host.outcomes)
         assertEquals(ErrorKind.CommandFailed("AI couldn't read fields: its answer wasn't JSON"), (c.state.value as DictationState.Error).kind)
     }
+
+    @Test fun autoWhosePickWasRemovedMeanwhileSaysSoAndTypesNothing() = runTest {
+        core.routeReply = """{"ok":true,"id":"va_gone","fields":null}"""
+        val c = controller()
+        dictate(c, Plugins.AUTO)
+        assertEquals(listOf<PluginSend>(), host.sends)
+        assertEquals(listOf<String>(), host.inserted)
+        assertEquals(ErrorKind.CommandFailed(Plugins.GONE), (c.state.value as DictationState.Error).kind)
+    }
 }

@@ -29,8 +29,8 @@ Each rule comes from a problem a review caught before merge.
   to the host it was typed and tested with; the router still checks them),
   and (D105, D124) the
   webhook of a Windows voice action: its URL, which the user typed, and the
-  action's own shortcut are the consent for what Settings says is sent
-  there.
+  action's own shortcut (D170: or switching it on, for Auto) are the
+  consent for what Settings says is sent there.
 
 ## Shared code
 

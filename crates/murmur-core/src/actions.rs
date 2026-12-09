@@ -866,66 +866,101 @@ pub struct Routed {
     pub fields: Option<Map<String, Value>>,
 }
 
+/// Longest part of a plugin's own AI step prompt Auto shows (characters).
+pub const ROUTE_PROMPT_CHARS: usize = 300;
+/// Past this many characters of plugin list, Auto shows only names and
+/// field keys (no "use when" or prompt).
+pub const ROUTE_BUDGET_CHARS: usize = 6000;
+/// Most fields one Auto step reads (`plugin` included). A plugin whose
+/// fields don't fit is still offered: its own AI step then reads them.
+pub const ROUTE_MAX_FIELDS: usize = 60;
+
 /// The AI step that routes a dictation among `offered` (D170): its prompt
-/// lists each plugin by number with its name, "Use when…" line and field
-/// keys `<n>.<field>`; its fields are `plugin` plus those keys. Run it on
-/// the shell's usual AI step path (Command Mode's engine), then read the
-/// answer with [`route_pick`].
+/// lists each plugin by number with its name, "Use when…" line, its own AI
+/// step's instruction (cut to [`ROUTE_PROMPT_CHARS`]) and field keys
+/// `<n>.<field>`; its fields are `plugin` plus those keys, at most
+/// [`ROUTE_MAX_FIELDS`]. Run it on the shell's usual AI step path
+/// (Command Mode's engine), then read the answer with [`route_pick`].
 pub fn route_step(offered: &[&Action]) -> (String, Vec<Field>) {
+    let cut = |s: &str, n: usize| -> String { s.trim().chars().take(n).collect() };
     let mut fields = vec![Field {
         name: "plugin".into(),
         hint: "the number of the plugin, or null".into(),
     }];
-    let mut lines = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    let mut used = 0;
     for (i, a) in offered.iter().enumerate() {
         let n = i + 1;
-        let mut line = format!("{n}. {}", a.name.trim());
-        let use_when: String = a.use_when.trim().chars().take(MAX_USE_WHEN_CHARS).collect();
-        if !use_when.is_empty() {
-            line += &format!(" (use when: {use_when})");
+        let mut line = format!("{n}. {}", cut(&a.name, MAX_NAME_CHARS));
+        if used < ROUTE_BUDGET_CHARS {
+            let use_when = cut(&a.use_when, MAX_USE_WHEN_CHARS);
+            if !use_when.is_empty() {
+                line += &format!(" (use when: {use_when})");
+            }
         }
-        if let Some((_, own)) = a.interpret() {
-            let keys: Vec<String> = own
-                .iter()
-                .map(|f| format!("{n}.{}", f.name.trim()))
-                .collect();
-            line += &format!("; its fields: {}", keys.join(", "));
-            fields.extend(own.iter().zip(keys).map(|(f, name)| Field {
-                name,
-                hint: f.hint.clone(),
-            }));
+        if let Some((prompt, own)) = a.interpret() {
+            if fields.len() + own.len() <= ROUTE_MAX_FIELDS {
+                let keys: Vec<String> = own
+                    .iter()
+                    .map(|f| format!("{n}.{}", f.name.trim()))
+                    .collect();
+                line += &format!("; its fields: {}", keys.join(", "));
+                let prompt = cut(prompt, ROUTE_PROMPT_CHARS);
+                if used < ROUTE_BUDGET_CHARS && !prompt.is_empty() {
+                    line += &format!("; fill them as: {prompt}");
+                }
+                fields.extend(own.iter().zip(keys).map(|(f, name)| Field {
+                    name,
+                    hint: cut(&f.hint, MAX_FIELD_NAME_CHARS),
+                }));
+            }
         }
+        used += line.chars().count();
         lines.push(line);
     }
     let prompt = format!(
         "Pick the one plugin below that the text asks for, and fill in only that plugin's \
-fields from the text; every other field is null. Set plugin to its number. When no plugin \
-clearly fits, or the text is just something to type, plugin is null.\nPlugins:\n{}",
+fields from the text, following its \"fill them as\" note; every other field is null. Set \
+plugin to its number. When no plugin clearly fits, or the text is just something to type, \
+plugin is null.\nPlugins:\n{}",
         lines.join("\n")
     );
     (prompt, fields)
 }
 
 /// The plugin the routing answer `got` ([`route_step`]'s fields, as
-/// [`parse_interpret`] read them) picked among `offered`, with its own
-/// fields by their names; `None` when `plugin` is null or no offered
-/// plugin's number (or name).
+/// [`parse_interpret`] read them) picked among `offered`: `plugin` as its
+/// number (`2`, `2.`, `#2`, `2)`), else its exact name; `None` when null or
+/// no offered plugin. With its own fields by their names, or `None` when
+/// it has no AI step or its fields didn't fit the step (its own AI step
+/// then reads them).
 pub fn route_pick(offered: &[&Action], got: &Map<String, Value>) -> Option<Routed> {
-    let pick = got.get("plugin")?.as_str()?.trim().trim_start_matches('#');
-    let (i, a) = offered.iter().enumerate().find(|(i, a)| {
-        pick.parse::<usize>().ok() == Some(i + 1) || a.name.trim().eq_ignore_ascii_case(pick)
-    })?;
-    let fields = a.interpret().map(|(_, own)| {
-        own.iter()
-            .map(|f| {
-                let v = got
-                    .get(&format!("{}.{}", i + 1, f.name.trim()))
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                (f.name.trim().to_string(), v)
-            })
-            .collect()
-    });
+    let pick = got.get("plugin")?.as_str()?.trim();
+    let number = pick
+        .trim_start_matches('#')
+        .trim_end_matches(['.', ')'])
+        .trim()
+        .parse::<usize>()
+        .ok();
+    let i = match number {
+        Some(n) => n.checked_sub(1).filter(|i| *i < offered.len())?,
+        None => offered
+            .iter()
+            .position(|a| a.name.trim().eq_ignore_ascii_case(pick))?,
+    };
+    let a = offered[i];
+    let key = |f: &Field| format!("{}.{}", i + 1, f.name.trim());
+    let fields = a
+        .interpret()
+        .filter(|(_, own)| own.first().is_some_and(|f| got.contains_key(&key(f))))
+        .map(|(_, own)| {
+            own.iter()
+                .map(|f| {
+                    let v = got.get(&key(f)).cloned().unwrap_or(Value::Null);
+                    (f.name.trim().to_string(), v)
+                })
+                .collect()
+        });
     Some(Routed {
         id: a.id.clone(),
         fields,
@@ -1637,7 +1672,9 @@ mod tests {
             assert!(p
                 .user
                 .contains("1. TickTick task (use when: adding a to-do)"));
-            assert!(p.user.contains("its fields: 1.title, 1.due"));
+            assert!(p
+                .user
+                .contains("its fields: 1.title, 1.due; fill them as: A task."));
             assert!(p
                 .user
                 .contains("2. Shopping list (use when: groceries to buy)"));
@@ -1688,6 +1725,8 @@ mod tests {
                 r#"{"plugin":"Team chat"}"#
             } else if text.contains("bogus") {
                 r#"{"plugin":"7"}"#
+            } else if text.contains("numbered") {
+                r#"{"plugin":"2.","2.items":"tea"}"#
             } else {
                 r#"{"plugin":null}"#
             }
@@ -1727,6 +1766,8 @@ mod tests {
         // No fit, or a number no plugin has: a normal dictation.
         assert_eq!(route("the weather is nice today"), None);
         assert_eq!(route("bogus"), None);
+        // "2." reads as the number.
+        assert_eq!(route("numbered list").unwrap().id, "va_shop");
         // Nothing offered: only `plugin`, and nothing to pick.
         let (_, f) = route_step(&[]);
         assert_eq!(f.len(), 1);
@@ -1742,5 +1783,41 @@ mod tests {
         b.use_when = "sending to my notes".into();
         let back: Action = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
         assert_eq!(back.use_when, "sending to my notes");
+    }
+
+    #[test]
+    fn auto_caps_its_fields_and_a_plugin_left_out_reads_its_own() {
+        let big = |id: &str, n: usize| {
+            let f: Vec<String> = (0..n).map(|k| format!(r#"{{"name":"f{k}"}}"#)).collect();
+            action(&format!(
+                r#"{{"id":"{id}","name":"{id}","enabled":true,"trigger":{{"kind":"hold","chord":""}},
+                "entry":["ai"],"steps":[{{"id":"ai","kind":"interpret","prompt":"{}","fields":[{}],"next":["p"]}},
+                {{"id":"p","kind":"paste","next":[]}}]}}"#,
+                "x".repeat(1000),
+                f.join(",")
+            ))
+        };
+        let (a, b) = (big("va_a", 40), big("va_b", 40));
+        let offered = [&a, &b];
+        let (prompt, fields) = route_step(&offered);
+        assert_eq!(fields.len(), 41, "the second plugin's fields don't fit");
+        assert!(prompt.contains(&format!(
+            "fill them as: {}\n",
+            "x".repeat(ROUTE_PROMPT_CHARS)
+        )));
+        let got = |v: Value| v.as_object().cloned().unwrap();
+        let r = route_pick(&offered, &got(serde_json::json!({"plugin": "#2"}))).unwrap();
+        assert_eq!((r.id.as_str(), r.fields), ("va_b", None));
+        let r = route_pick(
+            &offered,
+            &got(serde_json::json!({"plugin": "1)", "1.f0": "v"})),
+        )
+        .unwrap();
+        assert_eq!(r.fields.unwrap()["f0"], "v");
+        // A number wins over a plugin named like one.
+        assert_eq!(
+            route_pick(&offered, &got(serde_json::json!({"plugin": "0"}))),
+            None
+        );
     }
 }

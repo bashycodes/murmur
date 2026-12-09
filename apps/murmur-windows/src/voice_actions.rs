@@ -17,9 +17,9 @@ pub fn chord(a: &Action) -> Option<Chord> {
     (!c.is_empty()).then(|| c.parse().ok()).flatten()
 }
 
-/// `a`'s shortcut is installed: on, with a shortcut, and its sink runs in
-/// this build (never a phone-only Tasker or phone-app output, D165, D169).
-pub fn installed(a: &Action) -> bool {
+/// `a` runs here: on, and its sink runs in this build (never a phone-only
+/// Tasker or phone-app output, D165, D169).
+pub fn runs_here(a: &Action) -> bool {
     let webhook = a
         .steps
         .iter()
@@ -28,7 +28,12 @@ pub fn installed(a: &Action) -> bool {
         && a.runnable()
         && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some())
         && (crate::webhook::CAN_WEBHOOK || !webhook)
-        && chord(a).is_some()
+}
+
+/// `a`'s shortcut is installed: it runs here and has a shortcut (D170: a
+/// plugin may be on without one; then only Auto runs it).
+pub fn installed(a: &Action) -> bool {
+    runs_here(a) && chord(a).is_some()
 }
 
 /// The chords to register: one per action, in order (`None` = not installed).
@@ -49,13 +54,14 @@ pub fn all_chords(v: &VoiceActions) -> Vec<Chord> {
 /// plugin is picked after the dictation. Never a saved action's id (`va_…`).
 pub const AUTO_ID: &str = "auto";
 
-/// The plugins Auto picks among: those whose own shortcut is installed.
+/// The plugins Auto picks among: every one that runs here, with its own
+/// shortcut or none.
 pub fn auto_offered(v: &VoiceActions) -> Vec<&Action> {
-    v.items.iter().filter(|a| installed(a)).collect()
+    v.items.iter().filter(|a| runs_here(a)).collect()
 }
 
 /// The shape (`murmur_core`), then what this shell checks: each shortcut and
-/// URL that is set; an action that is on needs a shortcut and a URL on each
+/// URL that is set; an action that is on needs a URL on each
 /// webhook step, in a build that can send. Clashes with other shortcuts
 /// are `Prefs::validate`'s.
 pub fn validate(v: &VoiceActions) -> Result<(), String> {
@@ -64,10 +70,9 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
     for a in v.items.iter().filter(|a| a.runnable()) {
         let name = a.name.trim();
         let c = a.trigger.chord().trim();
+        // D170: on without a shortcut is fine (only Auto runs it).
         if !c.is_empty() {
             Chord::parse_validated(c).map_err(|e| format!("plugin \"{name}\" shortcut: {e}"))?;
-        } else if a.enabled {
-            return Err(format!("plugin \"{name}\" needs a shortcut"));
         }
         for s in &a.steps {
             if let StepKind::Interpret { fields, .. } = &s.kind {
@@ -484,16 +489,17 @@ mod tests {
     }
 
     #[test]
-    fn an_action_that_is_on_needs_a_shortcut_and_a_url() {
+    fn an_action_that_is_on_needs_a_url_but_no_shortcut() {
         let check = |a: Action| {
             validate(&VoiceActions {
                 items: vec![a],
                 ..Default::default()
             })
         };
-        assert!(check(linear("a", "", &[StepKind::Paste]))
-            .unwrap_err()
-            .contains("needs a shortcut"));
+        // D170: on without a shortcut: only Auto runs it, nothing is installed.
+        let bare = linear("a", "", &[StepKind::Paste]);
+        assert_eq!(check(bare.clone()), Ok(()));
+        assert!(!installed(&bare) && runs_here(&bare));
         let empty = StepKind::Webhook { url: " ".into() };
         assert!(
             check(linear("a", "Ctrl+Alt+W", std::slice::from_ref(&empty)))

@@ -13,12 +13,19 @@ data class Carousel(
 ) {
     /** Every item the Carousel page lists, in order, for these plugins (the ones that are on); Auto with 2 or more (D170). */
     fun keys(pluginIds: List<String>): List<String> {
-        val all = BUILT_IN + listOfNotNull(AUTO.takeIf { pluginIds.size >= Plugins.AUTO_MIN }) + pluginIds.map(::plugin)
+        val all = BUILT_IN + pluginIds.map(::plugin) + listOfNotNull(AUTO.takeIf { pluginIds.size >= Plugins.AUTO_MIN })
         val known = order.filter { it in all }.distinct()
         return known + all.filterNot { it in known }
     }
 
     fun shows(key: String) = key !in hidden
+
+    /**
+     * D170: the first time Auto is listed, the whole list stored with it last (D168: new items go last), so plugins
+     * added later follow it; null = nothing to store.
+     */
+    fun withAutoPlaced(pluginIds: List<String>): Carousel? =
+        keys(pluginIds).takeIf { AUTO in it && AUTO !in order }?.let { copy(order = it) }
 
     fun withShown(key: String, on: Boolean) = copy(hidden = if (on) hidden - key else hidden + key)
 

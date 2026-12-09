@@ -1319,6 +1319,13 @@ class DictationController(
                     return@launch
                 } ?: (null to null)
                 val p = id?.let { runCatching { host.plugin(it) }.getOrNull() }
+                if (id != null && p == null) {
+                    // Picked, then removed or switched off meanwhile: never typed instead.
+                    host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
+                    failCommand(Plugins.GONE)
+                    done(InsertOutcome.PLUGIN_FAILED, result, error = Plugins.GONE)
+                    return@launch
+                }
                 if (p != null && p.sink == "webhook" && !host.pluginHostAccepted(p)) {
                     host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
                     failCommand(consentFirst(p))

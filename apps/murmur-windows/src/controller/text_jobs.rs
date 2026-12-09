@@ -396,6 +396,8 @@ impl Controller {
                 let refs: Vec<_> = offered.iter().collect();
                 let picked = match action {
                     Some(a) => Some((a, None)),
+                    // No plugin to pick: no AI call, a normal dictation.
+                    None if refs.is_empty() => None,
                     None => match runner.route(&refs, &d.text).0 {
                         // Esc: nothing ran, the text stays in History.
                         None => return finish(Report(vec![(Sink::Action, Outcome::Done)])),

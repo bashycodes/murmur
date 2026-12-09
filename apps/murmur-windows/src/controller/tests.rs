@@ -739,20 +739,92 @@ fn the_second_actions_keys_post_to_the_second_actions_url() {
     assert_eq!(sent[0].0, "https://hooks.example.com/b");
 }
 
-/// D170: hold the Auto shortcut (one past the plugins), and the fake AI's
-/// `reply` picks.
-fn dictate_auto_plugin(reply: &str) -> (Rig, Sent) {
-    let mut prefs = two_actions();
+/// D170: hold the Auto shortcut (one past the plugins of `prefs`), and the
+/// fake AI's `reply` answers every AI call.
+fn dictate_auto_with(mut prefs: Prefs, reply: &str) -> (Rig, Sent) {
     prefs.shortcuts.auto = Some("Ctrl+Alt+Q".parse().unwrap());
-    assert_eq!(prefs.hotkey_bindings().actions.len(), 3);
+    let i = prefs.voice_actions.items.len();
+    assert_eq!(prefs.hotkey_bindings().actions.len(), i + 1);
     let (mut r, sent) = action_rig(prefs, Ok(200));
     r.core.set_interpret_reply(Ok(reply));
-    r.at(0, Input::Hotkey(HotkeyAction::ActionDown(2)));
+    let i = i as u8;
+    r.at(0, Input::Hotkey(HotkeyAction::ActionDown(i)));
     r.fake.feed_audio(&[1000; 16_000]);
-    r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(2)));
+    r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(i)));
     r.pump(); // Committed -> RunAction
     r.pump(); // ActionFinished
     (r, sent)
+}
+
+fn dictate_auto_plugin(reply: &str) -> (Rig, Sent) {
+    dictate_auto_with(two_actions(), reply)
+}
+
+/// An AI webhook plugin with no shortcut of its own (D170: on, Auto only),
+/// and a paste plugin with an AI step (D164).
+fn ai_plugins() -> Prefs {
+    let mut prefs = Prefs::default();
+    prefs.voice_actions.items = vec![
+        serde_json::from_str(
+            r#"{"id":"va_t","name":"Tasks","enabled":true,
+            "trigger":{"kind":"hold","chord":""},"entry":["ai"],
+            "steps":[{"id":"ai","kind":"interpret","prompt":"A task.",
+                      "fields":[{"name":"title"}],"next":["h"]},
+                     {"id":"h","kind":"webhook","url":"https://hooks.example.com/t"}]}"#,
+        )
+        .unwrap(),
+        serde_json::from_str(
+            r#"{"id":"va_e","name":"Emojis","enabled":true,
+            "trigger":{"kind":"hold","chord":"Ctrl+Alt+B"},"entry":["ai"],
+            "steps":[{"id":"ai","kind":"interpret","prompt":"Add emojis.",
+                      "fields":[{"name":"text"}],"next":["paste"]},
+                     {"id":"paste","kind":"paste"}]}"#,
+        )
+        .unwrap(),
+    ];
+    crate::voice_actions::validate(&prefs.voice_actions).expect("on without a shortcut saves");
+    prefs
+}
+
+#[test]
+fn auto_injects_its_fields_and_skips_the_plugins_own_ai_step() {
+    let (r, sent) = dictate_auto_with(
+        ai_plugins(),
+        r#"{"plugin":"1","1.title":"Water the plants","2.text":null}"#,
+    );
+    assert_eq!(r.core.interprets().len(), 1, "one AI call, the routing one");
+    let sent = sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, "https://hooks.example.com/t");
+    let body: serde_json::Value = serde_json::from_str(&sent[0].1).unwrap();
+    assert_eq!(
+        body["fields"],
+        serde_json::json!({"title": "Water the plants"})
+    );
+}
+
+#[test]
+fn auto_into_a_paste_plugin_with_an_ai_step_pastes_its_field() {
+    let (r, sent) = dictate_auto_with(
+        ai_plugins(),
+        r#"{"plugin":"2","1.title":null,"2.text":"Lunch at noon 🍜"}"#,
+    );
+    assert_eq!(r.core.interprets().len(), 1);
+    assert!(sent.lock().unwrap().is_empty());
+    let log = r.fake.log();
+    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
+    assert_eq!(pastes, ["paste Lunch at noon 🍜"], "{log:?}");
+    let e = history_latest(&r).expect("kept in History");
+    assert_eq!(e.transform.as_deref(), Some("Emojis"));
+}
+
+#[test]
+fn auto_with_no_plugin_on_pastes_without_an_ai_call() {
+    let (r, _) = dictate_auto_with(Prefs::default(), r#"{"plugin":"1"}"#);
+    assert!(r.core.interprets().is_empty());
+    let log = r.fake.log();
+    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
+    assert_eq!(pastes, ["paste [stub: 1.0 s of audio]"], "{log:?}");
 }
 
 #[test]
