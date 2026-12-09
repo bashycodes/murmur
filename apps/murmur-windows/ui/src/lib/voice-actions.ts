@@ -238,8 +238,29 @@ export function pluginAccent(id: string): (typeof PLUGIN_ACCENTS)[number] {
  *  it, but never runs or offers it. */
 export const TASKER_LABEL = "Send to Tasker (phone only)";
 
-function phoneOnly(a: VoiceAction): boolean {
-  return a.steps.some((s) => s.kind === "tasker");
+/** D169: the phone-app outputs, which open the phone's own app pre-filled. */
+const SYSTEM_LABELS: Record<string, string> = {
+  calendar: "Calendar event",
+  timer: "Timer",
+  alarm: "Alarm",
+  contact: "Contact",
+  email: "Email draft",
+  sms: "Text message draft",
+};
+
+/** A phone-only output's label (Tasker, D165; a phone app, D169), or null. */
+function phoneLabel(s: ActionStep): string | null {
+  if (s.kind === "tasker") return TASKER_LABEL;
+  if (s.kind !== "system") return null;
+  return `${SYSTEM_LABELS[String(s.action)] ?? "Phone app"} (phone only)`;
+}
+
+function phoneOnly(a: VoiceAction): string | null {
+  for (const s of a.steps) {
+    const l = phoneLabel(s);
+    if (l) return l;
+  }
+  return null;
 }
 
 /** The plugin's outputs in step order, each kind once. */
@@ -262,7 +283,7 @@ export function pluginIcon(a: VoiceAction): PluginIcon {
  *  ("AI reads fields, then pastes where you are and sends to a webhook"). */
 export function pluginDoes(a: VoiceAction): string {
   const does = sinkKinds(a).map((k) => DOES[k]);
-  if (!does.length) return phoneOnly(a) ? TASKER_LABEL : "No output yet";
+  if (!does.length) return phoneOnly(a) ?? "No output yet";
   const list = does.length > 1 ? `${does.slice(0, -1).join(", ")} and ${does[does.length - 1]}` : does[0];
   const line = a.steps.some((s) => s.kind === "interpret") ? `AI reads fields, then ${list}` : list;
   return line[0].toUpperCase() + line.slice(1);
@@ -280,7 +301,7 @@ export function pluginChip(a: VoiceAction): {
   label: string;
 } {
   const kinds = sinkKinds(a);
-  const output = kinds.length ? kinds.map((k) => OUTPUT[k]).join(" and ") : phoneOnly(a) ? TASKER_LABEL : "No output yet";
+  const output = kinds.length ? kinds.map((k) => OUTPUT[k]).join(" and ") : (phoneOnly(a) ?? "No output yet");
   const chord = a.trigger.kind === "hold" ? (a.trigger.chord ?? "").trim() : "";
   const shortcut = a.trigger.kind === "hold" ? chord || "no shortcut" : triggerLabel(a);
   const st = actionStatus({ ...a, enabled: true });
@@ -292,7 +313,11 @@ export function pluginChip(a: VoiceAction): {
 /** The line under the editor: what is missing, or what happens. */
 export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
   if (a.trigger.kind !== "hold") return { ready: false, text: "Its trigger needs a newer version of the app." };
-  if (phoneOnly(a)) return { ready: false, text: "Sends to Tasker on the phone: it never runs on this PC." };
+  const phone = phoneOnly(a);
+  if (phone) {
+    const does = phone === TASKER_LABEL ? "Sends to Tasker" : "Opens an app";
+    return { ready: false, text: `${does} on the phone: it never runs on this PC.` };
+  }
   const out = a.steps.find((x) => isSinkKind(x.kind));
   if (!out) return { ready: false, text: "Off until you add an output: + Add step." };
   const s = sinkOf(out);
@@ -508,7 +533,8 @@ export function stepLabel(s: ActionStep): string {
   if (isSinkKind(s.kind)) {
     return sinkLabel({ kind: s.kind, url: s.url ?? "", path: s.path });
   }
-  if (s.kind === "tasker") return TASKER_LABEL;
+  const phone = phoneLabel(s);
+  if (phone) return phone;
   return `Step “${s.kind}” (newer app)`;
 }
 

@@ -44,6 +44,15 @@
         {"id": "ai", "kind": "interpret", "prompt": "Tidy my diary note.", "fields": [{"name": "note"}], "next": ["send"]},
         {"id": "send", "kind": "tasker", "next": []}
       ]
+    },
+    {
+      "id": "va_c4l3", "name": "Calendar event", "enabled": false, "template": "system_calendar",
+      "trigger": {"kind": "hold", "chord": ""},
+      "entry": ["ai"],
+      "steps": [
+        {"id": "ai", "kind": "interpret", "prompt": "An event for my calendar.", "fields": [{"name": "title"}, {"name": "start", "hint": "ISO-8601"}], "next": ["send"]},
+        {"id": "send", "kind": "system", "action": "calendar", "next": []}
+      ]
     }
   ]
 }

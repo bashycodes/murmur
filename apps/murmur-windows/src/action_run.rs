@@ -260,7 +260,9 @@ impl Runner {
                     Outcome::Replied(text)
                 }
             }
-            StepKind::Tasker => Outcome::Failed(crate::voice_actions::PHONE_ONLY.into()),
+            StepKind::Tasker | StepKind::System { .. } => {
+                Outcome::Failed(crate::voice_actions::PHONE_ONLY.into())
+            }
             StepKind::Interpret { .. } | StepKind::Unknown => Outcome::Cancelled,
         };
         let sink = Sink::of(&s.kind).unwrap_or(Sink::Action);

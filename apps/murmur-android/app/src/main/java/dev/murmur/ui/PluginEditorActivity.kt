@@ -18,11 +18,12 @@ import dev.murmur.MurmurApp
 import dev.murmur.bubble.DictationScreen
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
+import dev.murmur.data.SystemOutput
 import dev.murmur.service.MurmurService
 
 /**
  * The plugin editor (docs/proposals/android-plugins.md, Screens 3–4): the PC's plugin as a linear
- * form (name, On, output: paste / webhook / card / Tasker with its setup text, and the web address with "Sends to" and an
+ * form (name, On, output: paste / webhook / card / Tasker with its setup text / a phone app (D169), and the web address with "Sends to" and an
  * http:// hint), the optional AI step (what it is, its fields, Preview on a sample sentence), Save,
  * Test run, Add to home screen ([PluginShortcuts]) and Delete. A plugin the phone can't change (a
  * script, a graph, a newer version's) opens read-only with a banner saying why. The first save or test
@@ -44,6 +45,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var whatIsSent: View? = null
     private var sendsTo: android.widget.TextView? = null
     private var taskerBox: View? = null
+    private var system = "calendar"
+    private var systemBox: View? = null
+    private var systemFields: android.widget.TextView? = null
     private lateinit var status: DevUi.Result
     internal lateinit var aiOn: DevUi.ToggleRow
     private lateinit var aiBox: View
@@ -60,6 +64,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         row = id?.let { i -> Plugins.rows(app.settings.voiceActions).getOrNull()?.firstOrNull { it.id == i } }
         template = Plugins.TEMPLATES.firstOrNull { it.id == intent.getStringExtra(EXTRA_TEMPLATE) }
         sink = row?.sink ?: template?.sink ?: "paste"
+        system = (row?.system ?: template?.system)?.takeIf { it.isNotEmpty() } ?: system
         render()
         // A trigger (bubble, Test run, later the wheel or a shortcut) found this host not yet accepted.
         val r = row
@@ -104,6 +109,12 @@ class PluginEditorActivity : Activity(), DictationScreen {
                     .joinToString("\n\n")
                 selectableText(setup, TypeScale.SUB).apply { typeface = android.graphics.Typeface.MONOSPACE }
                 chipRow(chip("Copy Tasker setup") { copy(setup) })
+            }
+            // D169: which phone app opens, and the AI fields it reads.
+            systemBox = card {
+                val g = choiceRows(SystemOutput.APPS.map { DevUi.Choice(it.id, it.title) }, system) { system = it; showSystem() }
+                g.isEnabled = !readOnly
+                systemFields = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(4), dp(20), dp(14)) }.also(::addView)
             }
             val (prompt, fields) = r?.ai?.let(Plugins::aiOf) ?: template?.ai ?: ("" to emptyList())
             LinearLayout(this@PluginEditorActivity).apply {
@@ -182,9 +193,17 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private fun showUrl() {
         urlBox?.visibility = if (sink == "webhook") View.VISIBLE else View.GONE
         taskerBox?.visibility = if (sink == "tasker") View.VISIBLE else View.GONE
+        systemBox?.visibility = if (sink == "system") View.VISIBLE else View.GONE
+        showSystem()
         whatIsSent?.visibility = urlBox?.visibility ?: View.GONE
         showSendsTo()
         showAi()
+    }
+
+    private fun showSystem() {
+        val a = SystemOutput.app(system) ?: return
+        systemFields?.text = "${a.does} AI fields it reads: ${a.fields.joinToString(", ") { it.name }}. " +
+            "Without an AI step, what you say goes in ${a.fields.first().name}."
     }
 
     /** "Sends to: host" from the shared URL check, and the cleartext hint for http://. */
@@ -207,7 +226,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val n = name.text.trim()
         if (n.isEmpty()) { name.setError("Give it a name"); return }
         val s = app.settings
-        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit())
+        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system)
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {
@@ -276,6 +295,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             DevUi.Choice("webhook", "Send to a webhook", "Posts it as JSON to a web address"),
             DevUi.Choice("popup", "Show in a card", "Shows it above the bubble, with Copy"),
             DevUi.Choice("tasker", "Send to Tasker", "Hands it to a Tasker task on this phone"),
+            DevUi.Choice("system", "Open a phone app", "Fills in an event, contact, email or text for you to confirm, or sets a timer or alarm"),
         )
 
         fun edit(c: Context, id: String): Intent = Intent(c, PluginEditorActivity::class.java).putExtra(EXTRA_ID, id)

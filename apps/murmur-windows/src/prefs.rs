@@ -975,6 +975,7 @@ mod tests {
                 plugin("va_rel", "", r#""kind":"script","path":"tools\\x.py""#),
                 plugin("va_ok", "Ctrl+Alt+K", r#""kind":"paste""#),
                 plugin("va_tasker", "", r#""kind":"tasker""#),
+                plugin("va_cal", "", r#""kind":"system","action":"calendar""#),
             ]
             .join(","),
         );
@@ -992,6 +993,7 @@ mod tests {
         assert!(notes[3].starts_with("Can't import:"), "{}", notes[3]);
         assert_eq!(notes[4], "");
         assert_eq!(notes[5], crate::voice_actions::PHONE_ONLY);
+        assert_eq!(notes[6], crate::voice_actions::PHONE_ONLY);
         p.import_plugins(&file, &Default::default()).unwrap();
         let by = |id: &str| p.voice_actions.items.iter().find(|a| a.id == id).cloned();
         assert!(

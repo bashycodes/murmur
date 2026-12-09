@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Plugins (Android): new "Open a phone app" output: the AI fills in a calendar event, timer, alarm, contact, email draft or text message draft and the phone's own app opens with it: you confirm the event, contact, email or text there; a timer starts and an alarm is set right away, and the clock app opens to show it. One template per app. Windows keeps these plugins and labels them phone only.
+
 ## [1.15.8] - 2026-12-08
 
 - Plugins (Android and Windows): a "Paste where you are" plugin can now have an AI step first, and pastes what it wrote: its field named "text", else its first field (for example a "Paste with emojis" plugin); when that field is empty, the dictation is pasted as before.

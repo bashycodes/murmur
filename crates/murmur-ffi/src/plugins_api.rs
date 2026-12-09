@@ -12,7 +12,7 @@
 
 use murmur_core::actions::{
     Action, Field, InterpretError, Step, StepKind, Trigger, VoiceActions, MAX_NAME_CHARS,
-    MODEL_VERSION,
+    MODEL_VERSION, SYSTEM_ACTIONS,
 };
 use murmur_core::insights::LocalDate;
 use murmur_core::plugins_file;
@@ -42,6 +42,15 @@ fn sink_kind(a: &Action) -> &'static str {
         Some(StepKind::Popup) => "popup",
         Some(StepKind::Script { .. }) => "script",
         Some(StepKind::Tasker) => "tasker",
+        Some(StepKind::System { .. }) => "system",
+        _ => "",
+    }
+}
+
+/// A phone-app output's app (D169: `calendar`, `timer`, …); `""` otherwise.
+fn system_of(a: &Action) -> &str {
+    match a.sink().map(|s| &s.kind) {
+        Some(StepKind::System { action }) => action,
         _ => "",
     }
 }
@@ -61,10 +70,14 @@ fn no_fields(a: &Action) -> bool {
     a.interpret().is_some_and(|(_, f)| f.is_empty())
 }
 
+/// A newer build's step, or a phone app this build doesn't know.
+const NEWER: &str = "Needs a newer version";
+
 /// Why `a` can't run on the phone, as the list's badge says it; `""` = it can.
 fn problem(a: &Action) -> &'static str {
     match sink_kind(a) {
-        _ if !a.runnable() => "Needs a newer version",
+        _ if !a.runnable() => NEWER,
+        "system" if !SYSTEM_ACTIONS.contains(&system_of(a)) => NEWER,
         "script" => "Windows only",
         _ if no_fields(a) => NO_FIELDS,
         "" => "No output yet",
@@ -74,7 +87,7 @@ fn problem(a: &Action) -> &'static str {
 }
 
 /// The phone's linear editor can change it: one output (paste, webhook,
-/// pop-up or Tasker) straight from speech, or after one AI step, nothing else.
+/// pop-up, Tasker or a phone app) straight from speech, or after one AI step, nothing else.
 fn editable(a: &Action) -> bool {
     let (Some(sink), [entry]) = (a.sink(), a.entry.as_slice()) else {
         return false;
@@ -86,7 +99,12 @@ fn editable(a: &Action) -> bool {
         }),
         _ => false,
     };
-    a.runnable() && matches!(sink_kind(a), "paste" | "webhook" | "popup" | "tasker") && linear
+    problem(a) != NEWER
+        && matches!(
+            sink_kind(a),
+            "paste" | "webhook" | "popup" | "tasker" | "system"
+        )
+        && linear
 }
 
 /// An AI step as the editor and [`interpret`] take it: `{prompt, fields}`
@@ -104,6 +122,7 @@ fn item(a: &Action) -> Value {
         "name": a.name,
         "enabled": a.enabled,
         "sink_kind": sink_kind(a),
+        "system": system_of(a),
         "url": url,
         "host": webhook::host(url).unwrap_or_default(),
         "has_ai": a.interpret().is_some(),
@@ -117,7 +136,7 @@ fn item(a: &Action) -> Value {
 }
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
-/// (`id, name, enabled, sink_kind, url, host, has_ai, template, ai, runnable_here,
+/// (`id, name, enabled, sink_kind, system, url, host, has_ai, template, ai, runnable_here,
 /// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?}]}`
 /// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
@@ -151,11 +170,15 @@ fn new_id(va: &VoiceActions) -> String {
     }
 }
 
-fn sink_step(kind: &str, url: &str) -> Result<StepKind, String> {
+fn sink_step(kind: &str, url: &str, system: &str) -> Result<StepKind, String> {
     Ok(match kind {
         "paste" => StepKind::Paste,
         "popup" => StepKind::Popup,
         "tasker" => StepKind::Tasker,
+        "system" if SYSTEM_ACTIONS.contains(&system) => StepKind::System {
+            action: system.into(),
+        },
+        "system" => return Err("choose which app it opens".into()),
         "webhook" => {
             if url.trim().is_empty() {
                 return Err("set the web address to send to".into());
@@ -234,7 +257,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                     "the name is longer than {MAX_NAME_CHARS} characters"
                 ));
             }
-            let kind = sink_step(s("sink"), s("url"))?;
+            let kind = sink_step(s("sink"), s("url"), s("system"))?;
             let ai = ai_step(edit.get("ai"))?;
             let enabled = edit.get("enabled").and_then(Value::as_bool).unwrap_or(true);
             match at {
@@ -291,7 +314,8 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker","url"?,"template"?,"ai"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"url"?,"template"?,"ai"?}`
+/// (`system` = one of [`SYSTEM_ACTIONS`] for a phone-app output, D169)
 /// (`ai` = `{prompt, fields:[{name, hint?}]}`, the optional AI step before the output)
 /// (no or unknown `id` = a new plugin), `{"op":"delete","id"}` or
 /// `{"op":"enable","id","enabled"}`. `{"ok":true,"json":<the new block>,"id"}`
@@ -434,7 +458,9 @@ pub fn interpret(ai: &str, text: &str, today: LocalDate, engine: Box<Interpreter
 /// its `text` or first field: `actions::paste_field`) /
 /// `{"outcome":"popup","text"}` (the shell shows it; with fields, their
 /// `name: value` lines), `{"outcome":"tasker","body"}` (the shell broadcasts
-/// envelope `body` to Tasker, D165), `{"outcome":"sent","message":"Sent to <name>"}` or
+/// envelope `body` to Tasker, D165), `{"outcome":"system","action","body"}`
+/// (the shell opens phone app `action` pre-filled from `body`, D169),
+/// `{"outcome":"sent","message":"Sent to <name>"}` or
 /// `{"outcome":"failed","message":…}`. The same arguments send the same
 /// body bytes, so the shell's Send again repeats the call.
 pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64, fields: &str) -> String {
@@ -461,6 +487,7 @@ pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64, fields: 
         "popup" => json!({"outcome": "popup", "text": murmur_core::actions::popup_text(&a, &body)})
             .to_string(),
         "tasker" => json!({"outcome": "tasker", "body": body}).to_string(),
+        "system" => json!({"outcome": "system", "action": system_of(&a), "body": body}).to_string(),
         _ => match webhook::outcome(post(url_of(&a), &body)) {
             Ok(()) => json!({"outcome": "sent", "message": format!("Sent to {}", a.name.trim())})
                 .to_string(),
@@ -625,7 +652,7 @@ mod tests {
         let file = pc["file"].as_str().unwrap();
         let p = v(&import_preview("", file));
         let rows = p["rows"].as_array().unwrap();
-        assert_eq!(rows.len(), 6);
+        assert_eq!(rows.len(), 7);
         let by = |name: &str| rows.iter().find(|r| r["name"] == name).unwrap().clone();
         assert_eq!(by("Start agent")["problem"], "Windows only");
         assert_eq!(
@@ -635,8 +662,9 @@ mod tests {
         );
         assert_eq!(by("Show it")["problem"], "");
         assert_eq!(by("Diary note")["problem"], "");
+        assert_eq!(by("Calendar event")["problem"], "");
         let r = v(&import_apply("", file, ""));
-        assert_eq!(r["imported"], 6);
+        assert_eq!(r["imported"], 7);
         let phone = r["json"].as_str().unwrap();
         assert_eq!(v(&export(phone))["file"].as_str().unwrap(), file);
         // Back on the PC: each one updates itself.
@@ -647,7 +675,7 @@ mod tests {
             .iter()
             .all(|r| r["match"] == "same_id"));
         let skip = v(&import_apply(phone, file, r#"{"va_k3m9":"skip"}"#));
-        assert_eq!(skip["imported"], 5);
+        assert_eq!(skip["imported"], 6);
     }
 
     #[test]
@@ -932,6 +960,48 @@ mod tests {
             json!({"text":"Calm day.","raw":"calm day","app":"notes",
                 "time":"1970-01-01T00:00:00.000Z","fields":{"note":"A calm day."}})
         );
+    }
+
+    #[test]
+    fn a_phone_app_plugin_is_made_on_the_phone_and_hands_back_its_app_and_envelope() {
+        let ai = json!({"prompt":"A timer.","fields":[{"name":"length"},{"name":"label"}]});
+        let edit = |system: &str| {
+            json!({"op":"put","name":"Tea","sink":"system","system":system,"ai":ai}).to_string()
+        };
+        assert_eq!(
+            v(&save("", &edit("fax")))["error"],
+            "choose which app it opens"
+        );
+        let r = v(&save("", &edit("timer")));
+        assert_eq!(r["ok"], true, "{r}");
+        let saved = r["json"].as_str().unwrap();
+        let it = &items(saved)[0];
+        assert_eq!(
+            (it["sink_kind"].clone(), it["system"].clone()),
+            (json!("system"), json!("timer"))
+        );
+        assert_eq!(
+            (it["runnable_here"].clone(), it["editable_here"].clone()),
+            (json!(true), json!(true))
+        );
+        let out = v(&run(
+            it["json"].as_str().unwrap(),
+            "Tea timer five minutes.",
+            "tea timer five minutes",
+            "",
+            0,
+            r#"{"length":"PT5M","label":"Tea"}"#,
+        ));
+        assert_eq!(
+            (out["outcome"].clone(), out["action"].clone()),
+            (json!("system"), json!("timer"))
+        );
+        assert_eq!(v(out["body"].as_str().unwrap())["fields"]["length"], "PT5M");
+        // A newer build's app: kept, read-only, never run here.
+        let newer = saved.replace(r#""timer""#, r#""notes_app""#);
+        let it = &items(&newer)[0];
+        assert_eq!(it["problem"], "Needs a newer version");
+        assert_eq!(it["editable_here"], false);
     }
 
     /// A one-request listener on loopback: answers `status`, hands back the request.
