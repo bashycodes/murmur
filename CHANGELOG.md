@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [1.16.8] - 2026-12-09
+
 - Android: with Murmur as the digital assistant, the side key's long press now works on the lock screen without unlocking: dictate, or let Auto run any plugin. A result with nowhere to go shows its card over the lock screen; Murmur's own screens still ask for the unlock. The shortcuts, the Quick Settings tile and the Dictate intent still ask for the unlock first.
 
 ## [1.16.7] - 2026-12-09
@@ -1788,7 +1790,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.7...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v1.16.8...HEAD
+[1.16.8]: https://github.com/bashycodes/murmur/compare/v1.16.7...v1.16.8
 [1.16.7]: https://github.com/bashycodes/murmur/compare/v1.16.6...v1.16.7
 [1.16.6]: https://github.com/bashycodes/murmur/compare/v1.16.5...v1.16.6
 [1.16.5]: https://github.com/bashycodes/murmur/compare/v1.16.4...v1.16.5
