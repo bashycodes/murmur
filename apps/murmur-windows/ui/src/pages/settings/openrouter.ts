@@ -1,16 +1,17 @@
 // Settings → AI provider (D78, named in D96; design: SettingsOpenRouter.dc.html "Settings ·
 // Cloud", the model picker: ModelPicker.dc.html): one Cloud provider at a
 // time, OpenRouter (the cloud) or the user's own AI server (any OpenAI-compatible
-// server, D52), its account or address, what it is used for, privacy and
-// this month's spend (features/openrouter.ts). Markup only; the speech and
+// server, D52), its models, what it is used for, privacy and this month's
+// spend (features/openrouter.ts); the address and keys are on Settings →
+// Engines. Markup only; the speech and
 // cleanup switches and models are on those pages. `data-cloud` parts show
 // for one provider only.
 
 import { ICON, iconSvg } from "../../lib/icons.js";
 import { group, heading, row, toggle } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
-import { extLink } from "../../features/models.js";
 import { PROVIDER_PAGE, providerName } from "../../lib/provider-names.js";
+import { setUpInEngines } from "./engines.js";
 
 export const settingsOpenrouterPage: Page = {
   id: "settings-openrouter",
@@ -18,7 +19,7 @@ export const settingsOpenrouterPage: Page = {
   template: `
 ${heading(
   PROVIDER_PAGE,
-  "Bigger AI models that run somewhere else: OpenRouter in the cloud, or your own AI server (LiteLLM or any OpenAI-compatible one). Pick one. OpenRouter asks for permission before anything is sent. Your own AI server is yours: once it answers Test connection, AI cleanup uses it first.",
+  "Bigger AI models that run somewhere else: OpenRouter in the cloud, or your own AI server (LiteLLM or any OpenAI-compatible one). Pick one. OpenRouter asks for permission before anything is sent. Your own AI server is yours: once it answers Test connection on the Engines page, AI cleanup uses it first.",
 )}
 <ul id="or_warnings" class="lw-warnings"></ul>
 <div class="fl-callout fl-callout-peach lw-section" id="or_notice_box" hidden>
@@ -37,23 +38,7 @@ ${heading(
 </section>
 ${group(
   providerName("custom"),
-  row(
-    "Address",
-    `Any OpenAI-compatible server works. We add <code class="lw-mono">/v1</code> if you leave it off. <span id="cu_url_norm" class="hint lw-mono"></span>`,
-    `<input id="cu_base_url" class="fl-input lw-w220 lw-mono-input" spellcheck="false" autocomplete="off" placeholder="http://192.168.1.20:4000" aria-label="AI server address" />`,
-  ) +
-    row(
-      "API key",
-      `<span id="cu_key_state" class="lw-key-state">No key saved</span> Optional. Saved in Windows Credential Manager, sent only to this address.`,
-      `<span id="cu_key_saved_ctl" hidden><button type="button" class="fl-btn fl-btn-ghost" id="cu_key_clear">Remove</button></span>
-       <span id="cu_key_entry"><input id="cu_key" class="fl-input lw-w160 lw-mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" aria-label="API key (optional)" />
-       <button type="button" class="fl-btn fl-btn-primary" id="cu_key_save">Save</button></span>`,
-    ) +
-    row(
-      "Connection",
-      `<span id="cu_test_out"></span>`,
-      `<button type="button" class="fl-btn fl-btn-secondary" id="cu_test">Test connection</button>`,
-    ) +
+  setUpInEngines("Address and API key", "Saved and tested on the Engines page.") +
     row(
       "Cleanup model",
       "The model that cleans your text. Test connection lists your server's models and picks one; choose another here.",
@@ -66,34 +51,12 @@ ${group(
       `<select id="cu_stt_model" class="fl-select lw-w220" aria-label="Speech model">
         <option value="">None: speech stays on this PC and your server</option>
       </select>`,
-    ) +
-    `<div class="fl-callout fl-callout-peach" id="cu_http_warn" hidden><div class="fl-grow"><div class="fl-callout-body">This address starts with http, so your key and your words cross the network unencrypted. Use https if your AI server supports it.</div></div></div>`,
+    ),
   `data-cloud="custom"`,
 )}
 ${group(
   "API key",
-  row(
-    `<span id="or_key_state" class="lw-key-state">No key saved</span>`,
-    "Saved in Windows Credential Manager. Never written to settings files or logs; only ever sent to openrouter.ai.",
-    `<span class="lw-key-saved" id="or_key_saved_ctl" hidden>
-       <button type="button" class="fl-btn fl-btn-ghost" id="or_key_clear">Remove</button>
-       <button type="button" class="fl-btn fl-btn-secondary" id="or_key_check">Check key</button>
-     </span>`,
-  ) +
-    row(
-      `<label for="or_key" id="or_key_label">Paste a key</label>`,
-      `From ${extLink("https://openrouter.ai/settings/keys", "openrouter.ai → Keys")}. Set a credit limit on the key.`,
-      `<input id="or_key" class="fl-input lw-w220 lw-mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-v1-…" />
-       <button type="button" class="fl-btn fl-btn-secondary" id="or_key_paste">Paste</button>
-       <button type="button" class="fl-btn fl-btn-primary" id="or_key_save">Save</button>`,
-      `id="or_key_entry"`,
-    ) +
-    row(
-      "Credit",
-      `<span id="or_key_info" hidden></span><span id="or_key_warn" class="hint warn" hidden> This key has no credit limit; OpenRouter recommends setting one.</span> <span id="or_key_status"></span>`,
-      `<span class="fl-badge fl-badge-light" id="or_key_badge">Not checked</span>`,
-      `id="or_credit_row"`,
-    ),
+  setUpInEngines("OpenRouter key", "Saved and tested on the Engines page."),
   `data-cloud="openrouter"`,
 )}
 ${group(

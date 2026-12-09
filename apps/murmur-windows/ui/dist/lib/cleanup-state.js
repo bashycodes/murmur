@@ -31,7 +31,7 @@ export function cleanupBlockedLine(st, v) {
     }
     let why;
     if (custom && !v?.cleanup.custom.base_url)
-        why = "enter your own AI server's address on the AI provider page";
+        why = "enter your own AI server's address on the Engines page";
     else if (custom && !v?.cleanup.custom.model)
         why = "pick a model";
     else if (!st.consent)

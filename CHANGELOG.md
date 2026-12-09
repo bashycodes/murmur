@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Windows: a new Settings → **Engines** page sets up every engine in one place: This PC (whether its speech and AI models are installed or loaded, with a link to manage them), your server (address, access token, certificate fingerprint), your own AI server (address, API key) and OpenRouter (key). Each card has a Test button and a status: Connected, Not set up, or Error with the cause. Your server, AI provider and Read aloud now link there instead of repeating those fields; saved addresses, keys and tokens are kept as they are. Which engine each function uses is still chosen on its own page.
+
 ## [1.16.5] - 2026-12-09
 
 - Read aloud now uses one voice engine: your server's voice, your own AI server's speech model or this device's voices, whichever it used first before. If that server fails, the reading stops with a sentence naming it, such as "Read aloud is set to your server, which failed.", instead of switching to another voice. Text in a language the server's voice can't read is still read by this device.

@@ -14,7 +14,7 @@ test("errors and notices keep their dot and fix link", () => {
   assert.deepEqual(bubbleFor({ state: "error", message: "Couldn't reach your server" }), {
     text: "Couldn't reach your server",
     kind: "error",
-    fix: { page: "settings-server", label: "Fix →" },
+    fix: { page: "settings-engines", label: "Fix →" },
   });
   assert.equal(bubbleFor({ state: "notice", message: "No speech heard" })?.kind, "notice");
   assert.equal(bubbleFor({ state: "notice", message: "No speech heard" })?.fix, null);

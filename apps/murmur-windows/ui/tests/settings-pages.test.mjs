@@ -63,3 +63,21 @@ test("the fixed settings and the Developer page are gone", async () => {
   ];
   for (const p of all) for (const id of gone) assert.equal(count(p.template, id), 0, `${p.id}: ${id}`);
 });
+
+// Murmur 2.0: every engine's address, key, token and fingerprint is entered
+// on Settings → Engines only; the pages that had them link there instead.
+test("credentials are on the Engines page only; the old pages link to it", async () => {
+  const dir = new URL("../dist/pages/settings/", import.meta.url);
+  const all = [];
+  for (const f of readdirSync(fileURLToPath(dir)).filter((f) => f.endsWith(".js"))) {
+    for (const v of Object.values(await import(new URL(f, dir).href))) if (v?.template) all.push(v);
+  }
+  const creds = ["dev_host", "dev_port", "dev_token", "dev_tls_pin_sha256", "cu_base_url", "cu_key", "or_key", "dev_test_conn", "cu_test", "or_key_check"];
+  for (const id of creds) {
+    const where = all.map((p) => [p.id, count(p.template, id)]).filter(([, n]) => n > 0);
+    assert.deepEqual(where, [["settings-engines", 1]], id);
+  }
+  for (const page of ["settings-server", "settings-openrouter", "settings-read-aloud"]) {
+    assert.ok(all.find((p) => p.id === page).template.includes('data-go="settings-engines"'), page);
+  }
+});

@@ -15,6 +15,7 @@ import { cloudRouteInSentence, cloudRouteTitle, ownServerOr, providerModelLabel 
 import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel } from "../lib/own-ai-server.js";
 import { type CloudLocks, wireCloudLocks } from "../lib/cloud-lock.js";
 
+import { testResult } from "./engine-cards.js";
 import { cleanupMonthCost, failText, money, usd } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { cloudTimeout } from "../lib/model-pages.js";
@@ -450,10 +451,11 @@ async function orCheckKey(): Promise<void> {
   $<HTMLElement>("or_key_warn").hidden = true;
   keyBadge("Checking", "light");
   try {
-    const r = await invoke<KeyInfo | { error: string }>("dev_or_key_info");
+    const r = await invoke<KeyInfo | { error: string; message?: string }>("dev_or_key_info");
     if ("error" in r) {
-      setStatus("or_key_status", failText(r.error), false);
+      setStatus("or_key_status", failText(r.error, r.message), false);
       keyBadge("Not valid", "destructive");
+      testResult("openrouter", false);
       return;
     }
     info.textContent = creditText(r);
@@ -461,6 +463,7 @@ async function orCheckKey(): Promise<void> {
     $<HTMLElement>("or_key_warn").hidden = !r.warn_no_limit;
     setStatus("or_key_status", ` Checked ${when(r.checked_at_ms || Date.now())}.`, true);
     keyBadge("Valid", "success");
+    testResult("openrouter", true);
   } catch (e) {
     setStatus("or_key_status", String(e), false);
     keyBadge("Not checked", "light");
@@ -675,7 +678,7 @@ function showCustom(v: OrView): void {
   void showNormalisedUrl();
   if (document.activeElement !== $("cu_model")) setValue("cu_model", cu.model);
   showModelPick(null, cu.model);
-  $<HTMLElement>("cu_model_name").textContent = cu.model || "none yet: press Test connection on the AI provider page";
+  $<HTMLElement>("cu_model_name").textContent = cu.model || "none yet: press Test connection on the Engines page";
   // D85: the proxy's speech model ("" = none); Test connection lists them.
   const stt = v.stt.custom_model ?? "";
   if (stt !== "") ensureOption("cu_stt_model", stt, stt);
@@ -807,7 +810,7 @@ async function cuModelsNow(outId: string): Promise<void> {
   const out = $<HTMLElement>(outId);
   const baseUrl = $<HTMLInputElement>("cu_base_url").value.trim();
   if (baseUrl === "") {
-    out.textContent = "Enter your own AI server's address on the AI provider page first.";
+    out.textContent = "Enter your own AI server's address first.";
     out.className = "hint err";
     return;
   }
@@ -820,6 +823,7 @@ async function cuModelsNow(outId: string): Promise<void> {
     const r = await invoke<CustomModels>("dev_or_custom_models", args);
     const ms = Math.round(performance.now() - t0);
     if (r.error === "consent_needed") {
+      testResult("own_ai", false);
       out.textContent = KEY_FOR_ANOTHER_ADDRESS;
       out.className = "hint err";
       return;
@@ -834,13 +838,16 @@ async function cuModelsNow(outId: string): Promise<void> {
       const n = r.models.length;
       const speech = await cuPickModels(r.models, r.speech_models ?? []);
       out.textContent = `Connected · ${n} model${n === 1 ? "" : "s"} · ${ms} ms${speech}`;
+      testResult("own_ai", true);
       out.className = "hint ok";
     } else {
       showModelPick([], $<HTMLInputElement>("cu_model").value);
+      testResult("own_ai", false);
       out.textContent = failText(r.error, r.message);
       out.className = "hint err";
     }
   } catch (e) {
+    testResult("own_ai", false);
     out.textContent = String(e);
     out.className = "hint err";
   }

@@ -62,7 +62,7 @@ docker run -d --name murmur-server --restart unless-stopped -p 0.0.0.0:7313:7313
 docker exec murmur-server cat /data/admin.token     # the admin key
 ```
 
-Then in each app: Settings → Your server: this machine's address
+Then in each app: Settings → Your server (Windows: Settings → Engines): this machine's address
 (`hostname -I`), port 7313, the key. Guide: [`docs/server-setup.md`](docs/server-setup.md)
 (without Docker: [`docs/server-advanced.md`](docs/server-advanced.md)).
 
