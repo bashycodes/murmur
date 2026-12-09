@@ -361,11 +361,8 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         get() = kv.getString(SERVER_ASR_MODEL)
         set(v) = kv.edit { putString(SERVER_ASR_MODEL, v) }
 
-    /** Plugin id → times started on this phone (the wheel's most-used order); never synced. */
-    fun pluginUsage(): Map<String, Int> = runCatching {
-        val o = org.json.JSONObject(kv.getString(PLUGIN_USAGE) ?: return emptyMap())
-        o.keys().asSequence().associateWith { o.optInt(it) }
-    }.getOrDefault(emptyMap())
+    /** Plugin id → times started on this phone (the tile's and shortcuts' most used); never synced. */
+    fun pluginUsage(): Map<String, Int> = usageOf(kv.getString(PLUGIN_USAGE))
 
     fun countPluginRun(id: String) {
         val m = pluginUsage().toMutableMap()
@@ -402,6 +399,12 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
 
     companion object {
         const val FILE = "dev"
+
+        /** [PLUGIN_USAGE]'s JSON → plugin id → starts (also read once by the Carousel migration, D168). */
+        fun usageOf(json: String?): Map<String, Int> = runCatching {
+            val o = org.json.JSONObject(json ?: return emptyMap())
+            o.keys().asSequence().associateWith { o.optInt(it) }
+        }.getOrDefault(emptyMap())
         private const val HOST = "server.host"
         /** The removed "Use TLS (wss)" switch; read once by [migrateTlsToScheme]. */
         private const val OLD_TLS = "server.tls"

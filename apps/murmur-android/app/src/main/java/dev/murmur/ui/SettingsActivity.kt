@@ -19,10 +19,10 @@ import dev.murmur.R
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.HealthReport
 import dev.murmur.core.NativeMurmurCore
-import dev.murmur.data.showsTranslate
 import dev.murmur.data.AppTheme
 import dev.murmur.data.Backup
 import dev.murmur.data.BackupIo
+import dev.murmur.data.Carousel
 import dev.murmur.data.CloudUsage
 import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettingsForm
@@ -61,7 +61,7 @@ import kotlin.math.roundToInt
  *   engine    whisper / Parakeet, model imports, from Speech to text           (not in `remote`)
  *   cleanup   cleanup engines in try order (D36, [CleanupPage]), GGUF model, strength (not in `remote`)
  *   timing    hands-free stop after silence, session limit                               [Save]
- *   bubble    live preview, shrink to a dot, shake to restore, bubble size, Command Mode, Translate
+ *   bubble    "Carousel" (D168): what the wheel shows and its order, Translate into, the bubble's look
  *   read_aloud  Reading speed, a voice per language, the own AI server's voice
  *   voice     one language's offline voices with a play-sample button ([EXTRA_LANG]), from Read aloud
  *   apps      excluded apps (package names)                                              [Save]
@@ -710,75 +710,114 @@ class SettingsActivity : Activity() {
     // Bubble
     // =====================================================================================
 
+    /** Carousel page: "Change order" shows ↑ / ↓ instead of the switches. */
+    private var reorderingCarousel = false
+
+    /** D168: Settings → Carousel: what the wheel shows, in what order, and the bubble's look in one card. */
     private fun renderBubble() = with(ui) {
         val s = app.settings.load()
         page {
-            sectionLabel("SHOW THE BUBBLE")
+            sectionLabel("ON THE CAROUSEL")
+            lateinit var box: LinearLayout
+            lateinit var order: DevUi.OrderRow
+            card {
+                box = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    dividerDrawable = this@card.dividerDrawable
+                    showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+                }.also(::addView)
+                order = OrderRow { reorderingCarousel = !reorderingCarousel; fillCarousel(box); order.show(reorderingCarousel); reorderingCarousel }
+                addView(order.view)
+            }
+            fillCarousel(box)
+            note("Hold the bubble to open the Carousel: the items switched on, in this order. Each item shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field, Copy last after a dictation. Plugins that are off are not listed.")
+            sectionLabel("BUBBLE")
             card {
                 choiceRows(
                     listOf(
-                        DevUi.Choice(true, "Everywhere", "Over any app. With no text field it rests as a small dot; what you dictate there shows in a card to copy"),
-                        DevUi.Choice(false, "In text fields", "Only while the keyboard is open in a text field"),
+                        DevUi.Choice(true, "Everywhere", "Over any app; with no text field, a small dot"),
+                        DevUi.Choice(false, "In text fields", "Only while the keyboard is open"),
                     ),
                     s.bubbleEverywhere,
                 ) { v -> applyNow { copy(bubbleEverywhere = v) } }
-            }
-            note("Never on the lock screen, in banking apps, in apps you exclude, or over Murmur itself.")
-            card {
-                toggleRow("Live preview", "Shows the transcript while you speak (uses more battery)", s.livePreview)
-                    .onChange { on -> applyNow { copy(livePreview = on) } }
-                lateinit var dot: DevUi.ToggleRow
-                toggleRow("Shrink bubble", "After 5 s without use", s.shrinkBubble)
-                    .onChange { on -> dot.isEnabled = on; applyNow { copy(shrinkBubble = on) } }
-                dot = toggleRow("Shrink to a dot", "Shrinks to a small dot instead of a smaller bubble; still easy to tap", s.shrinkToDot, enabled = s.shrinkBubble)
-                    .also { it.onChange { on -> applyNow { copy(shrinkToDot = on) } } }
-                toggleRow("Shake to restore", "Shake the phone to bring a snoozed or hidden bubble back", s.shakeToReveal)
-                    .onChange { on -> applyNow { copy(shakeToReveal = on) } }
-            }
-            card {
                 sliderRow(
-                    "Bubble size", "Buttons and the waveform grow with it",
+                    "Bubble size", "",
                     min = Settings.BUBBLE_SIZE_PERCENT.first, max = Settings.BUBBLE_SIZE_PERCENT.last,
                     step = Settings.BUBBLE_SIZE_STEP_PERCENT,
                     value = SettingsSummary.bubbleSizePercent(s.bubbleScale),
                 ) { "$it%" }.onChange { pct -> applyNow { copy(bubbleScale = Settings.bubbleScaleOf(pct / 100f)) } }
+                lateinit var dot: DevUi.ToggleRow
+                toggleRow("Shrink bubble", "After 5 s without use", s.shrinkBubble)
+                    .onChange { on -> dot.isEnabled = on; applyNow { copy(shrinkBubble = on) } }
+                dot = toggleRow("Shrink to a dot", "Instead of a smaller bubble", s.shrinkToDot, enabled = s.shrinkBubble)
+                    .also { it.onChange { on -> applyNow { copy(shrinkToDot = on) } } }
+                toggleRow("Shake to restore", "Brings a snoozed or hidden bubble back", s.shakeToReveal)
+                    .onChange { on -> applyNow { copy(shakeToReveal = on) } }
+                toggleRow("Live preview", "The transcript while you speak (more battery)", s.livePreview)
+                    .onChange { on -> applyNow { copy(livePreview = on) } }
             }
-            sectionLabel("COMMAND MODE")
-            card {
-                choiceRows(
-                    listOf(
-                        DevUi.Choice(dev.murmur.data.CommandButton.WITH_SELECTION, "When text is selected", "Select text, hold the bubble, slide to ✎ and say what to do (\"make it shorter\")"),
-                        DevUi.Choice(dev.murmur.data.CommandButton.ALWAYS, "Always", "Also without a selection: say what to write at the cursor"),
-                        DevUi.Choice(dev.murmur.data.CommandButton.OFF, "Off", "No ✎ on the mode wheel"),
-                    ),
-                    s.commandButton,
-                ) { v -> applyNow { copy(commandButton = v) } }
-            }
-            note("Command Mode uses the engine set under AI cleanup → Commands (by default the cleanup engines); a cloud engine gets the selection only under its consent. Never in password, sensitive or banking fields.")
-            sectionLabel("TRANSLATE")
-            card {
-                // D90: unset = on while two or more keyboard languages are enabled; a flip makes it explicit.
-                toggleRow("Translate button", "Puts ⇄ on the mode wheel (hold the bubble): pick it, speak, and what you said is typed cleaned up and translated", s.showsTranslate(app.keyboardLanguages().size))
-                    .onChange { on -> applyNow { copy(translateButton = on) } }
-            }
-            card {
-                choiceRows(
-                    listOf(
-                        DevUi.Choice("", "Your other keyboard language", "What you say in one keyboard language is typed in the other"),
-                        DevUi.Choice("en", "English", ""),
-                        DevUi.Choice("he", "Hebrew", ""),
-                        DevUi.Choice("ar", "Arabic", ""),
-                        DevUi.Choice("ru", "Russian", ""),
-                        DevUi.Choice("fr", "French", ""),
-                        DevUi.Choice("de", "German", ""),
-                        DevUi.Choice("es", "Spanish", ""),
-                    ),
-                    s.translateTo,
-                ) { v -> applyNow { copy(translateTo = v) } }
-            }
-            note("Translation uses your server or the cloud first (the on-device model translates poorly), under the same consent as AI cleanup. If it fails, the dictation is typed as said.")
-            note("Drag the bubble onto the target at the bottom of the screen to snooze it for 10 minutes. Changes apply at once.")
+            note("Never on the lock screen, in banking apps, in apps you exclude, or over Murmur itself. Drag the bubble onto the target at the bottom of the screen to snooze it for 10 minutes.")
+            note("Command Mode uses the engine set under AI cleanup → Commands; Translate uses your server or the cloud first, under the same consent as AI cleanup. Never in password, sensitive or banking fields.")
         }
+    }
+
+    /** The Carousel's rows: a show / hide switch each (Translate with its language), or ↑ / ↓ while reordering. */
+    private fun fillCarousel(box: LinearLayout): Unit = with(ui) {
+        box.removeAllViews()
+        val s = app.settings.load()
+        val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
+        val keys = s.carousel.keys(plugins.map { it.id })
+        keys.forEachIndexed { i, key ->
+            val p = plugins.firstOrNull { Carousel.plugin(it.id) == key }
+            val (title, desc) = when (key) {
+                Carousel.READ_ALOUD -> "Read aloud" to "With selected text: reads it to you"
+                Carousel.COMMAND -> "Command Mode" to "In a text field: say what to do with the selection (\"make it shorter\") or what to write"
+                Carousel.TRANSLATE -> "Translate" to "In a text field: speak, and it is typed translated"
+                Carousel.COPY_LAST -> "Copy last" to "Copies your last dictation again"
+                else -> (p?.name ?: key) to (p?.let(dev.murmur.data.Plugins::does) ?: "")
+            }
+            if (reorderingCarousel) box.addView(orderRow(i, keys.size, title) { dir ->
+                applyNow { copy(carousel = carousel.moved(keys, key, dir)) }
+                fillCarousel(box)
+            }) else {
+                box.toggleRow(title, desc, s.carousel.shows(key)).onChange { on -> applyNow { copy(carousel = carousel.withShown(key, on)) } }
+                if (key == Carousel.TRANSLATE) box.navRow(null, "Translate into", translateName(s.translateTo)) { pickTranslateTo(box) }
+            }
+        }
+    }
+
+    /** One item while reordering: its place, its name, ↑ and ↓ (as on AI cleanup's engine list). */
+    private fun orderRow(i: Int, n: Int, title: String, move: (Int) -> Unit): View = with(ui) {
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = (DevUi.ROW_MIN_DP * resources.displayMetrics.density).toInt()
+            val d = resources.displayMetrics.density
+            setPadding((20 * d).toInt(), (10 * d).toInt(), (8 * d).toInt(), (10 * d).toInt())
+            addView(rankSquare(i + 1).apply { (layoutParams as? LinearLayout.LayoutParams)?.marginEnd = (14 * d).toInt() })
+            addView(tv(title, TypeScale.ROW, p.text, TypeScale.W_MEDIUM).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(iconButton(R.drawable.ic_dev_up, "Move $title up") { move(-1) }.apply { isEnabled = i > 0; alpha = if (i > 0) 1f else 0.3f })
+            addView(iconButton(R.drawable.ic_dev_down, "Move $title down") { move(+1) }.apply { isEnabled = i < n - 1; alpha = if (i < n - 1) 1f else 0.3f })
+            isFocusable = true
+            contentDescription = "${i + 1}. $title"
+        }
+    }
+
+    private fun translateName(code: String) = TRANSLATE_INTO.firstOrNull { it.first == code }?.second ?: LanguageDefault.name(code)
+
+    /** "Translate into" (D90), on the Translate row. */
+    private fun pickTranslateTo(box: LinearLayout) {
+        val now = TRANSLATE_INTO.indexOfFirst { it.first == app.settings.load().translateTo }
+        AlertDialog.Builder(this)
+            .setTitle("Translate into")
+            .setSingleChoiceItems(TRANSLATE_INTO.map { it.second }.toTypedArray(), now) { d, w ->
+                applyNow { copy(translateTo = TRANSLATE_INTO[w].first) }
+                d.dismiss()
+                fillCarousel(box)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // =====================================================================================
@@ -946,6 +985,11 @@ class SettingsActivity : Activity() {
         const val EXTRA_LANG = "lang"
         private const val REQ_BACKUP_EXPORT = 30
         private const val REQ_BACKUP_IMPORT = 31
+        /** "Translate into" choices (D90): "" = the other keyboard language. */
+        val TRANSLATE_INTO = listOf(
+            "" to "Your other keyboard language", "en" to "English", "he" to "Hebrew", "ar" to "Arabic",
+            "ru" to "Russian", "fr" to "French", "de" to "German", "es" to "Spanish",
+        )
 
         fun intent(ctx: Context, p: Page = Page.HUB): Intent = Intent(ctx, SettingsActivity::class.java).putExtra(EXTRA_PAGE, p.name)
 

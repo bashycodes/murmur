@@ -78,14 +78,9 @@ data class Settings(
     val shrinkToDot: Boolean = true,
     /** "Bubble size": multiplies every bubble dimension; 0.75..1.5 on a 5 % grid ([bubbleScaleOf]). */
     val bubbleScale: Float = 1f,
-    /** Command Mode's ✎ on the bubble's mode wheel (D154): off, while text is selected (default), or always (also speak-to-generate). */
-    val commandButton: CommandButton = CommandButton.WITH_SELECTION,
-    /**
-     * D90: the Translate slice (⇄) on the bubble's mode wheel (D154): dictate, and it is typed translated.
-     * null = automatic: shown while two or more keyboard languages are enabled ([showsTranslate]).
-     */
-    val translateButton: Boolean? = null,
-    /** D90: the language the Translate button types in (whisper code); "" = the other keyboard language. */
+    /** D168: what the bubble's Carousel shows and in what order (replaces the Command Mode and Translate button settings). */
+    val carousel: Carousel = Carousel(),
+    /** D90: the language Translate (on the Carousel) types in (whisper code); "" = the other keyboard language. */
     val translateTo: String = "",
     /** core-p1 deterministic spoken cleanup ("Auto-format punctuation, fillers and corrections"). */
     val spokenCleanup: Boolean = true,
@@ -485,25 +480,6 @@ object FieldContextBuilder {
         )
     }
 }
-
-/** When the bubble shows Command Mode's ✎ button (Settings → Bubble). */
-enum class CommandButton(val key: String) {
-    OFF("off"),
-    /** Only while the focused field has a selection: tap ✎, say "make it shorter". */
-    WITH_SELECTION("selection"),
-    /** Whenever the bubble is up; without a selection the instruction writes new text at the cursor. */
-    ALWAYS("always");
-
-    /** Show ✎ now? [hasSelection] = the focused field has a non-empty selection. */
-    fun shows(hasSelection: Boolean): Boolean = this == ALWAYS || (this == WITH_SELECTION && hasSelection)
-
-    companion object {
-        fun fromKey(k: String?): CommandButton = entries.firstOrNull { it.key == k } ?: WITH_SELECTION
-    }
-}
-
-/** D90: the ⇄ shows when the setting says so; unset, when [keyboardLanguages] offers something to translate into. */
-fun Settings.showsTranslate(keyboardLanguages: Int): Boolean = translateButton ?: (keyboardLanguages >= 2)
 
 /** Small wording helpers shared by the summaries and banners. */
 object Prose {

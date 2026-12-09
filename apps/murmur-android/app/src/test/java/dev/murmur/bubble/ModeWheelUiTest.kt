@@ -78,7 +78,7 @@ class ModeWheelUiTest {
     }
 
     @Test fun aHoldOpensTheWheelAndNeverRecordsReleaseAtTheCentreCancels() {
-        val host = Host(WheelContent(true, true, plugins(3)))
+        val host = Host(wheel(true, true, plugins(3)))
         val l = Listener()
         val o = overlay(host, l)
         val v = o.view
@@ -109,7 +109,7 @@ class ModeWheelUiTest {
     }
 
     @Test fun theSelectionIsReadOncePerOpenAndRidesWithThePick() {
-        val host = Host(WheelContent(true, true, plugins(3)), selected)
+        val host = Host(wheel(true, true, plugins(3)), selected)
         val o = overlay(host)
         val shown = holdAndRelease(o, null)
         assertEquals(1, host.reads)
@@ -124,7 +124,7 @@ class ModeWheelUiTest {
     }
 
     @Test fun withoutASelectionTheWheelIsUnchanged() {
-        val host = Host(WheelContent(true, true, plugins(3)))
+        val host = Host(wheel(true, true, plugins(3)))
         val o = overlay(host)
         val shown = holdAndRelease(o, 0)
         assertEquals(1, host.reads)
@@ -134,7 +134,7 @@ class ModeWheelUiTest {
     }
 
     @Test fun aTapStillDictates() {
-        val host = Host(WheelContent(true, true, plugins(3)))
+        val host = Host(wheel(true, true, plugins(3)))
         val l = Listener()
         val v = overlay(host, l).view
         val t = SystemClock.uptimeMillis()
@@ -145,7 +145,7 @@ class ModeWheelUiTest {
     }
 
     @Test fun talkBackHasOneActionPerSliceAndRunsItWithoutADrag() {
-        val host = Host(WheelContent(true, true, plugins(6)))
+        val host = Host(wheel(true, true, plugins(6)))
         val v = overlay(host).view
         val info = v.createAccessibilityNodeInfo()
         val labels = info.actionList.filter { it.id in WHEEL_IDS }.map { it.label.toString() }
@@ -155,6 +155,23 @@ class ModeWheelUiTest {
         assertTrue(v.performAccessibilityAction(R.id.wheel_action_0, null))
         assertEquals(listOf<WheelItem>(plugins(1)[0], WheelItem.Command), host.picks)
     }
+
+    @Test fun talkBackMoreListsEveryItemBuiltInsAfterThePluginsToo() {
+        // D168: a built-in the user put after the plugins is past page 0, so More's list must offer it.
+        val host = Host(WheelContent(plugins(6) + WheelItem.Translate))
+        val o = overlay(host)
+        val v = o.view
+        assertEquals(6, v.createAccessibilityNodeInfo().actionList.count { it.id in WHEEL_IDS })
+        assertTrue(v.performAccessibilityAction(R.id.wheel_action_5, null))
+        ShadowLooper.idleMainLooper()
+        val chooser = walk(o.chooserView!!).filterIsInstance<WheelChooserView>().single()
+        val rows = walk(chooser).filter { it.isClickable && it.contentDescription != null }.map { it.contentDescription.toString() }
+        assertTrue(rows.toString(), "Translate" in rows)
+        walk(chooser).first { it.isClickable && it.contentDescription == "Translate" }.performClick()
+        assertEquals(listOf<WheelItem>(WheelItem.Translate), host.picks)
+    }
+
+    private fun walk(v: View): List<View> = listOf(v) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { walk(g.getChildAt(it)) } } ?: emptyList())
 
     @Test fun noTalkBackActionsWhileTheBubbleIgnoresHolds() {
         val v = overlay(Host(null)).view
@@ -209,8 +226,8 @@ class ModeWheelUiTest {
     private fun hover(s: WheelSession, i: Int) { val p = s.layout.slices[i]; s.move(p.x, p.y, 0) }
 
     @Test fun drawTheWheelScreens() {
-        val three = WheelContent(true, true, plugins(3))
-        val six = WheelContent(true, true, plugins(6))
+        val three = wheel(true, true, plugins(3))
+        val six = wheel(true, true, plugins(6))
         shot("01-right-3-plugins", BubblePositioner.Side.RIGHT, 520f, three)
         shot("02-left-3-plugins-hover", BubblePositioner.Side.LEFT, 520f, three) { hover(it, 2) }
         shot("03-right-6-plugins-hover-more", BubblePositioner.Side.RIGHT, 520f, six) { hover(it, 5) }
@@ -220,16 +237,16 @@ class ModeWheelUiTest {
         shot("05-left-top-6-plugins", BubblePositioner.Side.LEFT, 110f, six) { hover(it, 0) }
         shot("06-right-above-keyboard-6-plugins", BubblePositioner.Side.RIGHT, 560f, six, keyboardTopDp = 600f) { hover(it, 3) }
         shot("07-notice", BubblePositioner.Side.RIGHT, 520f, three, notice = true)
-        shot("08-right-1-plugin-no-modes", BubblePositioner.Side.RIGHT, 520f, WheelContent(false, false, plugins(1))) { hover(it, 0) }
+        shot("08-right-1-plugin-no-modes", BubblePositioner.Side.RIGHT, 520f, wheel(false, false, plugins(1))) { hover(it, 0) }
         // Slice 11: with a selection (Read aloud first, text plugins only; Command Mode only in a field).
         val inField = SelectionRead.Selection("Buy oat milk and bread", editable = true, chars = 22)
         val onPage = inField.copy(editable = false)
         shot("10-selection-in-field", BubblePositioner.Side.RIGHT, 520f, ModeWheel.forSelection(three, inField)) { hover(it, 0) }
         shot("11-selection-on-page-hover-plugin", BubblePositioner.Side.RIGHT, 520f, ModeWheel.forSelection(six, onPage)) { hover(it, 1) }
-        shot("12-selection-left-no-plugins", BubblePositioner.Side.LEFT, 520f, ModeWheel.forSelection(WheelContent(false, false, emptyList()), onPage)) { hover(it, 0) }
+        shot("12-selection-left-no-plugins", BubblePositioner.Side.LEFT, 520f, ModeWheel.forSelection(wheel(false, false, emptyList()), onPage)) { hover(it, 0) }
         // The list chooser behind More.
         val d = ctx.resources.displayMetrics.density
-        val card = WheelChooserView(ctx, plugins(6), {}, {})
+        val card = WheelChooserView(ctx, listOf(WheelItem.Command, WheelItem.Translate) + plugins(4), {}, {})
         card.measure(View.MeasureSpec.makeMeasureSpec((280 * d).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         card.layout(0, 0, card.measuredWidth, card.measuredHeight)
         val bmp = Bitmap.createBitmap(card.measuredWidth + (32 * d).toInt(), card.measuredHeight + (32 * d).toInt(), Bitmap.Config.ARGB_8888)

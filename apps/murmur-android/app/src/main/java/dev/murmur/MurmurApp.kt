@@ -122,9 +122,6 @@ class MurmurApp : Application() {
     /** "Show the bubble: Everywhere": the resting bubble may show over the app in front with no field ([BubbleVisibilityPolicy.showsWithoutField]). */
     val bubbleAnywhere = MutableStateFlow(false)
 
-    /** Command Mode: the allowed focused field has a non-empty selection (the bubble shows ✎). */
-    val fieldSelection = MutableStateFlow(false)
-
     /** Top edge of the shown keyboard in screen px (null = none): the bubble lifts above it. */
     val keyboardTop = MutableStateFlow<Int?>(null)
 

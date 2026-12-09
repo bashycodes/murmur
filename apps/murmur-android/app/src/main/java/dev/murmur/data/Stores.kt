@@ -14,6 +14,8 @@ import java.io.File
 /** SharedPreferences-backed [Settings] + model path + bubble position. */
 class SettingsStore(context: Context) {
     private val sp = context.getSharedPreferences("murmur_settings", Context.MODE_PRIVATE)
+    /** The `dev` prefs, read only for the Carousel migration's plugin usage (D168). */
+    private val devPrefs = context.getSharedPreferences(DevStore.FILE, Context.MODE_PRIVATE)
     private val kv = PrefsKeyValue(sp)
 
     // Before anything else writes here: only a store that is still empty is a fresh install.
@@ -28,6 +30,8 @@ class SettingsStore(context: Context) {
         const val AUTO_MIGRATED = "language_default_auto"
         /** D134: `other` rows of Code-group apps dropped ([AppStyles.withoutOldCodeDefaults]); set once that ran (or on any save). */
         const val CODE_GROUP_MIGRATED = "app_buckets_code_group"
+        const val CAROUSEL_ORDER = "carousel_order"
+        const val CAROUSEL_HIDDEN = "carousel_hidden"
     }
 
     fun load(): Settings {
@@ -52,8 +56,7 @@ class SettingsStore(context: Context) {
         // Not stored = Everywhere: the default for upgraders too (owner decision).
         bubbleEverywhere = sp.getBoolean("bubble_everywhere", true),
         bubbleScale = loadBubbleScale(),
-        commandButton = loadCommandButton(),
-        translateButton = loadTranslateButton(),
+        carousel = loadCarousel(),
         translateTo = sp.getString("translate_to", null).orEmpty(),
         spokenCleanup = sp.getBoolean("spoken_cleanup", true),
         asrEngine = dev.murmur.core.AsrEngine.entries.firstOrNull { it.wire == sp.getString("asr_engine", null) } ?: dev.murmur.core.AsrEngine.WHISPER,
@@ -125,8 +128,9 @@ class SettingsStore(context: Context) {
             .putBoolean("shrink_to_dot", s.shrinkToDot)
             .putBoolean("bubble_everywhere", s.bubbleEverywhere)
             .putFloat("bubble_scale", s.bubbleScale)
-            .putString("command_button", s.commandButton.key)
-            .also { e -> s.translateButton?.let { e.putBoolean("translate_button", it) } ?: e.remove("translate_button") }
+            .putString(CAROUSEL_ORDER, s.carousel.order.joinToString("\n"))
+            .putStringSet(CAROUSEL_HIDDEN, s.carousel.hidden)
+            .remove("command_button").remove("translate_button")
             .putString("translate_to", s.translateTo)
             .putBoolean("spoken_cleanup", s.spokenCleanup)
             .putString("asr_engine", s.asrEngine.wire)
@@ -155,20 +159,26 @@ class SettingsStore(context: Context) {
             .apply()
         _bubbleScale.value = s.bubbleScale
         _shrinkToDot.value = s.shrinkToDot
-        _commandButton.value = s.commandButton
-        _translateButton.value = s.translateButton
     }
 
-    /** null = never set: automatic (D90, [Settings.showsTranslate]). */
-    private fun loadTranslateButton(): Boolean? = if (sp.contains("translate_button")) sp.getBoolean("translate_button", false) else null
-    private val _translateButton = kotlinx.coroutines.flow.MutableStateFlow(loadTranslateButton())
-    /** D90: the saved "Translate button", so the running bubble shows / hides ⇄ the moment it changes. */
-    val translateButton: kotlinx.coroutines.flow.StateFlow<Boolean?> = _translateButton
-
-    private fun loadCommandButton() = CommandButton.fromKey(sp.getString("command_button", null))
-    private val _commandButton = kotlinx.coroutines.flow.MutableStateFlow(loadCommandButton())
-    /** The saved "Command button", so the running bubble shows / hides ✎ the moment it changes. */
-    val commandButton: kotlinx.coroutines.flow.StateFlow<CommandButton> = _commandButton
+    /**
+     * D168: the first load with no Carousel stored (an upgrade, or an older backup restored) migrates it from
+     * the settings it replaced and stores it at once, so the frozen order never follows later plugin starts.
+     */
+    private fun loadCarousel(): Carousel {
+        val hidden = sp.getStringSet(CAROUSEL_HIDDEN, null)
+            ?: return Carousel.migrate(
+                sp.getString("command_button", null), if (sp.contains("translate_button")) sp.getBoolean("translate_button", true) else null,
+                DevStore.usageOf(devPrefs.getString(DevStore.PLUGIN_USAGE, null)),
+            ).also { c ->
+                sp.edit().putString(CAROUSEL_ORDER, c.order.joinToString("\n")).putStringSet(CAROUSEL_HIDDEN, c.hidden)
+                    .remove("command_button").remove("translate_button").apply()
+            }
+        return Carousel(
+            order = sp.getString(CAROUSEL_ORDER, null).orEmpty().split('\n').filter { it.isNotEmpty() },
+            hidden = hidden.toSet(),
+        )
+    }
 
     private fun loadBubbleScale() = Settings.bubbleScaleOf(sp.getFloat("bubble_scale", 1f))
     private val _bubbleScale = kotlinx.coroutines.flow.MutableStateFlow(loadBubbleScale())

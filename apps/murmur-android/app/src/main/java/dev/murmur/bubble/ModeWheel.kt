@@ -17,36 +17,35 @@ sealed interface WheelItem {
     data object ReadAloud : WheelItem { override val label = "Read aloud" }
     data object Command : WheelItem { override val label = "Command Mode" }
     data object Translate : WheelItem { override val label = "Translate" }
+    /** Copies the last dictation again (D168; the resting ⧉ stays too). */
+    data object CopyLast : WheelItem { override val label = "Copy last" }
     /** [detail]: what it does ("Sends to hooks.example.com"), for the list chooser. */
     data class Plugin(val id: String, val name: String, val sink: String, val detail: String = "") : WheelItem {
         override val label get() = name
         override val action get() = "Run $name"
     }
     data object More : WheelItem {
-        override val label = "More plugins"
+        override val label = "More"
         override val action = "More modes"
     }
     data object Back : WheelItem { override val label = "Back" }
 }
 
 /**
- * What the wheel can offer now: Command Mode and Translate under today's extras rules, and the runnable
- * plugins, most-used first ([ModeWheel.byUsage]). With a [selection] (read once when the wheel opened),
- * Read aloud comes first and a plugin pick sends the selection instead of listening ([ModeWheel.forSelection]).
+ * What the wheel offers now, in the Carousel's order (D168): the shown items that can show here. With a
+ * [selection] (read once when the wheel opened) a plugin pick sends it instead of listening ([ModeWheel.forSelection]);
+ * Read aloud shows only with one.
  */
-data class WheelContent(
-    val command: Boolean, val translate: Boolean, val plugins: List<WheelItem.Plugin>,
-    val selection: dev.murmur.command.SelectionRead.Selection? = null,
-) {
-    val isEmpty: Boolean get() = selection == null && !command && !translate && plugins.isEmpty()
+data class WheelContent(val items: List<WheelItem>, val selection: dev.murmur.command.SelectionRead.Selection? = null) {
+    /** What the wheel draws: Read aloud needs the selection. */
+    val shown: List<WheelItem> get() = if (selection == null) items.filter { it != WheelItem.ReadAloud } else items
+    val isEmpty: Boolean get() = shown.isEmpty()
 }
 
 /** The wheel's pages, geometry and hit-testing: pure, so all of it is JVM-tested. */
 object ModeWheel {
-    /** Plugins on the first page when there are more than this many: the rest are behind More. */
-    const val FIRST_PAGE_PLUGINS = 3
-    /** Plugins on each later page (with Back, and More while some are left). */
-    const val PAGE_PLUGINS = 5
+    /** Slices on one page, More and Back included: the half circle stays legible (and fits TalkBack's 6 actions). */
+    const val PAGE_SLICES = 6
     /** Hovering More or Back this long turns the page. */
     const val DWELL_MS = 400L
     const val NOTICE = "Holding now opens modes. Tap to dictate."
@@ -71,32 +70,54 @@ object ModeWheel {
     /**
      * [c] with a [selection]: Read aloud; Command Mode only in a text field (it rewrites the field's
      * selection); no Translate (a speech mode); only the plugins that can take text without speaking
-     * (webhook, card, Tasker: a paste plugin would paste the selection back). None = [c] unchanged.
+     * (webhook, card, Tasker: a paste plugin would paste the selection back). None = [c] unchanged. Order is kept.
      */
     fun forSelection(c: WheelContent, selection: dev.murmur.command.SelectionRead.Selection?): WheelContent =
         if (selection == null) c
-        else WheelContent(c.command && selection.editable, false, c.plugins.filter { it.sink in dev.murmur.data.Plugins.TAKES_TEXT }, selection)
+        else WheelContent(
+            c.items.filter { it != WheelItem.Translate && (it != WheelItem.Command || selection.editable) && (it !is WheelItem.Plugin || it.sink in dev.murmur.data.Plugins.TAKES_TEXT) },
+            selection,
+        )
 
-    /** Most-used first; ties keep list order (stable sort). */
-    fun byUsage(plugins: List<WheelItem.Plugin>, usage: Map<String, Int>): List<WheelItem.Plugin> =
-        plugins.sortedByDescending { usage[it.id] ?: 0 }
-
-    /** Page [page] of [c]: 0 = the modes and up to 3 plugins (+ More); later pages = the next plugins + Back. */
-    fun page(c: WheelContent, page: Int): List<WheelItem> {
-        val ps = c.plugins
-        if (page == 0) {
-            val modes = listOfNotNull(
-                WheelItem.ReadAloud.takeIf { c.selection != null }, WheelItem.Command.takeIf { c.command }, WheelItem.Translate.takeIf { c.translate },
-            )
-            return if (ps.size <= FIRST_PAGE_PLUGINS) modes + ps else modes + ps.take(FIRST_PAGE_PLUGINS) + WheelItem.More
+    /**
+     * [c]'s pages, in its order, at most [PAGE_SLICES] slices each: items, then More while any are left, and
+     * Back on every page after the first.
+     */
+    fun pages(c: WheelContent): List<List<WheelItem>> {
+        val all = c.shown
+        val out = ArrayList<List<WheelItem>>()
+        var from = 0
+        while (true) {
+            val back = listOfNotNull(WheelItem.Back.takeIf { out.isNotEmpty() })
+            val room = PAGE_SLICES - back.size
+            if (all.size - from <= room) { out += all.subList(from, all.size) + back; return out }
+            out += all.subList(from, from + room - 1) + WheelItem.More + back
+            from += room - 1
         }
-        val from = FIRST_PAGE_PLUGINS + (page - 1) * PAGE_PLUGINS
-        val more = ps.size > from + PAGE_PLUGINS
-        return ps.drop(from).take(PAGE_PLUGINS) + listOfNotNull(WheelItem.More.takeIf { more }) + WheelItem.Back
     }
 
-    /** TalkBack: one custom action per first-page slice, no drag needed. */
+    /** Page [page] of [c] ([pages]); past the last, the last. */
+    fun page(c: WheelContent, page: Int): List<WheelItem> = pages(c).let { it[page.coerceIn(0, it.lastIndex)] }
+
+    /** TalkBack: one custom action per first-page slice (More opens the list of every item), no drag needed. */
     fun accessibilityActions(c: WheelContent): List<WheelItem> = page(c, 0)
+
+    /**
+     * D168: the Carousel's shown [keys], in order, as the items that can show now. Command Mode needs a text
+     * field ([field]; with a selection it rewrites it, else it writes at the cursor); Translate a field and a
+     * language to translate into ([translateTarget]); Copy last a dictation ([lastText]); a plugin key needs its
+     * plugin in [plugins] (on and runnable). Read aloud needs a selection, which [WheelContent.shown] checks.
+     */
+    fun items(keys: List<String>, plugins: Map<String, WheelItem.Plugin>, field: Boolean, translateTarget: Boolean, lastText: Boolean): List<WheelItem> =
+        keys.mapNotNull { key ->
+            when (key) {
+                dev.murmur.data.Carousel.READ_ALOUD -> WheelItem.ReadAloud
+                dev.murmur.data.Carousel.COMMAND -> WheelItem.Command.takeIf { field }
+                dev.murmur.data.Carousel.TRANSLATE -> WheelItem.Translate.takeIf { field && translateTarget }
+                dev.murmur.data.Carousel.COPY_LAST -> WheelItem.CopyLast.takeIf { lastText }
+                else -> plugins[key.removePrefix(dev.murmur.data.Carousel.PLUGIN)]
+            }
+        }
 
     data class Area(val left: Float, val top: Float, val right: Float, val bottom: Float)
     data class Pt(val x: Float, val y: Float)
@@ -224,11 +245,12 @@ class WheelSession(private val content: WheelContent, private val dp: Float, pri
     }
 
     /** The line above the wheel. */
-    fun tip(): String = if (!armed && turnedBy == WheelItem.More) "Release for the list, or slide to a plugin" else when (val it = hoveredItem) {
+    fun tip(): String = if (!armed && turnedBy == WheelItem.More) "Release for the list, or slide to a mode" else when (val it = hoveredItem) {
         null -> if (outside) "Release to cancel" else "Slide to a mode, release to start"
         WheelItem.More -> "Hold for more, release for the list"
         WheelItem.Back -> "Hold to go back"
         WheelItem.ReadAloud -> "Release to read the selection aloud"
+        WheelItem.CopyLast -> "Release to copy the last dictation"
         is WheelItem.Plugin -> if (content.selection != null) "Release to send the selection to ${it.label}" else "Release to start ${it.label}"
         else -> "Release to start ${it.label}"
     }

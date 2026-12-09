@@ -52,7 +52,7 @@ class SettingsUiTest {
         val t = texts(a)
         // AndroidSettings.dc.html: General / Models / Connections / Data & privacy.
         for (want in listOf("General", "Models", "Data & privacy", "Advanced", "About", "Language", "Writing style", "Chats casual · Email formal",
-            "Bubble & commands", "Read aloud", "1× · automatic voices", "Excluded apps", "Timing and limits", "Speech to text", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
+            "Carousel", "Read aloud", "1× · automatic voices", "Excluded apps", "Timing and limits", "Speech to text", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
             assertTrue(want, want in t)
         }
         // Omitted on purpose: no opacity setting, no screen reading; the Bubble row names its read-aloud and command sections.
@@ -96,8 +96,8 @@ class SettingsUiTest {
         assertTrue("Banking apps" in t)
         assertTrue("Until you delete it. Stored only on this phone." in t)
         assertTrue("D104: a fresh install never auto-ends", t.any { it.startsWith("Stops when you tap") })
-        val row = rowTitled(a, "Bubble & commands")
-        assertTrue(row.contentDescription.toString(), row.contentDescription.startsWith("Bubble & commands, 100%"))
+        val row = rowTitled(a, "Carousel")
+        assertTrue(row.contentDescription.toString(), row.contentDescription.startsWith("Carousel, 100%"))
     }
 
     @Test fun debugLogRowAppliesAtOnce() {
@@ -178,10 +178,11 @@ class SettingsUiTest {
         app.settings.save(app.settings.load().copy(readAloudSpeed = 1f))
     }
 
-    @Test fun theBubblePageKeepsOnlyTheBubbleAndCommands() {
+    @Test fun theCarouselPageKeepsOnlyTheCarouselAndTheBubble() {
         val t = texts(launch(Page.BUBBLE))
-        assertTrue("Bubble & commands" in t)
-        for (gone in listOf("Reading speed", "READ ALOUD", "Your own AI server's speech model")) assertFalse(gone, gone in t)
+        assertTrue("Carousel" in t)
+        // D168: the scattered wheel settings are gone.
+        for (gone in listOf("Reading speed", "READ ALOUD", "Your own AI server's speech model", "Translate button", "COMMAND MODE", "When text is selected", "Always")) assertFalse(gone, gone in t)
     }
 
     @Test fun theVoicePageListsAutomaticFirstWithASampleAndSavesPerLanguage() {
