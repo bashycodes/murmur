@@ -1557,6 +1557,14 @@ fn a_hebrew_dictation_names_hebrew_speech_and_takes_its_own_engine() {
             .contains("Speech to text is set to your server"),
         "{e}"
     );
+    // Without its own engine, Hebrew speech takes speech to text's
+    // explicit one before the order (D173).
+    let mut only_speech = c.clone();
+    only_speech.functions = Functions([(Function::Speech, Engine::Device)].into());
+    let k = rig_with(only_speech, Fake::new(EngineKind::Local), down());
+    k.router.start_session(hebrew()).unwrap();
+    assert_eq!(route(&dictate(&k.router)).engine, "local");
+    assert_eq!(k.remote.starts(), 0);
     // Hebrew speech's own engine wins for a Hebrew dictation only.
     c.functions = Functions([(Function::HebrewSpeech, Engine::Device)].into());
     let k = rig_with(c, Fake::new(EngineKind::Local), down());

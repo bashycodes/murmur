@@ -88,10 +88,16 @@ impl Router {
         self.routes_for(st, f)
     }
 
-    /// [`Self::routes`] for speech function `f` (D173: Hebrew speech and
-    /// Meetings have their own explicit engine; without one, speech's).
+    /// [`Self::routes`] for speech function `f` (D173: Meetings and Hebrew
+    /// speech have their own explicit engine; Hebrew speech without one
+    /// takes speech to text's explicit one, then the order).
     pub(super) fn routes_for(&self, st: &State, f: Function) -> Vec<Route> {
-        if let Some(e) = st.cfg.functions.get(f) {
+        let fns = &st.cfg.functions;
+        let explicit = match f {
+            Function::HebrewSpeech => fns.get(f).or(fns.get(Function::Speech)),
+            _ => fns.get(f),
+        };
+        if let Some(e) = explicit {
             return vec![match e {
                 Engine::Device => Route::Client,
                 Engine::Server => Route::Server,
@@ -147,12 +153,17 @@ impl Router {
     /// Is the endpoint `id` still allowed by the *current* config, toggles,
     /// consent and key? Checked before every fallback hop / replay and when
     /// the config or a key changes mid-session.
-    pub(super) fn ident_allowed(&self, st: &mut State, id: &Ident) -> bool {
-        // Speech to text's engine, or a route the toggles allow (D55's
+    /// `session` = the session's config (D173: its speech function).
+    pub(super) fn ident_allowed(
+        &self,
+        st: &mut State,
+        id: &Ident,
+        session: &SessionConfig,
+    ) -> bool {
+        // The session's speech engine, or a route the toggles allow (D55's
         // local start runs on the client whatever the engine is).
-        let hebrew = self.routes_for(st, Function::HebrewSpeech);
-        if !self.routes(st).contains(&id.route)
-            && !hebrew.contains(&id.route)
+        let f = st.cfg.speech_function(session);
+        if !self.routes_for(st, f).contains(&id.route)
             && !self.ranked_routes(st).contains(&id.route)
         {
             return false;
@@ -179,13 +190,13 @@ impl Router {
         let current_ok = {
             let mut st = self.state.lk();
             a.fallbacks
-                .retain(|h| self.ident_allowed(&mut st, &h.ident));
+                .retain(|h| self.ident_allowed(&mut st, &h.ident, &a.cfg));
             // A running server session keeps going (the user's own
             // machine; the config applies from the next session), but a
             // third-party cloud upload stops now.
             a.engine.is_none()
                 || a.kind != EngineKind::Cloud
-                || self.ident_allowed(&mut st, &a.ident)
+                || self.ident_allowed(&mut st, &a.ident, &a.cfg)
         };
         if !current_ok {
             self.begin_switch(

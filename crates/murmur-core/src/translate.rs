@@ -542,8 +542,9 @@ pub fn run(
         dictionary: req.dictionary.clone(),
         refused: AtomicBool::new(false),
     });
-    let named = cleanup::off_device_first(&cl);
     let cl = checked(&cleanup::off_device_first(&cl), &check);
+    // D173: named in a failure when no hop inside it is (`usage.failed_by`).
+    let named = cl.clone();
     let prompt = build_prompt(text, req.source.as_deref(), &target, &req.dictionary)
         .with_timeout(HOP_TIMEOUT_MS);
     let (outcome, usage, _detail) =
@@ -568,7 +569,7 @@ pub fn run(
         CleanOutcome::Fallback(FallbackReason::Timeout) => Err(timed_out()),
         CleanOutcome::Fallback(FallbackReason::Error(e)) if e == "timeout" => Err(timed_out()),
         CleanOutcome::Fallback(FallbackReason::Error(e)) => Err(TranslateError::Engine(
-            crate::engines::text_failed(crate::engines::Function::Translate, &*named, &e),
+            crate::engines::text_failed(crate::engines::Function::Translate, &*named, &usage, &e),
         )),
         CleanOutcome::Fallback(FallbackReason::Empty | FallbackReason::LanguageChanged) => {
             Err(TranslateError::Empty)
@@ -882,6 +883,24 @@ mod tests {
         assert!(matches!(r, Err(TranslateError::Timeout { .. })), "{r:?}");
     }
 
+    /// D173: the server down, then this device failing: this device is
+    /// named, with its own error.
+    #[test]
+    fn a_chain_failure_names_the_hop_that_failed() {
+        let chain = cleanup::ChainCleaner::build(vec![
+            Fixed::new("server", Err("connect_failed")) as Arc<dyn Cleaner>,
+            Fixed::new("local", Err("model_crashed")),
+        ])
+        .unwrap();
+        assert_eq!(
+            go(chain, HE, "en"),
+            Err(TranslateError::Engine(format!(
+                "Translate is set to {}, which failed (model_crashed).",
+                crate::engines::THIS_DEVICE
+            )))
+        );
+    }
+
     /// The server alone: refused and typed as said, as before.
     #[test]
     fn with_only_the_server_a_mixed_answer_is_not_translated() {
@@ -1008,13 +1027,13 @@ mod tests {
         assert_eq!(
             e,
             TranslateError::Engine(
-                "Translate is set to OpenRouter, which needs your consent first.".into()
+                "Translate is set to the cloud, which needs your consent first.".into()
             )
         );
         assert_eq!(e.kind(), "engine");
         assert_eq!(
             e.notice(),
-            "Translate is set to OpenRouter, which needs your consent first. Typed as said."
+            "Translate is set to the cloud, which needs your consent first. Typed as said."
         );
     }
 

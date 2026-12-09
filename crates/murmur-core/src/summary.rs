@@ -585,6 +585,7 @@ fn call(
                 return Err(SummaryError::Engine(crate::engines::text_failed(
                     crate::engines::Function::Summaries,
                     &**hop,
+                    &Default::default(),
                     "timeout",
                 )));
             }
@@ -602,10 +603,11 @@ fn call(
         }
         return match r {
             Some((Ok(t), u)) => Ok((t, u)),
-            Some((Err(CleanError::Backend(e) | CleanError::Unavailable(e)), _)) => {
+            Some((Err(CleanError::Backend(e) | CleanError::Unavailable(e)), u)) => {
                 Err(SummaryError::Engine(crate::engines::text_failed(
                     crate::engines::Function::Summaries,
                     &**hop,
+                    &u,
                     &e,
                 )))
             }

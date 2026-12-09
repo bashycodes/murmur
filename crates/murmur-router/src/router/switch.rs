@@ -23,7 +23,7 @@ impl Router {
             let mut st = self.state.lk();
             std::mem::take(&mut a.fallbacks)
                 .into_iter()
-                .filter(|h| self.ident_allowed(&mut st, &h.ident))
+                .filter(|h| self.ident_allowed(&mut st, &h.ident, &a.cfg))
                 .collect()
         };
         let f = self.state.lk().cfg.speech_function(&a.cfg);
@@ -140,7 +140,7 @@ impl Router {
             return;
         };
         // S5 at replay time: the config may have changed while connecting.
-        if !self.ident_allowed(&mut self.state.lk(), &hop.ident) {
+        if !self.ident_allowed(&mut self.state.lk(), &hop.ident, &a.cfg) {
             hop.backend.cancel();
             let cause =
                 BackendError::new(Failure::CloudNotConfigured, "route turned off mid-session");
