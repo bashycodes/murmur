@@ -70,7 +70,7 @@ class FunctionsTest {
     /** The router gets Off too; a cloud choice it can't take is sent as Off, never moved to OpenRouter. */
     @Test fun theRouterGetsOffAndNeverAMovedChoice() {
         val c = DevSettings.defaults().cloud
-        val sent = Functions.forRouter(mapOf(Fn.CLEANUP to OFF, Fn.TRANSLATE to OWN_AI, Fn.SPEECH to SERVER, Fn.CALLS to DEVICE), c)
+        val sent = Functions.forRouter(mapOf(Fn.CLEANUP to OFF, Fn.TRANSLATE to OWN_AI, Fn.SPEECH to SERVER, Fn.CALLS to DEVICE), c, emptySet())
         assertEquals(mapOf(Fn.CLEANUP to OFF, Fn.TRANSLATE to OFF, Fn.SPEECH to SERVER), sent)
     }
 
@@ -96,9 +96,10 @@ class FunctionsTest {
         val noHost = prefs("allow_server" to true, "allow_client" to true, "route_order" to "server,client", "cleanup_order" to "local,server,cloud")
         assertEquals(DEVICE, migrated(noHost)[Fn.SPEECH])
         assertEquals("AI model off, no server address, cloud off: Off, stored", OFF, migrated(noHost)[Fn.CLEANUP])
-        // Every route on but none set up: the first allowed one, so its failure names it (D171).
+        // Only OpenRouter on, without its key (or consent): Off, never OpenRouter unasked.
         val cloudOnly = prefs("allow_server" to false, "allow_client" to false, "allow_cloud" to true, "route_order" to "cloud,server,client")
-        assertEquals(OPENROUTER, migrated(cloudOnly, setup = all.copy(openRouterKey = false))[Fn.SPEECH])
+        assertEquals(OFF, migrated(cloudOnly, setup = all.copy(openRouterKey = false))[Fn.SPEECH])
+        assertEquals(OFF, migrated(cloudOnly)[Fn.SPEECH])
         // Everything off: no speech engine, the tile asks for one.
         val off = prefs("allow_server" to false, "allow_client" to false)
         assertEquals(OFF, migrated(off)[Fn.SPEECH])
@@ -179,6 +180,7 @@ class FunctionsTest {
         assertTrue(ok.cloud.stt.consentOk)
         assertEquals(Route.CLOUD, ok.routeOrder.first())
         assertTrue(ok.cloudRouted)
+        assertEquals(setOf(Fn.SPEECH), ok.openRouterConsent)
         assertEquals("No speech model", Functions.missing(bare, none.copy(phoneSpeech = false), Fn.SPEECH, DEVICE))
         assertEquals("No Hebrew model", Functions.missing(bare, none, Fn.HEBREW_SPEECH, DEVICE))
         assertEquals(Functions.NOT_SET_UP, Functions.missing(bare.copy(host = "203.0.113.5"), none, Fn.READ_ALOUD, SERVER))
@@ -291,7 +293,7 @@ class FunctionsTest {
     }
 
     @Test fun theRouterGetsTheChoicesItCanTake() {
-        val d = DevSettings.defaults().copy(functions = mapOf(Fn.SPEECH to SERVER, Fn.CLEANUP to OPENROUTER, Fn.READ_ALOUD to DEVICE))
+        val d = DevSettings.defaults().copy(functions = mapOf(Fn.SPEECH to SERVER, Fn.CLEANUP to OPENROUTER, Fn.READ_ALOUD to DEVICE), openRouterConsent = setOf(Fn.CLEANUP))
         val o = JSONObject(d.routerJson()).getJSONObject("functions")
         assertEquals("server", o.getString("speech"))
         assertEquals("openrouter", o.getString("cleanup"))
@@ -301,4 +303,19 @@ class FunctionsTest {
         assertEquals(OWN_AI.wire, JSONObject(half.routerJson()).getJSONObject("functions").getString("cleanup"))
         assertFalse("none chosen: nothing sent", JSONObject(DevSettings.defaults().routerJson()).has("functions"))
     }
+
+    /** Speech and Hebrew speech each have their own OpenRouter consent: Hebrew's yes never sends Speech's audio. */
+    @Test fun eachFunctionHasItsOwnOpenRouterConsent() {
+        val d = DevSettings.defaults().copy(functions = mapOf(Fn.SPEECH to OPENROUTER, Fn.HEBREW_SPEECH to SERVER))
+        val he = (Functions.set(d, Settings(), all, Fn.HEBREW_SPEECH, OPENROUTER, true, now) as Functions.Outcome.Done).change.dev
+        assertEquals(setOf(Fn.HEBREW_SPEECH), he.openRouterConsent)
+        val sent = JSONObject(he.routerJson()).getJSONObject("functions")
+        assertEquals("openrouter", sent.getString("hebrew_speech"))
+        assertEquals("Speech wasn't asked: Off for the router", "off", sent.getString("speech"))
+        // Leaving OpenRouter drops the consent; coming back asks again.
+        val off = (Functions.set(he, Settings(), all, Fn.HEBREW_SPEECH, OFF, false, now) as Functions.Outcome.Done).change.dev
+        assertTrue(off.openRouterConsent.isEmpty())
+        assertTrue(Functions.set(off, Settings(), all, Fn.HEBREW_SPEECH, OPENROUTER, false, now) is Functions.Outcome.Confirm)
+    }
+
 }

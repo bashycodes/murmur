@@ -49,6 +49,11 @@ data class DevSettings(
     val commandRoute: CommandRoute = CommandRoute.CLEANUP,
     /** D178: each function's one engine, chosen on Settings → Functions (router `functions`; wins over the lists above). */
     val functions: Map<Functions.Fn, Functions.Engine> = emptyMap(),
+    /**
+     * D178: the functions whose OpenRouter use was consented to, each on its own (Hebrew's yes never
+     * covers Speech). One on OpenRouter without it is sent to the router as Off ([Functions.forRouter]).
+     */
+    val openRouterConsent: Set<Functions.Fn> = emptySet(),
 ) {
     /** `murmur_router::CommandRoute`. Never the server. */
     enum class CommandRoute(val wire: String) {
@@ -184,7 +189,7 @@ data class DevSettings(
         if (Route.CLOUD in routeOrder) put("order", org.json.JSONArray(routeOrder.map { it.wire }))
         // Omitted while default, like the router's `skip_serializing_if`.
         if (commandRoute != CommandRoute.CLEANUP) put("command_route", commandRoute.wire)
-        Functions.forRouter(functions, cloud).takeIf { it.isNotEmpty() }?.let { put("functions", Functions.toJson(it)) }
+        Functions.forRouter(functions, cloud, openRouterConsent).takeIf { it.isNotEmpty() }?.let { put("functions", Functions.toJson(it)) }
     }
 
     /** What the router gets: the [effective] settings. */
@@ -442,12 +447,13 @@ object DevSettingsForm {
         val cleanupOff: Set<DevSettings.CleanupRoute> = emptySet(),
         val commandRoute: DevSettings.CommandRoute = DevSettings.CommandRoute.CLEANUP,
         val functions: Map<Functions.Fn, Functions.Engine> = emptyMap(),
+        val openRouterConsent: Set<Functions.Fn> = emptySet(),
     ) {
         companion object {
             fun of(s: DevSettings) = Input(
                 s.allowServer, s.allowClient, s.routeOrder, s.host, s.port.toString(), s.tlsPinSha256, s.token,
                 s.connectTimeoutMs.toString(), s.commitTimeoutBaseMs.toString(), s.keepLocalWarm,
-                s.allowCloud, s.cloud, s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff, s.commandRoute, s.functions,
+                s.allowCloud, s.cloud, s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff, s.commandRoute, s.functions, s.openRouterConsent,
             )
         }
     }
@@ -510,7 +516,7 @@ object DevSettingsForm {
             keepLocalWarm = i.keepLocalWarm,
             allowCloud = allowCloud, routeOrder = i.routeOrder,
             cloud = i.cloud, allowCloudCleanup = i.allowCloudCleanup, cleanupOrder = i.cleanupOrder, cleanupOff = i.cleanupOff,
-            commandRoute = i.commandRoute, functions = i.functions,
+            commandRoute = i.commandRoute, functions = i.functions, openRouterConsent = i.openRouterConsent,
         ) else null
         return Result(settings, errors, warnings)
     }

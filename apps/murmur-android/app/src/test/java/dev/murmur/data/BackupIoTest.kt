@@ -92,7 +92,7 @@ class BackupIoTest {
         assertEquals("Automatic everywhere stays so", emptyMap<String, String>(), SettingsStore(app).load().readAloudVoices)
     }
 
-    /** D178: a backup from before the Functions page migrates with OpenRouter left out; a newer one keeps its choices. */
+    /** D178: a backup from before the Functions page migrates with OpenRouter left out; a newer one keeps its choices but no OpenRouter consent. */
     @Test fun restoringAnOldBackupPutsNoFunctionOnOpenRouter() {
         prefs(DevStore.FILE).edit().putString(CloudKeyStore.PREFIX + "openrouter", sealed).commit()
         val d0 = CloudPage.enableCleanup(app.dev.load(), 1_792_540_900_000)
@@ -107,11 +107,15 @@ class BackupIoTest {
         assertTrue(fns.isNotEmpty()); assertFalse(fns.toString(), Functions.Engine.OPENROUTER in fns.values)
 
         // A newer backup: its own choices, untouched.
-        app.dev.save(app.dev.load().copy(functions = fns + (Functions.Fn.TRANSLATE to Functions.Engine.OPENROUTER)))
+        app.dev.save(app.dev.load().let { it.copy(functions = fns + (Functions.Fn.SPEECH to Functions.Engine.OPENROUTER), openRouterConsent = setOf(Functions.Fn.SPEECH), cloud = it.cloud.copy(stt = it.cloud.stt.withConsent(1_792_540_900_000))) })
         val newer = (Backup.decode(BackupIo(app).export()) as Backup.Parsed.Ok).data
         app.dev.save(app.dev.load().copy(functions = fns))
         BackupIo(app).restore(newer)
-        assertEquals(Functions.Engine.OPENROUTER, app.dev.load().functions[Functions.Fn.TRANSLATE])
+        val back = app.dev.load()
+        assertEquals("the choice comes back", Functions.Engine.OPENROUTER, back.functions[Functions.Fn.SPEECH])
+        assertTrue("…its consent doesn't", back.openRouterConsent.isEmpty())
+        assertFalse(back.cloud.stt.consentOk); assertFalse(back.cloud.cleanup.consentOk)
+        assertEquals("no audio to OpenRouter until asked again", "off", org.json.JSONObject(back.routerJson()).getJSONObject("functions").getString("speech"))
     }
 
     @Test fun restoreReplacesDataAndKeepsThisInstallsSecretsAndModels() {

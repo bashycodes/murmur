@@ -207,6 +207,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
             cleanupOff = cleanup.off,
             commandRoute = DevSettings.CommandRoute.fromWire(kv.getString(COMMAND_ROUTE)),
             functions = functions(),
+            openRouterConsent = Functions.parseFns(kv.getString(FUNCTIONS_OR_CONSENT)),
         )
     }
 
@@ -217,8 +218,21 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
     fun migrateFunctions(migrated: (DevSettings) -> Map<Functions.Fn, Functions.Engine>) {
         if (kv.getBoolean(FUNCTIONS_MIGRATED, false)) return
         val m = migrated(load())
-        kv.edit { putFunctions(m); putBoolean(FUNCTIONS_MIGRATED, true) }
+        // Migrated onto OpenRouter only with its key and consent ([Functions.today]): that consent is theirs.
+        kv.edit { putFunctions(m); putOrConsent(m.filterValues { it == Functions.Engine.OPENROUTER }.keys); putBoolean(FUNCTIONS_MIGRATED, true) }
     }
+
+    /** D178: after a restore no function keeps an OpenRouter consent: one on OpenRouter asks again (until then it is Off for the router). */
+    fun clearOpenRouterConsents() {
+        val d = load()
+        kv.edit {
+            putString("cloud", d.cloud.copy(stt = d.cloud.stt.withoutConsent(), cleanup = d.cloud.cleanup.withoutConsent()).let { if (it.isDefault) null else it.toJson().toString() })
+            putOrConsent(emptySet())
+        }
+    }
+
+    private fun KeyValue.Editor.putOrConsent(fns: Set<Functions.Fn>) =
+        if (fns.isEmpty()) remove(FUNCTIONS_OR_CONSENT) else putString(FUNCTIONS_OR_CONSENT, fns.joinToString(",") { it.wire })
 
     /** Missing = none chosen. After the migration the choices are the only truth: only a pick changes them (D178). */
     private fun KeyValue.Editor.putFunctions(m: Map<Functions.Fn, Functions.Engine>) =
@@ -289,6 +303,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         putCleanup(s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff)
         putCommandRoute(s.commandRoute)
         putFunctions(s.functions)
+        putOrConsent(s.openRouterConsent)
     }
 
     /** Missing = the default, so old files and backups read unchanged. */
@@ -437,6 +452,8 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         /** D178: [Functions.toJson] of the chosen engines; missing = none. */
         const val FUNCTIONS = "functions"
         const val FUNCTIONS_MIGRATED = "functions_migrated"
+        /** D178: [DevSettings.openRouterConsent], csv of function wires. */
+        const val FUNCTIONS_OR_CONSENT = "functions_openrouter_consent"
         /** Between [addCloudNotice]'s notices: one paragraph each in the banner. */
         const val NOTICE_SEP = "\n\n"
         const val DEBUG_LOG = "debug_log"

@@ -54,7 +54,8 @@ class BackupIo(private val app: MurmurApp) {
         d.suggestions?.let { s -> app.suggestions.update { s } }
         d.notes?.let { n -> app.documentsIo.submit { app.documents.replaceAll(n) }.get() }
         d.settings?.let { replacePrefs(Backup.SETTINGS_PREFS, it) }
-        d.developer?.let { replacePrefs(Backup.DEV_PREFS, it) }
+        // D178: a backup never brings back an OpenRouter consent (a function there asks again).
+        d.developer?.let { replacePrefs(Backup.DEV_PREFS, it); app.dev.clearOpenRouterConsents() }
         d.history?.let { app.history.replaceAll(it, app.settings.load().retention) }
         // After History: an insights file without `backfilled` must not count the rows again.
         d.insights?.let { app.insights.replace(it) }

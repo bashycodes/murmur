@@ -155,7 +155,7 @@ object Functions {
                         Route.CLIENT -> true
                         Route.CLOUD -> d.cloud.stt.consentOk && setup.openRouterKey
                     }
-                } ?: allowed.firstOrNull()
+                } ?: allowed.firstOrNull { it != Route.CLOUD } // never OpenRouter without key and consent: Off
                 when (r) {
                     null -> null
                     Route.SERVER -> Engine.SERVER
@@ -258,8 +258,9 @@ object Functions {
     fun set(d: DevSettings, s: Settings, setup: Setup, f: Fn, e: Engine, confirmed: Boolean, nowMs: Long): Outcome {
         if (e == Engine.OFF && f != Fn.CALLS) {
             val fns = d.functions + (f to Engine.OFF)
-            val n = if (f != Fn.CLEANUP) d.copy(functions = fns)
-            else d.copy(functions = fns, allowCloudCleanup = false, cleanupOff = setOf(CleanupRoute.LOCAL, CleanupRoute.SERVER))
+            val n0 = d.copy(functions = fns, openRouterConsent = d.openRouterConsent - f)
+            val n = if (f != Fn.CLEANUP) n0
+            else n0.copy(allowCloudCleanup = false, cleanupOff = setOf(CleanupRoute.LOCAL, CleanupRoute.SERVER))
             return Outcome.Done(Change(n, s.copy(llmEnabled = phoneAiUsed(fns))))
         }
         if (e !in offered(f) || f == Fn.CALLS) return Outcome.Refused("${f.title} can't run on ${e.label.lowercase()}.")
@@ -309,7 +310,9 @@ object Functions {
         var n = d.copy(cloud = c)
         if (p != null) n = CloudPage.withProvider(n, p)
         val fns = n.functions + pl.moves + picked
-        n = n.copy(functions = fns)
+        // Every function newly on OpenRouter was asked ([plan]): its own consent, kept only while it stays there.
+        val asked = (pl.moves + picked).filterValues { it == Engine.OPENROUTER }.keys
+        n = n.copy(functions = fns, openRouterConsent = (n.openRouterConsent + asked).filter { fns[it] == Engine.OPENROUTER }.toSet())
         if (n.functions.containsValue(Engine.OWN_AI) && n.cloud.customCleanup.ready && !n.cloud.customCleanup.consentOk) {
             n = CloudPage.withCustom(n) { withConsent(nowMs) }
         }
@@ -349,6 +352,9 @@ object Functions {
         }.toMap()
     }
 
+    /** csv of function wires; unknown ones dropped. */
+    fun parseFns(raw: String?): Set<Fn> = raw.orEmpty().split(',').mapNotNull { w -> Fn.entries.firstOrNull { it.wire == w } }.toSet()
+
     fun parse(raw: String?): Map<Fn, Engine> = raw?.let { runCatching { fromJson(JSONObject(it)) }.getOrNull() } ?: emptyMap()
 
     /**
@@ -357,13 +363,16 @@ object Functions {
      * Calls stay out (the phone runs them). The own AI server chosen but not set up is sent as
      * chosen and fails naming it. A cloud choice for AI cleanup or Translate that isn't the provider
      * sent is sent as Off (the router refuses the whole config for it): that only happens when the
-     * own AI server's saved address or model is malformed ([CloudSettings.routerJson]).
+     * own AI server's saved address or model is malformed ([CloudSettings.routerJson]), and so is
+     * OpenRouter for a function without its own consent ([DevSettings.openRouterConsent]).
      */
-    fun forRouter(m: Map<Fn, Engine>, c: CloudSettings): Map<Fn, Engine> {
+    fun forRouter(m: Map<Fn, Engine>, c: CloudSettings, consented: Set<Fn>): Map<Fn, Engine> {
         val sent = if (c.customProvider && !c.customCleanup.routable) Engine.OPENROUTER else providerEngine(c)
         return m.filterKeys { it != Fn.CALLS }.mapValues { (f, e) ->
             val wrongCloud = f in TEXT && (e == Engine.OWN_AI || e == Engine.OPENROUTER) && e != sent
-            if (wrongCloud || (speechLike(f) && e == Engine.OWN_AI)) Engine.OFF else e
+            // shortcut: no own consent fails as "no engine chosen", not "needs consent"; upgrade with per-function cloud gates in the router.
+            val unconsented = e == Engine.OPENROUTER && f !in consented
+            if (wrongCloud || unconsented || (speechLike(f) && e == Engine.OWN_AI)) Engine.OFF else e
         }
     }
 }
