@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Speech to text now runs on one engine: the first one switched on and set up in your list (on Windows, meetings use the first in their own list). If it fails, the dictation stops with a sentence naming it, such as "Speech to text is set to your server, which can't be reached." This device no longer takes over silently when your server is down: switch to another engine in Settings → Speech to text to keep dictating.
+
 ## [1.16.0] - 2026-12-09
 
 - Plugins (Android): new "Open a phone app" output: the AI fills in a calendar event, timer, alarm, contact, email draft or text message draft and the phone's own app opens with it: you confirm the event, contact, email or text there; a timer starts and an alarm is set right away, and the clock app opens to show it. One template per app. Windows keeps these plugins and labels them phone only.
