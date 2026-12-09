@@ -75,6 +75,13 @@ object PreviewContent {
     /** Shown once ([dev.murmur.session.DictationHint.CleanupTimedOut]); Windows' pill says the same. */
     const val CLEANUP_TIMED_OUT = "AI cleanup timed out, rules used. To wait longer: AI cleanup › Give up after"
 
+    /** D167: "AI cleanup: your server failed — rules only" ([engine] = the core's `fallback_engine`); Windows' pill says the same. */
+    fun cleanupFailed(engine: String): String = "AI cleanup: " + when (engine) {
+        "local" -> "this phone"
+        "server" -> "your server"
+        else -> "the cloud"
+    } + " failed — rules only"
+
     /**
      * D90: why a translation failed, by `TranslateError::kind()` ([target] = the language asked for;
      * [targetName] = the core's name for it, preferred so both shells name it alike, else named
@@ -128,6 +135,7 @@ object PreviewContent {
             is DictationHint.NotTranslated -> return Line(notTranslated(hint.kind, hint.target, hint.targetName), dim = false)
             DictationHint.TranslatedOnDevice -> return Line(TRANSLATED_ON_DEVICE, dim = false)
             DictationHint.CleanupTimedOut -> return Line(CLEANUP_TIMED_OUT, dim = false)
+            is DictationHint.CleanupFailed -> return Line(cleanupFailed(hint.engine), dim = false)
             is DictationHint.PluginSent -> return Line(hint.message, dim = false)
             DictationHint.NoSpeechYet -> if (state is DictationState.Recording) return Line(CANT_HEAR, dim = false)
             null -> Unit

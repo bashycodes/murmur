@@ -29,6 +29,7 @@ pub use local::{install_cleanup_plan, LocalLoader};
 pub use migrate::{MigrationReport, RemovedProvider};
 pub use murmur_core::cleanup::{CleanUsage, PromptScope};
 pub use murmur_core::config::{FieldContext, SessionConfig};
+pub use murmur_core::engines::{Engine, Function, Functions};
 pub use murmur_core::learn::Candidate;
 pub use murmur_core::{CommitResult, CommitStatus, RouteInfo, SessionPoll};
 pub use router::{Router, ServerVoices};
@@ -120,11 +121,10 @@ pub struct RouterConfig {
     /// Used only when `cleanup_order` lists `cloud`. Omitted while false.
     #[serde(skip_serializing_if = "is_false")]
     pub allow_cloud_cleanup: bool,
-    /// Enabled cleanup engines in the order they are tried (D28, D36):
-    /// each dictation is cleaned by the first that can (on-device LLM
-    /// loaded; server reachable with an LLM; cloud allowed, consented,
-    /// keyed, in budget), falling back down the list on a failure or
-    /// timeout, whatever route transcribed it. An engine not listed never
+    /// Cleanup engines in the user's order (D28, D36). D167: each
+    /// dictation is cleaned by the first that is switched on and set up
+    /// ([`RouterConfig::engine`]) and by no other: a failure or timeout is
+    /// final, whatever route transcribed it. An engine not listed never
     /// cleans. `cloud` also needs `allow_cloud_cleanup`. Empty = pre-D36
     /// (reported as `[local, server]`): on-device dictations use the
     /// on-device LLM only, server dictations the server's own; no
@@ -141,6 +141,11 @@ pub struct RouterConfig {
     /// (`Router::command_cleaner`). Omitted while default.
     #[serde(skip_serializing_if = "CommandRoute::is_default")]
     pub command_route: CommandRoute,
+    /// D167: the user's engine per function. A function missing here
+    /// takes the first switched-on, set-up entry of its old setting
+    /// ([`RouterConfig::engine`]). Omitted while empty.
+    #[serde(skip_serializing_if = "Functions::is_empty")]
+    pub functions: Functions,
 }
 
 /// D126: the engine Command Mode and transforms use. Never the server.
@@ -188,6 +193,7 @@ impl Default for RouterConfig {
             cleanup_order: Vec::new(),
             cleanup_off: Vec::new(),
             command_route: CommandRoute::Cleanup,
+            functions: Functions::default(),
         }
     }
 }
@@ -341,6 +347,18 @@ impl RouterConfig {
     pub fn validate(&self) -> Result<(), RouterError> {
         self.server.validate().map_err(RouterError::BadConfig)?;
         self.validate_order()?;
+        self.functions.validate().map_err(RouterError::BadConfig)?;
+        // shortcut: the cleanup gate serves the D78 Cloud provider only, so
+        // a cloud engine for AI cleanup must be that provider; the Engines
+        // page ticket gives cleanup its own gate (as Commands has, D126).
+        if let Some(e) = self.functions.get(Function::Cleanup) {
+            if e.is_cloud() && e != self.cloud_cleanup_engine() {
+                return Err(RouterError::BadConfig(format!(
+                    "AI cleanup is set to {}, which isn't the Cloud provider.",
+                    e.name("this device")
+                )));
+            }
+        }
         self.cloud.validate().map_err(RouterError::BadConfig)
     }
 
@@ -367,16 +385,129 @@ impl RouterConfig {
     /// Cloud cleanup is switched on by the user (toggle + order). Build
     /// capability, consent, key, budget and circuit are checked per call.
     pub fn cloud_cleanup_wanted(&self) -> bool {
-        self.allow_cloud_cleanup
+        (self.allow_cloud_cleanup || self.functions.get(Function::Cleanup).is_some())
             && self
                 .effective_cleanup_order()
                 .contains(&CleanupRoute::Cloud)
     }
 
+    /// D167: the one engine that runs `f`: the user's choice in
+    /// `functions`, else the first entry of the function's old ranked
+    /// setting that is switched on and set up (the migration). `None` =
+    /// nothing to run on, or a function the router doesn't own (meetings,
+    /// Hebrew speech and Read aloud are the shells'). `device_ai` = this
+    /// device's AI model is on and loaded (the router knows it per call).
+    ///
+    /// Set up: the server has an address, the own AI server an address and
+    /// a model, OpenRouter nothing more (its consent and key are checked
+    /// per call, so a missing one is that engine's failure).
+    /// AI cleanup with the pre-D36 empty order has no single engine (`None`;
+    /// those configs keep their old rule).
+    pub fn engine(&self, f: Function, device_ai: bool) -> Option<Engine> {
+        self.engine_now(f, device_ai, true)
+    }
+
+    /// [`Self::engine`], with `server_ai` = false when the server is known
+    /// to have no AI model (its hello said so, D36): like a device without
+    /// its model, it isn't set up for the text functions.
+    pub fn engine_now(&self, f: Function, device_ai: bool, server_ai: bool) -> Option<Engine> {
+        if let Some(e) = self.functions.get(f) {
+            return Some(e);
+        }
+        match f {
+            Function::Speech => self.route_order().into_iter().find_map(|k| match k {
+                EngineKind::Remote => self.server.is_configured().then_some(Engine::Server),
+                EngineKind::Local => Some(Engine::Device),
+                EngineKind::Cloud => Some(match self.cloud.speech_provider() {
+                    CloudProvider::LiteLlm => Engine::OwnAi,
+                    CloudProvider::OpenRouter => Engine::OpenRouter,
+                }),
+            }),
+            Function::Cleanup | Function::Summaries => {
+                if self.cleanup_pre_d36() {
+                    return None;
+                }
+                self.first_cleaner(&self.effective_cleanup_order(), device_ai, server_ai)
+            }
+            Function::Translate => {
+                if self.cleanup_pre_d36() {
+                    return None;
+                }
+                self.first_cleaner(&self.translate_order(), device_ai, server_ai)
+            }
+            Function::Commands => match self.command_route {
+                CommandRoute::OwnServer => Some(Engine::OwnAi),
+                CommandRoute::OpenRouter => Some(Engine::OpenRouter),
+                CommandRoute::Local => Some(Engine::Device),
+                // D28 §2.5: the cleanup order without the server.
+                CommandRoute::Cleanup => {
+                    let order: Vec<CleanupRoute> = self
+                        .effective_cleanup_order()
+                        .into_iter()
+                        .filter(|r| *r != CleanupRoute::Server)
+                        .collect();
+                    self.first_cleaner(&order, device_ai, server_ai)
+                }
+            },
+            Function::Calls => Some(Engine::Device),
+            Function::HebrewSpeech | Function::Meetings | Function::ReadAloud => None,
+        }
+    }
+
+    /// D90: translation's order, the cleanup order with this device last
+    /// (its small model translates poorly).
+    pub fn translate_order(&self) -> Vec<CleanupRoute> {
+        let (local, other): (Vec<_>, Vec<_>) = self
+            .effective_cleanup_order()
+            .into_iter()
+            .partition(|r| *r == CleanupRoute::Local);
+        other.into_iter().chain(local).collect()
+    }
+
+    /// AI cleanup follows the pre-D36 rule (no order, no D167 choice): the
+    /// on-device LLM for on-device dictations, the server for its own.
+    pub fn cleanup_pre_d36(&self) -> bool {
+        self.cleanup_order.is_empty() && self.functions.get(Function::Cleanup).is_none()
+    }
+
+    /// The first of `order` that is switched on (`order` is already
+    /// filtered) and set up, as an [`Engine`].
+    fn first_cleaner(
+        &self,
+        order: &[CleanupRoute],
+        device_ai: bool,
+        server_ai: bool,
+    ) -> Option<Engine> {
+        order.iter().find_map(|r| match r {
+            CleanupRoute::Local => device_ai.then_some(Engine::Device),
+            CleanupRoute::Server => {
+                (server_ai && self.server.is_configured()).then_some(Engine::Server)
+            }
+            CleanupRoute::Cloud => (self.allow_cloud_cleanup && self.cloud.cleanup_ready())
+                .then_some(self.cloud_cleanup_engine()),
+        })
+    }
+
+    /// The cloud entry of the cleanup order as an [`Engine`]: the D78
+    /// Cloud provider.
+    pub fn cloud_cleanup_engine(&self) -> Engine {
+        match self.cloud.provider {
+            CloudProvider::LiteLlm => Engine::OwnAi,
+            CloudProvider::OpenRouter => Engine::OpenRouter,
+        }
+    }
+
     /// The engines that may clean, in order (D36): `cleanup_order` minus
     /// `cleanup_off`, with the empty (pre-D36) order spelled out.
+    /// D167: an explicit AI cleanup engine is the whole order.
     pub fn effective_cleanup_order(&self) -> Vec<CleanupRoute> {
-        if self.cleanup_order.is_empty() {
+        if let Some(e) = self.functions.get(Function::Cleanup) {
+            vec![match e {
+                Engine::Device => CleanupRoute::Local,
+                Engine::Server => CleanupRoute::Server,
+                Engine::OwnAi | Engine::OpenRouter => CleanupRoute::Cloud,
+            }]
+        } else if self.cleanup_order.is_empty() {
             vec![CleanupRoute::Local, CleanupRoute::Server]
         } else {
             self.cleanup_order

@@ -52,6 +52,14 @@ _Avoid_: edit mode, AI command, transform (a saved one-shot instruction on Windo
 Command Mode's third outcome: asked to read, speak or say the selection aloud, the AI replies `[SPEAK]` and the selection's language, and the app speaks the selected text itself (never the AI's reply) with a voice installed on the device or one of your server's voices. Nothing is written; starting any dictation or command stops it first. On Android it is also a mode wheel slice while text is selected (D160) and the first row when Murmur is picked in a text selection menu (D163).
 _Avoid_: TTS, narrate, text to speech (the engine, not the feature)
 
+**Engine**:
+A place a function runs: this device (phone or PC), your server (murmur-server), your own AI server (OpenAI-compatible, e.g. LiteLLM) or OpenRouter. Each function has exactly one; there is no fallback list (D167).
+_Avoid_: route (the old speech list's entries), provider (a Cloud provider is one of the two cloud engines), backend
+
+**Function**:
+Something the app does that needs an engine: speech to text, Hebrew speech (Android), meetings (Windows), AI cleanup, commands and plugins, translate, read aloud, summaries (Windows), calls (Android, on the device only). Its own options (model, voice, target language) stay with it (D167).
+_Avoid_: feature (too broad), task (`CleanTask` is a prompt kind)
+
 **Fallback rules**:
 The fixed text rules used only when AI cleanup cannot run or its answer is rejected.
 _Avoid_: deterministic layer, spoken cleanup

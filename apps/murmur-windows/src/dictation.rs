@@ -493,6 +493,17 @@ pub const TRANSFORM_SKIPPED: &str = "Transform skipped";
 pub const CLEANUP_TIMED_OUT_HINT: &str =
     "AI cleanup timed out, rules used. To wait longer: AI cleanup › Give up after";
 
+/// D167: the pill after a dictation whose AI cleanup engine failed (the
+/// core's `fallback_engine`); Android's bar says the same.
+pub fn cleanup_failed_hint(engine: &str) -> String {
+    let name = match engine {
+        "local" => "this PC",
+        "server" => "your server",
+        _ => "the cloud",
+    };
+    format!("AI cleanup: {name} failed — rules only")
+}
+
 /// Pill text of the processing timeout once a voice action is running.
 pub const ACTION_TIMED_OUT: &str = "Plugin timed out";
 

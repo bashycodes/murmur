@@ -1,0 +1,201 @@
+//! The engines model (D167): every function (speech to text, AI cleanup,
+//! commands, …) runs on exactly one engine. There is no fallback list: an
+//! engine that can't run makes the function fail with a sentence naming it
+//! ([`unavailable`]).
+//!
+//! An explicit choice lives in [`Functions`]; a function without one takes
+//! the first switched-on, set-up entry of its old ranked list (the
+//! migration, done by whoever owns that list: `murmur_router::RouterConfig`
+//! for the router's functions).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// A place a function can run. Credentials stay where each one is stored
+/// today (the server token, the own AI server's and OpenRouter's keys).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Engine {
+    /// This phone or PC: its own speech model, AI model or voices.
+    Device,
+    /// The user's murmur-server.
+    Server,
+    /// The user's own OpenAI-compatible server (LiteLLM; `custom` in the
+    /// cloud config, D52).
+    OwnAi,
+    /// OpenRouter.
+    #[serde(rename = "openrouter")]
+    OpenRouter,
+}
+
+impl Engine {
+    /// The engine in a sentence; `device` is what the shell calls itself
+    /// ("this phone", "this PC").
+    pub fn name(self, device: &str) -> String {
+        match self {
+            Engine::Device => device.to_string(),
+            Engine::Server => "your server".into(),
+            Engine::OwnAi => "your own AI server".into(),
+            Engine::OpenRouter => "OpenRouter".into(),
+        }
+    }
+
+    /// One of the two cloud engines (they send text or audio off the
+    /// user's own machines, or to the user's own AI server).
+    pub fn is_cloud(self) -> bool {
+        matches!(self, Engine::OwnAi | Engine::OpenRouter)
+    }
+}
+
+/// Something the app does that needs an engine. Not every function exists
+/// on both apps (Hebrew speech and Calls are Android's, Meetings and
+/// Summaries Windows').
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Function {
+    Speech,
+    HebrewSpeech,
+    Meetings,
+    Cleanup,
+    Commands,
+    Translate,
+    ReadAloud,
+    Summaries,
+    Calls,
+}
+
+impl Function {
+    pub const ALL: [Function; 9] = [
+        Function::Speech,
+        Function::HebrewSpeech,
+        Function::Meetings,
+        Function::Cleanup,
+        Function::Commands,
+        Function::Translate,
+        Function::ReadAloud,
+        Function::Summaries,
+        Function::Calls,
+    ];
+
+    /// The function's name in the UI.
+    pub fn title(self) -> &'static str {
+        match self {
+            Function::Speech => "Speech to text",
+            Function::HebrewSpeech => "Hebrew speech",
+            Function::Meetings => "Meetings",
+            Function::Cleanup => "AI cleanup",
+            Function::Commands => "Commands and plugins",
+            Function::Translate => "Translate",
+            Function::ReadAloud => "Read aloud",
+            Function::Summaries => "Summaries",
+            Function::Calls => "Calls",
+        }
+    }
+
+    /// `e` can run this function at all. Calls stay on the device (D46);
+    /// commands never go to murmur-server (it has no command request).
+    pub fn allows(self, e: Engine) -> bool {
+        match self {
+            Function::Calls => e == Engine::Device,
+            Function::Commands => e != Engine::Server,
+            _ => true,
+        }
+    }
+}
+
+/// The user's explicit engine per function (D167). A function missing here
+/// takes its migrated engine. On the wire a map `{"cleanup": "server"}`;
+/// an unknown function or engine (a newer build's) is dropped on load, so
+/// it never makes the whole config unreadable.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize)]
+pub struct Functions(pub BTreeMap<Function, Engine>);
+
+impl Functions {
+    pub fn get(&self, f: Function) -> Option<Engine> {
+        self.0.get(&f).copied()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The first choice a function can't use, as a sentence.
+    pub fn validate(&self) -> Result<(), String> {
+        match self.0.iter().find(|(f, e)| !f.allows(**e)) {
+            Some((f, e)) => Err(format!(
+                "{} can't run on {}.",
+                f.title(),
+                e.name("this device")
+            )),
+            None => Ok(()),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Functions {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = BTreeMap::<String, String>::deserialize(d)?;
+        let parse = |s: &String| serde_json::Value::String(s.clone());
+        Ok(Self(
+            raw.iter()
+                .filter_map(|(f, e)| {
+                    Some((
+                        serde_json::from_value(parse(f)).ok()?,
+                        serde_json::from_value(parse(e)).ok()?,
+                    ))
+                })
+                .collect(),
+        ))
+    }
+}
+
+/// The failure of a function whose engine can't run (`why` = "can't be
+/// reached", "isn't set up", …): "AI cleanup is set to your server, which
+/// can't be reached." No other engine is tried (D167).
+pub fn unavailable(f: Function, e: Engine, device: &str, why: &str) -> String {
+    format!("{} is set to {}, which {why}.", f.title(), e.name(device))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn functions_round_trip_and_drop_unknown_entries() {
+        let f: Functions = serde_json::from_str(
+            r#"{"cleanup":"server","commands":"openrouter","telepathy":"device","speech":"quantum"}"#,
+        )
+        .unwrap();
+        assert_eq!(f.get(Function::Cleanup), Some(Engine::Server));
+        assert_eq!(f.get(Function::Commands), Some(Engine::OpenRouter));
+        assert_eq!(f.0.len(), 2);
+        assert_eq!(
+            serde_json::to_string(&f).unwrap(),
+            r#"{"cleanup":"server","commands":"openrouter"}"#
+        );
+    }
+
+    #[test]
+    fn calls_stay_on_the_device_and_commands_off_the_server() {
+        let f = Functions([(Function::Calls, Engine::Server)].into());
+        assert_eq!(f.validate().unwrap_err(), "Calls can't run on your server.");
+        let f = Functions([(Function::Commands, Engine::Server)].into());
+        assert!(f.validate().is_err());
+        let f = Functions([(Function::Cleanup, Engine::Server)].into());
+        assert!(f.validate().is_ok());
+    }
+
+    #[test]
+    fn the_failure_names_function_and_engine() {
+        assert_eq!(
+            unavailable(
+                Function::Cleanup,
+                Engine::Device,
+                "this phone",
+                "has no AI model loaded"
+            ),
+            "AI cleanup is set to this phone, which has no AI model loaded."
+        );
+    }
+}
