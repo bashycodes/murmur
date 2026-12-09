@@ -1746,6 +1746,23 @@ fn read_aloud_speaks_the_selection_and_writes_nothing() {
 }
 
 #[test]
+fn read_aloud_off_reads_nothing_and_says_so() {
+    let mut r = command_rig(Ok(Some(READ_ME.into())), |r| {
+        r.core.set_command_speak("en");
+        r.c.prefs.write().unwrap().developer.functions.0.insert(
+            murmur_core::engines::Function::ReadAloud,
+            murmur_core::engines::Engine::Off,
+        );
+    });
+    r.pump(); // CommandSpeak
+    ends_with(
+        &mut r,
+        "Read aloud has no engine chosen. Pick one in Settings › Functions.",
+    );
+    assert!(r.core.speech_texts().is_empty() && r.core.server_speech_calls().is_empty());
+}
+
+#[test]
 fn read_aloud_uses_the_saved_speed_and_voice() {
     let mut r = command_rig(Ok(Some(READ_ME.into())), |r| {
         r.core.set_command_speak("en");
