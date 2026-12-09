@@ -554,4 +554,24 @@ class PluginRunTest {
         advanceTimeBy(1_000); runCurrent()
         assertEquals(listOf<PluginTrace?>(null), host.runs)
     }
+
+    @Test fun sendAgainTracesNothingAndTheNextRunGetsOnlyItsOwnSteps() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = ai)
+        core.interpretReply = """{"ok":true,"fields":{"title":"Buy oat milk"}}"""
+        host.replies += PluginOutcome.Failed("Webhook failed (HTTP 500)")
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        dictate(c)
+        val first = host.runs.single()!!
+        assertEquals(listOf(true, false), first.steps.map { it.ok })
+        // Send again, and a new dictation started while it may still run: neither writes into the other.
+        c.resendPlugin()
+        dictate(c)
+        assertEquals(2, host.runs.size)
+        assertEquals(first, host.runs[0])
+        val next = host.runs[1]!!
+        assertEquals(listOf(PluginTrace.AI_FIELDS, "Sends to hooks.example.com"), next.steps.map { it.label })
+        assertTrue(next.steps.all { it.ok })
+    }
 }
