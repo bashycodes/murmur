@@ -831,6 +831,10 @@ impl CoreApi for RouterAdapter {
     }
 
     fn start_session_info(&self, cfg: SessionConfig) -> Result<Option<SessionRoute>, String> {
+        // D177: off never falls back to the route switches.
+        if let Some(why) = self.off(murmur_router::Function::Speech) {
+            return Err(why);
+        }
         // Keep the old "dictation during model load waits a moment" rule
         // when the local engine is the one that will run.
         if let Some(l) = &self.local {
@@ -1573,6 +1577,14 @@ mod tests {
             murmur_core::translate::TranslateError::Backend(
                 "Translate is off: choose an engine for it under Settings → Functions".into()
             )
+        );
+        // Speech off: a dictation never starts (no route switch is read).
+        d.functions_off.insert(Function::Speech);
+        r.set_off(&d);
+        let e = r.start_session(SessionConfig::default()).unwrap_err();
+        assert_eq!(
+            e,
+            "Speech to text is off: choose an engine for it under Settings → Functions"
         );
         let e = r.command("shout it", Some("hi"), t).unwrap_err();
         assert!(e.starts_with("Commands & plugins is off"), "{e}");

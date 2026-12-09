@@ -77,8 +77,8 @@ export const own = {
  */
 export interface Before {
   cfg: SetupConfig;
-  /** D177: Speech to text's and AI cleanup's chosen engines. */
-  functions: Partial<Record<"speech" | "cleanup", FnEngine>>;
+  /** D177: Speech to text's and AI cleanup's chosen engines (`null` = off). */
+  functions: Partial<Record<"speech" | "cleanup", FnEngine | null>>;
   dev: Pick<DevForm, "allow_client" | "allow_server" | "route_order">;
   stt: OrView["stt"] | null;
   cleanup: { allow: boolean; consent: boolean; engines: CleanupEngine[]; provider: CloudProvider } | null;
@@ -140,7 +140,7 @@ export function steps(): Step[] {
  *  write. `consented` = the step's own OpenRouter tick, which answers that
  *  consent; moving any other function (one cloud provider) is never
  *  confirmed here: the step fails, pointing at Functions. */
-export async function chooseFunction(fn: "speech" | "cleanup", engine: FnEngine, consented = false): Promise<void> {
+export async function chooseFunction(fn: "speech" | "cleanup", engine: FnEngine | null, consented = false): Promise<void> {
   const set = (answered: string): Promise<FunctionTile[]> => invoke("dev_function_set", { function: fn, engine, answered });
   try {
     await set("");
@@ -153,10 +153,10 @@ export async function chooseFunction(fn: "speech" | "cleanup", engine: FnEngine,
   await refreshDev();
 }
 
-/** The chosen engines of `fns` (`dev_functions_get`; none = an older backend). */
+/** Speech to text's and AI cleanup's choices, `null` = off (`dev_functions_get`; none = an older backend). */
 export async function chosenFunctions(): Promise<Before["functions"]> {
   const tiles = await invoke<FunctionTile[]>("dev_functions_get").catch(() => [] as FunctionTile[]);
-  return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && t.engine && !t.automatic).map((t) => [t.function, t.engine]));
+  return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && !t.automatic).map((t) => [t.function, t.engine]));
 }
 
 export const panel = (s: Step): HTMLElement => document.querySelector<HTMLElement>(`#onboarding [data-ob-step="${s}"]`) as HTMLElement;

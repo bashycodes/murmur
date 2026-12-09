@@ -442,12 +442,16 @@ pub fn apply_stt(dev: &mut DevSettings, f: &SttForm, now_ms: u64) -> Result<(), 
             CloudProvider::LiteLlm => OWN_KEY_FOR_ANOTHER_ADDRESS.into(),
         });
     }
-    if f.allow && !dev.allow_cloud {
-        let mut order: Vec<Route> = vec![Route::Cloud];
-        order.extend(next.order().into_iter().filter(|r| *r != Route::Cloud));
-        next.route_order = order;
+    // D177: with speech decided on Functions this card records consent and
+    // options only; the route is that page's (a pick there turns it on).
+    if !dev.speech_decided() {
+        if f.allow && !dev.allow_cloud {
+            let mut order: Vec<Route> = vec![Route::Cloud];
+            order.extend(next.order().into_iter().filter(|r| *r != Route::Cloud));
+            next.route_order = order;
+        }
+        next.allow_cloud = f.allow;
     }
-    next.allow_cloud = f.allow;
     check(&next)?;
     *dev = next;
     Ok(())

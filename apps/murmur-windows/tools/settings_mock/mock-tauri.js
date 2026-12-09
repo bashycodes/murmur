@@ -827,6 +827,10 @@
     // D177 (functions::view / set): one engine per function; one not set up is listed with why.
     dev_functions_get: () => fnTiles(),
     dev_function_set: ({ function: f, engine, answered }) => {
+      if (engine === null) {
+        fns[f] = null;
+        return fnTiles();
+      }
       const o = fnTiles().find((t) => t.function === f)?.options.find((x) => x.engine === engine);
       if (!o) throw `${f} can't run there.`;
       if (o.missing) throw "Set up that engine in Engines first.";

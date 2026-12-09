@@ -1034,13 +1034,24 @@ fn build_router(
 ) -> (Arc<RouterAdapter>, DevSettings) {
     let handle = app.handle().clone();
     let dev = prefs.read().unwrap().developer.clone();
-    let cfg = router_adapter::router_config(&dev, caps).unwrap_or_else(|e| {
-        eprintln!("[developer] invalid settings, using defaults: {e}");
-        debug_log::event("settings", &format!("invalid developer settings: {e}"));
-        router_adapter::router_config(&DevSettings::default(), caps).expect("default router config")
-    });
+    let (cfg, off) = match router_adapter::router_config(&dev, caps) {
+        Ok(cfg) => (cfg, dev.clone()),
+        Err(e) => {
+            eprintln!("[developer] invalid settings, every function off: {e}");
+            debug_log::event("settings", &format!("invalid developer settings: {e}"));
+            // D177: nothing runs (never this PC silently) until fixed; the
+            // Functions page shows why.
+            let off = crate::functions::all_off();
+            prefs.write().unwrap().developer.cloud_notice = Some(format!(
+                "Your engine settings couldn't be used ({e}), so every function is off. \
+                 Choose engines under Settings → Functions."
+            ));
+            let cfg = router_adapter::router_config(&off, caps).expect("all-off router config");
+            (cfg, off)
+        }
+    };
     let router = RouterAdapter::new(cfg, local, router_adapter::remote_factory());
-    router.set_off(&dev);
+    router.set_off(&off);
     {
         let p = prefs.read().unwrap();
         router.set_on_demand_with(

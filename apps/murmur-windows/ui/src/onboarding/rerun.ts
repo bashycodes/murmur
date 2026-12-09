@@ -153,7 +153,8 @@ export async function keepBefore(): Promise<void> {
     const left: string[] = [];
     for (const [fn, key] of [["speech", "engine"], ["cleanup", "cleanup"]] as const) {
       const was = b.functions[fn];
-      if (!keys.has(key) || !was || now[fn] === was) continue;
+      // `null` = it was off: put back too.
+      if (!keys.has(key) || was === undefined || now[fn] === was) continue;
       await chooseFunction(fn, was).catch(() => left.push(fn === "speech" ? "Speech to text" : "AI cleanup"));
     }
     if (left.length) $<HTMLElement>("ob_summary_text").textContent = `${left.join(" and ")}: choose it again under Settings → Functions.`;

@@ -112,10 +112,10 @@ export async function chooseFunction(fn, engine, consented = false) {
     }
     await refreshDev();
 }
-/** The chosen engines of `fns` (`dev_functions_get`; none = an older backend). */
+/** Speech to text's and AI cleanup's choices, `null` = off (`dev_functions_get`; none = an older backend). */
 export async function chosenFunctions() {
     const tiles = await invoke("dev_functions_get").catch(() => []);
-    return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && t.engine && !t.automatic).map((t) => [t.function, t.engine]));
+    return Object.fromEntries(tiles.filter((t) => (t.function === "speech" || t.function === "cleanup") && !t.automatic).map((t) => [t.function, t.engine]));
 }
 export const panel = (s) => document.querySelector(`#onboarding [data-ob-step="${s}"]`);
 export function status(id, text, ok) {

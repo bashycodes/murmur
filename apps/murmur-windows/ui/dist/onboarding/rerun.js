@@ -150,7 +150,8 @@ export async function keepBefore() {
         const left = [];
         for (const [fn, key] of [["speech", "engine"], ["cleanup", "cleanup"]]) {
             const was = b.functions[fn];
-            if (!keys.has(key) || !was || now[fn] === was)
+            // `null` = it was off: put back too.
+            if (!keys.has(key) || was === undefined || now[fn] === was)
                 continue;
             await chooseFunction(fn, was).catch(() => left.push(fn === "speech" ? "Speech to text" : "AI cleanup"));
         }

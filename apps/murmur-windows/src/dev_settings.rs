@@ -326,6 +326,20 @@ impl DevSettings {
         self.legacy_allow_cloud_cleanup = false;
         self.legacy_cleanup_order = Vec::new();
         self.cloud_notice = saved.cloud_notice.clone();
+        // D177: speech's routes follow its choice (or off) on Functions only.
+        if saved.speech_decided() {
+            self.allow_server = saved.allow_server;
+            self.allow_client = saved.allow_client;
+            self.route_order = saved.route_order.clone();
+        }
+    }
+
+    /// D177: Speech to text has a choice on Functions (an engine or off):
+    /// the route switches and order are then that page's alone.
+    pub fn speech_decided(&self) -> bool {
+        use murmur_core::engines::Function;
+        self.functions.get(Function::Speech).is_some()
+            || self.functions_off.contains(&Function::Speech)
     }
 
     /// One-time D28 migration of a D18 provider list (openrouter-only-cloud.md §2.1, rules in
@@ -594,6 +608,11 @@ impl DevSettings {
     /// clear token only exists in memory.
     pub fn router_config_json(&self, caps: BuildCaps, token: &str) -> serde_json::Value {
         let (srv, cli) = self.effective(caps);
+        // D177: speech off = no route at all for the router.
+        let speech_off = self
+            .functions_off
+            .contains(&murmur_core::engines::Function::Speech);
+        let (srv, cli) = (srv && !speech_off, cli && !speech_off);
         let s = &self.server;
         let mut j = serde_json::json!({
             "allow_server": srv,
@@ -650,7 +669,7 @@ impl DevSettings {
         // the router's own serialisation) only while not default, so the
         // D17 fixtures stay byte-identical.
         if caps.cloud {
-            if self.allow_cloud {
+            if self.allow_cloud && !speech_off {
                 j["allow_cloud"] = true.into();
                 j["order"] = self
                     .order()

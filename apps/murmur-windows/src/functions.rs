@@ -372,6 +372,26 @@ pub fn set(
     Ok(())
 }
 
+/// `f` is off from now on (setup's "Keep" putting an off back): it fails
+/// named and sends nothing anywhere, so it needs no yes.
+pub fn set_off(p: &mut Prefs, f: Function) -> Result<(), String> {
+    if !WINDOWS.contains(&f) {
+        return Err(format!("{} isn't on this PC.", function_name(f)));
+    }
+    let dev = &mut p.developer;
+    dev.functions.0.remove(&f);
+    dev.functions_off.insert(f);
+    Ok(())
+}
+
+/// Settings with every function off (unusable settings at start).
+pub fn all_off() -> DevSettings {
+    DevSettings {
+        functions_off: WINDOWS.into_iter().collect(),
+        ..DevSettings::default()
+    }
+}
+
 /// Which keys are saved in Credential Manager.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Keys {
@@ -843,6 +863,76 @@ mod tests {
         crate::openrouter::apply_custom_cleanup(&mut d, &form, 9).unwrap();
         assert_eq!(d.functions.get(Function::Cleanup), Some(Engine::OpenRouter));
         assert!(d.cloud.openrouter.stt.consent_ok());
+    }
+
+    /// Speech off (no route was on) stays off whatever turns a route on
+    /// outside Functions: the Developer form, the speech card's consent
+    /// tick, the wizard's cloud step whose pick needs a confirm.
+    #[test]
+    fn speech_off_gets_no_route_from_anywhere_else() {
+        use crate::openrouter::{apply_stt, SttForm};
+        let or = murmur_router::cloud::OPENROUTER_HOST;
+        let mut p = prefs(
+            serde_json::json!({
+                "allow_server": false, "allow_client": false, "allow_cloud": false,
+                "cloud": {"schema": 2, "provider": "openrouter",
+                    "openrouter": {"stt": {"consent_host": or, "consent_at_ms": 5}}}
+            }),
+            serde_json::json!({}),
+        );
+        migrate(&mut p, ALL, true);
+        assert!(p.developer.functions_off.contains(&Function::Speech));
+        let no_route = |d: &DevSettings| {
+            let j = d.router_config_json(ALL, "");
+            assert_eq!(
+                (j["allow_server"].as_bool(), j["allow_client"].as_bool()),
+                (Some(false), Some(false))
+            );
+            assert!(j.get("allow_cloud").is_none(), "{j}");
+        };
+        // 1. Developer → Engines: cloud on and first.
+        let mut form = p.developer.clone();
+        form.allow_client = true;
+        form.allow_cloud = true;
+        form.route_order = vec![Route::Cloud, Route::Client];
+        form.keep_cloud(&p.developer);
+        no_route(&form);
+        assert!(!form.allow_client);
+        // 2. The speech card's consent tick with "on".
+        let mut d = p.developer.clone();
+        let on = SttForm {
+            allow: true,
+            consent: true,
+            ..Default::default()
+        };
+        apply_stt(&mut d, &on, 9).unwrap();
+        assert!(!d.allow_cloud);
+        no_route(&d);
+        // 3. The wizard: the card, then its pick refused (a confirm it never gives).
+        let mut q = p.clone();
+        q.developer = d;
+        assert!(pick(&mut q, Function::Speech, Engine::OpenRouter, "").is_err());
+        no_route(&q.developer);
+        // Even with the switch set by hand: off means no route.
+        let mut hand = q.developer.clone();
+        hand.allow_cloud = true;
+        hand.allow_client = true;
+        no_route(&hand);
+    }
+
+    #[test]
+    fn off_can_be_put_back_and_unusable_settings_start_all_off() {
+        let mut p = own_ai();
+        set_off(&mut p, Function::Speech).unwrap();
+        let d = &p.developer;
+        assert_eq!(d.functions.get(Function::Speech), None);
+        assert!(d.functions_off.contains(&Function::Speech));
+        let off = all_off();
+        let rc = crate::router_adapter::router_config(&off, ALL).unwrap();
+        for f in WINDOWS {
+            assert!(off.functions_off.contains(&f));
+            assert_eq!(rc.engine_now(f, true, true), None, "{f:?}");
+        }
     }
 
     /// Translate had nothing to run on: it stays off when AI cleanup moves

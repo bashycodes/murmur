@@ -43,11 +43,16 @@ pub(super) fn dev_function_set(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
     function: Function,
-    engine: Engine,
+    engine: Option<Engine>,
     answered: String,
 ) -> Result<Vec<crate::functions::Tile>, String> {
     let old = state.prefs.read().unwrap().clone();
     let mut p = old.clone();
+    // `None` = off (setup's "Keep").
+    let Some(engine) = engine else {
+        crate::functions::set_off(&mut p, function)?;
+        return save_functions(&app, &state, old, p);
+    };
     crate::functions::set(
         &mut p,
         BuildCaps::current(),
@@ -60,11 +65,21 @@ pub(super) fn dev_function_set(
         &answered,
         now_unix_ms(),
     )?;
+    save_functions(&app, &state, old, p)
+}
+
+/// Saves `p` (from `old`) and applies it now: the router, This PC's AI model.
+fn save_functions(
+    app: &AppHandle,
+    state: &AppState,
+    old: Prefs,
+    p: Prefs,
+) -> Result<Vec<crate::functions::Tile>, String> {
     // Saved first: a router that refuses it still starts with it next time.
     // `save_prefs` keeps the stored developer section: store it first.
     let dev = p.developer.clone();
     state.prefs.write().unwrap().developer = dev.clone();
-    save_prefs(&app, &state, p)?;
+    save_prefs(app, state, p)?;
     if let Some(r) = state.router.get() {
         r.apply(&dev)?;
     }
@@ -76,6 +91,6 @@ pub(super) fn dev_function_set(
             core.load_llm(LlmSpec::from_prefs(&saved, state.appdata.as_deref()));
         }
     }
-    ensure_local(&state, &saved);
-    Ok(tiles(&state))
+    ensure_local(state, &saved);
+    Ok(tiles(state))
 }
