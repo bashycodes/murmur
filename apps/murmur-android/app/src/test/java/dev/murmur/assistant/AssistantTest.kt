@@ -117,24 +117,44 @@ class AssistantTest {
         Robolectric.buildService(AssistantService::class.java).create().get().onLaunchVoiceAssistFromKeyguard()
         val i = shadowOf(ctx).nextStartedActivity
         assertEquals(PluginTrampolineActivity::class.java.name, i.component!!.className)
-        assertTrue(i.getBooleanExtra(PluginTrampolineActivity.EXTRA_ASSISTANT, false))
+        assertEquals(Plugins.AUTO, i.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
     }
 
-    /** The shortcuts, the DICTATE intent and plugin shortcuts keep unlock-first, the assistant flag or not. */
-    @Test fun onTheLockScreenShortcutsStillAskForTheUnlock() {
+    /** D175's shortcuts and the DICTATE intent (the exported alias) keep unlock-first. */
+    @Test fun onTheLockScreenTheAliasStillAsksForTheUnlock() {
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
         keyguard.setKeyguardLocked(true)
-        for (i in listOf(
-            dev.murmur.ui.shortcutIntent(ctx, "auto").putExtra(PluginTrampolineActivity.EXTRA_ASSISTANT, true), // the exported alias
-            PluginTrampolineActivity.intent(ctx, "va_k3m9"), // a plugin's shortcut
-        )) {
-            keyguard.setKeyguardLocked(true)
-            val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
-            assertNull("nothing before the unlock", shadowOf(a).nextStartedService)
-            keyguard.setKeyguardLocked(false) // the user unlocks
-            assertTrue("runs after the unlock", generateSequence { shadowOf(a).nextStartedService }.toList().isNotEmpty())
-        }
+        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, dev.murmur.ui.shortcutIntent(ctx, "auto")).setup().get()
+        assertNull("nothing before the unlock", shadowOf(a).nextStartedService)
+        keyguard.setKeyguardLocked(false) // the user unlocks
+        assertTrue("runs after the unlock", generateSequence { shadowOf(a).nextStartedService }.toList().isNotEmpty())
         assertTrue(!Assistant.overLockScreen())
+    }
+
+    /** D179: a plugin's shortcut (RegiStar's side key included) runs over the lock screen at once, as the assistant does. */
+    @Test fun onTheLockScreenAPluginShortcutRunsWithoutTheUnlock() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, PluginTrampolineActivity.intent(ctx, "va_k3m9")).setup().get()
+        val s = generateSequence { shadowOf(a).nextStartedService }.toList()
+        assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_RUN_PLUGIN), s.map { it.action })
+        assertEquals("va_k3m9", s.last().getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
+        assertTrue("marked as the lock-screen run", s.last().getBooleanExtra(MurmurService.EXTRA_ASSISTANT, false))
+        assertTrue(shadowOf(a).showWhenLocked)
+        assertTrue(Assistant.overLockScreen())
+    }
+
+    /** D179: the system hands a second start to the trampoline still up (delivered to top): it runs, never swallowed. */
+    @Test fun aSecondStartWhileOneIsUpRunsTheNewPlugin() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val c = Robolectric.buildActivity(PluginTrampolineActivity::class.java, Assistant.intent(ctx)).setup()
+        generateSequence { shadowOf(c.get()).nextStartedService }.toList()
+        MurmurService.onScreen = MurmurService.OnScreen.RUN
+        c.newIntent(PluginTrampolineActivity.intent(ctx, "va_k3m9"))
+        val s = generateSequence { shadowOf(c.get()).nextStartedService }.toList()
+        assertEquals("va_k3m9", s.last().getStringExtra(MurmurService.EXTRA_PLUGIN_ID))
+        assertTrue(!c.get().isFinishing)
     }
 
     @Test fun overTheLockScreenOpeningAScreenAsksForTheUnlockFirst() {
@@ -160,18 +180,56 @@ class AssistantTest {
 
     private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
-    @Test fun overTheLockScreenItHoldsWhileTheRunIsOnThenTheCardAWhile() {
+    @Test fun overTheLockScreenItHoldsWhileTheRunIsOnThenTheCardUntilItCloses() {
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
         keyguard.setKeyguardLocked(true)
         val a = pressAndHoldActivity()
         MurmurService.onScreen = MurmurService.OnScreen.RUN
         idle(60_000)
         assertTrue("held while recording", !a.isFinishing)
-        MurmurService.onScreen = MurmurService.OnScreen.CARD // an answer card, which never times out by itself
-        idle(PluginTrampolineActivity.CARD_HOLD_MS - 1_000)
-        assertTrue("the card shows a while", !a.isFinishing)
-        idle(2_000)
+        MurmurService.onScreen = MurmurService.OnScreen.CARD
+        idle(60_000)
+        assertTrue("D179: the card stays, no time cap", !a.isFinishing)
+        MurmurService.onScreen = MurmurService.OnScreen.NONE // closed
+        idle(500)
         assertTrue("then the lock screen is back", a.isFinishing)
+    }
+
+    /** D179: the second start's run has yet to show; the first one's end (nothing on) must not end the cover. */
+    @Test fun aSecondStartIsNotEndedByTheFirstRunsEnd() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val c = Robolectric.buildActivity(PluginTrampolineActivity::class.java, Assistant.intent(ctx)).setup()
+        MurmurService.onScreen = MurmurService.OnScreen.RUN
+        idle(5_000)
+        c.newIntent(PluginTrampolineActivity.intent(ctx, "va_k3m9")) // the side key again
+        MurmurService.onScreen = MurmurService.OnScreen.NONE // the first run ended; the second is starting
+        idle(PluginTrampolineActivity.MIC_WAIT_MS + 1_000)
+        assertTrue("still up for the new run", !c.get().isFinishing)
+        MurmurService.onScreen = MurmurService.OnScreen.RUN
+        idle(10_000)
+        assertTrue(!c.get().isFinishing)
+        MurmurService.onScreen = MurmurService.OnScreen.NONE
+        idle(500)
+        assertTrue("then it ends", c.get().isFinishing)
+    }
+
+    /** D179: the power key (screen off) ends the lock-screen run; the service is told, and ends the recording as ✓ does. */
+    @Test fun overTheLockScreenScreenOffTellsTheServiceToStopAndKeep() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        val running = MurmurService::class.java.getDeclaredField("running").apply { isAccessible = true }
+        val c = Robolectric.buildActivity(PluginTrampolineActivity::class.java, Assistant.intent(ctx)).setup()
+        generateSequence { shadowOf(c.get()).nextStartedService }.toList()
+        MurmurService.onScreen = MurmurService.OnScreen.RUN
+        running.setBoolean(null, true)
+        try {
+            ctx.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+            idle(0)
+            assertTrue(c.get().isFinishing)
+            c.destroy()
+            assertEquals(MurmurService.ACTION_LOCK_LEFT, shadowOf(ctx).nextStartedService?.action)
+        } finally { running.setBoolean(null, false) }
     }
 
     @Test fun overTheLockScreenItEndsAtTheUnlock() {

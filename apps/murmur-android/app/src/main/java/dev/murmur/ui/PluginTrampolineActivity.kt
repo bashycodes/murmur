@@ -30,8 +30,9 @@ import java.lang.ref.WeakReference
  * (intent `dev.murmur.action.DICTATE`, the icon's Dictate shortcut since D175) starts or stops a tap dictation the same way.
  * D172: the digital assistant's session starts it with [Plugins.AUTO]: Auto, or a dictation when Auto can't pick.
  * D175: the alias with [EXTRA_ID] `auto` (the icon's "Auto" shortcut, automation apps) does the same.
- * D176: the assistant's run ([EXTRA_ASSISTANT], our own component only) needs no unlock: it shows over
- * the keyguard and stays while the run or its card is on, so the bubble and card draw over the lock screen.
+ * D176/D179: on the lock screen our own component (the assistant, plugin shortcuts) needs no unlock: it shows
+ * over the keyguard and stays while the run or its card is on, so the bubble and card draw over the lock screen.
+ * D179: a second start while it is up (the side key again) runs again: a recording stops, a new run starts.
  */
 class PluginTrampolineActivity : Activity() {
     /** D176: shown over the keyguard for the assistant (no unlock asked). */
@@ -39,16 +40,30 @@ class PluginTrampolineActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        start()
+    }
+
+    /** D179: the assistant and RegiStar land on the one still up (delivered to top); never swallow the press. */
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        if (unlocking || dialog?.isShowing == true) return // the open question or bouncer answers first
+        setIntent(i)
+        start()
+    }
+
+    private fun start() {
         val km = getSystemService(KeyguardManager::class.java)
         if (km?.isKeyguardLocked != true) return go()
-        if (intent.component?.className == PluginTrampolineActivity::class.java.name && intent.getBooleanExtra(EXTRA_ASSISTANT, false)) {
-            overKeyguard = true
-            setShowWhenLocked(true); setTurnScreenOn(true)
-            Assistant.overKeyguard = WeakReference(this)
-            registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+        if (intent.component?.className == PluginTrampolineActivity::class.java.name) {
+            if (!overKeyguard) {
+                overKeyguard = true
+                setShowWhenLocked(true); setTurnScreenOn(true)
+                Assistant.overKeyguard = WeakReference(this)
+                registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+            }
             return go()
         }
-        // D166: started on the lock screen (RegiStar, Routines, shortcuts), it asks for the unlock first, as the tile does.
+        // D166: the exported alias (Dictate, Auto, automation apps) asks for the unlock first, as the tile does.
         setShowWhenLocked(true) // so the dismiss request can show the bouncer
         km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() = go()
@@ -73,35 +88,38 @@ class PluginTrampolineActivity : Activity() {
         setupProblem(setup(this), if (id == null) "dictate" else "run plugins")?.let { return show(it, OPEN_PERMISSIONS, PermissionsActivity.intent(this)) }
         val ready = MurmurService.running && MurmurService.micPromotion == true
         if (!ready) MurmurService.micPromotion = null
+        // D179: a second start replaces the first one's polling, and its run has yet to show.
+        val g = ++polls
+        ran = false
         for (i in starts(this, id, MurmurService.running, overKeyguard)) {
             runCatching { if (i.action == MurmurService.ACTION_SHOW) startForegroundService(i) else startService(i) }
         }
-        if (ready) done() else waitForMic(SystemClock.uptimeMillis() + MIC_WAIT_MS)
+        if (ready) done(g) else waitForMic(g, SystemClock.uptimeMillis() + MIC_WAIT_MS)
     }
+
+    /** D179: the newest start's polling; an older loop stops at its next tick. */
+    private var polls = 0
 
     /** Stays visible until the service promoted (or was refused: it says so itself), or the time is up. */
-    private fun waitForMic(deadline: Long) {
-        if (MurmurService.micPromotion != null || SystemClock.uptimeMillis() >= deadline) done()
-        else window.decorView.postDelayed({ waitForMic(deadline) }, 50)
+    private fun waitForMic(g: Int, deadline: Long) {
+        if (g != polls) return
+        if (MurmurService.micPromotion != null || SystemClock.uptimeMillis() >= deadline) done(g)
+        else window.decorView.postDelayed({ waitForMic(g, deadline) }, 50)
     }
 
-    private fun done() = if (overKeyguard) hold(SystemClock.uptimeMillis() + HOLD_GRACE_MS) else finish()
+    private fun done(g: Int) = if (overKeyguard) hold(g, SystemClock.uptimeMillis() + HOLD_GRACE_MS) else finish()
 
     /**
-     * D176: over the keyguard, stays while the run is on (overlays draw only while the lock screen is covered),
-     * and a card at most [CARD_HOLD_MS] after the run (an answer card never times out by itself).
-     * [until]: the grace for the run to show, then the card's end.
+     * D176: over the keyguard, stays while the run or its card is on (overlays draw only while the lock screen is covered).
+     * D179: a card stays until it is dismissed or the screen goes off (no time cap). [until]: the grace for the run to show.
      */
-    private fun hold(until: Long) {
+    private fun hold(g: Int, until: Long) {
+        if (g != polls) return
         val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        val now = SystemClock.uptimeMillis()
-        val next = when (MurmurService.onScreen) {
-            MurmurService.OnScreen.RUN -> { ran = true; now + CARD_HOLD_MS } // the card that follows gets its full time
-            MurmurService.OnScreen.CARD -> until
-            MurmurService.OnScreen.NONE -> if (ran) now else until
-        }
-        if (!locked || (!unlocking && now >= next)) finish()
-        else window.decorView.postDelayed({ hold(next) }, HOLD_POLL_MS)
+        if (MurmurService.onScreen != MurmurService.OnScreen.NONE) ran = true
+        val over = MurmurService.onScreen == MurmurService.OnScreen.NONE && (ran || SystemClock.uptimeMillis() >= until)
+        if (!locked || (!unlocking && over)) finish()
+        else window.decorView.postDelayed({ hold(g, until) }, HOLD_POLL_MS)
     }
 
     /** D176: the run showed (after it, nothing on means done). */
@@ -135,9 +153,9 @@ class PluginTrampolineActivity : Activity() {
     override fun onDestroy() {
         if (overKeyguard) {
             runCatching { unregisterReceiver(screenOff) }
-            // Gone while still locked (screen off, Back, time up): the card it held up must not wait for the next wake.
-            val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-            if (Assistant.overKeyguard?.get() === this && locked && MurmurService.running) {
+            // Gone (screen off, Back, time up, unlock): the bubble stops showing over the lock screen; still locked, a
+            // recording ends as ✓ ends it (D179) and the card it held up must not wait for the next wake.
+            if (Assistant.overKeyguard?.get() === this && MurmurService.running) {
                 runCatching { startService(Intent(this, MurmurService::class.java).setAction(MurmurService.ACTION_LOCK_LEFT)) }
             }
         }
@@ -145,8 +163,11 @@ class PluginTrampolineActivity : Activity() {
         super.onDestroy()
     }
 
+    /** The open problem dialog, if any (a second start waits for it). */
+    private var dialog: AlertDialog? = null
+
     private fun show(why: Pair<String, String>, open: String, target: Intent) {
-        AlertDialog.Builder(this)
+        dialog = AlertDialog.Builder(this)
             .setTitle(why.first).setMessage(why.second)
             .setNegativeButton("Close", null)
             .setPositiveButton(open) { _, _ -> unlockThen { startActivity(target) } }
@@ -160,12 +181,8 @@ class PluginTrampolineActivity : Activity() {
         const val OPEN_PERMISSIONS = "Open Permissions"
         const val SETUP_TITLE = "Finish setup first"
         const val MIC_WAIT_MS = 1_000L
-        /** D176: set by the assistant's session only; read on our own (non-exported) component only. */
-        const val EXTRA_ASSISTANT = "assistant"
         /** D176: how long the trampoline over the keyguard waits for the run to show before it gives up. */
         const val HOLD_GRACE_MS = 3_000L
-        /** D176: how long a card (answer, failure, copy) keeps the lock screen covered after the run. */
-        const val CARD_HOLD_MS = MurmurService.COPY_AUTOHIDE_MS
         private const val HOLD_POLL_MS = 250L
 
         /** What the phone allows now; tests swap it. */
