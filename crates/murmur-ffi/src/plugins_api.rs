@@ -464,21 +464,31 @@ pub type Interpreter<'a> =
 /// `ai`, or the editor's unsaved one for Preview) out of `text`, dictated
 /// on `today`, with `engine` (the shell's Command Mode route, D128):
 /// `{"ok":true,"fields":{…}}` or `{"ok":false,"error":"AI couldn't read
-/// fields: …"}` (never the text or the model's answer).
+/// fields: …"}` (never the text or the model's answer), with `"too_long":true`
+/// when a long text most likely failed for its length (D187,
+/// `actions::too_long`), so the shell can name the engine.
 pub fn interpret(ai: &str, text: &str, today: LocalDate, engine: Box<Interpreter>) -> String {
+    let mut long = false;
     let r = ai_step(serde_json::from_str::<Value>(ai).ok().as_ref())
         .map_err(|e| format!("AI couldn't read fields: {e}"))
         .and_then(|k| match k {
             Some(StepKind::Interpret { fields, .. }) if fields.is_empty() => {
                 Err("AI couldn't read fields: list the fields its AI step reads".into())
             }
-            Some(StepKind::Interpret { prompt, fields }) => {
-                engine(&prompt, &fields, today, text).map_err(|e| e.to_string())
-            }
+            Some(StepKind::Interpret { prompt, fields }) => engine(&prompt, &fields, today, text)
+                .map_err(|e| {
+                    long = murmur_core::actions::too_long(&e, text.chars().count());
+                    if long {
+                        "Too long for the AI engine: select less text".into()
+                    } else {
+                        e.to_string()
+                    }
+                }),
             _ => Err("AI couldn't read fields: the plugin has no AI step".into()),
         });
     match r {
         Ok(f) => json!({"ok": true, "fields": f}),
+        Err(e) if long => json!({"ok": false, "error": e, "too_long": true}),
         Err(e) => json!({"ok": false, "error": e}),
     }
     .to_string()
@@ -1323,5 +1333,28 @@ mod tests {
             "",
         ));
         assert_eq!(ran, json!({"outcome":"paste","text":"Sample text."}));
+    }
+
+    #[test]
+    fn a_long_text_that_fails_says_too_long() {
+        let ai = r#"{"prompt":"Shorter.","fields":[{"name":"text"}]}"#;
+        let today = LocalDate::from_ymd(2026, 12, 1);
+        let slow = || {
+            Box::new(|_: &str, _: &[Field], _: LocalDate, _: &str| {
+                Err(InterpretError::NotJson { raw: "{".into() })
+            }) as Box<Interpreter>
+        };
+        let long = v(&interpret(ai, &"word ".repeat(1000), today, slow()));
+        assert_eq!(long["too_long"], true);
+        assert_eq!(
+            long["error"],
+            "Too long for the AI engine: select less text"
+        );
+        let short = v(&interpret(ai, "a few words", today, slow()));
+        assert_eq!(short.get("too_long"), None);
+        assert_eq!(
+            short["error"],
+            "AI couldn't read fields: its answer wasn't JSON"
+        );
     }
 }

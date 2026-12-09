@@ -627,6 +627,30 @@ impl Envelope {
 /// How long an AI step may take (as a transform's auto-apply).
 pub const INTERPRET_TIMEOUT: Duration = crate::transform::AUTO_APPLY_TIMEOUT;
 
+/// Longest an AI step may take on a long text: Command Mode's (D32).
+pub const MAX_INTERPRET_TIMEOUT: Duration = crate::command::DEFAULT_TIMEOUT;
+
+/// Past this many characters a failed AI step is reported as too long for
+/// the engine (D187: a selection, up to 10,000), not as a bad answer.
+pub const LONG_TEXT_CHARS: usize = 2000;
+
+/// An AI step's time limit for a text of `chars` characters (D187): a
+/// dictation keeps [`INTERPRET_TIMEOUT`]; a long selection gets a second
+/// more per 500 characters, at most [`MAX_INTERPRET_TIMEOUT`].
+pub fn interpret_timeout(chars: usize) -> Duration {
+    (INTERPRET_TIMEOUT + Duration::from_secs((chars / 500) as u64)).min(MAX_INTERPRET_TIMEOUT)
+}
+
+/// `e` on a text of `chars` characters most likely means the text was too
+/// long for the engine: it ran out of time, or its answer was cut (D187).
+pub fn too_long(e: &InterpretError, chars: usize) -> bool {
+    chars > LONG_TEXT_CHARS
+        && matches!(
+            e,
+            InterpretError::NotJson { .. } | InterpretError::Command(CommandError::Timeout { .. })
+        )
+}
+
 /// Longest value an AI step keeps for one field (characters): a whole
 /// selection (at most 10,000 characters, D160) rewritten by a selected-text
 /// plugin fits, so its paste never replaces the selection with a cut answer
@@ -834,7 +858,8 @@ pub fn run_interpret(
     if text.trim().is_empty() {
         return Err(InterpretError::NoText);
     }
-    // A dictation: already in the cleanup scope (transform::Source::Dictation).
+    // A dictation or a selection the user picked a plugin for: already in
+    // the cleanup scope (transform::Source::Dictation, D187).
     let cl = cleaner.ok_or(InterpretError::Command(CommandError::NoLlm))?;
     let prompt = build_interpret_prompt(instruction, fields, today, text);
     let deadline = std::time::Instant::now() + timeout;
@@ -1817,6 +1842,23 @@ mod tests {
         let (_, f) = route_step(&[]);
         assert_eq!(f.len(), 1);
         assert_eq!(route_pick(&[], &Map::new()), None);
+    }
+
+    #[test]
+    fn a_long_text_gets_more_time_and_its_failure_says_too_long() {
+        assert_eq!(interpret_timeout(120), INTERPRET_TIMEOUT);
+        assert_eq!(interpret_timeout(4000), Duration::from_secs(16));
+        assert_eq!(interpret_timeout(10_000), MAX_INTERPRET_TIMEOUT);
+        let slow = InterpretError::Command(CommandError::Timeout { secs: 25 });
+        let cut = InterpretError::NotJson {
+            raw: "{\"text\":\"abc".into(),
+        };
+        assert!(too_long(&slow, 9000) && too_long(&cut, 9000));
+        assert!(
+            !too_long(&slow, 300),
+            "a dictation's timeout stays a timeout"
+        );
+        assert!(!too_long(&InterpretError::NoText, 9000));
     }
 
     #[test]

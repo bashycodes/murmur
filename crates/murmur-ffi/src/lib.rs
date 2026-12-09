@@ -797,8 +797,8 @@ pub mod json_api {
     /// A plugin's AI step ([`crate::plugins_api::interpret`]) on Command
     /// Mode's engine (D128, [`Router::interpret`]; a core handle uses its own
     /// on-device LLM only), for a dictation at `now_ms` in a zone
-    /// `offset_min` ahead of UTC. Blocking (≤ `INTERPRET_TIMEOUT` plus a
-    /// model load).
+    /// `offset_min` ahead of UTC. Blocking (≤ `interpret_timeout` of the
+    /// text, D187, plus a model load).
     pub fn plugin_interpret(
         h: &MurmurHandle,
         ai: &str,
@@ -806,7 +806,7 @@ pub mod json_api {
         now_ms: i64,
         offset_min: i32,
     ) -> String {
-        let timeout = murmur_core::actions::INTERPRET_TIMEOUT;
+        let timeout = murmur_core::actions::interpret_timeout(text.chars().count());
         let today = murmur_core::insights::LocalDate::from_unix_ms(now_ms, offset_min);
         crate::plugins_api::interpret(
             ai,
