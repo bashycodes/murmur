@@ -33,7 +33,7 @@ The built-in mode that picks the **Plugin** after the dictation: one AI call rea
 _Avoid_: router, assistant, agent (in the UI)
 
 **Digital assistant**:
-Android's system choice of assistant app (Default apps › Digital assistant app, role `ROLE_ASSISTANT`). With Murmur chosen, the side key's long press starts **Auto**, or a normal dictation when Auto can't pick; Murmur shows no assistant screen (D172). Not a mode of its own: Auto is still the thing that picks.
+Android's system choice of assistant app (Default apps › Digital assistant app, role `ROLE_ASSISTANT`). With Murmur chosen, the side key's long press starts **Auto**, or a normal dictation when Auto can't pick; Murmur shows no assistant screen (D172); on the lock screen it runs without the unlock (D176). Not a mode of its own: Auto is still the thing that picks.
 _Avoid_: voice assistant, Murmur assistant (for Auto)
 
 **Keyboard language**:

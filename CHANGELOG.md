@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: with Murmur as the digital assistant, the side key's long press now works on the lock screen without unlocking: dictate, or let Auto run any plugin. A result with nowhere to go shows its card over the lock screen; Murmur's own screens still ask for the unlock. The shortcuts, the Quick Settings tile and the Dictate intent still ask for the unlock first.
+
 ## [1.16.7] - 2026-12-09
 
 - Windows: a new Settings → **Engines** page sets up every engine in one place: This PC (whether its speech and AI models are installed or loaded, with a link to manage them), your server (address, access token, certificate fingerprint), your own AI server (address, API key) and OpenRouter (key). Each card has a Test button and a status: Connected, Not set up, or Error with the cause. Your server, AI provider and Read aloud now link there instead of repeating those fields; saved addresses, keys and tokens are kept as they are. Which engine each function uses is still chosen on its own page.

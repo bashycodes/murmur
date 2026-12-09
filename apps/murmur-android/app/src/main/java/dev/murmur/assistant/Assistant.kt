@@ -10,6 +10,7 @@ import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
 import dev.murmur.data.Plugins
 import dev.murmur.ui.PluginTrampolineActivity
+import java.lang.ref.WeakReference
 
 /**
  * D172: Murmur as the phone's digital assistant (the system's "Digital assistant app", role
@@ -17,8 +18,14 @@ import dev.murmur.ui.PluginTrampolineActivity
  * screen: it hands over to the plugin trampoline, which asks for the unlock, checks permissions,
  * waits for the microphone and starts Auto (D170), or a plain dictation when Auto can't pick.
  * The screen's content (assist structure) is never read, stored or logged (D21).
+ * D176: on the lock screen it needs no unlock: the trampoline shows over the keyguard.
  */
-class AssistantService : VoiceInteractionService()
+class AssistantService : VoiceInteractionService() {
+    /** D176: the lock screen's voice assist affordance (`supportsLaunchVoiceAssistFromKeyguard`). */
+    override fun onLaunchVoiceAssistFromKeyguard() {
+        runCatching { startActivity(Assistant.intent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+}
 
 class AssistantSessionService : VoiceInteractionSessionService() {
     override fun onNewSession(args: Bundle?): VoiceInteractionSession = AssistantSession(this)
@@ -37,8 +44,20 @@ open class AssistantSession(context: Context) : VoiceInteractionSession(context)
 }
 
 object Assistant {
-    /** The trampoline's run for the assistant (non-exported component, so its plugin id is read). */
-    fun intent(c: Context): Intent = PluginTrampolineActivity.intent(c, Plugins.AUTO)
+    /** The trampoline's run for the assistant (non-exported component, so its plugin id and D176's flag are read). */
+    fun intent(c: Context): Intent = PluginTrampolineActivity.intent(c, Plugins.AUTO).putExtra(PluginTrampolineActivity.EXTRA_ASSISTANT, true)
+
+    /** D176: the assistant's trampoline while it shows over the keyguard, else null. */
+    @Volatile var overKeyguard: WeakReference<PluginTrampolineActivity>? = null
+
+    /** D176: the assistant runs over the lock screen now (its run and cards may draw; answers need not wait). */
+    fun overLockScreen(): Boolean = overKeyguard?.get()?.isFinishing == false
+
+    /** D176: opens a screen; while the assistant runs over the lock screen, asks for the unlock first (nothing private over the keyguard). */
+    fun open(c: Context, i: Intent) {
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        overKeyguard?.get()?.takeIf { !it.isFinishing }?.unlockThen { c.startActivity(i) } ?: c.startActivity(i)
+    }
 
     /** Murmur holds the assistant role now. */
     fun held(c: Context): Boolean =
@@ -56,5 +75,5 @@ object Assistant {
     const val OFF = "Off"
     const val NOTE = "Choosing Murmur replaces your current assistant. A long press on the side key (or the assist gesture) then starts a dictation that Auto sends to the plugin that fits, or types it like a normal dictation when Auto can't pick (fewer than 2 plugins on, or no AI). " +
         "On Samsung, also set Settings › Advanced features › Side button › Press and hold to Digital assistant; otherwise the long press opens the power menu. " +
-        "On a locked phone it asks for the unlock first. Apps that use the phone's speech recognition keep working: Murmur passes them on to the phone's own recognizer. To switch back, choose your previous assistant on the same system screen."
+        "It works on the lock screen without the unlock; anything that opens Murmur's screens asks for the unlock first. Apps that use the phone's speech recognition keep working: Murmur passes them on to the phone's own recognizer. To switch back, choose your previous assistant on the same system screen."
 }

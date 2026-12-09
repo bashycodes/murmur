@@ -584,8 +584,16 @@ Murmur can be the phone's digital assistant (D172). A long press on the side key
 gesture) then starts a hands-free dictation, and **Auto** sends what you said to the plugin that
 fits. When Auto can't pick (fewer than 2 plugins on, or no AI set up), it is a normal dictation, as
 *Murmur › Dictate* does. There is no assistant screen: the bubble shows the recording. A second long
-press stops it. On a locked phone it asks for the unlock first. This replaces your current
-assistant.
+press stops it. This replaces your current assistant.
+
+**On the lock screen** (D176) it works without the unlock, for everything: a dictation, or Auto and
+the plugin it picks (Home Assistant included). Murmur stays over the lock screen while it records
+and for a few seconds while its card is up (until the screen goes off), so the bubble and the result
+show there; with no text field, the result card shows over the lock screen. Copy works while
+locked; pasting needs the unlock. Murmur's own screens (History,
+Settings, Plugins) never show over the lock screen: a tap that opens one asks for the unlock first.
+Only the assistant works this way; the Dictate and Auto shortcuts, the Quick Settings tile and the
+`dev.murmur.action.DICTATE` intent still ask for the unlock first.
 
 1. **Settings › Apps › Default apps › Digital assistant app** → *Device assistance app* → *Murmur*
    (or Murmur's Settings › Digital assistant › *Use Murmur as the digital assistant*, which opens
