@@ -295,6 +295,11 @@ impl Router {
         f: Function,
         order: Vec<CleanupRoute>,
     ) -> CleanupPlan {
+        // D178: off for want of its OpenRouter OK: fail saying so, not silently raw.
+        if cfg.functions_unconsented.contains(&f) {
+            let u = EngineUnavailable::with(Engine::OpenRouter, cfg.no_engine(f));
+            return Arc::new(move |_| Some(u.clone()));
+        }
         let gate: Option<Arc<dyn Cleaner>> = (self.cloud_cleanup_on(cfg)
             && cfg.cloud.cleanup_ready())
         .then(|| self.gate.clone() as Arc<dyn Cleaner>);
@@ -438,7 +443,7 @@ impl Router {
             (st.cfg.clone(), st.custom_key.is_some())
         };
         if cfg.commands_off() {
-            return Some(murmur_core::engines::no_engine(Function::Commands));
+            return Some(cfg.no_engine(Function::Commands));
         }
         let name = match cfg.effective_command_route() {
             CommandRoute::Cleanup => return None,
@@ -515,7 +520,7 @@ impl Router {
         let cfg = self.state.lk().cfg.clone();
         if Function::Translate.off_in(&cfg.functions) {
             return Err(murmur_core::translate::TranslateError::Engine(
-                murmur_core::engines::no_engine(Function::Translate),
+                cfg.no_engine(Function::Translate),
             ));
         }
         let plan = self.plan_for(

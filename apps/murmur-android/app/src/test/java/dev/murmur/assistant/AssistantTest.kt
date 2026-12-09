@@ -108,7 +108,7 @@ class AssistantTest {
 
     @Test fun onTheLockScreenTheAssistantStartsAutoToo() {
         Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
-        app.settings.save(app.settings.load().copy(llmEnabled = true))
+        aiOn()
         keyguard.setKeyguardLocked(true)
         assertEquals(listOf(MurmurService.ACTION_SHOW, MurmurService.ACTION_RUN_PLUGIN), pressAndHold().map { it.action })
     }

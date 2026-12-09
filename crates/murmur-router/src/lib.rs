@@ -146,6 +146,11 @@ pub struct RouterConfig {
     /// ([`RouterConfig::engine`]). Omitted while empty.
     #[serde(skip_serializing_if = "Functions::is_empty")]
     pub functions: Functions,
+    /// D178: functions the user chose OpenRouter for without (yet) giving
+    /// it their own OK. They are sent as off in `functions`; this only
+    /// makes their failure say so. Omitted while empty.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub functions_unconsented: std::collections::BTreeSet<Function>,
     /// D173: this router transcribes meetings (Windows' meeting job, D47),
     /// so speech runs on `functions.meetings` and a failure names
     /// Meetings. Omitted while false.
@@ -214,6 +219,7 @@ impl Default for RouterConfig {
             cleanup_off: Vec::new(),
             command_route: CommandRoute::Cleanup,
             functions: Functions::default(),
+            functions_unconsented: Default::default(),
             meetings: false,
             hebrew_speech: false,
         }
@@ -463,6 +469,15 @@ impl RouterConfig {
 
     /// D178: Commands has no engine ([`Function::off_in`]); every command
     /// and plugin AI step fails naming that, whatever `command_route` says.
+    /// D178: why `f` has no engine: off, or OpenRouter waiting for its OK.
+    pub fn no_engine(&self, f: Function) -> String {
+        if self.functions_unconsented.contains(&f) {
+            murmur_core::engines::needs_consent(f)
+        } else {
+            murmur_core::engines::no_engine(f)
+        }
+    }
+
     pub fn commands_off(&self) -> bool {
         Function::Commands.off_in(&self.functions)
     }

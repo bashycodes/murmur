@@ -190,6 +190,7 @@ data class DevSettings(
         // Omitted while default, like the router's `skip_serializing_if`.
         if (commandRoute != CommandRoute.CLEANUP) put("command_route", commandRoute.wire)
         Functions.forRouter(functions, cloud, openRouterConsent).takeIf { it.isNotEmpty() }?.let { put("functions", Functions.toJson(it)) }
+        Functions.unconsented(functions, openRouterConsent).takeIf { it.isNotEmpty() }?.let { u -> put("functions_unconsented", org.json.JSONArray(u.map { it.wire })) }
     }
 
     /** What the router gets: the [effective] settings. */

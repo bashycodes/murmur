@@ -239,7 +239,7 @@ impl Router {
         }
         if routes.is_empty() && !st.cfg.functions.is_empty() {
             // D178: speech is off or not chosen: name it, not "disabled".
-            let msg = murmur_core::engines::no_engine(f);
+            let msg = st.cfg.no_engine(f);
             return (
                 Active::dead(cfg, msg.clone(), None),
                 Err(RouterError::ServerUnavailable(msg)),

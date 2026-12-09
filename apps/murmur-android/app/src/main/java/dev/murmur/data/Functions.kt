@@ -366,11 +366,17 @@ object Functions {
      * own AI server's saved address or model is malformed ([CloudSettings.routerJson]), and so is
      * OpenRouter for a function without its own consent ([DevSettings.openRouterConsent]).
      */
+    /** On OpenRouter without their own OK: Off for the router, which says they need it (`functions_unconsented`). */
+    fun unconsented(m: Map<Fn, Engine>, consented: Set<Fn>): Set<Fn> =
+        m.filter { (f, e) -> f != Fn.CALLS && e == Engine.OPENROUTER && f !in consented }.keys
+
+    /** `murmur_core::engines::needs_consent`. */
+    fun needsConsent(f: Fn) = "${f.title} needs your OK to send to OpenRouter — pick OpenRouter again in Settings › Functions."
+
     fun forRouter(m: Map<Fn, Engine>, c: CloudSettings, consented: Set<Fn>): Map<Fn, Engine> {
         val sent = if (c.customProvider && !c.customCleanup.routable) Engine.OPENROUTER else providerEngine(c)
         return m.filterKeys { it != Fn.CALLS }.mapValues { (f, e) ->
             val wrongCloud = f in TEXT && (e == Engine.OWN_AI || e == Engine.OPENROUTER) && e != sent
-            // shortcut: no own consent fails as "no engine chosen", not "needs consent"; upgrade with per-function cloud gates in the router.
             val unconsented = e == Engine.OPENROUTER && f !in consented
             if (wrongCloud || unconsented || (speechLike(f) && e == Engine.OWN_AI)) Engine.OFF else e
         }

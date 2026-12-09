@@ -592,6 +592,13 @@ impl EngineUnavailable {
 
 impl EngineUnavailable {
     /// D178: text function `f` is set to `e`, which can't run (`why`).
+    fn with(e: Engine, why: String) -> Arc<dyn Cleaner> {
+        Arc::new(Self {
+            engine: if e.is_cloud() { "cloud" } else { "server" },
+            why,
+        })
+    }
+
     fn named(f: Function, e: Engine, why: &str) -> Arc<dyn Cleaner> {
         Arc::new(Self {
             engine: if e.is_cloud() { "cloud" } else { "server" },

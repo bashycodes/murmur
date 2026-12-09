@@ -312,6 +312,7 @@ class FunctionsTest {
         val sent = JSONObject(he.routerJson()).getJSONObject("functions")
         assertEquals("openrouter", sent.getString("hebrew_speech"))
         assertEquals("Speech wasn't asked: Off for the router", "off", sent.getString("speech"))
+        assertEquals("…which says it needs its OK", "speech", JSONObject(he.routerJson()).getJSONArray("functions_unconsented").getString(0))
         // Leaving OpenRouter drops the consent; coming back asks again.
         val off = (Functions.set(he, Settings(), all, Fn.HEBREW_SPEECH, OFF, false, now) as Functions.Outcome.Done).change.dev
         assertTrue(off.openRouterConsent.isEmpty())

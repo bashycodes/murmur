@@ -78,6 +78,10 @@ internal class FunctionsPage(
         sectionLabel(f.title.uppercase())
         card {
             engineRow(f, e, opts)
+            // D178: on OpenRouter without this function's own OK (a restore, an upgrade): ask it here.
+            if (e == Engine.OPENROUTER && f !in app.dev.load().openRouterConsent) {
+                navRow(R.drawable.ic_dev_cloud, GIVE_OK, Functions.needsConsent(f)) { pick(f, Engine.OPENROUTER) }
+            }
             val missing = opts.filter { it.second != null }
             if (missing.isNotEmpty() && f != Fn.CALLS) {
                 navRow(R.drawable.ic_dev_server, EnginesActivity.SET_UP_IN_ENGINES, missing.joinToString(" · ") { "${it.first.label}: ${it.second}" }) {
@@ -213,6 +217,8 @@ internal class FunctionsPage(
     }
 
     companion object {
+        /** The row that asks a function's OpenRouter OK again. */
+        const val GIVE_OK = "Give OpenRouter your OK"
         const val INTRO = "Each function runs on one engine. Set the engines up in Engines; choose here which one each function uses."
         const val FOOT = "If a function's engine can't run, it stops with a message naming that engine. Nothing else is tried."
         const val CALLS_NOTE = "Call recordings are transcribed on this phone only, so they never leave it."

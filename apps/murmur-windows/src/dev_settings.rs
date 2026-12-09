@@ -262,9 +262,10 @@ pub struct DevSettings {
     /// `functions`). Missing in the file = filled once on load.
     #[serde(default, skip_serializing_if = "Functions::is_empty")]
     pub functions: Functions,
-    /// D177: functions explicitly off (nothing ran them at the migration):
-    /// they fail named, never falling back to the lists above.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    /// D177's functions explicitly off: read from older files only and
+    /// folded into `functions` as `off` ([`crate::functions::fold_off`],
+    /// D178), never written.
+    #[serde(default, skip_serializing)]
     pub functions_off: std::collections::BTreeSet<murmur_core::engines::Function>,
     /// Pre-D36 `allow_cloud_cleanup`: read by the migration, never written.
     #[serde(rename = "allow_cloud_cleanup", skip_serializing)]
@@ -322,7 +323,6 @@ impl DevSettings {
         self.meeting_routes = saved.meeting_routes.clone();
         self.command_route = saved.command_route;
         self.functions = saved.functions.clone();
-        self.functions_off = saved.functions_off.clone();
         self.legacy_allow_cloud_cleanup = false;
         self.legacy_cleanup_order = Vec::new();
         self.cloud_notice = saved.cloud_notice.clone();
@@ -339,7 +339,6 @@ impl DevSettings {
     pub fn speech_decided(&self) -> bool {
         use murmur_core::engines::Function;
         self.functions.get(Function::Speech).is_some()
-            || self.functions_off.contains(&Function::Speech)
     }
 
     /// One-time D28 migration of a D18 provider list (openrouter-only-cloud.md §2.1, rules in
@@ -609,9 +608,7 @@ impl DevSettings {
     pub fn router_config_json(&self, caps: BuildCaps, token: &str) -> serde_json::Value {
         let (srv, cli) = self.effective(caps);
         // D177: speech off = no route at all for the router.
-        let speech_off = self
-            .functions_off
-            .contains(&murmur_core::engines::Function::Speech);
+        let speech_off = crate::functions::is_off(self, murmur_core::engines::Function::Speech);
         let (srv, cli) = (srv && !speech_off, cli && !speech_off);
         let s = &self.server;
         let mut j = serde_json::json!({
@@ -647,9 +644,7 @@ impl DevSettings {
             serde_json::to_value(cleanup.iter().map(|e| e.route).collect::<Vec<_>>())
                 .expect("cleanup order serialises");
         // D177: AI cleanup off = every engine off for it.
-        let cleanup_off = self
-            .functions_off
-            .contains(&murmur_core::engines::Function::Cleanup);
+        let cleanup_off = crate::functions::is_off(self, murmur_core::engines::Function::Cleanup);
         let off: Vec<CleanupRoute> = cleanup
             .iter()
             .filter(|e| cleanup_off || !e.enabled || !built(e.route))

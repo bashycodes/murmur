@@ -55,20 +55,39 @@ fn cloud_engine(p: CloudProvider) -> Engine {
     }
 }
 
-pub(crate) fn route_of(e: Engine) -> Route {
+/// `None` = off.
+pub(crate) fn route_of(e: Engine) -> Option<Route> {
     match e {
-        Engine::Device => Route::Client,
-        Engine::Server => Route::Server,
-        Engine::OwnAi | Engine::OpenRouter => Route::Cloud,
+        Engine::Device => Some(Route::Client),
+        Engine::Server => Some(Route::Server),
+        Engine::OwnAi | Engine::OpenRouter => Some(Route::Cloud),
+        Engine::Off => None,
     }
 }
 
-fn cleanup_route_of(e: Engine) -> CleanupRoute {
+/// `None` = off.
+fn cleanup_route_of(e: Engine) -> Option<CleanupRoute> {
     match e {
-        Engine::Device => CleanupRoute::Local,
-        Engine::Server => CleanupRoute::Server,
-        Engine::OwnAi | Engine::OpenRouter => CleanupRoute::Cloud,
+        Engine::Device => Some(CleanupRoute::Local),
+        Engine::Server => Some(CleanupRoute::Server),
+        Engine::OwnAi | Engine::OpenRouter => Some(CleanupRoute::Cloud),
+        Engine::Off => None,
     }
+}
+
+/// D178: `f` is explicitly off (it fails named, never the old lists).
+pub fn is_off(dev: &DevSettings, f: Function) -> bool {
+    dev.functions.get(f) == Some(Engine::Off)
+}
+
+/// Pre-D178 files kept off functions in `functions_off`: they become
+/// [`Engine::Off`] in the map (read once, never written again).
+pub fn fold_off(dev: &mut DevSettings) -> bool {
+    let off = std::mem::take(&mut dev.functions_off);
+    for f in &off {
+        dev.functions.0.insert(*f, Engine::Off);
+    }
+    !off.is_empty()
 }
 
 /// `e` can run `f` in this build at all (the tile lists it).
@@ -81,6 +100,8 @@ pub fn offered(caps: BuildCaps, f: Function, e: Engine) -> bool {
             Engine::OwnAi => caps.cloud,
             // Read aloud has no OpenRouter voice.
             Engine::OpenRouter => caps.cloud && f != Function::ReadAloud,
+            // Not an engine to list: the tile's off state ([`set_off`]).
+            Engine::Off => false,
         }
 }
 
@@ -88,7 +109,7 @@ pub fn offered(caps: BuildCaps, f: Function, e: Engine) -> bool {
 pub fn ready(dev: &DevSettings, or_key: bool, f: Function, e: Engine) -> Result<(), &'static str> {
     let cc = &dev.cloud.custom_cleanup;
     match e {
-        Engine::Device => Ok(()),
+        Engine::Device | Engine::Off => Ok(()),
         Engine::Server if dev.server.host.trim().is_empty() => Err("Not set up"),
         Engine::Server => Ok(()),
         Engine::OwnAi if cc.base_url.trim().is_empty() => Err("Not set up"),
@@ -189,14 +210,14 @@ pub const SERVER_ONLY_NOTICE: &str =
 /// or explicit off when nothing runs it: after this every function has a
 /// choice. `true` when something was added (the caller saves).
 pub fn migrate(p: &mut Prefs, caps: BuildCaps, or_key: bool) -> bool {
-    let mut changed = false;
+    let mut changed = fold_off(&mut p.developer);
     for f in WINDOWS {
-        if p.developer.functions.get(f).is_some() || p.developer.functions_off.contains(&f) {
+        if p.developer.functions.get(f).is_some() {
             continue;
         }
         changed = true;
         let Some(e) = legacy(p, caps, or_key, f) else {
-            p.developer.functions_off.insert(f);
+            p.developer.functions.0.insert(f, Engine::Off);
             continue;
         };
         let d = &mut p.developer;
@@ -257,6 +278,9 @@ pub fn set(
     answered: &str,
     now_ms: u64,
 ) -> Result<(), String> {
+    if e == Engine::Off {
+        return set_off(p, f);
+    }
     let or_key = keys.openrouter;
     if !WINDOWS.contains(&f) || !offered(caps, f, e) {
         return Err(format!(
@@ -286,7 +310,6 @@ pub fn set(
     }
     let was = p.developer.functions.get(f);
     dev.functions.0.insert(f, e);
-    dev.functions_off.remove(&f);
     follow_provider(dev);
     let moves = moves(&p.developer, dev, Some(f));
     // What the user must say yes to: every move, and OpenRouter for this
@@ -323,7 +346,7 @@ pub fn set(
     // The old lists, in step: the chosen engine first and on.
     match f {
         Function::Speech => {
-            let r = route_of(e);
+            let r = route_of(e).expect("not off");
             dev.route_order = std::iter::once(r)
                 .chain(dev.order().into_iter().filter(|x| *x != r))
                 .collect();
@@ -334,7 +357,7 @@ pub fn set(
             }
         }
         Function::Meetings => {
-            let r = route_of(e);
+            let r = route_of(e).expect("not off");
             let mut list = vec![MeetingRoute {
                 route: r,
                 enabled: true,
@@ -343,7 +366,7 @@ pub fn set(
             dev.meeting_routes = list;
         }
         Function::Cleanup => {
-            let r = cleanup_route_of(e);
+            let r = cleanup_route_of(e).expect("not off");
             let mut list = vec![CleanupEngine {
                 route: r,
                 enabled: true,
@@ -378,16 +401,16 @@ pub fn set_off(p: &mut Prefs, f: Function) -> Result<(), String> {
     if !WINDOWS.contains(&f) {
         return Err(format!("{} isn't on this PC.", function_name(f)));
     }
-    let dev = &mut p.developer;
-    dev.functions.0.remove(&f);
-    dev.functions_off.insert(f);
+    p.developer.functions.0.insert(f, Engine::Off);
     Ok(())
 }
 
 /// Settings with every function off (unusable settings at start).
 pub fn all_off() -> DevSettings {
     DevSettings {
-        functions_off: WINDOWS.into_iter().collect(),
+        functions: murmur_core::engines::Functions(
+            WINDOWS.into_iter().map(|f| (f, Engine::Off)).collect(),
+        ),
         ..DevSettings::default()
     }
 }
@@ -468,7 +491,7 @@ pub fn accept(
 /// This PC's AI model loads only when a text function runs on
 /// it (no choice yet = before the migration: the old switch decides).
 pub fn uses_device_ai(dev: &DevSettings) -> bool {
-    (dev.functions.is_empty() && dev.functions_off.is_empty())
+    dev.functions.is_empty()
         || [
             Function::Cleanup,
             Function::Commands,
@@ -505,8 +528,8 @@ pub fn view(p: &Prefs, caps: BuildCaps, or_key: bool, read_aloud_now: Engine) ->
     WINDOWS
         .iter()
         .map(|&f| {
-            let chosen = p.developer.functions.get(f);
-            let off = p.developer.functions_off.contains(&f);
+            let off = is_off(&p.developer, f);
+            let chosen = p.developer.functions.get(f).filter(|_| !off);
             let now = match f {
                 _ if off => None,
                 Function::ReadAloud => Some(read_aloud_now),
@@ -516,7 +539,7 @@ pub fn view(p: &Prefs, caps: BuildCaps, or_key: bool, read_aloud_now: Engine) ->
                 function: f,
                 title: function_name(f),
                 engine: chosen.or(now),
-                automatic: chosen.is_none() && !off,
+                automatic: p.developer.functions.get(f).is_none(),
                 options: ENGINES
                     .iter()
                     .filter(|e| offered(caps, f, **e))
@@ -595,7 +618,6 @@ mod tests {
                 (Summaries, Device),
             ]
         );
-        assert!(p.developer.functions_off.is_empty());
         assert_eq!(
             p.developer.cloud_notice.as_deref(),
             Some(SERVER_ONLY_NOTICE)
@@ -623,9 +645,9 @@ mod tests {
         migrate(&mut p, ALL, false);
         let f = &p.developer.functions;
         assert_eq!(f.get(Function::Speech), Some(Engine::Device));
-        let off = &p.developer.functions_off;
-        assert_eq!(f.get(Function::Meetings), None, "every meeting route off");
-        assert_eq!(f.get(Function::Cleanup), None, "nothing on and set up");
+        let off = Some(Engine::Off);
+        assert_eq!(f.get(Function::Meetings), off, "every meeting route off");
+        assert_eq!(f.get(Function::Cleanup), off, "nothing on and set up");
         // Explicitly off: every function has a choice now.
         for g in [
             Function::Meetings,
@@ -633,11 +655,9 @@ mod tests {
             Function::Translate,
             Function::Summaries,
         ] {
-            assert!(off.contains(&g), "{g:?}");
+            assert_eq!(f.get(g), off, "{g:?}");
         }
-        assert!(WINDOWS
-            .iter()
-            .all(|g| f.get(*g).is_some() != off.contains(g)));
+        assert!(WINDOWS.iter().all(|g| f.get(*g).is_some()));
         assert_eq!(f.get(Function::ReadAloud), Some(Engine::Device));
 
         // Cloud first but without its key: the next set-up route runs today.
@@ -711,7 +731,10 @@ mod tests {
             p.developer.functions.get(Function::Speech),
             Some(Engine::Server)
         );
-        assert_eq!(p.developer.functions.get(Function::Commands), None);
+        assert_eq!(
+            p.developer.functions.get(Function::Commands),
+            Some(Engine::Off)
+        );
     }
 
     const OR_KEY: Keys = Keys {
@@ -881,7 +904,7 @@ mod tests {
             serde_json::json!({}),
         );
         migrate(&mut p, ALL, true);
-        assert!(p.developer.functions_off.contains(&Function::Speech));
+        assert!(is_off(&p.developer, Function::Speech));
         let no_route = |d: &DevSettings| {
             let j = d.router_config_json(ALL, "");
             assert_eq!(
@@ -920,17 +943,35 @@ mod tests {
         no_route(&hand);
     }
 
+    /// D178: a D177 file's `functions_off` becomes `off` in the map, once,
+    /// and is never written again.
+    #[test]
+    fn an_older_files_off_list_is_folded_into_the_map() {
+        let mut p = prefs(
+            serde_json::json!({ "functions": {"speech": "device"}, "functions_off": ["translate"] }),
+            serde_json::json!({}),
+        );
+        migrate(&mut p, ALL, false);
+        assert_eq!(
+            p.developer.functions.get(Function::Translate),
+            Some(Engine::Off)
+        );
+        assert!(p.developer.functions_off.is_empty());
+        let j = serde_json::to_value(&p.developer).unwrap();
+        assert!(j.get("functions_off").is_none(), "{j}");
+        assert_eq!(j["functions"]["translate"], "off");
+    }
+
     #[test]
     fn off_can_be_put_back_and_unusable_settings_start_all_off() {
         let mut p = own_ai();
         set_off(&mut p, Function::Speech).unwrap();
         let d = &p.developer;
-        assert_eq!(d.functions.get(Function::Speech), None);
-        assert!(d.functions_off.contains(&Function::Speech));
+        assert_eq!(d.functions.get(Function::Speech), Some(Engine::Off));
         let off = all_off();
         let rc = crate::router_adapter::router_config(&off, ALL).unwrap();
         for f in WINDOWS {
-            assert!(off.functions_off.contains(&f));
+            assert!(is_off(&off, f));
             assert_eq!(rc.engine_now(f, true, true), None, "{f:?}");
         }
     }
@@ -950,18 +991,17 @@ mod tests {
             serde_json::json!({ "llm_enabled": false }),
         );
         migrate(&mut p, ALL, true);
-        assert!(p.developer.functions_off.contains(&Function::Translate));
+        assert!(is_off(&p.developer, Function::Translate));
         yes(&mut p, Function::Cleanup, Engine::OpenRouter);
         let d = &p.developer;
         assert_eq!(d.functions.get(Function::Cleanup), Some(Engine::OpenRouter));
         for f in [Function::Translate, Function::Summaries, Function::Commands] {
             assert_ne!(d.functions.get(f), Some(Engine::OpenRouter), "{f:?}");
         }
-        assert!(d.functions_off.contains(&Function::Translate));
-        assert_eq!(d.functions.get(Function::Translate), None);
+        assert_eq!(d.functions.get(Function::Translate), Some(Engine::Off));
         // A pick ends off.
         yes(&mut p, Function::Translate, Engine::Device);
-        assert!(!p.developer.functions_off.contains(&Function::Translate));
+        assert!(!is_off(&p.developer, Function::Translate));
     }
 
     /// After the migration the choices are the only truth: every writer of

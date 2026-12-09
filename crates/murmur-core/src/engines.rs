@@ -175,6 +175,16 @@ pub fn no_engine(f: Function) -> String {
     )
 }
 
+/// D178: the failure of a function on OpenRouter without its own OK (the
+/// phone asks per function; the router is sent it as off, see
+/// `RouterConfig::functions_unconsented`).
+pub fn needs_consent(f: Function) -> String {
+    format!(
+        "{} needs your OK to send to OpenRouter — pick OpenRouter again in Settings › Functions.",
+        f.title()
+    )
+}
+
 /// The failure of a function whose engine can't run (`why` = "can't be
 /// reached", "isn't set up", …): "AI cleanup is set to your server, which
 /// can't be reached." No other engine is tried (D167).
@@ -218,7 +228,7 @@ pub fn text_failed(
     usage: &crate::cleanup::CleanUsage,
     msg: &str,
 ) -> String {
-    if msg.contains(" is set to ") {
+    if msg.contains(" is set to ") || msg.contains(" needs your OK ") {
         return msg.to_string();
     }
     let why = why(msg)

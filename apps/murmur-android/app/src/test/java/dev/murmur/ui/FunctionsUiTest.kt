@@ -120,6 +120,16 @@ class FunctionsUiTest {
         assertTrue(app.dev.load().cloud.cleanup.consentOk)
     }
 
+    /** D178: OpenRouter without this function's own OK (after a restore): the tile asks it again. */
+    @Test fun aFunctionOnOpenRouterWithoutItsOkAsksAgainFromTheTile() {
+        prefs().edit().putString(KEY, "sealed").commit()
+        app.dev.save(app.dev.load().let { it.copy(functions = it.functions + (Fn.TRANSLATE to Engine.OPENROUTER), openRouterConsent = emptySet()) })
+        val a = launch()
+        rowTitled(a, FunctionsPage.GIVE_OK).performClick(); idle()
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
+        assertEquals(setOf(Fn.TRANSLATE), app.dev.load().openRouterConsent)
+    }
+
     @Test fun aiCleanupCanBeTurnedOff() {
         app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = mapOf(Fn.CLEANUP to Engine.SERVER)))
         val a = launch()

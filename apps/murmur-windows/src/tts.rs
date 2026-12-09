@@ -73,7 +73,8 @@ pub fn source(
         Some(Engine::Server) => return server_voice(),
         Some(Engine::OwnAi) => return Source::OwnAiServer,
         Some(Engine::Device | Engine::OpenRouter) => return Source::System,
-        None => {}
+        // Off keeps D173's voice chain, as before D178.
+        Some(Engine::Off) | None => {}
     }
     let own = !own_model.trim().is_empty();
     if chosen.starts_with(SERVER_VOICE) {

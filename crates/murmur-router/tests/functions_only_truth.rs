@@ -166,3 +166,36 @@ fn the_own_ai_server_chosen_but_not_set_up_fails_named() {
     );
     assert_eq!(or.0.load(Ordering::SeqCst), 0, "never OpenRouter");
 }
+
+/// D178: OpenRouter chosen without that function's own OK is sent as off,
+/// and its failure says what to do; nothing reaches OpenRouter.
+#[test]
+fn openrouter_without_its_own_ok_says_so() {
+    let mut c = cfg(&[
+        (Function::Speech, Engine::Device),
+        (Function::Translate, Engine::Off),
+        (Function::Commands, Engine::Off),
+        (Function::Summaries, Engine::Off),
+    ]);
+    c.functions_unconsented = [Function::Translate, Function::Commands, Function::Summaries].into();
+    let back: RouterConfig = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
+    assert_eq!(back.functions_unconsented, c.functions_unconsented);
+    let (r, or) = rig(c);
+    let want = "Translate needs your OK to send to OpenRouter — pick OpenRouter again in Settings › Functions.";
+    assert_eq!(translate(&r), Err(want.into()));
+    assert_eq!(
+        r.command_unavailable(true, "this phone").as_deref(),
+        Some("Commands and plugins needs your OK to send to OpenRouter — pick OpenRouter again in Settings › Functions.")
+    );
+    let cl = r.function_cleaner(Function::Summaries, None).unwrap();
+    let p = murmur_core::cleanup::CleanRequest {
+        text: "hi".into(),
+        ..Default::default()
+    }
+    .prompt_for(Default::default());
+    match cl.clean(&p, Instant::now() + T) {
+        Err(CleanError::Unavailable(m)) => assert!(m.starts_with("Summaries needs your OK"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(or.0.load(Ordering::SeqCst), 0, "never OpenRouter");
+}
