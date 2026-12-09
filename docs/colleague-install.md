@@ -367,7 +367,7 @@ Allow TCP port 7313 from your LAN/VPN in the server's firewall.
 
 ## Connect the apps to the server
 
-In each app: Settings → **Your server**. Enter the server's address
+In each app: Settings → **Your server** (Android: Settings → **Engines** → *Your server*). Enter the server's address
 (`hostname -I` on the server shows it; no `http://`, no port) in
 **Address** (Windows) or **Host or IP** (Android), port `7313`, and the
 key in **Access token** (Windows) or **Token** (Android). Press **Test

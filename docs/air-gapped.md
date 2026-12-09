@@ -303,7 +303,7 @@ on the USB stick and delete the file afterwards.
 Install the apps from the files you carried over: the Windows installer,
 and on Android the APK (allow installing from files once).
 
-In each app open Settings → Your server: the server's address (Windows **Address**,
+In each app open Settings → Your server (Android: Settings → Engines → Your server): the server's address (Windows **Address**,
 Android **Host or IP**; `hostname -I` on the server shows it), port `7313`, the key
 (**Access token** / **Token**), and the TLS pin if you use TLS. **Test connection**
 says `Connected.` on Windows.

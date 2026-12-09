@@ -375,7 +375,7 @@ class SettingsActivity : Activity() {
                 val models = health.serverModelNames(st?.serverLlmModel)
                 speechRow.setSubtitle(SettingsSummary.speech(d, app.engine.phoneSpeechReady(s), models))
                 cleanup.setSubtitle(SettingsSummary.cleanupRow(s, d.effective(), serverLlm = st?.serverLlm, server = models))
-                engines.setSubtitle("Your server: " + SettingsSummary.server(d, health, checking).replaceFirstChar { it.lowercase() })
+                engines.setSubtitle("Your server: " + SettingsSummary.server(d, health, checking))
                 cloudRow.setSubtitle(
                     SettingsSummary.cloud(d, app.cloudKeys.has(OpenRouter.ID), CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)),
                 )

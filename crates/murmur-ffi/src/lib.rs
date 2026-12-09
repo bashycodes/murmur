@@ -604,10 +604,6 @@ pub mod json_api {
         }
     }
 
-    /// Blocking "Check key": `GET /api/v1/key` with the stored key →
-    /// `KeyInfo` JSON (`label, limit, limit_remaining, usage_monthly,
-    /// is_free_tier, …`; never the key), or `{"error": code}`
-    /// (`cloud_not_configured` without a key / cloud support).
     /// A failed key check: the code, plus (D162) a certificate failure's
     /// own text, which names the host and the cause. Other failures keep
     /// the code only: the app words them.
@@ -621,6 +617,10 @@ pub mod json_api {
         }
     }
 
+    /// Blocking "Check key": `GET /api/v1/key` with the stored key →
+    /// `KeyInfo` JSON (`label, limit, limit_remaining, usage_monthly,
+    /// is_free_tier, …`; never the key), or `{"error": code}`
+    /// (`cloud_not_configured` without a key / cloud support).
     pub fn cloud_key_info(h: &MurmurHandle) -> String {
         #[cfg(feature = "cloud")]
         if let Some(r) = h.router() {

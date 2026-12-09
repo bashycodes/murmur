@@ -509,6 +509,8 @@ internal class DevUi(val activity: Activity) {
     ): FieldRow {
         val f = fieldRow(label, value, android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD, help, onEdit = onEdit)
         SecretField.protect(f.edit)
+        // Never in saved-instance-state: a typed secret must not outlive the page on disk.
+        f.edit.isSaveEnabled = false
         val show = chip("Show") { b ->
             val on = !SecretField.isShown(f.edit)
             SecretField.setShown(f.edit, on)

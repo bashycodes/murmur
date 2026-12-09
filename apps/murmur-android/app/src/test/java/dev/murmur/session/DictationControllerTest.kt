@@ -955,7 +955,7 @@ class DictationControllerTest {
         val c = controller(refusing)
         c.toggle(false)
         assertEquals(
-            DictationState.Error(ErrorKind.EngineUnavailable("Dictation disabled — enable server or client in Server & diagnostics")),
+            DictationState.Error(ErrorKind.EngineUnavailable(dev.murmur.core.RouterErrors.userMessage("no_engine_enabled", ""))),
             c.state.value,
         )
         // The mic opens before the (off-Main) start answers; a refused start closes it again.

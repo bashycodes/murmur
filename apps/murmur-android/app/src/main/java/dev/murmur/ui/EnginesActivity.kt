@@ -136,12 +136,9 @@ class EnginesActivity : Activity() {
     // Card headers: the engine's name, its badge, and its setup or the cause of an error
     // =====================================================================================
 
-    /** A card's first row; one TalkBack stop that announces a new status (a live region). */
+    /** A card's first row; one TalkBack stop that announces a new status (a live region once first filled). */
     private fun LinearLayout.header(name: String, icon: Int): DevUi.StateRow = with(ui) {
-        stateRow(icon, name, "", Badge.NOT_SET_UP.text, Tone.OK).also {
-            it.view.isAccessibilityHeading = true
-            it.view.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
+        stateRow(icon, name, "", Badge.NOT_SET_UP.text, Tone.OK).also { it.view.isAccessibilityHeading = true }
     }
 
     private fun DevUi.StateRow.show(name: String, b: Badge, line: String, cause: String? = null) {
@@ -157,6 +154,8 @@ class EnginesActivity : Activity() {
         subtitle.text = sub
         subtitle.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
         view.contentDescription = spoken
+        // Live only after the first fill, so opening the page doesn't announce all four cards.
+        if (view.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_NONE) view.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
     // =====================================================================================
@@ -506,7 +505,7 @@ class EnginesActivity : Activity() {
         val now = app.dev.load()
         refresh()
         when {
-            now.cloud.customNotSetUp && now.cloud.customProvider -> pickCustomModel()
+            CloudPage.customMissing(now.cloud.customCleanup) != null -> pickCustomModel()
             !now.cloud.customProvider -> customResult.show("$line. Saved. The cloud uses OpenRouter now: pick your own AI server on the Cloud page to use it.", Tone.OK)
             before.allowCloud && !now.allowCloud -> customResult.show("$line. ${CloudText.LITELLM_STT_OFF_NOTICE}", Tone.WARN)
             now.cloudCleanupRouted -> customResult.show("$line. Cleanup uses ${now.cloud.customCleanup.model}.", Tone.OK)

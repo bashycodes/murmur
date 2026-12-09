@@ -122,6 +122,7 @@ class EnginesUiTest {
         val a = launch()
         val key = field(a, "OpenRouter API key")
         key.setText("sk-or-SUPERSECRET-0123")
+        for (secret in listOf("OpenRouter API key", "API key (optional)", "Token")) assertFalse("$secret not in saved state", field(a, secret).isSaveEnabled)
         field(a, "API key (optional)").setText("sk-SUPERSECRET-own")
         for (b in walk(a.window.decorView).filter { it is Button && it.text == "Show" }) b.performClick()
         for (v in walk(a.window.decorView)) {
