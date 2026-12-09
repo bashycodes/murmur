@@ -191,6 +191,9 @@ object Functions {
     fun engine(d: DevSettings, f: Fn): Engine? =
         if (f == Fn.CALLS) Engine.DEVICE else d.functions[f]
 
+    /** Read aloud's engine from the saved choices [m]: missing once others are chosen is Off (`Function::off_in`, as the page shows it); null = no choice at all. */
+    fun readAloud(m: Map<Fn, Engine>): Engine? = m[Fn.READ_ALOUD] ?: Engine.OFF.takeIf { m.isNotEmpty() }
+
     /** Every function gets an explicit engine: its choice, else [today]'s, else [Engine.OFF]. Calls store nothing. */
     fun migrate(d: DevSettings, s: Settings, setup: Setup): Map<Fn, Engine> =
         Fn.entries.filter { it != Fn.CALLS }.associateWith { f -> d.functions[f] ?: today(d, s, setup, f) ?: Engine.OFF }

@@ -61,6 +61,12 @@ class FunctionsTest {
     }
 
     /** D178: migration writes a value for every function, Off when nothing runs it, so nothing falls back later. */
+    @Test fun readAloudMissingOnceOthersAreChosenIsOff() {
+        assertNull(Functions.readAloud(emptyMap()))
+        assertEquals(OFF, Functions.readAloud(mapOf(Fn.SPEECH to SERVER)))
+        assertEquals(SERVER, Functions.readAloud(mapOf(Fn.READ_ALOUD to SERVER)))
+    }
+
     @Test fun migrationWritesEveryFunctionOffIncluded() {
         val m = migrated(prefs("allow_server" to false, "allow_client" to false, "allow_cloud_cleanup" to false, "cleanup_off" to "server,local,cloud"), Settings(), all.copy(phoneSpeech = false, phoneAi = false))
         assertEquals(Fn.entries.toSet() - Fn.CALLS, m.keys)

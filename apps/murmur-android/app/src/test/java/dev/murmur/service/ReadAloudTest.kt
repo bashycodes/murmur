@@ -20,6 +20,8 @@ class ReadAloudTest {
     private var keyLoads = 0
     private var serverAnswer: (String) -> ByteArray? = { WAV }
     private val voices = mutableListOf<String>()
+    /** Read aloud's engine on Settings → Functions (null = none yet). */
+    private var engine: dev.murmur.data.Functions.Engine? = null
 
     private val system = object : ReadAloud.Voice {
         override fun speak(text: String, lang: String, speed: Float, voiceName: String, notice: (String) -> Unit, done: (String?) -> Unit) {
@@ -40,6 +42,7 @@ class ReadAloudTest {
         serverKey = { keyLoads++; if (saved) serverKey else null },
         split = { it.split('|') },
         background = { jobs += it }, main = { jobs += it },
+        chosen = { engine },
     )
     private val own = Settings(readAloudSpeed = 2f, readAloudServerModel = " tts-1 ", readAloudServerVoice = "alloy")
 
@@ -53,6 +56,16 @@ class ReadAloudTest {
         assertEquals(listOf("fetch tts-1 alloy 2.0 $TEXT", "play synthetic-mp3"), log.filter { !it.contains("pause") })
         audioDone!!(null)
         assertEquals(null, ended)
+    }
+
+    @Test fun offOnFunctionsReadsNothingAndSaysSo() {
+        engine = dev.murmur.data.Functions.Engine.OFF
+        saved = true
+        var ended: String? = "not yet"
+        speak(own) { ended = it }
+        runJobs()
+        assertEquals("Read aloud has no engine chosen. Pick one in Settings › Functions.", ended)
+        assertEquals(emptyList<String>(), log)
     }
 
     @Test fun offByDefaultNothingIsSentAndThePhoneReads() {

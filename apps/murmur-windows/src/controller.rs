@@ -1617,6 +1617,11 @@ impl Controller {
                     let e = p.developer.functions.get(Function::ReadAloud);
                     (p.read_aloud_speed, m, p.read_aloud_server_voice.clone(), e)
                 };
+                // D178: Off reads nothing and says so; no other voice takes over.
+                if chosen == Some(Engine::Off) {
+                    done(Err(murmur_core::engines::no_engine(Function::ReadAloud)));
+                    return;
+                }
                 let rate = crate::tts::speaking_rate(speed);
                 let turn = {
                     let mut t = self.speech_turn.lock().unwrap();

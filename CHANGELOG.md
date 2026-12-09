@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- Read aloud set to Off on the Functions page no longer speaks: every Read aloud (bubble wheel, selection menu, Share, Windows Command Mode) now says "Read aloud has no engine chosen. Pick one in Settings › Functions." On Android, Read aloud with no choice saved while other functions have one counts as Off too, as the page shows it (D178).
+
 ## [2.0.0] - 2026-12-09
 
 ### Highlights
