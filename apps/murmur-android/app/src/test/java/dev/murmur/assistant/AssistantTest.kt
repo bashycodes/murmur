@@ -31,6 +31,7 @@ import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -162,7 +163,7 @@ class AssistantTest {
         keyguard.setKeyguardLocked(true)
         pressAndHoldActivity()
         val history = Intent(ctx, dev.murmur.ui.HistoryActivity::class.java)
-        Assistant.open(ctx, history)
+        assertFalse("it waits: not started yet", Assistant.open(ctx, history))
         assertNull("not over the keyguard", shadowOf(ctx).nextStartedActivity)
         keyguard.setKeyguardLocked(false)
         assertEquals(history.component, shadowOf(ctx).nextStartedActivity.component)
@@ -176,6 +177,18 @@ class AssistantTest {
         keyguard.setKeyguardLocked(true) // the user backs out of the bouncer
         assertNull(shadowOf(ctx).nextStartedActivity)
         assertTrue(a.isFinishing)
+    }
+
+    /** D182: a quiet alarm opens no screen, so it is set at once; a phone-app screen says to unlock, not "Opened". */
+    @Test fun overTheLockScreenAQuietAlarmIsSetAndAScreenWaitsForTheUnlock() {
+        Plugins.native = FakePluginsNative(FakePluginsNative.SAMPLE)
+        keyguard.setKeyguardLocked(true)
+        pressAndHoldActivity()
+        val body = """{"text":"x","raw":"x","app":"","time":"2026-12-09T08:00:00.000Z","fields":{"hour":"6","minute":"30"}}"""
+        assertTrue(dev.murmur.data.SystemOutput.open(ctx, "alarm", body, skipUi = true).toString().contains("Alarm set for"))
+        assertEquals(android.provider.AlarmClock.ACTION_SET_ALARM, shadowOf(ctx).nextStartedActivity.action)
+        assertEquals(dev.murmur.data.PluginOutcome.Sent(dev.murmur.data.SystemOutput.UNLOCK), dev.murmur.data.SystemOutput.open(ctx, "alarm", body))
+        assertNull("the clock screen waits for the unlock", shadowOf(ctx).nextStartedActivity)
     }
 
     private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))

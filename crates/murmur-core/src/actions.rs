@@ -170,7 +170,9 @@ pub enum StepKind {
     /// Open a phone app pre-filled from the fields (D169): `action` is one
     /// of [`SYSTEM_ACTIONS`] (another, a newer build's, is kept as saved);
     /// the user confirms there. The PC can't run it and keeps it as saved.
-    System { action: String },
+    /// `skip_ui` (saved only when true): an alarm is set without
+    /// opening the clock app, where the phone allows it (D182).
+    System { action: String, skip_ui: bool },
     /// Ask the AI to pull `fields` out of the cleaned text, following
     /// `prompt` (may be blank); the steps after it get them as the
     /// envelope's `fields` ([`run_interpret`]).
@@ -217,9 +219,12 @@ impl Serialize for Step {
             StepKind::Tasker => {
                 rest.insert("kind".into(), "tasker".into());
             }
-            StepKind::System { action } => {
+            StepKind::System { action, skip_ui } => {
                 rest.insert("kind".into(), "system".into());
                 rest.insert("action".into(), action.as_str().into());
+                if *skip_ui {
+                    rest.insert("skip_ui".into(), true.into());
+                }
             }
             StepKind::Script { path } => {
                 rest.insert("kind".into(), "script".into());
@@ -258,10 +263,18 @@ impl<'de> Deserialize<'de> for Step {
             Some("paste") => (Some(StepKind::Paste), &[][..]),
             Some("popup") => (Some(StepKind::Popup), &[][..]),
             Some("tasker") => (Some(StepKind::Tasker), &[][..]),
-            Some("system") => (
-                field("action").map(|action| StepKind::System { action }),
-                &["action"][..],
-            ),
+            Some("system") => {
+                let skip_ui = match rest.get("skip_ui") {
+                    None => Some(false),
+                    Some(v) => v.as_bool(),
+                };
+                (
+                    field("action")
+                        .zip(skip_ui)
+                        .map(|(action, skip_ui)| StepKind::System { action, skip_ui }),
+                    &["action", "skip_ui"][..],
+                )
+            }
             Some("webhook") => (
                 field("url").map(|url| StepKind::Webhook { url }),
                 &["url"][..],
@@ -1056,7 +1069,8 @@ mod tests {
         assert_eq!(
             a.steps[0].kind,
             StepKind::System {
-                action: "calendar".into()
+                action: "calendar".into(),
+                skip_ui: false
             }
         );
         assert!(a.runnable() && a.steps[0].kind.is_sink());
@@ -1065,6 +1079,19 @@ mod tests {
         let newer = saved.replace("calendar", "notes_app");
         same_json(&serde_json::to_string(&action(&newer)).unwrap(), &newer);
         let odd = action(&saved.replace(r#""calendar""#, "3"));
+        assert_eq!(odd.steps[0].kind, StepKind::Unknown);
+        // D182: set without opening the clock, saved only when on.
+        let quiet = saved.replace(r#""calendar","#, r#""alarm","skip_ui":true,"#);
+        let q = action(&quiet);
+        assert_eq!(
+            q.steps[0].kind,
+            StepKind::System {
+                action: "alarm".into(),
+                skip_ui: true
+            }
+        );
+        same_json(&serde_json::to_string(&q).unwrap(), &quiet);
+        let odd = action(&saved.replace(r#""calendar","#, r#""alarm","skip_ui":"yes","#));
         assert_eq!(odd.steps[0].kind, StepKind::Unknown);
     }
 

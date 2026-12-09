@@ -49,6 +49,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var system = "calendar"
     private var systemBox: View? = null
     private var systemFields: android.widget.TextView? = null
+    private var quiet: DevUi.ToggleRow? = null
     private lateinit var status: DevUi.Result
     internal lateinit var aiOn: DevUi.ToggleRow
     private lateinit var aiBox: View
@@ -119,6 +120,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
             systemBox = card {
                 val g = choiceRows(SystemOutput.APPS.map { DevUi.Choice(it.id, it.title) }, system) { system = it; showSystem() }
                 g.isEnabled = !readOnly
+                // D182: an alarm set without its screen, where the clock app allows it.
+                quiet = toggleRow(QUIET, "Where the phone allows it; else the clock app opens filled in", r?.skipUi ?: template?.skipUi ?: false)
+                    .also { it.onChange { showSystem() }; it.isEnabled = !readOnly }
                 systemFields = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(4), dp(20), dp(14)) }.also(::addView)
             }
             val (prompt, fields) = r?.ai?.let(Plugins::aiOf) ?: template?.ai ?: ("" to emptyList())
@@ -207,9 +211,13 @@ class PluginEditorActivity : Activity(), DictationScreen {
 
     private fun showSystem() {
         val a = SystemOutput.app(system) ?: return
-        systemFields?.text = "${a.does} AI fields it reads: ${a.fields.joinToString(", ") { it.name }}. " +
+        quiet?.row?.visibility = if (a.id == "alarm") View.VISIBLE else View.GONE
+        val does = if (skipUi()) "Sets the alarm right away, without opening the clock app." else a.does
+        systemFields?.text = "$does AI fields it reads: ${a.fields.joinToString(", ") { it.name }}${if (a.id == "alarm") " (or hour and minute)" else ""}. " +
             "Without an AI step, what you say goes in ${a.fields.first().name}."
     }
+
+    private fun skipUi() = system == "alarm" && quiet?.isChecked == true
 
     /** "Sends to: host" from the shared URL check, and the cleartext hint for http://. */
     private fun showSendsTo() {
@@ -231,7 +239,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val n = name.text.trim()
         if (n.isEmpty()) { name.setError("Give it a name"); return }
         val s = app.settings
-        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim())
+        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi())
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {
@@ -283,6 +291,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val EXTRA_TEMPLATE = "template"
         const val EXTRA_CONSENT = "consent"
         const val ADD_TO_HOME = "Add to home screen"
+        const val QUIET = "Set without opening Clock"
         /** A Tasker template's own task, shown under the setup (D165, D185). */
         private val TEMPLATE_SETUP = mapOf("tasker_note" to dev.murmur.data.TaskerOutput.DAYLIO_SETUP, dev.murmur.data.DoNotDisturb.TEMPLATE to dev.murmur.data.DoNotDisturb.SETUP)
         const val HINT = "n8n, Make, Zapier or Home Assistant give you one. A token goes in the address."
