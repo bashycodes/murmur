@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-09
+
 ### Added
 
 - Android: plugins can run on selected text. Set "Runs on: Selected text" in the plugin editor; select text, hold the bubble and pick the plugin (or choose Murmur in the selection menu or Share). It runs at once with no speaking, and a Paste here output replaces the selection with the AI's text; read-only text shows the result in a card. New templates: "Arabic letters" (Arabic typed in Latin letters, rewritten in Arabic script), "Fix grammar" and "Make it shorter". The setting travels in the plugins file; Windows keeps it but doesn't run these plugins yet (D187).
@@ -1838,7 +1840,8 @@ Murmur 2.0: every engine is set up in one place and every function runs on the o
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.2...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.3...HEAD
+[2.0.3]: https://github.com/bashycodes/murmur/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/bashycodes/murmur/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/bashycodes/murmur/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/bashycodes/murmur/compare/v1.16.9...v2.0.0
