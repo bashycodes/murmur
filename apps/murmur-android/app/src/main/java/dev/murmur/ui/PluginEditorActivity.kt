@@ -108,13 +108,13 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 }
                 sendsTo = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), 0, dp(20), dp(14)) }.also(::addView)
             }
-            // D165: what to set up in Tasker; the Daylio and Do not disturb (D185) templates add their task.
+            // D165: what to set up in Tasker; the Do not disturb template (D185) has its own task.
             taskerBox = card {
                 addView(tv("Tasker setup", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(12), dp(20), 0) })
                 val t = template?.id ?: r?.template
                 // D185's template has its own action, so it replaces the shared setup.
                 val setup = if (t == dev.murmur.data.DoNotDisturb.TEMPLATE) dev.murmur.data.DoNotDisturb.SETUP
-                else listOfNotNull(dev.murmur.data.TaskerOutput.SETUP, dev.murmur.data.TaskerOutput.DAYLIO_SETUP.takeIf { t == "tasker_note" }).joinToString("\n\n")
+                else dev.murmur.data.TaskerOutput.SETUP
                 selectableText(setup, TypeScale.SUB).apply { typeface = android.graphics.Typeface.MONOSPACE }
                 chipRow(chip("Copy Tasker setup") { copy(setup) })
             }

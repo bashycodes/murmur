@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Removed
+
+- Android: the note template for Send to Tasker is gone from the New plugin list; Send to Tasker keeps its generic setup, and plugins already made from it keep working (D188).
+
 ## [2.0.2] - 2026-12-09
 
 ### Fixed
