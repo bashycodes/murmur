@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+- Android: Auto now has its own icon, a lightning bolt: on its Carousel slice (always in the warm accent) and on the Murmur icon's "Auto" shortcut (the bolt on the purple tile).
+
 ## [1.16.8] - 2026-12-09
 
 - Android: with Murmur as the digital assistant, the side key's long press now works on the lock screen without unlocking: dictate, or let Auto run any plugin. A result with nowhere to go shows its card over the lock screen; Murmur's own screens still ask for the unlock. The shortcuts, the Quick Settings tile and the Dictate intent still ask for the unlock first.

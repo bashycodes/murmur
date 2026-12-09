@@ -72,8 +72,8 @@ class ModeWheelView(context: Context) : View(context) {
 
     private fun alpha(a: Float) = Color.argb((255 * a).toInt(), Color.red(BubbleColors.surface), Color.green(BubbleColors.surface), Color.blue(BubbleColors.surface))
 
-    /** Background and glyph colour: the plugin's accent (as in the Plugins list), else the neutral raised grey. */
-    private fun colours(it: WheelItem): Pair<Int, Int> = if (it is WheelItem.Plugin) when (Plugins.accent(it.id)) {
+    /** Background and glyph colour: the plugin's accent (as in the Plugins list; Auto's bolt always glows), else the neutral raised grey. */
+    private fun colours(it: WheelItem): Pair<Int, Int> = if (it is WheelItem.Plugin) when (if (it.id == Plugins.AUTO) Plugins.Accent.GLOW else Plugins.accent(it.id)) {
         Plugins.Accent.FATHOM -> Tokens.DARK.routePhoneBg to Tokens.DARK.routePhoneFg
         Plugins.Accent.DAWN -> Tokens.DARK.routeServerBg to Tokens.DARK.routeServerFg
         Plugins.Accent.GLOW -> Tokens.DARK.routeCloudBg to Tokens.DARK.routeCloudFg
@@ -87,6 +87,7 @@ class ModeWheelView(context: Context) : View(context) {
             "paste" -> R.drawable.ic_lw_plugin_paste
             "popup" -> R.drawable.ic_lw_plugin_popup
             "script" -> R.drawable.ic_lw_plugin_script
+            Plugins.AUTO -> R.drawable.ic_lw_plugin_auto
             else -> R.drawable.ic_lw_plugin_webhook
         }
         else -> null
