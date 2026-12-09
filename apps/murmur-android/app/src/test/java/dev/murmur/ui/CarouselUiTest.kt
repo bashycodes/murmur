@@ -73,7 +73,7 @@ class CarouselUiTest {
 
     @Test fun listsEveryItemThePluginsThatAreOnAndNoOldToggles() {
         val t = texts(launch())
-        for (want in listOf("ON THE CAROUSEL", "Read aloud", "Command Mode", "Translate", "Translate into", "Copy last", "Add a task", "Ask my notes", "Home lights",
+        for (want in listOf("ON THE CAROUSEL", "Read aloud", "Command Mode", "Translate", "Translate into", "Copy last", "Auto", "Add a task", "Ask my notes", "Home lights",
             "BUBBLE", "Everywhere", "Bubble size", "Shrink to a dot", "Shake to restore", "Live preview")) assertTrue(want, want in t)
         // Off ("Reply politely", "Meeting digest") or not runnable here ("Start coding agent"): not listed.
         for (gone in listOf("Reply politely", "Meeting digest", "Start coding agent", "Translate button", "When text is selected", "Most used first", "In this order")) assertFalse(gone, gone in t)
@@ -100,7 +100,7 @@ class CarouselUiTest {
         rowTitled(a, "Done").performClick(); idle()
         val c = SettingsStore(ctx).load().carousel
         assertEquals(
-            listOf(Carousel.COMMAND, Carousel.READ_ALOUD, Carousel.TRANSLATE, Carousel.COPY_LAST, Carousel.plugin("va_k3m9"), Carousel.plugin("va_q1w2"), Carousel.plugin("va_abcd")),
+            listOf(Carousel.COMMAND, Carousel.READ_ALOUD, Carousel.TRANSLATE, Carousel.COPY_LAST, Carousel.AUTO, Carousel.plugin("va_k3m9"), Carousel.plugin("va_q1w2"), Carousel.plugin("va_abcd")),
             c.keys(listOf("va_k3m9", "va_abcd", "va_q1w2")),
         )
     }
@@ -122,7 +122,7 @@ class CarouselUiTest {
         assertEquals(setOf(Carousel.COPY_LAST, Carousel.COMMAND, Carousel.TRANSLATE), c.hidden)
         assertEquals(
             "today's most-used order, frozen",
-            listOf(Carousel.READ_ALOUD, Carousel.COMMAND, Carousel.TRANSLATE, Carousel.COPY_LAST, Carousel.plugin("va_q1w2"), Carousel.plugin("va_abcd"), Carousel.plugin("va_k3m9")),
+            listOf(Carousel.READ_ALOUD, Carousel.COMMAND, Carousel.TRANSLATE, Carousel.COPY_LAST, Carousel.plugin("va_q1w2"), Carousel.plugin("va_abcd"), Carousel.AUTO, Carousel.plugin("va_k3m9")),
             c.keys(listOf("va_k3m9", "va_abcd", "va_q1w2")),
         )
         assertFalse("stored on that first load: the old keys are gone", sp.contains("command_button") || sp.contains("translate_button"))

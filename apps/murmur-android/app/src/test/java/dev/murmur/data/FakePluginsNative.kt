@@ -22,7 +22,7 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
     override fun summary(actionsJson: String): String = JSONObject().put("ok", true).put("items", JSONArray(rows.map {
         JSONObject().put("id", it.id).put("name", it.name).put("enabled", it.enabled).put("sink_kind", it.sink).put("url", it.url)
             .put("host", it.host).put("has_ai", it.hasAi).put("ai", it.ai).put("runnable_here", it.runnable).put("editable_here", it.editable)
-            .put("problem", it.problem).put("json", it.json).put("template", it.template).put("system", it.system)
+            .put("problem", it.problem).put("json", it.json).put("template", it.template).put("system", it.system).put("use_when", it.useWhen)
     })).toString()
 
     override fun save(actionsJson: String, editJson: String): String {
@@ -39,6 +39,15 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
     override fun interpret(core: () -> dev.murmur.core.MurmurCore, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String {
         interprets += aiJson
         return interpretReply
+    }
+
+    /** What Auto's pick answers (D170), and the texts it got. */
+    var routeReply: String = """{"ok":true,"id":null,"fields":null}"""
+    val routes = mutableListOf<String>()
+
+    override fun route(core: () -> dev.murmur.core.MurmurCore, actionsJson: String, text: String, nowMs: Long, offsetMin: Int): String {
+        routes += text
+        return routeReply
     }
 
     override fun export(actionsJson: String): String = file

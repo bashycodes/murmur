@@ -673,6 +673,7 @@ class MurmurService : Service() {
         override fun stopSpeaking() = speech.stop()
         override fun pauseSpeaking(paused: Boolean) = speech.pause(paused)
         override fun plugin(id: String) = dev.murmur.data.Plugins.find(app.settings.voiceActions, id)
+        override fun plugins(): String = app.settings.voiceActions
         override fun runPlugin(send: dev.murmur.data.PluginSend): dev.murmur.data.PluginOutcome {
             val out = dev.murmur.data.Plugins.run(send)
             // D21: the outcome only; never the URL, the plugin's JSON or the text.

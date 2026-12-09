@@ -8,7 +8,7 @@ use crate::controller::{ScriptRun, WebhookSend, ACTION_FAILED, PASTE_CANCELLED};
 use crate::core_api::CoreApi;
 use crate::debug_log::DebugLog;
 use crate::voice_actions::{Outcome, Report, Sink, StepResult};
-use murmur_core::actions::{Action, Field, InterpretError, Step, StepKind};
+use murmur_core::actions::{Action, Field, InterpretError, Routed, Step, StepKind};
 use serde_json::{Map, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -34,6 +34,8 @@ pub const DRY_RUN: &str = "Dry run: not sent";
 pub const NOT_PASTED: &str = "Not pasted in a test";
 /// A sink dropped by Esc before it started.
 pub const NOT_RUN: &str = "Not run";
+/// The routing step of an Auto run (D170), as debug and step reports name it.
+pub const AUTO_STEP: &str = "auto";
 /// "Retry this step" on a step the saved action no longer has.
 pub const STEP_GONE: &str = "That step is no longer in the saved action";
 
@@ -61,12 +63,15 @@ impl Runner {
     /// says why; after an Esc there it is `(Action, Done)` (nothing sent,
     /// the text stays in History). `dry_run` stops before the sink.
     /// `paste` is the paste sink's job (`None` = a test: not pasted).
+    /// `routed`: the fields Auto already read for it (D170), so its own AI
+    /// step is skipped.
     pub fn run(
         &self,
         a: &Action,
         d: &Dictated,
         paste: Option<PasteJob>,
         dry_run: bool,
+        routed: Option<Map<String, Value>>,
     ) -> (Report, Vec<StepResult>) {
         let mut steps = Vec::new();
         let ai = a.steps.iter().find_map(|s| match &s.kind {
@@ -75,6 +80,7 @@ impl Runner {
         });
         let fields = match ai {
             None => None,
+            Some(_) if routed.is_some() => routed,
             Some((id, prompt, fields)) => {
                 let (r, step) = self.interpret(id, prompt, fields, &d.text);
                 steps.push(step);
@@ -109,6 +115,20 @@ impl Runner {
         });
         steps.push(r);
         (Report(vec![(kind, o)]), steps)
+    }
+
+    /// Auto (D170): which of `offered` dictation `text` is for, in one AI
+    /// step (its result is the Test run's step `auto`): `Some(Ok(None))` =
+    /// none fits, `None` after Esc.
+    pub fn route(
+        &self,
+        offered: &[&Action],
+        text: &str,
+    ) -> (Option<Result<Option<Routed>, String>>, StepResult) {
+        let (prompt, fields) = murmur_core::actions::route_step(offered);
+        let (r, step) = self.interpret(AUTO_STEP, &prompt, &fields, text);
+        let r = r.map(|r| r.map(|got| murmur_core::actions::route_pick(offered, &got)));
+        (r, step)
     }
 
     /// "Retry this step": step `id` of `a` alone on `input` (the text for

@@ -236,4 +236,28 @@ class PluginsUiTest {
         val descs = walk(a.window.decorView).mapNotNull { it.contentDescription?.toString() }
         assertTrue(PluginsActivity.IMPORT in descs && PluginsActivity.EXPORT in descs)
     }
+
+    // ---- D170: "Use when…" for Auto ----
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun theUseWhenLineIsShownAndSaved() {
+        fake.rows = FakePluginsNative.SAMPLE.map { if (it.id == "va_abcd") it.copy(useWhen = "I ask about my notes") else it }
+        val a = editor("va_abcd")
+        assertTrue("Use when…" in texts(a))
+        val field = walk(a.window.decorView).filterIsInstance<android.widget.EditText>().first { it.text.toString() == "I ask about my notes" }
+        // Drawn for the owner (app/build/reports/screens/plugins/).
+        val scroll = walk(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()
+        val col = scroll.getChildAt(0)
+        col.measure(android.view.View.MeasureSpec.makeMeasureSpec(scroll.width, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.UNSPECIFIED)
+        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
+        col.draw(c)
+        val out = java.io.File("build/reports/screens/plugins").apply { mkdirs() }
+        java.io.File(out, "plugin-editor-use-when.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        field.setText(" when I ask a question about my notes ")
+        button(a, "Save").performClick(); idle()
+        assertEquals("when I ask a question about my notes", fake.edits.last().getString("use_when"))
+    }
 }

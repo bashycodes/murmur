@@ -11,6 +11,8 @@
 /** Most actions (`murmur_core::actions::MAX_ACTIONS`; the backend checks again). */
 export const MAX_ACTIONS = 20;
 export const MAX_NAME = 40;
+/** `murmur_core::actions::MAX_USE_WHEN_CHARS`. */
+export const MAX_USE_WHEN = 200;
 /** The fields box's text: one field per line, `name: hint`. */
 export function fieldsText(fields) {
     return fields.map((f) => (f.hint?.trim() ? `${f.name}: ${f.hint.trim()}` : f.name)).join("\n");

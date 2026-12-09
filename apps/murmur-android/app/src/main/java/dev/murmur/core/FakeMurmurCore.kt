@@ -87,6 +87,16 @@ class FakeMurmurCore(@Volatile var transcript: String = "", private val hasLlm: 
         return interpretReply ?: NO_AI_FIELDS
     }
 
+    /** Auto (D170): what [pluginRoute] answers (null = no AI) and the texts it got. */
+    @Volatile var routeReply: String? = null
+    val routes: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
+    override fun pluginRoute(actionsJson: String, text: String, nowMs: Long, offsetMin: Int): String {
+        BlockingCalls.check("pluginRoute")
+        routes += text
+        return routeReply ?: NO_AI_FIELDS
+    }
+
     override fun command(instruction: String, selected: String?): CommandOutcome {
         BlockingCalls.check("command")
         commands += instruction to selected

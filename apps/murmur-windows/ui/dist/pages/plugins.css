@@ -57,6 +57,7 @@
 /* Plugin-level fields above the graph (D139): always in view. */
 .lw-pge-meta { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; }
 .lw-pge-name { flex: 0 1 360px; }
+.lw-pge-use { flex: 1 1 100%; }
 .lw-pge-on { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font: 550 14px/20px var(--font-sans); }
 #va_off_note { display: inline-flex; align-items: center; min-height: 36px; margin: 0; }
 .lw-pge-saved { font: 400 13px/18px var(--font-sans); color: var(--success); }

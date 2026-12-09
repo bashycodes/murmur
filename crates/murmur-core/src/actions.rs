@@ -68,6 +68,10 @@ pub struct Action {
     /// template picker of a later ticket); `""` = none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub template: String,
+    /// One line, "Use when…", that tells Auto (D170) what the plugin is
+    /// for; `""` = none (Auto then has only its name and fields).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub use_when: String,
     pub trigger: Trigger,
     /// The trigger's out-edges: ids of the steps that get the envelope
     /// first.
@@ -849,6 +853,85 @@ pub fn paste_field(a: &Action, fields: Option<&Map<String, Value>>) -> Option<St
     }
 }
 
+// ------------------------------------------------------------ Auto
+
+/// Longest "Use when…" line the editors take, and Auto reads (characters).
+pub const MAX_USE_WHEN_CHARS: usize = 200;
+
+/// Auto's pick (D170): the plugin to run, and the fields its AI step would
+/// have read (`None` when it has no AI step), so its own AI step is skipped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Routed {
+    pub id: String,
+    pub fields: Option<Map<String, Value>>,
+}
+
+/// The AI step that routes a dictation among `offered` (D170): its prompt
+/// lists each plugin by number with its name, "Use when…" line and field
+/// keys `<n>.<field>`; its fields are `plugin` plus those keys. Run it on
+/// the shell's usual AI step path (Command Mode's engine), then read the
+/// answer with [`route_pick`].
+pub fn route_step(offered: &[&Action]) -> (String, Vec<Field>) {
+    let mut fields = vec![Field {
+        name: "plugin".into(),
+        hint: "the number of the plugin, or null".into(),
+    }];
+    let mut lines = Vec::new();
+    for (i, a) in offered.iter().enumerate() {
+        let n = i + 1;
+        let mut line = format!("{n}. {}", a.name.trim());
+        let use_when: String = a.use_when.trim().chars().take(MAX_USE_WHEN_CHARS).collect();
+        if !use_when.is_empty() {
+            line += &format!(" (use when: {use_when})");
+        }
+        if let Some((_, own)) = a.interpret() {
+            let keys: Vec<String> = own
+                .iter()
+                .map(|f| format!("{n}.{}", f.name.trim()))
+                .collect();
+            line += &format!("; its fields: {}", keys.join(", "));
+            fields.extend(own.iter().zip(keys).map(|(f, name)| Field {
+                name,
+                hint: f.hint.clone(),
+            }));
+        }
+        lines.push(line);
+    }
+    let prompt = format!(
+        "Pick the one plugin below that the text asks for, and fill in only that plugin's \
+fields from the text; every other field is null. Set plugin to its number. When no plugin \
+clearly fits, or the text is just something to type, plugin is null.\nPlugins:\n{}",
+        lines.join("\n")
+    );
+    (prompt, fields)
+}
+
+/// The plugin the routing answer `got` ([`route_step`]'s fields, as
+/// [`parse_interpret`] read them) picked among `offered`, with its own
+/// fields by their names; `None` when `plugin` is null or no offered
+/// plugin's number (or name).
+pub fn route_pick(offered: &[&Action], got: &Map<String, Value>) -> Option<Routed> {
+    let pick = got.get("plugin")?.as_str()?.trim().trim_start_matches('#');
+    let (i, a) = offered.iter().enumerate().find(|(i, a)| {
+        pick.parse::<usize>().ok() == Some(i + 1) || a.name.trim().eq_ignore_ascii_case(pick)
+    })?;
+    let fields = a.interpret().map(|(_, own)| {
+        own.iter()
+            .map(|f| {
+                let v = got
+                    .get(&format!("{}.{}", i + 1, f.name.trim()))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                (f.name.trim().to_string(), v)
+            })
+            .collect()
+    });
+    Some(Routed {
+        id: a.id.clone(),
+        fields,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1539,5 +1622,125 @@ mod tests {
         assert_eq!(paste_field(&one, None), None);
         // Without an AI step there is nothing to take.
         assert_eq!(paste_field(&action(ONE_SINK), f.as_ref()), None);
+    }
+
+    /// A fake AI: answers by the dictated text (the `<text>` section),
+    /// after checking the prompt lists every plugin with its "use when".
+    struct Router(fn(&str) -> &'static str);
+
+    impl Cleaner for Router {
+        fn clean(
+            &self,
+            p: &CleanPrompt,
+            _d: std::time::Instant,
+        ) -> Result<String, crate::cleanup::CleanError> {
+            assert!(p
+                .user
+                .contains("1. TickTick task (use when: adding a to-do)"));
+            assert!(p.user.contains("its fields: 1.title, 1.due"));
+            assert!(p
+                .user
+                .contains("2. Shopping list (use when: groceries to buy)"));
+            assert!(p
+                .user
+                .contains("3. Team chat (use when: a message for the team)"));
+            let text = p.user.rsplit("<text>\n").next().unwrap();
+            Ok((self.0)(text).into())
+        }
+    }
+
+    #[test]
+    fn auto_routes_each_request_to_its_plugin_or_to_none() {
+        let plugin = |id: &str, name: &str, use_when: &str, ai: &str| {
+            let mut a = action(&format!(
+                r#"{{"id":"{id}","name":"{name}","enabled":true,
+                "trigger":{{"kind":"hold","chord":""}},"entry":["ai","p"],
+                "steps":[{ai}{{"id":"p","kind":"webhook","url":"https://hooks.example.com/{id}","next":[]}}]}}"#
+            ));
+            a.use_when = use_when.into();
+            let first = if ai.is_empty() { "p" } else { "ai" };
+            a.entry.retain(|e| e == first);
+            a
+        };
+        let task = plugin(
+            "va_task",
+            "TickTick task",
+            "adding a to-do",
+            r#"{"id":"ai","kind":"interpret","prompt":"A task.","fields":[{"name":"title"},{"name":"due","hint":"YYYY-MM-DD or null"}],"next":["p"]},"#,
+        );
+        let shop = plugin(
+            "va_shop",
+            "Shopping list",
+            "groceries to buy",
+            r#"{"id":"ai","kind":"interpret","prompt":"Items.","fields":[{"name":"items"}],"next":["p"]},"#,
+        );
+        let chat = plugin("va_chat", "Team chat", "a message for the team", "");
+        let offered = [&task, &shop, &chat];
+        let (prompt, fields) = route_step(&offered);
+        let names: Vec<&str> = fields.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["plugin", "1.title", "1.due", "2.items"]);
+        let fake = Router(|text| {
+            if text.contains("remind me") {
+                r#"{"plugin":"1","1.title":"Call the dentist","1.due":"2026-12-02","2.items":"x"}"#
+            } else if text.contains("we need") {
+                r#"Sure! {"plugin":2,"2.items":"eggs, bread"}"#
+            } else if text.contains("tell everyone") {
+                r#"{"plugin":"Team chat"}"#
+            } else if text.contains("bogus") {
+                r#"{"plugin":"7"}"#
+            } else {
+                r#"{"plugin":null}"#
+            }
+        });
+        let fake: Arc<dyn Cleaner> = Arc::new(fake);
+        let today = LocalDate::from_ymd(2026, 12, 1);
+        let route = |text: &str| {
+            let got = run_interpret(
+                Some(fake.clone()),
+                &prompt,
+                &fields,
+                today,
+                text,
+                Duration::from_secs(5),
+            )
+            .unwrap();
+            route_pick(&offered, &got)
+        };
+        let r = route("remind me to call the dentist tomorrow").unwrap();
+        assert_eq!(r.id, "va_task");
+        let f = r.fields.unwrap();
+        // Only the picked plugin's own fields, by their own names.
+        assert_eq!(f.len(), 2);
+        assert_eq!(f["title"], "Call the dentist");
+        assert_eq!(f["due"], "2026-12-02");
+        let r = route("we need eggs and bread").unwrap();
+        assert_eq!(r.id, "va_shop");
+        assert_eq!(r.fields.unwrap()["items"], "eggs, bread");
+        // A plugin without an AI step gets no fields; a name works as its number.
+        assert_eq!(
+            route("tell everyone the build is green"),
+            Some(Routed {
+                id: "va_chat".into(),
+                fields: None
+            })
+        );
+        // No fit, or a number no plugin has: a normal dictation.
+        assert_eq!(route("the weather is nice today"), None);
+        assert_eq!(route("bogus"), None);
+        // Nothing offered: only `plugin`, and nothing to pick.
+        let (_, f) = route_step(&[]);
+        assert_eq!(f.len(), 1);
+        assert_eq!(route_pick(&[], &Map::new()), None);
+    }
+
+    #[test]
+    fn use_when_round_trips_and_older_files_load_without_it() {
+        let a = action(ONE_SINK);
+        assert_eq!(a.use_when, "");
+        assert!(!serde_json::to_string(&a).unwrap().contains("use_when"));
+        let mut b = a.clone();
+        b.use_when = "sending to my notes".into();
+        let back: Action = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert_eq!(back.use_when, "sending to my notes");
     }
 }

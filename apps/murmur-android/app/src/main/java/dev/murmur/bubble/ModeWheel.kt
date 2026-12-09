@@ -115,6 +115,8 @@ object ModeWheel {
                 dev.murmur.data.Carousel.COMMAND -> WheelItem.Command.takeIf { field }
                 dev.murmur.data.Carousel.TRANSLATE -> WheelItem.Translate.takeIf { field && translateTarget }
                 dev.murmur.data.Carousel.COPY_LAST -> WheelItem.CopyLast.takeIf { lastText }
+                // D170: Auto, with the plugins it picks from ([Carousel.keys] lists it only with 2+).
+                dev.murmur.data.Carousel.AUTO -> WheelItem.Plugin(dev.murmur.data.Plugins.AUTO, dev.murmur.data.Plugins.AUTO_ROW.name, dev.murmur.data.Plugins.AUTO, "Picks the plugin that fits")
                 else -> plugins[key.removePrefix(dev.murmur.data.Carousel.PLUGIN)]
             }
         }

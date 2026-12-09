@@ -739,6 +739,56 @@ fn the_second_actions_keys_post_to_the_second_actions_url() {
     assert_eq!(sent[0].0, "https://hooks.example.com/b");
 }
 
+/// D170: hold the Auto shortcut (one past the plugins), and the fake AI's
+/// `reply` picks.
+fn dictate_auto_plugin(reply: &str) -> (Rig, Sent) {
+    let mut prefs = two_actions();
+    prefs.shortcuts.auto = Some("Ctrl+Alt+Q".parse().unwrap());
+    assert_eq!(prefs.hotkey_bindings().actions.len(), 3);
+    let (mut r, sent) = action_rig(prefs, Ok(200));
+    r.core.set_interpret_reply(Ok(reply));
+    r.at(0, Input::Hotkey(HotkeyAction::ActionDown(2)));
+    r.fake.feed_audio(&[1000; 16_000]);
+    r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(2)));
+    r.pump(); // Committed -> RunAction
+    r.pump(); // ActionFinished
+    (r, sent)
+}
+
+#[test]
+fn auto_runs_the_plugin_the_ai_picked_and_the_bar_names_it() {
+    let (r, sent) = dictate_auto_plugin(r#"{"plugin":"2"}"#);
+    let sent = sent.lock().unwrap().clone();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, "https://hooks.example.com/b");
+    assert_eq!(
+        r.core.interprets(),
+        ["[stub: 1.0 s of audio]"],
+        "one AI call"
+    );
+    let log = r.fake.log();
+    assert!(log.iter().any(|l| l.contains("→ b")), "{log:?}");
+    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+}
+
+#[test]
+fn auto_with_no_plugin_that_fits_pastes_the_dictation() {
+    let (r, sent) = dictate_auto_plugin(r#"{"plugin":null}"#);
+    assert!(sent.lock().unwrap().is_empty());
+    let log = r.fake.log();
+    let pastes: Vec<_> = log.iter().filter(|l| l.starts_with("paste")).collect();
+    assert_eq!(pastes, ["paste [stub: 1.0 s of audio]"], "{log:?}");
+}
+
+#[test]
+fn auto_that_cant_pick_sends_and_pastes_nothing() {
+    let (r, sent) = dictate_auto_plugin("no json here");
+    assert!(sent.lock().unwrap().is_empty());
+    let log = r.fake.log();
+    assert!(!log.iter().any(|l| l.starts_with("paste")), "{log:?}");
+    assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
+}
+
 #[test]
 fn an_action_deleted_while_held_runs_nothing_and_says_so() {
     let (mut r, sent) = action_rig(two_actions(), Ok(200));

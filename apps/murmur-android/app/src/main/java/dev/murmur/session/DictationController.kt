@@ -214,6 +214,9 @@ class DictationController(
         /** Plugins: plugin [id] as saved now, if it runs on the phone (on, runnable); else null. */
         fun plugin(id: String): PluginRow? = null
 
+        /** D170: the saved plugins block, which Auto picks from. */
+        fun plugins(): String = ""
+
         /** Plugins: send to the plugin's output. Blocking for a webhook (runs on the commit dispatcher). */
         fun runPlugin(send: PluginSend): PluginOutcome = PluginOutcome.Failed(Plugins.GONE)
 
@@ -554,9 +557,10 @@ class DictationController(
             DictationState.Idle, DictationState.Ready, is DictationState.Error -> {
                 if (started?.isActive == true || retrying || replaying) return
                 lastToggleAt = t
-                val p = runCatching { host.plugin(id) }.getOrNull() ?: return failCommand(Plugins.GONE)
+                // D170: Auto picks its plugin after the dictation.
+                val p = (if (id == Plugins.AUTO) Plugins.AUTO_ROW else runCatching { host.plugin(id) }.getOrNull()) ?: return failCommand(Plugins.GONE)
                 if (p.sink == "webhook" && host.askPluginConsent(p)) return
-                host.pluginStarted(p.id)
+                if (p !== Plugins.AUTO_ROW) host.pluginStarted(p.id)
                 pluginApp = app
                 start(hold = false, plugin = p)
             }
@@ -1171,7 +1175,7 @@ class DictationController(
         commandTarget = null
         val tr = translating
         translating = false
-        val plug = plugin
+        val held = plugin
         plugin = null
         val plugApp = pluginApp
         val toCard = noField
@@ -1302,6 +1306,30 @@ class DictationController(
                 runCommand(c, cmd, result, appId, gen) { outcome, r, error, text -> done(outcome, r, error, text) }
                 return@launch
             }
+            // D170: Auto picks the plugin now, with the fields its AI step would read; none fits = a normal dictation.
+            var routed: String? = null
+            val plug = if (held?.id != Plugins.AUTO) held else {
+                val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
+                val pick = withContext(commitDispatcher) { Plugins.route(core, runCatching { host.plugins() }.getOrDefault(""), text, wallClock()) }
+                if (generation != gen) return@launch
+                val (id, fields) = pick.getOrElse {
+                    host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
+                    failCommand(it.message ?: Plugins.NO_FIELDS)
+                    done(InsertOutcome.PLUGIN_FAILED, result, error = it.message)
+                    return@launch
+                } ?: (null to null)
+                val p = id?.let { runCatching { host.plugin(it) }.getOrNull() }
+                if (p != null && p.sink == "webhook" && !host.pluginHostAccepted(p)) {
+                    host.recordHistory(result, false, appId, InsertOutcome.PLUGIN_FAILED, recording, sentLevel, sentStyle)
+                    failCommand(consentFirst(p))
+                    done(InsertOutcome.PLUGIN_FAILED, result, error = "host not accepted")
+                    return@launch
+                }
+                routed = fields
+                // The bubble says which plugin Auto ran.
+                if (p != null) _state.value = DictationState.Processing(rec.hold, now(), rec.command, "${Plugins.AUTO_ROW.name} → ${p.name}")
+                p
+            }
             // Plugins: a paste plugin types it as usual (below), after its AI step's text if it has one (D164);
             // the others never touch the field.
             if (plug != null) {
@@ -1314,7 +1342,7 @@ class DictationController(
                 }
                 if (plug.sink != "paste") {
                     val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
-                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai), gen) { outcome, error ->
+                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai, routed), gen) { outcome, error ->
                         host.recordHistory(result, false, appId, outcome, recording, sentLevel, sentStyle)
                         done(outcome, result, error = error)
                     }
@@ -1322,7 +1350,7 @@ class DictationController(
                 }
                 if (plug.ai.isNotEmpty()) {
                     val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
-                    val first = PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai)
+                    val first = PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai, routed)
                     val (send, out) = withContext(commitDispatcher) { sendOnce(first) }
                     if (generation != gen) return@launch
                     if (out is PluginOutcome.Failed) {

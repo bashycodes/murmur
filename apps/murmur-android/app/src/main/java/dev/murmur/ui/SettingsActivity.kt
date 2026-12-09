@@ -774,6 +774,7 @@ class SettingsActivity : Activity() {
                 Carousel.COMMAND -> "Command Mode" to "In a text field: say what to do with the selection (\"make it shorter\") or what to write"
                 Carousel.TRANSLATE -> "Translate" to "In a text field: speak, and it is typed translated"
                 Carousel.COPY_LAST -> "Copy last" to "Copies your last dictation again"
+                Carousel.AUTO -> "Auto" to "Say what you want: picks the plugin that fits, or types it as a dictation"
                 else -> (p?.name ?: key) to (p?.let(dev.murmur.data.Plugins::does) ?: "")
             }
             if (reorderingCarousel) box.addView(orderRow(i, keys.size, title) { dir ->

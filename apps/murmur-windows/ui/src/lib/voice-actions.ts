@@ -41,6 +41,8 @@ export interface VoiceAction {
   name: string;
   enabled: boolean;
   template?: string;
+  /** D170: one line telling the Auto plugin shortcut what this plugin is for. */
+  use_when?: string;
   /** `hold` + `chord`, or a newer build's trigger (kept, never run here). */
   trigger: { kind: string; chord?: string; [k: string]: unknown };
   entry: string[];
@@ -58,6 +60,8 @@ export interface VoiceActions {
 /** Most actions (`murmur_core::actions::MAX_ACTIONS`; the backend checks again). */
 export const MAX_ACTIONS = 20;
 export const MAX_NAME = 40;
+/** `murmur_core::actions::MAX_USE_WHEN_CHARS`. */
+export const MAX_USE_WHEN = 200;
 
 export type SinkKind = "paste" | "webhook" | "script" | "popup";
 

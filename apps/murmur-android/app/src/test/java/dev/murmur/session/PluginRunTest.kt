@@ -443,4 +443,43 @@ class PluginRunTest {
         assertEquals(DictationState.Error(ErrorKind.Speaking("Sample selected words")), c.state.value)
         assertEquals(listOf(BubbleButton.PAUSE, BubbleButton.DISMISS), BubbleGeometry.slots(BubbleUi(c.state.value), 352f, 112f, { it * 2 }).map { it.button })
     }
+
+    @Test fun autoRunsThePickedPluginWithItsFieldsAndSkipsItsOwnAiStep() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = """{"prompt":"A task.","fields":[{"name":"title"}]}""")
+        core.routeReply = """{"ok":true,"id":"va_1","fields":{"title":"Buy oat milk"}}"""
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        c.startPlugin(Plugins.AUTO)
+        assertEquals("Auto ▸ recording", PreviewContent.line(c.state.value, null, null, true)!!.text)
+        audio.speak(); advanceTimeBy(600)
+        c.startPlugin(Plugins.AUTO)
+        advanceTimeBy(1_000); runCurrent()
+        assertEquals(listOf("buy oat milk"), core.routes)
+        assertEquals("its own AI step is skipped", listOf<String>(), core.interprets)
+        val s = host.sends.single()
+        assertEquals("Notes", s.name)
+        assertEquals("""{"title":"Buy oat milk"}""", s.fields)
+        assertEquals(DictationHint.PluginSent("Sent to Notes"), c.hint.value)
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_SENT), host.outcomes)
+        assertEquals("Auto itself is not counted as a plugin start", listOf<String>(), host.started)
+    }
+
+    @Test fun autoWithNoPluginThatFitsTypesItAsADictation() = runTest {
+        core.routeReply = """{"ok":true,"id":null,"fields":null}"""
+        val c = controller()
+        dictate(c, Plugins.AUTO)
+        assertEquals(listOf<PluginSend>(), host.sends)
+        assertEquals(listOf("buy oat milk"), host.inserted)
+        assertEquals(listOf<String?>(InsertOutcome.INSERTED), host.outcomes)
+    }
+
+    @Test fun autoThatCantPickSendsNothingAndSaysWhy() = runTest {
+        core.routeReply = """{"ok":false,"error":"AI couldn't read fields: its answer wasn't JSON"}"""
+        val c = controller()
+        dictate(c, Plugins.AUTO)
+        assertEquals(listOf<PluginSend>(), host.sends)
+        assertEquals(listOf<String>(), host.inserted)
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_FAILED), host.outcomes)
+        assertEquals(ErrorKind.CommandFailed("AI couldn't read fields: its answer wasn't JSON"), (c.state.value as DictationState.Error).kind)
+    }
 }

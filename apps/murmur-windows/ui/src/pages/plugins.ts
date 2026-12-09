@@ -60,6 +60,7 @@ import {
   layoutPoint,
   MAX_ACTIONS,
   MAX_NAME,
+  MAX_USE_WHEN,
   moveTo,
   newActionId,
   nodeAria,
@@ -133,6 +134,8 @@ ${PICKER}
       <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
     <label class="lw-pge-on"><input type="checkbox" id="va_enabled" /> On</label>
     <span class="lw-tf-hint" id="va_off_note"></span>
+    <label class="lw-tf-field lw-pge-use"><span>Use when… <span class="lw-tf-hint">(for the Auto plugin shortcut)</span></span>
+      <input class="fl-input" id="va_use_when" maxlength="${MAX_USE_WHEN}" placeholder="I ask to add a task or a reminder" /></label>
   </div>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
   <p class="lw-tf-err" id="va_err" role="alert"></p>
@@ -823,6 +826,7 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   draft = ensureLayout(a ? structuredClone(a) : start(fresh));
   $<HTMLElement>("va_title").textContent = a ? "Edit plugin" : "New plugin";
   $<HTMLInputElement>("va_name").value = draft.name;
+  $<HTMLInputElement>("va_use_when").value = draft.use_when ?? "";
   const hold = draft.trigger.kind === "hold";
   $<HTMLInputElement>("va_chord").value = hold ? (draft.trigger.chord ?? "") : triggerLabel(draft);
   $<HTMLInputElement>("va_chord").disabled = !hold;
@@ -1189,6 +1193,11 @@ export const pluginsPage: Page = {
     listen<HTMLInputElement>("va_name", "input", (t) => {
       draft = { ...draft, name: t.value };
       drawGraph();
+    });
+    listen<HTMLInputElement>("va_use_when", "input", (t) => {
+      // Not saved when empty, as the backend writes it.
+      const { use_when: _, ...rest } = draft;
+      draft = t.value.trim() ? { ...rest, use_when: t.value } : rest;
     });
     listen<HTMLInputElement>("va_chord", "input", (t) => {
       stopRecording();

@@ -87,6 +87,13 @@ interface MurmurCore {
     fun pluginInterpret(aiJson: String, text: String, nowMs: Long, offsetMin: Int): String = NO_AI_FIELDS
 
     /**
+     * Auto (`nativePluginRoute`, D170): which plugin of [actionsJson] [text] is for, in one AI step on the same
+     * engine as [pluginInterpret]: `{"ok":true,"id":<id>|null,"fields":{…}|null}` or `{"ok":false,"error"}`.
+     * Blocking (≤ 8 s).
+     */
+    fun pluginRoute(actionsJson: String, text: String, nowMs: Long, offsetMin: Int): String = NO_AI_FIELDS
+
+    /**
      * D90 (`nativeTranslate`): clean [text] (spoken in [source], when known) and translate it
      * into [target] (null = the first of [installed], the keyboard languages, that is not the
      * dictation's). The AI cleanup route with the server and cloud tried before the on-device

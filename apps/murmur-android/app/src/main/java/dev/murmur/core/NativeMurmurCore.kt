@@ -229,6 +229,13 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             try { nativePluginInterpret(h, aiJson, text, nowMs, offsetMin) } catch (e: UnsatisfiedLinkError) { NO_AI_FIELDS }
         }
 
+    /** Auto (D170). A library without it reads as "no AI" (never a crash). */
+    override fun pluginRoute(actionsJson: String, text: String, nowMs: Long, offsetMin: Int): String =
+        lease.use({ """{"ok":false,"error":"AI couldn't read fields: the speech engine was unloaded, try again in a moment"}""" }) { h ->
+            BlockingCalls.check("nativePluginRoute")
+            try { nativePluginRoute(h, actionsJson, text, nowMs, offsetMin) } catch (e: UnsatisfiedLinkError) { NO_AI_FIELDS }
+        }
+
     /** D90. A library without `nativeTranslate` reads as "no AI" (never a crash). */
     override fun translate(text: String, source: String?, target: String?, installed: List<String>, dictionary: List<DictEntry>): TranslateOutcome =
         lease.use({ TranslateOutcome.Failed(TranslateOutcome.BACKEND, "Speech engine was unloaded, try again in a moment.") }) { h ->
@@ -578,6 +585,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativePluginsImportApply(actionsJson: String, fileText: String, choicesJson: String): String
         @JvmStatic external fun nativePluginRun(pluginJson: String, text: String, raw: String, app: String, nowMs: Long, fieldsJson: String): String
         @JvmStatic external fun nativePluginInterpret(handle: Long, aiJson: String, text: String, nowMs: Long, offsetMin: Int): String
+        @JvmStatic external fun nativePluginRoute(handle: Long, actionsJson: String, text: String, nowMs: Long, offsetMin: Int): String
         @JvmStatic external fun nativeCommand(handle: Long, instruction: String, selected: String?): String
 
         // ---- D90 translation (JNI_CONTRACT.md "Translation"); never null ----

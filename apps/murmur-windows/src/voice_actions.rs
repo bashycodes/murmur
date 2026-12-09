@@ -45,6 +45,15 @@ pub fn all_chords(v: &VoiceActions) -> Vec<Chord> {
     v.items.iter().filter_map(chord).collect()
 }
 
+/// The session's action id while the Auto shortcut (D170) is held: the
+/// plugin is picked after the dictation. Never a saved action's id (`va_…`).
+pub const AUTO_ID: &str = "auto";
+
+/// The plugins Auto picks among: those whose own shortcut is installed.
+pub fn auto_offered(v: &VoiceActions) -> Vec<&Action> {
+    v.items.iter().filter(|a| installed(a)).collect()
+}
+
 /// The shape (`murmur_core`), then what this shell checks: each shortcut and
 /// URL that is set; an action that is on needs a shortcut and a URL on each
 /// webhook step, in a build that can send. Clashes with other shortcuts
@@ -165,6 +174,7 @@ pub fn from_legacy_webhook(url: &str, chord: Option<&Chord>) -> Option<Action> {
         name: "Send to webhook".into(),
         enabled: !url.is_empty() && chord.is_some(),
         template: "webhook".into(),
+        use_when: String::new(),
         trigger: Trigger::Hold {
             chord: chord.map(Chord::to_string).unwrap_or_default(),
         },
@@ -426,6 +436,7 @@ mod tests {
             name: id.into(),
             enabled: true,
             template: String::new(),
+            use_when: String::new(),
             trigger: Trigger::Hold {
                 chord: chord.into(),
             },
