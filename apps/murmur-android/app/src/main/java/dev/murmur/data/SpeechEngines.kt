@@ -21,6 +21,8 @@ object SpeechEngines {
 
     /** The engines switched on, in try order ([d] = the stored settings). */
     fun on(d: DevSettings): List<Route> {
+        // D178: a chosen engine is the only one.
+        d.functions[Functions.Fn.SPEECH]?.let { return listOf(Functions.routeOf(it)) }
         val e = d.effective()
         return DevPages.engines(e).filter { DevPages.engineOn(e, it) }
     }

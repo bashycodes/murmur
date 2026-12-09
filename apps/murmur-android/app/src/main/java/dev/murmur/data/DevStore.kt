@@ -206,8 +206,23 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
             cleanupOrder = cleanup.order,
             cleanupOff = cleanup.off,
             commandRoute = DevSettings.CommandRoute.fromWire(kv.getString(COMMAND_ROUTE)),
+            functions = functions(),
         )
     }
+
+    /** D178: each function's chosen engine (cheap: no token to open; Read aloud reads it on the main thread). */
+    fun functions(): Map<Functions.Fn, Functions.Engine> = Functions.parse(kv.getString(FUNCTIONS))
+
+    /** D178, once: each function without a choice gets the engine [migrated] says it runs on today. */
+    fun migrateFunctions(migrated: (DevSettings) -> Map<Functions.Fn, Functions.Engine>) {
+        if (kv.getBoolean(FUNCTIONS_MIGRATED, false)) return
+        val m = migrated(load())
+        kv.edit { putFunctions(m); putBoolean(FUNCTIONS_MIGRATED, true) }
+    }
+
+    /** Missing = none chosen; D78: a cloud choice follows the Cloud provider ([Functions.followProvider]). */
+    private fun KeyValue.Editor.putFunctions(m: Map<Functions.Fn, Functions.Engine>) =
+        if (m.isEmpty()) remove(FUNCTIONS) else putString(FUNCTIONS, Functions.toJson(m).toString())
 
     /**
      * D36, once: stores the full cleanup order so later loads never re-run the pre-D36 rule.
@@ -273,10 +288,8 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         putString("cloud", if (s.cloud.isDefault) null else s.cloud.toJson().toString())
         putCleanup(s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff)
         putCommandRoute(s.commandRoute)
+        putFunctions(Functions.followProvider(s.functions, s.cloud))
     }
-
-    /** D126: Settings → AI cleanup → Commands (applies at once). */
-    fun saveCommandRoute(r: DevSettings.CommandRoute) = kv.edit { putCommandRoute(r) }
 
     /** Missing = the default, so old files and backups read unchanged. */
     private fun KeyValue.Editor.putCommandRoute(r: DevSettings.CommandRoute) =
@@ -306,6 +319,8 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
             putString("cloud", cloud.toJson().toString())
             routeOrder?.let { o -> putString("route_order", o.joinToString(",") { it.wire }) }
             if (cur != null) putCleanup(allowCloudCleanup ?: cur.allowCloudCleanup, cleanupOrder ?: cur.cleanupOrder, cleanupOff ?: cur.cleanupOff)
+            // A provider change (Cloud page, Engines' Test connection) moves the cloud choices with it.
+            putFunctions(Functions.followProvider(functions(), cloud))
         }
     }
 
@@ -421,6 +436,9 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         const val CLOUD_NOTICE = "cloud_notice"
         /** D126: [DevSettings.CommandRoute] wire value; missing = cleanup. */
         const val COMMAND_ROUTE = "command_route"
+        /** D178: [Functions.toJson] of the chosen engines; missing = none. */
+        const val FUNCTIONS = "functions"
+        const val FUNCTIONS_MIGRATED = "functions_migrated"
         /** Between [addCloudNotice]'s notices: one paragraph each in the banner. */
         const val NOTICE_SEP = "\n\n"
         const val DEBUG_LOG = "debug_log"

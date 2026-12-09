@@ -170,7 +170,7 @@ class SettingsUiTest {
         assertEquals(0.5f, app.settings.load().readAloudSpeed)
         assertEquals("English, Automatic", rowTitled(a, "English").contentDescription)
         assertEquals("Hebrew, Automatic", rowTitled(a, "Hebrew").contentDescription)
-        assertTrue("Your own AI server's speech model" in texts(a))
+        assertTrue(dev.murmur.data.SettingsSummary.ENGINE_ROW in texts(a))
         rowTitled(a, "Hebrew").performClick()
         val next = shadowOf(a).nextStartedActivity
         assertEquals(Page.VOICE.name, next.getStringExtra(SettingsActivity.EXTRA_PAGE))

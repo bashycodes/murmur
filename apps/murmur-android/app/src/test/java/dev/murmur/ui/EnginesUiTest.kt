@@ -150,9 +150,9 @@ class EnginesUiTest {
         // The Cloud page's credentials row.
         val c = Robolectric.buildActivity(CloudActivity::class.java).setup().visible().get()
         rowTitled(c, EnginesActivity.SET_UP_IN_ENGINES).performClick(); opens(c)
-        // Read aloud's own AI server card.
-        val r = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, dev.murmur.data.SettingsPages.Page.READ_ALOUD)).setup().visible().get()
-        rowTitled(r, EnginesActivity.SET_UP_IN_ENGINES).performClick(); opens(r)
+        // A Functions tile with an engine not set up (D178).
+        val f = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, dev.murmur.data.SettingsPages.Page.FUNCTIONS)).setup().visible().get()
+        UiTestKit.rowsTitled(f, EnginesActivity.SET_UP_IN_ENGINES).first().performClick(); opens(f)
         // Server & diagnostics → Server (an old link).
         DeveloperActivity.open(s, DevPages.Page.SERVER); opens(s)
     }

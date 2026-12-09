@@ -216,7 +216,7 @@ class DevSettingsTest {
         val store = DevStore(kv, RotBox)
         assertEquals(DevSettings.CommandRoute.CLEANUP, store.load().commandRoute)
         assertFalse(store.load().toRouterConfigJson().has("command_route"))
-        store.saveCommandRoute(DevSettings.CommandRoute.OWN_SERVER)
+        store.save(store.load().copy(commandRoute = DevSettings.CommandRoute.OWN_SERVER))
         assertEquals("own_server", kv.m[DevStore.COMMAND_ROUTE])
         val s = store.load()
         assertEquals(DevSettings.CommandRoute.OWN_SERVER, s.commandRoute)
@@ -227,22 +227,11 @@ class DevSettingsTest {
         // The Developer page's Save rewrites every field: the route passes through it.
         store.save(DevSettingsForm.validate(DevSettingsForm.Input.of(s)).settings!!)
         assertEquals(DevSettings.CommandRoute.OWN_SERVER, store.load().commandRoute)
-        store.saveCommandRoute(DevSettings.CommandRoute.CLEANUP)
+        store.save(store.load().copy(commandRoute = DevSettings.CommandRoute.CLEANUP))
         assertFalse(kv.contains(DevStore.COMMAND_ROUTE))
         // A newer build's value reads as the default.
         kv.edit { putString(DevStore.COMMAND_ROUTE, "robot") }
         assertEquals(DevSettings.CommandRoute.CLEANUP, store.load().commandRoute)
-    }
-
-    /** D126: OpenRouter only with its cleanup consent; the own AI server and the rest need none (D121). */
-    @Test fun commandRouteOpenRouterNeedsItsConsent() {
-        val d = DevSettings.defaults()
-        assertEquals(DevSettings.COMMAND_OPENROUTER_NO_CONSENT, d.commandRouteRefusal(DevSettings.CommandRoute.OPENROUTER))
-        for (r in listOf(DevSettings.CommandRoute.CLEANUP, DevSettings.CommandRoute.OWN_SERVER, DevSettings.CommandRoute.LOCAL)) {
-            assertNull(r.wire, d.commandRouteRefusal(r))
-        }
-        val consented = d.copy(cloud = CloudSettings(cleanup = CleanupSettings().withConsent(1_792_540_900_000)))
-        assertNull(consented.commandRouteRefusal(DevSettings.CommandRoute.OPENROUTER))
     }
 
     /** The "Use TLS" switch moves into the host's scheme, once; the other removed settings' keys go. */

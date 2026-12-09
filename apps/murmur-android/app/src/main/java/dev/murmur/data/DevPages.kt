@@ -10,9 +10,9 @@ import dev.murmur.data.DevSettingsForm.Input
  * edits its slice of the one [DevSettingsForm.Input]; Save validates and writes the whole
  * [DevSettings].
  *
- * Which engines are on and their order moved to Settings → Speech to text
- * (AndroidSpeech.dc.html): a ranked list whose switches and moves apply at once ([engines],
- * [engineOn], [withEngine], [reorder]). Developer keeps the engine test on [Page.ENGINES].
+ * Which engine each function uses is chosen on Settings → Functions (D178); [engines] and
+ * [engineOn] read the old speech list for a function with no choice. Developer keeps the engine
+ * test on [Page.ENGINES].
  */
 object DevPages {
     /** D28: the cloud has its own page (ui/CloudActivity), not a sub-page of this form. */
@@ -46,11 +46,7 @@ object DevPages {
         }
     }
 
-    const val NO_ENGINE = "No engine is on: turn one on to dictate."
-
-    /** Settings → Speech to text banner: every warning that is not the server's ("no engine" reworded for the switches). */
-    fun speechWarnings(warnings: List<String>): List<String> =
-        warnings.filter { it !in SERVER_WARNINGS }.map { if (it == DevSettingsForm.BOTH_OFF) NO_ENGINE else it }
+    const val NO_ENGINE = "No engine is chosen for Speech to text: choose one in Settings → Functions."
 
     /** [base] with the inputs [p] edits taken from [edits]. The cloud part is never page-owned (Cloud page). */
     fun merge(base: Input, edits: Input, p: Page): Input = when (p) {
@@ -61,18 +57,9 @@ object DevPages {
         else -> base
     }
 
-    /** Swap [r] with its visible neighbour; hidden routes keep their place in the stored order. */
-    fun move(order: List<Route>, r: Route, dir: Int, shown: (Route) -> Boolean): List<Route> {
-        val visible = order.filter(shown)
-        val i = visible.indexOf(r); val j = i + dir
-        if (i < 0 || j !in visible.indices) return order
-        val other = visible[j]
-        return order.map { when (it) { r -> other; other -> r; else -> it } }
-    }
-
     /**
-     * Speech to text's ranked list: the stored order. The cloud is in the stored order only
-     * once it was turned on or moved, so until then it is listed last.
+     * The old speech list: the stored order. The cloud is in the stored order only once it was
+     * turned on or moved, so until then it is listed last.
      */
     fun engines(s: DevSettings): List<Route> {
         val listed = s.routeOrder.distinct()
@@ -85,32 +72,8 @@ object DevPages {
         Route.CLIENT -> s.allowClient
         Route.CLOUD -> s.cloudRouted
     }
-
-    /**
-     * Server / phone switch. The cloud goes through its consent ([CloudPage.enableStt]) after
-     * [placeCloud], so it starts where the list shows it instead of jumping to the top.
-     */
-    fun withEngine(s: DevSettings, r: Route, on: Boolean): DevSettings = when (r) {
-        Route.SERVER -> s.copy(allowServer = on)
-        Route.CLIENT -> s.copy(allowClient = on)
-        Route.CLOUD -> if (on) s.copy(allowCloud = true) else CloudPage.disableStt(s)
-    }
-
-    /** The cloud put into the stored order at its listed place (before turning it on). */
-    fun placeCloud(s: DevSettings): DevSettings =
-        if (Route.CLOUD in s.routeOrder) s else s.copy(routeOrder = engines(s))
-
-    /**
-     * "Change order": [r] swapped with its listed neighbour. A cloud that was never placed stays
-     * out of the order unless moved up.
-     */
-    fun reorder(s: DevSettings, r: Route, dir: Int): List<Route> {
-        val moved = move(engines(s), r, dir) { true }
-        return if (Route.CLOUD !in s.routeOrder && moved.lastOrNull() == Route.CLOUD) moved - Route.CLOUD else moved
-    }
 }
 
-/** One sub-page's edit state: what is stored ([saved]) and what the page shows ([draft]). */
 data class DevDraft(val saved: Input, val draft: Input, val page: DevPages.Page) {
     val dirty: Boolean get() = draft != saved
 

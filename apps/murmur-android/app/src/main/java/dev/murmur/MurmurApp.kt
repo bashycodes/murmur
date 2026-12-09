@@ -16,6 +16,7 @@ import dev.murmur.data.TaskerOutput
 import dev.murmur.data.SystemOutput
 import dev.murmur.data.Plugins
 import dev.murmur.data.CloudPage
+import dev.murmur.data.Functions
 import dev.murmur.data.EngineMismatch
 import dev.murmur.data.HebrewModels
 import dev.murmur.core.AsrEngine
@@ -245,6 +246,9 @@ class MurmurApp : Application() {
             dev.saveCloud(cloud = CloudPage.withCleanupTimeouts(d, ms).cloud)
         }.onFailure { Log.w("MurmurEngine", "give up after migration: ${it.message}") }
         engine = EngineHolder(this)
+        // D178, once: each function's engine = what it runs on today, so the upgrade changes nothing.
+        runCatching { dev.migrateFunctions { d -> val s = settings.load(); Functions.migrate(d, s, functionsSetup(s)) } }
+            .onFailure { Log.w("MurmurEngine", "functions migration: ${it.message}") }
         // D68: the first dictionary word switches Parakeet to beam search, the last one back to greedy.
         dictionary.onChange = { engine.dictionaryChanged() }
         // Team words count as dictionary words (hotwords, D68); cache first, then the server.
@@ -359,6 +363,12 @@ class MurmurApp : Application() {
             debugLog.event("own_server_consent", "implied")
         }
     }
+
+    /** What Settings → Functions needs besides the stores (D178): which engines have their models and keys. */
+    fun functionsSetup(s: Settings = settings.load()) = Functions.Setup(
+        openRouterKey = cloudKeys.has(OpenRouter.ID), phoneSpeech = engine.phoneSpeechReady(s),
+        hebrewModel = engine.hebrewModel() != null, phoneAi = settings.llmModelPath != null,
+    )
 
     /** Server token + the stored OpenRouter and custom-server keys (runs on the debug-log thread, never throws). */
     private fun debugSecrets(): List<String> {

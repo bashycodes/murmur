@@ -280,7 +280,7 @@ class MainActivity : Activity() {
     private fun openPermissions() = startActivity(PermissionsActivity.intent(this))
 
     /** Speech engines are set in Settings → Speech to text (Developer settings keep only the server). */
-    private fun openEngines() = SettingsActivity.open(this, SettingsPages.Page.SPEECH)
+    private fun openEngines() = SettingsActivity.open(this, SettingsPages.Page.FUNCTIONS)
 
     private fun extra(e: Extra) {
         when (e) {

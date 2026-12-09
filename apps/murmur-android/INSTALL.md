@@ -59,10 +59,10 @@ background* (each is a row on the *Permissions* page, menu ☰ → Permissions: 
 *Native engine* `murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26).
 
 **3. Point it at the server.** Menu ☰ → *Settings* → *Engines* → *Your server*: host = the PC's
-`100.x.y.z` (or its VPN DNS name), port `7313`, *Paste* the key, *Save*, then *Test connection* → `OK · median N ms … · parakeet`. *Settings → Speech to text*:
-*Use your server* + *Use this phone* on (the defaults; they apply at once). Plain `ws://`
-works to any address. For on-device fallback, either import a model (§2, §5) or tick
-*Settings → Mock engine*.
+`100.x.y.z` (or its VPN DNS name), port `7313`, *Paste* the key, *Save*, then *Test connection* → `OK · median N ms … · parakeet`. *Settings → Functions →
+Speech to text*: pick *Your server* (applies at once). Plain `ws://` works to any address. To
+dictate on the phone instead, import a model (§2, §5) or tick *Settings → Mock engine*, and pick
+*This phone*.
 
 **4. Smoke checklist (10 minutes).** Note the phone model, Android version and pass/fail per line.
 - [ ] Notes app, **tap** the bubble, say a sentence, tap again: the preview says `via server` and
@@ -370,9 +370,10 @@ debug log says "Hebrew model failed: …". Auto-detect stays English-first.
    once). Over a VPN relay the handshake is 3+ round trips of 150-300 ms, which 800 ms
    could not fit. After a successful *Test connection* the router raises it further to
    `RTT × 6` (1.5-10 s) on slow paths; it never lowers what you set.
-6. **The server being down never fails a dictation** while *Settings → Speech to text → Use this phone* is on (D24): the phone
-   records at once and the audio is kept; if the server can't be reached (or its circuit is open,
-   e.g. a failed pre-warm when you focused the field) the phone model takes over. With *Keep
+6. **The server being down never loses a dictation** (D24, D171): the phone records at once and the
+   audio is kept; if the server can't be reached, the dictation stops with "Speech to text is set
+   to your server, which can't be reached." and stays in History for Retry. Nothing else takes
+   over: pick another engine in *Settings → Functions* (D178). With *Keep
    loaded while the server is used* off it is loaded on demand ("Loading phone model…") and then stays
    loaded. Dictation fails only when no route is possible (both engines off, or no phone model),
    and the error says which.
@@ -404,17 +405,18 @@ Open it from *Settings → Cloud* (under *Connections*) or *Developer settings �
    left $x of $y · this month $z" (and a warning if the key has no credit limit). One key serves both uses.
 2. **Privacy**: *Zero-retention providers only* and *Deny data collection* are on; turning
    either off asks first ("Some providers may keep or train on your audio and text").
-3. **Speech-to-text**: switch on *Use the cloud for speech*. The dialog "Send your voice to
-   OpenRouter?" says the audio leaves the phone; *Send audio to OpenRouter* records consent and
-   puts *Cloud* first in the route order (reorder under *Settings → Speech to text → Change order*).
+3. **Speech-to-text**: pick *OpenRouter* for *Speech to text* in *Settings → Functions* (D178). The
+   dialog "Send your voice to OpenRouter?" says the audio leaves the phone; *Send audio to
+   OpenRouter* records consent.
    *Model* opens the model picker (default `openai/whisper-large-v3-turbo`, about $0.012-0.04
    per hour of audio). *Test speech-to-text* uploads a 3 s public-domain clip → "OK · heard "And
    so, my fellow Americans" · N ms · $… · <model>".
-4. **Text cleanup**: switch on *Use the cloud for cleanup*. Its own dialog ("Send dictated
+4. **Text cleanup**: pick *OpenRouter* (or your own AI server) for *AI cleanup*, *Translate* or
+   *Commands & plugins* in *Settings → Functions*. OpenRouter's own dialog ("Send dictated
    text to OpenRouter?") lists exactly what is sent: the dictated words, the kind of app, your
    style and your dictionary words; *What cleanup sends* adds text around the cursor, on-screen
-   words or the app name, each off by default. Which engine cleans first (this phone, your server or
-   the cloud) is set in *Settings → AI cleanup*; *Provider choice* (fastest by default); *Time limit* (2500 ms, 800-8000: after it the
+   words or the app name, each off by default. AI cleanup and Translate share one cloud provider:
+   picking the other one for either moves both; *Provider choice* (fastest by default); *Time limit* (2500 ms, 800-8000: after it the
    formatted text is pasted and the request is cancelled). It runs on phone and cloud dictations,
    never on your own server's. With it on, the cleanup step runs even when the local AI is off.
 5. **Model picker**: every OpenRouter model that can do the job, from the list OpenRouter
@@ -446,13 +448,14 @@ current value and open a page:
 | General · *Writing style* | Formal / Casual / Very casual for Personal messages, Work messages, Email, Other, each with an example line (default: chats casual, email + other formal); *Style per app*. The *Style* tab sets the same choices | at once |
 | Writing style · *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
 | General · *Carousel* | What holding the bubble shows: Read aloud, Command Mode, Translate (with *Translate into*), Copy last and each plugin that is on, each with a switch; *Change order* (↑ / ↓; the wheel always uses this order); *Bubble* card: Show the bubble, Bubble size, Shrink, Shrink to a dot, Shake to restore, Live preview | at once |
-| General · *Read aloud* | Reading speed (0.5–2×); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed; your own AI server's speech model and voice (its address and key: *Set up in Engines →*) | at once |
+| General · *Read aloud* | Reading speed (0.5–2×); *Engine* (which one reads: *Settings → Functions*); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed | at once |
 | General · *Excluded apps* | package names, one per line (checked) | *Save* |
 | General · *Timing and limits* | Stop after silence (ms, 0 or 300–10000), session limit (1–20 min) | *Save* |
 | Digital assistant | *Use Murmur as the digital assistant* (On / Off) opens the system's Digital assistant app choice; a note says what the side key's long press then does and how to switch back (D172) | system screen |
-| Models · *Speech to text* | *Engines*: one switch per engine (Use your server / Use this phone / Use the cloud for speech; the cloud asks for consent) in try order, *Change order* (↑ / ↓). *On this phone*: the model in use → *Model on this phone* (Whisper or Parakeet, *Speech model (whisper)* / *Parakeet model folder* imports), *Import another model*, *Keep loaded while the server is used* (hybrid) | at once (reloads) |
-| Models · *AI cleanup* | *Engines*: one switch per engine (Clean up on this phone / Clean up on your server / Clean up in the cloud; the cloud asks for consent) in try order, *Change order* (↑ / ↓); *AI cleanup model* import; strength. The row says e.g. "Medium · Cloud, then rules". In `remote` it opens the Cloud page | at once (reloads) |
-| Connections · *Engines* | One card per engine, each with a status badge (*Not set up* / *Not tested* / *Connected* / *Error* with the cause; TalkBack reads the card's name and status and announces a change): *This phone* (speech, Hebrew and AI models → their import pages), *Your server* (host, port, certificate pin, token, timeouts; *Save*, *Test connection*; *Users & keys* with an admin key), *Your own AI server* (address, optional key, *Test connection*, model), *OpenRouter* (key: *Save key*, *Test*; the consents given). Which engine each function uses stays on its page. The row shows the server's last check ("Your server: connected · 41 ms") | *Save* (server), at once (keys) |
+| Models · *Speech to text* | *Engine* (chosen on *Functions*). *On this phone*: the model in use → *Model on this phone* (Whisper or Parakeet, *Speech model (whisper)* / *Parakeet model folder* imports), *Import another model*, *Keep loaded while the server is used* (hybrid) | at once (reloads) |
+| Models · *AI cleanup* | *Engine* (chosen on *Functions*); *AI cleanup model* import; strength; give up after. The row says e.g. "Medium · Your server, then rules" | at once (reloads) |
+| Connections · *Functions* | One tile per function: *Speech to text*, *Hebrew speech*, *AI cleanup*, *Commands & plugins*, *Translate*, *Read aloud*, *Calls* (this phone only, shown for clarity). Each has one *Engine* dropdown (TalkBack: "<function> engine"): This phone, Your server, Your own AI server, OpenRouter, as the function allows (Commands never your server, Read aloud never OpenRouter); one not set up is listed disabled with why ("Not set up", "No AI model"), and *Set up in Engines →* opens Engines. AI cleanup also has *Off*. Then the function's own options: its model (phone model, OpenRouter's model picker), *Translate into*, Read aloud's voice (your server's voice, your own AI server's speech model and voice, or the phone's voice per language). OpenRouter asks its consent first. One engine, no fallback: if it can't run, the function stops with a message naming it (D178). The row says "Speech to text: Your server · AI cleanup: This phone" | at once |
+| Connections · *Engines* | One card per engine, each with a status badge (*Not set up* / *Not tested* / *Connected* / *Error* with the cause; TalkBack reads the card's name and status and announces a change): *This phone* (speech, Hebrew and AI models → their import pages), *Your server* (host, port, certificate pin, token, timeouts; *Save*, *Test connection*; *Users & keys* with an admin key), *Your own AI server* (address, optional key, *Test connection*, model), *OpenRouter* (key: *Save key*, *Test*; the consents given). Which engine each function uses is chosen on *Functions*. The row shows the server's last check ("Your server: connected · 41 ms") | *Save* (server), at once (keys) |
 | Connections · *Cloud* | The Cloud page (§5c); the row shows this month's cost | at once |
 | Data & privacy | *Keep history* (Keep / 24 hours / Never save, asks before deleting); *Learn from my edits*; *Debug log* | at once |
 | Back up & restore | *Export all data*, *Restore from a backup* | – |
@@ -666,12 +669,12 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
       uses OpenRouter only. Groq was removed and its key deleted…"; cloud speech-to-text is off; *Dismiss* hides it.
 - [ ] Fresh install: both opt-ins off, both privacy switches on. *Paste* + *Save key*: the field empties and
       `Stored key: ••••abcd`; *Check key* → "Key OK · … · credit left …"; a wrong key → "auth_failed: key rejected".
-- [ ] *Use the cloud for speech* on: "Send your voice to OpenRouter?"; *Cancel* leaves it off; accept → *Settings →
-      Speech to text* lists Cloud first. Text cleanup stays off.
+- [ ] *Settings → Functions → Speech to text* → *OpenRouter*: "Send your voice to OpenRouter?"; *Cancel* changes
+      nothing; accept → the tile shows OpenRouter. Text cleanup stays as it was.
 - [ ] *Test speech-to-text* → "OK · heard "And so, my fellow Americans…" · N ms · $…".
 - [ ] Dictate 10 s in Notes: preview badge `[C]` even with *Engine badge* off; *Active engine* `cloud ·
       OpenRouter · openai/whisper-large-v3-turbo · $…`; Usage "Speech $… · Cleanup $0".
-- [ ] *Use the cloud for cleanup* on: its own dialog lists what is sent; turn *Send app name* on and
+- [ ] *Functions → AI cleanup* → *OpenRouter*: its own dialog lists what is sent; turn *Send app name* on and
       reopen the dialog (off → on): it now names the app's name. Dictate a messy sentence ("um so like
       send it tomorrow comma ok"): History shows *AI cleaned*; the debug line has `llm_engine: cloud`,
       `llm_cost_usd`; Usage "Cleanup $…". A clean sentence logs `llm: llm_skipped_clean` and costs nothing.

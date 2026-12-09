@@ -7,7 +7,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import dev.murmur.MurmurApp
 import dev.murmur.data.SettingsPages.Page
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,9 +19,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * Settings › Read aloud's murmur-server voice picker (D151): the curated voices from the native library, the default
- * first, plus "Don't use it"; hidden when the library is missing. It also draws the page to
- * app/build/reports/screens/read-aloud.png (the server voices only with the host library, `-Pmurmur.jniLibDir`).
+ * Settings › Read aloud: the reading speed, the Engine row (D178: the engine and murmur-server's voice are chosen
+ * on Functions) and the phone's voice per language. It also draws the page to app/build/reports/screens/read-aloud.png.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
@@ -43,12 +41,9 @@ class ReadAloudVoicePickerTest {
         root.draw(Canvas(bmp))
         val out = File("build/reports/screens/read-aloud.png").apply { parentFile!!.mkdirs() }
         out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        if (System.getProperty("murmur.jniReal") != "1") {
-            assertFalse("no library: no picker", "MURMUR SERVER'S VOICE" in t)
-            return
-        }
-        val voices = listOf("American female", "British female", "American male", "British male", "Don't use it")
-        assertEquals(voices, t.filter { it in voices })
-        assertTrue("MURMUR SERVER'S VOICE" in t)
+        // D178: the engine and its voice moved to Settings → Functions; the phone's voices per language stay.
+        for (gone in listOf("MURMUR SERVER'S VOICE", "YOUR OWN AI SERVER", "Your own AI server's speech model")) assertFalse(gone, gone in t)
+        assertTrue(dev.murmur.data.SettingsSummary.ENGINE_ROW in t)
+        assertTrue("VOICE PER LANGUAGE" in t)
     }
 }
