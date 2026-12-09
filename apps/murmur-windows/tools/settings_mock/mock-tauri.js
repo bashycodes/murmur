@@ -270,6 +270,8 @@
     or.notice = null;
     modelStatus = { state: "missing", path: "C:\\Users\\u\\AppData\\Roaming\\Murmur\\models\\ggml-base.bin" };
   }
+  // ?upgrade=1: a file from 1.x, "What's new in Murmur 2.0" not seen yet (D181).
+  if (new URLSearchParams(location.search).get("upgrade") === "1") prefs.whats_new_2 = true;
   // ?plugins=1: two saved plugins (check_plugins_graph.py): trigger → AI →
   // webhook (in the old row-of-boxes automatic layout), and one whose Speech to text also goes to its output.
   if (new URLSearchParams(location.search).get("plugins") === "1") {

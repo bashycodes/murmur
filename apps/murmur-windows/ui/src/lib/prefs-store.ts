@@ -77,6 +77,8 @@ export interface Prefs {
   meeting_detection?: "off" | "ask" | "auto";
   /** First-run setup finished or skipped (false only on a fresh install). */
   onboarded?: boolean;
+  /** "What's new in Murmur 2.0" not seen yet (true only after an upgrade from 1.x, D181). */
+  whats_new_2?: boolean;
   transforms?: TransformPrefs;
   /** Plugins (lib/voice-actions.ts); older backends: absent. */
   voice_actions?: VoiceActions;

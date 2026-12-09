@@ -25,7 +25,7 @@ object SettingsPages {
      * [READ_ALOUD] = Reading speed and a voice per language; [VOICE] = one
      * language's voice picker, opened from [READ_ALOUD] (not a hub row).
      */
-    enum class Page { HUB, LANGUAGE, STYLE, APP_STYLES, SPEECH, ENGINE, CLEANUP, TIMING, BUBBLE, READ_ALOUD, VOICE, APPS, HISTORY, FUNCTIONS }
+    enum class Page { HUB, LANGUAGE, STYLE, APP_STYLES, SPEECH, ENGINE, CLEANUP, TIMING, BUBBLE, READ_ALOUD, VOICE, APPS, HISTORY, FUNCTIONS, WHATS_NEW }
 
     enum class Field { ENDPOINT, CAP, DENYLIST }
 
@@ -38,7 +38,7 @@ object SettingsPages {
         Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.STYLE to "Writing style", Page.APP_STYLES to "Style per app", Page.SPEECH to "Speech to text",
         Page.ENGINE to "Model on this phone", Page.CLEANUP to "AI cleanup",
         Page.TIMING to "Timing & limits", Page.BUBBLE to "Carousel", Page.READ_ALOUD to "Read aloud", Page.VOICE to "Voice", Page.APPS to "Excluded apps", Page.HISTORY to "History",
-        Page.FUNCTIONS to "Functions",
+        Page.FUNCTIONS to "Functions", Page.WHATS_NEW to WhatsNew.TITLE,
     )
 
     /** Whisper language codes offered in the picker, after Automatic, Keyboard language and Phone language ([languageChoices]). */
