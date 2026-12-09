@@ -588,6 +588,7 @@
       return !!meetingView.recording;
     },
     get_prefs: () => structuredClone(prefs),
+    whats_new_seen: () => { prefs.whats_new_2 = false; },
     // The editor's Test run (D139: the draft itself, saved or not): every
     // step reports at once, a pop-up step with the sample as its text.
     voice_action_test: ({ action, text, step }) => {

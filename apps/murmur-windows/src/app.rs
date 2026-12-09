@@ -242,6 +242,15 @@ fn get_prefs(state: tauri::State<'_, AppState>) -> Prefs {
     state.prefs.read().unwrap().clone()
 }
 
+/// D181: "What's new in Murmur 2.0" was shown; only that flag is written,
+/// so the page's cached prefs never overwrite a newer backend change.
+#[tauri::command]
+fn whats_new_seen(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let mut p = state.prefs.write().unwrap();
+    p.whats_new_2 = false;
+    p.save(&state.path).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn set_prefs(
     app: AppHandle,
@@ -754,6 +763,7 @@ pub fn run() {
             dev_cleanup_set_engines,
             dev_functions_get,
             dev_function_set,
+            whats_new_seen,
             dev_meeting_routes_set,
             dev_or_set_privacy,
             dev_or_set_budget,

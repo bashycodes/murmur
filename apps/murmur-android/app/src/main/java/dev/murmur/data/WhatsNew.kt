@@ -19,6 +19,9 @@ object WhatsNew {
         ASSISTANT("Digital assistant", "Hold the side key to dictate or run Auto, even on the lock screen."),
     }
 
+    /** Neither the assistant settings nor Default apps could be opened. */
+    const val NO_ASSISTANT_SETTINGS = "Open Settings › Apps › Default apps › Digital assistant app to choose Murmur."
+
     const val KEPT = "Upgrading kept your setup: each function runs where it ran before."
 
     /**

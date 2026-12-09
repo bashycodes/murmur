@@ -41,6 +41,7 @@
     "allow-llm-backend",
     "allow-machine-fit",
     "allow-whisper-backend",
+    "allow-whats-new-seen",
     "allow-model-download-start",
     "allow-model-import-start",
     "allow-model-folder-scan",

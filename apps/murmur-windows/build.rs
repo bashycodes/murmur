@@ -58,6 +58,7 @@ fn main() {
             "llm_backend",
             "machine_fit",
             "whisper_backend",
+            "whats_new_seen",
             "model_download_start",
             "model_import_start",
             "model_folder_scan",

@@ -3,6 +3,7 @@
 // never on a fresh install's first run; Settings → Appearance and app shows
 // it again.
 import { $, html } from "./lib/dom.js";
+import { invoke } from "./lib/ipc.js";
 import { prefsStore } from "./lib/prefs-store.js";
 export const WHATS_NEW_TITLE = "What's new in Murmur 2.0";
 /** [headline, one plain line]. */
@@ -27,10 +28,13 @@ export const whatsNew = {
         document.body.append(html(MARKUP));
         const d = $("whats_new");
         $("whats_new_ok").addEventListener("click", () => d.close());
-        // Got it or Esc: seen, never shown by itself again.
+        // Got it or Esc: seen, never shown by itself again. Only the flag is
+        // written (the backend), never the page's whole cached prefs.
         d.addEventListener("close", () => {
-            if (prefsStore.get()?.whats_new_2)
-                void prefsStore.save({ whats_new_2: false });
+            const p = prefsStore.get();
+            if (!p?.whats_new_2)
+                return;
+            invoke("whats_new_seen").then(() => prefsStore.adopt({ ...(prefsStore.get() ?? p), whats_new_2: false }), (e) => console.error("whats_new_seen failed", e));
         });
         document.addEventListener("click", (e) => {
             if (e.target.closest("[data-whats-new]"))

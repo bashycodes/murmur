@@ -453,6 +453,7 @@ class SettingsActivity : Activity() {
                         WhatsNew.Item.PLUGINS -> startActivity(Intent(this@SettingsActivity, PluginsActivity::class.java))
                         WhatsNew.Item.ASSISTANT -> runCatching { startActivity(Assistant.settingsIntent()) }
                             .recoverCatching { startActivity(Assistant.defaultAppsIntent()) }
+                            .onFailure { Toast.makeText(this@SettingsActivity, WhatsNew.NO_ASSISTANT_SETTINGS, Toast.LENGTH_LONG).show() }
                     }
                 }
             }

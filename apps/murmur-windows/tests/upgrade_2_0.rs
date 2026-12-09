@@ -63,9 +63,9 @@ fn v1(over: Value) -> Value {
     j
 }
 
-/// The fixture's plugins as a PC saved them: a save refuses a script
-/// without a full path, and the fixture's Windows path isn't one on this
-/// host, so that plugin is left out.
+/// The fixture's plugins as a PC saved them, minus its script: a save
+/// refuses a script without a full path, and its `C:` path is one only on
+/// Windows, so leaving it out keeps the saved file valid on every host.
 fn saved_plugins() -> Value {
     let mut va: Value = serde_json::from_str(PLUGINS).unwrap();
     va["items"]
@@ -266,7 +266,12 @@ fn a_1x_plugins_export_imports_into_2_0() {
     assert!(!incoming.items.is_empty());
     // Into an upgraded 2.0 install that already holds them, and a fresh one.
     let (mut upgraded, _) = upgrade("plugins", &v1(json!({})), false);
-    let before = upgraded.voice_actions.items.len();
+    let before: Vec<String> = upgraded
+        .voice_actions
+        .items
+        .iter()
+        .map(|a| a.id.clone())
+        .collect();
     upgraded
         .import_plugins(&incoming, &Default::default())
         .unwrap();
@@ -282,9 +287,15 @@ fn a_1x_plugins_export_imports_into_2_0() {
             .collect::<Vec<_>>()
     };
     let file_ids: Vec<String> = incoming.items.iter().map(|a| a.id.clone()).collect();
-    // The script with no full path on this host is skipped (the preview
-    // says so); every other plugin is an update, nothing doubled.
-    assert_eq!(upgraded.voice_actions.items.len(), before);
+    // The saved ones are updated, never doubled. The fixture's script
+    // (a `C:` path) is a full path only on Windows: there it is added, elsewhere
+    // the import skips it, so its presence is host-dependent.
+    let after = ids(&upgraded);
+    assert!(before.iter().all(|i| after.contains(i)));
+    let mut unique = after.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), after.len(), "nothing doubled");
     assert!(ids(&upgraded).iter().all(|i| file_ids.contains(i)));
     assert!(!fresh.voice_actions.items.is_empty());
     assert!(ids(&fresh).iter().all(|i| file_ids.contains(i)));
