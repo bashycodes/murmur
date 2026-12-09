@@ -25,7 +25,8 @@ impl Router {
                 .collect()
         };
         if hops.is_empty() {
-            a.dead = Some(format!("server_unavailable: {e}"));
+            let why = speech_error(&self.state.lk().cfg, a.kind, &e);
+            a.dead = Some(format!("server_unavailable: {why}"));
             a.buffer = None;
             return;
         }
@@ -204,8 +205,9 @@ fn run_switch(
             }
             if let Err(err) = r {
                 if hops.is_empty() {
+                    let why = format!("couldn't load its speech model ({err})");
                     return dead(
-                        format!("server_unavailable: {e}; phone model failed to load: {err}"),
+                        format!("server_unavailable: {}", speech_failed(Engine::Device, &why)),
                         failures,
                         hops,
                         load,
@@ -219,8 +221,9 @@ fn run_switch(
         }
         if hop.kind == EngineKind::Local && !hop.backend.ready() {
             if hops.is_empty() {
+                let why = murmur_core::engines::why("local_not_ready").unwrap_or_default();
                 return dead(
-                    format!("server_unavailable: {e}; local model not ready"),
+                    format!("server_unavailable: {}", speech_failed(Engine::Device, why)),
                     failures,
                     hops,
                     load,
@@ -237,8 +240,9 @@ fn run_switch(
         match hop.backend.start_session(&cfg) {
             Ok(_) => {}
             Err(le) if hop.kind == EngineKind::Local => {
+                let why = format!("failed ({})", le.message);
                 return dead(
-                    format!("server_unavailable: {e}; local engine: {}", le.message),
+                    format!("server_unavailable: {}", speech_failed(Engine::Device, &why)),
                     failures,
                     hops,
                     load,

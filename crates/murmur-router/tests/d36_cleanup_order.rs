@@ -286,7 +286,7 @@ fn cfg(order: &[CleanupRoute]) -> RouterConfig {
     }
 }
 
-/// `cfg` with the server as the STT route (local STT as its fallback).
+/// `cfg` with the server as the STT route (D171: its one engine).
 fn server_stt(order: &[CleanupRoute]) -> RouterConfig {
     let mut c = cfg(order);
     c.allow_server = true;
@@ -803,16 +803,6 @@ fn level_none_is_never_refinished() {
     let r = k.router.commit();
     assert_eq!(r.status, CommitStatus::RawTranscript);
     assert_eq!(k.local_calls(), 0);
-}
-
-#[test]
-fn failover_from_the_server_gives_the_local_engine_the_full_config() {
-    let k = rig(server_stt(&[L, S]));
-    *k.server.commit_fails.lock().unwrap() = true;
-    let r = dictate(&k.router);
-    assert!(has(&r, LOCAL_OUT), "{r:?}");
-    assert_eq!(r.route.as_ref().unwrap().engine, "local");
-    assert_eq!(k.local_calls(), 1);
 }
 
 #[test]

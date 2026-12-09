@@ -92,11 +92,13 @@ fn meeting() -> Vec<i16> {
     pcm
 }
 
+/// D171: a dead server fails every chunk naming it; this device is not
+/// tried instead, and the job ends after three failed chunks.
 #[test]
-fn chunks_fall_back_from_a_dead_server_to_this_device() {
+fn a_dead_server_ends_the_job_without_trying_this_device() {
     let tries = Arc::new(AtomicUsize::new(0));
     let r = Arc::new(router(true, tries.clone()));
-    let tr = transcribe_pcm(
+    let e = transcribe_pcm(
         r.clone(),
         &meeting(),
         &SessionConfig {
@@ -104,19 +106,12 @@ fn chunks_fall_back_from_a_dead_server_to_this_device() {
             ..Default::default()
         },
         MeetingParams::default(),
-    )
-    .unwrap();
-    assert_eq!(tr.segments.len(), 3, "{tr:?}");
-    for (i, s) in tr.segments.iter().enumerate() {
-        assert_eq!(s.engine.as_deref(), Some("local"));
-        assert!(s.text.to_lowercase().contains("ship on friday"), "{s:?}");
-        let start = 1500 + i as u64 * 13_500;
-        assert!(s.start_ms.abs_diff(start) <= 60, "{s:?}");
-    }
-    // The server was tried (the circuit then opens; no retry storm).
+    );
+    let Err(meeting::MeetingError::Failed(m)) = e else {
+        panic!("{e:?}")
+    };
+    assert!(m.contains("Speech to text is set to your server"), "{m}");
     assert!(tries.load(Ordering::SeqCst) >= 1);
-    let last = r.route_status().last.unwrap();
-    assert_eq!(last.engine, "local");
 }
 
 #[test]

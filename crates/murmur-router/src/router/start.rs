@@ -70,8 +70,32 @@ impl Router {
         }
     }
 
-    /// Routes this build + the user toggles allow, in order.
+    /// D171: speech to text's one route, as a list of at most one (the
+    /// fallback machinery then has nothing to fall back to). An explicit
+    /// `functions.speech` wins over the toggles and the order; otherwise
+    /// the first allowed route that is set up (the server needs an
+    /// address), else the first allowed one, so its failure names it.
     pub(super) fn routes(&self, st: &State) -> Vec<Route> {
+        let can = |r: &Route| match r {
+            Route::Server => self.remote_factory.is_some(),
+            Route::Client => st.local_capable,
+            Route::Cloud => self.cloud_supported(&st.cfg.cloud),
+        };
+        if let Some(e) = st.cfg.functions.get(Function::Speech) {
+            let r = match e {
+                Engine::Device => Route::Client,
+                Engine::Server => Route::Server,
+                Engine::OwnAi | Engine::OpenRouter => Route::Cloud,
+            };
+            return [r].into_iter().filter(can).collect();
+        }
+        let all = self.ranked_routes(st);
+        let set_up = |r: &&Route| **r != Route::Server || st.cfg.server.is_configured();
+        all.iter().find(set_up).or(all.first()).copied().into_iter().collect()
+    }
+
+    /// Routes this build + the user toggles allow, in the user's order.
+    pub(super) fn ranked_routes(&self, st: &State) -> Vec<Route> {
         let server_eff = self.remote_factory.is_some() && st.cfg.allow_server;
         let client_eff = st.local_capable && st.cfg.allow_client;
         let cloud_eff = self.cloud_supported(&st.cfg.cloud) && st.cfg.allow_cloud;
@@ -161,7 +185,9 @@ impl Router {
     /// consent and key? Checked before every fallback hop / replay and when
     /// the config or a key changes mid-session.
     pub(super) fn ident_allowed(&self, st: &mut State, id: &Ident) -> bool {
-        if !self.routes(st).contains(&id.route) {
+        // Speech to text's engine, or a route the toggles allow (D55's
+        // local start runs on the client whatever the engine is).
+        if !self.routes(st).contains(&id.route) && !self.ranked_routes(st).contains(&id.route) {
             return false;
         }
         match id.route {
@@ -217,6 +243,8 @@ impl Router {
         }
         let mut routes = self.routes(st);
         if local_only {
+            // D55: the phone's engine, whatever speech to text is set to.
+            routes = self.ranked_routes(st);
             routes.retain(|r| *r == Route::Client);
             if routes.is_empty() {
                 return (
@@ -236,22 +264,11 @@ impl Router {
         let mut route = RouteInfo::default();
         // Last non-local failure (engine, error, index) for the error path.
         let mut last_fail: Option<(EngineKind, BackendError, usize)> = None;
-        let mut local_not_ready = false;
-        // The client route is first but cold: the later routes are tried
-        // before loading it (client-first semantics, D17); if none starts,
-        // it is loaded on demand (D24).
-        let mut cold_pending = false;
         for (i, r) in routes.iter().copied().enumerate() {
             let kind = r.engine();
             if r == Route::Client {
+                // D24: a cold engine is loaded on demand.
                 if let Some(z) = st.cold_local() {
-                    if i == 0 && routes.len() > 1 {
-                        cold_pending = true;
-                        route
-                            .fallback
-                            .get_or_insert_with(|| Failure::LocalNotReady.as_str().into());
-                        continue;
-                    }
                     let cause = last_fail.map(|(_, e, _)| e).unwrap_or_else(|| {
                         BackendError::new(Failure::LocalNotReady, "local model not loaded")
                     });
@@ -266,7 +283,8 @@ impl Router {
                         Ok(i) => Try::Started(l, i.queued),
                         Err(e) => {
                             // A broken local engine is final, as in D17.
-                            let msg = format!("local engine: {}", e.message);
+                            let why = format!("failed ({})", e.message);
+                            let msg = speech_failed(Engine::Device, &why);
                             route.engine = EngineKind::Local.as_str().into();
                             return (
                                 Active::dead(cfg, msg.clone(), Some(route)),
@@ -275,7 +293,6 @@ impl Router {
                         }
                     },
                     None => {
-                        local_not_ready = true;
                         Try::Skip(BackendError::new(
                             Failure::LocalNotReady,
                             "local model not loaded",
@@ -329,17 +346,7 @@ impl Router {
             }
         }
         // Nothing started.
-        if cold_pending {
-            if let Some(z) = st.cold_local() {
-                let cause = last_fail.map(|(_, e, _)| e).unwrap_or_else(|| {
-                    BackendError::new(Failure::LocalNotReady, "local model not loaded")
-                });
-                let remote = (rcfg, server_cleans);
-                let a = self.start_cold(st, cfg, remote, route, z, &[], cause);
-                return (a, Ok(false));
-            }
-        }
-        let Some((kind, e, i)) = last_fail else {
+        let Some((kind, e, _)) = last_fail else {
             // Only local routes, none ready.
             return (
                 Active::dead(cfg, RouterError::LocalNotReady.to_string(), None),
@@ -348,19 +355,7 @@ impl Router {
         };
         route.engine = kind.as_str().into();
         route.fallback = Some(e.kind.as_str().into());
-        let local_after = routes[i + 1..].contains(&Route::Client) && st.local.is_some();
-        let err = if local_after && local_not_ready {
-            RouterError::ServerUnavailable(format!("{e}; local model not ready"))
-        } else if kind == EngineKind::Cloud
-            && matches!(
-                e.kind,
-                Failure::CloudNotConfigured | Failure::BudgetExceeded
-            )
-            && routes.iter().all(|r| *r == Route::Cloud)
-        {
-            // The only listed route is the cloud and it is not usable.
-            RouterError::NoEngineEnabled
-        } else if e.kind == Failure::ServerNotConfigured {
+        let err = if e.kind == Failure::ServerNotConfigured {
             RouterError::ServerNotConfigured
         } else if e.kind == Failure::Throttled {
             RouterError::Throttled {
@@ -368,12 +363,10 @@ impl Router {
                 retry_after_s: e.retry_after_s,
             }
         } else {
-            RouterError::ServerUnavailable(e.to_string())
+            // D171: the one engine failed; nothing else is tried.
+            RouterError::ServerUnavailable(speech_error(&st.cfg, kind, &e))
         };
-        let msg = match &err {
-            RouterError::NoEngineEnabled => format!("{err} ({e})"),
-            _ => err.to_string(),
-        };
+        let msg = err.to_string();
         (Active::dead(cfg, msg, Some(route)), Err(err))
     }
 

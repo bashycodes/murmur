@@ -348,13 +348,18 @@ impl RouterConfig {
         self.server.validate().map_err(RouterError::BadConfig)?;
         self.validate_order()?;
         self.functions.validate().map_err(RouterError::BadConfig)?;
-        // shortcut: the cleanup gate serves the D78 Cloud provider only, so
-        // a cloud engine for AI cleanup must be that provider; the Engines
-        // page ticket gives cleanup its own gate (as Commands has, D126).
-        if let Some(e) = self.functions.get(Function::Cleanup) {
-            if e.is_cloud() && e != self.cloud_cleanup_engine() {
+        // shortcut: the cleanup gate and the cloud speech route serve the
+        // D78 / D85 Cloud provider only, so a cloud engine chosen for them
+        // must be that provider; the Engines page ticket gives each
+        // function its own gate (as Commands has, D126).
+        for (f, cloud) in [
+            (Function::Cleanup, self.cloud_cleanup_engine()),
+            (Function::Speech, self.cloud_speech_engine()),
+        ] {
+            if let Some(e) = self.functions.get(f).filter(|e| e.is_cloud() && *e != cloud) {
                 return Err(RouterError::BadConfig(format!(
-                    "AI cleanup is set to {}, which isn't the Cloud provider.",
+                    "{} is set to {}, which isn't the Cloud provider.",
+                    f.title(),
                     e.name("this device")
                 )));
             }
@@ -418,10 +423,7 @@ impl RouterConfig {
             Function::Speech => self.route_order().into_iter().find_map(|k| match k {
                 EngineKind::Remote => self.server.is_configured().then_some(Engine::Server),
                 EngineKind::Local => Some(Engine::Device),
-                EngineKind::Cloud => Some(match self.cloud.speech_provider() {
-                    CloudProvider::LiteLlm => Engine::OwnAi,
-                    CloudProvider::OpenRouter => Engine::OpenRouter,
-                }),
+                EngineKind::Cloud => Some(self.cloud_speech_engine()),
             }),
             Function::Cleanup | Function::Summaries => {
                 if self.cleanup_pre_d36() {
@@ -486,6 +488,16 @@ impl RouterConfig {
             CleanupRoute::Cloud => (self.allow_cloud_cleanup && self.cloud.cleanup_ready())
                 .then_some(self.cloud_cleanup_engine()),
         })
+    }
+
+    /// D171: the cloud engine speech to text uses, the provider with
+    /// speech (D85: the own AI server once it has a speech model, else
+    /// OpenRouter).
+    pub fn cloud_speech_engine(&self) -> Engine {
+        match self.cloud.speech_provider() {
+            CloudProvider::LiteLlm => Engine::OwnAi,
+            CloudProvider::OpenRouter => Engine::OpenRouter,
+        }
     }
 
     /// The cloud entry of the cleanup order as an [`Engine`]: the D78

@@ -207,6 +207,13 @@ fn dictate(r: &Router) -> CommitResult {
     r.commit()
 }
 
+/// The commit after a failed start.
+fn dictate_failed(r: &Router) -> CommitResult {
+    let res = r.commit();
+    assert_eq!(res.status, CommitStatus::Error);
+    res
+}
+
 fn route(r: &CommitResult) -> RouteInfo {
     r.route.clone().expect("route set")
 }
@@ -256,15 +263,22 @@ fn cloud_never_used_without_allow_cloud() {
     assert_cloud_unused(&k);
 }
 
+/// D171: the cloud is speech to text's one engine; without consent it
+/// fails naming it, and this device is not tried instead.
 #[test]
 fn cloud_never_used_without_consent() {
     let mut c = cloud_cfg(&[Route::Cloud, Route::Client]);
     c.cloud.openrouter.stt.consent_at_ms = 0;
     let k = rig(c);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(route(&r).engine, "local");
+    let e = k
+        .router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    assert_eq!(e.to_string(), "server_unavailable: Speech to text is set to OpenRouter, which isn't set up.");
+    let r = dictate_failed(&k.router);
+    assert_eq!(route(&r).engine, "cloud");
     assert_eq!(route(&r).fallback.as_deref(), Some("cloud_not_configured"));
+    assert_eq!(k.local.starts(), 0);
     assert_cloud_unused(&k);
 }
 
@@ -273,26 +287,27 @@ fn cloud_never_used_when_consent_was_for_another_host() {
     let mut c = cloud_cfg(&[Route::Cloud, Route::Client]);
     c.cloud.openrouter.stt.consent_host = "api.elsewhere.example".into();
     let k = rig(c);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    assert_eq!(route(&dictate(&k.router)).engine, "local");
+    assert!(k.router.start_session(SessionConfig::default()).is_err());
+    assert_eq!(k.local.starts(), 0);
     assert_cloud_unused(&k);
 }
 
 #[test]
 fn cloud_never_used_without_key() {
     let k = rig_opts(cloud_cfg(&[Route::Cloud, Route::Client]), true, false);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(route(&r).engine, "local");
-    assert_eq!(route(&r).fallback.as_deref(), Some("cloud_not_configured"));
+    let e = k
+        .router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    assert_eq!(e.to_string(), "server_unavailable: Speech to text is set to OpenRouter, which isn't set up.");
     assert_cloud_unused(&k);
     // A cleared key is the same as none.
     k.router
         .set_cloud_key("openrouter", Some(SecretString::new(KEY)));
     k.router.set_cloud_key("openrouter", None);
     assert!(!k.router.has_cloud_key("openrouter"));
-    k.router.start_session(SessionConfig::default()).unwrap();
-    assert_eq!(route(&dictate(&k.router)).engine, "local");
+    assert!(k.router.start_session(SessionConfig::default()).is_err());
+    assert_eq!(k.local.starts(), 0);
     assert_cloud_unused(&k);
 }
 
@@ -322,9 +337,8 @@ fn cloud_never_used_when_order_is_empty_or_omits_cloud() {
         k.router.start_session(SessionConfig::default()).unwrap();
         assert_eq!(route(&dictate(&k.router)).engine, "remote");
         k.remote.fail_start(Some(Failure::ConnectFailed));
-        k.router.reset_circuit();
-        k.router.start_session(SessionConfig::default()).unwrap();
-        assert_eq!(route(&dictate(&k.router)).engine, "local");
+        assert!(k.router.start_session(SessionConfig::default()).is_err());
+        assert_eq!(k.local.starts(), 0, "D171: no fallback");
         assert_cloud_unused(&k);
     }
 }
@@ -341,7 +355,7 @@ fn cloud_never_used_in_a_build_without_the_cloud_factory() {
 }
 
 #[test]
-fn cloud_only_order_without_consent_is_no_engine_enabled() {
+fn cloud_only_order_without_consent_names_the_cloud() {
     let mut c = cloud_cfg(&[Route::Cloud]);
     c.cloud.openrouter.stt.consent_at_ms = 0;
     let k = rig(c);
@@ -349,12 +363,12 @@ fn cloud_only_order_without_consent_is_no_engine_enabled() {
         .router
         .start_session(SessionConfig::default())
         .unwrap_err();
-    assert_eq!(e, RouterError::NoEngineEnabled);
+    assert_eq!(e.kind(), "server_unavailable");
     let r = k.router.commit();
     assert_eq!(r.status, CommitStatus::Error);
     assert_eq!(route(&r).engine, "cloud");
     assert_eq!(route(&r).fallback.as_deref(), Some("cloud_not_configured"));
-    assert!(r.error.unwrap().contains("no consent"));
+    assert_eq!(r.error.as_deref(), Some("server_unavailable: Speech to text is set to OpenRouter, which isn't set up."));
 }
 
 // ---- order walking ---------------------------------------------------------
@@ -387,73 +401,46 @@ fn route_order_follows_order_and_toggles() {
 }
 
 #[test]
-fn cloud_commit_failure_replays_everything_to_local() {
+fn cloud_commit_failure_fails_naming_the_cloud() {
     let k = rig(cloud_cfg(&[Route::Cloud, Route::Client]));
     k.cloud.fail_commit(Some(Failure::ProviderError));
     k.router.start_session(SessionConfig::default()).unwrap();
     let r = dictate(&k.router);
-    assert_eq!(r.final_text, "local 16000", "100 % of the samples replayed");
-    let rt = route(&r);
-    assert_eq!(rt.engine, "local");
-    assert_eq!(rt.fallback.as_deref(), Some("provider_error"));
-    assert_eq!(rt.provider, None, "provider is set only on cloud results");
-    assert_eq!(rt.cost_usd, None);
+    assert_eq!(r.status, CommitStatus::Error);
+    assert_eq!(
+        r.error.as_deref(),
+        Some("server_unavailable: Speech to text is set to OpenRouter, which returned an error.")
+    );
+    assert_eq!(route(&r).fallback.as_deref(), Some("provider_error"));
+    assert_eq!(k.local.starts(), 0);
     // Nothing reached the provider successfully: no usage recorded.
     assert!(k.router.cloud_usage().providers.is_empty());
 }
 
 #[test]
-fn server_then_cloud_uses_cloud_only_when_server_is_down() {
+fn server_then_cloud_never_uses_the_cloud() {
     let k = rig(cloud_cfg(&[Route::Server, Route::Cloud, Route::Client]));
     k.router.start_session(SessionConfig::default()).unwrap();
     assert_eq!(route(&dictate(&k.router)).engine, "remote");
-    assert_eq!(k.cloud.starts(), 0);
     k.remote.fail_start(Some(Failure::ConnectFailed));
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    let rt = route(&r);
-    assert_eq!(rt.engine, "cloud");
-    assert_eq!(rt.fallback.as_deref(), Some("connect_failed"));
-    assert_eq!(rt.provider.as_deref(), Some("openrouter"));
-    assert_eq!(r.final_text, "cloud 16000");
-}
-
-#[test]
-fn server_dying_mid_session_replays_to_cloud() {
-    let k = rig(cloud_cfg(&[Route::Server, Route::Cloud, Route::Client]));
-    *k.remote.die_after.lock().unwrap() = Some(8000);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(r.final_text, "cloud 16000");
-    assert_eq!(route(&r).fallback.as_deref(), Some("disconnected"));
+    assert!(k.router.start_session(SessionConfig::default()).is_err());
+    assert_cloud_unused(&k);
     assert_eq!(k.local.starts(), 0);
 }
 
 #[test]
-fn three_hop_chain_keeps_the_first_reason_and_all_samples() {
-    let k = rig(cloud_cfg(&[Route::Cloud, Route::Server, Route::Client]));
-    k.cloud.fail_commit(Some(Failure::Timeout));
-    k.remote.fail_commit(Some(Failure::Disconnected));
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r = dictate(&k.router);
-    assert_eq!(r.final_text, "local 16000");
-    let rt = route(&r);
-    assert_eq!(rt.engine, "local");
-    assert_eq!(rt.fallback.as_deref(), Some("timeout"));
-    assert_eq!(k.remote.starts(), 1);
-    assert_eq!(k.remote.received(), 16000, "server got the full replay too");
-}
-
-#[test]
-fn client_then_cloud_uses_cloud_only_without_a_local_model() {
+fn client_then_cloud_never_uses_the_cloud() {
     let k = rig(cloud_cfg(&[Route::Client, Route::Cloud]));
     k.router.start_session(SessionConfig::default()).unwrap();
     assert_eq!(route(&dictate(&k.router)).engine, "local");
     k.local.ready.store(false, Ordering::SeqCst);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let rt = route(&dictate(&k.router));
-    assert_eq!(rt.engine, "cloud");
-    assert_eq!(rt.fallback.as_deref(), Some("local_not_ready"));
+    assert_eq!(
+        k.router
+            .start_session(SessionConfig::default())
+            .unwrap_err(),
+        RouterError::LocalNotReady
+    );
+    assert_cloud_unused(&k);
 }
 
 #[test]
@@ -480,17 +467,20 @@ fn cloud_auth_failure_is_sticky_until_the_key_changes() {
     let cc = k.router.route_status().cloud_circuit.unwrap();
     assert!(cc.open && cc.until_config_change);
     assert_eq!(cc.reason.as_deref(), Some("auth_failed"));
-    k.router.start_session(SessionConfig::default()).unwrap();
+    let e = k
+        .router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
     assert_eq!(
-        route(&dictate(&k.router)).fallback.as_deref(),
-        Some("circuit_open")
+        e.to_string(),
+        "server_unavailable: Speech to text is set to OpenRouter, which refused the key."
     );
     assert_eq!(k.cloud.starts(), 1, "not retried");
     // Same config again: still open.
     k.router.update_config(k.router.config());
-    k.router.start_session(SessionConfig::default()).unwrap();
-    dictate(&k.router);
+    assert!(k.router.start_session(SessionConfig::default()).is_err());
     assert_eq!(k.cloud.starts(), 1);
+    assert_eq!(k.local.starts(), 0);
     // New key: retried.
     k.cloud.fail_commit(None);
     k.router
@@ -528,28 +518,6 @@ fn cloud_quota_failure_is_sticky_and_provider_change_resets_it() {
 }
 
 #[test]
-fn cloud_provider_error_backs_off_then_retries() {
-    let k = rig(cloud_cfg(&[Route::Cloud, Route::Client]));
-    k.cloud.fail_commit(Some(Failure::ProviderError));
-    k.router.start_session(SessionConfig::default()).unwrap();
-    dictate(&k.router);
-    let cc = k.router.route_status().cloud_circuit.unwrap();
-    assert!(cc.open && !cc.until_config_change);
-    assert!(cc.retry_in_ms.unwrap() <= 5000);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    assert_eq!(
-        route(&dictate(&k.router)).fallback.as_deref(),
-        Some("circuit_open")
-    );
-    // Remote circuit untouched.
-    assert!(!k.router.route_status().circuit.open);
-    k.router.reset_circuit();
-    k.cloud.fail_commit(None);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    assert_eq!(route(&dictate(&k.router)).engine, "cloud");
-}
-
-#[test]
 fn open_cloud_circuit_without_fallback_still_tries_the_cloud() {
     let k = rig(cloud_cfg(&[Route::Cloud]));
     k.cloud.fail_commit(Some(Failure::Timeout));
@@ -578,12 +546,14 @@ fn usage_counts_cloud_dictations_and_budget_stops_the_route() {
     assert_eq!(u.providers[0].requests, 2);
     assert_eq!(u.providers[0].billed_audio_ms, 2000);
     assert_eq!(u.providers[0].cost_usd, Usd(1.0));
-    // $1.00 spent of a $1.00 budget: the route is skipped.
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let rt = route(&dictate(&k.router));
-    assert_eq!(rt.engine, "local");
-    assert_eq!(rt.fallback.as_deref(), Some("budget_exceeded"));
+    // $1.00 spent of a $1.00 budget: the dictation fails naming the cloud.
+    let e = k
+        .router
+        .start_session(SessionConfig::default())
+        .unwrap_err();
+    assert_eq!(e.to_string(), "server_unavailable: Speech to text is set to OpenRouter, which has used up its monthly budget.");
     assert_eq!(k.cloud.starts(), 2);
+    assert_eq!(k.local.starts(), 0);
     // Reset counters: cloud again.
     k.router.reset_cloud_usage();
     k.router.start_session(SessionConfig::default()).unwrap();
@@ -608,9 +578,9 @@ fn persisted_usage_is_restored_and_old_months_dropped() {
     };
     k.router.set_cloud_usage(this.clone());
     assert_eq!(k.router.cloud_usage(), this);
-    k.router.start_session(SessionConfig::default()).unwrap();
+    assert!(k.router.start_session(SessionConfig::default()).is_err());
     assert_eq!(
-        route(&dictate(&k.router)).fallback.as_deref(),
+        route(&dictate_failed(&k.router)).fallback.as_deref(),
         Some("budget_exceeded")
     );
     k.router.set_cloud_usage(CloudUsage {
@@ -723,8 +693,8 @@ fn key_appears_in_no_router_output() {
     k.cloud.fail_commit(Some(Failure::AuthFailed));
     k.router.start_session(SessionConfig::default()).unwrap();
     let r1 = dictate(&k.router);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    let r2 = dictate(&k.router);
+    let _ = k.router.start_session(SessionConfig::default());
+    let r2 = k.router.commit();
     let outputs = [
         serde_json::to_string(&k.router.config()).unwrap(),
         format!("{:?}", k.router.config()),
@@ -801,44 +771,6 @@ fn start_info_and_poll_report_the_cloud_provider() {
     assert_eq!(SessionRoute::from_route_info(&route(&r)), start);
 }
 
-#[test]
-fn cloud_skipped_at_start_names_the_next_route_and_why() {
-    let k = rig_opts(cloud_cfg(&[Route::Cloud, Route::Client]), true, false);
-    let start = k
-        .router
-        .start_session_info(SessionConfig::default())
-        .unwrap()
-        .route
-        .unwrap();
-    assert_eq!(start.engine, EngineKind::Local);
-    assert_eq!(start.fallback.as_deref(), Some("cloud_not_configured"));
-    assert_eq!((start.provider.clone(), start.model.clone()), (None, None));
-    assert_eq!(
-        SessionRoute::from_route_info(&route(&dictate(&k.router))),
-        start
-    );
-}
-
-#[test]
-fn poll_follows_a_cloud_to_server_switch() {
-    let k = rig(cloud_cfg(&[Route::Cloud, Route::Server, Route::Client]));
-    *k.cloud.die_after.lock().unwrap() = Some(8000);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    assert_eq!(k.router.poll().route.unwrap().engine, EngineKind::Cloud);
-    for _ in 0..2 {
-        assert!(k.router.push_audio(&[100i16; 4000]));
-    }
-    let now = k.router.poll().route.unwrap();
-    assert_eq!(now.engine, EngineKind::Remote);
-    assert_eq!(now.server.as_deref(), Some("100.64.0.10:7313"));
-    assert_eq!((now.provider.clone(), now.model.clone()), (None, None));
-    assert_eq!(now.fallback.as_deref(), Some("disconnected"));
-    assert_eq!(
-        SessionRoute::from_route_info(&route(&dictate(&k.router))),
-        now
-    );
-}
-
 // ---- S1 / S4: a stored key only ever goes to the host + adapter it was saved for
 
 fn keys_seen(k: &Rig) -> Vec<String> {
@@ -854,8 +786,7 @@ fn keys_for_other_provider_ids_are_ignored() {
         .set_cloud_key("elevenlabs-1", Some(SecretString::new(KEY)));
     assert!(!k.router.has_cloud_key("elevenlabs-1"));
     assert!(!k.router.has_cloud_key("openrouter"));
-    k.router.start_session(SessionConfig::default()).unwrap();
-    assert_eq!(route(&dictate(&k.router)).engine, "local");
+    assert!(k.router.start_session(SessionConfig::default()).is_err());
     assert_cloud_unused(&k);
 }
 
@@ -906,74 +837,7 @@ fn unrelated_config_changes_keep_the_key_and_the_backend() {
     );
 }
 
-// ---- S5: toggles, consent and keys are re-checked at every hop -----------------
-
-/// Server primary that dies after 0.5 s, with cloud then local as fallbacks;
-/// `change` runs mid-session, before the death.
-fn server_dies_after(change: impl Fn(&Rig)) -> (Rig, CommitResult) {
-    let k = rig(cloud_cfg(&[Route::Server, Route::Cloud, Route::Client]));
-    *k.remote.die_after.lock().unwrap() = Some(8000);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    assert!(k.router.push_audio(&[100i16; 4000]));
-    change(&k);
-    let r = dictate(&k.router);
-    (k, r)
-}
-
-fn assert_went_local(k: &Rig, r: &CommitResult) {
-    assert_eq!(route(r).engine, "local", "{r:?}");
-    assert_eq!(r.final_text, "local 20000", "full replay into local");
-    assert_eq!(k.cloud.starts(), 0, "buffered audio replayed to the cloud");
-}
-
-#[test]
-fn allow_cloud_off_mid_session_skips_the_cloud_hop() {
-    let (k, r) = server_dies_after(|k| {
-        let mut c = cloud_cfg(&[Route::Server, Route::Cloud, Route::Client]);
-        c.allow_cloud = false;
-        k.router.update_config(c);
-    });
-    assert_went_local(&k, &r);
-}
-
-#[test]
-fn cloud_removed_from_order_mid_session_skips_the_cloud_hop() {
-    let (k, r) = server_dies_after(|k| {
-        k.router
-            .update_config(cloud_cfg(&[Route::Server, Route::Client]));
-    });
-    assert_went_local(&k, &r);
-}
-
-#[test]
-fn key_deleted_mid_session_skips_the_cloud_hop() {
-    let (k, r) = server_dies_after(|k| k.router.set_cloud_key("openrouter", None));
-    assert_went_local(&k, &r);
-}
-
-#[test]
-fn consent_revoked_mid_session_skips_the_cloud_hop() {
-    let (k, r) = server_dies_after(|k| {
-        let mut c = cloud_cfg(&[Route::Server, Route::Cloud, Route::Client]);
-        c.cloud.openrouter.stt.consent_at_ms = 0;
-        k.router.update_config(c);
-    });
-    assert_went_local(&k, &r);
-}
-
-#[test]
-fn allow_server_off_mid_session_skips_the_server_hop() {
-    let k = rig(cloud_cfg(&[Route::Cloud, Route::Server, Route::Client]));
-    *k.cloud.die_after.lock().unwrap() = Some(8000);
-    k.router.start_session(SessionConfig::default()).unwrap();
-    assert!(k.router.push_audio(&[100i16; 4000]));
-    let mut c = cloud_cfg(&[Route::Cloud, Route::Server, Route::Client]);
-    c.allow_server = false;
-    k.router.update_config(c);
-    let r = dictate(&k.router);
-    assert_eq!(route(&r).engine, "local");
-    assert_eq!(k.remote.starts(), 0);
-}
+// ---- S5: toggles, consent and keys are re-checked mid-session ---------------
 
 #[test]
 fn turning_cloud_off_mid_session_stops_the_cloud_engine_now() {
@@ -983,12 +847,10 @@ fn turning_cloud_off_mid_session_stops_the_cloud_engine_now() {
     let mut c = cloud_cfg(&[Route::Cloud, Route::Client]);
     c.allow_cloud = false;
     k.router.update_config(c);
-    let live = k.router.poll().route.expect("still live");
-    assert_eq!(live.engine, EngineKind::Local, "pill switches right away");
-    let r = dictate(&k.router);
-    assert_eq!(route(&r).engine, "local");
-    assert_eq!(r.final_text, "local 20000", "nothing lost");
+    let r = k.router.commit();
+    assert_eq!(r.status, CommitStatus::Error, "D171: no replay elsewhere");
     assert_eq!(k.cloud.commits.load(Ordering::SeqCst), 0, "no upload");
+    assert_eq!(k.local.starts(), 0);
 }
 
 #[test]
