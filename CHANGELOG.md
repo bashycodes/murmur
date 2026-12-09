@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: on a locked phone a plugin's shortcut and the Dictate and Auto shortcuts start at once again, as in 1.15.7, instead of asking for the unlock or holding a cover over the lock screen; only the digital assistant runs over the lock screen (D186).
+
 ## [2.0.1] - 2026-12-09
 
 ### Fixed

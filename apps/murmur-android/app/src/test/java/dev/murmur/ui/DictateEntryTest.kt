@@ -66,27 +66,12 @@ class DictateEntryTest {
         assertEquals(listOf(MurmurService.ACTION_DICTATE), PluginTrampolineActivity.starts(ctx, null, running = true).map { it.action })
     }
 
-    @Test fun onTheLockScreenNothingStartsUntilUnlocked() {
+    /** D186: the lock screen no longer asks for the unlock first (AssistantTest covers the details). */
+    @Test fun onTheLockScreenItStartsAtOnce() {
         lock(true)
-        val locked = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
-        assertNull(shadowOf(locked).nextStartedService)
-        lock(false)
-        val open = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
-        assertEquals(MurmurService.ACTION_SHOW, shadowOf(open).nextStartedService.action)
-    }
-
-    @Test fun unlockingStartsTheDictationCancellingFinishesWithNothing() {
-        lock(true)
-        val ok = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
-        lock(false) // the shadow reports the dismiss request as succeeded
-        assertEquals(MurmurService.ACTION_SHOW, shadowOf(ok).nextStartedService.action)
-        assertEquals(MurmurService.ACTION_DICTATE, shadowOf(ok).nextStartedService.action)
-
-        lock(true)
-        val no = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
-        lock(true) // still locked: the shadow reports the request as cancelled
-        assertNull(shadowOf(no).nextStartedService)
-        assertTrue(no.isFinishing)
+        val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, entry()).setup().get()
+        assertEquals(MurmurService.ACTION_SHOW, shadowOf(a).nextStartedService.action)
+        assertEquals(MurmurService.ACTION_DICTATE, shadowOf(a).nextStartedService.action)
     }
 
     @Test fun aMissingPermissionSaysWhatToDictateNeedsAndStartsNothing() {

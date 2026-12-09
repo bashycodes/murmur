@@ -30,12 +30,13 @@ import java.lang.ref.WeakReference
  * (intent `dev.murmur.action.DICTATE`, the icon's Dictate shortcut since D175) starts or stops a tap dictation the same way.
  * D172: the digital assistant's session starts it with [Plugins.AUTO]: Auto, or a dictation when Auto can't pick.
  * D175: the alias with [EXTRA_ID] `auto` (the icon's "Auto" shortcut, automation apps) does the same.
- * D176/D179: on the lock screen our own component (the assistant, plugin shortcuts) needs no unlock: it shows
+ * D176/D179: on the lock screen the assistant's run (its `assistant` extra, read on our own component only) shows
  * over the keyguard and stays while the run or its card is on, so the bubble and card draw over the lock screen.
+ * D186: every shortcut on the lock screen starts at once and finishes, with no unlock and no cover.
  * D179: a second start while it is up (the side key again) runs again: a recording stops, a new run starts.
  */
 class PluginTrampolineActivity : Activity() {
-    /** D176: shown over the keyguard for the assistant (no unlock asked). */
+    /** D176: shown over the keyguard for the assistant (no unlock asked); never for a shortcut (D186). */
     private var overKeyguard = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,24 +53,17 @@ class PluginTrampolineActivity : Activity() {
     }
 
     private fun start() {
-        val km = getSystemService(KeyguardManager::class.java)
-        if (km?.isKeyguardLocked != true) return go()
-        if (intent.component?.className == PluginTrampolineActivity::class.java.name) {
-            if (!overKeyguard) {
-                overKeyguard = true
-                setShowWhenLocked(true); setTurnScreenOn(true)
-                Assistant.overKeyguard = WeakReference(this)
-                registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
-            }
-            return go()
+        // D186: only the assistant's run shows over the keyguard; a shortcut (plugin, Dictate, Auto) starts at once
+        // behind it and finishes, as up to 1.15.7 (a dismiss request was cancelled by the keyguard on a real phone).
+        val assistant = intent.component?.className == PluginTrampolineActivity::class.java.name &&
+            intent.getBooleanExtra(MurmurService.EXTRA_ASSISTANT, false)
+        if (assistant && !overKeyguard && getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
+            overKeyguard = true
+            setShowWhenLocked(true); setTurnScreenOn(true)
+            Assistant.overKeyguard = WeakReference(this)
+            registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
         }
-        // D166: the exported alias (Dictate, Auto, automation apps) asks for the unlock first, as the tile does.
-        setShowWhenLocked(true) // so the dismiss request can show the bouncer
-        km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() = go()
-            override fun onDismissCancelled() = finish()
-            override fun onDismissError() = finish()
-        })
+        go()
     }
 
     private fun go() {
