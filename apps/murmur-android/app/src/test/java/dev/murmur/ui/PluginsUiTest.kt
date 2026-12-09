@@ -260,4 +260,44 @@ class PluginsUiTest {
         button(a, "Save").performClick(); idle()
         assertEquals("when I ask a question about my notes", fake.edits.last().getString("use_when"))
     }
+
+    // ---- D187: "Runs on" and the selected-text templates ----
+
+    @Test fun theSelectedTextTemplatesAreInTheNewPluginListOnly() {
+        val sel = Plugins.TEMPLATES.filter { it.runsOn == Plugins.SELECTION }
+        assertEquals(listOf("Arabic letters", "Fix grammar", "Make it shorter"), sel.map { it.title })
+        assertTrue("each pastes the AI's text field", sel.all { it.sink == "paste" && it.ai!!.second.single().name == "text" })
+        assertTrue("the rest stay on what I say", (Plugins.TEMPLATES - sel.toSet()).all { it.runsOn.isEmpty() })
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun runsOnIsChosenSavedAndTestRunNeedsNoSpeech() {
+        // What the save reads back (the fake answers with its first row's id).
+        fake.rows = listOf(dev.murmur.data.PluginRow("va_ar", "Arabic letters", true, "paste", runsOn = Plugins.SELECTION))
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(RuntimeEnvironment.getApplication(), "selection_arabic")).setup().get()
+        val t = texts(a)
+        assertTrue(t.toString(), "Runs on" in t && "What I say" in t && "Selected text" in t)
+        assertTrue(PluginEditorActivity.AI_REPLACE_NOTE in t)
+        val radio = { title: String -> walk(UiTestKit.rowTitled(a, title)).filterIsInstance<android.widget.RadioButton>().single() }
+        assertTrue(radio("Selected text").isChecked)
+        // Drawn for the owner (app/build/reports/screens/plugins/).
+        val scroll = walk(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()
+        val col = scroll.getChildAt(0)
+        col.measure(android.view.View.MeasureSpec.makeMeasureSpec(scroll.width, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.UNSPECIFIED)
+        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
+        col.draw(c)
+        val out = java.io.File("build/reports/screens/plugins").apply { mkdirs() }
+        java.io.File(out, "plugin-editor-runs-on.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        button(a, "Save").performClick(); idle()
+        assertEquals(Plugins.SELECTION, fake.edits.last().getString("runs_on"))
+        button(a, "Test run").performClick(); idle()
+        assertTrue(PluginEditorActivity.TRY_SELECTION in texts(a))
+        UiTestKit.rowTitled(a, "What I say").performClick(); idle()
+        assertTrue(PluginEditorActivity.AI_PASTE_NOTE in texts(a))
+        button(a, "Save").performClick(); idle()
+        assertEquals("", fake.edits.last().getString("runs_on"))
+    }
 }

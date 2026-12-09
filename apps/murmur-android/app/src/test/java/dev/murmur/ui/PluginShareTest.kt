@@ -195,6 +195,36 @@ class PluginShareTest {
 
     // ---- the sheet ----
 
+    // ---- D187: selected-text plugins ----
+
+    private val shorter = PluginRow("va_s7", "Make it shorter", true, "paste", hasAi = true,
+        ai = """{"prompt":"Shorter.","fields":[{"name":"text"}]}""", json = "{\"id\":\"va_s7\"}", runsOn = Plugins.SELECTION)
+
+    @Test fun aSelectedTextPasteReplacesAnEditableSelection() {
+        fake.rows = all + shorter
+        fake.interpretReply = """{"ok":true,"fields":{"text":"Short sample."}}"""
+        fake.reply = """{"outcome":"paste","text":"Short sample."}"""
+        val a = open(select("A rather long sample sentence.", readonly = false))
+        assertTrue("listed with what it does", "Replaces the selected text" in texts(a))
+        tap(a, "Make it shorter")
+        assertEquals("the selection is the AI step's text", "A rather long sample sentence.", fake.runs.single()[1])
+        assertEquals(android.app.Activity.RESULT_OK, shadowOf(a).resultCode)
+        assertEquals("Short sample.", shadowOf(a).resultIntent.getStringExtra(Intent.EXTRA_PROCESS_TEXT))
+        assertTrue(a.isFinishing)
+    }
+
+    @Test fun aSelectedTextPasteShowsACardForAReadOnlySelectionOrAShare() {
+        fake.rows = all + shorter
+        fake.interpretReply = """{"ok":true,"fields":{"text":"Short sample."}}"""
+        fake.reply = """{"outcome":"paste","text":"Short sample."}"""
+        for (i in listOf(select("A rather long sample sentence.", readonly = true), share("A rather long sample sentence."))) {
+            val a = open(i)
+            tap(a, "Make it shorter")
+            assertEquals(android.app.Activity.RESULT_CANCELED, shadowOf(a).resultCode)
+            assertTrue("shown with Copy", "Short sample." in texts(a) && "Copy" in texts(a))
+        }
+    }
+
     @Test fun pickingACardShowsItsTextWithCopy() {
         fake.rows = all
         fake.reply = """{"outcome":"popup","text":"Three points: a, b, c."}"""

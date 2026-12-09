@@ -257,6 +257,9 @@ class ModeWheelUiTest {
         shot("10-selection-in-field", BubblePositioner.Side.RIGHT, 520f, ModeWheel.forSelection(three, inField)) { hover(it, 0) }
         shot("11-selection-on-page-hover-plugin", BubblePositioner.Side.RIGHT, 520f, ModeWheel.forSelection(six, onPage)) { hover(it, 1) }
         shot("12-selection-left-no-plugins", BubblePositioner.Side.LEFT, 520f, ModeWheel.forSelection(wheel(false, false, emptyList()), onPage)) { hover(it, 0) }
+        // D187: selected-text plugins (a paste one replaces the selection) next to a card plugin, one hovered.
+        val selected = listOf(WheelItem.Plugin("va_ar", "Arabic letters", "paste", onSelection = true), WheelItem.Plugin("va_sh", "Make it shorter", "paste", onSelection = true))
+        shot("14-selection-selected-text-plugins", BubblePositioner.Side.RIGHT, 520f, ModeWheel.forSelection(wheel(true, false, plugins(1) + selected), inField)) { hover(it, 3) }
         // D170: Auto's slice, the lightning bolt, hovered.
         val auto = ModeWheel.items(listOf(dev.murmur.data.Carousel.AUTO), emptyMap(), field = false, translateTarget = false, lastText = false)
         shot("13-right-auto-hover", BubblePositioner.Side.RIGHT, 520f, wheel(false, false, plugins(2) + auto.filterIsInstance<WheelItem.Plugin>())) { hover(it, 2) }

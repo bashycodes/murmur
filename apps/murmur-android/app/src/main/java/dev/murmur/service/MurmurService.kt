@@ -1088,7 +1088,7 @@ class MurmurService : Service() {
             if (repair.value) return null
             val field = s == DictationState.Ready
             val plugins = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
-                .associate { it.id to WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it)) }
+                .associate { it.id to WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it), it.onSelection) }
             // D170: Auto goes last the first time it shows, and stays there.
             val set = app.settings.load().let { st -> st.carousel.withAutoPlaced(plugins.keys.toList())?.let { st.copy(carousel = it).also(app.settings::save) } ?: st }
             return WheelContent(ModeWheel.items(
@@ -1121,7 +1121,7 @@ class MurmurService : Service() {
             app.debugLog.event("wheel", "pick=${if (item is WheelItem.Plugin) "plugin" else item.label.lowercase().replace(' ', '_')} selection=${selection != null}")
             if (selection != null && (item is WheelItem.Plugin || item == WheelItem.ReadAloud)) {
                 presence.touch()
-                val started = if (item is WheelItem.Plugin) controller.sendText(item.id, selection.text, selection.app, ::recordSelectionSend)
+                val started = if (item is WheelItem.Plugin) controller.sendText(item.id, selection.text, selection.app, selection.editable, ::recordSelectionSend)
                 else controller.readAloud(selection.text)
                 if (started) { haptic(VibrationEffect.EFFECT_CLICK); if (selection.cut) toast(SELECTION_CUT) }
                 return

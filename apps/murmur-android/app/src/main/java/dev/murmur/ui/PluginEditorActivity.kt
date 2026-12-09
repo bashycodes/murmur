@@ -23,7 +23,7 @@ import dev.murmur.service.MurmurService
 
 /**
  * The plugin editor (docs/proposals/android-plugins.md, Screens 3–4): the PC's plugin as a linear
- * form (name, On, output: paste / webhook / card / Tasker with its setup text / a phone app (D169), and the web address with "Sends to" and an
+ * form (name, On, what it runs on (D187: what I say, or the selected text with one tap), output: paste / webhook / card / Tasker with its setup text / a phone app (D169), and the web address with "Sends to" and an
  * http:// hint), the optional AI step (what it is, its fields, Preview on a sample sentence), Save,
  * Test run, Add to home screen ([PluginShortcuts]) and Delete. A plugin the phone can't change (a
  * script, a graph, a newer version's) opens read-only with a banner saying why. The first save or test
@@ -38,6 +38,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var row: PluginRow? = null
     private var template: Plugins.Template? = null
     private var sink = "paste"
+    /** D187: "" = what I say, [Plugins.SELECTION] = the selected text. */
+    private var runsOn = ""
     private lateinit var name: DevUi.FieldRow
     private lateinit var useWhen: DevUi.FieldRow
     private lateinit var on: DevUi.ToggleRow
@@ -67,6 +69,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         template = Plugins.TEMPLATES.firstOrNull { it.id == intent.getStringExtra(EXTRA_TEMPLATE) }
         sink = row?.sink ?: template?.sink ?: "paste"
         system = (row?.system ?: template?.system)?.takeIf { it.isNotEmpty() } ?: system
+        runsOn = row?.runsOn ?: template?.runsOn.orEmpty()
         render()
         // A trigger (bubble, Test run, later the wheel or a shortcut) found this host not yet accepted.
         val r = row
@@ -92,6 +95,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 useWhen.edit.filters = arrayOf(android.text.InputFilter.LengthFilter(Plugins.MAX_USE_WHEN))
                 on = toggleRow("On", "Offered on the phone; off keeps it here unused", r?.enabled ?: true)
             }
+            sectionLabel("Runs on")
+            card { choiceRows(RUNS_ON, runsOn) { runsOn = it; showAi() }.isEnabled = !readOnly }
             sectionLabel("Output")
             card {
                 if (sink in OUTPUTS.map { it.value }) {
@@ -172,7 +177,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         aiBox.visibility = if (aiOn.isChecked) View.VISIBLE else View.GONE
         aiTry.visibility = aiBox.visibility
         if (!aiOn.isChecked) aiOut.show("")
-        aiFields.help.text = if (sink == "paste") AI_PASTE_NOTE else AI_HINT
+        aiFields.help.text = if (sink != "paste") AI_HINT else if (runsOn == Plugins.SELECTION) AI_REPLACE_NOTE else AI_PASTE_NOTE
         (whatIsSent as? android.widget.TextView)?.text = if (aiOn.isChecked) "$WHAT_IS_SENT_START and the AI's fields." else "$WHAT_IS_SENT_START and the time."
     }
 
@@ -241,7 +246,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val n = name.text.trim()
         if (n.isEmpty()) { name.setError("Give it a name"); return }
         val s = app.settings
-        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi())
+        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi(), runsOn)
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {
@@ -260,6 +265,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
 
     private fun test() = save { r ->
         if (!r.enabled) { status.show("Turn it on to test it.", Tone.WARN); return@save }
+        // D187: nothing to say; it runs on a selection, from the bubble or the selection menu.
+        if (r.onSelection) { status.show(TRY_SELECTION, Tone.OK); return@save }
         run(r)
     }
 
@@ -298,7 +305,15 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"
         const val AI_HINT = "The AI engine you chose for commands reads these out of the cleaned text. If it can't, nothing is sent and the text stays in History."
         const val AI_PASTE_NOTE = "With Paste here, it types the field named text (else the first field) instead of what you said; if that is empty, what you said."
+        const val AI_REPLACE_NOTE = "With Paste here, the field named text (else the first field) replaces the selected text; if that is empty, the selection stays."
+        const val TRY_SELECTION = "Saved. Select text in any app, hold the bubble and pick it, or choose Murmur in the selection menu."
         const val SAMPLE = "Remind me to water the plants tomorrow morning"
+
+        /** D187: what the plugin runs on. */
+        internal val RUNS_ON = listOf(
+            DevUi.Choice("", "What I say", "You speak; the output gets what you said"),
+            DevUi.Choice(Plugins.SELECTION, "Selected text", "One tap on selected text, no speaking; Paste here replaces it"),
+        )
 
         /** A Preview's fields in the step's order, `name: value` like the pop-up ("—" = not said). */
         internal fun previewText(fieldsJson: String, names: List<String>): String {

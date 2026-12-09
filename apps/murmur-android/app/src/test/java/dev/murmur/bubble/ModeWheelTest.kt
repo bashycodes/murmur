@@ -77,6 +77,15 @@ class ModeWheelTest {
         assertEquals(listOf(WheelItem.ReadAloud), ModeWheel.page(ModeWheel.forSelection(wheel(false, false, emptyList()), sel(true)), 0))
     }
 
+    @Test fun aSelectedTextPluginShowsOnlyWithASelectionWhateverItsOutput() {
+        // D187: a paste one too (its answer replaces the selection); hidden, not dropped, without one.
+        val shorter = WheelItem.Plugin("t", "Make it shorter", "paste", onSelection = true)
+        val c = wheel(true, true, mixed + shorter)
+        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + mixed, ModeWheel.page(c, 0))
+        assertEquals(listOf(WheelItem.ReadAloud, WheelItem.Command) + mixed.take(2) + shorter, ModeWheel.page(ModeWheel.forSelection(c, sel(true)), 0))
+        assertTrue("nothing else: an empty wheel", WheelContent(listOf(shorter)).isEmpty)
+    }
+
     @Test fun aSelectionAloneIsNotAnEmptyWheel() {
         assertTrue(!ModeWheel.forSelection(wheel(false, false, emptyList()), sel(false)).isEmpty)
     }
