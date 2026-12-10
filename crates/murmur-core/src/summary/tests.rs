@@ -265,6 +265,12 @@ fn parse_accepts_decorated_and_hebrew_markers() {
     assert_eq!((s.as_str(), i.len()), ("שיחה קצרה.", 0));
     let (s, i) = parse("SUMMARY:\nNothing decided.\nACTION ITEMS:\n- None.");
     assert_eq!((s.as_str(), i.len()), ("Nothing decided.", 0));
+    let (_, i) = parse("SUMMARY:\nA sync.\nACTION ITEMS:\n- Me: None\n- Others: send it: today");
+    assert_eq!(
+        i,
+        ["Others: send it: today"],
+        "an owner with no task is dropped"
+    );
     // No markers: all summary.
     let (s, i) = parse("Just a paragraph.");
     assert_eq!((s.as_str(), i.len()), ("Just a paragraph.", 0));

@@ -127,8 +127,10 @@ ACTION ITEMS:\n\
 - <who: what, and by when only if a date was said>\n\
 Leave out a section (its heading too) that would be empty, and write \"- None\" under ACTION \
 ITEMS when nobody took on a task. Scale the length with the meeting: a short call gets a \
-sentence and a few lines, a long one at most about 6 lines per section. The owner of a task is \
-the name said in the meeting, else Me or Others. Plain text only: no bold, no # headings. \
+sentence and a few lines, a long one at most about 6 lines per section. Say each thing once, in the \
+section it fits best. A task is only what someone agreed to do or was asked to do; one left \
+without an owner is an open question. Its owner is the name said in the meeting, else Me or \
+Others from the labels; without labels or a name, write the task with no owner. Plain text only: no bold, no # headings. \
 Keep the words SUMMARY: and ACTION ITEMS: in English and write everything else, the section \
 headings too, in {lang}. Use only what the text says and invent nothing: no guessed owners, \
 dates or decisions. {INJECTION}"
@@ -372,8 +374,10 @@ fn strip_bullet(s: &str) -> String {
     t.trim().to_string()
 }
 
+/// "None", also with an owner in front ("Me: None").
 fn is_none(item: &str) -> bool {
-    let t = item.trim_end_matches(['.', '!']).trim().to_lowercase();
+    let t = item.rsplit_once(':').map_or(item, |(_, rest)| rest);
+    let t = t.trim_end_matches(['.', '!']).trim().to_lowercase();
     matches!(
         t.as_str(),
         "none" | "n/a" | "no action items" | "nothing" | "אין" | "אין משימות" | "ללא"
