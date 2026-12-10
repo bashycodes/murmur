@@ -154,6 +154,9 @@ mod tests {
         );
         assert_eq!(error_text(&e("weird", "")), "weird");
         assert_eq!(error_text(&e(code::SERVER_ERROR, "disk full")), "disk full");
+        // Read aloud's server voice missing: its own sentence, not key management.
+        let no_voice = e("no_voice_model", "it has no Read aloud voice yet");
+        assert_eq!(error_text(&no_voice), "it has no Read aloud voice yet");
         let locked = AdminError {
             retry_after_s: Some(25),
             ..e(code::THROTTLED, "too many failed attempts")
