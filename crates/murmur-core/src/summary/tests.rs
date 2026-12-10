@@ -109,7 +109,7 @@ fn a_short_meeting_is_one_call() {
     assert_eq!(f.tasks(), [CleanTask::MeetingSummary]);
     let p = &f.prompts.lock().unwrap()[0];
     assert!(p.user.contains("Others: we talked about item number 1"));
-    assert!(p.system.contains("write everything else in English"));
+    assert!(p.system.contains("the section headings too, in English"));
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn a_hebrew_meeting_is_summarised_in_hebrew() {
     assert_eq!(s.action_items, ["אחרים: לשלוח טבלה מחר"]);
     assert_eq!(s.language.as_deref(), Some("he"));
     let p = &f.prompts.lock().unwrap()[0];
-    assert!(p.system.contains("write everything else in Hebrew"));
+    assert!(p.system.contains("the section headings too, in Hebrew"));
     assert!(p.examples[0].1.contains("להכין את המצגת"), "Hebrew example");
     assert!(p
         .user
@@ -271,6 +271,67 @@ fn parse_accepts_decorated_and_hebrew_markers() {
     // A summary line that merely starts with the word is not a marker.
     let (s, _) = parse("SUMMARY:\nSummary of costs went well");
     assert_eq!(s, "Summary of costs went well");
+}
+
+#[test]
+fn the_summary_prompt_asks_for_the_sections_in_the_meetings_language() {
+    for (lang, name) in [
+        (Some("en"), "English"),
+        (Some("he"), "Hebrew"),
+        (None, "the main language of the meeting"),
+    ] {
+        let p = build_prompt(CleanTask::MeetingSummary, "Me: hello", lang);
+        for part in [
+            "SUMMARY:",
+            "Key points:",
+            "Decisions:",
+            "Open questions:",
+            "ACTION ITEMS:",
+        ] {
+            assert!(p.system.contains(part), "{part}");
+        }
+        assert!(
+            p.system.contains(&format!(
+                "write everything else, the section headings too, in {name}"
+            )),
+            "{}",
+            p.system
+        );
+        assert!(p.system.contains("Leave out a section"));
+        assert!(p.system.contains("invent nothing"));
+        assert!(p.system.contains("by when only if a date was said"));
+    }
+    let notes = build_prompt(CleanTask::MeetingNotes, "hello", Some("he")).system;
+    assert!(notes.contains("Write the notes in Hebrew"));
+    assert!(notes.contains("open questions"));
+}
+
+/// D192: the sectioned answer keeps the SUMMARY: / ACTION ITEMS: contract;
+/// the sections stay in the text, one blank line apart.
+#[test]
+fn parse_keeps_the_summary_sections() {
+    let (s, i) = parse(
+        "SUMMARY:\nPlanning for the spring release.\n\n\nKey points:\n- Budget is 40k\n\n\
+Decisions:\n- Ship on May 4\n\nOpen questions:\n- Who owns QA?\n\nACTION ITEMS:\n\
+- Dana: draft the plan (by Friday)\n\n- Me: book the room\n",
+    );
+    assert_eq!(
+        s,
+        "Planning for the spring release.\n\nKey points:\n- Budget is 40k\n\nDecisions:\n\
+- Ship on May 4\n\nOpen questions:\n- Who owns QA?"
+    );
+    assert_eq!(i, ["Dana: draft the plan (by Friday)", "Me: book the room"]);
+    // The prompt's own examples parse into the same contract.
+    for lang in [Some("en"), Some("he")] {
+        let (_, answer) = summary_example(lang);
+        let (s, i) = parse(&answer);
+        assert_eq!(i.len(), 2, "{answer}");
+        assert!(s.contains("\n\n") && s.contains(":\n- "), "{s}");
+        assert!(
+            !i.iter().any(|t| t.contains('?')),
+            "open questions stay out of the items"
+        );
+    }
 }
 
 #[test]
