@@ -128,6 +128,7 @@ pub fn to_plugins(
             template: if builtin { template(&t.id) } else { "" }.into(),
             use_when: String::new(),
             runs_on: RUNS_ON_SELECTION.into(),
+            icon: String::new(),
             trigger: Trigger::Hold {
                 chord: chord.map(|c| c.to_string()).unwrap_or_default(),
             },

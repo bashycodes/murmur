@@ -77,6 +77,11 @@ pub struct Action {
     /// other value is a newer build's: kept, and the plugin never runs here.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub runs_on: String,
+    /// The plugin's icon (D191): a Material Symbols id from the apps' icon
+    /// list; `""` = none (the output's icon). An id an app doesn't have
+    /// shows as none there and is kept.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
     pub trigger: Trigger,
     /// The trigger's out-edges: ids of the steps that get the envelope
     /// first.
@@ -1859,6 +1864,22 @@ mod tests {
             "a dictation's timeout stays a timeout"
         );
         assert!(!too_long(&InterpretError::NoText, 9000));
+    }
+
+    #[test]
+    fn icon_round_trips_and_an_old_file_without_it_is_unchanged() {
+        // No icon: the field stays out, so an old file saves byte for byte.
+        let a = action(ONE_SINK);
+        assert_eq!(a.icon, "");
+        assert!(!serde_json::to_string(&a).unwrap().contains("icon"));
+        // Any id round-trips, one an app doesn't have included (it shows as none there).
+        for id in ["alarm", "from_a_newer_list"] {
+            let mut b = a.clone();
+            b.icon = id.into();
+            let back: Action = serde_json::from_str(&serde_json::to_string(&b).unwrap()).unwrap();
+            assert_eq!(back, b);
+            assert!(back.runnable());
+        }
     }
 
     #[test]
