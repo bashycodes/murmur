@@ -1,6 +1,6 @@
 [package]
 name = "murmur-windows"
-version = "2.0.4"
+version = "2.0.5"
 edition = "2021"
 description = "Windows shell (Tauri 2) of the dictation app"
 license-file = "../../COPYRIGHT"

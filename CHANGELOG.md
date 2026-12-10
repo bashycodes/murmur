@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [2.0.5] - 2026-12-10
+
 ### Fixed
 
 - Windows: Read aloud on a server without its voice model now says "Read aloud is set to your server, which failed (it has no Read aloud voice yet: add its voice model, see the server's setup guide)" instead of a key-management error.
@@ -1854,7 +1856,8 @@ Murmur 2.0: every engine is set up in one place and every function runs on the o
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.4...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.5...HEAD
+[2.0.5]: https://github.com/bashycodes/murmur/compare/v2.0.4...v2.0.5
 [2.0.4]: https://github.com/bashycodes/murmur/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/bashycodes/murmur/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/bashycodes/murmur/compare/v2.0.1...v2.0.2
