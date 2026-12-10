@@ -166,13 +166,7 @@ impl AdminClient {
             &[],
             MAX_SPEECH_BYTES,
         )?;
-        if a.status == 200 && a.body.starts_with(b"RIFF") {
-            return Ok(a.body);
-        }
-        if a.status == 200 {
-            return Err(bad("the answer is not a WAV"));
-        }
-        decode::<serde_json::Value>(&a, 200).map(|_| Vec::new())
+        speech_answer(a)
     }
 
     fn call<T: DeserializeOwned>(
@@ -437,6 +431,24 @@ fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+/// D137: a server without a voice model answers 404 (`no_voice_model`;
+/// an older one has no such route): a Read aloud sentence, never the admin
+/// API's "too old for key management".
+pub const NO_VOICE_MODEL: &str = "no_voice_model";
+
+/// [`AdminClient::speech`]'s answer: a 200 WAV, else why not.
+fn speech_answer(a: Answer) -> Result<Vec<u8>, AdminError> {
+    match a.status {
+        200 if a.body.starts_with(b"RIFF") => Ok(a.body),
+        200 => Err(bad("the answer is not a WAV")),
+        404 => Err(AdminError::new(
+            NO_VOICE_MODEL,
+            "it has no Read aloud voice yet: add its voice model, see the server's setup guide",
+        )),
+        _ => decode::<serde_json::Value>(&a, 200).map(|_| Vec::new()),
+    }
+}
+
 fn decode<T: DeserializeOwned>(a: &Answer, want: u16) -> Result<T, AdminError> {
     let (status, body) = (a.status, &a.body[..]);
     if status == want {
@@ -594,6 +606,33 @@ mod tests {
         assert_eq!(
             parse(ok, true).unwrap().unwrap().etag.as_deref(),
             Some("\"ab12\"")
+        );
+    }
+
+    #[test]
+    fn speech_without_a_voice_model_says_so_not_key_management() {
+        let a = |status, body: &[u8]| Answer {
+            status,
+            retry_after_s: None,
+            etag: None,
+            body: body.to_vec(),
+        };
+        let body = br#"{"error":{"message":"no voice","type":"invalid_request_error","code":"no_voice_model"}}"#;
+        for e in [
+            speech_answer(a(404, body)).unwrap_err(),
+            speech_answer(a(404, b"")).unwrap_err(),
+        ] {
+            assert_eq!(e.code, NO_VOICE_MODEL);
+            assert!(e.message.contains("no Read aloud voice"), "{}", e.message);
+        }
+        assert_eq!(speech_answer(a(200, b"RIFFx")).unwrap(), b"RIFFx");
+        assert_eq!(
+            speech_answer(a(200, b"{}")).unwrap_err().code,
+            code::BAD_RESPONSE
+        );
+        assert_eq!(
+            speech_answer(a(401, b"")).unwrap_err().code,
+            code::UNAUTHORIZED
         );
     }
 
