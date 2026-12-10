@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: Read aloud on a server without its voice model now says "Read aloud is set to your server, which failed (it has no Read aloud voice yet: add its voice model, see the server's setup guide)" instead of a key-management error.
+
 ## [2.0.4] - 2026-12-09
 
 ### Added
