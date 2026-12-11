@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Added
+
+- Plugins: pick an icon for a plugin (Icon in the editor, a searchable grid of 109 Material Symbols, or None). It shows on the Plugins list on both apps, and on Android on the bubble's wheel, the Run plugin tile, launcher shortcuts and the selection menu. Templates start with one. A plugin without an icon looks as before.
+
 ## [2.0.5] - 2026-12-10
 
 ### Fixed
