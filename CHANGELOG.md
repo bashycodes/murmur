@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [2.0.6] - 2026-12-11
+
 ### Added
 
 - Plugins: pick an icon for a plugin (Icon in the editor, a searchable grid of 109 Material Symbols, or None). It shows on the Plugins list on both apps, and on Android on the bubble's wheel, the Run plugin tile, launcher shortcuts and the selection menu. Templates start with one. A plugin without an icon looks as before.
@@ -1865,7 +1867,8 @@ Murmur 2.0: every engine is set up in one place and every function runs on the o
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.5...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.6...HEAD
+[2.0.6]: https://github.com/bashycodes/murmur/compare/v2.0.5...v2.0.6
 [2.0.5]: https://github.com/bashycodes/murmur/compare/v2.0.4...v2.0.5
 [2.0.4]: https://github.com/bashycodes/murmur/compare/v2.0.3...v2.0.4
 [2.0.3]: https://github.com/bashycodes/murmur/compare/v2.0.2...v2.0.3
