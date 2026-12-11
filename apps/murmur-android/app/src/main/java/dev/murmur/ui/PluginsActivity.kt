@@ -63,7 +63,6 @@ class PluginsActivity : Activity() {
             val (here, pc) = rows.partition { it.runnable }
             if (here.isNotEmpty()) { box.sectionLabel("On this phone"); box.card { here.forEach { addView(row(it)) } } }
             if (pc.isNotEmpty()) { box.sectionLabel("Only on your PC"); box.card { pc.forEach { addView(row(it)) } } }
-            // D187: a tile can't select text, so no selected-text plugin.
             here.filter { it.offered }.takeIf { it.isNotEmpty() }?.let { tilePicker(box, it) }
         }
         automation(box, rows.firstOrNull { it.offered }?.name ?: "Notes")

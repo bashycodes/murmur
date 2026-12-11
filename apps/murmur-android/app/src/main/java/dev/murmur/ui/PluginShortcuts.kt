@@ -25,7 +25,7 @@ object PluginShortcuts {
      */
     const val MAX = 2
 
-    /** The menu's plugins: on and runnable here, not selected-text ones (D187: nothing to run on), most used first, list order on a tie. */
+    /** The menu's plugins: on and runnable here, most used first, list order on a tie. */
     fun top(rows: List<PluginRow>, uses: Map<String, Int>, max: Int = MAX): List<PluginRow> =
         rows.filter { it.offered }.sortedByDescending { uses[it.id] ?: 0 }.take(max)
 
