@@ -340,6 +340,44 @@ Decisions:\n- Ship on May 4\n\nOpen questions:\n- Who owns QA?\n\nACTION ITEMS:\
     }
 }
 
+/// The 4096-token context of the on-device LLM and the server holds the
+/// prompt, a full Hebrew chunk and the longest answer the prompt asks for
+/// (4 sections of about 6 lines), so a cut answer never loses its action
+/// items. Pessimistic: 1.5 Hebrew and 3 other characters per token, where
+/// Qwen2.5 measures 2.75 and about 4 (D192).
+#[test]
+fn the_prompt_fits_the_small_context_with_room_for_the_answer() {
+    const N_CTX: usize = 4096;
+    const TEMPLATE: usize = 64; // chat markup, and murmur-llm's own margin
+    const ANSWER: usize = 1_000;
+    let he = "Others: אני אשלח את הטבלה עד יום חמישי, ואז נחליט על הספק. ";
+    let chunk: String = he.chars().cycle().take(SMALL_CONTEXT_CHARS).collect();
+    for task in [CleanTask::MeetingSummary, CleanTask::MeetingNotes] {
+        for lang in [Some("he"), Some("en"), None] {
+            let p = build_prompt(task, &chunk, lang);
+            let mut text = p.system.clone();
+            for (u, a) in &p.examples {
+                text += u;
+                text += a;
+            }
+            // The Hebrew retry's extra sentence too.
+            text += &p.user;
+            text += "Important: the meeting is in Hebrew, so write the summary and the action \
+items in Hebrew only. Do not translate them to English.";
+            let hebrew = text
+                .chars()
+                .filter(|c| ('\u{0590}'..='\u{05ff}').contains(c))
+                .count();
+            let other = text.chars().count() - hebrew;
+            let tokens = (hebrew * 2).div_ceil(3) + other.div_ceil(3);
+            assert!(
+                tokens + TEMPLATE + ANSWER <= N_CTX,
+                "{task:?} {lang:?}: ~{tokens} prompt tokens leave too little for the answer"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_request_rebuilds_the_same_prompt_on_the_server() {
     let p = build_prompt(CleanTask::MeetingNotes, "Me: hello", Some("he"));

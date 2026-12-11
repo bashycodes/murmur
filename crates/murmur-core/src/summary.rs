@@ -39,8 +39,12 @@ use crate::script_lock::{self, Script};
 
 /// Characters of transcript (or notes) one call may carry on the
 /// on-device LLM and the server: both run murmur-llm with a 4096-token
-/// context, which must hold the prompt (~400 tokens), the text (Hebrew
-/// takes about one token per 1.5-2 characters) and the answer.
+/// context, which must hold the prompt, the text and the answer. Measured
+/// with Qwen2.5's tokenizer (D192): the Hebrew summary prompt without the
+/// text is ~540 tokens and a full Hebrew chunk ~890 (2.75 characters per
+/// token), leaving ~2,600 for an answer of a few hundred; the test
+/// `the_prompt_fits_the_small_context_with_room_for_the_answer` pins this
+/// at a pessimistic 1.5 Hebrew characters per token.
 pub const SMALL_CONTEXT_CHARS: usize = 2_500;
 /// Characters per call on OpenRouter: the catalogue's models have at
 /// least 32k tokens of context; 24k characters stay well inside it with
@@ -125,15 +129,15 @@ Open questions:\n\
 - <what was raised but not settled>\n\
 ACTION ITEMS:\n\
 - <who: what, and by when only if a date was said>\n\
-Leave out a section (its heading too) that would be empty, and write \"- None\" under ACTION \
-ITEMS when nobody took on a task. Scale the length with the meeting: a short call gets a \
-sentence and a few lines, a long one at most about 6 lines per section. Say each thing once, in the \
-section it fits best. A task is only what someone agreed to do or was asked to do; one left \
-without an owner is an open question. Its owner is the name said in the meeting, else Me or \
-Others from the labels; without labels or a name, write the task with no owner. Plain text only: no bold, no # headings. \
-Keep the words SUMMARY: and ACTION ITEMS: in English and write everything else, the section \
-headings too, in {lang}. Use only what the text says and invent nothing: no guessed owners, \
-dates or decisions. {INJECTION}"
+Leave out a section (its heading too) that would be empty, and write \"- None\" under \
+ACTION ITEMS when nobody took on a task. Scale the length with the meeting: a short call \
+gets a sentence and a few lines, a long one at most about 6 lines per section. Say each \
+thing once, in the section it fits best. A task is only what someone agreed to do or was \
+asked to do; one left without an owner is an open question. Its owner is the name said in \
+the meeting, else Me or Others from the labels; without labels or a name, write the task \
+with no owner. Plain text only: no bold, no # headings. Keep the words SUMMARY: and ACTION \
+ITEMS: in English and write everything else, the section headings too, in {lang}. Use only \
+what the text says and invent nothing: no guessed owners, dates or decisions. {INJECTION}"
     )
 }
 
@@ -273,9 +277,8 @@ fn split_long(line: &str, max: usize) -> Vec<String> {
 
 /// The answer's two parts: the summary text (its sections apart by one
 /// blank line) and the action items (empty when the model wrote "None").
-/// Accepts the English markers in any case,
-/// with markdown decoration, and their Hebrew translations; an answer
-/// without markers is all summary.
+/// Accepts the English markers in any case, with markdown decoration, and
+/// their Hebrew translations; an answer without markers is all summary.
 pub fn parse(answer: &str) -> (String, Vec<String>) {
     #[derive(PartialEq)]
     enum Part {
