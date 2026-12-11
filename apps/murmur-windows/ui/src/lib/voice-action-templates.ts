@@ -18,8 +18,6 @@ export interface Card {
   /** Where it sends when it runs no script. */
   sink?: "webhook" | "paste";
   ai?: AiStep;
-  /** D187: "selection" = runs on the selected text, not a dictation. */
-  runsOn?: "selection";
   /** D191: the plugin's icon id (lib/plugin-icons.ts). */
   icon?: string;
 }
@@ -44,9 +42,8 @@ export const CARDS: Card[] = [
   {
     id: "polish",
     title: "Polish",
-    desc: "Select text and press the shortcut: it is rewritten clearer and tighter in its place.",
+    desc: "Select text and tap the shortcut: it is rewritten clearer and tighter in its place.",
     sink: "paste",
-    runsOn: "selection",
     icon: "wand_stars",
     ai: {
       prompt:
@@ -57,9 +54,8 @@ export const CARDS: Card[] = [
   {
     id: "prompt_builder",
     title: "Prompt Builder",
-    desc: "Select a rough request and press the shortcut: it becomes a clear prompt for an AI assistant.",
+    desc: "Select a rough request and tap the shortcut: it becomes a clear prompt for an AI assistant.",
     sink: "paste",
-    runsOn: "selection",
     icon: "psychology",
     ai: {
       prompt:
@@ -82,11 +78,6 @@ export function prefill(card: Card, path = ""): Linear {
 
 /** The graph a new plugin `id` from `card` opens with (laid out). */
 export function templateAction(card: Card, path: string, id: string): VoiceAction {
-  const base = {
-    id,
-    template: card.id,
-    ...(card.runsOn ? { runs_on: card.runsOn } : {}),
-    ...(card.icon ? { icon: card.icon } : {}),
-  };
+  const base = { id, template: card.id, ...(card.icon ? { icon: card.icon } : {}) };
   return ensureLayout(fromLinear(prefill(card, path), base));
 }

@@ -320,12 +320,12 @@ class PluginShareActivity : Activity() {
         fun first(text: String): String = text.substring(0, text.offsetByCodePoints(0, minOf(MAX, text.codePointCount(0, text.length))))
 
         /**
-         * Plugins that can take shared text: on, runnable here, a webhook, a card or Tasker (a paste one has no field to paste into),
-         * or a selected-text plugin (D187: its paste replaces an editable selection, else shows in the card).
+         * Plugins that can take shared text: every one on and runnable here (D190; a paste replaces an editable
+         * selection, D187, else shows in the card).
          */
         fun choices(rows: List<PluginRow>): List<PluginRow> = rows.filter { shareable(it) }
 
-        fun shareable(r: PluginRow): Boolean = r.offered && Plugins.takesText(r)
+        fun shareable(r: PluginRow): Boolean = r.offered
 
         /** The plugin a direct-share shortcut id names, if it can still take the text; null = the list. */
         fun direct(choices: List<PluginRow>, shortcutId: String?): PluginRow? {

@@ -1088,8 +1088,8 @@ class MurmurService : Service() {
             if (repair.value) return null
             val field = s == DictationState.Ready
             val rows = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }
-            val routable = rows.count { !it.onSelection } // D187: Auto never picks a selected-text plugin
-            val plugins = rows.associate { it.id to WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it), it.onSelection, it.icon) }
+            val routable = rows.size
+            val plugins = rows.associate { it.id to WheelItem.Plugin(it.id, it.name, it.sink, dev.murmur.data.Plugins.does(it), it.icon) }
             // D170: Auto goes last the first time it shows, and stays there.
             val set = app.settings.load().let { st -> st.carousel.withAutoPlaced(plugins.keys.toList(), routable)?.let { st.copy(carousel = it).also(app.settings::save) } ?: st }
             return WheelContent(ModeWheel.items(

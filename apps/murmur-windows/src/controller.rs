@@ -144,6 +144,12 @@ pub trait Platform: Send + Sync + 'static {
     fn capture_selection(&self) -> Result<Option<String>, String> {
         Ok(None)
     }
+    /// D190: text is selected in the focused control now, by UI
+    /// Automation alone (a plugin's keys are still down, so no Ctrl+C),
+    /// bounded (a few hundred ms). Worker thread.
+    fn selection_seen(&self) -> bool {
+        false
+    }
     /// A history retry ended: `Ok` = row `row` holds a new version, `Err`
     /// = why not (shown on Home). Any thread.
     fn retry_finished(&self, _row: i64, _result: &Result<(), String>) {}
@@ -330,6 +336,10 @@ struct SessionInfo {
     /// language" off).
     start_cfg: Option<crate::core_api::SessionConfig>,
     rerun_audio: Option<Arc<Mutex<Vec<i16>>>>,
+    /// D190: a plugin hold's speech session waits on this until the look
+    /// for a selection found nothing (`Effect::StartSpeech`); a cancel
+    /// opens it with an error, so the session never starts.
+    hold: Option<Arc<StartGate>>,
     /// Opened by the field snapshot thread once `context` is filled in (or
     /// there is none); `None` = no snapshot was taken.
     context_done: Option<Arc<StartGate>>,
@@ -684,7 +694,7 @@ impl Controller {
         if let Some((session, message)) = start_failed {
             self.record_start_failed(session, &message);
         }
-        self.note_action();
+        let looked = self.note_action();
         if self.debug_on() {
             self.note_mode(ptt_down);
         }
@@ -700,6 +710,9 @@ impl Controller {
             self.platform.live_route(None);
         }
         self.drop_finished_sessions();
+        if let Some(input) = looked {
+            self.handle(input);
+        }
     }
 
     /// The pill after the paste of a dictation whose AI cleanup failed:
@@ -1295,10 +1308,11 @@ impl Controller {
             }
             Effect::BeginSession(session) => {
                 self.watch_gen.fetch_add(1, Ordering::SeqCst);
-                let mode = match self.machine.phase() {
-                    Phase::Listening(l) => l.mode,
-                    _ => crate::dictation::Mode::Ptt,
+                let (mode, looking) = match self.machine.phase() {
+                    Phase::Listening(l) => (l.mode, l.look == crate::dictation::Look::Pending),
+                    _ => (crate::dictation::Mode::Ptt, false),
                 };
+                let hold = looking.then(|| Arc::new(StartGate::default()));
                 // The start can block (model-load wait, server connect up to
                 // its timeout), so it runs on its own thread while the mic
                 // is already open; audio is buffered until it returns, so
@@ -1340,6 +1354,7 @@ impl Controller {
                         start_language: Some(language_wire(&cfg.languages)),
                         start_cfg: prefs.keyboard_language.then(|| cfg.clone()),
                         rerun_audio: rerun_audio.clone(),
+                        hold: hold.clone(),
                         ..SessionInfo::default()
                     },
                 );
@@ -1353,6 +1368,15 @@ impl Controller {
                     let spawned = std::thread::Builder::new()
                         .name("murmur-start".into())
                         .spawn(move || {
+                            // D190: nothing leaves this PC while a plugin
+                            // hold looks for a selection.
+                            if let Some(h) = hold {
+                                if let Err(e) = h.wait(START_WAIT) {
+                                    pending.lock().unwrap().take();
+                                    start_gate.open(Err(e));
+                                    return;
+                                }
+                            }
                             // One start at a time: a late start of a
                             // cancelled session never overlaps the next.
                             let _serial = shared.start_lock.lock().unwrap();
@@ -1538,10 +1562,25 @@ impl Controller {
                     let _ = tx.send(Input::Committed { session, outcome });
                 });
             }
+            Effect::StartSpeech(session) => {
+                if let Some(h) = self
+                    .shared
+                    .sessions
+                    .lock()
+                    .unwrap()
+                    .get(&session)
+                    .and_then(|i| i.hold.clone())
+                {
+                    h.open(Ok(()));
+                }
+            }
             Effect::CancelSession(session) => {
                 let pasting = match self.shared.sessions.lock().unwrap().get(&session) {
                     Some(i) => {
                         i.cancelled.store(true, Ordering::SeqCst);
+                        if let Some(h) = &i.hold {
+                            h.open(Err("cancelled".into()));
+                        }
                         i.pasting
                     }
                     None => true,

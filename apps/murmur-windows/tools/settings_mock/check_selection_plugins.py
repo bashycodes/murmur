@@ -1,17 +1,17 @@
-"""Headless check of selected-text plugins in the Plugins editor (D189)
-against mock-tauri.js.
+"""Headless check of plugins on selected text in the Plugins editor (D189,
+D190) against mock-tauri.js.
 
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_selection_plugins.py [port] [shots dir]
-?plugins=selection (Polish as rev 14 migrates it): the editor shows
-"Runs on: Selected text", hides "Use when…", says "Press these keys" and
-how it runs, and Test run sends the sample as the selection. The New
-plugin list offers Polish and Prompt Builder; picking Polish opens a
-selected-text draft. The migration's notice shows above the chips until
-"Got it". Switching Runs on back to What I say brings "Use
-when…" and "Hold these keys" back. Writes selection-*.png to the shots dir
-(default shots/, gitignored). Exits non-zero on a failed check.
+?plugins=selection (Polish as rev 14 migrates it, with an older
+"runs_on"): the editor has no "Runs on" (D190), shows "Use when…", says
+"Hold these keys" and that a tap runs it on selected text, and Test run
+sends the draft as saved. The New plugin list offers Polish and Prompt
+Builder; picking one opens a draft that doesn't write runs_on. The
+migration's notice shows above the chips until "Got it". Writes
+selection-*.png to the shots dir (default shots/, gitignored). Exits
+non-zero on a failed check.
 """
 import pathlib
 import sys
@@ -50,24 +50,18 @@ with sync_playwright() as p:
               and pg.evaluate("window.__TAURI__.core.invoke('get_prefs')").get("plugins_notice") is None)
         pg.locator(".lw-plugin-chip-open").first.click()
         pg.wait_for_timeout(200)
-        check(f"{scheme}: Runs on = Selected text", pg.input_value("#va_runs_on") == "selection")
-        check(f"{scheme}: Use when hidden", not pg.locator("#va_use_when").is_visible())
-        check(f"{scheme}: press, not hold", pg.inner_text("#va_chord_label") == "Press these keys")
+        check(f"{scheme}: no Runs on", pg.locator("#va_runs_on").count() == 0 and "Runs on" not in pg.inner_text("#va_meta"))
+        check(f"{scheme}: Use when shown", pg.locator("#va_use_when").is_visible())
+        check(f"{scheme}: held", pg.inner_text("#va_chord_label") == "Hold these keys")
         line = pg.inner_text("#va_line")
-        check(f"{scheme}: status says how it runs", "select text, then press Win+Shift+Q" in line and "over the selection" in line, line)
-        check(f"{scheme}: graph starts from the selection", pg.locator(".lw-pg-node", has_text="Selected text").count() == 1)
+        check(f"{scheme}: status says both ways", "hold Win+Shift+Q and speak, or select text and tap it" in line, line)
+        check(f"{scheme}: graph starts from speech", pg.locator(".lw-pg-node", has_text="Speech to text").count() == 1)
         pg.screenshot(path=str(out / f"selection-editor-{scheme}.png"), full_page=True)
         pg.fill("#va_test_text", "teh meeting is moved to friday")
         pg.click("#va_test")
         pg.wait_for_timeout(200)
         sent = pg.evaluate("window.__mockCalls.filter(c => c[0] === 'voice_action_test').map(c => c[1])")
         check(f"{scheme}: Test run sends the draft", bool(sent) and sent[-1]["action"]["runs_on"] == "selection", str(sent))
-        # Back to What I say: Use when… and Hold come back.
-        pg.select_option("#va_runs_on", "")
-        pg.wait_for_timeout(100)
-        check(f"{scheme}: Use when back", pg.locator("#va_use_when").is_visible())
-        check(f"{scheme}: hold again", pg.inner_text("#va_chord_label") == "Hold these keys")
-        pg.select_option("#va_runs_on", "selection")
         pg.click("#va_back")
         pg.wait_for_timeout(100)
         if pg.locator("#va_discard").is_visible():
@@ -81,7 +75,7 @@ with sync_playwright() as p:
         pg.screenshot(path=str(out / f"selection-templates-{scheme}.png"), full_page=True)
         pg.locator(".lw-pick-card", has_text="Prompt Builder").click()
         pg.wait_for_timeout(200)
-        check(f"{scheme}: template opens a selected-text draft", pg.input_value("#va_runs_on") == "selection")
+        check(f"{scheme}: template draft has no runs_on", pg.evaluate("document.querySelector('#va_runs_on')") is None)
         check(f"{scheme}: template named", pg.input_value("#va_name") == "Prompt Builder")
         pg.close()
     print("page errors:", errors)

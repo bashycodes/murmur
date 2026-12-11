@@ -19,6 +19,7 @@ import {
   pluginSymbol,
   PLUGIN_ACCENTS,
   tidyAction,
+  triggerLabel,
 } from "../dist/lib/voice-actions.js";
 
 const hook = (url) => ({ kind: "webhook", url });
@@ -52,7 +53,7 @@ test("off until the URL is set; no shortcut runs from Auto (D170)", () => {
 
 test("the status names the sink, and a paste is not 'not pasted'", () => {
   const s = actionStatus(linear({ primary: PASTE }));
-  assert.equal(s.text, "On: hold Ctrl+Alt+W, speak and let go. The text is pasted where you are.");
+  assert.equal(s.text, "On: hold Ctrl+Alt+W and speak, or select text and tap it. The text is pasted where you are.");
 });
 
 test("the status never shows the query string", () => {
@@ -137,17 +138,17 @@ test("a phone-only Tasker output is kept and labelled, never ready", () => {
   assert.deepEqual(tidyAction(tasker).steps, tasker.steps);
 });
 
-test("a selected-text plugin runs here from its own shortcut (D189)", () => {
-  const sel = { ...fromLinear(linear({ chord: "Win+Shift+Q", primary: { kind: "paste", url: "" }, ai: { prompt: "Fix it.", fields: [{ name: "text" }] } }), { id: "va_2" }), runs_on: "selection" };
-  assert.deepEqual(statusOf(sel), {
+test("every plugin runs on what is said or on selected text; an older runs_on changes nothing (D190)", () => {
+  const plain = fromLinear(linear({ chord: "Win+Shift+Q", primary: { kind: "paste", url: "" }, ai: { prompt: "Fix it.", fields: [{ name: "text" }] } }), { id: "va_2" });
+  const old = { ...plain, runs_on: "selection" };
+  assert.deepEqual(statusOf(old), statusOf(plain));
+  assert.deepEqual(statusOf(old), {
     ready: true,
-    text: "On: select text, then press Win+Shift+Q. AI reads the fields, then what it wrote is pasted over the selection.",
+    text: "On: hold Win+Shift+Q and speak, or select text and tap it. AI reads the fields, then what it wrote is pasted where you are.",
   });
-  assert.equal(pluginChip(sel).needs, "");
-  const bare = { ...sel, trigger: { kind: "hold", chord: "" } };
-  assert.deepEqual(statusOf(bare), { ready: false, text: "Off until you set a shortcut: Auto never runs it." });
-  const hook = { ...fromLinear(linear(), { id: "va_3" }), runs_on: "selection" };
-  assert.equal(statusOf(hook).text, "On: select text, then press Ctrl+Alt+W. The selected text is sent to https://hooks.example.com/in and not pasted.");
+  assert.equal(triggerLabel(old), "Hold Win+Shift+Q");
+  const bare = { ...old, trigger: { kind: "hold", chord: "" } };
+  assert.deepEqual(statusOf(bare), { ready: true, text: "On, with no shortcut: the Auto plugin shortcut picks it. AI reads the fields, then what it wrote is pasted where you are." });
 });
 
 test("a phone-app output is kept and labelled phone only, never ready", () => {
@@ -240,9 +241,8 @@ test("each template opens a laid-out graph core would save", async () => {
   assert.equal(by.agent.name, "Start Claude agent");
   // D189: D32's built-in transforms, now selected-text templates.
   const polish = templateAction(CARDS.find((c) => c.id === "polish"), "", "va_t2");
-  assert.equal(polish.runs_on, "selection");
+  assert.equal(polish.runs_on, undefined, "D190: no longer written");
   assert.equal(polish.name, "Polish");
-  assert.equal(templateAction(CARDS[0], "", "va_t3").runs_on, undefined);
   assert.deepEqual(by.webhook.primary, { kind: "webhook", url: "" });
   assert.equal(actionStatus(by.webhook).text, "Off until you set a URL.");
   assert.deepEqual(by.blank, { name: "", enabled: true, chord: "", ai: null, primary: PASTE });

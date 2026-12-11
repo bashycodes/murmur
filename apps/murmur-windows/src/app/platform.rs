@@ -186,6 +186,15 @@ impl Platform for WinPlatform {
         )
     }
 
+    fn selection_seen(&self) -> bool {
+        // D190: UIA alone, short: a control without TextPattern (or a slow
+        // one) reads as nothing selected, so the hold stays a dictation.
+        matches!(
+            uia::selection(Duration::from_millis(300)),
+            Some(crate::context::UiaSelection::Text(t)) if !t.trim().is_empty()
+        )
+    }
+
     fn field_reader(&self) -> Option<Box<dyn crate::learn::FieldReader>> {
         uia::field_reader().map(|r| Box::new(r) as Box<dyn crate::learn::FieldReader>)
     }

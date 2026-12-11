@@ -65,25 +65,25 @@ class ModeWheelTest {
         assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + mixed, ModeWheel.page(c, 0))
     }
 
-    @Test fun aSelectionInAFieldOffersReadAloudCommandModeAndTextPlugins() {
+    @Test fun aSelectionInAFieldOffersReadAloudCommandModeAndEveryPlugin() {
+        // D190: a paste plugin too (its answer replaces the selection).
         val c = ModeWheel.forSelection(wheel(true, true, mixed), sel(editable = true))
-        assertEquals(listOf(WheelItem.ReadAloud, WheelItem.Command) + mixed.take(2), ModeWheel.page(c, 0))
+        assertEquals(listOf(WheelItem.ReadAloud, WheelItem.Command) + mixed, ModeWheel.page(c, 0))
     }
 
     @Test fun aSelectionOutsideAFieldHasNoCommandMode() {
         val c = ModeWheel.forSelection(wheel(true, true, mixed), sel(editable = false))
-        assertEquals(listOf(WheelItem.ReadAloud) + mixed.take(2), ModeWheel.page(c, 0))
+        assertEquals(listOf(WheelItem.ReadAloud) + mixed, ModeWheel.page(c, 0))
         // No field focused at all: Command Mode was already off.
         assertEquals(listOf(WheelItem.ReadAloud), ModeWheel.page(ModeWheel.forSelection(wheel(false, false, emptyList()), sel(true)), 0))
     }
 
-    @Test fun aSelectedTextPluginShowsOnlyWithASelectionWhateverItsOutput() {
-        // D187: a paste one too (its answer replaces the selection); hidden, not dropped, without one.
-        val shorter = WheelItem.Plugin("t", "Make it shorter", "paste", onSelection = true)
-        val c = wheel(true, true, mixed + shorter)
-        assertEquals(listOf(WheelItem.Command, WheelItem.Translate) + mixed, ModeWheel.page(c, 0))
-        assertEquals(listOf(WheelItem.ReadAloud, WheelItem.Command) + mixed.take(2) + shorter, ModeWheel.page(ModeWheel.forSelection(c, sel(true)), 0))
-        assertTrue("nothing else: an empty wheel", WheelContent(listOf(shorter)).isEmpty)
+    @Test fun autoNeedsSpeechSoASelectionHidesIt() {
+        // D190: Auto picks from what you say; every other plugin shows either way.
+        val auto = ModeWheel.items(listOf(dev.murmur.data.Carousel.AUTO), emptyMap(), field = false, translateTarget = false, lastText = false).filterIsInstance<WheelItem.Plugin>()
+        val c = wheel(false, false, mixed.take(1) + auto)
+        assertEquals(mixed.take(1) + auto, ModeWheel.page(c, 0))
+        assertEquals(listOf(WheelItem.ReadAloud) + mixed.take(1), ModeWheel.page(ModeWheel.forSelection(c, sel(false)), 0))
     }
 
     @Test fun aSelectionAloneIsNotAnEmptyWheel() {

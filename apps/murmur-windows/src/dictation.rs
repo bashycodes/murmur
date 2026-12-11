@@ -15,11 +15,16 @@
 //! first, so the mic never records the voice). The card's Pause / Resume
 //! holds it (`Input::PauseSpeech` → `Effect::PauseSpeech`). Nothing is pasted.
 //!
-//! Selected-text plugins (D189, once D32's transforms): the shortcut goes
-//! straight from rest to processing (`Effect::SelectionPlugin`; nothing is
-//! recorded). A paste output's text comes back as `CommandFinished` like a
-//! command's answer and is pasted over the selection; any other output's
-//! report comes back as `ActionFinished`.
+//! A plugin on selected text (D189, D190): a plugin's shortcut pressed from
+//! rest only buffers the mic locally (`Look::Pending`: no sound, no
+//! ducking, no card, no speech session) while the controller looks for a
+//! selection (`Input::SelectionLook`). Nothing found: the start sound plays
+//! and the speech session opens with the buffer (`Effect::StartSpeech`).
+//! Found, or a tap: the buffer is dropped and the plugin goes to processing
+//! on the selection (`Effect::SelectionPlugin`).
+//! A paste output's text comes back as `CommandFinished` like a command's
+//! answer and is pasted over the selection; any other output's report
+//! comes back as `ActionFinished`.
 //!
 //! Translation (D90): a `translate` session records like push-to-talk;
 //! its transcript goes through `Effect::Translate` (one LLM call that
@@ -77,6 +82,23 @@ pub struct Listening {
     pub released_at: Option<u64>,
     /// When the session became locked (triple-press detection).
     pub locked_at: Option<u64>,
+    /// D190: a plugin hold's look for a selection.
+    pub look: Look,
+}
+
+/// D190: where a plugin hold's look for a selection is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// No look: not a plugin, or a push-to-talk that became one (already
+    /// audible and in a speech session).
+    None,
+    /// Looking: the mic only buffers locally.
+    Pending,
+    /// Nothing selected: a dictation as usual (a tap still runs on the
+    /// selection, read again then).
+    Nothing,
+    /// Auto: never runs on a selection; a tap is nothing said.
+    SpeechOnly,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,6 +298,14 @@ pub enum Input {
         original: String,
         result: Result<String, String>,
     },
+    /// D190: the controller's look for a selection for plugin `session`
+    /// ended: `found` = text is selected (the plugin runs on it);
+    /// `speech_only` = Auto (it never does).
+    SelectionLook {
+        session: SessionId,
+        found: bool,
+        speech_only: bool,
+    },
     /// A voice action's sinks finished (or were dropped before they
     /// started).
     ActionFinished {
@@ -317,8 +347,12 @@ pub enum Effect {
     /// Mute/duck other apps' audio sessions.
     Duck,
     Unduck,
-    /// Snapshot UIA context, start core session, start mic capture.
+    /// Snapshot UIA context, start core session, start mic capture. While
+    /// the session's look is pending (D190) the core session waits for
+    /// `StartSpeech`; the mic buffers meanwhile.
     BeginSession(SessionId),
+    /// D190: open the held core session and hand it the buffered audio.
+    StartSpeech(SessionId),
     /// Stop mic capture (audio already pushed stays in the core).
     EndCapture,
     /// Ask the core for the final text (runs off-thread; reply = `Committed`).
@@ -334,9 +368,9 @@ pub enum Effect {
         session: SessionId,
         instruction: String,
     },
-    /// Run the selected-text plugin at `index` on the selection once the
-    /// shortcut is up (off-thread; reply = `CommandFinished` for a paste,
-    /// else `ActionFinished`).
+    /// Run the plugin at `index` on the selection once the shortcut is up
+    /// (off-thread; reply = `CommandFinished` for a paste, else
+    /// `ActionFinished`).
     SelectionPlugin {
         session: SessionId,
         index: u8,
@@ -464,9 +498,8 @@ pub const ANSWER_MAX_MS: u64 = 60_000;
 /// Reading speed an answer card allows for (characters a second).
 pub const READ_CHARS_PER_SEC: u64 = 15;
 
-/// Pill text of a selected-text plugin's shortcut pressed with nothing
-/// selected.
-pub const PLUGIN_NO_SELECTION: &str = "Select text first, then press the plugin's shortcut";
+/// Pill text of a plugin's shortcut tapped with nothing selected (D190).
+pub const PLUGIN_NO_SELECTION: &str = "Select text first, or hold the plugin's shortcut and speak";
 
 /// Pill text when Command Mode is asked to read aloud with nothing
 /// selected. A notice, not an error.
@@ -626,14 +659,13 @@ impl Dictation {
                     }
                 }
             }
-            // Another shortcut (Translate, Command, hands-free, a
-            // selected-text plugin; with Ctrl+Win push-to-talk their chords start
-            // with a PttDown): the user meant that, not a double tap.
+            // Another shortcut (Translate, Command, hands-free, a plugin;
+            // with Ctrl+Win push-to-talk their chords start with a
+            // PttDown): the user meant that, not a double tap.
             HotkeyAction::TranslateDown
             | HotkeyAction::ActionDown(_)
             | HotkeyAction::CommandDown
-            | HotkeyAction::HandsFreeToggle
-            | HotkeyAction::SelectionPlugin(_) => *t = BusyTap::default(),
+            | HotkeyAction::HandsFreeToggle => *t = BusyTap::default(),
             _ => {}
         }
     }
@@ -679,10 +711,7 @@ impl Dictation {
             (_, Input::Hotkey(HotkeyAction::HandsFreeToggle)) => self.begin(Mode::Locked, now_ms),
             (_, Input::Hotkey(HotkeyAction::CommandDown)) => self.begin(Mode::Command, now_ms),
             (_, Input::Hotkey(HotkeyAction::TranslateDown)) => self.begin(Mode::Translate, now_ms),
-            (_, Input::Hotkey(HotkeyAction::ActionDown(i))) => self.begin(Mode::Action(i), now_ms),
-            (_, Input::Hotkey(HotkeyAction::SelectionPlugin(index))) => {
-                self.begin_selection_plugin(index, now_ms)
-            }
+            (_, Input::Hotkey(HotkeyAction::ActionDown(i))) => self.begin_plugin(i, now_ms),
             (Phase::Pasted { since_ms }, Input::Tick)
                 if now_ms.saturating_sub(*since_ms) >= p.pasted_linger_ms =>
             {
@@ -854,13 +883,47 @@ impl Dictation {
                 self.phase = Phase::Listening(l);
                 Vec::new()
             }
-            (Mode::Action(_), Input::Hotkey(ActionUp(_))) => {
-                if elapsed < p.debounce_ms {
-                    self.cancel_listening(l.session) // a tap: nothing said
+            // D190: a tap (nothing said), or a selection found while held:
+            // the plugin runs on the selection, the recording is dropped.
+            (Mode::Action(_), Input::Hotkey(ActionUp(_)))
+                if elapsed < p.debounce_ms && l.look == Look::SpeechOnly =>
+            {
+                self.cancel_listening(l.session) // Auto tapped: nothing said
+            }
+            (Mode::Action(i), Input::Hotkey(ActionUp(_))) if elapsed < p.debounce_ms => {
+                self.on_selection(&l, i, now_ms)
+            }
+            (
+                Mode::Action(i),
+                Input::SelectionLook {
+                    session,
+                    found,
+                    speech_only,
+                },
+            ) if session == l.session => {
+                if found && !speech_only {
+                    return self.on_selection(&l, i, now_ms);
+                }
+                let (pending, session) = (l.look == Look::Pending, l.session);
+                l.look = if speech_only {
+                    Look::SpeechOnly
                 } else {
-                    self.stop_listening(&l, now_ms)
+                    Look::Nothing
+                };
+                self.phase = Phase::Listening(l);
+                if pending {
+                    self.audible(session)
+                } else {
+                    Vec::new()
                 }
             }
+            // Held past a tap before the look ended: a dictation.
+            (Mode::Action(_), Input::Hotkey(ActionUp(_))) if l.look == Look::Pending => {
+                let mut fx = vec![Effect::StartSpeech(l.session)];
+                fx.extend(self.stop_listening(&l, now_ms));
+                fx
+            }
+            (Mode::Action(_), Input::Hotkey(ActionUp(_))) => self.stop_listening(&l, now_ms),
             (Mode::Action(_), Input::Hotkey(PttAborted)) => self.cancel_listening(l.session),
 
             // ---- locked (hands-free) ----
@@ -1081,6 +1144,7 @@ impl Dictation {
             warned: false,
             released_at: None,
             locked_at: (mode == Mode::Locked).then_some(now_ms),
+            look: Look::None,
         });
         let (sound, overlay) = match mode {
             Mode::Ptt => (Sound::Start, OverlayState::ActivePtt),
@@ -1097,8 +1161,43 @@ impl Dictation {
         ]
     }
 
-    /// A selected-text plugin's shortcut: no recording, straight to
-    /// processing. A non-paste output reports with `ActionFinished`.
+    /// D190: plugin `i`'s shortcut from rest: the mic buffers locally
+    /// while the controller looks for a selection; nothing audible yet.
+    fn begin_plugin(&mut self, i: u8, now_ms: u64) -> Vec<Effect> {
+        let fx = self.begin(Mode::Action(i), now_ms);
+        let Phase::Listening(l) = &mut self.phase else {
+            return fx;
+        };
+        l.look = Look::Pending;
+        vec![Effect::BeginSession(l.session)]
+    }
+
+    /// D190: the look found nothing: what `begin` would have shown, and
+    /// the held speech session opens.
+    fn audible(&self, session: SessionId) -> Vec<Effect> {
+        vec![
+            Effect::Sound(Sound::Start),
+            Effect::Duck,
+            Effect::StartSpeech(session),
+            Effect::Overlay(OverlayState::ActivePtt),
+        ]
+    }
+
+    /// D190: plugin `index`'s recording is dropped and the plugin runs on
+    /// the selection instead. While the look is pending nothing was
+    /// audible, ducked or sent: it is dropped silently.
+    fn on_selection(&mut self, l: &Listening, index: u8, now_ms: u64) -> Vec<Effect> {
+        let mut fx = self.cancel_listening(l.session);
+        fx.pop(); // the processing card, not "resting"
+        if l.look == Look::Pending {
+            fx.retain(|e| *e != Effect::Unduck);
+        }
+        fx.extend(self.begin_selection_plugin(index, now_ms));
+        fx
+    }
+
+    /// A plugin on the selection: no recording, straight to processing. A
+    /// non-paste output reports with `ActionFinished`.
     fn begin_selection_plugin(&mut self, index: u8, now_ms: u64) -> Vec<Effect> {
         let session = self.next_session;
         self.next_session += 1;
@@ -2451,6 +2550,12 @@ mod tests {
         );
     }
 
+    /// D190: plugin `i`'s shortcut tapped at `at` (no recording kept).
+    fn tap_plugin(d: &mut Dictation, i: u8, at: u64) -> Vec<Effect> {
+        hk(d, ActionDown(i), at);
+        hk(d, ActionUp(i), at + 50)
+    }
+
     fn plugin_session(fx: &[Effect]) -> SessionId {
         fx.iter()
             .find_map(|e| match e {
@@ -2461,26 +2566,30 @@ mod tests {
     }
 
     #[test]
-    fn selection_plugin_shortcut_goes_straight_to_processing_and_pastes_the_answer() {
+    fn a_plugin_shortcut_tapped_drops_the_buffer_and_pastes_the_answer() {
         let mut d = d();
-        let fx = hk(&mut d, SelectionPlugin(1), 0);
+        // D190: only a local buffer while it looks: no sound, no ducking,
+        // no card, no speech session.
+        let fx = hk(&mut d, ActionDown(1), 0);
+        let rec = session_of(&fx);
+        assert_eq!(fx, vec![Effect::BeginSession(rec)]);
+        let fx = hk(&mut d, ActionUp(1), 50);
         let s = plugin_session(&fx);
         assert_eq!(
             fx,
             vec![
+                Effect::EndCapture,
+                Effect::CancelSession(rec),
                 Effect::Overlay(OverlayState::CommandProcessing),
                 Effect::SelectionPlugin {
                     session: s,
                     index: 1
                 },
             ],
-            "no sound, no mic, no ducking"
+            "no sound, no ducking, no speech session"
         );
         assert!(d.is_active(), "Esc is swallowed while it runs");
-        assert!(
-            hk(&mut d, SelectionPlugin(0), 10).is_empty(),
-            "one at a time"
-        );
+        assert!(hk(&mut d, ActionDown(0), 60).is_empty(), "one at a time");
         let fx = d.handle(
             Input::CommandFinished {
                 session: s,
@@ -2506,10 +2615,80 @@ mod tests {
         assert!(!d.is_active());
     }
 
+    fn look(session: SessionId, found: bool) -> Input {
+        Input::SelectionLook {
+            session,
+            found,
+            speech_only: false,
+        }
+    }
+
+    #[test]
+    fn a_selection_found_while_held_runs_the_plugin_on_it_quietly() {
+        let mut d = d();
+        let rec = session_of(&hk(&mut d, ActionDown(2), 0));
+        assert!(
+            d.handle(look(rec + 9, true), 100).is_empty(),
+            "another session's"
+        );
+        let fx = d.handle(look(rec, true), 200);
+        assert!(fx.contains(&Effect::CancelSession(rec)));
+        assert!(!fx
+            .iter()
+            .any(|e| matches!(e, Effect::Sound(_) | Effect::Unduck)));
+        let s = plugin_session(&fx);
+        assert!(fx.contains(&Effect::SelectionPlugin {
+            session: s,
+            index: 2
+        }));
+        // Its release, and a late look, change nothing.
+        assert!(hk(&mut d, ActionUp(2), 900).is_empty());
+        assert!(d.handle(look(rec, true), 950).is_empty());
+    }
+
+    #[test]
+    fn nothing_selected_makes_the_hold_audible_and_opens_the_speech_session() {
+        let mut d = d();
+        let rec = session_of(&hk(&mut d, ActionDown(0), 0));
+        assert_eq!(
+            d.handle(look(rec, false), 120),
+            vec![
+                Effect::Sound(Sound::Start),
+                Effect::Duck,
+                Effect::StartSpeech(rec),
+                Effect::Overlay(OverlayState::ActivePtt),
+            ]
+        );
+        assert!(hk(&mut d, ActionUp(0), 1000).contains(&Effect::Commit(rec)));
+        // Let go before the look ended: the session opens, then commits.
+        let mut d = self::d();
+        let rec = session_of(&hk(&mut d, ActionDown(0), 0));
+        let fx = hk(&mut d, ActionUp(0), 900);
+        assert_eq!(fx[0], Effect::StartSpeech(rec));
+        assert!(fx.contains(&Effect::Commit(rec)));
+    }
+
+    #[test]
+    fn auto_tapped_is_nothing_said() {
+        let mut d = d();
+        let rec = session_of(&hk(&mut d, ActionDown(3), 0));
+        let auto = Input::SelectionLook {
+            session: rec,
+            found: false,
+            speech_only: true,
+        };
+        assert!(d.handle(auto, 0).contains(&Effect::StartSpeech(rec)));
+        assert_eq!(
+            hk(&mut d, ActionUp(3), 50),
+            cancel_fx(rec),
+            "no processing card"
+        );
+    }
+
     #[test]
     fn read_aloud_with_nothing_selected_is_a_notice_not_an_error() {
         let mut d = d();
-        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 0));
+        let s = plugin_session(&tap_plugin(&mut d, 0, 0));
         let fx = d.handle(
             Input::CommandFinished {
                 session: s,
@@ -2528,7 +2707,7 @@ mod tests {
     #[test]
     fn a_missing_voice_notice_stays_on_the_card_through_pause() {
         let mut d = d();
-        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 0));
+        let s = plugin_session(&tap_plugin(&mut d, 0, 0));
         let notice = Some("No Hebrew voice installed".to_string());
         let fx = d.handle(
             Input::CommandSpeak {
@@ -2557,7 +2736,7 @@ mod tests {
     }
 
     fn speaking(d: &mut Dictation) -> SessionId {
-        let s = plugin_session(&hk(d, SelectionPlugin(0), 0));
+        let s = plugin_session(&tap_plugin(d, 0, 0));
         let fx = d.handle(
             Input::CommandSpeak {
                 session: s,
@@ -2599,7 +2778,7 @@ mod tests {
     #[test]
     fn the_card_says_generating_until_the_first_audio_plays() {
         let mut d = d();
-        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 0));
+        let s = plugin_session(&tap_plugin(&mut d, 0, 0));
         let speak = |s| Input::CommandSpeak {
             session: s,
             text: "synthetic".into(),
@@ -2629,7 +2808,7 @@ mod tests {
             .handle(Input::SpeechStarted { session: s }, 300)
             .is_empty());
         // Esc (or Stop) while generating stops it.
-        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 400));
+        let s = plugin_session(&tap_plugin(&mut d, 0, 400));
         d.handle(speak(s), 500);
         assert_eq!(
             hk(&mut d, Cancel, 600),
@@ -2742,7 +2921,6 @@ mod tests {
             CommandDown,
             TranslateDown,
             ActionDown(0),
-            SelectionPlugin(1),
         ] {
             let mut d = d();
             speaking(&mut d);
@@ -2761,7 +2939,7 @@ mod tests {
     #[test]
     fn selection_plugin_with_nothing_selected_is_a_notice_and_esc_cancels() {
         let mut d = d();
-        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 0));
+        let s = plugin_session(&tap_plugin(&mut d, 0, 0));
         let fx = d.handle(
             Input::CommandFinished {
                 session: s,
@@ -2775,7 +2953,7 @@ mod tests {
                 message: PLUGIN_NO_SELECTION.into()
             })]
         );
-        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 5000));
+        let s = plugin_session(&tap_plugin(&mut d, 0, 5000));
         assert_eq!(
             hk(&mut d, Cancel, 5100),
             vec![
@@ -2783,7 +2961,7 @@ mod tests {
                 Effect::Overlay(OverlayState::Resting)
             ]
         );
-        let s = plugin_session(&hk(&mut d, SelectionPlugin(0), 9000));
+        let s = plugin_session(&tap_plugin(&mut d, 0, 9000));
         let fx = d.handle(
             Input::CommandFinished {
                 session: s,
@@ -3123,8 +3301,9 @@ mod tests {
 
     /// A session of voice action `i` held past the debounce and released.
     fn sent_to_action(d: &mut Dictation, i: u8) -> SessionId {
-        let fx = hk(d, ActionDown(i), 0);
-        let s = session_of(&fx);
+        let s = session_of(&hk(d, ActionDown(i), 0));
+        // D190: audible once the look found nothing selected.
+        let fx = d.handle(look(s, false), 100);
         assert!(fx.contains(&Effect::Overlay(OverlayState::ActivePtt)));
         assert_eq!(listening(d).mode, Mode::Action(i));
         let fx = hk(d, ActionUp(i), 1000);
@@ -3274,8 +3453,11 @@ mod tests {
             1100,
         );
         d.handle(Input::Tick, 5000);
+        // D190: a tap runs it on the selection instead.
         let s = session_of(&hk(&mut d, ActionDown(0), 6000));
-        assert_eq!(hk(&mut d, ActionUp(0), 6200), cancel_fx(s), "tap");
+        let fx = hk(&mut d, ActionUp(0), 6200);
+        assert!(fx.contains(&Effect::CancelSession(s)), "tap");
+        hk(&mut d, Cancel, 6300);
         let s = session_of(&hk(&mut d, ActionDown(0), 7000));
         assert_eq!(hk(&mut d, PttAborted, 7100), cancel_fx(s), "abort");
     }

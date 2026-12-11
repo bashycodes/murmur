@@ -97,16 +97,18 @@ when AI cleanup is on.
 (English). For other lists, turn on AI cleanup on the device, your server
 or the cloud.
 
-**Selected-text plugins** (Both). A plugin can run on the text you select
-instead of what you say: select text in any app, press its shortcut
-(Windows) or hold the bubble and pick it (Android), and the AI rewrites
-it in place. The New plugin list has ready-made ones: **Polish** (clearer
-and shorter) and **Prompt Builder** (a rough request turned into a clear
-prompt for an AI assistant) on Windows, Fix grammar, Make it shorter and
-Arabic letters on Android.
-*How:* Plugins → New plugin → pick one, or set "Runs on: Selected text"
-on any plugin. Windows' old Transforms became these plugins on update,
-with the same names and shortcuts.
+**Plugins on selected text** (Both). Every plugin also runs on the text
+you select instead of what you say: select text in any app, tap the
+plugin's shortcut (Windows) or hold the bubble and pick it (Android), and
+a Paste here output replaces the selection; with nothing selected it
+records as usual. On Windows, a hold over a selection in an app that
+UI Automation can't read stays a dictation: tap the shortcut there. The New plugin list has ready-made ones for it:
+**Polish** (clearer and shorter) and **Prompt Builder** (a rough request
+turned into a clear prompt for an AI assistant) on Windows, Fix grammar,
+Make it shorter and Arabic letters on Android.
+*How:* Plugins → New plugin → pick one, or use any plugin with text
+selected. Windows' old Transforms became plugins on update, with the
+same names and shortcuts.
 
 **Command Mode** (Both). Select text and say what to do with it: "make it
 shorter", "turn this into bullet points". The selection is replaced with

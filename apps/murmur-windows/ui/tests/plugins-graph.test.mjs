@@ -391,7 +391,7 @@ test("pop-up output (D135): added like the others, named, ready without a URL or
   assert.deepEqual(a.steps.find((s) => s.kind === "interpret").next, [out.id]);
   assert.ok(cardHeight("popup") > cardHeight("paste"), "its card has a Shows row");
   const st = actionStatus({ ...a, trigger: { kind: "hold", chord: "Ctrl+Alt+V" }, steps: a.steps.map((s) => (s.kind === "interpret" ? { ...s, fields: [{ name: "title" }] } : s)) });
-  assert.equal(st.text, "On: hold Ctrl+Alt+V, speak and let go. AI reads the fields; they are shown in the bubble, not typed or sent.");
+  assert.equal(st.text, "On: hold Ctrl+Alt+V and speak, or select text and tap it. AI reads the fields; they are shown in the bubble, not typed or sent.");
 });
 
 test("the pop-up output is named for the bubble while its window is shelved (D139)", async () => {

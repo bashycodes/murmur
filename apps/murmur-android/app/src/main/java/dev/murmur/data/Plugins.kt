@@ -36,15 +36,11 @@ data class PluginRow(
     val useWhen: String = "",
     /** D182: an alarm output sets it without opening the clock app. */
     val skipUi: Boolean = false,
-    /** D187: what it runs on, "" = what I say, [Plugins.SELECTION] = the selected text (no recording). */
-    val runsOn: String = "",
     /** D191: its icon id ([dev.murmur.ui.PluginIcons]), "" = none (the output's icon). */
     val icon: String = "",
 ) {
     /** Offered on the phone: on and runnable here. */
     val offered: Boolean get() = enabled && runnable
-    /** D187: it runs on selected or shared text, at once, never on a dictation. */
-    val onSelection: Boolean get() = runsOn == Plugins.SELECTION
 }
 
 /**
@@ -123,21 +119,12 @@ object Plugins {
     /** D169: opens a phone-app output; [dev.murmur.MurmurApp] wires it to [SystemOutput.open]. */
     @Volatile var system: (action: String, body: String, skipUi: Boolean) -> PluginOutcome = { _, _, _ -> PluginOutcome.Failed("Plugin failed") }
 
-    /** Outputs that need no text field, so they take selected or shared text too (D159, D163, D165, D169). */
-    val TAKES_TEXT = setOf("webhook", "popup", "tasker", "system")
-
-    /** D187: [PluginRow.runsOn] of a plugin that runs on the selected text (`murmur_core::actions::RUNS_ON_SELECTION`). */
-    const val SELECTION = "selection"
-
     /**
      * D187: [answer] written in place of [selected], keeping the selection's own leading and trailing
      * whitespace (the plugin got it trimmed), so the words around it stay apart as they were.
      */
     fun inPlaceOf(selected: String, answer: String): String =
         selected.takeWhile { it.isWhitespace() } + answer.trim() + selected.takeLastWhile { it.isWhitespace() }
-
-    /** D187: [r] runs on a selection or shared text: a selected-text plugin (any output), or one whose output needs no field. */
-    fun takesText(r: PluginRow): Boolean = r.onSelection || r.sink in TAKES_TEXT
 
     /**
      * D170: Auto, the mode that picks the plugin after the dictation. Its id never clashes with a plugin's
@@ -163,7 +150,7 @@ object Plugins {
                 r.getString("id"), r.getString("name"), r.getBoolean("enabled"), r.getString("sink_kind"),
                 r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
                 r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
-                r.optString("system"), r.optString("use_when"), r.optBoolean("skip_ui"), r.optString("runs_on"),
+                r.optString("system"), r.optString("use_when"), r.optBoolean("skip_ui"),
                 r.optString("icon"),
             )
         })
@@ -180,9 +167,9 @@ object Plugins {
         else Result.failure(IllegalArgumentException(o.optString("error", "not saved")))
     }
 
-    /** [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170); [skipUi] = D182; [runsOn] = D187. */
-    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = "", skipUi: Boolean = false, runsOn: String = ""): JSONObject =
-        JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template).put("use_when", useWhen).put("runs_on", runsOn)
+    /** [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170); [skipUi] = D182. */
+    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = "", skipUi: Boolean = false): JSONObject =
+        JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template).put("use_when", useWhen)
             .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system).put("skip_ui", skipUi) }
 
     /** An AI step as Rust takes it. */
@@ -344,7 +331,7 @@ object Plugins {
 
     /** The row's line under the name: what the plugin does (the badge says why it can't run). */
     fun does(r: PluginRow): String = when (r.sink) {
-        "paste" -> if (r.onSelection) "Replaces the selected text" else "Pastes where you are"
+        "paste" -> "Pastes where you are"
         "popup" -> "Shows in a card"
         "webhook" -> if (r.host.isNotEmpty()) "Sends to ${r.host}" else "Sends to a webhook"
         "script" -> "Runs a script"
@@ -363,7 +350,7 @@ object Plugins {
     /** A template in the "New plugin" picker; [ai] = its AI step's prompt and fields (null = none). */
     data class Template(
         val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null, val system: String = "",
-        val useWhen: String = "", val skipUi: Boolean = false, val runsOn: String = "",
+        val useWhen: String = "", val skipUi: Boolean = false,
         /** D191: the icon a plugin made from it starts with. */
         val icon: String = "",
     )
@@ -392,15 +379,15 @@ object Plugins {
         Template("system_wake_alarm", "Wake-up alarm", "Say a time; the AI reads it and the alarm is set without opening the clock app.", "system", WAKE, "alarm",
             useWhen = "I ask to be woken up, or to set an alarm for a time", skipUi = true, icon = "alarm"),
         Template("blank", "Paste here", "Pastes where you are, like a dictation; change it to anything.", "paste"),
-        // D187: one tap on selected text, no speaking; the answer replaces the selection.
+        // D187: on selected text the answer replaces it; D190: or say the text instead.
         Template("selection_arabic", "Arabic letters", "Select Arabic typed in Latin letters; it is rewritten in Arabic script, same words, in its place.", "paste",
             "Write this Arabic, typed in Latin letters and digits, in Arabic script. Keep exactly the same words and their order; do not translate or reword." to
-                listOf(PluginField("text", "the same words in Arabic script")), runsOn = SELECTION, icon = "translate"),
+                listOf(PluginField("text", "the same words in Arabic script")), icon = "translate"),
         Template("selection_grammar", "Fix grammar", "Select text; its spelling and grammar are fixed in its place, your words kept.", "paste",
             "Fix the spelling, grammar and punctuation. Keep the words, meaning, tone and language; change nothing else." to
-                listOf(PluginField("text", "the corrected text")), runsOn = SELECTION, icon = "spellcheck"),
+                listOf(PluginField("text", "the corrected text")), icon = "spellcheck"),
         Template("selection_shorter", "Make it shorter", "Select text; it is replaced with a shorter version that says the same.", "paste",
             "Make this shorter: say the same thing in fewer words, in the same language and tone." to
-                listOf(PluginField("text", "the shorter text")), runsOn = SELECTION, icon = "short_text"),
+                listOf(PluginField("text", "the shorter text")), icon = "short_text"),
     )
 }

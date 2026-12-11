@@ -33,8 +33,8 @@ The symbol a **Plugin** shows wherever it is listed, picked in its editor from t
 _Avoid_: emoji, logo, avatar
 
 **Selected-text plugin**:
-A **Plugin** whose "Runs on" is Selected text: it runs on the text the user selected with one tap (Android) or its shortcut (Windows), no speaking, and a Paste here output replaces the selection (D187, D189). Windows' transforms (D32) became these plugins (D189); code and History's `transform` column keep that name. Command Mode stays the way to give a one-off spoken instruction.
-_Avoid_: transform (in the UI; the retired Windows feature of D32), text plugin
+Not a kind of plugin any more (D190): every **Plugin** runs on the text the user has selected when it starts (the Carousel or selection menu on Android; its shortcut tapped, or held over a selection, on Windows), no speaking, and a Paste here output replaces the selection; with nothing selected it runs on what they say. The phrase now means a plugin run that way, and the templates made for it (D187, D189). D187's "Runs on" choice is gone; an older file's `runs_on` is kept and ignored. Windows' transforms (D32) became plugins (D189); code and History's `transform` column keep that name. Command Mode stays the way to give a one-off spoken instruction.
+_Avoid_: transform (in the UI; the retired Windows feature of D32), text plugin, "Runs on"
 
 **Auto**:
 The built-in mode that picks the **Plugin** after the dictation: one AI call reads what was said against each plugin's name, "Use when…" line and AI fields, then runs the plugin that fits with the fields it read; when none fits, the text is typed as a normal dictation (D170). Windows: the Auto plugin shortcut; Android: a **Carousel** item.

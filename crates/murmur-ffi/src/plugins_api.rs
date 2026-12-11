@@ -12,7 +12,7 @@
 
 use murmur_core::actions::{
     Action, Field, InterpretError, Step, StepKind, Trigger, VoiceActions, MAX_NAME_CHARS,
-    MAX_USE_WHEN_CHARS, MODEL_VERSION, RUNS_ON_SELECTION, SYSTEM_ACTIONS,
+    MAX_USE_WHEN_CHARS, MODEL_VERSION, SYSTEM_ACTIONS,
 };
 use murmur_core::insights::LocalDate;
 use murmur_core::plugins_file;
@@ -137,7 +137,6 @@ fn item(a: &Action) -> Value {
         "has_ai": a.interpret().is_some(),
         "template": a.template,
         "use_when": a.use_when,
-        "runs_on": a.runs_on,
         "icon": a.icon,
         "ai": ai_json(a),
         "runnable_here": problem(a).is_empty(),
@@ -148,7 +147,7 @@ fn item(a: &Action) -> Value {
 }
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
-/// (`id, name, enabled, sink_kind, system, skip_ui, url, host, has_ai, template, use_when, runs_on, icon, ai, runnable_here,
+/// (`id, name, enabled, sink_kind, system, skip_ui, url, host, has_ai, template, use_when, icon, ai, runnable_here,
 /// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?}]}`
 /// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
@@ -282,11 +281,6 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                 .chars()
                 .take(MAX_USE_WHEN_CHARS)
                 .collect();
-            let runs_on = match s("runs_on") {
-                "" => String::new(),
-                RUNS_ON_SELECTION => RUNS_ON_SELECTION.to_string(),
-                _ => return Err("choose what it runs on".into()),
-            };
             // An icon id (D191); left out = unchanged on an edit, none on a new plugin.
             let icon = edit.get("icon").map(|_| s("icon").to_string());
             if icon
@@ -303,8 +297,8 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                     }
                     a.name = name;
                     a.enabled = enabled;
+                    // D190: an older build's `runs_on` is kept as saved; nothing reads it.
                     a.use_when = use_when;
-                    a.runs_on = runs_on;
                     if let Some(icon) = icon {
                         a.icon = icon;
                     }
@@ -328,7 +322,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                         enabled,
                         template: s("template").to_string(),
                         use_when,
-                        runs_on,
+                        runs_on: String::new(),
                         icon: icon.unwrap_or_default(),
                         // No chord: on the PC it stays off until it gets a shortcut (D139).
                         trigger: Trigger::Hold {
@@ -357,9 +351,8 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"template"?,"use_when"?,"runs_on"?,"icon"?,"ai"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"template"?,"use_when"?,"icon"?,"ai"?}`
 /// (`icon` = a plugin icon id, `""` none, D191; left out = unchanged)
-/// (`runs_on` = `""` what I say, or `"selection"` the selected text, D187)
 /// (`skip_ui` = set an alarm without opening the clock, D182)
 /// (`use_when` = the one-line "Use when…" Auto reads, D170)
 /// (`system` = one of [`SYSTEM_ACTIONS`] for a phone-app output, D169)
@@ -519,8 +512,7 @@ pub fn route(json: &str, text: &str, today: LocalDate, engine: Box<Interpreter>)
         let offered: Vec<&Action> = va
             .items
             .iter()
-            // D187: Auto picks after a dictation, so never a selected-text plugin.
-            .filter(|a| a.enabled && problem(a).is_empty() && !a.on_selection())
+            .filter(|a| a.enabled && problem(a).is_empty())
             .collect();
         if offered.is_empty() {
             return Ok(None);
@@ -1337,36 +1329,34 @@ mod tests {
     }
 
     #[test]
-    fn a_selected_text_plugin_saves_lists_and_stays_out_of_auto() {
-        let r = v(&save(
+    fn an_older_selected_text_plugin_lists_runs_and_is_in_auto() {
+        // D190: "runs_on" is no longer a choice: a put ignores it, an edit
+        // keeps an older build's value, and Auto offers every plugin.
+        let made = v(&save(
             "",
-            &json!({"op":"put","name":"Shorter","sink":"paste","runs_on":"selection"}).to_string(),
+            &json!({"op":"put","name":"N","sink":"paste","runs_on":"selection"}).to_string(),
         ));
-        let json = r["json"].as_str().unwrap().to_string();
-        let row = &items(&json)[0];
-        assert_eq!(row["runs_on"], "selection");
+        assert!(!made["json"].as_str().unwrap().contains("runs_on"));
+        let json = r#"{"v":1,"items":[{"id":"va_s1","name":"Shorter","enabled":true,"runs_on":"selection","trigger":{"kind":"hold","chord":""},"entry":["send"],"steps":[{"id":"send","kind":"paste","next":[]}]}]}"#;
+        let row = &items(json)[0];
         assert_eq!(row["runnable_here"], true);
-        // Edited back to "What I say": the field is left out again.
-        let id = row["id"].as_str().unwrap();
-        let back = v(&save(
-            &json,
-            &json!({"op":"put","id":id,"name":"Shorter","sink":"paste"}).to_string(),
+        let edited = v(&save(
+            json,
+            &json!({"op":"put","id":"va_s1","name":"Shorter","sink":"paste"}).to_string(),
         ));
-        assert!(!back["json"].as_str().unwrap().contains("runs_on"));
-        let bad = v(&save(
-            "",
-            &json!({"op":"put","name":"N","sink":"paste","runs_on":"screen"}).to_string(),
-        ));
-        assert_eq!(bad["error"], "choose what it runs on");
-        // Auto never offers it: nothing to pick, no AI call.
+        assert!(edited["json"]
+            .as_str()
+            .unwrap()
+            .contains(r#""runs_on":"selection""#));
+        // Auto asks the AI about it (this engine fails, so it was asked).
         let picked = v(&route(
-            &json,
+            json,
             "hi",
             LocalDate::from_ymd(2026, 12, 1),
-            Box::new(|_, _, _, _| unreachable!()),
+            Box::new(|_, _, _, _| Err(InterpretError::NotJson { raw: "x".into() })),
         ));
-        assert_eq!(picked["id"], Value::Null);
-        // No AI step: the selection passes through as the text to paste.
+        assert_eq!(picked["ok"], false);
+        // No AI step: the text passes through as the text to paste.
         let ran = v(&run(
             row["json"].as_str().unwrap(),
             "Sample text.",

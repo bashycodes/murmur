@@ -37,14 +37,12 @@ enum AiError {
 const NO_LLM_TRANSFORM: murmur_core::transform::TransformError =
     murmur_core::transform::TransformError::Command(CommandError::NoLlm);
 
-/// D189: `a`'s AI step rewrites a selection with D32's transform prompt
-/// (its examples and script lock, Hebrew's included) instead of reading
-/// fields: a selected-text plugin whose AI step has one field, `text`.
+/// D189: on a selection ([`Runner::selection`]), `a`'s AI step rewrites
+/// it with D32's transform prompt (its examples and script lock, Hebrew's
+/// included) instead of reading fields: an AI step with one field, `text`.
 pub fn rewrites(a: &Action) -> bool {
-    a.on_selection()
-        && a.interpret().is_some_and(
-            |(_, f)| matches!(f, [only] if only.name.trim().eq_ignore_ascii_case("text")),
-        )
+    a.interpret()
+        .is_some_and(|(_, f)| matches!(f, [only] if only.name.trim().eq_ignore_ascii_case("text")))
 }
 
 /// How often an action waiting for its AI step looks for an Esc.
@@ -80,6 +78,8 @@ pub struct Runner {
     /// Esc: the AI wait ends and a sink not started yet is dropped.
     pub cancelled: Arc<AtomicBool>,
     pub debug: Option<Arc<DebugLog>>,
+    /// It runs on a selection, not on what was said (D190).
+    pub selection: bool,
 }
 
 impl Runner {
@@ -106,7 +106,8 @@ impl Runner {
             None => None,
             Some(_) if routed.is_some() => routed,
             Some((id, prompt, fields)) => {
-                let (r, step) = self.interpret(id, prompt, fields, &d.text, rewrites(a));
+                let (r, step) =
+                    self.interpret(id, prompt, fields, &d.text, self.selection && rewrites(a));
                 steps.push(step);
                 match r {
                     Some(Ok(f)) => Some(f),
@@ -160,7 +161,8 @@ impl Runner {
     pub fn retry(&self, a: &Action, id: &str, input: &str, dry_run: bool) -> StepResult {
         match a.step(id).map(|s| (s, &s.kind)) {
             Some((_, StepKind::Interpret { prompt, fields })) => {
-                self.interpret(id, prompt, fields, input, rewrites(a)).1
+                self.interpret(id, prompt, fields, input, self.selection && rewrites(a))
+                    .1
             }
             Some((s, k)) if Sink::of(k).is_some() && dry_run => dry(a, s, input),
             Some((s, k)) if Sink::of(k).is_some() => self.sink(a, s, input, None).1,

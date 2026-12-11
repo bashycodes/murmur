@@ -132,7 +132,6 @@ class SystemOutputTest {
 
     @Test fun everyAppHasATemplateAndTheEditorSavesItsApp() {
         assertEquals(SystemOutput.APPS.map { "system_${it.id}" } + "system_wake_alarm", Plugins.TEMPLATES.filter { it.sink == "system" }.map { it.id })
-        assertTrue("system" in Plugins.TAKES_TEXT)
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(app, "system_calendar")).setup().get()
         val t = texts(a)
         assertTrue("Open a phone app" in t && "Calendar event" in t && "Text message draft" in t)

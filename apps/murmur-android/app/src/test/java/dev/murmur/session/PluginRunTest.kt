@@ -416,25 +416,27 @@ class PluginRunTest {
         assertEquals(1, host.sends.toSet().size)
     }
 
-    @Test fun aSelectionSendKeepsThePrivacySheetAndRefusesPastePlugins() = runTest {
+    @Test fun aSelectionSendKeepsThePrivacySheetAndTakesPastePlugins() = runTest {
         host.accepted = false
         val c = controller()
         assertFalse("the sheet opened instead: no haptic", c.sendText("va_1", "Sample selected words", "") { _, _, _ -> })
         runCurrent()
         assertEquals(listOf("hooks.example.com"), host.asked)
         assertTrue(host.sends.isEmpty())
+        // D190: a paste plugin takes the selection too (here read-only: its answer shows in a card).
         host.saved = hook.copy(sink = "paste")
+        host.replies += PluginOutcome.Paste("Sample")
         advanceTimeBy(1_000)
-        assertFalse(c.sendText("va_1", "Sample selected words", "") { _, _, _ -> })
+        assertTrue(c.sendText("va_1", "Sample selected words", "") { _, _, _ -> })
         runCurrent()
-        assertEquals(DictationState.Error(ErrorKind.CommandFailed(Plugins.GONE)), c.state.value)
-        assertTrue(host.sends.isEmpty())
+        assertEquals("Sample selected words", host.sends.single().text)
+        assertEquals(DictationState.Error(ErrorKind.CommandAnswer("Sample")), c.state.value)
     }
 
-    // ---- D187: selected-text plugins ----
+    // ---- D187 / D190: a plugin on selected text ----
 
     // No AI step here (the AI's field is Rust's paste_field); the output's Paste is what replaces.
-    private val shorter = PluginRow("va_s", "Make it shorter", true, "paste", json = "{\"v\":2}", runsOn = Plugins.SELECTION)
+    private val shorter = PluginRow("va_s", "Make it shorter", true, "paste", json = "{\"v\":2}")
 
     /** [host] with a focused field whose selection is [selected]; what Command Mode's write got. */
     private class FieldHost(val base: Host, val selected: String) : DictationController.Host by base {
@@ -492,12 +494,12 @@ class PluginRunTest {
         }
     }
 
-    @Test fun aSelectedTextPluginNeverRecords() = runTest {
+    @Test fun withoutASelectionThePluginRecords() = runTest {
+        // D190: tile, shortcut and Test run start it on what you say, whatever it was made for.
         host.saved = shorter
         val c = controller()
         c.startPlugin("va_s")
-        assertTrue("no microphone", audio.sink == null)
-        assertEquals(DictationState.Error(ErrorKind.CommandFailed("Select text, then hold the bubble and pick Make it shorter")), c.state.value)
+        assertEquals("Make it shorter", (c.state.value as DictationState.Recording).plugin)
     }
 
     @Test fun readAloudSpeaksTheSelectionWithTheStopCard() = runTest {

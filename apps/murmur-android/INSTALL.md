@@ -589,8 +589,8 @@ Three ways in, for the apps that allow each (D160, D163, D183):
   by apps that use Android's own selection menu (most text fields, Chrome, many apps). Apps with a
   menu of their own may leave it out.
 - **Selection menu → Share → Murmur** (D183): works wherever the menu has *Share*, e.g. a chat
-  app whose menu has only *Copy* and *Share*. The sheet lists *Read aloud* first, then the webhook and
-  card plugins.
+  app whose menu has only *Copy* and *Share*. The sheet lists *Read aloud* first, then every plugin that
+  is on (D190; a Paste here plugin's answer replaces an editable selection, else shows in a card).
 - **Hold the bubble** (D160): with text selected, the wheel offers *Read aloud* and the plugins.
   Needs accessibility to read the selection; some apps don't expose it ("Nothing to pick").
 
