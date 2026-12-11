@@ -7,6 +7,7 @@ import {
   ensureLayout,
   fieldsText,
   fromLinear,
+  iconMatches,
   looksLikeUrl,
   newActionId,
   parseFields,
@@ -15,6 +16,7 @@ import {
   pluginChip,
   pluginDoes,
   pluginIcon,
+  pluginSymbol,
   PLUGIN_ACCENTS,
   tidyAction,
 } from "../dist/lib/voice-actions.js";
@@ -298,4 +300,31 @@ test("the plugins file: its name, each row's line and the import counts (D155)",
   assert.equal(importCounts(rows, { b: "skip", c: "replace" }), "1 new, 1 replaced, 1 skipped");
   assert.equal(importCounts(rows, { a: "skip", b: "skip", c: "skip" }), "3 skipped");
   assert.equal(importCounts([], {}), "Nothing to import");
+});
+
+test("a plugin's icon (D191): a listed id gives its path, none or an unknown id the default", async () => {
+  const { PLUGIN_ICONS } = await import("../dist/lib/plugin-icons.js");
+  const ids = Object.keys(PLUGIN_ICONS);
+  assert.ok(ids.length >= 60 && ids.length <= 120, `${ids.length} icons`);
+  assert.ok(ids.every((id) => /^[a-z][a-z0-9_]*$/.test(id)));
+  assert.equal(pluginSymbol({ icon: "alarm" }), PLUGIN_ICONS.alarm);
+  for (const icon of [undefined, "", "from_a_newer_list", "constructor", "__proto__"]) assert.equal(pluginSymbol({ icon }), null, String(icon));
+});
+
+test("the icon search matches word starts, in list order", () => {
+  assert.ok(iconMatches("").length > 60);
+  assert.ok(iconMatches("cal").includes("calendar_month"));
+  assert.ok(iconMatches("do not").includes("do_not_disturb_on"));
+  assert.ok(!iconMatches("endar").includes("calendar_month"));
+  assert.deepEqual(iconMatches("zzz"), []);
+});
+
+test("templates bring a default icon from the list", async () => {
+  const { CARDS, templateAction } = await import("../dist/lib/voice-action-templates.js");
+  const { PLUGIN_ICONS } = await import("../dist/lib/plugin-icons.js");
+  for (const c of CARDS) {
+    const a = templateAction(c, "", "va_i1");
+    if (c.id === "blank") assert.equal(a.icon, undefined);
+    else assert.ok(Object.hasOwn(PLUGIN_ICONS, a.icon), c.id);
+  }
 });

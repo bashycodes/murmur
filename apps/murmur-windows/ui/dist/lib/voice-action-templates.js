@@ -13,21 +13,23 @@ export const CARDS = [
         title: "TickTick task",
         desc: "AI reads a title, due date and list; your script adds the task. Needs TICKTICK_TOKEN.",
         script: "ticktick_add.py",
+        icon: "task_alt",
         ai: {
             prompt: "A task for my to-do list.",
             fields: [{ name: "title" }, { name: "due", hint: "YYYY-MM-DD or null" }, { name: "list", hint: "list name or null" }],
         },
     },
-    { id: "agent", title: "Start Claude agent", desc: "Starts claude -p with what you say, in MURMUR_AGENT_DIR.", script: "start_agent.py" },
-    { id: "webhook", title: "Send to webhook", desc: "POSTs the dictation as JSON to a URL you set.", sink: "webhook" },
-    { id: "script", title: "Python script", desc: "A starter script that gets the dictation as JSON.", script: "example.py" },
-    { id: "notes", title: "Notes file", desc: "Appends each dictation to the file in MURMUR_NOTES_FILE.", script: "append_note.py" },
+    { id: "agent", title: "Start Claude agent", desc: "Starts claude -p with what you say, in MURMUR_AGENT_DIR.", script: "start_agent.py", icon: "smart_toy" },
+    { id: "webhook", title: "Send to webhook", desc: "POSTs the dictation as JSON to a URL you set.", sink: "webhook", icon: "webhook" },
+    { id: "script", title: "Python script", desc: "A starter script that gets the dictation as JSON.", script: "example.py", icon: "code" },
+    { id: "notes", title: "Notes file", desc: "Appends each dictation to the file in MURMUR_NOTES_FILE.", script: "append_note.py", icon: "edit_note" },
     {
         id: "polish",
         title: "Polish",
         desc: "Select text and press the shortcut: it is rewritten clearer and tighter in its place.",
         sink: "paste",
         runsOn: "selection",
+        icon: "wand_stars",
         ai: {
             prompt: "Polish this text: make it clearer and more concise. Fix grammar, spelling and awkward phrasing, cut filler and repetition, and keep the meaning, the tone, the language and any formatting the text already has. Don't add new content.",
             fields: [{ name: "text", hint: "the rewritten text" }],
@@ -39,6 +41,7 @@ export const CARDS = [
         desc: "Select a rough request and press the shortcut: it becomes a clear prompt for an AI assistant.",
         sink: "paste",
         runsOn: "selection",
+        icon: "psychology",
         ai: {
             prompt: "Rewrite this rough request as a clear, well-structured prompt for an AI assistant. State the goal first, then the relevant context, constraints and the expected output format. Keep every requirement the text states and invent none; write it as the request itself, addressed to the assistant.",
             fields: [{ name: "text", hint: "the rewritten text" }],
@@ -57,6 +60,11 @@ export function prefill(card, path = "") {
 }
 /** The graph a new plugin `id` from `card` opens with (laid out). */
 export function templateAction(card, path, id) {
-    const base = card.runsOn ? { id, template: card.id, runs_on: card.runsOn } : { id, template: card.id };
+    const base = {
+        id,
+        template: card.id,
+        ...(card.runsOn ? { runs_on: card.runsOn } : {}),
+        ...(card.icon ? { icon: card.icon } : {}),
+    };
     return ensureLayout(fromLinear(prefill(card, path), base));
 }

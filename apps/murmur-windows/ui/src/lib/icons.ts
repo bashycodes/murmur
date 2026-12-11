@@ -42,6 +42,11 @@ export function iconSvg(path: string, size = 20): string {
   return `<svg class="fl-icon" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="${path}"></path></svg>`;
 }
 
+/** Markup for a plugin icon (D191): Material Symbols fill path data. */
+export function symbolSvg(path: string, size = 20): string {
+  return `<svg class="fl-icon is-symbol" viewBox="0 -960 960 960" width="${size}" height="${size}" aria-hidden="true"><path d="${path}"></path></svg>`;
+}
+
 /** An icon element for code that builds DOM. */
 export function iconEl(path: string, size = 16): SVGSVGElement {
   const NS = "http://www.w3.org/2000/svg";
