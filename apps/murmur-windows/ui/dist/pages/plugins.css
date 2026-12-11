@@ -58,7 +58,6 @@
 .lw-pge-meta { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; }
 .lw-pge-name { flex: 0 1 360px; }
 .lw-pge-use { flex: 1 1 100%; }
-.lw-pge-runs { flex: 0 0 180px; }
 /* D189: the transforms' migration notice above the chips. */
 .lw-plugin-notice { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 12px; }
 .lw-plugin-notice[hidden] { display: none; }

@@ -41,28 +41,12 @@ pub fn installed(a: &Action) -> bool {
 }
 
 /// The chords to register: one per action, in order (`None` = not
-/// installed). A selected-text plugin's is in [`selection_chords`].
+/// installed). Held, each runs on the selection when there is one, else
+/// on what is said (D190).
 pub fn chords(v: &VoiceActions) -> Vec<Option<Chord>> {
     v.items
         .iter()
-        .map(|a| {
-            (installed(a) && !a.on_selection())
-                .then(|| chord(a))
-                .flatten()
-        })
-        .collect()
-}
-
-/// The selected-text plugins' chords (D189), indexed like [`chords`]:
-/// pressed, not held, they run on the selection with no speaking.
-pub fn selection_chords(v: &VoiceActions) -> Vec<Option<Chord>> {
-    v.items
-        .iter()
-        .map(|a| {
-            (installed(a) && a.on_selection())
-                .then(|| chord(a))
-                .flatten()
-        })
+        .map(|a| installed(a).then(|| chord(a)).flatten())
         .collect()
 }
 
@@ -77,12 +61,9 @@ pub fn all_chords(v: &VoiceActions) -> Vec<Chord> {
 pub const AUTO_ID: &str = "auto";
 
 /// The plugins Auto picks among: every one that runs here, with its own
-/// shortcut or none; never a selected-text one (D187).
+/// shortcut or none.
 pub fn auto_offered(v: &VoiceActions) -> Vec<&Action> {
-    v.items
-        .iter()
-        .filter(|a| runs_here(a) && !a.on_selection())
-        .collect()
+    v.items.iter().filter(|a| runs_here(a)).collect()
 }
 
 /// The shape (`murmur_core`), then what this shell checks: each shortcut and
@@ -529,8 +510,8 @@ mod tests {
         let bare = linear("a", "", &[StepKind::Paste]);
         assert_eq!(check(bare.clone()), Ok(()));
         assert!(!installed(&bare) && runs_here(&bare));
-        // D189: a selected-text plugin runs here too, on its own chord list,
-        // and never through Auto.
+        // D190: an older selected-text plugin is held like any other, and
+        // Auto offers it.
         let mut sel = linear("s", "Win+Shift+Q", &[StepKind::Paste]);
         sel.runs_on = murmur_core::actions::RUNS_ON_SELECTION.into();
         assert_eq!(check(sel.clone()), Ok(()));
@@ -539,12 +520,8 @@ mod tests {
             items: vec![bare.clone(), sel],
             ..Default::default()
         };
-        assert_eq!(chords(&v), [None, None]);
-        assert_eq!(
-            selection_chords(&v),
-            [None, Some("Win+Shift+Q".parse().unwrap())]
-        );
-        assert_eq!(auto_offered(&v).len(), 1, "Auto never offers it");
+        assert_eq!(chords(&v), [None, Some("Win+Shift+Q".parse().unwrap())]);
+        assert_eq!(auto_offered(&v).len(), 2);
         let empty = StepKind::Webhook { url: " ".into() };
         assert!(
             check(linear("a", "Ctrl+Alt+W", std::slice::from_ref(&empty)))

@@ -144,6 +144,12 @@ pub trait Platform: Send + Sync + 'static {
     fn capture_selection(&self) -> Result<Option<String>, String> {
         Ok(None)
     }
+    /// D190: text is selected in the focused control now, by UI
+    /// Automation alone (a plugin's keys are still down, so no Ctrl+C),
+    /// bounded (a few hundred ms). Worker thread.
+    fn selection_seen(&self) -> bool {
+        false
+    }
     /// A history retry ended: `Ok` = row `row` holds a new version, `Err`
     /// = why not (shown on Home). Any thread.
     fn retry_finished(&self, _row: i64, _result: &Result<(), String>) {}

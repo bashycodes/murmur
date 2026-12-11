@@ -4,9 +4,10 @@
 use super::*;
 
 impl Controller {
-    /// A selected-text plugin's shortcut (D189, once D32's transforms):
-    /// wait for its keys to be up, read the selection, run the plugin's
-    /// steps on it (off-thread; `text` = `raw` = the selection, no cleanup).
+    /// A plugin on the selection (D189, D190: its shortcut tapped, or held
+    /// over a selection): wait for its keys to be up, read the selection,
+    /// run the plugin's steps on it (off-thread; `text` = `raw` = the
+    /// selection, no cleanup).
     /// A paste output's text comes back as `CommandFinished` and is pasted
     /// over the selection; any other output reports as `ActionFinished`.
     /// Nothing selected = the [`PLUGIN_NO_SELECTION`] notice; a selection
@@ -16,14 +17,18 @@ impl Controller {
     /// [`PLUGIN_NO_SELECTION`]: crate::dictation::PLUGIN_NO_SELECTION
     pub(super) fn run_selection_plugin(&self, session: SessionId, index: u8, prefs: Prefs) {
         use crate::voice_actions::{Outcome, Report, Sink};
-        let action = prefs
-            .voice_actions
-            .items
+        let items = &prefs.voice_actions.items;
+        let action = items
             .get(usize::from(index))
-            .filter(|a| a.on_selection() && crate::voice_actions::runs_here(a))
+            .filter(|a| crate::voice_actions::runs_here(a))
             .cloned();
         let Some(action) = action else {
-            let report = Report(vec![(Sink::Action, Outcome::Failed(ACTION_GONE.into()))]);
+            // Auto's shortcut tapped: nothing said, nothing to run (as before D190).
+            let report = if usize::from(index) == items.len() {
+                Report::default()
+            } else {
+                Report(vec![(Sink::Action, Outcome::Failed(ACTION_GONE.into()))])
+            };
             let _ = self.tx.send(Input::ActionFinished { session, report });
             return;
         };
@@ -51,7 +56,10 @@ impl Controller {
                 ..SessionInfo::default()
             },
         );
-        let runner = self.action_runner(cancelled.clone());
+        let runner = Runner {
+            selection: true,
+            ..self.action_runner(cancelled.clone())
+        };
         let (platform, shared, tx) = (self.platform.clone(), self.shared.clone(), self.tx.clone());
         let spawned = std::thread::Builder::new()
             .name("murmur-selection-plugin".into())
@@ -232,7 +240,10 @@ impl Controller {
         }
     }
 
-    /// Remember which voice action a hold is for, once its keys are down.
+    /// Remember which voice action a hold is for, once its keys are down,
+    /// and (D190) look for a selection meanwhile: one found turns the
+    /// hold into a run on it (`Input::SelectionSeen`). The recording has
+    /// already started, so the look adds no delay to speaking.
     pub(super) fn note_action(&self) {
         let Phase::Listening(l) = self.machine.phase() else {
             return;
@@ -240,18 +251,40 @@ impl Controller {
         let crate::dictation::Mode::Action(i) = l.mode else {
             return;
         };
+        let session = l.session;
         let mut g = self.shared.sessions.lock().unwrap();
-        if let Some(info) = g.get_mut(&l.session) {
-            info.action.get_or_insert_with(|| {
-                let p = self.prefs.read().unwrap();
-                let items = &p.voice_actions.items;
-                match items.get(usize::from(i)) {
-                    Some(a) => a.id.clone(),
-                    // The Auto shortcut follows the actions' (`Prefs::hotkey_bindings`).
-                    None if usize::from(i) == items.len() => crate::voice_actions::AUTO_ID.into(),
-                    None => String::new(),
-                }
-            });
+        let Some(info) = g.get_mut(&session) else {
+            return;
+        };
+        if info.action.is_some() {
+            return;
+        }
+        let id = {
+            let p = self.prefs.read().unwrap();
+            let items = &p.voice_actions.items;
+            match items.get(usize::from(i)) {
+                Some(a) => a.id.clone(),
+                // The Auto shortcut follows the actions' (`Prefs::hotkey_bindings`).
+                None if usize::from(i) == items.len() => crate::voice_actions::AUTO_ID.into(),
+                None => String::new(),
+            }
+        };
+        // Auto picks from what is said: it never runs on a selection.
+        let look = !id.is_empty() && id != crate::voice_actions::AUTO_ID;
+        info.action = Some(id);
+        drop(g);
+        if look {
+            let (platform, tx) = (self.platform.clone(), self.tx.clone());
+            let spawned = std::thread::Builder::new()
+                .name("murmur-selection-look".into())
+                .spawn(move || {
+                    if platform.selection_seen() {
+                        let _ = tx.send(Input::SelectionSeen { session });
+                    }
+                });
+            if let Err(e) = spawned {
+                eprintln!("[plugin] {e}");
+            }
         }
     }
 
@@ -292,11 +325,7 @@ impl Controller {
                 .collect();
         let action = id
             .and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id))
-            .filter(|a| {
-                a.runnable()
-                    && !a.on_selection()
-                    && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some())
-            })
+            .filter(|a| a.runnable() && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some()))
             .cloned();
         if action.is_none() && !auto {
             // Deleted or changed while it was held: say so, never run
@@ -423,6 +452,7 @@ impl Controller {
             },
             cancelled,
             debug: self.debug.clone(),
+            selection: false,
         }
     }
 

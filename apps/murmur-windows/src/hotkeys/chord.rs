@@ -364,11 +364,6 @@ pub struct Bindings {
     /// `Prefs::hotkey_bindings`).
     #[serde(skip)]
     pub actions: Vec<Option<Chord>>,
-    /// Selected-text plugins (D189): one entry per saved plugin, in its
-    /// order, like `actions` (`None` = not one, or not installed). Not
-    /// saved here (`Prefs::hotkey_bindings`).
-    #[serde(skip)]
-    pub selection_plugins: Vec<Option<Chord>>,
 }
 
 /// An optional shortcut: missing, `null` or blank = none.
@@ -396,7 +391,6 @@ impl Default for Bindings {
             actions: Vec::new(),
             command: Chord::new([Key::Ctrl, Key::Win, Key::Alt]),
             translate: Chord::new([Key::Ctrl, Key::Win, Key::Shift]),
-            selection_plugins: Vec::new(),
         }
     }
 }
@@ -441,9 +435,6 @@ pub enum HotkeyAction {
     ActionDown(u8),
     /// That voice action's shortcut was released (after its `ActionDown`).
     ActionUp(u8),
-    /// The shortcut of the selected-text plugin at this index (of the
-    /// saved plugins) was pressed (D189).
-    SelectionPlugin(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -814,12 +805,6 @@ impl ChordMatcher {
                 if !ev.key.is_modifier() {
                     d.suppress = true;
                 }
-            } else if let Some(i) = self.selection_plugin_fired(ev.key) {
-                d.actions.push(HotkeyAction::SelectionPlugin(i));
-                self.chord_fired();
-                if !ev.key.is_modifier() {
-                    d.suppress = true;
-                }
             } else if self.is_cancel(ev.key) {
                 d.actions.push(HotkeyAction::Cancel);
                 if dictating {
@@ -907,16 +892,6 @@ impl ChordMatcher {
     fn action_fired(&self, key: Key) -> Option<u8> {
         self.bindings
             .actions
-            .iter()
-            .take(usize::from(u8::MAX) + 1)
-            .position(|c| c.as_ref().is_some_and(|c| self.newly_matches(c, key)))
-            .map(|i| i as u8)
-    }
-
-    /// Index of the selected-text plugin whose shortcut `key` just completed.
-    fn selection_plugin_fired(&self, key: Key) -> Option<u8> {
-        self.bindings
-            .selection_plugins
             .iter()
             .take(usize::from(u8::MAX) + 1)
             .position(|c| c.as_ref().is_some_and(|c| self.newly_matches(c, key)))
@@ -2413,16 +2388,16 @@ mod tests {
     }
 
     #[test]
-    fn selection_plugin_chords_fire_their_index_and_swallow_the_digit() {
+    fn win_alt_digit_plugin_chords_fire_their_index_and_swallow_the_digit() {
         let b = Bindings {
-            selection_plugins: vec![Some(win_alt('1')), None, Some(win_alt('3'))],
+            actions: vec![Some(win_alt('1')), None, Some(win_alt('3'))],
             ..Default::default()
         };
         let mut m = ChordMatcher::new(b);
         m.handle(KeyEvent::down(Key::Win), false);
         m.handle(KeyEvent::down(Key::LAlt), false);
         let d = m.handle(KeyEvent::down(Key::Vk(b'3' as u16)), false);
-        assert_eq!(d.actions, vec![SelectionPlugin(2)]);
+        assert_eq!(d.actions, vec![ActionDown(2)]);
         assert!(d.suppress, "the digit must not reach the app");
         assert!(m.handle(KeyEvent::up(Key::Vk(b'3' as u16)), false).suppress);
         assert!(
@@ -2432,7 +2407,7 @@ mod tests {
     }
 
     #[test]
-    fn no_selection_plugin_chord_without_bindings_and_never_saved() {
+    fn no_plugin_chord_without_bindings_and_never_saved() {
         let mut m = ctrl_win_ptt();
         m.handle(KeyEvent::down(Key::Win), false);
         m.handle(KeyEvent::down(Key::LAlt), false);
@@ -2443,11 +2418,11 @@ mod tests {
             "Win+Alt+1 stays the taskbar's while no plugin has it"
         );
         let b = Bindings {
-            selection_plugins: vec![Some(win_alt('1'))],
+            actions: vec![Some(win_alt('1'))],
             ..Default::default()
         };
         let j = serde_json::to_value(&b).unwrap();
-        assert!(j.get("selection_plugins").is_none());
+        assert!(j.get("actions").is_none());
     }
 
     #[test]
@@ -2463,7 +2438,7 @@ mod tests {
             .is_empty());
         for (k, n) in [(b'Q', 0), (b'W', 1)] {
             let d = m.handle(KeyEvent::down(Key::Vk(k as u16)), false);
-            assert_eq!(d.actions, vec![SelectionPlugin(n)]);
+            assert_eq!(d.actions, vec![ActionDown(n)]);
             assert!(d.suppress, "the letter must not reach the app");
             assert!(m.handle(KeyEvent::up(Key::Vk(k as u16)), false).suppress);
         }
@@ -2475,11 +2450,11 @@ mod tests {
     }
 
     /// Every default shortcut plus the old built-in transforms' D109
-    /// chords, now held by selected-text plugins (D189).
+    /// chords, now held by plugins (D189, D190).
     fn win_shift_q_w() -> ChordMatcher {
         let win_shift = |k: char| Chord::new([Key::Win, Key::Shift, Key::Vk(k as u16)]);
         ChordMatcher::new(Bindings {
-            selection_plugins: vec![Some(win_shift('Q')), Some(win_shift('W'))],
+            actions: vec![Some(win_shift('Q')), Some(win_shift('W'))],
             ..Default::default()
         })
     }
@@ -2490,7 +2465,7 @@ mod tests {
         m.handle(KeyEvent::down(Key::Win), false);
         m.handle(KeyEvent::down(Key::LShift), false);
         let d = m.handle(KeyEvent::down(Key::Vk(b'Q' as u16)), false);
-        assert_eq!(d.actions, vec![SelectionPlugin(0)]);
+        assert_eq!(d.actions, vec![ActionDown(0)]);
         assert!(
             m.handle(KeyEvent::up(Key::Win), false).mask_release,
             "Win let go first must not open Start"
@@ -2499,8 +2474,9 @@ mod tests {
             m.handle(KeyEvent::up(Key::Vk(b'Q' as u16)), false).suppress,
             "the letter's key-up stays swallowed"
         );
+        // A held plugin chord masks the layout-switch key's release (D190).
         let d = m.handle(KeyEvent::up(Key::LShift), false);
-        assert!(d.actions.is_empty() && !d.suppress);
+        assert!(d.actions.is_empty());
     }
 
     #[test]

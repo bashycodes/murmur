@@ -107,7 +107,7 @@ const SCRIPT_FILES = [
 const TEMPLATE = `
 <div class="lw-page" id="va_home">
 <div class="lw-page-head"><h1 class="fl-page-title">Plugins</h1></div>
-<p class="lw-intro">Hold a plugin's shortcut, speak and let go: the cleaned-up dictation goes where the plugin says, instead of (or as well as) being pasted. A plugin that runs on selected text works on the text you select when you press its shortcut.</p>
+<p class="lw-intro">Hold a plugin's shortcut, speak and let go: the cleaned-up dictation goes where the plugin says, instead of (or as well as) being pasted. With text selected, tap the shortcut instead: the plugin works on that text, with no speaking.</p>
 <div class="fl-card lw-plugin-notice" id="va_notice" role="status" hidden>
   <p class="fl-row-desc" id="va_notice_text"></p>
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_notice_ok">Got it</button>
@@ -137,13 +137,7 @@ ${PICKER}
     <label class="lw-tf-field lw-pge-name"><span>Name</span>
       <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
     <label class="lw-pge-on"><input type="checkbox" id="va_enabled" /> On</label>
-    <label class="lw-tf-field lw-pge-runs"><span>Runs on</span>
-      <select class="fl-select" id="va_runs_on" aria-describedby="va_runs_hint">
-        <option value="">What I say</option>
-        <option value="selection">Selected text</option>
-      </select></label>
     <span class="lw-tf-hint" id="va_off_note"></span>
-    <span class="lw-tf-hint lw-pge-use" id="va_runs_hint"></span>
     <label class="lw-tf-field lw-pge-use"><span>Use when… <span class="lw-tf-hint">(for the Auto plugin shortcut)</span></span>
       <input class="fl-input" id="va_use_when" maxlength="${MAX_USE_WHEN}" placeholder="I ask to add a task or a reminder" /></label>
   </div>
@@ -169,7 +163,7 @@ ${PICKER}
         </div>
       </div>
       <p class="lw-tf-hint" id="va_test_why"></p>
-      <p class="lw-tf-hint" id="va_test_hint"></p>
+      <p class="lw-tf-hint" id="va_test_hint">Test run tries the plugin as it is here, saved or not, on the sample; or save it, hold its shortcut and speak, or select text in any app and tap it. Each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
       <p class="lw-tf-hint" id="va_test_status" role="status" aria-live="polite"></p>
       <p class="lw-tf-err" id="va_test_err" role="alert"></p>
     </div>
@@ -181,7 +175,7 @@ ${PICKER}
           <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Ctrl+Alt+W" spellcheck="false" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_chord_rec">Press keys</button></span></div>
       </div>
-      <p class="lw-tf-hint" id="va_stt_hint"></p>
+      <p class="lw-tf-hint" id="va_stt_hint">The dictation, cleaned up as usual; or, with text selected when the shortcut is tapped or held, that text as it is (up to 10,000 characters, no speaking). The steps it goes to get it first.</p>
       <label class="lw-tf-field" id="va_kind_row"><span>Send to</span>
         <select class="fl-select" id="va_kind">${SINKS}</select></label>
       <div id="va_ai_card" class="lw-pge-sect">
@@ -426,10 +420,8 @@ function nodeBody(a: VoiceAction, id: string, s: ActionStep | undefined): HTMLEl
     const k = el("div", "lw-pg-keys");
     const ks = keys(a.trigger.chord ?? "");
     k.append(...(ks.length ? ks : [el("span", "lw-pg-none", "No shortcut yet")]));
-    return card("Trigger", a.runs_on === "selection" ? "Press a shortcut" : "Hold a shortcut", k);
+    return card("Trigger", "Hold a shortcut", k);
   }
-  // D189: a selected-text plugin starts from the selection, as it is.
-  if (id === STT_NODE && a.runs_on === "selection") return card("Selected text", "Read the selection", row("Cleanup", "None"));
   if (id === STT_NODE) return card("Speech to text", "Transcribe and clean up", row("Engine", "Same as dictation"));
   if (!s) return [];
   if (s.kind === "interpret") {
@@ -438,7 +430,7 @@ function nodeBody(a: VoiceAction, id: string, s: ActionStep | undefined): HTMLEl
     f.append(...(names.length ? names.map((n) => el("span", "lw-pg-field", n)) : [el("span", "lw-pg-none", "No fields yet")]));
     return card("Interpret with AI", "Read fields", f, row("Returns", "JSON"));
   }
-  if (s.kind === "paste") return card("Output", a.runs_on === "selection" ? "Paste over the selection" : "Paste where you are");
+  if (s.kind === "paste") return card("Output", "Paste where you are");
   if (s.kind === "popup") return card("Output", POPUP_LABEL, row("Shows", a.steps.some((x) => x.kind === "interpret") ? "The fields" : "Cleaned text"));
   // webhook.rs: POST JSON, a 2xx answer is success, 10 s timeout.
   if (s.kind === "webhook") {
@@ -843,8 +835,6 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   $<HTMLElement>("va_title").textContent = a ? "Edit plugin" : "New plugin";
   $<HTMLInputElement>("va_name").value = draft.name;
   $<HTMLInputElement>("va_use_when").value = draft.use_when ?? "";
-  $<HTMLSelectElement>("va_runs_on").value = draft.runs_on === "selection" ? "selection" : "";
-  showRunsOn();
   const hold = draft.trigger.kind === "hold";
   $<HTMLInputElement>("va_chord").value = hold ? (draft.trigger.chord ?? "") : triggerLabel(draft);
   $<HTMLInputElement>("va_chord").disabled = !hold;
@@ -866,23 +856,6 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   kindStash.clear();
   showEditor(true);
   $<HTMLInputElement>("va_name").focus();
-}
-
-/** What "Runs on" changes in the editor (D189): "Use when…" (Auto never
- *  picks a selected-text plugin), the shortcut's verb and the hints. */
-function showRunsOn(): void {
-  const sel = draft.runs_on === "selection";
-  $<HTMLElement>("va_use_when").closest<HTMLElement>("label")!.hidden = sel;
-  $<HTMLElement>("va_runs_hint").textContent = sel
-    ? "Select text in any app and press the shortcut: no speaking, no cleanup. A paste output replaces the selection."
-    : "";
-  $<HTMLElement>("va_chord_label").textContent = sel ? "Press these keys" : "Hold these keys";
-  $<HTMLElement>("va_stt_hint").textContent = sel
-    ? "The text selected when the shortcut is pressed, as it is (up to 10,000 characters). The steps it goes to get it first."
-    : "The dictation, cleaned up as usual. The steps it goes to get it first.";
-  $<HTMLElement>("va_test_hint").textContent = sel
-    ? "Test run tries the plugin as it is here, saved or not, on the sample in place of a selection; or save it, select text in any app and press its shortcut. Each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes."
-    : "Test run tries the plugin as it is here, saved or not, on the sample; or save it, hold its shortcut and speak. Each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.";
 }
 
 /** The editor in place of the list (or back), at the top of the page. */
@@ -1242,14 +1215,6 @@ export const pluginsPage: Page = {
       // Not saved when empty, as the backend writes it.
       const { use_when: _, ...rest } = draft;
       draft = t.value.trim() ? { ...rest, use_when: t.value } : rest;
-    });
-    listen<HTMLSelectElement>("va_runs_on", "change", (t) => {
-      // Not saved when empty (what I say), as the backend writes it.
-      const { runs_on: _, ...rest } = draft;
-      draft = t.value === "selection" ? { ...rest, runs_on: "selection" } : rest;
-      showRunsOn();
-      drawGraph();
-      showInspector();
     });
     listen<HTMLInputElement>("va_chord", "input", (t) => {
       stopRecording();

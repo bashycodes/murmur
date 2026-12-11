@@ -802,10 +802,9 @@ impl Prefs {
     }
 
     /// The shortcuts the keyboard hook serves: `shortcuts` plus the
-    /// voice action chords, selected-text plugins' apart (D189).
+    /// voice action chords.
     pub fn hotkey_bindings(&self) -> Bindings {
         let mut b = self.shortcuts.clone();
-        b.selection_plugins = crate::voice_actions::selection_chords(&self.voice_actions);
         // A hidden Notetaker (D51) installs no meeting chord: a saved one
         // stays in prefs for when it comes back.
         if !crate::meetings::NOTETAKER_ENABLED {
@@ -1836,7 +1835,7 @@ mod tests {
             .collect();
         assert_eq!(names, ["Notes", "Polish", "Casual"]);
         let polish = &p.voice_actions.items[1];
-        assert!(polish.on_selection() && polish.enabled);
+        assert!(polish.runs_on == "selection" && polish.enabled);
         assert_eq!(polish.interpret().unwrap().0, "Make it clearer.");
         assert_eq!(polish.trigger.chord(), "Win+Shift+Q");
         assert_eq!(
@@ -1846,11 +1845,8 @@ mod tests {
         );
         assert_eq!(p.validate(), Ok(()));
         let b = p.hotkey_bindings();
-        assert_eq!(
-            b.selection_plugins[1].as_ref().unwrap().to_string(),
-            "Win+Shift+Q"
-        );
-        assert_eq!(b.actions[1], None, "pressed, not held");
+        // D190: held like any plugin; a tap runs it on the selection.
+        assert_eq!(b.actions[1].as_ref().unwrap().to_string(), "Win+Shift+Q");
         // The dropped chord and auto apply are told once, on the Plugins page.
         assert_eq!(
             p.plugins_notice.as_deref(),

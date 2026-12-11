@@ -18,8 +18,6 @@ export interface Card {
   /** Where it sends when it runs no script. */
   sink?: "webhook" | "paste";
   ai?: AiStep;
-  /** D187: "selection" = runs on the selected text, not a dictation. */
-  runsOn?: "selection";
 }
 
 export const CARDS: Card[] = [
@@ -41,9 +39,8 @@ export const CARDS: Card[] = [
   {
     id: "polish",
     title: "Polish",
-    desc: "Select text and press the shortcut: it is rewritten clearer and tighter in its place.",
+    desc: "Select text and tap the shortcut: it is rewritten clearer and tighter in its place.",
     sink: "paste",
-    runsOn: "selection",
     ai: {
       prompt:
         "Polish this text: make it clearer and more concise. Fix grammar, spelling and awkward phrasing, cut filler and repetition, and keep the meaning, the tone, the language and any formatting the text already has. Don't add new content.",
@@ -53,9 +50,8 @@ export const CARDS: Card[] = [
   {
     id: "prompt_builder",
     title: "Prompt Builder",
-    desc: "Select a rough request and press the shortcut: it becomes a clear prompt for an AI assistant.",
+    desc: "Select a rough request and tap the shortcut: it becomes a clear prompt for an AI assistant.",
     sink: "paste",
-    runsOn: "selection",
     ai: {
       prompt:
         "Rewrite this rough request as a clear, well-structured prompt for an AI assistant. State the goal first, then the relevant context, constraints and the expected output format. Keep every requirement the text states and invent none; write it as the request itself, addressed to the assistant.",
@@ -77,6 +73,5 @@ export function prefill(card: Card, path = ""): Linear {
 
 /** The graph a new plugin `id` from `card` opens with (laid out). */
 export function templateAction(card: Card, path: string, id: string): VoiceAction {
-  const base = card.runsOn ? { id, template: card.id, runs_on: card.runsOn } : { id, template: card.id };
-  return ensureLayout(fromLinear(prefill(card, path), base));
+  return ensureLayout(fromLinear(prefill(card, path), { id, template: card.id }));
 }

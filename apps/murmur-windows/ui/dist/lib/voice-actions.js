@@ -252,25 +252,18 @@ export function actionStatus(a) {
     const k = (a.trigger.chord ?? "").trim();
     if (!a.enabled)
         return { ready: false, text: "Switched off." };
-    // D189: a selected-text plugin is pressed, not held, and Auto never picks it.
-    const sel = a.runs_on === "selection";
-    if (sel && !k)
-        return { ready: false, text: "Off until you set a shortcut: Auto never runs it." };
     // D170: on without a shortcut of its own: the Auto plugin shortcut runs it.
-    const on = sel
-        ? `On: select text, then press ${k}.`
-        : k
-            ? `On: hold ${k}, speak and let go.`
-            : "On, with no shortcut: the Auto plugin shortcut picks it.";
-    const text = sel ? "the selected text" : "the text";
+    // D190: with text selected, a tap (or a hold) runs it on that text.
+    const on = k
+        ? `On: hold ${k} and speak, or select text and tap it.`
+        : "On, with no shortcut: the Auto plugin shortcut picks it.";
+    const text = "the text";
     if (s.kind === "popup") {
         const what = ai ? "AI reads the fields; they are" : `${cap(text)} is`;
         return { ready: true, text: `${on} ${what} shown in ${POPUP_WHERE}, not typed or sent.` };
     }
     const where = s.kind === "paste"
-        ? sel
-            ? "pasted over the selection"
-            : "pasted where you are"
+        ? "pasted where you are"
         : s.kind === "script"
             ? `given to ${fileName(s.path ?? "")}`
             : `sent to ${redactUrl(s.url)}`;
@@ -463,8 +456,7 @@ export function stepLabel(s) {
 export function triggerLabel(a) {
     if (a.trigger.kind !== "hold")
         return `Trigger “${a.trigger.kind}” (newer app)`;
-    const verb = a.runs_on === "selection" ? "Press" : "Hold";
-    return a.trigger.chord?.trim() ? `${verb} ${a.trigger.chord.trim()}` : `${verb} (no shortcut yet)`;
+    return a.trigger.chord?.trim() ? `Hold ${a.trigger.chord.trim()}` : "Hold (no shortcut yet)";
 }
 /** The graph's edges [from, to], fixed nodes included; an edge to a step
  *  that doesn't exist is left out. */

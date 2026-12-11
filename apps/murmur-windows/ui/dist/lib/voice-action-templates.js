@@ -25,9 +25,8 @@ export const CARDS = [
     {
         id: "polish",
         title: "Polish",
-        desc: "Select text and press the shortcut: it is rewritten clearer and tighter in its place.",
+        desc: "Select text and tap the shortcut: it is rewritten clearer and tighter in its place.",
         sink: "paste",
-        runsOn: "selection",
         ai: {
             prompt: "Polish this text: make it clearer and more concise. Fix grammar, spelling and awkward phrasing, cut filler and repetition, and keep the meaning, the tone, the language and any formatting the text already has. Don't add new content.",
             fields: [{ name: "text", hint: "the rewritten text" }],
@@ -36,9 +35,8 @@ export const CARDS = [
     {
         id: "prompt_builder",
         title: "Prompt Builder",
-        desc: "Select a rough request and press the shortcut: it becomes a clear prompt for an AI assistant.",
+        desc: "Select a rough request and tap the shortcut: it becomes a clear prompt for an AI assistant.",
         sink: "paste",
-        runsOn: "selection",
         ai: {
             prompt: "Rewrite this rough request as a clear, well-structured prompt for an AI assistant. State the goal first, then the relevant context, constraints and the expected output format. Keep every requirement the text states and invent none; write it as the request itself, addressed to the assistant.",
             fields: [{ name: "text", hint: "the rewritten text" }],
@@ -57,6 +55,5 @@ export function prefill(card, path = "") {
 }
 /** The graph a new plugin `id` from `card` opens with (laid out). */
 export function templateAction(card, path, id) {
-    const base = card.runsOn ? { id, template: card.id, runs_on: card.runsOn } : { id, template: card.id };
-    return ensureLayout(fromLinear(prefill(card, path), base));
+    return ensureLayout(fromLinear(prefill(card, path), { id, template: card.id }));
 }
