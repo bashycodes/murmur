@@ -23,7 +23,7 @@ sealed interface WheelItem {
      * [detail]: what it does ("Sends to hooks.example.com"), for the list chooser. [onSelection]: a
      * selected-text plugin (D187), shown only with a selection and run on it at once.
      */
-    data class Plugin(val id: String, val name: String, val sink: String, val detail: String = "", val onSelection: Boolean = false) : WheelItem {
+    data class Plugin(val id: String, val name: String, val sink: String, val detail: String = "", val onSelection: Boolean = false, val icon: String = "") : WheelItem {
         override val label get() = name
         override val action get() = "Run $name"
     }

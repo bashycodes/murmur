@@ -83,7 +83,7 @@ class ModeWheelView(context: Context) : View(context) {
         WheelItem.More -> R.drawable.ic_lw_more
         WheelItem.Back -> R.drawable.ic_lw_back
         WheelItem.ReadAloud -> R.drawable.ic_lw_read_aloud
-        is WheelItem.Plugin -> when (it.sink) {
+        is WheelItem.Plugin -> dev.murmur.ui.PluginIcons.res(it.icon) ?: when (it.sink) {
             "paste" -> R.drawable.ic_lw_plugin_paste
             "popup" -> R.drawable.ic_lw_plugin_popup
             "script" -> R.drawable.ic_lw_plugin_script

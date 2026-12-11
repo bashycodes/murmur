@@ -40,6 +40,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var sink = "paste"
     /** D187: "" = what I say, [Plugins.SELECTION] = the selected text. */
     private var runsOn = ""
+    /** D191: the plugin's icon id, "" = none (the output's icon). */
+    private var icon = ""
+    private lateinit var iconRow: DevUi.NavRow
     private lateinit var name: DevUi.FieldRow
     private lateinit var useWhen: DevUi.FieldRow
     private lateinit var on: DevUi.ToggleRow
@@ -70,6 +73,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         sink = row?.sink ?: template?.sink ?: "paste"
         system = (row?.system ?: template?.system)?.takeIf { it.isNotEmpty() } ?: system
         runsOn = row?.runsOn ?: template?.runsOn.orEmpty()
+        icon = row?.icon ?: template?.icon.orEmpty()
         render()
         // A trigger (bubble, Test run, later the wheel or a shortcut) found this host not yet accepted.
         val r = row
@@ -94,13 +98,16 @@ class PluginEditorActivity : Activity(), DictationScreen {
                     hint = "I ask to add a task or a reminder", help = "One line for Auto, which picks the plugin that fits what you say.") {}
                 useWhen.edit.filters = arrayOf(android.text.InputFilter.LengthFilter(Plugins.MAX_USE_WHEN))
                 on = toggleRow("On", "Offered on the phone; off keeps it here unused", r?.enabled ?: true)
+                iconRow = navRow(PluginIcons.res(icon) ?: PluginsActivity.iconFor(sink), "Icon", PluginIconPicker.label(icon)) {
+                    if (!readOnly) PluginIconPicker.show(this@PluginEditorActivity, ui, icon) { icon = it; showIcon() }
+                }
             }
             sectionLabel("Runs on")
             card { choiceRows(RUNS_ON, runsOn) { runsOn = it; showAi(); showRunsOn() }.isEnabled = !readOnly }
             sectionLabel("Output")
             card {
                 if (sink in OUTPUTS.map { it.value }) {
-                    val g = choiceRows(OUTPUTS, sink) { sink = it; showUrl() }
+                    val g = choiceRows(OUTPUTS, sink) { sink = it; showUrl(); showIcon() }
                     g.isEnabled = !readOnly
                 } else infoRow("Output", Plugins.does(r!!))
             }
@@ -247,12 +254,19 @@ class PluginEditorActivity : Activity(), DictationScreen {
     /** Where [u] sends, for the hint only (Rust checks the address on save). */
     private fun hostOf(u: String): String? = android.net.Uri.parse(u).takeIf { it.scheme?.lowercase() in setOf("http", "https") }?.host?.ifEmpty { null }
 
+    /** The Icon row after a pick: its glyph (the output's while none) and name. */
+    private fun showIcon() {
+        ((iconRow.view as android.view.ViewGroup).getChildAt(0) as android.widget.ImageView).setImageResource(PluginIcons.res(icon) ?: PluginsActivity.iconFor(sink))
+        iconRow.setSubtitle(PluginIconPicker.label(icon))
+    }
+
     /** Saves the form (after the privacy sheet for a new host); [then] gets the saved row. */
     private fun save(then: (PluginRow) -> Unit) {
         val n = name.text.trim()
         if (n.isEmpty()) { name.setError("Give it a name"); return }
         val s = app.settings
         val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi(), runsOn)
+        edit.put("icon", icon)
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {
