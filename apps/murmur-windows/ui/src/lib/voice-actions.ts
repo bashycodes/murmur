@@ -9,6 +9,8 @@
 // accepts; its commands refuse what validate would: a second output
 // (D133), a second AI step (D127), a loop, or an edge out of the output.
 
+import { PLUGIN_ICONS } from "./plugin-icons.js";
+
 /** One step (`murmur_core::actions::Step`); unknown keys are kept. */
 export interface ActionStep {
   id: string;
@@ -45,6 +47,8 @@ export interface VoiceAction {
   use_when?: string;
   /** D187's "Runs on" an older build saved; kept, no longer read (D190). */
   runs_on?: string;
+  /** D191: a plugin icon id (lib/plugin-icons.ts); none = the output's icon. */
+  icon?: string;
   /** `hold` + `chord`, or a newer build's trigger (kept, never run here). */
   trigger: { kind: string; chord?: string; [k: string]: unknown };
   entry: string[];
@@ -808,4 +812,20 @@ export function importCounts(rows: ImportRow[], chosen: Record<string, ImportCho
     [n((r) => c(r) === "skip"), "skipped"],
   ];
   return parts.filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`).join(", ") || "Nothing to import";
+}
+
+/** The plugin's own icon (D191) as path data, or null: none, or an id this
+ *  build's list doesn't have (a newer build's), which shows the default. */
+export function pluginSymbol(a: Pick<VoiceAction, "icon">): string | null {
+  return (a.icon && Object.prototype.hasOwnProperty.call(PLUGIN_ICONS, a.icon) && PLUGIN_ICONS[a.icon]) || null;
+}
+
+/** The icon picker's ids for `query`, in list order: each word must start a
+ *  word of the id ("cal" finds calendar_month, "do not" do_not_disturb_on). */
+export function iconMatches(query: string): string[] {
+  const q = query.toLowerCase().split(/[\s_]+/).filter(Boolean);
+  return Object.keys(PLUGIN_ICONS).filter((id) => {
+    const words = id.split("_");
+    return q.every((w) => words.some((x) => x.startsWith(w)));
+  });
 }

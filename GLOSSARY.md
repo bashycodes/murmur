@@ -28,6 +28,10 @@ _Avoid_: terminal mode, developer style, raw mode
 A saved "hold these keys, speak, let go" shortcut that sends the cleaned-up dictation where the user chose: pasted where they are, to a webhook, or both at once (Windows, D124). Stored as a small graph of steps so a node editor can open it later. It replaced the single webhook setting of D105. Called a voice action until D132; code and the `voice_actions` prefs key keep that name.
 _Avoid_: voice action (in the UI), webhook shortcut, send to webhook (as a setting), recipe
 
+**Plugin icon**:
+The symbol a **Plugin** shows wherever it is listed, picked in its editor from the apps' shared list of Material Symbols and saved as the symbol's name in its `icon` (D191). None, or a name this build's list doesn't have, shows its output's icon.
+_Avoid_: emoji, logo, avatar
+
 **Selected-text plugin**:
 Not a kind of plugin any more (D190): every **Plugin** runs on the text the user has selected when it starts (the Carousel or selection menu on Android; its shortcut tapped, or held over a selection, on Windows), no speaking, and a Paste here output replaces the selection; with nothing selected it runs on what they say. The phrase now means a plugin run that way, and the templates made for it (D187, D189). D187's "Runs on" choice is gone; an older file's `runs_on` is kept and ignored. Windows' transforms (D32) became plugins (D189); code and History's `transform` column keep that name. Command Mode stays the way to give a one-off spoken instruction.
 _Avoid_: transform (in the UI; the retired Windows feature of D32), text plugin, "Runs on"

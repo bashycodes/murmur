@@ -14,7 +14,7 @@
 
 import { pickPath } from "../features/models.js";
 import { $, askDialog, el, svg } from "../lib/dom.js";
-import { ICON, iconSvg } from "../lib/icons.js";
+import { ICON, iconSvg, symbolSvg } from "../lib/icons.js";
 import {
   mergeSteps,
   nodeBadges,
@@ -34,6 +34,8 @@ import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
 import {
   actionStatus,
+  iconMatches,
+  pluginSymbol,
   addStep,
   blankAction,
   connect,
@@ -136,6 +138,8 @@ ${PICKER}
   <div class="lw-pge-meta" id="va_meta">
     <label class="lw-tf-field lw-pge-name"><span>Name</span>
       <input class="fl-input" id="va_name" maxlength="${MAX_NAME}" placeholder="Send to my notes" /></label>
+    <div class="lw-tf-field lw-pge-icon"><span id="va_icon_label">Icon</span>
+      <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_icon" aria-labelledby="va_icon_label va_icon" aria-expanded="false" aria-controls="va_icon_picker"></button></div>
     <label class="lw-pge-on"><input type="checkbox" id="va_enabled" /> On</label>
     <span class="lw-tf-hint" id="va_off_note"></span>
     <label class="lw-tf-field lw-pge-use"><span>Use when… <span class="lw-tf-hint">(for the Auto plugin shortcut)</span></span>
@@ -143,6 +147,10 @@ ${PICKER}
   </div>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
   <p class="lw-tf-err" id="va_err" role="alert"></p>
+  <div class="fl-card lw-icon-picker" id="va_icon_picker" role="group" aria-label="Choose an icon" hidden>
+    <input class="fl-input" id="va_icon_search" type="search" placeholder="Search icons" aria-label="Search icons" />
+    <div class="lw-icon-grid" id="va_icon_grid"></div>
+  </div>
   <div class="lw-pge">
     <div class="lw-pge-canvas">
       <div class="lw-pge-board">
@@ -313,7 +321,8 @@ export function chips(
     b.type = "button";
     b.setAttribute("aria-label", c.label);
     const icon = el("span", `lw-plugin-chip-icon is-${pluginAccent(a.id)}`);
-    icon.innerHTML = iconSvg(CARD_ICON[pluginIcon(a)]);
+    const own = pluginSymbol(a);
+    icon.innerHTML = own ? symbolSvg(own) : iconSvg(CARD_ICON[pluginIcon(a)]);
     const text = el("span", "lw-plugin-chip-text");
     text.append(el("span", "lw-plugin-chip-name", c.name), el("span", "lw-plugin-chip-meta", pluginDoes(a)));
     if (c.needs) text.append(el("span", "lw-plugin-chip-needs", c.needs));
@@ -788,6 +797,52 @@ function toggleEdge(box: HTMLInputElement): void {
   document.getElementById(box.id)?.focus();
 }
 
+/** The Icon button (D191): the plugin's icon and its name, or "None". */
+function showIcon(): void {
+  const p = pluginSymbol(draft);
+  $<HTMLElement>("va_icon").innerHTML = p ? `${symbolSvg(p, 18)}<span>${iconName(draft.icon!)}</span>` : "None";
+}
+
+function iconName(id: string): string {
+  return id.replace(/_/g, " ");
+}
+
+/** The icon picker: "None", then the icons that match the search. */
+function drawIcons(): void {
+  const none = el("button", "lw-icon-cell is-none", "None");
+  const cells = [none, ...iconMatches($<HTMLInputElement>("va_icon_search").value).map((id) => {
+    const b = el("button", "lw-icon-cell");
+    b.dataset.icon = id;
+    b.title = iconName(id);
+    b.setAttribute("aria-label", iconName(id));
+    b.innerHTML = symbolSvg(pluginSymbol({ icon: id })!, 22);
+    return b;
+  })];
+  for (const b of cells) {
+    b.type = "button";
+    b.setAttribute("aria-pressed", String((b.dataset.icon ?? "") === (pluginSymbol(draft) ? draft.icon : "")));
+  }
+  $<HTMLElement>("va_icon_grid").replaceChildren(...cells);
+}
+
+function setIconPicker(open: boolean): void {
+  $<HTMLElement>("va_icon_picker").hidden = !open;
+  $<HTMLElement>("va_icon").setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  $<HTMLInputElement>("va_icon_search").value = "";
+  drawIcons();
+  $<HTMLInputElement>("va_icon_search").focus();
+}
+
+/** Picks icon `id` ("" = none, which is not saved, as the backend writes it). */
+function pickIcon(id: string): void {
+  const { icon: _, ...rest } = draft;
+  draft = id ? { ...rest, icon: id } : rest;
+  showIcon();
+  setIconPicker(false);
+  $<HTMLElement>("va_icon").focus();
+}
+
 function setAddMenu(open: boolean): void {
   $<HTMLElement>("va_add_menu").hidden = !open;
   $<HTMLElement>("va_add").setAttribute("aria-expanded", String(open));
@@ -834,6 +889,8 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   draft = ensureLayout(a ? structuredClone(a) : start(fresh));
   $<HTMLElement>("va_title").textContent = a ? "Edit plugin" : "New plugin";
   $<HTMLInputElement>("va_name").value = draft.name;
+  showIcon();
+  setIconPicker(false);
   $<HTMLInputElement>("va_use_when").value = draft.use_when ?? "";
   const hold = draft.trigger.kind === "hold";
   $<HTMLInputElement>("va_chord").value = hold ? (draft.trigger.chord ?? "") : triggerLabel(draft);
@@ -1170,6 +1227,11 @@ export const pluginsPage: Page = {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (router.active() !== "plugins" || $<HTMLElement>("va_editor").hidden || document.querySelector("dialog[open]")) return;
       e.preventDefault();
+      if (!$<HTMLElement>("va_icon_picker").hidden) {
+        setIconPicker(false);
+        $<HTMLElement>("va_icon").focus();
+        return;
+      }
       const to = escTarget(!$<HTMLElement>("va_add_menu").hidden, bubbleUp, Date.now() - bubbleDownAt);
       if (to === "bubble") return; // the shortcut hook closes it
       if (to === "menu") {
@@ -1210,6 +1272,12 @@ export const pluginsPage: Page = {
     listen<HTMLInputElement>("va_name", "input", (t) => {
       draft = { ...draft, name: t.value };
       drawGraph();
+    });
+    listen("va_icon", "click", () => setIconPicker($<HTMLElement>("va_icon_picker").hidden));
+    listen<HTMLInputElement>("va_icon_search", "input", () => drawIcons());
+    $<HTMLElement>("va_icon_grid").addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
+      if (b) pickIcon(b.dataset.icon ?? "");
     });
     listen<HTMLInputElement>("va_use_when", "input", (t) => {
       // Not saved when empty, as the backend writes it.

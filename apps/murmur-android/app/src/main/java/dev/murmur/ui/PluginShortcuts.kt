@@ -74,9 +74,11 @@ object PluginShortcuts {
     }
 
     /** What a published shortcut shows: id, label, output (kept in its extras). */
-    internal fun key(r: PluginRow) = Triple(PREFIX + r.id, r.name, r.sink)
+    // The icon (D191) rides on the output's extra, so a new icon republishes the shortcut.
+    internal fun key(r: PluginRow) = Triple(PREFIX + r.id, r.name, look(r))
     internal fun key(s: ShortcutInfo) = Triple(s.id, s.shortLabel.toString(), s.extras?.getString(SINK))
     private const val SINK = "sink"
+    private fun look(r: PluginRow) = if (r.icon.isEmpty()) r.sink else "${r.sink}/${r.icon}"
 
     fun info(ctx: Context, r: PluginRow, rank: Int = 0): ShortcutInfo = ShortcutInfo.Builder(ctx, PREFIX + r.id)
         .setShortLabel(r.name)
@@ -84,7 +86,7 @@ object PluginShortcuts {
         .setIcon(icon(ctx, r))
         .setIntent(PluginTrampolineActivity.intent(ctx, r.id))
         .setRank(rank)
-        .setExtras(android.os.PersistableBundle().apply { putString(SINK, r.sink) })
+        .setExtras(android.os.PersistableBundle().apply { putString(SINK, look(r)) })
         // A webhook or card plugin is also a direct-share target (shortcuts.xml's share-target).
         .apply { if (PluginShareActivity.shareable(r)) setCategories(setOf(PluginShareActivity.CATEGORY)) }
         .build()
@@ -98,7 +100,7 @@ object PluginShortcuts {
         val c = Canvas(b).apply { drawColor(bg) }
         val g = (40 * d).toInt()
         // The glyph is a nicety: a colour-only icon beats no shortcut.
-        runCatching { ctx.getDrawable(PluginsActivity.iconFor(r.sink)) }.getOrNull()?.mutate()?.apply {
+        runCatching { ctx.getDrawable(PluginsActivity.iconFor(r)) }.getOrNull()?.mutate()?.apply {
             setTint(fg)
             setBounds((size - g) / 2, (size - g) / 2, (size + g) / 2, (size + g) / 2)
             draw(c)

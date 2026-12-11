@@ -76,6 +76,9 @@ test("one card (a labelled button) per saved plugin, which opens its editor", as
   ];
   items[0].steps[0].path = "C:\\Actions\\note.py";
   items[1].steps[0].url = "https://hooks.example.com/in";
+  // D191: its own icon; one this build doesn't have shows the output's.
+  items[1].icon = "alarm";
+  items[2].icon = "from_a_newer_list";
   const opened = [];
   const toggled = [];
   try {
@@ -96,6 +99,8 @@ test("one card (a labelled button) per saved plugin, which opens its editor", as
     assert.equal(text(bs[1]), "HookSends to a webhookNo shortcut");
     // Icon from what it does, colour from the id; off is a class (grey).
     assert.match(bs[0].kids[0].innerHTML, /<svg class="fl-icon"/);
+    assert.match(bs[1].kids[0].innerHTML, /<svg class="fl-icon is-symbol" viewBox="0 -960 960 960"/);
+    assert.match(bs[2].kids[0].innerHTML, /<svg class="fl-icon" viewBox="0 0 24 24"/);
     assert.match(bs[0].kids[0].className, /^lw-plugin-chip-icon is-(fathom|dawn|glow)$/);
     assert.deepEqual(cs.map((c) => c.className), ["lw-plugin-chip", "lw-plugin-chip is-off", "lw-plugin-chip"]);
     bs[2].on.click();

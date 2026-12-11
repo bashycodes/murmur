@@ -16,8 +16,13 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Added
+
+- Plugins: pick an icon for a plugin (Icon in the editor, a searchable grid of 109 Material Symbols, or None). It shows on the Plugins list on both apps, and on Android on the bubble's wheel, the Run plugin tile, launcher shortcuts and the selection menu. Templates start with one. A plugin without an icon looks as before.
+
 ### Changed
 
+- Meeting summaries now open with a short gist, then key points, decisions and open questions (each only when there are any), in the meeting's language; action items name an owner and a due date only when one was said (D192).
 - Plugins: every plugin now works both ways, and "Runs on" is gone from the editor. With text selected it runs on that text (Android: the Carousel, the selection menu and Share list every plugin; Windows: tap the plugin's shortcut, or hold it over a selection), and a Paste here output replaces the selection; with nothing selected it records what you say, as before. A plugin with no AI step gets the selected text as what you said. Auto still works only on what you say.
 
 ## [2.0.5] - 2026-12-10

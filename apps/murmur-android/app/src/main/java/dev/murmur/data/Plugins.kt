@@ -36,6 +36,8 @@ data class PluginRow(
     val useWhen: String = "",
     /** D182: an alarm output sets it without opening the clock app. */
     val skipUi: Boolean = false,
+    /** D191: its icon id ([dev.murmur.ui.PluginIcons]), "" = none (the output's icon). */
+    val icon: String = "",
 ) {
     /** Offered on the phone: on and runnable here. */
     val offered: Boolean get() = enabled && runnable
@@ -149,6 +151,7 @@ object Plugins {
                 r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
                 r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
                 r.optString("system"), r.optString("use_when"), r.optBoolean("skip_ui"),
+                r.optString("icon"),
             )
         })
     }
@@ -348,6 +351,8 @@ object Plugins {
     data class Template(
         val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null, val system: String = "",
         val useWhen: String = "", val skipUi: Boolean = false,
+        /** D191: the icon a plugin made from it starts with. */
+        val icon: String = "",
     )
 
     private val TASK = "A task for my to-do list." to listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"))
@@ -356,30 +361,33 @@ object Plugins {
     private val WAKE = "An alarm to set: the time of day I ask to wake up or be alerted at." to listOf(
         PluginField("hour", "0-23, 24-hour clock (6 pm is 18)"), PluginField("minute", "0-59, 0 if not said"), PluginField("label", "a short name, or null"))
 
+    /** D191: each phone-app template's icon, by [SystemOutput.App.id]. */
+    private val SYSTEM_ICONS = mapOf("calendar" to "event", "timer" to "timer", "alarm" to "alarm", "contact" to "contacts", "email" to "mail", "sms" to "sms")
+
     val TEMPLATES = listOf(
-        Template("webhook", "Send to a webhook", "Posts what you say as JSON to a web address (n8n, Make, Zapier, Home Assistant).", "webhook"),
-        Template("webhook_ai", "Webhook with AI fields", "The AI reads a task's title and due date out of what you say and sends them with it.", "webhook", TASK),
-        Template("popup", "Show in a card", "Shows the cleaned text in a card above the bubble, with Copy.", "popup"),
-        Template("popup_ai", "Card with AI fields", "The AI reads a task's title and due date out of what you say and shows them.", "popup", TASK),
+        Template("webhook", "Send to a webhook", "Posts what you say as JSON to a web address (n8n, Make, Zapier, Home Assistant).", "webhook", icon = "webhook"),
+        Template("webhook_ai", "Webhook with AI fields", "The AI reads a task's title and due date out of what you say and sends them with it.", "webhook", TASK, icon = "task_alt"),
+        Template("popup", "Show in a card", "Shows the cleaned text in a card above the bubble, with Copy.", "popup", icon = "sticky_note_2"),
+        Template("popup_ai", "Card with AI fields", "The AI reads a task's title and due date out of what you say and shows them.", "popup", TASK, icon = "checklist"),
         // D185: the AI reads the end time or a length; Tasker turns Do not disturb on, then off again.
         Template(DoNotDisturb.TEMPLATE, "Do not disturb", "Say until when or for how long; Tasker silences the phone and turns it back on then.", "tasker", DoNotDisturb.AI,
-            useWhen = "I ask to silence or mute my phone, or for do not disturb, until a time or for a while"),
+            useWhen = "I ask to silence or mute my phone, or for do not disturb, until a time or for a while", icon = "do_not_disturb_on"),
     ) + SystemOutput.APPS.map {
         // D169: one per phone app; the AI reads its fields and the app opens with them for you to confirm.
-        Template("system_${it.id}", it.title, "The AI reads ${it.noun} out of what you say. ${it.does}", "system", it.prompt to it.fields, it.id)
+        Template("system_${it.id}", it.title, "The AI reads ${it.noun} out of what you say. ${it.does}", "system", it.prompt to it.fields, it.id, icon = SYSTEM_ICONS[it.id].orEmpty())
     } + listOf(
         Template("system_wake_alarm", "Wake-up alarm", "Say a time; the AI reads it and the alarm is set without opening the clock app.", "system", WAKE, "alarm",
-            useWhen = "I ask to be woken up, or to set an alarm for a time", skipUi = true),
+            useWhen = "I ask to be woken up, or to set an alarm for a time", skipUi = true, icon = "alarm"),
         Template("blank", "Paste here", "Pastes where you are, like a dictation; change it to anything.", "paste"),
         // D187: on selected text the answer replaces it; D190: or say the text instead.
         Template("selection_arabic", "Arabic letters", "Select Arabic typed in Latin letters; it is rewritten in Arabic script, same words, in its place.", "paste",
             "Write this Arabic, typed in Latin letters and digits, in Arabic script. Keep exactly the same words and their order; do not translate or reword." to
-                listOf(PluginField("text", "the same words in Arabic script"))),
+                listOf(PluginField("text", "the same words in Arabic script")), icon = "translate"),
         Template("selection_grammar", "Fix grammar", "Select text; its spelling and grammar are fixed in its place, your words kept.", "paste",
             "Fix the spelling, grammar and punctuation. Keep the words, meaning, tone and language; change nothing else." to
-                listOf(PluginField("text", "the corrected text"))),
+                listOf(PluginField("text", "the corrected text")), icon = "spellcheck"),
         Template("selection_shorter", "Make it shorter", "Select text; it is replaced with a shorter version that says the same.", "paste",
             "Make this shorter: say the same thing in fewer words, in the same language and tone." to
-                listOf(PluginField("text", "the shorter text"))),
+                listOf(PluginField("text", "the shorter text")), icon = "short_text"),
     )
 }

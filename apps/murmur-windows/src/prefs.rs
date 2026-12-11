@@ -2528,4 +2528,26 @@ mod tests {
         q.shortcuts.translate = q.shortcuts.command.clone();
         assert!(q.validate().is_err(), "shortcuts must differ");
     }
+
+    /// D191: what a page saves (`set_prefs` takes these prefs as sent) keeps
+    /// a valid plugin icon and reads one that can't be an id as none, by
+    /// murmur_core's one rule, so no other device's editor is blocked by it.
+    #[test]
+    fn a_saved_plugin_icon_follows_the_core_rule() {
+        let mut v = serde_json::to_value(Prefs::default()).unwrap();
+        let plugin = |id: &str, icon: &str| {
+            serde_json::json!({"id": id, "name": id, "enabled": true, "icon": icon,
+                "trigger": {"kind": "hold", "chord": ""}, "entry": ["send"],
+                "steps": [{"id": "send", "kind": "paste", "next": []}]})
+        };
+        v["voice_actions"] = serde_json::json!({"v": 1, "items": [plugin("va_a", "alarm"), plugin("va_b", "Alarm")]});
+        let p: Prefs = serde_json::from_value(v).unwrap();
+        let icons: Vec<&str> = p
+            .voice_actions
+            .items
+            .iter()
+            .map(|a| a.icon.as_str())
+            .collect();
+        assert_eq!(icons, ["alarm", ""]);
+    }
 }

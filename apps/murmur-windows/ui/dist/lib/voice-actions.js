@@ -8,6 +8,7 @@
 // the trigger's edges. The editor edits any shape core's `validate`
 // accepts; its commands refuse what validate would: a second output
 // (D133), a second AI step (D127), a loop, or an edge out of the output.
+import { PLUGIN_ICONS } from "./plugin-icons.js";
 /** Most actions (`murmur_core::actions::MAX_ACTIONS`; the backend checks again). */
 export const MAX_ACTIONS = 20;
 export const MAX_NAME = 40;
@@ -693,4 +694,18 @@ export function importCounts(rows, chosen) {
         [n((r) => c(r) === "skip"), "skipped"],
     ];
     return parts.filter(([k]) => k > 0).map(([k, w]) => `${k} ${w}`).join(", ") || "Nothing to import";
+}
+/** The plugin's own icon (D191) as path data, or null: none, or an id this
+ *  build's list doesn't have (a newer build's), which shows the default. */
+export function pluginSymbol(a) {
+    return (a.icon && Object.prototype.hasOwnProperty.call(PLUGIN_ICONS, a.icon) && PLUGIN_ICONS[a.icon]) || null;
+}
+/** The icon picker's ids for `query`, in list order: each word must start a
+ *  word of the id ("cal" finds calendar_month, "do not" do_not_disturb_on). */
+export function iconMatches(query) {
+    const q = query.toLowerCase().split(/[\s_]+/).filter(Boolean);
+    return Object.keys(PLUGIN_ICONS).filter((id) => {
+        const words = id.split("_");
+        return q.every((w) => words.some((x) => x.startsWith(w)));
+    });
 }

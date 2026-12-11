@@ -188,6 +188,7 @@ pub fn from_legacy_webhook(url: &str, chord: Option<&Chord>) -> Option<Action> {
         template: "webhook".into(),
         use_when: String::new(),
         runs_on: String::new(),
+        icon: String::new(),
         trigger: Trigger::Hold {
             chord: chord.map(Chord::to_string).unwrap_or_default(),
         },
@@ -451,6 +452,7 @@ mod tests {
             template: String::new(),
             use_when: String::new(),
             runs_on: String::new(),
+            icon: String::new(),
             trigger: Trigger::Hold {
                 chord: chord.into(),
             },

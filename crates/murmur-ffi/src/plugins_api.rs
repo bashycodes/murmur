@@ -137,6 +137,7 @@ fn item(a: &Action) -> Value {
         "has_ai": a.interpret().is_some(),
         "template": a.template,
         "use_when": a.use_when,
+        "icon": a.icon,
         "ai": ai_json(a),
         "runnable_here": problem(a).is_empty(),
         "editable_here": editable(a),
@@ -146,7 +147,7 @@ fn item(a: &Action) -> Value {
 }
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
-/// (`id, name, enabled, sink_kind, system, skip_ui, url, host, has_ai, template, use_when, ai, runnable_here,
+/// (`id, name, enabled, sink_kind, system, skip_ui, url, host, has_ai, template, use_when, icon, ai, runnable_here,
 /// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?}]}`
 /// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
@@ -280,6 +281,14 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                 .chars()
                 .take(MAX_USE_WHEN_CHARS)
                 .collect();
+            // An icon id (D191); left out = unchanged on an edit, none on a new plugin.
+            let icon = edit.get("icon").map(|_| s("icon").to_string());
+            if icon
+                .as_deref()
+                .is_some_and(|i| !murmur_core::actions::valid_icon(i))
+            {
+                return Err("choose an icon".into());
+            }
             match at {
                 Some(i) => {
                     let a = &mut va.items[i];
@@ -290,6 +299,9 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                     a.enabled = enabled;
                     // D190: an older build's `runs_on` is kept as saved; nothing reads it.
                     a.use_when = use_when;
+                    if let Some(icon) = icon {
+                        a.icon = icon;
+                    }
                     // Keep the PC's step ids (its layout is keyed by them) and unknown keys.
                     let mut sink = a.sink().cloned().ok_or("that plugin is gone")?;
                     let old_ai = a
@@ -311,6 +323,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                         template: s("template").to_string(),
                         use_when,
                         runs_on: String::new(),
+                        icon: icon.unwrap_or_default(),
                         // No chord: on the PC it stays off until it gets a shortcut (D139).
                         trigger: Trigger::Hold {
                             chord: String::new(),
@@ -338,7 +351,8 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"template"?,"use_when"?,"ai"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"template"?,"use_when"?,"icon"?,"ai"?}`
+/// (`icon` = a plugin icon id, `""` none, D191; left out = unchanged)
 /// (`skip_ui` = set an alarm without opening the clock, D182)
 /// (`use_when` = the one-line "Use when…" Auto reads, D170)
 /// (`system` = one of [`SYSTEM_ACTIONS`] for a phone-app output, D169)
@@ -1283,6 +1297,35 @@ mod tests {
             items(r["json"].as_str().unwrap())[0]["use_when"],
             "when I say note"
         );
+    }
+
+    #[test]
+    fn an_icon_saves_lists_and_an_edit_without_it_keeps_it() {
+        let r = v(&save(
+            "",
+            &json!({"op":"put","name":"Timer","sink":"paste","icon":"timer"}).to_string(),
+        ));
+        let json = r["json"].as_str().unwrap().to_string();
+        let row = &items(&json)[0];
+        assert_eq!(row["icon"], "timer");
+        let id = row["id"].as_str().unwrap();
+        // An edit that doesn't send `icon` keeps it; "" clears it (the field is left out again).
+        let kept = v(&save(
+            &json,
+            &json!({"op":"put","id":id,"name":"T","sink":"paste"}).to_string(),
+        ));
+        let kept = kept["json"].as_str().unwrap().to_string();
+        assert_eq!(items(&kept)[0]["icon"], "timer");
+        let none = v(&save(
+            &kept,
+            &json!({"op":"put","id":id,"name":"T","sink":"paste","icon":""}).to_string(),
+        ));
+        assert!(!none["json"].as_str().unwrap().contains("icon"));
+        let bad = v(&save(
+            "",
+            &json!({"op":"put","name":"N","sink":"paste","icon":"<svg>"}).to_string(),
+        ));
+        assert_eq!(bad["error"], "choose an icon");
     }
 
     #[test]
