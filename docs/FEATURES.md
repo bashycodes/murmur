@@ -101,7 +101,8 @@ or the cloud.
 you select instead of what you say: select text in any app, tap the
 plugin's shortcut (Windows) or hold the bubble and pick it (Android), and
 a Paste here output replaces the selection; with nothing selected it
-records as usual. The New plugin list has ready-made ones for it:
+records as usual. On Windows, a hold over a selection in an app that
+UI Automation can't read stays a dictation: tap the shortcut there. The New plugin list has ready-made ones for it:
 **Polish** (clearer and shorter) and **Prompt Builder** (a rough request
 turned into a clear prompt for an AI assistant) on Windows, Fix grammar,
 Make it shorter and Arabic letters on Android.
