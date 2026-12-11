@@ -316,6 +316,12 @@ impl Rig {
     fn at(&mut self, ms: u64, i: Input) {
         self.t.store(ms, Ordering::SeqCst);
         self.c.handle(i);
+        // D190: a plugin hold's look for a selection answers first.
+        while matches!(self.c.machine().phase(), Phase::Listening(l)
+            if l.look == crate::dictation::Look::Pending)
+        {
+            self.pump();
+        }
     }
     /// The config of the `n`-th background start.
     fn wait_config(&self, n: usize) -> crate::core_api::SessionConfig {
@@ -473,6 +479,9 @@ fn selection_prefs(sink: &str) -> Prefs {
 
 fn selection_rig(selection: Result<Option<String>, String>, prefs: Prefs) -> Rig {
     let fake = Fake::default();
+    // D190: UI Automation sees what Command Mode's capture reads.
+    let seen = matches!(&selection, Ok(Some(t)) if !t.trim().is_empty());
+    fake.seen.store(seen, Ordering::SeqCst);
     *fake.selection.lock().unwrap() = Some(selection);
     let mut r = rig(fake, prefs);
     r.c =
@@ -523,12 +532,12 @@ fn a_selection_plugin_rewrites_the_selection_and_records_it() {
     assert!(r.c.dictating_flag().load(Ordering::SeqCst));
     r.drain();
     let log = r.fake.log();
-    // D190: the tap's recording is dropped before the run.
+    // D190: the mic only buffered while it looked; dropped unheard.
     let from = log
         .iter()
         .position(|l| l == "overlay CommandProcessing")
         .expect("processing");
-    assert!(log[..from].contains(&"capture stop".to_string()), "{log:?}");
+    assert_eq!(log[..from], ["capture start", "capture stop"], "{log:?}");
     assert_eq!(
         log[from..]
             .iter()
@@ -541,7 +550,9 @@ fn a_selection_plugin_rewrites_the_selection_and_records_it() {
             "play Paste",
             "overlay Resting",
         ],
+        "no sound, no ducking"
     );
+    assert_eq!(r.core.starts(), 0, "no speech session");
     // D189: one `text` field = D32's rewrite prompt, on the raw selection.
     assert_eq!(
         r.core.transforms(),
@@ -637,7 +648,6 @@ fn a_plugin_held_over_a_selection_runs_on_it() {
     let mut prefs = selection_prefs(r#""kind":"paste""#);
     prefs.voice_actions.items[0].runs_on.clear();
     let mut r = selection_rig(Ok(Some("teh draft".into())), prefs);
-    r.fake.seen.store(true, Ordering::SeqCst);
     r.core.set_transform_reply(Ok("The draft.".into()));
     r.at(0, Input::Hotkey(HotkeyAction::ActionDown(0)));
     r.drain();
@@ -647,16 +657,43 @@ fn a_plugin_held_over_a_selection_runs_on_it() {
 }
 
 #[test]
+fn a_plugin_held_with_nothing_selected_starts_late_and_loses_no_audio() {
+    // D190: nothing audible or sent while it looks; then all of it.
+    let (mut r, sent) = action_rig(two_actions(), Ok(200));
+    r.t.store(0, Ordering::SeqCst);
+    r.c.handle(Input::Hotkey(HotkeyAction::ActionDown(0)));
+    r.fake.feed_audio(&[1000; 16_000]);
+    assert_eq!(r.core.starts(), 0, "held while it looks");
+    assert!(!r
+        .fake
+        .log()
+        .iter()
+        .any(|l| l == "play Start" || l == "duck"));
+    r.pump(); // the look: nothing selected
+    assert!(r.fake.log().contains(&"play Start".to_string()));
+    r.wait_config(1);
+    r.fake.feed_audio(&[1000; 16_000]);
+    r.at(1000, Input::Hotkey(HotkeyAction::ActionUp(0)));
+    r.drain();
+    let sent = sent.lock().unwrap();
+    assert!(sent[0].1.contains("[stub: 2.0 s of audio]"), "{sent:?}");
+}
+
+#[test]
 fn auto_tapped_runs_nothing_and_never_looks() {
     let mut r = selection_rig(
         Ok(Some("teh draft".into())),
         selection_prefs(r#""kind":"paste""#),
     );
-    r.fake.seen.store(true, Ordering::SeqCst);
     // Auto's shortcut follows the plugins' (index = their count).
     r.tap_plugin(0, 1);
     r.drain();
     let log = r.fake.log();
+    assert!(
+        !log.iter()
+            .any(|l| l == "overlay CommandProcessing" || l == "capture selection"),
+        "{log:?}"
+    );
     assert!(
         !log.iter()
             .any(|l| l.contains(ACTION_GONE) || l.starts_with("paste")),

@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// D190: a plugin run on a selection in a password field (Command Mode's
+/// capture refuses it).
+const PLUGIN_PASSWORD: &str = "Plugins don't work on text in password fields";
+
 impl Controller {
     /// A plugin on the selection (D189, D190: its shortcut tapped, or held
     /// over a selection): wait for its keys to be up, read the selection,
@@ -66,21 +70,30 @@ impl Controller {
             .spawn(move || {
                 // A Ctrl+C fallback must not be read as Win+Shift+C.
                 platform.wait_shortcut_released();
-                let sel = platform.capture_selection().and_then(|sel| {
-                    let sel = sel
-                        .filter(|s| !s.trim().is_empty())
-                        .ok_or_else(|| crate::dictation::PLUGIN_NO_SELECTION.to_string())?;
-                    let max = crate::voice_actions::MAX_SELECTION_CHARS;
-                    if sel.chars().count() > max {
-                        return Err(format!(
-                            "The selection is longer than {max} characters: select less text"
-                        ));
-                    }
-                    if cancelled.load(Ordering::SeqCst) {
-                        return Err(PASTE_CANCELLED.to_string());
-                    }
-                    Ok(sel)
-                });
+                let sel = platform
+                    .capture_selection()
+                    .map_err(|e| {
+                        if e == crate::context::PASSWORD_SELECTION_MSG {
+                            PLUGIN_PASSWORD.to_string()
+                        } else {
+                            e
+                        }
+                    })
+                    .and_then(|sel| {
+                        let sel = sel
+                            .filter(|s| !s.trim().is_empty())
+                            .ok_or_else(|| crate::dictation::PLUGIN_NO_SELECTION.to_string())?;
+                        let max = crate::voice_actions::MAX_SELECTION_CHARS;
+                        if sel.chars().count() > max {
+                            return Err(format!(
+                                "The selection is longer than {max} characters: select less text"
+                            ));
+                        }
+                        if cancelled.load(Ordering::SeqCst) {
+                            return Err(PASTE_CANCELLED.to_string());
+                        }
+                        Ok(sel)
+                    });
                 let sel = match sel {
                     Ok(s) => s,
                     Err(e) => {
@@ -241,23 +254,23 @@ impl Controller {
     }
 
     /// Remember which voice action a hold is for, once its keys are down,
-    /// and (D190) look for a selection meanwhile: one found turns the
-    /// hold into a run on it (`Input::SelectionSeen`). The recording has
-    /// already started, so the look adds no delay to speaking.
-    pub(super) fn note_action(&self) {
+    /// and (D190) look for a selection meanwhile: the answer comes back as
+    /// `Input::SelectionLook` (a selection turns the hold into a run on
+    /// it; nothing, and the held speech session starts with the buffered
+    /// audio). Auto (or a plugin gone) is answered at once: the returned
+    /// input, for the caller to handle before any key-up can come.
+    pub(super) fn note_action(&self) -> Option<Input> {
         let Phase::Listening(l) = self.machine.phase() else {
-            return;
+            return None;
         };
         let crate::dictation::Mode::Action(i) = l.mode else {
-            return;
+            return None;
         };
         let session = l.session;
         let mut g = self.shared.sessions.lock().unwrap();
-        let Some(info) = g.get_mut(&session) else {
-            return;
-        };
+        let info = g.get_mut(&session)?;
         if info.action.is_some() {
-            return;
+            return None;
         }
         let id = {
             let p = self.prefs.read().unwrap();
@@ -269,21 +282,38 @@ impl Controller {
                 None => String::new(),
             }
         };
-        // Auto picks from what is said: it never runs on a selection.
-        let look = !id.is_empty() && id != crate::voice_actions::AUTO_ID;
+        let speech_only = id == crate::voice_actions::AUTO_ID;
+        let look = !id.is_empty() && !speech_only;
         info.action = Some(id);
         drop(g);
-        if look {
-            let (platform, tx) = (self.platform.clone(), self.tx.clone());
-            let spawned = std::thread::Builder::new()
-                .name("murmur-selection-look".into())
-                .spawn(move || {
-                    if platform.selection_seen() {
-                        let _ = tx.send(Input::SelectionSeen { session });
-                    }
+        if !look {
+            return Some(Input::SelectionLook {
+                session,
+                found: false,
+                speech_only,
+            });
+        }
+        let tx = self.tx.clone();
+        let platform = self.platform.clone();
+        let spawned = std::thread::Builder::new()
+            .name("murmur-selection-look".into())
+            .spawn(move || {
+                let found = platform.selection_seen();
+                let _ = tx.send(Input::SelectionLook {
+                    session,
+                    found,
+                    speech_only: false,
                 });
-            if let Err(e) = spawned {
+            });
+        match spawned {
+            Ok(_) => None,
+            Err(e) => {
                 eprintln!("[plugin] {e}");
+                Some(Input::SelectionLook {
+                    session,
+                    found: false,
+                    speech_only: false,
+                })
             }
         }
     }
@@ -506,7 +536,12 @@ impl Controller {
             return refuse(TEST_RUNNING);
         }
         self.shared.test_cancel.store(false, Ordering::SeqCst);
-        let runner = self.action_runner(self.shared.test_cancel.clone());
+        // D190: the sample stands in for a selection (Polish and Prompt
+        // Builder get D189's rewrite prompt, as when tapped).
+        let runner = Runner {
+            selection: true,
+            ..self.action_runner(self.shared.test_cancel.clone())
+        };
         let (platform, shared) = (self.platform.clone(), self.shared.clone());
         let (text, step) = (text.to_string(), step.map(str::to_string));
         let tx = self.tx.clone();
