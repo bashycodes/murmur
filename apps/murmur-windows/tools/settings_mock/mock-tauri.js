@@ -293,7 +293,9 @@
   // ?plugins=cards: one plugin per card case on the Plugins page: each output
   // kind, an AI step, several outputs, one switched off, one that still
   // needs a URL, a long name and a long shortcut.
-  if (new URLSearchParams(location.search).get("plugins") === "cards") {
+  // ?plugins=icons: the same, four with their own icon (D191) and one with
+  // an id this build doesn't have (shows its output's icon).
+  if (["cards", "icons"].includes(new URLSearchParams(location.search).get("plugins"))) {
     const out = (kind, extra = {}) => ({ id: kind, kind, next: [], ...extra });
     const ai = (next) => ({ id: "ai", kind: "interpret", prompt: "A task.", fields: [{ name: "title" }], next });
     const hold = (chord) => ({ kind: "hold", chord });
@@ -308,6 +310,10 @@
         { id: "va_c6", name: "A plugin with a rather long name to show", enabled: true, trigger: hold("Ctrl+Shift+Alt+Win+F12"), entry: ["ai"], steps: [ai(["paste"]), out("paste")] },
       ],
     };
+    if (new URLSearchParams(location.search).get("plugins") === "icons") {
+      const icons = ["task_alt", "", "edit_note", "share", "forum", "from_a_newer_list"];
+      prefs.voice_actions.items.forEach((a, i) => icons[i] && (a.icon = icons[i]));
+    }
   }
   const MODELS = "C:\\Users\\u\\AppData\\Roaming\\Murmur\\models\\";
   // ?whisper=turbo: a whisper file the user chose that is not whisper base,

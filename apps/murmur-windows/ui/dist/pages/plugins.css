@@ -64,6 +64,15 @@
 .lw-plugin-notice[hidden] { display: none; }
 .lw-plugin-notice > p { flex: 1; margin: 0; }
 .lw-pge-meta > [hidden], #va_runs_hint:empty { display: none; }
+/* D191: the Icon row and its picker. */
+.lw-pge-icon #va_icon { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; text-transform: capitalize; }
+.lw-icon-picker { display: flex; flex-direction: column; gap: 8px; max-width: 560px; margin: 8px 0; padding: 12px; }
+.lw-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; max-height: 220px; overflow-y: auto; }
+.lw-icon-cell { display: grid; place-items: center; height: 40px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--foreground); cursor: pointer; }
+.lw-icon-cell.is-none { grid-column: span 2; font: 500 13px/18px var(--font-sans); }
+.lw-icon-cell:hover { background: var(--neutral-300); }
+.lw-icon-cell:focus-visible { outline: 2px solid var(--foreground); outline-offset: 1px; }
+.lw-icon-cell[aria-pressed="true"] { border-color: var(--foreground); }
 .lw-pge-on { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font: 550 14px/20px var(--font-sans); }
 #va_off_note { display: inline-flex; align-items: center; min-height: 36px; margin: 0; }
 .lw-pge-saved { font: 400 13px/18px var(--font-sans); color: var(--success); }

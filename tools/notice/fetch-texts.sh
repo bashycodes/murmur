@@ -67,6 +67,9 @@ get kotlinx-coroutines/LICENSE.txt https://raw.githubusercontent.com/Kotlin/kotl
 get guava/COPYING https://raw.githubusercontent.com/google/guava/v31.0.1/COPYING
 get checker-qual/LICENSE.txt https://raw.githubusercontent.com/typetools/checker-framework/checker-framework-3.12.0/checker-qual/LICENSE.txt
 get reactive-streams/COPYING https://raw.githubusercontent.com/reactive-streams/reactive-streams-jvm/v1.0.3/COPYING
+# Plugin icons (Material Symbols, D191; the drawables and path table are
+# generated from this commit by tools/gen-plugin-icons.py).
+get material-symbols/LICENSE https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/LICENSE
 
 # Models (the colleague bundle's model zips carry these).
 get models/Llama-3.2-Community-License.txt https://raw.githubusercontent.com/meta-llama/llama-models/8d29d93fa5700a60532e0061a02ffa89d0acd3fc/models/llama3_2/LICENSE

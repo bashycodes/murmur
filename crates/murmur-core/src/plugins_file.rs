@@ -447,4 +447,29 @@ mod tests {
         assert_eq!(again, va);
         assert_eq!(again.items[1].runs_on, "screen");
     }
+
+    /// D191: an icon from the file keeps a valid id and drops one that
+    /// can't be an id, so the phone's editor can still save the plugin.
+    #[test]
+    fn an_imported_icon_is_kept_or_dropped_by_the_one_rule() {
+        let file = r#"{"format": "murmur-plugins", "version": 1, "voice_actions": {"v": 1, "items": [
+      {"id": "va_i1", "name": "Wake", "enabled": true, "icon": "alarm",
+       "trigger": {"kind": "hold", "chord": ""}, "entry": ["send"],
+       "steps": [{"id": "send", "kind": "paste", "next": []}]},
+      {"id": "va_i2", "name": "Odd", "enabled": true, "icon": "Alarm",
+       "trigger": {"kind": "hold", "chord": ""}, "entry": ["send"],
+       "steps": [{"id": "send", "kind": "paste", "next": []}]}]}}"#;
+        let va = read(file).unwrap();
+        assert_eq!(va.items[0].icon, "alarm");
+        assert_eq!(va.items[1].icon, "");
+        let (merged, _) = merge(&VoiceActions::default(), &va, &BTreeMap::new()).unwrap();
+        assert_eq!(
+            merged
+                .items
+                .iter()
+                .map(|a| a.icon.as_str())
+                .collect::<Vec<_>>(),
+            ["alarm", ""]
+        );
+    }
 }

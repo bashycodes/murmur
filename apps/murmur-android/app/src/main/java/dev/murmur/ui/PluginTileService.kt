@@ -75,10 +75,10 @@ class PluginTileService : TileService() {
                 // A picked plugin that was deleted or switched off: the tap opens Plugins, where the reason shows.
                 r == null && choice != null -> Look(LABEL, GONE, Tile.STATE_INACTIVE, R.drawable.ic_lw_plugin_paste, null)
                 r == null -> Look(LABEL, CHOOSE, Tile.STATE_INACTIVE, R.drawable.ic_lw_plugin_paste, null)
-                !r.offered -> Look(r.name, r.problem.ifEmpty { OFF }, Tile.STATE_INACTIVE, PluginsActivity.iconFor(r.sink), null)
-                recording -> Look(r.name, STOP, Tile.STATE_ACTIVE, PluginsActivity.iconFor(r.sink), r.id)
-                busy -> Look(r.name, WORKING, Tile.STATE_ACTIVE, PluginsActivity.iconFor(r.sink), r.id)
-                else -> Look(r.name, null, Tile.STATE_INACTIVE, PluginsActivity.iconFor(r.sink), r.id)
+                !r.offered -> Look(r.name, r.problem.ifEmpty { OFF }, Tile.STATE_INACTIVE, PluginsActivity.iconFor(r), null)
+                recording -> Look(r.name, STOP, Tile.STATE_ACTIVE, PluginsActivity.iconFor(r), r.id)
+                busy -> Look(r.name, WORKING, Tile.STATE_ACTIVE, PluginsActivity.iconFor(r), r.id)
+                else -> Look(r.name, null, Tile.STATE_INACTIVE, PluginsActivity.iconFor(r), r.id)
             }
         }
 

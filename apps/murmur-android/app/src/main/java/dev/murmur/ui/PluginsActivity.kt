@@ -178,7 +178,7 @@ class PluginsActivity : Activity() {
             addView(tv("New plugin", TypeScale.HEADING, p.text, TypeScale.W_BOLD).apply { setPadding(dp(4), 0, dp(4), dp(4)); isAccessibilityHeading = true })
             note("Start from a template; you can change it after.")
             card {
-                for (tpl in Plugins.TEMPLATES) navRow(iconFor(tpl.sink), tpl.title, tpl.description) {
+                for (tpl in Plugins.TEMPLATES) navRow(PluginIcons.res(tpl.icon) ?: iconFor(tpl.sink), tpl.title, tpl.description) {
                     d.dismiss()
                     startActivity(PluginEditorActivity.create(this@PluginsActivity, tpl.id))
                 }
@@ -266,9 +266,12 @@ class PluginsActivity : Activity() {
             val (bg, fg) = colors(t, r)
             android.widget.FrameLayout(ctx).apply {
                 background = rounded(bg, 12)
-                addView(icon(iconFor(r.sink), fg, 20), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+                addView(icon(iconFor(r), fg, 20), android.widget.FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
             }
         }
+
+        /** The plugin's own icon (D191), else its output's. */
+        fun iconFor(r: PluginRow): Int = PluginIcons.res(r.icon) ?: iconFor(r.sink)
 
         fun iconFor(sink: String): Int = when (sink) {
             "webhook", "tasker" -> R.drawable.ic_lw_plugin_webhook

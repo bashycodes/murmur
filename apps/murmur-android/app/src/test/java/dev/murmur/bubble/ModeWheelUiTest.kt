@@ -263,6 +263,9 @@ class ModeWheelUiTest {
         // D170: Auto's slice, the lightning bolt, hovered.
         val auto = ModeWheel.items(listOf(dev.murmur.data.Carousel.AUTO), emptyMap(), field = false, translateTarget = false, lastText = false)
         shot("13-right-auto-hover", BubblePositioner.Side.RIGHT, 520f, wheel(false, false, plugins(2) + auto.filterIsInstance<WheelItem.Plugin>())) { hover(it, 2) }
+        // D191: plugins with their own icons (the last one's id is unknown here: its output's icon).
+        val icons = listOf("task_alt", "payments", "psychology", "", "lightbulb", "from_a_newer_list")
+        shot("15-right-6-plugin-icons-hover", BubblePositioner.Side.RIGHT, 520f, wheel(true, true, plugins(6).mapIndexed { i, p -> p.copy(icon = icons[i]) })) { hover(it, 4) }
         // The list chooser behind More.
         val d = ctx.resources.displayMetrics.density
         val card = WheelChooserView(ctx, listOf(WheelItem.Command, WheelItem.Translate) + plugins(4), {}, {})
