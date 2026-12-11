@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Meeting summaries now open with a short gist, then key points, decisions and open questions (each only when there are any), in the meeting's language; action items name an owner and a due date only when one was said (D192).
+
 ## [2.0.5] - 2026-12-10
 
 ### Fixed
