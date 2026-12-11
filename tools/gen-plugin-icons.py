@@ -11,7 +11,8 @@ google/material-design-icons at a pinned commit, and writes:
 - apps/murmur-windows/ui/src/lib/plugin-icons.ts (id -> path data).
 
 The outputs are committed, so no build fetches anything; run this only when
-the list changes. Fetched SVGs are cached in --cache (default: a temp dir).
+the list changes. Fetched SVGs are cached in --cache (default: a temp dir,
+removed afterwards).
 
     python3 -I tools/gen-plugin-icons.py [--cache DIR]
 """
@@ -19,6 +20,7 @@ the list changes. Fetched SVGs are cached in --cache (default: a temp dir).
 import pathlib
 import re
 import sys
+import shutil
 import tempfile
 import urllib.request
 
@@ -36,7 +38,8 @@ HEADER = ("Material Symbols Rounded, Apache-2.0, Google "
 
 def ids():
     out = [l.strip() for l in LIST.read_text().splitlines() if l.strip() and not l.startswith("#")]
-    bad = [i for i in out if not re.fullmatch(r"[a-z][a-z0-9_]*", i)]
+    # murmur_core::actions::valid_icon, and at most 40 characters.
+    bad = [i for i in out if not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", i)]
     if bad or len(set(out)) != len(out):
         sys.exit(f"bad or repeated ids in {LIST}: {bad}")
     return out
@@ -48,7 +51,8 @@ def path_of(icon, cache):
         with urllib.request.urlopen(URL.format(icon), timeout=30) as r:
             f.write_bytes(r.read())
     svg = f.read_text()
-    paths = re.findall(r'<path d="([^"]+)"', svg)
+    # Path data only (commands, numbers, separators): nothing else reaches the XML or the TS.
+    paths = re.findall(r'<path d="([MmLlHhVvCcSsQqTtAaZz0-9.,\s-]+)"', svg)
     if 'viewBox="0 -960 960 960"' not in svg or len(paths) != 1:
         sys.exit(f"{icon}: not a one-path 960 viewBox symbol")
     return paths[0]
@@ -56,9 +60,14 @@ def path_of(icon, cache):
 
 def main():
     args = sys.argv[1:]
-    cache = pathlib.Path(args[args.index("--cache") + 1]) if "--cache" in args else pathlib.Path(tempfile.mkdtemp())
+    own = "--cache" not in args
+    cache = pathlib.Path(tempfile.mkdtemp()) if own else pathlib.Path(args[args.index("--cache") + 1])
     cache.mkdir(parents=True, exist_ok=True)
-    icons = [(i, path_of(i, cache)) for i in ids()]
+    try:
+        icons = [(i, path_of(i, cache)) for i in ids()]
+    finally:
+        if own:
+            shutil.rmtree(cache, ignore_errors=True)
     for old in DRAWABLE.glob("ic_pi_*.xml"):
         old.unlink()
     for i, d in icons:
