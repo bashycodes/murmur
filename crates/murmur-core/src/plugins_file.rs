@@ -429,7 +429,7 @@ mod tests {
         assert_eq!(read(&export(&again)).unwrap().items.len(), 2);
     }
 
-    /// D187: "Runs on: Selected text" travels in the file, and a value a
+    /// D187: an older "Runs on: Selected text" travels in the file, and a value a
     /// newer build writes comes back unchanged.
     #[test]
     fn runs_on_survives_the_file() {
@@ -441,7 +441,7 @@ mod tests {
        "trigger": {"kind": "hold", "chord": ""}, "entry": ["send"],
        "steps": [{"id": "send", "kind": "paste", "next": []}]}]}}"#;
         let va = read(file).unwrap();
-        assert!(va.items[0].on_selection() && va.items[0].runnable());
+        assert!(va.items[0].runs_on == "selection" && va.items[0].runnable());
         assert!(!va.items[1].runnable());
         let again = read(&export(&va)).unwrap();
         assert_eq!(again, va);
