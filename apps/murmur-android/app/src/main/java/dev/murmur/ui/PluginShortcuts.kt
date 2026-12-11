@@ -27,7 +27,7 @@ object PluginShortcuts {
 
     /** The menu's plugins: on and runnable here, not selected-text ones (D187: nothing to run on), most used first, list order on a tie. */
     fun top(rows: List<PluginRow>, uses: Map<String, Int>, max: Int = MAX): List<PluginRow> =
-        rows.filter { it.offered && !it.onSelection }.sortedByDescending { uses[it.id] ?: 0 }.take(max)
+        rows.filter { it.offered }.sortedByDescending { uses[it.id] ?: 0 }.take(max)
 
     /**
      * Re-publishes the menu after a plugin change or use, and renames pinned shortcuts with their

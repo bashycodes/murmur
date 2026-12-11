@@ -552,8 +552,6 @@ class DictationController(
                 lastToggleAt = t
                 // D170: Auto picks its plugin after the dictation.
                 val p = (if (id == Plugins.AUTO) Plugins.AUTO_ROW else runCatching { host.plugin(id) }.getOrNull()) ?: return failCommand(Plugins.GONE)
-                // D187: a selected-text plugin never records (tile, shortcut, Test run land here).
-                if (p.onSelection) return failCommand(selectFirst(p))
                 if (p.sink == "webhook" && host.askPluginConsent(p)) return
                 if (p !== Plugins.AUTO_ROW) host.pluginStarted(p.id)
                 pluginApp = app
@@ -580,15 +578,14 @@ class DictationController(
      * The mode wheel with a selection (slice 11): send [text] to plugin [id] with no recording and no
      * cleanup (`text` = `raw`, the share target's send), [app] = the package it was selected in. The
      * AI step and the output run as after a dictation: Sent flash, card, or Send again / Copy / Dismiss.
-     * [record] gets the History outcome. A paste plugin is refused (the wheel never offers one) unless it is a
-     * selected-text plugin (D187): its answer replaces the selection when [editable] and the focused field's
-     * selection is still exactly [text], else it shows in a card. True = it sends now (false: busy, refused, or
+     * [record] gets the History outcome. A paste plugin's answer replaces the selection (D187, D190: any plugin)
+     * when [editable] and the focused field's selection is still exactly [text], else it shows in a card. True = it sends now (false: busy, refused, or
      * the privacy sheet opened instead).
      */
     fun sendText(id: String, text: String, app: String, editable: Boolean = false, record: (PluginSend, outcome: String, PluginTrace?) -> Unit): Boolean {
         if (!resting()) return false
         lastToggleAt = now()
-        val p = runCatching { host.plugin(id) }.getOrNull()?.takeIf { it.sink != "paste" || it.onSelection } ?: run { failCommand(Plugins.GONE); return false }
+        val p = runCatching { host.plugin(id) }.getOrNull() ?: run { failCommand(Plugins.GONE); return false }
         if (p.sink == "webhook" && host.askPluginConsent(p)) return false
         // Captured now, before the AI step: the field and its selection that the answer replaces (Command Mode's rules).
         // The wheel's selection is trimmed (SelectionRead); the field's own whitespace is put back round the answer.
@@ -597,8 +594,6 @@ class DictationController(
         runText(p, text, app, target, record)
         return true
     }
-
-    private fun selectFirst(p: PluginRow) = "Select text, then hold the bubble and pick ${p.name}"
 
     /** At rest and free to start: no dictation, start, retry or replay running; debounced with [toggle]. */
     private fun resting(): Boolean {

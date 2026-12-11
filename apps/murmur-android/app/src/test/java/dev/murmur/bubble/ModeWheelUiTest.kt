@@ -251,14 +251,14 @@ class ModeWheelUiTest {
         shot("06-right-above-keyboard-6-plugins", BubblePositioner.Side.RIGHT, 560f, six, keyboardTopDp = 600f) { hover(it, 3) }
         shot("07-notice", BubblePositioner.Side.RIGHT, 520f, three, notice = true)
         shot("08-right-1-plugin-no-modes", BubblePositioner.Side.RIGHT, 520f, wheel(false, false, plugins(1))) { hover(it, 0) }
-        // Slice 11: with a selection (Read aloud first, text plugins only; Command Mode only in a field).
+        // Slice 11: with a selection (Read aloud first, every plugin but Auto; Command Mode only in a field).
         val inField = SelectionRead.Selection("Buy oat milk and bread", editable = true, chars = 22)
         val onPage = inField.copy(editable = false)
         shot("10-selection-in-field", BubblePositioner.Side.RIGHT, 520f, ModeWheel.forSelection(three, inField)) { hover(it, 0) }
         shot("11-selection-on-page-hover-plugin", BubblePositioner.Side.RIGHT, 520f, ModeWheel.forSelection(six, onPage)) { hover(it, 1) }
         shot("12-selection-left-no-plugins", BubblePositioner.Side.LEFT, 520f, ModeWheel.forSelection(wheel(false, false, emptyList()), onPage)) { hover(it, 0) }
-        // D187: selected-text plugins (a paste one replaces the selection) next to a card plugin, one hovered.
-        val selected = listOf(WheelItem.Plugin("va_ar", "Arabic letters", "paste", onSelection = true), WheelItem.Plugin("va_sh", "Make it shorter", "paste", onSelection = true))
+        // D190: paste plugins with a selection (the answer replaces it) next to a card plugin, one hovered.
+        val selected = listOf(WheelItem.Plugin("va_ar", "Arabic letters", "paste"), WheelItem.Plugin("va_sh", "Make it shorter", "paste"))
         shot("14-selection-selected-text-plugins", BubblePositioner.Side.RIGHT, 520f, ModeWheel.forSelection(wheel(true, false, plugins(1) + selected), inField)) { hover(it, 3) }
         // D170: Auto's slice, the lightning bolt, hovered.
         val auto = ModeWheel.items(listOf(dev.murmur.data.Carousel.AUTO), emptyMap(), field = false, translateTarget = false, lastText = false)

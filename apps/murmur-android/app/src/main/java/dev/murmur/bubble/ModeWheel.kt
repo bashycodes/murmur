@@ -19,11 +19,8 @@ sealed interface WheelItem {
     data object Translate : WheelItem { override val label = "Translate" }
     /** Copies the last dictation again (D168; the resting ⧉ stays too). */
     data object CopyLast : WheelItem { override val label = "Copy last" }
-    /**
-     * [detail]: what it does ("Sends to hooks.example.com"), for the list chooser. [onSelection]: a
-     * selected-text plugin (D187), shown only with a selection and run on it at once.
-     */
-    data class Plugin(val id: String, val name: String, val sink: String, val detail: String = "", val onSelection: Boolean = false) : WheelItem {
+    /** [detail]: what it does ("Sends to hooks.example.com"), for the list chooser. */
+    data class Plugin(val id: String, val name: String, val sink: String, val detail: String = "") : WheelItem {
         override val label get() = name
         override val action get() = "Run $name"
     }
@@ -40,8 +37,8 @@ sealed interface WheelItem {
  * Read aloud shows only with one.
  */
 data class WheelContent(val items: List<WheelItem>, val selection: dev.murmur.command.SelectionRead.Selection? = null) {
-    /** What the wheel draws: Read aloud and selected-text plugins (D187) need the selection. */
-    val shown: List<WheelItem> get() = if (selection == null) items.filter { it != WheelItem.ReadAloud && (it as? WheelItem.Plugin)?.onSelection != true } else items
+    /** What the wheel draws: Read aloud needs the selection. */
+    val shown: List<WheelItem> get() = if (selection == null) items.filter { it != WheelItem.ReadAloud } else items
     val isEmpty: Boolean get() = shown.isEmpty()
 }
 
@@ -72,14 +69,13 @@ object ModeWheel {
 
     /**
      * [c] with a [selection]: Read aloud; Command Mode only in a text field (it rewrites the field's
-     * selection); no Translate (a speech mode); only the plugins that can take text without speaking
-     * (webhook, card, Tasker: a paste plugin would paste the selection back), and selected-text plugins (D187),
-     * whatever their output. None = [c] unchanged. Order is kept.
+     * selection); no Translate (a speech mode); every plugin, which runs on the selection (D190), but not
+     * Auto (it picks from what you say). None = [c] unchanged. Order is kept.
      */
     fun forSelection(c: WheelContent, selection: dev.murmur.command.SelectionRead.Selection?): WheelContent =
         if (selection == null) c
         else WheelContent(
-            c.items.filter { it != WheelItem.Translate && (it != WheelItem.Command || selection.editable) && (it !is WheelItem.Plugin || it.onSelection || it.sink in dev.murmur.data.Plugins.TAKES_TEXT) },
+            c.items.filter { it != WheelItem.Translate && (it != WheelItem.Command || selection.editable) && (it as? WheelItem.Plugin)?.id != dev.murmur.data.Plugins.AUTO },
             selection,
         )
 

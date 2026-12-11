@@ -49,7 +49,7 @@ class PluginShareTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
-    // Synthetic plugins: two webhooks, a card, a paste one (hidden), one with an AI step, one off.
+    // Synthetic plugins: two webhooks, a card, a paste one, one with an AI step, one off.
     private val notes = PluginRow("va_n1", "Notes", true, "webhook", "https://hooks.example.com/in?k=1", "hooks.example.com", json = "{\"id\":\"va_n1\"}")
     private val lights = PluginRow("va_l2", "Home lights", true, "webhook", "http://192.168.1.20/hook", "192.168.1.20", json = "{\"id\":\"va_l2\"}")
     private val card = PluginRow("va_c3", "Summary card", true, "popup", json = "{\"id\":\"va_c3\"}")
@@ -104,9 +104,10 @@ class PluginShareTest {
         assertEquals(1_000_000, (PluginShareActivity.start(huge, all, null) as Sheet.TooLong).chars)
     }
 
-    @Test fun theChooserOffersWebhookAndCardPluginsOnly() {
-        assertEquals(listOf("Notes", "Home lights", "Summary card", "Task with fields"), PluginShareActivity.choices(all).map { it.name })
-        assertEquals("no plugin: Read aloud alone", Sheet.Pick("hi", emptyList(), null), PluginShareActivity.start("hi", listOf(paste, off), null))
+    @Test fun theChooserOffersEveryPluginThatIsOn() {
+        // D190: a paste one too (its answer replaces an editable selection, else shows in the card).
+        assertEquals(listOf("Notes", "Home lights", "Summary card", "Reply politely", "Task with fields"), PluginShareActivity.choices(all).map { it.name })
+        assertEquals("no plugin: Read aloud alone", Sheet.Pick("hi", emptyList(), null), PluginShareActivity.start("hi", listOf(off), null))
     }
 
     @Test fun aDirectShareIdNamesItsPluginOrFallsBackToTheChooser() {
@@ -114,7 +115,7 @@ class PluginShareTest {
         val choices = PluginShareActivity.choices(all)
         assertEquals(card, PluginShareActivity.direct(choices, P + "va_c3"))
         assertNull("deleted", PluginShareActivity.direct(choices, P + "va_gone"))
-        assertNull("a paste plugin", PluginShareActivity.direct(choices, P + "va_p4"))
+        assertEquals("a paste plugin", paste, PluginShareActivity.direct(choices, P + "va_p4"))
         assertNull("switched off", PluginShareActivity.direct(choices, P + "va_o6"))
         assertNull("not ours", PluginShareActivity.direct(choices, "new_note"))
         assertNull(PluginShareActivity.direct(choices, null))
@@ -124,7 +125,7 @@ class PluginShareTest {
     @Test fun shortcutsOfShareablePluginsAreDirectShareTargets() {
         assertEquals(setOf(PluginShareActivity.CATEGORY), PluginShortcuts.info(ctx, notes).categories)
         assertEquals(setOf(PluginShareActivity.CATEGORY), PluginShortcuts.info(ctx, card).categories)
-        assertTrue("paste: nowhere to paste", PluginShortcuts.info(ctx, paste).categories.isNullOrEmpty())
+        assertEquals(setOf(PluginShareActivity.CATEGORY), PluginShortcuts.info(ctx, paste).categories)
         // The share-target in shortcuts.xml names this activity and the same category.
         val xml = File("src/main/res/xml/shortcuts.xml").readText()
         assertTrue(xml.contains("android:targetClass=\"dev.murmur.ui.PluginShareActivity\""))
@@ -156,13 +157,13 @@ class PluginShareTest {
         assertEquals("a SEND's extra is not a selection", "", PluginShareActivity.shared(share("x").setAction(Intent.ACTION_PROCESS_TEXT)))
     }
 
-    @Test fun aSelectionOffersReadAloudFirstThenWebhookAndCardPlugins() {
+    @Test fun aSelectionOffersReadAloudFirstThenEveryPlugin() {
         fake.rows = all
         val a = open(select("Some selected words.", readonly = false))
         val t = texts(a)
         assertTrue(t.toString(), PluginShareActivity.SELECTION in t)
         assertTrue("Read aloud before the plugins", t.indexOf(PluginShareActivity.READ_ALOUD) in 0 until t.indexOf("Notes"))
-        assertFalse("paste hidden", "Reply politely" in t)
+        assertTrue("paste listed (D190)", "Reply politely" in t)
         // Command Mode is not offered, editable or not (D163: nothing goes back to the app).
         assertFalse(t.any { "Command" in it })
         assertEquals(android.app.Activity.RESULT_CANCELED, shadowOf(a).resultCode)
@@ -195,17 +196,17 @@ class PluginShareTest {
 
     // ---- the sheet ----
 
-    // ---- D187: selected-text plugins ----
+    // ---- D187 / D190: a paste plugin on selected text ----
 
     private val shorter = PluginRow("va_s7", "Make it shorter", true, "paste", hasAi = true,
-        ai = """{"prompt":"Shorter.","fields":[{"name":"text"}]}""", json = "{\"id\":\"va_s7\"}", runsOn = Plugins.SELECTION)
+        ai = """{"prompt":"Shorter.","fields":[{"name":"text"}]}""", json = "{\"id\":\"va_s7\"}")
 
     @Test fun aSelectedTextPasteReplacesAnEditableSelection() {
         fake.rows = all + shorter
         fake.interpretReply = """{"ok":true,"fields":{"text":"Short sample."}}"""
         fake.reply = """{"outcome":"paste","text":"Short sample."}"""
         val a = open(select("A rather long sample sentence.", readonly = false))
-        assertTrue("listed with what it does", "Replaces the selected text" in texts(a))
+        assertTrue("listed with what it does", "Pastes where you are" in texts(a))
         tap(a, "Make it shorter")
         assertEquals("the selection is the AI step's text", "A rather long sample sentence.", fake.runs.single()[1])
         assertEquals(android.app.Activity.RESULT_OK, shadowOf(a).resultCode)
@@ -261,7 +262,7 @@ class PluginShareTest {
         val a = open(share("  A long article about something.  "))
         val t = texts(a)
         assertTrue(t.toString(), "Notes" in t && "Summary card" in t && "Home lights" in t)
-        assertFalse("paste hidden", "Reply politely" in t)
+        assertTrue("paste listed (D190)", "Reply politely" in t)
         tap(a, "Summary card")
         assertEquals("text = raw = the trimmed share; no app", listOf("{\"id\":\"va_c3\"}", "A long article about something.", "A long article about something.", ""), fake.runs.single().take(4))
         assertTrue("Three points: a, b, c." in texts(a))
