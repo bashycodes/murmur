@@ -289,12 +289,10 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
             };
             // An icon id (D191); left out = unchanged on an edit, none on a new plugin.
             let icon = edit.get("icon").map(|_| s("icon").to_string());
-            if icon.as_deref().is_some_and(|i| {
-                i.len() > 40
-                    || !i
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-            }) {
+            if icon
+                .as_deref()
+                .is_some_and(|i| !murmur_core::actions::valid_icon(i))
+            {
                 return Err("choose an icon".into());
             }
             match at {

@@ -42,6 +42,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var runsOn = ""
     /** D191: the plugin's icon id, "" = none (the output's icon). */
     private var icon = ""
+    /** The icon it opened with: an id another build wrote that this rule refuses is never sent back unchanged. */
+    private var openedIcon = ""
     private lateinit var iconRow: DevUi.NavRow
     private lateinit var name: DevUi.FieldRow
     private lateinit var useWhen: DevUi.FieldRow
@@ -74,6 +76,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         system = (row?.system ?: template?.system)?.takeIf { it.isNotEmpty() } ?: system
         runsOn = row?.runsOn ?: template?.runsOn.orEmpty()
         icon = row?.icon ?: template?.icon.orEmpty()
+        openedIcon = icon
         render()
         // A trigger (bubble, Test run, later the wheel or a shortcut) found this host not yet accepted.
         val r = row
@@ -266,7 +269,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         if (n.isEmpty()) { name.setError("Give it a name"); return }
         val s = app.settings
         val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi(), runsOn)
-        edit.put("icon", icon)
+        if (icon != openedIcon || PluginIconPicker.valid(icon)) edit.put("icon", icon)
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {

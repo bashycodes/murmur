@@ -88,11 +88,42 @@ class PluginIconsUiTest {
         shootDialog(dialog, "editor-icon-picker.png")
         cells.first { it.contentDescription == "alarm" }.performClick(); idle()
         assertTrue(UiTestKit.texts(a).contains("alarm"))
+        saveEditor(a)
+        assertEquals("alarm", fake.edits.last().getString("icon"))
+    }
+
+    private fun saveEditor(a: PluginEditorActivity) {
         walk(a.window.decorView).first { it is android.widget.Button && it.text == "Save" }.performClick(); idle()
         ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.let { s ->
             walk(s.window!!.decorView).firstOrNull { it is android.widget.Button && it.text == "Send" }?.performClick(); idle()
         }
+    }
+
+    @Test fun anIconTheRuleRefusesIsNotSentBackUnchanged() {
+        assertTrue(PluginIconPicker.valid("") && PluginIconPicker.valid("do_not_disturb_on") && PluginIconPicker.valid("x".repeat(40)))
+        assertFalse(PluginIconPicker.valid("Alarm") || PluginIconPicker.valid("a-b") || PluginIconPicker.valid("x".repeat(41)))
+        // Another build wrote "Alarm": an edit without touching Icon saves (no icon sent, so Rust keeps what it has).
+        fake.rows = listOf(FakePluginsNative.SAMPLE[0].copy(icon = "Alarm"))
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, "va_k3m9")).setup().get()
+        saveEditor(a)
+        assertFalse(fake.edits.last().has("icon"))
+        // A valid one is sent as is.
+        fake.rows = listOf(FakePluginsNative.SAMPLE[0].copy(icon = "alarm"))
+        saveEditor(Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, "va_k3m9")).setup().get())
         assertEquals("alarm", fake.edits.last().getString("icon"))
+    }
+
+    @Test fun thePickerScrollsToTheCurrentIcon() {
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(ctx, "blank")).setup().visible().get()
+        val last = PluginIcons.ALL.keys.last()
+        val d = PluginIconPicker.show(a, DevUi(a), last) {}
+        val v = d.window!!.decorView
+        v.measure(View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.AT_MOST))
+        v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        idle()
+        // The grid's own ScrollView (the dialog has another, for its message).
+        val scroll = walk(v).filterIsInstance<ScrollView>().first { it.getChildAt(0) is android.widget.GridLayout }
+        assertTrue("scrolled: ${scroll.scrollY}", scroll.scrollY > 0)
     }
 
     @Test fun aTemplateStartsWithItsIcon() {

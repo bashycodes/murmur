@@ -16,6 +16,9 @@ object PluginIconPicker {
     /** The Icon row's value: the icon's name ("edit note"); "None" for none or an id this build doesn't have. */
     fun label(id: String): String = if (PluginIcons.res(id) != null) id.replace('_', ' ') else NONE
 
+    /** `murmur_core::actions::valid_icon`: "" or 1–40 of a–z, 0–9 and `_`. */
+    fun valid(id: String): Boolean = id.length <= 40 && id.all { it in 'a'..'z' || it in '0'..'9' || it == '_' }
+
     /** The ids for [query], in list order: each word must start a word of the id ("do not" finds do_not_disturb_on). */
     fun matches(query: String): List<String> {
         val q = query.lowercase().split(' ', '_').filter { it.isNotBlank() }
@@ -26,8 +29,10 @@ object PluginIconPicker {
     internal fun show(activity: Activity, ui: DevUi, current: String, onPick: (String) -> Unit): AlertDialog = with(ui) {
         lateinit var dialog: AlertDialog
         val grid = GridLayout(activity).apply { columnCount = 5 }
+        val scroll = ScrollView(activity).apply { addView(grid) }
         fun fill(query: String) {
             grid.removeAllViews()
+            scroll.scrollTo(0, 0)
             for (id in matches(query)) grid.addView(ImageButton(activity).apply {
                 setImageResource(PluginIcons.ALL.getValue(id))
                 imageTintList = ColorStateList.valueOf(p.text)
@@ -43,9 +48,17 @@ object PluginIconPicker {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(8), dp(16), 0)
             searchField("Search icons") { fill(it) }
-            addView(ScrollView(activity).apply { addView(grid) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360)))
+            addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360)))
         }
         fill("")
+        // The current icon in view at the first layout.
+        grid.addOnLayoutChangeListener(object : android.view.View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: android.view.View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                val cell = (0 until grid.childCount).map(grid::getChildAt).firstOrNull { it.isSelected } ?: return
+                grid.removeOnLayoutChangeListener(this)
+                scroll.post { scroll.scrollTo(0, cell.top) }
+            }
+        })
         dialog = AlertDialog.Builder(activity)
             .setTitle("Icon")
             .setView(body)
