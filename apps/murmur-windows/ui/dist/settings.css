@@ -895,7 +895,7 @@ details.defaults summary {
   padding-left: 20px;
 }
 
-/* Settings → Functions: the compact list and each row's popover (anchored by features/functions.ts). */
+/* Settings → Functions: the compact list, and a function's pane titled "Functions › Read aloud". */
 .lw-fn-row {
   width: 100%;
   border-left: 0;
@@ -911,11 +911,11 @@ details.defaults summary {
 .lw-fn-row[hidden] {
   display: none;
 }
-.lw-fn-row:hover,
-.lw-fn-row:has(+ .lw-fn-pop:popover-open) {
+.lw-fn-row:hover {
   background: var(--background-secondary);
 }
-.lw-fn-row:focus-visible {
+.lw-fn-row:focus-visible,
+.lw-crumb:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: -2px;
 }
@@ -924,31 +924,28 @@ details.defaults summary {
   min-width: 0;
 }
 .lw-fn-row > .fl-icon:last-child,
-.lw-fn-value.is-off {
+.lw-fn-value.is-off,
+.lw-crumbs > [aria-hidden] {
   color: var(--foreground-tertiary);
 }
 .lw-fn-value {
   white-space: nowrap;
 }
-.lw-fn-pop {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  width: 480px;
-  max-width: calc(100vw - 32px);
-  max-height: calc(100vh - 32px);
-  overflow: auto;
-  gap: 4px;
-  padding: 16px 20px;
-  color: var(--foreground);
-}
-.lw-fn-pop:not(:popover-open) {
-  display: none;
-}
-.lw-fn-pop-title {
+.lw-crumbs {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  font-size: 17px;
+  align-items: baseline;
+  gap: 12px;
+}
+.lw-crumb {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: var(--foreground-tertiary);
+  cursor: pointer;
+}
+.lw-crumb:hover {
+  color: var(--foreground);
+  text-decoration: underline;
 }

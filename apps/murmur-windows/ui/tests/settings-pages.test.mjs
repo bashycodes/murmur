@@ -97,13 +97,14 @@ test("engines are chosen on Functions only; the old pickers are gone", async () 
   const t = settingsFunctionsPage.template;
   for (const f of ["speech", "meetings", "cleanup", "commands", "translate", "read_aloud", "summaries"]) {
     assert.match(t, new RegExp(`<label for="fn_engine_${f}">`), f);
-    // Compact list: the row opens a popover that holds the engine dropdown.
-    assert.match(t, new RegExp(`id="fn_row_${f}" popovertarget="fn_pop_${f}"`), f);
+    // Compact list: the row opens the function's pane, titled "Functions › …" with a way back.
+    assert.match(t, new RegExp(`id="fn_row_${f}" data-fn-open="${f}"`), f);
   }
-  // Each function's own options live in its popover.
+  // Each function's engine and own options live in its pane.
+  const paneOf = (f) => t.slice(t.indexOf(`id="fn_pane_${f}"`)).split(/<div id="fn_pane_/)[0];
   for (const [f, id] of [...["speech", "meetings", "cleanup", "commands", "translate", "read_aloud", "summaries"].map((f) => [f, `fn_engine_${f}`]), ["translate", "translate_to"], ["read_aloud", "read_aloud_voice"], ["read_aloud", "read_aloud_server_model"]]) {
-    const pop = t.slice(t.indexOf(`id="fn_pop_${f}"`), t.indexOf(`id="fn_row_`, t.indexOf(`id="fn_pop_${f}"`)));
-    assert.ok(pop.includes(`id="${id}"`), id);
+    assert.ok(paneOf(f).includes(`id="${id}"`), id);
+    assert.ok(paneOf(f).includes("data-fn-back"), f);
   }
   const gone = ["dev_routes", "meet_routes", "ai_routes", "cmd_route", "dev_allow_client", "dev_allow_server", "or_stt_allow", "or_cleanup_allow", "llm_enabled", "aieng_server_on"];
   for (const p of all) for (const id of gone) assert.equal(count(p.template, id), 0, `${p.id}: ${id}`);

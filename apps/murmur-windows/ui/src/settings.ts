@@ -251,27 +251,20 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".lw-sidebar [data-
   b.addEventListener("click", () => go(b.dataset.page ?? "home"));
 }
 $<HTMLButtonElement>("settings_close").addEventListener("click", closeSettings);
-// A click outside an open popover (Settings → Functions) only closes the popover.
-let popoverAtDown = false;
-$<HTMLElement>("settings").addEventListener(
-  "pointerdown",
-  () => (popoverAtDown = !!document.querySelector(":popover-open")),
-  true,
-);
 $<HTMLElement>("settings").addEventListener("click", (e) => {
-  if (e.target === e.currentTarget && !popoverAtDown) closeSettings();
+  if (e.target === e.currentTarget) closeSettings();
 });
 /** What is on screen, for the window's own keys (Esc, Ctrl+,). */
 function windowState(): WindowState {
   return {
     settingsOpen: !$<HTMLElement>("settings").hidden,
     onboardingOpen: onboarding.isOpen(),
-    // A popover (Settings → Functions) counts: Esc closes it first.
-    dialogOpen: !!document.querySelector("dialog[open], :popover-open"),
+    dialogOpen: !!document.querySelector("dialog[open]"),
   };
 }
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
+  // Handled already (Settings → Functions: a pane goes back to the list).
+  if (e.key !== "Escape" || e.defaultPrevented) return;
   const w = windowState();
   // An open dialog closes first.
   if (w.settingsOpen && !w.onboardingOpen && !w.dialogOpen) closeSettings();

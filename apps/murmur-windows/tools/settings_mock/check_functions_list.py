@@ -1,13 +1,14 @@
-"""Headless check of Settings -> Functions (compact list) against mock-tauri.js.
+"""Headless check of Settings -> Functions (compact list + panes) against mock-tauri.js.
 
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_functions_list.py [port] [shots dir]
-One row per function with its engine; Enter opens the row's popover under
-it with the engine dropdown and only that function's options; Esc closes it
-and focus returns to the row; a click outside closes it; picking an engine
-updates the row. Writes functions-*.png to the shots dir (default shots/,
-gitignored).
+One row per function with its engine; a row (click or Enter) opens that
+function's pane "Functions > <name>" with its engine and only its own
+options; the breadcrumb and Esc go back to the list with focus on the row,
+and Settings stays open; a pick updates the row; a consent question keeps
+the pane and shows "Saved". Writes functions-*.png to the shots dir
+(default shots/, gitignored).
 """
 import pathlib
 import sys
@@ -28,8 +29,12 @@ def check(name, cond, extra=""):
         fails.append(name)
 
 
-def is_open(pg, f):
-    return pg.evaluate(f"document.getElementById('fn_pop_{f}').matches(':popover-open')")
+def focused(pg):
+    return pg.evaluate("document.activeElement.id")
+
+
+def pane_open(pg, f):
+    return pg.locator(f"#fn_pane_{f}").is_visible() and not pg.locator("#fn_list").is_visible()
 
 
 with sync_playwright() as p:
@@ -45,56 +50,52 @@ with sync_playwright() as p:
     for f in rows:
         v = pg.locator(f"#fn_value_{f}").inner_text().strip()
         check(f"row {f} shows its engine", pg.locator(f"#fn_row_{f}").is_visible() and v != "", v)
-    check("no popover open at first", not any(is_open(pg, f) for f in rows))
+    check("no pane open at first", not any(pg.locator(f"#fn_pane_{f}").is_visible() for f in rows))
     pg.screenshot(path=str(out / "functions-list.png"))
 
     pg.locator("#fn_row_read_aloud").focus()
     pg.keyboard.press("Enter")
     pg.wait_for_timeout(150)
-    check("Enter opens the row's popover", is_open(pg, "read_aloud"))
-    check("focus moves to its engine dropdown", pg.evaluate("document.activeElement.id") == "fn_engine_read_aloud")
-    pop = pg.locator("#fn_pop_read_aloud").bounding_box()
-    row = pg.locator("#fn_row_read_aloud").bounding_box()
-    check("popover is anchored to the row", abs(pop["y"] - (row["y"] + row["height"] + 4)) < 2 or abs(pop["y"] + pop["height"] + 4 - row["y"]) < 2, f"{pop} {row}")
-    check("popover holds the voice option", pg.locator("#read_aloud_voice").is_visible() or pg.locator("#read_aloud_server_model").is_visible())
+    check("Enter opens the Read aloud pane", pane_open(pg, "read_aloud"))
+    crumbs = pg.locator("#fn_pane_read_aloud h2").inner_text().replace("\n", " ")
+    check("pane title is the breadcrumb", "Functions" in crumbs and "Read aloud" in crumbs, crumbs)
+    check("focus moves to its engine dropdown", focused(pg) == "fn_engine_read_aloud")
+    check("pane holds the voice option", pg.locator("#read_aloud_voice").is_visible() or pg.locator("#read_aloud_server_model").is_visible())
     check("other functions' options stay hidden", not pg.locator("#translate_to").is_visible())
-    pg.wait_for_timeout(100)
-    pg.screenshot(path=str(out / "functions-popover.png"))
+    pg.screenshot(path=str(out / "functions-read-aloud.png"))
     pg.keyboard.press("Escape")
     pg.wait_for_timeout(150)
-    check("Esc closes it", not is_open(pg, "read_aloud"))
-    check("focus returns to the row", pg.evaluate("document.activeElement.id") == "fn_row_read_aloud")
+    check("Esc goes back to the list", pg.locator("#fn_list").is_visible() and not pg.locator("#fn_pane_read_aloud").is_visible())
+    check("focus returns to the row", focused(pg) == "fn_row_read_aloud")
     check("Settings stays open after Esc", pg.locator("#settings").is_visible())
 
     pg.locator("#fn_row_translate").click()
     pg.wait_for_timeout(150)
-    check("click opens Translate", is_open(pg, "translate") and pg.locator("#translate_to").is_visible())
-    pg.get_by_role("heading", name="Functions", exact=True).click()  # inside Settings, outside the popover
+    check("click opens Translate with its language", pane_open(pg, "translate") and pg.locator("#translate_to").is_visible())
+    pg.locator("#fn_pane_translate [data-fn-back]").click()
     pg.wait_for_timeout(150)
-    check("a click outside closes it", not is_open(pg, "translate"))
-    pg.locator("#fn_row_translate").click()
-    pg.wait_for_timeout(150)
-    pg.mouse.click(30, 880)  # the backdrop around Settings
-    pg.wait_for_timeout(150)
-    check("a backdrop click closes the popover only", not is_open(pg, "translate") and pg.locator("#settings").is_visible())
+    check("the Functions breadcrumb goes back", pg.locator("#fn_list").is_visible() and focused(pg) == "fn_row_translate")
 
     pg.locator("#fn_row_speech").click()
     pg.wait_for_timeout(150)
+    pg.screenshot(path=str(out / "functions-speech.png"))
     opts = pg.evaluate("[...document.getElementById('fn_engine_speech').options].filter(o => !o.disabled && o.value).map(o => o.value)")
     cur = pg.evaluate("document.getElementById('fn_engine_speech').value")
     other = next((o for o in opts if o != cur), None)
+    check("Speech to text has another engine to pick in the mock", other is not None)
     if other:
         pg.select_option("#fn_engine_speech", other)
         pg.wait_for_timeout(400)
-        label = pg.evaluate("document.getElementById('fn_engine_speech').selectedOptions[0].textContent")
-        check("a pick updates the row", pg.locator("#fn_value_speech").inner_text().strip() == label.strip(), label)
-        check("focus stays in the popover after a pick", pg.evaluate("document.activeElement.id") == "fn_engine_speech")
-    pg.keyboard.press("Escape")
-    pg.wait_for_timeout(150)
-    check("focus on the row after pick + Esc", pg.evaluate("document.activeElement.id") == "fn_row_speech")
+        label = pg.evaluate("document.getElementById('fn_engine_speech').selectedOptions[0].textContent").strip()
+        check("a pick shows Saved", pg.locator("#fn_msg_speech").inner_text().strip() == "Saved")
+        check("focus stays on the dropdown after a pick", focused(pg) == "fn_engine_speech")
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(150)
+        check("a pick updates the row", pg.locator("#fn_value_speech").inner_text().strip() == label, label)
+        check("focus on the row after pick + Esc", focused(pg) == "fn_row_speech")
 
-    # A pick that asks consent first (the mock backend asks it once): after OK the
-    # popover is back with the outcome, and Esc returns to the row.
+    # A pick that asks consent first (stubbed: the backend asks once): after OK
+    # the pane is still there with "Saved"; Esc then returns to the row.
     pg.evaluate("""() => {
         const inv = window.__TAURI__.core.invoke;
         const q = "Accept sending text to OpenRouter first.";
@@ -109,14 +110,26 @@ with sync_playwright() as p:
     cur = pg.evaluate("document.getElementById('fn_engine_cleanup').value")
     pg.select_option("#fn_engine_cleanup", next(o for o in opts if o != cur))
     pg.wait_for_timeout(300)
+    check("consent dialog asks", pg.locator("#or_cleanup_consent_dlg").is_visible())
+    pg.keyboard.press("Escape")  # the dialog takes Esc: cancel, the pane stays
+    pg.wait_for_timeout(300)
+    check("Esc on the dialog cancels it, pane stays", pane_open(pg, "cleanup") and not pg.locator("#or_cleanup_consent_dlg").is_visible())
+    pg.select_option("#fn_engine_cleanup", next(o for o in opts if o != cur))
+    pg.wait_for_timeout(300)
     pg.locator("#or_cleanup_consent_ok").click()
     pg.wait_for_timeout(500)
-    check("popover reopens after consent", is_open(pg, "cleanup"))
     msg = pg.locator("#fn_msg_cleanup").inner_text().strip()
-    check("its message shows the outcome", msg == "Saved", msg)
+    check("after consent the pane shows Saved", pane_open(pg, "cleanup") and msg == "Saved", msg)
     pg.keyboard.press("Escape")
     pg.wait_for_timeout(150)
-    check("focus on the row after consent + Esc", pg.evaluate("document.activeElement.id") == "fn_row_cleanup")
+    check("focus on the row after consent + Esc", focused(pg) == "fn_row_cleanup")
+
+    # Leaving the page on a pane and coming back shows the list.
+    pg.locator("#fn_row_summaries").click()
+    pg.evaluate("window.__goPage('settings-engines')")
+    pg.evaluate("window.__goPage('settings-functions')")
+    pg.wait_for_timeout(200)
+    check("back on Functions: the list", pg.locator("#fn_list").is_visible() and not pg.locator("#fn_pane_summaries").is_visible())
     b.close()
 
 check("no page errors", not errors, "; ".join(errors))

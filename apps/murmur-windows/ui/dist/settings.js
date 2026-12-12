@@ -240,11 +240,8 @@ for (const b of document.querySelectorAll(".lw-sidebar [data-page], #settings_na
     b.addEventListener("click", () => go(b.dataset.page ?? "home"));
 }
 $("settings_close").addEventListener("click", closeSettings);
-// A click outside an open popover (Settings → Functions) only closes the popover.
-let popoverAtDown = false;
-$("settings").addEventListener("pointerdown", () => (popoverAtDown = !!document.querySelector(":popover-open")), true);
 $("settings").addEventListener("click", (e) => {
-    if (e.target === e.currentTarget && !popoverAtDown)
+    if (e.target === e.currentTarget)
         closeSettings();
 });
 /** What is on screen, for the window's own keys (Esc, Ctrl+,). */
@@ -252,12 +249,12 @@ function windowState() {
     return {
         settingsOpen: !$("settings").hidden,
         onboardingOpen: onboarding.isOpen(),
-        // A popover (Settings → Functions) counts: Esc closes it first.
-        dialogOpen: !!document.querySelector("dialog[open], :popover-open"),
+        dialogOpen: !!document.querySelector("dialog[open]"),
     };
 }
 document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape")
+    // Handled already (Settings → Functions: a pane goes back to the list).
+    if (e.key !== "Escape" || e.defaultPrevented)
         return;
     const w = windowState();
     // An open dialog closes first.
