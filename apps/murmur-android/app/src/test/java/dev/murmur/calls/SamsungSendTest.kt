@@ -61,12 +61,15 @@ class SamsungSendTest {
         private fun step(s: String) { log += s; if (failAt == s) error("$s failed") }
         override var hasAccess = true
         override var blocker: String? = null
-        override fun index(file: File): Long? { log += "index " + file.extension; return if (file.isFile) 42 else null }
-        override fun mute(): Boolean { step("mute"); return muteWorks }
+        var cantIndex: String? = null
+        override fun index(file: File): Long? { log += "index " + file.extension; return if (file.isFile && file.extension != cantIndex) 42 else null }
+        override fun mute(): Boolean { step("mute"); muted = muteWorks; return muteWorks }
         override fun showRecorder() { step("show"); assertFalse("off the list while it syncs", file.exists()); onShow() }
         override fun openRecording(id: Long) { assertTrue(file.exists()); step("open $id") }
         override fun stopPlayback() = step("stop")
-        override fun unmute(): Boolean { log += "unmute"; return true }
+        @Volatile var stuck = 0
+        @Volatile var muted = false
+        override fun unmute(): Boolean { log += "unmute"; if (stuck > 0) { stuck--; return false }; muted = false; return true }
     }
     private val phone = FakePhone()
     private var pause: (Long) -> Unit = {}
@@ -207,6 +210,56 @@ class SamsungSendTest {
         try { send.send(file, said); fail() } catch (e: IllegalStateException) { }
         assertEquals(words, SamsungCallFile.read(file).transcript())
         assertEquals("unmute", phone.log.last())
+    }
+
+    @Test fun aHiddenFileAndroidDidNotIndexIsAFailure() {
+        val bytes = put()
+        phone.cantIndex = "murmur"
+        refused { send.send(file, said) }
+        assertOriginal(bytes)
+        assertFalse("show" in phone.log)
+    }
+
+    @Test fun aCopyWithAnotherIndexIsNoBackup() {
+        put()
+        // The recording's index changes between the read and the copy; its length does not.
+        val changed = m4a(box("moov", mvhd, udta(101), trak))
+        val racing = SamsungSend(object : File(dir.path) {
+            override fun getUsableSpace(): Long { file.writeBytes(changed); file.setLastModified(1_700_000_000_000); return super.getUsableSpace() }
+        }, phone) {}
+        assertEquals("Couldn't back up the recording", refused { racing.send(file, said) })
+        assertOriginal(changed)
+    }
+
+    private fun soundComesBack() {
+        repeat(500) { if (!phone.muted) return; Thread.sleep(10) }
+        fail("still muted")
+    }
+
+    @Test fun soundIsTriedAgainUntilItIsBack() {
+        pause = { Thread.sleep(1) }
+        put()
+        phone.stuck = 3
+        assertFalse("sent, still muted", send.send(file, said))
+        soundComesBack()
+        // After a failed send.
+        phone.stuck = 3; phone.failAt = "show"
+        try { send.send(file, said); fail() } catch (e: IllegalStateException) { }
+        soundComesBack()
+        // After a kill: the next app start, without the Calls page.
+        phone.stuck = 3; phone.muted = true
+        assertTrue(SamsungSend(dir, phone) { Thread.sleep(1) }.recover())
+        soundComesBack()
+    }
+
+    @Test fun recoveryNeverTakesTheAppDown() {
+        put()
+        killedWhileHidden()
+        val broken = object : SamsungSend.Phone by phone { override val hasAccess: Boolean get() = throw OutOfMemoryError("test") }
+        val s = SamsungSend(dir, broken)
+        assertFalse(s.recover())
+        assertFalse(s.busy.value)
+        assertTrue("kept for the next try", SamsungSend(dir, phone).recover())
     }
 
     /** The process dies while Voice Recorder syncs: nothing of [SamsungSend] runs any more. */

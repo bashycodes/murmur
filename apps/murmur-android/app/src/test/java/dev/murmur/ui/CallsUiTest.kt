@@ -219,6 +219,7 @@ class CallsUiTest {
 
     /** Voice Recorder is installed and the phone's media index lists rec-1.m4a. */
     private fun samsungPhone(): File {
+        shadowOf(ctx).grantPermissions(Manifest.permission.READ_MEDIA_AUDIO)
         val f = File(calls.apply { mkdirs() }, "rec-1.m4a").apply { writeText("not a real recording") }
         val main = ComponentName(SamsungRecorder.PACKAGE, SamsungRecorder.PACKAGE + ".Main")
         shadowOf(ctx.packageManager).apply {
@@ -238,6 +239,29 @@ class CallsUiTest {
     @Test fun sendIsOnlyThereForASamsungCallRecording() {
         seed()
         assertFalse(CallsActivity.SEND in texts(await(detail("k1"), "rec-1.m4a")))
+    }
+
+    /** A picked file, with neither audio nor file access: the recording can't be looked for yet. */
+    @Test fun withoutAnyAccessSendIsThereAndLooksOnceAllowed() {
+        seed()
+        samsungPhone()
+        shadowOf(ctx.contentResolver).setCursor(
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            object : RoboCursor() {}.apply { setColumnNames(listOf(MediaStore.MediaColumns.DATA)); setResults(arrayOf()) },
+        )
+        ShadowEnvironment.addExternalDir("storage")
+        shadowOf(ctx).denyPermissions(Manifest.permission.READ_MEDIA_AUDIO)
+        fileAccess(AppOpsManager.MODE_ERRORED)
+        val c = Robolectric.buildActivity(CallsActivity::class.java, CallsActivity.detailIntent(ctx, "k1")).setup()
+        val a = await(c.get(), CallsActivity.SEND)
+        assertFalse(CallsActivity.NOT_FOUND in texts(a))
+        button(a, CallsActivity.SEND).performClick(); idle()
+        assertEquals(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, shadowOf(a).nextStartedActivity.action)
+        c.pause()
+        fileAccess(AppOpsManager.MODE_ALLOWED)
+        c.resume()
+        await(a, CallsActivity.NOT_FOUND)
+        assertFalse("not a call recording: nothing to send", CallsActivity.SEND in texts(a))
     }
 
     @Test fun sendAsksForFileAccessFirstAndThenConfirms() {

@@ -36,8 +36,8 @@ import kotlin.concurrent.thread
 /**
  * Calls (D46): pick a call recording with the system picker, transcribe it on the phone in
  * Hebrew, English or whatever is spoken, keep the transcript. The list shows each transcript's date, length and
- * first line; one opens with the full text, Copy and Delete. The picked file is only read.
- * D197: "Send to Samsung" writes the transcript into a Samsung call recording and opens it there.
+ * first line; one opens with the full text, Copy and Delete. Transcribing only reads
+ * the picked file. D197: "Send to Samsung" writes the transcript into its Samsung call recording.
  * The job runs in [CallJobService]; this page shows its progress while open.
  * D49: "Transcribe new call recordings" (opt-in, READ_MEDIA_AUDIO) queues every recording made
  * after it was turned on; the section shows what waits and what failed (tap to try again).
@@ -53,8 +53,12 @@ class CallsActivity : Activity() {
     private var autoToggle: DevUi.ToggleRow? = null
     private var scope: CoroutineScope? = null
     private var lastState: CallJobState? = null
-    /** The open transcript's Samsung call recording (D197), or null: no button. */
+    /** The open transcript's Samsung call recording (D197), or null. */
     private var recording: File? = null
+    /** [recording] is there, or can't be looked for until a tap got access. */
+    private var canSend = false
+    /** A tap on Send waits for [recording] to be looked up. */
+    private var sendAsked = false
     private var recordingLost = false
     private var sendButton: android.widget.Button? = null
     private var sendResult: Pair<String, Tone>? = null
@@ -87,11 +91,16 @@ class CallsActivity : Activity() {
         thread(name = "calls-load") {
             val lost = !app.samsungSend.recover()
             val all = runCatching { if (id == null) app.callsStore.list() else listOfNotNull(app.callsStore.load(id)) }.getOrDefault(emptyList())
-            val samsung = if (id != null && SamsungRecorder.installed(this)) all.firstOrNull()?.let { SamsungRecorder.find(this, it) } else null
+            val installed = id != null && SamsungRecorder.installed(this)
+            val canLook = installed && SamsungRecorder.canLook(this)
+            val samsung = if (canLook) all.firstOrNull()?.let { SamsungRecorder.find(this, it) } else null
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 items = all
                 recording = samsung
+                canSend = samsung != null || (installed && !canLook)
+                if (sendAsked && canLook && samsung == null && !app.samsungSend.busy.value) sendResult = NOT_FOUND to Tone.BAD
+                if (canLook) sendAsked = false
                 recordingLost = lost
                 if (id == null) renderList() else all.firstOrNull()?.let(::renderDetail) ?: finish()
             }
@@ -295,9 +304,9 @@ class CallsActivity : Activity() {
             }
             card { selectableText(CallsView.text(t)) }
             action(COPY, DevUi.Style.PRIMARY) { copy(t) }
-            recording?.let { f ->
+            if (canSend) {
                 val busy = app.samsungSend.busy.value
-                sendButton = action(if (busy) SENDING else SEND) { askSend(t, f) }.apply { isEnabled = !busy }
+                sendButton = action(if (busy) SENDING else SEND) { askSend(t) }.apply { isEnabled = !busy }
             }
             sendResult?.let { (text, tone) -> banner().show(text, tone) }
             action(DELETE, DevUi.Style.DANGER) { delete(t) }
@@ -306,12 +315,15 @@ class CallsActivity : Activity() {
 
     // ---- Send to Samsung (D197) ----
 
-    private fun askSend(t: CallTranscript, f: File) {
+    private fun askSend(t: CallTranscript) {
+        sendAsked = true
         if (!Environment.isExternalStorageManager()) {
             toast("Allow all files access, then tap $SEND again")
             startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
+        val f = recording ?: return load()
+        sendAsked = false
         ui.confirm("Send to Samsung?", "Replaces Samsung's own transcript of this call.", "Send", onYes = { send(t, f) })
     }
 
@@ -320,7 +332,7 @@ class CallsActivity : Activity() {
         thread(name = "calls-samsung") {
             val result = try {
                 if (app.samsungSend.send(f, t.segments)) "Sent to Voice Recorder" to Tone.OK
-                else "Sent. Media is still muted: turn the volume up." to Tone.WARN
+                else "Sent. Sound comes back when nothing is playing." to Tone.WARN
             } catch (e: SamsungRefused) {
                 e.message!! to Tone.BAD
             } catch (e: Exception) { // its own message may hold the file's name
@@ -369,6 +381,7 @@ class CallsActivity : Activity() {
         const val DELETE = "Delete"
         const val SEND = "Send to Samsung"
         const val SENDING = "Sending to Samsung…"
+        const val NOT_FOUND = "No matching phone call recording found"
         const val LOST = "A call recording isn't back in place. Allow all files access for Murmur."
         const val EXTRA_ID = "id"
         const val REQ_PICK = 41

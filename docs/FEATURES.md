@@ -251,7 +251,8 @@ has shortcuts for **Open Scratchpad** and **New note and dictate**; neither
 has one by default.
 
 **Transcribe call recordings** (Android). Pick an audio file or call
-recording and the phone turns it into text. Optionally, new call
+recording and the phone turns it into text, in Hebrew, English or
+*Automatic* (detected, also when a call switches). Optionally, new call
 recordings are transcribed automatically. A transcript can be sent into
 its Samsung call recording, to read it in Samsung Voice Recorder.
 *How:* the **Calls** page in the drawer. (There is no live meeting

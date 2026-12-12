@@ -9,6 +9,8 @@ import java.io.FileOutputStream
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 /**
  * D197 "Send to Samsung": writes a transcript into its call recording and makes Samsung Voice
@@ -48,8 +50,8 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
     private val pending = File(dir, "pending.json")
 
     /**
-     * Blocking; start it while the app is in front. True: sent. False: sent, but media is still
-     * muted. @throws SamsungRefused with the reason, anything else for an I/O failure; the
+     * Blocking; start it while the app is in front. True: sent. False: sent, but media stays muted
+     * until nothing plays ([restoreSound]). @throws SamsungRefused with the reason, anything else for an I/O failure; the
      * recording is then as it was, or complete with its transcript when only opening it failed
      */
     fun send(file: File, segments: List<MeetingSegment>): Boolean {
@@ -70,7 +72,9 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
             if (dir.usableSpace < size + sent.moov.size + SPARE_BYTES) throw SamsungRefused("Not enough free space")
             try {
                 copy(file, backup)
-                if (backup.length() != size || !sameStart(file, backup, original.moovStart)) throw SamsungRefused("Couldn't back up the recording")
+                if (backup.length() != size || !sameStart(file, backup, original.moovStart) || !SamsungCallFile.read(backup).moov.contentEquals(original.moov)) {
+                    throw SamsungRefused("Couldn't back up the recording")
+                }
                 savePending(file)
                 val modified = file.lastModified()
                 sent.writeTo(file)
@@ -81,8 +85,11 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
                 file.setLastModified(modified)
                 if (!phone.mute()) throw SamsungRefused("Couldn't mute the call's playback, so nothing was sent")
                 move(file, hidden)
-                phone.index(hidden)
+                phone.index(hidden) ?: throw SamsungRefused("Android didn't take the change, so the recording was put back")
                 phone.showRecorder()
+                // shortcut: no foreground service holds the process here. With neither accessibility nor the
+                // bubble running, Android may freeze it with the recording hidden until it thaws or [recover]
+                // runs; run the send in CallJobService if that is ever seen.
                 pause(SYNC_WAIT_MS)
                 move(hidden, file)
                 forget()
@@ -94,9 +101,9 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
             pause(SYNC_WAIT_MS)
             phone.openRecording(id)
             phone.stopPlayback()
-            return phone.unmute()
+            return restoreSound()
         } catch (e: Throwable) {
-            phone.unmute()
+            restoreSound()
             throw e
         } finally {
             _busy.value = false
@@ -107,15 +114,41 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
     fun recover(): Boolean {
         if (!_busy.compareAndSet(expect = false, update = true)) return true
         return try {
-            phone.unmute()
+            restoreSound()
             putBack()
             true
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // runs at every app start: never let it take the app down, not even out of memory
             false
         } finally {
             _busy.value = false
         }
     }
+
+    private val retrying = AtomicBoolean()
+
+    /**
+     * Undoes the mute, now or, while the call still plays or Android refuses, as soon as it works:
+     * tried again for as long as the process lives, and by [recover] at its next start. Never
+     * during a send, which needs the silence.
+     */
+    private fun restoreSound(): Boolean {
+        if (unmuted()) return true
+        if (retrying.compareAndSet(false, true)) thread(name = "murmur-unmute", isDaemon = true) {
+            var done = false
+            while (!done) {
+                pause(UNMUTE_RETRY_MS)
+                if (_busy.compareAndSet(expect = false, update = true)) {
+                    done = unmuted()
+                    // Inside the busy section, so a send that fails right after starts its own retry.
+                    if (done) retrying.set(false)
+                    _busy.value = false
+                }
+            }
+        }
+        return false
+    }
+
+    private fun unmuted() = runCatching { phone.unmute() }.getOrDefault(false)
 
     /** Original bytes and name back, then the copy is deleted. A failure keeps the copy and the record for the next try. */
     private fun putBack() {
@@ -189,6 +222,7 @@ class SamsungSend(private val dir: File, private val phone: Phone, private val p
         const val HIDDEN = ".murmur"
         /** shortcut: Voice Recorder gives no sign that it has synced, so this is a fixed guess; raise it if a slow phone or a long list misses the change. */
         const val SYNC_WAIT_MS = 4_000L
+        private const val UNMUTE_RETRY_MS = 2_000L
         private const val SPARE_BYTES = 16L shl 20
     }
 }

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-/** One call recording as the phone's media index lists it (D49). Only read, never changed. */
+/** One call recording as the phone's media index lists it (D49). Only read here; *Send to Samsung* may write to it (D197). */
 data class Recording(
     /** MediaStore `_id`. */
     val id: Long,
