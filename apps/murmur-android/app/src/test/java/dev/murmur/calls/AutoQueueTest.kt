@@ -22,6 +22,8 @@ class AutoQueueTest {
         var gen = 0L
         var queries = 0
         var denied = false
+        /** Rows the index does not list yet (the recorder is still writing them). */
+        val unfinished = HashSet<Long>()
         fun add(name: String): Recording {
             gen++
             return Recording(1000 + gen, "content://media/external_primary/audio/media/${1000 + gen}", name, gen * 1000, gen).also { recs += it }
@@ -30,7 +32,7 @@ class AutoQueueTest {
         override fun since(after: Long): List<Recording> {
             queries++
             if (denied) throw SecurityException("no READ_MEDIA_AUDIO")
-            return recs.filter { it.generation > after }
+            return recs.filter { it.generation > after && it.id !in unfinished }
         }
     }
 
@@ -174,5 +176,16 @@ class AutoQueueTest {
         assertTrue(file.length() < 200_000)
         assertEquals(0, q.scan())
         assertNull(queue().next("en"))
+    }
+
+    @Test fun aRecordingStillBeingWrittenIsQueuedOnALaterScan() {
+        val q = queue(); q.enable()
+        val r = idx.add("live.m4a")
+        idx.unfinished += r.id
+        assertEquals(0, q.scan())
+        assertEquals(0, q.pending())
+        idx.unfinished.clear() // the call ended; its row update triggers the next scan
+        assertEquals(1, q.scan())
+        assertEquals(r.id, q.next("en")!!.autoId)
     }
 }

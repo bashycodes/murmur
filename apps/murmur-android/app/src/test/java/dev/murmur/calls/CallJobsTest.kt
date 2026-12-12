@@ -272,4 +272,65 @@ class CallJobsTest {
         assertEquals(CallStop.SYSTEM, ends.single().stop)
         assertEquals(CallJobState.Cancelled("auto-1.m4a"), j.state.value)
     }
+
+    /** An auto job against a fake clock and a recording whose size follows [sizeAt] (ms since start → bytes, null = not there). */
+    private fun waitRun(sizeAt: (Long) -> Long?): Pair<CallJobState, Long> {
+        var t = 0L
+        var decodedAt = -1L
+        val j = CallJobs(
+            store,
+            decoder = { decodedAt = t; if (sizeAt(t) == null) throw DecodeException("The file has no audio track") else Tone(2) },
+            engine = { FakeJob() }, now = { t }, pause = { t += it }, runner = { r -> r.run() },
+            recordingSize = { sizeAt(t) },
+        )
+        j.start(req.copy(autoId = 7))
+        return j.state.value to decodedAt
+    }
+
+    @Test fun autoJobWaitsForTheRecordingToAppear() {
+        val (end, at) = waitRun { t -> if (t < 5_000) null else 1_000 }
+        assertTrue(end.toString(), end is CallJobState.Done)
+        assertTrue("decoded once stable after it appeared: $at", at in 7_000..8_000)
+    }
+
+    @Test fun autoJobWaitsWhileTheRecordingGrows() {
+        val (end, at) = waitRun { t -> 1_000 + minOf(t, 10_000) }
+        assertTrue(end is CallJobState.Done)
+        assertTrue("decoded after the size stopped changing: $at", at in 12_000..13_000)
+    }
+
+    @Test fun noRecordingWithinTheCapFails() {
+        val (end, at) = waitRun { null }
+        assertEquals(CallJobState.Failed("call.m4a", "The file has no audio track"), end)
+        assertEquals(CallJobs.MISSING_CAP_MS, at)
+    }
+
+    @Test fun pickedFilesDoNotWait() {
+        var t = 0L
+        val j = CallJobs(store, { Tone(2) }, { FakeJob() }, now = { t }, pause = { t += it }, runner = { r -> r.run() }, recordingSize = { null })
+        j.start(req)
+        assertTrue(j.state.value is CallJobState.Done)
+        assertEquals(0L, t)
+    }
+
+    @Test fun aLiveCallKeepsTheJobWaitingPastTheMissingCap() {
+        // Grows for 10 minutes (a call still being recorded), then stops.
+        val (end, at) = waitRun { t -> 1_000 + minOf(t, 600_000) }
+        assertTrue(end is CallJobState.Done)
+        assertTrue("decoded after the call ended: $at", at in 602_000..603_000)
+    }
+
+    @Test fun cancelEndsTheWait() {
+        val t = java.util.concurrent.atomic.AtomicLong()
+        val waiting = CountDownLatch(1)
+        val j = CallJobs(
+            store, { Tone(2) }, { FakeJob() }, now = { t.get() }, pause = { t.addAndGet(it); waiting.countDown(); Thread.sleep(1) },
+            runner = { r -> Thread(r).start() }, recordingSize = { t.get() + 1 },
+        )
+        j.start(req.copy(autoId = 7))
+        waiting.await()
+        j.cancel()
+        await(j)
+        assertEquals(CallJobState.Cancelled("call.m4a"), j.state.value)
+    }
 }

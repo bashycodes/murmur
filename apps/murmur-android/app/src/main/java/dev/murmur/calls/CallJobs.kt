@@ -57,6 +57,8 @@ class CallJobs(
     private val runner: (Runnable) -> Unit = ::backgroundThread,
     private val nextAuto: () -> CallRequest? = { null },
     private val onEnd: (CallRequest, CallJobState, CallStop?) -> Unit = { _, _, _ -> },
+    /** An auto recording's size now (null while it is not there): [awaitRecording] waits on it; null = no wait. */
+    private val recordingSize: ((CallRequest) -> Long?)? = null,
 ) {
     private val _state = MutableStateFlow<CallJobState>(CallJobState.Idle)
     val state: StateFlow<CallJobState> = _state
@@ -120,6 +122,7 @@ class CallJobs(
         var source: AudioSource? = null
         var j: MeetingJob? = null
         val end = try {
+            if (req.auto) recordingSize?.let { awaitRecording(req, it) }
             val src = decoder(req).also { source = it }
             if (cancelled) throw MeetingException("cancelled", MeetingException.CANCELLED)
             j = engine(req.language).also { job = it }
@@ -183,6 +186,27 @@ class CallJobs(
         return out
     }
 
+    /**
+     * The phone's recorder may still be writing an auto recording when its job starts (a live
+     * call): wait until it is there with the same size for [STABLE_MS]. A file that never shows
+     * up gives up after [MISSING_CAP_MS], one that keeps growing after [GROW_CAP_MS]; then it is
+     * decoded anyway (an unfinished file fails as before and can be retried). Cancel ends the wait.
+     */
+    private fun awaitRecording(req: CallRequest, sizeOf: (CallRequest) -> Long?) {
+        val start = now()
+        var last: Long? = null
+        var since = start
+        while (true) {
+            if (cancelled) throw MeetingException("cancelled", MeetingException.CANCELLED)
+            val size = sizeOf(req)?.takeIf { it > 0 }
+            if (size != last) { last = size; since = now() }
+            else if (size != null && now() - since >= STABLE_MS) return
+            val waited = now() - start
+            if ((last == null && waited >= MISSING_CAP_MS) || waited >= GROW_CAP_MS) return
+            pause(WAIT_POLL_MS)
+        }
+    }
+
     /** Waits (between chunks) while a dictation runs; a cancel still ends the wait. */
     private fun yieldToDictation() {
         while (yieldTo()) {
@@ -200,6 +224,10 @@ class CallJobs(
         /** 1 s of 16 kHz audio per push. */
         const val BLOCK = 16_000
         const val YIELD_POLL_MS = 50L
+        const val WAIT_POLL_MS = 500L
+        const val STABLE_MS = 2_000L
+        const val MISSING_CAP_MS = 60_000L
+        const val GROW_CAP_MS = 4 * 60 * 60_000L
 
         /**
          * The job's worker: lowest Java priority and, on Android, background nice (10). Native

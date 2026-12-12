@@ -264,6 +264,7 @@ class MurmurApp : Application() {
                 req.autoId?.let { autoCalls.finished(it, end, stop) }
                 CallJobService.notifyFinished(this, req, end)
             },
+            recordingSize = { req -> MediaStoreRecordings.size(this, req.uri) },
         )
         // D49: watch for new call recordings again (when the owner opted in); off the main thread.
         Thread({ AutoCalls.arm(this) }, "murmur-calls-arm").apply { isDaemon = true }.start()
