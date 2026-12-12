@@ -77,7 +77,7 @@ class MediaStoreRecordings(private val ctx: Context) : RecordingSource {
  */
 object AutoCalls {
     private const val TAG = "MurmurCalls"
-    private const val PREFS = "calls"
+    const val PREFS = "calls"
     private const val KEY_LANG = "language"
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "murmur-calls-auto").apply { isDaemon = true } }
     private var observer: ContentObserver? = null

@@ -302,6 +302,9 @@ above *Status*.
    the last row of *Setup*; tap it to expand the phone-specific steps (Autostart, Never sleeping
    apps, App launch…) and the *Open phone settings* button.
 
+**All files access** is not on this page: *Send to Samsung* on a call transcript (Samsung phones) opens
+its screen on the first tap, and nothing else needs it (D197).
+
 If the *Accessibility service* row later says **Not responding** (banner: "the Accessibility
 service stopped responding"), the phone killed it without turning the switch off. Tap *Fix*,
 turn Murmur off and on again in Accessibility settings, then redo steps 4 and 6. The bubble

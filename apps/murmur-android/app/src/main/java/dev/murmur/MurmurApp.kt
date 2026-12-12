@@ -78,6 +78,8 @@ import dev.murmur.calls.CallJobService
 import dev.murmur.calls.CallJobs
 import dev.murmur.calls.MediaStoreRecordings
 import dev.murmur.calls.CallsStore
+import dev.murmur.calls.SamsungRecorder
+import dev.murmur.calls.SamsungSend
 import dev.murmur.calls.Decoders
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -164,6 +166,9 @@ class MurmurApp : Application() {
      * dictation router). CallJobService keeps the app in the foreground while it runs. Tests swap it.
      */
     lateinit var calls: CallJobs
+
+    /** D197: writes a transcript into its Samsung call recording (copy and recovery record in `files/samsung-send/`). Tests swap it. */
+    lateinit var samsungSend: SamsungSend
 
     /** D49: the auto-transcribe opt-in and queue of new call recordings (`files/calls-auto.json`). Tests swap it. */
     var autoCalls: AutoQueue
@@ -266,8 +271,10 @@ class MurmurApp : Application() {
             },
             recordingSize = { req -> MediaStoreRecordings.size(this, req.uri) },
         )
-        // D49: watch for new call recordings again (when the owner opted in); off the main thread.
-        Thread({ AutoCalls.arm(this) }, "murmur-calls-arm").apply { isDaemon = true }.start()
+        samsungSend = SamsungSend(File(filesDir, "samsung-send"), SamsungRecorder(this))
+        // D197: a send that was killed puts its recording back first. D49: then watch for new call
+        // recordings again (when the owner opted in). Off the main thread.
+        Thread({ samsungSend.recover(); AutoCalls.arm(this) }, "murmur-calls-arm").apply { isDaemon = true }.start()
         debugAudio = DebugAudioStore.inFilesDir(filesDir)
         // 72 h limit also when the option was turned off meanwhile.
         runCatching { debugAudioWriter.execute { runCatching { debugAudio.prune() } } }

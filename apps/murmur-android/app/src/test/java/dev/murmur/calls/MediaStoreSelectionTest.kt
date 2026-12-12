@@ -33,4 +33,23 @@ class MediaStoreSelectionTest {
             assertEquals(listOf(1, 3), ids)
         }
     }
+
+    /** D197: a transcript's own recording: Samsung's call folder itself, the same name, finished, about the same length. */
+    @Test fun aTranscriptFindsOnlyItsOwnRecording() {
+        val t = CallTranscript("k1", 1, 1, "rec-1.m4a", 60_000, "en", emptyList())
+        val db = SQLiteDatabase.create(null)
+        db.use {
+            it.execSQL("CREATE TABLE audio (_id INTEGER, relative_path TEXT, _display_name TEXT, duration INTEGER)")
+            fun row(id: Int, path: String, name: String, duration: Int?) = it.execSQL("INSERT INTO audio VALUES (?, ?, ?, ?)", arrayOf<Any?>(id, path, name, duration))
+            row(1, "Recordings/Call/", "rec-1.m4a", 60_900)
+            row(2, "Download/", "rec-1.m4a", 60_000)
+            row(3, "Recordings/Call/old/", "rec-1.m4a", 60_000)
+            row(4, "Recordings/Call/", "rec-2.m4a", 60_000)
+            fun find(x: CallTranscript) = it.rawQuery("SELECT _id FROM audio WHERE ${SamsungRecorder.FIND}", SamsungRecorder.findArgs(x)).use { c ->
+                buildList { while (c.moveToNext()) add(c.getInt(0)) }
+            }
+            assertEquals(listOf(1), find(t))
+            assertEquals("another file of that name", emptyList<Int>(), find(t.copy(durationMs = 20_000)))
+        }
+    }
 }

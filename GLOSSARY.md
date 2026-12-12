@@ -93,7 +93,7 @@ A recording of any length (a meeting, a phone call) transcribed into timestamped
 _Avoid_: long dictation, notetaker session (Notetaker is the Windows feature that records one)
 
 **Call transcript**:
-The Android Calls page's result: a meeting transcript of one call recording the user picked, made on the phone by its own engine and kept in the app. The recording itself is only read.
+The Android Calls page's result: a meeting transcript of one call recording the user picked, made on the phone by its own engine and kept in the app. The recording itself is only read, unless the user sends the transcript to Samsung (D197).
 _Avoid_: call log, call recording (the audio file, which is not ours)
 **Notetaker**:
 The Windows feature that records a meeting (microphone + what the PC plays) and turns it into a transcript of Me / Others turns on the Meetings page.

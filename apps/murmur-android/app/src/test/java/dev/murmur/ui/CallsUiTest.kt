@@ -2,11 +2,15 @@ package dev.murmur.ui
 
 import android.Manifest
 import android.app.Activity
+import android.app.AppOpsManager
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.DialogInterface
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.MediaStore
 import dev.murmur.MurmurApp
 import dev.murmur.calls.AutoQueue
 import dev.murmur.calls.CallJobService
@@ -17,6 +21,7 @@ import dev.murmur.calls.CallJobs
 import dev.murmur.calls.CallTranscript
 import dev.murmur.calls.CallsView
 import dev.murmur.calls.CallRequest
+import dev.murmur.calls.SamsungRecorder
 import dev.murmur.core.MeetingSegment
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.rowTitled
@@ -34,7 +39,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.fakes.RoboCursor
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowEnvironment
 import java.io.File
 
 /** D46 Calls page: list, open, copy, delete, pick, progress + cancel. Synthetic transcripts. */
@@ -44,7 +52,7 @@ class CallsUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
-    @After fun cleanup() { File(ctx.filesDir, "calls").deleteRecursively(); File(ctx.filesDir, "calls-auto.json").delete() }
+    @After fun cleanup() { File(ctx.filesDir, "calls").deleteRecursively(); File(ctx.filesDir, "calls-auto.json").delete(); calls.deleteRecursively() }
 
     private fun <A : Activity> await(a: A, want: String): A {
         repeat(300) { idle(); if (want in texts(a)) return a; Thread.sleep(10) }
@@ -203,6 +211,81 @@ class CallsUiTest {
             repeat(300) { idle(); if (q.failures().isEmpty()) return@repeat; Thread.sleep(10) }
             assertTrue(q.failures().isEmpty())
         }
+    }
+
+    // ---- D197: Send to Samsung ----
+
+    private val calls = File(ctx.filesDir, "fake-calls")
+
+    /** Voice Recorder is installed and the phone's media index lists rec-1.m4a. */
+    private fun samsungPhone(): File {
+        val f = File(calls.apply { mkdirs() }, "rec-1.m4a").apply { writeText("not a real recording") }
+        val main = ComponentName(SamsungRecorder.PACKAGE, SamsungRecorder.PACKAGE + ".Main")
+        shadowOf(ctx.packageManager).apply {
+            addActivityIfNotPresent(main)
+            addIntentFilterForActivity(main, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        }
+        shadowOf(ctx.contentResolver).setCursor(
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            object : RoboCursor() {}.apply { setColumnNames(listOf(MediaStore.MediaColumns.DATA)); setResults(arrayOf(arrayOf<Any>(f.path))) },
+        )
+        return f
+    }
+
+    private fun fileAccess(mode: Int) = shadowOf(ctx.getSystemService(AppOpsManager::class.java))
+        .setMode("android:manage_external_storage", ctx.applicationInfo.uid, ctx.packageName, mode)
+
+    @Test fun sendIsOnlyThereForASamsungCallRecording() {
+        seed()
+        assertFalse(CallsActivity.SEND in texts(await(detail("k1"), "rec-1.m4a")))
+    }
+
+    @Test fun sendAsksForFileAccessFirstAndThenConfirms() {
+        seed()
+        samsungPhone()
+        ShadowEnvironment.addExternalDir("storage")
+        fileAccess(AppOpsManager.MODE_ERRORED)
+        val a = await(detail("k1"), CallsActivity.SEND)
+        button(a, CallsActivity.SEND).performClick(); idle()
+        assertEquals(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, shadowOf(a).nextStartedActivity.action)
+        assertNull("nothing to confirm yet", ShadowAlertDialog.getLatestAlertDialog())
+        fileAccess(AppOpsManager.MODE_ALLOWED)
+        button(a, CallsActivity.SEND).performClick(); idle()
+        // No accessibility service and no "appear on top" here: refused before anything is touched.
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        await(a, "Turn on Murmur's accessibility service first")
+        assertEquals("not a real recording", File(calls, "rec-1.m4a").readText())
+    }
+
+    @Test fun mediaIsMutedForTheCallAndNotWhileItPlays() {
+        val audio = ctx.getSystemService(android.media.AudioManager::class.java)
+        val music = android.media.AudioManager.STREAM_MUSIC
+        audio.setStreamVolume(music, 5, 0)
+        val r = SamsungRecorder(ctx)
+        assertTrue("nothing to undo", r.unmute())
+        assertTrue(r.mute())
+        assertTrue(audio.isStreamMute(music))
+        shadowOf(audio).setIsMusicActive(true)
+        assertFalse(SamsungRecorder(ctx).unmute())
+        assertTrue(audio.isStreamMute(music))
+        shadowOf(audio).setIsMusicActive(false)
+        assertTrue("also by the next process", SamsungRecorder(ctx).unmute())
+        assertFalse(audio.isStreamMute(music))
+    }
+
+    @Test @Config(qualifiers = "w411dp-h891dp-xhdpi") @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun renders() {
+        seed()
+        samsungPhone()
+        draw(await(detail("k1"), CallsActivity.SEND), "01-send-to-samsung")
+        draw(await(list(), "Automatic"), "02-language")
+    }
+
+    private fun draw(a: Activity, name: String) {
+        val root = a.window.decorView
+        val bmp = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+        root.draw(android.graphics.Canvas(bmp))
+        File("build/reports/screens/calls").apply { mkdirs() }.resolve("$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun button(a: Activity, label: String) =

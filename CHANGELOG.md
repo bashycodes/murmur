@@ -18,6 +18,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Added
 
+- Android Calls: *Send to Samsung* on a call transcript puts Murmur's text into the Samsung call recording and opens it in Voice Recorder, for languages Samsung doesn't transcribe. It replaces Samsung's own transcript of that call and needs the *All files access* permission, asked for on the first tap (prototype, D197).
 - Android Calls: the language can be *Automatic*, like dictation's, and is by default when dictation's is. With the language detection model a call may switch between Hebrew and English (D197).
 
 ## [2.1.1] - 2026-12-12
