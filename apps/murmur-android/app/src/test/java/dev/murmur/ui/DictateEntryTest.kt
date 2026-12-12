@@ -106,5 +106,5 @@ class DictateEntryTest {
     }
 }
 
-/** D175/D194: the intent of the icon's shortcut [id] (Dictate or Auto, published by PluginShortcuts.fixed), as the launcher sends it. */
+/** D175/D195: the intent of the icon's shortcut [id] (Dictate or Auto, published by PluginShortcuts.fixed), as the launcher sends it. */
 internal fun shortcutIntent(ctx: android.content.Context, id: String): Intent = PluginShortcuts.fixed(ctx).single { it.id == id }.intent!!

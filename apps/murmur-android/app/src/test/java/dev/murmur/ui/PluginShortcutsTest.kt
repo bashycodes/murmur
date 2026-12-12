@@ -56,13 +56,13 @@ class PluginShortcutsTest {
 
     private fun waitMs(ms: Long) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
 
-    /** The plugins in the menu (after D194's fixed Dictate and Auto). */
+    /** The plugins in the menu (after D195's fixed Dictate and Auto). */
     private fun menu() = sm.dynamicShortcuts.sortedBy { it.rank }.map { it.shortLabel.toString() }.drop(2)
 
     private fun plugin() = sm.dynamicShortcuts.single { it.id.startsWith(PluginShortcuts.PREFIX) }
 
     /**
-     * D194: Dictate and Auto are dynamic shortcuts, first in the menu, with their D175 ids. Android adds
+     * D195: Dictate and Auto are dynamic shortcuts, first in the menu, with their D175 ids. Android adds
      * FLAG_ACTIVITY_TASK_ON_HOME to a manifest shortcut, which brought the home screen up over the app in use.
      */
     @Test fun dictateAndAutoAreDynamicSoTheAppInUseStaysInFront() {

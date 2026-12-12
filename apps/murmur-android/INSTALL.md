@@ -556,7 +556,7 @@ dictation with no screen: the bubble shows it recording. Usually that is at once
 after Murmur was stopped may wait a moment while the speech model loads. Use it again (or tap the bubble, or ✓) to stop. The text
 goes where a bubble dictation goes: the focused field, or the tap-to-copy card when no field has
 focus. On a locked phone it asks for the unlock first. If a permission is missing it says which,
-as the *Run plugin* tile does. The app you were in stays in front (D194).
+as the *Run plugin* tile does. The app you were in stays in front (D195).
 
 Dictate and Auto are published when Murmur runs: after a fresh install or an update from 2.0.6
 or older, open Murmur once before using them (a RegiStar mapping keeps working; re-pick it only

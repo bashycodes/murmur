@@ -59,7 +59,7 @@ object PluginShortcuts {
     }
 
     /**
-     * D194: the icon's Dictate and Auto (ids kept from their D175 static entries, so RegiStar's mapping holds), first in
+     * D195: the icon's Dictate and Auto (ids kept from their D175 static entries, so RegiStar's mapping holds), first in
      * the menu. Dynamic, not in shortcuts.xml: Android gives a manifest shortcut FLAG_ACTIVITY_TASK_ON_HOME, which raises
      * the home screen behind the trampoline, so the app you were in went away. A dynamic one starts with NEW_TASK only.
      */
