@@ -18,10 +18,10 @@ export const MAX_USE_WHEN = 200;
 export function fieldsText(fields) {
     return fields.map((f) => (f.hint?.trim() ? `${f.name}: ${f.hint.trim()}` : f.name)).join("\n");
 }
-/** The fields typed in the box (one per line or `;`-separated, `name: hint`). */
+/** The fields typed in the box (one per line, `name: hint`; a hint may hold `;`). */
 export function parseFields(text) {
     return text
-        .split(/[\n;]/)
+        .split(/\r?\n/)
         .map((line) => {
         const at = line.indexOf(":");
         const name = (at < 0 ? line : line.slice(0, at)).trim();

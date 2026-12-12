@@ -66,12 +66,20 @@ class PluginsTest {
     }
 
     @Test fun theFieldsBoxReadsLikeThePcs() {
-        val f = Plugins.parseFields(" title \n due: YYYY-MM-DD or null\n\n; list ")
+        val f = Plugins.parseFields(" title \n due: YYYY-MM-DD or null\n\n list ")
         assertEquals(listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"), PluginField("list")), f)
         assertEquals("title\ndue: YYYY-MM-DD or null\nlist", Plugins.fieldsText(f))
         val (prompt, back) = Plugins.aiOf(Plugins.ai("A task.", f).toString())
         assertEquals("A task." to f, prompt to back)
         assertEquals("" to emptyList<PluginField>(), Plugins.aiOf(""))
+    }
+
+    @Test fun everyTemplatesFieldsSurviveTheFieldsBox() {
+        for (t in Plugins.TEMPLATES) t.ai?.second?.let { assertEquals(t.id, it, Plugins.parseFields(Plugins.fieldsText(it))) }
+        // Its hints hold `;`: saving it keeps exactly its three fields, hints whole.
+        val dnd = Plugins.parseFields(Plugins.fieldsText(DoNotDisturb.AI.second))
+        assertEquals(listOf("until", "minutes", "mode"), dnd.map { it.name })
+        assertTrue(dnd[0].hint.endsWith("null if a length was said"))
     }
 
     @Test fun interpretGivesTheFieldsOrWhyNot() {
