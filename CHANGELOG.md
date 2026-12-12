@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Windows: Data and privacy, the Home banner, OpenRouter's "Used for", spend labels and the sidebar card follow Functions; each function page shows what runs it now and its unencrypted warning.
+
 ## [2.1.1] - 2026-12-12
 
 ### Changed

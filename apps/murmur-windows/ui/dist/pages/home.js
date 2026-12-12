@@ -11,6 +11,7 @@ import { money } from "../lib/format.js";
 import { detailRows } from "../lib/history-details.js";
 import { ICON, iconEl } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
+import { homePrivacy } from "../lib/privacy-rows.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { providerOf } from "../lib/provider-names.js";
@@ -322,31 +323,10 @@ function showKeys() {
     const keys = (prefsStore.get()?.shortcuts.ptt ?? "").split("+").map((k) => k.trim()).filter(Boolean);
     $("home_ptt").replaceChildren(...keys.map((k) => el("kbd", "fl-kbd", k)));
 }
-/** Where speech and text can go, from the engine and OpenRouter switches. */
+/** Where speech and text can go, from the Functions map (D177). */
 function showPrivacy() {
-    const or = views.or;
-    const dv = views.dev;
-    const audioOut = !!or?.supported && or.stt.allow;
-    const textOut = !!or?.supported && or.cleanup.allow;
-    const server = !!dv?.caps.remote && !!dv.form.allow_server;
-    $("privacy_title").textContent = audioOut
-        ? "Your voice can go to the cloud"
-        : server
-            ? "Your voice stays on your devices"
-            : "Your voice stays on this PC";
-    let line;
-    if (audioOut) {
-        line = `Speech runs on your own engines and in the cloud (${or?.stt.model ?? ""}), in the order you set.${textOut ? " Text for AI cleanup goes there too." : ""}`;
-    }
-    else if (textOut) {
-        line = `Speech runs on ${server ? "this PC or your own server" : "this PC"}. The cloud only gets text for AI cleanup.`;
-    }
-    else if (server) {
-        line = "Speech runs on this PC or your own server. Nothing goes to a third party.";
-    }
-    else {
-        line = "Everything runs on this PC. Nothing is sent over the network.";
-    }
+    const { title, line } = homePrivacy(views.fns);
+    $("privacy_title").textContent = title;
     $("privacy_line").textContent = line;
 }
 function compact(n) {
@@ -421,9 +401,8 @@ export const homePage = {
         $("privacy_review").addEventListener("click", () => router.go("settings-privacy"));
         $("home_usage").addEventListener("click", () => router.go("settings-openrouter"));
         prefsStore.subscribe(showKeys);
-        views.onDev(showPrivacy);
+        views.onFns(showPrivacy);
         views.onOr(() => {
-            showPrivacy();
             showQuota();
             showRoutes();
         });

@@ -684,6 +684,8 @@ impl DevSettings {
     }
 
     /// Warnings shown on the Your server page (valid but probably not meant).
+    /// Plain ws:// is not one: the page puts it on each function that uses
+    /// your server (D177, ui/src/lib/privacy-rows.ts).
     pub fn warnings(&self, caps: BuildCaps) -> Vec<String> {
         let (srv, cli) = self.effective(caps);
         let mut w = Vec::new();
@@ -696,9 +698,6 @@ impl DevSettings {
             } else {
                 "Server host is empty: dictation will fail until a server is set.".to_string()
             });
-        }
-        if srv && !self.server.host.is_empty() && !self.server.tls() {
-            w.push(UNENCRYPTED_NOTE.into());
         }
         if srv && self.token_dpapi.is_empty() {
             w.push("No token set: a server with auth enabled will reject this PC.".into());
@@ -1085,10 +1084,6 @@ fn parse_ipv4_strict(s: &str) -> Option<Ipv4Addr> {
     Some(Ipv4Addr::from(o))
 }
 
-/// Shown while the server connection has TLS off (D111: allowed to any
-/// address, no opt-in).
-pub const UNENCRYPTED_NOTE: &str = "Unencrypted: audio, text and the token cross the network as plain text. Use https:// if you can.";
-
 /// Setup re-run (D95): the saved server (address, port, TLS and the
 /// encrypted token) when setup opened, so "Keep my old setup" can put it
 /// back. Lives in the backend because the token never goes to the page.
@@ -1309,7 +1304,6 @@ mod tests {
             assert_eq!(j["server"]["tls"], false, "{host}");
             let c: murmur_router::RouterConfig = serde_json::from_value(j).unwrap();
             c.validate().unwrap();
-            assert!(s.warnings(BOTH).contains(&UNENCRYPTED_NOTE.to_string()));
         }
     }
 
@@ -1332,10 +1326,6 @@ mod tests {
             let j = s.router_config_json(BOTH, "0123456789abcdef0123");
             assert_eq!(j["server"]["tls"], tls, "{host}");
             assert_eq!(j["server"]["host"], "box.example.org", "{host}");
-            assert_eq!(
-                s.warnings(BOTH).contains(&UNENCRYPTED_NOTE.to_string()),
-                !tls
-            );
             let c: murmur_router::RouterConfig = serde_json::from_value(j).unwrap();
             c.validate().unwrap();
             assert_eq!(c.server.health_ttl_s, 30);

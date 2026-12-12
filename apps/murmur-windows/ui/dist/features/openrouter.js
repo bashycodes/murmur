@@ -10,7 +10,9 @@
 import { $, askDialog, el, setStatus, setValue, when } from "../lib/dom.js";
 import { iconEl } from "../lib/icons.js";
 import { cleanupBlockedLine, cleanupEngineName, cleanupTestFailText, plainHint } from "../lib/cleanup-state.js";
-import { cloudRouteTitle, ownServerOr, providerModelLabel } from "../lib/provider-names.js";
+import { cloudRouteTitle, ownServerOr } from "../lib/provider-names.js";
+import { fnModel, fnPage, sendsAudio, spendLabel } from "../lib/privacy-rows.js";
+import { fnCtx } from "./functions.js";
 import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel } from "../lib/own-ai-server.js";
 import { forgetTest, testResult } from "./engine-cards.js";
 import { cleanupMonthCost, failText, money, usd } from "../lib/format.js";
@@ -116,10 +118,26 @@ function ensureOption(id, value, label) {
     }
     sel.value = value;
 }
-function setBadge(id, on) {
-    const b = $(id);
-    b.textContent = on ? "On" : "Off";
-    b.className = `fl-badge ${on ? "fl-badge-success" : "fl-badge-light"}`;
+/** OpenRouter's "Used for": one row per function on it (D177), with its model. */
+function showUsed() {
+    const used = views.fns.filter((t) => t.engine === "openrouter");
+    const line = (title, desc, page, link) => {
+        const r = el("div", "fl-row");
+        const text = el("div", "fl-row-text");
+        text.append(el("div", "fl-row-title", title), el("div", "fl-row-desc", desc));
+        const go = el("button", "lw-link", link);
+        go.type = "button";
+        go.dataset.go = page;
+        const ctl = el("div", "fl-row-control");
+        ctl.append(go);
+        r.append(text, ctl);
+        return r;
+    };
+    $("or_used_rows").replaceChildren(...(used.length
+        ? used.map((t) => line(t.title, `Sends ${sendsAudio(t.function) ? "audio" : "text"} · ${fnModel(t, fnCtx())}`, fnPage(t.function), "Manage →"))
+        : [line("Nothing", "No function uses OpenRouter.", "settings-functions", "Functions →")]));
+    if (views.or)
+        showOrUsage(views.or.usage);
 }
 /** "$0.0234" or 0.0234 as a number. */
 function amount(v) {
@@ -155,30 +173,7 @@ export function showOr(v) {
     showModelRow("or_cleanup", c.model, v.cleanup_model_info, spent);
     $("or_cleanup_sort").value = c.sort;
     showCleanupStatus(c.status);
-    // D78/D85: LiteLLM does speech only with a speech model set for the proxy.
-    const sttAvailable = s.available ?? !custom;
-    const sttModel = providerModelLabel(v, "stt");
-    $("or_used_stt").textContent = !sttAvailable
-        ? "Your own AI server has no speech model. Press Test connection to find one."
-        : s.allow
-            ? `Sends audio · ${sttModel}`
-            : `Would send audio · ${sttModel}`;
     showSttProvider(v);
-    // D36: the cloud's place among the engines that are on.
-    const firstOn = c.engines.find((e) => e.enabled)?.route;
-    const cleanupModel = providerModelLabel(v, "cleanup") || "no model picked yet";
-    $("or_used_cleanup").textContent = `${c.allow ? "Sends" : "Would send"} text · ${cleanupModel}${c.allow ? ` · ${firstOn === "cloud" ? "first" : "as a fallback"}` : ""}`;
-    setBadge("or_used_stt_badge", s.allow && sttAvailable);
-    if (!sttAvailable) {
-        const b = $("or_used_stt_badge");
-        b.textContent = "Not available";
-        b.className = "fl-badge fl-badge-light";
-    }
-    setBadge("or_used_cleanup_badge", c.allow);
-    const sttLink = $("or_used_stt_link");
-    sttLink.hidden = !sttAvailable;
-    sttLink.textContent = s.allow ? "Manage →" : "Set up →";
-    $("or_used_cleanup_link").textContent = c.allow ? "Manage →" : "Set up →";
     $("cloud_ll_host").textContent = ownServerOr(c.custom.host);
     if (document.activeElement !== $("or_budget")) {
         ensureOption("or_budget", v.budget == null ? "" : String(v.budget), `$${v.budget} a month`);
@@ -203,10 +198,11 @@ function showOrUsage(u) {
         $("or_usage_bar").style.width = `${Math.min(100, (amount(u.total) / u.budget) * 100)}%`;
     meter.classList.toggle("is-full", u.budget_reached);
     // OpenRouter's own counts; the custom server (D52) has its own row below.
+    // Labelled by the functions on OpenRouter now (D177); the counts don't say which function spent them.
     const dictations = u.rows.filter((r) => r.purpose === "stt" || r.purpose === "removed").reduce((n, r) => n + r.requests, 0);
-    const cleanups = u.rows.filter((r) => r.purpose === "cleanup").reduce((n, r) => n + r.requests, 0);
+    const texts = u.rows.filter((r) => r.purpose === "cleanup").reduce((n, r) => n + r.requests, 0);
     $("or_usage_total").textContent =
-        `Speech ${money(u.speech)} · ${dictations} dictations    Cleanup ${money(u.cleanup)} · ${cleanups} cleanups`;
+        `${spendLabel(views.fns, true, "Speech")} ${money(u.speech)} · ${dictations} requests    ${spendLabel(views.fns, false, "Text")} ${money(u.cleanup)} · ${texts} requests`;
     $("or_usage_rows").replaceChildren(...u.rows.map((r) => el("li", "", usageRowText(r))));
 }
 /** One usage line; the custom server's counts its cleanups even when it reports no cost (D52). */
@@ -214,9 +210,9 @@ function usageRowText(r) {
     // Its cost is the server's own figure or "no cost reported", already worded.
     if (r.purpose === "custom")
         return `${r.label}: ${r.requests} cleanups · ${r.cost} (not in budget)`;
-    const what = r.purpose === "cleanup" ? "cleanups" : "dictations";
+    const label = r.purpose === "removed" ? r.label : spendLabel(views.fns, r.purpose === "stt", r.label);
     const mins = r.purpose === "cleanup" ? "" : ` · ${r.minutes} min`;
-    return `${r.label}: ${r.requests} ${what}${mins} · ${money(r.cost)}`;
+    return `${label}: ${r.requests} requests${mins} · ${money(r.cost)}`;
 }
 function showCleanupStatus(st) {
     if (views.or)
@@ -1051,6 +1047,7 @@ function wire() {
 export const openrouter = {
     init() {
         wire();
+        views.onFns(showUsed);
     },
     load: loadOr,
     shown(page, opened) {

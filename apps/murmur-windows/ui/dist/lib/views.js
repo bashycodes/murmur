@@ -1,17 +1,23 @@
-// The last DevView (`dev_get` / `dev_set`) and OrView (`dev_or_*`) the page
-// received, shared by every page that shows engine or cloud state. The
-// page that fetched a view publishes it; others subscribe instead of
-// reaching into each other.
+// The last DevView (`dev_get` / `dev_set`), OrView (`dev_or_*`) and
+// Functions map (`dev_functions_get`) the page received, shared by every
+// page that shows engine or cloud state. The page that fetched a view
+// publishes it; others subscribe instead of reaching into each other.
 const devListeners = [];
 const orListeners = [];
+const fnListeners = [];
 export const views = {
     dev: null,
     or: null,
+    /** D177: Settings → Functions (`dev_functions_get`); [] until loaded. */
+    fns: [],
     onDev(l) {
         devListeners.push(l);
     },
     onOr(l) {
         orListeners.push(l);
+    },
+    onFns(l) {
+        fnListeners.push(l);
     },
     setDev(v) {
         views.dev = v;
@@ -24,5 +30,10 @@ export const views = {
         views.or = v;
         for (const l of orListeners)
             l(v, prev);
+    },
+    setFns(v) {
+        views.fns = v;
+        for (const l of fnListeners)
+            l();
     },
 };

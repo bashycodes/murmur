@@ -1,34 +1,33 @@
 // Settings → Data and privacy (docs/design/app-design/SettingsPrivacy.dc.html):
-// what leaves this PC (a summary of the
-// engine and OpenRouter switches, changed on their own pages), history
+// what leaves this PC (one row per function on an engine off this PC, from
+// the Functions map, D177; changed on each function's page), history
 // retention, and the opt-in debug log (README "Debug log").
-import { $, askDialog, setStatus } from "../../lib/dom.js";
-import { serverCleanupOn } from "../../lib/cleanup-order.js";
-import { urlTls } from "../../lib/format.js";
-import { cloudLeaves, serverTextLeave } from "../../lib/privacy-rows.js";
+import { $, askDialog, el, setStatus } from "../../lib/dom.js";
+import { leaveRows } from "../../lib/privacy-rows.js";
+import { fnCtx } from "../../features/functions.js";
 import { invoke, onEvent } from "../../lib/ipc.js";
 import { ICON, iconSvg } from "../../lib/icons.js";
 import { group, heading, row, toggle } from "../../lib/markup.js";
 import { prefsStore } from "../../lib/prefs-store.js";
 import { views } from "../../lib/views.js";
 import { reloadHistory } from "../home.js";
-/** A "What leaves this PC" row: icon tile, title + desc, On/Off, Edit →. */
-const leave = (id, icon, title, page) => `<div class="fl-row lw-leave" id="${id}">
-    <span class="lw-tile">${iconSvg(icon)}</span>
-    <div class="fl-row-text"><div class="fl-row-title">${title}</div><div class="fl-row-desc" id="${id}_desc"></div></div>
-    <span id="${id}_badge" class="fl-badge"></span>
-    <button type="button" class="lw-link lw-leave-edit" data-go="${page}">Edit →</button>
-  </div>`;
+/** A "What leaves this PC" row: icon tile, title + desc, On/Unencrypted, Edit →. */
+function leave(title, desc, cloud, warn, page) {
+    const r = el("div", "fl-row lw-leave");
+    r.innerHTML = `<span class="lw-tile">${iconSvg(cloud ? ICON.cloud : ICON.server)}</span>
+    <div class="fl-row-text"><div class="fl-row-title"></div><div class="fl-row-desc"></div></div>
+    <span class="fl-badge ${warn ? "fl-badge-warning" : "fl-badge-success"}">${warn ? "Unencrypted" : "On"}</span>
+    <button type="button" class="lw-link lw-leave-edit" data-go="${page}">Edit →</button>`;
+    r.querySelector(".fl-row-title").textContent = title;
+    r.querySelector(".fl-row-desc").textContent = desc;
+    return r;
+}
 const TEMPLATE = `
 ${heading("Data and privacy", "No account, no telemetry. Everything that can leave this PC.")}
 ${group("What leaves this PC", `<div class="fl-row lw-leave" id="leave_none">
     <span class="lw-tile">${iconSvg(ICON.chip)}</span>
     <div class="fl-row-text"><div class="fl-row-title">Nothing</div><div class="fl-row-desc">Everything runs on this PC. Nothing is sent over the network.</div></div>
-  </div>` +
-    leave("leave_server", ICON.server, "Audio to your server", "settings-server") +
-    leave("leave_server_cleanup", ICON.server, "Text to your server", "settings-cleanup") +
-    leave("leave_or_audio", ICON.cloud, "Audio to the cloud", "settings-speech") +
-    leave("leave_or_text", ICON.cloud, "Text to the cloud", "settings-cleanup"))}
+  </div><div id="leave_rows"></div>`)}
 ${group("History", row("Keep dictation history", "Shown on Home. Stored only on this PC.", `<select id="retention" class="fl-select lw-w160" aria-label="Keep dictation history">
       <option value="keep">Forever</option>
       <option value="days_30">30 days</option>
@@ -66,44 +65,11 @@ ${group("Troubleshooting", row("Debug log", `For bug reports. <b>Includes what y
     <button type="button" class="fl-btn fl-btn-destructive" id="dev_debug_delete">Delete the log</button>
   </div>
 </dialog>`;
-function badge(id, on) {
-    const b = $(id);
-    b.textContent = on ? "On" : "Off";
-    b.className = on ? "fl-badge fl-badge-success" : "fl-badge fl-badge-light";
-}
-/** The summary rows: which switches can send audio or text off this PC. */
+/** The summary rows: which functions send audio or text off this PC. */
 function showLeaves() {
-    const dv = views.dev;
-    const or = views.or;
-    const remote = !!dv?.caps.remote;
-    const cloud = !!or?.supported;
-    $("leave_server").hidden = !remote;
-    $("leave_server_cleanup").hidden = !remote;
-    $("leave_or_audio").hidden = !cloud;
-    $("leave_or_text").hidden = !cloud;
-    $("leave_none").hidden = remote || cloud;
-    if (remote && dv) {
-        const f = dv.form;
-        const on = f.allow_server;
-        badge("leave_server_badge", on);
-        $("leave_server_desc").textContent = on
-            ? `${f.host || "No address set"}${urlTls(f.host) ? ", encrypted" : ""}. Your own machine; audio goes nowhere else.`
-            : "Off: speech is turned into text on this PC.";
-        // D96: the text your server cleans (the D36 cleanup order's server engine).
-        const engines = or?.cleanup.engines ?? [];
-        showLeave("leave_server_cleanup", serverTextLeave(serverCleanupOn(engines, f.host, remote, or?.cleanup.status.server_llm), f.host, urlTls(f.host)));
-    }
-    if (cloud && or) {
-        const rows = cloudLeaves(or);
-        showLeave("leave_or_audio", rows.audio);
-        showLeave("leave_or_text", rows.text);
-    }
-}
-/** Fill a "What leaves this PC" row: title, description and On/Off. */
-function showLeave(id, r) {
-    $(id).querySelector(".fl-row-title").textContent = r.title;
-    $(`${id}_desc`).textContent = r.desc;
-    badge(`${id}_badge`, r.on);
+    const rows = leaveRows(views.fns, fnCtx());
+    $("leave_none").hidden = rows.length > 0;
+    $("leave_rows").replaceChildren(...rows.map((r) => leave(r.title, r.desc, r.cloud, r.warn, r.page)));
 }
 /** Older files may hold `day` (24 hours, before the redesign): show it as is. */
 function showRetention(r) {
@@ -218,8 +184,7 @@ export const settingsPrivacyPage = {
             showRetention(p.retention);
             showRetryKeep(p.retry_audio_keep);
         });
-        views.onDev(showLeaves);
-        views.onOr(showLeaves);
+        views.onFns(showLeaves);
         void onEvent("history:changed", () => {
             if ($("dev_debug_log").checked)
                 void loadDebugLog();

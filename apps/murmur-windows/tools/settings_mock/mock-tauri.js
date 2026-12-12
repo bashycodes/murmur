@@ -85,6 +85,13 @@
       custom: { base_url: "http://10.0.0.5:4000/v1", model: "gpt-4o-mini", timeout_ms: 4000, consent_host: "10.0.0.5", consent_at_ms: Date.now() },
     });
     or.notice = null;
+    fns.cleanup = "server";
+  }
+  // ?privacy=1 (D177): speech on this PC, meetings and cleanup on your server
+  // (plain ws://), Commands & plugins on OpenRouter with its flags off.
+  if (new URLSearchParams(location.search).get("privacy") === "1") {
+    orKey = "sk-or-mock-0000";
+    Object.assign(fns, { speech: "device", cleanup: "server", commands: "openrouter" });
   }
   const usage = () => ({
     month: "2026-10", speech: "$0.0234", cleanup: "$0.0140", total: "$0.0374", budget: or.budget, budget_reached: false,
@@ -96,7 +103,7 @@
   const cleanupStatus = () => ({
     supported: true, enabled: or.cleanup.allow && or.cleanup.consent && !!orKey, consent: or.cleanup.consent,
     blocked: or.cleanup.allow && !orKey ? "cloud_cleanup_not_configured" : null,
-    order: or.cleanup.engines.filter((e) => e.enabled).map((e) => e.route), server_llm: window.__serverLlm ?? true, server_circuit: null, circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
+    order: or.cleanup.engines.filter((e) => e.enabled).map((e) => e.route), server_llm: window.__serverLlm ?? true, server_llm_model: "qwen2.5-7b-instruct", server_circuit: null, circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
     model: or.cleanup.model, timeout_ms: or.cleanup.timeout_ms,
     last: { engine: "cloud", model: or.cleanup.model, cost_usd: 0.0007, ttft_ms: 310, latency_ms: 640, generation_id: "gen-mock" },
     month_cost_usd: 0.014,
@@ -146,7 +153,7 @@
     if (f.token && f.token.length < 16) errors.push({ field: "token", message: "Token must be at least 16 characters (or empty)" });
     const warnings = [];
     if (!f.allow_server && !f.allow_client) warnings.push("Dictation disabled — turn on an engine under Settings → Functions → Speech to text");
-    else if (f.allow_server && !tls && h) warnings.push("Unencrypted: audio, text and the token cross the network as plain text. Use https:// if you can.");
+    // Plain ws:// is no longer a warning here (D177: each function page shows it).
     return { errors, warnings };
   };
   const health = {
