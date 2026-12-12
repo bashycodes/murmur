@@ -180,7 +180,7 @@ class FunctionsUiTest {
                 cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = CustomCleanupSettings("http://10.0.0.5:4000", "m")),
                 functions = mapOf(Fn.CLEANUP to Engine.OWN_AI),
             ))
-            val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.OPENROUTER)).setup().visible().get()
+            val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get()
             val before = app.dev.load()
             val segment = { walk(a.window.decorView).first { it is android.widget.TextView && it.isClickable && it.text.toString() == "OpenRouter" } }
             segment().performClick(); idle()
@@ -218,6 +218,7 @@ class FunctionsUiTest {
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx)), "engines")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)), "engines-your-server")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.OPENROUTER)), "engines-openrouter")
+        draw(build(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)), "engines-openrouter-models-and-limits")
         draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.DEVICE)), "engines-this-phone")
     }
 

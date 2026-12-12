@@ -21,18 +21,17 @@ import dev.murmur.data.DevSettings
 import dev.murmur.data.OpenRouter
 import dev.murmur.data.CloudPage
 import dev.murmur.data.SettingsSummary
-import dev.murmur.data.Functions.Engine
 import java.text.DateFormat
 import java.util.Date
 import kotlin.concurrent.thread
 
 /**
- * The cloud settings (D78, formerly the "Cloud" page; D193: part of Engines › OpenRouter), in the
- * app design's look (desktop SettingsOpenRouter.dc.html adapted to the phone). OpenRouter's key is
- * in the card above it on the same page; your own AI server's address, key and model are on
- * Engines › Your own AI server, which a row here opens while that is the provider.
- *   PROVIDER         your own AI server | OpenRouter switch (one provider at a time, [CloudPage.withProvider]),
- *                    what each one is and offers, and "Set up in Engines →"
+ * The cloud settings (D78, formerly their own page; D193: Engines › OpenRouter › Models & limits), in
+ * the app design's look (desktop SettingsOpenRouter.dc.html adapted to the phone). OpenRouter's key
+ * is on Engines › OpenRouter; your own AI server's address, key and model on its own Engines page.
+ *   PROVIDER         ([renderProvider], at the top of the Engines list, as on Windows) your own AI
+ *                    server | OpenRouter switch (one provider at a time, [CloudPage.withProvider]),
+ *                    what each one is and offers
  *   PRIVACY          OpenRouter: zero-retention providers only, deny data collection (confirm to turn off)
  *   SPEECH-TO-TEXT   whether speech uses it (D178: chosen on Functions, which asks the consent), model →
  *                    picker, language, dictionary; Test. "Not available" with your own AI server (cleanup only)
@@ -59,6 +58,12 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
         refreshCatalog()
     }
 
+    /** Adds only the provider switch to [col] (the Engines list's top). */
+    fun renderProvider(col: LinearLayout) {
+        col.providerCard(app.dev.load())
+        refresh()
+    }
+
     fun refresh() { val s = app.dev.load(); for (r in refreshers) r(s) }
 
     /** [views] shown only while [provider] is the Cloud provider. */
@@ -70,15 +75,11 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
         val s0 = app.dev.load()
         run {
             noticeBanner()
-            note(CloudText.INTRO)
-
-            providerCard(s0)
 
             val privacyLabel = sectionLabel("PRIVACY")
             val privacyCard = card {
                 val zdr = toggleRow("Zero-retention providers only", "Providers that keep no copy of your audio or text", s0.cloud.privacy.zdr)
                 val deny = toggleRow("Deny data collection", "Never use providers that may store or train on your data", s0.cloud.privacy.denyDataCollection)
-                note(CloudText.PRIVACY_NOTE)
                 zdr.onChange { on -> if (!quiet) onPrivacy(zdr, on, isZdr = true) }
                 deny.onChange { on -> if (!quiet) onPrivacy(deny, on, isZdr = false) }
                 refreshers += { s -> quietly { zdr.isChecked = s.cloud.privacy.zdr; deny.isChecked = s.cloud.privacy.denyDataCollection } }
@@ -101,7 +102,6 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
                     budget.setSubtitle(s.cloud.monthlyBudgetUsd?.let { "${CloudText.usd(it)} per month for OpenRouter speech and cleanup together; both pause once it is reached" } ?: "None")
                 }
             }
-            note("Which functions use the cloud: Settings → Functions.")
         }
     }
 
@@ -115,22 +115,16 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
 
     /** D78: the LiteLLM | OpenRouter switch. */
     private fun LinearLayout.providerCard(s0: DevSettings) = with(ui) {
-        sectionLabel("PROVIDER")
+        sectionLabel(PROVIDER)
         card {
             val seg = segmented(PROVIDERS.map { it.second }, PROVIDERS.indexOfFirst { it.first == s0.cloud.cleanupProvider }) { i -> selectProvider(PROVIDERS[i].first) }
             seg.view.contentDescription = "Cloud provider"
             val desc = note("")
-            val offers = note("")
-            // The provider's credentials are on Engines (D167): this row shows whether they are set.
-            val setup = navRow(R.drawable.ic_dev_cloud, EnginesActivity.OWN_AI) { EnginesActivity.open(a, Engine.OWN_AI) }
+            // Each provider's setup is its own row in the list below (D167, D193).
             refreshers += { s ->
-                setup.setSubtitle(CloudPage.setupLine(s, app.cloudKeys.has(OpenRouter.ID)))
                 val custom = s.cloud.customProvider
-                // OpenRouter's key is on this page; the own server's setup is on its own page.
-                setup.view.visibility = if (custom) View.VISIBLE else View.GONE
                 seg.select(PROVIDERS.indexOfFirst { it.first == s.cloud.cleanupProvider })
                 desc.text = if (custom) CloudText.LITELLM_DESC else CloudText.OPENROUTER_DESC
-                offers.text = if (custom) CloudText.LITELLM_OFFERS else CloudText.OPENROUTER_OFFERS
             }
         }
         providerResult = result()
@@ -161,7 +155,7 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
         }
         val test = action("Test speech-to-text") { onTestStt() }
         testResult = result()
-        val testNote = note("Uploads a 3 s public-domain clip to OpenRouter with the model above (costs a fraction of a cent).")
+        val testNote = note("Sends a 3 s sample clip (under a cent).")
         onlyFor(CleanupProvider.OPENROUTER, test, testNote)
     }
 
@@ -191,11 +185,9 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
         sectionLabel("WHAT CLEANUP SENDS")
         card {
             note(
-                "Sent with each cleanup: ${CloudText.cleanupSends()}. The text around the cursor is up to 300 characters " +
-                    "before and 150 after, and a selection; the words on screen are up to 2000 characters. Never the app's name.",
+                "Sent with each cleanup: ${CloudText.cleanupSends()}.",
             )
         }
-        note("Which engine each function uses (this phone, your server or the cloud) is chosen in Settings → Functions. About half of dictations need no AI and send nothing.")
     }
 
     // ---- changes ----
@@ -344,6 +336,7 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
         /** D78: the umbrella name; the provider is named only in the switch and its fields. */
         const val TITLE = SettingsSummary.CLOUD
         /** The switch's segments, in order: the own AI server above the cloud. */
+        const val PROVIDER = "CLOUD PROVIDER"
         val PROVIDERS = listOf(CleanupProvider.CUSTOM to LiteLLM.NAME, CleanupProvider.OPENROUTER to OpenRouter.NAME)
     }
 }

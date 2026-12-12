@@ -3,7 +3,7 @@ package dev.murmur.data
 import dev.murmur.data.DevSettings.Route
 
 /**
- * The Cloud page's state changes (ui/CloudSection, ui/ModelPickerActivity), pure for
+ * The cloud settings' state changes (ui/CloudSection, ui/ModelPickerActivity), pure for
  * the JVM tests. Each use has its own opt-in and its own consent record: turning one on never
  * turns the other on, and turning a use off keeps its consent (turning it on again asks nothing).
  *
@@ -54,7 +54,7 @@ object CloudPage {
 
     /**
      * Cleanup on (after its own consent): the cloud entry of the cleanup order switched on where
-     * it stands (D36: the order itself is set on Settings → AI cleanup). D52: the consent recorded
+     * it stands (D36; the engine is chosen on Functions › AI cleanup). D52: the consent recorded
      * is the selected provider's (a custom server's for its current host).
      */
     fun enableCleanup(s: DevSettings, nowMs: Long): DevSettings = s.copy(
@@ -176,7 +176,7 @@ object CloudPage {
         return s.copy(cloud = s.cloud.copy(customCleanup = if (c.consentOk) c else c.withConsent(nowMs)))
     }
 
-    /** The Cloud page's "Set up in Engines →" row: the picked provider's setup at a glance (never a key). */
+    /** The picked provider's setup at a glance (never a key). */
     fun setupLine(s: DevSettings, openRouterKey: Boolean): String {
         val c = s.cloud.customCleanup
         return when {
@@ -222,7 +222,7 @@ object CloudPage {
         }
         else consentLine(c.cleanup.consentAtMs, c.cleanup.consentOk, "cleanup", date)
 
-    /** One line for the Cloud page's two uses: "Speech on · Cleanup on (llama-3.3-70b-instruct)". */
+    /** One line for the cloud's two uses: "Speech on · Cleanup on (llama-3.3-70b-instruct)". */
     fun settingsSummary(s: DevSettings, hasKey: Boolean): String {
         val speech = if (s.cloudRouted && s.cloud.stt.consentOk) "Speech on" else "Speech off"
         val cleanup = when {

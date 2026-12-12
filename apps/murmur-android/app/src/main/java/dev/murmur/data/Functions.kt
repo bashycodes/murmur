@@ -245,7 +245,7 @@ object Functions {
         )
     }
 
-    /** The Cloud page's provider switch: what to ask first; nothing to ask = [switchProvider] at once. */
+    /** The cloud provider switch (top of Engines): what to ask first; nothing to ask = [switchProvider] at once. */
     fun providerPlan(d: DevSettings, s: Settings, setup: Setup, p: CleanupProvider): Plan =
         providerMoves(d, s, setup, p).let { plan(it, it) }
 

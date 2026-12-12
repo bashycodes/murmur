@@ -206,8 +206,8 @@ object SettingsSummary {
 
     /** D54 "Keep both languages loaded": what it does, or why it does nothing with one language model. */
     fun keepBothLanguages(hebrewInstalled: Boolean, defaultInstalled: Boolean): String =
-        if (hebrewInstalled && defaultInstalled) "Switching keyboard language never waits for a model to load. Uses more memory (up to about 1.1 GB, depending on the models)"
-        else "No effect with only one speech model installed: needs the Hebrew model and a default one"
+        if (hebrewInstalled && defaultInstalled) "Switching language never waits; more memory"
+        else "No effect with one speech model"
 
     /** [whisper] / [parakeet]: imported file / folder names (null = none). */
     fun engine(s: Settings, whisper: String?, parakeet: String?): String = when (s.asrEngine) {
@@ -281,7 +281,7 @@ object SettingsSummary {
     fun engineName(r: DevSettings.Route): String = when (r) {
         DevSettings.Route.SERVER -> "Your server"
         DevSettings.Route.CLIENT -> "This phone"
-        // D78: "Cloud" everywhere; the provider is named only on the Cloud page.
+        // D78: "Cloud" everywhere; the provider is named only in the cloud settings.
         DevSettings.Route.CLOUD -> CLOUD
     }
 
@@ -298,7 +298,7 @@ object SettingsSummary {
             "${f.title}: " + (Functions.engine(d, f) ?: Functions.Engine.OFF).label
         }
 
-    /** D78: the umbrella name of the online models (the Cloud page, engine rows, summaries). */
+    /** D78: the umbrella name of the online models (the cloud settings, engine rows, summaries). */
     const val CLOUD = "Cloud"
 
     /**

@@ -58,20 +58,19 @@ internal class PhonePage(
             // D54: applies at the next dictation (it reloads once then).
             keepBoth = toggleRow("Keep both languages loaded", keepBothSummary(), s.keepBothLanguages)
                 .also { it.onChange { on -> update { copy(keepBothLanguages = on) } } }
-            keepWarm = toggleRow("Keep loaded while the server is used", "Ready at once when you switch to the phone, at the cost of memory", app.dev.load().keepLocalWarm)
+            keepWarm = toggleRow("Keep loaded while the server is used", "Faster switch, more memory", app.dev.load().keepLocalWarm)
                 .also { it.onChange { on -> saveDev(app.dev.load().copy(keepLocalWarm = on)) } }
         }
         col.sectionLabel("On-device engine")
         col.card {
             asr = choiceRows(
                 listOf(
-                    DevUi.Choice(AsrEngine.WHISPER, "Whisper", "Many languages; uses the imported speech model"),
-                    DevUi.Choice(AsrEngine.PARAKEET, "Parakeet", "English only, more accurate; needs the imported model folder and ~1 GB RAM. Falls back to whisper if it can't load"),
+                    DevUi.Choice(AsrEngine.WHISPER, "Whisper", "Many languages"),
+                    DevUi.Choice(AsrEngine.PARAKEET, "Parakeet", "English only, more accurate"),
                 ),
                 if (s.asrEngine == AsrEngine.PARAKEET) AsrEngine.PARAKEET else AsrEngine.WHISPER,
             ) { e -> update { copy(asrEngine = e) } }
         }
-        col.note("Changes apply at once and reload the engine.")
         col.sectionLabel("Models")
         col.card {
             whisper = navRow(R.drawable.ic_set_mic, "Speech model (whisper)") { activity.startActivity(Intent(activity, ModelImportActivity::class.java)) }

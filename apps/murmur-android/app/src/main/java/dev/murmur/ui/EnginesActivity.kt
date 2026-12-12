@@ -53,9 +53,11 @@ import kotlin.concurrent.thread
  *                       Test connection; with an admin key (D39) USERS & KEYS. Formerly Server &
  *                       diagnostics → Server ([DevPages.Page.SERVER] now opens this page)
  *   Your own AI server  D52/D121 address, optional key, Test connection (saves both and picks the
- *                       model), model. Formerly on the Cloud page
- *   OpenRouter          the key (Save, Test), the consents given, then the cloud settings ([CloudSection]:
- *                       provider, privacy, speech-to-text, cleanup, usage; formerly the Cloud page)
+ *                       model), model. Formerly on the separate cloud page
+ *   OpenRouter          the key (Save, Test), the consents given, this month's cost, and a row to its
+ *                       sub-page Models & limits ([EXTRA_CLOUD]: [CloudSection], privacy, speech-to-text,
+ *                       cleanup, usage; formerly the separate cloud page)
+ * The list starts with the cloud provider switch (your own AI server | OpenRouter, as on Windows).
  * Which engine each function uses is chosen on Settings → Functions (D178). Keys and the token never
  * reach the a11y tree, logs or the badges.
  * The server form saves like the old Server page: Save, or valid edits when leaving ([DevDraft]).
@@ -68,11 +70,14 @@ class EnginesActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     /** null: the list; else this engine's page. */
     private var engine: Engine? = null
+    /** OpenRouter's Models & limits sub-page. */
+    private var cloudPage = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         engine = engineOf(intent)
-        title = engine?.let(::nameOf) ?: TITLE
+        cloudPage = engine == Engine.OPENROUTER && intent.getBooleanExtra(EXTRA_CLOUD, false)
+        title = if (cloudPage) MODELS_AND_LIMITS else engine?.let(::nameOf) ?: TITLE
         ui = DevUi(this)
         app.migrateCloud()
         draft = DevDraft.of(app.dev.load(), DevPages.Page.SERVER)
@@ -122,11 +127,10 @@ class EnginesActivity : Activity() {
                 Engine.DEVICE -> phoneCard()
                 Engine.SERVER -> serverCard()
                 Engine.OWN_AI -> ownAiCard()
-                Engine.OPENROUTER -> {
-                    openRouterCard()
+                Engine.OPENROUTER -> if (cloudPage) {
                     val col = this
                     CloudSection(this@EnginesActivity, ui).also { c -> c.render(col); refreshers += c::refresh }
-                }
+                } else openRouterCard()
                 Engine.OFF -> Unit
             }
         }
@@ -135,6 +139,9 @@ class EnginesActivity : Activity() {
     /** The list: a row per engine with its status; a row opens its page. */
     private fun LinearLayout.list() = with(ui) {
         note(INTRO)
+        val col = this@list
+        CloudSection(this@EnginesActivity, ui).also { c -> c.renderProvider(col); refreshers += c::refresh }
+        sectionLabel(TITLE)
         card {
             for ((e, icon) in ICONS) {
                 val row = valueRow(icon, nameOf(e), "") { open(this@EnginesActivity, e) }
@@ -242,10 +249,10 @@ class EnginesActivity : Activity() {
         card {
             val head = header(SERVER, R.drawable.ic_dev_server)
             host = fieldRow("Host or IP", s.host, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                help = "Start with https:// to encrypt the connection (your server needs TLS). No port", hint = "100.64.0.10 or https://desktop.local", onEdit = edit)
+                help = "Start with https:// for TLS. No port", hint = "100.64.0.10 or https://desktop.local", onEdit = edit)
             port = fieldRow("Port", s.port.toString(), InputType.TYPE_CLASS_NUMBER, onEdit = edit)
             pin = fieldRow("Certificate pin (optional)", s.tlsPinSha256, InputType.TYPE_CLASS_TEXT,
-                help = "With https:// only. SHA-256 of the leaf certificate, 64 hex", onEdit = edit)
+                help = "https:// only. 64 hex (SHA-256)", onEdit = edit)
             token = secretRow("Token", s.token, TOKEN_HELP, "token", onEdit = edit)
             refreshers += {
                 val d = app.dev.load()
@@ -254,13 +261,11 @@ class EnginesActivity : Activity() {
             }
         }
         saveAction = action("Save", DevUi.Style.PRIMARY) { onSave() }
-        note("Changes are also saved when you leave this page.")
         action("Test connection") { onTestConnection() }.contentDescription = "Test the connection to your server"
         probeResult = result()
-        note("Uses the values above, saved or not.")
         sectionLabel("YOUR SERVER · TIMEOUTS")
         card {
-            connectTimeout = fieldRow("Connect timeout (ms)", s.connectTimeoutMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "100-10000; default ${DevSettings.DEFAULT_CONNECT_TIMEOUT_MS}, raised to RTT × 6 after a Test connection", onEdit = edit)
+            connectTimeout = fieldRow("Connect timeout (ms)", s.connectTimeoutMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "100-10000; default ${DevSettings.DEFAULT_CONNECT_TIMEOUT_MS}", onEdit = edit)
             commitTimeout = fieldRow("Commit timeout base (ms)", s.commitTimeoutBaseMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "500-60000", onEdit = edit)
         }
         // D39: only for an admin key (saved settings); hidden otherwise and in the local flavour.
@@ -370,7 +375,7 @@ class EnginesActivity : Activity() {
     }
 
     // =====================================================================================
-    // Your own AI server (D52, D121): formerly on the Cloud page
+    // Your own AI server (D52, D121): formerly on the separate cloud page
     // =====================================================================================
 
     private lateinit var customUrlField: DevUi.FieldRow
@@ -401,7 +406,7 @@ class EnginesActivity : Activity() {
             var http: TextView? = null
             customUrlField = fieldRow(
                 "Address", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                "Any OpenAI-compatible server, such as LiteLLM. ${LiteLLM.URL_HINT}", hint = URL_EXAMPLE,
+                "OpenAI-compatible, e.g. LiteLLM", hint = URL_EXAMPLE,
             ) {
                 if (!quiet) addressEdited = true
                 http?.visibility = if (customUrlField.text.trim().startsWith("http://", ignoreCase = true)) View.VISIBLE else View.GONE
@@ -409,7 +414,7 @@ class EnginesActivity : Activity() {
             http = note(CloudText.HTTP_WARNING, color = p.danger).apply { visibility = View.GONE }
             val keyLine = infoRow("Stored key")
             val key = secretRow(
-                "API key (optional)", "", "Only if your server asks for one (e.g. a LiteLLM virtual key). Saved once Test connection succeeds, Keystore-sealed on this phone, sent only to this address.",
+                "API key (optional)", "", "Only if your server asks for one.",
                 "server key", onEdit = {}, clearLabel = "Clear", onClear = { confirmClearCustomKey() },
             )
             customKeyField = key.edit
@@ -540,7 +545,7 @@ class EnginesActivity : Activity() {
         refresh()
         when {
             CloudPage.customMissing(now.cloud.customCleanup) != null -> pickCustomModel()
-            !now.cloud.customProvider -> customResult.show("$line. Saved. The cloud uses OpenRouter now: pick your own AI server on the Cloud page to use it.", Tone.OK)
+            !now.cloud.customProvider -> customResult.show("$line. Saved. The cloud uses OpenRouter now: pick your own AI server as the cloud provider at the top of Engines to use it.", Tone.OK)
             before.allowCloud && !now.allowCloud -> customResult.show("$line. ${CloudText.LITELLM_STT_OFF_NOTICE}", Tone.WARN)
             now.cloudCleanupRouted -> customResult.show("$line. Cleanup uses ${now.cloud.customCleanup.model}.", Tone.OK)
         }
@@ -553,7 +558,7 @@ class EnginesActivity : Activity() {
     }
 
     // =====================================================================================
-    // OpenRouter: the key and the consents (formerly the Cloud page's API KEY card)
+    // OpenRouter: the key and the consents (formerly the cloud page's API KEY card)
     // =====================================================================================
 
     private lateinit var keyField: EditText
@@ -565,7 +570,7 @@ class EnginesActivity : Activity() {
             val head = header(OpenRouter.NAME, R.drawable.ic_dev_cloud)
             val keyLine = infoRow("Stored key")
             keyField = secretRow(
-                "OpenRouter API key", "", "Paste a key from openrouter.ai/keys (${OpenRouter.KEY_HINT}). Stored only Keystore-sealed on this phone; one key for both uses.",
+                "OpenRouter API key", "", "From openrouter.ai/keys.",
                 "API key", onEdit = {}, clearLabel = "Clear", onClear = { confirmClearKey() },
             ).edit
             chipRow(
@@ -587,7 +592,13 @@ class EnginesActivity : Activity() {
             }
         }
         keyResult = result()
-        note("Each use asks for its own consent when you choose OpenRouter for it in Functions.")
+        card {
+            val more = navRow(R.drawable.ic_dev_route, MODELS_AND_LIMITS) { startActivity(modelsAndLimits(this@EnginesActivity)) }
+            refreshers += {
+                val u = dev.murmur.data.CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)
+                more.setSubtitle(SettingsSummary.cloud(app.dev.load(), app.cloudKeys.has(OpenRouter.ID), u))
+            }
+        }
     }
 
     private fun saveKey() {
@@ -655,24 +666,27 @@ class EnginesActivity : Activity() {
 
     companion object {
         const val TITLE = "Engines"
-        const val INTRO = "Where speech to text, AI cleanup and the other functions can run. Set each one up here once; Functions picks the engine each one uses."
+        const val INTRO = "Where your functions can run."
         const val PHONE = "This phone"
         const val SERVER = "Your server"
         const val OWN_AI = "Your own AI server"
         /** Where a credential used to be: a row that opens this page. */
         const val SET_UP_IN_ENGINES = "Set up in Engines →"
         /** The server CLI command that makes a key (crates/murmur-server `keys add`). */
-        const val TOKEN_HELP = "Run `murmur-server keys add <name>` on your server and paste the key it prints (at least ${DevSettings.MIN_TOKEN_LEN} characters)."
+        const val TOKEN_HELP = "From `murmur-server keys add <name>` on your server."
         /** The server banner's fixed height: room for the no-address warning on a phone. */
         private const val BANNER_LINES = 3
         /** The banner's line while nothing needs fixing (it keeps its height either way). */
-        const val NO_WARNINGS = "Nothing to fix here. Changes apply from the next dictation."
+        const val NO_WARNINGS = "Nothing to fix."
         private const val STATE_DRAFT = "server_draft"
         private const val URL_EXAMPLE = "http://ai.example.lan:4000"
         private const val TYPE_MODEL = "Type a model id…"
 
         /** The engine ([Engine.wire]) a page opens on; none = the list. */
         const val EXTRA_ENGINE = "engine"
+        /** With [Engine.OPENROUTER]: its Models & limits sub-page (the cloud settings). */
+        const val EXTRA_CLOUD = "cloud"
+        const val MODELS_AND_LIMITS = "Models & limits"
         private val ICONS = listOf(
             Engine.DEVICE to R.drawable.ic_scr_phone, Engine.SERVER to R.drawable.ic_dev_server,
             Engine.OWN_AI to R.drawable.ic_set_sparkle, Engine.OPENROUTER to R.drawable.ic_dev_cloud,
@@ -691,5 +705,8 @@ class EnginesActivity : Activity() {
         fun intent(ctx: Context, e: Engine? = null): Intent = Intent(ctx, EnginesActivity::class.java).apply { e?.let { putExtra(EXTRA_ENGINE, it.wire) } }
 
         fun open(ctx: Context, e: Engine? = null) = ctx.startActivity(intent(ctx, e))
+
+        /** OpenRouter › Models & limits: the cloud settings. */
+        fun modelsAndLimits(ctx: Context): Intent = intent(ctx, Engine.OPENROUTER).putExtra(EXTRA_CLOUD, true)
     }
 }

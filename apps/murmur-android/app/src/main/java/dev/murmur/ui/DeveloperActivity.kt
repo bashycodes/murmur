@@ -32,8 +32,7 @@ import kotlin.concurrent.thread
  * activity instance per page ([EXTRA_PAGE]), under the design's top bar (back, title):
  *   hub      status card (route in use, last dictation engine + client_ms, circuit) and one
  *            row per page showing its current value; build info, reset, lock
- *   engines  Test session. Which engines are on and their order: Settings → Speech to text
- *            ([SpeechPage])
+ *   engines  Test session. Which engine each function uses: Settings → Functions
  *   server   moved to Settings → Engines ([EnginesActivity]); opening it lands there
  *   debug    debug log, keep last dictation audio (both apply at once)
  *   status   active engine, circuits, server info, native capabilities; Reset circuit

@@ -258,7 +258,7 @@ class MainActivity : Activity() {
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 isClickable = true; isFocusable = true
                 minimumHeight = dp(48)
-                setOnClickListener { go { SettingsActivity.open(this@MainActivity, l.page) } }
+                setOnClickListener { go { startActivity(l.fn?.let { FunctionsPage.intent(this@MainActivity, it) } ?: SettingsActivity.intent(this@MainActivity, l.page)) } }
                 addView(tv(l.label, TypeScale.META, p.muted))
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL

@@ -341,7 +341,10 @@ class SettingsActivity : Activity() {
                 plugins.setSubtitle(PluginsActivity.summary(app.settings.voiceActions))
                 assistant.setSubtitle(if (Assistant.held(this@SettingsActivity)) Assistant.ON else Assistant.OFF)
                 functions.setSubtitle(SettingsSummary.functions(d))
-                engines.setSubtitle("Your server: " + SettingsSummary.server(d, health, checking))
+                engines.setSubtitle(
+                    "Your server: " + SettingsSummary.server(d, health, checking) + "\n" +
+                        SettingsSummary.cloud(d, app.cloudKeys.has(OpenRouter.ID), CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)),
+                )
                 history.setSubtitle(SettingsSummary.keepHistory(s.retention))
                 if (debug.isChecked != app.dev.debugLog) debug.isChecked = app.dev.debugLog
             }
@@ -631,16 +634,6 @@ class SettingsActivity : Activity() {
                     app.engine.applyDevSettings(app.dev.load())
                 }
             }
-            note("How long the AI engine may take; after that, you get the text with the formatting rules only. A slow AI server may need longer. OpenRouter stops at 8 s.")
-            note(
-                "Formatting rules always run while Auto-format (Language page) is on: spoken punctuation, " +
-                    "quotes and brackets, fillers, \"scratch that\", numbers, lists and your writing style. " +
-                    "AI cleanup also polishes each transcript (run-on sentences, leftover fillers, corrections) with the " +
-                    "engine chosen above: a small model on this phone (import a GGUF file or download one from your server " +
-                    "on Engines › This phone; adds 1–3 s), your server's, your own AI server's or OpenRouter's. It is skipped when the text is already clean, and if it takes too " +
-                    "long, or changes too much, the formatted transcript is inserted instead. Dictionary replacements and " +
-                    "snippets apply either way.",
-            )
         }
     }
 
@@ -794,14 +787,13 @@ class SettingsActivity : Activity() {
             sectionLabel("READING")
             card {
                 sliderRow(
-                    "Reading speed", "How fast \"read this to me\" reads the selection",
+                    "Reading speed", "",
                     min = 50, max = 200, step = 25, value = (SpeechPlayer.rate(s.readAloudSpeed) * 100).roundToInt(),
                 ) { SettingsSummary.speed(it / 100f) }
                     .onChange { pct -> applyNow { copy(readAloudSpeed = pct / 100f) } }
             }
             sectionLabel("VOICE PER LANGUAGE")
             val rows = card { }
-            note("When this phone reads (or your server's voice doesn't read the selection's language), the voice for that language reads it; Automatic picks one for that language. Only voices installed on the phone read aloud; a voice that needs the internet is never used.")
             var labels = emptyMap<String, String>()
             refreshers += {
                 rows.removeAllViews()
@@ -812,7 +804,6 @@ class SettingsActivity : Activity() {
                 }
             }
             SpeechPlayer.installedVoices(this@SettingsActivity) { if (!isDestroyed) { labels = SpeechPlayer.labels(it); refresh() } }
-            note("Changes apply at once.")
         }
     }
 

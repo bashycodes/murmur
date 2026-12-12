@@ -48,7 +48,7 @@ object DevPages {
 
     const val NO_ENGINE = "No engine is chosen for Speech to text: choose one in Settings → Functions."
 
-    /** [base] with the inputs [p] edits taken from [edits]. The cloud part is never page-owned (Cloud page). */
+    /** [base] with the inputs [p] edits taken from [edits]. The cloud part is never page-owned (Engines). */
     fun merge(base: Input, edits: Input, p: Page): Input = when (p) {
         Page.SERVER -> base.copy(
             host = edits.host, port = edits.port, pin = edits.pin, token = edits.token,
@@ -97,11 +97,11 @@ data class DevDraft(val saved: Input, val draft: Input, val page: DevPages.Page)
 
     enum class Leave { CLOSE, SAVE, ASK }
 
-    /** The store changed under the page (Cloud page, consent): keep this page's edits. */
+    /** The store changed under the page (Engines, consent): keep this page's edits. */
     fun rebase(stored: DevSettings): DevDraft {
         val s = Input.of(stored)
         if (!dirty) return DevDraft(s, s, page)
-        // An order this page did not change follows the store (the Cloud page puts the cloud first).
+        // An order this page did not change follows the store (the cloud settings put the cloud first).
         val edits = if (draft.routeOrder == saved.routeOrder) draft.copy(routeOrder = s.routeOrder) else draft
         return DevDraft(s, DevPages.merge(s, edits, page), page)
     }

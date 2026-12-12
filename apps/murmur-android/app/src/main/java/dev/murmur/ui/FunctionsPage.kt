@@ -51,7 +51,6 @@ internal class FunctionsPage(
     fun render(col: LinearLayout) = with(ui) {
         if (fn == null) col.note(INTRO)
         box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }.also(col::addView)
-        if (fn == null) col.note(FOOT)
         refresh()
     }
 
@@ -142,11 +141,11 @@ internal class FunctionsPage(
                     lateinit var voice: DevUi.FieldRow
                     model = fieldRow(
                         "Speech model", s.readAloudServerModel, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                        help = "The speech model your own AI server reads with (set up in Engines). Empty = it can't read.", hint = "tts-1",
+                        help = "Empty = it can't read.", hint = "tts-1",
                     ) { update { copy(readAloudServerModel = model.text.trim()) } }
                     voice = fieldRow(
                         "Voice", s.readAloudServerVoice, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                        help = "A voice that model offers; most servers need one. Empty = the server's default, if it has one.", hint = "alloy",
+                        help = "Empty = the server's default.", hint = "alloy",
                     ) { update { copy(readAloudServerVoice = voice.text.trim()) } }
                     imeChain(model, voice)
                 }
@@ -194,11 +193,10 @@ internal class FunctionsPage(
         fun fnOf(i: android.content.Intent): Fn? = i.getStringExtra(EXTRA_FN)?.let { w -> Fn.entries.firstOrNull { it.wire == w } }
         /** The row that asks a function's OpenRouter OK again. */
         const val GIVE_OK = "Give OpenRouter your OK"
-        const val INTRO = "Each function runs on one engine. Set the engines up in Engines; tap a function to choose its engine and options."
-        const val FOOT = "If a function's engine can't run, it stops with a message naming that engine. Nothing else is tried."
+        const val INTRO = "Tap a function to choose its engine."
         const val ENGINE = "Engine"
         const val SET_UP = "Set up"
-        const val CALLS_NOTE = "Call recordings are transcribed on this phone only, so they never leave it."
+        const val CALLS_NOTE = "Never leaves this phone"
         private val ICONS = mapOf(
             Fn.SPEECH to R.drawable.ic_set_mic, Fn.HEBREW_SPEECH to R.drawable.ic_set_language, Fn.CLEANUP to R.drawable.ic_set_sparkle,
             Fn.COMMANDS to R.drawable.ic_set_code, Fn.TRANSLATE to R.drawable.ic_set_language, Fn.READ_ALOUD to R.drawable.ic_scr_play,

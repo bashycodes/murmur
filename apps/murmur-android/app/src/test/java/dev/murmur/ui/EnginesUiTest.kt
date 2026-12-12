@@ -36,7 +36,7 @@ import dev.murmur.data.Functions.Engine
 /**
  * Settings → Engines (D193): a list of the four engines with their status, each opening its page
  * with its badge: the server form (formerly Server & diagnostics → Server), the own AI server and
- * OpenRouter credentials (formerly on the Cloud page), and every old way in landing on them.
+ * OpenRouter credentials (formerly on the separate cloud page), and every old way in landing on them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
@@ -68,6 +68,7 @@ class EnginesUiTest {
         for (gone in listOf("Host or IP", "OpenRouter API key", "Speech model")) assertFalse("no forms on the list: $gone", gone in t)
         // Nothing saved yet: every connection engine says so.
         for (engine in listOf(EnginesActivity.OWN_AI, OpenRouter.NAME)) assertEquals("$engine, Not set up", rowTitled(a, engine).contentDescription)
+        assertTrue("the cloud provider switch tops the list", CloudSection.PROVIDER in t)
         rowTitled(a, EnginesActivity.SERVER).performClick()
         assertEquals(Engine.SERVER, EnginesActivity.engineOf(shadowOf(a).nextStartedActivity))
         assertEquals("Back", buttons(a).first().contentDescription)
@@ -79,7 +80,7 @@ class EnginesUiTest {
             Engine.DEVICE to listOf("Speech model", "Hebrew model", "AI cleanup model", "Whisper", "Parakeet"),
             Engine.SERVER to listOf("Host or IP", "Port", "Token", "Test connection", "Save"),
             Engine.OWN_AI to listOf("Address", "API key (optional)", "Test connection", "Model"),
-            Engine.OPENROUTER to listOf("OpenRouter API key", "Save key", "Test", "Consent", "PROVIDER", "USAGE"),
+            Engine.OPENROUTER to listOf("OpenRouter API key", "Save key", "Test", "Consent", EnginesActivity.MODELS_AND_LIMITS),
         )
         for ((e, want) in wants) {
             val a = launch(e)
@@ -168,11 +169,14 @@ class EnginesUiTest {
         val p = Robolectric.buildActivity(PermissionsActivity::class.java).setup().get()
         rowTitled(p, PermissionsActivity.OWN_AI_SERVER).performClick()
         assertEquals(Engine.OWN_AI, EnginesActivity.engineOf(shadowOf(p).nextStartedActivity))
-        // OpenRouter's cloud settings, with your own AI server as the provider: its row opens that page.
-        app.dev.saveCloud(cloud = app.dev.load().cloud.copy(cleanupProvider = dev.murmur.data.CleanupProvider.CUSTOM))
-        val c = launch(Engine.OPENROUTER)
+        // The list's own AI server row (the provider switch above it no longer hides it, D193).
+        val c = launch(null)
         rowTitled(c, EnginesActivity.OWN_AI).performClick()
         assertEquals(Engine.OWN_AI, EnginesActivity.engineOf(shadowOf(c).nextStartedActivity))
+        // OpenRouter's page → Models & limits.
+        val o = launch(Engine.OPENROUTER)
+        rowTitled(o, EnginesActivity.MODELS_AND_LIMITS).performClick()
+        assertEquals(EnginesActivity.MODELS_AND_LIMITS, Robolectric.buildActivity(EnginesActivity::class.java, shadowOf(o).nextStartedActivity).setup().get().title.toString())
         // A function's page with an engine not set up (D178).
         val f = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, dev.murmur.data.Functions.Fn.CLEANUP)).setup().visible().get()
         rowTitled(f, EnginesActivity.SET_UP_IN_ENGINES).performClick(); opens(f)

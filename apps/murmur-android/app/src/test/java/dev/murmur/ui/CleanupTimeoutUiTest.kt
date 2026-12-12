@@ -79,7 +79,7 @@ class CleanupTimeoutUiTest {
     }
 
     @Test fun theCloudPagesTimeLimitOpensGiveUpAfter() {
-        val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.OPENROUTER)).setup().visible().get()
+        val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)).setup().visible().get()
         assertTrue(texts(a).any { it.endsWith("set in AI cleanup › Give up after") })
         rowTitled(a, "Time limit").performClick(); idle()
         val next = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
