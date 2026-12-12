@@ -171,7 +171,7 @@ function initialChoices() {
     $("ob_token").placeholder = dev?.token_saved ? "Saved" : "Paste the token";
     $("ob_token_desc").textContent = dev?.token_saved
         ? "A token is saved. Paste a new one only to replace it."
-        : "Shown when you set up your server. Stored encrypted for your Windows account.";
+        : "Shown when you set up your server.";
     $("ob_stt_consent").checked = !!or?.stt.consent;
     $("ob_clean_consent").checked = cloudConsent();
     showKeyRows();

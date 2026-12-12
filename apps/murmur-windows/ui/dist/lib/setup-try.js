@@ -16,7 +16,7 @@ export function readinessLine(r, downloading = false) {
         return { text: "The speech model is still downloading. Hold the shortcut once it's done.", bad: false };
     }
     return {
-        text: `Dictation can't work yet. ${r.message} You can finish setup now and fix it later in Settings → Functions → Speech to text.`,
+        text: `Dictation can't work yet. ${r.message} You can fix it later in Settings.`,
         bad: true,
     };
 }
@@ -36,7 +36,7 @@ export function pillLine(s) {
             return { text: "Turning your words into text…", bad: false };
         case "error":
             return {
-                text: `That didn't work: ${bare(s.message ?? "unknown error")}. Try again, or check Settings → Functions → Speech to text after setup.`,
+                text: `That didn't work: ${bare(s.message ?? "unknown error")}. Try again.`,
                 bad: true,
             };
         case "notice":

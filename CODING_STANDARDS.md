@@ -32,6 +32,11 @@ Each rule comes from a problem a review caught before merge.
   action's own shortcut (D170: or switching it on, for Auto) are the
   consent for what Settings says is sent there.
 
+## UI copy
+
+- **One short line per setting**, both apps: at most one line (about 100
+  characters) of description, or none. Page intros: one short sentence.
+
 ## Shared code
 
 - **Reuse before extracting.** When the diff pulls a helper out of shared

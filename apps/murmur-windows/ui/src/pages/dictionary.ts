@@ -50,7 +50,7 @@ const DICT_TEMPLATE = `
     <div class="lw-learn-head">
       <div class="lw-grow">
         <div class="fl-row-title">Learn from my corrections</div>
-        <div class="fl-row-desc">When you fix a word right after dictating, it's suggested here so it's heard right next time.</div>
+        <div class="fl-row-desc">Words you fix after dictating show up here.</div>
       </div>
       <input type="checkbox" class="fl-toggle" id="dict_learn" aria-label="Learn from my corrections" />
     </div>
@@ -80,11 +80,11 @@ const DICT_TEMPLATE = `
     </div>
     <div class="lw-dict-status"><span id="dict_status" class="lw-status"></span></div>
   </div>
-  <p class="lw-dict-note">Words here help Parakeet and Whisper hear names correctly, and the AI cleanup spell them your way. With "heard as", what was heard is always rewritten. They're sent to the cloud only if you allow it in Settings.</p>
+  <p class="lw-dict-note">Helps speech to text and AI cleanup get your words right.</p>
 
   <section class="lw-section" id="team_section" hidden>
     <h3 class="fl-group-title">Team dictionary</h3>
-    <p class="lw-dict-note">Shared by everyone using your server, and used like your own words. Only the server's admin can change it (Settings → Engines → Your server → Users &amp; keys). When a word is also in your list above, yours is used.</p>
+    <p class="lw-dict-note">Shared by everyone on your server. Your own words win.</p>
     <div class="fl-list" id="team_rows"></div>
     <p class="lw-status-line" id="team_note"></p>
   </section>
@@ -93,14 +93,14 @@ const DICT_TEMPLATE = `
     <h3 class="fl-group-title">Import and export</h3>
     <div class="fl-group">
       <div class="fl-row">
-        <div class="fl-row-text"><div class="fl-row-title">Export</div><div class="fl-row-desc">A JSON list of <code>{"word", "replacement", "isSnippet"}</code>, the same file the Android app uses. Words and snippets.</div></div>
+        <div class="fl-row-text"><div class="fl-row-title">Export</div><div class="fl-row-desc">Words and snippets as JSON, same as the Android app.</div></div>
         <div class="fl-row-control">
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="dict_export">Save to Downloads</button>
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="dict_copy">Copy JSON</button>
         </div>
       </div>
       <div class="fl-row">
-        <div class="fl-row-text"><div class="fl-row-title">Replace all from a file</div><div class="fl-row-desc">The Import button adds to your list. This swaps every word and snippet for the file's.</div></div>
+        <div class="fl-row-text"><div class="fl-row-title">Replace all from a file</div><div class="fl-row-desc">Replaces every word and snippet with the file's.</div></div>
         <div class="fl-row-control">
           <label class="fl-btn fl-btn-secondary fl-btn-sm lw-file">Choose file…<input id="dict_file_replace" type="file" accept=".json,application/json" /></label>
         </div>

@@ -99,11 +99,11 @@ const TEMPLATE = `
     </div>
   </div>
 
-  <p class="fl-help lw-ins-foot"><span id="ins_assume"></span> Counted on this PC only (words, recording length, app name and where speech ran, per day; no text). Nothing is sent anywhere. Deleting history keeps these numbers. <span id="ins_status"></span></p>
+  <p class="fl-help lw-ins-foot"><span id="ins_assume"></span> Counted on this PC only, no text. <span id="ins_status"></span></p>
 
   <dialog id="ins_reset_dlg" class="fl-dialog">
     <h3>Reset all stats?</h3>
-    <p>Words, streaks and app counts go back to zero. History is not affected and won't be counted again.</p>
+    <p>Words, streaks and app counts go back to zero. History stays.</p>
     <div class="lw-dialog-actions">
       <button type="button" class="fl-btn fl-btn-secondary" id="ins_reset_cancel">Cancel</button>
       <button type="button" class="fl-btn fl-btn-destructive" id="ins_reset_ok">Reset stats</button>

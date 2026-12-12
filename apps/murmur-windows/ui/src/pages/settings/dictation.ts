@@ -75,7 +75,7 @@ ${group(
     ) +
     row(
       "Learn from my corrections",
-      "After a paste the field is re-read for about 45 s. Words you fix show up in Dictionary as suggestions; nothing is added without your OK.",
+      "Words you fix are suggested in Dictionary.",
       toggle("learn_from_edits", "Learn from my corrections", `data-save="prefs"`),
     ),
 )}`,

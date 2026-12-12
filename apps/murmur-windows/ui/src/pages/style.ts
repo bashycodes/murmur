@@ -45,7 +45,7 @@ const TEMPLATE = `
       <input id="app_manual" class="fl-input lw-grow" type="text" spellcheck="false" placeholder="Other app: mychat.exe or mail.example.com" aria-label="Exe name or web host" />
       <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="app_add_manual">Add</button>
     </div>
-    <p class="fl-help"><span id="app_add_status"></span> Recent apps are the exe names you dictated into (names only, kept on this PC). <button type="button" class="lw-link" id="app_recent_clear">Forget recent apps</button></p>
+    <p class="fl-help"><span id="app_add_status"></span> Recent apps stay on this PC. <button type="button" class="lw-link" id="app_recent_clear">Forget recent apps</button></p>
     <details class="defaults">
       <summary>Built-in groups (<span id="app_defaults_count">0</span> apps)</summary>
       <div class="fl-list">
@@ -53,7 +53,7 @@ const TEMPLATE = `
           <tbody id="app_default_rows"></tbody>
         </table>
       </div>
-      <p class="fl-help">Web hosts (<code>mail.google.com</code>, <code>app.slack.com</code>…) are grouped the same way in a browser.</p>
+      <p class="fl-help">Web hosts are grouped too.</p>
     </details>
   </section>
 </div>`;

@@ -85,7 +85,7 @@ with sync_playwright() as p:
         pg.select_option("#dl_model", "whisper-small-q5_1")
         pg.wait_for_timeout(100)
         st = pg.inner_text("#dl_status")
-        check(tag + "speech row: not on the server, no Download", not pg.is_visible("#dl_start") and pg.is_visible("#dl_import") and pg.is_visible("#dl_missing") and "doesn't have" in st, st)
+        check(tag + "speech row: not on the server, no Download", not pg.is_visible("#dl_start") and pg.is_visible("#dl_import") and pg.is_visible("#dl_missing") and "Not on your server" in st, st)
         go(pg, "settings-server")
         if scheme == "light":
             pg.locator("#srv_group").screenshot(path=str(out / "server-list.png"))
@@ -94,7 +94,7 @@ with sync_playwright() as p:
         row(pg, "whisper-large-he").locator("button").click()
         pg.wait_for_timeout(100)
         check(tag + "confirm dialog first", pg.is_visible("#dl_confirm") and calls(pg, "server_model_download") == [])
-        check(tag + "dialog: from your server, its fingerprint", pg.inner_text("#dl_from").startswith("Your server") and "your server lists" in pg.inner_text("#dl_check"), pg.inner_text("#dl_check"))
+        check(tag + "dialog: from your server, its fingerprint", pg.inner_text("#dl_from").startswith("Your server") and "your server's SHA-256" in pg.inner_text("#dl_check"), pg.inner_text("#dl_check"))
         check(tag + "dialog: saved under models\\server", pg.inner_text("#dl_dest").endswith("server\\whisper-large-he\\ggml-large-he.bin"), pg.inner_text("#dl_dest"))
         if scheme == "light":
             pg.locator("#dl_confirm").screenshot(path=str(out / "server-confirm.png"))
@@ -119,7 +119,7 @@ with sync_playwright() as p:
         # --- A catalogue copy (AI cleanup): the built-in fingerprint.
         row(pg, "qwen15").locator("button").click()
         pg.wait_for_timeout(100)
-        check(tag + "catalogue copy: built-in fingerprint", "built into this version" in pg.inner_text("#dl_check"))
+        check(tag + "catalogue copy: built-in fingerprint", "built-in SHA-256" in pg.inner_text("#dl_check"))
         pg.click("#dl_ok")
         pg.wait_for_timeout(900)
         check(tag + "catalogue copy: model_download_start with the catalogue id", calls(pg, "model_download_start") == [{"id": "qwen2.5-1.5b-instruct-q4_k_m"}], str(calls(pg, "model_download_start")))

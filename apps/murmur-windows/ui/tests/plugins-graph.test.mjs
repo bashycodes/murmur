@@ -404,7 +404,7 @@ test("the pop-up output is named for the bubble while its window is shelved (D13
   const t = pluginsPage.template;
   assert.match(t, /<option value="popup">Show in the bubble<\/option>/);
   assert.match(t, /data-kind="popup">Output: bubble</);
-  assert.match(t, /id="va_popup_hint">Shows the cleaned text in the bubble/);
+  assert.match(t, /id="va_popup_hint">Shows the text above the bar/);
   assert.doesNotMatch(t, /pop-up/i);
 });
 

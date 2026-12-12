@@ -257,13 +257,8 @@ impl ModelStatus {
                 Some("Speech model on this PC is not loaded yet (it loads when needed)".into())
             }
             ModelStatus::Loading { .. } => Some("Speech model is still loading".into()),
-            ModelStatus::Missing { path, engine } if engine == "parakeet" => Some(format!(
-                "Speech model not found: {path}. Put the Parakeet model folder there \
-                 ({DEFAULT_PARAKEET_DIR}) or choose one in Settings. Nothing is downloaded automatically."
-            )),
             ModelStatus::Missing { path, .. } => Some(format!(
-                "Speech model not found: {path}. Put a whisper.cpp ggml model there \
-                 (e.g. ggml-base.bin) or choose one in Settings. Nothing is downloaded automatically."
+                "Speech model not found: {path}. Choose one in Settings."
             )),
             ModelStatus::Failed { path, message } => {
                 Some(format!("Speech model failed to load ({path}): {message}"))
@@ -316,18 +311,14 @@ impl LlmStatus {
         match self {
             LlmStatus::Off | LlmStatus::Ready { .. } | LlmStatus::Loading { .. } => None,
             LlmStatus::Missing { path } => Some(format!(
-                "AI cleanup model not found: {path}. Put a GGUF instruct model there \
-                 (e.g. {DEFAULT_LLM_FILE}) or choose one in Settings. Nothing is downloaded \
-                 automatically; dictation keeps working without cleanup."
+                "AI cleanup model not found: {path}. Choose one in Settings."
             )),
             LlmStatus::PluginMissing { message, .. } => Some(format!(
-                "AI cleanup engine ({}) not found next to the app: {message}. \
-                 Dictation keeps working without cleanup.",
+                "AI cleanup engine ({}) not found next to the app: {message}.",
                 llm_plugin_file()
             )),
             LlmStatus::Failed { path, message } => Some(format!(
-                "AI cleanup model failed to load ({path}): {message}. \
-                 Dictation keeps working without cleanup."
+                "AI cleanup model failed to load ({path}): {message}."
             )),
         }
     }
@@ -1781,7 +1772,7 @@ mod tests {
         assert!(matches!(st, ModelStatus::Missing { .. }));
         let err = a.start_session(SessionConfig::default()).unwrap_err();
         assert!(err.contains("not found"), "{err}");
-        assert!(err.contains("Nothing is downloaded"), "{err}");
+        assert!(err.contains("Choose one in Settings"), "{err}");
         assert_eq!(a.commit().status, CommitStatus::Error);
     }
 
@@ -2179,7 +2170,7 @@ mod tests {
             panic!("loaded a nonexistent model")
         };
         assert!(matches!(st, LlmStatus::Missing { .. }), "{st:?}");
-        assert!(st.problem().unwrap().contains("Nothing is downloaded"));
+        assert!(st.problem().unwrap().contains("Choose one in Settings"));
         let Err(st) = load(&LlmSpec {
             model_path: PathBuf::from(env!("CARGO_MANIFEST_PATH")),
             lib_path: Some(PathBuf::from("/nonexistent/libmurmur_llm.so")),
@@ -2280,7 +2271,7 @@ mod tests {
             matches!(&st, ModelStatus::Missing { engine, .. } if engine == "parakeet"),
             "{st:?}"
         );
-        assert!(st.problem().unwrap().contains("Parakeet model folder"));
+        assert!(st.problem().unwrap().contains("Speech model not found"));
     }
 
     #[test]

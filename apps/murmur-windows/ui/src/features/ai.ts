@@ -20,7 +20,7 @@ interface ModelInfo {
 const LEVELS: Record<string, [string, string, string]> = {
   none: [
     "Rules only",
-    'Punctuation, fillers, numbers and "scratch that" are handled by fixed rules on this PC. No AI model runs.',
+    'Punctuation, fillers and numbers by fixed rules. No AI model.',
     "So the meeting is on Thursday at 3 and bring the slides.",
   ],
   light: [

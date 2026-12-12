@@ -15,7 +15,7 @@ const base = {
 test("auto-detect with a Hebrew model and no language-ID model warns, with a one-click download", () => {
   const w = lidWarning(base);
   assert.equal(w.show, true);
-  assert.match(w.text, /treated as English/);
+  assert.match(w.text, /can't recognise Hebrew/);
   assert.match(w.text, /\(31 MB\)/);
   assert.equal(w.download, "Download 31 MB…");
   assert.equal(w.go, undefined);

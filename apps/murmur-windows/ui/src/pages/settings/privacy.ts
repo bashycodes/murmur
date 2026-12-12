@@ -32,7 +32,7 @@ const leave = (id: string, icon: string, title: string, page: string): string =>
   </div>`;
 
 const TEMPLATE = `
-${heading("Data and privacy", "No account, no telemetry, nothing sent to us. This is everything that can leave this PC, in one place.")}
+${heading("Data and privacy", "No account, no telemetry. Everything that can leave this PC.")}
 ${group(
   "What leaves this PC",
   `<div class="fl-row lw-leave" id="leave_none">
@@ -58,7 +58,7 @@ ${group(
   ) +
     row(
       "Keep recordings for retry",
-      "The audio of your newest dictations, so Retry on Home can transcribe them again with your current settings. Never kept for password fields; deleted with its dictation.",
+      "So Retry on Home can transcribe them again.",
       `<select id="retry_audio_keep" class="fl-select lw-w160" aria-label="Keep recordings for retry">
         <option value="0">Don't keep</option>
         <option value="5">Newest 5</option>
@@ -78,7 +78,7 @@ ${group(
   "Troubleshooting",
   row(
     "Debug log",
-    `Saves each dictation's text and timings to a file here, for bug reports. <b>Includes what you said.</b> Never uploaded, and never holds your server token or API keys.`,
+    `For bug reports. <b>Includes what you said.</b> Never uploaded.`,
     toggle("dev_debug_log", "Debug log"),
   ) +
     row(

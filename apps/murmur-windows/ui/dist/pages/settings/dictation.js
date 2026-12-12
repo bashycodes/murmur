@@ -38,5 +38,5 @@ ${group("Pasting", row("Paste with", "Change this if an app ignores Ctrl+V.", `<
       <option value="type">Typing</option>
     </select>`) +
         row("Restore clipboard after pasting", "Puts back whatever you had copied before dictating.", toggle("restore_clipboard", "Restore clipboard after pasting", `data-save="prefs"`)) +
-        row("Learn from my corrections", "After a paste the field is re-read for about 45 s. Words you fix show up in Dictionary as suggestions; nothing is added without your OK.", toggle("learn_from_edits", "Learn from my corrections", `data-save="prefs"`)))}`,
+        row("Learn from my corrections", "Words you fix are suggested in Dictionary.", toggle("learn_from_edits", "Learn from my corrections", `data-save="prefs"`)))}`,
 };

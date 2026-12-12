@@ -8,12 +8,12 @@ import { prefsStore } from "./lib/prefs-store.js";
 export const WHATS_NEW_TITLE = "What's new in Murmur 2.0";
 /** [headline, one plain line]. */
 export const WHATS_NEW = [
-    ["Engines.", "Set up each engine once under Settings → Engines: this PC, your server, your own AI server and OpenRouter."],
+    ["Engines.", "Set up each engine once under Settings → Engines."],
     [
         "Functions.",
-        "Settings → Functions picks one engine for each function. Nothing moves to another engine without you, and a failure names the engine.",
+        "Settings → Functions picks one engine for each function.",
     ],
-    ["Plugins and Auto.", "Plugins turn what you say into actions. Auto picks the plugin that fits; give it a shortcut under Shortcuts."],
+    ["Plugins and Auto.", "Plugins turn what you say into actions. Auto picks the one that fits."],
 ];
 /** Static text only (WHATS_NEW is this file's own). */
 const MARKUP = `<dialog id="whats_new" class="fl-dialog" aria-labelledby="whats_new_title">

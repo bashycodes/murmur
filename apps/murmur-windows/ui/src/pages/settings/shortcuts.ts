@@ -27,17 +27,17 @@ ${group(
     row("Hands-free", "Or double-tap push to talk. Stops by itself when you go quiet.", key("hands_free", "Hands-free")) +
     row(
       "Command Mode",
-      "Hold and say an instruction: rewrites the selected text (or writes new text at the cursor) with the AI cleanup model.",
+      "Hold and say an instruction: rewrites the selected text.",
       key("command", "Command Mode"),
     ) +
     row(
       "Translate",
-      "Hold and speak: pastes what you said cleaned up and translated. Its engine and language are on Functions.",
+      "Hold and speak: pastes it translated.",
       key("translate", "Translate"),
     ) +
     row(
       "Auto plugin",
-      "Hold and say what you want: the AI picks the plugin that fits (by its Use when… line) and runs it. Nothing fits: pasted as a dictation.",
+      "Hold and say what you want: the AI picks a plugin.",
       key("auto", "Auto plugin"),
     ) +
     row("Paste last dictation", "", key("paste_last", "Paste last dictation")) +
@@ -49,10 +49,10 @@ ${group(
     // Fixed, and only while the Murmur window has focus (lib/app-keys.ts).
     row(
       "Open Settings",
-      "Only in the Murmur window, so it never takes the keys from another app.",
+      "Only in the Murmur window.",
       `<span class="fl-kbd-group" id="open_settings_keys">${OPEN_SETTINGS_KEYS.map((k) => `<kbd class="fl-kbd">${k}</kbd>`).join("")}</span>`,
     ),
 )}
-<p class="fl-help lw-group-help" id="keys_help" hidden>Type the keys joined by +, e.g. <code>Ctrl+Win</code>. Keys: Ctrl, Win, Alt, Shift, Space, Esc, A–Z, 0–9, F1–F24. Ctrl/Alt/Shift match either side; Left Alt, Right Alt (also Left/Right Ctrl, Shift) match one side only, e.g. Right Alt (the push-to-talk default). Max 3 keys, at least one modifier. Empty = off (Auto plugin, Scratchpad, New note${NOTETAKER_ENABLED ? ", meeting recording" : ""}). Enter saves, Esc cancels.</p>
+<p class="fl-help lw-group-help" id="keys_help" hidden>Keys joined by +, e.g. <code>Ctrl+Win</code> or <code>Right Alt</code>. Up to 3. Empty = off. Enter saves.</p>
 <p class="fl-help lw-group-help">Send a dictation to a webhook, or paste and send it at once: <span style="white-space:nowrap"><button type="button" class="lw-link" data-go="plugins">Plugins</button>.</span></p>`,
 };

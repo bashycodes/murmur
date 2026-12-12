@@ -283,7 +283,7 @@ export const FOLDER_ROW = `
 <div class="fl-row" id="mf_row" data-needs="local">
   <div class="fl-row-text">
     <div class="fl-row-title">Model files on this PC</div>
-    <div class="fl-row-desc">Point at one folder: the English, Hebrew and auto-detect models in it are found by their files, checked and set up.</div>
+    <div class="fl-row-desc">Pick the folder that holds the models.</div>
   </div>
   <div class="fl-row-control">
     <button type="button" class="fl-btn fl-btn-secondary" id="mf_open">Import from folder…</button>
@@ -293,7 +293,7 @@ const DIALOG = `
 <dialog class="fl-dialog lw-dl-dialog lw-mf-dialog" id="mf_dialog" aria-labelledby="mf_title">
   <div class="lw-dl-head">
     <h2 class="fl-serif lw-dl-title" id="mf_title">Import from folder</h2>
-    <p class="lw-dl-lead">Models are recognised by their files, whatever the folders are called, and each file is checked against the fingerprint built into this version. Nothing is downloaded unless you press Download.</p>
+    <p class="lw-dl-lead">Each model file is checked before it is used.</p>
   </div>
   ${folderChecklist("mf_settings")}
   <div class="lw-dialog-actions">

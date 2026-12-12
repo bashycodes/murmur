@@ -41,6 +41,6 @@ export function pickCleanupModel(ids, speech, saved) {
 /** The one-line warning for a plain-http address (no blocking step); `""` for https. */
 export function plainHttpLine(url) {
     return /^\s*http:\/\//i.test(url)
-        ? "This address starts with http, so your key and your words cross the network unencrypted. Use https if your AI server supports it."
+        ? "http sends your key and words unencrypted. Use https if you can."
         : "";
 }

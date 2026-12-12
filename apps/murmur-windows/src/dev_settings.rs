@@ -220,7 +220,8 @@ impl ServerSettings {
 
 /// D78/D85: shown once when [`DevSettings::one_cloud_provider`] turns cloud
 /// speech off.
-pub const LITELLM_STT_OFF_NOTICE: &str = "Speech to text on your own AI server is now off: it has no speech model set. Speech stays on this PC and your server.";
+pub const LITELLM_STT_OFF_NOTICE: &str =
+    "Speech to text on your own AI server is off: it has no speech model.";
 
 /// `prefs.json` → `"developer"`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1086,8 +1087,7 @@ fn parse_ipv4_strict(s: &str) -> Option<Ipv4Addr> {
 
 /// Shown while the server connection has TLS off (D111: allowed to any
 /// address, no opt-in).
-pub const UNENCRYPTED_NOTE: &str = "Unencrypted: audio, text and the token cross the \
-     network as plain text. Start the address with https:// if your server has a certificate.";
+pub const UNENCRYPTED_NOTE: &str = "Unencrypted: audio, text and the token cross the network as plain text. Use https:// if you can.";
 
 /// Setup re-run (D95): the saved server (address, port, TLS and the
 /// encrypted token) when setup opened, so "Keep my old setup" can put it

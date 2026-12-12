@@ -405,7 +405,7 @@ function showQuota() {
     $("home_quota_help").textContent = u.budget_reached
         ? "Budget reached: dictation stays on your own engines until next month."
         : u.budget != null
-            ? "Cloud spend this month. Dictation switches to your own engines when the budget runs out."
+            ? "Cloud spend this month."
             : "Cloud spend this month. No budget set.";
 }
 export const homePage = {

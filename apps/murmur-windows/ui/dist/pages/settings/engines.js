@@ -108,5 +108,5 @@ ${card("Connection", row("Address", `<span id="cu_url_norm" class="hint lw-mono"
        <span id="cu_key_entry"><input id="cu_key" class="fl-input lw-w160 lw-mono-input" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" aria-label="API key (optional)" />
        <button type="button" class="fl-btn fl-btn-primary" id="cu_key_save">Save</button></span>`) +
     row("Connection", `<span id="cu_test_out"></span>`, `<button type="button" class="fl-btn fl-btn-secondary" id="cu_test">Test connection</button>`) +
-    `<div class="fl-callout fl-callout-peach" id="cu_http_warn" hidden><div class="fl-grow"><div class="fl-callout-body">This address starts with http, so your key and your words cross the network unencrypted. Use https if your AI server supports it.</div></div></div>`)}
+    `<div class="fl-callout fl-callout-peach" id="cu_http_warn" hidden><div class="fl-grow"><div class="fl-callout-body">http sends your key and words unencrypted. Use https if you can.</div></div></div>`)}
 ${more}`, "Any OpenAI-compatible server, such as LiteLLM.");

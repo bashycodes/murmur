@@ -34,7 +34,7 @@ const TEMPLATE = `
 
   <div class="lw-mt-detect">
     <label for="mt_detect" class="lw-mt-detect-label">When a Zoom, Webex or Jabber call starts
-      <span class="fl-help">Checks every few seconds which of these apps uses the microphone or shows a meeting window. A recording started this way stops when the call ends.</span>
+      <span class="fl-help">Stops when the call ends.</span>
     </label>
     <select id="mt_detect" class="fl-select lw-w220" aria-label="When a Zoom, Webex or Jabber call starts">
       <option value="off">Do nothing</option>
@@ -48,9 +48,9 @@ const TEMPLATE = `
     <div class="lw-nt-hero lw-mt-empty" id="mt_empty" hidden>
       ${iconSvg(ICON.notetaker, 24)}
       <h2 class="fl-serif lw-nt-title">Meeting notes, <em>without the bot</em></h2>
-      <p class="lw-nt-body">Start a recording when your call begins. Your microphone becomes “Me”, everything your PC plays becomes “Others”. When you stop, the meeting is transcribed with the same engines you use for dictation.</p>
+      <p class="lw-nt-body">Records your mic as “Me” and PC audio as “Others”, then transcribes.</p>
     </div>
-    <p class="fl-help">Saved on this PC next to your history. The audio of the last 3 meetings is kept so you can transcribe them again; older audio is deleted, transcripts stay.</p>
+    <p class="fl-help">Saved on this PC. Audio of the last 3 meetings is kept.</p>
   </section>
 
   <section id="mt_detail" hidden>

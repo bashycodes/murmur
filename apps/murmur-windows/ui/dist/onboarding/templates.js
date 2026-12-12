@@ -52,7 +52,7 @@ const welcome = `
     ${head(1, true)}
     <div class="lw-ob-intro-body">
       <h1 class="fl-serif lw-ob-h1 is-big">Speak, and it's <em>written</em>.</h1>
-      <p class="lw-ob-lead">Hold a key, talk, let go. Murmur turns your voice into clean text in whatever app you're typing in.</p>
+      <p class="lw-ob-lead">Hold a key, talk, let go: clean text in any app.</p>
       <ul class="lw-ob-bullets">
         ${bullet("Runs on this PC.", "Works offline, no account.")}
         ${bullet("Nothing goes online", "unless you choose to.")}
@@ -88,7 +88,7 @@ const engine = stepPanel("engine", 2, `
   <div class="lw-ob-body is-center">
     <div class="lw-ob-title is-center">
       <h1 class="fl-serif lw-ob-h1">Where should your voice become text?</h1>
-      <p class="lw-ob-lead">You can add the others later and use them as backups, in Settings → Functions → Speech to text.</p>
+      <p class="lw-ob-lead">You can add the others later.</p>
     </div>
     <div role="radiogroup" aria-label="Speech engine" class="lw-ob-cards">
       ${engineCard("pc", ICON.chip, "This PC", "Private, works offline.", [
@@ -118,7 +118,7 @@ const engine = stepPanel("engine", 2, `
           <div class="fl-row-control"><input id="ob_host" class="fl-input is-wide" spellcheck="false" placeholder="mybox.local" /></div>
         </div>
         <div class="fl-row">
-          <div class="fl-row-text"><label class="fl-row-title" for="ob_token">Access token</label><div class="fl-row-desc"><span id="ob_token_desc">Shown when you set up your server. Stored encrypted for your Windows account.</span> <small class="field-err" id="ob_token_err"></small></div></div>
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_token">Access token</label><div class="fl-row-desc"><span id="ob_token_desc">Shown when you set up your server.</span> <small class="field-err" id="ob_token_err"></small></div></div>
           <div class="fl-row-control"><input id="ob_token" class="fl-input is-wide" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the token" /><button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="ob_test_conn">Test</button></div>
         </div>
         <div class="lw-ob-status" id="ob_server_status"></div>
@@ -132,7 +132,7 @@ const engine = stepPanel("engine", 2, `
       </div>
       <label class="fl-row lw-ob-consent">
         <input type="checkbox" id="ob_stt_consent" />
-        <span class="fl-row-text"><span class="fl-row-title">Send my audio to OpenRouter</span><span class="fl-row-desc">The audio of each dictation and your dictionary words go to openrouter.ai and the provider it routes to (zero-retention only). You can turn this off at any time.</span></span>
+        <span class="fl-row-text"><span class="fl-row-title">Send my audio to OpenRouter</span><span class="fl-row-desc">Audio and dictionary words go to openrouter.ai (zero-retention).</span></span>
       </label>
       <div class="lw-ob-status" id="ob_cloud_status"></div>
     </div>
@@ -176,10 +176,10 @@ const model = stepPanel("model", 3, `
   <div class="lw-ob-body is-split">
     <div class="lw-ob-side">
       <h1 class="fl-serif lw-ob-h1">Add a speech model</h1>
-      <p class="lw-ob-lead">The model is the part that listens. It runs on this PC, so your voice stays here. One download, once.</p>
+      <p class="lw-ob-lead">It runs on this PC, so your voice stays here.</p>
       <div class="lw-ob-note">
         ${ico(SHIELD, "lw-ico lw-ob-check")}
-        <span id="ob_model_note">A download only fetches the model. Nothing about you or your voice is sent.</span>
+        <span id="ob_model_note">Nothing about you or your voice is sent.</span>
       </div>
     </div>
     <div class="lw-ob-main">
@@ -209,7 +209,7 @@ const cleanup = stepPanel("cleanup", 4, `
   <div class="lw-ob-body is-split">
     <div class="lw-ob-side">
       <h1 class="fl-serif lw-ob-h1">Polish what you say?</h1>
-      <p class="lw-ob-lead">AI cleanup fixes run-on sentences, drops "um"s, applies your corrections and matches the tone of each app.</p>
+      <p class="lw-ob-lead">AI cleanup drops "um"s and fixes run-on sentences.</p>
       <div class="lw-ob-sample">
         <span class="fl-overline">You said</span>
         <span class="lw-ob-said">um so lunch is tuesday no wait thursday</span>
@@ -218,11 +218,11 @@ const cleanup = stepPanel("cleanup", 4, `
       </div>
     </div>
     <div role="radiogroup" aria-label="AI cleanup" class="lw-ob-main">
-      ${cleanupOption("rules", "Rules only", 'Instant. Punctuation, numbers and "scratch that" by fixed rules. No model needed.')}
-      ${cleanupOption("pc", "On this PC", "A small AI model on this PC. Private, adds about a second. One download of about 1 GB.")}
-      ${cleanupOption("server", "Your server", "Your server's AI model cleans the text. Nothing to download here, and the text goes only to your server.")}
-      ${cleanupOption("own", "Your own AI server", "An OpenAI-compatible server you run, such as LiteLLM. Sends text to that address only.")}
-      ${cleanupOption("cloud", "Cloud", "A large online AI model through OpenRouter. Best quality. Sends text, never audio.")}
+      ${cleanupOption("rules", "Rules only", 'Instant. Fixed rules, no model.')}
+      ${cleanupOption("pc", "On this PC", "A small AI model on this PC. Private, about 1 GB.")}
+      ${cleanupOption("server", "Your server", "Your server's AI model. Text goes only to your server.")}
+      ${cleanupOption("own", "Your own AI server", "An OpenAI-compatible server you run. Sends text there only.")}
+      ${cleanupOption("cloud", "Cloud", "An online AI model via OpenRouter. Best quality. Text only.")}
       <div class="lw-ob-llm" id="ob_llm_detail" hidden>
         ${source("cleanup")}
         <div class="fl-group">
@@ -262,11 +262,11 @@ const cleanup = stepPanel("cleanup", 4, `
           <div class="fl-row-control"><input id="ob_ai_url" class="fl-input is-wide" spellcheck="false" autocomplete="off" placeholder="http://ai.example.lan:4000" /></div>
         </div>
         <div class="fl-row">
-          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_key">API key</label><div class="fl-row-desc" id="ob_ai_key_desc">Optional. Saved in Windows Credential Manager, sent only to this address.</div></div>
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_key">API key</label><div class="fl-row-desc" id="ob_ai_key_desc">Optional.</div></div>
           <div class="fl-row-control"><input id="ob_ai_key" class="fl-input is-wide" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" /></div>
         </div>
         <div class="fl-row" id="ob_ai_model_row" hidden>
-          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_model">Model</label><div class="fl-row-desc">Picked from your server's list. Change it here, or later in Settings → Engines.</div></div>
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_model">Model</label><div class="fl-row-desc">Picked from your server's list.</div></div>
           <div class="fl-row-control"><select id="ob_ai_model" class="fl-select"></select></div>
         </div>
         <label class="fl-row lw-ob-consent" id="ob_ai_stt_row" hidden>
