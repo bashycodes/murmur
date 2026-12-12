@@ -22,13 +22,13 @@ object ModelFiles {
     val LLM_RECOMMENDATIONS = listOf(
         Recommendation(
             "qwen2.5-0.5b-instruct-q4_k_m.gguf", 490,
-            "Fastest. Fixes punctuation and casing; misses some backtracking (\"scratch that\").",
+            "Fastest; misses some corrections",
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
             ModelFit.Model.QWEN05,
         ),
         Recommendation(
             "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1120,
-            "Best quality (8/8 on the host test set) but about 3× slower.",
+            "Best quality; about 3× slower",
             "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
             ModelFit.Model.QWEN15,
         ),
@@ -50,7 +50,7 @@ object ModelFiles {
         expected == actual -> null
         actual == Kind.LLM_GGUF -> "This is a GGUF language model. Import it under AI cleanup, not as the speech model."
         actual == Kind.ASR_GGML -> "This is a whisper.cpp speech model (ggml-*.bin). Import it as the speech model."
-        expected == Kind.LLM_GGUF -> "Not a GGUF file. AI cleanup needs a llama.cpp .gguf model, e.g. qwen2.5-0.5b-instruct-q4_k_m.gguf."
+        expected == Kind.LLM_GGUF -> "Not a GGUF file. AI cleanup needs a llama.cpp .gguf model."
         else -> "Not a whisper.cpp ggml model. Speech models are ggml-*.bin files."
     }
 

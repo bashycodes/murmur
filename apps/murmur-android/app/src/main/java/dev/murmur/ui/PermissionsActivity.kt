@@ -113,8 +113,7 @@ class PermissionsActivity : Activity() {
                 is NativeMurmurCore.LibraryState.Loaded -> infoRow("Native engine", lib.version).setTextColor(p.ok)
                 is NativeMurmurCore.LibraryState.Unavailable -> infoRow(
                     "Native engine",
-                    "Unavailable. ${lib.message}\n\nThis build was packaged without libmurmur_ffi.so " +
-                        "(see apps/murmur-android/README.md). Dictation needs it, or turn on the mock engine in Settings to test the shell.",
+                    "Unavailable. ${lib.message}",
                 ).setTextColor(p.danger)
             }
             val st = app.engine.state.value
@@ -140,7 +139,6 @@ class PermissionsActivity : Activity() {
             }
             infoRow("Version", dev.murmur.data.AppVersion.current.label())
         }
-        note("Voice dictation on this phone or on your own murmur-server (your LAN or a VPN; Settings → Engines). Voice never goes to a third party; history stays on the phone.")
     }
 
     /** Status line → its Settings page; one 48 dp+ row for TalkBack. */
@@ -208,7 +206,7 @@ class PermissionsActivity : Activity() {
             val i = Intent().setComponent(ComponentName(c.packageName, c.className)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (runCatching { startActivity(i) }.isSuccess) return
         }
-        Toast.makeText(this, "Couldn't open that screen on this phone; opening Murmur's app settings.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Couldn't open that screen; opening app settings.", Toast.LENGTH_LONG).show()
         runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
     }
 
@@ -222,7 +220,7 @@ class PermissionsActivity : Activity() {
         fun intent(c: Context) = Intent(c, PermissionsActivity::class.java)
 
         const val OWN_AI_SERVER = "Your own AI server"
-        const val OWN_AI_SERVER_DESC = "Optional: AI cleanup on your own OpenAI-compatible server (e.g. LiteLLM). Its address and key, then Test connection."
+        const val OWN_AI_SERVER_DESC = "Optional: AI cleanup on your own server"
 
         private fun granted(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 

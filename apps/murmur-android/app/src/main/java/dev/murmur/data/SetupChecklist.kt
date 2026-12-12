@@ -30,24 +30,19 @@ object SetupChecklist {
     data class Banner(val text: String, val blocking: Boolean)
 
     const val A11Y_DISCLOSURE =
-        "Murmur uses Accessibility to notice when your keyboard is open, show the bubble, read up to 500 " +
-            "characters around the cursor so the transcript fits, and type the transcript into the focused field. " +
-            "It never reads or types into password, PIN, number or phone fields, and stays hidden in banking apps. " +
-            "Nothing it sees leaves the phone.\n\nIf the switch is greyed out: Settings → Apps → Murmur → ⋮ → Allow restricted settings."
+        "Reads the text around the cursor and types your words there. Never password or banking fields; " +
+            "nothing it sees leaves the phone.\n\nGreyed out? App info › ⋮ › Allow restricted settings."
 
     const val A11Y_GHOST =
-        "Switched on but not responding. Android or the phone's battery manager stopped it without turning " +
-            "the switch off. Turn Murmur OFF and then ON again in Accessibility settings. Then allow Battery " +
-            "optimisation and follow Keep it running below so it stays alive."
+        "Not responding. Turn Murmur off and on again in Accessibility settings."
 
     fun rows(s: State): List<Row> {
-        val audio = "Audio is processed on the phone and never stored" +
-            if (s.keepDebugAudio) " (except: Developer → Keep last dictation audio is on)." else "."
+        val audio = "Audio is never stored" + if (s.keepDebugAudio) " (except debug audio)" else ""
         return listOf(
-            if (s.mic) Row(Item.MIC, "Microphone", "Hears you. $audio", "Granted", true, null, Need.REQUIRED)
-            else Row(Item.MIC, "Microphone", "Needed to hear you. $audio", "Not granted", false, "Grant", Need.REQUIRED),
+            if (s.mic) Row(Item.MIC, "Microphone", "$audio", "Granted", true, null, Need.REQUIRED)
+            else Row(Item.MIC, "Microphone", "$audio", "Not granted", false, "Grant", Need.REQUIRED),
             if (s.overlay) Row(Item.OVERLAY, "Display over other apps", "Shows the dictation bubble", "Allowed", true, null, Need.REQUIRED)
-            else Row(Item.OVERLAY, "Display over other apps", "Needed for the dictation bubble.", "Not allowed", false, "Allow", Need.REQUIRED),
+            else Row(Item.OVERLAY, "Display over other apps", "Shows the dictation bubble", "Not allowed", false, "Allow", Need.REQUIRED),
             when (s.a11y) {
                 AccessibilityHealth.Status.OK -> Row(Item.ACCESSIBILITY, "Accessibility service", "Types the transcript into the focused field", "On", true, null, Need.REQUIRED)
                 AccessibilityHealth.Status.STARTING -> Row(Item.ACCESSIBILITY, "Accessibility service", "Turned on, connecting…", "Connecting…", false, null, Need.REQUIRED)
@@ -57,11 +52,11 @@ object SetupChecklist {
             if (s.batteryExempt) Row(Item.BATTERY, "Battery optimisation", "Android won't stop Murmur in the background", "Unrestricted", true, null, Need.RECOMMENDED)
             else Row(
                 Item.BATTERY, "Battery optimisation",
-                "Recommended. Without it Android may stop Murmur in the background, and the bubble disappears until you reopen the app.",
+                "Keeps the bubble working in the background",
                 "Optimised", false, "Allow", Need.RECOMMENDED,
             ),
             if (s.notifications) Row(Item.NOTIFICATIONS, "Notifications", "Status, session limit and Accessibility alerts", "Allowed", true, null, Need.OPTIONAL)
-            else Row(Item.NOTIFICATIONS, "Notifications", "Optional: status, session limit, and the alert when Accessibility needs fixing.", "Off", false, "Allow", Need.OPTIONAL),
+            else Row(Item.NOTIFICATIONS, "Notifications", "Status, session limit and Accessibility alerts", "Off", false, "Allow", Need.OPTIONAL),
         )
     }
 
@@ -82,14 +77,14 @@ object SetupChecklist {
         val b = blocking(s)
         if (b.isNotEmpty()) {
             if (b.size == 1 && s.a11y == AccessibilityHealth.Status.GHOST) {
-                return Banner("Dictation stopped: the Accessibility service stopped responding. Fix it below.", true)
+                return Banner("Dictation stopped: Accessibility isn't responding. Fix it below.", true)
             }
             val names = b.map { it.title }
             val list = Prose.list(names)
             return Banner("Dictation can't start yet: allow $list below.", true)
         }
         val rec = rows(s).filter { !it.ok && it.need == Need.RECOMMENDED }
-        if (rec.isNotEmpty()) return Banner("Recommended: ${rec.joinToString { it.title }}, so the bubble keeps working in the background.", false)
+        if (rec.isNotEmpty()) return Banner("Recommended: ${rec.joinToString { it.title }}", false)
         return null
     }
 

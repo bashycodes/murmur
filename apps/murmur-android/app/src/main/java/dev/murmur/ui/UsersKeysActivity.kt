@@ -78,7 +78,7 @@ class UsersKeysActivity : Activity() {
         screen {
             topBar(UsersKeys.TITLE, DevUi.TopNav.BACK, onNav = ::finish,
                 actions = listOf(DevUi.TopAction(R.drawable.ic_dev_reset, "Refresh the keys") { load() }))
-            note("Give each person or device its own key, so you can see who uses the server and switch one off without touching the others. Revoking a key stops its next connection; a dictation already running finishes.")
+            note("One key per person or device.")
             banner = banner()
             sectionLabel("KEYS")
             listCard = card { emptyState("Loading…", "Asking the server for its keys") }
@@ -86,18 +86,18 @@ class UsersKeysActivity : Activity() {
             card {
                 name = fieldRow("Name", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                     help = "Who or what it is for. Letters, digits, . _ -", hint = "phone") { name.setError(null) }
-                admin = toggleRow("Admin", "Can open this page and create or revoke keys. Only for devices you own", false)
+                admin = toggleRow("Admin", "Can create and revoke keys", false)
             }
             action("Create key", DevUi.Style.PRIMARY) { onCreateKey() }
             status = result()
             sectionLabel("TEAM DICTIONARY")
-            note("Words every app on this server uses, under each person's own dictionary: their own entry wins on the same word.")
+            note("Words every app on this server uses.")
             teamCard = card { emptyState("Loading…", "Asking the server for its team dictionary") }
             card {
                 teamWord = fieldRow("Word or name", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                     help = "Up to 64 characters", hint = "Quillon") { teamWord.setError(null) }
                 teamReplacement = fieldRow("Replace with (optional)", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "Leave empty to only teach the spelling; fill in to replace what the engine hears") {}
+                    help = "Empty = only teach the spelling") {}
             }
             action("Add to team dictionary", DevUi.Style.TONAL) { onAddTeam() }
             teamStatus = result()
@@ -224,7 +224,7 @@ class UsersKeysActivity : Activity() {
     }
 
     private fun confirmRemoveTeam(e: DictEntry) {
-        ui.confirm("Remove ${e.word}?", "It leaves every app's team dictionary at their next refresh. Personal dictionaries keep their own copy.", "Remove",
+        ui.confirm("Remove ${e.word}?", "It leaves every app's team dictionary.", "Remove",
             onYes = { removeTeam(e) })
     }
 
@@ -251,7 +251,7 @@ class UsersKeysActivity : Activity() {
         val box = LinearLayout(this@UsersKeysActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(8), dp(24), 0)
-            addView(tv("Copy it now: this is the only time it is shown. Paste it into the app on \"$label\" as the server token.", TypeScale.SUB, p.text))
+            addView(tv("Copy it now: it's shown only once. Use it as the server token on \"$label\".", TypeScale.SUB, p.text))
             addView(secret)
             addView(outlinedButton("Copy") {
                 val ok = SecretClip.copy(this@UsersKeysActivity, "Server key for $label", secret.text.toString())
@@ -321,7 +321,7 @@ class UsersKeysActivity : Activity() {
             val on = UsersKeys.showEntry(r)
             label.visibility = if (on) View.VISIBLE else View.GONE
             card.visibility = if (on) View.VISIBLE else View.GONE
-            if (on) row.setSubtitle("This app's key \"${(r as AdminResult.Ok).value.name}\" is an admin key · see usage, create and revoke keys")
+            if (on) row.setSubtitle("Admin key \"${(r as AdminResult.Ok).value.name}\"")
         }
     }
 }

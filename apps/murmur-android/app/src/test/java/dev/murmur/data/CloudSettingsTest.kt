@@ -85,9 +85,8 @@ class CloudSettingsTest {
         assertTrue(stt, stt.contains("audio") && stt.contains("openrouter.ai") && stt.contains("dictionary words"))
         assertFalse(CloudText.sttConsentBody(SttSettings(sendDictionary = false)).contains("dictionary"))
         val cl = CloudText.cleanupConsentBody()
-        // Spec §2.5 wording.
-        assertTrue(cl, cl.startsWith("After each dictation, the text (and your dictionary words) is sent to OpenRouter (openrouter.ai)"))
-        assertTrue(cl.contains("Your voice is not sent unless Cloud speech-to-text is also on"))
+        assertTrue(cl, cl.contains("text goes to OpenRouter (openrouter.ai)") && cl.contains("your dictionary words"))
+        assertTrue(cl.contains("Your voice is not sent unless cloud speech is on"))
         // The fixed scope: the text around the cursor and the words on screen, never the app's name.
         assertTrue(cl, cl.contains("the text around the cursor") && cl.contains("words on your screen") && !cl.contains("app's name"))
     }

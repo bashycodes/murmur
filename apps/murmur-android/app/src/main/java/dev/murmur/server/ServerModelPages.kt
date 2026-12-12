@@ -14,7 +14,7 @@ object ServerModelPages {
         val size = mb(p?.bytes ?: m.size)
         return when {
             p == null -> "$size · $files · Can't be used: ${plan.exceptionOrNull()?.message}"
-            p.catalogue != null -> "$size · ${p.slot.label} · checked against the fingerprint built into this app"
+            p.catalogue != null -> "$size · ${p.slot.label} · verified"
             else -> "$size · $files · ${p.slot.label}"
         }
     }
@@ -42,8 +42,7 @@ object ServerModelPages {
         val left = plan.bytes - plan.bytesOnDisk
         val amount = if (plan.bytesOnDisk > 0) "${mb(left)} left of ${mb(plan.bytes)}" else mb(plan.bytes)
         val check = if (plan.catalogue != null) "the fingerprints built into this app" else "the fingerprints your server lists"
-        return "$amount from your server ($host), saved in this app's storage. On mobile data this uses about ${mb(left)} of your plan.\n\n" +
-            "Every file is checked against $check before it is used. If the download stops, tap Resume to continue where it left off."
+        return "$amount from your server ($host); uses mobile data when off Wi-Fi. Checked against $check."
     }
 
     fun progress(title: String, done: Long, total: Long): String {
@@ -55,7 +54,7 @@ object ServerModelPages {
         f.kind == "not_configured" -> "Set up your server first (Settings → Engines → Your server)."
         f.kind == "auth" -> "Your server refused the key: check it in the server settings."
         f.kind == Lockout.CODE -> Lockout.text(f.retryAfterS) + if (resumable) " What arrived is kept." else ""
-        resumable -> "Download stopped: ${f.message}. What arrived is kept; tap Resume to continue."
+        resumable -> "Download stopped: ${f.message}; tap Resume to continue."
         else -> "Download failed: ${f.message}"
     }
 

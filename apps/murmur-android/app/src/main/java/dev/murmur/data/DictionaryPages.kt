@@ -48,9 +48,9 @@ object DictionaryPages {
 
     fun empty(k: Kind, query: String, total: Int): Empty {
         val q = query.trim()
-        if (total > 0 && q.isNotEmpty()) return Empty("Nothing matches “$q”", "Search looks at both the word and what it becomes.")
-        return if (k == Kind.SNIPPETS) Empty("No snippets yet", "Tap + to add one. Say the trigger phrase on its own and its text is inserted.")
-        else Empty("No words yet", "Tap + to add one. Names and jargon you add are spelled right; a replacement fixes a word the engine keeps getting wrong.")
+        if (total > 0 && q.isNotEmpty()) return Empty("Nothing matches “$q”", "Try another word.")
+        return if (k == Kind.SNIPPETS) Empty("No snippets yet", "Tap + to add one.")
+        else Empty("No words yet", "Tap + to add names and jargon.")
     }
 
     fun title(k: Kind) = if (k == Kind.SNIPPETS) "Snippets" else "Dictionary"

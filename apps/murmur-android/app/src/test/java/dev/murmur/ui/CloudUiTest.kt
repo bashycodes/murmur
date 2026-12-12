@@ -143,7 +143,7 @@ class CloudUiTest {
         val lt = texts(list)
         for (want in listOf(EnginesActivity.OWN_AI, dev.murmur.data.CloudText.LITELLM_DESC)) assertTrue("$want in $lt", want in lt)
         // One result line: speech went off, and the address is still missing (set in Engines).
-        assertTrue(lt.any { it.startsWith(dev.murmur.data.CloudText.LITELLM_STT_OFF_NOTICE) && it.endsWith("once its address and model are set.") })
+        assertTrue(lt.any { it.startsWith(dev.murmur.data.CloudText.LITELLM_STT_OFF_NOTICE) && it.endsWith(" in Engines.") })
         val t = texts(launch())
         assertTrue(dev.murmur.data.CloudText.STT_NOT_AVAILABLE in t)
         for (gone in listOf("PRIVACY", "Test speech-to-text", "Load models", "Address")) assertFalse(gone, gone in t)

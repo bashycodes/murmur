@@ -138,6 +138,5 @@ object CloudCatalog {
         id + when (sttPath) { "chat_audio" -> " · chat model (may paraphrase)"; "transcriptions" -> " · transcription"; else -> "" }
 
     /** The one-time warning when a chat-audio model is picked for speech-to-text (spec §2.4). */
-    const val CHAT_AUDIO_WARNING = "This is a chat model, not a transcription model: it may answer, translate or reword " +
-        "instead of writing down what you said. Answers that do not look like a transcript are rejected and the next route is used."
+    const val CHAT_AUDIO_WARNING = "A chat model may answer or reword instead of transcribing."
 }

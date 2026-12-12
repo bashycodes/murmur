@@ -92,14 +92,14 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
             sectionLabel("USAGE")
             val stats = statRow(listOf("$0" to "this month", "$0" to "speech", "$0" to "cleanup"))
             card {
-                val usage = infoRow("Requests and budget (counted on this phone only, never sent anywhere)")
+                val usage = infoRow("Requests and budget")
                 val budget = navRow(R.drawable.ic_dev_cloud, "Monthly budget") { editBudget() }
                 chipRow(chip("Reset counters") { onResetUsage() }.apply { contentDescription = "Reset cloud usage counters" })
                 refreshers += { s ->
                     val u = CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)
                     CloudText.usageStats(u, s.cloud).forEachIndexed { i, (n, unit) -> stats.set(i, n, unit) }
                     usage.text = CloudText.usageLines(u, s.cloud).drop(1).joinToString("\n")
-                    budget.setSubtitle(s.cloud.monthlyBudgetUsd?.let { "${CloudText.usd(it)} per month for OpenRouter speech and cleanup together; both pause once it is reached" } ?: "None")
+                    budget.setSubtitle(s.cloud.monthlyBudgetUsd?.let { "${CloudText.usd(it)} per month; OpenRouter pauses at it" } ?: "None")
                 }
             }
         }
@@ -236,7 +236,7 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
             listOfNotNull(
                 CloudText.LITELLM_STT_OFF_NOTICE.takeIf { cur.allowCloud && !next.allowCloud },
                 next.cloud.customNotSetUp.takeIf { it }?.let {
-                    (CloudPage.customMissing(next.cloud.customCleanup) ?: "Check the time limit") + " in Engines; cleanup uses your own AI server once its address and model are set."
+                    (CloudPage.customMissing(next.cloud.customCleanup) ?: "Check the time limit") + " in Engines."
                 },
                 // D121: a saved key bound to another address; D178: said, never acted on here.
                 CloudPage.keyElsewhere(next, app.cloudKeys.has(LiteLLM.ID))?.let { "$it (Engines)" },
@@ -291,7 +291,7 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
 
     private fun editBudget() = textDialog(
         "Monthly budget (USD)", CloudInput.budgetText(app.dev.load().cloud.monthlyBudgetUsd), "5",
-        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "Empty = none. OpenRouter speech and cleanup share it; your own AI server is not counted.",
+        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, "Empty = none. OpenRouter only.",
         { CloudInput.budget(it).error },
     ) { raw -> val v = CloudInput.budget(raw).value; change { it.copy(cloud = it.cloud.copy(monthlyBudgetUsd = v)) } }
 
@@ -313,7 +313,7 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
     }
 
     private fun onResetUsage() {
-        ui.confirm("Reset the counters?", "Sets this month's speech and cleanup cost on this phone to $0. The budget then counts from zero.", "Reset", onYes = {
+        ui.confirm("Reset the counters?", "This month's cost goes back to $0.", "Reset", onYes = {
             val r = app.engine.router()
             if (r != null) { r.resetCloudUsage(); app.engine.persistCloudUsage() } else app.dev.cloudUsageJson = null
             refresh()

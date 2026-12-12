@@ -207,8 +207,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
     }
 
     private fun readOnlyWhy(r: PluginRow) = when {
-        r.problem.isNotEmpty() -> "${r.problem}: change it on your PC. You can still delete it here."
-        else -> "Made on your PC with more steps than this page shows: change it there. You can still delete it here."
+        r.problem.isNotEmpty() -> "${r.problem}: change it on your PC."
+        else -> "Made on your PC: change it there."
     }
 
     private fun showUrl() {
@@ -225,8 +225,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val a = SystemOutput.app(system) ?: return
         quiet?.row?.visibility = if (a.id == "alarm") View.VISIBLE else View.GONE
         val does = if (skipUi()) "Sets the alarm right away, without opening the clock app." else a.does
-        systemFields?.text = "$does AI fields it reads: ${a.fields.joinToString(", ") { it.name }}${if (a.id == "alarm") " (or hour and minute)" else ""}. " +
-            "Without an AI step, what you say goes in ${a.fields.first().name}."
+        systemFields?.text = "$does Fields: ${a.fields.joinToString(", ") { it.name }}."
     }
 
     private fun skipUi() = system == "alarm" && quiet?.isChecked == true
@@ -311,10 +310,10 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val EXTRA_CONSENT = "consent"
         const val ADD_TO_HOME = "Add to home screen"
         const val QUIET = "Set without opening Clock"
-        const val HINT = "n8n, Make, Zapier or Home Assistant give you one. A token goes in the address."
+        const val HINT = "From n8n, Make, Zapier or Home Assistant"
         const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"
-        const val AI_HINT = "The AI engine you chose for commands reads these out of the cleaned text. If it can't, nothing is sent and the text stays in History."
-        const val AI_PASTE_NOTE = "With Paste here, it types the field named text (else the first field) instead of what you said, or in place of the selected text; if that is empty, what you said, or the selection stays."
+        const val AI_HINT = "Read from what you say. If they can't be, nothing is sent."
+        const val AI_PASTE_NOTE = "Pastes the field named text, or the first field."
         const val SAMPLE = "Remind me to water the plants tomorrow morning"
 
         /** A Preview's fields in the step's order, `name: value` like the pop-up ("—" = not said). */
@@ -328,7 +327,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             DevUi.Choice("webhook", "Send to a webhook", "Posts it as JSON to a web address"),
             DevUi.Choice("popup", "Show in a card", "Shows it above the bubble, with Copy"),
             DevUi.Choice("tasker", "Send to Tasker", "Hands it to a Tasker task on this phone"),
-            DevUi.Choice("system", "Open a phone app", "Fills in an event, contact, email or text for you to confirm, or sets a timer or alarm"),
+            DevUi.Choice("system", "Open a phone app", "Event, contact, email, text, timer or alarm"),
         )
 
         fun edit(c: Context, id: String): Intent = Intent(c, PluginEditorActivity::class.java).putExtra(EXTRA_ID, id)

@@ -83,8 +83,8 @@ object SettingsPages {
      */
     fun hebrewNote(effective: String, installed: String?): String? = when {
         !HebrewModels.isHebrew(effective) -> null
-        installed == null -> "Hebrew on this phone uses whisper (about 50–65 % word errors). Import a Hebrew model: Settings → Engines → This phone → Hebrew model."
-        else -> "Hebrew uses $installed. Switching between Hebrew and another language reloads the speech model (a few seconds)."
+        installed == null -> "Hebrew uses whisper. Import a Hebrew model in Engines › This phone."
+        else -> "Hebrew uses $installed."
     }
 
     val LEVELS = listOf(
@@ -172,7 +172,7 @@ data class SettingsDraft(val base: Settings, val saved: SettingsPages.Input, val
 object SettingsSummary {
     const val WARN_MOCK = "Mock engine is on: every dictation inserts a fixed test sentence."
     const val WARN_NO_PARAKEET = "Parakeet is selected but no model folder is imported: whisper is used."
-    const val WARN_NO_LLM = "AI cleanup is on but no GGUF model is imported: formatted transcripts are inserted without it."
+    const val WARN_NO_LLM = "AI cleanup is on but no model is imported."
 
     private val PREFIXES = listOf("sherpa-onnx-", "nemo-", "parakeet-tdt-", "parakeet-", "ggml-")
     private val SUFFIX = Regex("""(-instruct)?([-.](q\d\w*|int8|fp16|f16|f32))?$""", RegexOption.IGNORE_CASE)

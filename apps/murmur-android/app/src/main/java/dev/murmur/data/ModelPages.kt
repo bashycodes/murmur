@@ -29,19 +29,19 @@ object ModelPages {
         Screen.PARAKEET -> listOf(
             Recommended(
                 "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", 661, "Fast", "Best quality",
-                "English only; WER 1.2% vs 3.7% for whisper base. Unpack on a computer, copy the folder (encoder, decoder, joiner .onnx + tokens.txt)",
+                "English only; most accurate",
                 "$SHERPA/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2", ModelFit.Model.PARAKEET,
             ),
         )
         Screen.HEBREW -> listOf(
             Recommended(
                 "zipformer-he (ivrit-ai/zipformer2-66m-streaming-he)", 72, "Fastest", "Best Hebrew quality",
-                "Hebrew only; 27 % word errors vs 51–67 % for whisper. Download encoder, decoder, joiner .int8.onnx + tokens.txt from sherpa-onnx/. CC-BY-4.0, ivrit.ai",
+                "Hebrew only; most accurate. CC-BY-4.0, ivrit.ai",
                 ZIPFORMER_HE, ModelFit.Model.ZIPFORMER_HE,
             ),
             Recommended(
                 "parakeet-v3-he (krut42/voice-parakeet-he-int8)", 673, "Fast", "Good Hebrew quality",
-                "Hebrew only; 29 % word errors. Download the four files (encoder, decoder, joiner .int8.onnx + tokens.txt). CC-BY-4.0",
+                "Hebrew only. CC-BY-4.0",
                 PARAKEET_HE, ModelFit.Model.PARAKEET_HE,
             ),
         )
@@ -118,8 +118,8 @@ object ModelPages {
     /** The line under RECOMMENDED: where the files come from. */
     fun recommendedNote(folder: Boolean, server: Boolean): String {
         val what = if (folder) "folder" else "file"
-        return if (server) "Get these onto your server (its library folder) to download them here, or download on a computer, copy the $what to the phone and import it."
-        else "Download on a computer (this app can't), copy the $what to the phone, then import it."
+        return if (server) "Download from your server, or copy the $what to the phone and import it."
+        else "Download on a computer, then import the $what."
     }
 
     fun imported(bytes: Long, active: Boolean) = size(bytes) + if (active) " · In use" else ""
@@ -132,20 +132,11 @@ object ModelPages {
 
     /** [server]: this build can also download from the set server's library (D41, hybrid / remote). */
     fun intro(s: Screen, server: Boolean = false) = when (s) {
-        Screen.WHISPER -> if (server) "Copy a whisper.cpp model file (ggml-*.bin) to this phone and import it, or download one from your own server. " +
-            "The app downloads only from your server; the links under Recommended are for a computer."
-        else "Copy a whisper.cpp model file (ggml-*.bin) to this phone, then import it. Murmur never downloads anything."
-        Screen.PARAKEET -> "English only and more accurate than whisper base. Copy the unpacked model folder to the phone, then pick that folder."
-        Screen.HEBREW -> "Used only when the dictation language is Hebrew; the phone then loads this model instead of the English one " +
-            "(switching language reloads, a few seconds). Put the four files in one folder (or one .zip), copy it to the phone and import it. " +
-            "Files are checked against the pinned sizes and SHA-256. " +
-            "Add ggml-tiny-q5_1.bin (32 MB, whisper.cpp) to the folder, or import it alone, and Automatic hears when you speak Hebrew " +
-            "instead of following the keyboard."
-        Screen.LLM -> "Optional. The model the \"This phone\" cleanup engine runs: a small language model that polishes each transcript " +
-            "on the phone itself (punctuation, fillers, \"scratch that\" corrections, lists). " +
-            (if (server) "Import a GGUF file you copied to the phone, or download one from your own server. "
-            else "Import a GGUF file you copied to the phone (the links under Recommended are for a computer). ") +
-            "Pick \"This phone\" under Settings → Functions → AI cleanup to use it. Expect 1–3 s extra per dictation; " +
-            "if cleanup takes longer than 3 s the formatted transcript is inserted instead."
+        Screen.WHISPER -> if (server) "Import a whisper.cpp model, or download one from your own server."
+        else "Import a whisper.cpp model (ggml-*.bin)."
+        Screen.PARAKEET -> "English only. Import the unpacked model folder."
+        Screen.HEBREW -> "Used when you dictate in Hebrew. Import its folder or .zip."
+        Screen.LLM -> if (server) "Optional \"This phone\" cleanup model: a GGUF file, or one from your own server."
+        else "Optional \"This phone\" cleanup model: a GGUF file."
     }
 }

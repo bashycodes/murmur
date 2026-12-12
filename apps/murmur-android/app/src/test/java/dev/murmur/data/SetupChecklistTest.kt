@@ -47,8 +47,8 @@ class SetupChecklistTest {
     /** The prominent disclosure (Play policy wording) must stay on the main screen while a11y is off. */
     @Test fun accessibilityOffKeepsTheFullDisclosure() {
         val r = SetupChecklist.rows(allOk.copy(a11y = Status.DISABLED)).first { it.item == Item.ACCESSIBILITY }
-        assertTrue(r.subtitle, "read up to 500 characters around the cursor" in r.subtitle)
-        assertTrue("never reads or types into password" in r.subtitle)
+        assertTrue(r.subtitle, "text around the cursor" in r.subtitle)
+        assertTrue("Never password" in r.subtitle)
         assertTrue("Allow restricted settings" in r.subtitle)
         assertEquals("Off", r.state)
     }
@@ -56,7 +56,7 @@ class SetupChecklistTest {
     @Test fun ghostAndStartingAccessibility() {
         val ghost = SetupChecklist.rows(allOk.copy(a11y = Status.GHOST)).first { it.item == Item.ACCESSIBILITY }
         assertEquals("Not responding", ghost.state); assertEquals("Fix", ghost.action)
-        assertTrue("OFF and then ON again" in ghost.subtitle)
+        assertTrue("off and on again" in ghost.subtitle)
         val starting = SetupChecklist.rows(allOk.copy(a11y = Status.STARTING)).first { it.item == Item.ACCESSIBILITY }
         assertEquals("Connecting…", starting.state); assertNull(starting.action)
         // Connecting is transient: no banner, no reordering.
@@ -65,9 +65,9 @@ class SetupChecklistTest {
 
     @Test fun micSubtitleMentionsTheDebugAudioException() {
         val on = SetupChecklist.rows(allOk.copy(mic = false, keepDebugAudio = true)).first()
-        assertTrue(on.subtitle, "Keep last dictation audio" in on.subtitle)
+        assertTrue(on.subtitle, "debug audio" in on.subtitle)
         val off = SetupChecklist.rows(allOk.copy(mic = false)).first()
-        assertFalse("Keep last dictation audio" in off.subtitle)
+        assertFalse("debug audio" in off.subtitle)
     }
 
     @Test fun bannerNamesRequiredStepsFirstThenRecommended() {
@@ -87,7 +87,7 @@ class SetupChecklistTest {
     @Test fun ghostBannerSaysItStopped() {
         val b = SetupChecklist.banner(allOk.copy(a11y = Status.GHOST))!!
         assertTrue(b.blocking)
-        assertTrue(b.text, "stopped responding" in b.text)
+        assertTrue(b.text, "isn't responding" in b.text)
     }
 
     @Test fun announcementsOnlyForNewlyGrantedItems() {

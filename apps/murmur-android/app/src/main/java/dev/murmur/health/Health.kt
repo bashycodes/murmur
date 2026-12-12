@@ -111,42 +111,38 @@ data class OemGuidance(val title: String, val steps: String, val intents: List<C
     companion object {
         private val GENERIC = OemGuidance(
             "Android",
-            "Keep battery optimisation off for Murmur (above). Nothing else is needed on this phone.",
+            "Keep battery optimisation off (above).",
             emptyList(), null,
         )
 
         fun forManufacturer(manufacturer: String?): OemGuidance = when (manufacturer?.trim()?.lowercase()) {
             "xiaomi", "redmi", "poco" -> OemGuidance(
                 "Xiaomi / Redmi / POCO (MIUI, HyperOS)",
-                "Security app → Permissions → Autostart → turn on Murmur. Then Settings → Apps → Murmur → " +
-                    "Battery saver → No restrictions. In Recents, pull Murmur down to lock it.",
+                "Security › Autostart › Murmur on. Apps › Murmur › Battery saver › No restrictions.",
                 listOf(
                     Component("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
                     Component("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"),
                 ),
-                "MIUI/HyperOS turns accessibility services off when it kills an app without Autostart.",
+                "Without Autostart, Accessibility gets turned off.",
             )
             "samsung" -> OemGuidance(
                 "Samsung (One UI)",
-                "Settings → Battery → Background usage limits → Never sleeping apps → add Murmur. " +
-                    "Also make sure Murmur is not in Sleeping apps or Deep sleeping apps.",
+                "Battery › Background usage limits › Never sleeping apps › add Murmur.",
                 listOf(Component("com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity")),
                 null,
             )
             "huawei", "honor" -> OemGuidance(
                 "Huawei / Honor (EMUI, MagicOS)",
-                "Settings → Battery → App launch → Murmur → switch off \"Manage automatically\" and turn on " +
-                    "Auto-launch, Secondary launch and Run in background.",
+                "Battery › App launch › Murmur: Manage manually, all switches on.",
                 listOf(
                     Component("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
                     Component("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
                 ),
-                "EMUI closes background apps aggressively; without App launch the bubble disappears after the screen locks.",
+                "Without App launch, the bubble disappears.",
             )
             "oppo", "realme", "oneplus" -> OemGuidance(
                 "OPPO / realme / OnePlus (ColorOS, OxygenOS)",
-                "Settings → Apps → Murmur → Battery usage → allow Auto launch and Background activity. " +
-                    "In Recents, lock Murmur.",
+                "Apps › Murmur › Battery usage: allow Auto launch and Background.",
                 listOf(
                     Component("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
                     Component("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"),
@@ -156,8 +152,7 @@ data class OemGuidance(val title: String, val steps: String, val intents: List<C
             )
             "vivo", "iqoo" -> OemGuidance(
                 "vivo / iQOO (Funtouch, OriginOS)",
-                "i Manager → App manager → Autostart manager → turn on Murmur. Settings → Battery → " +
-                    "Background power consumption → allow Murmur.",
+                "i Manager › Autostart manager › Murmur on. Battery › Background power: allow.",
                 listOf(
                     Component("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
                     Component("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"),

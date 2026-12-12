@@ -323,7 +323,7 @@ class SettingsActivity : Activity() {
                 history = navRow(null, "Keep history") { open(Page.HISTORY) }
                 toggleRow(
                     "Learn from my edits",
-                    "After a dictation, re-reads that field for up to 45 s; words you correct show up as suggestions in Dictionary. Never password fields; nothing is added until you tap Add",
+                    "Suggest words you correct after dictating",
                     app.settings.load().learnFromEdits,
                 ).onChange { on -> applyNow { copy(learnFromEdits = on) } }
                 debug = toggleRow("Debug log", SettingsSummary.DEBUG_LOG_DESC, app.dev.debugLog)
@@ -489,7 +489,7 @@ class SettingsActivity : Activity() {
                 .setTitle("Replace your data with this backup?")
                 .setMessage(
                     Backup.summary(p.meta, p.data).joinToString("\n") +
-                        "\n\nWhat this backup holds replaces what the app has now; this can't be undone. " + Backup.SECRETS_NOTE,
+                        "\n\nThis replaces your data and can't be undone. " + Backup.SECRETS_NOTE,
                 )
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Replace") { _, _ -> restore(p.data) }
@@ -528,7 +528,7 @@ class SettingsActivity : Activity() {
         page {
             sectionLabel("FORMATTING")
             card {
-                toggleRow("Auto-format", "Punctuation, quotes, fillers and corrections (\"comma\", \"quote … unquote\", \"um\", \"scratch that\", \"five dollars\"); runs with or without AI cleanup. Off = exactly what you said", s.spokenCleanup)
+                toggleRow("Auto-format", "Punctuation, fillers and spoken corrections", s.spokenCleanup)
                     .onChange { on -> applyNow { copy(spokenCleanup = on) } }
             }
             sectionLabel("DICTATION LANGUAGE")
@@ -538,8 +538,8 @@ class SettingsActivity : Activity() {
                     DevUi.Choice(
                         code, name,
                         when (code) {
-                            Settings.LANGUAGE_AUTO -> "Detected from your speech; a Hebrew keyboard uses the Hebrew model when one is imported"
-                            Settings.LANGUAGE_KEYBOARD -> "Follows the keyboard you type with (e.g. Hebrew on Gboard → Hebrew), read when you start dictating"
+                            Settings.LANGUAGE_AUTO -> "Detected from your speech"
+                            Settings.LANGUAGE_KEYBOARD -> "Follows your keyboard's language"
                             Settings.LANGUAGE_UNSET -> "If the speech model supports it, else Automatic"
                             else -> ""
                         },
@@ -547,7 +547,6 @@ class SettingsActivity : Activity() {
                 }
                 choiceRows(choices, s.language) { code -> applyNow { copy(language = code) } }
             }
-            note("Parakeet and *.en whisper models are English only. Changes apply at once.")
             val hebrew = note("")
             refreshers += {
                 val n = app.settings.load()
@@ -569,7 +568,6 @@ class SettingsActivity : Activity() {
     private fun renderStyle() = with(ui) {
         val s = app.settings.load()
         page {
-            note("The style depends on the app you dictate into. Changes apply at once.")
             for (b in dev.murmur.data.WritingStyle.BUCKETS) {
                 sectionLabel(b.title.uppercase())
                 card {
@@ -648,7 +646,7 @@ class SettingsActivity : Activity() {
             card {
                 fieldRows[Field.ENDPOINT] = fieldRow(
                     "Stop after silence (ms)", i.endpointMs, InputType.TYPE_CLASS_NUMBER,
-                    help = "Tap-to-talk ends by itself after this much silence and inserts the text. 300–10000; 0 = only when you tap.",
+                    help = "300–10000; 0 = only when you tap",
                 ) { validate() }
             }
             sectionLabel("SESSION LIMIT")
@@ -683,7 +681,7 @@ class SettingsActivity : Activity() {
                 addView(order.view)
             }
             fillCarousel(box)
-            note("Hold the bubble to open the Carousel: the items switched on, in this order. Each item shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field, Copy last after a dictation. Plugins that are off are not listed.")
+            note("Hold the bubble to open the Carousel.")
             sectionLabel("BUBBLE")
             card {
                 choiceRows(
@@ -706,11 +704,9 @@ class SettingsActivity : Activity() {
                     .also { it.onChange { on -> applyNow { copy(shrinkToDot = on) } } }
                 toggleRow("Shake to restore", "Brings a snoozed or hidden bubble back", s.shakeToReveal)
                     .onChange { on -> applyNow { copy(shakeToReveal = on) } }
-                toggleRow("Live preview", "The transcript while you speak (more battery)", s.livePreview)
+                toggleRow("Live preview", "Shows words as you speak", s.livePreview)
                     .onChange { on -> applyNow { copy(livePreview = on) } }
             }
-            note("Never on the lock screen, in banking apps, in apps you exclude, or over Murmur itself. Drag the bubble onto the target at the bottom of the screen to snooze it for 10 minutes.")
-            note("Command Mode and Translate use the engines chosen in Settings → Functions; if Translate's fails, the dictation is typed as said. Never in password, sensitive or banking fields.")
         }
     }
 
@@ -726,10 +722,10 @@ class SettingsActivity : Activity() {
             val p = plugins.firstOrNull { Carousel.plugin(it.id) == key }
             val (title, desc) = when (key) {
                 Carousel.READ_ALOUD -> "Read aloud" to "With selected text: reads it to you"
-                Carousel.COMMAND -> "Command Mode" to "In a text field: say what to do with the selection (\"make it shorter\") or what to write"
-                Carousel.TRANSLATE -> "Translate" to "In a text field: speak, and it is typed translated"
+                Carousel.COMMAND -> "Command Mode" to "Say what to write or change"
+                Carousel.TRANSLATE -> "Translate" to "Types what you say, translated"
                 Carousel.COPY_LAST -> "Copy last" to "Copies your last dictation again"
-                Carousel.AUTO -> "Auto" to "Say what you want: picks the plugin that fits, or types it as a dictation"
+                Carousel.AUTO -> "Auto" to "Picks the plugin that fits what you say"
                 else -> (p?.name ?: key) to (p?.let(dev.murmur.data.Plugins::does) ?: "")
             }
             if (reorderingCarousel) box.addView(orderRow(i, keys.size, title) { dir ->
@@ -830,12 +826,11 @@ class SettingsActivity : Activity() {
                 list.choiceRows(choices, current, trailing = { name -> playButton(name, if (name.isEmpty()) "Automatic" else labels[name] ?: name) }) { v ->
                     applyNow { copy(readAloudVoices = if (v.isEmpty()) readAloudVoices - lang else readAloudVoices + (lang to v)) }
                 }
-                empty.text = "No ${LanguageDefault.name(lang)} voice is installed on this phone. Add one in Android Settings → Text-to-speech output → the engine's settings → Install voice data."
+                empty.text = "No ${LanguageDefault.name(lang)} voice. Add one in text-to-speech settings."
                 empty.visibility = if (mine.isEmpty()) View.VISIBLE else View.GONE
             }
             rows(emptyList())
             SpeechPlayer.installedVoices(this@SettingsActivity) { if (!isDestroyed) rows(it) }
-            note("▶ plays a short sample at your Reading speed. Changes apply at once.")
         }
     }
 
@@ -850,12 +845,11 @@ class SettingsActivity : Activity() {
     private fun renderApps() = with(ui) {
         val i = draft!!.draft
         page {
-            note("The bubble stays hidden in these apps, in addition to the built-in banking and payment list.")
+            note("The bubble stays hidden in these apps.")
             card {
                 fieldRows[Field.DENYLIST] = fieldRow(
                     "Package names, one per line", i.denylist,
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    help = "Find an app's package name in Android Settings → Apps → the app → App details, or its Play Store link (id=…).",
                     hint = "com.example.app", minLines = 4,
                 ) { validate() }
             }
@@ -892,7 +886,6 @@ class SettingsActivity : Activity() {
                         .show()
                 }
             }
-            note("History stays on this phone. Changes apply at once.")
             sectionLabel("KEEP RECORDINGS FOR RETRY")
             card {
                 choiceRows(
@@ -900,10 +893,7 @@ class SettingsActivity : Activity() {
                     RetryLogic.KEEP_CHOICES.minByOrNull { kotlin.math.abs(it - s.retryAudioKeep) } ?: RetryLogic.DEFAULT_KEEP,
                 ) { n -> applyNow { copy(retryAudioKeep = n) } }
             }
-            note(
-                "The recordings of your newest dictations stay on this phone, so History can transcribe them " +
-                    "again with your current settings. Never from password or protected fields; deleted with their dictation.",
-            )
+            note("Lets History transcribe recent dictations again.")
         }
     }
 

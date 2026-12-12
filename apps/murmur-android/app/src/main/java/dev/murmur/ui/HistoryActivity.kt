@@ -222,7 +222,7 @@ class HistoryActivity : Activity() {
             topBar(DETAIL_TITLE, DevUi.TopNav.BACK, { finish() })
             if (HistoryPages.notInserted(r)) {
                 banner().show(
-                    listOfNotNull("Not inserted: this text never reached the field. Copy it and paste it where you meant.", HistoryPages.reason(r)).joinToString(" "),
+                    listOfNotNull("Not inserted. Copy it and paste it yourself.", HistoryPages.reason(r)).joinToString(" "),
                     Tone.WARN,
                 )
             }
@@ -391,7 +391,7 @@ class HistoryActivity : Activity() {
             !learned -> CORRECT_NOT_LEARNED to true
             else -> CORRECT_SAVED to false
         }
-        const val CORRECT_NOT_LEARNED = "Correction saved. Its words were not learned: the speech engine isn't loaded yet."
+        const val CORRECT_NOT_LEARNED = "Correction saved. Words not learned: engine not loaded."
         const val REINSERT_NEEDS_SERVICE = "Turn on the bubble first (menu → Start / show bubble), then try again"
         const val LIST_TITLE = "History"
         const val DETAIL_TITLE = "Dictation"

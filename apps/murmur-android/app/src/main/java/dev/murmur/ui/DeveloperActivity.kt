@@ -208,7 +208,7 @@ class DeveloperActivity : Activity() {
             sectionLabel("DEBUG LOG")
             card {
                 debugToggle = toggleRow("Debug log", "Includes transcripts", app.dev.debugLog)
-                note("Writes what you dictate, the app it went to and the timings to this phone's log (logcat tag MurmurDebug) and to a file in the app's storage. Nothing is sent anywhere unless you tap Share.")
+                note("Stays on this phone unless you tap Share.")
                 debugCount = infoRow("Entries")
                 chipRow(
                     chip("View") { onViewDebugLog() }.apply { contentDescription = "View the debug log" },
@@ -218,11 +218,8 @@ class DeveloperActivity : Activity() {
             }
             sectionLabel("DICTATION AUDIO")
             card {
-                val keep = toggleRow("Keep last dictation audio", "Debug: WAVs of the last ${dev.murmur.debug.DebugAudioStore.MAX_FILES} dictations", app.dev.keepDebugAudio)
-                note(
-                    "Saved in the app's private storage (files/debug/audio/), named like the debug log's ts and linked from its \"audio\" field. " +
-                        "Never for password fields, banking or excluded apps. Deleted after ${dev.murmur.debug.DebugAudioStore.MAX_AGE_MS / 3_600_000} hours. Nothing is sent anywhere.",
-                )
+                val keep = toggleRow("Keep last dictation audio", "WAVs of the last ${dev.murmur.debug.DebugAudioStore.MAX_FILES} dictations", app.dev.keepDebugAudio)
+                note("Deleted after ${dev.murmur.debug.DebugAudioStore.MAX_AGE_MS / 3_600_000} hours. Never sent anywhere.")
                 audioCount = infoRow("Files")
                 chipRow(chip("Clear audio") { clearDebugAudio() }.apply { contentDescription = "Clear kept dictation audio" })
                 keep.onChange { on -> app.dev.keepDebugAudio = on; refreshAudioCount() }
@@ -385,7 +382,7 @@ class DeveloperActivity : Activity() {
     private fun confirmResetDefaults() {
         AlertDialog.Builder(this)
             .setTitle("Reset server & diagnostics settings?")
-            .setMessage("Restores the default engines, server and timeouts, turns cloud speech-to-text and cleanup off, and deletes the OpenRouter and custom server API keys from this device.")
+            .setMessage("Restores defaults, turns the cloud off and deletes API keys.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Reset") { _, _ -> onResetDefaults() }
             .show()
