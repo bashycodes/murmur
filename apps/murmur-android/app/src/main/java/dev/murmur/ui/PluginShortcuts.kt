@@ -34,7 +34,9 @@ object PluginShortcuts {
     /**
      * Re-publishes the menu after a plugin change or use, and renames pinned shortcuts with their
      * plugin. Never throws: a shortcut problem must not break saving a plugin.
+     * Synchronized: the start-up thread and a plugin change can sync at once (read-compare-write).
      */
+    @Synchronized
     fun sync(ctx: Context) {
         runCatching {
             val sm = ctx.getSystemService(ShortcutManager::class.java) ?: return
