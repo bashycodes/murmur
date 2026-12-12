@@ -46,8 +46,8 @@ with sync_playwright() as p:
         pg.evaluate(f"window.__goPage('{page}')")
         pg.wait_for_timeout(400)
         pg.screenshot(path=str(out / f"{label}-naming-{page}.png"), full_page=True)
-    nav = pg.locator('[data-page="settings-openrouter"]').first.inner_text().strip()
-    seen["nav tab"] = nav
+    # D194: OpenRouter is a row on Settings -> Engines, no longer a nav tab.
+    seen["engines row"] = pg.locator("#engine_row_openrouter").inner_text().strip()
     seen["provider button"] = text(pg, '#cloud_provider_seg [data-cloud-provider="custom"]')
     seen["cleanup card title"] = text(pg, "#or_cleanup_title")
     seen["engines card ai"] = text(pg, "#eng_ai")

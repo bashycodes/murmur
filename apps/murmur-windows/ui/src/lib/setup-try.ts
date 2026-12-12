@@ -39,7 +39,7 @@ export function readinessLine(r: Readiness, downloading = false): TryLine | null
     return { text: "The speech model is still downloading. Hold the shortcut once it's done.", bad: false };
   }
   return {
-    text: `Dictation can't work yet. ${r.message} You can finish setup now and fix it later in Settings → Speech to text.`,
+    text: `Dictation can't work yet. ${r.message} You can finish setup now and fix it later in Settings → Functions → Speech to text.`,
     bad: true,
   };
 }
@@ -61,7 +61,7 @@ export function pillLine(s: PillState): TryLine | null {
       return { text: "Turning your words into text…", bad: false };
     case "error":
       return {
-        text: `That didn't work: ${bare(s.message ?? "unknown error")}. Try again, or check Settings → Speech to text after setup.`,
+        text: `That didn't work: ${bare(s.message ?? "unknown error")}. Try again, or check Settings → Functions → Speech to text after setup.`,
         bad: true,
       };
     case "notice":

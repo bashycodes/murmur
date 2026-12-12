@@ -1,14 +1,17 @@
-"""Headless check of Settings -> Functions (compact list + panes) against mock-tauri.js.
+"""Headless check of Settings -> Engines and Functions (D194) against mock-tauri.js.
 
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_functions_list.py [port] [shots dir]
-One row per function with its engine; a row (click or Enter) opens that
-function's pane "Functions > <name>" with its engine and only its own
-options; the breadcrumb and Esc go back to the list with focus on the row,
-and Settings stays open; a pick updates the row; a consent question keeps
-the pane and shows "Saved". Writes functions-*.png to the shots dir
-(default shots/, gitignored).
+The nav has one "Engines & functions" group (no Models, Your server,
+Users & keys or AI provider items). Each list has one row per engine or
+function with its status; a row (click or Enter) opens its sub-page titled
+with a breadcrumb; the breadcrumb and Esc go back with focus on the row and
+Settings stays open; the nav keeps the list's item marked; each sub-page
+holds its controls (credentials on the engine's page, the engine dropdown
+and the old Speech to text / AI cleanup pages on the function's page); a
+pick updates the row and a consent question keeps the page with "Saved".
+Writes settings-*.png to the shots dir (default shots/, gitignored).
 """
 import pathlib
 import sys
@@ -30,11 +33,20 @@ def check(name, cond, extra=""):
 
 
 def focused(pg):
-    return pg.evaluate("document.activeElement.id")
+    return pg.evaluate("document.activeElement.id || document.activeElement.dataset.go || ''")
 
 
-def pane_open(pg, f):
-    return pg.locator(f"#fn_pane_{f}").is_visible() and not pg.locator("#fn_list").is_visible()
+def on(pg, page):
+    return pg.locator(f"#page_{page}").is_visible()
+
+
+def marked(pg):
+    return pg.evaluate("document.querySelector('#settings_nav [aria-current=page]')?.dataset.page")
+
+
+def go(pg, page):
+    pg.evaluate(f"window.__goPage('{page}')")
+    pg.wait_for_timeout(250)
 
 
 with sync_playwright() as p:
@@ -43,59 +55,105 @@ with sync_playwright() as p:
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(f"http://127.0.0.1:{port}/settings.html?server=1")
     pg.wait_for_timeout(600)
-    pg.evaluate("window.__goPage('settings-functions')")
-    pg.wait_for_timeout(300)
+    go(pg, "settings-engines")
 
+    nav = pg.locator("#settings_nav").inner_text()
+    check("nav: one Engines & functions group", "engines & functions" in nav.lower() and "models" not in nav.lower(), nav)
+    for gone in ["settings-speech", "settings-cleanup", "settings-server", "settings-keys", "settings-openrouter"]:
+        check(f"nav: no {gone} item", pg.locator(f"#settings_nav [data-page={gone}]").count() == 0)
+    pg.screenshot(path=str(out / "settings-engines.png"))
+    pg.locator("#settings_nav").screenshot(path=str(out / "settings-nav.png"))
+
+    # Engines: rows, statuses, sub-pages.
+    for e in ["server", "own_ai", "openrouter"]:
+        check(f"engine row {e} shows a status", pg.locator(f"#engine_row_{e}").is_visible() and pg.locator(f"#engine_badge_{e}").inner_text().strip() != "")
+    for row, page, ids in [
+        ("server", "settings-server", ["dev_host", "dev_token", "dev_tls_pin_sha256", "dev_test_conn", "dev_save"]),
+        ("own_ai", "settings-own-ai", ["cu_base_url", "cu_test"]),
+        ("openrouter", "settings-openrouter", ["or_key", "cloud_provider_seg", "or_budget"]),
+    ]:
+        pg.locator(f"#engine_row_{row}").focus()
+        pg.keyboard.press("Enter")
+        pg.wait_for_timeout(250)
+        check(f"Enter opens {page}", on(pg, page) and marked(pg) == "settings-engines", marked(pg))
+        crumbs = pg.locator(f"#page_{page} h2").inner_text()
+        check(f"{page}: breadcrumb", crumbs.startswith("Engines"), crumbs)
+        check(f"{page}: its controls", all(pg.locator(f"#page_{page} #{i}").count() == 1 for i in ids))
+        if page == "settings-server":
+            pg.screenshot(path=str(out / "settings-engines-server.png"))
+        if page == "settings-openrouter":
+            pg.screenshot(path=str(out / "settings-engines-openrouter.png"))
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(250)
+        check(f"Esc from {page}: back on Engines, focus on its row", on(pg, "settings-engines") and focused(pg) == f"engine_row_{row}", focused(pg))
+        check("Settings stays open", pg.locator("#settings").is_visible())
+
+    # Users & keys (an admin key: the default mock): two levels down; the breadcrumb goes straight to Engines.
+    main = pg
+    pg = b.new_page(viewport={"width": 1040, "height": 900})
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(f"http://127.0.0.1:{port}/settings.html")
+    pg.wait_for_timeout(600)
+    go(pg, "settings-server")
+    pg.wait_for_selector("#srv_keys button[data-go='settings-keys']", state="visible", timeout=5000)
+    pg.click("#srv_keys button[data-go='settings-keys']")
+    pg.wait_for_timeout(300)
+    check("Users & keys: Engines › Your server › Users & keys", "Your server" in pg.locator("#page_settings-keys h2").inner_text() and marked(pg) == "settings-engines")
+    pg.keyboard.press("Escape")
+    pg.wait_for_timeout(250)
+    check("Esc from Users & keys: Your server", on(pg, "settings-server"))
+    pg.locator("#page_settings-server .lw-crumb").click()
+    pg.wait_for_timeout(250)
+    check("breadcrumb Engines: back, focus on the Your server row", on(pg, "settings-engines") and focused(pg) == "engine_row_server", focused(pg))
+    pg.close()
+    pg = main
+
+    # Functions.
+    go(pg, "settings-functions")
     rows = ["speech", "cleanup", "commands", "translate", "read_aloud", "summaries"]
     for f in rows:
         v = pg.locator(f"#fn_value_{f}").inner_text().strip()
         check(f"row {f} shows its engine", pg.locator(f"#fn_row_{f}").is_visible() and v != "", v)
-    check("no pane open at first", not any(pg.locator(f"#fn_pane_{f}").is_visible() for f in rows))
-    pg.screenshot(path=str(out / "functions-list.png"))
+    pg.screenshot(path=str(out / "settings-functions.png"))
 
     pg.locator("#fn_row_read_aloud").focus()
     pg.keyboard.press("Enter")
-    pg.wait_for_timeout(150)
-    check("Enter opens the Read aloud pane", pane_open(pg, "read_aloud"))
-    crumbs = pg.locator("#fn_pane_read_aloud h2").inner_text().replace("\n", " ")
-    check("pane title is the breadcrumb", "Functions" in crumbs and "Read aloud" in crumbs, crumbs)
-    check("focus moves to its engine dropdown", focused(pg) == "fn_engine_read_aloud")
-    check("pane holds the voice option", pg.locator("#read_aloud_voice").is_visible() or pg.locator("#read_aloud_server_model").is_visible())
-    check("other functions' options stay hidden", not pg.locator("#translate_to").is_visible())
-    pg.screenshot(path=str(out / "functions-read-aloud.png"))
+    pg.wait_for_timeout(250)
+    check("Enter opens Functions › Read aloud", on(pg, "settings-fn-read-aloud") and marked(pg) == "settings-functions")
+    check("focus on the sub-page's heading", pg.evaluate("document.activeElement.tagName") == "H2")
+    check("its voice option", pg.locator("#read_aloud_voice").is_visible() or pg.locator("#read_aloud_server_model").is_visible())
+    pg.screenshot(path=str(out / "settings-functions-read-aloud.png"))
     pg.keyboard.press("Escape")
-    pg.wait_for_timeout(150)
-    check("Esc goes back to the list", pg.locator("#fn_list").is_visible() and not pg.locator("#fn_pane_read_aloud").is_visible())
-    check("focus returns to the row", focused(pg) == "fn_row_read_aloud")
-    check("Settings stays open after Esc", pg.locator("#settings").is_visible())
-
-    pg.locator("#fn_row_translate").click()
-    pg.wait_for_timeout(150)
-    check("click opens Translate with its language", pane_open(pg, "translate") and pg.locator("#translate_to").is_visible())
-    pg.locator("#fn_pane_translate [data-fn-back]").click()
-    pg.wait_for_timeout(150)
-    check("the Functions breadcrumb goes back", pg.locator("#fn_list").is_visible() and focused(pg) == "fn_row_translate")
+    pg.wait_for_timeout(250)
+    check("Esc: list, focus on the row, Settings open", on(pg, "settings-functions") and focused(pg) == "fn_row_read_aloud" and pg.locator("#settings").is_visible(), focused(pg))
 
     pg.locator("#fn_row_speech").click()
-    pg.wait_for_timeout(150)
-    pg.screenshot(path=str(out / "functions-speech.png"))
+    pg.wait_for_timeout(250)
+    check("Speech to text: engine and the old page's controls", on(pg, "settings-speech") and all(pg.locator(f"#page_settings-speech #{i}").count() == 1 for i in ["fn_engine_speech", "asr_engine", "or_stt_path", "model_path", "dev_warnings"]))
+    pg.screenshot(path=str(out / "settings-functions-speech.png"))
     opts = pg.evaluate("[...document.getElementById('fn_engine_speech').options].filter(o => !o.disabled && o.value).map(o => o.value)")
     cur = pg.evaluate("document.getElementById('fn_engine_speech').value")
     other = next((o for o in opts if o != cur), None)
     check("Speech to text has another engine to pick in the mock", other is not None)
     if other:
+        pg.focus("#fn_engine_speech")
         pg.select_option("#fn_engine_speech", other)
         pg.wait_for_timeout(400)
         label = pg.evaluate("document.getElementById('fn_engine_speech').selectedOptions[0].textContent").strip()
         check("a pick shows Saved", pg.locator("#fn_msg_speech").inner_text().strip() == "Saved")
-        check("focus stays on the dropdown after a pick", focused(pg) == "fn_engine_speech")
+        check("focus stays on the dropdown after a pick", focused(pg) == "fn_engine_speech", focused(pg))
         pg.keyboard.press("Escape")
-        pg.wait_for_timeout(150)
+        pg.wait_for_timeout(250)
         check("a pick updates the row", pg.locator("#fn_value_speech").inner_text().strip() == label, label)
         check("focus on the row after pick + Esc", focused(pg) == "fn_row_speech")
 
+    pg.locator("#fn_row_cleanup").click()
+    pg.wait_for_timeout(250)
+    check("AI cleanup: engine and the old page's controls", on(pg, "settings-cleanup") and all(pg.locator(f"#page_settings-cleanup #{i}").count() == 1 for i in ["fn_engine_cleanup", "level_seg", "llm_timeout_ms", "or_cleanup_sort", "spoken_cleanup", "llm_model_path"]))
+    pg.screenshot(path=str(out / "settings-functions-cleanup.png"))
+
     # A pick that asks consent first (stubbed: the backend asks once): after OK
-    # the pane is still there with "Saved"; Esc then returns to the row.
+    # the page shows "Saved"; Esc then returns to the row.
     pg.evaluate("""() => {
         const inv = window.__TAURI__.core.invoke;
         const q = "Accept sending text to OpenRouter first.";
@@ -104,32 +162,23 @@ with sync_playwright() as p:
             return inv(cmd, a);
         };
     }""")
-    pg.locator("#fn_row_cleanup").click()
-    pg.wait_for_timeout(150)
     opts = pg.evaluate("[...document.getElementById('fn_engine_cleanup').options].filter(o => !o.disabled && o.value).map(o => o.value)")
     cur = pg.evaluate("document.getElementById('fn_engine_cleanup').value")
     pg.select_option("#fn_engine_cleanup", next(o for o in opts if o != cur))
     pg.wait_for_timeout(300)
     check("consent dialog asks", pg.locator("#or_cleanup_consent_dlg").is_visible())
-    pg.keyboard.press("Escape")  # the dialog takes Esc: cancel, the pane stays
+    pg.keyboard.press("Escape")
     pg.wait_for_timeout(300)
-    check("Esc on the dialog cancels it, pane stays", pane_open(pg, "cleanup") and not pg.locator("#or_cleanup_consent_dlg").is_visible())
+    check("Esc on the dialog cancels it, the page stays", on(pg, "settings-cleanup") and not pg.locator("#or_cleanup_consent_dlg").is_visible())
     pg.select_option("#fn_engine_cleanup", next(o for o in opts if o != cur))
     pg.wait_for_timeout(300)
     pg.locator("#or_cleanup_consent_ok").click()
     pg.wait_for_timeout(500)
     msg = pg.locator("#fn_msg_cleanup").inner_text().strip()
-    check("after consent the pane shows Saved", pane_open(pg, "cleanup") and msg == "Saved", msg)
-    pg.keyboard.press("Escape")
-    pg.wait_for_timeout(150)
-    check("focus on the row after consent + Esc", focused(pg) == "fn_row_cleanup")
-
-    # Leaving the page on a pane and coming back shows the list.
-    pg.locator("#fn_row_summaries").click()
-    pg.evaluate("window.__goPage('settings-engines')")
-    pg.evaluate("window.__goPage('settings-functions')")
-    pg.wait_for_timeout(200)
-    check("back on Functions: the list", pg.locator("#fn_list").is_visible() and not pg.locator("#fn_pane_summaries").is_visible())
+    check("after consent the page shows Saved", on(pg, "settings-cleanup") and msg == "Saved", msg)
+    pg.locator("#page_settings-cleanup .lw-crumb").click()
+    pg.wait_for_timeout(250)
+    check("breadcrumb Functions: focus on the row", on(pg, "settings-functions") and focused(pg) == "fn_row_cleanup", focused(pg))
     b.close()
 
 check("no page errors", not errors, "; ".join(errors))

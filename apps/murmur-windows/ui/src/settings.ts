@@ -36,10 +36,10 @@ import { scratchpadPage } from "./pages/scratchpad.js";
 import { settingsAppPage } from "./pages/settings/app.js";
 import { settingsCleanupPage } from "./pages/settings/cleanup.js";
 import { settingsDictationPage } from "./pages/settings/dictation.js";
-import { settingsEnginesPage } from "./pages/settings/engines.js";
-import { settingsFunctionsPage } from "./pages/settings/functions.js";
+import { settingsEnginePcPage, settingsEnginesPage } from "./pages/settings/engines.js";
+import { functionPages, settingsFunctionsPage } from "./pages/settings/functions.js";
 import { adminStore, settingsKeysPage } from "./pages/settings/keys.js";
-import { settingsOpenrouterPage } from "./pages/settings/openrouter.js";
+import { settingsOpenrouterPage, settingsOwnAiPage } from "./pages/settings/openrouter.js";
 import { settingsPrivacyPage } from "./pages/settings/privacy.js";
 import { settingsReadAloudPage } from "./pages/settings/read-aloud.js";
 import { settingsServerPage } from "./pages/settings/server.js";
@@ -65,13 +65,17 @@ const PAGES: Page[] = [
   settingsReadAloudPage,
   settingsAppPage,
   settingsPrivacyPage,
-  settingsSpeechPage,
-  settingsCleanupPage,
+  // D194: Engines and Functions, each a list of sub-pages.
   settingsEnginesPage,
-  settingsFunctionsPage,
+  settingsEnginePcPage,
   settingsServerPage,
   settingsKeysPage,
+  settingsOwnAiPage,
   settingsOpenrouterPage,
+  settingsFunctionsPage,
+  settingsSpeechPage,
+  settingsCleanupPage,
+  ...functionPages,
 ];
 
 const FEATURES: Feature[] = [general, ai, engines, openrouter, modelsFeature, modelFolderFeature, engineCards, functions];
@@ -159,15 +163,29 @@ function markNav(): void {
     if (on) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
+  // A sub-page marks its top page (D194).
+  let top = lastSettings;
+  for (let p = parentOf(top); p; p = parentOf(top)) top = p;
   for (const b of document.querySelectorAll<HTMLButtonElement>("#settings_nav [data-page]")) {
-    const on = b.dataset.page === lastSettings;
+    const on = b.dataset.page === top;
     b.classList.toggle("is-active", on);
     if (on) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
 }
 
-router.onNavigate((id) => {
+const parentOf = (id: string): string | undefined => PAGES.find((x) => x.id === id)?.parent;
+
+/** Back on a page from one of its sub-pages (breadcrumb, Esc): focus the
+ *  row that opened it. Into a sub-page: focus its heading (the row is gone). */
+function focusRowOf(id: string, prev: string): void {
+  if (parentOf(id) && parentOf(prev) !== id) document.querySelector<HTMLElement>(`#page_${id} h2`)?.focus({ preventScroll: true });
+  let child = prev;
+  while (parentOf(child) && parentOf(child) !== id) child = parentOf(child) ?? "";
+  if (parentOf(child) === id) document.querySelector<HTMLElement>(`#page_${id} [data-go="${child}"]`)?.focus();
+}
+
+router.onNavigate((id, prev) => {
   const p = PAGES.find((x) => x.id === id);
   if (!p) return;
   const settings = $<HTMLElement>("settings");
@@ -181,6 +199,7 @@ router.onNavigate((id) => {
     settings.hidden = false;
     showPage("settings", id);
     $<HTMLElement>("settings_body").scrollTop = 0;
+    focusRowOf(id, prev);
   }
   markNav();
 });
@@ -225,13 +244,11 @@ function applyNeeds(): void {
     dev: !!views.dev,
   };
   for (const e of document.querySelectorAll<HTMLElement>("[data-needs]")) e.hidden = !has[e.dataset.needs ?? ""];
-  $<HTMLElement>("tab_server").hidden = !caps?.remote;
   const admin = !!caps?.remote && adminStore.get().admin;
-  $<HTMLElement>("tab_keys").hidden = !admin;
   $<HTMLElement>("srv_keys").hidden = !admin;
   // Lost admin (key revoked, server changed) while on the page: leave it.
   if (!admin && router.active() === "settings-keys") router.go("settings-server");
-  $<HTMLElement>("tab_openrouter").hidden = !views.or || (!views.or.supported && !views.or.notice);
+  $<HTMLElement>("engine_row_openrouter").hidden = !views.or || (!views.or.supported && !views.or.notice);
 }
 
 // ------------------------------------------------------------ boot
@@ -263,11 +280,13 @@ function windowState(): WindowState {
   };
 }
 document.addEventListener("keydown", (e) => {
-  // Handled already (Settings → Functions: a pane goes back to the list).
-  if (e.key !== "Escape" || e.defaultPrevented) return;
+  if (e.key !== "Escape") return;
   const w = windowState();
-  // An open dialog closes first.
-  if (w.settingsOpen && !w.onboardingOpen && !w.dialogOpen) closeSettings();
+  // An open dialog closes first; a sub-page goes back to its page (D194).
+  if (!w.settingsOpen || w.onboardingOpen || w.dialogOpen) return;
+  const up = parentOf(router.active());
+  if (up) router.go(up);
+  else closeSettings();
 });
 // Ctrl+, opens Settings: this window only, never a global hotkey.
 document.addEventListener("keydown", (e) => {

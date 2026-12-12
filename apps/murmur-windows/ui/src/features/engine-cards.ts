@@ -1,4 +1,4 @@
-// Settings → Engines (pages/settings/engines.ts): each card's status badge.
+// Settings → Engines (pages/settings/engines.ts): each engine row's status badge.
 // This PC's models come from `get_model_status` and their events; the
 // connection engines show "Not set up" until saved, then the last Test of
 // the saved settings (features/engines.ts and features/openrouter.ts report
@@ -81,6 +81,8 @@ export function forgetTest(id: Conn): void {
 
 function showLocal(id: "device_speech" | "device_ai", m: Local): void {
   show(id, localModelBadge(m.state));
+  // The This PC row on Engines (D194) shows its speech model's state.
+  if (id === "device_speech") show("pc", localModelBadge(m.state));
   const stem = (m.path ?? "").split(/[\\/]/).pop() ?? "";
   const line = id === "device_ai" ? aiLine(m, stem.replace(/\.gguf$/i, "")) : (m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem));
   const e = document.getElementById(`engine_${id}_text`);

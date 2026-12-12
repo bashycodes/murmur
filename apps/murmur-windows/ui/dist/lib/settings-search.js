@@ -14,6 +14,8 @@ export const SYNONYMS = {
     "settings-cleanup": "llm rewrite polish",
     "settings-engines": "connection credentials api key token address litellm",
     "settings-functions": "engine route fallback which voice translate summary commands",
+    "settings-openrouter": "ai provider cloud budget spend",
+    "settings-server": "murmur-server home server",
     Microphone: "audio input mic device",
     Languages: "language hebrew english",
     Theme: "dark mode light colour color",

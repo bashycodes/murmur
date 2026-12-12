@@ -63,7 +63,7 @@ const DICT_TEMPLATE = `
 
   <section class="lw-section" id="team_section" hidden>
     <h3 class="fl-group-title">Team dictionary</h3>
-    <p class="lw-dict-note">Shared by everyone using your server, and used like your own words. Only the server's admin can change it (Settings → Users &amp; keys). When a word is also in your list above, yours is used.</p>
+    <p class="lw-dict-note">Shared by everyone using your server, and used like your own words. Only the server's admin can change it (Settings → Engines → Your server → Users &amp; keys). When a word is also in your list above, yours is used.</p>
     <div class="fl-list" id="team_rows"></div>
     <p class="lw-status-line" id="team_note"></p>
   </section>

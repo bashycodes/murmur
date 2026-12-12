@@ -11,7 +11,7 @@ import { keyDetails, keyTime, lastUsed, splitKeys } from "../../lib/key-rows.js"
 import { prefsStore } from "../../lib/prefs-store.js";
 import { teamEntryFrom, teamRows } from "../../lib/team-dict.js";
 import { teamStore } from "../../lib/team-store.js";
-import { group, heading, row, toggle } from "../../lib/markup.js";
+import { crumbs, group, row, toggle } from "../../lib/markup.js";
 import { router } from "../../lib/router.js";
 import { views } from "../../lib/views.js";
 const listeners = [];
@@ -44,8 +44,13 @@ export const adminStore = {
 export const settingsKeysPage = {
     id: "settings-keys",
     area: "settings",
+    // D194: under Engines › Your server.
+    parent: "settings-server",
     template: `
-${heading("Users & keys", "Give each person or device its own key, so you can see who uses the server and switch one off without touching the others. Revoking a key stops its next connection; a dictation already running finishes.")}
+${crumbs([
+        ["settings-engines", "Engines"],
+        ["settings-server", "Your server"],
+    ], "Users & keys", "Give each person or device its own key, so you can see who uses the server and switch one off without touching the others. Revoking a key stops its next connection; a dictation already running finishes.")}
 <div id="keys_err" class="lw-result" role="status" hidden>
   <span class="lw-dot"></span><span class="lw-result-text" id="keys_err_text"></span>
 </div>

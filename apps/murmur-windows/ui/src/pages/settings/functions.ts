@@ -1,12 +1,13 @@
-// Settings → Functions (D177): a compact list, one row per function with
-// the engine it runs on. A row opens that function's own pane on this page
+// Settings → Functions (D177, D194): a compact list, one row per function
+// with the engine it runs on. A row opens that function's sub-page
 // ("Functions › Read aloud"): the engine dropdown (engines set up on
 // Settings → Engines; one not set up is listed disabled, with a "Set up"
-// link) and only that function's own options. features/functions.ts fills,
-// saves and switches the panes. Markup only.
+// link) and only that function's own options. Speech to text and AI cleanup
+// are their own pages (speech.ts, cleanup.ts) with the same engine group.
+// features/functions.ts fills and saves the dropdowns. Markup only.
 
-import { ICON, iconSvg } from "../../lib/icons.js";
-import { group, heading, row, select } from "../../lib/markup.js";
+import { ICON } from "../../lib/icons.js";
+import { crumbs, group, heading, linkRow, row, select } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
 import { NOTETAKER_ENABLED } from "../notetaker.js";
 
@@ -15,42 +16,49 @@ export const functionsLink = `<button type="button" class="lw-link" data-go="set
 
 const link = (page: string, text: string): string => `<button type="button" class="lw-link" data-go="${page}">${text} →</button>`;
 
+/** A function's engine: its dropdown, `desc` (what it does) and the save message. */
+export const engineGroup = (f: string, desc: string): string =>
+  group(
+    "Engine",
+    row(
+      `<label for="fn_engine_${f}">Engine</label>`,
+      `${desc} <span id="fn_msg_${f}" class="hint" role="status"></span>`,
+      `<select id="fn_engine_${f}" class="fl-select lw-w220" data-function="${f}"></select>
+     <button type="button" class="lw-link" data-go="settings-engines" id="fn_setup_${f}" hidden>Set up →</button>`,
+    ),
+  );
+
+/** A function's sub-page under Functions. */
+export const functionPage = (id: string, title: string, body: string, intro = ""): Page => ({
+  id,
+  area: "settings",
+  parent: "settings-functions",
+  template: `
+${crumbs([["settings-functions", "Functions"]], title, intro)}
+${body}`,
+});
+
 interface Fn {
   f: string;
+  /** Its sub-page. */
+  page: string;
   icon: string;
   title: string;
-  /** What it does, under the engine dropdown. */
-  desc: string;
+  /** What it does, under the engine dropdown (pages here only). */
+  desc?: string;
   /** Its own options (rows), if any. */
   options?: string;
   attrs?: string;
 }
 
-/** A function's list row: icon, name, its engine. */
-const listRow = ({ f, icon, title, attrs }: Fn): string =>
-  `<button type="button" class="fl-list-row lw-fn-row" id="fn_row_${f}" data-fn-open="${f}"${attrs ? ` ${attrs}` : ""}>${iconSvg(icon)}<span class="fl-row-title">${title}</span><span class="lw-fn-value" id="fn_value_${f}"></span>${iconSvg(ICON.right)}</button>`;
-
-/** A function's pane: breadcrumb back to the list, its engine, its options. */
-const pane = ({ f, title, desc, options }: Fn): string => `<div id="fn_pane_${f}" data-fn-pane="${f}" hidden>
-<h2 class="fl-modal-title lw-crumbs"><button type="button" class="lw-crumb" data-fn-back>Functions</button><span aria-hidden="true">›</span><span>${title}</span></h2>
-${group(
-  "Engine",
-  row(
-    `<label for="fn_engine_${f}">Engine</label>`,
-    `${desc} <span id="fn_msg_${f}" class="hint" role="status"></span>`,
-    `<select id="fn_engine_${f}" class="fl-select lw-w220" data-function="${f}"></select>
-     <button type="button" class="lw-link" data-go="settings-engines" id="fn_setup_${f}" hidden>Set up →</button>`,
-  ),
-)}${options ? group("Options", options) : ""}
-</div>`;
-
 const FUNCTIONS: Fn[] = [
-  { f: "speech", icon: ICON.dictation, title: "Speech to text", desc: `Turns your voice into words. Model: ${link("settings-speech", "Speech to text")}` },
-  { f: "meetings", icon: ICON.notetaker, title: "Meetings", desc: "Transcribes a meeting after it ends.", attrs: NOTETAKER_ENABLED ? "" : "hidden" },
-  { f: "cleanup", icon: ICON.cleanup, title: "AI cleanup", desc: `Cleans up each dictation. Level and model: ${link("settings-cleanup", "AI cleanup")}` },
-  { f: "commands", icon: ICON.plugins, title: "Commands &amp; plugins", desc: "Command Mode and plugins." },
+  { f: "speech", page: "settings-speech", icon: ICON.dictation, title: "Speech to text" },
+  { f: "meetings", page: "settings-fn-meetings", icon: ICON.notetaker, title: "Meetings", desc: "Transcribes a meeting after it ends.", attrs: NOTETAKER_ENABLED ? "" : "hidden" },
+  { f: "cleanup", page: "settings-cleanup", icon: ICON.cleanup, title: "AI cleanup" },
+  { f: "commands", page: "settings-fn-commands", icon: ICON.plugins, title: "Commands &amp; plugins", desc: "Command Mode and plugins." },
   {
     f: "translate",
+    page: "settings-fn-translate",
     icon: ICON.translate,
     title: "Translate",
     desc: "The Translate shortcut.",
@@ -71,6 +79,7 @@ const FUNCTIONS: Fn[] = [
   },
   {
     f: "read_aloud",
+    page: "settings-fn-read-aloud",
     icon: ICON.readAloud,
     title: "Read aloud",
     desc: `Reads a selection to you. Speed: ${link("settings-read-aloud", "Read aloud")}`,
@@ -94,20 +103,24 @@ const FUNCTIONS: Fn[] = [
         `data-fn-own`,
       ),
   },
-  { f: "summaries", icon: ICON.summary, title: "Summaries", desc: "Writes the summary of a meeting or note." },
+  { f: "summaries", page: "settings-fn-summaries", icon: ICON.summary, title: "Summaries", desc: "Writes the summary of a meeting or note." },
 ];
 
 export const settingsFunctionsPage: Page = {
   id: "settings-functions",
   area: "settings",
   template: `
-<div id="fn_list">
 ${heading("Functions", "Each function runs on one engine. If it fails, you see why; nothing else is tried. Click one to change it.")}
 <div class="fl-callout fl-callout-peach lw-section" id="fn_notice_box" hidden>
   <div class="fl-grow"><div class="fl-callout-body" id="fn_notice"></div></div>
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="fn_notice_ok">OK</button>
 </div>
-<div class="fl-list lw-section">${FUNCTIONS.map(listRow).join("")}</div>
-</div>
-${FUNCTIONS.map(pane).join("\n")}`,
+<div class="fl-list lw-section">${FUNCTIONS.map(({ f, page, icon, title, attrs }) =>
+    linkRow(page, icon, title, `<span class="lw-link-value" id="fn_value_${f}"></span>`, `id="fn_row_${f}"${attrs ? ` ${attrs}` : ""}`),
+  ).join("")}</div>`,
 };
+
+/** The sub-pages of the functions without a page of their own. */
+export const functionPages: Page[] = FUNCTIONS.filter((x) => x.desc !== undefined).map(({ f, page, title, desc, options }) =>
+  functionPage(page, title, engineGroup(f, desc ?? "") + (options ? group("Options", options) : "")),
+);

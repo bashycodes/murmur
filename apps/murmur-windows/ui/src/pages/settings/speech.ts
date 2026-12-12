@@ -1,5 +1,5 @@
-// Settings → Speech to text (design: SettingsSpeech.dc.html): a link to
-// Functions, where its engine is chosen (D177), the model on
+// Functions › Speech to text (design: SettingsSpeech.dc.html; a sub-page of
+// Functions since D194): its engine (D177, the Functions engine group), the model on
 // this PC with its status chip (features/general.ts), cloud speech to
 // text on OpenRouter or (D85) the LiteLLM proxy (features/openrouter.ts),
 // and an Advanced fold with the model plumbing
@@ -7,25 +7,17 @@
 // model files (features/model-folder.ts), model file).
 // The server's model library is on Settings → Your server. Markup only.
 
-import { advanced, group, heading, row, toggle } from "../../lib/markup.js";
+import { advanced, group, row, toggle } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
-import { functionsLink } from "./functions.js";
+import { engineGroup, functionPage } from "./functions.js";
 import { FOLDER_ROW } from "../../features/model-folder.js";
 import { browseButton, DOWNLOAD_ROW, HEBREW_ROW, SOURCE_ROW } from "../../features/models.js";
 
-export const settingsSpeechPage: Page = {
-  id: "settings-speech",
-  area: "settings",
-  template: `
-${heading("Speech to text", "Turns your voice into words on one engine. If it fails, nothing else is tried.")}
-${group(
-  "",
-  row(
-    "Engine",
-    `Which engine turns your voice, and your meetings, into words is chosen on Functions. <ul id="dev_warnings" class="lw-warnings"></ul>`,
-    functionsLink,
-  ),
-)}
+export const settingsSpeechPage: Page = functionPage(
+  "settings-speech",
+  "Speech to text",
+  `
+${engineGroup("speech", `Turns your voice into words. If it fails, nothing else is tried. <ul id="dev_warnings" class="lw-warnings"></ul>`)}
 
 ${group(
   "",
@@ -54,7 +46,7 @@ ${group(
     )}
     ${row(
       `<code id="cu_stt_model_name" class="lw-mono"></code>`,
-      `Speech model on your own AI server at <span id="cu_stt_host" class="lw-mono"></span>. Pick another on the AI provider page.`,
+      `Speech model on your own AI server at <span id="cu_stt_host" class="lw-mono"></span>. Pick another on Engines → Your own AI server.`,
       "",
       `data-stt-provider="custom" hidden`,
     )}
@@ -108,4 +100,4 @@ ${advanced(
     ),
   `id="stt_advanced" data-needs="local"`,
 )}`,
-};
+);

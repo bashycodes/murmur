@@ -32,7 +32,7 @@ export function downloadTarget(key, catalog) {
         return { id: own.id, size: own.missing ?? 0, label: `Download ${mb(own.missing ?? 0)}` };
     return he && { id: he.id, size: he.size, label: `Download with ${he.title} (${mb(he.size)})` };
 }
-const SETTINGS_HINT = "You can add it later in Settings → Speech to text.";
+const SETTINGS_HINT = "You can add it later in Settings → Functions → Speech to text.";
 export function mbText(bytes) {
     return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 }
@@ -96,7 +96,7 @@ export function notes(scan) {
     if (scan.large)
         out.push("This folder is large, so only part of it was searched. Pick the folder that holds the models.");
     for (const o of scan.others) {
-        const where = o.kind === "cleanup" ? "Settings → AI cleanup" : "Settings → Speech to text";
+        const where = o.kind === "cleanup" ? "Settings → Functions → AI cleanup" : "Settings → Functions → Speech to text";
         out.push(`Also here, not used: ${o.title} (${mbText(o.size)}). Import it in ${where}.`);
     }
     for (const p of scan.problems)

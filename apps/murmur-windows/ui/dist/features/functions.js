@@ -1,6 +1,6 @@
 // Settings → Functions (D177, pages/settings/functions.ts): each row's
-// engine (the trailing value), the row opening its function's pane, and the
-// pane's engine dropdown from `dev_functions_get` (engines not set up are
+// engine (the trailing value) and, on each function's page, its engine
+// dropdown from `dev_functions_get` (engines not set up are
 // disabled, with a "Set up" link to Engines), saved at once with
 // `dev_function_set`. OpenRouter asks its consent first, and a pick that
 // moves other functions asks once (the dialogs of the AI provider page). Read aloud shows only its engine's voice options.
@@ -110,40 +110,11 @@ async function picked(f, sel) {
     }
     render(sel);
 }
-/** Show one function's pane (`f`), or the list (`null`, focus back on `from`'s row). */
-function showPane(f, from) {
-    $("fn_list").hidden = f !== null;
-    for (const p of document.querySelectorAll("[data-fn-pane]"))
-        p.hidden = p.dataset.fnPane !== f;
-    document.getElementById("fn_list")?.closest(".fl-modal-body")?.scrollTo(0, 0);
-    if (f)
-        $(`fn_engine_${f}`).focus();
-    else if (from)
-        $(`fn_row_${from}`).focus();
-}
-const openPane = () => document.querySelector("[data-fn-pane]:not([hidden])")?.dataset.fnPane;
 export const functions = {
     init() {
         for (const sel of document.querySelectorAll("[data-function]")) {
             sel.addEventListener("change", () => void picked(sel.dataset.function ?? "", sel));
         }
-        for (const b of document.querySelectorAll("[data-fn-open]")) {
-            b.addEventListener("click", () => showPane(b.dataset.fnOpen ?? null));
-        }
-        for (const b of document.querySelectorAll("[data-fn-back]")) {
-            b.addEventListener("click", () => showPane(null, openPane()));
-        }
-        // Esc on a pane goes back to the list, not out of Settings (settings.ts
-        // skips a handled Esc); an open dialog gets it first.
-        document.addEventListener("keydown", (e) => {
-            const f = openPane();
-            if (e.key !== "Escape" || !f || document.querySelector("dialog[open]"))
-                return;
-            if ($(`fn_pane_${f}`).offsetParent === null)
-                return; // another page is on screen
-            e.preventDefault();
-            showPane(null, f);
-        }, true);
         // A key, address or model saved elsewhere can set an engine up.
         views.onDev(() => void load());
         views.onOr((v) => {
@@ -157,9 +128,8 @@ export const functions = {
     },
     load,
     shown(page, opened) {
-        if (opened && page === "settings-functions") {
-            showPane(null); // back from another page: the list
+        // The list and every function's page (D194).
+        if (opened && document.querySelector(`#page_${page} [data-function], #page_${page} [id^="fn_value_"]`))
             void load();
-        }
     },
 };

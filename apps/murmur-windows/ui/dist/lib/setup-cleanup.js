@@ -96,9 +96,9 @@ export function enginesFor(choice, list) {
  */
 export function cloudMissingLine(c) {
     if (c.provider === "custom") {
-        return c.baseUrl.trim() && c.model.trim() ? null : "Cleanup starts once you add your own AI server's address in Settings → AI provider.";
+        return c.baseUrl.trim() && c.model.trim() ? null : "Cleanup starts once you add your own AI server's address in Settings → Engines → Your own AI server.";
     }
-    return c.keySet ? null : "Cloud cleanup starts once you add a key in Settings → AI provider.";
+    return c.keySet ? null : "Cloud cleanup starts once you add a key in Settings → Engines → OpenRouter.";
 }
 function same(a, b) {
     return a.length === b.length && a.every((e, i) => e.route === b[i].route && e.enabled === b[i].enabled);

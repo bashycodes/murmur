@@ -1,45 +1,21 @@
-// Settings → AI provider (D78, named in D96; design: SettingsOpenRouter.dc.html "Settings ·
-// Cloud", the model picker: ModelPicker.dc.html): one Cloud provider at a
-// time, OpenRouter (the cloud) or the user's own AI server (any OpenAI-compatible
-// server, D52), its models, what it is used for, privacy and this month's
-// spend (features/openrouter.ts); the address and keys are on Settings →
-// Engines. Markup only; the speech and
-// cleanup switches and models are on those pages. `data-cloud` parts show
-// for one provider only.
+// Engines › OpenRouter (D78, D96, D194; design: SettingsOpenRouter.dc.html
+// "Settings · Cloud", the model picker: ModelPicker.dc.html): the OpenRouter
+// key (OPENROUTER_SETUP), the Cloud provider switch (one at a time:
+// OpenRouter or your own AI server, D52), what it is used for, privacy and
+// this month's spend (features/openrouter.ts). Your own AI server's models
+// and privacy line are on Engines › Own AI server (OWN_AI_MODELS, joined to
+// its page here). `data-cloud` parts show for one provider only. Markup only.
 
 import { ICON, iconSvg } from "../../lib/icons.js";
-import { group, heading, row, toggle } from "../../lib/markup.js";
+import { group, row, toggle } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
-import { PROVIDER_PAGE, providerName } from "../../lib/provider-names.js";
-import { setUpInEngines } from "./engines.js";
+import { enginePage, OPENROUTER_SETUP, ownAiSetup } from "./engines.js";
 
-export const settingsOpenrouterPage: Page = {
-  id: "settings-openrouter",
-  area: "settings",
-  template: `
-${heading(
-  PROVIDER_PAGE,
-  "Bigger AI models that run somewhere else: OpenRouter in the cloud, or your own AI server (LiteLLM or any OpenAI-compatible one). Pick one. OpenRouter asks for permission before anything is sent. Your own AI server is yours: once it answers Test connection on the Engines page, AI cleanup uses it first.",
-)}
-<ul id="or_warnings" class="lw-warnings"></ul>
-<div class="fl-callout fl-callout-peach lw-section" id="or_notice_box" hidden>
-  <div class="fl-grow"><div class="fl-callout-title">AI provider settings changed</div><div class="fl-callout-body" id="or_notice"></div></div>
-  <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="or_notice_ok">OK</button>
-</div>
-<section class="lw-section">
-  <div class="fl-group lw-pad">
-    <div class="lw-seg" role="radiogroup" aria-label="AI provider" id="cloud_provider_seg">
-      <button type="button" role="radio" data-cloud-provider="custom">Your own AI server</button>
-      <button type="button" role="radio" data-cloud-provider="openrouter">OpenRouter</button>
-    </div>
-    <p class="fl-row-desc" id="cloud_provider_desc"></p>
-    <p class="fl-row-desc" id="cloud_provider_offers"></p>
-  </div>
-</section>
+/** Engines › Own AI server: its connection (engines.ts), then its models and privacy. */
+export const settingsOwnAiPage: Page = ownAiSetup(`
 ${group(
-  providerName("custom"),
-  setUpInEngines("Address and API key", "Saved and tested on the Engines page.") +
-    row(
+  "Models",
+  row(
       "Cleanup model",
       "The model that cleans your text. Test connection lists your server's models and picks one; choose another here.",
       `<select id="cu_model_sel" class="fl-select lw-w220" aria-label="Cleanup model" hidden></select>
@@ -55,10 +31,45 @@ ${group(
   `data-cloud="custom"`,
 )}
 ${group(
-  "API key",
-  setUpInEngines("OpenRouter key", "Saved and tested on the Engines page."),
-  `data-cloud="openrouter"`,
+  "Privacy",
+  row(
+    `Sent only to <span id="cloud_ll_host" class="lw-mono"></span>`,
+    "Your dictated text, and your audio when speech uses it too. Where your AI server sends it next is up to how you set it up.",
+    "",
+  ),
+  `data-cloud="custom"`,
 )}
+${group(
+  "",
+  row(
+    "Its models and privacy",
+    "Shown while your own AI server is the Cloud provider: pick it for a function on Functions, or switch on Engines › OpenRouter.",
+    `<button type="button" class="lw-link" data-go="settings-openrouter">Cloud provider →</button>`,
+  ),
+  `data-cloud="openrouter"`,
+)}`);
+
+export const settingsOpenrouterPage: Page = enginePage(
+  "settings-openrouter",
+  "OpenRouter",
+  `
+${OPENROUTER_SETUP}
+<ul id="or_warnings" class="lw-warnings"></ul>
+<div class="fl-callout fl-callout-peach lw-section" id="or_notice_box" hidden>
+  <div class="fl-grow"><div class="fl-callout-title">AI provider settings changed</div><div class="fl-callout-body" id="or_notice"></div></div>
+  <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="or_notice_ok">OK</button>
+</div>
+<section class="lw-section">
+  <h3 class="fl-group-title">Cloud provider</h3>
+  <div class="fl-group lw-pad">
+    <div class="lw-seg" role="radiogroup" aria-label="AI provider" id="cloud_provider_seg">
+      <button type="button" role="radio" data-cloud-provider="custom">Your own AI server</button>
+      <button type="button" role="radio" data-cloud-provider="openrouter">OpenRouter</button>
+    </div>
+    <p class="fl-row-desc" id="cloud_provider_desc"></p>
+    <p class="fl-row-desc" id="cloud_provider_offers"></p>
+  </div>
+</section>
 ${group(
   "Used for",
   row(
@@ -75,12 +86,6 @@ ${group(
 ${group(
   "Privacy",
   row(
-    `Sent only to <span id="cloud_ll_host" class="lw-mono"></span>`,
-    "Your dictated text, and your audio when speech uses it too. Where your AI server sends it next is up to how you set it up.",
-    "",
-    `data-cloud="custom"`,
-  ) +
-    row(
       "Zero-retention providers only",
       "Only providers that delete your request as soon as they answer. Recommended.",
       toggle("or_zdr", "Zero-retention providers only"),
@@ -183,4 +188,5 @@ ${group(
   </div>
   <p id="or_picker_status" class="hint"></p>
 </dialog>`,
-};
+  "Bigger AI models in the cloud. AI cleanup, Translate, Summaries and speech share one Cloud provider: OpenRouter or your own AI server. OpenRouter asks for permission before anything is sent.",
+);

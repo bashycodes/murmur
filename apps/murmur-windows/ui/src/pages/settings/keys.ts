@@ -12,7 +12,7 @@ import { keyDetails, keyTime, lastUsed, splitKeys } from "../../lib/key-rows.js"
 import { prefsStore } from "../../lib/prefs-store.js";
 import { teamEntryFrom, teamRows } from "../../lib/team-dict.js";
 import { teamStore } from "../../lib/team-store.js";
-import { group, heading, row, toggle } from "../../lib/markup.js";
+import { crumbs, group, row, toggle } from "../../lib/markup.js";
 import { router, type Page } from "../../lib/router.js";
 import type { AdminStatus, CreatedKey, KeyList, KeyView } from "../../lib/types.js";
 import { views } from "../../lib/views.js";
@@ -48,8 +48,14 @@ export const adminStore = {
 export const settingsKeysPage: Page = {
   id: "settings-keys",
   area: "settings",
+  // D194: under Engines › Your server.
+  parent: "settings-server",
   template: `
-${heading(
+${crumbs(
+  [
+    ["settings-engines", "Engines"],
+    ["settings-server", "Your server"],
+  ],
   "Users & keys",
   "Give each person or device its own key, so you can see who uses the server and switch one off without touching the others. Revoking a key stops its next connection; a dictation already running finishes.",
 )}

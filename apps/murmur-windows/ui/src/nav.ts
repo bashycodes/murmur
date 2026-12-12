@@ -2,7 +2,6 @@
 // data, so tests can read it without a DOM).
 
 import { ICON } from "./lib/icons.js";
-import { PROVIDER_PAGE } from "./lib/provider-names.js";
 import { NOTETAKER_ENABLED } from "./pages/notetaker.js";
 
 export interface NavItem {
@@ -44,21 +43,12 @@ export const SETTINGS_NAV: [string, NavItem[], string?][] = [
     ],
   ],
   [
-    "Models",
+    // D194: the engines and what runs on them; their sub-pages hold the rest
+    // (Speech to text, AI cleanup, Your server, Users & keys, OpenRouter).
+    "Engines & functions",
     [
-      { page: "settings-speech", label: "Speech to text", icon: ICON.dictation },
-      { page: "settings-cleanup", label: "AI cleanup", icon: ICON.cleanup },
-    ],
-  ],
-  [
-    "Connections",
-    [
-      { page: "settings-engines", label: "Engines", icon: ICON.chip },
+      { page: "settings-engines", label: "Engines", icon: ICON.chip, badge: "or_badge" },
       { page: "settings-functions", label: "Functions", icon: ICON.general },
-      { page: "settings-server", label: "Your server", icon: ICON.server, id: "tab_server" },
-      // D39: only when this app's server token is an admin key.
-      { page: "settings-keys", label: "Users & keys", icon: ICON.keys, id: "tab_keys" },
-      { page: "settings-openrouter", label: PROVIDER_PAGE, icon: ICON.cloud, id: "tab_openrouter", badge: "or_badge" },
     ],
   ],
 ];

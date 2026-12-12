@@ -88,7 +88,7 @@ export function showResult(v) {
         bad: !good,
         text: good
             ? `It works. Heard ${where} in ${secs(last.asr_ms)}${last.total_ms > last.asr_ms ? `, ready in ${secs(last.total_ms)}` : ""}.`
-            : `That didn't work: ${last.notice ?? last.empty_reason ?? last.status}. Try again, or check Settings → Speech to text after setup.`,
+            : `That didn't work: ${last.notice ?? last.empty_reason ?? last.status}. Try again, or check Settings → Functions → Speech to text after setup.`,
     });
 }
 let recheckTimer;

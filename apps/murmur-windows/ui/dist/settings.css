@@ -895,8 +895,9 @@ details.defaults summary {
   padding-left: 20px;
 }
 
-/* Settings → Functions: the compact list, and a function's pane titled "Functions › Read aloud". */
-.lw-fn-row {
+/* D194: Engines and Functions as compact lists of rows that open sub-pages
+   titled with a breadcrumb ("Functions › Read aloud"). */
+.lw-link-row {
   width: 100%;
   border-left: 0;
   border-right: 0;
@@ -905,36 +906,37 @@ details.defaults summary {
   text-align: left;
   cursor: pointer;
 }
-.lw-fn-row:first-child {
+.lw-link-row:first-child {
   border-top: 0;
 }
-.lw-fn-row[hidden] {
+.lw-link-row[hidden] {
   display: none;
 }
-.lw-fn-row:hover {
+.lw-link-row:hover {
   background: var(--background-secondary);
 }
-.lw-fn-row:focus-visible,
+.lw-link-row:focus-visible,
 .lw-crumb:focus-visible {
   outline: 2px solid var(--foreground);
   outline-offset: -2px;
 }
-.lw-fn-row .fl-row-title {
+.lw-link-row .fl-row-title {
   flex: 1;
   min-width: 0;
 }
-.lw-fn-row > .fl-icon:last-child,
-.lw-fn-value.is-off,
+.lw-link-row > .fl-icon:last-child,
+.lw-link-value.is-off,
 .lw-crumbs > [aria-hidden] {
   color: var(--foreground-tertiary);
 }
-.lw-fn-value {
+.lw-link-value {
   white-space: nowrap;
 }
 .lw-crumbs {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 12px;
+  gap: 0 4px;
 }
 .lw-crumb {
   padding: 0;
@@ -948,4 +950,8 @@ details.defaults summary {
 .lw-crumb:hover {
   color: var(--foreground);
   text-decoration: underline;
+}
+/* Focused on the way in (the row that opened it is gone): a landmark, no ring. */
+.lw-crumbs:focus {
+  outline: none;
 }

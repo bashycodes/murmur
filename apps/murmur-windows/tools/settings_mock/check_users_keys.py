@@ -62,7 +62,8 @@ with sync_playwright() as p:
         pg = open_page(b, scheme)
         pg.evaluate("window.__goPage('settings-server')")
         pg.wait_for_timeout(300)
-        check(tag + "admin key: nav item shown", pg.is_visible("#tab_keys") and pg.inner_text("#tab_keys").strip() == "Users & keys")
+        # D194: no nav item; Users & keys is a sub-page of Engines > Your server.
+        check(tag + "admin key: no nav item, under Your server", pg.locator("#settings_nav [data-page=settings-keys]").count() == 0 and pg.is_visible("#page_settings-server"))
         check(tag + "Your server: Manage keys group", pg.is_visible("#srv_keys") and "owner" in pg.inner_text("#srv_keys_who"), pg.inner_text("#srv_keys"))
         pg.click("#srv_keys button[data-go='settings-keys']")
         pg.wait_for_timeout(300)
@@ -168,7 +169,7 @@ with sync_playwright() as p:
             pg.locator("#keys_revoke_dlg").screenshot(path=str(out / "keys-revoke-self.png"))
         pg.click("#keys_revoke_ok")
         pg.wait_for_timeout(400)
-        check(tag + "own key revoked: page and nav gone", not pg.is_visible("#tab_keys") and not pg.is_visible("#page_settings-keys") and pg.is_visible("#page_settings-server") and not pg.is_visible("#srv_keys"))
+        check(tag + "own key revoked: page and nav gone", not pg.is_visible("#page_settings-keys") and pg.is_visible("#page_settings-server") and not pg.is_visible("#srv_keys"))
         pg.close()
 
         # --- not an admin key / server down
@@ -176,7 +177,7 @@ with sync_playwright() as p:
             pg = open_page(b, scheme, q)
             pg.evaluate("window.__goPage('settings-server')")
             pg.wait_for_timeout(300)
-            check(tag + what + ": no nav item, no group", not pg.is_visible("#tab_keys") and not pg.is_visible("#srv_keys"))
+            check(tag + what + ": no group", not pg.is_visible("#srv_keys"))
             check(tag + what + ": never listed keys", calls(pg, "admin_list_keys") == [] and len(calls(pg, "admin_status")) >= 1)
             pg.close()
 
