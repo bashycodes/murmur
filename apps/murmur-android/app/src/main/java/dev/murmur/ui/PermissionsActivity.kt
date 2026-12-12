@@ -85,7 +85,7 @@ class PermissionsActivity : Activity() {
             for (r in rows) if (r !== featured) card { stateRow(null, r.title, r.subtitle, r.state, tone(r), r.action) { act(r.item) } }
             // D121: the optional own-AI-server step (address, key, Test connection on Engines).
             card {
-                navRow(R.drawable.ic_set_sparkle, OWN_AI_SERVER, OWN_AI_SERVER_DESC) { EnginesActivity.open(this@PermissionsActivity) }
+                navRow(R.drawable.ic_set_sparkle, OWN_AI_SERVER, OWN_AI_SERVER_DESC) { EnginesActivity.open(this@PermissionsActivity, dev.murmur.data.Functions.Engine.OWN_AI) }
             }
             val oem = OemGuidance.forManufacturer(Build.MANUFACTURER)
             card {
@@ -128,7 +128,7 @@ class PermissionsActivity : Activity() {
                 },
             ).setTextColor(if (st is EngineHolder.State.Ready) p.ok else if (st is EngineHolder.State.Failed) p.danger else p.text)
             val settings = app.settings.load()
-            link("Language", app.resolveLanguage(settings, app.dictationGoesOffPhone()).let { dev.murmur.data.LanguageDefault.label(settings.language, it.language, it.source) }, SettingsPages.Page.LANGUAGE)
+            link("Language", app.resolveLanguage(settings, app.dictationGoesOffPhone()).let { dev.murmur.data.LanguageDefault.label(settings.language, it.language, it.source) }, SettingsActivity.intent(this@PermissionsActivity, SettingsPages.Page.LANGUAGE), SettingsPages.TITLES.getValue(SettingsPages.Page.LANGUAGE))
             if (st is EngineHolder.State.Ready) {
                 val (text, bad) = when (val l = st.llm) {
                     EnginePlan.LlmStatus.Off -> (if (settings.spokenCleanup) "Off (formatting rules still run)" else "Off") to false
@@ -136,7 +136,7 @@ class PermissionsActivity : Activity() {
                     is EnginePlan.LlmStatus.Loaded -> l.name to false
                     is EnginePlan.LlmStatus.Failed -> "Failed to load, using formatted transcripts: ${l.message}" to true
                 }
-                link("AI cleanup", text, SettingsPages.Page.CLEANUP, bad)
+                link("AI cleanup", text, FunctionsPage.intent(this@PermissionsActivity, dev.murmur.data.Functions.Fn.CLEANUP), "AI cleanup", bad)
             }
             infoRow("Version", dev.murmur.data.AppVersion.current.label())
         }
@@ -144,10 +144,10 @@ class PermissionsActivity : Activity() {
     }
 
     /** Status line → its Settings page; one 48 dp+ row for TalkBack. */
-    private fun LinearLayout.link(title: String, value: String, page: SettingsPages.Page, bad: Boolean = false): Unit = with(ui) {
-        val row = navRow(null, title, value) { SettingsActivity.open(this@PermissionsActivity, page) }
+    private fun LinearLayout.link(title: String, value: String, page: Intent, pageTitle: String, bad: Boolean = false): Unit = with(ui) {
+        val row = navRow(null, title, value) { startActivity(page) }
         if (bad) row.subtitle.setTextColor(p.danger)
-        row.view.contentDescription = "$title: $value. Opens ${SettingsPages.TITLES.getValue(page)} settings"
+        row.view.contentDescription = "$title: $value. Opens $pageTitle settings"
     }
 
     private fun tone(r: SetupChecklist.Row) = when {

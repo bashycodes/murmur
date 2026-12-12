@@ -49,22 +49,20 @@ import kotlin.math.roundToInt
  * Settings (docs/design/app-design/AndroidSettings.dc.html) as a hub + focused sub-pages, one
  * activity instance per page ([EXTRA_PAGE]), each under the design's 64 dp top bar (back, title,
  * Save as the trailing action on form pages):
- *   hub       General (language, writing style, bubble size, excluded apps, timing), Models (speech
- *             to text, AI cleanup), Connections (Engines: your server's state from the router's health
- *             probe; Cloud: OpenRouter's key + this month's cost), Data & privacy (keep history, learn
- *             from my edits, debug log), back up & restore, Developer settings + Mock engine,
- *             About (version, 7-tap unlock; source on GitHub). Warnings sit in a callout at the top.
+ *   hub       General (language, writing style, Carousel, excluded apps, timing, plugins), Engines &
+ *             functions (D193: Engines with your server's state from the router's health probe;
+ *             Functions), Data & privacy (keep history, learn from my edits, debug log), back up &
+ *             restore, Developer settings + Mock engine, About (version; source on GitHub).
+ *             Warnings sit in a callout at the top.
  *   language  dictation language, auto-format
  *   style     writing style per bucket (personal / work / email / other), D27
  *   app_styles  per-app bucket overrides: app list + "Add app" picker, from the style page
- *   functions each function's one engine and its own options (D178, [FunctionsPage])
- *   speech    the phone's model (AndroidSpeech.dc.html, [SpeechPage]); its engine is on Functions
- *   engine    whisper / Parakeet, model imports, from Speech to text           (not in `remote`)
- *   cleanup   GGUF model, strength, give up after; its engine is on Functions (not in `remote`)
+ *   functions the list of functions; with [FunctionsPage.EXTRA_FN] one function's page: its engine,
+ *             its options and (D193) the rest of its settings, formerly their own pages: AI cleanup's
+ *             strength and give up after, Read aloud's speed and voice per language
  *   timing    hands-free stop after silence, session limit                               [Save]
  *   bubble    "Carousel" (D168): what the wheel shows and its order, Translate into, the bubble's look
- *   read_aloud  Reading speed, a voice per language (the engine and its voice: Functions)
- *   voice     one language's offline voices with a play-sample button ([EXTRA_LANG]), from Read aloud
+ *   voice     one language's offline voices with a play-sample button ([EXTRA_LANG]), from Functions › Read aloud
  *   apps      excluded apps (package names)                                              [Save]
  *   history   retention (asks before deleting)
  * The design's "Bubble opacity" and "Use what's on screen" rows are left out: no such settings.
@@ -82,7 +80,6 @@ class SettingsActivity : Activity() {
     private val refreshers = ArrayList<() -> Unit>()
     /** Hub warnings callout: the engine loads / reloads while the page is open, so it is polled. */
     private var status: (() -> Unit)? = null
-    private var speech: SpeechPage? = null
     /** The Voice page's play-sample player, stopped when the page is left (onPause). */
     private var sampler: SpeechPlayer? = null
     /** The router's last server health probe (Your server row, Speech to text, AI cleanup's Engines). */
@@ -104,12 +101,8 @@ class SettingsActivity : Activity() {
             Page.LANGUAGE -> renderLanguage()
             Page.STYLE -> renderStyle()
             Page.APP_STYLES -> renderAppStyles()
-            Page.SPEECH -> renderSpeech()
-            Page.ENGINE -> renderEngine()
-            Page.CLEANUP -> renderCleanup()
             Page.TIMING -> renderTiming()
             Page.BUBBLE -> renderBubble()
-            Page.READ_ALOUD -> renderReadAloud()
             Page.VOICE -> renderVoice()
             Page.APPS -> renderApps()
             Page.HISTORY -> renderHistory()
@@ -174,27 +167,9 @@ class SettingsActivity : Activity() {
 
     /** Writes the whole [Settings] from what is stored now with [f] applied, then its effects. */
     private fun applyNow(f: Settings.() -> Settings) {
-        val old = app.settings.load()
-        val n = old.f()
-        if (n == old) return
-        app.settings.save(n)
-        effects(old, n)
+        if (!applySettings(this, f)) return
         refresh()
         status?.invoke()
-    }
-
-    private fun effects(old: Settings, n: Settings) {
-        val e = SettingsPages.effects(old, n)
-        // Database work off the main thread (the engine reload is non-blocking).
-        if (e.purgeHistory) thread(name = "history-purge") { runCatching { app.history.purge(n.retention) } }
-        if (e.pruneRecordings) thread(name = "history-recordings") { runCatching { app.history.pruneAudio(n.retryAudioKeep) } }
-        if (n.theme != old.theme) ThemeMode.apply(this, n.theme)
-        if (e.reloadEngine) app.engine.reload()
-        // Hebrew with a Hebrew model installed loads that model instead (one model in RAM).
-        else if (n.language != old.language) app.engine.ensureLanguage()
-        if (n.llmEnabled && !old.llmEnabled && app.settings.llmModelPath == null) {
-            Toast.makeText(this, "AI cleanup needs a GGUF model: import one first.", Toast.LENGTH_LONG).show()
-        }
     }
 
     /**
@@ -233,10 +208,7 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun refreshServer() {
-        speech?.refresh()
-        refresh()
-    }
+    private fun refreshServer() = refresh()
 
     // ---- Save (pages with typed fields) ----
 
@@ -273,9 +245,7 @@ class SettingsActivity : Activity() {
         val r = validate() ?: return
         val n = r.settings ?: return
         if (!d.dirty) return
-        val old = app.settings.load()
-        app.settings.save(n)
-        effects(old, n)
+        applySettings(this) { n }
         Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
         draft = SettingsDraft.of(app.settings.load(), page).edit { readViews(this) }
         validate()
@@ -285,7 +255,7 @@ class SettingsActivity : Activity() {
     // Hub (AndroidSettings.dc.html)
     // =====================================================================================
 
-    /** A row in a card of its own (the design's General / Models / Connections rows). */
+    /** A row in a card of its own (the design's General rows). */
     private fun LinearLayout.rowCard(title: String, onClick: () -> Unit): DevUi.NavRow = with(ui) {
         lateinit var r: DevUi.NavRow
         card { r = navRow(null, title, onClick = onClick) }
@@ -311,7 +281,6 @@ class SettingsActivity : Activity() {
             val language = rowCard(SettingsPages.TITLES.getValue(Page.LANGUAGE)) { open(Page.LANGUAGE) }
             val style = rowCard("Writing style") { open(Page.STYLE) }
             val bubble = rowCard(SettingsPages.TITLES.getValue(Page.BUBBLE)) { open(Page.BUBBLE) }
-            val readAloud = rowCard(SettingsPages.TITLES.getValue(Page.READ_ALOUD)) { open(Page.READ_ALOUD) }
             val apps = rowCard("Excluded apps") { open(Page.APPS) }
             val timing = rowCard("Timing and limits") { open(Page.TIMING) }
             val plugins = rowCard(PluginsActivity.TITLE) { startActivity(Intent(this@SettingsActivity, PluginsActivity::class.java)) }
@@ -338,14 +307,14 @@ class SettingsActivity : Activity() {
                 ) { t -> applyNow { copy(theme = t) } }
             }
 
-            sectionLabel("Models")
-            val speechRow = rowCard("Speech to text") { open(Page.SPEECH) }
-            val cleanup = rowCard("AI cleanup") { open(Page.CLEANUP) }
-
-            sectionLabel("Connections")
-            val functions = rowCard(SettingsPages.TITLES.getValue(Page.FUNCTIONS)) { open(Page.FUNCTIONS) }
-            val engines = rowCard(EnginesActivity.TITLE) { EnginesActivity.open(this@SettingsActivity) }
-            val cloudRow = rowCard(CloudActivity.TITLE) { CloudActivity.open(this@SettingsActivity) }
+            // D193: where things run (Engines) and what runs where (Functions), in one group.
+            sectionLabel(ENGINES_AND_FUNCTIONS)
+            lateinit var engines: DevUi.NavRow
+            lateinit var functions: DevUi.NavRow
+            card {
+                engines = navRow(null, EnginesActivity.TITLE) { EnginesActivity.open(this@SettingsActivity) }
+                functions = navRow(null, SettingsPages.TITLES.getValue(Page.FUNCTIONS)) { open(Page.FUNCTIONS) }
+            }
 
             sectionLabel("Data & privacy")
             lateinit var history: DevUi.NavRow
@@ -367,20 +336,12 @@ class SettingsActivity : Activity() {
                 language.setSubtitle(SettingsSummary.language(s, app.effectiveLanguage(s)))
                 style.setSubtitle(dev.murmur.data.WritingStyle.summary(s))
                 bubble.setSubtitle(SettingsSummary.bubble(s))
-                readAloud.setSubtitle(SettingsSummary.readAloud(s, SpeechPlayer.rate(s.readAloudSpeed)))
                 apps.setSubtitle(SettingsSummary.apps(s))
                 timing.setSubtitle(SettingsSummary.timing(s))
                 plugins.setSubtitle(PluginsActivity.summary(app.settings.voiceActions))
                 assistant.setSubtitle(if (Assistant.held(this@SettingsActivity)) Assistant.ON else Assistant.OFF)
-                val st = if (d.serverConfigured) app.engine.router()?.cleanupStatus() else null
-                val models = health.serverModelNames(st?.serverLlmModel)
-                speechRow.setSubtitle(SettingsSummary.speech(d, app.engine.phoneSpeechReady(s), models))
-                cleanup.setSubtitle(SettingsSummary.cleanupRow(s, d.effective(), serverLlm = st?.serverLlm, server = models))
                 functions.setSubtitle(SettingsSummary.functions(d))
                 engines.setSubtitle("Your server: " + SettingsSummary.server(d, health, checking))
-                cloudRow.setSubtitle(
-                    SettingsSummary.cloud(d, app.cloudKeys.has(OpenRouter.ID), CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)),
-                )
                 history.setSubtitle(SettingsSummary.keepHistory(s.retention))
                 if (debug.isChecked != app.dev.debugLog) debug.isChecked = app.dev.debugLog
             }
@@ -413,25 +374,20 @@ class SettingsActivity : Activity() {
     }
 
     // =====================================================================================
-    // Speech to text (AndroidSpeech.dc.html)
-    // =====================================================================================
-
-    private fun renderSpeech() {
-        val sp = SpeechPage(this, ui, update = { f -> applyNow(f) }, openEngine = { open(Page.ENGINE) }, openFunctions = { open(Page.FUNCTIONS) })
-        speech = sp
-        val col = page { }
-        sp.render(col)
-        refreshers += sp::refresh
-    }
-
-    // =====================================================================================
     // Functions (D178)
     // =====================================================================================
 
     private fun renderFunctions() {
-        val fp = FunctionsPage(this, ui, update = { f -> applyNow(f) }, open = ::open, pickTranslateTo = ::pickTranslateTo, translateName = ::translateName, fn = FunctionsPage.fnOf(intent))
+        val fn = FunctionsPage.fnOf(intent)
+        val fp = FunctionsPage(this, ui, update = { f -> applyNow(f) }, pickTranslateTo = ::pickTranslateTo, translateName = ::translateName, fn = fn)
         val col = page { }
         fp.render(col)
+        // D193: the rest of the function's settings, formerly its own page.
+        when (fn) {
+            dev.murmur.data.Functions.Fn.CLEANUP -> col.cleanupSections()
+            dev.murmur.data.Functions.Fn.READ_ALOUD -> col.readAloudSections()
+            else -> Unit
+        }
         refreshers += fp::refresh
         // A model loads, or a key or address is saved elsewhere, while the page is open.
         status = fp::refresh
@@ -642,69 +598,15 @@ class SettingsActivity : Activity() {
     }
 
     // =====================================================================================
-    // Speech engine (on-device builds)
+    // AI cleanup's settings, below its engine on Functions › AI cleanup (D193)
     // =====================================================================================
 
-    private fun renderEngine() = with(ui) {
+    private fun LinearLayout.cleanupSections() = with(ui) {
         val s = app.settings.load()
-        page {
-            sectionLabel("ON-DEVICE ENGINE")
-            card {
-                choiceRows(
-                    listOf(
-                        DevUi.Choice(AsrEngine.WHISPER, "Whisper", "Many languages; uses the imported speech model"),
-                        DevUi.Choice(AsrEngine.PARAKEET, "Parakeet", "English only, more accurate; needs the imported model folder and ~1 GB RAM. Falls back to whisper if it can't load"),
-                    ),
-                    if (s.asrEngine == AsrEngine.PARAKEET) AsrEngine.PARAKEET else AsrEngine.WHISPER,
-                ) { e -> applyNow { copy(asrEngine = e) } }
-            }
-            note("Changes apply at once and reload the engine.")
-            sectionLabel("MODELS")
-            card {
-                val whisper = navRow(R.drawable.ic_set_mic, "Speech model (whisper)") { startActivity(Intent(this@SettingsActivity, ModelImportActivity::class.java)) }
-                val parakeet = navRow(R.drawable.ic_set_mic, "Parakeet model folder") { startActivity(ModelImportActivity.parakeetIntent(this@SettingsActivity)) }
-                val hebrew = navRow(R.drawable.ic_set_language, "Hebrew model") { startActivity(ModelImportActivity.hebrewIntent(this@SettingsActivity)) }
-                refreshers += {
-                    whisper.setSubtitle(fileName(app.settings.modelPath) ?: "None imported")
-                    parakeet.setSubtitle(fileName(app.settings.parakeetPath) ?: "None imported")
-                    hebrew.setSubtitle(SettingsSummary.hebrewModel(app.engine.hebrewModel()?.second?.label))
-                }
-            }
-        }
-    }
-
-    // =====================================================================================
-    // AI cleanup (on-device builds)
-    // =====================================================================================
-
-    private fun renderCleanup() = with(ui) {
-        val s = app.settings.load()
-        page {
-            note(
-                "Formatting rules always run while Auto-format (Language page) is on: spoken punctuation, " +
-                    "quotes and brackets, fillers, \"scratch that\", numbers, lists and your writing style. " +
-                    "AI cleanup also polishes each transcript (run-on sentences, leftover fillers, corrections) with the " +
-                    "engine chosen in Functions: a small model on this phone (pick it under Model below: import a GGUF " +
-                    "file or download one from your server; adds 1–3 s), your server's, your own AI server's or OpenRouter's. It is skipped when the text is already clean, and if it takes too " +
-                    "long, or changes too much, the formatted transcript is inserted instead. Dictionary replacements and " +
-                    "snippets apply either way.",
-            )
+        run {
             lateinit var strength: DevUi.ChoiceGroup<dev.murmur.core.CleanupLevel>
-            // D178: the engine is chosen on Functions; this row says which and opens it.
-            sectionLabel("ENGINE")
-            card {
-                val engine = navRow(R.drawable.ic_set_sparkle, SettingsSummary.ENGINE_ROW, "") { open(Page.FUNCTIONS) }
-                refreshers += { engine.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.CLEANUP, app.dev.load())) }
-            }
             val anyOn = { app.settings.load().llmEnabled || app.dev.load().effective().offPhoneCleanup }
             refreshers += { strength.isEnabled = anyOn() }
-            sectionLabel("MODEL")
-            card {
-                val model = navRow(R.drawable.ic_set_sparkle, "AI cleanup model") { startActivity(ModelImportActivity.llmIntent(this@SettingsActivity)) }
-                // The short name ("qwen2.5-0.5b") on one line: a long file name wrapped mid-word (the page shows the full name).
-                model.subtitle.apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }
-                refreshers += { model.setSubtitle(SettingsSummary.shortModel(fileName(app.settings.llmModelPath)) ?: "None imported") }
-            }
             sectionLabel("STRENGTH")
             card {
                 strength = choiceRows(
@@ -730,6 +632,15 @@ class SettingsActivity : Activity() {
                 }
             }
             note("How long the AI engine may take; after that, you get the text with the formatting rules only. A slow AI server may need longer. OpenRouter stops at 8 s.")
+            note(
+                "Formatting rules always run while Auto-format (Language page) is on: spoken punctuation, " +
+                    "quotes and brackets, fillers, \"scratch that\", numbers, lists and your writing style. " +
+                    "AI cleanup also polishes each transcript (run-on sentences, leftover fillers, corrections) with the " +
+                    "engine chosen above: a small model on this phone (import a GGUF file or download one from your server " +
+                    "on Engines › This phone; adds 1–3 s), your server's, your own AI server's or OpenRouter's. It is skipped when the text is already clean, and if it takes too " +
+                    "long, or changes too much, the formatted transcript is inserted instead. Dictionary replacements and " +
+                    "snippets apply either way.",
+            )
         }
     }
 
@@ -876,20 +787,17 @@ class SettingsActivity : Activity() {
     // Read aloud, and one language's voice
     // =====================================================================================
 
-    private fun renderReadAloud() = with(ui) {
+    /** Read aloud's settings, below its engine on Functions › Read aloud (D193). */
+    private fun LinearLayout.readAloudSections() = with(ui) {
         val s = app.settings.load()
-        page {
+        run {
+            sectionLabel("READING")
             card {
                 sliderRow(
                     "Reading speed", "How fast \"read this to me\" reads the selection",
                     min = 50, max = 200, step = 25, value = (SpeechPlayer.rate(s.readAloudSpeed) * 100).roundToInt(),
                 ) { SettingsSummary.speed(it / 100f) }
                     .onChange { pct -> applyNow { copy(readAloudSpeed = pct / 100f) } }
-            }
-            // D178: which engine reads (and its voice) is chosen on Functions.
-            card {
-                val engine = navRow(R.drawable.ic_scr_play, SettingsSummary.ENGINE_ROW, "") { open(Page.FUNCTIONS) }
-                refreshers += { engine.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.READ_ALOUD, app.dev.load())) }
             }
             sectionLabel("VOICE PER LANGUAGE")
             val rows = card { }
@@ -1012,6 +920,8 @@ class SettingsActivity : Activity() {
         const val EXTRA_PAGE = "page"
         /** The Voice page's language (a [Settings.voiceLanguage] key). */
         const val EXTRA_LANG = "lang"
+        /** The hub's group with Engines and Functions (D193). */
+        const val ENGINES_AND_FUNCTIONS = "Engines & functions"
         private const val REQ_BACKUP_EXPORT = 30
         private const val REQ_BACKUP_IMPORT = 31
         /** "Translate into" choices (D90): "" = the other keyboard language. */
@@ -1023,5 +933,26 @@ class SettingsActivity : Activity() {
         fun intent(ctx: Context, p: Page = Page.HUB): Intent = Intent(ctx, SettingsActivity::class.java).putExtra(EXTRA_PAGE, p.name)
 
         fun open(ctx: Context, p: Page) = ctx.startActivity(intent(ctx, p))
+
+        /** Writes the whole [Settings] from what is stored now with [f] applied, then its effects; false if nothing changed. */
+        internal fun applySettings(a: Activity, f: Settings.() -> Settings): Boolean {
+            val app = MurmurApp.of(a)
+            val old = app.settings.load()
+            val n = old.f()
+            if (n == old) return false
+            app.settings.save(n)
+            val e = SettingsPages.effects(old, n)
+            // Database work off the main thread (the engine reload is non-blocking).
+            if (e.purgeHistory) thread(name = "history-purge") { runCatching { app.history.purge(n.retention) } }
+            if (e.pruneRecordings) thread(name = "history-recordings") { runCatching { app.history.pruneAudio(n.retryAudioKeep) } }
+            if (n.theme != old.theme) ThemeMode.apply(a, n.theme)
+            if (e.reloadEngine) app.engine.reload()
+            // Hebrew with a Hebrew model installed loads that model instead (one model in RAM).
+            else if (n.language != old.language) app.engine.ensureLanguage()
+            if (n.llmEnabled && !old.llmEnabled && app.settings.llmModelPath == null) {
+                Toast.makeText(a, "AI cleanup needs a GGUF model: import one first.", Toast.LENGTH_LONG).show()
+            }
+            return true
+        }
     }
 }

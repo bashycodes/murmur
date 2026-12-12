@@ -145,7 +145,7 @@ object ModelPages {
             "on the phone itself (punctuation, fillers, \"scratch that\" corrections, lists). " +
             (if (server) "Import a GGUF file you copied to the phone, or download one from your own server. "
             else "Import a GGUF file you copied to the phone (the links under Recommended are for a computer). ") +
-            "Turn \"This phone\" on under Settings → AI cleanup → Engines to use it. Expect 1–3 s extra per dictation; " +
+            "Pick \"This phone\" under Settings → Functions → AI cleanup to use it. Expect 1–3 s extra per dictation; " +
             "if cleanup takes longer than 3 s the formatted transcript is inserted instead."
     }
 }

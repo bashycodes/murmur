@@ -165,7 +165,7 @@ class MainActivity : Activity() {
                 serverAi = app.engine.router()?.cleanupStatus()?.serverLlm == true,
                 phoneAi = ready?.llm is dev.murmur.data.EnginePlan.LlmStatus.Loaded,
             )) out += HomeTab.Notice(SETUP_CLEANUP, SETUP_CLEANUP_TEXT, onDismiss = { app.dev.setupCleanupDismissed = true; updateNotices() }) {
-            EnginesActivity.open(this)
+            EnginesActivity.open(this, dev.murmur.data.Functions.Engine.OWN_AI)
         }
         home.setNotices(out)
     }
@@ -281,7 +281,7 @@ class MainActivity : Activity() {
 
     private fun openPermissions() = startActivity(PermissionsActivity.intent(this))
 
-    /** Speech engines are set in Settings → Speech to text (Developer settings keep only the server). */
+    /** Which engine runs speech to text is chosen on Settings → Functions. */
     private fun openEngines() = SettingsActivity.open(this, SettingsPages.Page.FUNCTIONS)
 
     private fun extra(e: Extra) {

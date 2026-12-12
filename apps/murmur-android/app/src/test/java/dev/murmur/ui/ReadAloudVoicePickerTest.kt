@@ -34,7 +34,7 @@ class ReadAloudVoicePickerTest {
 
     @Test fun theServerVoicesAreListedWithTheDefaultFirst() {
         val app = RuntimeEnvironment.getApplication()
-        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(app, Page.READ_ALOUD)).setup().get()
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(app, dev.murmur.data.Functions.Fn.READ_ALOUD)).setup().get()
         val t = walk(a.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }
         val root = a.window.decorView
         val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)

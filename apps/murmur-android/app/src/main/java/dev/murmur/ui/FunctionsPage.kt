@@ -18,13 +18,14 @@ import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
 import dev.murmur.service.ReadAloud
-import dev.murmur.service.SpeechPlayer
 import java.io.File
 
 /**
- * Settings → Functions (D178; Windows' Functions page, D177): a compact list, one row per function
- * with its engine on the right. Tapping a row opens that function's own page ([fn]) with its engine
- * choice and its own options (model, voice, the phone's voice per language, the target language).
+ * Settings → Functions (D178, D193; Windows' Functions page, D177): a compact list, one row per
+ * function with its engine on the right. Tapping a row opens that function's own page ([fn]) with
+ * its engine choice and its own options (model, voice, the target language); SettingsActivity adds
+ * the rest of a function's settings below (AI cleanup's strength and time limit, Read aloud's speed
+ * and voices). The engines themselves are set up on Engines.
  * An engine that isn't set up is listed disabled with why, and the page links to Engines. A pick
  * applies at once ([Functions.set]); what else it moves and OpenRouter's consent are asked first, in one dialog.
  * Calls run on this phone only and are listed for clarity.
@@ -34,7 +35,6 @@ internal class FunctionsPage(
     private val ui: DevUi,
     /** SettingsActivity.applyNow: writes [Settings] and runs its effects (the AI model loads or unloads). */
     private val update: (Settings.() -> Settings) -> Unit,
-    private val open: (Page) -> Unit,
     /** "Translate into" (shared with the Carousel's Translate row); calls back once picked. */
     private val pickTranslateTo: (() -> Unit) -> Unit,
     private val translateName: (String) -> String,
@@ -68,8 +68,8 @@ internal class FunctionsPage(
         box.removeAllViews()
         if (fn != null) return box.detail(rows.first { it.f == fn }, s)
         with(ui) {
-            box.card { for (r in rows) if (r.f != Fn.CALLS) fnRow(r.f, value(r), "") { activity.startActivity(intent(activity, r.f)) } }
-            box.card { fnRow(Fn.CALLS, Engine.DEVICE.label, CALLS_NOTE, null) }
+            box.card { for (r in rows) if (r.f != Fn.CALLS) valueRow(ICONS.getValue(r.f), r.f.title, value(r)) { activity.startActivity(intent(activity, r.f)) } }
+            box.card { valueRow(ICONS.getValue(Fn.CALLS), Fn.CALLS.title, Engine.DEVICE.label, CALLS_NOTE, null) }
         }
     }
 
@@ -81,15 +81,6 @@ internal class FunctionsPage(
             r.opts.none { it.second == null } -> SET_UP
             else -> Engine.OFF.label
         }
-    }
-
-    /** Icon, name, the engine on the right; [onClick] null = not tappable (Calls). */
-    private fun LinearLayout.fnRow(f: Fn, value: String, sub: String, onClick: (() -> Unit)?) = with(ui) {
-        val row = navRow(ICONS.getValue(f), f.title, sub, chevron = onClick != null) { onClick?.invoke() }.view as LinearLayout
-        val v = tv(value, TypeScale.SUB, p.muted).apply { setPadding(0, 0, dp(4), 0) }
-        row.addView(v, if (onClick != null) row.childCount - 1 else row.childCount)
-        row.contentDescription = listOf(f.title, value, sub).filter { it.isNotEmpty() }.joinToString(", ")
-        if (onClick == null) { row.isClickable = false; row.background = null }
     }
 
     /** [r]'s page: its engine choice (Off last), the Engines link and OpenRouter's OK, then its own options. */
@@ -126,30 +117,25 @@ internal class FunctionsPage(
         fun file(p: String?) = p?.let { File(it).name }
         when (f) {
             Fn.SPEECH -> when (e) {
-                Engine.DEVICE -> navRow(R.drawable.ic_set_mic, "Speech model", SettingsSummary.engine(s, file(app.settings.modelPath), file(app.settings.parakeetPath))) { open(Page.ENGINE) }
+                Engine.DEVICE -> navRow(R.drawable.ic_set_mic, "Speech model", SettingsSummary.engine(s, file(app.settings.modelPath), file(app.settings.parakeetPath))) { EnginesActivity.open(activity, Engine.DEVICE) }
                 Engine.OPENROUTER -> navRow(R.drawable.ic_set_mic, "Model", CloudCatalog.modelSummary(d.cloud.stt.model, d.cloud.stt.sttPath)) { ModelPickerActivity.open(activity, CloudCatalog.Use.STT) }
                 else -> Unit
             }
             Fn.HEBREW_SPEECH -> if (e == Engine.DEVICE) {
                 navRow(R.drawable.ic_set_language, "Hebrew model", SettingsSummary.hebrewModel(app.engine.hebrewModel()?.second?.label)) { activity.startActivity(ModelImportActivity.hebrewIntent(activity)) }
             }
-            Fn.CLEANUP -> {
-                when (e) {
-                    Engine.DEVICE -> navRow(R.drawable.ic_set_sparkle, "AI model", SettingsSummary.shortModel(file(app.settings.llmModelPath)) ?: "None imported") { activity.startActivity(ModelImportActivity.llmIntent(activity)) }
-                    Engine.OPENROUTER -> navRow(R.drawable.ic_set_sparkle, "Model", CloudCatalog.modelSummary(d.cloud.cleanup.model)) { ModelPickerActivity.open(activity, CloudCatalog.Use.CLEANUP) }
-                    Engine.OWN_AI -> navRow(R.drawable.ic_set_sparkle, "Model", d.cloud.customCleanup.model.ifEmpty { "Not set" }) { EnginesActivity.open(activity) }
-                    else -> Unit
-                }
-                navRow(null, "Strength and time limit", SettingsSummary.levelName(s.strength)) { open(Page.CLEANUP) }
+            Fn.CLEANUP -> when (e) {
+                Engine.DEVICE -> navRow(R.drawable.ic_set_sparkle, "AI model", SettingsSummary.shortModel(file(app.settings.llmModelPath)) ?: "None imported") { activity.startActivity(ModelImportActivity.llmIntent(activity)) }
+                Engine.OPENROUTER -> navRow(R.drawable.ic_set_sparkle, "Model", CloudCatalog.modelSummary(d.cloud.cleanup.model)) { ModelPickerActivity.open(activity, CloudCatalog.Use.CLEANUP) }
+                Engine.OWN_AI -> navRow(R.drawable.ic_set_sparkle, "Model", d.cloud.customCleanup.model.ifEmpty { "Not set" }) { EnginesActivity.open(activity, Engine.OWN_AI) }
+                else -> Unit
             }
             Fn.TRANSLATE -> navRow(R.drawable.ic_set_language, "Translate into", translateName(s.translateTo)) { pickTranslateTo { shown = null; refresh() } }
             Fn.READ_ALOUD -> when (e) {
-                Engine.DEVICE -> navRow(R.drawable.ic_set_language, "Voice per language", SettingsSummary.readAloud(s, SpeechPlayer.rate(s.readAloudSpeed))) { open(Page.READ_ALOUD) }
                 Engine.SERVER -> {
                     val voices = NativeMurmurCore.serverVoices()
                     val id = ReadAloud.serverVoiceId(s.readAloudMurmurVoice, voices.map { it.first })
                     navRow(R.drawable.ic_scr_play, "Voice", voices.firstOrNull { it.first == id }?.second ?: "Your server's default") { pickServerVoice(voices, id) }
-                    navRow(R.drawable.ic_set_language, "Phone voice for other languages", "Your server reads English") { open(Page.READ_ALOUD) }
                 }
                 Engine.OWN_AI -> {
                     lateinit var model: DevUi.FieldRow

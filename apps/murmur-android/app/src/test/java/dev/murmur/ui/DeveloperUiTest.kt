@@ -74,7 +74,7 @@ class DeveloperUiTest {
         assertTrue(c.get().isFinishing)
         assertEquals(EnginesActivity::class.java.name, shadowOf(c.get()).nextStartedActivity.component?.className)
         val hub = launch(Page.HUB)
-        rowTitled(hub, EnginesActivity.TITLE).performClick()
+        rowTitled(hub, EnginesActivity.SERVER).performClick()
         assertEquals(EnginesActivity::class.java.name, shadowOf(hub).nextStartedActivity.component?.className)
     }
 

@@ -114,7 +114,7 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
         parent.sectionLabel("FROM YOUR SERVER")
         if (!s.serverConfigured) {
             parent.note("Download models from your own server instead of copying files. Set it up first.")
-            parent.action("Set up your server", DevUi.Style.TONAL) { EnginesActivity.open(host.activity) }
+            parent.action("Set up your server", DevUi.Style.TONAL) { EnginesActivity.open(host.activity, dev.murmur.data.Functions.Engine.SERVER) }
             return
         }
         val list = models

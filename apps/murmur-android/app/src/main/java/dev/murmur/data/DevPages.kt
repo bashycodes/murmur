@@ -15,7 +15,7 @@ import dev.murmur.data.DevSettingsForm.Input
  * test on [Page.ENGINES].
  */
 object DevPages {
-    /** D28: the cloud has its own page (ui/CloudActivity), not a sub-page of this form. */
+    /** D28: the cloud has its own section (ui/CloudSection, on Engines › OpenRouter), not a sub-page of this form. */
     enum class Page { HUB, ENGINES, SERVER, DEBUG, STATUS }
 
     private val SERVER_FIELDS = setOf(

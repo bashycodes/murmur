@@ -166,9 +166,8 @@ class ShellPagesTest {
     @Test fun drawerEngineLinesOpenTheirOwnSettingsPage() {
         // Owner report: both lines opened Developer settings.
         assertEquals(speechPage, ShellPages.speechLine(DevSettings.defaults(), true).page)
-        assertEquals("Speech to text", SettingsPages.TITLES.getValue(SettingsPages.Page.SPEECH))
         assertEquals(cleanupPage, ShellPages.cleanupLine(Settings(), serverOnly).page)
-        assertEquals("AI cleanup", SettingsPages.TITLES.getValue(SettingsPages.Page.CLEANUP))
+        assertEquals("Functions", SettingsPages.TITLES.getValue(SettingsPages.Page.FUNCTIONS))
     }
 
     @Test fun customServerOnlyCleanupShowsAsOnAndNamesIt() {

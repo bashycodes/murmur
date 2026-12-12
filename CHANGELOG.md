@@ -18,7 +18,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
-- Android Functions page: a compact list, one row per function with its engine on the right ("Off" or "Set up" when it has none). Tap a row for that function's own page with its engine choice and only its options; engines not set up stay disabled with a link to Engines.
+- Android Settings, Functions: a compact list, one row per function with its engine on the right ("Off" or "Set up" when it has none). A row opens that function's own page with its engine choice, its options and the rest of its settings: AI cleanup's strength and time limit and Read aloud's speed and voices now live there, and their separate pages are gone (D193).
+- Android Settings, Engines: a compact list with each engine's status. A row opens that engine's page with everything it needs: This phone holds the speech model, Whisper / Parakeet and the AI model; Your server holds the server form and Users & keys; OpenRouter holds the key and the former Cloud page. The Settings home has one "Engines & functions" group (D193).
 
 ## [2.0.6] - 2026-12-11
 

@@ -3,7 +3,7 @@ package dev.murmur.data
 import dev.murmur.data.DevSettings.Route
 
 /**
- * The Cloud page's state changes (ui/CloudActivity, ui/ModelPickerActivity), pure for
+ * The Cloud page's state changes (ui/CloudSection, ui/ModelPickerActivity), pure for
  * the JVM tests. Each use has its own opt-in and its own consent record: turning one on never
  * turns the other on, and turning a use off keeps its consent (turning it on again asks nothing).
  *

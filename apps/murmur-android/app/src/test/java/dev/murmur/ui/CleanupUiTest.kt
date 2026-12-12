@@ -4,7 +4,6 @@ import android.app.Activity
 import android.widget.Switch
 import dev.murmur.MurmurApp
 import dev.murmur.data.DevSettings
-import dev.murmur.data.SettingsPages.Page
 import dev.murmur.ui.UiTestKit.idle
 import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
@@ -20,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-/** Settings → AI cleanup: its engine is chosen on Functions (D178); the model, strength and time limit stay. */
+/** Functions › AI cleanup (D193): its engine on top, then its strength and time limit (formerly their own page). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
 class CleanupUiTest {
@@ -28,34 +27,28 @@ class CleanupUiTest {
     private val app get() = MurmurApp.of(ctx)
 
     private fun launch(): Activity =
-        Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.CLEANUP)).setup().visible().get()
-
+        Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, dev.murmur.data.Functions.Fn.CLEANUP)).setup().visible().get()
 
     @After fun reset() {
         app.dev.save(DevSettings.defaults())
         app.settings.save(app.settings.load().copy(llmEnabled = dev.murmur.data.Settings().llmEnabled))
     }
 
-    /** D178: no engine list, Commands picker or switches here; the Engine row opens Settings → Functions. */
-    @Test fun theEngineIsChosenOnFunctions() {
+    @Test fun strengthAndTimeLimitSitBelowTheEngine() {
         val a = launch()
+        assertEquals("AI cleanup", a.title.toString())
         val t = texts(a)
-        for (gone in listOf("Engines", "Change order", "COMMANDS", "Same as cleanup")) assertFalse(gone, gone in t)
+        for (want in listOf(FunctionsPage.ENGINE, "STRENGTH", "GIVE UP AFTER")) assertTrue(want, want in t)
+        assertTrue("engine first", t.indexOf(FunctionsPage.ENGINE) < t.indexOf("STRENGTH"))
+        // No old ranked list or switches.
+        for (gone in listOf("Change order", "COMMANDS", "Same as cleanup")) assertFalse(gone, gone in t)
         assertTrue(walk(a.window.decorView).filterIsInstance<Switch>().none())
-        rowTitled(a, dev.murmur.data.SettingsSummary.ENGINE_ROW).performClick(); idle()
-        val next = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
-        assertEquals(Page.FUNCTIONS.name, next.getStringExtra(SettingsActivity.EXTRA_PAGE))
     }
 
-    /** v1.1.2: the Model row wrapped the file name mid-word ("…q4_k_m.ggu" / "f"); it shows the short name on one line. */
-    @Test fun modelRowShowsTheShortNameOnOneLine() {
-        val keep = app.settings.llmModelPath
-        app.settings.llmModelPath = java.io.File(ctx.filesDir, "qwen2.5-0.5b-instruct-q4_k_m.gguf").path
-        try {
-            val a = launch()
-            val sub = UiTestKit.walk(a.window.decorView).filterIsInstance<android.widget.TextView>().single { it.text.toString() == "qwen2.5-0.5b" }
-            assertEquals(1, sub.maxLines)
-            assertFalse("qwen2.5-0.5b-instruct-q4_k_m.gguf" in texts(a))
-        } finally { app.settings.llmModelPath = keep }
+    @Test fun aStrengthPickIsSaved() {
+        app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = mapOf(dev.murmur.data.Functions.Fn.CLEANUP to dev.murmur.data.Functions.Engine.SERVER)))
+        val a = launch()
+        rowTitled(a, "High").performClick(); idle()
+        assertEquals(dev.murmur.core.CleanupLevel.HIGH, app.settings.load().cleanup)
     }
 }

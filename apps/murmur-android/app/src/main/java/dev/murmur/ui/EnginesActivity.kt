@@ -31,6 +31,7 @@ import dev.murmur.data.DevSettingsForm.Field
 import dev.murmur.data.DevSummary
 import dev.murmur.data.EngineStatus
 import dev.murmur.data.EngineStatus.Badge
+import dev.murmur.data.Functions.Engine
 import dev.murmur.data.HostRules
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
@@ -42,15 +43,19 @@ import java.util.Date
 import kotlin.concurrent.thread
 
 /**
- * Settings → Engines (D167, D174; Windows' Engines page): where the functions can run, each set up once
- * here, as a card with its status badge (Not set up / Not tested / Connected / Error with the cause):
- *   This phone          its speech, Hebrew and AI models, with links to manage them
+ * Settings → Engines (D167, D174, D193; Windows' Engines page): where the functions can run, each set
+ * up once. The page is a compact list (icon, name, status: Not set up / Not tested / Connected / Ready /
+ * Error); a row opens that engine's page ([EXTRA_ENGINE], same activity) with its status badge and
+ * everything it needs:
+ *   This phone          the speech model and its imports, Whisper / Parakeet, the AI model ([PhonePage];
+ *                       formerly Settings → Speech to text and Model on this phone)
  *   Your server         address (its scheme sets TLS), port, pin, token (secret), timeouts; Save,
  *                       Test connection; with an admin key (D39) USERS & KEYS. Formerly Server &
  *                       diagnostics → Server ([DevPages.Page.SERVER] now opens this page)
  *   Your own AI server  D52/D121 address, optional key, Test connection (saves both and picks the
  *                       model), model. Formerly on the Cloud page
- *   OpenRouter          the key (Save, Test), the consents given. Formerly on the Cloud page
+ *   OpenRouter          the key (Save, Test), the consents given, then the cloud settings ([CloudSection]:
+ *                       provider, privacy, speech-to-text, cleanup, usage; formerly the Cloud page)
  * Which engine each function uses is chosen on Settings → Functions (D178). Keys and the token never
  * reach the a11y tree, logs or the badges.
  * The server form saves like the old Server page: Save, or valid edits when leaving ([DevDraft]).
@@ -61,10 +66,13 @@ class EnginesActivity : Activity() {
     private val refreshers = ArrayList<() -> Unit>()
     private var backCallback: OnBackInvokedCallback? = null
     private val main = Handler(Looper.getMainLooper())
+    /** null: the list; else this engine's page. */
+    private var engine: Engine? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = TITLE
+        engine = engineOf(intent)
+        title = engine?.let(::nameOf) ?: TITLE
         ui = DevUi(this)
         app.migrateCloud()
         draft = DevDraft.of(app.dev.load(), DevPages.Page.SERVER)
@@ -72,7 +80,7 @@ class EnginesActivity : Activity() {
         backCallback = OnBackInvokedCallback { confirmLeave() }.also {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
         }
-        savedInstanceState?.getStringArray(STATE_DRAFT)?.let { restoreFields(it) }
+        if (engine == Engine.SERVER) savedInstanceState?.getStringArray(STATE_DRAFT)?.let { restoreFields(it) }
         validate()
     }
 
@@ -86,7 +94,7 @@ class EnginesActivity : Activity() {
         draft = draft.rebase(app.dev.load())
         validate()
         refresh()
-        main.postDelayed(prefillPoll, 2_000)
+        if (engine == Engine.OWN_AI) main.postDelayed(prefillPoll, 2_000)
     }
 
     /** Backgrounding (home, recents, another app to copy a token from) keeps valid server edits. */
@@ -108,14 +116,47 @@ class EnginesActivity : Activity() {
     private fun alive() = !isFinishing && !isDestroyed
 
     private fun render() = with(ui) {
-        screen(header = { topBar(TITLE, DevUi.TopNav.BACK, onNav = ::confirmLeave) }) {
-            note(INTRO)
-            phoneCard()
-            serverCard()
-            ownAiCard()
-            openRouterCard()
+        screen(header = { topBar(title.toString(), DevUi.TopNav.BACK, onNav = ::confirmLeave) }) {
+            when (engine) {
+                null -> list()
+                Engine.DEVICE -> phoneCard()
+                Engine.SERVER -> serverCard()
+                Engine.OWN_AI -> ownAiCard()
+                Engine.OPENROUTER -> {
+                    openRouterCard()
+                    val col = this
+                    CloudSection(this@EnginesActivity, ui).also { c -> c.render(col); refreshers += c::refresh }
+                }
+                Engine.OFF -> Unit
+            }
         }
     }
+
+    /** The list: a row per engine with its status; a row opens its page. */
+    private fun LinearLayout.list() = with(ui) {
+        note(INTRO)
+        card {
+            for ((e, icon) in ICONS) {
+                val row = valueRow(icon, nameOf(e), "") { open(this@EnginesActivity, e) }
+                refreshers += { row.set(badge(e).text) }
+            }
+        }
+    }
+
+    /** [e]'s status, as its page's badge shows it. */
+    private fun badge(e: Engine): Badge {
+        val d = app.dev.load()
+        return when (e) {
+            Engine.DEVICE -> EngineStatus.phone(app.engine.phoneSpeechReady(app.settings.load()))
+            Engine.SERVER -> EngineStatus.of(d.serverConfigured, serverHealth(d)?.ok)
+            Engine.OWN_AI -> EngineStatus.of(LiteLLM.normalizeBaseUrl(d.cloud.customCleanup.baseUrl) != null, app.engineTests.result(OWN_AI, ownSetup(d)))
+            Engine.OPENROUTER, Engine.OFF -> EngineStatus.of(app.cloudKeys.has(OpenRouter.ID), app.engineTests.result(OpenRouter.NAME, openRouterSetup()))
+        }
+    }
+
+    /** The newest probe of the saved server: a Test of other values never counts for it. */
+    private fun serverHealth(d: DevSettings): HealthReport? =
+        app.serverHealth.latest(d.effective(), app.engine.router()?.let { r -> runCatching { r.routeStatus().health }.getOrNull() })?.report
 
     /** Back: valid server edits are saved on the way out; ones that cannot be saved yet are asked about. */
     private fun confirmLeave() {
@@ -165,20 +206,13 @@ class EnginesActivity : Activity() {
     private fun fileName(path: String?) = path?.let { File(it).name }
 
     private fun LinearLayout.phoneCard() = with(ui) {
-        sectionLabel("THIS PHONE")
         card {
             val head = header(PHONE, R.drawable.ic_scr_phone)
-            val speech = navRow(R.drawable.ic_set_mic, "Speech model") { SettingsActivity.open(this@EnginesActivity, SettingsPages.Page.ENGINE) }
-            val hebrew = navRow(R.drawable.ic_set_language, "Hebrew model") { startActivity(ModelImportActivity.hebrewIntent(this@EnginesActivity)) }
-            val ai = navRow(R.drawable.ic_set_sparkle, "AI model") { startActivity(ModelImportActivity.llmIntent(this@EnginesActivity)) }
-            refreshers += {
-                val s = app.settings.load()
-                head.show(PHONE, EngineStatus.phone(app.engine.phoneSpeechReady(s)), "Works offline; nothing leaves the phone")
-                speech.setSubtitle(SettingsSummary.engine(s, fileName(app.settings.modelPath), fileName(app.settings.parakeetPath)))
-                hebrew.setSubtitle(SettingsSummary.hebrewModel(app.engine.hebrewModel()?.second?.label))
-                ai.setSubtitle(SettingsSummary.shortModel(fileName(app.settings.llmModelPath)) ?: "None imported")
-            }
+            refreshers += { head.show(PHONE, badge(Engine.DEVICE), "Works offline; nothing leaves the phone") }
         }
+        val page = PhonePage(this@EnginesActivity, ui) { f -> if (SettingsActivity.applySettings(this@EnginesActivity, f)) refresh() }
+        page.render(this@phoneCard)
+        refreshers += page::refresh
     }
 
     // =====================================================================================
@@ -215,10 +249,8 @@ class EnginesActivity : Activity() {
             token = secretRow("Token", s.token, TOKEN_HELP, "token", onEdit = edit)
             refreshers += {
                 val d = app.dev.load()
-                val e = d.effective()
-                // The newest probe of the saved server: a Test of other values never counts for it.
-                val h = app.serverHealth.latest(e, app.engine.router()?.let { r -> runCatching { r.routeStatus().health }.getOrNull() })?.report
-                head.show(SERVER, EngineStatus.of(d.serverConfigured, h?.ok), DevSummary.server(d), h?.takeIf { !it.ok }?.let(DevText::probe))
+                val h = serverHealth(d)
+                head.show(SERVER, badge(Engine.SERVER), DevSummary.server(d), h?.takeIf { !it.ok }?.let(DevText::probe))
             }
         }
         saveAction = action("Save", DevUi.Style.PRIMARY) { onSave() }
@@ -268,6 +300,8 @@ class EnginesActivity : Activity() {
     }
 
     private fun validate(): DevSettingsForm.Result {
+        // The server form is only on Your server's page.
+        if (fieldRows.isEmpty()) return draft.result()
         draft = draft.edit { readViews(this) }
         val r = draft.result()
         for ((f, row) in fieldRows) row.setError(r.errors[f])
@@ -391,7 +425,7 @@ class EnginesActivity : Activity() {
                 val setup = ownSetup(d)
                 val setUp = LiteLLM.normalizeBaseUrl(c.baseUrl) != null
                 head.show(
-                    OWN_AI, EngineStatus.of(setUp, app.engineTests.result(OWN_AI, setup)),
+                    OWN_AI, badge(Engine.OWN_AI),
                     if (setUp) c.host + (if (c.model.isNotEmpty()) " · ${c.model}" else "") else "Add its address, then Test connection",
                     app.engineTests.cause(OWN_AI, setup),
                 )
@@ -546,7 +580,7 @@ class EnginesActivity : Activity() {
                     CloudPage.consentLine(d.cloud.cleanup.consentAtMs, d.cloud.cleanup.consentOk, "cleanup", ::date)
                 val setup = openRouterSetup()
                 head.show(
-                    OpenRouter.NAME, EngineStatus.of(app.cloudKeys.has(OpenRouter.ID), app.engineTests.result(OpenRouter.NAME, setup)),
+                    OpenRouter.NAME, badge(Engine.OPENROUTER),
                     if (app.cloudKeys.has(OpenRouter.ID)) "Key saved" else "Paste a key, then Save key",
                     app.engineTests.cause(OpenRouter.NAME, setup),
                 )
@@ -637,8 +671,25 @@ class EnginesActivity : Activity() {
         private const val URL_EXAMPLE = "http://ai.example.lan:4000"
         private const val TYPE_MODEL = "Type a model id…"
 
-        fun intent(ctx: Context): Intent = Intent(ctx, EnginesActivity::class.java)
+        /** The engine ([Engine.wire]) a page opens on; none = the list. */
+        const val EXTRA_ENGINE = "engine"
+        private val ICONS = listOf(
+            Engine.DEVICE to R.drawable.ic_scr_phone, Engine.SERVER to R.drawable.ic_dev_server,
+            Engine.OWN_AI to R.drawable.ic_set_sparkle, Engine.OPENROUTER to R.drawable.ic_dev_cloud,
+        )
 
-        fun open(ctx: Context) = ctx.startActivity(intent(ctx))
+        fun nameOf(e: Engine) = when (e) {
+            Engine.DEVICE -> PHONE
+            Engine.SERVER -> SERVER
+            Engine.OWN_AI -> OWN_AI
+            Engine.OPENROUTER -> OpenRouter.NAME
+            Engine.OFF -> TITLE
+        }
+
+        fun engineOf(i: Intent): Engine? = i.getStringExtra(EXTRA_ENGINE)?.let { w -> Engine.entries.firstOrNull { it.wire == w && it != Engine.OFF } }
+
+        fun intent(ctx: Context, e: Engine? = null): Intent = Intent(ctx, EnginesActivity::class.java).apply { e?.let { putExtra(EXTRA_ENGINE, it.wire) } }
+
+        fun open(ctx: Context, e: Engine? = null) = ctx.startActivity(intent(ctx, e))
     }
 }

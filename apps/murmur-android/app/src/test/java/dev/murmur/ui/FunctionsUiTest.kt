@@ -78,7 +78,7 @@ class FunctionsUiTest {
         val t = texts(a)
         for (f in Fn.entries) assertTrue(f.title, f.title in t)
         assertTrue("no dropdowns or options on the list", walk(a.window.decorView).none { it is Spinner })
-        assertFalse("options live on each function's page", "Strength and time limit" in t)
+        assertFalse("options live on each function's page", "STRENGTH" in t)
         assertEquals("Speech to text, Your server", listValue(a, Fn.SPEECH))
         assertEquals("AI cleanup, Off", listValue(a, Fn.CLEANUP))
         val calls = walk(a.window.decorView).first { it.contentDescription?.startsWith("Calls,") == true }
@@ -94,7 +94,7 @@ class FunctionsUiTest {
         assertEquals("AI cleanup", cleanup.title.toString())
         val t = texts(cleanup)
         assertTrue(FunctionsPage.ENGINE in t)
-        assertTrue("Strength and time limit" in t)
+        assertTrue("STRENGTH" in t)
         assertFalse("Translate into" in t)
         assertFalse("not the list", FunctionsPage.INTRO in t)
         UiTestKit.assertTouchTargets(cleanup, "AI cleanup")
@@ -180,7 +180,7 @@ class FunctionsUiTest {
                 cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = CustomCleanupSettings("http://10.0.0.5:4000", "m")),
                 functions = mapOf(Fn.CLEANUP to Engine.OWN_AI),
             ))
-            val a = Robolectric.buildActivity(CloudActivity::class.java, Intent(ctx, CloudActivity::class.java)).setup().visible().get()
+            val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.OPENROUTER)).setup().visible().get()
             val before = app.dev.load()
             val segment = { walk(a.window.decorView).first { it is android.widget.TextView && it.isClickable && it.text.toString() == "OpenRouter" } }
             segment().performClick(); idle()
@@ -207,11 +207,18 @@ class FunctionsUiTest {
     }
 
     @Test fun drawsThePage() {
-        app.dev.save(app.dev.load().copy(host = "https://desktop.example.lan", functions = mapOf(Fn.CLEANUP to Engine.SERVER, Fn.READ_ALOUD to Engine.DEVICE)))
+        app.dev.save(app.dev.load().copy(host = "https://desktop.example.lan", functions = mapOf(Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.SERVER, Fn.READ_ALOUD to Engine.DEVICE)))
         val a = launch()
         draw(a, "settings-functions")
-        draw(detail(a, Fn.READ_ALOUD), "settings-functions-read-aloud")
+        draw(detail(a, Fn.SPEECH), "settings-functions-speech")
         draw(detail(a, Fn.CLEANUP), "settings-functions-cleanup")
+        draw(detail(a, Fn.READ_ALOUD), "settings-functions-read-aloud")
+        fun build(cls: Class<out Activity>, i: Intent) = Robolectric.buildActivity(cls, i).setup().visible().get()
+        draw(build(SettingsActivity::class.java, SettingsActivity.intent(ctx)), "settings-home")
+        draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx)), "engines")
+        draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)), "engines-your-server")
+        draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.OPENROUTER)), "engines-openrouter")
+        draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.DEVICE)), "engines-this-phone")
     }
 
     /** The whole screen: the top bar over the full (unscrolled) column. */
