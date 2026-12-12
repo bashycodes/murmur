@@ -19,6 +19,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Fixed
 
 - Android: running Dictate or Auto from a shortcut (for example the side key through RegiStar) no longer closes the app you were in and shows the home screen; the bubble and card show over that app and a paste lands in it (D195). After updating, open Murmur once, then pick *Murmur › Dictate* or *Murmur › Auto* again in RegiStar, Routines or wherever a shortcut was mapped or pinned (the old ones stop working). In the icon's long-press menu they now come after New note and Quick note.
+- Android: Calls no longer fails a new call recording with "no audio track" right after the call. It waits until the phone has finished writing the recording (D196).
 
 ## [2.0.6] - 2026-12-11
 

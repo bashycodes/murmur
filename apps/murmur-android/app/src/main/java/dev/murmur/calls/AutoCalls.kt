@@ -32,8 +32,10 @@ class MediaStoreRecordings(private val ctx: Context) : RecordingSource {
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED,
         )
-        // Pending (still being written) files are not returned by default; empty ones are skipped.
-        val sel = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.GENERATION_ADDED} > ? AND ${MediaStore.MediaColumns.SIZE} > 0"
+        // Pending files are not returned by default. Samsung adds the row when the call starts and
+        // writes to it until the call ends; the duration is only filled once the file is closed
+        // and scanned, so DURATION > 0 = finished. The row's update at the end triggers a new scan.
+        val sel = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.GENERATION_ADDED} > ? AND ${MediaStore.MediaColumns.SIZE} > 0 AND ${MediaStore.MediaColumns.DURATION} > 0"
         val out = ArrayList<Recording>()
         ctx.contentResolver.query(uri, cols, sel, arrayOf("$CALL_DIR%", after.toString()), "${MediaStore.MediaColumns.GENERATION_ADDED} ASC")?.use { c ->
             while (c.moveToNext()) {
@@ -47,6 +49,11 @@ class MediaStoreRecordings(private val ctx: Context) : RecordingSource {
 
     companion object {
         const val CALL_DIR = "Recordings/Call/"
+
+        /** The file's size on disk now (metadata only, nothing read), or null when it can't be opened. */
+        fun size(ctx: Context, uri: String): Long? = runCatching {
+            ctx.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { it.statSize }
+        }.getOrNull()
     }
 }
 
