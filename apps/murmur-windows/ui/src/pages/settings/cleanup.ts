@@ -1,4 +1,5 @@
-// Settings → AI cleanup (design: SettingsCleanup.dc.html). Markup only: the
+// Functions › AI cleanup (design: SettingsCleanup.dc.html; a sub-page of
+// Functions since D194, with its engine group). Markup only: the
 // behaviour is in features/ai.ts, features/models.ts and features/openrouter.ts.
 // The engine is chosen on Settings → Functions (D177); cloud cleanup goes to
 // the Cloud provider (D78): OpenRouter, or the user's own server (D52).
@@ -6,19 +7,15 @@
 // always gets the text around the cursor and the words on screen (never the
 // app name).
 
-import { advanced, group, heading, row, toggle } from "../../lib/markup.js";
+import { advanced, group, row, toggle } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
 import { browseButton, LLM_DOWNLOAD_ROW } from "../../features/models.js";
-import { functionsLink } from "./functions.js";
+import { engineGroup, functionPage } from "./functions.js";
 
-export const settingsCleanupPage: Page = {
-  id: "settings-cleanup",
-  area: "settings",
-  template: `
-${heading(
+export const settingsCleanupPage: Page = functionPage(
+  "settings-cleanup",
   "AI cleanup",
-  `Fixes punctuation, filler words and self-corrections. Tone per app is in <button type="button" class="lw-link" data-go="style">Style →</button>`,
-)}
+  `
 <section class="lw-section">
   <h3 class="fl-group-title">How much to change</h3>
   <div class="fl-group lw-pad">
@@ -45,14 +42,7 @@ ${heading(
   </div>
 </section>
 
-${group(
-  "",
-  row(
-    "Engine",
-    `Which engine cleans your dictations, and which runs commands and plugins, is chosen on Functions. If it fails, you get the text with formatting rules only. <span id="or_cleanup_consent"></span>`,
-    functionsLink,
-  ),
-)}
+${engineGroup("cleanup", `<span id="or_cleanup_consent"></span>`)}
 <ul id="ai_warnings" class="lw-warnings" role="status"></ul>
 
 ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
@@ -62,8 +52,8 @@ ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
   <div class="fl-group" id="or_cleanup_box">
     ${row(
       `<code id="cu_model_name" class="lw-mono"></code>`,
-      "The model on your own AI server. Pick another on the AI provider page.",
-      `<button type="button" class="fl-btn fl-btn-secondary lw-btn-160" data-go="settings-openrouter">Change</button>`,
+      "",
+      `<button type="button" class="fl-btn fl-btn-secondary lw-btn-160" data-go="settings-own-ai">Change</button>`,
       `data-provider="custom"`,
     )}
     ${row(
@@ -94,7 +84,7 @@ ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
 ${advanced(
   row(
     `<label for="llm_timeout_ms">Give up after</label>`,
-    `Then you get the text with formatting rules only.<span class="lw-status-sub" id="cleanup_timeout_note" hidden></span>`,
+    `<span class="lw-status-sub" id="cleanup_timeout_note" hidden></span>`,
     `<select id="llm_timeout_ms" class="fl-select lw-w160" data-save="prefs">
       <option value="1500">1.5 seconds</option>
       <option value="3000">3 seconds</option>
@@ -117,4 +107,5 @@ ${advanced(
     ),
   `id="cleanup_advanced"`,
 )}`,
-};
+  `Fixes punctuation and filler words. Tone per app: <button type="button" class="lw-link" data-go="style">Style →</button>`,
+);

@@ -646,20 +646,20 @@ function showCustom(v: OrView): void {
   $<HTMLElement>("cu_key_entry").hidden = cu.key.set;
 }
 
-/** D78 provider texts on the AI provider page (design: provDesc / offers). */
+/** D78 provider texts under the Cloud provider switch on Engines (design: provDesc / offers). */
 const PROVIDER_TEXT: Record<CloudProvider, { desc: string; offers: string }> = {
   openrouter: {
-    desc: "openrouter.ai: hundreds of models from many companies. Pay per use with your own key.",
-    offers: "Speech to text: yes · AI cleanup: yes",
+    desc: "Hundreds of models, pay per use.",
+    offers: "",
   },
   custom: {
-    desc: "Any OpenAI-compatible server you run, such as a LiteLLM proxy, on your network or wherever you run it.",
-    offers: "Speech to text: yes, with a speech model on your own AI server · AI cleanup: yes",
+    desc: "Any OpenAI-compatible server you run.",
+    offers: "",
   },
 };
 
-/** The parts of the AI provider and AI cleanup pages for the saved `provider`
- *  (`data-cloud` on the AI provider page, `data-provider` in the cleanup card). */
+/** The parts of the Engines pages and AI cleanup for the saved `provider`
+ *  (`data-cloud` on Engines → OpenRouter and Your own AI server, `data-provider` in the cleanup card). */
 function showProviderRows(provider: CloudProvider): void {
   for (const b of document.querySelectorAll<HTMLButtonElement>("#cloud_provider_seg [data-cloud-provider]")) {
     const on = b.dataset.cloudProvider === provider;

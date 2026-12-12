@@ -20,6 +20,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Android Settings, Functions: a compact list, one row per function with its engine on the right ("Off" or "Set up" when it has none). A row opens that function's own page with its engine choice, its options and the rest of its settings: AI cleanup's strength and time limit and Read aloud's speed and voices now live there, and their separate pages are gone (D193).
 - Android Settings, Engines: a compact list with each engine's status. A row opens that engine's page with everything it needs: This phone holds the speech model, Whisper / Parakeet and the AI model; Your server holds the server form and Users & keys; OpenRouter holds the key, with the former Cloud page under Models & limits. The cloud provider switch sits at the top of Engines. The Settings home has one "Engines & functions" group, and the home's engine lines open their function's page (D193).
+- Windows: Settings is simpler. One "Engines & functions" group replaces Models and Connections: Engines and Functions are compact lists, one row per engine (with its status) or function (with its engine). A row opens its own page, such as "Engines › Your server" or "Functions › Read aloud", with everything it needs: Speech to text and AI cleanup now live under Functions, and Your server, Users & keys and the AI provider settings under Engines. The breadcrumb or Esc goes back, and the help texts on these pages are one short line at most (D194).
 
 ### Fixed
 

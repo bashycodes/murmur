@@ -1,8 +1,9 @@
-// Settings → Functions (D177, pages/settings/functions.ts): each tile's
-// engine dropdown from `dev_functions_get` (engines not set up are
+// Settings → Functions (D177, pages/settings/functions.ts): each row's
+// engine (the trailing value) and, on each function's page, its engine
+// dropdown from `dev_functions_get` (engines not set up are
 // disabled, with a "Set up" link to Engines), saved at once with
 // `dev_function_set`. OpenRouter asks its consent first, and a pick that
-// moves other functions asks once (the dialogs of the AI provider page). Read aloud shows only its engine's voice options.
+// moves other functions asks once (the dialogs of Engines → OpenRouter). Read aloud shows only its engine's voice options.
 
 import { $, askDialog, setStatus } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
@@ -15,10 +16,16 @@ import { CONFIRM, confirmMoves, showOr } from "./openrouter.js";
 
 let tiles: FunctionTile[] = [];
 
-function render(): void {
+/** `picked`: the dropdown just saved, refilled even though it has focus. */
+function render(picked?: HTMLSelectElement): void {
   for (const t of tiles) {
     const sel = document.getElementById(`fn_engine_${t.function}`) as HTMLSelectElement | null;
-    if (!sel || document.activeElement === sel) continue;
+    if (!sel) continue;
+    // The row's value always follows; a focused dropdown is refilled only once saved.
+    const value = $<HTMLElement>(`fn_value_${t.function}`);
+    value.textContent = t.engine ? engineLabel(t.engine) : t.options.every((o) => o.missing) ? "Set up" : "Off";
+    value.classList.toggle("is-off", !t.engine);
+    if (document.activeElement === sel && sel !== picked) continue;
     const opts = t.options.map((o) => {
       const opt = new Option(o.missing ? `${engineLabel(o.engine)} · ${o.missing}` : engineLabel(o.engine), o.engine);
       opt.disabled = !!o.missing && o.engine !== t.engine;
@@ -81,8 +88,7 @@ async function picked(f: string, sel: HTMLSelectElement): Promise<void> {
         else if (audio) ok = await askDialog("or_stt_consent_dlg", "or_stt_consent_ok", "or_stt_consent_cancel");
         else ok = await askDialog("or_cleanup_consent_dlg", "or_cleanup_consent_ok", "or_cleanup_consent_cancel");
         if (!ok) {
-          sel.blur();
-          render();
+          render(sel);
           return;
         }
         answered = msg;
@@ -97,8 +103,7 @@ async function picked(f: string, sel: HTMLSelectElement): Promise<void> {
   } catch (e) {
     setStatus(`fn_msg_${f}`, String(e), false);
   }
-  sel.blur();
-  render();
+  render(sel);
 }
 
 export const functions: Feature = {
@@ -121,6 +126,7 @@ export const functions: Feature = {
   },
   load,
   shown(page: string, opened: boolean): void {
-    if (opened && page === "settings-functions") void load();
+    // The list and every function's page (D194).
+    if (opened && document.querySelector(`#page_${page} [data-function], #page_${page} [id^="fn_value_"]`)) void load();
   },
 };

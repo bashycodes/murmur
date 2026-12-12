@@ -145,7 +145,7 @@
     if (!(f.port >= 1 && f.port <= 65535)) errors.push({ field: "port", message: "Port must be a whole number from 1 to 65535" });
     if (f.token && f.token.length < 16) errors.push({ field: "token", message: "Token must be at least 16 characters (or empty)" });
     const warnings = [];
-    if (!f.allow_server && !f.allow_client) warnings.push("Dictation disabled — turn on an engine under Settings → Speech to text");
+    if (!f.allow_server && !f.allow_client) warnings.push("Dictation disabled — turn on an engine under Settings → Functions → Speech to text");
     else if (f.allow_server && !tls && h) warnings.push("Unencrypted: audio, text and the token cross the network as plain text. Start the address with https:// if your server has a certificate.");
     return { errors, warnings };
   };
@@ -1090,7 +1090,11 @@
 })();
 // Old tab names -> page ids (the app shell's data-page values).
 const OLD_TABS = { general: "settings-dictation", ai: "settings-cleanup", history: "home", developer: "settings-developer", openrouter: "settings-openrouter" };
-window.__goPage = (id) => document.querySelector(`[data-page="${OLD_TABS[id] ?? id}"]`)?.click();
+// A sub-page (D194) has no nav item: click a link to it (the row on its parent page).
+window.__goPage = (id) => {
+  const page = OLD_TABS[id] ?? id;
+  (document.querySelector(`[data-page="${page}"]`) ?? document.querySelector(`[data-go="${page}"]`))?.click();
+};
 // ?tab=home / ?tab=settings-speech etc.: open that page once the page has booted (screenshots).
 window.addEventListener("load", () => {
   const tab = new URLSearchParams(location.search).get("tab");
@@ -1115,7 +1119,7 @@ window.addEventListener("load", () => {
   const calls = (c) => window.__mockCalls.filter((x) => x[0] === c);
   (async () => {
     await wait(300);
-    log("BOOT tab hidden:", $("tab_openrouter").hidden, "| badge hidden:", $("or_badge").hidden, "| refreshes:", window.__refreshes || 0);
+    log("BOOT row hidden:", $("engine_row_openrouter").hidden, "| badge hidden:", $("or_badge").hidden, "| refreshes:", window.__refreshes || 0);
     log("PRIVACY LINE", $("privacy_line").textContent);
     window.__goPage("settings-openrouter");
     await wait(300);

@@ -124,7 +124,7 @@ export function renderModel() {
             const why = installed || busy || canStart
                 ? ""
                 : e && models.notOnServer(e)
-                    ? "Your server doesn't have this model. After setup, download it from the internet in Settings → Speech to text."
+                    ? "Your server doesn't have this model. After setup, download it from the internet in Settings → Functions → Speech to text."
                     : "This version of Murmur can't download it. Copy the model to this PC and press Use model files on this PC… below.";
             // A pick that doesn't fit this PC warns but is still allowed (D117).
             picked = { installed, busy, canDownload: canStart, why: why || fitWarning(machine, e?.id, id === "parakeet" ? PARAKEET_TITLE : w.title) };

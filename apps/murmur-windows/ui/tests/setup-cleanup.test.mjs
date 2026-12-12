@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_LEVEL, cloudMissingLine, enginesFor, initialCleanup, levelWhenOn, recommendedCleanup, serverOption } from "../dist/lib/setup-cleanup.js";
 import { TEMPLATE } from "../dist/onboarding/templates.js";
-import { settingsOpenrouterPage } from "../dist/pages/settings/openrouter.js";
+import { settingsEnginesPage } from "../dist/pages/settings/engines.js";
 
 const D36 = [
   { route: "local", enabled: true },
@@ -98,10 +98,10 @@ test("selection when the step opens follows the saved settings", () => {
 
 test("Cloud cleanup says what is missing before it can start", () => {
   const or = { provider: "openrouter", keySet: false, baseUrl: "", model: "" };
-  assert.equal(cloudMissingLine(or), "Cloud cleanup starts once you add a key in Settings → AI provider.");
+  assert.equal(cloudMissingLine(or), "Cloud cleanup starts once you add a key in Settings → Engines → OpenRouter.");
   assert.equal(cloudMissingLine({ ...or, keySet: true }), null);
   const ll = { provider: "custom", keySet: false, baseUrl: "http://10.0.0.5:4000/v1", model: "" };
-  assert.match(cloudMissingLine(ll), /own AI server's address in Settings → AI provider/);
+  assert.match(cloudMissingLine(ll), /own AI server.s address in Settings → Engines → Your own AI server/);
   assert.equal(cloudMissingLine({ ...ll, model: "some-model" }), null);
   assert.match(cloudMissingLine({ ...ll, baseUrl: " ", model: "some-model" }), /address/);
 });
@@ -112,8 +112,8 @@ test("turning AI cleanup on from none saves Medium; a saved strength stays", () 
   for (const l of ["light", "medium", "high"]) assert.equal(levelWhenOn(l), l);
 });
 
-test("own AI server is listed above Cloud, in setup and in Settings → AI provider", () => {
+test("own AI server is listed above Cloud, in setup and in the Cloud provider switch on Engines", () => {
   const order = (html, attr) => [...html.matchAll(new RegExp(`${attr}="([a-z]+)"`, "g"))].map((m) => m[1]);
   assert.deepEqual(order(TEMPLATE, "data-ob-cleanup"), ["rules", "pc", "server", "own", "cloud"]);
-  assert.deepEqual(order(settingsOpenrouterPage.template, "data-cloud-provider"), ["custom", "openrouter"]);
+  assert.deepEqual(order(settingsEnginesPage.template, "data-cloud-provider"), ["custom", "openrouter"]);
 });

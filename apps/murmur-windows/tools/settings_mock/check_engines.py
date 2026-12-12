@@ -60,9 +60,14 @@ def open_page(b):
 
 
 def shot(pg, name, eid):
-    pg.locator(f"#engine_badge_{eid}").scroll_into_view_if_needed()
-    pg.wait_for_timeout(100)
+    """The engine's page (its badge is on its Engines row, D194)."""
     pg.screenshot(path=str(out / f"engines-{name}.png"))
+
+
+def sub(pg, page):
+    """Open an engine's page under Engines (D194)."""
+    pg.evaluate(f"window.__goPage('{page}')")
+    pg.wait_for_timeout(200)
 
 
 CERT_OR = "openrouter.ai's certificate isn't trusted by this device: install the CA certificate that issued it"
@@ -83,6 +88,7 @@ with sync_playwright() as p:
     pg.screenshot(path=str(out / "engines-fresh.png"))
 
     # OpenRouter: save -> Not tested; Test -> Connected; a certificate failure -> Error, named.
+    sub(pg, "settings-openrouter")
     pg.fill("#or_key", "sk-or-v1-example")
     pg.click("#or_key_save")
     pg.wait_for_timeout(200)
@@ -100,6 +106,7 @@ with sync_playwright() as p:
     shot(pg, "openrouter-error", "openrouter")
 
     # Own AI server: save an address -> Not tested; Test -> Connected; certificate -> Error, never "OpenRouter".
+    sub(pg, "settings-own-ai")
     pg.fill("#cu_base_url", "http://10.0.0.5:4000")
     pg.locator("#cu_base_url").dispatch_event("change")
     pg.wait_for_timeout(300)
@@ -118,6 +125,7 @@ with sync_playwright() as p:
 
     # Your server: a failed Test of unsaved edits leaves the saved server's badge alone.
     stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "mybox's certificate has expired"})
+    sub(pg, "settings-server")
     pg.fill("#dev_host", "https://mybox")
     pg.wait_for_timeout(300)
     pg.click("#dev_test_conn")
@@ -128,6 +136,7 @@ with sync_playwright() as p:
     # Your server: the saved settings fail their Test -> Error with the cause.
     pg = open_page(b)
     stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "100.64.0.10's certificate has expired"})
+    sub(pg, "settings-server")
     pg.click("#dev_test_conn")
     pg.wait_for_timeout(300)
     result = pg.locator("#dev_test_text").inner_text()
@@ -135,7 +144,7 @@ with sync_playwright() as p:
     check("server: error names the cause", "certificate" in result, result)
     shot(pg, "server-error", "server")
 
-    # The old page links here.
+    # Its breadcrumb leads back to Engines.
     pg.evaluate("window.__goPage('settings-server')")
     pg.wait_for_timeout(200)
     link = pg.locator("#page_settings-server [data-go='settings-engines']")

@@ -51,7 +51,7 @@ test("a missing row without a downloader offers only Skip", () => {
   const v = rowView({ ...base, slot: missing, download: undefined, canStart: false });
   assert.equal(v.download, null);
   assert.ok(v.skip);
-  assert.match(v.detail, /Settings → Speech to text/);
+  assert.match(v.detail, /Settings → Functions → Speech to text/);
 });
 
 test("Skip, a running download and a model already on this PC", () => {

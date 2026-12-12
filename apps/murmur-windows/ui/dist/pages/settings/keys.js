@@ -11,7 +11,7 @@ import { keyDetails, keyTime, lastUsed, splitKeys } from "../../lib/key-rows.js"
 import { prefsStore } from "../../lib/prefs-store.js";
 import { teamEntryFrom, teamRows } from "../../lib/team-dict.js";
 import { teamStore } from "../../lib/team-store.js";
-import { group, heading, row, toggle } from "../../lib/markup.js";
+import { crumbs, group, row, toggle } from "../../lib/markup.js";
 import { router } from "../../lib/router.js";
 import { views } from "../../lib/views.js";
 const listeners = [];
@@ -44,8 +44,13 @@ export const adminStore = {
 export const settingsKeysPage = {
     id: "settings-keys",
     area: "settings",
+    // D194: under Engines › Your server.
+    parent: "settings-server",
     template: `
-${heading("Users & keys", "Give each person or device its own key, so you can see who uses the server and switch one off without touching the others. Revoking a key stops its next connection; a dictation already running finishes.")}
+${crumbs([
+        ["settings-engines", "Engines"],
+        ["settings-server", "Your server"],
+    ], "Users & keys", "One key per person or device; revoke any one.")}
 <div id="keys_err" class="lw-result" role="status" hidden>
   <span class="lw-dot"></span><span class="lw-result-text" id="keys_err_text"></span>
 </div>
@@ -68,8 +73,8 @@ ${heading("Users & keys", "Give each person or device its own key, so you can se
     </div>
   </details>
 </section>
-${group("New key", row(`<label for="keys_name">Name</label>`, `Who or what it is for, like <code>phone</code> or <code>sams-laptop</code>. Letters, digits, <code>.</code> <code>_</code> <code>-</code>.`, `<input id="keys_name" class="fl-input lw-w220" maxlength="64" spellcheck="false" autocomplete="off" placeholder="phone" />`) +
-        row("Admin", "An admin key can open this page and create or revoke keys. Give it only to devices you own.", toggle("keys_admin", "Admin")))}
+${group("New key", row(`<label for="keys_name">Name</label>`, `Like <code>phone</code>. Letters, digits, <code>.</code> <code>_</code> <code>-</code>.`, `<input id="keys_name" class="fl-input lw-w220" maxlength="64" spellcheck="false" autocomplete="off" placeholder="phone" />`) +
+        row("Admin", "Can manage keys. Only for your own devices.", toggle("keys_admin", "Admin")))}
 <div class="lw-actions lw-actions-tight">
   <button type="button" id="keys_create" class="fl-btn fl-btn-primary">Create key</button>
   <button type="button" id="keys_refresh" class="fl-btn fl-btn-outline">Refresh</button>
@@ -78,7 +83,7 @@ ${group("New key", row(`<label for="keys_name">Name</label>`, `Who or what it is
 
 <section class="lw-section">
   <h3 class="fl-group-title">Team dictionary</h3>
-  <p class="hint">Names and jargon for everyone using this server. Every app downloads the list and uses it like its own dictionary words: help hearing them, the AI cleanup spelling them, and "heard as" rewrites. A word in someone's own dictionary wins over the same word here. Up to 6 words and 64 characters each; no snippets.</p>
+  <p class="hint">Names and jargon every app on this server knows. Up to 6 words each.</p>
   <div class="fl-group">
     <div class="fl-list" id="team_admin_rows"></div>
     <p class="lw-empty-row" id="team_admin_empty" hidden></p>

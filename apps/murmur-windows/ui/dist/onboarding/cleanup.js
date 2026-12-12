@@ -162,7 +162,7 @@ function renderLlmDownload() {
 }
 /**
  * The Cloud option's consent (OpenRouter, D28): setup asks only for consent;
- * the key is added in Settings → AI provider. The own AI server has its own
+ * the key is added in Settings → Engines → OpenRouter. The own AI server has its own
  * option and no consent (D121).
  */
 export function renderCloudConsent() {
@@ -334,7 +334,7 @@ export async function applyCleanup() {
                 status("ob_cleanup_status", `Tick “${$("ob_clean_consent_title").textContent ?? ""}” to use it.`, false);
                 return false;
             }
-            // OpenRouter; a missing key is added in Settings → AI provider
+            // OpenRouter; a missing key is added in Settings → Engines → OpenRouter
             // (until then Cloud is on but skipped, and the next cleaner runs).
             // The tick above is OpenRouter's text consent (D177: AI cleanup only).
             await chooseFunction("cleanup", "openrouter", true);

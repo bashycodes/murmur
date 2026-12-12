@@ -18,7 +18,7 @@ test("not ready: the backend's reason, in a bad line", () => {
   });
   assert.ok(l?.bad);
   assert.match(l.text, /^Dictation can't work yet\. There's no speech model on this PC yet/);
-  assert.match(l.text, /Settings → Speech to text/);
+  assert.match(l.text, /Settings → Functions → Speech to text/);
 });
 
 test("not ready while the model downloads: wait, not an error", () => {

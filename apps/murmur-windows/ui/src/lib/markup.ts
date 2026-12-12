@@ -2,6 +2,8 @@
 // Static markup only: every argument is the page's own text or markup,
 // never user data.
 
+import { ICON, iconSvg } from "./icons.js";
+
 /** `<div class="fl-row">`: title + optional description on the left, `control` on the right. */
 export function row(title: string, desc: string, control: string, attrs = ""): string {
   const d = desc ? `<div class="fl-row-desc">${desc}</div>` : "";
@@ -28,6 +30,18 @@ export function toggle(id: string, label: string, attrs = ""): string {
 /** The settings page heading + optional intro. */
 export function heading(title: string, intro = ""): string {
   return `<h2 class="fl-modal-title${intro ? " has-intro" : ""}">${title}</h2>${intro ? `<p class="lw-intro">${intro}</p>` : ""}`;
+}
+
+/** A sub-page's heading (D194): a breadcrumb whose earlier steps (`trail`:
+ *  [page id, label]) are links back, then `title`, then the optional intro. */
+export function crumbs(trail: [string, string][], title: string, intro = ""): string {
+  const back = trail.map(([page, label]) => `<button type="button" class="lw-crumb" data-go="${page}">${label}</button><span aria-hidden="true"> › </span>`).join("");
+  return `<h2 class="fl-modal-title lw-crumbs${intro ? " has-intro" : ""}" tabindex="-1">${back}<span>${title}</span></h2>${intro ? `<p class="lw-intro">${intro}</p>` : ""}`;
+}
+
+/** A row that opens a sub-page (D194): icon, name, `value` trailing, chevron. */
+export function linkRow(page: string, icon: string, title: string, value: string, attrs = ""): string {
+  return `<button type="button" class="fl-list-row lw-link-row" data-go="${page}"${attrs ? ` ${attrs}` : ""}>${iconSvg(icon)}<span class="fl-row-title">${title}</span>${value}${iconSvg(ICON.right)}</button>`;
 }
 
 /** A `<select>` saved to prefs; `options` are [value, label] pairs. */

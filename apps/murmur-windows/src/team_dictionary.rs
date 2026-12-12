@@ -2,7 +2,7 @@
 //! word list that every client of the saved murmur-server uses like its
 //! own dictionary words, under them (a personal entry wins on the same
 //! word; `Prefs::dictation_dictionary`). Settings → Dictionary shows it
-//! read-only; Settings → Your server → Users & keys edits it with an admin
+//! read-only; Settings → Engines → Your server → Users & keys edits it with an admin
 //! key.
 //!
 //! The list is fetched when the app starts and when Settings opens, with

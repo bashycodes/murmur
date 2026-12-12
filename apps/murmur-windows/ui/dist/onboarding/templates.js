@@ -88,7 +88,7 @@ const engine = stepPanel("engine", 2, `
   <div class="lw-ob-body is-center">
     <div class="lw-ob-title is-center">
       <h1 class="fl-serif lw-ob-h1">Where should your voice become text?</h1>
-      <p class="lw-ob-lead">You can add the others later and use them as backups, in Settings → Speech to text.</p>
+      <p class="lw-ob-lead">You can add the others later and use them as backups, in Settings → Functions → Speech to text.</p>
     </div>
     <div role="radiogroup" aria-label="Speech engine" class="lw-ob-cards">
       ${engineCard("pc", ICON.chip, "This PC", "Private, works offline.", [
@@ -254,7 +254,7 @@ const cleanup = stepPanel("cleanup", 4, `
           <input type="checkbox" id="ob_clean_consent" />
           <span class="fl-row-text"><span class="fl-row-title" id="ob_clean_consent_title">Send my dictated text to OpenRouter</span><span class="fl-row-desc" id="ob_clean_consent_desc"></span></span>
         </label>
-        <p class="lw-ob-small lw-ob-later">Add details later in Settings → AI provider. <span class="lw-ob-missing" id="ob_cloud_missing" hidden></span></p>
+        <p class="lw-ob-small lw-ob-later">Add details later in Settings → Engines. <span class="lw-ob-missing" id="ob_cloud_missing" hidden></span></p>
       </div>
       <div class="fl-group" id="ob_own_detail" hidden>
         <div class="fl-row">
@@ -266,7 +266,7 @@ const cleanup = stepPanel("cleanup", 4, `
           <div class="fl-row-control"><input id="ob_ai_key" class="fl-input is-wide" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" /></div>
         </div>
         <div class="fl-row" id="ob_ai_model_row" hidden>
-          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_model">Model</label><div class="fl-row-desc">Picked from your server's list. Change it here, or later in Settings → AI provider.</div></div>
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_model">Model</label><div class="fl-row-desc">Picked from your server's list. Change it here, or later in Settings → Engines.</div></div>
           <div class="fl-row-control"><select id="ob_ai_model" class="fl-select"></select></div>
         </div>
         <label class="fl-row lw-ob-consent" id="ob_ai_stt_row" hidden>

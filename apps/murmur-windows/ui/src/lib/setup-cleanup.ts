@@ -134,14 +134,14 @@ export interface CloudFacts {
 
 /**
  * Why Cloud cleanup would be on but skipped (null = ready to clean): setup
- * asks only for consent; the key or the address is added in Settings → AI provider.
+ * asks only for consent; the key or the address is added under Settings → Engines.
  * Shown with the option, so the fallback to the next cleaner is not silent.
  */
 export function cloudMissingLine(c: CloudFacts): string | null {
   if (c.provider === "custom") {
-    return c.baseUrl.trim() && c.model.trim() ? null : "Cleanup starts once you add your own AI server's address in Settings → AI provider.";
+    return c.baseUrl.trim() && c.model.trim() ? null : "Cleanup starts once you add your own AI server's address in Settings → Engines → Your own AI server.";
   }
-  return c.keySet ? null : "Cloud cleanup starts once you add a key in Settings → AI provider.";
+  return c.keySet ? null : "Cloud cleanup starts once you add a key in Settings → Engines → OpenRouter.";
 }
 
 function same(a: CleanupEngine[], b: CleanupEngine[]): boolean {

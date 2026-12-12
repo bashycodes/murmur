@@ -372,6 +372,7 @@ const OVERLAY_SETTINGS_PAGES: &[&str] = &[
     "settings-cleanup",
     "settings-openrouter",
     "settings-server",
+    "settings-own-ai",
     "settings-engines",
 ];
 

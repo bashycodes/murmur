@@ -6,6 +6,8 @@ export interface Page {
   id: string;
   /** "main" = the panel next to the sidebar; "settings" = the Settings window. */
   area: "main" | "settings";
+  /** A sub-page (D194): the page its breadcrumb, Esc and the nav lead back to. */
+  parent?: string;
   /** The page's static markup (never user text). */
   template: string;
   /** Wire the page's controls. Runs once every template is in the DOM. */

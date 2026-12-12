@@ -1,42 +1,72 @@
-// Settings → Functions (D177): one tile per function, each with the one
-// engine it runs on (engines set up on Settings → Engines; one not set up
-// is listed disabled, with a "Set up" link) and only its own options.
-// features/functions.ts fills the dropdowns and saves them. Markup only.
-import { group, heading, row, select } from "../../lib/markup.js";
+// Settings → Functions (D177, D194): a compact list, one row per function
+// with the engine it runs on. A row opens that function's sub-page
+// ("Functions › Read aloud"): the engine dropdown (engines set up on
+// Settings → Engines; one not set up is listed disabled, with a "Set up"
+// link) and only that function's own options. Speech to text and AI cleanup
+// are their own pages (speech.ts, cleanup.ts) with the same engine group.
+// features/functions.ts fills and saves the dropdowns. Markup only.
+import { ICON } from "../../lib/icons.js";
+import { crumbs, group, heading, linkRow, row, select } from "../../lib/markup.js";
 import { NOTETAKER_ENABLED } from "../notetaker.js";
 /** Where an engine used to be picked: a short link to this page. */
 export const functionsLink = `<button type="button" class="lw-link" data-go="settings-functions">Choose on Functions →</button>`;
 const link = (page, text) => `<button type="button" class="lw-link" data-go="${page}">${text} →</button>`;
-/** One function: its engine dropdown, then `rows` (its own options). */
-function tile(f, title, desc, rows = "", attrs = "") {
-    return group(title, row(`<label for="fn_engine_${f}">Engine</label>`, `${desc} <span id="fn_msg_${f}" class="hint" role="status"></span>`, `<select id="fn_engine_${f}" class="fl-select lw-w220" data-function="${f}"></select>
-       <button type="button" class="lw-link" data-go="settings-engines" id="fn_setup_${f}" hidden>Set up →</button>`) + rows, `id="fn_tile_${f}"${attrs ? ` ${attrs}` : ""}`);
-}
+/** A function's engine: its dropdown, `desc` (what it does) and the save message. */
+export const engineGroup = (f, desc) => group("Engine", row(`<label for="fn_engine_${f}">Engine</label>`, `${desc} <span id="fn_msg_${f}" class="hint" role="status"></span>`, `<select id="fn_engine_${f}" class="fl-select lw-w220" data-function="${f}"></select>
+     <button type="button" class="lw-link" data-go="settings-engines" id="fn_setup_${f}" hidden>Set up →</button>`));
+/** A function's sub-page under Functions. */
+export const functionPage = (id, title, body, intro = "") => ({
+    id,
+    area: "settings",
+    parent: "settings-functions",
+    template: `
+${crumbs([["settings-functions", "Functions"]], title, intro)}
+${body}`,
+});
+const FUNCTIONS = [
+    { f: "speech", page: "settings-speech", icon: ICON.dictation, title: "Speech to text" },
+    { f: "meetings", page: "settings-fn-meetings", icon: ICON.notetaker, title: "Meetings", desc: "Transcribes a meeting after it ends.", attrs: NOTETAKER_ENABLED ? "" : "hidden" },
+    { f: "cleanup", page: "settings-cleanup", icon: ICON.cleanup, title: "AI cleanup" },
+    { f: "commands", page: "settings-fn-commands", icon: ICON.plugins, title: "Commands &amp; plugins", desc: "Command Mode and plugins." },
+    {
+        f: "translate",
+        page: "settings-fn-translate",
+        icon: ICON.translate,
+        title: "Translate",
+        desc: "The Translate shortcut.",
+        options: row(`<label for="translate_to">Translate into</label>`, "Automatic = your other keyboard language.", select("translate_to", [
+            ["", "Automatic"],
+            ["en", "English"],
+            ["he", "Hebrew"],
+            ["ar", "Arabic"],
+            ["ru", "Russian"],
+            ["fr", "French"],
+            ["de", "German"],
+            ["es", "Spanish"],
+        ])),
+    },
+    {
+        f: "read_aloud",
+        page: "settings-fn-read-aloud",
+        icon: ICON.readAloud,
+        title: "Read aloud",
+        desc: `Reads a selection to you. Speed: ${link("settings-read-aloud", "Read aloud")}`,
+        options: row(`<label for="read_aloud_voice">Voice</label>`, "Automatic picks one for the language.", `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs"><option value="">Automatic</option></select>`, `data-fn-voice`) +
+            row(`<label for="read_aloud_server_model">Speech model</label>`, "A speech model on your own AI server, e.g. tts-1.", `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" />`, `data-fn-own`) +
+            row(`<label for="read_aloud_server_voice">Voice</label>`, "A voice that model offers. Empty = its default.", `<input id="read_aloud_server_voice" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="alloy" />`, `data-fn-own`),
+    },
+    { f: "summaries", page: "settings-fn-summaries", icon: ICON.summary, title: "Summaries", desc: "Writes the summary of a meeting or note." },
+];
 export const settingsFunctionsPage = {
     id: "settings-functions",
     area: "settings",
     template: `
-${heading("Functions", "Each function runs on one engine. If it fails, you see why; nothing else is tried.")}
+${heading("Functions", "Each function runs on one engine.")}
 <div class="fl-callout fl-callout-peach lw-section" id="fn_notice_box" hidden>
   <div class="fl-grow"><div class="fl-callout-body" id="fn_notice"></div></div>
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="fn_notice_ok">OK</button>
 </div>
-${tile("speech", "Speech to text", `Turns your voice into words. Model: ${link("settings-speech", "Speech to text")}`)}
-${tile("meetings", "Meetings", "Transcribes a meeting after it ends.", "", NOTETAKER_ENABLED ? "" : "hidden")}
-${tile("cleanup", "AI cleanup", `Cleans up each dictation. Level and model: ${link("settings-cleanup", "AI cleanup")}`)}
-${tile("commands", "Commands & plugins", "Command Mode and plugins.")}
-${tile("translate", "Translate", "The Translate shortcut.", row(`<label for="translate_to">Translate into</label>`, "Automatic = your other keyboard language: what you say in one is pasted in the other.", select("translate_to", [
-        ["", "Automatic"],
-        ["en", "English"],
-        ["he", "Hebrew"],
-        ["ar", "Arabic"],
-        ["ru", "Russian"],
-        ["fr", "French"],
-        ["de", "German"],
-        ["es", "Spanish"],
-    ])))}
-${tile("read_aloud", "Read aloud", `Reads a selection to you. Speed: ${link("settings-read-aloud", "Read aloud")}`, row(`<label for="read_aloud_voice">Voice</label>`, "Automatic picks one for the selection's language. Text your server's voice can't read, such as Hebrew, is read on this PC.", `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs"><option value="">Automatic</option></select>`, `data-fn-voice`) +
-        row(`<label for="read_aloud_server_model">Speech model</label>`, "A speech model on your own AI server, e.g. tts-1.", `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" />`, `data-fn-own`) +
-        row(`<label for="read_aloud_server_voice">Voice</label>`, "A voice that model offers. Empty = its default.", `<input id="read_aloud_server_voice" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="alloy" />`, `data-fn-own`))}
-${tile("summaries", "Summaries", "Writes the summary of a meeting or note.")}`,
+<div class="fl-list lw-section">${FUNCTIONS.map(({ f, page, icon, title, attrs }) => linkRow(page, icon, title, `<span class="lw-link-value" id="fn_value_${f}"></span>`, `id="fn_row_${f}"${attrs ? ` ${attrs}` : ""}`)).join("")}</div>`,
 };
+/** The sub-pages of the functions without a page of their own. */
+export const functionPages = FUNCTIONS.filter((x) => x.desc !== undefined).map(({ f, page, title, desc, options }) => functionPage(page, title, engineGroup(f, desc ?? "") + (options ? group("Options", options) : "")));

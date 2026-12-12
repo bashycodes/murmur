@@ -805,7 +805,7 @@ export const HEBREW_ROW = `
     <button type="button" class="fl-btn fl-btn-secondary" id="he_stop" hidden>Cancel</button>
   </div>
 </div>`;
-// ------------------------------------------------------------ Settings → Your server: Models on your server (D41)
+// ------------------------------------------------------------ Settings → Engines → Your server: Models on your server (D41)
 const KIND_LABEL = {
     stt: "Speech to text",
     hebrew: "Hebrew",
@@ -915,7 +915,7 @@ function renderServerModels() {
     }
     box.replaceChildren(...(lib.models ?? []).map(serverRow));
 }
-/** Settings → Your server: the server's model library (shown when a server is set).
+/** Settings → Engines → Your server: the server's model library (shown when a server is set).
  *  The wrapper takes data-needs, so applyNeeds can't unhide a group with no server. */
 export const SERVER_MODELS_GROUP = `
 <div data-needs="local">

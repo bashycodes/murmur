@@ -933,7 +933,7 @@ export const HEBREW_ROW = `
   </div>
 </div>`;
 
-// ------------------------------------------------------------ Settings → Your server: Models on your server (D41)
+// ------------------------------------------------------------ Settings → Engines → Your server: Models on your server (D41)
 
 const KIND_LABEL: Record<ServerModel["kind"], string> = {
   stt: "Speech to text",
@@ -1036,7 +1036,7 @@ function renderServerModels(): void {
   box.replaceChildren(...(lib.models ?? []).map(serverRow));
 }
 
-/** Settings → Your server: the server's model library (shown when a server is set).
+/** Settings → Engines → Your server: the server's model library (shown when a server is set).
  *  The wrapper takes data-needs, so applyNeeds can't unhide a group with no server. */
 export const SERVER_MODELS_GROUP = `
 <div data-needs="local">

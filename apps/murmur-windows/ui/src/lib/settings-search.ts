@@ -32,6 +32,8 @@ export const SYNONYMS: Record<string, string> = {
   "settings-cleanup": "llm rewrite polish",
   "settings-engines": "connection credentials api key token address litellm",
   "settings-functions": "engine route fallback which voice translate summary commands",
+  "settings-openrouter": "ai provider cloud budget spend",
+  "settings-server": "murmur-server home server",
   Microphone: "audio input mic device",
   Languages: "language hebrew english",
   Theme: "dark mode light colour color",
@@ -203,8 +205,17 @@ export function mountSettingsSearch(
   let shown: SearchEntry[] = [];
   let active = -1;
 
-  const navHidden = (page: string): boolean =>
-    !!nav.querySelector(`[data-page="${page}"]`)?.closest("[hidden]");
+  const parents = new Map(pages.map((p) => [p.id, p.parent]));
+  /** Not reachable in this build and state: its nav item, or (a sub-page,
+   *  D194) every row or link to it on its parent page, is hidden, or its
+   *  parent is (Users & keys without an admin key, D39; an engine not in this build). */
+  const pageHidden = (page: string): boolean => {
+    const up = parents.get(page);
+    if (!up) return !!nav.querySelector(`[data-page="${page}"]`)?.closest("[hidden]");
+    const root = roots.get(up);
+    const links = root?.querySelectorAll<HTMLElement>(`[data-go="${page}"]`) ?? [];
+    return pageHidden(up) || ![...links].some((l) => !hiddenIn(l, root!));
+  };
 
   function setActive(i: number): void {
     active = i;
@@ -220,7 +231,7 @@ export function mountSettingsSearch(
     shown = [];
     for (const e of search(index, q)) {
       // Only what this build and state show (a hidden page or row is skipped).
-      if (e.row.isConnected && !hiddenIn(e.row, roots.get(e.page)!) && !navHidden(e.page)) shown.push(e);
+      if (e.row.isConnected && !hiddenIn(e.row, roots.get(e.page)!) && !pageHidden(e.page)) shown.push(e);
       if (shown.length === MAX_SUGGESTIONS) break;
     }
     list.replaceChildren(
