@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Added
+
+- Android Calls: the language can be *Automatic*, like dictation's, and is by default when dictation's is. With the language detection model a call may switch between Hebrew and English (D197).
+
 ## [2.1.1] - 2026-12-12
 
 ### Changed

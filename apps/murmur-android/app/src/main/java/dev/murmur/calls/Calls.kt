@@ -18,7 +18,7 @@ data class CallTranscript(
     /** The picked file's display name (call recordings name the contact; shown only here). */
     val sourceName: String,
     val durationMs: Long,
-    /** `he` / `en`. */
+    /** `he` / `en` / `auto` (each segment then names its own). */
     val language: String,
     val segments: List<MeetingSegment>,
 )
@@ -116,6 +116,7 @@ object CallsView {
     fun languageName(code: String): String = when (code) {
         "he" -> "Hebrew"
         "en" -> "English"
+        "auto" -> "Automatic"
         else -> code
     }
 
