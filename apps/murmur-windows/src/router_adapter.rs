@@ -699,7 +699,7 @@ impl RouterAdapter {
                     // Cold, and nothing would load it.
                     Some(ModelStatus::Idle { .. }) => Some(
                         "The speech model on this PC isn't loaded. \
-                         Check it in Settings → Speech to text."
+                         Check it in Settings → Functions → Speech to text."
                             .into(),
                     ),
                     Some(ModelStatus::Missing { path, .. }) => Some(format!(
@@ -808,7 +808,7 @@ impl RouterAdapter {
                 .and_then(|l| l.status().problem())
                 .unwrap_or_else(|| "Speech model is not loaded".into()),
             RouterError::ServerNotConfigured => {
-                "Server unreachable (no server address set under Settings → Your server)".into()
+                "Server unreachable (no server address set under Settings → Engines → Your server)".into()
             }
             // D171: the router's sentence naming speech to text's engine.
             RouterError::ServerUnavailable(why) => why,

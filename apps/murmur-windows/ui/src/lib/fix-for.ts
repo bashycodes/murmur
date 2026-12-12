@@ -2,7 +2,7 @@
 // text (src/overlay.ts). Pure, so `npm test` checks it on the built dist.
 
 // Settings pages the Murmur bar may open (src/app.rs OVERLAY_SETTINGS_PAGES).
-export type FixPage = "settings-speech" | "settings-cleanup" | "settings-openrouter" | "settings-engines";
+export type FixPage = "settings-speech" | "settings-cleanup" | "settings-openrouter" | "settings-server" | "settings-own-ai" | "settings-engines";
 export interface Fix {
   page: FixPage;
   label: string;
@@ -16,12 +16,13 @@ export function fixFor(text: string): Fix | null {
   if (/(speech|whisper|parakeet) model (not found|failed)|model file not found/i.test(text)) {
     return { page: "settings-speech", label: "Choose a model →" };
   }
-  // A key, certificate or missing setup is fixed where the key is entered.
-  if (/(cloud stt|openrouter).*(key|certificate|isn't set up)/i.test(text)) return { page: "settings-engines", label: "Fix →" };
+  // A key, certificate or other setup is fixed on its engine's page (D194);
+  // your own AI server's text may name OpenRouter as the other choice.
+  if (/own ai server/i.test(text)) return { page: "settings-own-ai", label: "Fix →" };
   if (/cloud stt|openrouter/i.test(text)) return { page: "settings-openrouter", label: "Fix →" };
   if (/cloud cleanup|ai cleanup/i.test(text)) return { page: "settings-cleanup", label: "Fix →" };
   if (/dictation disabled|local model not loaded/i.test(text)) return { page: "settings-speech", label: "Fix →" };
-  // The server's address and token are on the Engines page.
-  if (/server/i.test(text)) return { page: "settings-engines", label: "Fix →" };
+  // Your server's address and token: Engines → Your server.
+  if (/server/i.test(text)) return { page: "settings-server", label: "Fix →" };
   return null;
 }

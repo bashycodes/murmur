@@ -561,7 +561,7 @@ function showCustom(v) {
     $("cu_key_saved_ctl").hidden = !cu.key.set;
     $("cu_key_entry").hidden = cu.key.set;
 }
-/** D78 provider texts on the AI provider page (design: provDesc / offers). */
+/** D78 provider texts under the Cloud provider switch on Engines (design: provDesc / offers). */
 const PROVIDER_TEXT = {
     openrouter: {
         desc: "openrouter.ai: hundreds of models from many companies. Pay per use with your own key.",
@@ -572,8 +572,8 @@ const PROVIDER_TEXT = {
         offers: "Speech to text: yes, with a speech model on your own AI server · AI cleanup: yes",
     },
 };
-/** The parts of the AI provider and AI cleanup pages for the saved `provider`
- *  (`data-cloud` on the AI provider page, `data-provider` in the cleanup card). */
+/** The parts of the Engines pages and AI cleanup for the saved `provider`
+ *  (`data-cloud` on Engines → OpenRouter and Your own AI server, `data-provider` in the cleanup card). */
 function showProviderRows(provider) {
     for (const b of document.querySelectorAll("#cloud_provider_seg [data-cloud-provider]")) {
         const on = b.dataset.cloudProvider === provider;

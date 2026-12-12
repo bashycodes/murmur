@@ -145,7 +145,7 @@
     if (!(f.port >= 1 && f.port <= 65535)) errors.push({ field: "port", message: "Port must be a whole number from 1 to 65535" });
     if (f.token && f.token.length < 16) errors.push({ field: "token", message: "Token must be at least 16 characters (or empty)" });
     const warnings = [];
-    if (!f.allow_server && !f.allow_client) warnings.push("Dictation disabled — turn on an engine under Settings → Speech to text");
+    if (!f.allow_server && !f.allow_client) warnings.push("Dictation disabled — turn on an engine under Settings → Functions → Speech to text");
     else if (f.allow_server && !tls && h) warnings.push("Unencrypted: audio, text and the token cross the network as plain text. Start the address with https:// if your server has a certificate.");
     return { errors, warnings };
   };

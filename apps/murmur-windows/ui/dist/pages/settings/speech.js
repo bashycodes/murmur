@@ -5,7 +5,7 @@
 // and an Advanced fold with the model plumbing
 // (Hebrew model, keep loaded, download source, other models, a folder of
 // model files (features/model-folder.ts), model file).
-// The server's model library is on Settings → Your server. Markup only.
+// The server's model library is on Settings → Engines → Your server. Markup only.
 import { advanced, group, row, toggle } from "../../lib/markup.js";
 import { engineGroup, functionPage } from "./functions.js";
 import { FOLDER_ROW } from "../../features/model-folder.js";

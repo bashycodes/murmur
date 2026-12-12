@@ -3,7 +3,7 @@
 // dropdown from `dev_functions_get` (engines not set up are
 // disabled, with a "Set up" link to Engines), saved at once with
 // `dev_function_set`. OpenRouter asks its consent first, and a pick that
-// moves other functions asks once (the dialogs of the AI provider page). Read aloud shows only its engine's voice options.
+// moves other functions asks once (the dialogs of Engines → OpenRouter). Read aloud shows only its engine's voice options.
 import { $, askDialog, setStatus } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";

@@ -56,7 +56,7 @@ pub fn windows_destination_names(msg: String) -> String {
 
 /// D78/D85: why cloud speech can't be switched on while LiteLLM is the
 /// Cloud provider without a speech model.
-pub const LITELLM_NO_STT: &str = "Your own AI server has no speech model set. Press Test connection on the AI provider page to find one, or pick OpenRouter";
+pub const LITELLM_NO_STT: &str = "Your own AI server has no speech model set. Press Test connection under Settings → Engines → Your own AI server to find one, or pick OpenRouter";
 
 /// Speech-to-text card.
 #[derive(Debug, Clone, PartialEq, Serialize)]

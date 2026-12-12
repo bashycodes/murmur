@@ -6,7 +6,9 @@
 // OpenRouter key (openrouter.ts, with OPENROUTER_SETUP). The fields keep
 // their ids: features/engines.ts wires the server form,
 // features/openrouter.ts the own AI server and OpenRouter. Which engine
-// each function uses stays on that function's page. Markup only.
+// each function uses stays on that function's page. The Cloud provider
+// switch (D78: AI cleanup, Translate, Summaries and speech share one) sits
+// above the list; features/openrouter.ts saves it. Markup only.
 import { ICON } from "../../lib/icons.js";
 import { advanced, crumbs, heading, linkRow, row } from "../../lib/markup.js";
 import { extLink, SERVER_HELP } from "../../features/models.js";
@@ -81,6 +83,17 @@ export const settingsEnginesPage = {
     area: "settings",
     template: `
 ${heading("Engines", "Where speech to text, AI cleanup and the other functions can run. Set each one up here once; each function's page picks the engine it uses.")}
+<section class="lw-section" data-needs="cloud">
+  <h3 class="fl-group-title">Cloud provider</h3>
+  <div class="fl-group lw-pad">
+    <div class="lw-seg" role="radiogroup" aria-label="AI provider" id="cloud_provider_seg">
+      <button type="button" role="radio" data-cloud-provider="custom">Your own AI server</button>
+      <button type="button" role="radio" data-cloud-provider="openrouter">OpenRouter</button>
+    </div>
+    <p class="fl-row-desc" id="cloud_provider_desc"></p>
+    <p class="fl-row-desc" id="cloud_provider_offers"></p>
+  </div>
+</section>
 <div class="fl-list lw-section">${linkRow("settings-engine-pc", ICON.system, "This PC", value("pc"), `id="engine_row_pc" data-needs="local"`) +
         linkRow("settings-server", ICON.server, "Your server", value("server"), `id="engine_row_server" data-needs="remote"`) +
         linkRow("settings-own-ai", ICON.chip, OWN_AI_SERVER, value("own_ai"), `id="engine_row_own_ai" data-needs="cloud"`) +

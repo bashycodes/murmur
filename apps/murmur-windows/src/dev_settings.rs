@@ -802,7 +802,7 @@ pub const NO_MEETING_ROUTE_MSG: &str =
 
 /// Normal-UI error when both engines are off (§5).
 pub const NO_ENGINE_MSG: &str =
-    "Dictation disabled — turn on an engine under Settings → Speech to text";
+    "Dictation disabled — turn on an engine under Settings → Functions → Speech to text";
 
 /// What the Speech to text and Your server pages edit. Numbers are i64 so "0" or "70000" reach
 /// validation instead of failing deserialisation.

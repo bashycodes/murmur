@@ -1,4 +1,4 @@
-//! Settings → Your server → Users & keys (D39): the owner manages the
+//! Settings → Engines → Your server → Users & keys (D39): the owner manages the
 //! server's named keys (D38) from here when the saved server token is an
 //! admin key. Thin over `murmur_remote::admin::AdminClient` (shared with
 //! Android through murmur-ffi); this module only builds the client from the

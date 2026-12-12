@@ -44,6 +44,15 @@ def marked(pg):
     return pg.evaluate("document.querySelector('#settings_nav [aria-current=page]')?.dataset.page")
 
 
+def suggestions(pg, q):
+    """What Settings search offers for `q` (each option's label and page)."""
+    pg.fill("#settings_search", q)
+    pg.wait_for_timeout(200)
+    got = pg.eval_on_selector_all("#settings_search_list li", "ls => ls.map(l => l.innerText.replace(/\\s+/g, ' '))")
+    pg.fill("#settings_search", "")
+    return got
+
+
 def go(pg, page):
     pg.evaluate(f"window.__goPage('{page}')")
     pg.wait_for_timeout(250)
@@ -64,13 +73,14 @@ with sync_playwright() as p:
     pg.screenshot(path=str(out / "settings-engines.png"))
     pg.locator("#settings_nav").screenshot(path=str(out / "settings-nav.png"))
 
-    # Engines: rows, statuses, sub-pages.
+    # Engines: the one Cloud provider switch above the list; rows, statuses, sub-pages.
+    check("Cloud provider switch on Engines, once", pg.locator("#page_settings-engines #cloud_provider_seg").is_visible() and pg.locator("#cloud_provider_seg").count() == 1)
     for e in ["server", "own_ai", "openrouter"]:
         check(f"engine row {e} shows a status", pg.locator(f"#engine_row_{e}").is_visible() and pg.locator(f"#engine_badge_{e}").inner_text().strip() != "")
     for row, page, ids in [
         ("server", "settings-server", ["dev_host", "dev_token", "dev_tls_pin_sha256", "dev_test_conn", "dev_save"]),
         ("own_ai", "settings-own-ai", ["cu_base_url", "cu_test"]),
-        ("openrouter", "settings-openrouter", ["or_key", "cloud_provider_seg", "or_budget"]),
+        ("openrouter", "settings-openrouter", ["or_key", "or_budget", "or_zdr"]),
     ]:
         pg.locator(f"#engine_row_{row}").focus()
         pg.keyboard.press("Enter")
@@ -95,6 +105,8 @@ with sync_playwright() as p:
     pg.goto(f"http://127.0.0.1:{port}/settings.html")
     pg.wait_for_timeout(600)
     go(pg, "settings-server")
+    got = suggestions(pg, "Admin")
+    check("search: Users & keys with an admin key", any("Users & keys" in g for g in got), got)
     pg.wait_for_selector("#srv_keys button[data-go='settings-keys']", state="visible", timeout=5000)
     pg.click("#srv_keys button[data-go='settings-keys']")
     pg.wait_for_timeout(300)
@@ -105,6 +117,15 @@ with sync_playwright() as p:
     pg.locator("#page_settings-server .lw-crumb").click()
     pg.wait_for_timeout(250)
     check("breadcrumb Engines: back, focus on the Your server row", on(pg, "settings-engines") and focused(pg) == "engine_row_server", focused(pg))
+    pg.close()
+    # Search skips a sub-page whose row or link is hidden: Users & keys
+    # without an admin key (D39).
+    pg = b.new_page(viewport={"width": 1040, "height": 900})
+    pg.goto(f"http://127.0.0.1:{port}/settings.html?admin=0")
+    pg.wait_for_timeout(600)
+    go(pg, "settings-server")
+    got = suggestions(pg, "Admin")
+    check("search: nothing from Users & keys without an admin key", not any("Users & keys" in g or "Keys for people" in g for g in got), got)
     pg.close()
     pg = main
 

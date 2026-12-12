@@ -1,14 +1,12 @@
 // D96: what the cloud route is called, from the saved provider. "Cloud"
 // means OpenRouter only; the OpenAI-compatible path (D52, wire "custom",
 // e.g. a LiteLLM proxy) is "Your own AI server"; "Your server" stays the
-// Murmur server. Settings → AI provider is where one of the two is picked.
+// Murmur server. The Cloud provider switch on Settings → Engines picks one of the two.
 // Also which model and host the provider uses, and whether its cleanup is
 // ready. Pure, so `npm test` runs it on the built dist without a page.
 
 import type { CloudProvider, OrView, Purpose } from "./types.js";
 
-/** The sidebar tab and heading of the page that picks the provider. */
-export const PROVIDER_PAGE = "AI provider";
 export const OWN_AI_SERVER = "Your own AI server";
 export const OWN_AI_SERVER_FULL = "Your own AI server (OpenAI-compatible)";
 const OWN_IN_SENTENCE = "your own AI server";

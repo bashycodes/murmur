@@ -134,7 +134,7 @@ export interface CloudFacts {
 
 /**
  * Why Cloud cleanup would be on but skipped (null = ready to clean): setup
- * asks only for consent; the key or the address is added in Settings → AI provider.
+ * asks only for consent; the key or the address is added under Settings → Engines.
  * Shown with the option, so the fallback to the next cleaner is not silent.
  */
 export function cloudMissingLine(c: CloudFacts): string | null {

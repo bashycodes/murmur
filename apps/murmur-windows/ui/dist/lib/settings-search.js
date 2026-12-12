@@ -173,7 +173,18 @@ export function mountSettingsSearch(nav, pages, open, pageRoot, focusKey) {
     const empty = box.querySelector(".lw-search-empty");
     let shown = [];
     let active = -1;
-    const navHidden = (page) => !!nav.querySelector(`[data-page="${page}"]`)?.closest("[hidden]");
+    const parents = new Map(pages.map((p) => [p.id, p.parent]));
+    /** Not reachable in this build and state: its nav item, or (a sub-page,
+     *  D194) every row or link to it on its parent page, is hidden, or its
+     *  parent is (Users & keys without an admin key, D39; an engine not in this build). */
+    const pageHidden = (page) => {
+        const up = parents.get(page);
+        if (!up)
+            return !!nav.querySelector(`[data-page="${page}"]`)?.closest("[hidden]");
+        const root = roots.get(up);
+        const links = root?.querySelectorAll(`[data-go="${page}"]`) ?? [];
+        return pageHidden(up) || ![...links].some((l) => !hiddenIn(l, root));
+    };
     function setActive(i) {
         active = i;
         list.querySelectorAll("li").forEach((li, j) => li.setAttribute("aria-selected", String(j === i)));
@@ -189,7 +200,7 @@ export function mountSettingsSearch(nav, pages, open, pageRoot, focusKey) {
         shown = [];
         for (const e of search(index, q)) {
             // Only what this build and state show (a hidden page or row is skipped).
-            if (e.row.isConnected && !hiddenIn(e.row, roots.get(e.page)) && !navHidden(e.page))
+            if (e.row.isConnected && !hiddenIn(e.row, roots.get(e.page)) && !pageHidden(e.page))
                 shown.push(e);
             if (shown.length === MAX_SUGGESTIONS)
                 break;

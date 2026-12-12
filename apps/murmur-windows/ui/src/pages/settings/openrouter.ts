@@ -1,8 +1,8 @@
 // Engines › OpenRouter (D78, D96, D194; design: SettingsOpenRouter.dc.html
 // "Settings · Cloud", the model picker: ModelPicker.dc.html): the OpenRouter
-// key (OPENROUTER_SETUP), the Cloud provider switch (one at a time:
-// OpenRouter or your own AI server, D52), what it is used for, privacy and
-// this month's spend (features/openrouter.ts). Your own AI server's models
+// key (OPENROUTER_SETUP), what it is used for, privacy and this month's
+// spend. The Cloud provider switch (one at a time: OpenRouter or your own
+// AI server, D52) is at the top of the Engines list (features/openrouter.ts). Your own AI server's models
 // and privacy line are on Engines › Own AI server (OWN_AI_MODELS, joined to
 // its page here). `data-cloud` parts show for one provider only. Markup only.
 
@@ -43,8 +43,8 @@ ${group(
   "",
   row(
     "Its models and privacy",
-    "Shown while your own AI server is the Cloud provider: pick it for a function on Functions, or switch on Engines › OpenRouter.",
-    `<button type="button" class="lw-link" data-go="settings-openrouter">Cloud provider →</button>`,
+    "Shown while your own AI server is the Cloud provider (the switch at the top of Engines).",
+    `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`,
   ),
   `data-cloud="openrouter"`,
 )}`);
@@ -59,17 +59,15 @@ ${OPENROUTER_SETUP}
   <div class="fl-grow"><div class="fl-callout-title">AI provider settings changed</div><div class="fl-callout-body" id="or_notice"></div></div>
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="or_notice_ok">OK</button>
 </div>
-<section class="lw-section">
-  <h3 class="fl-group-title">Cloud provider</h3>
-  <div class="fl-group lw-pad">
-    <div class="lw-seg" role="radiogroup" aria-label="AI provider" id="cloud_provider_seg">
-      <button type="button" role="radio" data-cloud-provider="custom">Your own AI server</button>
-      <button type="button" role="radio" data-cloud-provider="openrouter">OpenRouter</button>
-    </div>
-    <p class="fl-row-desc" id="cloud_provider_desc"></p>
-    <p class="fl-row-desc" id="cloud_provider_offers"></p>
-  </div>
-</section>
+${group(
+  "",
+  row(
+    "Its privacy and budget",
+    "Shown while OpenRouter is the Cloud provider (the switch at the top of Engines).",
+    `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`,
+  ),
+  `data-cloud="custom"`,
+)}
 ${group(
   "Used for",
   row(
