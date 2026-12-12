@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.widget.TextView
 import dev.murmur.MurmurApp
-import dev.murmur.R
 import dev.murmur.data.SetupChecklist
 import dev.murmur.health.AccessibilityHealth
 import dev.murmur.service.MurmurService
@@ -97,7 +96,7 @@ class DictateEntryTest {
         assertTrue(tag.contains("""android:targetActivity=".ui.PluginTrampolineActivity""""))
     }
 
-    /** D175: the Murmur icon's static "Dictate" shortcut dictates. */
+    /** D175: the Murmur icon's "Dictate" shortcut dictates. */
     @Test fun theIconsDictateShortcutStartsADictation() {
         val shortcut = shortcutIntent(ctx, "dictate")
         assertEquals("D186: our own component", PluginTrampolineActivity::class.java.name, shortcut.component!!.className)
@@ -107,20 +106,5 @@ class DictateEntryTest {
     }
 }
 
-/** D175: the intent of static shortcut [id] in res/xml/shortcuts.xml, as the launcher would send it. */
-internal fun shortcutIntent(ctx: android.content.Context, id: String): Intent {
-    val xml = ctx.resources.getXml(R.xml.shortcuts)
-    val ns = "http://schemas.android.com/apk/res/android"
-    var inIt = false
-    var out: Intent? = null
-    while (xml.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
-        if (xml.eventType != org.xmlpull.v1.XmlPullParser.START_TAG) continue
-        when (xml.name) {
-            "shortcut" -> inIt = xml.getAttributeValue(ns, "shortcutId") == id
-            "intent" -> if (inIt) out = Intent(xml.getAttributeValue(ns, "action"))
-                .setClassName(xml.getAttributeValue(ns, "targetPackage"), xml.getAttributeValue(ns, "targetClass"))
-            "extra" -> if (inIt) checkNotNull(out) { "shortcut $id: <extra> before <intent>" }.putExtra(xml.getAttributeValue(ns, "name"), xml.getAttributeValue(ns, "value"))
-        }
-    }
-    return checkNotNull(out) { "no static shortcut \"$id\" with an <intent> in shortcuts.xml" }
-}
+/** D175/D194: the intent of the icon's shortcut [id] (Dictate or Auto, published by PluginShortcuts.fixed), as the launcher sends it. */
+internal fun shortcutIntent(ctx: android.content.Context, id: String): Intent = PluginShortcuts.fixed(ctx).single { it.id == id }.intent!!

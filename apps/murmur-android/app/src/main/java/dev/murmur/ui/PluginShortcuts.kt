@@ -1,12 +1,14 @@
 package dev.murmur.ui
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Icon
 import dev.murmur.MurmurApp
+import dev.murmur.R
 import dev.murmur.data.PluginRow
 import dev.murmur.data.Plugins
 
@@ -20,8 +22,8 @@ object PluginShortcuts {
     const val PREFIX = "plugin:"
     const val DELETED = "Plugin deleted"
     /**
-     * Published for RegiStar, automation apps and pinning. Since D175 the 4 static shortcuts (Dictate, Auto,
-     * New note, Quick note) fill a long-press menu cut at ~4, so there these may not show.
+     * Published for RegiStar, automation apps and pinning. Dictate and Auto ([fixed]) and the 2 static shortcuts
+     * (New note, Quick note) fill a long-press menu cut at ~4, so there these may not show.
      */
     const val MAX = 2
 
@@ -38,12 +40,13 @@ object PluginShortcuts {
             val sm = ctx.getSystemService(ShortcutManager::class.java) ?: return
             val s = MurmurApp.of(ctx).settings
             val rows = Plugins.rows(s.voiceActions).getOrNull() ?: return
-            val room = (sm.maxShortcutCountPerActivity - sm.manifestShortcuts.size).coerceIn(0, MAX)
-            val want = top(rows, MurmurApp.of(ctx).dev.pluginUsage(), room)
+            val fixed = fixed(ctx)
+            val room = (sm.maxShortcutCountPerActivity - sm.manifestShortcuts.size - fixed.size).coerceIn(0, MAX)
+            val want = fixed + top(rows, MurmurApp.of(ctx).dev.pluginUsage(), room).mapIndexed { i, r -> info(ctx, r, fixed.size + i) }
             // Calls are rate-limited in the background: only when the menu's plugins, order or names change.
             // The output is in the key too: it decides the glyph and the share-target category (an older install's have none).
             val have = sm.dynamicShortcuts.sortedBy { it.rank }.map { key(it) }
-            if (want.map { key(it) } != have) sm.setDynamicShortcuts(want.mapIndexed { i, r -> info(ctx, r, i) })
+            if (want.map { key(it) } != have) sm.setDynamicShortcuts(want)
             // A pinned shortcut follows its plugin's name and output (glyph, share-target category).
             val names = rows.associate { PREFIX + it.id to it }
             val renamed = sm.pinnedShortcuts.mapNotNull { p -> names[p.id]?.takeIf { key(it) != key(p) } }
@@ -54,6 +57,21 @@ object PluginShortcuts {
             if (back.isNotEmpty()) sm.enableShortcuts(back)
         }.onFailure { android.util.Log.w("PluginShortcuts", "sync failed", it) }
     }
+
+    /**
+     * D194: the icon's Dictate and Auto (ids kept from their D175 static entries, so RegiStar's mapping holds), first in
+     * the menu. Dynamic, not in shortcuts.xml: Android gives a manifest shortcut FLAG_ACTIVITY_TASK_ON_HOME, which raises
+     * the home screen behind the trampoline, so the app you were in went away. A dynamic one starts with NEW_TASK only.
+     */
+    fun fixed(ctx: Context): List<ShortcutInfo> = listOf(
+        ShortcutInfo.Builder(ctx, DICTATE).setShortLabel(ctx.getString(R.string.shortcut_dictate_short))
+            .setLongLabel(ctx.getString(R.string.shortcut_dictate_long)).setIcon(Icon.createWithResource(ctx, R.mipmap.ic_launcher))
+            .setIntent(Intent(ctx, PluginTrampolineActivity::class.java).setAction(Intent.ACTION_VIEW)).setRank(0).build(),
+        ShortcutInfo.Builder(ctx, Plugins.AUTO).setShortLabel(ctx.getString(R.string.shortcut_auto_short))
+            .setLongLabel(ctx.getString(R.string.shortcut_auto_long)).setIcon(Icon.createWithResource(ctx, R.drawable.ic_shortcut_auto))
+            .setIntent(PluginTrampolineActivity.intent(ctx, Plugins.AUTO)).setRank(1).build(),
+    )
+    const val DICTATE = "dictate"
 
     /** Of the pinned shortcuts (id → enabled), our ones to disable (plugin gone) and to enable again (plugin back). */
     fun pinnedChanges(pinned: Map<String, Boolean>, plugins: Set<String>): Pair<List<String>, List<String>> {
