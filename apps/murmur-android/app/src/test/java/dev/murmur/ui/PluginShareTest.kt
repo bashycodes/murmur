@@ -134,7 +134,7 @@ class PluginShareTest {
         fake.rows = listOf(card)
         shadowOf(ctx.getSystemService(ShortcutManager::class.java)).setMaxShortcutCountPerActivity(15)
         app.settings.voiceActions = "v1"
-        assertEquals(card, PluginShareActivity.direct(PluginShareActivity.choices(fake.rows), ctx.getSystemService(ShortcutManager::class.java).dynamicShortcuts.single().id))
+        assertEquals(card, PluginShareActivity.direct(PluginShareActivity.choices(fake.rows), ctx.getSystemService(ShortcutManager::class.java).dynamicShortcuts.single { it.id.startsWith(PluginShortcuts.PREFIX) }.id))
     }
 
     // ---- the text selection menu (D163) ----

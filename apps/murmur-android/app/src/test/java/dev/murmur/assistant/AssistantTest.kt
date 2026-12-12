@@ -151,8 +151,8 @@ class AssistantTest {
     }
 
     @Test fun onTheLockScreenTheDictateAndAutoShortcutsStartAtOnce() {
-        assertEquals(MurmurService.ACTION_DICTATE, startsAtOnceBehindTheLock(dev.murmur.ui.shortcutIntent(ctx, "dictate")).last().action)
-        assertEquals(MurmurService.ACTION_DICTATE, startsAtOnceBehindTheLock(dev.murmur.ui.shortcutIntent(ctx, "auto")).last().action)
+        assertEquals(MurmurService.ACTION_DICTATE, startsAtOnceBehindTheLock(dev.murmur.ui.shortcutIntent(ctx, dev.murmur.ui.PluginShortcuts.DICTATE)).last().action)
+        assertEquals(MurmurService.ACTION_DICTATE, startsAtOnceBehindTheLock(dev.murmur.ui.shortcutIntent(ctx, dev.murmur.ui.PluginShortcuts.AUTO)).last().action)
     }
 
     /** D186: the exported alias (any app's DICTATE intent, Auto included) starts nothing on a locked phone. */
@@ -341,7 +341,7 @@ class AssistantTest {
 
     /** D175: the Murmur icon's "Auto" shortcut (D186: our trampoline with plugin_id auto) does what the long press does. */
     private fun autoShortcut(): List<Intent> {
-        val i = dev.murmur.ui.shortcutIntent(ctx, "auto")
+        val i = dev.murmur.ui.shortcutIntent(ctx, dev.murmur.ui.PluginShortcuts.AUTO)
         assertEquals(PluginTrampolineActivity::class.java.name, i.component!!.className)
         val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, i).setup().get()
         return generateSequence { shadowOf(a).nextStartedService }.toList()

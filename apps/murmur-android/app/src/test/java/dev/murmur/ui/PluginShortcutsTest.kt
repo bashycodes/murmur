@@ -56,7 +56,41 @@ class PluginShortcutsTest {
 
     private fun waitMs(ms: Long) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
 
-    private fun menu() = sm.dynamicShortcuts.sortedBy { it.rank }.map { it.shortLabel.toString() }
+    /** The plugins in the menu (after D195's fixed Dictate and Auto). */
+    private fun menu() = sm.dynamicShortcuts.sortedBy { it.rank }.map { it.shortLabel.toString() }.drop(2)
+
+    private fun plugin() = sm.dynamicShortcuts.single { it.id.startsWith(PluginShortcuts.PREFIX) }
+
+    /**
+     * D195: Dictate and Auto are dynamic shortcuts, first in the menu. Android adds FLAG_ACTIVITY_TASK_ON_HOME to a
+     * manifest shortcut, which brought the home screen up over the app in use.
+     */
+    @Test fun dictateAndAutoAreDynamicSoTheAppInUseStaysInFront() {
+        change(listOf(row("a", "Alpha")))
+        val s = sm.dynamicShortcuts.sortedBy { it.rank }
+        assertEquals(listOf(PluginShortcuts.DICTATE, PluginShortcuts.AUTO, PluginShortcuts.PREFIX + "a"), s.map { it.id })
+        assertNull(s[0].intent!!.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
+        assertEquals(Plugins.AUTO, s[1].intent!!.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
+        s.take(2).forEach { assertEquals(PluginTrampolineActivity::class.java.name, it.intent!!.component!!.className) }
+        val xml = File("src/main/res/xml/shortcuts.xml").readText()
+        assertFalse("a manifest Dictate or Auto would start on top of home again", Regex("shortcutId=\"(dictate|auto)").containsMatchIn(xml))
+    }
+
+    /** D195: a pinned D175 manifest shortcut stays immutable under its id; reusing `dictate` or `auto` would fail every publish. */
+    @Test fun dictateAndAutoNeverReuseTheOldManifestIds() {
+        assertTrue(PluginShortcuts.fixed(ctx).none { it.id in setOf("dictate", "auto", "new_note", "scratchpad") })
+    }
+
+    /** D195: plugins that can't be read still leave Dictate and Auto published, and the plugin shortcuts as they were. */
+    @Test fun unreadablePluginsStillPublishDictateAndAuto() {
+        val old = PluginShortcuts.info(ctx, row("a", "Alpha"), 0)
+        sm.setDynamicShortcuts(listOf(old))
+        Plugins.native = object : dev.murmur.data.PluginsNative by fake {
+            override fun summary(actionsJson: String) = """{"ok":false,"error":"broken"}"""
+        }
+        PluginShortcuts.sync(ctx)
+        assertEquals(setOf(PluginShortcuts.PREFIX + "a", PluginShortcuts.DICTATE, PluginShortcuts.AUTO), sm.dynamicShortcuts.map { it.id }.toSet())
+    }
 
     /** A plugin change as the editor and list make it: the store's setter. */
     private fun change(rows: List<PluginRow>) { fake.rows = rows; app.settings.voiceActions = "v${rows.hashCode()}" }
@@ -81,7 +115,7 @@ class PluginShortcutsTest {
         change(listOf(row("a", "Alpha"), row("c", "Gamma")))
         app.dev.countPluginRun("c"); PluginShortcuts.sync(ctx)
         assertEquals("most used first", listOf("Gamma", "Alpha"), menu())
-        assertEquals(PluginShortcuts.PREFIX + "c", sm.dynamicShortcuts.first { it.rank == 0 }.id)
+        assertEquals(PluginShortcuts.PREFIX + "c", sm.dynamicShortcuts.first { it.rank == 2 }.id)
     }
 
     @Test fun anOlderInstallsShortcutsGetTheShareCategoryAndFollowAnOutputChange() {
@@ -89,24 +123,24 @@ class PluginShortcutsTest {
         val old = ShortcutInfo.Builder(ctx, PluginShortcuts.PREFIX + "a").setShortLabel("Alpha").setIntent(PluginTrampolineActivity.intent(ctx, "a")).build()
         sm.setDynamicShortcuts(listOf(old))
         change(listOf(row("a", "Alpha")))
-        assertEquals(setOf(PluginShareActivity.CATEGORY), sm.dynamicShortcuts.single().categories)
+        assertEquals(setOf(PluginShareActivity.CATEGORY), plugin().categories)
         change(listOf(PluginRow("a", "Alpha", true, "paste", json = "{}")))
-        assertEquals("D190: a paste plugin is a share target too", setOf(PluginShareActivity.CATEGORY), sm.dynamicShortcuts.single().categories)
+        assertEquals("D190: a paste plugin is a share target too", setOf(PluginShareActivity.CATEGORY), plugin().categories)
     }
 
     @Test fun theMenuLeavesRoomForTheStaticShortcutsAndStopsAtMax() {
         val static = listOf("new_note", "scratchpad").map { ShortcutInfo.Builder(ctx, it).setShortLabel(it).setIntent(android.content.Intent(android.content.Intent.ACTION_VIEW)).build() }
         shadowOf(sm).setManifestShortcuts(static)
         change((1..6).map { row("p$it") })
-        assertEquals(PluginShortcuts.MAX, sm.dynamicShortcuts.size)
-        shadowOf(sm).setMaxShortcutCountPerActivity(3)
+        assertEquals(2 + PluginShortcuts.MAX, sm.dynamicShortcuts.size)
+        shadowOf(sm).setMaxShortcutCountPerActivity(5)
         change((1..6).map { row("p$it", "P$it") })
-        assertEquals("3 slots with 2 static: 1", 1, sm.dynamicShortcuts.size)
+        assertEquals("5 slots with 2 static and Dictate, Auto: 1 plugin", 3, sm.dynamicShortcuts.size)
     }
 
     @Test fun aShortcutOpensTheTrampolineForItsPlugin() {
         change(listOf(row("a", "Alpha")))
-        val i = sm.dynamicShortcuts.single().intent!!
+        val i = plugin().intent!!
         assertEquals(PluginTrampolineActivity::class.java.name, i.component!!.className)
         assertEquals("a", i.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
     }

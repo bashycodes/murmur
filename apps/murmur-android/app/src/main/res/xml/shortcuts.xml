@@ -2,34 +2,8 @@
 <!-- Static launcher shortcuts (long-press the Murmur icon). The Quick note keeps the
      "scratchpad" id so a shortcut pinned before Notes still works. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-    <shortcut
-        android:shortcutId="dictate"
-        android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_dictate_short"
-        android:shortcutLongLabel="@string/shortcut_dictate_long">
-        <!-- D175: the D166 dictate entry, now a shortcut on the Murmur icon instead of a second icon.
-             D186: the non-exported trampoline (no plugin id = dictate), so it starts on a locked phone too. -->
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="dev.murmur"
-            android:targetClass="dev.murmur.ui.PluginTrampolineActivity" />
-    </shortcut>
-    <shortcut
-        android:shortcutId="auto"
-        android:enabled="true"
-        android:icon="@drawable/ic_shortcut_auto"
-        android:shortcutShortLabel="@string/shortcut_auto_short"
-        android:shortcutLongLabel="@string/shortcut_auto_long">
-        <!-- D175: Auto (D170) as the digital assistant starts it (D172); a plain dictation when Auto can't pick.
-             D186: the non-exported trampoline, as the Dictate shortcut. -->
-        <intent
-            android:action="android.intent.action.VIEW"
-            android:targetPackage="dev.murmur"
-            android:targetClass="dev.murmur.ui.PluginTrampolineActivity">
-            <extra android:name="plugin_id" android:value="auto" />
-        </intent>
-    </shortcut>
+    <!-- D195: Dictate and Auto (D175) are dynamic shortcuts (PluginShortcuts.fixed): Android starts a shortcut listed
+         here on top of the home screen, so the app you were in would close behind a plugin run. -->
     <shortcut
         android:shortcutId="new_note"
         android:enabled="true"
