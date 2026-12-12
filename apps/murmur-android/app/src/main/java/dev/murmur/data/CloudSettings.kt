@@ -443,8 +443,8 @@ object CloudText {
 
     const val STT_CONSENT_TITLE = "Send your voice to OpenRouter?"
     fun sttConsentBody(s: SttSettings): String =
-        "Each dictation's audio" + (if (s.sendDictionary) " and your dictionary words" else "") +
-            " go to OpenRouter (openrouter.ai) and the provider it picks. Zero-retention providers only, by default."
+        "Each dictation's audio goes to OpenRouter (openrouter.ai) and the provider it picks" +
+            (if (s.sendDictionary) ", with your dictionary words" else "") + ". Zero-retention providers only, by default."
     const val STT_CONSENT_BUTTON = "Send audio to OpenRouter"
 
     /** Spec §2.5 wording + exactly what the PromptScope sends ([cleanupSends]). */

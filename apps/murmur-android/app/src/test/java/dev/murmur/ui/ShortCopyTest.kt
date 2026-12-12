@@ -64,7 +64,7 @@ class ShortCopyTest {
         const val LIMIT = 90
         val ALLOWED = listOf(
             // Consent and privacy wording (shortened, meaning kept).
-            "go to OpenRouter (openrouter.ai)", "text goes to OpenRouter (openrouter.ai)", "Reads the text around the cursor",
+            "goes to OpenRouter (openrouter.ai)", "Reads the text around the cursor",
             "Murmur shows the dictation bubble when your keyboard opens",
             // AI prompts, not shown as UI copy.
             "Write this Arabic", "Fix the spelling, grammar", "HH:mm when it should end",

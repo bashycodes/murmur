@@ -31,7 +31,7 @@ object SetupChecklist {
 
     const val A11Y_DISCLOSURE =
         "Reads the text around the cursor and types your words there. Never password or banking fields; " +
-            "nothing it sees leaves the phone.\n\nGreyed out? App info › ⋮ › Allow restricted settings."
+            "what it reads goes only to the engines you choose.\n\nGreyed out? App info › ⋮ › Allow restricted settings."
 
     const val A11Y_GHOST =
         "Not responding. Turn Murmur off and on again in Accessibility settings."

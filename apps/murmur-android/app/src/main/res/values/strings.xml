@@ -4,9 +4,7 @@
     <!-- The name Settings ▸ Accessibility lists the service under; keep it the app name so people can find it. -->
     <string name="a11y_label">Murmur</string>
     <string name="a11y_summary">Type with your voice in any app</string>
-    <string name="a11y_description">Murmur shows the dictation bubble when your keyboard opens, reads the text around the cursor and types your words into the field.
-
-It never reads password, PIN or banking fields. Speech is handled on this phone or by the engines you choose in Settings.</string>
+    <string name="a11y_description">Murmur shows the dictation bubble when your keyboard opens, reads the text around the cursor and types your words into the field.\n\nIt never reads password, PIN or banking fields. What it reads goes only to the engines you choose in Settings, such as your AI cleanup provider.</string>
     <string name="title_models">Speech model</string>
     <string name="title_settings">Settings</string>
     <string name="title_dictionary">Dictionary &amp; snippets</string>
