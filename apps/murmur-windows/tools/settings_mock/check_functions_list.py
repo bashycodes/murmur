@@ -58,11 +58,13 @@ with sync_playwright() as p:
     check("popover is anchored to the row", abs(pop["y"] - (row["y"] + row["height"] + 4)) < 2 or abs(pop["y"] + pop["height"] + 4 - row["y"]) < 2, f"{pop} {row}")
     check("popover holds the voice option", pg.locator("#read_aloud_voice").is_visible() or pg.locator("#read_aloud_server_model").is_visible())
     check("other functions' options stay hidden", not pg.locator("#translate_to").is_visible())
+    pg.wait_for_timeout(100)
     pg.screenshot(path=str(out / "functions-popover.png"))
     pg.keyboard.press("Escape")
     pg.wait_for_timeout(150)
     check("Esc closes it", not is_open(pg, "read_aloud"))
     check("focus returns to the row", pg.evaluate("document.activeElement.id") == "fn_row_read_aloud")
+    check("Settings stays open after Esc", pg.locator("#settings").is_visible())
 
     pg.locator("#fn_row_translate").click()
     pg.wait_for_timeout(150)
@@ -70,6 +72,11 @@ with sync_playwright() as p:
     pg.get_by_role("heading", name="Functions", exact=True).click()  # inside Settings, outside the popover
     pg.wait_for_timeout(150)
     check("a click outside closes it", not is_open(pg, "translate"))
+    pg.locator("#fn_row_translate").click()
+    pg.wait_for_timeout(150)
+    pg.mouse.click(30, 880)  # the backdrop around Settings
+    pg.wait_for_timeout(150)
+    check("a backdrop click closes the popover only", not is_open(pg, "translate") and pg.locator("#settings").is_visible())
 
     pg.locator("#fn_row_speech").click()
     pg.wait_for_timeout(150)
@@ -81,7 +88,35 @@ with sync_playwright() as p:
         pg.wait_for_timeout(400)
         label = pg.evaluate("document.getElementById('fn_engine_speech').selectedOptions[0].textContent")
         check("a pick updates the row", pg.locator("#fn_value_speech").inner_text().strip() == label.strip(), label)
+        check("focus stays in the popover after a pick", pg.evaluate("document.activeElement.id") == "fn_engine_speech")
     pg.keyboard.press("Escape")
+    pg.wait_for_timeout(150)
+    check("focus on the row after pick + Esc", pg.evaluate("document.activeElement.id") == "fn_row_speech")
+
+    # A pick that asks consent first (the mock backend asks it once): after OK the
+    # popover is back with the outcome, and Esc returns to the row.
+    pg.evaluate("""() => {
+        const inv = window.__TAURI__.core.invoke;
+        const q = "Accept sending text to OpenRouter first.";
+        window.__TAURI__.core.invoke = async (cmd, a) => {
+            if (cmd === "dev_function_set" && a.answered !== q) throw q;
+            return inv(cmd, a);
+        };
+    }""")
+    pg.locator("#fn_row_cleanup").click()
+    pg.wait_for_timeout(150)
+    opts = pg.evaluate("[...document.getElementById('fn_engine_cleanup').options].filter(o => !o.disabled && o.value).map(o => o.value)")
+    cur = pg.evaluate("document.getElementById('fn_engine_cleanup').value")
+    pg.select_option("#fn_engine_cleanup", next(o for o in opts if o != cur))
+    pg.wait_for_timeout(300)
+    pg.locator("#or_cleanup_consent_ok").click()
+    pg.wait_for_timeout(500)
+    check("popover reopens after consent", is_open(pg, "cleanup"))
+    msg = pg.locator("#fn_msg_cleanup").inner_text().strip()
+    check("its message shows the outcome", msg == "Saved", msg)
+    pg.keyboard.press("Escape")
+    pg.wait_for_timeout(150)
+    check("focus on the row after consent + Esc", pg.evaluate("document.activeElement.id") == "fn_row_cleanup")
     b.close()
 
 check("no page errors", not errors, "; ".join(errors))

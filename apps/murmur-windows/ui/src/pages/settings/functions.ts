@@ -18,7 +18,7 @@ const link = (page: string, text: string): string => `<button type="button" clas
  *  opens: the engine dropdown, `desc`, then `rows` (its own options). */
 function tile(f: string, icon: string, title: string, desc: string, rows = "", attrs = ""): string {
   return `<button type="button" class="fl-list-row lw-fn-row" id="fn_row_${f}" popovertarget="fn_pop_${f}" aria-haspopup="dialog"${attrs ? ` ${attrs}` : ""}>
-  ${iconSvg(icon)}<span class="fl-row-title fl-grow">${title}</span><span class="lw-fn-value" id="fn_value_${f}"></span>${iconSvg("M9 6l6 6-6 6")}
+  ${iconSvg(icon)}<span class="fl-row-title fl-grow">${title}</span><span class="lw-fn-value" id="fn_value_${f}"></span>${iconSvg(ICON.right)}
 </button>
 <div popover class="fl-dialog lw-fn-pop" id="fn_pop_${f}" role="dialog" aria-label="${title}" data-fn-pop="${f}">
   <h3 class="fl-row-title lw-fn-pop-title">${iconSvg(icon)}${title}</h3>
@@ -48,7 +48,7 @@ ${tile("cleanup", ICON.cleanup, "AI cleanup", `Cleans up each dictation. Level a
 ${tile("commands", ICON.plugins, "Commands & plugins", "Command Mode and plugins.")}
 ${tile(
   "translate",
-  "M4 5h10M9 3v2M6 9c1 3 4 6 8 7M12 5c-1 5-4 9-8 11M14 21l4-9 4 9M15.5 18h5",
+  ICON.translate,
   "Translate",
   "The Translate shortcut.",
   row(
@@ -68,7 +68,7 @@ ${tile(
 )}
 ${tile(
   "read_aloud",
-  "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12",
+  ICON.readAloud,
   "Read aloud",
   `Reads a selection to you. Speed: ${link("settings-read-aloud", "Read aloud")}`,
   row(
@@ -90,6 +90,6 @@ ${tile(
       `data-fn-own`,
     ),
 )}
-${tile("summaries", "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5", "Summaries", "Writes the summary of a meeting or note.")}
+${tile("summaries", ICON.summary, "Summaries", "Writes the summary of a meeting or note.")}
 </div>`,
 };

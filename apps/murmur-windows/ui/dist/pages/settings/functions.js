@@ -13,7 +13,7 @@ const link = (page, text) => `<button type="button" class="lw-link" data-go="${p
  *  opens: the engine dropdown, `desc`, then `rows` (its own options). */
 function tile(f, icon, title, desc, rows = "", attrs = "") {
     return `<button type="button" class="fl-list-row lw-fn-row" id="fn_row_${f}" popovertarget="fn_pop_${f}" aria-haspopup="dialog"${attrs ? ` ${attrs}` : ""}>
-  ${iconSvg(icon)}<span class="fl-row-title fl-grow">${title}</span><span class="lw-fn-value" id="fn_value_${f}"></span>${iconSvg("M9 6l6 6-6 6")}
+  ${iconSvg(icon)}<span class="fl-row-title fl-grow">${title}</span><span class="lw-fn-value" id="fn_value_${f}"></span>${iconSvg(ICON.right)}
 </button>
 <div popover class="fl-dialog lw-fn-pop" id="fn_pop_${f}" role="dialog" aria-label="${title}" data-fn-pop="${f}">
   <h3 class="fl-row-title lw-fn-pop-title">${iconSvg(icon)}${title}</h3>
@@ -36,7 +36,7 @@ ${tile("speech", ICON.dictation, "Speech to text", `Turns your voice into words.
 ${tile("meetings", ICON.notetaker, "Meetings", "Transcribes a meeting after it ends.", "", NOTETAKER_ENABLED ? "" : "hidden")}
 ${tile("cleanup", ICON.cleanup, "AI cleanup", `Cleans up each dictation. Level and model: ${link("settings-cleanup", "AI cleanup")}`)}
 ${tile("commands", ICON.plugins, "Commands & plugins", "Command Mode and plugins.")}
-${tile("translate", "M4 5h10M9 3v2M6 9c1 3 4 6 8 7M12 5c-1 5-4 9-8 11M14 21l4-9 4 9M15.5 18h5", "Translate", "The Translate shortcut.", row(`<label for="translate_to">Translate into</label>`, "Automatic = your other keyboard language: what you say in one is pasted in the other.", select("translate_to", [
+${tile("translate", ICON.translate, "Translate", "The Translate shortcut.", row(`<label for="translate_to">Translate into</label>`, "Automatic = your other keyboard language: what you say in one is pasted in the other.", select("translate_to", [
         ["", "Automatic"],
         ["en", "English"],
         ["he", "Hebrew"],
@@ -46,9 +46,9 @@ ${tile("translate", "M4 5h10M9 3v2M6 9c1 3 4 6 8 7M12 5c-1 5-4 9-8 11M14 21l4-9 
         ["de", "German"],
         ["es", "Spanish"],
     ])))}
-${tile("read_aloud", "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12", "Read aloud", `Reads a selection to you. Speed: ${link("settings-read-aloud", "Read aloud")}`, row(`<label for="read_aloud_voice">Voice</label>`, "Automatic picks one for the selection's language. Text your server's voice can't read, such as Hebrew, is read on this PC.", `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs"><option value="">Automatic</option></select>`, `data-fn-voice`) +
+${tile("read_aloud", ICON.readAloud, "Read aloud", `Reads a selection to you. Speed: ${link("settings-read-aloud", "Read aloud")}`, row(`<label for="read_aloud_voice">Voice</label>`, "Automatic picks one for the selection's language. Text your server's voice can't read, such as Hebrew, is read on this PC.", `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs"><option value="">Automatic</option></select>`, `data-fn-voice`) +
         row(`<label for="read_aloud_server_model">Speech model</label>`, "A speech model on your own AI server, e.g. tts-1.", `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" />`, `data-fn-own`) +
         row(`<label for="read_aloud_server_voice">Voice</label>`, "A voice that model offers. Empty = its default.", `<input id="read_aloud_server_voice" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="alloy" />`, `data-fn-own`))}
-${tile("summaries", "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5", "Summaries", "Writes the summary of a meeting or note.")}
+${tile("summaries", ICON.summary, "Summaries", "Writes the summary of a meeting or note.")}
 </div>`,
 };

@@ -15,10 +15,16 @@ import { CONFIRM, confirmMoves, showOr } from "./openrouter.js";
 
 let tiles: FunctionTile[] = [];
 
-function render(): void {
+/** `picked`: the dropdown just saved, refilled even though it has focus. */
+function render(picked?: HTMLSelectElement): void {
   for (const t of tiles) {
     const sel = document.getElementById(`fn_engine_${t.function}`) as HTMLSelectElement | null;
-    if (!sel || document.activeElement === sel) continue;
+    if (!sel) continue;
+    // The row's value always follows; a focused dropdown is refilled only once saved.
+    const value = $<HTMLElement>(`fn_value_${t.function}`);
+    value.textContent = t.engine ? engineLabel(t.engine) : t.options.every((o) => o.missing) ? "Set up" : "Off";
+    value.classList.toggle("is-off", !t.engine);
+    if (document.activeElement === sel && sel !== picked) continue;
     const opts = t.options.map((o) => {
       const opt = new Option(o.missing ? `${engineLabel(o.engine)} · ${o.missing}` : engineLabel(o.engine), o.engine);
       opt.disabled = !!o.missing && o.engine !== t.engine;
@@ -33,10 +39,6 @@ function render(): void {
     sel.replaceChildren(...opts);
     sel.value = t.engine ?? "";
     $<HTMLElement>(`fn_setup_${t.function}`).hidden = !t.options.some((o) => o.missing);
-    // The row: the engine, or Off / Set up (no engine set up for it at all).
-    const value = $<HTMLElement>(`fn_value_${t.function}`);
-    value.textContent = t.engine ? engineLabel(t.engine) : t.options.every((o) => o.missing) ? "Set up" : "Off";
-    value.classList.toggle("is-off", !t.engine);
   }
   showVoiceRows();
 }
@@ -65,6 +67,7 @@ async function load(): Promise<void> {
  *  tries again; cancel changes nothing. */
 async function picked(f: string, sel: HTMLSelectElement): Promise<void> {
   const engine = sel.value as Engine;
+  let asked = false;
   const set = (answered: string): Promise<FunctionTile[]> => invoke("dev_function_set", { function: f, engine, answered });
   try {
     let r;
@@ -84,9 +87,10 @@ async function picked(f: string, sel: HTMLSelectElement): Promise<void> {
         else if (!msg.startsWith("Accept sending")) throw e;
         else if (audio) ok = await askDialog("or_stt_consent_dlg", "or_stt_consent_ok", "or_stt_consent_cancel");
         else ok = await askDialog("or_cleanup_consent_dlg", "or_cleanup_consent_ok", "or_cleanup_consent_cancel");
+        asked = true;
         if (!ok) {
-          sel.blur();
-          render();
+          render(sel);
+          backToRow(f, false);
           return;
         }
         answered = msg;
@@ -101,8 +105,17 @@ async function picked(f: string, sel: HTMLSelectElement): Promise<void> {
   } catch (e) {
     setStatus(`fn_msg_${f}`, String(e), false);
   }
-  sel.blur();
-  render();
+  render(sel);
+  // A question closes the popover: open it again to show the outcome.
+  if (asked) backToRow(f, true);
+}
+
+/** After a question: focus the row (where Esc returns), and reopen its popover. */
+function backToRow(f: string, reopen: boolean): void {
+  const pop = $<HTMLElement>(`fn_pop_${f}`);
+  if (pop.matches(":popover-open")) return;
+  $<HTMLElement>(`fn_row_${f}`).focus();
+  if (reopen) pop.showPopover();
 }
 
 /** Opens a row's popover under it (above when there is no room), right edges aligned. */
@@ -119,10 +132,12 @@ export const functions: Feature = {
     // Popover API: Enter/Space on the row opens, Esc or a click outside
     // closes, and focus returns to the row.
     for (const pop of document.querySelectorAll<HTMLElement>("[data-fn-pop]")) {
+      // Placed before its first frame (laid out by then): no flash at the default spot.
+      pop.addEventListener("beforetoggle", (e) => {
+        if ((e as ToggleEvent).newState === "open") requestAnimationFrame(() => place(pop));
+      });
       pop.addEventListener("toggle", (e) => {
-        if ((e as ToggleEvent).newState !== "open") return;
-        place(pop);
-        $<HTMLSelectElement>(`fn_engine_${pop.dataset.fnPop}`).focus();
+        if ((e as ToggleEvent).newState === "open") $<HTMLSelectElement>(`fn_engine_${pop.dataset.fnPop}`).focus();
       });
       // A link to another page closes it, or it would float over that page.
       pop.addEventListener("click", (e) => {

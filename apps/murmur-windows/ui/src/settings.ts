@@ -251,8 +251,15 @@ for (const b of document.querySelectorAll<HTMLButtonElement>(".lw-sidebar [data-
   b.addEventListener("click", () => go(b.dataset.page ?? "home"));
 }
 $<HTMLButtonElement>("settings_close").addEventListener("click", closeSettings);
+// A click outside an open popover (Settings → Functions) only closes the popover.
+let popoverAtDown = false;
+$<HTMLElement>("settings").addEventListener(
+  "pointerdown",
+  () => (popoverAtDown = !!document.querySelector(":popover-open")),
+  true,
+);
 $<HTMLElement>("settings").addEventListener("click", (e) => {
-  if (e.target === e.currentTarget) closeSettings();
+  if (e.target === e.currentTarget && !popoverAtDown) closeSettings();
 });
 /** What is on screen, for the window's own keys (Esc, Ctrl+,). */
 function windowState(): WindowState {
