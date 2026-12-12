@@ -187,19 +187,22 @@ class CallJobs(
     }
 
     /**
-     * The phone's recorder may still be writing an auto recording when its job starts: wait until
-     * it is there with the same size for [STABLE_MS], at most [WAIT_CAP_MS]; then decode anyway
-     * (a file still unfinished fails as before and can be retried).
+     * The phone's recorder may still be writing an auto recording when its job starts (a live
+     * call): wait until it is there with the same size for [STABLE_MS]. A file that never shows
+     * up gives up after [MISSING_CAP_MS], one that keeps growing after [GROW_CAP_MS]; then it is
+     * decoded anyway (an unfinished file fails as before and can be retried). Cancel ends the wait.
      */
     private fun awaitRecording(req: CallRequest, sizeOf: (CallRequest) -> Long?) {
         val start = now()
         var last: Long? = null
         var since = start
-        while (now() - start < WAIT_CAP_MS) {
+        while (true) {
             if (cancelled) throw MeetingException("cancelled", MeetingException.CANCELLED)
             val size = sizeOf(req)?.takeIf { it > 0 }
-            if (size == null || size != last) { last = size; since = now() }
-            else if (now() - since >= STABLE_MS) return
+            if (size != last) { last = size; since = now() }
+            else if (size != null && now() - since >= STABLE_MS) return
+            val waited = now() - start
+            if ((last == null && waited >= MISSING_CAP_MS) || waited >= GROW_CAP_MS) return
             pause(WAIT_POLL_MS)
         }
     }
@@ -223,7 +226,8 @@ class CallJobs(
         const val YIELD_POLL_MS = 50L
         const val WAIT_POLL_MS = 500L
         const val STABLE_MS = 2_000L
-        const val WAIT_CAP_MS = 60_000L
+        const val MISSING_CAP_MS = 60_000L
+        const val GROW_CAP_MS = 4 * 60 * 60_000L
 
         /**
          * The job's worker: lowest Java priority and, on Android, background nice (10). Native

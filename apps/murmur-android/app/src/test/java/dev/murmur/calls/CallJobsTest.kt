@@ -302,7 +302,7 @@ class CallJobsTest {
     @Test fun noRecordingWithinTheCapFails() {
         val (end, at) = waitRun { null }
         assertEquals(CallJobState.Failed("call.m4a", "The file has no audio track"), end)
-        assertEquals(CallJobs.WAIT_CAP_MS, at)
+        assertEquals(CallJobs.MISSING_CAP_MS, at)
     }
 
     @Test fun pickedFilesDoNotWait() {
@@ -311,5 +311,26 @@ class CallJobsTest {
         j.start(req)
         assertTrue(j.state.value is CallJobState.Done)
         assertEquals(0L, t)
+    }
+
+    @Test fun aLiveCallKeepsTheJobWaitingPastTheMissingCap() {
+        // Grows for 10 minutes (a call still being recorded), then stops.
+        val (end, at) = waitRun { t -> 1_000 + minOf(t, 600_000) }
+        assertTrue(end is CallJobState.Done)
+        assertTrue("decoded after the call ended: $at", at in 602_000..603_000)
+    }
+
+    @Test fun cancelEndsTheWait() {
+        val t = java.util.concurrent.atomic.AtomicLong()
+        val waiting = CountDownLatch(1)
+        val j = CallJobs(
+            store, { Tone(2) }, { FakeJob() }, now = { t.get() }, pause = { t.addAndGet(it); waiting.countDown(); Thread.sleep(1) },
+            runner = { r -> Thread(r).start() }, recordingSize = { t.get() + 1 },
+        )
+        j.start(req.copy(autoId = 7))
+        waiting.await()
+        j.cancel()
+        await(j)
+        assertEquals(CallJobState.Cancelled("call.m4a"), j.state.value)
     }
 }

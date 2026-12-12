@@ -32,12 +32,8 @@ class MediaStoreRecordings(private val ctx: Context) : RecordingSource {
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.GENERATION_ADDED,
         )
-        // Pending files are not returned by default. Samsung adds the row when the call starts and
-        // writes to it until the call ends; the duration is only filled once the file is closed
-        // and scanned, so DURATION > 0 = finished. The row's update at the end triggers a new scan.
-        val sel = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.GENERATION_ADDED} > ? AND ${MediaStore.MediaColumns.SIZE} > 0 AND ${MediaStore.MediaColumns.DURATION} > 0"
         val out = ArrayList<Recording>()
-        ctx.contentResolver.query(uri, cols, sel, arrayOf("$CALL_DIR%", after.toString()), "${MediaStore.MediaColumns.GENERATION_ADDED} ASC")?.use { c ->
+        ctx.contentResolver.query(uri, cols, SELECTION, args(after, System.currentTimeMillis()), "${MediaStore.MediaColumns.GENERATION_ADDED} ASC")?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 val modified = c.getLong(3).takeIf { it > 0 } ?: c.getLong(2)
@@ -49,6 +45,19 @@ class MediaStoreRecordings(private val ctx: Context) : RecordingSource {
 
     companion object {
         const val CALL_DIR = "Recordings/Call/"
+        /** A file the scanner never manages to read (cut short, disk full) is queued this long after its last change, so it fails visibly. */
+        const val UNREADABLE_AFTER_MS = 10 * 60_000L
+
+        /**
+         * Pending files are not returned by default. Samsung adds the row when the call starts and
+         * writes to it until the call ends; the duration is only filled once the file is closed and
+         * scanned (that update triggers a new scan), so `duration > 0` = finished. [CallJobs] waits
+         * for the size to settle as well, so a wrong guess here only costs time.
+         */
+        val SELECTION = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.GENERATION_ADDED} > ? AND " +
+            "${MediaStore.MediaColumns.SIZE} > 0 AND (${MediaStore.MediaColumns.DURATION} > 0 OR ${MediaStore.MediaColumns.DATE_MODIFIED} < ?)"
+
+        fun args(after: Long, nowMs: Long) = arrayOf("$CALL_DIR%", after.toString(), ((nowMs - UNREADABLE_AFTER_MS) / 1000).toString())
 
         /** The file's size on disk now (metadata only, nothing read), or null when it can't be opened. */
         fun size(ctx: Context, uri: String): Long? = runCatching {
