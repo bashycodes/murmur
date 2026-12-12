@@ -201,7 +201,7 @@ ${card(
       `<span id="cu_test_out"></span>`,
       `<button type="button" class="fl-btn fl-btn-secondary" id="cu_test">Test connection</button>`,
     ) +
-    `<div class="fl-callout fl-callout-peach" id="cu_http_warn" hidden><div class="fl-grow"><div class="fl-callout-body">This address starts with http, so your key and your words cross the network unencrypted. Use https if your AI server supports it.</div></div></div>`,
+    `<div class="fl-callout fl-callout-peach" id="cu_http_warn" hidden><div class="fl-grow"><div class="fl-callout-body">http sends your key and words unencrypted. Use https if you can.</div></div></div>`,
 )}
 ${more}`,
     "Any OpenAI-compatible server, such as LiteLLM.",

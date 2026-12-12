@@ -25,8 +25,8 @@ import { actionStatus, iconMatches, pluginSymbol, addStep, blankAction, connect,
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
-    ? "Shows the cleaned text in a small window, or with an AI step its fields as name: value lines. Nothing is typed or sent. Copy or close it; Esc closes it."
-    : "Shows the cleaned text in the bubble above the bar, like a Command Mode answer, or with an AI step its fields as name: value lines. Nothing is typed or sent. Esc closes it; History keeps the text to copy.";
+    ? "Shows the text in a small window. Nothing is typed or sent."
+    : "Shows the text above the bar. Nothing is typed or sent.";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option><option value="popup">${POPUP_LABEL}</option>`;
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
@@ -36,7 +36,7 @@ const SCRIPT_FILES = [
 const TEMPLATE = `
 <div class="lw-page" id="va_home">
 <div class="lw-page-head"><h1 class="fl-page-title">Plugins</h1></div>
-<p class="lw-intro">Hold a plugin's shortcut, speak and let go: the cleaned-up dictation goes where the plugin says, instead of (or as well as) being pasted. With text selected, tap the shortcut instead: the plugin works on that text, with no speaking.</p>
+<p class="lw-intro">Hold a plugin's shortcut and speak, or tap it on selected text.</p>
 <div class="fl-card lw-plugin-notice" id="va_notice" role="status" hidden>
   <p class="fl-row-desc" id="va_notice_text"></p>
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_notice_ok">Got it</button>
@@ -98,7 +98,7 @@ ${PICKER}
         </div>
       </div>
       <p class="lw-tf-hint" id="va_test_why"></p>
-      <p class="lw-tf-hint" id="va_test_hint">Test run tries the plugin as it is here, saved or not, on the sample; or save it, hold its shortcut and speak, or select text in any app and tap it. Each box shows how its step went. Dry run asks the AI but sends, runs or pastes nothing; a typed test never pastes.</p>
+      <p class="lw-tf-hint" id="va_test_hint">Runs the plugin on the sample. Dry run sends nothing.</p>
       <p class="lw-tf-hint" id="va_test_status" role="status" aria-live="polite"></p>
       <p class="lw-tf-err" id="va_test_err" role="alert"></p>
     </div>
@@ -110,7 +110,7 @@ ${PICKER}
           <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Ctrl+Alt+W" spellcheck="false" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_chord_rec">Press keys</button></span></div>
       </div>
-      <p class="lw-tf-hint" id="va_stt_hint">The dictation, cleaned up as usual; or, with text selected when the shortcut is tapped or held, that text as it is (up to 10,000 characters, no speaking). The steps it goes to get it first.</p>
+      <p class="lw-tf-hint" id="va_stt_hint">The cleaned dictation, or the selected text.</p>
       <label class="lw-tf-field" id="va_kind_row"><span>Send to</span>
         <select class="fl-select" id="va_kind">${SINKS}</select></label>
       <div id="va_ai_card" class="lw-pge-sect">
@@ -118,7 +118,7 @@ ${PICKER}
           <textarea class="fl-input" id="va_ai_prompt" rows="2" placeholder="A task for my to-do list."></textarea></label>
         <label class="lw-tf-field"><span>Fields, one per line (name: what it looks like)</span>
           <textarea class="fl-input lw-mono-input" id="va_ai_fields" rows="3" spellcheck="false" placeholder="title&#10;due: YYYY-MM-DD or null"></textarea></label>
-        <p class="lw-tf-hint">The AI engine for commands and plugins reads the fields out of the cleaned text (or the selected text); they are sent as <code>fields</code> next to the text. If it can't, nothing is sent and the text stays in History.</p>
+        <p class="lw-tf-hint">The AI fills these fields from the text, one per line.</p>
         <div class="lw-tf-field"><label for="va_ai_sample">Preview with</label>
           <span class="lw-tf-keyrow"><input class="fl-input" id="va_ai_sample" value="remind me to water the plants tomorrow morning" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_ai_try">Preview</button></span></div>
@@ -127,20 +127,20 @@ ${PICKER}
       <div id="va_hook_card" class="lw-pge-sect">
         <label class="lw-tf-field"><span>Webhook URL</span>
           <input class="fl-input lw-mono-input" id="va_url" spellcheck="false" placeholder="https://hooks.example.com/…" /></label>
-        <p class="lw-tf-hint">A webhook gets the cleaned text, the raw transcript, the app you were in and the time, as JSON. https:// or http://; with http:// it crosses the network unencrypted.</p>
+        <p class="lw-tf-hint">Gets the text, transcript, app and time as JSON. http:// isn't encrypted.</p>
       </div>
       <div id="va_script_card" class="lw-pge-sect">
         <div class="lw-tf-field"><label for="va_path">Script</label>
           <span class="lw-tf-keyrow"><input class="fl-input lw-mono-input" id="va_path" readonly placeholder="No file chosen" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_path_pick">Browse</button></span></div>
-        <div class="lw-tf-hint"><p>Runs with your permissions. It gets the dictation as JSON (text, raw, app, time) on its input, never as arguments; the first line it prints shows on the bar (its first error line if it fails). Stopped after 10 s. Keep keys in environment variables. For example, in Python:</p>
+        <div class="lw-tf-hint"><p>Gets the dictation as JSON on stdin; its first line out shows on the bar.</p>
           <pre class="lw-mono">import json, sys
 d = json.load(sys.stdin)
 print("Got", len(d["text"].split()), "words")</pre></div>
       </div>
-      <p class="lw-tf-hint" id="va_paste_hint">Pastes the text where you are, as a dictation does. After an AI step it pastes the field named text (else the first field) instead; if that is empty, the text.</p>
+      <p class="lw-tf-hint" id="va_paste_hint">Pastes the text where you are, like a dictation.</p>
       <p class="lw-tf-hint" id="va_popup_hint">${POPUP_HINT}</p>
-      <p class="lw-tf-hint" id="va_unknown_hint">A newer version of the app made this step. You can connect, move or delete it here, but it only runs there.</p>
+      <p class="lw-tf-hint" id="va_unknown_hint">Made by a newer app version. It only runs there.</p>
       <fieldset class="lw-pge-next" id="va_next_box"><legend>Goes to</legend><div id="va_next"></div></fieldset>
       <p class="lw-tf-hint" id="va_last_hint">The output is the last step: nothing comes after it.</p>
       <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_step_del">Delete step</button>
@@ -540,7 +540,7 @@ function render(p) {
     const items = (p.voice_actions ?? EMPTY).items;
     $("va_list").replaceChildren(...(items.length
         ? chips(items, open, setOn)
-        : [el("p", "fl-help", "No plugins yet. Make one to send a dictation to a webhook or a script, or to paste and send it at once.")]));
+        : [el("p", "fl-help", "No plugins yet.")]));
     // D189: what the transforms' migration has to say, until dismissed.
     const notice = typeof p.plugins_notice === "string" ? p.plugins_notice : "";
     $("va_notice").hidden = !notice;

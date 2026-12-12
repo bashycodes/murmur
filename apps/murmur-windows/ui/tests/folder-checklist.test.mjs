@@ -140,7 +140,7 @@ test("the line after Use these", () => {
 
 test("a large folder says to pick the one that holds the models", () => {
   const n = notes({ ...scan(missing, missing, missing), large: true });
-  assert.match(n[0], /This folder is large.*Pick the folder that holds the models/);
+  assert.match(n[0], /too large.*Pick the one with the models/);
   assert.equal(notes({ ...scan(missing, missing, missing), large: false }).length, 0);
 });
 

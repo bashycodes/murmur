@@ -171,15 +171,15 @@ export function canUse(scan: FolderScan | null, use: Record<RowKey, boolean>): b
 /** The line under the rows after a scan: nothing usable, or how many found. */
 export function scanLine(scan: FolderScan): string {
   const n = ROWS.filter((k) => scan[k].state === "found").length;
-  if (n === 3) return "All three are here. Use these to set up English, Hebrew and auto-detect.";
-  if (n === 0) return "None of the three models is in this folder. Choose another folder, or download them.";
+  if (n === 3) return "All three are here.";
+  if (n === 0) return "None of the three models is here.";
   return `Found ${n} of 3. What's missing can be downloaded or skipped.`;
 }
 
 /** Everything in the folder that none of the rows uses: listed, never hidden. */
 export function notes(scan: FolderScan): string[] {
   const out: string[] = [];
-  if (scan.large) out.push("This folder is large, so only part of it was searched. Pick the folder that holds the models.");
+  if (scan.large) out.push("Folder too large to search fully. Pick the one with the models.");
   for (const o of scan.others) {
     const where = o.kind === "cleanup" ? "Settings → Functions → AI cleanup" : "Settings → Functions → Speech to text";
     out.push(`Also here, not used: ${o.title} (${mbText(o.size)}). Import it in ${where}.`);

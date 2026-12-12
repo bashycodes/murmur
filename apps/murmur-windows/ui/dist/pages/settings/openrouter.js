@@ -37,7 +37,7 @@ ${group("Privacy", row("Zero-retention providers only", "Recommended.", toggle("
       <div class="lw-meter" id="or_usage_meter" hidden><span id="or_usage_bar"></span></div>
       <div class="lw-usage-split"><span id="or_usage_total"></span></div>
       <ul id="or_usage_rows" class="lw-plain lw-usage-rows"></ul>
-      <p class="fl-row-desc" data-cloud="custom">Shown when your own AI server reports a cost. It has no budget here; the OpenRouter budget never counts it.</p>
+      <p class="fl-row-desc" data-cloud="custom">Shown when your own AI server reports a cost.</p>
     </div>
     ${row("Monthly budget", `<span id="or_usage_status"></span>`, `<select id="or_budget" class="fl-select lw-w160" aria-label="Monthly budget">
         <option value="">No limit</option>
@@ -52,7 +52,7 @@ ${group("Privacy", row("Zero-retention providers only", "Recommended.", toggle("
 
 <dialog id="or_stt_consent_dlg" class="fl-dialog">
   <h3>Send audio to OpenRouter?</h3>
-  <p>When on, the audio of your dictations leaves this PC and is sent to OpenRouter (openrouter.ai) and the model provider it routes to, along with your dictionary words. Routed only to zero-retention providers by default.</p>
+  <p>Your audio and dictionary words go to openrouter.ai and its provider (zero-retention).</p>
   <p class="hint">You can turn this off at any time.</p>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="or_stt_consent_cancel">Cancel</button>
@@ -62,7 +62,7 @@ ${group("Privacy", row("Zero-retention providers only", "Recommended.", toggle("
 
 <dialog id="or_cleanup_consent_dlg" class="fl-dialog">
   <h3>Send dictated text to OpenRouter?</h3>
-  <p>After each dictation, the text (and your dictionary words) is sent to OpenRouter (openrouter.ai) and to the model provider it routes to. Your voice is not sent unless OpenRouter speech to text is also on. Routed only to zero-retention providers by default.</p>
+  <p>Your text and dictionary words go to openrouter.ai and its provider (zero-retention).</p>
   <p class="hint">You can turn this off at any time.</p>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="or_cleanup_consent_cancel">Cancel</button>

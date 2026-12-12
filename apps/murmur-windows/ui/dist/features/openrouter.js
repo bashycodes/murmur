@@ -159,7 +159,7 @@ export function showOr(v) {
     const sttAvailable = s.available ?? !custom;
     const sttModel = providerModelLabel(v, "stt");
     $("or_used_stt").textContent = !sttAvailable
-        ? "Your own AI server has no speech model set, so speech stays on this PC and your server. Press Test connection to find one, or pick OpenRouter."
+        ? "Your own AI server has no speech model. Press Test connection to find one."
         : s.allow
             ? `Sends audio · ${sttModel}`
             : `Would send audio · ${sttModel}`;
@@ -944,7 +944,7 @@ async function pickModelNow(id, paraphrase) {
     if (id.trim() === "")
         return;
     if (paraphrase && !paraphraseOk.has(id)) {
-        const ok = await confirmOr("Use a chat model for speech?", "This is a chat model with audio input: it may paraphrase or answer what you said instead of writing it down word for word.", "Use it anyway");
+        const ok = await confirmOr("Use a chat model for speech?", "A chat model may paraphrase or answer you instead of transcribing.", "Use it anyway");
         if (!ok)
             return;
         paraphraseOk.add(id);

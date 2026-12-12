@@ -543,11 +543,14 @@ pub fn run_import(
     let p = plan(e, models_dir, &mut Matcher::new(&cands, vec![]), ONE_MODEL);
     if p.matched == 0 {
         return Err(Stop::Failed(format!(
-            "{} has none of the files of {} ({}). Only the models listed here can be imported, \
-             each checked against its built-in fingerprint; custom models will come from your server's library.",
+            "{} has none of the files of {} ({}). Only the models listed here can be imported.",
             src.display(),
             e.title,
-            e.files.iter().map(|f| f.name).collect::<Vec<_>>().join(", ")
+            e.files
+                .iter()
+                .map(|f| f.name)
+                .collect::<Vec<_>>()
+                .join(", ")
         )));
     }
     if !p.wrong.is_empty() {
@@ -1583,7 +1586,7 @@ mod tests {
         let models = d.join("models");
         let (r, seen) = import(&e, &models, &d.join("custom-finetune.gguf"));
         assert!(failed(&r, "none of the files of Test model"), "{r:?}");
-        assert!(failed(&r, "server's library"));
+        assert!(failed(&r, "Only the models listed here"));
         assert!(seen.is_empty());
         assert!(!models.exists());
         // A same-named file of the wrong size: says so.

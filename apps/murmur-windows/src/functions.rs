@@ -203,8 +203,7 @@ pub fn legacy(p: &Prefs, caps: BuildCaps, or_key: bool, f: Function) -> Option<E
 
 /// Shown once after the migration to server-first users.
 pub const SERVER_ONLY_NOTICE: &str =
-    "Speech to text now runs on your server only: when it's down, \
-     this PC no longer takes over. Change it under Settings → Functions.";
+    "Speech to text now runs on your server only. Change it under Settings → Functions.";
 
 /// Fill each function without a choice with the engine it runs on today,
 /// or explicit off when nothing runs it: after this every function has a

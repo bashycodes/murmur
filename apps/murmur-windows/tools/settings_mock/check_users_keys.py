@@ -126,7 +126,7 @@ with sync_playwright() as p:
         pg.wait_for_timeout(250)
         check(tag + "create sent name + admin", calls(pg, "admin_create_key")[-1] == {"name": "laptop", "admin": True}, str(calls(pg, "admin_create_key")))
         check(tag + "secret dialog shows the key", pg.is_visible("#keys_secret_dlg") and pg.input_value("#keys_secret").startswith(SECRET) and pg.inner_text("#keys_secret_name") == "laptop")
-        check(tag + "says shown once", "only time" in pg.inner_text("#keys_secret_dlg"))
+        check(tag + "says shown once", "shown once" in pg.inner_text("#keys_secret_dlg"))
         if scheme == "light":
             pg.locator("#keys_secret_dlg").screenshot(path=str(out / "keys-secret.png"))
         pg.click("#keys_secret_copy")

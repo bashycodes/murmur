@@ -16,5 +16,5 @@ ${group("", row("Reading speed", "How fast the selection is read.", select("read
         ["1.5", "1.5×"],
         ["1.75", "1.75×"],
         ["2", "2×"],
-    ])) + row("Engine and voice", "Chosen on Functions. If the engine fails, the reading stops and says why.", functionsLink))}`,
+    ])) + row("Engine and voice", "", functionsLink))}`,
 };

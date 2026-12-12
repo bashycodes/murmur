@@ -146,7 +146,7 @@
     if (f.token && f.token.length < 16) errors.push({ field: "token", message: "Token must be at least 16 characters (or empty)" });
     const warnings = [];
     if (!f.allow_server && !f.allow_client) warnings.push("Dictation disabled — turn on an engine under Settings → Functions → Speech to text");
-    else if (f.allow_server && !tls && h) warnings.push("Unencrypted: audio, text and the token cross the network as plain text. Start the address with https:// if your server has a certificate.");
+    else if (f.allow_server && !tls && h) warnings.push("Unencrypted: audio, text and the token cross the network as plain text. Use https:// if you can.");
     return { errors, warnings };
   };
   const health = {
@@ -938,7 +938,7 @@
       const run = dlRunning;
       const ev = (state, extra = {}) => window.__emit("model:download", { id, received: run.received, total: c.size, state, ...extra });
       if (/custom/i.test(path)) {
-        setTimeout(() => { dlRunning = null; ev("error", { error: `${path} has none of the files of ${c.title} (${c.files.filter((f) => !f.extra).map((f) => f.name).join(", ")}). Only the models listed here can be imported, each checked against its built-in fingerprint; custom models will come from your server's library.` }); }, 50);
+        setTimeout(() => { dlRunning = null; ev("error", { error: `${path} has none of the files of ${c.title} (${c.files.filter((f) => !f.extra).map((f) => f.name).join(", ")}). Only the models listed here can be imported.` }); }, 50);
         return null;
       }
       const tick = setInterval(() => {

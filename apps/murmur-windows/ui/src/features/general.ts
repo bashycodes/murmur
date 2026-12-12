@@ -255,7 +255,7 @@ function showLanguages(prefs: Prefs, typed?: string, keyboard?: boolean): void {
   if (kb) {
     const now = keyboardNow ? languageNames([keyboardNow])[0] : "unknown";
     const fallback = names.length ? names.join(", ") : "detected automatically";
-    desc.textContent = `Keyboard language · now: ${now}. Each dictation uses the language of the keyboard layout in the app you dictate into; an unknown layout is ${fallback}.`;
+    desc.textContent = `Keyboard language · now: ${now}. Unknown layouts: ${fallback}.`;
   } else {
     desc.textContent = names.length ? `${names.join(", ")}.` : "Automatic: each dictation's language is detected from your speech.";
   }

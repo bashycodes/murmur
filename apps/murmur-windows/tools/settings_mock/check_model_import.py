@@ -147,7 +147,7 @@ with sync_playwright() as p:
         pg.click("#imp_file")
         pg.wait_for_timeout(300)
         st = pg.inner_text("#llm_dl_status")
-        check(tag + "custom file refused", "none of the files" in st and "custom models" in st and pg.is_visible("#llm_dl_import"), st)
+        check(tag + "custom file refused", "none of the files" in st and "Only the models listed here" in st and pg.is_visible("#llm_dl_import"), st)
         check(tag + "gguf filter", calls(pg, "pick_path")[-1]["filters"][0]["pattern"] == "*.gguf;*.zip" and f_btn == "Choose .zip or model file…")
         pg.select_option("#llm_dl_model", Q15)
         pg.wait_for_timeout(100)

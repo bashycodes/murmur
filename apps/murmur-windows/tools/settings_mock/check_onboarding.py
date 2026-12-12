@@ -494,7 +494,7 @@ def layout(pg, scheme):
     scroll = box(pg, "[data-ob-step=cleanup] [data-ob-scroll]")
     check(tag + "picking Cloud shows the consent fully", consent["y"] >= scroll["y"] and consent["b"] <= foot["y"], f"{consent} {foot}")
     check(tag + "and the missing-key line", missing["y"] >= scroll["y"] and missing["b"] <= foot["y"], f"{missing} {foot}")
-    check(tag + "no key yet: says Cloud waits for one", pg.is_visible("#ob_cloud_missing") and "add a key in Settings → Engines → OpenRouter" in pg.inner_text("#ob_cloud_missing"), pg.inner_text("#ob_cloud_missing"))
+    check(tag + "no key yet: says Cloud waits for one", pg.is_visible("#ob_cloud_missing") and "OpenRouter key" in pg.inner_text("#ob_cloud_missing"), pg.inner_text("#ob_cloud_missing"))
 
 
 with sync_playwright() as p:

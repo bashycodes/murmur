@@ -117,7 +117,7 @@ ${group(
 
 <dialog id="keys_secret_dlg" class="fl-dialog" aria-labelledby="keys_secret_title">
   <h3 id="keys_secret_title">Key created</h3>
-  <p>Copy it now: this is the only time it is shown. Paste it into the app on <b id="keys_secret_name"></b> as the access token.</p>
+  <p>Copy it now, it is shown once. Use it as the access token on <b id="keys_secret_name"></b>.</p>
   <div class="lw-secret">
     <input id="keys_secret" class="fl-input lw-mono-input" readonly spellcheck="false" autocomplete="off" aria-label="The new key" />
     <button type="button" class="fl-btn fl-btn-secondary" id="keys_secret_copy">Copy</button>
@@ -130,8 +130,8 @@ ${group(
 
 <dialog id="keys_revoke_dlg" class="fl-dialog" aria-labelledby="keys_revoke_title">
   <h3 id="keys_revoke_title"></h3>
-  <p>Its next connection is refused. A dictation already running finishes. This can't be undone: to let it back in, create a new key.</p>
-  <p class="lw-warn" id="keys_revoke_self" hidden>This is the key this app uses. After revoking it, this app can't reach the server until you save another key in Your server.</p>
+  <p>It stops working at once. This can't be undone.</p>
+  <p class="lw-warn" id="keys_revoke_self" hidden>This is this app's key: it will lose access to the server.</p>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="keys_revoke_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-destructive" id="keys_revoke_ok">Revoke</button>

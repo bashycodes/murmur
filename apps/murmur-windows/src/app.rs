@@ -1051,8 +1051,7 @@ fn build_router(
             // Functions page shows why.
             let off = crate::functions::all_off();
             prefs.write().unwrap().developer.cloud_notice = Some(format!(
-                "Your engine settings couldn't be used ({e}), so every function is off. \
-                 Choose engines under Settings → Functions."
+                "Your engine settings couldn't be used ({e}), so every function is off."
             ));
             let cfg = router_adapter::router_config(&off, caps).expect("all-off router config");
             (cfg, off)

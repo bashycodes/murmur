@@ -20,7 +20,7 @@ const leave = (id, icon, title, page) => `<div class="fl-row lw-leave" id="${id}
     <button type="button" class="lw-link lw-leave-edit" data-go="${page}">Edit →</button>
   </div>`;
 const TEMPLATE = `
-${heading("Data and privacy", "No account, no telemetry, nothing sent to us. This is everything that can leave this PC, in one place.")}
+${heading("Data and privacy", "No account, no telemetry. Everything that can leave this PC.")}
 ${group("What leaves this PC", `<div class="fl-row lw-leave" id="leave_none">
     <span class="lw-tile">${iconSvg(ICON.chip)}</span>
     <div class="fl-row-text"><div class="fl-row-title">Nothing</div><div class="fl-row-desc">Everything runs on this PC. Nothing is sent over the network.</div></div>
@@ -35,7 +35,7 @@ ${group("History", row("Keep dictation history", "Shown on Home. Stored only on 
       <option value="days_7">7 days</option>
       <option value="never">Don't keep</option>
     </select>`) +
-    row("Keep recordings for retry", "The audio of your newest dictations, so Retry on Home can transcribe them again with your current settings. Never kept for password fields; deleted with its dictation.", `<select id="retry_audio_keep" class="fl-select lw-w160" aria-label="Keep recordings for retry">
+    row("Keep recordings for retry", "So Retry on Home can transcribe them again.", `<select id="retry_audio_keep" class="fl-select lw-w160" aria-label="Keep recordings for retry">
         <option value="0">Don't keep</option>
         <option value="5">Newest 5</option>
         <option value="10">Newest 10</option>
@@ -44,7 +44,7 @@ ${group("History", row("Keep dictation history", "Shown on Home. Stored only on 
         <option value="100">Newest 100</option>
       </select>`) +
     row("Delete all history", "Erases every saved dictation from disk. This can't be undone.", `<button type="button" id="hist_clear" class="fl-btn fl-btn-destructive">Delete</button>`))}
-${group("Troubleshooting", row("Debug log", `Saves each dictation's text and timings to a file here, for bug reports. <b>Includes what you said.</b> Never uploaded, and never holds your server token or API keys.`, toggle("dev_debug_log", "Debug log")) +
+${group("Troubleshooting", row("Debug log", `For bug reports. <b>Includes what you said.</b> Never uploaded.`, toggle("dev_debug_log", "Debug log")) +
     row("Log file", `<span id="dev_debug_count">Empty</span>`, `<button type="button" class="fl-btn fl-btn-ghost" id="dev_debug_clear">Clear</button>
        <button type="button" class="fl-btn fl-btn-secondary" id="dev_debug_open">Open folder</button>`, `id="dev_debug_file"`))}
 <p class="lw-status-line"><span id="priv_status"></span></p>

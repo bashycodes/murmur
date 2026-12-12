@@ -409,10 +409,10 @@ function askDownload(title: string, from: string, size: number, files: number, d
   });
 }
 
-const CHECK_PINNED = "Against a SHA-256 fingerprint built into this version. If it doesn't match, the file is deleted and never loaded.";
+const CHECK_PINNED = "Against a built-in SHA-256. A mismatch is deleted, never loaded.";
 const CHECK_PINNED_SERVER =
-  "Against the SHA-256 fingerprint built into this version, which your server's copy must match. If it doesn't, the file is deleted and never loaded.";
-const CHECK_SERVER = "Against the SHA-256 your server lists for it, over your key and the server's certificate. If it doesn't match, the file is deleted and never loaded.";
+  "Against a built-in SHA-256. A mismatch is deleted, never loaded.";
+const CHECK_SERVER = "Against your server's SHA-256. A mismatch is deleted, never loaded.";
 
 const CHECK = `<svg class="lw-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>`;
 
@@ -420,7 +420,7 @@ const DIALOG = `
 <dialog class="fl-dialog lw-dl-dialog" id="dl_confirm" aria-labelledby="dl_title">
   <div class="lw-dl-head">
     <h2 class="fl-serif lw-dl-title" id="dl_title">Download?</h2>
-    <p class="lw-dl-lead">This is the only thing that will be downloaded. Here is exactly what happens.</p>
+    <p class="lw-dl-lead">Only this is downloaded.</p>
   </div>
   <dl class="lw-dl-facts">
     <dt>From</dt><dd class="lw-mono" id="dl_from"></dd>
@@ -442,11 +442,11 @@ const IMPORT_DIALOG = `
 <dialog class="fl-dialog lw-dl-dialog" id="imp_dialog" aria-labelledby="imp_title">
   <div class="lw-dl-head">
     <h2 class="fl-serif lw-dl-title" id="imp_title">Import</h2>
-    <p class="lw-dl-lead">From a folder, a .zip or the model file you copied to this PC. Nothing is downloaded.</p>
+    <p class="lw-dl-lead">From a folder, .zip or model file on this PC. Nothing is downloaded.</p>
   </div>
   <dl class="lw-dl-facts">
     <dt>Needs</dt><dd><ul class="lw-imp-files" id="imp_files"></ul></dd>
-    <dt>Checked</dt><dd>Against the SHA-256 fingerprints built into this version. If any file doesn't match, nothing is installed. Other or custom models can't be imported here.</dd>
+    <dt>Checked</dt><dd>Against built-in SHA-256s. On a mismatch nothing is installed.</dd>
   </dl>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-ghost" id="imp_cancel">Cancel</button>
@@ -502,7 +502,7 @@ function showCredit(box: HTMLElement, e: CatalogEntry | undefined): void {
 }
 
 /** Under a catalogue model the server lacks (D79). */
-const NOT_ON_SERVER = "Your server doesn't have this one. Ask whoever runs it to add it, or download from Hugging Face.";
+const NOT_ON_SERVER = "Not on your server. Ask its admin, or download from Hugging Face.";
 
 /** The "Not on your server" badge (design: OnboardModel / SettingsSpeech). */
 export const NOT_ON_SERVER_BADGE = (id: string): string =>
@@ -681,7 +681,7 @@ async function deleteLlm(id: string): Promise<void> {
   if (!e?.installed || models.busy(e.id)) return;
   $<HTMLElement>("llm_del_title").textContent = `Delete ${e.title}?`;
   $<HTMLElement>("llm_del_body").textContent = llmInUse(e)
-    ? `Frees ${mb(e.size)}. It is the model AI cleanup on this PC uses, so that turns off; the formatting rules keep working. You can download it again any time.`
+    ? `Frees ${mb(e.size)}. AI cleanup on this PC turns off.`
     : `Frees ${mb(e.size)}. You can download it again any time.`;
   if (!(await askDialog("llm_del_confirm", "llm_del_ok", "llm_del_cancel"))) return;
   try {
@@ -880,7 +880,7 @@ function renderHebrewRow(): void {
   }
   if (!e.installed) {
     const how = missing
-      ? "your server doesn't have it; ask whoever runs it to add it, or download from Hugging Face"
+      ? "not on your server; ask its admin, or download from Hugging Face"
       : e.available
         ? "press Download"
         : e.importable
@@ -1027,7 +1027,7 @@ function renderServerModels(): void {
     note.textContent = `Could not read your server's library: ${lib.error}`;
     note.className = "hint err";
   } else if (!lib.models.length) {
-    note.textContent = "Your server lists no models. Add them to its library folder (docs/server-advanced.md, section 10).";
+    note.textContent = "Your server lists no models.";
     note.className = "hint";
   } else {
     note.textContent = "";

@@ -151,7 +151,7 @@ function renderLlmDownload(): void {
   const machine = models.machine();
   const fits = fitText(machine, e.id);
   $<HTMLElement>("ob_llm_dl_desc").textContent = missing
-    ? `${mb(e.size)}. Your server doesn't have this one. Ask whoever runs it to add it, or switch to Hugging Face.`
+    ? `${mb(e.size)}. Not on your server. Ask its admin, or switch to Hugging Face.`
     : doesNotFit(machine, e.id)
       ? `${fitWarning(machine, e.id, e.title)} ${machineLine(machine)}.`
       : `${fits || "Works on any PC"} · ${mb(e.size)}${e.installed ? " · downloaded and checked" : ""}`;
@@ -172,7 +172,7 @@ function renderLlmDownload(): void {
 export function renderCloudConsent(): void {
   $<HTMLElement>("ob_clean_consent_title").textContent = "Send my dictated text to OpenRouter";
   $<HTMLElement>("ob_clean_consent_desc").textContent =
-    "Your words go to openrouter.ai as text, to zero-retention providers only. Your voice is not sent unless Cloud speech to text is also on.";
+    "Your text goes to openrouter.ai (zero-retention only). Audio only with Cloud speech to text.";
   // Shown with the option, before Continue moves on: Cloud would be on but
   // skipped until then, and the next cleaner would run instead.
   const missing = $<HTMLElement>("ob_cloud_missing");

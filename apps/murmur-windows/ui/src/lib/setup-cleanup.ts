@@ -29,7 +29,7 @@ export interface ServerOption {
 export function serverOption(s: ServerFacts): ServerOption {
   if (!s.build) return { hidden: true, disabled: true, reason: "" };
   if (!s.saved) return { hidden: false, disabled: true, reason: "Set up your server in step 2 first (Back), or later in Settings." };
-  if (s.llm === false) return { hidden: false, disabled: false, reason: "Your server has no AI cleanup model yet, so it is skipped until one is added there." };
+  if (s.llm === false) return { hidden: false, disabled: false, reason: "Your server has no AI cleanup model yet." };
   return { hidden: false, disabled: false, reason: "" };
 }
 
@@ -139,9 +139,9 @@ export interface CloudFacts {
  */
 export function cloudMissingLine(c: CloudFacts): string | null {
   if (c.provider === "custom") {
-    return c.baseUrl.trim() && c.model.trim() ? null : "Cleanup starts once you add your own AI server's address in Settings → Engines → Your own AI server.";
+    return c.baseUrl.trim() && c.model.trim() ? null : "Needs your own AI server's address.";
   }
-  return c.keySet ? null : "Cloud cleanup starts once you add a key in Settings → Engines → OpenRouter.";
+  return c.keySet ? null : "Needs an OpenRouter key.";
 }
 
 function same(a: CleanupEngine[], b: CleanupEngine[]): boolean {

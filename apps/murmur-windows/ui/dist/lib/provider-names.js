@@ -73,7 +73,7 @@ export function setupCloudCopy(p) {
             sttDesc: "The OpenAI-compatible server you set up. Audio goes to it.",
             sttFacts: ["Needs a speech model on that server", "Set up in Settings → Engines", "Nothing to download"],
             cleanTitle: OWN_AI_SERVER,
-            cleanDesc: "The OpenAI-compatible server you set up cleans the text. Sends text, never audio.",
+            cleanDesc: "Your OpenAI-compatible server. Sends text, never audio.",
         };
     }
     return {

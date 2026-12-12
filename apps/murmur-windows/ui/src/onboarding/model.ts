@@ -71,7 +71,7 @@ function renderFolderMode(): boolean {
   $<HTMLElement>("ob_files_line").hidden = on || !models.canImport();
   $<HTMLElement>("ob_files_back").hidden = !on || !!folder?.busy;
   $<HTMLElement>("ob_model_note").textContent = on
-    ? "The models are copied from that folder and checked against fingerprints built into Murmur. Nothing is downloaded unless you press Download."
+    ? "Copied from that folder and checked. Nothing is downloaded."
     : modelNote;
   if (!on) return false;
   status("ob_model_status", "");
@@ -136,8 +136,8 @@ export function renderModel(): void {
         installed || busy || canStart
           ? ""
           : e && models.notOnServer(e)
-            ? "Your server doesn't have this model. After setup, download it from the internet in Settings → Functions → Speech to text."
-            : "This version of Murmur can't download it. Copy the model to this PC and press Use model files on this PC… below.";
+            ? "Your server doesn't have this model."
+            : "Can't be downloaded here. Use model files on this PC… below.";
       // A pick that doesn't fit this PC warns but is still allowed (D117).
       picked = { installed, busy, canDownload: canStart, why: why || fitWarning(machine, e?.id, id === "parakeet" ? PARAKEET_TITLE : w.title) };
     }

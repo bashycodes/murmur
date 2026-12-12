@@ -22,5 +22,5 @@ test("other texts keep their pages", () => {
 // D194: each engine's errors open that engine's page under Engines.
 test("server errors open their engine's page", () => {
   assert.equal(fixFor("Server unreachable (no server address set under Settings → Engines → Your server)")?.page, "settings-server");
-  assert.equal(fixFor("Your own AI server has no speech model set. Press Test connection under Settings → Engines → Your own AI server to find one, or pick OpenRouter")?.page, "settings-own-ai");
+  assert.equal(fixFor("Your own AI server has no speech model. Press Test connection to find one, or pick OpenRouter")?.page, "settings-own-ai");
 });
