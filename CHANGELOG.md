@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Windows: Settings → Functions is a compact list, one row per function with the engine it runs on. Click a row (or press Enter) to change its engine and its own options (voice, target language…) in a popover beside it; Esc or a click outside closes it.
+
 ## [2.0.6] - 2026-12-11
 
 ### Added

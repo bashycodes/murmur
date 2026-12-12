@@ -249,7 +249,8 @@ function windowState() {
     return {
         settingsOpen: !$("settings").hidden,
         onboardingOpen: onboarding.isOpen(),
-        dialogOpen: !!document.querySelector("dialog[open]"),
+        // A popover (Settings → Functions) counts: Esc closes it first.
+        dialogOpen: !!document.querySelector("dialog[open], :popover-open"),
     };
 }
 document.addEventListener("keydown", (e) => {

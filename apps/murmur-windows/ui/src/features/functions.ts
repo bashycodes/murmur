@@ -1,5 +1,5 @@
-// Settings → Functions (D177, pages/settings/functions.ts): each tile's
-// engine dropdown from `dev_functions_get` (engines not set up are
+// Settings → Functions (D177, pages/settings/functions.ts): each row's
+// engine (the trailing value) and its popover's engine dropdown from `dev_functions_get` (engines not set up are
 // disabled, with a "Set up" link to Engines), saved at once with
 // `dev_function_set`. OpenRouter asks its consent first, and a pick that
 // moves other functions asks once (the dialogs of the AI provider page). Read aloud shows only its engine's voice options.
@@ -33,6 +33,10 @@ function render(): void {
     sel.replaceChildren(...opts);
     sel.value = t.engine ?? "";
     $<HTMLElement>(`fn_setup_${t.function}`).hidden = !t.options.some((o) => o.missing);
+    // The row: the engine, or Off / Set up (no engine set up for it at all).
+    const value = $<HTMLElement>(`fn_value_${t.function}`);
+    value.textContent = t.engine ? engineLabel(t.engine) : t.options.every((o) => o.missing) ? "Set up" : "Off";
+    value.classList.toggle("is-off", !t.engine);
   }
   showVoiceRows();
 }
@@ -101,8 +105,39 @@ async function picked(f: string, sel: HTMLSelectElement): Promise<void> {
   render();
 }
 
+/** Opens a row's popover under it (above when there is no room), right edges aligned. */
+function place(pop: HTMLElement): void {
+  const r = $<HTMLElement>(`fn_row_${pop.dataset.fnPop}`).getBoundingClientRect();
+  const { offsetWidth: w, offsetHeight: h } = pop;
+  const below = r.bottom + 4;
+  pop.style.top = `${below + h > innerHeight - 16 ? Math.max(16, r.top - h - 4) : below}px`;
+  pop.style.left = `${Math.max(16, r.right - w)}px`;
+}
+
 export const functions: Feature = {
   init(): void {
+    // Popover API: Enter/Space on the row opens, Esc or a click outside
+    // closes, and focus returns to the row.
+    for (const pop of document.querySelectorAll<HTMLElement>("[data-fn-pop]")) {
+      pop.addEventListener("toggle", (e) => {
+        if ((e as ToggleEvent).newState !== "open") return;
+        place(pop);
+        $<HTMLSelectElement>(`fn_engine_${pop.dataset.fnPop}`).focus();
+      });
+      // A link to another page closes it, or it would float over that page.
+      pop.addEventListener("click", (e) => {
+        if ((e.target as Element).closest("[data-go]")) pop.hidePopover();
+      });
+    }
+    // Fixed in place: scrolling the page under it would detach it from its row.
+    document.addEventListener(
+      "scroll",
+      (e) => {
+        const pop = document.querySelector<HTMLElement>("[data-fn-pop]:popover-open");
+        if (pop && !pop.contains(e.target as Node)) pop.hidePopover();
+      },
+      true,
+    );
     for (const sel of document.querySelectorAll<HTMLSelectElement>("[data-function]")) {
       sel.addEventListener("change", () => void picked(sel.dataset.function ?? "", sel));
     }
