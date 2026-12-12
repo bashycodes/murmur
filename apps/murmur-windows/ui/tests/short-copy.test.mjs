@@ -41,14 +41,14 @@ const literals = (file) => {
     if (ts.isImportDeclaration(n)) return;
     ts.forEachChild(n, visit);
   };
-  visit(ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ES2020, true));
+  visit(ts.createSourceFile(file, readFileSync(file, "utf8").replace(/\r\n/g, "\n"), ts.ScriptTarget.ES2020, true));
   return out;
 };
 
 test("no UI text run is longer than one short line", () => {
   const long = [];
   for (const f of walk(join(ROOT, "src")).filter((f) => f.endsWith(".ts") && !f.endsWith(".d.ts"))) {
-    for (const t of literals(f).flatMap(runs)) if (t.length > MAX) long.push(`${relative(ROOT, f)}: (${t.length}) ${t}`);
+    for (const t of literals(f).flatMap(runs)) if (t.length > MAX) long.push(`${relative(ROOT, f).split(/[\\/]/).join("/")}: (${t.length}) ${t}`);
   }
   for (const f of readdirSync(join(ROOT, "dist")).filter((f) => f.endsWith(".html"))) {
     for (const t of runs(readFileSync(join(ROOT, "dist", f), "utf8"))) if (t.length > MAX) long.push(`dist/${f}: (${t.length}) ${t}`);
