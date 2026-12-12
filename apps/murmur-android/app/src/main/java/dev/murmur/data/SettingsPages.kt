@@ -277,66 +277,18 @@ object SettingsSummary {
 
     const val DEBUG_LOG_DESC = "Saves what you said and timings for bug reports. Never uploaded."
 
-    /** An engine's name on the Speech to text page and in summaries. */
-    fun engineName(r: DevSettings.Route): String = when (r) {
-        DevSettings.Route.SERVER -> "Your server"
-        DevSettings.Route.CLIENT -> "This phone"
-        // D78: "Cloud" everywhere; the provider is named only in the cloud settings.
-        DevSettings.Route.CLOUD -> CLOUD
-    }
-
     /** D178: where an engine picker used to be, a row that opens Settings → Functions. */
     const val ENGINE_ROW = "Engine"
 
     /** That row's line: "Your server · chosen in Functions" ("Off" when off or none chosen). */
-    fun functionLine(f: Functions.Fn, d: DevSettings): String =
-        (Functions.engine(d, f) ?: Functions.Engine.OFF).label + " · chosen in Functions"
+    fun functionLine(f: Functions.Fn, d: DevSettings): String = FunctionStatus.text(f, d) + " · chosen in Functions"
 
-    /** Settings hub "Functions" row: "Speech to text: Your server · AI cleanup: This phone". */
+    /** Settings hub "Functions" row, one [FunctionStatus.line] each: "Speech to text: Your server\nAI cleanup: OpenRouter · gemma-4-31b-it". */
     fun functions(d: DevSettings): String =
-        listOf(Functions.Fn.SPEECH, Functions.Fn.CLEANUP).joinToString(" · ") { f ->
-            "${f.title}: " + (Functions.engine(d, f) ?: Functions.Engine.OFF).label
-        }
+        listOf(Functions.Fn.SPEECH, Functions.Fn.CLEANUP).joinToString("\n") { FunctionStatus.line(it, d) }
 
     /** D78: the umbrella name of the online models (the cloud settings, engine rows, summaries). */
     const val CLOUD = "Cloud"
-
-    /**
-     * Speech to text row, and the drawer's line ([ShellPages.speechLine]): the engines a dictation
-     * will try, in order ("Your server, then this phone"; [SpeechEngines.planned]), then the engines
-     * that are on but cannot run ("This phone · server not set up"), or "Not set up: …" when none
-     * can run yet. [phoneReady] = [dev.murmur.EngineHolder.phoneSpeechReady]. D98: names the
-     * models the [server] runs ([speechLabel]): "Your server · Parakeet · Hebrew: Zipformer, then this phone".
-     */
-    fun speech(d: DevSettings, phoneReady: Boolean, server: ServerModelNames = ServerModelNames()): String {
-        val on = SpeechEngines.on(d)
-        if (on.isEmpty()) return "Off: no engine is on"
-        val planned = SpeechEngines.planned(d, phoneReady)
-        val waiting = on - planned.toSet()
-        if (planned.isEmpty()) return "Not set up: " + Prose.list(waiting.map { SpeechEngines.setupHint(it) }, "or")
-        fun name(r: DevSettings.Route) = if (r == DevSettings.Route.SERVER) withModel(engineName(r), server.speechLabel()) else engineName(r)
-        val chain = if (planned.size == 1 && waiting.isEmpty()) "${name(planned[0])} only"
-        else planned.mapIndexed { i, r -> if (i == 0) name(r) else name(r).replaceFirstChar { it.lowercase() } }.joinToString(", then ")
-        return (listOf(chain) + waiting.map { SpeechEngines.notReady(it) }).joinToString(" · ")
-    }
-
-    /**
-     * AI cleanup row: strength, then the engines in the order they are tried, then the formatting
-     * rules ("Medium · Cloud, then rules"). [d] = the effective DevSettings (D36 cleanup order);
-     * [serverLlm] from `cleanup_status` ([CleanupEngines.planned]). D98: names the
-     * [server]'s cleanup model ([cleanupLabel]): "Medium · Your server · Qwen 2.5 1.5B (cleanup), then rules".
-     */
-    fun cleanupRow(
-        s: Settings, d: DevSettings, serverLlm: Boolean? = null,
-        server: ServerModelNames = ServerModelNames(),
-    ): String {
-        val engines = CleanupEngines.plannedFor(s, d, serverLlm).map { r ->
-            if (r == DevSettings.CleanupRoute.SERVER) withModel(CleanupEngines.planName(r), server.cleanupLabel()) else CleanupEngines.planName(r)
-        }
-        val chain = engines + listOfNotNull(if (s.spokenCleanup) "rules" else null)
-        if (engines.isEmpty()) return if (s.spokenCleanup) "Rules only" else "Off"
-        return levelName(s.cleanupFor(d.offPhoneCleanup)) + " · " + chain.mapIndexed { i, e -> if (i == 0) e.replaceFirstChar { it.uppercase() } else e }.joinToString(", then ")
-    }
 
     /**
      * "Your server" row from the router's last health probe ([h], null = none; [checking] while one runs):
@@ -350,6 +302,11 @@ object SettingsSummary {
         h.error == dev.murmur.core.Lockout.CODE -> dev.murmur.core.Lockout.text(h)
         else -> "Not reachable"
     }
+
+    /** Settings hub Engines row: what uses your server, then its state ("Used by Read aloud · Connected · 41 ms"), never the old "Off". */
+    fun serverUse(d: DevSettings, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String =
+        if (!d.serverConfigured) "Not set up"
+        else FunctionStatus.usage(d, Functions.Engine.SERVER) + " · " + server(d.copy(allowServer = true), h, checking)
 
     /**
      * D98: Speech to text's "Your server" engine row: [server], then the server's speech models once

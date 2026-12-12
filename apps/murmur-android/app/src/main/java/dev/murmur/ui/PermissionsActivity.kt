@@ -18,12 +18,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.Toast
-import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
-import dev.murmur.core.NativeMurmurCore
-import dev.murmur.data.EnginePlan
-import dev.murmur.data.SettingsPages
+import dev.murmur.data.FunctionStatus
 import dev.murmur.data.SetupChecklist
 import dev.murmur.data.SetupChecklist.Item
 import dev.murmur.data.ShellPages
@@ -33,8 +30,8 @@ import dev.murmur.health.OemGuidance
  * Permissions (drawer → Permissions; AndroidSetup.dc.html): "3 of 5 done" progress, the problem
  * callout, the first missing required step in its own card with a filled button, then one card
  * per step with its state badge or the action that fixes it ([SetupChecklist], onboarding order),
- * the phone-specific "Keep it running" steps, and STATUS (engine, language, cleanup, version: the
- * old main screen's card, which the device checklist in INSTALL.md reads). Re-checks every 2 s while open (the user comes
+ * the phone-specific "Keep it running" steps, and a footer of what leaves the phone ([FunctionStatus];
+ * the engine status card lives on Server & diagnostics, A20). Re-checks every 2 s while open (the user comes
  * back from system screens) and announces what became done.
  */
 class PermissionsActivity : Activity() {
@@ -83,10 +80,6 @@ class PermissionsActivity : Activity() {
             }
             if (featured != null) featuredCard(featured)
             for (r in rows) if (r !== featured) card { stateRow(null, r.title, r.subtitle, r.state, tone(r), r.action) { act(r.item) } }
-            // D121: the optional own-AI-server step (address, key, Test connection on Engines).
-            card {
-                navRow(R.drawable.ic_set_sparkle, OWN_AI_SERVER, OWN_AI_SERVER_DESC) { EnginesActivity.open(this@PermissionsActivity, dev.murmur.data.Functions.Engine.OWN_AI) }
-            }
             val oem = OemGuidance.forManufacturer(Build.MANUFACTURER)
             card {
                 val ex = expandRow(R.drawable.ic_scr_phone, "Keep it running: ${oem.title}", "Phone-specific steps so Android doesn't stop Murmur", oemOpen) {
@@ -96,56 +89,11 @@ class PermissionsActivity : Activity() {
                 }
                 ex.header.setOnClickListener { ex.expanded = !ex.expanded; oemOpen = ex.expanded }
             }
-            statusSection()
+            // What leaves the phone, from Functions (the mic row says where speech goes).
+            note(FunctionStatus.leaves(app.dev.load()))
         }
         announce(SetupChecklist.newlyDone(lastSetup, s).joinToString(". "))
         lastSetup = s
-    }
-
-    /**
-     * STATUS (INSTALL.md's device checklist reads it): native library,
-     * speech engine, language, AI cleanup, version. Lines link to their Settings page.
-     */
-    private fun LinearLayout.statusSection(): Unit = with(ui) {
-        sectionLabel("STATUS")
-        card {
-            when (val lib = app.engine.libraryState()) {
-                is NativeMurmurCore.LibraryState.Loaded -> infoRow("Native engine", lib.version).setTextColor(p.ok)
-                is NativeMurmurCore.LibraryState.Unavailable -> infoRow(
-                    "Native engine",
-                    "Unavailable. ${lib.message}",
-                ).setTextColor(p.danger)
-            }
-            val st = app.engine.state.value
-            infoRow(
-                "Speech engine",
-                when (st) {
-                    is EngineHolder.State.Ready -> "Loaded: ${st.description}"
-                    EngineHolder.State.Loading -> app.engine.loadingLabel ?: "Loading model…"
-                    is EngineHolder.State.Failed -> st.message
-                    EngineHolder.State.NotLoaded -> "Not loaded"
-                },
-            ).setTextColor(if (st is EngineHolder.State.Ready) p.ok else if (st is EngineHolder.State.Failed) p.danger else p.text)
-            val settings = app.settings.load()
-            link("Language", app.resolveLanguage(settings, app.dictationGoesOffPhone()).let { dev.murmur.data.LanguageDefault.label(settings.language, it.language, it.source) }, SettingsActivity.intent(this@PermissionsActivity, SettingsPages.Page.LANGUAGE), SettingsPages.TITLES.getValue(SettingsPages.Page.LANGUAGE))
-            if (st is EngineHolder.State.Ready) {
-                val (text, bad) = when (val l = st.llm) {
-                    EnginePlan.LlmStatus.Off -> (if (settings.spokenCleanup) "Off (formatting rules still run)" else "Off") to false
-                    EnginePlan.LlmStatus.NoModel -> "On, but no GGUF model imported" to true
-                    is EnginePlan.LlmStatus.Loaded -> l.name to false
-                    is EnginePlan.LlmStatus.Failed -> "Failed to load, using formatted transcripts: ${l.message}" to true
-                }
-                link("AI cleanup", text, FunctionsPage.intent(this@PermissionsActivity, dev.murmur.data.Functions.Fn.CLEANUP), "AI cleanup", bad)
-            }
-            infoRow("Version", dev.murmur.data.AppVersion.current.label())
-        }
-    }
-
-    /** Status line → its Settings page; one 48 dp+ row for TalkBack. */
-    private fun LinearLayout.link(title: String, value: String, page: Intent, pageTitle: String, bad: Boolean = false): Unit = with(ui) {
-        val row = navRow(null, title, value) { startActivity(page) }
-        if (bad) row.subtitle.setTextColor(p.danger)
-        row.view.contentDescription = "$title: $value. Opens $pageTitle settings"
     }
 
     private fun tone(r: SetupChecklist.Row) = when {
@@ -219,9 +167,6 @@ class PermissionsActivity : Activity() {
     companion object {
         fun intent(c: Context) = Intent(c, PermissionsActivity::class.java)
 
-        const val OWN_AI_SERVER = "Your own AI server"
-        const val OWN_AI_SERVER_DESC = "Optional: AI cleanup on your own server"
-
         private fun granted(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
         /** What the phone allows right now (Permissions page, drawer badge, Home notice). */
@@ -233,7 +178,7 @@ class PermissionsActivity : Activity() {
                 a11y = app.accessibilityHealth(),
                 batteryExempt = c.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(c.packageName) == true,
                 notifications = granted(c, Manifest.permission.POST_NOTIFICATIONS),
-                keepDebugAudio = app.dev.keepDebugAudio,
+                audio = FunctionStatus.mic(app.dev.load(), app.dev.keepDebugAudio),
             )
         }
     }

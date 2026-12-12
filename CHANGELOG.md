@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Android: the drawer, Settings, Permissions and Server & diagnostics all show what Functions chose (no more "Cloud, then rules"); Permissions says where audio goes and what leaves the phone, and keeps only permissions (engine status moved to Server & diagnostics).
+
 ## [2.1.1] - 2026-12-12
 
 ### Changed

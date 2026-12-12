@@ -93,31 +93,31 @@ object ShellPages {
     }
 
     /**
-     * The drawer's Speech to text line ([SettingsSummary.speech]). The dot is the first engine's that
-     * can run; red when none can (all off, or on but not set up). Opens Functions › Speech to text (D178, D193).
+     * The drawer's Speech to text line: Functions' engine and model ([FunctionStatus.text]). Red when
+     * it can't run (Off, no phone model, server not set up); glow on OpenRouter. Opens Functions › Speech to text (D178, D193).
      */
     fun speechLine(d: DevSettings, phoneReady: Boolean, server: ServerModelNames = ServerModelNames()): EngineLine {
-        val dot = when (SpeechEngines.planned(d, phoneReady).firstOrNull()) {
-            null -> Dot.BAD
-            DevSettings.Route.CLOUD -> Dot.CLOUD
-            else -> Dot.OK
+        val dot = when (Functions.engine(d, Functions.Fn.SPEECH) ?: Functions.Engine.OFF) {
+            Functions.Engine.OFF, Functions.Engine.OWN_AI -> Dot.BAD
+            Functions.Engine.DEVICE -> if (phoneReady) Dot.OK else Dot.BAD
+            Functions.Engine.SERVER -> if (d.serverConfigured) Dot.OK else Dot.BAD
+            Functions.Engine.OPENROUTER -> Dot.CLOUD
         }
-        return EngineLine("Speech to text", SettingsSummary.speech(d, phoneReady, server), dot, SettingsPages.Page.FUNCTIONS, Functions.Fn.SPEECH)
+        return EngineLine("Speech to text", FunctionStatus.text(Functions.Fn.SPEECH, d, server), dot, SettingsPages.Page.FUNCTIONS, Functions.Fn.SPEECH)
     }
 
     /**
-     * The drawer's AI cleanup line ([SettingsSummary.cleanupRow], [d] = the effective settings,
-     * [serverLlm] from `cleanup_status`). The dot is the first engine's; grey when no AI engine runs.
-     * Opens Functions › AI cleanup (D193).
+     * The drawer's AI cleanup line ([FunctionStatus.text]): grey when Off, glow on a cloud engine,
+     * red on a server not set up. Opens Functions › AI cleanup (D193).
      */
-    fun cleanupLine(s: Settings, d: DevSettings, serverLlm: Boolean? = null, server: ServerModelNames = ServerModelNames()): EngineLine {
-        val plan = CleanupEngines.plannedFor(s, d, serverLlm)
-        val dot = when (plan.firstOrNull()) {
-            null -> Dot.OFF
-            DevSettings.CleanupRoute.CLOUD -> Dot.CLOUD
-            else -> Dot.OK
+    fun cleanupLine(d: DevSettings, server: ServerModelNames = ServerModelNames()): EngineLine {
+        val dot = when (Functions.engine(d, Functions.Fn.CLEANUP) ?: Functions.Engine.OFF) {
+            Functions.Engine.OFF -> Dot.OFF
+            Functions.Engine.OWN_AI, Functions.Engine.OPENROUTER -> Dot.CLOUD
+            Functions.Engine.SERVER -> if (d.serverConfigured) Dot.OK else Dot.BAD
+            Functions.Engine.DEVICE -> Dot.OK
         }
-        return EngineLine("AI cleanup", SettingsSummary.cleanupRow(s, d, serverLlm, server), dot, SettingsPages.Page.FUNCTIONS, Functions.Fn.CLEANUP)
+        return EngineLine("AI cleanup", FunctionStatus.text(Functions.Fn.CLEANUP, d, server), dot, SettingsPages.Page.FUNCTIONS, Functions.Fn.CLEANUP)
     }
 
     /**

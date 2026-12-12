@@ -215,7 +215,7 @@ class MainActivity : Activity() {
             val models = if (dev.serverConfigured) app.serverHealth.latest(effective, null)?.report.serverModelNames(st?.serverLlmModel) else ServerModelNames()
             enginesCard(
                 ShellPages.speechLine(dev, app.engine.phoneSpeechReady(settings), models),
-                ShellPages.cleanupLine(settings, effective, serverLlm = st?.serverLlm, server = models),
+                ShellPages.cleanupLine(dev, models),
             )
             card {
                 navRow(R.drawable.ic_lw_settings, "Settings", chevron = false) { go { startActivity(SettingsActivity.intent(this@MainActivity)) } }

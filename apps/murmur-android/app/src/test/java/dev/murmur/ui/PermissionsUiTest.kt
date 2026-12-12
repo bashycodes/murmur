@@ -44,17 +44,19 @@ class PermissionsUiTest {
         assertTrue(Manifest.permission.RECORD_AUDIO in shadowOf(a).lastRequestedPermission.requestedPermissions)
     }
 
-    @Test fun statusCardKeepsTheEngineLinesAndLinksToSettings() {
-        val a = launch()
-        val t = texts(a)
-        for (want in listOf("STATUS", "Native engine", "Speech engine", "Language", "Version")) assertTrue("$want in $t", want in t)
-        assertTrue(dev.murmur.data.AppVersion.current.label() in t)
-        val lang = rowTitled(a, "Language")
-        assertTrue(lang.contentDescription.toString(), lang.contentDescription.endsWith("Opens Language settings"))
-        lang.performClick()
-        val i = shadowOf(a).nextStartedActivity
-        assertEquals(SettingsActivity::class.java.name, i.component?.className)
-        assertEquals(dev.murmur.data.SettingsPages.Page.LANGUAGE.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
+    @Test fun onlyPermissionsAndAFooterFromFunctions() {
+        // A20: the engine status card and the own AI server row moved out (Server & diagnostics, Engines).
+        val t = texts(launch())
+        for (gone in listOf("STATUS", "Native engine", "Your own AI server")) assertFalse("$gone in $t", gone in t)
+        // A2: nothing chosen off the phone, so nothing leaves it.
+        assertTrue(t.toString(), "Nothing leaves this phone" in t)
+        val d = MurmurApp.of(app).dev
+        d.save(d.load().copy(host = "203.0.113.5", functions = mapOf(dev.murmur.data.Functions.Fn.SPEECH to dev.murmur.data.Functions.Engine.SERVER)))
+        try {
+            val t2 = texts(launch())
+            assertTrue(t2.toString(), "Sent to your server: Speech to text" in t2)
+            assertTrue(t2.toString(), t2.any { it.startsWith("Audio is turned into text on your server") })
+        } finally { d.save(dev.murmur.data.DevSettings.defaults()) }
     }
 
     @Test fun backButtonFinishes() {
