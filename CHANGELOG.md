@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Android Functions page: a compact list, one row per function with its engine on the right ("Off" or "Set up" when it has none). Tap a row for that function's own page with its engine choice and only its options; engines not set up stay disabled with a link to Engines.
+
 ## [2.0.6] - 2026-12-11
 
 ### Added

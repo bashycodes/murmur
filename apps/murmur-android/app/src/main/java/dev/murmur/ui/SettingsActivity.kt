@@ -97,7 +97,7 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         page = intent.getStringExtra(EXTRA_PAGE)?.let { n -> Page.entries.firstOrNull { it.name == n } } ?: Page.HUB
         ui = DevUi(this)
-        title = if (page == Page.VOICE) "${LanguageDefault.name(voiceLang())} voice" else SettingsPages.TITLES.getValue(page)
+        title = if (page == Page.VOICE) "${LanguageDefault.name(voiceLang())} voice" else FunctionsPage.fnOf(intent)?.title ?: SettingsPages.TITLES.getValue(page)
         if (SettingsPages.hasForm(page)) draft = SettingsDraft.of(app.settings.load(), page)
         when (page) {
             Page.HUB -> renderHub()
@@ -429,7 +429,7 @@ class SettingsActivity : Activity() {
     // =====================================================================================
 
     private fun renderFunctions() {
-        val fp = FunctionsPage(this, ui, update = { f -> applyNow(f) }, open = ::open, pickTranslateTo = ::pickTranslateTo, translateName = ::translateName)
+        val fp = FunctionsPage(this, ui, update = { f -> applyNow(f) }, open = ::open, pickTranslateTo = ::pickTranslateTo, translateName = ::translateName, fn = FunctionsPage.fnOf(intent))
         val col = page { }
         fp.render(col)
         refreshers += fp::refresh
