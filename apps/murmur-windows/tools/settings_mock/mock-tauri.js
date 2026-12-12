@@ -818,7 +818,8 @@
       return orView();
     },
     // D177 (functions::view / set): one engine per function; one not set up is listed with why.
-    dev_functions_get: () => fnTiles(),
+    // ?fns=fail: the map never loads (the summaries must stay neutral).
+    dev_functions_get: () => { if (new URLSearchParams(location.search).get("fns") === "fail") throw "mock: no map"; return fnTiles(); },
     dev_function_set: ({ function: f, engine, answered }) => {
       if (engine === null) {
         fns[f] = null;

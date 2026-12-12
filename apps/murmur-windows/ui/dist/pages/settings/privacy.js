@@ -27,6 +27,11 @@ ${heading("Data and privacy", "No account, no telemetry. Everything that can lea
 ${group("What leaves this PC", `<div class="fl-row lw-leave" id="leave_none">
     <span class="lw-tile">${iconSvg(ICON.chip)}</span>
     <div class="fl-row-text"><div class="fl-row-title">Nothing</div><div class="fl-row-desc">Everything runs on this PC. Nothing is sent over the network.</div></div>
+  </div>
+  <div class="fl-row lw-leave" id="leave_unknown" hidden>
+    <span class="lw-tile">${iconSvg(ICON.chip)}</span>
+    <div class="fl-row-text"><div class="fl-row-title">Not known yet</div><div class="fl-row-desc">Functions didn't load. Each function's page shows its engine.</div></div>
+    <button type="button" class="lw-link lw-leave-edit" data-go="settings-functions">Functions →</button>
   </div><div id="leave_rows"></div>`)}
 ${group("History", row("Keep dictation history", "Shown on Home. Stored only on this PC.", `<select id="retention" class="fl-select lw-w160" aria-label="Keep dictation history">
       <option value="keep">Forever</option>
@@ -68,8 +73,9 @@ ${group("Troubleshooting", row("Debug log", `For bug reports. <b>Includes what y
 /** The summary rows: which functions send audio or text off this PC. */
 function showLeaves() {
     const rows = leaveRows(views.fns, fnCtx());
-    $("leave_none").hidden = rows.length > 0;
-    $("leave_rows").replaceChildren(...rows.map((r) => leave(r.title, r.desc, r.cloud, r.warn, r.page)));
+    $("leave_unknown").hidden = rows !== null;
+    $("leave_none").hidden = rows === null || rows.length > 0;
+    $("leave_rows").replaceChildren(...(rows ?? []).map((r) => leave(r.title, r.desc, r.cloud, r.warn, r.page)));
 }
 /** Older files may hold `day` (24 hours, before the redesign): show it as is. */
 function showRetention(r) {
@@ -183,6 +189,7 @@ export const settingsPrivacyPage = {
         prefsStore.subscribe((p) => {
             showRetention(p.retention);
             showRetryKeep(p.retry_audio_keep);
+            showLeaves();
         });
         views.onFns(showLeaves);
         void onEvent("history:changed", () => {

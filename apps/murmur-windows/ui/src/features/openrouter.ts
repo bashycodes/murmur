@@ -12,7 +12,7 @@ import { $, askDialog, el, setStatus, setValue, when } from "../lib/dom.js";
 import { iconEl } from "../lib/icons.js";
 import { cleanupBlockedLine, cleanupEngineName, cleanupTestFailText, plainHint } from "../lib/cleanup-state.js";
 import { cloudRouteTitle, ownServerOr } from "../lib/provider-names.js";
-import { fnModel, fnPage, sendsAudio, spendLabel } from "../lib/privacy-rows.js";
+import { fnModel, fnPage, sendsAudio, usedByNow } from "../lib/privacy-rows.js";
 import { fnCtx } from "./functions.js";
 import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel } from "../lib/own-ai-server.js";
 
@@ -35,6 +35,7 @@ import type {
   UsageView,
 } from "../lib/types.js";
 import type { Feature } from "../lib/router.js";
+import { prefsStore } from "../lib/prefs-store.js";
 import { views } from "../lib/views.js";
 
 
@@ -181,7 +182,8 @@ function ensureOption(id: string, value: string, label: string): void {
 
 /** OpenRouter's "Used for": one row per function on it (D177), with its model. */
 function showUsed(): void {
-  const used = views.fns.filter((t) => t.engine === "openrouter");
+  const rulesOnly = fnCtx().rulesOnly;
+  const used = views.fns?.filter((t) => t.engine === "openrouter" && !(rulesOnly && t.function === "cleanup"));
   const line = (title: string, desc: string, page: string, link: string): HTMLElement => {
     const r = el("div", "fl-row");
     const text = el("div", "fl-row-text");
@@ -195,7 +197,9 @@ function showUsed(): void {
     return r;
   };
   $<HTMLElement>("or_used_rows").replaceChildren(
-    ...(used.length
+    ...(!used
+      ? [line("Not known yet", "Functions didn't load.", "settings-functions", "Functions →")]
+      : used.length
       ? used.map((t) => line(t.title, `Sends ${sendsAudio(t.function) ? "audio" : "text"} · ${fnModel(t, fnCtx())}`, fnPage(t.function), "Manage →"))
       : [line("Nothing", "No function uses OpenRouter.", "settings-functions", "Functions →")]),
   );
@@ -266,11 +270,10 @@ function showOrUsage(u: UsageView): void {
   if (u.budget) $<HTMLElement>("or_usage_bar").style.width = `${Math.min(100, (amount(u.total) / u.budget) * 100)}%`;
   meter.classList.toggle("is-full", u.budget_reached);
   // OpenRouter's own counts; the custom server (D52) has its own row below.
-  // Labelled by the functions on OpenRouter now (D177); the counts don't say which function spent them.
   const dictations = u.rows.filter((r) => r.purpose === "stt" || r.purpose === "removed").reduce((n, r) => n + r.requests, 0);
   const texts = u.rows.filter((r) => r.purpose === "cleanup").reduce((n, r) => n + r.requests, 0);
   $<HTMLElement>("or_usage_total").textContent =
-    `${spendLabel(views.fns, true, "Speech")} ${money(u.speech)} · ${dictations} requests    ${spendLabel(views.fns, false, "Text")} ${money(u.cleanup)} · ${texts} requests`;
+    `Speech ${money(u.speech)} · ${dictations} dictations    Text ${money(u.cleanup)} · ${texts} requests`;
   $<HTMLUListElement>("or_usage_rows").replaceChildren(...u.rows.map((r) => el("li", "", usageRowText(r))));
 }
 
@@ -278,9 +281,11 @@ function showOrUsage(u: UsageView): void {
 function usageRowText(r: UsageRow): string {
   // Its cost is the server's own figure or "no cost reported", already worded.
   if (r.purpose === "custom") return `${r.label}: ${r.requests} cleanups · ${r.cost} (not in budget)`;
-  const label = r.purpose === "removed" ? r.label : spendLabel(views.fns, r.purpose === "stt", r.label);
+  // The counts don't say which function spent them: today's functions are only a hint (D177).
+  const now = r.purpose === "removed" ? "" : usedByNow(views.fns, r.purpose === "stt");
+  const what = r.purpose === "cleanup" ? "requests" : "dictations";
   const mins = r.purpose === "cleanup" ? "" : ` · ${r.minutes} min`;
-  return `${label}: ${r.requests} requests${mins} · ${money(r.cost)}`;
+  return `${r.label}: ${r.requests} ${what}${mins} · ${money(r.cost)}${now ? ` · Now used by: ${now}` : ""}`;
 }
 
 function showCleanupStatus(st: CleanupStatus): void {
@@ -1143,6 +1148,7 @@ export const openrouter: Feature = {
   init(): void {
     wire();
     views.onFns(showUsed);
+    prefsStore.subscribe(showUsed);
   },
   load: loadOr,
   shown(page: string, opened: boolean): void {

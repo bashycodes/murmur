@@ -40,7 +40,7 @@ function fileStem(path: string | undefined): string {
 /** "Your server · gemma-4" and its dot, for Speech to text or AI cleanup. */
 function label(f: "speech" | "cleanup"): [string, string] {
   if (f === "cleanup" && prefsStore.get()?.cleanup_level === "none") return ["Formatting rules only", DOT.off];
-  const t = views.fns.find((x) => x.function === f);
+  const t = views.fns?.find((x) => x.function === f);
   if (!t?.engine) return ["Off", DOT.failed];
   const c = fnCtx();
   const detail =

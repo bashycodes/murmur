@@ -15,8 +15,8 @@ const fnListeners: (() => void)[] = [];
 export const views = {
   dev: null as DevView | null,
   or: null as OrView | null,
-  /** D177: Settings → Functions (`dev_functions_get`); [] until loaded. */
-  fns: [] as FunctionTile[],
+  /** D177: Settings → Functions (`dev_functions_get`); null until loaded or when it failed. */
+  fns: null as FunctionTile[] | null,
 
   onDev(l: DevListener): void {
     devListeners.push(l);
@@ -38,7 +38,7 @@ export const views = {
     views.or = v;
     for (const l of orListeners) l(v, prev);
   },
-  setFns(v: FunctionTile[]): void {
+  setFns(v: FunctionTile[] | null): void {
     views.fns = v;
     for (const l of fnListeners) l();
   },

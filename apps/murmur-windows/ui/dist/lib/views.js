@@ -8,8 +8,8 @@ const fnListeners = [];
 export const views = {
     dev: null,
     or: null,
-    /** D177: Settings → Functions (`dev_functions_get`); [] until loaded. */
-    fns: [],
+    /** D177: Settings → Functions (`dev_functions_get`); null until loaded or when it failed. */
+    fns: null,
     onDev(l) {
         devListeners.push(l);
     },

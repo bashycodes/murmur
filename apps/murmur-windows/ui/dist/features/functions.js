@@ -20,7 +20,13 @@ export function fnCtx() {
     const p = prefsStore.get();
     // shortcut: the default AI model (no file set) has no name here; read llm:status if it needs one.
     const ai = (p?.llm_model_path ?? "").split(/[\\/]/).pop()?.replace(/\.gguf$/i, "") ?? "";
-    return { host: views.dev?.form.host ?? "", or: views.or, pcSpeech: p?.asr_engine === "parakeet" ? "Parakeet" : "Whisper", pcAi: ai };
+    return {
+        host: views.dev?.form.host ?? "",
+        or: views.or,
+        pcSpeech: p?.asr_engine === "parakeet" ? "Parakeet" : "Whisper",
+        pcAi: ai,
+        rulesOnly: p?.cleanup_level === "none",
+    };
 }
 /** `picked`: the dropdown just saved, refilled even though it has focus. */
 function render(picked) {
@@ -71,7 +77,8 @@ async function load() {
         views.setFns(tiles);
     }
     catch {
-        /* an older backend: the page stays empty */
+        // Unknown, never "nothing leaves": the summaries show neutral copy.
+        views.setFns(null);
     }
 }
 /** Save one dropdown. A pick that moves other functions (one cloud

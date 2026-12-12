@@ -29,7 +29,7 @@ function fileStem(path) {
 function label(f) {
     if (f === "cleanup" && prefsStore.get()?.cleanup_level === "none")
         return ["Formatting rules only", DOT.off];
-    const t = views.fns.find((x) => x.function === f);
+    const t = views.fns?.find((x) => x.function === f);
     if (!t?.engine)
         return ["Off", DOT.failed];
     const c = fnCtx();

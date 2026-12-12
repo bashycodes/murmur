@@ -40,6 +40,11 @@ ${group(
   `<div class="fl-row lw-leave" id="leave_none">
     <span class="lw-tile">${iconSvg(ICON.chip)}</span>
     <div class="fl-row-text"><div class="fl-row-title">Nothing</div><div class="fl-row-desc">Everything runs on this PC. Nothing is sent over the network.</div></div>
+  </div>
+  <div class="fl-row lw-leave" id="leave_unknown" hidden>
+    <span class="lw-tile">${iconSvg(ICON.chip)}</span>
+    <div class="fl-row-text"><div class="fl-row-title">Not known yet</div><div class="fl-row-desc">Functions didn't load. Each function's page shows its engine.</div></div>
+    <button type="button" class="lw-link lw-leave-edit" data-go="settings-functions">Functions →</button>
   </div><div id="leave_rows"></div>`,
 )}
 ${group(
@@ -110,8 +115,9 @@ ${group(
 /** The summary rows: which functions send audio or text off this PC. */
 function showLeaves(): void {
   const rows = leaveRows(views.fns, fnCtx());
-  $<HTMLElement>("leave_none").hidden = rows.length > 0;
-  $<HTMLElement>("leave_rows").replaceChildren(...rows.map((r) => leave(r.title, r.desc, r.cloud, r.warn, r.page)));
+  $<HTMLElement>("leave_unknown").hidden = rows !== null;
+  $<HTMLElement>("leave_none").hidden = rows === null || rows.length > 0;
+  $<HTMLElement>("leave_rows").replaceChildren(...(rows ?? []).map((r) => leave(r.title, r.desc, r.cloud, r.warn, r.page)));
 }
 
 /** Older files may hold `day` (24 hours, before the redesign): show it as is. */
@@ -234,6 +240,7 @@ export const settingsPrivacyPage: Page = {
     prefsStore.subscribe((p) => {
       showRetention(p.retention);
       showRetryKeep(p.retry_audio_keep);
+      showLeaves();
     });
     views.onFns(showLeaves);
     void onEvent<null>("history:changed", () => {

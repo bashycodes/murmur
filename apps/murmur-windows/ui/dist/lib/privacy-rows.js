@@ -5,6 +5,10 @@
 import { engineLabel } from "./engine-status.js";
 import { urlTls } from "./format.js";
 import { ownServerOr } from "./provider-names.js";
+/** Shown while the Functions map is not loaded (or failed): never "nothing leaves". */
+export const UNKNOWN = { title: "Where your data goes", line: "Not known yet. Review shows each function's engine." };
+/** The functions that send something: AI cleanup at "Rules only" doesn't. */
+const sending = (tiles, c) => tiles.filter((t) => !(c.rulesOnly && t.function === "cleanup"));
 /** Speech to text and Meetings send audio; every other function sends text. */
 export const sendsAudio = (f) => f === "speech" || f === "meetings";
 const IN_SENTENCE = { server: "your server", own_ai: "your own AI server", openrouter: "OpenRouter" };
@@ -24,6 +28,7 @@ export function fnModel(t, c) {
         case "own_ai":
             return (audio ? or?.stt.custom_model : or?.cleanup.custom.model) ?? "";
         case "openrouter": {
+            // Every text function on OpenRouter uses its one text model (the cleanup model).
             const id = (audio ? or?.stt.model : or?.cleanup.model) ?? "";
             return id.split("/").pop() ?? id;
         }
@@ -50,9 +55,11 @@ export function unencryptedLine(t, c) {
         return "";
     return `${sendsAudio(t.function) ? "Audio" : "Text"} goes to ${IN_SENTENCE[t.engine ?? ""]} unencrypted.`;
 }
-/** One row per function on an engine off this PC: "Text to OpenRouter: Commands & plugins". */
+/** One row per function on an engine off this PC: "Text to OpenRouter: Commands & plugins"; null = map not loaded. */
 export function leaveRows(tiles, c) {
-    return tiles
+    if (!tiles)
+        return null;
+    return sending(tiles, c)
         .filter((t) => t.engine && t.engine !== "device")
         .map((t) => {
         const e = t.engine ?? "";
@@ -68,7 +75,10 @@ export function leaveRows(tiles, c) {
     });
 }
 /** The Home banner: "nothing goes to a third party" only while no function uses OpenRouter. */
-export function homePrivacy(tiles) {
+export function homePrivacy(all, c) {
+    if (!all)
+        return UNKNOWN;
+    const tiles = sending(all, c);
     const third = tiles.filter((t) => t.engine === "openrouter");
     if (third.length) {
         return {
@@ -81,8 +91,10 @@ export function homePrivacy(tiles) {
     }
     return { title: "Your voice stays on this PC", line: "Everything runs on this PC. Nothing is sent over the network." };
 }
-/** Who OpenRouter's audio or text spend is for now: "Commands & plugins"; `fallback` when no function sends it. */
-export function spendLabel(tiles, audio, fallback) {
-    const names = tiles.filter((t) => t.engine === "openrouter" && sendsAudio(t.function) === audio).map((t) => t.title);
-    return names.length ? names.join(", ") : fallback;
+/** The functions on OpenRouter now that send audio (or text): "Commands & plugins"; "" = none. A hint, not who spent it. */
+export function usedByNow(tiles, audio) {
+    return (tiles ?? [])
+        .filter((t) => t.engine === "openrouter" && sendsAudio(t.function) === audio)
+        .map((t) => t.title)
+        .join(", ");
 }

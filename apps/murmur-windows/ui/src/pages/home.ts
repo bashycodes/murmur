@@ -12,7 +12,8 @@ import { money } from "../lib/format.js";
 import { detailRows, type DetailsRow } from "../lib/history-details.js";
 import { ICON, iconEl } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
-import { homePrivacy } from "../lib/privacy-rows.js";
+import { homePrivacy, UNKNOWN } from "../lib/privacy-rows.js";
+import { fnCtx } from "../features/functions.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { router, type Page } from "../lib/router.js";
 import { providerOf } from "../lib/provider-names.js";
@@ -72,8 +73,8 @@ const TEMPLATE = `
 
     <div class="fl-callout fl-callout-lilac lw-callout">
       <div class="fl-grow">
-        <div class="fl-callout-title" id="privacy_title">Your voice stays on this PC</div>
-        <div class="fl-callout-body" id="privacy_line">Everything runs on this PC. Nothing is sent over the network.</div>
+        <div class="fl-callout-title" id="privacy_title">${UNKNOWN.title}</div>
+        <div class="fl-callout-body" id="privacy_line">${UNKNOWN.line}</div>
       </div>
       <button type="button" class="lw-link" id="privacy_review">Review →</button>
     </div>
@@ -381,7 +382,7 @@ function showKeys(): void {
 
 /** Where speech and text can go, from the Functions map (D177). */
 function showPrivacy(): void {
-  const { title, line } = homePrivacy(views.fns);
+  const { title, line } = homePrivacy(views.fns, fnCtx());
   $<HTMLElement>("privacy_title").textContent = title;
   $<HTMLElement>("privacy_line").textContent = line;
 }
@@ -462,6 +463,7 @@ export const homePage: Page = {
     $<HTMLButtonElement>("privacy_review").addEventListener("click", () => router.go("settings-privacy"));
     $<HTMLButtonElement>("home_usage").addEventListener("click", () => router.go("settings-openrouter"));
     prefsStore.subscribe(showKeys);
+    prefsStore.subscribe(showPrivacy);
     views.onFns(showPrivacy);
     views.onOr(() => {
       showQuota();

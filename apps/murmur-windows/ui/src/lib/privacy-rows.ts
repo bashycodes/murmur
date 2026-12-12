@@ -16,7 +16,16 @@ export interface Ctx {
   /** This PC's speech and AI model names ("" = unknown). */
   pcSpeech?: string;
   pcAi?: string;
+  /** AI cleanup is "Rules only": it sends nothing, whatever its engine. */
+  rulesOnly?: boolean;
 }
+
+/** Shown while the Functions map is not loaded (or failed): never "nothing leaves". */
+export const UNKNOWN = { title: "Where your data goes", line: "Not known yet. Review shows each function's engine." };
+
+/** The functions that send something: AI cleanup at "Rules only" doesn't. */
+const sending = (tiles: FunctionTile[], c: Ctx): FunctionTile[] =>
+  tiles.filter((t) => !(c.rulesOnly && t.function === "cleanup"));
 
 /** One "What leaves this PC" row. */
 export interface LeaveRow {
@@ -52,6 +61,7 @@ export function fnModel(t: FunctionTile, c: Ctx): string {
     case "own_ai":
       return (audio ? or?.stt.custom_model : or?.cleanup.custom.model) ?? "";
     case "openrouter": {
+      // Every text function on OpenRouter uses its one text model (the cleanup model).
       const id = (audio ? or?.stt.model : or?.cleanup.model) ?? "";
       return id.split("/").pop() ?? id;
     }
@@ -79,9 +89,10 @@ export function unencryptedLine(t: FunctionTile, c: Ctx): string {
   return `${sendsAudio(t.function) ? "Audio" : "Text"} goes to ${IN_SENTENCE[t.engine ?? ""]} unencrypted.`;
 }
 
-/** One row per function on an engine off this PC: "Text to OpenRouter: Commands & plugins". */
-export function leaveRows(tiles: FunctionTile[], c: Ctx): LeaveRow[] {
-  return tiles
+/** One row per function on an engine off this PC: "Text to OpenRouter: Commands & plugins"; null = map not loaded. */
+export function leaveRows(tiles: FunctionTile[] | null, c: Ctx): LeaveRow[] | null {
+  if (!tiles) return null;
+  return sending(tiles, c)
     .filter((t) => t.engine && t.engine !== "device")
     .map((t) => {
       const e = t.engine ?? "";
@@ -98,7 +109,9 @@ export function leaveRows(tiles: FunctionTile[], c: Ctx): LeaveRow[] {
 }
 
 /** The Home banner: "nothing goes to a third party" only while no function uses OpenRouter. */
-export function homePrivacy(tiles: FunctionTile[]): { title: string; line: string } {
+export function homePrivacy(all: FunctionTile[] | null, c: Ctx): { title: string; line: string } {
+  if (!all) return UNKNOWN;
+  const tiles = sending(all, c);
   const third = tiles.filter((t) => t.engine === "openrouter");
   if (third.length) {
     return {
@@ -112,8 +125,10 @@ export function homePrivacy(tiles: FunctionTile[]): { title: string; line: strin
   return { title: "Your voice stays on this PC", line: "Everything runs on this PC. Nothing is sent over the network." };
 }
 
-/** Who OpenRouter's audio or text spend is for now: "Commands & plugins"; `fallback` when no function sends it. */
-export function spendLabel(tiles: FunctionTile[], audio: boolean, fallback: string): string {
-  const names = tiles.filter((t) => t.engine === "openrouter" && sendsAudio(t.function) === audio).map((t) => t.title);
-  return names.length ? names.join(", ") : fallback;
+/** The functions on OpenRouter now that send audio (or text): "Commands & plugins"; "" = none. A hint, not who spent it. */
+export function usedByNow(tiles: FunctionTile[] | null, audio: boolean): string {
+  return (tiles ?? [])
+    .filter((t) => t.engine === "openrouter" && sendsAudio(t.function) === audio)
+    .map((t) => t.title)
+    .join(", ");
 }

@@ -79,6 +79,8 @@ function fillServer(f) {
 function fillDev(f) {
     for (const k of DEV_SWITCHES)
         $(`dev_${k}`).checked = f[k];
+    // The saved address (an engine fact; each function page says what it sends).
+    $("dev_plain").textContent = f.host && !urlTls(f.host) ? "Unencrypted connection" : "";
     if (!serverDirty)
         fillServer(f);
     showPinRow();

@@ -3,11 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { serverCleanupOn } from "../dist/lib/cleanup-order.js";
-import { fnNow, fnPage, homePrivacy, leaveRows, spendLabel, unencryptedLine } from "../dist/lib/privacy-rows.js";
+import { fnNow, fnPage, homePrivacy, leaveRows, UNKNOWN, unencryptedLine, usedByNow } from "../dist/lib/privacy-rows.js";
 
 const order = (...routes) => routes.map(([route, enabled]) => ({ route, enabled }));
 
-const TITLES = { speech: "Speech to text", meetings: "Meetings", cleanup: "AI cleanup", commands: "Commands & plugins", read_aloud: "Read aloud" };
+const TITLES = { speech: "Speech to text", meetings: "Meetings", cleanup: "AI cleanup", commands: "Commands & plugins", translate: "Translate", summaries: "Summaries", read_aloud: "Read aloud" };
 const tiles = (map) => Object.entries(map).map(([f, engine]) => ({ function: f, title: TITLES[f], engine, automatic: false, options: [] }));
 
 // The OpenRouter flags are off on purpose: the map alone decides.
@@ -55,13 +55,13 @@ test("one row per function off this PC, named by function and engine", () => {
 });
 
 test("Home says nothing goes to a third party only while no function uses OpenRouter", () => {
-  const third = homePrivacy(tiles({ speech: "device", cleanup: "server", commands: "openrouter" }));
+  const third = homePrivacy(tiles({ speech: "device", cleanup: "server", commands: "openrouter" }), ctx());
   assert.equal(third.title, "Some text goes to OpenRouter");
   assert.equal(third.line, "Sent to OpenRouter: Commands & plugins.");
   assert.doesNotMatch(third.line, /third party/);
-  assert.equal(homePrivacy(tiles({ speech: "openrouter" })).title, "Your voice can go to OpenRouter");
-  assert.match(homePrivacy(tiles({ speech: "device", cleanup: "server" })).line, /Nothing goes to a third party/);
-  assert.equal(homePrivacy(tiles({ speech: "device", cleanup: "device" })).title, "Your voice stays on this PC");
+  assert.equal(homePrivacy(tiles({ speech: "openrouter" }), ctx()).title, "Your voice can go to OpenRouter");
+  assert.match(homePrivacy(tiles({ speech: "device", cleanup: "server" }), ctx()).line, /Nothing goes to a third party/);
+  assert.equal(homePrivacy(tiles({ speech: "device", cleanup: "device" }), ctx()).title, "Your voice stays on this PC");
 });
 
 test("the Now line and the page warning", () => {
@@ -74,8 +74,34 @@ test("the Now line and the page warning", () => {
   assert.equal(unencryptedLine(meet, ctx("wss://box.example.org")), "");
 });
 
-test("spend is labelled by the functions on OpenRouter", () => {
+test("an unloaded or failed map never reads as nothing leaving", () => {
+  assert.equal(leaveRows(null, ctx()), null);
+  assert.deepEqual(homePrivacy(null, ctx()), UNKNOWN);
+  assert.doesNotMatch(UNKNOWN.line, /third party|Nothing|this PC/);
+  // Loaded and all on this PC is the only "nothing leaves".
+  assert.deepEqual(leaveRows([], ctx()), []);
+  assert.equal(homePrivacy([], ctx()).title, "Your voice stays on this PC");
+});
+
+test("AI cleanup at Rules only sends nothing", () => {
+  const t = tiles({ speech: "device", cleanup: "openrouter" });
+  const rules = { ...ctx(), rulesOnly: true };
+  assert.deepEqual(leaveRows(t, rules), []);
+  assert.equal(homePrivacy(t, rules).title, "Your voice stays on this PC");
+  assert.equal(leaveRows(t, ctx()).length, 1);
+});
+
+test("text functions on OpenRouter show the text model they use", () => {
+  for (const t of tiles({ commands: "openrouter", translate: "openrouter", summaries: "openrouter" })) {
+    assert.equal(fnNow(t, ctx()), "Now: OpenRouter · gemma-4-31b-it", t.function);
+  }
+  const bare = { ...ctx(), or: null };
+  assert.equal(fnNow(tiles({ commands: "openrouter" })[0], bare), "Now: OpenRouter");
+});
+
+test("today's functions on OpenRouter are a hint, not who spent", () => {
   const t = tiles({ speech: "device", cleanup: "openrouter", commands: "openrouter" });
-  assert.equal(spendLabel(t, false, "Text"), "AI cleanup, Commands & plugins");
-  assert.equal(spendLabel(t, true, "Speech"), "Speech");
+  assert.equal(usedByNow(t, false), "AI cleanup, Commands & plugins");
+  assert.equal(usedByNow(t, true), "");
+  assert.equal(usedByNow(null, false), "");
 });
