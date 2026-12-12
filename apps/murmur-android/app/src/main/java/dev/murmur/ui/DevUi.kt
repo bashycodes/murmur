@@ -284,6 +284,27 @@ internal class DevUi(val activity: Activity) {
         return NavRow(row, ts.first, ts.second).also { it.setSubtitle(subtitle) }
     }
 
+    /** A [valueRow]: [set] changes the value and what TalkBack reads ("title, value, sub"). */
+    class ValueRow(val view: LinearLayout, val value: TextView, private val title: String, private val sub: String) {
+        fun set(v: String) {
+            value.text = v
+            view.contentDescription = listOf(title, v, sub).filter { it.isNotEmpty() }.joinToString(", ")
+        }
+    }
+
+    /** A list row: icon, title (and [sub]), [value] on the right, chevron; [onClick] null = not tappable. */
+    fun LinearLayout.valueRow(iconRes: Int?, title: String, value: String, sub: String = "", onClick: (() -> Unit)?): ValueRow {
+        val row = navRow(iconRes, title, sub, chevron = onClick != null) { onClick?.invoke() }.view as LinearLayout
+        val v = tv(value, TypeScale.SUB, p.muted).apply {
+            setPaddingRelative(0, 0, dp(4), 0)
+            // A long value never squeezes the title off the row.
+            maxWidth = dp(160); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        row.addView(v, if (onClick != null) row.childCount - 1 else row.childCount)
+        if (onClick == null) { row.isClickable = false; row.background = null }
+        return ValueRow(row, v, title, sub).also { it.set(value) }
+    }
+
     /** A read-only "label / value" row (status values; selectable for copy). */
     fun LinearLayout.infoRow(label: String, value: String = ""): TextView {
         val v = tv(value, TypeScale.SUB, p.text).apply { setTextIsSelectable(true) }

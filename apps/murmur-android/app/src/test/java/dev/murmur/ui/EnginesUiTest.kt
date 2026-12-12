@@ -31,11 +31,12 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
+import dev.murmur.data.Functions.Engine
 
 /**
- * Settings → Engines: the four cards with their badges, the server form (formerly Server &
- * diagnostics → Server), the own AI server and OpenRouter credentials (formerly on the Cloud
- * page), and every old way in landing here.
+ * Settings → Engines (D193): a list of the four engines with their status, each opening its page
+ * with its badge: the server form (formerly Server & diagnostics → Server), the own AI server and
+ * OpenRouter credentials (formerly on the separate cloud page), and every old way in landing on them.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
@@ -43,9 +44,10 @@ class EnginesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
-    private fun controller() = Robolectric.buildActivity(EnginesActivity::class.java, Intent(ctx, EnginesActivity::class.java)).setup().visible()
+    /** Your server's page unless [e] says otherwise; null = the list. */
+    private fun controller(e: Engine? = Engine.SERVER) = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, e)).setup().visible()
 
-    private fun launch() = controller().get()
+    private fun launch(e: Engine? = Engine.SERVER) = controller(e).get()
 
     /** The input a field label ([TextView.getLabelFor]) points at. */
     private fun field(a: android.app.Activity, label: String): EditText {
@@ -59,24 +61,40 @@ class EnginesUiTest {
     private fun header(a: android.app.Activity, engine: String): View =
         walk(a.window.decorView).first { it.isAccessibilityHeading && it.contentDescription?.startsWith("$engine, ") == true }
 
-    @Test fun fourCardsEachWithAStatus() {
-        val a = launch()
+    @Test fun aCompactListOfFourEnginesEachWithAStatus() {
+        val a = launch(null)
+        assertEquals(EnginesActivity.TITLE, a.title.toString())
         val t = texts(a)
-        for (want in listOf(
-            "THIS PHONE", "YOUR SERVER", "YOUR OWN AI SERVER", "OPENROUTER",
-            "Speech model", "Hebrew model", "AI model", "Host or IP", "Port", "Token", "Address", "API key (optional)",
-            "OpenRouter API key", "Save key", "Test", "Test connection", "Model", "Consent",
-        )) assertTrue("$want in $t", want in t)
-        for (engine in listOf(EnginesActivity.PHONE, EnginesActivity.SERVER, EnginesActivity.OWN_AI, OpenRouter.NAME)) {
-            val h = header(a, engine)
-            assertEquals("$engine announces its status", View.ACCESSIBILITY_LIVE_REGION_POLITE, h.accessibilityLiveRegion)
-        }
+        for (gone in listOf("Host or IP", "OpenRouter API key", "Speech model")) assertFalse("no forms on the list: $gone", gone in t)
         // Nothing saved yet: every connection engine says so.
-        for (engine in listOf(EnginesActivity.OWN_AI, OpenRouter.NAME)) {
-            assertTrue(header(a, engine).contentDescription.toString(), header(a, engine).contentDescription.startsWith("$engine, Not set up"))
-        }
+        for (engine in listOf(EnginesActivity.OWN_AI, OpenRouter.NAME)) assertEquals("$engine, Not set up", rowTitled(a, engine).contentDescription)
+        assertTrue("the cloud provider switch tops the list", CloudSection.PROVIDER in t)
+        rowTitled(a, EnginesActivity.SERVER).performClick()
+        assertEquals(Engine.SERVER, EnginesActivity.engineOf(shadowOf(a).nextStartedActivity))
         assertEquals("Back", buttons(a).first().contentDescription)
         UiTestKit.assertTouchTargets(a, "engines")
+    }
+
+    @Test fun eachEnginesPageHoldsWhatItNeedsWithItsStatus() {
+        val wants = mapOf(
+            Engine.DEVICE to listOf("Speech model", "Hebrew model", "AI cleanup model", "Whisper", "Parakeet"),
+            Engine.SERVER to listOf("Host or IP", "Port", "Token", "Test connection", "Save"),
+            Engine.OWN_AI to listOf("Address", "API key (optional)", "Test connection", "Model"),
+            Engine.OPENROUTER to listOf("OpenRouter API key", "Save key", "Test", "Consent", EnginesActivity.MODELS_AND_LIMITS),
+        )
+        for ((e, want) in wants) {
+            val a = launch(e)
+            val name = EnginesActivity.nameOf(e)
+            assertEquals(name, a.title.toString())
+            val t = texts(a)
+            for (w in want) assertTrue("$name: $w in $t", w in t)
+            assertEquals("$name announces its status", View.ACCESSIBILITY_LIVE_REGION_POLITE, header(a, name).accessibilityLiveRegion)
+            UiTestKit.assertTouchTargets(a, name)
+        }
+        for (e in listOf(Engine.OWN_AI, Engine.OPENROUTER)) {
+            val name = EnginesActivity.nameOf(e)
+            assertTrue(header(launch(e), name).contentDescription.startsWith("$name, Not set up"))
+        }
     }
 
     @Test fun serverBadgeFollowsTheLastProbeOfTheSavedServer() {
@@ -107,7 +125,7 @@ class EnginesUiTest {
 
     private fun ownServerBadges() {
         app.dev.saveCloud(cloud = app.dev.load().cloud.copy(customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m")))
-        val c = controller()
+        val c = controller(Engine.OWN_AI)
         val d0 = header(c.get(), EnginesActivity.OWN_AI).contentDescription.toString()
         assertTrue(d0, d0.startsWith("${EnginesActivity.OWN_AI}, Not tested"))
         app.engineTests.record(EnginesActivity.OWN_AI, "http://other:4000|no key", true)
@@ -119,13 +137,16 @@ class EnginesUiTest {
     }
 
     @Test fun typedKeysNeverReachTheA11yTree() {
-        val a = launch()
+        assertFalse("Token not in saved state", field(launch(), "Token").isSaveEnabled)
+        val own = launch(Engine.OWN_AI)
+        assertFalse(field(own, "API key (optional)").isSaveEnabled)
+        field(own, "API key (optional)").setText("sk-SUPERSECRET-own")
+        val a = launch(Engine.OPENROUTER)
         val key = field(a, "OpenRouter API key")
         key.setText("sk-or-SUPERSECRET-0123")
-        for (secret in listOf("OpenRouter API key", "API key (optional)", "Token")) assertFalse("$secret not in saved state", field(a, secret).isSaveEnabled)
-        field(a, "API key (optional)").setText("sk-SUPERSECRET-own")
-        for (b in walk(a.window.decorView).filter { it is Button && it.text == "Show" }) b.performClick()
-        for (v in walk(a.window.decorView)) {
+        assertFalse("OpenRouter key not in saved state", key.isSaveEnabled)
+        for (page in listOf(own, a)) for (b in walk(page.window.decorView).filter { it is Button && it.text == "Show" }) b.performClick()
+        for (v in walk(own.window.decorView) + walk(a.window.decorView)) {
             val n = v.createAccessibilityNodeInfo()
             val strings = listOf(n.text, n.contentDescription, n.hintText, n.stateDescription, n.error).map { it?.toString() }
             assertFalse(v.javaClass.simpleName, strings.any { it?.contains("SUPERSECRET") == true })
@@ -141,20 +162,27 @@ class EnginesUiTest {
 
     @Test fun everyOldWayInLandsHere() {
         fun opens(a: android.app.Activity) = assertEquals(EnginesActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
-        // Settings → Connections → Engines.
+        // Settings → Engines & functions → Engines.
         val s = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible().get()
         rowTitled(s, EnginesActivity.TITLE).performClick(); opens(s)
         // Permissions → Your own AI server (D121).
         val p = Robolectric.buildActivity(PermissionsActivity::class.java).setup().get()
-        rowTitled(p, PermissionsActivity.OWN_AI_SERVER).performClick(); opens(p)
-        // The Cloud page's credentials row.
-        val c = Robolectric.buildActivity(CloudActivity::class.java).setup().visible().get()
-        rowTitled(c, EnginesActivity.SET_UP_IN_ENGINES).performClick(); opens(c)
-        // A Functions tile with an engine not set up (D178).
-        val f = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, dev.murmur.data.SettingsPages.Page.FUNCTIONS)).setup().visible().get()
-        UiTestKit.rowsTitled(f, EnginesActivity.SET_UP_IN_ENGINES).first().performClick(); opens(f)
+        rowTitled(p, PermissionsActivity.OWN_AI_SERVER).performClick()
+        assertEquals(Engine.OWN_AI, EnginesActivity.engineOf(shadowOf(p).nextStartedActivity))
+        // The list's own AI server row (the provider switch above it no longer hides it, D193).
+        val c = launch(null)
+        rowTitled(c, EnginesActivity.OWN_AI).performClick()
+        assertEquals(Engine.OWN_AI, EnginesActivity.engineOf(shadowOf(c).nextStartedActivity))
+        // OpenRouter's page → Models & limits.
+        val o = launch(Engine.OPENROUTER)
+        rowTitled(o, EnginesActivity.MODELS_AND_LIMITS).performClick()
+        assertEquals(EnginesActivity.MODELS_AND_LIMITS, Robolectric.buildActivity(EnginesActivity::class.java, shadowOf(o).nextStartedActivity).setup().get().title.toString())
+        // A function's page with an engine not set up (D178).
+        val f = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, dev.murmur.data.Functions.Fn.CLEANUP)).setup().visible().get()
+        rowTitled(f, EnginesActivity.SET_UP_IN_ENGINES).performClick(); opens(f)
         // Server & diagnostics → Server (an old link).
-        DeveloperActivity.open(s, DevPages.Page.SERVER); opens(s)
+        DeveloperActivity.open(s, DevPages.Page.SERVER)
+        assertEquals(Engine.SERVER, EnginesActivity.engineOf(shadowOf(s).nextStartedActivity))
     }
 
     @Test fun serverPageHasAVisibleSaveButtonThatSaves() {

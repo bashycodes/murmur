@@ -2,9 +2,6 @@ package dev.murmur.ui
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Context
-import android.content.Intent
-import android.os.Bundle
 import android.text.InputType
 import android.view.View
 import android.widget.EditText
@@ -29,12 +26,12 @@ import java.util.Date
 import kotlin.concurrent.thread
 
 /**
- * "Cloud" (D78): the one page for online models, in the app design's look (desktop
- * SettingsOpenRouter.dc.html adapted to the phone). Reached from Settings → Connections "Cloud"
- * and from Developer settings. The credentials (OpenRouter's key, your own AI server's address,
- * key and model) are set up in Settings → Engines ([EnginesActivity]); a row here opens it.
- *   PROVIDER         your own AI server | OpenRouter switch (one provider at a time, [CloudPage.withProvider]),
- *                    what each one is and offers, and "Set up in Engines →"
+ * The cloud settings (D78, formerly their own page; D193: Engines › OpenRouter › Models & limits), in
+ * the app design's look (desktop SettingsOpenRouter.dc.html adapted to the phone). OpenRouter's key
+ * is on Engines › OpenRouter; your own AI server's address, key and model on its own Engines page.
+ *   PROVIDER         ([renderProvider], at the top of the Engines list, as on Windows) your own AI
+ *                    server | OpenRouter switch (one provider at a time, [CloudPage.withProvider]),
+ *                    what each one is and offers
  *   PRIVACY          OpenRouter: zero-retention providers only, deny data collection (confirm to turn off)
  *   SPEECH-TO-TEXT   whether speech uses it (D178: chosen on Functions, which asks the consent), model →
  *                    picker, language, dictionary; Test. "Not available" with your own AI server (cleanup only)
@@ -43,9 +40,8 @@ import kotlin.concurrent.thread
  *   USAGE            this month's cost (total / speech / cleanup), requests, budget, reset; your own server's line
  * Every change applies at once (store + live router).
  */
-class CloudActivity : Activity() {
-    private val app get() = MurmurApp.of(this)
-    private lateinit var ui: DevUi
+internal class CloudSection(private val a: Activity, private val ui: DevUi) {
+    private val app get() = MurmurApp.of(a)
     /** Redraws, each given the one settings value [refresh] loaded (one custom-address lookup per refresh, D52). */
     private val refreshers = ArrayList<(DevSettings) -> Unit>()
     /** Set while a switch is flipped back in code (a cancelled dialog), so its listener ignores it. */
@@ -54,47 +50,36 @@ class CloudActivity : Activity() {
     private lateinit var providerResult: DevUi.Result
     private lateinit var testResult: DevUi.Result
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        title = TITLE
-        ui = DevUi(this)
-        app.migrateCloud()
-        render()
+    /** Adds the section to [col]. */
+    fun render(col: LinearLayout) {
+        col.build()
         refresh()
         // §2.2: the page opening is one of the two moments the catalogue may be fetched (24 h cache).
         refreshCatalog()
     }
 
-    override fun onResume() {
-        super.onResume()
+    /** Adds only the provider switch to [col] (the Engines list's top). */
+    fun renderProvider(col: LinearLayout) {
+        col.providerCard(app.dev.load())
         refresh()
     }
 
-    /** The page under the design's top bar (back, "Cloud"). */
-    private fun page(build: LinearLayout.() -> Unit) = with(ui) {
-        screen(header = { topBar(TITLE, DevUi.TopNav.BACK, onNav = ::finish) }, build = build)
-    }
-
-    private fun refresh() { val s = app.dev.load(); for (r in refreshers) r(s) }
+    fun refresh() { val s = app.dev.load(); for (r in refreshers) r(s) }
 
     /** [views] shown only while [provider] is the Cloud provider. */
     private fun onlyFor(provider: CleanupProvider, vararg views: View) {
         refreshers += { s -> val v = if (s.cloud.cleanupProvider == provider) View.VISIBLE else View.GONE; for (x in views) x.visibility = v }
     }
 
-    private fun render() = with(ui) {
+    private fun LinearLayout.build() = with(ui) {
         val s0 = app.dev.load()
-        page {
+        run {
             noticeBanner()
-            note(CloudText.INTRO)
-
-            providerCard(s0)
 
             val privacyLabel = sectionLabel("PRIVACY")
             val privacyCard = card {
                 val zdr = toggleRow("Zero-retention providers only", "Providers that keep no copy of your audio or text", s0.cloud.privacy.zdr)
                 val deny = toggleRow("Deny data collection", "Never use providers that may store or train on your data", s0.cloud.privacy.denyDataCollection)
-                note(CloudText.PRIVACY_NOTE)
                 zdr.onChange { on -> if (!quiet) onPrivacy(zdr, on, isZdr = true) }
                 deny.onChange { on -> if (!quiet) onPrivacy(deny, on, isZdr = false) }
                 refreshers += { s -> quietly { zdr.isChecked = s.cloud.privacy.zdr; deny.isChecked = s.cloud.privacy.denyDataCollection } }
@@ -117,7 +102,6 @@ class CloudActivity : Activity() {
                     budget.setSubtitle(s.cloud.monthlyBudgetUsd?.let { "${CloudText.usd(it)} per month for OpenRouter speech and cleanup together; both pause once it is reached" } ?: "None")
                 }
             }
-            note("Which functions use the cloud: Settings → Functions.")
         }
     }
 
@@ -131,20 +115,16 @@ class CloudActivity : Activity() {
 
     /** D78: the LiteLLM | OpenRouter switch. */
     private fun LinearLayout.providerCard(s0: DevSettings) = with(ui) {
-        sectionLabel("PROVIDER")
+        sectionLabel(PROVIDER)
         card {
             val seg = segmented(PROVIDERS.map { it.second }, PROVIDERS.indexOfFirst { it.first == s0.cloud.cleanupProvider }) { i -> selectProvider(PROVIDERS[i].first) }
             seg.view.contentDescription = "Cloud provider"
             val desc = note("")
-            val offers = note("")
-            // The provider's credentials are on Engines (D167): this row shows whether they are set.
-            val setup = navRow(R.drawable.ic_dev_cloud, EnginesActivity.SET_UP_IN_ENGINES) { EnginesActivity.open(this@CloudActivity) }
+            // Each provider's setup is its own row in the list below (D167, D193).
             refreshers += { s ->
-                setup.setSubtitle(CloudPage.setupLine(s, app.cloudKeys.has(OpenRouter.ID)))
                 val custom = s.cloud.customProvider
                 seg.select(PROVIDERS.indexOfFirst { it.first == s.cloud.cleanupProvider })
                 desc.text = if (custom) CloudText.LITELLM_DESC else CloudText.OPENROUTER_DESC
-                offers.text = if (custom) CloudText.LITELLM_OFFERS else CloudText.OPENROUTER_OFFERS
             }
         }
         providerResult = result()
@@ -156,7 +136,7 @@ class CloudActivity : Activity() {
             // D178: whether speech uses the cloud is Speech to text's engine on Functions.
             val use = navRow(R.drawable.ic_dev_route, SettingsSummary.ENGINE_ROW, "") { openFunctions() }
             val notAvailable = note(CloudText.CUSTOM_STT_NOTE)
-            val model = navRow(R.drawable.ic_set_mic, "Model") { ModelPickerActivity.open(this@CloudActivity, CloudCatalog.Use.STT) }
+            val model = navRow(R.drawable.ic_set_mic, "Model") { ModelPickerActivity.open(a, CloudCatalog.Use.STT) }
             val lang = navRow(R.drawable.ic_set_language, "Language") { editLanguage() }
             val dict = toggleRow("Send dictionary words", "Helps spell names (Whisper on Groq only)", s0.cloud.stt.sendDictionary)
             val consent = infoRow("Consent to send audio")
@@ -175,7 +155,7 @@ class CloudActivity : Activity() {
         }
         val test = action("Test speech-to-text") { onTestStt() }
         testResult = result()
-        val testNote = note("Uploads a 3 s public-domain clip to OpenRouter with the model above (costs a fraction of a cent).")
+        val testNote = note("Sends a 3 s sample clip (under a cent).")
         onlyFor(CleanupProvider.OPENROUTER, test, testNote)
     }
 
@@ -183,7 +163,7 @@ class CloudActivity : Activity() {
         sectionLabel("TEXT CLEANUP")
         card {
             val use = navRow(R.drawable.ic_dev_route, SettingsSummary.ENGINE_ROW, "") { openFunctions() }
-            val model = navRow(R.drawable.ic_set_sparkle, "Model") { ModelPickerActivity.open(this@CloudActivity, CloudCatalog.Use.CLEANUP) }
+            val model = navRow(R.drawable.ic_set_sparkle, "Model") { ModelPickerActivity.open(a, CloudCatalog.Use.CLEANUP) }
             val sort = navRow(R.drawable.ic_dev_route, "Provider choice") { editSort() }
             val timeout = navRow(R.drawable.ic_set_timer, "Time limit") { openGiveUpAfter() }
             val consent = infoRow("Consent to send text")
@@ -205,11 +185,9 @@ class CloudActivity : Activity() {
         sectionLabel("WHAT CLEANUP SENDS")
         card {
             note(
-                "Sent with each cleanup: ${CloudText.cleanupSends()}. The text around the cursor is up to 300 characters " +
-                    "before and 150 after, and a selection; the words on screen are up to 2000 characters. Never the app's name.",
+                "Sent with each cleanup: ${CloudText.cleanupSends()}.",
             )
         }
-        note("Which engine each function uses (this phone, your server or the cloud) is chosen in Settings → Functions. About half of dictations need no AI and send nothing.")
     }
 
     // ---- changes ----
@@ -227,7 +205,7 @@ class CloudActivity : Activity() {
         refresh()
     }
 
-    private fun openFunctions() = SettingsActivity.open(this, dev.murmur.data.SettingsPages.Page.FUNCTIONS)
+    private fun openFunctions() = SettingsActivity.open(a, dev.murmur.data.SettingsPages.Page.FUNCTIONS)
 
     private fun functionLine(f: dev.murmur.data.Functions.Fn, s: DevSettings) =
         SettingsSummary.functionLine(f, s)
@@ -268,8 +246,7 @@ class CloudActivity : Activity() {
     }
 
     /** The cloud's time limit is AI cleanup › Give up after's (one limit for every engine, as on Windows). */
-    private fun openGiveUpAfter() =
-        startActivity(SettingsActivity.intent(this, dev.murmur.data.SettingsPages.Page.CLEANUP))
+    private fun openGiveUpAfter() = a.startActivity(FunctionsPage.intent(a, dev.murmur.data.Functions.Fn.CLEANUP))
 
     /** Turning a privacy guard off asks first; turning it on never does. */
     private fun onPrivacy(row: DevUi.ToggleRow, on: Boolean, isZdr: Boolean) {
@@ -292,18 +269,18 @@ class CloudActivity : Activity() {
         thread(name = "or-probe") {
             val h = app.engine.router()?.probeCloud(json, key) ?: NativeMurmurCore.probeCloud(json, key)
             if (!h.ok) app.debugLog.event("cloud_probe", DevText.cloudProbe(h))
-            runOnUiThread { if (!isFinishing) { testResult.show(DevText.cloudProbe(h), if (h.ok) Tone.OK else Tone.BAD); refresh() } }
+            a.runOnUiThread { if (!a.isFinishing) { testResult.show(DevText.cloudProbe(h), if (h.ok) Tone.OK else Tone.BAD); refresh() } }
         }
     }
 
     // ---- small dialogs ----
 
     private fun textDialog(title: String, value: String, hint: String, type: Int, help: String, parse: (String) -> String?, onOk: (String) -> Unit) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val edit = EditText(this).apply { setText(value); this.hint = hint; inputType = type; isSingleLine = true; minHeight = dp(48) }
-        val err = TextView(this).apply { textSize = 13f; setTextColor(ui.p.danger); text = help }
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val edit = EditText(a).apply { setText(value); this.hint = hint; inputType = type; isSingleLine = true; minHeight = dp(48) }
+        val err = TextView(a).apply { textSize = 13f; setTextColor(ui.p.danger); text = help }
         box.addView(edit); box.addView(err)
-        val d = AlertDialog.Builder(this).setTitle(title).setView(box)
+        val d = AlertDialog.Builder(a).setTitle(title).setView(box)
             .setNegativeButton("Cancel", null).setPositiveButton("Save", null).show()
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val e = parse(edit.text.toString())
@@ -326,7 +303,7 @@ class CloudActivity : Activity() {
     private fun editSort() {
         val cur = app.dev.load().cloud.cleanup.sort
         val opts = CloudInput.SORTS
-        AlertDialog.Builder(this).setTitle("Provider choice")
+        AlertDialog.Builder(a).setTitle("Provider choice")
             .setSingleChoiceItems(opts.map { it.second }.toTypedArray(), opts.indexOfFirst { it.first == cur }) { d, i ->
                 val v = opts[i].first
                 change { CloudPage.withCleanup(it) { copy(sort = v) } }
@@ -346,20 +323,20 @@ class CloudActivity : Activity() {
     /** Background catalogue refresh (24 h cache: usually no network at all). */
     private fun refreshCatalog() {
         thread(name = "or-catalog") {
-            runCatching { NativeMurmurCore.setCloudCacheDir(cacheDir.path) }
+            runCatching { NativeMurmurCore.setCloudCacheDir(a.cacheDir.path) }
             val st = runCatching { app.engine.router()?.refreshCloudCatalog(false) ?: NativeMurmurCore.refreshCloudCatalog(false) }.getOrNull()
             st?.let { app.debugLog.event("cloud_catalog_refresh", it) }
         }
     }
 
     private fun date(ms: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
     companion object {
         /** D78: the umbrella name; the provider is named only in the switch and its fields. */
         const val TITLE = SettingsSummary.CLOUD
         /** The switch's segments, in order: the own AI server above the cloud. */
+        const val PROVIDER = "CLOUD PROVIDER"
         val PROVIDERS = listOf(CleanupProvider.CUSTOM to LiteLLM.NAME, CleanupProvider.OPENROUTER to OpenRouter.NAME)
-        fun open(ctx: Context) = ctx.startActivity(Intent(ctx, CloudActivity::class.java))
     }
 }

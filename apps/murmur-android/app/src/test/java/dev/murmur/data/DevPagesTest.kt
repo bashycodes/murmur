@@ -68,7 +68,7 @@ class DevPagesTest {
     }
 
     @Test fun rebaseKeepsThisPagesEditsAndTakesTheRestFromTheStore() {
-        // Speech to text / the Cloud page saved meanwhile; Server keeps its own edit.
+        // Functions / the cloud settings saved meanwhile; Server keeps its own edit.
         val d = DevDraft.of(saved, Page.SERVER).edit { copy(port = "7400") }
         val stored = CloudPage.enableCleanup(CloudPage.enableStt(saved, 1), 1).copy(allowClient = false, routeOrder = listOf(Route.CLOUD, Route.CLIENT, Route.SERVER))
         val r = d.rebase(stored)
@@ -99,7 +99,7 @@ class DevPagesTest {
         assertEquals(listOf(DevSettingsForm.BOTH_OFF), DevPages.warningsFor(Page.HUB, all))
         assertEquals(listOf(DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN), DevPages.warningsFor(Page.SERVER, all))
         // D78: the consent warning names the page by its umbrella name, not one provider.
-        assertEquals("Cloud speech-to-text has no consent yet, so dictation won't use it (Cloud page).", DevSettingsForm.CLOUD_NO_CONSENT)
+        assertEquals("Cloud speech-to-text has no consent yet, so dictation won't use it (Engines › OpenRouter).", DevSettingsForm.CLOUD_NO_CONSENT)
     }
 
     // ---- route order ----

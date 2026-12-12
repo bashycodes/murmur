@@ -318,7 +318,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         putString(CLEANUP_OFF, full.filter { it in off || (it == DevSettings.CleanupRoute.CLOUD && !allowCloudCleanup) }.joinToString(",") { it.wire })
     }
 
-    /** Only the cloud part (Cloud page, consent dialogs, migration), leaving unsaved form fields alone. */
+    /** Only the cloud part (Engines, consent dialogs, migration), leaving unsaved form fields alone. */
     fun saveCloud(
         allowCloud: Boolean? = null, cloud: CloudSettings, routeOrder: List<DevSettings.Route>? = null,
         allowCloudCleanup: Boolean? = null, cleanupOrder: List<DevSettings.CleanupRoute>? = null,

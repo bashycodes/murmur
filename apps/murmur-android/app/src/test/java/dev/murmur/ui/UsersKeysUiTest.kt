@@ -215,7 +215,7 @@ class UsersKeysUiTest {
         assertTrue(launch().isFinishing)
     }
 
-    private fun serverPage() = Robolectric.buildActivity(EnginesActivity::class.java, Intent(ctx, EnginesActivity::class.java)).setup().visible().get()
+    private fun serverPage() = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, dev.murmur.data.Functions.Engine.SERVER)).setup().visible().get()
 
     @Test fun serverPageShowsTheEntryOnlyForAnAdminKey() {
         use(Fake())

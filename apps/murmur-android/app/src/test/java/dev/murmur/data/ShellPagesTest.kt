@@ -90,7 +90,7 @@ class ShellPagesTest {
         val base = DevSettings.defaults()
         val server = base.copy(host = "100.64.0.10")
         assertEquals(
-            ShellPages.EngineLine("Speech to text", "Your server, then this phone", Dot.OK, speechPage),
+            ShellPages.EngineLine("Speech to text", "Your server, then this phone", Dot.OK, speechPage, Functions.Fn.SPEECH),
             ShellPages.speechLine(server, phoneReady = true),
         )
         assertEquals(Dot.CLOUD, ShellPages.speechLine(CloudPage.enableStt(server, NOW), true).dot)
@@ -166,9 +166,10 @@ class ShellPagesTest {
     @Test fun drawerEngineLinesOpenTheirOwnSettingsPage() {
         // Owner report: both lines opened Developer settings.
         assertEquals(speechPage, ShellPages.speechLine(DevSettings.defaults(), true).page)
-        assertEquals("Speech to text", SettingsPages.TITLES.getValue(SettingsPages.Page.SPEECH))
         assertEquals(cleanupPage, ShellPages.cleanupLine(Settings(), serverOnly).page)
-        assertEquals("AI cleanup", SettingsPages.TITLES.getValue(SettingsPages.Page.CLEANUP))
+        assertEquals(Functions.Fn.SPEECH, ShellPages.speechLine(DevSettings.defaults(), true).fn)
+        assertEquals(Functions.Fn.CLEANUP, ShellPages.cleanupLine(Settings(), serverOnly).fn)
+        assertEquals("Functions", SettingsPages.TITLES.getValue(SettingsPages.Page.FUNCTIONS))
     }
 
     @Test fun customServerOnlyCleanupShowsAsOnAndNamesIt() {

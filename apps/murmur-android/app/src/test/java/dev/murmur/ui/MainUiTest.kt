@@ -117,6 +117,7 @@ class MainUiTest {
         card()!!.performClick()
         val next = shadowOf(a).nextStartedActivity
         assertEquals(EnginesActivity::class.java.name, next.component?.className)
+        assertEquals(dev.murmur.data.Functions.Engine.OWN_AI, EnginesActivity.engineOf(next))
         walk(a.window.decorView).first { it is android.widget.Button && it.text == "Dismiss" }.performClick(); idle()
         assertTrue(app.dev.setupCleanupDismissed)
         assertEquals(null, card())

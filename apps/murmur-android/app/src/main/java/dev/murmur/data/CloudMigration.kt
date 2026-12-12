@@ -139,7 +139,7 @@ object CloudMigration {
     /**
      * D78, on every load: one Cloud provider at a time. Settings saved before D78 may pair LiteLLM
      * cleanup with OpenRouter speech; cloud speech is then turned off (its consent kept) and the
-     * Cloud page shows [CloudText.LITELLM_STT_OFF_NOTICE] once, next to any notice not yet dismissed
+     * Engines › OpenRouter › Models & limits shows [CloudText.LITELLM_STT_OFF_NOTICE] once, next to any notice not yet dismissed
      * ([DevStore.addCloudNotice]). True when something changed.
      */
     fun fixOneProvider(store: DevStore): Boolean {

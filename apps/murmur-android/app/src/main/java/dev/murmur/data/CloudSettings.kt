@@ -177,7 +177,7 @@ fun interface CustomAddressCheck {
 object LiteLLM {
     /** Secure-storage id of its optional key (`SecretVault("murmur_cloud_custom")`, `set_cloud_key("custom")`). */
     const val ID = "custom"
-    /** D78/D96: the provider's name in the Cloud page's switch and in summaries (as on Windows). */
+    /** D78/D96: the provider's name in the cloud provider switch (top of Engines) and in summaries (as on Windows). */
     const val NAME = "Your own AI server"
     /** D78: its line in the usage card. */
     const val USAGE_LABEL = "Your own AI server"
@@ -420,35 +420,23 @@ data class CloudUsage(val month: String = "", val providers: List<ProviderUsage>
     }
 }
 
-/** Cloud wording for the Cloud page, the Developer hub and the bubble; pure for the JVM tests. */
+/** Cloud wording for the cloud settings (Engines), the Developer hub and the bubble; pure for the JVM tests. */
 object CloudText {
-    /** The Cloud page's Time limit row: the cloud's own limit, set by AI cleanup › Give up after. */
+    /** Models & limits' Time limit row: the cloud's own limit, set by AI cleanup › Give up after. */
     fun giveUpAfterLine(ms: Long) = "${LlmOutcome.seconds(ms)} s, set in AI cleanup › Give up after"
 
-
-    /** The page's first line (D78): one provider; nothing is sent until a use is turned on. */
-    const val INTRO = "Bigger models that run somewhere else. Pick one provider: OpenRouter (openrouter.ai) or your own " +
-        "AI server. Nothing goes to OpenRouter until you turn on speech-to-text or text cleanup below, each with its own consent. " +
-        "Your own server needs no consent: Test connection with its address (and key) and cleanup uses it."
-
-    /** D78 provider switch: what each provider is and what it does here. */
-    const val OPENROUTER_DESC = "openrouter.ai: hundreds of models from many companies. Pay per use with your own key."
-    const val OPENROUTER_OFFERS = "Speech to text: yes · AI cleanup: yes"
-    const val LITELLM_DESC = "Your own AI server (OpenAI-compatible, e.g. LiteLLM), on your network or wherever you run it."
-    const val LITELLM_OFFERS = "Speech to text: not yet · AI cleanup: yes"
+    /** D78 provider switch: what each provider does here, in one line. */
+    const val OPENROUTER_DESC = "Speech and cleanup; pay per use with your key."
+    const val LITELLM_DESC = "Cleanup only, on your own OpenAI-compatible server."
 
     /** D78: why cloud speech cannot be turned on while LiteLLM is the Cloud provider. */
     const val LITELLM_NO_STT = "Your Cloud provider is your own AI server, which this app uses for AI cleanup only. " +
-        "Pick OpenRouter on the Cloud page to send speech to the cloud."
+        "Pick OpenRouter as the cloud provider at the top of Settings → Engines to send speech to the cloud."
     /** D78: the cloud speech switch and Settings row while LiteLLM is the Cloud provider (as on Windows). */
     const val STT_NOT_AVAILABLE = "Not available"
     /** D78: the one-time notice when a saved LiteLLM + cloud speech mix is fixed on load, and when picking LiteLLM turns it off. */
     const val LITELLM_STT_OFF_NOTICE = "Speech to text in the cloud is now off: your Cloud provider is your own AI server, which " +
         "this app uses for AI cleanup only. Speech stays on this phone and your server."
-
-    const val PRIVACY_NOTE = "Zero-retention: OpenRouter only routes to providers that keep no copy of your audio or text. " +
-        "Deny data collection: providers that may store or train on what you send are never used. OpenRouter itself keeps " +
-        "request metadata (time, model, size, cost), not the content."
 
     const val ZDR_OFF_TITLE = "Allow providers that keep data?"
     const val ZDR_OFF_BODY = "Some providers may keep or train on your audio and text. Models without a zero-retention " +
@@ -475,8 +463,7 @@ object CloudText {
 
     /** Shown under an http:// base URL. */
     const val HTTP_WARNING = "This address uses http://: the key and the dictated text are sent unencrypted."
-    const val CUSTOM_STT_NOTE = "Your own AI server has no speech model here, so speech stays on this phone and your server. " +
-        "Pick OpenRouter to send speech to the cloud."
+    const val CUSTOM_STT_NOTE = "Your own AI server does cleanup only."
 
     /** OpenRouter's cleanup consent dialog: (title, body, button). D121: the user's own server has none. */
     fun cleanupConsent(): Triple<String, String, String> =
@@ -608,7 +595,7 @@ object CloudText {
     fun routeName(s: CloudSettings) = "${OpenRouter.NAME} (${s.stt.model.substringAfter('/')})"
 }
 
-/** The Cloud page's small text inputs (dialogs) → values, or the inline error. */
+/** The cloud settings' small text inputs (dialogs) → values, or the inline error. */
 object CloudInput {
     data class Parsed<T>(val value: T?, val error: String?)
 

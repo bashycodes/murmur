@@ -86,16 +86,15 @@ object ShellPages {
     /** Status dot of an engine line: green = on the phone / your server, glow = cloud, grey = off, red = disabled or not set up. */
     enum class Dot { OK, CLOUD, OFF, BAD }
 
-    /** A drawer engine line; tapping it opens Settings at [page]. */
-    data class EngineLine(val label: String, val text: String, val dot: Dot, val page: SettingsPages.Page) {
+    /** A drawer engine line; tapping it opens Settings at [page], on function [fn]'s page when set (D193). */
+    data class EngineLine(val label: String, val text: String, val dot: Dot, val page: SettingsPages.Page, val fn: Functions.Fn? = null) {
         /** One TalkBack phrase. */
         val description: String get() = "$label: $text"
     }
 
     /**
-     * The drawer's Speech to text line: the same text as Settings → Speech to text's row
-     * ([SettingsSummary.speech]), so the two never disagree. The dot is the first engine's that can
-     * run; red when none can (all off, or on but not set up). Opens Settings → Functions (D178).
+     * The drawer's Speech to text line ([SettingsSummary.speech]). The dot is the first engine's that
+     * can run; red when none can (all off, or on but not set up). Opens Functions › Speech to text (D178, D193).
      */
     fun speechLine(d: DevSettings, phoneReady: Boolean, server: ServerModelNames = ServerModelNames()): EngineLine {
         val dot = when (SpeechEngines.planned(d, phoneReady).firstOrNull()) {
@@ -103,13 +102,13 @@ object ShellPages {
             DevSettings.Route.CLOUD -> Dot.CLOUD
             else -> Dot.OK
         }
-        return EngineLine("Speech to text", SettingsSummary.speech(d, phoneReady, server), dot, SettingsPages.Page.FUNCTIONS)
+        return EngineLine("Speech to text", SettingsSummary.speech(d, phoneReady, server), dot, SettingsPages.Page.FUNCTIONS, Functions.Fn.SPEECH)
     }
 
     /**
-     * The drawer's AI cleanup line: the same text as Settings → AI cleanup's row
-     * ([SettingsSummary.cleanupRow], [d] = the effective settings, [serverLlm] from `cleanup_status`),
-     * so the two never disagree. The dot is the first engine's; grey when no AI engine runs.
+     * The drawer's AI cleanup line ([SettingsSummary.cleanupRow], [d] = the effective settings,
+     * [serverLlm] from `cleanup_status`). The dot is the first engine's; grey when no AI engine runs.
+     * Opens Functions › AI cleanup (D193).
      */
     fun cleanupLine(s: Settings, d: DevSettings, serverLlm: Boolean? = null, server: ServerModelNames = ServerModelNames()): EngineLine {
         val plan = CleanupEngines.plannedFor(s, d, serverLlm)
@@ -118,7 +117,7 @@ object ShellPages {
             DevSettings.CleanupRoute.CLOUD -> Dot.CLOUD
             else -> Dot.OK
         }
-        return EngineLine("AI cleanup", SettingsSummary.cleanupRow(s, d, serverLlm, server), dot, SettingsPages.Page.FUNCTIONS)
+        return EngineLine("AI cleanup", SettingsSummary.cleanupRow(s, d, serverLlm, server), dot, SettingsPages.Page.FUNCTIONS, Functions.Fn.CLEANUP)
     }
 
     /**

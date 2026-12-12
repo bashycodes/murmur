@@ -5,7 +5,6 @@ import android.content.Intent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.murmur.MurmurApp
@@ -17,28 +16,28 @@ import dev.murmur.data.SettingsSummary
 import java.io.File
 
 /**
- * Settings → Speech to text ([dev.murmur.data.SettingsPages.Page.SPEECH], AndroidSpeech.dc.html):
- *   Engine         D178: which engine transcribes is chosen on Settings → Functions; this row says
- *                  which and opens it (the ranked list and its switches are gone).
- *   On this phone  the model in use (name, language, size, import date) → engine choice and imports;
- *                  "Import another model"; "Hebrew model" (D37: visible here, not only on the engine
- *                  page); Keep both languages loaded (D54); keep it loaded (hybrid). Live
- *                  transcription has no switch: always on (D114).
+ * Engines › This phone (D193; formerly Settings → Speech to text, AndroidSpeech.dc.html, and its
+ * "Model on this phone" page):
+ *   Speech model   the model in use (name, language, size, import date); "Import another model";
+ *                  "Hebrew model" (D37); Keep both languages loaded (D54); keep it loaded (hybrid).
+ *                  Live transcription has no switch: always on (D114).
+ *   On-device engine  Whisper / Parakeet (reloads the engine).
+ *   Models         whisper, the Parakeet folder, the AI cleanup model (GGUF): import or download.
+ * Which function runs on this phone is chosen on Functions.
  * "Use dictionary words" from the design is left out: D138 fixed it on (Parakeet always uses the
  * dictionary words), so there is no switch.
  */
-internal class SpeechPage(
+internal class PhonePage(
     private val activity: Activity,
     private val ui: DevUi,
-    /** SettingsActivity.applyNow: writes [Settings] and runs its effects. */
+    /** [SettingsActivity.applySettings], then a redraw. */
     private val update: (Settings.() -> Settings) -> Unit,
-    /** Opens the on-device engine page (whisper / Parakeet, imports). */
-    private val openEngine: () -> Unit,
-    /** Opens Settings → Functions. */
-    private val openFunctions: () -> Unit,
 ) {
     private val app get() = MurmurApp.of(activity)
-    private var engineRow: DevUi.NavRow? = null
+    private var asr: DevUi.ChoiceGroup<AsrEngine>? = null
+    private var whisper: DevUi.NavRow? = null
+    private var parakeet: DevUi.NavRow? = null
+    private var llm: DevUi.NavRow? = null
     private var modelTitle: TextView? = null
     private var modelSub: TextView? = null
     private var modelRow: View? = null
@@ -50,10 +49,8 @@ internal class SpeechPage(
     private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
 
     fun render(col: LinearLayout) = with(ui) {
-        col.note("One engine transcribes. If it fails, the dictation stops with a message naming it.")
-        col.card { engineRow = navRow(R.drawable.ic_set_mic, SettingsSummary.ENGINE_ROW, "") { openFunctions() } }
         val s = app.settings.load()
-        col.sectionLabel("On this phone")
+        col.sectionLabel("Speech model")
         col.card {
             modelBlock()
             // D37: the Hebrew model was only reachable through the model block → engine page.
@@ -61,13 +58,31 @@ internal class SpeechPage(
             // D54: applies at the next dictation (it reloads once then).
             keepBoth = toggleRow("Keep both languages loaded", keepBothSummary(), s.keepBothLanguages)
                 .also { it.onChange { on -> update { copy(keepBothLanguages = on) } } }
-            keepWarm = toggleRow("Keep loaded while the server is used", "Ready at once when you switch to the phone, at the cost of memory", app.dev.load().keepLocalWarm)
+            keepWarm = toggleRow("Keep loaded while the server is used", "Faster switch, more memory", app.dev.load().keepLocalWarm)
                 .also { it.onChange { on -> saveDev(app.dev.load().copy(keepLocalWarm = on)) } }
+        }
+        col.sectionLabel("On-device engine")
+        col.card {
+            asr = choiceRows(
+                listOf(
+                    DevUi.Choice(AsrEngine.WHISPER, "Whisper", "Many languages"),
+                    DevUi.Choice(AsrEngine.PARAKEET, "Parakeet", "English only, more accurate"),
+                ),
+                if (s.asrEngine == AsrEngine.PARAKEET) AsrEngine.PARAKEET else AsrEngine.WHISPER,
+            ) { e -> update { copy(asrEngine = e) } }
+        }
+        col.sectionLabel("Models")
+        col.card {
+            whisper = navRow(R.drawable.ic_set_mic, "Speech model (whisper)") { activity.startActivity(Intent(activity, ModelImportActivity::class.java)) }
+            parakeet = navRow(R.drawable.ic_set_mic, "Parakeet model folder") { activity.startActivity(ModelImportActivity.parakeetIntent(activity)) }
+            llm = navRow(R.drawable.ic_set_sparkle, "AI cleanup model") { activity.startActivity(ModelImportActivity.llmIntent(activity)) }
+            // The short name ("qwen2.5-0.5b") on one line: a long file name wrapped mid-word (the page shows the full name).
+            llm?.subtitle?.apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.MIDDLE }
         }
         refresh()
     }
 
-    /** Model name, language · size · import date; the block opens the engine page. Import button below. */
+    /** Model name, language · size · import date. Import button below. */
     private fun LinearLayout.modelBlock() = with(ui) {
         val title = tv("", TypeScale.ROW, p.text, TypeScale.W_MEDIUM)
         val sub = tv("", TypeScale.SUB, p.muted).apply { setPadding(0, dp(2), 0, 0) }
@@ -75,19 +90,12 @@ internal class SpeechPage(
             orientation = LinearLayout.VERTICAL; addView(title); addView(sub)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        val chevron = ImageView(ctx).apply {
-            setImageResource(R.drawable.ic_lw_chevron); imageTintList = android.content.res.ColorStateList.valueOf(p.text)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(DevUi.ROW_MIN_DP)
             setPadding(dp(20), dp(16), dp(16), dp(8))
-            isClickable = true; isFocusable = true
-            background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf((p.text and 0x00FFFFFF) or 0x22000000), null, null)
-            setOnClickListener { openEngine() }
-            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
-            addView(chevron, LinearLayout.LayoutParams(dp(22), dp(22)))
+            isFocusable = true
+            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         val button = outlinedButton("Import another model") {
             val pk = app.settings.load().asrEngine == AsrEngine.PARAKEET
@@ -109,8 +117,11 @@ internal class SpeechPage(
     fun refresh() {
         val d = app.dev.load()
         val s = app.settings.load()
-        engineRow?.setSubtitle(SettingsSummary.functionLine(dev.murmur.data.Functions.Fn.SPEECH, d))
         refreshModel(s)
+        asr?.select(if (s.asrEngine == AsrEngine.PARAKEET) AsrEngine.PARAKEET else AsrEngine.WHISPER)
+        whisper?.setSubtitle(fileName(app.settings.modelPath) ?: "None imported")
+        parakeet?.setSubtitle(fileName(app.settings.parakeetPath) ?: "None imported")
+        llm?.setSubtitle(SettingsSummary.shortModel(fileName(app.settings.llmModelPath)) ?: "None imported")
         keepWarm?.let { if (it.isChecked != d.keepLocalWarm) it.isChecked = d.keepLocalWarm }
         keepBoth?.let {
             if (it.isChecked != s.keepBothLanguages) it.isChecked = s.keepBothLanguages
@@ -141,7 +152,7 @@ internal class SpeechPage(
             }
             importButton?.text = "Import another model"
         }
-        modelRow?.contentDescription = "${title.text}, ${modelSub?.text}. Engine and models"
+        modelRow?.contentDescription = "${title.text}, ${modelSub?.text}"
         hebrewRow?.setSubtitle(SettingsSummary.hebrewModel(app.engine.hebrewModel()?.second?.label))
     }
 

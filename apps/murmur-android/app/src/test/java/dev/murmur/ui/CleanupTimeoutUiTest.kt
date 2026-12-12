@@ -35,7 +35,7 @@ import org.robolectric.shadows.ShadowLooper
 import java.io.File
 
 /**
- * Settings › AI cleanup › Give up after (Windows' choices) and the one-time timeout hint by the bubble.
+ * Functions › AI cleanup › Give up after (Windows' choices) and the one-time timeout hint by the bubble.
  * Draws both to app/build/reports/screens/cleanup-timeout/.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -52,7 +52,7 @@ class CleanupTimeoutUiTest {
     }
 
     @Test fun pickingATimeSavesItForEveryEngine() {
-        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.CLEANUP)).setup().visible().get()
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(ctx, dev.murmur.data.Functions.Fn.CLEANUP)).setup().visible().get()
         val t = texts(a)
         assertTrue("GIVE UP AFTER" in t)
         assertTrue(Settings.GIVE_UP_AFTER_MS.all { "${dev.murmur.data.LlmOutcome.seconds(it)} seconds" in t })
@@ -79,11 +79,12 @@ class CleanupTimeoutUiTest {
     }
 
     @Test fun theCloudPagesTimeLimitOpensGiveUpAfter() {
-        val a = Robolectric.buildActivity(CloudActivity::class.java, android.content.Intent(ctx, CloudActivity::class.java)).setup().visible().get()
+        val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)).setup().visible().get()
         assertTrue(texts(a).any { it.endsWith("set in AI cleanup › Give up after") })
         rowTitled(a, "Time limit").performClick(); idle()
         val next = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
         assertEquals(SettingsActivity::class.java.name, next.component!!.className)
+        assertEquals(dev.murmur.data.Functions.Fn.CLEANUP, FunctionsPage.fnOf(next))
     }
 
     @Test fun theHintLineByTheBubble() {

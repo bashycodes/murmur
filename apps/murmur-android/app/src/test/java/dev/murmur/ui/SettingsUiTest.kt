@@ -50,15 +50,16 @@ class SettingsUiTest {
     @Test fun hubShowsEverySection() {
         val a = launch()
         val t = texts(a)
-        // AndroidSettings.dc.html: General / Models / Connections / Data & privacy.
-        for (want in listOf("General", "Models", "Data & privacy", "Advanced", "About", "Language", "Writing style", "Chats casual · Email formal",
-            "Carousel", "Read aloud", "1× · automatic voices", "Excluded apps", "Timing and limits", "Speech to text", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
+        // AndroidSettings.dc.html: General / Engines & functions (D193) / Data & privacy.
+        for (want in listOf("General", SettingsActivity.ENGINES_AND_FUNCTIONS, "Data & privacy", "Advanced", "About", "Language", "Writing style", "Chats casual · Email formal",
+            "Carousel", "Excluded apps", "Timing and limits", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
             assertTrue(want, want in t)
         }
+        // D193: a function's settings are on its Functions page; the cloud's on Engines › OpenRouter.
+        for (gone in listOf("Models", "Connections", "Speech to text", "AI cleanup", "Read aloud", "Cloud")) assertFalse(gone, gone in t)
         // Omitted on purpose: no opacity setting, no screen reading; the Bubble row names its read-aloud and command sections.
         for (gone in listOf("Bubble opacity", "Use what's on screen", "Bubble size")) assertFalse(gone, gone in t)
-        assertTrue("AI cleanup" in t)
-        for (want in listOf("Connections", EnginesActivity.TITLE, CloudActivity.TITLE, "Server & diagnostics")) assertTrue(want, want in t)
+        for (want in listOf(EnginesActivity.TITLE, "Functions", "Server & diagnostics")) assertTrue(want, want in t)
         assertTrue(t.any { it.startsWith("Version ") && "(" !in it })
     }
 
@@ -113,8 +114,10 @@ class SettingsUiTest {
     }
 
     @Test fun everyTouchTargetIsAtLeast48dp() {
-        for (p in listOf(Page.HUB, Page.SPEECH, Page.LANGUAGE, Page.STYLE, Page.APP_STYLES, Page.TIMING, Page.BUBBLE, Page.READ_ALOUD, Page.APPS, Page.HISTORY, Page.ENGINE, Page.CLEANUP)) {
-            val a = launch(p)
+        val fns = dev.murmur.data.Functions.Fn.entries.map { FunctionsPage.intent(androidx_ctx(), it) }
+        for (i in listOf(Page.HUB, Page.LANGUAGE, Page.STYLE, Page.APP_STYLES, Page.TIMING, Page.BUBBLE, Page.APPS, Page.HISTORY, Page.FUNCTIONS).map { SettingsActivity.intent(androidx_ctx(), it) } + fns) {
+            val a = Robolectric.buildActivity(SettingsActivity::class.java, i).setup().visible().get()
+            val p = a.title
             for (v in walk(a.window.decorView).filter { it.isClickable && it.visibility == View.VISIBLE && !(it is TextView && it.isTextSelectable && it !is EditText) }) {
                 val h = maxOf(v.minimumHeight, v.height)
                 assertTrue("$p ${v.javaClass.simpleName} ${(v as? TextView)?.text} h=$h", h >= dp(a, 48))
@@ -158,8 +161,9 @@ class SettingsUiTest {
         app.settings.save(app.settings.load().copy(bubbleScale = 1f))
     }
 
-    @Test fun readAloudHasItsOwnPageWithASpeedAndAVoicePerLanguage() {
-        val a = launch(Page.READ_ALOUD)
+    /** D193: Functions › Read aloud holds its engine, then the speed and a voice per language. */
+    @Test fun readAloudsPageHasItsEngineASpeedAndAVoicePerLanguage() {
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(androidx_ctx(), dev.murmur.data.Functions.Fn.READ_ALOUD)).setup().visible().get()
         val app = MurmurApp.of(a)
         val bar = walk(a.window.decorView).filterIsInstance<android.widget.SeekBar>().first { it.contentDescription == "Reading speed" }
         assertTrue(texts(a).toString(), "1×" in texts(a))
@@ -170,7 +174,7 @@ class SettingsUiTest {
         assertEquals(0.5f, app.settings.load().readAloudSpeed)
         assertEquals("English, Automatic", rowTitled(a, "English").contentDescription)
         assertEquals("Hebrew, Automatic", rowTitled(a, "Hebrew").contentDescription)
-        assertTrue(dev.murmur.data.SettingsSummary.ENGINE_ROW in texts(a))
+        assertTrue(FunctionsPage.ENGINE in texts(a))
         rowTitled(a, "Hebrew").performClick()
         val next = shadowOf(a).nextStartedActivity
         assertEquals(Page.VOICE.name, next.getStringExtra(SettingsActivity.EXTRA_PAGE))
@@ -304,11 +308,6 @@ class SettingsUiTest {
         assertEquals(dev.murmur.core.Style.CASUAL, app.settings.load().styles.personal)
         assertTrue(rows[1].createAccessibilityNodeInfo().isChecked)
         app.settings.save(app.settings.load().copy(styles = dev.murmur.core.Styles()))
-    }
-
-    @Test fun cleanupPageOpens() {
-        val a = launch(Page.CLEANUP)
-        assertEquals("AI cleanup", a.title.toString())
     }
 
     @Test fun hubOffersBackupAndRestoreThroughTheSystemFilePicker() {

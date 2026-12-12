@@ -25,7 +25,6 @@ import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,9 +37,10 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowAlertDialog
 
 /**
- * D178 Settings → Functions: a tile per function with one labelled engine dropdown, engines not
- * set up disabled with a link to Engines, a pick saved at once (OpenRouter after its consent), and
- * the old ways in landing here. Draws the page to app/build/reports/screens/functions/.
+ * D178 Settings → Functions: a compact list (one row per function, its engine on the right); a
+ * row opens that function's own page with the engine choice and its own options; engines not set
+ * up disabled with a link to Engines; a pick saved at once (OpenRouter after its consent); the old
+ * ways in landing here. Draws the list and two function pages to app/build/reports/screens/functions/.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h900dp-xxhdpi")
@@ -60,48 +60,66 @@ class FunctionsUiTest {
     private fun prefs() = ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE)
     private val KEY = dev.murmur.data.CloudKeyStore.PREFIX + OpenRouter.ID
 
-    /** Found through its label (labelFor), as TalkBack does. */
-    private fun spinner(a: Activity, f: Fn): Spinner {
-        val label = walk(a.window.decorView).filterIsInstance<android.widget.TextView>().single { it.contentDescription == "${f.title} engine" }
-        return a.findViewById(label.labelFor)
+    /** Taps [f]'s row; returns the function's page it opens. */
+    private fun detail(a: Activity, f: Fn): Activity {
+        rowTitled(a, f.title).performClick()
+        val i = shadowOf(a).nextStartedActivity
+        assertEquals(f.wire, i.getStringExtra(FunctionsPage.EXTRA_FN))
+        return Robolectric.buildActivity(SettingsActivity::class.java, i).setup().visible().get()
     }
 
-    private fun pickLabel(s: Spinner, label: String) {
-        val i = (0 until s.adapter.count).first { s.adapter.getItem(it) == label }
-        s.setSelection(i); idle()
-    }
+    private fun Activity.choose(label: String) { rowTitled(this, label).performClick(); idle() }
 
-    @Test fun aTilePerFunctionEachWithALabelledDropdown() {
+    private fun listValue(a: Activity, f: Fn) = rowTitled(a, f.title).contentDescription.toString()
+
+    @Test fun aCompactRowPerFunctionWithItsEngine() {
+        app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = mapOf(Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.OFF)))
         val a = launch()
         val t = texts(a)
-        for (f in Fn.entries) {
-            assertTrue(f.title, f.title.uppercase() in t)
-            assertNull("the spinner reads its choice, not a fixed name", spinner(a, f).contentDescription)
-        }
-        assertFalse("calls run on this phone only", spinner(a, Fn.CALLS).isEnabled)
+        for (f in Fn.entries) assertTrue(f.title, f.title in t)
+        assertTrue("no dropdowns or options on the list", walk(a.window.decorView).none { it is Spinner })
+        assertFalse("options live on each function's page", "STRENGTH" in t)
+        assertEquals("Speech to text, Your server", listValue(a, Fn.SPEECH))
+        assertEquals("AI cleanup, Off", listValue(a, Fn.CLEANUP))
+        val calls = walk(a.window.decorView).first { it.contentDescription?.startsWith("Calls,") == true }
+        assertFalse("calls run on this phone only", calls.isClickable)
         assertTrue(FunctionsPage.CALLS_NOTE in t)
         UiTestKit.assertTouchTargets(a, "functions")
     }
 
-    @Test fun anEngineNotSetUpIsDisabledWithALinkToEngines() {
+    @Test fun aFunctionsPageHoldsTheEngineAndOnlyItsOwnOptions() {
+        app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = mapOf(Fn.CLEANUP to Engine.SERVER)))
         val a = launch()
-        val s = spinner(a, Fn.CLEANUP)
-        val i = (0 until s.adapter.count).first { s.adapter.getItem(it) == "OpenRouter · Not set up" }
-        assertFalse((s.adapter as android.widget.ListAdapter).isEnabled(i))
-        rowsTitledFirst(a, EnginesActivity.SET_UP_IN_ENGINES).performClick()
-        assertEquals(EnginesActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
+        val cleanup = detail(a, Fn.CLEANUP)
+        assertEquals("AI cleanup", cleanup.title.toString())
+        val t = texts(cleanup)
+        assertTrue(FunctionsPage.ENGINE in t)
+        assertTrue("STRENGTH" in t)
+        assertFalse("Translate into" in t)
+        assertFalse("not the list", FunctionsPage.INTRO in t)
+        UiTestKit.assertTouchTargets(cleanup, "AI cleanup")
+        assertTrue("Translate into" in texts(detail(a, Fn.TRANSLATE)))
     }
 
-    private fun rowsTitledFirst(a: Activity, title: String) = UiTestKit.rowsTitled(a, title).first()
+    @Test fun anEngineNotSetUpIsDisabledWithALinkToEngines() {
+        val a = launch()
+        assertEquals("nothing set up for it", "Translate, ${FunctionsPage.SET_UP}", listValue(a, Fn.TRANSLATE))
+        val d = detail(a, Fn.CLEANUP)
+        assertFalse(rowTitled(d, "OpenRouter").isEnabled)
+        assertTrue("Not set up" in texts(d))
+        rowTitled(d, EnginesActivity.SET_UP_IN_ENGINES).performClick()
+        assertEquals(EnginesActivity::class.java.name, shadowOf(d).nextStartedActivity.component?.className)
+    }
 
     @Test fun aPickIsSavedAtOnceAndTheOldListFollows() {
         app.dev.save(app.dev.load().copy(host = "203.0.113.5"))
         val a = launch()
-        pickLabel(spinner(a, Fn.SPEECH), "Your server")
+        detail(a, Fn.SPEECH).choose("Your server")
         val d = app.dev.load()
         assertEquals(Engine.SERVER, d.functions[Fn.SPEECH])
         assertEquals(DevSettings.Route.SERVER, d.routeOrder.first())
         assertTrue(d.allowServer)
+        assertEquals("Speech to text, Your server", listValue(launch(), Fn.SPEECH))
     }
 
     @Test fun openRouterAsksItsConsentFirst() {
@@ -109,23 +127,24 @@ class FunctionsUiTest {
         prefs().edit().putString(KEY, "sealed").commit()
         val a = launch()
         val before = app.dev.load().functions[Fn.TRANSLATE]
-        pickLabel(spinner(a, Fn.TRANSLATE), "OpenRouter")
+        val s = detail(a, Fn.TRANSLATE)
+        s.choose("OpenRouter")
         val dlg = ShadowAlertDialog.getLatestAlertDialog()
         assertEquals("Send dictated text to OpenRouter?", shadowOf(dlg).title.toString())
         dlg.getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle()
         assertEquals("cancel changes nothing", before, app.dev.load().functions[Fn.TRANSLATE])
-        pickLabel(spinner(launch(), Fn.TRANSLATE), "OpenRouter")
+        s.choose("OpenRouter")
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
         assertEquals(Engine.OPENROUTER, app.dev.load().functions[Fn.TRANSLATE])
         assertTrue(app.dev.load().cloud.cleanup.consentOk)
     }
 
-    /** D178: OpenRouter without this function's own OK (after a restore): the tile asks it again. */
-    @Test fun aFunctionOnOpenRouterWithoutItsOkAsksAgainFromTheTile() {
+    /** D178: OpenRouter without this function's own OK (after a restore): its page asks it again. */
+    @Test fun aFunctionOnOpenRouterWithoutItsOkAsksAgainFromItsPage() {
         prefs().edit().putString(KEY, "sealed").commit()
         app.dev.save(app.dev.load().let { it.copy(functions = it.functions + (Fn.TRANSLATE to Engine.OPENROUTER), openRouterConsent = emptySet()) })
         val a = launch()
-        rowTitled(a, FunctionsPage.GIVE_OK).performClick(); idle()
+        rowTitled(detail(a, Fn.TRANSLATE), FunctionsPage.GIVE_OK).performClick(); idle()
         ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
         assertEquals(setOf(Fn.TRANSLATE), app.dev.load().openRouterConsent)
     }
@@ -133,9 +152,9 @@ class FunctionsUiTest {
     @Test fun aiCleanupCanBeTurnedOff() {
         app.dev.save(app.dev.load().copy(host = "203.0.113.5", functions = mapOf(Fn.CLEANUP to Engine.SERVER)))
         val a = launch()
-        pickLabel(spinner(a, Fn.CLEANUP), "Off")
+        detail(a, Fn.CLEANUP).choose("Off")
         assertEquals("stored, so nothing falls back", Engine.OFF, app.dev.load().functions[Fn.CLEANUP])
-        assertEquals("Off", spinner(a, Fn.CLEANUP).selectedItem)
+        assertEquals("AI cleanup, Off", listValue(launch(), Fn.CLEANUP))
     }
 
     @Test fun pickingThisPhoneLoadsTheAiModelAndLeavingItUnloads() {
@@ -144,9 +163,10 @@ class FunctionsUiTest {
         app.settings.save(app.settings.load().copy(llmEnabled = false))
         try {
             val a = launch()
-            pickLabel(spinner(a, Fn.CLEANUP), "This phone")
+            val s = detail(a, Fn.CLEANUP)
+            s.choose("This phone")
             assertTrue(app.settings.load().llmEnabled)
-            pickLabel(spinner(a, Fn.CLEANUP), "Off")
+            s.choose("Off")
             assertFalse(app.settings.load().llmEnabled)
         } finally { app.settings.llmModelPath = keep }
     }
@@ -160,7 +180,7 @@ class FunctionsUiTest {
                 cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = CustomCleanupSettings("http://10.0.0.5:4000", "m")),
                 functions = mapOf(Fn.CLEANUP to Engine.OWN_AI),
             ))
-            val a = Robolectric.buildActivity(CloudActivity::class.java, Intent(ctx, CloudActivity::class.java)).setup().visible().get()
+            val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get()
             val before = app.dev.load()
             val segment = { walk(a.window.decorView).first { it is android.widget.TextView && it.isClickable && it.text.toString() == "OpenRouter" } }
             segment().performClick(); idle()
@@ -187,17 +207,34 @@ class FunctionsUiTest {
     }
 
     @Test fun drawsThePage() {
-        app.dev.save(app.dev.load().copy(host = "https://desktop.example.lan"))
+        app.dev.save(app.dev.load().copy(host = "https://desktop.example.lan", functions = mapOf(Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.SERVER, Fn.READ_ALOUD to Engine.DEVICE)))
         val a = launch()
+        draw(a, "settings-functions")
+        draw(detail(a, Fn.SPEECH), "settings-functions-speech")
+        draw(detail(a, Fn.CLEANUP), "settings-functions-cleanup")
+        draw(detail(a, Fn.READ_ALOUD), "settings-functions-read-aloud")
+        fun build(cls: Class<out Activity>, i: Intent) = Robolectric.buildActivity(cls, i).setup().visible().get()
+        draw(build(SettingsActivity::class.java, SettingsActivity.intent(ctx)), "settings-home")
+        draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx)), "engines")
+        draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)), "engines-your-server")
+        draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.OPENROUTER)), "engines-openrouter")
+        draw(build(EnginesActivity::class.java, EnginesActivity.modelsAndLimits(ctx)), "engines-openrouter-models-and-limits")
+        draw(build(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.DEVICE)), "engines-this-phone")
+    }
+
+    /** The whole screen: the top bar over the full (unscrolled) column. */
+    private fun draw(a: Activity, name: String) {
         val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
         val col = scroll.getChildAt(0)
         col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
         col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, Bitmap.Config.ARGB_8888)
+        val top = IntArray(2).also(scroll::getLocationInWindow)[1]
+        val bmp = Bitmap.createBitmap(col.measuredWidth, top + col.measuredHeight, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
+        a.window.decorView.draw(c)
+        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, top, bmp.width, bmp.height); it.draw(c) }
+        c.translate(0f, top.toFloat()); col.draw(c)
         val out = File("build/reports/screens/functions").apply { mkdirs() }
-        File(out, "settings-functions.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

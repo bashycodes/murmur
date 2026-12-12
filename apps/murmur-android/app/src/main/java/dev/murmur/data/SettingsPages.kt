@@ -20,12 +20,11 @@ import java.util.Locale
 object SettingsPages {
     /**
      * [STYLE] = Writing style (D27); [APP_STYLES] = its per-app bucket list, opened from [STYLE] (not a hub row).
-     * [FUNCTIONS] = each function's one engine (D178). [SPEECH] = Speech to text (the phone's model); [ENGINE]
-     * = the on-device engine choice and model imports, opened from [SPEECH] (not a hub row).
-     * [READ_ALOUD] = Reading speed and a voice per language; [VOICE] = one
-     * language's voice picker, opened from [READ_ALOUD] (not a hub row).
+     * [FUNCTIONS] = the functions, or one function's page (D178, D193: Speech to text, AI cleanup and
+     * Read aloud have no pages of their own any more). [VOICE] = one language's voice picker, opened
+     * from Functions › Read aloud (not a hub row).
      */
-    enum class Page { HUB, LANGUAGE, STYLE, APP_STYLES, SPEECH, ENGINE, CLEANUP, TIMING, BUBBLE, READ_ALOUD, VOICE, APPS, HISTORY, FUNCTIONS, WHATS_NEW }
+    enum class Page { HUB, LANGUAGE, STYLE, APP_STYLES, TIMING, BUBBLE, VOICE, APPS, HISTORY, FUNCTIONS, WHATS_NEW }
 
     enum class Field { ENDPOINT, CAP, DENYLIST }
 
@@ -35,9 +34,8 @@ object SettingsPages {
     fun pageOf(f: Field): Page = when (f) { Field.DENYLIST -> Page.APPS; else -> Page.TIMING }
 
     val TITLES = mapOf(
-        Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.STYLE to "Writing style", Page.APP_STYLES to "Style per app", Page.SPEECH to "Speech to text",
-        Page.ENGINE to "Model on this phone", Page.CLEANUP to "AI cleanup",
-        Page.TIMING to "Timing & limits", Page.BUBBLE to "Carousel", Page.READ_ALOUD to "Read aloud", Page.VOICE to "Voice", Page.APPS to "Excluded apps", Page.HISTORY to "History",
+        Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.STYLE to "Writing style", Page.APP_STYLES to "Style per app",
+        Page.TIMING to "Timing & limits", Page.BUBBLE to "Carousel", Page.VOICE to "Voice", Page.APPS to "Excluded apps", Page.HISTORY to "History",
         Page.FUNCTIONS to "Functions", Page.WHATS_NEW to WhatsNew.TITLE,
     )
 
@@ -85,7 +83,7 @@ object SettingsPages {
      */
     fun hebrewNote(effective: String, installed: String?): String? = when {
         !HebrewModels.isHebrew(effective) -> null
-        installed == null -> "Hebrew on this phone uses whisper (about 50–65 % word errors). Import a Hebrew model: Settings → Speech to text → Hebrew model."
+        installed == null -> "Hebrew on this phone uses whisper (about 50–65 % word errors). Import a Hebrew model: Settings → Engines → This phone → Hebrew model."
         else -> "Hebrew uses $installed. Switching between Hebrew and another language reloads the speech model (a few seconds)."
     }
 
@@ -208,8 +206,8 @@ object SettingsSummary {
 
     /** D54 "Keep both languages loaded": what it does, or why it does nothing with one language model. */
     fun keepBothLanguages(hebrewInstalled: Boolean, defaultInstalled: Boolean): String =
-        if (hebrewInstalled && defaultInstalled) "Switching keyboard language never waits for a model to load. Uses more memory (up to about 1.1 GB, depending on the models)"
-        else "No effect with only one speech model installed: needs the Hebrew model and a default one"
+        if (hebrewInstalled && defaultInstalled) "Switching language never waits; more memory"
+        else "No effect with one speech model"
 
     /** [whisper] / [parakeet]: imported file / folder names (null = none). */
     fun engine(s: Settings, whisper: String?, parakeet: String?): String = when (s.asrEngine) {
@@ -283,7 +281,7 @@ object SettingsSummary {
     fun engineName(r: DevSettings.Route): String = when (r) {
         DevSettings.Route.SERVER -> "Your server"
         DevSettings.Route.CLIENT -> "This phone"
-        // D78: "Cloud" everywhere; the provider is named only on the Cloud page.
+        // D78: "Cloud" everywhere; the provider is named only in the cloud settings.
         DevSettings.Route.CLOUD -> CLOUD
     }
 
@@ -300,7 +298,7 @@ object SettingsSummary {
             "${f.title}: " + (Functions.engine(d, f) ?: Functions.Engine.OFF).label
         }
 
-    /** D78: the umbrella name of the online models (the Cloud page, engine rows, summaries). */
+    /** D78: the umbrella name of the online models (the cloud settings, engine rows, summaries). */
     const val CLOUD = "Cloud"
 
     /**

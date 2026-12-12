@@ -32,12 +32,11 @@ import kotlin.concurrent.thread
  * activity instance per page ([EXTRA_PAGE]), under the design's top bar (back, title):
  *   hub      status card (route in use, last dictation engine + client_ms, circuit) and one
  *            row per page showing its current value; build info, reset, lock
- *   engines  Test session. Which engines are on and their order: Settings → Speech to text
- *            ([SpeechPage])
+ *   engines  Test session. Which engine each function uses: Settings → Functions
  *   server   moved to Settings → Engines ([EnginesActivity]); opening it lands there
  *   debug    debug log, keep last dictation audio (both apply at once)
  *   status   active engine, circuits, server info, native capabilities; Reset circuit
- * The hub's CONNECTION card opens Engines and the Cloud page ([CloudActivity]).
+ * The hub's CONNECTION card opens Engines › Your server and Engines › OpenRouter (with the cloud settings, D193).
  */
 class DeveloperActivity : Activity() {
     private val app get() = MurmurApp.of(this)
@@ -49,7 +48,7 @@ class DeveloperActivity : Activity() {
         super.onCreate(savedInstanceState)
         page = intent.getStringExtra(EXTRA_PAGE)?.let { n -> Page.entries.firstOrNull { it.name == n } } ?: Page.HUB
         // The Server page moved to Settings → Engines: an old link lands there.
-        if (page == Page.SERVER) { EnginesActivity.open(this); finish(); return }
+        if (page == Page.SERVER) { EnginesActivity.open(this, dev.murmur.data.Functions.Engine.SERVER); finish(); return }
         ui = DevUi(this)
         title = TITLES.getValue(page)
         when (page) {
@@ -112,8 +111,8 @@ class DeveloperActivity : Activity() {
 
             sectionLabel("CONNECTION")
             card {
-                val server = navRow(R.drawable.ic_dev_server, EnginesActivity.TITLE) { EnginesActivity.open(this@DeveloperActivity) }
-                val cloud = navRow(R.drawable.ic_dev_cloud, CloudActivity.TITLE) { CloudActivity.open(this@DeveloperActivity) }
+                val server = navRow(R.drawable.ic_dev_server, EnginesActivity.SERVER) { EnginesActivity.open(this@DeveloperActivity, dev.murmur.data.Functions.Engine.SERVER) }
+                val cloud = navRow(R.drawable.ic_dev_cloud, OpenRouter.NAME) { EnginesActivity.open(this@DeveloperActivity, dev.murmur.data.Functions.Engine.OPENROUTER) }
                 refreshers += {
                     val s = app.dev.load()
                     server.setSubtitle(DevSummary.server(s) + if (s.serverConfigured) "\n" + DevSummary.timeouts(s) else "")
@@ -156,7 +155,7 @@ class DeveloperActivity : Activity() {
         val b = banner()
         b.show(text, Tone.WARN)
         chipRow(
-            chip("Open Cloud") { CloudActivity.open(this@DeveloperActivity) },
+            chip("Open ${OpenRouter.NAME}") { EnginesActivity.open(this@DeveloperActivity, dev.murmur.data.Functions.Engine.OPENROUTER) },
             chip("Dismiss") { app.dev.cloudNotice = null; b.show(""); (it.parent as? View)?.visibility = View.GONE }.apply { contentDescription = "Dismiss the cloud notice" },
         )
     }
@@ -414,7 +413,7 @@ class DeveloperActivity : Activity() {
 
         /** [Page.SERVER] is Settings → Engines now. */
         fun open(ctx: Context, p: Page) =
-            if (p == Page.SERVER) EnginesActivity.open(ctx) else ctx.startActivity(Intent(ctx, DeveloperActivity::class.java).putExtra(EXTRA_PAGE, p.name))
+            if (p == Page.SERVER) EnginesActivity.open(ctx, dev.murmur.data.Functions.Engine.SERVER) else ctx.startActivity(Intent(ctx, DeveloperActivity::class.java).putExtra(EXTRA_PAGE, p.name))
 
         private fun String.cap() = replaceFirstChar { it.uppercase() }
     }
