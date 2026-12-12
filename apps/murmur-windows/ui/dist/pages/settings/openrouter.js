@@ -10,13 +10,13 @@ import { group, row, toggle } from "../../lib/markup.js";
 import { enginePage, OPENROUTER_SETUP, ownAiSetup } from "./engines.js";
 /** Engines › Own AI server: its connection (engines.ts), then its models and privacy. */
 export const settingsOwnAiPage = ownAiSetup(`
-${group("Models", row("Cleanup model", "The model that cleans your text. Test connection lists your server's models and picks one; choose another here.", `<select id="cu_model_sel" class="fl-select lw-w220" aria-label="Cleanup model" hidden></select>
+${group("Models", row("Cleanup model", "Cleans your text.", `<select id="cu_model_sel" class="fl-select lw-w220" aria-label="Cleanup model" hidden></select>
        <input id="cu_model" class="fl-input lw-w220 lw-mono-input" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" aria-label="Cleanup model name" />`) +
-    row("Speech model", "For speech to text on your own AI server. Test connection lists the ones it has and picks the first. Turn speech on on the Speech to text page.", `<select id="cu_stt_model" class="fl-select lw-w220" aria-label="Speech model">
+    row("Speech model", "Turns speech into text.", `<select id="cu_stt_model" class="fl-select lw-w220" aria-label="Speech model">
         <option value="">None: speech stays on this PC and your server</option>
       </select>`), `data-cloud="custom"`)}
-${group("Privacy", row(`Sent only to <span id="cloud_ll_host" class="lw-mono"></span>`, "Your dictated text, and your audio when speech uses it too. Where your AI server sends it next is up to how you set it up.", ""), `data-cloud="custom"`)}
-${group("", row("Its models and privacy", "Shown while your own AI server is the Cloud provider (the switch at the top of Engines).", `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`), `data-cloud="openrouter"`)}`);
+${group("Privacy", row(`Sent only to <span id="cloud_ll_host" class="lw-mono"></span>`, "Your text, and audio when speech uses it.", ""), `data-cloud="custom"`)}
+${group("", row("Its models and privacy", "Shown when it is the Cloud provider.", `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`), `data-cloud="openrouter"`)}`);
 export const settingsOpenrouterPage = enginePage("settings-openrouter", "OpenRouter", `
 ${OPENROUTER_SETUP}
 <ul id="or_warnings" class="lw-warnings"></ul>
@@ -24,10 +24,10 @@ ${OPENROUTER_SETUP}
   <div class="fl-grow"><div class="fl-callout-title">AI provider settings changed</div><div class="fl-callout-body" id="or_notice"></div></div>
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="or_notice_ok">OK</button>
 </div>
-${group("", row("Its privacy and budget", "Shown while OpenRouter is the Cloud provider (the switch at the top of Engines).", `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`), `data-cloud="custom"`)}
+${group("", row("Its privacy and budget", "Shown when it is the Cloud provider.", `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`), `data-cloud="custom"`)}
 ${group("Used for", row("Speech to text", `<span id="or_used_stt"></span>`, `<span class="fl-badge fl-badge-light" id="or_used_stt_badge">Off</span><button type="button" class="lw-link" data-go="settings-speech" id="or_used_stt_link">Set up →</button>`) +
     row("AI cleanup", `<span id="or_used_cleanup"></span>`, `<span class="fl-badge fl-badge-light" id="or_used_cleanup_badge">Off</span><button type="button" class="lw-link" data-go="settings-cleanup" id="or_used_cleanup_link">Set up →</button>`))}
-${group("Privacy", row("Zero-retention providers only", "Only providers that delete your request as soon as they answer. Recommended.", toggle("or_zdr", "Zero-retention providers only"), `data-cloud="openrouter"`) +
+${group("Privacy", row("Zero-retention providers only", "Recommended.", toggle("or_zdr", "Zero-retention providers only"), `data-cloud="openrouter"`) +
     row("Block providers that collect data", `Skips providers that may train on what you send. <span id="or_privacy_status"></span>`, toggle("or_dc_deny", "Block providers that collect data"), `data-cloud="openrouter"`))}
 <section class="lw-section">
   <h3 class="fl-group-title">This month</h3>
@@ -39,7 +39,7 @@ ${group("Privacy", row("Zero-retention providers only", "Only providers that del
       <ul id="or_usage_rows" class="lw-plain lw-usage-rows"></ul>
       <p class="fl-row-desc" data-cloud="custom">Shown when your own AI server reports a cost. It has no budget here; the OpenRouter budget never counts it.</p>
     </div>
-    ${row("Monthly budget", `Shared by speech and cleanup. When the next request could pass it, everything switches to this PC until next month. <span id="or_usage_status"></span>`, `<select id="or_budget" class="fl-select lw-w160" aria-label="Monthly budget">
+    ${row("Monthly budget", `<span id="or_usage_status"></span>`, `<select id="or_budget" class="fl-select lw-w160" aria-label="Monthly budget">
         <option value="">No limit</option>
         <option value="2">$2 a month</option>
         <option value="5">$5 a month</option>
@@ -109,4 +109,4 @@ ${group("Privacy", row("Zero-retention providers only", "Only providers that del
     <button type="button" class="fl-btn fl-btn-primary" id="or_picker_use">Use this model</button>
   </div>
   <p id="or_picker_status" class="hint"></p>
-</dialog>`, "Bigger AI models in the cloud. AI cleanup, Translate, Summaries and speech share one Cloud provider: OpenRouter or your own AI server. OpenRouter asks for permission before anything is sent.");
+</dialog>`, "Bigger AI models in the cloud.");

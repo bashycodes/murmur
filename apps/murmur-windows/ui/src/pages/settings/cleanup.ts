@@ -42,7 +42,7 @@ export const settingsCleanupPage: Page = functionPage(
   </div>
 </section>
 
-${engineGroup("cleanup", `Cleans up each dictation. Commands and plugins choose theirs on Functions. If it fails, you get the text with formatting rules only. <span id="or_cleanup_consent"></span>`)}
+${engineGroup("cleanup", `<span id="or_cleanup_consent"></span>`)}
 <ul id="ai_warnings" class="lw-warnings" role="status"></ul>
 
 ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
@@ -52,7 +52,7 @@ ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
   <div class="fl-group" id="or_cleanup_box">
     ${row(
       `<code id="cu_model_name" class="lw-mono"></code>`,
-      "The model on your own AI server. Pick another on Engines → Your own AI server.",
+      "",
       `<button type="button" class="fl-btn fl-btn-secondary lw-btn-160" data-go="settings-own-ai">Change</button>`,
       `data-provider="custom"`,
     )}
@@ -84,7 +84,7 @@ ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
 ${advanced(
   row(
     `<label for="llm_timeout_ms">Give up after</label>`,
-    `Then you get the text with formatting rules only.<span class="lw-status-sub" id="cleanup_timeout_note" hidden></span>`,
+    `<span class="lw-status-sub" id="cleanup_timeout_note" hidden></span>`,
     `<select id="llm_timeout_ms" class="fl-select lw-w160" data-save="prefs">
       <option value="1500">1.5 seconds</option>
       <option value="3000">3 seconds</option>
@@ -107,5 +107,5 @@ ${advanced(
     ),
   `id="cleanup_advanced"`,
 )}`,
-  `Fixes punctuation, filler words and self-corrections. Tone per app is in <button type="button" class="lw-link" data-go="style">Style →</button>`,
+  `Fixes punctuation and filler words. Tone per app: <button type="button" class="lw-link" data-go="style">Style →</button>`,
 );

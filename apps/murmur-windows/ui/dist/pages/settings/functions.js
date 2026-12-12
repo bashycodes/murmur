@@ -34,7 +34,7 @@ const FUNCTIONS = [
         icon: ICON.translate,
         title: "Translate",
         desc: "The Translate shortcut.",
-        options: row(`<label for="translate_to">Translate into</label>`, "Automatic = your other keyboard language: what you say in one is pasted in the other.", select("translate_to", [
+        options: row(`<label for="translate_to">Translate into</label>`, "Automatic = your other keyboard language.", select("translate_to", [
             ["", "Automatic"],
             ["en", "English"],
             ["he", "Hebrew"],
@@ -51,7 +51,7 @@ const FUNCTIONS = [
         icon: ICON.readAloud,
         title: "Read aloud",
         desc: `Reads a selection to you. Speed: ${link("settings-read-aloud", "Read aloud")}`,
-        options: row(`<label for="read_aloud_voice">Voice</label>`, "Automatic picks one for the selection's language. Text your server's voice can't read, such as Hebrew, is read on this PC.", `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs"><option value="">Automatic</option></select>`, `data-fn-voice`) +
+        options: row(`<label for="read_aloud_voice">Voice</label>`, "Automatic picks one for the language.", `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs"><option value="">Automatic</option></select>`, `data-fn-voice`) +
             row(`<label for="read_aloud_server_model">Speech model</label>`, "A speech model on your own AI server, e.g. tts-1.", `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" />`, `data-fn-own`) +
             row(`<label for="read_aloud_server_voice">Voice</label>`, "A voice that model offers. Empty = its default.", `<input id="read_aloud_server_voice" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="alloy" />`, `data-fn-own`),
     },
@@ -61,7 +61,7 @@ export const settingsFunctionsPage = {
     id: "settings-functions",
     area: "settings",
     template: `
-${heading("Functions", "Each function runs on one engine. If it fails, you see why; nothing else is tried. Click one to change it.")}
+${heading("Functions", "Each function runs on one engine.")}
 <div class="fl-callout fl-callout-peach lw-section" id="fn_notice_box" hidden>
   <div class="fl-grow"><div class="fl-callout-body" id="fn_notice"></div></div>
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="fn_notice_ok">OK</button>

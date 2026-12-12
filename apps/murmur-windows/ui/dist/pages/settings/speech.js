@@ -11,9 +11,9 @@ import { engineGroup, functionPage } from "./functions.js";
 import { FOLDER_ROW } from "../../features/model-folder.js";
 import { browseButton, DOWNLOAD_ROW, HEBREW_ROW, SOURCE_ROW } from "../../features/models.js";
 export const settingsSpeechPage = functionPage("settings-speech", "Speech to text", `
-${engineGroup("speech", `Turns your voice into words. If it fails, nothing else is tried. <ul id="dev_warnings" class="lw-warnings"></ul>`)}
+${engineGroup("speech", `<ul id="dev_warnings" class="lw-warnings"></ul>`)}
 
-${group("", row(`<label for="asr_engine">This PC model</label>`, `Parakeet is English only; Whisper speaks many languages.<span class="lw-status-sub"><span id="model_status"></span></span>`, `<select id="asr_engine" class="fl-select lw-model-select" data-save="prefs">
+${group("", row(`<label for="asr_engine">This PC model</label>`, `<span class="lw-status-sub"><span id="model_status"></span></span>`, `<select id="asr_engine" class="fl-select lw-model-select" data-save="prefs">
       <option value="parakeet">Parakeet · English, fastest</option>
       <option value="whisper">Whisper · many languages</option>
     </select>

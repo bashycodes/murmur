@@ -17,13 +17,13 @@ ${group(
   "Models",
   row(
       "Cleanup model",
-      "The model that cleans your text. Test connection lists your server's models and picks one; choose another here.",
+      "Cleans your text.",
       `<select id="cu_model_sel" class="fl-select lw-w220" aria-label="Cleanup model" hidden></select>
        <input id="cu_model" class="fl-input lw-w220 lw-mono-input" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" aria-label="Cleanup model name" />`,
     ) +
     row(
       "Speech model",
-      "For speech to text on your own AI server. Test connection lists the ones it has and picks the first. Turn speech on on the Speech to text page.",
+      "Turns speech into text.",
       `<select id="cu_stt_model" class="fl-select lw-w220" aria-label="Speech model">
         <option value="">None: speech stays on this PC and your server</option>
       </select>`,
@@ -34,7 +34,7 @@ ${group(
   "Privacy",
   row(
     `Sent only to <span id="cloud_ll_host" class="lw-mono"></span>`,
-    "Your dictated text, and your audio when speech uses it too. Where your AI server sends it next is up to how you set it up.",
+    "Your text, and audio when speech uses it.",
     "",
   ),
   `data-cloud="custom"`,
@@ -43,7 +43,7 @@ ${group(
   "",
   row(
     "Its models and privacy",
-    "Shown while your own AI server is the Cloud provider (the switch at the top of Engines).",
+    "Shown when it is the Cloud provider.",
     `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`,
   ),
   `data-cloud="openrouter"`,
@@ -63,7 +63,7 @@ ${group(
   "",
   row(
     "Its privacy and budget",
-    "Shown while OpenRouter is the Cloud provider (the switch at the top of Engines).",
+    "Shown when it is the Cloud provider.",
     `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`,
   ),
   `data-cloud="custom"`,
@@ -85,7 +85,7 @@ ${group(
   "Privacy",
   row(
       "Zero-retention providers only",
-      "Only providers that delete your request as soon as they answer. Recommended.",
+      "Recommended.",
       toggle("or_zdr", "Zero-retention providers only"),
       `data-cloud="openrouter"`,
     ) +
@@ -108,7 +108,7 @@ ${group(
     </div>
     ${row(
       "Monthly budget",
-      `Shared by speech and cleanup. When the next request could pass it, everything switches to this PC until next month. <span id="or_usage_status"></span>`,
+      `<span id="or_usage_status"></span>`,
       `<select id="or_budget" class="fl-select lw-w160" aria-label="Monthly budget">
         <option value="">No limit</option>
         <option value="2">$2 a month</option>
@@ -186,5 +186,5 @@ ${group(
   </div>
   <p id="or_picker_status" class="hint"></p>
 </dialog>`,
-  "Bigger AI models in the cloud. AI cleanup, Translate, Summaries and speech share one Cloud provider: OpenRouter or your own AI server. OpenRouter asks for permission before anything is sent.",
+  "Bigger AI models in the cloud.",
 );

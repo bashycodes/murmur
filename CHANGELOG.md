@@ -18,7 +18,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
-- Windows: Settings is simpler. One "Engines & functions" group replaces Models and Connections: Engines and Functions are compact lists, one row per engine (with its status) or function (with its engine). A row opens its own page, such as "Engines › Your server" or "Functions › Read aloud", with everything it needs: Speech to text and AI cleanup now live under Functions, and Your server, Users & keys and the AI provider settings under Engines. The breadcrumb or Esc goes back (D194).
+- Windows: Settings is simpler. One "Engines & functions" group replaces Models and Connections: Engines and Functions are compact lists, one row per engine (with its status) or function (with its engine). A row opens its own page, such as "Engines › Your server" or "Functions › Read aloud", with everything it needs: Speech to text and AI cleanup now live under Functions, and Your server, Users & keys and the AI provider settings under Engines. The breadcrumb or Esc goes back, and the help texts on these pages are one short line at most (D194).
 
 ## [2.0.6] - 2026-12-11
 

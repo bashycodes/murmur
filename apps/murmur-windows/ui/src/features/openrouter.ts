@@ -649,12 +649,12 @@ function showCustom(v: OrView): void {
 /** D78 provider texts under the Cloud provider switch on Engines (design: provDesc / offers). */
 const PROVIDER_TEXT: Record<CloudProvider, { desc: string; offers: string }> = {
   openrouter: {
-    desc: "openrouter.ai: hundreds of models from many companies. Pay per use with your own key.",
-    offers: "Speech to text: yes · AI cleanup: yes",
+    desc: "Hundreds of models, pay per use.",
+    offers: "",
   },
   custom: {
-    desc: "Any OpenAI-compatible server you run, such as a LiteLLM proxy, on your network or wherever you run it.",
-    offers: "Speech to text: yes, with a speech model on your own AI server · AI cleanup: yes",
+    desc: "Any OpenAI-compatible server you run.",
+    offers: "",
   },
 };
 

@@ -36,7 +36,7 @@ export const settingsCleanupPage = functionPage("settings-cleanup", "AI cleanup"
   </div>
 </section>
 
-${engineGroup("cleanup", `Cleans up each dictation. Commands and plugins choose theirs on Functions. If it fails, you get the text with formatting rules only. <span id="or_cleanup_consent"></span>`)}
+${engineGroup("cleanup", `<span id="or_cleanup_consent"></span>`)}
 <ul id="ai_warnings" class="lw-warnings" role="status"></ul>
 
 ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
@@ -44,7 +44,7 @@ ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
 <section class="lw-section" id="or_cleanup_group" data-needs="cloud">
   <h3 class="fl-group-title lw-title-badge" id="or_cleanup_title"><span id="or_cleanup_title_name">Cloud · OpenRouter</span> <button type="button" class="lw-link lw-link-sm" data-go="settings-openrouter">Change provider →</button></h3>
   <div class="fl-group" id="or_cleanup_box">
-    ${row(`<code id="cu_model_name" class="lw-mono"></code>`, "The model on your own AI server. Pick another on Engines → Your own AI server.", `<button type="button" class="fl-btn fl-btn-secondary lw-btn-160" data-go="settings-own-ai">Change</button>`, `data-provider="custom"`)}
+    ${row(`<code id="cu_model_name" class="lw-mono"></code>`, "", `<button type="button" class="fl-btn fl-btn-secondary lw-btn-160" data-go="settings-own-ai">Change</button>`, `data-provider="custom"`)}
     ${row(`<span id="or_cleanup_model_name"></span> <span id="or_cleanup_model_badges" class="pills"></span>`, `<span id="or_cleanup_model_desc"></span> <code id="or_cleanup_model_id" class="lw-mono"></code>`, `<button type="button" class="fl-btn fl-btn-secondary lw-btn-160" id="or_cleanup_change">Change</button>`, `data-provider="openrouter"`)}
     ${row("Prefer providers that are", "", `<select id="or_cleanup_sort" class="fl-select lw-w160">
         <option value="latency">Fastest</option>
@@ -56,7 +56,7 @@ ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
   </div>
 </section>
 
-${advanced(row(`<label for="llm_timeout_ms">Give up after</label>`, `Then you get the text with formatting rules only.<span class="lw-status-sub" id="cleanup_timeout_note" hidden></span>`, `<select id="llm_timeout_ms" class="fl-select lw-w160" data-save="prefs">
+${advanced(row(`<label for="llm_timeout_ms">Give up after</label>`, `<span class="lw-status-sub" id="cleanup_timeout_note" hidden></span>`, `<select id="llm_timeout_ms" class="fl-select lw-w160" data-save="prefs">
       <option value="1500">1.5 seconds</option>
       <option value="3000">3 seconds</option>
       <option value="5000">5 seconds</option>
@@ -64,4 +64,4 @@ ${advanced(row(`<label for="llm_timeout_ms">Give up after</label>`, `Then you ge
       <option value="15000">15 seconds</option>
     </select>`) +
     row("Formatting rules first", "Off: the AI gets your words as heard.", toggle("spoken_cleanup", "Formatting rules first", `data-save="prefs"`), `id="rules_row"`) +
-    row("Model file", "Empty = the default model.", `<input id="llm_model_path" class="fl-input is-wide lw-mono-input" data-save="prefs" spellcheck="false" aria-label="AI cleanup model file" />${browseButton("llm_model_path")}`, `data-needs="local"`), `id="cleanup_advanced"`)}`, `Fixes punctuation, filler words and self-corrections. Tone per app is in <button type="button" class="lw-link" data-go="style">Style →</button>`);
+    row("Model file", "Empty = the default model.", `<input id="llm_model_path" class="fl-input is-wide lw-mono-input" data-save="prefs" spellcheck="false" aria-label="AI cleanup model file" />${browseButton("llm_model_path")}`, `data-needs="local"`), `id="cleanup_advanced"`)}`, `Fixes punctuation and filler words. Tone per app: <button type="button" class="lw-link" data-go="style">Style →</button>`);
