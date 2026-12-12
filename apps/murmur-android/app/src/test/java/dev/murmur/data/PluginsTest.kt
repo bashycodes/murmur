@@ -65,6 +65,14 @@ class PluginsTest {
         assertEquals("https://hooks.example.com/in?…", Plugins.redact(hook.url))
     }
 
+    @Test fun theListLineSaysWhatItDoesWithoutTheHost() {
+        val (hook, popup) = FakePluginsNative.SAMPLE
+        assertEquals("Sends to a web address", Plugins.subtitle(hook))
+        assertEquals("Shows in a card", Plugins.subtitle(popup))
+        assertEquals("Adds a task", Plugins.subtitle(hook.copy(useWhen = "adds a task", ai = Plugins.ai("A task.", emptyList()).toString())))
+        assertEquals("A task.", Plugins.subtitle(hook.copy(ai = Plugins.ai("A task.\nMore.", emptyList()).toString())))
+    }
+
     @Test fun theFieldsBoxReadsLikeThePcs() {
         val f = Plugins.parseFields(" title \n due: YYYY-MM-DD or null\n\n list ")
         assertEquals(listOf(PluginField("title"), PluginField("due", "YYYY-MM-DD or null"), PluginField("list")), f)

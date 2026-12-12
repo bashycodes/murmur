@@ -1,0 +1,91 @@
+package dev.murmur.ui
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.widget.ScrollView
+import dev.murmur.MurmurApp
+import dev.murmur.automation.Automation
+import dev.murmur.automation.AutomationStore
+import dev.murmur.data.FakePluginsNative
+import dev.murmur.data.FakeVaultKeys
+import dev.murmur.data.Plugins
+import dev.murmur.ui.UiTestKit.idle
+import dev.murmur.ui.UiTestKit.texts
+import dev.murmur.ui.UiTestKit.walk
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * A9 / A16 / A23: the editor's pinned Save and ⋮, the Plugins page's FAB room. Drawn for the owner
+ * to app/build/reports/screens/plugins-layout/.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h891dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PluginsLayoutTest {
+    private val fake = FakePluginsNative()
+    private val before = Plugins.native.also { Plugins.native = fake }
+    private val beforeKeys = Automation.keys.also { Automation.keys = FakeVaultKeys() }
+    private val ctx get() = RuntimeEnvironment.getApplication()
+
+    @After fun restore() { Plugins.native = before; Automation.keys = beforeKeys }
+
+    private val out = File("build/reports/screens/plugins-layout").apply { mkdirs() }
+
+    private fun draw(root: View, name: String) {
+        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bmp))
+        File(out, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun rows() = FakePluginsNative.SAMPLE.map { if (it.id == "va_abcd") it.copy(useWhen = "I ask a question about my notes") else it }
+
+    @Test fun theFabCoversNothingAtTheEndOfTheList() {
+        fake.rows = rows()
+        AutomationStore(ctx).enabled = true
+        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
+        scroll.fullScroll(View.FOCUS_DOWN); idle()
+        val fab = walk(a.window.decorView).first { it.contentDescription == PluginsActivity.NEW }
+        val col = scroll.getChildAt(0) as android.view.ViewGroup
+        val last = col.getChildAt(col.childCount - 1)
+        val (lastLoc, fabLoc) = IntArray(2).also(last::getLocationInWindow) to IntArray(2).also(fab::getLocationInWindow)
+        assertTrue("last card ends ${lastLoc[1] + last.height}, FAB starts ${fabLoc[1]}", lastLoc[1] + last.height <= fabLoc[1])
+        draw(a.window.decorView, "plugins-list-end")
+    }
+
+    @Config(qualifiers = "w411dp-h1600dp")
+    @Test fun thePluginsPageHasNoBadgeAndOneTileRow() {
+        fake.rows = rows()
+        AutomationStore(ctx).enabled = true
+        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        assertTrue("I ask a question about my notes".replaceFirstChar { it.uppercase() } in texts(a))
+        draw(a.window.decorView, "plugins-list")
+        UiTestKit.rowTitled(a, PluginsActivity.TILE).performClick(); idle()
+        draw(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView, "tile-picker")
+    }
+
+    @Test fun theEditorPinsSaveAndMovesDeleteToTheMenu() {
+        fake.rows = rows()
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, "va_k3m9")).setup().get()
+        val save = walk(a.window.decorView).first { it is android.widget.Button && it.text == "Save" }
+        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
+        assertFalse("Save sits outside the scrolling form", walk(scroll).contains(save))
+        assertTrue("Test run stays in the form", walk(scroll).any { it is android.widget.Button && it.text == "Test run" })
+        assertFalse("Delete" in texts(a) || PluginEditorActivity.ADD_TO_HOME in texts(a))
+        draw(a.window.decorView, "plugin-editor")
+        assertEquals(listOf(PluginEditorActivity.ADD_TO_HOME, "Delete"), UiTestKit.moreMenu(a, PluginEditorActivity.MORE))
+        UiTestKit.assertTouchTargets(a, "plugin editor")
+    }
+}

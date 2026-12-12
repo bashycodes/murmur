@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Android: quieter Plugins page and editor. Rows say what a plugin does (no host, no AI badge), the tile choice is one row, Tasker details fold away, and the editor pins Save with Add to home screen and Delete in a ⋮ menu.
+
 ## [2.1.1] - 2026-12-12
 
 ### Changed
