@@ -87,7 +87,7 @@
     or.notice = null;
   }
   const usage = () => ({
-    month: "2026-10", speech: "$0.0234", cleanup: "$0.0140", total: "$0.0374", budget: or.budget, budget_reached: false,
+    month: "2026-10", speech: "$0.0234", cleanup: "$0.0140", total: "$0.0374", budget: or.budget, budget_reached: !!window.__budgetReached,
     rows: [
       { purpose: "stt", label: "Speech (openai/whisper-large-v3-turbo)", requests: 42, minutes: 5.2, cost: "$0.0234" },
       { purpose: "cleanup", label: "Cleanup (meta-llama/llama-3.3-70b-instruct)", requests: 20, minutes: 0, cost: "$0.0140" },

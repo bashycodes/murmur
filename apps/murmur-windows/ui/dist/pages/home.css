@@ -30,7 +30,7 @@
 .lw-toast .lw-link { color: inherit; font-weight: 600; text-decoration: underline; }
 
 /* Small window: the rail becomes one row of stats above the list, history
-   takes the full width, and hover actions open under the text. */
+   takes the full width, and hover actions show under the text. */
 @media (max-width: 1199px) {
   .lw-home { flex-direction: column; align-items: stretch; gap: 16px; }
   .lw-home-stats { order: -1; position: static; width: auto; display: flex; flex-wrap: wrap; }
@@ -38,11 +38,10 @@
   .lw-home-stats > .fl-stats-sec:first-child { flex-direction: row; gap: 20px; }
   .lw-home-stats > .lw-home-routes { display: none; }
   .lw-home-stats > #home_quota_sec:not([hidden]) { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-  .lw-home-stats #home_quota_help { display: none; }
+  .lw-home-stats #home_quota_sec:not(.is-reached) #home_quota_help { display: none; }
+  .lw-home-stats #home_quota_help { margin: 0; }
   .lw-home-stats #home_usage { display: none; }
   .lw-home .lw-hist-row { flex-wrap: wrap; row-gap: 0; }
-  .lw-home .lw-hist-actions { order: 1; flex-basis: 100%; margin: 0 0 0 84px; max-height: 0; overflow: hidden; }
-  .lw-home .lw-hist-row:hover .lw-hist-actions,
-  .lw-home .lw-hist-row:focus-within .lw-hist-actions,
-  .lw-home .lw-hist-actions:has(.lw-retry.is-busy) { max-height: 40px; margin-top: 4px; }
+  /* Their line is kept (still hidden until hover), so hover never moves the list. */
+  .lw-home .lw-hist-actions { order: 1; flex-basis: 100%; margin: 4px 0 0 84px; }
 }

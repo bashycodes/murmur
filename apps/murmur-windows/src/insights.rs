@@ -345,16 +345,22 @@ impl InsightsStore {
             .fixes
             .values()
             .fold((0, 0), |(a, d), f| (a + f.ai, d + f.dictionary));
+        // Apps by display name (teams.exe + ms-teams.exe = one row), without
+        // our own windows, before the summary picks the top ones.
         let mut data = self.data.clone();
-        if let Some(own) = own_exe {
-            for d in data.days.values_mut() {
-                d.apps.retain(|a, _| !a.eq_ignore_ascii_case(own));
+        for d in data.days.values_mut() {
+            let mut apps = BTreeMap::new();
+            for (a, w) in std::mem::take(&mut d.apps) {
+                if own_exe.is_some_and(|o| a.eq_ignore_ascii_case(o)) {
+                    continue;
+                }
+                *apps
+                    .entry(crate::recent_apps::display_name(&a))
+                    .or_default() += w;
             }
+            d.apps = apps;
         }
-        let mut summary = data.summary(today, DEFAULT_TYPING_WPM);
-        for a in &mut summary.top_apps {
-            a.app = crate::recent_apps::display_name(&a.app);
-        }
+        let summary = data.summary(today, DEFAULT_TYPING_WPM);
         View {
             summary,
             heatmap,
@@ -486,10 +492,25 @@ mod tests {
         s.record(today, 9, 1000, "murmur-windows.exe");
         s.record(today, 5, 1000, "windowsterminal.exe");
         s.record(today, 3, 1000, "mychat.exe");
+        s.record(today, 2, 1000, "teams.exe");
+        s.record(today, 2, 1000, "ms-teams.exe");
         let v = s.view(today, Some("murmur-windows.exe"));
-        let names: Vec<_> = v.summary.top_apps.iter().map(|a| a.app.as_str()).collect();
-        assert_eq!(names, ["Windows Terminal", "Mychat"]);
-        assert_eq!(v.summary.total_words, 17, "totals still count every app");
+        let top: Vec<_> = v
+            .summary
+            .top_apps
+            .iter()
+            .map(|a| (a.app.as_str(), a.words))
+            .collect();
+        assert_eq!(
+            top,
+            [
+                ("Windows Terminal", 5),
+                ("Microsoft Teams", 4),
+                ("Mychat", 3)
+            ],
+            "one row per friendly name"
+        );
+        assert_eq!(v.summary.total_words, 21, "totals still count every app");
     }
 
     #[test]

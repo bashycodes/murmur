@@ -4,8 +4,8 @@ size (960x640) with Hebrew rows, against mock-tauri.js.
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_home_narrow.py [port] [out-dir]
-Home: the stats rail is a row above full-width history, hover actions open
-under the text, a Hebrew row reads right to left. Delete shows
+Home: the stats rail is a row above full-width history (its budget warning
+stays), hover actions show under the text without moving the list, a Hebrew row reads right to left. Delete shows
 "Deleted · Undo"; Undo keeps the row, otherwise history_delete runs only
 after ~6 s. Insights: the heatmap fits its card, newest week on the right.
 Meetings: a Hebrew preview and transcript read right to left.
@@ -79,9 +79,11 @@ with sync_playwright() as p:
 
         row = pg.locator('.lw-hist-row[data-id="99"]')
         acts = row.locator(".lw-hist-actions")
-        check(tag + "actions take no room until hover", acts.bounding_box()["height"] < 1)
+        check(tag + "quota help hidden while the budget is not reached", not pg.is_visible("#home_quota_help"))
+        before = row.bounding_box()["height"]
         row.hover()
         pg.wait_for_timeout(100)
+        check(tag + "hover does not grow the row", row.bounding_box()["height"] == before)
         text_box = row.locator(".lw-hist-text").bounding_box()
         check(tag + "hover actions open under the text", acts.bounding_box()["y"] >= text_box["y"] + text_box["height"] - 1)
         pg.screenshot(path=str(out / f"home-960-hover-{scheme}.png"))
@@ -139,6 +141,17 @@ with sync_playwright() as p:
     feed = pg.locator(".lw-home-feed").bounding_box()
     check("[1280] rail stays right of the list", stats["x"] >= feed["x"] + feed["width"])
     pg.screenshot(path=str(out / "home-1280-dark.png"))
+    pg.close()
+
+    # Small window, budget reached: the warning stays.
+    pg = b.new_page(viewport={"width": 960, "height": 640}, color_scheme="dark")
+    pg.add_init_script("window.__budgetReached = true")
+    pg.goto(f"http://127.0.0.1:{port}/settings.html")
+    pg.wait_for_timeout(400)
+    pg.evaluate("window.__goPage('home')")
+    pg.wait_for_timeout(400)
+    check("[960] budget reached: warning shown", pg.is_visible("#home_quota_help") and "Budget reached" in pg.inner_text("#home_quota_help"))
+    pg.screenshot(path=str(out / "home-960-budget-dark.png"))
     b.close()
     check("no page errors", not errors, str(errors))
 

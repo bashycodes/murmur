@@ -8,6 +8,7 @@
 // Retention lives in Settings → Data and privacy.
 import { $, el, setStatus } from "../lib/dom.js";
 import { money } from "../lib/format.js";
+import { PendingDelete } from "../lib/pending-delete.js";
 import { detailRows } from "../lib/history-details.js";
 import { ICON, iconEl } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
@@ -18,38 +19,21 @@ import { views } from "../lib/views.js";
 import { routeLabel, ROUTES, routeShare } from "./insights.js";
 /** Rows with a retry running (their Retry button stays busy across reloads). */
 const retrying = new Set();
-/** How long "Deleted · Undo" stays before the row is really deleted. */
-const UNDO_MS = 6000;
-/** The row deleted but not yet sent to `history_delete` (one at a time). */
-let pendingDelete = null;
-/** Send the pending delete now (its toast ran out, another row was deleted,
- *  or the window is closing). */
-function commitDelete() {
-    if (!pendingDelete)
-        return;
-    const { id, timer } = pendingDelete;
-    clearTimeout(timer);
-    pendingDelete = null;
-    $("hist_toast").hidden = true;
-    invoke("history_delete", { id }).catch((e) => {
-        setStatus("hist_status", String(e), false);
-        void reloadHistory();
-    });
-}
+/** "Deleted · Undo": the row leaves at once, `history_delete` runs after 6 s. */
+const pendingDelete = new PendingDelete((id) => void invoke("history_delete", { id }).catch((e) => {
+    setStatus("hist_status", String(e), false);
+    void reloadHistory();
+}), 6000, (shown) => {
+    $("hist_toast").hidden = !shown;
+});
 function deleteRow(id, row) {
-    commitDelete();
+    pendingDelete.start(id);
     row.remove();
-    pendingDelete = { id, timer: setTimeout(commitDelete, UNDO_MS) };
-    $("hist_toast").hidden = false;
     void reloadHistory(); // drops an emptied day heading
 }
 function undoDelete() {
-    if (!pendingDelete)
-        return;
-    clearTimeout(pendingDelete.timer);
-    pendingDelete = null;
-    $("hist_toast").hidden = true;
-    void reloadHistory();
+    if (pendingDelete.undo())
+        void reloadHistory();
 }
 const TEMPLATE = `
 <div class="lw-home">
@@ -303,7 +287,7 @@ async function retry(id, b) {
 }
 /** Rows grouped by day, newest first (the backend's order). */
 function render(all) {
-    const rows = all.filter((h) => h.id !== pendingDelete?.id);
+    const rows = all.filter((h) => h.id !== pendingDelete.id);
     const out = [];
     let day = "";
     let list = null;
@@ -430,6 +414,8 @@ function showQuota() {
     const q = $("home_quota");
     const spent = el("em", undefined, money(u.total));
     q.replaceChildren(spent, u.budget != null ? ` of $${u.budget.toFixed(2)}` : " this month");
+    // The small-window stats row hides this line unless it is a warning.
+    $("home_quota_sec").classList.toggle("is-reached", u.budget_reached);
     $("home_quota_help").textContent = u.budget_reached
         ? "Budget reached: dictation stays on your own engines until next month."
         : u.budget != null
@@ -447,7 +433,9 @@ export const homePage = {
             searchTimer = setTimeout(() => void reloadHistory(), 200);
         });
         $("hist_undo").addEventListener("click", undoDelete);
-        window.addEventListener("pagehide", commitDelete);
+        // Closing the window sends the waiting delete. Tray Quit within the 6 s
+        // may end the app before it is sent: the row comes back (the safe way).
+        window.addEventListener("pagehide", () => pendingDelete.flush());
         $("privacy_review").addEventListener("click", () => router.go("settings-privacy"));
         $("home_usage").addEventListener("click", () => router.go("settings-openrouter"));
         prefsStore.subscribe(showKeys);
