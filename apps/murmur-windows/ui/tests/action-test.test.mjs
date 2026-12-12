@@ -2,7 +2,7 @@
 // the graph's nodes. Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mergeSteps, nodeBadges, pretty, retryInput, runSummary } from "../dist/lib/action-test.js";
+import { mergeSteps, nodeBadges, pretty, retryInput, runResult } from "../dist/lib/action-test.js";
 import { STT_NODE, TRIGGER_NODE } from "../dist/lib/voice-actions.js";
 
 const step = (id, over = {}) => ({ id, ok: true, ms: 5, input: "in", output: "out", error: null, ...over });
@@ -44,11 +44,24 @@ test("a retry reuses the earlier steps' outputs", () => {
   assert.equal(retryInput(shown, "gone"), null);
 });
 
-test("the live region's line and the JSON", () => {
+test("the result strip: where it failed, or what it would paste", () => {
   const name = (id) => (id === "hook" ? "Webhook" : id);
-  assert.equal(runSummary([step("ai"), step("hook")], name), "Test passed: 2 steps ok");
-  assert.equal(runSummary([step("ai"), step("hook", { ok: false, error: "HTTP 500" })], name), "Test failed at Webhook: HTTP 500");
-  assert.equal(runSummary([step("", { ok: false, error: "busy" })], name), "Test failed: busy");
+  const ai = (fields) => ({ id: "ai", kind: "interpret", prompt: "", fields });
+  const plugin = (...steps) => ({ steps });
+  const hook = plugin(ai([{ name: "title" }]), { id: "hook", kind: "webhook" });
+  assert.deepEqual(runResult(hook, [step("ai"), step("hook")], name), { ok: true, text: "Passed: 2 steps ok", copy: null });
+  assert.equal(runResult(hook, [step("ai"), step("hook", { ok: false, error: "HTTP 500" })], name).text, "Failed at Webhook: HTTP 500");
+  assert.equal(runResult(hook, [step("", { ok: false, error: "busy" })], name).text, "Failed: busy");
+  // Paste: the AI's text field, else its first, else the cleaned text.
+  const paste = { id: "out", kind: "paste" };
+  const rewrite = plugin(ai([{ name: "title" }, { name: "Text" }]), paste);
+  const r = runResult(rewrite, [step("ai"), step("out", { input: env({ title: "T", Text: "Water them." }) })], name);
+  assert.deepEqual(r, { ok: true, text: "Passed · would paste: “Water them.”", copy: "Water them." });
+  assert.equal(runResult(plugin(ai([{ name: "title" }]), paste), [step("out", { input: env({ title: "T" }) })], name).copy, "T");
+  assert.equal(runResult(plugin(paste), [step("out", { input: env(undefined) })], name).copy, "Water the plants.");
+  assert.equal(runResult(plugin(ai([{ name: "text" }]), paste), [step("out", { input: env({ text: " " }) })], name).copy, "Water the plants.", "a blank field pastes the cleaned text");
+  const pop = runResult(plugin({ id: "show", kind: "popup" }), [step("show", { output: "Hi" })], name);
+  assert.deepEqual(pop, { ok: true, text: "Passed · would show: “Hi”", copy: "Hi" });
   assert.equal(pretty('{"text":"x"}'), '{\n  "text": "x"\n}');
   assert.equal(pretty("Added"), "Added");
   assert.equal(pretty("7"), "7");

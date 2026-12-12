@@ -550,7 +550,7 @@ export function nodeAria(id: string, label: string, selected: boolean): Record<s
 
 /** What a step does, in a few words (an unknown kind says so). */
 export function stepLabel(s: ActionStep): string {
-  if (s.kind === "interpret") return `AI reads ${(s.fields ?? []).map((f) => f.name).join(", ") || "fields"}`;
+  if (s.kind === "interpret") return "Ask AI";
   if (isSinkKind(s.kind)) {
     return sinkLabel({ kind: s.kind, url: s.url ?? "", path: s.path });
   }
@@ -706,11 +706,12 @@ export function forSave(a: VoiceAction): { action: VoiceAction; note: string } {
  *  in a few words; null when it would save. Mirrors every rule there, in
  *  its order. (Unique plugin ids, the one list-wide rule, is the page's:
  *  `newActionId`.) The editor lets a draft break these mid-way and keeps
- *  Save off until this is null. */
-export function draftProblem(a: VoiceAction): string | null {
+ *  Save off until this is null. `checkName` false skips an empty name: a
+ *  new plugin says so only on Save, or when its name field is left empty. */
+export function draftProblem(a: VoiceAction, checkName = true): string | null {
   const name = a.name.trim();
   if (!a.id.trim()) return "The plugin has no id.";
-  if (!name) return "Give the plugin a name.";
+  if (!name && checkName) return "Give the plugin a name.";
   if (chars(name) > MAX_NAME) return `The name is longer than ${MAX_NAME} characters.`;
   const ids = a.steps.map((s) => s.id);
   if (ids.some((i) => !i.trim())) return "A step has no id.";

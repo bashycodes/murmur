@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Windows plugin editor: Test run says what it would paste (with Copy) under the toolbar and opens the last step's output; the AI step is "Ask AI" with a growing Instructions box; a new plugin asks for a name only on Save.
+
 ## [2.1.1] - 2026-12-12
 
 ### Changed

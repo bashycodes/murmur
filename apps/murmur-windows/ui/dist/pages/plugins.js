@@ -14,7 +14,7 @@
 import { pickPath } from "../features/models.js";
 import { $, askDialog, el, svg } from "../lib/dom.js";
 import { ICON, iconSvg, symbolSvg } from "../lib/icons.js";
-import { mergeSteps, nodeBadges, pretty, resultNode, retryInput, runSummary, } from "../lib/action-test.js";
+import { mergeSteps, nodeBadges, pretty, resultNode, retryInput, runResult, } from "../lib/action-test.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js";
 import { prefsStore } from "../lib/prefs-store.js";
@@ -85,7 +85,7 @@ ${PICKER}
         <div class="lw-pge-tools">
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_add" aria-expanded="false" aria-controls="va_add_menu">+ Add step</button>
           <div class="lw-pge-menu" id="va_add_menu" role="group" aria-label="Add a step" hidden>
-            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="interpret">AI reads fields</button>
+            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="interpret">Ask AI</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="paste">Output: paste</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="webhook">Output: webhook</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="script">Output: script</button>
@@ -96,11 +96,14 @@ ${PICKER}
           <label class="lw-pge-dry"><input type="checkbox" id="va_test_dry" checked /> Dry run</label>
           <p class="lw-pge-hint">Drag a step, or use the arrow keys, to move it.</p>
         </div>
+        <div class="lw-pge-result">
+          <p id="va_test_status" role="status" aria-live="polite"></p>
+          <p class="lw-tf-err" id="va_test_err" role="alert"></p>
+          <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test_copy" hidden>Copy</button>
+        </div>
       </div>
       <p class="lw-tf-hint" id="va_test_why"></p>
       <p class="lw-tf-hint" id="va_test_hint">Runs the plugin on the sample. Dry run sends nothing.</p>
-      <p class="lw-tf-hint" id="va_test_status" role="status" aria-live="polite"></p>
-      <p class="lw-tf-err" id="va_test_err" role="alert"></p>
     </div>
     <aside class="lw-pge-insp" aria-labelledby="va_insp_title">
       <div><div class="lw-pge-over" id="va_insp_over">Selected step</div>
@@ -114,8 +117,8 @@ ${PICKER}
       <label class="lw-tf-field" id="va_kind_row"><span>Send to</span>
         <select class="fl-select" id="va_kind">${SINKS}</select></label>
       <div id="va_ai_card" class="lw-pge-sect">
-        <label class="lw-tf-field"><span>What it is</span>
-          <textarea class="fl-input" id="va_ai_prompt" rows="2" placeholder="A task for my to-do list."></textarea></label>
+        <label class="lw-tf-field"><span>Instructions</span>
+          <textarea class="fl-input" id="va_ai_prompt" rows="8" placeholder="A task for my to-do list."></textarea></label>
         <label class="lw-tf-field"><span>Fields, one per line (name: what it looks like)</span>
           <textarea class="fl-input lw-mono-input" id="va_ai_fields" rows="3" spellcheck="false" placeholder="title&#10;due: YYYY-MM-DD or null"></textarea></label>
         <p class="lw-tf-hint">The AI fills these fields from the text, one per line.</p>
@@ -311,8 +314,6 @@ function nodeBody(a, id, s) {
     const card = (over, title, ...detail) => {
         const t = el("div", "lw-pg-title", title);
         t.title = title;
-        // The overline's text in its own span, so a test badge beside it
-        // squeezes it (ellipsis) instead of covering it.
         const o = el("div", "lw-pg-over");
         o.append(el("span", "", over));
         return [o, ...(title ? [t] : []), ...detail];
@@ -339,7 +340,9 @@ function nodeBody(a, id, s) {
         const f = el("div", "lw-pg-fields");
         const names = (s.fields ?? []).map((x) => x.name);
         f.append(...(names.length ? names.map((n) => el("span", "lw-pg-field", n)) : [el("span", "lw-pg-none", "No fields yet")]));
-        return card("Interpret with AI", "Read fields", f, row("Returns", "JSON"));
+        // JSON only when it reads more than the text it rewrites.
+        const json = names.some((n) => n.trim().toLowerCase() !== "text");
+        return card("Ask AI", "", f, ...(json ? [row("Returns", "JSON")] : []));
     }
     if (s.kind === "paste")
         return card("Output", "Paste where you are");
@@ -409,6 +412,13 @@ function graphView(a, o) {
         const n = el("div", "lw-pg-node");
         const s = laid.steps.find((x) => x.id === id);
         n.append(...nodeBody(a, id, s));
+        const b = o.badges?.get(id);
+        // On its own line, so the title stays whole.
+        if (b) {
+            const t = el("span", `lw-pg-badge ${b.ok === null ? "" : b.ok ? "is-ok" : "is-fail"}`, b.text);
+            t.title = b.text;
+            n.append(t);
+        }
         // Ports: the trigger's out at its bottom, Speech to text's in at its
         // top; a step's in on the left; out on the right (not an output).
         if (id === TRIGGER_NODE)
@@ -420,12 +430,6 @@ function graphView(a, o) {
         n.tabIndex = 0;
         n.dataset.key = `${a.id}/${id}`;
         const sel = id === o.selected;
-        const b = o.badges?.get(id);
-        if (b) {
-            const t = el("span", `lw-pg-badge ${b.ok === null ? "" : b.ok ? "is-ok" : "is-fail"}`, b.text);
-            t.title = b.text;
-            (n.querySelector(".lw-pg-over") ?? n).append(t);
-        }
         // The badge in words too: a button node reads only its label.
         for (const [k, v] of Object.entries(nodeAria(id, b ? `${label}. Test: ${b.text}` : label, sel)))
             n.setAttribute(k, v);
@@ -560,6 +564,9 @@ let sel = TRIGGER_NODE;
 let pristine = "";
 /** The saved plugin as opened (JSON), to tell whether it changed since. */
 let openedAs = null;
+/** A missing name is said: after Save, Test or leaving the name field
+ *  empty, and always for a saved plugin (W16). */
+let nameChecked = false;
 /** Each output step's URL and path from before a kind switch, so switching
  *  back while the editor is open brings them back (never saved). */
 const kindStash = new Map();
@@ -586,7 +593,7 @@ function drawGraph() {
     if (had)
         box.querySelector(`[data-key="${CSS.escape(had)}"]`)?.focus();
     // A draft may break core's rules while it is being built; Save waits.
-    const problem = draftProblem(tidyAction(draft));
+    const problem = draftProblem(tidyAction(draft), nameChecked);
     const line = $("va_line");
     line.textContent = problem ?? actionStatus(draft).text;
     line.classList.toggle("err", !!problem);
@@ -603,8 +610,8 @@ function select(id) {
 function popupIds() {
     return new Set(draft.steps.filter((s) => s.kind === "popup").map((s) => s.id));
 }
-/** Fill the panel for the selected node. */
-function showInspector() {
+/** Fill the panel for the selected node (`openOutput`: see showResult). */
+function showInspector(openOutput = false) {
     const s = selStep();
     const kind = s?.kind ?? "";
     const sink = !!s && isSinkKind(kind);
@@ -623,7 +630,7 @@ function showInspector() {
     $("va_last_hint").hidden = !sink;
     $("va_step_del").hidden = !s;
     $("va_next_box").hidden = sink || sel === TRIGGER_NODE;
-    showResult();
+    showResult(openOutput);
     if (sink)
         $("va_kind").value = kind;
     if (kind === "interpret") {
@@ -778,6 +785,7 @@ function open(id, start = blankAction) {
     $("va_delete").hidden = !a;
     setAddMenu(false);
     refuse();
+    nameChecked = !!a;
     sel = TRIGGER_NODE;
     pristine = JSON.stringify(draft);
     shown = [];
@@ -857,9 +865,17 @@ function flashSaved() {
     clearTimeout(savedTimer);
     savedTimer = setTimeout(() => (s.textContent = ""), 3000);
 }
+/** Say the name is missing, and go to it. */
+function askName() {
+    nameChecked = true;
+    drawGraph();
+    $("va_name").focus();
+}
 /** Save keeps the editor open (D139): what was saved becomes the draft
  *  as opened, so a Test run or the next Save starts from it. */
 async function saveEditor() {
+    if (!draft.name.trim())
+        return askName();
     const { action: a, note } = forSave(ensureLayout(tidyAction(draft)));
     const broken = draftProblem(a);
     if (broken) {
@@ -913,15 +929,21 @@ function stepName(id) {
     const s = draft.steps.find((x) => x.id === id);
     return s ? stepLabel(s) : id;
 }
-/** A finished run's line: a failure goes to the alert, else the status. */
-function announce(text, failed = false) {
+/** The text the result strip's Copy copies. */
+let copyText = "";
+/** The result strip: a failure goes to the alert, else the status; Copy
+ *  when there is text it would paste. */
+function announce(text, failed = false, copy = null) {
     $("va_test_status").textContent = failed ? "" : text;
     $("va_test_err").textContent = failed ? text : "";
+    copyText = copy ?? "";
+    $("va_test_copy").hidden = !copyText;
+    $("va_test_copy").textContent = "Copy";
 }
 /** Why Test can't run now: it runs the draft as it is (D139), so only a
  *  draft core would refuse waits. */
 function untestable() {
-    return draftProblem(tidyAction(draft)) ?? "";
+    return draftProblem(tidyAction(draft), nameChecked) ?? "";
 }
 function setTesting(on) {
     testing = on;
@@ -934,13 +956,15 @@ function setTesting(on) {
     if (r)
         r.disabled = on || !!why;
 }
-function details(label, text) {
+function details(label, text, open = false) {
     const d = el("details");
+    d.open = open;
     d.append(el("summary", "", label), el("pre", "lw-mono", pretty(text)));
     return d;
 }
-/** The panel's "Last test" for the selected node, with Retry for a step. */
-function showResult() {
+/** The panel's "Last test" for the selected node, with Retry for a step;
+ *  `openOutput` right after a run. */
+function showResult(openOutput = false) {
     const badge = nodeBadges(shown, source, popupIds()).get(sel);
     const r = shown.find((s) => resultNode(s) === sel);
     $("va_result").hidden = !badge;
@@ -950,7 +974,7 @@ function showResult() {
     if (r?.error)
         body.push(el("p", "lw-tf-err", r.error));
     if (r?.output)
-        body.push(details("Output", r.output));
+        body.push(details("Output", r.output, openOutput));
     if (r)
         body.push(details("Input", r.input));
     if (r?.id) {
@@ -969,6 +993,8 @@ function showResult() {
 /** Test the draft on the sample (`step` null), or retry one step on what
  *  the earlier steps gave it. */
 async function runTest(step) {
+    if (!draft.name.trim())
+        return askName();
     if (testing || untestable())
         return;
     const text = step ? retryInput(shown, step) : $("va_test_text").value;
@@ -1063,7 +1089,7 @@ export const pluginsPage = {
         initPicker((start) => open(null, start));
         prefsStore.subscribe(render);
         listen("va_test", "click", () => void runTest(null));
-        listen("va_test_dry", "change", showResult);
+        listen("va_test_dry", "change", () => showResult());
         void onEvent("voice-action:steps", (e) => {
             const { id, steps, retry } = e.payload;
             if (id !== draft.id || $("va_editor").hidden)
@@ -1074,14 +1100,21 @@ export const pluginsPage = {
             // A held shortcut's report doesn't end a typed run still out.
             if (e.payload.source === "typed")
                 setTesting(false);
-            announce(runSummary(steps, stepName), steps.some((s) => !s.ok));
+            const r = runResult(draft, steps, stepName);
+            announce(r.text, !r.ok, r.copy);
+            // A run opens its last step's output (a failed run stops there).
+            if (!retry && steps.length)
+                sel = resultNode(steps[steps.length - 1]);
             drawGraph();
-            showInspector();
+            showInspector(!retry);
         });
         listen("va_new", "click", openPicker);
         listen("va_export", "click", () => void exportPlugins());
         listen("va_import", "click", () => void importPlugins());
         listen("va_save", "click", () => void saveEditor());
+        listen("va_test_copy", "click", (b) => {
+            invoke("clipboard_copy", { text: copyText }).then(() => (b.textContent = "Copied"), (e) => announce(String(e), true));
+        });
         listen("va_back", "click", () => void closeEditor());
         // The bar's state: a test's answer bubble takes Esc (D139).
         void onEvent("dictation:status", (e) => {
@@ -1149,6 +1182,12 @@ export const pluginsPage = {
         });
         listen("va_name", "input", (t) => {
             draft = { ...draft, name: t.value };
+            drawGraph();
+        });
+        listen("va_name", "blur", (t) => {
+            if (t.value.trim() || nameChecked)
+                return;
+            nameChecked = true;
             drawGraph();
         });
         listen("va_icon", "click", () => setIconPicker($("va_icon_picker").hidden));

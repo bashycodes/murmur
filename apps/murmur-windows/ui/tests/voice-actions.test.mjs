@@ -241,6 +241,8 @@ test("each template opens a laid-out graph core would save", async () => {
     const named = c.id === "blank" ? { ...saved, name: "Sample" } : saved;
     assert.equal(draftProblem(tidyAction(named)), null, c.id);
     if (c.id === "blank") assert.equal(draftProblem(saved), "Give the plugin a name.");
+    // W16: until Save or leaving the field, a missing name isn't said.
+    if (c.id === "blank") assert.equal(draftProblem(saved, false), null);
     const outs = saved.steps.filter((s) => ["paste", "webhook", "script"].includes(s.kind));
     assert.deepEqual(outs.map((s) => s.kind), [l.primary.kind], c.id);
     assert.equal(saved.steps.length, l.ai ? 2 : 1, c.id);

@@ -4,9 +4,10 @@ against mock-tauri.js.
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_plugin_editor.py [port]
-A new plugin from the Blank template: the name and On sit above the graph
-and are editable with the Trigger card not selected; Test run works before
-any save and sends the draft; Save without a shortcut keeps the editor
+A new plugin from the Blank template: no missing-name error until Save
+(W16); the name and On sit above the graph and are editable with the
+Trigger card not selected; Test run works before any save, sends the draft,
+says what it would paste with Copy and opens the last step's output (W10); Save without a shortcut keeps the editor
 open, says "Saved" and stores the plugin on (D170: the Auto plugin shortcut
 runs it); Test runs again after the save. Writes shots/plugin-editor-*.png
 (gitignored). Exits non-zero on a failed check.
@@ -48,6 +49,12 @@ with sync_playwright() as p:
         pg.locator(".lw-pick-card", has_text="Blank").click()
         pg.wait_for_timeout(200)
         check(f"{scheme}: editor open", pg.locator("#va_editor").is_visible())
+        name_err = "Give the plugin a name."
+        check(f"{scheme}: no name error on open", name_err not in pg.inner_text("#va_line") + pg.inner_text("#va_err"))
+        pg.screenshot(path=str(out / f"plugin-editor-new-{scheme}.png"))
+        pg.click("#va_save")
+        pg.wait_for_timeout(50)
+        check(f"{scheme}: Save with no name says so", pg.inner_text("#va_line") == name_err and pg.locator("#va_editor").is_visible())
         # Select the output, then name the plugin: the name field stays in view.
         pg.locator('.lw-pg-node.is-step').first.click()
         pg.wait_for_timeout(50)
@@ -61,6 +68,12 @@ with sync_playwright() as p:
         sent = tests_sent(pg)
         check(f"{scheme}: Test sends the draft", len(sent) == 1 and sent[0]["action"]["name"] == "Read back")
         check(f"{scheme}: the step shows a badge", pg.locator(".lw-pg-badge").count() >= 1)
+        check(f"{scheme}: badge on its own line", pg.locator(".lw-pg-over .lw-pg-badge").count() == 0)
+        check(f"{scheme}: strip says what it would paste", pg.inner_text("#va_test_status").startswith("Passed · would paste: “"))
+        pg.click("#va_test_copy")
+        pg.wait_for_timeout(50)
+        check(f"{scheme}: Copy copies it", pg.evaluate("window.__copied") == pg.evaluate("document.getElementById('va_test_text').value"))
+        check(f"{scheme}: last step's output open", pg.locator("#va_result details[open] > summary", has_text="Output").count() == 1)
         pg.screenshot(path=str(out / f"plugin-editor-draft-test-{scheme}.png"))
         # Save with no shortcut: stays open, saved on (D170: Auto runs it).
         pg.click("#va_save")
