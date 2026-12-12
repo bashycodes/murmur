@@ -39,8 +39,13 @@ object PluginShortcuts {
         runCatching {
             val sm = ctx.getSystemService(ShortcutManager::class.java) ?: return
             val s = MurmurApp.of(ctx).settings
-            val rows = Plugins.rows(s.voiceActions).getOrNull() ?: return
             val fixed = fixed(ctx)
+            // D195: plugins unreadable: Dictate and Auto still publish; the plugin shortcuts stay as they are.
+            val rows = Plugins.rows(s.voiceActions).getOrNull()
+            if (rows == null) {
+                if (!sm.dynamicShortcuts.map { key(it) }.containsAll(fixed.map { key(it) })) sm.addDynamicShortcuts(fixed)
+                return
+            }
             val room = (sm.maxShortcutCountPerActivity - sm.manifestShortcuts.size - fixed.size).coerceIn(0, MAX)
             val want = fixed + top(rows, MurmurApp.of(ctx).dev.pluginUsage(), room).mapIndexed { i, r -> info(ctx, r, fixed.size + i) }
             // Calls are rate-limited in the background: only when the menu's plugins, order or names change.
@@ -59,19 +64,20 @@ object PluginShortcuts {
     }
 
     /**
-     * D195: the icon's Dictate and Auto (ids kept from their D175 static entries, so RegiStar's mapping holds), first in
-     * the menu. Dynamic, not in shortcuts.xml: Android gives a manifest shortcut FLAG_ACTIVITY_TASK_ON_HOME, which raises
+     * D195: the icon's Dictate and Auto, first of the dynamic shortcuts. New ids: a manifest shortcut that was pinned
+     * stays pinned and immutable under its old id (`dictate`, `auto`), and reusing that id would make every publish fail. Dynamic, not in shortcuts.xml: Android gives a manifest shortcut FLAG_ACTIVITY_TASK_ON_HOME, which raises
      * the home screen behind the trampoline, so the app you were in went away. A dynamic one starts with NEW_TASK only.
      */
     fun fixed(ctx: Context): List<ShortcutInfo> = listOf(
         ShortcutInfo.Builder(ctx, DICTATE).setShortLabel(ctx.getString(R.string.shortcut_dictate_short))
             .setLongLabel(ctx.getString(R.string.shortcut_dictate_long)).setIcon(Icon.createWithResource(ctx, R.mipmap.ic_launcher))
             .setIntent(Intent(ctx, PluginTrampolineActivity::class.java).setAction(Intent.ACTION_VIEW)).setRank(0).build(),
-        ShortcutInfo.Builder(ctx, Plugins.AUTO).setShortLabel(ctx.getString(R.string.shortcut_auto_short))
+        ShortcutInfo.Builder(ctx, AUTO).setShortLabel(ctx.getString(R.string.shortcut_auto_short))
             .setLongLabel(ctx.getString(R.string.shortcut_auto_long)).setIcon(Icon.createWithResource(ctx, R.drawable.ic_shortcut_auto))
             .setIntent(PluginTrampolineActivity.intent(ctx, Plugins.AUTO)).setRank(1).build(),
     )
-    const val DICTATE = "dictate"
+    const val DICTATE = "dictate_now"
+    const val AUTO = "auto_run"
 
     /** Of the pinned shortcuts (id → enabled), our ones to disable (plugin gone) and to enable again (plugin back). */
     fun pinnedChanges(pinned: Map<String, Boolean>, plugins: Set<String>): Pair<List<String>, List<String>> {

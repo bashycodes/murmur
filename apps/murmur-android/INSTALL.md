@@ -558,9 +558,10 @@ goes where a bubble dictation goes: the focused field, or the tap-to-copy card w
 focus. On a locked phone it asks for the unlock first. If a permission is missing it says which,
 as the *Run plugin* tile does. The app you were in stays in front (D195).
 
-Dictate and Auto are published when Murmur runs: after a fresh install or an update from 2.0.6
-or older, open Murmur once before using them (a RegiStar mapping keeps working; re-pick it only
-if RegiStar lost it).
+Dictate and Auto are published when Murmur runs: after a fresh install, open Murmur once before
+mapping them. **Upgrading from 2.0.6 or older:** open Murmur once, then map the side key
+(RegiStar), Routines or a home-screen shortcut to *Murmur › Dictate* or *Murmur › Auto* again;
+the old ones stop working (D195).
 
 There is no second icon (D175): pick the shortcut, or make Murmur the digital assistant (below).
 **Upgrading:** a RegiStar or Routines "open app" mapping, or a home-screen icon, for the old

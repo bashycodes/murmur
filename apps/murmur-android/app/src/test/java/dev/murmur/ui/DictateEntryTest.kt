@@ -98,7 +98,7 @@ class DictateEntryTest {
 
     /** D175: the Murmur icon's "Dictate" shortcut dictates. */
     @Test fun theIconsDictateShortcutStartsADictation() {
-        val shortcut = shortcutIntent(ctx, "dictate")
+        val shortcut = shortcutIntent(ctx, dev.murmur.ui.PluginShortcuts.DICTATE)
         assertEquals("D186: our own component", PluginTrampolineActivity::class.java.name, shortcut.component!!.className)
         val a = Robolectric.buildActivity(PluginTrampolineActivity::class.java, shortcut).setup().get()
         assertEquals(MurmurService.ACTION_SHOW, shadowOf(a).nextStartedService.action)

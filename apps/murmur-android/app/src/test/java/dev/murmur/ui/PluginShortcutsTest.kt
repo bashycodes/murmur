@@ -62,18 +62,34 @@ class PluginShortcutsTest {
     private fun plugin() = sm.dynamicShortcuts.single { it.id.startsWith(PluginShortcuts.PREFIX) }
 
     /**
-     * D195: Dictate and Auto are dynamic shortcuts, first in the menu, with their D175 ids. Android adds
-     * FLAG_ACTIVITY_TASK_ON_HOME to a manifest shortcut, which brought the home screen up over the app in use.
+     * D195: Dictate and Auto are dynamic shortcuts, first in the menu. Android adds FLAG_ACTIVITY_TASK_ON_HOME to a
+     * manifest shortcut, which brought the home screen up over the app in use.
      */
     @Test fun dictateAndAutoAreDynamicSoTheAppInUseStaysInFront() {
         change(listOf(row("a", "Alpha")))
         val s = sm.dynamicShortcuts.sortedBy { it.rank }
-        assertEquals(listOf("dictate", "auto", PluginShortcuts.PREFIX + "a"), s.map { it.id })
+        assertEquals(listOf(PluginShortcuts.DICTATE, PluginShortcuts.AUTO, PluginShortcuts.PREFIX + "a"), s.map { it.id })
         assertNull(s[0].intent!!.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
         assertEquals(Plugins.AUTO, s[1].intent!!.getStringExtra(PluginTrampolineActivity.EXTRA_ID))
         s.take(2).forEach { assertEquals(PluginTrampolineActivity::class.java.name, it.intent!!.component!!.className) }
         val xml = File("src/main/res/xml/shortcuts.xml").readText()
-        assertFalse("a manifest Dictate or Auto would start on top of home again", Regex("shortcutId=\"(dictate|auto)\"").containsMatchIn(xml))
+        assertFalse("a manifest Dictate or Auto would start on top of home again", Regex("shortcutId=\"(dictate|auto)").containsMatchIn(xml))
+    }
+
+    /** D195: a pinned D175 manifest shortcut stays immutable under its id; reusing `dictate` or `auto` would fail every publish. */
+    @Test fun dictateAndAutoNeverReuseTheOldManifestIds() {
+        assertTrue(PluginShortcuts.fixed(ctx).none { it.id in setOf("dictate", "auto", "new_note", "scratchpad") })
+    }
+
+    /** D195: plugins that can't be read still leave Dictate and Auto published, and the plugin shortcuts as they were. */
+    @Test fun unreadablePluginsStillPublishDictateAndAuto() {
+        val old = PluginShortcuts.info(ctx, row("a", "Alpha"), 0)
+        sm.setDynamicShortcuts(listOf(old))
+        Plugins.native = object : dev.murmur.data.PluginsNative by fake {
+            override fun summary(actionsJson: String) = """{"ok":false,"error":"broken"}"""
+        }
+        PluginShortcuts.sync(ctx)
+        assertEquals(setOf(PluginShortcuts.PREFIX + "a", PluginShortcuts.DICTATE, PluginShortcuts.AUTO), sm.dynamicShortcuts.map { it.id }.toSet())
     }
 
     /** A plugin change as the editor and list make it: the store's setter. */
