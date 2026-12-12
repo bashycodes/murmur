@@ -61,6 +61,41 @@ interface HistoryVersion {
 /** Rows with a retry running (their Retry button stays busy across reloads). */
 const retrying = new Set<number>();
 
+/** How long "Deleted · Undo" stays before the row is really deleted. */
+const UNDO_MS = 6000;
+/** The row deleted but not yet sent to `history_delete` (one at a time). */
+let pendingDelete: { id: number; timer: number } | null = null;
+
+/** Send the pending delete now (its toast ran out, another row was deleted,
+ *  or the window is closing). */
+function commitDelete(): void {
+  if (!pendingDelete) return;
+  const { id, timer } = pendingDelete;
+  clearTimeout(timer);
+  pendingDelete = null;
+  $<HTMLElement>("hist_toast").hidden = true;
+  invoke("history_delete", { id }).catch((e) => {
+    setStatus("hist_status", String(e), false);
+    void reloadHistory();
+  });
+}
+
+function deleteRow(id: number, row: HTMLElement): void {
+  commitDelete();
+  row.remove();
+  pendingDelete = { id, timer: setTimeout(commitDelete, UNDO_MS) };
+  $<HTMLElement>("hist_toast").hidden = false;
+  void reloadHistory(); // drops an emptied day heading
+}
+
+function undoDelete(): void {
+  if (!pendingDelete) return;
+  clearTimeout(pendingDelete.timer);
+  pendingDelete = null;
+  $<HTMLElement>("hist_toast").hidden = true;
+  void reloadHistory();
+}
+
 const TEMPLATE = `
 <div class="lw-home">
   <section class="lw-home-feed">
@@ -82,6 +117,7 @@ const TEMPLATE = `
       <span id="hist_status" class="lw-status"></span>
     </div>
     <div id="hist_list"></div>
+    <div id="hist_toast" class="lw-toast" role="status" hidden>Deleted <button type="button" class="lw-link" id="hist_undo">Undo</button></div>
     <div id="hist_empty" class="fl-empty" hidden>
       <div class="fl-empty-title">Nothing here yet</div>
       <div class="fl-empty-body" id="hist_empty_body">Hold your push-to-talk keys in any app and speak. Your dictations show up here.</div>
@@ -185,6 +221,7 @@ function historyRow(h: HistoryItem): HTMLElement {
   row.dataset.id = String(h.id);
   // D171: a dictation that never started shows why (Retry may recover it).
   const text = el("p", "lw-hist-text", h.final_text || h.error || "");
+  text.dir = "auto";
   body.append(text);
   const versions = h.versions ?? [];
   if (versions.length > 1) body.append(versionTabs(versions, text));
@@ -265,16 +302,7 @@ function historyRow(h: HistoryItem): HTMLElement {
     );
   }
   actions.append(
-    iconButton("Delete", ICON.trash, () =>
-      void (async () => {
-        try {
-          await invoke("history_delete", { id: h.id });
-          row.remove();
-        } catch (e) {
-          setStatus("hist_status", String(e), false);
-        }
-      })(),
-    ),
+    iconButton("Delete", ICON.trash, () => deleteRow(h.id, row)),
   );
   const time = el("span", "fl-list-time", timeText(h.ts));
   const app = h.app.replace(/\.exe$/i, "");
@@ -329,7 +357,8 @@ async function retry(id: number, b: HTMLButtonElement): Promise<void> {
 }
 
 /** Rows grouped by day, newest first (the backend's order). */
-function render(rows: HistoryItem[]): void {
+function render(all: HistoryItem[]): void {
+  const rows = all.filter((h) => h.id !== pendingDelete?.id);
   const out: HTMLElement[] = [];
   let day = "";
   let list: HTMLElement | null = null;
@@ -476,6 +505,8 @@ export const homePage: Page = {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => void reloadHistory(), 200);
     });
+    $<HTMLButtonElement>("hist_undo").addEventListener("click", undoDelete);
+    window.addEventListener("pagehide", commitDelete);
     $<HTMLButtonElement>("privacy_review").addEventListener("click", () => router.go("settings-privacy"));
     $<HTMLButtonElement>("home_usage").addEventListener("click", () => router.go("settings-openrouter"));
     prefsStore.subscribe(showKeys);

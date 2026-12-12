@@ -181,7 +181,7 @@
   let insights = {
     total_words: 12840, week_words: 2315, dictations: 412, total_ms: 5_400_000, avg_wpm: 142.7,
     current_streak: 4, longest_streak: 11, typing_wpm: 40, saved_minutes: 231,
-    top_apps: [{ app: "slack.exe", words: 6120 }, { app: "code.exe", words: 3011 }, { app: "", words: 90 }],
+    top_apps: [{ app: "Slack", words: 6120 }, { app: "Visual Studio Code", words: 3011 }, { app: "", words: 90 }],
     last7: [120, 0, 540, 300, 780, 210, 365].map((words, i) => ({ date: `2026-10-${22 + i}`, words })),
     since: "2026-08-02",
     // 18 Monday-first weeks ending this week; null = after today.

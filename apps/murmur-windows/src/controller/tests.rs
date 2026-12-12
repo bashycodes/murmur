@@ -3596,7 +3596,7 @@ fn insights_count_route_and_fixes() {
     r.c = r.c.with_insights(store.clone());
     dictate_then(&mut r, |_| {});
     let today = crate::insights::local_date(history::now_ms());
-    let v = store.lock().unwrap().view(today);
+    let v = store.lock().unwrap().view(today, None);
     assert_eq!(v.routes_7d.cloud, 1);
     assert_eq!(v.routes_7d.unknown, 0);
     assert_eq!((v.fixes.ai, v.fixes.dictionary), (1, 1));

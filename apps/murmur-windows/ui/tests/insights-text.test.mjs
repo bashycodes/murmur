@@ -4,7 +4,7 @@
 // Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dayText, legendHtml, LEGEND_LEVELS, splitKey, streakText } from "../dist/lib/insights-text.js";
+import { dayText, legendHtml, LEGEND_LEVELS, splitKey, streakText, weeksThatFit } from "../dist/lib/insights-text.js";
 
 test("legend reads Less, lightest to darkest, More", () => {
   const html = legendHtml();
@@ -51,4 +51,11 @@ test("the words-bar key names every used route with its share, in bar order", ()
   ]);
   assert.deepEqual(splitKey({ pc: 0, server: 1, cloud: 0, unknown: 0 }), [{ route: "server", text: "Your server 100%" }]);
   assert.deepEqual(splitKey({ pc: 0, server: 0, cloud: 0, unknown: 4 }), []);
+});
+
+test("the heatmap keeps only the weeks that fit its card", () => {
+  assert.equal(weeksThatFit(28 + 18 * 19, 18), 18, "wide card: every week");
+  assert.equal(weeksThatFit(28 + 18 * 19 + 500, 18), 18, "never more than there are");
+  assert.equal(weeksThatFit(260, 18), 12, "960 px window: the newest 12");
+  assert.equal(weeksThatFit(10, 18), 1, "always the current week");
 });

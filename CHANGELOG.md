@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Windows: Home and Insights fit the smallest window, deleting a dictation can be undone for 6 s, Hebrew previews and transcripts read right to left, and Insights names apps (leaving Murmur out).
+
 ## [2.1.1] - 2026-12-12
 
 ### Changed

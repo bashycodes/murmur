@@ -18,6 +18,39 @@ import { views } from "../lib/views.js";
 import { routeLabel, ROUTES, routeShare } from "./insights.js";
 /** Rows with a retry running (their Retry button stays busy across reloads). */
 const retrying = new Set();
+/** How long "Deleted · Undo" stays before the row is really deleted. */
+const UNDO_MS = 6000;
+/** The row deleted but not yet sent to `history_delete` (one at a time). */
+let pendingDelete = null;
+/** Send the pending delete now (its toast ran out, another row was deleted,
+ *  or the window is closing). */
+function commitDelete() {
+    if (!pendingDelete)
+        return;
+    const { id, timer } = pendingDelete;
+    clearTimeout(timer);
+    pendingDelete = null;
+    $("hist_toast").hidden = true;
+    invoke("history_delete", { id }).catch((e) => {
+        setStatus("hist_status", String(e), false);
+        void reloadHistory();
+    });
+}
+function deleteRow(id, row) {
+    commitDelete();
+    row.remove();
+    pendingDelete = { id, timer: setTimeout(commitDelete, UNDO_MS) };
+    $("hist_toast").hidden = false;
+    void reloadHistory(); // drops an emptied day heading
+}
+function undoDelete() {
+    if (!pendingDelete)
+        return;
+    clearTimeout(pendingDelete.timer);
+    pendingDelete = null;
+    $("hist_toast").hidden = true;
+    void reloadHistory();
+}
 const TEMPLATE = `
 <div class="lw-home">
   <section class="lw-home-feed">
@@ -39,6 +72,7 @@ const TEMPLATE = `
       <span id="hist_status" class="lw-status"></span>
     </div>
     <div id="hist_list"></div>
+    <div id="hist_toast" class="lw-toast" role="status" hidden>Deleted <button type="button" class="lw-link" id="hist_undo">Undo</button></div>
     <div id="hist_empty" class="fl-empty" hidden>
       <div class="fl-empty-title">Nothing here yet</div>
       <div class="fl-empty-body" id="hist_empty_body">Hold your push-to-talk keys in any app and speak. Your dictations show up here.</div>
@@ -143,6 +177,7 @@ function historyRow(h) {
     row.dataset.id = String(h.id);
     // D171: a dictation that never started shows why (Retry may recover it).
     const text = el("p", "lw-hist-text", h.final_text || h.error || "");
+    text.dir = "auto";
     body.append(text);
     const versions = h.versions ?? [];
     if (versions.length > 1)
@@ -215,15 +250,7 @@ function historyRow(h) {
             undo.hidden = !undo.hidden;
         }));
     }
-    actions.append(iconButton("Delete", ICON.trash, () => void (async () => {
-        try {
-            await invoke("history_delete", { id: h.id });
-            row.remove();
-        }
-        catch (e) {
-            setStatus("hist_status", String(e), false);
-        }
-    })()));
+    actions.append(iconButton("Delete", ICON.trash, () => deleteRow(h.id, row)));
     const time = el("span", "fl-list-time", timeText(h.ts));
     const app = h.app.replace(/\.exe$/i, "");
     time.title = `${app ? `${app}, ` : ""}${h.words} ${h.words === 1 ? "word" : "words"}`;
@@ -275,7 +302,8 @@ async function retry(id, b) {
     }
 }
 /** Rows grouped by day, newest first (the backend's order). */
-function render(rows) {
+function render(all) {
+    const rows = all.filter((h) => h.id !== pendingDelete?.id);
     const out = [];
     let day = "";
     let list = null;
@@ -418,6 +446,8 @@ export const homePage = {
             clearTimeout(searchTimer);
             searchTimer = setTimeout(() => void reloadHistory(), 200);
         });
+        $("hist_undo").addEventListener("click", undoDelete);
+        window.addEventListener("pagehide", commitDelete);
         $("privacy_review").addEventListener("click", () => router.go("settings-privacy"));
         $("home_usage").addEventListener("click", () => router.go("settings-openrouter"));
         prefsStore.subscribe(showKeys);
