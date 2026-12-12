@@ -185,8 +185,8 @@ object Plugins {
         return o.optString("prompt") to List(a.length()) { a.getJSONObject(it).let { f -> PluginField(f.optString("name"), f.optString("hint")) } }
     }
 
-    /** The editor's fields box, one per line, `name: what it looks like` (the PC's `parseFields`). */
-    fun parseFields(text: String): List<PluginField> = text.split('\n', ';').mapNotNull { line ->
+    /** The editor's fields box, one per line, `name: what it looks like` (the PC's `parseFields`); a hint may hold `;`. */
+    fun parseFields(text: String): List<PluginField> = text.lines().mapNotNull { line ->
         val at = line.indexOf(':')
         val name = (if (at < 0) line else line.substring(0, at)).trim()
         name.takeIf { it.isNotEmpty() }?.let { PluginField(it, if (at < 0) "" else line.substring(at + 1).trim()) }

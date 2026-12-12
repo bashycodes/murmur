@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- Plugins: a field hint may now contain `;`. The AI fields box reads one field per line (a `;` no longer starts a new field), so saving a plugin made from the Do not disturb template no longer adds three junk fields and cuts the `until` hint short. A Do not disturb plugin saved before this fix keeps its junk fields: re-create it from its template.
+
 ## [2.0.6] - 2026-12-11
 
 ### Added

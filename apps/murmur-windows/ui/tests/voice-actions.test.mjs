@@ -208,10 +208,20 @@ test("an AI step comes first and its fields edge to the sink", () => {
 });
 
 test("the fields box reads one field per line with an optional hint", () => {
-  const f = parseFields(" title \n\ndue: YYYY-MM-DD or null; where");
+  const f = parseFields(" title \r\n\ndue: YYYY-MM-DD or null\n where");
   assert.deepEqual(f, [{ name: "title" }, { name: "due", hint: "YYYY-MM-DD or null" }, { name: "where" }]);
   assert.equal(fieldsText(f), "title\ndue: YYYY-MM-DD or null\nwhere");
   assert.deepEqual(parseFields(fieldsText(f)), f);
+  // A hint may hold `;`.
+  assert.deepEqual(parseFields("until: HH:mm; null if a length was said"), [{ name: "until", hint: "HH:mm; null if a length was said" }]);
+});
+
+test("every template's fields survive the fields box", async () => {
+  const { CARDS, prefill } = await import("../dist/lib/voice-action-templates.js");
+  for (const c of CARDS) {
+    const fields = prefill(c).ai?.fields;
+    if (fields) assert.deepEqual(parseFields(fieldsText(fields)), fields, c.id);
+  }
 });
 
 test("each template opens a laid-out graph core would save", async () => {
