@@ -199,13 +199,13 @@ export function pluginIcon(a) {
     return kinds[0] ?? "flow";
 }
 /** The card's line under the name: what the plugin does, every output
- *  ("AI reads fields, then pastes where you are and sends to a webhook"). */
+ *  ("Ask AI, then pastes where you are and sends to a webhook"). */
 export function pluginDoes(a) {
     const does = sinkKinds(a).map((k) => DOES[k]);
     if (!does.length)
         return phoneOnly(a) ?? "No output yet";
     const list = does.length > 1 ? `${does.slice(0, -1).join(", ")} and ${does[does.length - 1]}` : does[0];
-    const line = a.steps.some((s) => s.kind === "interpret") ? `AI reads fields, then ${list}` : list;
+    const line = a.steps.some((s) => s.kind === "interpret") ? `Ask AI, then ${list}` : list;
     return line[0].toUpperCase() + line.slice(1);
 }
 /** A saved plugin's chip on the Plugins page: its name, shortcut, on/off,
@@ -260,7 +260,7 @@ export function actionStatus(a) {
         : "On, with no shortcut: the Auto plugin shortcut picks it.";
     const text = "the text";
     if (s.kind === "popup") {
-        const what = ai ? "AI reads the fields; they are" : `${cap(text)} is`;
+        const what = ai ? "Ask AI; its fields are" : `${cap(text)} is`;
         return { ready: true, text: `${on} ${what} shown in ${POPUP_WHERE}, not typed or sent.` };
     }
     const where = s.kind === "paste"
@@ -271,7 +271,7 @@ export function actionStatus(a) {
     const pasted = s.kind === "paste";
     return {
         ready: true,
-        text: `${on} ${ai ? `AI reads the fields, then ${pasted ? "what it wrote" : text} is` : `${cap(text)} is`} ${where}${pasted ? "" : " and not pasted"}.`,
+        text: `${on} ${ai ? `Ask AI, then ${pasted ? "what it wrote" : text} is` : `${cap(text)} is`} ${where}${pasted ? "" : " and not pasted"}.`,
     };
 }
 // ------------------------------------------------------------ graph view

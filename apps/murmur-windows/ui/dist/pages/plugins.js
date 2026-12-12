@@ -1102,11 +1102,14 @@ export const pluginsPage = {
                 setTesting(false);
             const r = runResult(draft, steps, stepName);
             announce(r.text, !r.ok, r.copy);
-            // A run opens its last step's output (a failed run stops there).
-            if (!retry && steps.length)
-                sel = resultNode(steps[steps.length - 1]);
+            // A typed run opens its last step's output (a failed run stops there);
+            // a held shortcut's run leaves the selection alone.
+            const last = steps.length ? resultNode(steps[steps.length - 1]) : "";
+            const jump = !retry && e.payload.source === "typed" && (last === TRIGGER_NODE || draft.steps.some((s) => s.id === last));
+            if (jump)
+                sel = last;
             drawGraph();
-            showInspector(!retry);
+            showInspector(jump);
         });
         listen("va_new", "click", openPicker);
         listen("va_export", "click", () => void exportPlugins());
