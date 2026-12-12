@@ -468,9 +468,9 @@ object DevSettingsForm {
     }
 
     const val BOTH_OFF = "Dictation disabled: turn on Allow server or Allow client."
-    const val NO_HOST = "Your server is on but has no address yet: dictation skips it and uses the next engine that is on, such as this phone."
-    const val PLAINTEXT = "Unencrypted: audio, text and the token cross the network as plain text. Start the host with https:// if your server has TLS."
-    const val CLOUD_NO_CONSENT = "Cloud speech-to-text has no consent yet, so dictation won't use it (Engines › OpenRouter)."
+    const val NO_HOST = "Your server has no address yet, so it's skipped."
+    const val PLAINTEXT = "Unencrypted. Use https:// if your server has TLS."
+    const val CLOUD_NO_CONSENT = "Cloud speech has no consent yet (Engines › OpenRouter)."
     const val CLOUD_NOT_IN_ORDER = "Cloud allowed but not in the route order: it will not be used."
     const val NO_TOKEN = "No token: a server with auth (the default) will reject the connection."
 

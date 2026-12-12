@@ -114,7 +114,7 @@ class DictionaryActivity : Activity() {
     private fun replLabel(snippet: Boolean) = if (snippet) "Expands to" else "Replace with (optional)"
     private fun replHelp(snippet: Boolean) =
         if (snippet) "Up to ${DictionaryEdit.MAX_EXPANSION} characters; line breaks are kept"
-        else "Leave empty to only teach the spelling; fill in to replace what the engine hears"
+        else "Empty = only teach the spelling"
 
     private fun DevUi.FieldRow.label(): TextView = (edit.parent as ViewGroup).getChildAt(0) as TextView
 

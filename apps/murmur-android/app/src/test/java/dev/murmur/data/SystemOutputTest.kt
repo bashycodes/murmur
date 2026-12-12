@@ -135,7 +135,7 @@ class SystemOutputTest {
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(app, "system_calendar")).setup().get()
         val t = texts(a)
         assertTrue("Open a phone app" in t && "Calendar event" in t && "Text message draft" in t)
-        assertTrue(t.any { "AI fields it reads: title, start, end, duration, location, description" in it })
+        assertTrue(t.any { "Fields: title, start, end, duration, location, description" in it })
         val root = a.window.decorView
         val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         root.draw(Canvas(bmp))

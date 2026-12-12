@@ -365,28 +365,28 @@ object Plugins {
     private val SYSTEM_ICONS = mapOf("calendar" to "event", "timer" to "timer", "alarm" to "alarm", "contact" to "contacts", "email" to "mail", "sms" to "sms")
 
     val TEMPLATES = listOf(
-        Template("webhook", "Send to a webhook", "Posts what you say as JSON to a web address (n8n, Make, Zapier, Home Assistant).", "webhook", icon = "webhook"),
-        Template("webhook_ai", "Webhook with AI fields", "The AI reads a task's title and due date out of what you say and sends them with it.", "webhook", TASK, icon = "task_alt"),
+        Template("webhook", "Send to a webhook", "Posts what you say as JSON to a web address.", "webhook", icon = "webhook"),
+        Template("webhook_ai", "Webhook with AI fields", "Sends a task's title and due date from what you say.", "webhook", TASK, icon = "task_alt"),
         Template("popup", "Show in a card", "Shows the cleaned text in a card above the bubble, with Copy.", "popup", icon = "sticky_note_2"),
-        Template("popup_ai", "Card with AI fields", "The AI reads a task's title and due date out of what you say and shows them.", "popup", TASK, icon = "checklist"),
+        Template("popup_ai", "Card with AI fields", "Shows a task's title and due date from what you say.", "popup", TASK, icon = "checklist"),
         // D185: the AI reads the end time or a length; Tasker turns Do not disturb on, then off again.
-        Template(DoNotDisturb.TEMPLATE, "Do not disturb", "Say until when or for how long; Tasker silences the phone and turns it back on then.", "tasker", DoNotDisturb.AI,
+        Template(DoNotDisturb.TEMPLATE, "Do not disturb", "Silences the phone until a time, via Tasker.", "tasker", DoNotDisturb.AI,
             useWhen = "I ask to silence or mute my phone, or for do not disturb, until a time or for a while", icon = "do_not_disturb_on"),
     ) + SystemOutput.APPS.map {
         // D169: one per phone app; the AI reads its fields and the app opens with them for you to confirm.
-        Template("system_${it.id}", it.title, "The AI reads ${it.noun} out of what you say. ${it.does}", "system", it.prompt to it.fields, it.id, icon = SYSTEM_ICONS[it.id].orEmpty())
+        Template("system_${it.id}", it.title, "Makes ${it.noun} from what you say.", "system", it.prompt to it.fields, it.id, icon = SYSTEM_ICONS[it.id].orEmpty())
     } + listOf(
-        Template("system_wake_alarm", "Wake-up alarm", "Say a time; the AI reads it and the alarm is set without opening the clock app.", "system", WAKE, "alarm",
+        Template("system_wake_alarm", "Wake-up alarm", "Say a time; the alarm is set.", "system", WAKE, "alarm",
             useWhen = "I ask to be woken up, or to set an alarm for a time", skipUi = true, icon = "alarm"),
         Template("blank", "Paste here", "Pastes where you are, like a dictation; change it to anything.", "paste"),
         // D187: on selected text the answer replaces it; D190: or say the text instead.
-        Template("selection_arabic", "Arabic letters", "Select Arabic typed in Latin letters; it is rewritten in Arabic script, same words, in its place.", "paste",
+        Template("selection_arabic", "Arabic letters", "Rewrites selected Latin-letter Arabic in Arabic script.", "paste",
             "Write this Arabic, typed in Latin letters and digits, in Arabic script. Keep exactly the same words and their order; do not translate or reword." to
                 listOf(PluginField("text", "the same words in Arabic script")), icon = "translate"),
-        Template("selection_grammar", "Fix grammar", "Select text; its spelling and grammar are fixed in its place, your words kept.", "paste",
+        Template("selection_grammar", "Fix grammar", "Fixes the selected text's spelling and grammar.", "paste",
             "Fix the spelling, grammar and punctuation. Keep the words, meaning, tone and language; change nothing else." to
                 listOf(PluginField("text", "the corrected text")), icon = "spellcheck"),
-        Template("selection_shorter", "Make it shorter", "Select text; it is replaced with a shorter version that says the same.", "paste",
+        Template("selection_shorter", "Make it shorter", "Shortens the selected text.", "paste",
             "Make this shorter: say the same thing in fewer words, in the same language and tone." to
                 listOf(PluginField("text", "the shorter text")), icon = "short_text"),
     )

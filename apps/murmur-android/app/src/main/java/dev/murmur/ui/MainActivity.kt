@@ -145,13 +145,13 @@ class MainActivity : Activity() {
         when (val lib = app.engine.libraryState()) {
             is NativeMurmurCore.LibraryState.Unavailable -> out += HomeTab.Notice(
                 "Speech engine unavailable.",
-                "This build was packaged without libmurmur_ffi.so (${lib.message}). Dictation needs it, or turn on the mock engine in Settings.",
+                lib.message,
             ) { startActivity(SettingsActivity.intent(this)) }
             is NativeMurmurCore.LibraryState.Loaded -> NativeMurmurCore.capabilities()?.let { c ->
                 // The app needs the phone engine and the server route (D123); tools/build-native.sh builds both.
                 if (!c.local || !c.remote) out += HomeTab.Notice(
                     "Native library mismatch.",
-                    "libmurmur_ffi.so was built with local=${c.local} remote=${c.remote}; rebuild it with tools/build-native.sh.",
+                    "Rebuild it with tools/build-native.sh.",
                 ) {}
             }
         }
@@ -310,7 +310,7 @@ class MainActivity : Activity() {
         private const val STATE_TAB = "tab"
         /** D121 Home card (lead, text). */
         const val SETUP_CLEANUP = "Set up AI cleanup."
-        const val SETUP_CLEANUP_TEXT = "Optional: tidy your dictation with your own AI server (its address and key). Tap to set it up."
+        const val SETUP_CLEANUP_TEXT = "Optional: tidy dictations with your own AI server."
         private val EXTRA_ICONS = mapOf(
             Extra.NOTES to R.drawable.ic_scr_snippet, Extra.QUICK_NOTE to R.drawable.ic_scr_file, Extra.INSIGHTS to R.drawable.ic_scr_chart,
             Extra.HISTORY to R.drawable.ic_set_history, Extra.CALLS to R.drawable.ic_scr_file, Extra.START_BUBBLE to R.drawable.ic_scr_play, Extra.STOP_BUBBLE to R.drawable.ic_scr_stop,

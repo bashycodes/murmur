@@ -15,8 +15,7 @@ import dev.murmur.learn.Suggestion
 object SuggestionDialog {
     /** D68: what [offerName] says. */
     fun offerTitle(s: Suggestion) = "Add “${s.word}” to your dictionary?"
-    const val OFFER_TEXT = "Speech recognition then listens for it, and cleanup spells it this way. " +
-        "Not now keeps it in the Dictionary's suggestions."
+    const val OFFER_TEXT = "It will be heard and spelled this way."
     const val NOT_NOW = "Not now"
 
     /** The Dictionary's suggestion dialog: its negative button dismisses [s] for good. */

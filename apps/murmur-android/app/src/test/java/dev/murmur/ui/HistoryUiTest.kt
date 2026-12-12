@@ -108,7 +108,7 @@ class HistoryUiTest {
         for (want in listOf("TEXT", "Full text\nsecond line", "RAW TRANSCRIPT", "full text second line", "App", "com.example.chat", "Inserted", "No", "Timings", "2.1 s audio · asr 830 ms · total 1400 ms", "Copy", "Delete dictation")) {
             assertTrue(want, want in t)
         }
-        assertTrue(t.any { it.startsWith("Not inserted: this text never reached the field") })
+        assertTrue(t.any { it.startsWith("Not inserted. Copy it") })
         UiTestKit.assertTouchTargets(a, "history detail")
         walk(a.window.decorView).first { it is android.widget.Button && it.text == "Delete dictation" }.performClick()
         val d = ShadowAlertDialog.getLatestAlertDialog()

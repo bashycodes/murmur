@@ -250,8 +250,8 @@ class PluginsActivity : Activity() {
         const val MOST_USED = "Most used"
         const val TILE_HELP = "The Run plugin tile in the pull-down panel runs this plugin."
         const val AUTOMATION = "Allow automation apps"
-        const val AUTOMATION_RISK = "Apps like Tasker can run a plugin, or make Murmur listen for one, if they have the key below."
-        const val INTRO = "Speak, and the cleaned text goes where the plugin says: a web address, a card, or the field you are in."
+        const val AUTOMATION_RISK = "Apps like Tasker can run plugins with the key below."
+        const val INTRO = "Send what you say to a web address, a card or an app."
 
         /** The glyph's background and ink: the plugin's colour, grey when it can't run here. */
         internal fun colors(t: Tokens, r: PluginRow): Pair<Int, Int> = if (!r.runnable) t.badgeNeutralBg to t.badgeNeutralFg else when (Plugins.accent(r.id)) {

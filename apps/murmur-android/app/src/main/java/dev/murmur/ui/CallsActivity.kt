@@ -88,8 +88,7 @@ class CallsActivity : Activity() {
     private fun renderList(): Unit = with(ui) {
         rebuild {
             topBar(TITLE, DevUi.TopNav.BACK, { finish() })
-            note("Transcribe a call recording on this phone. The recording is only read: it stays where it is, unchanged. " +
-                "Only the transcript is kept, here.")
+            note("Transcribe call recordings on this phone.")
             sectionLabel("Language of the call")
             val langs = listOf("he", "en")
             val current = language()
@@ -293,7 +292,7 @@ class CallsActivity : Activity() {
     }
 
     private fun delete(t: CallTranscript) {
-        ui.confirm("Delete this transcript?", "The transcript is deleted from this phone. The recording itself is not touched.", "Delete", onYes = {
+        ui.confirm("Delete this transcript?", "The recording itself is kept.", "Delete", onYes = {
             thread(name = "calls-delete") {
                 app.callsStore.delete(t.id)
                 runOnUiThread {
@@ -317,8 +316,7 @@ class CallsActivity : Activity() {
         const val REQ_PICK = 41
         const val REQ_AUDIO = 42
         const val AUTO = "Transcribe new call recordings"
-        const val AUTO_DESC = "Each call recording saved after you turn this on is transcribed on this phone, one at a time and never " +
-            "during a dictation. Older recordings are left alone; recordings are only read."
+        const val AUTO_DESC = "New recordings only, on this phone"
 
         fun detailIntent(c: Context, id: String): Intent = Intent(c, CallsActivity::class.java).putExtra(EXTRA_ID, id)
     }

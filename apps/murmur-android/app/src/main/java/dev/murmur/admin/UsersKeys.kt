@@ -215,6 +215,5 @@ object UsersKeys {
     }
 
     fun revokeMessage(k: KeyView) =
-        "Its next connection is refused. A dictation already running finishes. This can't be undone: to let it back in, create a new key." +
-            if (k.current) "\n\nThis is the key this app uses. After revoking it, this app can't reach the server until you save another key in Your server." else ""
+        "This can't be undone." + if (k.current) " This app uses this key and will lose the server." else ""
 }

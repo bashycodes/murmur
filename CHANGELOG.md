@@ -19,6 +19,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Changed
 
 - Windows: every page, dialog and setup step has short help texts, one short line per setting at most.
+- Android: shorter text throughout the app. Each setting has at most one short line under it, page intros are one sentence or gone, and the long explanations are removed (consent wording kept, shortened).
 
 ## [2.1.0] - 2026-12-12
 

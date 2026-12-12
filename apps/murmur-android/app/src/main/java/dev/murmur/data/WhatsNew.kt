@@ -12,17 +12,17 @@ object WhatsNew {
     const val PENDING = "whats_new_2"
 
     enum class Item(val title: String, val body: String) {
-        ENGINES("Engines", "Set up each engine once: this phone, your server, your own AI server and OpenRouter."),
-        FUNCTIONS("Functions", "One engine per function. Nothing moves to another engine without you, and a failure names the engine."),
-        CAROUSEL("Carousel", "Choose what the bubble's wheel shows, and in what order."),
-        PLUGINS("Plugins and Auto", "Plugins turn what you say into actions. Auto picks the plugin that fits."),
-        ASSISTANT("Digital assistant", "Hold the side key to dictate or run Auto, even on the lock screen."),
+        ENGINES("Engines", "Set up each engine once"),
+        FUNCTIONS("Functions", "Pick one engine per function"),
+        CAROUSEL("Carousel", "Choose what the bubble's wheel shows"),
+        PLUGINS("Plugins and Auto", "Turn what you say into actions"),
+        ASSISTANT("Digital assistant", "Hold the side key to dictate"),
     }
 
     /** Neither the assistant settings nor Default apps could be opened. */
-    const val NO_ASSISTANT_SETTINGS = "Open Settings › Apps › Default apps › Digital assistant app to choose Murmur."
+    const val NO_ASSISTANT_SETTINGS = "Choose Murmur in Settings › Apps › Default apps."
 
-    const val KEPT = "Upgrading kept your setup: each function runs where it ran before."
+    const val KEPT = "Your setup was kept."
 
     /**
      * Written once, when the store is first opened by 2.0 ([empty] = nothing stored yet, before any

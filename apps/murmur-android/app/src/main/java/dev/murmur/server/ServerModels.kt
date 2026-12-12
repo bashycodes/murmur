@@ -113,14 +113,14 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
         val s = server()
         parent.sectionLabel("FROM YOUR SERVER")
         if (!s.serverConfigured) {
-            parent.note("Download models from your own server instead of copying files. Set it up first.")
+            parent.note("Download models from your own server.")
             parent.action("Set up your server", DevUi.Style.TONAL) { EnginesActivity.open(host.activity, dev.murmur.data.Functions.Engine.SERVER) }
             return
         }
         val list = models
         val job = ServerDownloads.job
         if (list == null) {
-            parent.note("Only from your server (${s.host}), never the internet. Nothing downloads until you tap Download.")
+            parent.note("Only from your server (${s.host}).")
             parent.action(if (listing) "Checking your server…" else "Show models on your server", DevUi.Style.TONAL) { if (!listing) list() }
         } else {
             val mine = list.filter { ServerSlots.screenOf(it) == host.screen }

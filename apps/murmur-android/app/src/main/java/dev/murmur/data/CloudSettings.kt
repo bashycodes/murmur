@@ -185,8 +185,8 @@ object LiteLLM {
     const val TIMEOUT_MAX = 30_000L
     const val DEFAULT_TIMEOUT_MS = 4_000L
     /** The own server selected but its address or model is unusable: the router gets no cleanup consent. */
-    const val NOT_SET_UP = "Your own AI server is not set up: add its address and model in Settings → Engines"
-    const val URL_HINT = "/v1 is added when no path is given; include the full path if your server uses a prefix."
+    const val NOT_SET_UP = "Your own AI server isn't set up yet"
+    const val URL_HINT = "/v1 is added if no path is given"
 
     /** The router's reader; replaced in JVM tests. A library without D52 reads every address as unusable. */
     @Volatile var check: CustomAddressCheck = CustomAddressCheck { u, m -> dev.murmur.core.NativeMurmurCore.customCleanupAddress(u, m) }
@@ -430,39 +430,32 @@ object CloudText {
     const val LITELLM_DESC = "Cleanup only, on your own OpenAI-compatible server."
 
     /** D78: why cloud speech cannot be turned on while LiteLLM is the Cloud provider. */
-    const val LITELLM_NO_STT = "Your Cloud provider is your own AI server, which this app uses for AI cleanup only. " +
-        "Pick OpenRouter as the cloud provider at the top of Settings → Engines to send speech to the cloud."
+    const val LITELLM_NO_STT = "Your own AI server does cleanup only. Pick OpenRouter for cloud speech."
     /** D78: the cloud speech switch and Settings row while LiteLLM is the Cloud provider (as on Windows). */
     const val STT_NOT_AVAILABLE = "Not available"
     /** D78: the one-time notice when a saved LiteLLM + cloud speech mix is fixed on load, and when picking LiteLLM turns it off. */
-    const val LITELLM_STT_OFF_NOTICE = "Speech to text in the cloud is now off: your Cloud provider is your own AI server, which " +
-        "this app uses for AI cleanup only. Speech stays on this phone and your server."
+    const val LITELLM_STT_OFF_NOTICE = "Cloud speech is off: your own AI server does cleanup only."
 
     const val ZDR_OFF_TITLE = "Allow providers that keep data?"
-    const val ZDR_OFF_BODY = "Some providers may keep or train on your audio and text. Models without a zero-retention " +
-        "provider become usable. \"Deny data collection\" stays on unless you turn it off too."
+    const val ZDR_OFF_BODY = "Some providers may keep or train on your audio and text."
     const val COLLECTION_OFF_TITLE = "Allow providers that collect data?"
-    const val COLLECTION_OFF_BODY = "Providers that may store your audio and text, or use them for training, can then serve your requests."
+    const val COLLECTION_OFF_BODY = "Providers that may store or train on your audio and text can serve you."
 
     const val STT_CONSENT_TITLE = "Send your voice to OpenRouter?"
     fun sttConsentBody(s: SttSettings): String =
-        "When on, the audio of each dictation leaves this phone and is sent to OpenRouter (openrouter.ai) and to the " +
-            "speech-to-text provider it routes to" + (if (s.sendDictionary) ", along with your dictionary words" else "") + ". " +
-            "It is used while OpenRouter is the engine of Speech to text or Hebrew speech; if it fails, nothing else is tried. " +
-            "Routed only to zero-retention providers by default.\n\nYou can pick another engine at any time."
+        "Each dictation's audio goes to OpenRouter (openrouter.ai) and the provider it picks" +
+            (if (s.sendDictionary) ", with your dictionary words" else "") + ". Zero-retention providers only, by default."
     const val STT_CONSENT_BUTTON = "Send audio to OpenRouter"
 
     /** Spec §2.5 wording + exactly what the PromptScope sends ([cleanupSends]). */
     const val CLEANUP_CONSENT_TITLE = "Send dictated text to OpenRouter?"
     fun cleanupConsentBody(): String =
-        "After each dictation, the text (and your dictionary words) is sent to OpenRouter (openrouter.ai) and to the model " +
-            "provider it routes to. Your voice is not sent unless Cloud speech-to-text is also on. Routed only to " +
-            "zero-retention providers by default.\n\nWhat is sent: " + cleanupSends() + ".\n\nPassword fields are never " +
-            "dictated into. Used for on-device and cloud dictations; your server uses its own AI. You can turn this off at any time."
+        "Each dictation's text goes to OpenRouter (openrouter.ai) and the provider it picks. Your voice is not sent " +
+            "unless cloud speech is on. Zero-retention providers only, by default.\n\nSent: " + cleanupSends() + "."
     const val CLEANUP_CONSENT_BUTTON = "Send text to OpenRouter"
 
     /** Shown under an http:// base URL. */
-    const val HTTP_WARNING = "This address uses http://: the key and the dictated text are sent unencrypted."
+    const val HTTP_WARNING = "http:// sends the key and text unencrypted."
     const val CUSTOM_STT_NOTE = "Your own AI server does cleanup only."
 
     /** OpenRouter's cleanup consent dialog: (title, body, button). D121: the user's own server has none. */
@@ -636,7 +629,7 @@ object CloudInput {
     fun language(raw: String): Parsed<String> {
         val v = raw.trim().lowercase()
         if (v.isNotEmpty() && !Regex("^[a-z]{2,3}(-[a-z0-9]{2,8})?$").matches(v)) {
-            return Parsed(null, "Language must be empty (follow your dictation languages) or a code like en, de, pt-br")
+            return Parsed(null, "Leave empty, or a code like en, de, pt-br")
         }
         return Parsed(v, null)
     }

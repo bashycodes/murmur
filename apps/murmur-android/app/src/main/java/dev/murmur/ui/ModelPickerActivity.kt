@@ -92,9 +92,8 @@ class ModelPickerActivity : Activity() {
                 listBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also(::addView)
             }
             note(
-                if (use == Use.STT) "Prices are per hour of audio, as OpenRouter lists them; \"≈\" marks a chat model's estimate (32 audio tokens a second, plus its output). " +
-                    "Your real cost per dictation is in Usage."
-                else "Prices are an estimate per dictation (about 1,000 tokens in, a short answer out). Your real cost is in Usage.",
+                if (use == Use.STT) "Prices per hour of audio; ≈ = estimate."
+                else "Estimated price per dictation.",
             )
         }
         syncChips()

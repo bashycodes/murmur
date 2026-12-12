@@ -63,10 +63,9 @@ internal class AppStylesPage(
     /** [header]: the page's top bar (added first). */
     fun render(header: (LinearLayout.() -> Unit)? = null) = with(ui) {
         screen(header = header) {
-            note("Put an app in another group than the built-in list does (for example a work chat app the list calls personal).")
+            note("Move an app to another style group.")
             list = card { }
             action("Add app") { pick() }
-            note("Changes apply at once.")
         }
         fill()
         load()

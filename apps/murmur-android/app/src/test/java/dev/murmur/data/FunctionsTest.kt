@@ -206,7 +206,7 @@ class FunctionsTest {
         val (title, body, button) = Functions.confirmText(plan, d.cloud.stt)
         assertEquals("Move other functions too?", title)
         assertTrue(body, body.startsWith("The phone uses one cloud provider, so this also moves: Translate → OpenRouter."))
-        assertTrue(body, "Send" !in title && "is sent to OpenRouter" in body)
+        assertTrue(body, "Send" !in title && "goes to OpenRouter" in body)
         assertEquals("Move and send to OpenRouter", button)
         val c = done(Functions.set(d, Settings(), all, Fn.CLEANUP, OPENROUTER, true, now)).dev
         assertEquals(mapOf(Fn.SPEECH to DEVICE, Fn.CLEANUP to OPENROUTER, Fn.TRANSLATE to OPENROUTER), c.functions)

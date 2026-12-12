@@ -89,8 +89,7 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
 
     private fun suggestionDialog(s: Suggestion) = SuggestionDialog.show(
         activity, s, "Add “${s.word}”?",
-        "You changed “${s.heard}” to “${s.word}” after a dictation. Add the word to teach its spelling, " +
-            "or add it as a fix so “${s.heard}” is always replaced. Dismiss = never suggested again.",
+        "You changed “${s.heard}” to “${s.word}”.",
     ) { done(it) }
 
     private fun addSuggestion(word: String, asFix: Boolean) = done(SuggestionDialog.add(app, word, asFix))

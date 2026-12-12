@@ -482,7 +482,7 @@ class EnginesActivity : Activity() {
 
     private fun confirmClearCustomKey() {
         if (!app.cloudKeys.has(LiteLLM.ID)) { customKeyField.setText(""); return }
-        ui.confirm("Delete the server key?", "Removes your own AI server's key from this phone. Requests then go without one.", "Delete", onYes = {
+        ui.confirm("Delete the server key?", "Requests then go without a key.", "Delete", onYes = {
             app.cloudKeys.remove(LiteLLM.ID)
             app.engine.setCloudKey(null, LiteLLM.ID)
             customKeyField.setText("")
@@ -529,7 +529,7 @@ class EnginesActivity : Activity() {
             refresh(); return
         }
         if (CloudInput.baseUrl(customUrlField.text).value != url) {
-            customResult.show("$line. The address was changed during the test: tap Test connection again to use it.", Tone.WARN); return
+            customResult.show("$line. The address changed: test again.", Tone.WARN); return
         }
         proxyModels = m.models
         addressEdited = false
@@ -545,7 +545,7 @@ class EnginesActivity : Activity() {
         refresh()
         when {
             CloudPage.customMissing(now.cloud.customCleanup) != null -> pickCustomModel()
-            !now.cloud.customProvider -> customResult.show("$line. Saved. The cloud uses OpenRouter now: pick your own AI server as the cloud provider at the top of Engines to use it.", Tone.OK)
+            !now.cloud.customProvider -> customResult.show("$line. Saved. Pick it as the cloud provider to use it.", Tone.OK)
             before.allowCloud && !now.allowCloud -> customResult.show("$line. ${CloudText.LITELLM_STT_OFF_NOTICE}", Tone.WARN)
             now.cloudCleanupRouted -> customResult.show("$line. Cleanup uses ${now.cloud.customCleanup.model}.", Tone.OK)
         }
@@ -619,7 +619,7 @@ class EnginesActivity : Activity() {
 
     private fun confirmClearKey() {
         if (!app.cloudKeys.has(OpenRouter.ID)) { keyField.setText(""); return }
-        ui.confirm("Delete the API key?", "Removes the OpenRouter key from this phone. Cloud speech-to-text and cleanup stop until you add one.", "Delete", onYes = {
+        ui.confirm("Delete the API key?", "OpenRouter stops until you add a key.", "Delete", onYes = {
             app.cloudKeys.remove(OpenRouter.ID)
             app.engine.setCloudKey(null)
             app.engineTests.forget(OpenRouter.NAME)

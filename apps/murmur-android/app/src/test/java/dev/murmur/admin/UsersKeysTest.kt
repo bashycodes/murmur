@@ -106,7 +106,7 @@ class UsersKeysTest {
         assertNotNull(UsersKeys.nameError("  "))
         assertNotNull(UsersKeys.nameError("x".repeat(65)))
         assertNull(UsersKeys.nameError("phone"))
-        assertTrue(UsersKeys.revokeMessage(KeyView("k", "me", current = true)).contains("This is the key this app uses"))
-        assertFalse(UsersKeys.revokeMessage(KeyView("k", "phone")).contains("this app uses"))
+        assertTrue(UsersKeys.revokeMessage(KeyView("k", "me", current = true)).contains("This app uses this key"))
+        assertFalse(UsersKeys.revokeMessage(KeyView("k", "phone")).contains("This app uses"))
     }
 }

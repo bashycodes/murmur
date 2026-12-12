@@ -80,11 +80,10 @@ class InsightsActivity : Activity() {
                 for (a in s.topApps) appRow(InsightsPage.appName(a.app, ::label), a.words, InsightsPage.share(a.words, most))
             }
             note(
-                "Counted on this phone only and never sent anywhere. Clearing History keeps these numbers." +
-                    (s.since?.let { " Counting since $it." } ?: ""),
+                "Counted on this phone only." + (s.since?.let { " Since $it." } ?: ""),
             )
             action("Reset stats", DevUi.Style.DANGER) {
-                confirm("Reset stats?", "Every Insights count on this phone goes back to zero. History is not touched.", "Reset", onYes = {
+                confirm("Reset stats?", "All counts go back to zero. History is kept.", "Reset", onYes = {
                     thread { runCatching { app.insights.reset() }; runOnUiThread { announce("Stats reset"); load() } }
                 })
             }

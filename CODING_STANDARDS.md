@@ -56,6 +56,9 @@ Each rule comes from a problem a review caught before merge.
   merge must not bring back a line main deliberately removed.
 - **Decisions** get the next free `D` number on the rebased branch; a
   renumber updates every reference to the old id.
+- **UI copy** is one short line per setting (about 60 characters) in both
+  apps, or none when the label says it all; page intros one short sentence
+  at most. No paragraphs explaining fallbacks, timings or storage.
 
 ## Tests
 

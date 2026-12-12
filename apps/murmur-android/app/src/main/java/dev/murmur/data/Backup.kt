@@ -29,7 +29,7 @@ object Backup {
 
     /** Shown under the Settings rows and in the restore dialog. */
     const val SECRETS_NOTE =
-        "API keys and the server token are never in a backup: enter them again after restoring. Downloaded models are not included either."
+        "Keys, tokens and models aren't included."
 
     /** SharedPreferences file names, as the stores open them. */
     const val SETTINGS_PREFS = "murmur_settings"

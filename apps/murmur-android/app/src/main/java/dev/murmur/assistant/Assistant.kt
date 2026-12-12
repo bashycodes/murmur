@@ -87,7 +87,5 @@ object Assistant {
     const val ROW = "Use Murmur as the digital assistant"
     const val ON = "On: the side key's long press starts Auto"
     const val OFF = "Off"
-    const val NOTE = "Choosing Murmur replaces your current assistant. A long press on the side key (or the assist gesture) then starts a dictation that Auto sends to the plugin that fits, or types it like a normal dictation when Auto can't pick (fewer than 2 plugins on, or no AI). " +
-        "On Samsung, also set Settings › Advanced features › Side button › Press and hold to Digital assistant; otherwise the long press opens the power menu. " +
-        "It works on the lock screen without the unlock; anything that opens Murmur's screens asks for the unlock first. Apps that use the phone's speech recognition keep working: Murmur passes them on to the phone's own recognizer. To switch back, choose your previous assistant on the same system screen."
+    const val NOTE = "Hold the side key to run Auto. On Samsung, set Side button › Press and hold too."
 }

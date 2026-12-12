@@ -132,7 +132,7 @@ class NativeLibraryTransport(private val serverConfigJson: String) : LibraryTran
     }
 
     private companion object {
-        val OLD_LIBRARY = LibraryFailure("protocol", "This build's native library has no server downloads (rebuild it with tools/build-native.sh).")
+        val OLD_LIBRARY = LibraryFailure("protocol", "This build has no server downloads (rebuild with tools/build-native.sh).")
     }
 }
 
