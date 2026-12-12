@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-12
+
 ### Changed
 
 - Android Settings, Functions: a compact list, one row per function with its engine on the right ("Off" or "Set up" when it has none). A row opens that function's own page with its engine choice, its options and the rest of its settings: AI cleanup's strength and time limit and Read aloud's speed and voices now live there, and their separate pages are gone (D193).
@@ -1879,7 +1881,8 @@ Murmur 2.0: every engine is set up in one place and every function runs on the o
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.0.6...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/bashycodes/murmur/compare/v2.0.6...v2.1.0
 [2.0.6]: https://github.com/bashycodes/murmur/compare/v2.0.5...v2.0.6
 [2.0.5]: https://github.com/bashycodes/murmur/compare/v2.0.4...v2.0.5
 [2.0.4]: https://github.com/bashycodes/murmur/compare/v2.0.3...v2.0.4
