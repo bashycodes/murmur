@@ -200,7 +200,7 @@ ${PICKER}
       <div id="va_hook_card" class="lw-pge-sect">
         <label class="lw-tf-field"><span>Webhook URL</span>
           <input class="fl-input lw-mono-input" id="va_url" spellcheck="false" placeholder="https://hooks.example.com/…" /></label>
-        <p class="lw-tf-hint">Gets the text, transcript, app and time as JSON.</p>
+        <p class="lw-tf-hint">Gets the text, transcript, app and time as JSON. http:// isn't encrypted.</p>
       </div>
       <div id="va_script_card" class="lw-pge-sect">
         <div class="lw-tf-field"><label for="va_path">Script</label>
