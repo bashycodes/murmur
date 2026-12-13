@@ -1,0 +1,88 @@
+package dev.murmur.data
+
+import dev.murmur.data.Functions.Engine
+import dev.murmur.data.Functions.Fn
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** A1/A2: every status line, the mic row and the privacy footer come from the Functions map. */
+class FunctionStatusTest {
+    private fun d(vararg m: Pair<Fn, Engine>) = DevSettings.defaults().copy(functions = m.toMap())
+
+    @Test fun lineNamesTheEngineAndItsModelWithoutTheRulesFallback() {
+        val or = d(Fn.CLEANUP to Engine.OPENROUTER)
+        val model = or.cloud.cleanup.model.substringAfter('/')
+        assertEquals("AI cleanup: OpenRouter · $model", FunctionStatus.line(Fn.CLEANUP, or))
+        assertFalse("rules" in FunctionStatus.line(Fn.CLEANUP, or))
+        assertEquals("OpenRouter · " + or.cloud.stt.model.substringAfter('/'), FunctionStatus.text(Fn.SPEECH, d(Fn.SPEECH to Engine.OPENROUTER)))
+        assertEquals("This phone", FunctionStatus.text(Fn.CLEANUP, d(Fn.CLEANUP to Engine.DEVICE)))
+        // No choice reads as Off; Calls always run on the phone.
+        assertEquals("Off", FunctionStatus.text(Fn.CLEANUP, d()))
+        assertEquals("This phone", FunctionStatus.text(Fn.CALLS, d()))
+        val own = d(Fn.CLEANUP to Engine.OWN_AI).let { it.copy(cloud = it.cloud.copy(customCleanup = it.cloud.customCleanup.copy(model = "qwen3-8b"))) }
+        assertEquals("Your own AI server · qwen3-8b", FunctionStatus.text(Fn.CLEANUP, own))
+        assertEquals("Your own AI server", FunctionStatus.text(Fn.READ_ALOUD, own.copy(functions = mapOf(Fn.READ_ALOUD to Engine.OWN_AI))))
+    }
+
+    @Test fun usageListsTheFunctionsOnAnEngine() {
+        val m = d(Fn.SPEECH to Engine.DEVICE, Fn.READ_ALOUD to Engine.SERVER)
+        assertEquals("Used by Read aloud", FunctionStatus.usage(m, Engine.SERVER))
+        assertEquals("Not used", FunctionStatus.usage(m, Engine.OPENROUTER))
+        assertEquals(listOf(Fn.SPEECH, Fn.CALLS), FunctionStatus.usedBy(m, Engine.DEVICE))
+    }
+
+    @Test fun micSaysWhereAudioBecomesText() {
+        assertEquals("Audio is turned into text on this phone. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.DEVICE), false))
+        assertEquals("Audio is turned into text on your server. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER), false))
+        // A third party's storage is never promised: only Murmur's.
+        assertEquals("Audio is turned into text by OpenRouter. Murmur never stores it (except debug audio)", FunctionStatus.mic(d(Fn.SPEECH to Engine.OPENROUTER), true))
+        assertEquals("Murmur never stores audio", FunctionStatus.mic(d(), false))
+    }
+
+    @Test fun micNamesHebrewWhenItRunsElsewhere() {
+        assertEquals(
+            "Audio is turned into text on this phone; Hebrew on your server. Murmur never stores it",
+            FunctionStatus.mic(d(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.SERVER), false),
+        )
+        assertEquals("Audio is turned into text on your server. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER), false))
+    }
+
+    @Test fun footerListsWhatLeavesThePhone() {
+        assertEquals("Nothing leaves this phone", FunctionStatus.leaves(d(Fn.SPEECH to Engine.DEVICE, Fn.CLEANUP to Engine.OFF)))
+        assertEquals(
+            "Sent to your server: Speech to text\nSent to OpenRouter: AI cleanup and Commands & plugins",
+            FunctionStatus.leaves(d(Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.OPENROUTER, Fn.COMMANDS to Engine.OPENROUTER, Fn.TRANSLATE to Engine.DEVICE)),
+        )
+        assertEquals("Sent to your own AI server: Read aloud", FunctionStatus.leaves(d(Fn.READ_ALOUD to Engine.OWN_AI)))
+    }
+
+    @Test fun webhookPluginsCountAsLeaving() {
+        val rows = listOf(
+            PluginRow("1", "Tasks", enabled = true, sink = "webhook", host = "hooks.example.com"),
+            PluginRow("2", "Off hook", enabled = false, sink = "webhook"),
+            PluginRow("3", "Paste", enabled = true, sink = "paste"),
+        )
+        val web = FunctionStatus.webPlugins(rows)
+        assertEquals(listOf("Tasks"), web)
+        val local = d(Fn.SPEECH to Engine.DEVICE)
+        assertEquals("Plugins send to web addresses: Tasks", FunctionStatus.leaves(local, web))
+        assertFalse("example.com" in FunctionStatus.leaves(local, web))
+    }
+
+    @Test fun noChoicesYetIsNeutral() {
+        // Unmigrated: the router still uses the old settings, so never "Nothing leaves this phone".
+        val t = FunctionStatus.leaves(d())
+        assertEquals("Choose engines in Functions to see what leaves this phone", t)
+        assertFalse("Nothing leaves" in FunctionStatus.leaves(d(), listOf("Tasks")))
+    }
+
+    @Test fun everyFooterLineFitsOneShortLine() {
+        val all = DevSettings.defaults().copy(functions = Fn.entries.filter { it != Fn.CALLS && it != Fn.READ_ALOUD }.associateWith { Engine.OPENROUTER })
+        val line = FunctionStatus.leaves(all)
+        assertTrue(line, line.length <= 90 && line.startsWith("Sent to OpenRouter: ") && line.endsWith(" more"))
+        val many = FunctionStatus.leaves(d(Fn.SPEECH to Engine.DEVICE), (1..9).map { "Plugin number $it" })
+        assertTrue(many, many.length <= 90)
+    }
+}

@@ -17,7 +17,9 @@ class CloudPageTest {
     private val now = 1_792_540_800_000L
     /** The AI cleanup summary without the rules ("Medium · …"), null when no AI engine runs. */
     private fun line(d: DevSettings, phoneAi: Boolean) =
-        SettingsSummary.cleanupRow(Settings(llmEnabled = phoneAi, spokenCleanup = false), d).takeUnless { it == "Off" }
+        CleanupEngines.plannedFor(Settings(llmEnabled = phoneAi), d).takeIf { it.isNotEmpty() }?.joinToString(", then ") { r ->
+            when (r) { CleanupRoute.LOCAL -> "this phone"; CleanupRoute.SERVER -> "your server"; CleanupRoute.CLOUD -> "cloud" }
+        }?.let { "Medium · " + it.replaceFirstChar(Char::uppercase) }
 
     @Test fun sttAndCleanupAreIndependent() {
         val stt = CloudPage.enableStt(base, now)

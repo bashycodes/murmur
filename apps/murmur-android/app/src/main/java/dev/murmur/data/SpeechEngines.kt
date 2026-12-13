@@ -42,17 +42,4 @@ object SpeechEngines {
         }
     }
 
-    /** What an engine that is on but not [planned] still needs, when none can run ("Not set up: …"). */
-    fun setupHint(r: Route): String = when (r) {
-        Route.SERVER -> "add your server"
-        Route.CLIENT -> "import a speech model"
-        Route.CLOUD -> "allow ${OpenRouter.NAME}"
-    }
-
-    /** An engine that is on but not [planned], next to the ones that run ("This phone · server not set up"). */
-    fun notReady(r: Route): String = when (r) {
-        Route.SERVER -> "server not set up"
-        Route.CLIENT -> "no phone model"
-        Route.CLOUD -> "${OpenRouter.NAME} not allowed"
-    }
 }

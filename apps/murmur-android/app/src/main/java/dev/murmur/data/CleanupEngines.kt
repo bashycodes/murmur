@@ -45,10 +45,4 @@ object CleanupEngines {
     fun plannedFor(s: Settings, d: DevSettings, serverLlm: Boolean? = null): List<CleanupRoute> =
         planned(d, s.llmEnabled, serverLlm)
 
-    /** A [planned] engine in a summary line: "this phone" / "your server" / "cloud" (D78: whichever provider). */
-    fun planName(r: CleanupRoute): String = when (r) {
-        CleanupRoute.LOCAL -> "this phone"
-        CleanupRoute.SERVER -> "your server"
-        CleanupRoute.CLOUD -> SettingsSummary.CLOUD.lowercase()
-    }
 }

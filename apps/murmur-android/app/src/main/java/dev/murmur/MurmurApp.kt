@@ -1,5 +1,7 @@
 package dev.murmur
 
+import dev.murmur.core.ServerModelNames
+import dev.murmur.data.serverModelNames
 import dev.murmur.admin.TeamDictionary
 import dev.murmur.admin.TeamDictionaryStore
 import dev.murmur.core.DictEntry
@@ -384,6 +386,17 @@ class MurmurApp : Application() {
     }
 
     /** What Settings → Functions needs besides the stores (D178): which engines have their models and keys. */
+    /**
+     * D98: your server's models from this process's last probe of it (in memory, no network call) and
+     * the router's hello (cleanup_status); none when no server is set up. The drawer, Settings and
+     * Server & diagnostics name the same models.
+     */
+    fun serverModels(d: DevSettings = dev.load()): ServerModelNames {
+        if (!d.serverConfigured) return ServerModelNames()
+        val st = engine.router()?.cleanupStatus()
+        return serverHealth.latest(d.effective(), null)?.report.serverModelNames(st?.serverLlmModel)
+    }
+
     fun functionsSetup(s: Settings = settings.load()) = Functions.Setup(
         openRouterKey = cloudKeys.has(OpenRouter.ID), phoneSpeech = engine.phoneSpeechReady(s),
         hebrewModel = engine.hebrewModel() != null, phoneAi = settings.llmModelPath != null,

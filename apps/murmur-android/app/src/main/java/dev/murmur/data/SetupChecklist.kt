@@ -20,8 +20,8 @@ object SetupChecklist {
         val a11y: AccessibilityHealth.Status,
         val batteryExempt: Boolean,
         val notifications: Boolean,
-        /** Developer → Keep last dictation audio: the mic text must not say "never stored". */
-        val keepDebugAudio: Boolean = false,
+        /** The mic row's text: where audio becomes text, from Functions ([FunctionStatus.mic]). */
+        val audio: String = "Audio is never stored",
     )
 
     /** [action] null = nothing to do (done, or connecting). */
@@ -37,10 +37,10 @@ object SetupChecklist {
         "Not responding. Turn Murmur off and on again in Accessibility settings."
 
     fun rows(s: State): List<Row> {
-        val audio = "Audio is never stored" + if (s.keepDebugAudio) " (except debug audio)" else ""
+        val audio = s.audio
         return listOf(
-            if (s.mic) Row(Item.MIC, "Microphone", "$audio", "Granted", true, null, Need.REQUIRED)
-            else Row(Item.MIC, "Microphone", "$audio", "Not granted", false, "Grant", Need.REQUIRED),
+            if (s.mic) Row(Item.MIC, "Microphone", audio, "Granted", true, null, Need.REQUIRED)
+            else Row(Item.MIC, "Microphone", audio, "Not granted", false, "Grant", Need.REQUIRED),
             if (s.overlay) Row(Item.OVERLAY, "Display over other apps", "Shows the dictation bubble", "Allowed", true, null, Need.REQUIRED)
             else Row(Item.OVERLAY, "Display over other apps", "Shows the dictation bubble", "Not allowed", false, "Allow", Need.REQUIRED),
             when (s.a11y) {

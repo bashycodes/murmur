@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.core.CommitStatus
@@ -22,7 +23,11 @@ import dev.murmur.data.DevPages
 import dev.murmur.data.DevPages.Page
 import dev.murmur.data.DevSettingsForm
 import dev.murmur.data.DevSummary
-import dev.murmur.data.SettingsSummary
+import dev.murmur.data.EnginePlan
+import dev.murmur.data.FunctionStatus
+import dev.murmur.data.Functions
+import dev.murmur.data.Functions.Fn
+import dev.murmur.data.SettingsPages
 import java.text.DateFormat
 import java.util.Date
 import kotlin.concurrent.thread
@@ -30,7 +35,8 @@ import kotlin.concurrent.thread
 /**
  * Developer settings (docs/hybrid-architecture.md §5) as a hub + focused sub-pages, one
  * activity instance per page ([EXTRA_PAGE]), under the design's top bar (back, title):
- *   hub      status card (route in use, last dictation engine + client_ms, circuit) and one
+ *   hub      status card (route in use, last dictation engine + client_ms, circuit), the engine
+ *            card (formerly on Permissions, A20) and one
  *            row per page showing its current value; build info, reset, lock
  *   engines  Test session. Which engine each function uses: Settings → Functions
  *   server   moved to Settings → Engines ([EnginesActivity]); opening it lands there
@@ -88,7 +94,7 @@ class DeveloperActivity : Activity() {
                 navRow(R.drawable.ic_dev_status, "Status & server info", "Engines, circuits, last probe") { open(Page.STATUS) }
                 refreshers += {
                     val s = app.dev.load()
-                    route.text = SettingsSummary.speech(s, app.engine.phoneSpeechReady())
+                    route.text = FunctionStatus.text(Fn.SPEECH, s, app.serverModels(s))
                     val l = app.lastRoute.value
                     last.text = l?.let { d ->
                         DevSummary.lastShort(d.result) + " · " +
@@ -99,13 +105,14 @@ class DeveloperActivity : Activity() {
                     warn.text = w.joinToString("\n"); warn.visibility = if (w.isEmpty()) View.GONE else View.VISIBLE
                 }
             }
+            engineStatus()
 
             sectionLabel("DICTATION")
             card {
                 val speech = navRow(R.drawable.ic_dev_route, "Speech to text", "") { SettingsActivity.open(this@DeveloperActivity, dev.murmur.data.SettingsPages.Page.FUNCTIONS) }
                 navRow(R.drawable.ic_dev_engine, TITLES.getValue(Page.ENGINES), TEST_SESSION_NOTE) { open(Page.ENGINES) }
                 refreshers += {
-                    speech.setSubtitle("Engine · " + SettingsSummary.speech(app.dev.load(), app.engine.phoneSpeechReady()))
+                    speech.setSubtitle("Engine · " + FunctionStatus.text(Fn.SPEECH, app.dev.load(), app.serverModels()))
                 }
             }
 
@@ -357,6 +364,63 @@ class DeveloperActivity : Activity() {
         }
     }
 
+    /**
+     * ENGINE (formerly Permissions' Status card, A20; INSTALL.md's device checklist reads it): native
+     * library, speech engine, language, AI cleanup from Functions ([FunctionStatus]), and the phone's AI
+     * model only while a function runs on this phone. Lines link to their Settings page.
+     */
+    private fun LinearLayout.engineStatus(): Unit = with(ui) {
+        sectionLabel("ENGINE")
+        card {
+            when (val lib = app.engine.libraryState()) {
+                is NativeMurmurCore.LibraryState.Loaded -> infoRow("Native engine", lib.version).setTextColor(p.ok)
+                is NativeMurmurCore.LibraryState.Unavailable -> infoRow("Native engine", "Unavailable. ${lib.message}").setTextColor(p.danger)
+            }
+            val speech = infoRow("Speech engine")
+            val lang = link("Language", SettingsActivity.intent(this@DeveloperActivity, SettingsPages.Page.LANGUAGE), SettingsPages.TITLES.getValue(SettingsPages.Page.LANGUAGE))
+            val cleanup = link("AI cleanup", FunctionsPage.intent(this@DeveloperActivity, Fn.CLEANUP), Fn.CLEANUP.title)
+            val llm = link(LLM, FunctionsPage.intent(this@DeveloperActivity, Fn.CLEANUP), Fn.CLEANUP.title)
+            refreshers += {
+                val st = app.engine.state.value
+                speech.text = when (st) {
+                    is EngineHolder.State.Ready -> "Loaded: ${st.description}"
+                    EngineHolder.State.Loading -> app.engine.loadingLabel ?: "Loading model…"
+                    is EngineHolder.State.Failed -> st.message
+                    EngineHolder.State.NotLoaded -> "Not loaded"
+                }
+                speech.setTextColor(if (st is EngineHolder.State.Ready) p.ok else if (st is EngineHolder.State.Failed) p.danger else p.text)
+                val settings = app.settings.load()
+                val d = app.dev.load()
+                lang.setValue(app.resolveLanguage(settings, app.dictationGoesOffPhone()).let { dev.murmur.data.LanguageDefault.label(settings.language, it.language, it.source) })
+                cleanup.setValue(FunctionStatus.text(Fn.CLEANUP, d, app.serverModels(d)))
+                // The phone's AI model matters only while a function runs on it.
+                val l = (st as? EngineHolder.State.Ready)?.llm
+                llm.view.visibility = if (Functions.phoneAiUsed(d.functions) && l != null) View.VISIBLE else View.GONE
+                when (l) {
+                    null -> Unit
+                    EnginePlan.LlmStatus.Off -> llm.setValue("Off")
+                    EnginePlan.LlmStatus.NoModel -> llm.setValue("No GGUF model imported", bad = true)
+                    is EnginePlan.LlmStatus.Loaded -> llm.setValue(l.name)
+                    is EnginePlan.LlmStatus.Failed -> llm.setValue("Failed to load: ${l.message}", bad = true)
+                }
+            }
+        }
+    }
+
+    /** A status line that opens its Settings page; one 48 dp+ row for TalkBack. */
+    private inner class Link(val row: DevUi.NavRow, val title: String, val pageTitle: String) {
+        val view get() = row.view
+        fun setValue(value: String, bad: Boolean = false) {
+            row.setSubtitle(value)
+            row.subtitle.setTextColor(if (bad) ui.p.danger else ui.p.muted)
+            row.view.contentDescription = "$title: $value. Opens $pageTitle settings"
+        }
+    }
+
+    private fun LinearLayout.link(title: String, page: Intent, pageTitle: String): Link = with(ui) {
+        Link(navRow(null, title, "") { startActivity(page) }, title, pageTitle)
+    }
+
     private fun routeStatus() = app.engine.router()?.let { runCatching { it.routeStatus() }.getOrNull() }
 
     private fun circuitText(): String {
@@ -400,6 +464,7 @@ class DeveloperActivity : Activity() {
 
     companion object {
         const val EXTRA_PAGE = "page"
+        const val LLM = "AI model on this phone"
         private const val TEST_SESSION_NOTE = "Sends 1 s of silence through the saved routes"
         private const val PROBE_ACTIVITY = "dev.murmur.probe.EnglishProbeActivity"
 
