@@ -65,6 +65,14 @@ class SettingsUiTest {
         assertTrue(t.any { it.startsWith("Version ") && "(" !in it })
     }
 
+    @Test fun formattingRulesHaveNoSwitch() {
+        // D199: the rules always run; Language is about the language only.
+        val hub = launch()
+        assertTrue(texts(hub).none { "auto-format" in it.lowercase() })
+        val lang = launch(Page.LANGUAGE)
+        assertTrue(texts(lang).none { "auto-format" in it.lowercase() || it == "FORMATTING" })
+    }
+
     @Test fun hubHasATopBarWithBackAndNoOptionsMenu() {
         val a = launch()
         val back = walk(a.window.decorView).filterIsInstance<android.widget.ImageButton>().first()

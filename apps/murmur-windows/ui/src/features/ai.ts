@@ -7,7 +7,7 @@ import { $, el } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
 import { prefsStore, type Prefs } from "../lib/prefs-store.js";
 import type { Feature } from "../lib/router.js";
-import { cloudTimeout, noAiLevel, rulesAfterLevel, seconds, skippedWarning, timeoutNote } from "../lib/model-pages.js";
+import { cloudTimeout, seconds, skippedWarning, timeoutNote } from "../lib/model-pages.js";
 import type { CleanupEngine, CleanupRoute, CleanupStatus, CloudProvider } from "../lib/types.js";
 import { views } from "../lib/views.js";
 import { setCloudTimeouts } from "./openrouter.js";
@@ -92,7 +92,6 @@ function showLevelState(): void {
   const aiOn = engines().some((e) => available(e.route) && (e.route === "server" ? serverUsable() : engineOn(e.route)));
   const warn = skippedWarning(level, LEVELS[level]?.[0] ?? level, aiOn);
   $<HTMLElement>("ai_warnings").replaceChildren(...(warn ? [el("li", "", warn)] : []));
-  $<HTMLElement>("rules_row").hidden = noAiLevel(level);
 }
 
 /** The cloud engine's own time limit and provider (null: no cloud cleanup in this build). */
@@ -152,14 +151,11 @@ function setField(id: string, v: string): void {
   if (document.activeElement !== i) i.value = v;
 }
 
-/** The prefs fields this module owns. Runs after general's collect,
- *  so Rules only can switch the formatting rules back on. */
+/** The prefs fields this module owns. */
 export function collectAi(): Partial<Prefs> {
   const next: Partial<Prefs> = {};
   const level = $<HTMLSelectElement>("cleanup_level").value;
   next.cleanup_level = level;
-  // D130: never re-save a hidden Verbatim (none with the rules off).
-  next.spoken_cleanup = rulesAfterLevel(level, $<HTMLInputElement>("spoken_cleanup").checked);
   // Raw mode only ever skipped the LLM; "No AI" says that now (D27).
   next.raw_mode = false;
   next.llm_model_path = $<HTMLInputElement>("llm_model_path").value.trim() || null;
@@ -209,12 +205,6 @@ export const ai: Feature = {
         level.dispatchEvent(new Event("change", { bubbles: true }));
       });
     }
-    // D130: Rules only always runs the formatting rules (the switch is
-    // shown only at the AI levels).
-    level.addEventListener("change", () => {
-      const fmt = $<HTMLInputElement>("spoken_cleanup");
-      fmt.checked = rulesAfterLevel(level.value, fmt.checked);
-    });
     level.addEventListener("change", showLevel);
     views.onOr(() => {
       showTimeoutNote();

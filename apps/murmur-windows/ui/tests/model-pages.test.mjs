@@ -1,6 +1,6 @@
 // The decluttered Speech to text and AI cleanup pages: the This PC model
-// chip, the "AI engines are skipped" warning, the formatting rules that
-// follow the level (D27) and the one "Give up after" for every engine.
+// chip, the "AI engines are skipped" warning, no formatting-rules switch
+// (D199) and the one "Give up after" for every engine.
 // Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,6 @@ import {
   llmModelChip,
   pcModelChip,
   pcModelEntry,
-  rulesAfterLevel,
   skippedWarning,
   timeoutNote,
 } from "../dist/lib/model-pages.js";
@@ -67,20 +66,9 @@ test("warning: an AI engine on at a level without AI is skipped", () => {
   for (const l of ["light", "medium", "high"]) assert.equal(skippedWarning(l, l, true), "");
 });
 
-test("formatting rules follow the level (D27, D130)", () => {
-  // At AI levels the Advanced switch is kept, off or on.
-  assert.equal(rulesAfterLevel("high", false), false);
-  assert.equal(rulesAfterLevel("medium", true), true);
-  // Rules only always runs the rules (no Verbatim since D130).
-  assert.equal(rulesAfterLevel("none", false), true);
-});
-
-test("saving Rules only never keeps a hidden Verbatim (D130)", () => {
-  // collectAi saves spoken_cleanup = rulesAfterLevel(level, switch): a file
-  // with none + rules off (a downgrade, a hand edit) saves with the rules on.
-  assert.equal(rulesAfterLevel("none", false), true);
-  const ai = readFileSync(new URL("../src/features/ai.ts", import.meta.url), "utf8");
-  assert.match(ai, /next\.spoken_cleanup = rulesAfterLevel\(level, /);
+test("the formatting rules have no switch (D199)", () => {
+  const page = readFileSync(new URL("../src/pages/settings/cleanup.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /spoken_cleanup|Formatting rules first/);
 });
 
 test("AI cleanup offers no Verbatim level (D130)", () => {

@@ -33,7 +33,6 @@ const BOOL_FIELDS = [
   "restore_clipboard",
   "live_preview",
   "learn_from_edits",
-  "spoken_cleanup",
 ] as const;
 
 let modelState: ModelStatus = { state: "loading", path: "" };

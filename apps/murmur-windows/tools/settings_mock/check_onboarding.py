@@ -249,7 +249,7 @@ def walk(pg, scheme):
     pg.click("[data-ob-cleanup=rules]")
     nxt(pg)
     p = prefs(pg)
-    check(tag + "rules only saved", not p["llm_enabled"] and p["cleanup_level"] == "none" and p["spoken_cleanup"])
+    check(tag + "rules only saved", not p["llm_enabled"] and p["cleanup_level"] == "none")
 
     check(tag + "try step", visible_step(pg) == "try")
     check(tag + "first run: no what-changes line", not pg.is_visible("#ob_summary"))

@@ -5,7 +5,7 @@
 import { $, el } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
-import { cloudTimeout, noAiLevel, rulesAfterLevel, seconds, skippedWarning, timeoutNote } from "../lib/model-pages.js";
+import { cloudTimeout, seconds, skippedWarning, timeoutNote } from "../lib/model-pages.js";
 import { views } from "../lib/views.js";
 import { setCloudTimeouts } from "./openrouter.js";
 /** What each cleanup level does (D27), with the design's example of what is pasted. */
@@ -81,7 +81,6 @@ function showLevelState() {
     const aiOn = engines().some((e) => available(e.route) && (e.route === "server" ? serverUsable() : engineOn(e.route)));
     const warn = skippedWarning(level, LEVELS[level]?.[0] ?? level, aiOn);
     $("ai_warnings").replaceChildren(...(warn ? [el("li", "", warn)] : []));
-    $("rules_row").hidden = noAiLevel(level);
 }
 /** The cloud engine's own time limit and provider (null: no cloud cleanup in this build). */
 function cloudLimit() {
@@ -138,14 +137,11 @@ function setField(id, v) {
     if (document.activeElement !== i)
         i.value = v;
 }
-/** The prefs fields this module owns. Runs after general's collect,
- *  so Rules only can switch the formatting rules back on. */
+/** The prefs fields this module owns. */
 export function collectAi() {
     const next = {};
     const level = $("cleanup_level").value;
     next.cleanup_level = level;
-    // D130: never re-save a hidden Verbatim (none with the rules off).
-    next.spoken_cleanup = rulesAfterLevel(level, $("spoken_cleanup").checked);
     // Raw mode only ever skipped the LLM; "No AI" says that now (D27).
     next.raw_mode = false;
     next.llm_model_path = $("llm_model_path").value.trim() || null;
@@ -191,12 +187,6 @@ export const ai = {
                 level.dispatchEvent(new Event("change", { bubbles: true }));
             });
         }
-        // D130: Rules only always runs the formatting rules (the switch is
-        // shown only at the AI levels).
-        level.addEventListener("change", () => {
-            const fmt = $("spoken_cleanup");
-            fmt.checked = rulesAfterLevel(level.value, fmt.checked);
-        });
         level.addEventListener("change", showLevel);
         views.onOr(() => {
             showTimeoutNote();

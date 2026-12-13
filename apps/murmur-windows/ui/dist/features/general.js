@@ -18,7 +18,6 @@ const BOOL_FIELDS = [
     "restore_clipboard",
     "live_preview",
     "learn_from_edits",
-    "spoken_cleanup",
 ];
 let modelState = { state: "loading", path: "" };
 /** The backend's default model paths (get_model_status), empty until it answers. */

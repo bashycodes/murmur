@@ -7,7 +7,7 @@
 // always gets the text around the cursor and the words on screen (never the
 // app name).
 
-import { advanced, group, row, toggle } from "../../lib/markup.js";
+import { advanced, group, row } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
 import { browseButton, LLM_DOWNLOAD_ROW } from "../../features/models.js";
 import { engineGroup, functionPage } from "./functions.js";
@@ -93,12 +93,6 @@ ${advanced(
       <option value="15000">15 seconds</option>
     </select>`,
   ) +
-    row(
-      "Formatting rules first",
-      "Off: the AI gets your words as heard.",
-      toggle("spoken_cleanup", "Formatting rules first", `data-save="prefs"`),
-      `id="rules_row"`,
-    ) +
     row(
       "Model file",
       "Empty = the default model.",

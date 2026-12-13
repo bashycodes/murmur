@@ -48,6 +48,13 @@ class BackupIoTest {
         app.insights.record(System.currentTimeMillis(), "three little words", 900, "com.chat")
     }
 
+    @Test fun anOldAutoFormatValueIsDroppedOnSave() {
+        // D199: a restored `spoken_cleanup` is accepted, then ignored and cleared.
+        prefs(Backup.SETTINGS_PREFS).edit().putBoolean("spoken_cleanup", false).commit()
+        app.settings.save(app.settings.load())
+        assertFalse(prefs(Backup.SETTINGS_PREFS).contains("spoken_cleanup"))
+    }
+
     @Test fun exportHoldsEveryStoreButNoSecret() {
         seed()
         val text = BackupIo(app).export()

@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Both apps: the formatting rules (spoken punctuation, fillers, "scratch that") now always run. Android drops the *Auto-format* switch from Language, Windows drops *Formatting rules first* from AI cleanup; a saved "off" is ignored.
+
 ## [2.2.0] - 2026-12-13
 
 ### Changed

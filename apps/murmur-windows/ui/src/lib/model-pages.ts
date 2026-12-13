@@ -76,14 +76,6 @@ export function skippedWarning(level: string, levelName: string, aiEngineOn: boo
   return aiEngineOn && noAiLevel(level) ? `AI engines are skipped at ${levelName}.` : "";
 }
 
-/**
- * `spoken_cleanup` after the level changed to `next` (D27, D130): Rules
- * only turns the formatting rules on, and an AI level keeps the Advanced choice.
- */
-export function rulesAfterLevel(next: string, rules: boolean): boolean {
-  return next === "none" || rules;
-}
-
 /** The backend's accepted cloud cleanup limits (murmur-router CLEANUP_TIMEOUT_RANGE_MS, CUSTOM_…). */
 const CLOUD_RANGE: Record<CloudProvider, [number, number]> = {
   openrouter: [800, 8000],

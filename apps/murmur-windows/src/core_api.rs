@@ -94,8 +94,7 @@ pub struct SessionConfig {
     /// Drop Whisper's stock silence phrases.
     pub hallucination_guard: bool,
     /// Deterministic spoken cleanup (punctuation words, fillers,
-    /// backtracking, ITN); user pref "Auto-format punctuation, fillers and
-    /// corrections".
+    /// backtracking, ITN); always on in the shell (D199).
     pub spoken_cleanup: bool,
     /// LLM KV prefill while the user speaks.
     pub llm_prefill: bool,

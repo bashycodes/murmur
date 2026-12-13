@@ -76,7 +76,6 @@ export async function snapshot(): Promise<Before> {
           model_source: p.model_source,
           llm_enabled: p.llm_enabled,
           cleanup_level: p.cleanup_level,
-          spoken_cleanup: p.spoken_cleanup,
           raw_mode: p.raw_mode,
           llm_model_path: p.llm_model_path,
           shortcuts: { ...p.shortcuts },
@@ -145,7 +144,7 @@ export async function keepBefore(): Promise<void> {
         }
         views.setOr(await invoke<OrView>("dev_cleanup_set_engines", { engines: b.cleanup.engines }));
       }
-      Object.assign(back, savedPrefs("llm_enabled", "cleanup_level", "spoken_cleanup", "raw_mode", "llm_model_path"));
+      Object.assign(back, savedPrefs("llm_enabled", "cleanup_level", "raw_mode", "llm_model_path"));
     }
     // D177: the functions as they were; one that can't go back without a
     // confirm (it would move another, or OpenRouter asks) is left as is.

@@ -303,10 +303,9 @@ in an error pill that names the path.
 
 ## AI cleanup (optional, off by default)
 
-The formatting rules run without it (D27): while "Auto-format punctuation,
-quotes, fillers and corrections" is on, spoken punctuation, quote / unquote,
-parentheses, brackets, dash, fillers, "scratch that", numbers, lists, email
-layout and the writing style are applied on this PC. Settings → AI cleanup
+The formatting rules always run without it (D27, D199): spoken punctuation,
+quote / unquote, parentheses, brackets, dash, fillers, "scratch that",
+numbers, lists, email layout and the writing style are applied on this PC. Settings → AI cleanup
 turns on llama.cpp cleanup on top (run-on sentences, leftover fillers,
 corrections, tone per app; DECISIONS D5/D10/D11). It needs two files, and
 neither is downloaded automatically:
@@ -345,13 +344,11 @@ Settings → AI cleanup:
   saves nothing else).
 * **Cleanup level** *Rules only* (was "None — exactly
   what you said"; since D27 the core still formats at `none`), Light /
-  Medium / High. Rules only always runs the formatting rules
-  (`spoken_cleanup`); at Light / Medium / High, Advanced → *Formatting rules
-  first* decides whether the rules run before the AI. Migration
+  Medium / High. Every level runs the formatting rules first; there is no
+  switch for them (D199; a saved `spoken_cleanup` is ignored). Migration
   (`prefs_rev` 3): the old "Raw mode" box, which only ever skipped the LLM,
   becomes No AI and is gone from the UI. The *Verbatim* level (none with the
-  rules off) is gone since D130: `prefs_rev` 11 turns the rules back on, so a
-  saved Verbatim opens as Rules only.
+  rules off) is gone since D130: a saved Verbatim opens as Rules only.
 * **Style** per bucket (Personal chats / Work chats / Email /
   Everything else: Formal, Casual, Very casual, Excited, each with an example
   line). Defaults: chats casual (no final period), email and everything else
@@ -606,7 +603,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] The NSIS installer built with `--config tauri.llm.conf.json` puts `murmur_llm.dll` beside `Murmur.exe`, and AI cleanup loads on a PC without Rust/VS (only the VC++ redistributable).
 - [ ] Per-app styles: defaults → a WhatsApp / Slack dictation ends without a final period, Outlook keeps it; with Personal = Very casual and AI cleanup on, WhatsApp gives lowercase without a final period; Email stays formal.
 - [ ] Style per app: dictate into Notepad, open AI cleanup → *Add* lists Notepad; add it as Personal → Save → a Notepad dictation ends without a final period. An old prefs.json with `app_buckets` opens as rows and saves back with the same keys; adding the same app twice says "Already in the list".
-- [ ] Cleanup level: an old prefs.json with `"cleanup_level":"none","spoken_cleanup":false` opens as *Rules only*; "comma" then becomes ",".
+- [ ] Cleanup level: an old prefs.json with `"cleanup_level":"light","spoken_cleanup":false` still formats: "comma" becomes ","; Advanced has no *Formatting rules first* switch.
 - [ ] Debug log line has `"style":"casual"` for WhatsApp and `"llm"` (`llm_skipped_clean` with AI on and an already clean dictation).
 - [ ] Insights tab: after a dictation the numbers and today's bar update without reopening; Delete all in History leaves them; Reset stats (confirm) zeroes them; a first start with existing History shows its totals.
 - [ ] History tab: search filters, Copy, Re-paste (Settings hides, text lands in the previously focused app), Delete, Delete all (second click), retention change prunes.

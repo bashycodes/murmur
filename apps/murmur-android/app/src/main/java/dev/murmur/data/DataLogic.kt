@@ -82,8 +82,6 @@ data class Settings(
     val carousel: Carousel = Carousel(),
     /** D90: the language Translate (on the Carousel) types in (whisper code); "" = the other keyboard language. */
     val translateTo: String = "",
-    /** core-p1 deterministic spoken cleanup ("Auto-format punctuation, fillers and corrections"). */
-    val spokenCleanup: Boolean = true,
     /** On-device ASR engine; Parakeet is English-only (D4/D12). */
     val asrEngine: dev.murmur.core.AsrEngine = dev.murmur.core.AsrEngine.WHISPER,
     /**
@@ -287,8 +285,7 @@ data class Settings(
 
     /**
      * The effective cleanup level: LLM off → NONE; on with NONE selected → [strength]. NONE
-     * (and `raw_mode`) only switch the LLM off: the deterministic formatting still runs whenever
-     * [spokenCleanup] ("Auto-format") is on.
+     * (and `raw_mode`) only switch the LLM off: the formatting rules always run (D199).
      */
     val effectiveCleanup: CleanupLevel
         get() = if (!llmEnabled) CleanupLevel.NONE else strength
@@ -315,7 +312,6 @@ data class Settings(
         maxSamples = sessionCap().maxSamples,
         partialIntervalMs = if (livePreview) PARTIAL_INTERVAL_MS else null,
         llmTimeoutMs = llmTimeoutMs,
-        spokenCleanup = spokenCleanup,
         segmentPauseMs = SEGMENT_PAUSE_MS,
         styles = styles,
     )
