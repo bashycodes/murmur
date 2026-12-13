@@ -251,6 +251,12 @@ fn whats_new_seen(state: tauri::State<'_, AppState>) -> Result<(), String> {
     p.save(&state.path).map_err(|e| e.to_string())
 }
 
+/// W27: the release notes bundled at build time, newest first.
+#[tauri::command]
+fn whats_new_notes() -> Vec<crate::whats_new::Release> {
+    crate::whats_new::notes()
+}
+
 #[tauri::command]
 fn set_prefs(
     app: AppHandle,
@@ -698,6 +704,7 @@ pub fn run() {
             suggestions_list,
             suggestion_accept,
             suggestion_dismiss,
+            suggestions_dismiss_many,
             app_style_choices,
             recent_apps_clear,
             dictionary_import,
@@ -764,6 +771,7 @@ pub fn run() {
             dev_functions_get,
             dev_function_set,
             whats_new_seen,
+            whats_new_notes,
             dev_meeting_routes_set,
             dev_or_set_privacy,
             dev_or_set_budget,
@@ -781,6 +789,7 @@ pub fn run() {
             meeting_get,
             meeting_copy,
             meeting_delete,
+            meeting_rename,
             meeting_retry,
             meeting_summarise,
             meeting_prompt_answer,

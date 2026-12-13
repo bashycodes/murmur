@@ -18,6 +18,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
+- Windows: Scratchpad is out of Beta, notes can be deleted and empty ones are discarded; meetings can be renamed; Style chips show app names; What's new shows the newest release, with links to the pages it names.
+- Both apps: dictionary suggestions skip phrases, number words and common words, and add "Dismiss all"; Android uses compact ✓ / ✕ buttons, Windows explains export in plain words.
 - Windows: Home and Insights fit the smallest window, deleting a dictation can be undone for 6 s, Hebrew previews and transcripts read right to left, and Insights names apps (leaving Murmur out).
 - Windows: Data and privacy, the Home banner, OpenRouter's "Used for", spend labels and the sidebar card follow Functions; each function page shows what runs it now and its unencrypted warning.
 - Windows plugin editor: Test run says what it would paste (with Copy) under the toolbar and opens the last step's output; the AI step is "Ask AI" with a growing Instructions box; a new plugin asks for a name only on Save.
@@ -27,6 +29,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows Settings: keyboard focus stays inside it, a failed server test says what to fix, Shortcuts lists plugin keys, the sidebar card shows models and opens Functions, and each settings item has its own icon.
 - Windows plugin templates: the TickTick token, the agent's folder and the notes file are set on the plugin (the token in Credential Manager), and each template says what it does in plain words.
 - Both apps: each plugin template has its own "Use when…" example and test sample, an empty "Use when…" asks to be filled in, placeholders are italic, and the Windows shortcut field says "Press keys…".
+- Android: settings pages save each change at once ("Saved"), Excluded apps is a searchable app list with checkboxes, and Timing uses a switch, a seconds slider and a minutes stepper.
+- Android: shorter drawer (one Bubble switch; the quick note sits in Notes), "Bubble & Carousel" page, digital assistant setup steps, Writing style opens the Style tab, Mock engine moved to Server & diagnostics, version without the build hash until tapped.
 
 ## [2.1.1] - 2026-12-12
 

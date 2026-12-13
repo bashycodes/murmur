@@ -59,15 +59,15 @@ background* (each is a row on the *Permissions* page, menu ☰ → Permissions: 
 *Native engine* `murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26).
 
 **3. Point it at the server.** Menu ☰ → *Settings* → *Engines* → *Your server*: host = the PC's
-`100.x.y.z` (or its VPN DNS name), port `7313`, *Paste* the key, *Save*, then *Test connection* → `OK · median N ms … · parakeet`. *Settings → Functions →
+`100.x.y.z` (or its VPN DNS name), port `7313`, *Paste* the key, *Test connection* → `OK · median N ms … · parakeet`; Back saves it. *Settings → Functions →
 Speech to text*: pick *Your server* (applies at once). Plain `ws://` works to any address. To
-dictate on the phone instead, import a model (§2, §5) or tick *Settings → Mock engine*, and pick
+dictate on the phone instead, import a model (§2, §5) or tick *Settings → Server & diagnostics → Mock engine*, and pick
 *This phone*.
 
 **4. Smoke checklist (10 minutes).** Note the phone model, Android version and pass/fail per line.
 - [ ] Notes app, **tap** the bubble, say a sentence, tap again: the preview says `via server` and
-      the text is inserted. With *Settings → Timing & limits → Stop after silence* set to 1500 (off,
-      0, by default on a fresh install since D104; an install from before keeps 1500), stop talking
+      the text is inserted. With *Settings → Timing & limits → Stop by itself after silence* on at 1.5 s
+      (off by default on a fresh install since D104; an install from before keeps 1.5 s), stop talking
       instead: after ~1.5 s of silence the dictation ends by itself (hands-free endpointing).
 - [ ] Long dictation (30 s+, with pauses; live transcription, always on): the text appears well
       under a second after you stop; the debug line shows `segments` ≥ 2 and `pre_asr_ms` > 0.
@@ -363,7 +363,7 @@ debug log says "Hebrew model failed: …". Auto-detect stays English-first.
 2. Phone: join the same VPN (or be on the same LAN). No extra permission is needed.
 3. Menu ☰ → **Settings** → **Engines** → *Your server* (Developer settings' old *Server* page opens it too):
    host = the server's `100.x.y.z` or its VPN DNS name, port `7313`, *Paste* the key,
-   *Save*, then *Test connection* → "OK · median N ms (…) · murmur-server … · parakeet".
+   *Test connection* → "OK · median N ms (…) · murmur-server … · parakeet"; leaving the page saves it.
 4. Dictate: the hub's status card shows *Last dictation* `Server · client N ms`; *Status &
    server info → Active engine* shows `Server 100.x.y.z:7313 · …`.
 5. **Engines → Your server · Timeouts → Connect timeout** (default **2500 ms** since D24; a stored 800, the old default, becomes 2500
@@ -449,22 +449,21 @@ current value and open a page:
 | Writing style · *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
 | General · *Carousel* | What holding the bubble shows: Read aloud, Command Mode, Translate (with *Translate into*), Copy last and each plugin that is on, each with a switch; *Change order* (↑ / ↓; the wheel always uses this order); *Bubble* card: Show the bubble, Bubble size, Shrink, Shrink to a dot, Shake to restore, Live preview | at once |
 | General · *Read aloud* | Reading speed (0.5–2×); *Engine* (which one reads: *Settings → Functions*); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed | at once |
-| General · *Excluded apps* | package names, one per line (checked) | *Save* |
-| General · *Timing and limits* | Stop after silence (ms, 0 or 300–10000), session limit (1–20 min) | *Save* |
+| General · *Excluded apps* | Built-in banking and payment apps (read-only), then a searchable list of launcher apps with a checkbox each; saved ones first, also when not installed | at once |
+| General · *Timing & limits* | *Stop by itself after silence* switch, *After* slider (0.3–10 s) when on; *Longest dictation* stepper (1–20 min) | at once |
 | Digital assistant | *Use Murmur as the digital assistant* (On / Off) opens the system's Digital assistant app choice; a note says what the side key's long press then does and how to switch back (D172) | system screen |
 | Models · *Speech to text* | *Engine* (chosen on *Functions*). *On this phone*: the model in use → *Model on this phone* (Whisper or Parakeet, *Speech model (whisper)* / *Parakeet model folder* imports), *Import another model*, *Keep loaded while the server is used* (hybrid) | at once (reloads) |
 | Models · *AI cleanup* | *Engine* (chosen on *Functions*); *AI cleanup model* import; strength; give up after. The row says e.g. "Medium · Your server, then rules" | at once (reloads) |
 | Connections · *Functions* | One tile per function: *Speech to text*, *Hebrew speech*, *AI cleanup*, *Commands & plugins*, *Translate*, *Read aloud*, *Calls* (this phone only, shown for clarity). Each has one *Engine* dropdown (TalkBack: "<function> engine"): This phone, Your server, Your own AI server, OpenRouter, as the function allows (Commands never your server, Read aloud never OpenRouter); one not set up is listed disabled with why ("Not set up", "No AI model"), and *Set up in Engines →* opens Engines. AI cleanup also has *Off*. Then the function's own options: its model (phone model, OpenRouter's model picker), *Translate into*, Read aloud's voice (your server's voice, your own AI server's speech model and voice, or the phone's voice per language). OpenRouter asks its consent first (every time a function moves onto it); a pick that moves another function (one cloud provider) names it in the same dialog, and Cancel changes nothing. This phone for a text function loads the AI model; none on it unloads it. One engine, no fallback: if it can't run, the function stops with a message naming it (D178). The row says "Speech to text: Your server · AI cleanup: This phone" | at once |
-| Connections · *Engines* | One card per engine, each with a status badge (*Not set up* / *Not tested* / *Connected* / *Error* with the cause; TalkBack reads the card's name and status and announces a change): *This phone* (speech, Hebrew and AI models → their import pages), *Your server* (host, port, certificate pin, token, timeouts; *Save*, *Test connection*; *Users & keys* with an admin key), *Your own AI server* (address, optional key, *Test connection*, model), *OpenRouter* (key: *Save key*, *Test*; the consents given). Which engine each function uses is chosen on *Functions*. The row shows the server's last check ("Your server: connected · 41 ms") | *Save* (server), at once (keys) |
+| Connections · *Engines* | One card per engine, each with a status badge (*Not set up* / *Not tested* / *Connected* / *Error* with the cause; TalkBack reads the card's name and status and announces a change): *This phone* (speech, Hebrew and AI models → their import pages), *Your server* (host, port, certificate pin, token, timeouts; *Test connection*; *Users & keys* with an admin key), *Your own AI server* (address, optional key, *Test connection*, model), *OpenRouter* (key: *Save key*, *Test*; the consents given). Which engine each function uses is chosen on *Functions*. The row shows the server's last check ("Your server: connected · 41 ms") | on leaving the page (server), at once (keys) |
 | Connections · *Cloud* | The Cloud page (§5c); the row shows this month's cost | at once |
 | Data & privacy | *Keep history* (Keep / 24 hours / Never save, asks before deleting); *Learn from my edits*; *Debug log* | at once |
 | Back up & restore | *Export all data*, *Restore from a backup* | – |
-| Advanced | *Developer settings*, *Mock engine* switch | at once |
+| Advanced | *Server & diagnostics* (holds the *Mock engine* switch) | at once |
 | About | version | – |
 
-The rule: a page with typed fields has *Save* in the top bar (grey until something changed and
-every field is valid; errors under the field; leaving with unsaved changes asks *Discard
-changes?*); switches and choices apply at once, like Developer → *Debug log & audio*. The
+The rule: every change applies at once and shows a short "Saved". Engines › *Your server* saves
+valid edits when you leave the page or the app; invalid ones ask *Discard changes?*. The
 *Server & diagnostics*' *Language* and *AI cleanup* lines open their pages.
 
 ## Developer settings layout
@@ -481,9 +480,8 @@ A hub with grouped cards; each row shows its current value and opens a focused p
 | *Debug log & audio* | Debug log, Keep last dictation audio (apply at once); View / Share / Clear | – |
 | *Build* | native library, *Reset to defaults* (asks first), *Lock* | – |
 
-*Save* stays grey until something on the page changed and every field is valid (errors show
-under the field; a bad stored value on another page is named in the page's banner). Leaving a
-page with unsaved changes asks *Discard changes?*. Secrets never appear in the accessibility
+Changes apply at once; typed server fields are on *Settings → Engines › Your server*, which
+saves valid edits on leaving and asks *Discard changes?* for invalid ones. Secrets never appear in the accessibility
 tree (other accessibility services only see "set (hidden)").
 
 ## Unlocking Developer settings
@@ -522,7 +520,7 @@ The AI's answer is otherwise used as it gave it (D59).
 
 ## 7. Use it
 
-Menu ☰ → **Start / show bubble**. Focus any text field and the bubble appears by the
+Menu ☰ → **Bubble** switch. Focus any text field and the bubble appears by the
 keyboard:
 
 - **tap** starts hands-free dictation; tap again to stop and insert;
@@ -665,7 +663,7 @@ Every screen uses the app design (top bar, cards, light and dark):
 
 | Screen | Contents |
 |---|---|
-| Shell | top bar with the menu ☰; bottom bar *Home* / *Dictionary* / *Style* / *Snippets*; drawer: words / wpm / day streak, *Engines* card (opens where routing is set), *Settings*, *Permissions* (badge "N to fix"), *Help*, *More* (Notes, Quick note, Insights, History, Start / show bubble, Stop bubble, Speech model (local / hybrid), Developer settings (when visible)), version. Back closes the drawer first |
+| Shell | top bar with the menu ☰; bottom bar *Home* / *Dictionary* / *Style* / *Snippets*; drawer: words / wpm / day streak, *Engines* card (opens where routing is set), *Settings*, *Permissions* (badge "N to fix"), *Help*, *More* (Notes with the quick note pinned on top, Insights, History, Calls, a Bubble switch), version. Back closes the drawer first |
 | Home | notices while dictation can't start (they open Permissions / Settings); recent dictations as cards by day (text, time · app, route tag, *Copy*, ⋮ *Open details* / *Delete*) |
 | Permissions | banner while a required permission is missing; *Setup* (5 permissions + *Keep it running*); footer: what leaves the phone, from Functions. The engine status moved to Server & diagnostics → *Engine* |
 | Dictionary / Snippets tabs | search, cards (*heard → word*, *say → paste*), **+** to add, tap to edit, TalkBack action / long-press to delete; *Suggestions* card above the words while any wait; top-bar *Import or export* (JSON). Edit page: *Save* and *Delete* in the top bar (Save when changed + valid), Discard prompt, *Snippet* switch |
@@ -683,8 +681,8 @@ Every screen uses the app design (top bar, cards, light and dark):
 
 **Developer settings (D17)**
 - [ ] Over a retired `local` or `remote` install: dictionary/history kept. Developer settings
-      visible in *Settings → Advanced*. Host validation (*Server* page): `http://x`, `10.0.0.1:7313`, `256.1.1.1`,
-      `a_b.com` show inline errors and the top-bar *Save* greys out.
+      visible in *Settings → Advanced*. Host validation (*Engines › Your server*): `http://x`, `10.0.0.1:7313`, `256.1.1.1`,
+      `a_b.com` show inline errors, and Back asks *Discard changes?*.
 - [ ] Server off: dictation works on the phone (Server & diagnostics `Loaded: client: …`); *Test
       session* (*Developer settings → Engine options*) says `OK: Client (on-device) · … EMPTY (no_speech)`.
 - [ ] Server up (VPN): *Test connection* shows median RTT + server version;
@@ -700,12 +698,12 @@ Every screen uses the app design (top bar, cards, light and dark):
 - [ ] Both engines off (*Settings → Speech to text*) → the red "Dictation disabled" banner (also on the hub's status card); tapping the bubble
       toasts "Dictation disabled — enable server or client in Developer settings".
 - [ ] *Settings* hub: every row's grey line matches its page; toggling *Bubble → Live preview*
-      changes the hub row on Back without *Save*; *Timing & limits* *Save* stays grey for 25 min
-      (red "Enter 1–20 minutes") and Back after an edit asks *Discard changes?*; TalkBack reads
+      changes the hub row on Back without *Save*; *Timing & limits* and *Excluded apps* save each
+      change at once with a short "Saved" (minutes stop at 1 and 20); TalkBack reads
       each switch row as one switch and each choice as a radio button; dark mode follows the phone.
 - [ ] Settings changes apply to the next dictation without reloading the model (Server & diagnostics
       keeps `Loaded:`; logcat `MurmurEngine` shows no reload) unless *Keep loaded while the server is used* changed.
-- [ ] Token survives an app restart (Keystore); *Clear* + *Save* removes it. With TalkBack (or a
+- [ ] Token survives an app restart (Keystore); *Clear*, then Back, removes it. With TalkBack (or a
       UI dump) the token field reads "set (hidden)", also after *Show*.
 - [ ] Parakeet (6-8 GB phone): folder import, `Loaded: client: Parakeet …`, jfk-style
       dictation accuracy and latency; hotwords work (`TMPDIR` = cache dir); low-RAM phone falls back to whisper.
@@ -805,8 +803,8 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
 - [ ] Reboot the phone: the bubble service comes back without opening the app (accessibility
       on), or a "Turn Murmur back on" notification appears (accessibility off).
 - [ ] Update in place (reinstall with `-r`): the service restarts (MY_PACKAGE_REPLACED).
-- [ ] *Stop bubble*: the service stays stopped (the a11y watchdog and the boot receiver
-      respect it); *Start / show bubble* brings it back.
+- [ ] *Bubble* switch off: the service stays stopped (the a11y watchdog and the boot receiver
+      respect it); switching it on brings it back.
 
 **Live preview / silence**
 - [ ] Fresh install: *Live preview* is off and no transcript shows while speaking; turn it on.
@@ -880,7 +878,7 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
 - [ ] TalkBack: Permissions page rows read as one item each ("Microphone, Granted…"); *Keep it running*
       announces expanded / collapsed; Dictionary rows offer *Delete* in the actions menu.
 
-**Shell** (mock engine: *Settings → Mock engine*, then the real engine)
+**Shell** (mock engine: *Settings → Server & diagnostics → Mock engine*, then the real engine)
 - [ ] Tap dictation into Notes, WhatsApp, the Chrome URL bar and a notification reply.
 - [ ] Mode wheel (D154): hold the bubble docked right, then left, high and low on the screen and just
       above the keyboard: the half circle opens away from the edge, every slice fully on screen. Slide

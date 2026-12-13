@@ -184,25 +184,37 @@ function pickTab(b: Bucket, focus = false): void {
   if (focus) $<HTMLElement>(`style_tab_${b}`).focus();
 }
 
-/** Apps that land in `b` now: your rows, then built-ins you didn't move. */
-function appsIn(b: Bucket): string[] {
-  const names: string[] = [];
-  const push = (n: string) => {
-    if (!names.includes(n)) names.push(n);
+/** An app without a known name: its exe stem capitalised ("mychat" ->
+ *  "Mychat"); a web host stays as typed. */
+export function displayName(key: string): string {
+  return key.includes(".") ? key : key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+/** Apps that land in `b` now: your rows, then built-ins you didn't move.
+ *  [display name, exe name or web host] (W26: the name shows, the exe is
+ *  the tooltip). */
+function appsIn(b: Bucket): [string, string][] {
+  const apps: [string, string][] = [];
+  const push = (key: string, c: AppChoice | undefined) => {
+    const name = c?.name ?? displayName(appKey(key));
+    if (!apps.some(([n]) => n === name)) apps.push([name, c?.exe ?? (key.includes(".") ? key : `${appKey(key)}.exe`)]);
   };
-  for (const r of appRows) if (r.bucket === b) push(choiceFor(r.key)?.name ?? r.key);
-  for (const c of styleChoices.defaults)
-    if (c.default_bucket === b && !hasAppRow(c.key)) push(c.name ?? c.exe);
-  return names;
+  for (const r of appRows) if (r.bucket === b) push(r.key, choiceFor(r.key));
+  for (const c of styleChoices.defaults) if (c.default_bucket === b && !hasAppRow(c.key)) push(c.key, c);
+  return apps;
 }
 
 function renderBanner(): void {
   $<HTMLElement>("style_banner_title").textContent = TABS[tab].banner;
   const names = appsIn(tab);
-  const chips: HTMLElement[] = names.slice(0, MAX_CHIPS).map((n) => el("span", "lw-style-chip", n));
+  const chips: HTMLElement[] = names.slice(0, MAX_CHIPS).map(([n, exe]) => {
+    const chip = el("span", "lw-style-chip", n);
+    if (exe !== n) chip.title = exe;
+    return chip;
+  });
   if (names.length > MAX_CHIPS) {
     const more = el("span", "lw-style-chip", `+${names.length - MAX_CHIPS} more`);
-    more.title = names.slice(MAX_CHIPS).join(", ");
+    more.title = names.slice(MAX_CHIPS).map(([n]) => n).join(", ");
     chips.push(more);
   }
   if (names.length === 0)

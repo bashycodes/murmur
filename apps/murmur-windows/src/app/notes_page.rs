@@ -23,10 +23,11 @@ pub(super) fn note_edit(
     state.notes.lock().unwrap().edit(&id, &text, now)
 }
 
-/// Write the note now (the page is going away).
+/// Write the note now (the page is going away); a note still empty is
+/// discarded.
 #[tauri::command]
 pub(super) fn note_flush(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
-    state.notes.lock().unwrap().flush(&id).unwrap_or(Ok(()))
+    state.notes.lock().unwrap().leave(&id)
 }
 
 /// The Notes list (content search; pinned first, then newest).

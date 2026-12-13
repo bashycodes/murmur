@@ -1,33 +1,72 @@
-// "What's new in Murmur 2.0" (D181): shown once over the window after an
-// upgrade from 1.x (prefs `whats_new_2`: true only for a file 1.x wrote),
-// never on a fresh install's first run; Settings → Appearance and app shows
-// it again.
-import { $, html } from "./lib/dom.js";
+// What's new: the newest release's notes, then the older ones folded
+// (W27: from CHANGELOG.md at build time, `whats_new_notes`). Shown once
+// over the window after an upgrade from 1.x (D181: prefs `whats_new_2`,
+// true only for a file 1.x wrote), never on a fresh install's first run;
+// Settings → Appearance and app shows it again. "Settings → Engines" and
+// the like are links to the page.
+import { $, el, html } from "./lib/dom.js";
 import { invoke } from "./lib/ipc.js";
+import { pageLinks, whatsNewTitle } from "./lib/page-links.js";
 import { prefsStore } from "./lib/prefs-store.js";
-export const WHATS_NEW_TITLE = "What's new in Murmur 2.0";
-/** [headline, one plain line]. */
-export const WHATS_NEW = [
-    ["Engines.", "Set up each engine once under Settings → Engines."],
-    [
-        "Functions.",
-        "Settings → Functions picks one engine for each function.",
-    ],
-    ["Plugins and Auto.", "Plugins turn what you say into actions. Auto picks the one that fits."],
-];
-/** Static text only (WHATS_NEW is this file's own). */
+import { views } from "./lib/views.js";
 const MARKUP = `<dialog id="whats_new" class="fl-dialog" aria-labelledby="whats_new_title">
-  <h3 id="whats_new_title">${WHATS_NEW_TITLE}</h3>
-  <ul class="lw-whats-new">${WHATS_NEW.map(([h, t]) => `<li><b>${h}</b> ${t}</li>`).join("")}</ul>
-  <p>Upgrading kept your setup: each function runs where it ran before.</p>
+  <h3 id="whats_new_title">What's new</h3>
+  <h4 class="lw-whats-new-ver" id="whats_new_ver" hidden></h4>
+  <ul class="lw-whats-new" id="whats_new_items"></ul>
+  <details class="lw-whats-new-older" id="whats_new_older" hidden>
+    <summary>Older releases</summary>
+    <div id="whats_new_older_list"></div>
+  </details>
+  <p id="whats_new_upgrade" hidden>Upgrading kept your setup: each function runs where it ran before.</p>
   <div class="lw-dialog-actions"><button type="button" class="fl-btn fl-btn-primary" id="whats_new_ok">Got it</button></div>
 </dialog>`;
+function items(r) {
+    const ul = el("ul", "lw-whats-new");
+    ul.append(...r.items.map(item));
+    return ul;
+}
+function item(text) {
+    const li = el("li", "");
+    for (const part of pageLinks(text)) {
+        if (typeof part === "string") {
+            li.append(part);
+            continue;
+        }
+        // data-go: the app's page links (settings.ts) open it once the dialog closed.
+        const a = el("button", "lw-link", part[0]);
+        a.type = "button";
+        a.dataset.go = part[1];
+        a.addEventListener("click", () => $("whats_new").close());
+        li.append(a);
+    }
+    return li;
+}
+let newestVersion;
+/** Title by the installed version; otherwise the notes name their own. */
+function showTitle() {
+    const title = whatsNewTitle(newestVersion, views.dev?.version);
+    $("whats_new_title").textContent = title;
+    const ver = $("whats_new_ver");
+    ver.textContent = newestVersion ?? "";
+    ver.hidden = !newestVersion || title !== "What's new";
+}
+function render(notes) {
+    const [newest, ...older] = notes;
+    if (!newest)
+        return;
+    newestVersion = newest.version;
+    showTitle();
+    $("whats_new_items").replaceChildren(...newest.items.map(item));
+    $("whats_new_older_list").replaceChildren(...older.flatMap((r) => [el("h4", "lw-whats-new-ver", r.version), items(r)]));
+    $("whats_new_older").hidden = older.length === 0;
+}
 export const whatsNew = {
     init() {
         // On the body: a dialog inside a hidden page would not show.
         document.body.append(html(MARKUP));
         const d = $("whats_new");
         $("whats_new_ok").addEventListener("click", () => d.close());
+        invoke("whats_new_notes").then(render, (e) => console.error("whats_new_notes failed", e));
         // Got it or Esc: seen, never shown by itself again. Only the flag is
         // written (the backend), never the page's whole cached prefs.
         d.addEventListener("close", () => {
@@ -43,6 +82,9 @@ export const whatsNew = {
     },
     show() {
         const d = $("whats_new");
+        // The 2.0 upgrade line only over the upgrade's own showing.
+        $("whats_new_upgrade").hidden = !prefsStore.get()?.whats_new_2;
+        showTitle();
         if (!d.open)
             d.showModal();
     },

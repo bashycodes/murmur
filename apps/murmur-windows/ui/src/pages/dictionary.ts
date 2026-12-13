@@ -14,8 +14,10 @@ import { ICON, iconEl, iconSvg } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore, type DictEntry, type Prefs } from "../lib/prefs-store.js";
 import type { Page } from "../lib/router.js";
-import { teamNote, teamRows } from "../lib/team-dict.js";
+import { PendingDelete } from "../lib/pending-delete.js";
+import { teamIntro, teamNote, teamRows } from "../lib/team-dict.js";
 import { teamStore } from "../lib/team-store.js";
+import { adminStore } from "./settings/keys.js";
 
 // Page-local icons (24x24 stroke paths, same style as lib/icons.ts).
 const SORT_ICON = "M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4";
@@ -54,6 +56,7 @@ const DICT_TEMPLATE = `
       </div>
       <input type="checkbox" class="fl-toggle" id="dict_learn" aria-label="Learn from my corrections" />
     </div>
+    <div class="lw-sugg-all" id="sugg_all" hidden><button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="sugg_dismiss_all">Dismiss all</button></div>
     <ul id="sugg_list" class="lw-plain lw-sugg" hidden></ul>
   </div>
 
@@ -84,7 +87,7 @@ const DICT_TEMPLATE = `
 
   <section class="lw-section" id="team_section" hidden>
     <h3 class="fl-group-title">Team dictionary</h3>
-    <p class="lw-dict-note">Shared by everyone on your server. Your own words win.</p>
+    <p class="lw-dict-note" id="team_intro"></p>
     <div class="fl-list" id="team_rows"></div>
     <p class="lw-status-line" id="team_note"></p>
   </section>
@@ -93,7 +96,7 @@ const DICT_TEMPLATE = `
     <h3 class="fl-group-title">Import and export</h3>
     <div class="fl-group">
       <div class="fl-row">
-        <div class="fl-row-text"><div class="fl-row-title">Export</div><div class="fl-row-desc">Words and snippets as JSON, same as the Android app.</div></div>
+        <div class="fl-row-text"><div class="fl-row-title">Export</div><div class="fl-row-desc">Save your words and snippets to a file (works with the Android app).</div></div>
         <div class="fl-row-control">
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="dict_export">Save to Downloads</button>
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="dict_copy">Copy JSON</button>
@@ -422,6 +425,7 @@ function renderTeam(): void {
   const v = teamStore.get();
   $<HTMLElement>("team_section").hidden = !v.configured;
   if (!v.configured) return;
+  $<HTMLElement>("team_intro").textContent = teamIntro(adminStore.known() ? adminStore.get().admin : undefined);
   $<HTMLElement>("team_rows").replaceChildren(
     ...teamRows(v.entries, dict).map((r) => {
       const row = el("div", "fl-list-row lw-dict-row");
@@ -544,6 +548,32 @@ async function copyJson(): Promise<void> {
 
 // ------------------------------------------------------------------ suggestions
 
+/** "Dismissed all · Undo": the suggestions leave at once, the dismissal is saved after 6 s. */
+let dismissUndo: HTMLButtonElement | null = null;
+const pendingDismiss = new PendingDelete<string[]>(
+  (words) =>
+    void invoke("suggestions_dismiss_many", { words }).then(loadSuggestions, (e) => {
+      setStatus("dict_status", String(e), false);
+      void loadSuggestions();
+    }),
+  6000,
+  (shown) => {
+    if (shown) {
+      setStatus("dict_status", "Dismissed all suggestions", true);
+      dismissUndo = button("Undo", undoDismissAll, "fl-btn fl-btn-link lw-undo");
+      $<HTMLElement>("dict_status").append(" ", dismissUndo);
+    } else if (dismissUndo?.isConnected) {
+      setStatus("dict_status", "", true);
+    }
+  },
+);
+
+function undoDismissAll(): void {
+  if (!pendingDismiss.undo()) return;
+  setStatus("dict_status", "Undone", true);
+  void loadSuggestions();
+}
+
 function showSuggestionCount(n: number): void {
   const b = $<HTMLElement>("sugg_badge");
   b.hidden = n === 0;
@@ -551,10 +581,12 @@ function showSuggestionCount(n: number): void {
 }
 
 async function loadSuggestions(): Promise<void> {
-  const list = await invoke<Suggestion[]>("suggestions_list");
+  const hidden = new Set(pendingDismiss.id ?? []);
+  const list = (await invoke<Suggestion[]>("suggestions_list")).filter((s) => !hidden.has(s.word));
   showSuggestionCount(list.length);
   const ul = $<HTMLUListElement>("sugg_list");
   ul.hidden = list.length === 0;
+  $<HTMLElement>("sugg_all").hidden = list.length < 2;
   ul.replaceChildren(
     ...list.map((s) => {
       const li = el("li", "lw-sugg-row");
@@ -613,6 +645,13 @@ export const dictionaryPage: Page = {
     });
     void onEvent<number>("suggestions:changed", () => void loadSuggestions());
     teamStore.onChange(renderTeam);
+    adminStore.onChange(renderTeam);
+    $<HTMLButtonElement>("sugg_dismiss_all").addEventListener("click", () => {
+      void invoke<Suggestion[]>("suggestions_list").then((list) => {
+        pendingDismiss.start(list.map((s) => s.word));
+        void loadSuggestions();
+      });
+    });
     // Every add / edit / delete is saved at once, so the saved list is
     // the page's list: take changes made elsewhere (e.g. an import on the
     // other page, or a suggestion accepted) whenever they differ.

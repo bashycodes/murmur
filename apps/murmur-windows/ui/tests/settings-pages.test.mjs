@@ -11,7 +11,6 @@ import { settingsDictationPage } from "../dist/pages/settings/dictation.js";
 import { settingsReadAloudPage } from "../dist/pages/settings/read-aloud.js";
 import { settingsShortcutsPage } from "../dist/pages/settings/shortcuts.js";
 import { functionPages, settingsFunctionsPage } from "../dist/pages/settings/functions.js";
-import { WHATS_NEW } from "../dist/whats-new.js";
 
 const PAGES = [settingsDictationPage, settingsShortcutsPage, settingsReadAloudPage, settingsAppPage, settingsFunctionsPage, ...functionPages];
 
@@ -119,10 +118,9 @@ test("engines are chosen on Functions only; the old pickers are gone", async () 
   }
 });
 
-// D181: What's new in Murmur 2.0 is short and reachable again from Appearance and app.
-test("what's new names the 2.0 changes in short lines and Appearance and app shows it again", () => {
-  assert.deepEqual(WHATS_NEW.map(([h]) => h), ["Engines.", "Functions.", "Plugins and Auto."]);
-  for (const [, line] of WHATS_NEW) assert.ok(line.length <= 140, line);
+// D181: What's new is reachable again from Appearance and app (its notes
+// come from CHANGELOG.md, W27: src/whats_new.rs tests them).
+test("Appearance and app shows what's new again", () => {
   assert.match(settingsAppPage.template, /data-whats-new/);
 });
 

@@ -4,21 +4,27 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.InputType
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.CheckBox
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Toast
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import dev.murmur.EngineHolder
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.assistant.Assistant
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.HealthReport
+import dev.murmur.data.AppStyles
 import dev.murmur.data.AppTheme
 import dev.murmur.data.Backup
 import dev.murmur.data.BackupIo
@@ -26,20 +32,19 @@ import dev.murmur.data.Carousel
 import dev.murmur.data.CloudUsage
 import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettingsForm
-import dev.murmur.data.OpenRouter
 import dev.murmur.data.LanguageDefault
+import dev.murmur.data.OpenRouter
 import dev.murmur.data.Retention
 import dev.murmur.data.RetryLogic
 import dev.murmur.data.ServerHealth
 import dev.murmur.data.Settings
-import dev.murmur.data.SettingsDraft
 import dev.murmur.data.SettingsPages
-import dev.murmur.data.SettingsPages.Field
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
+import dev.murmur.data.ShellPages
 import dev.murmur.data.WhatsNew
 import dev.murmur.data.serverModelNames
-import dev.murmur.data.ShellPages
+import dev.murmur.policy.PolicyLists
 import dev.murmur.service.SpeechPlayer
 import java.io.File
 import kotlin.concurrent.thread
@@ -47,36 +52,29 @@ import kotlin.math.roundToInt
 
 /**
  * Settings (docs/design/app-design/AndroidSettings.dc.html) as a hub + focused sub-pages, one
- * activity instance per page ([EXTRA_PAGE]), each under the design's 64 dp top bar (back, title,
- * Save as the trailing action on form pages):
- *   hub       General (language, writing style, Carousel, excluded apps, timing, plugins), Engines &
+ * activity instance per page ([EXTRA_PAGE]), each under the design's 64 dp top bar (back, title):
+ *   hub       General (language, writing style (opens the Style tab), style per app, Bubble & Carousel, excluded apps, timing, plugins), Engines &
  *             functions (D193: Engines with your server's state from the router's health probe;
  *             Functions), Data & privacy (keep history, learn from my edits, debug log), back up &
- *             restore, Developer settings + Mock engine, About (version; source on GitHub).
+ *             restore, Server & diagnostics, About (version, build on tap; source on GitHub).
  *             Warnings sit in a callout at the top.
  *   language  dictation language, auto-format
- *   style     writing style per bucket (personal / work / email / other), D27
- *   app_styles  per-app bucket overrides: app list + "Add app" picker, from the style page
+ *   app_styles  per-app bucket overrides (D27): app list + "Add app" picker, from the Style tab
  *   functions the list of functions; with [FunctionsPage.EXTRA_FN] one function's page: its engine,
  *             its options and (D193) the rest of its settings, formerly their own pages: AI cleanup's
  *             strength and give up after, Read aloud's speed and voice per language
- *   timing    hands-free stop after silence, session limit                               [Save]
- *   bubble    "Carousel" (D168): what the wheel shows and its order, Translate into, the bubble's look
+ *   timing    hands-free stop after silence (switch + seconds slider), session limit (stepper)
+ *   bubble    "Bubble & Carousel" (D168): what the wheel shows and its order, Translate into, the bubble's look
  *   voice     one language's offline voices with a play-sample button ([EXTRA_LANG]), from Functions › Read aloud
- *   apps      excluded apps (package names)                                              [Save]
+ *   apps      excluded apps: the built-in banking list, then a searchable list of launcher apps
  *   history   retention (asks before deleting)
  * The design's "Bubble opacity" and "Use what's on screen" rows are left out: no such settings.
- * Save rule ([SettingsPages]): pages with typed fields have Save in the top bar (changed + valid,
- * Discard prompt); switches and choices apply at once.
+ * Save rule ([SettingsPages]): every change applies at once, then a short "Saved".
  */
 class SettingsActivity : Activity() {
     private val app get() = MurmurApp.of(this)
     private lateinit var ui: DevUi
     private lateinit var page: Page
-    private var draft: SettingsDraft? = null
-    private val fieldRows = LinkedHashMap<Field, DevUi.FieldRow>()
-    private var saveButton: View? = null
-    private var backCallback: OnBackInvokedCallback? = null
     private val refreshers = ArrayList<() -> Unit>()
     /** Hub warnings callout: the engine loads / reloads while the page is open, so it is polled. */
     private var status: (() -> Unit)? = null
@@ -95,11 +93,9 @@ class SettingsActivity : Activity() {
         page = intent.getStringExtra(EXTRA_PAGE)?.let { n -> Page.entries.firstOrNull { it.name == n } } ?: Page.HUB
         ui = DevUi(this)
         title = if (page == Page.VOICE) "${LanguageDefault.name(voiceLang())} voice" else FunctionsPage.fnOf(intent)?.title ?: SettingsPages.TITLES.getValue(page)
-        if (SettingsPages.hasForm(page)) draft = SettingsDraft.of(app.settings.load(), page)
         when (page) {
             Page.HUB -> renderHub()
             Page.LANGUAGE -> renderLanguage()
-            Page.STYLE -> renderStyle()
             Page.APP_STYLES -> renderAppStyles()
             Page.TIMING -> renderTiming()
             Page.BUBBLE -> renderBubble()
@@ -109,29 +105,21 @@ class SettingsActivity : Activity() {
             Page.FUNCTIONS -> renderFunctions()
             Page.WHATS_NEW -> renderWhatsNew()
         }
-        if (draft != null) {
-            backCallback = OnBackInvokedCallback { confirmLeave() }.also {
-                onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
-            }
-            validate()
-        }
-    }
-
-    override fun onDestroy() {
-        backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
-        super.onDestroy()
     }
 
     override fun onResume() {
         super.onResume()
         // A sub-page, the model import or Developer settings may have changed things meanwhile.
-        draft = draft?.rebase(app.settings.load())
-        if (draft != null) validate()
         refresh()
         if (status != null) poll.run()
         if (page == Page.HUB) checkServer()
         // The team dictionary may have changed on the server, or the server itself (Your server).
         if (page == Page.HUB) app.team.refresh()
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacks(showSaved)
+        super.onDestroy()
     }
 
     override fun onPause() {
@@ -146,37 +134,34 @@ class SettingsActivity : Activity() {
 
     private fun fileName(path: String?) = path?.let { File(it).name }
 
-    /**
-     * This page's column under the top bar, which stays put while the column scrolls: back (asks
-     * first with unsaved edits) and, on a form page, Save as the trailing action (enabled once
-     * something changed and everything validates).
-     */
+    /** This page's column under the top bar (back, title), which stays put while the column scrolls. */
     private fun page(build: LinearLayout.() -> Unit): LinearLayout = with(ui) {
-        screen(header = {
-            val bar = topBar(
-                title.toString(), DevUi.TopNav.BACK, onNav = ::onBack,
-                actions = if (draft != null) listOf(DevUi.TopAction(R.drawable.ic_lw_check, "Save $title") { onSave() }) else emptyList(),
-            )
-            saveButton = bar.actions.firstOrNull()
-        }, build = build)
+        screen(header = { topBar(title.toString(), DevUi.TopNav.BACK, onNav = ::onBack) }, build = build)
     }
 
-    private fun onBack() { if (draft != null) confirmLeave() else finish() }
+    private fun onBack() = finish()
 
     // ---- apply at once (switches, choices) ----
 
-    /** Writes the whole [Settings] from what is stored now with [f] applied, then its effects. */
+    /** Writes the whole [Settings] from what is stored now with [f] applied, then its effects, then "Saved". */
     private fun applyNow(f: Settings.() -> Settings) {
         if (!applySettings(this, f)) return
         refresh()
         status?.invoke()
+        saved()
     }
+
+    private var savedToast: Toast? = null
+    private val showSaved = Runnable { savedToast?.cancel(); savedToast = Toast.makeText(this, SAVED, Toast.LENGTH_SHORT).also { it.show() } }
+
+    /** One short "Saved" once a burst of changes (a slider drag) settles. */
+    private fun saved() { main.removeCallbacks(showSaved); main.postDelayed(showSaved, SAVED_DELAY_MS) }
 
     /**
      * Your server's state: the newer of the shared probe ([MurmurApp.serverHealth]: Test connection,
-     * Save) and the router's own health when recent, else one probe of the saved config (off the
-     * main thread; a few bytes over your LAN / VPN). A shared probe shows at once, also while the
-     * router is still reopening after a Save.
+     * a server save in Engines) and the router's own health when recent, else one probe of the saved
+     * config (off the main thread; a few bytes over your LAN / VPN). A shared probe shows at once,
+     * also while the router is still reopening after a save.
      */
     private fun checkServer() {
         val d = app.dev.load()
@@ -210,47 +195,6 @@ class SettingsActivity : Activity() {
 
     private fun refreshServer() = refresh()
 
-    // ---- Save (pages with typed fields) ----
-
-    private fun confirmLeave() {
-        if (draft?.dirty != true) { finish(); return }
-        AlertDialog.Builder(this)
-            .setTitle("Discard changes?")
-            .setMessage("Your changes on this page are not saved.")
-            .setNegativeButton("Keep editing", null)
-            .setPositiveButton("Discard") { _, _ -> finish() }
-            .show()
-    }
-
-    private fun readViews(i: SettingsPages.Input): SettingsPages.Input = i.copy(
-        endpointMs = fieldRows[Field.ENDPOINT]?.text ?: i.endpointMs,
-        capMinutes = fieldRows[Field.CAP]?.text ?: i.capMinutes,
-        denylist = fieldRows[Field.DENYLIST]?.text ?: i.denylist,
-    )
-
-    private fun validate(): SettingsPages.Result? {
-        val d = draft ?: return null
-        val now = d.edit { readViews(this) }
-        draft = now
-        val stored = app.settings.load()
-        val r = now.result(stored)
-        for ((f, row) in fieldRows) row.setError(r.errors[f])
-        val can = now.canSave(stored)
-        saveButton?.let { if (it.isEnabled != can) { it.isEnabled = can; it.alpha = if (can) 1f else 0.35f } }
-        return r
-    }
-
-    private fun onSave() {
-        val d = draft ?: return
-        val r = validate() ?: return
-        val n = r.settings ?: return
-        if (!d.dirty) return
-        applySettings(this) { n }
-        Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
-        draft = SettingsDraft.of(app.settings.load(), page).edit { readViews(this) }
-        validate()
-    }
-
     // =====================================================================================
     // Hub (AndroidSettings.dc.html)
     // =====================================================================================
@@ -279,21 +223,27 @@ class SettingsActivity : Activity() {
 
             sectionLabel("General")
             val language = rowCard(SettingsPages.TITLES.getValue(Page.LANGUAGE)) { open(Page.LANGUAGE) }
-            val style = rowCard("Writing style") { open(Page.STYLE) }
+            // UX A22: the Style tab is the one place to pick styles.
+            val style = rowCard("Writing style") { startActivity(MainActivity.intent(this@SettingsActivity, ShellPages.Tab.STYLE, backToSettings = true)) }
+            val appStyles = rowCard(SettingsPages.TITLES.getValue(Page.APP_STYLES)) { open(Page.APP_STYLES) }
             val bubble = rowCard(SettingsPages.TITLES.getValue(Page.BUBBLE)) { open(Page.BUBBLE) }
-            val apps = rowCard("Excluded apps") { open(Page.APPS) }
-            val timing = rowCard("Timing and limits") { open(Page.TIMING) }
+            val apps = rowCard(SettingsPages.TITLES.getValue(Page.APPS)) { open(Page.APPS) }
+            val timing = rowCard(SettingsPages.TITLES.getValue(Page.TIMING)) { open(Page.TIMING) }
             val plugins = rowCard(PluginsActivity.TITLE) { startActivity(Intent(this@SettingsActivity, PluginsActivity::class.java)) }
 
             // D172: the system's assistant choice is the opt-in; this row only opens it.
             sectionLabel(Assistant.TITLE)
             lateinit var assistant: DevUi.NavRow
             card {
-                assistant = navRow(null, Assistant.ROW, endIcon = R.drawable.ic_lw_external) {
-                    runCatching { startActivity(Assistant.settingsIntent()) }.recoverCatching { startActivity(Assistant.defaultAppsIntent()) }
+                assistant = navRow(null, Assistant.ROW, endIcon = R.drawable.ic_lw_external) { openAssistantSettings() }
+                expandRow(null, Assistant.HOW, "") {
+                    for (step in Assistant.STEPS) addView(tv(step, TypeScale.SUB, p.text).apply { setPadding(dp(20), dp(2), dp(20), dp(2)) })
+                    Assistant.sideKeyIntent(packageManager)?.let { i ->
+                        addView(outlinedButton(Assistant.SIDE_KEY_BUTTON) { runCatching { startActivity(i) }.onFailure { openAssistantSettings() } },
+                            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(20), dp(10), dp(20), 0) })
+                    }
                 }
             }
-            note(Assistant.NOTE)
 
             sectionLabel("Theme")
             card {
@@ -335,7 +285,8 @@ class SettingsActivity : Activity() {
                 val d = app.dev.load()
                 language.setSubtitle(SettingsSummary.language(s, app.effectiveLanguage(s)))
                 style.setSubtitle(dev.murmur.data.WritingStyle.summary(s))
-                bubble.setSubtitle(SettingsSummary.bubble(s))
+                appStyles.setSubtitle(appStylesSummary(s.appBuckets.size))
+                bubble.setSubtitle(SettingsSummary.bubble(s, carouselItems()))
                 apps.setSubtitle(SettingsSummary.apps(s))
                 timing.setSubtitle(SettingsSummary.timing(s))
                 plugins.setSubtitle(PluginsActivity.summary(app.settings.voiceActions))
@@ -358,22 +309,41 @@ class SettingsActivity : Activity() {
 
             sectionLabel("Advanced")
             card {
-                navRow(null, "Server & diagnostics", "Engine test, debug log, status") {
+                navRow(null, "Server & diagnostics", "Engine test, debug log, Mock engine") {
                     startActivity(Intent(this@SettingsActivity, DeveloperActivity::class.java))
                 }
-                val mock = toggleRow("Mock engine", "Inserts a fixed sentence; for testing without a model", app.settings.load().mockEngine)
-                mock.onChange { on -> applyNow { copy(mockEngine = on) } }
             }
 
             sectionLabel("About")
             card {
-                infoRow(ShellPages.APP_NAME, dev.murmur.data.AppVersion.current.label())
+                // UX A26: a tap shows / hides the build hash; a long press copies the line for bug reports.
+                val build = dev.murmur.data.AppVersion.current
+                infoRow(ShellPages.APP_NAME, build.versionLabel()).apply {
+                    setTextIsSelectable(false)
+                    val v = this
+                    (parent as View).apply {
+                        background = ripple(null); isClickable = true; isFocusable = true; isLongClickable = true
+                        setOnClickListener { v.text = if (v.text == build.label()) build.versionLabel() else build.label() }
+                        setOnLongClickListener {
+                            getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText(ShellPages.APP_NAME, build.label()))
+                            Toast.makeText(this@SettingsActivity, "Copied", Toast.LENGTH_SHORT).show()
+                            true
+                        }
+                    }
+                }
                 navRow(null, WhatsNew.TITLE) { open(Page.WHATS_NEW) }
                 navRow(null, ShellPages.SOURCE_TITLE, endIcon = R.drawable.ic_lw_external) {
                     openInBrowser(ShellPages.PROJECT_URL)
                 }.view.contentDescription = ShellPages.SOURCE_DESCRIPTION
             }
         }
+    }
+
+    /** "Style per app" row: "Built-in list only", "1 app moved to another group". */
+    private fun appStylesSummary(n: Int) = when (n) { 0 -> "Built-in list only"; 1 -> "1 app moved to another group"; else -> "$n apps moved to another group" }
+
+    private fun openAssistantSettings() {
+        runCatching { startActivity(Assistant.settingsIntent()) }.recoverCatching { startActivity(Assistant.defaultAppsIntent()) }
     }
 
     // =====================================================================================
@@ -562,34 +532,8 @@ class SettingsActivity : Activity() {
     }
 
     // =====================================================================================
-    // Writing style (D27)
+    // Style per app (D27), from the Style tab
     // =====================================================================================
-
-    private fun renderStyle() = with(ui) {
-        val s = app.settings.load()
-        page {
-            for (b in dev.murmur.data.WritingStyle.BUCKETS) {
-                sectionLabel(b.title.uppercase())
-                card {
-                    val current = b.get(s.styles)
-                    choiceRows(
-                        dev.murmur.data.WritingStyle.choicesFor(current).map { DevUi.Choice(it.style, it.name, it.description) },
-                        current,
-                    ) { st -> applyNow { copy(styles = b.set(styles, st)) } }
-                }
-                note(b.examples)
-            }
-            sectionLabel("APPS")
-            card {
-                val apps = navRow(R.drawable.ic_set_style, "Style per app") { open(Page.APP_STYLES) }
-                refreshers += {
-                    val n = app.settings.load().appBuckets.size
-                    apps.setSubtitle(if (n == 0) "Built-in list only" else if (n == 1) "1 app moved to another group" else "$n apps moved to another group")
-                }
-            }
-        }
-        refresh()
-    }
 
     /** Per-app overrides as an app list ([AppStylesPage]); changes apply at once. */
     private fun renderAppStyles() {
@@ -636,24 +580,30 @@ class SettingsActivity : Activity() {
     }
 
     // =====================================================================================
-    // Timing & limits (Save)
+    // Timing & limits
     // =====================================================================================
 
+    /** A stored silence off the slider's 0.1 s steps (1.234 s) is kept until the slider moves: it rounds the display only. */
     private fun renderTiming() = with(ui) {
-        val i = draft!!.draft
+        val s = app.settings.load()
+        // What the switch turns back on: the stored silence, else the recommended one.
+        var lastOn = if (s.endpointSilenceMs > 0) s.endpointSilenceMs else Settings.RECOMMENDED_ENDPOINT_SILENCE_MS
         page {
             sectionLabel("HANDS-FREE")
             card {
-                fieldRows[Field.ENDPOINT] = fieldRow(
-                    "Stop after silence (ms)", i.endpointMs, InputType.TYPE_CLASS_NUMBER,
-                    help = "300–10000; 0 = only when you tap",
-                ) { validate() }
+                val auto = toggleRow("Stop by itself after silence", "", s.endpointSilenceMs > 0)
+                val after = sliderRow("After", "", Settings.ENDPOINT_RANGE_MS.first, Settings.ENDPOINT_RANGE_MS.last, SILENCE_STEP_MS, lastOn) { "${SettingsSummary.seconds(it)} s" }
+                after.row.visibility = if (auto.isChecked) View.VISIBLE else View.GONE
+                auto.onChange { on ->
+                    after.row.visibility = if (on) View.VISIBLE else View.GONE
+                    applyNow { copy(endpointSilenceMs = if (on) lastOn else 0) }
+                }
+                after.onChange { ms -> lastOn = ms; applyNow { copy(endpointSilenceMs = ms) } }
             }
             sectionLabel("SESSION LIMIT")
             card {
-                fieldRows[Field.CAP] = fieldRow("Longest dictation (minutes)", i.capMinutes, InputType.TYPE_CLASS_NUMBER, help = "1–20") { validate() }
+                stepperRow("Longest dictation", 1, 20, s.capMinutes, { "$it min" }) { m -> applyNow { copy(capMinutes = m) } }
             }
-            note("Save is at the top right.")
         }
     }
 
@@ -668,6 +618,7 @@ class SettingsActivity : Activity() {
     private fun renderBubble() = with(ui) {
         val s = app.settings.load()
         page {
+            note(CAROUSEL_INTRO)
             sectionLabel("ON THE CAROUSEL")
             lateinit var box: LinearLayout
             lateinit var order: DevUi.OrderRow
@@ -681,7 +632,6 @@ class SettingsActivity : Activity() {
                 addView(order.view)
             }
             fillCarousel(box)
-            note("Hold the bubble to open the Carousel.")
             sectionLabel("BUBBLE")
             card {
                 choiceRows(
@@ -708,6 +658,13 @@ class SettingsActivity : Activity() {
                     .onChange { on -> applyNow { copy(livePreview = on) } }
             }
         }
+    }
+
+    /** How many items the Carousel shows now (Settings row summary). */
+    private fun carouselItems(): Int {
+        val ids = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }.map { it.id }
+        val c = app.settings.load().carousel
+        return c.keys(ids, ids.size).count(c::shows)
     }
 
     /** The Carousel's rows: a show / hide switch each (Translate with its language), or ↑ / ↓ while reordering. */
@@ -839,21 +796,71 @@ class SettingsActivity : Activity() {
     private fun openVoice(lang: String) = startActivity(intent(this, Page.VOICE).putExtra(EXTRA_LANG, lang))
 
     // =====================================================================================
-    // Excluded apps (Save)
+    // Excluded apps
     // =====================================================================================
 
+    /**
+     * The built-in banking list (read-only), then the launcher apps with a checkbox each, the saved
+     * ones first ([SettingsPages.excludedRows]); a saved package not on this phone is a row too.
+     */
     private fun renderApps() = with(ui) {
-        val i = draft!!.draft
+        // The order is fixed while the page is open: a tick never moves a row from under the finger.
+        val savedAtOpen = app.settings.load().userDenylist
+        val apps = AppStylesPage(this@SettingsActivity, ui) { f -> applyNow(f) }
+        var query = ""
+        lateinit var list: LinearLayout
+        fun fill() {
+            list.removeAllViews()
+            val installed = apps.apps ?: run { list.note("Loading apps…"); return }
+            val rows = SettingsPages.excludedRows(installed, savedAtOpen, PolicyLists::isRestricted, query)
+            if (rows.isEmpty()) { list.note(if (query.isBlank()) "No other apps." else "No app matches “$query”."); return }
+            for (a in rows) list.addView(excludedRow(a, apps.icon(a.pkg)))
+        }
+        apps.onLoaded = { fill() }
         page {
             note("The bubble stays hidden in these apps.")
-            card {
-                fieldRows[Field.DENYLIST] = fieldRow(
-                    "Package names, one per line", i.denylist,
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                    hint = "com.example.app", minLines = 4,
-                ) { validate() }
+            sectionLabel("ALWAYS HIDDEN")
+            card { navRow(null, "Banking and payment apps", "Built in", chevron = false) {}.view.apply { isClickable = false; isFocusable = false; background = null } }
+            sectionLabel("YOUR APPS")
+            searchField("Search apps") { q -> query = q; fill() }
+            list = card { }
+        }
+        fill()
+        apps.load()
+    }
+
+    /** Icon, name and a checkbox; the row toggles and reads to TalkBack as one checkbox. */
+    private fun excludedRow(a: AppStyles.App, icon: Drawable?): View = with(ui) {
+        val box = CheckBox(this@SettingsActivity).apply {
+            isChecked = a.pkg in app.settings.load().userDenylist
+            isClickable = false; isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            buttonTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(p.text, p.muted))
+        }
+        LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(56)
+            setPadding(dp(20), dp(6), dp(12), dp(6))
+            background = ripple(null); isClickable = true; isFocusable = true
+            addView(ImageView(this@SettingsActivity).apply {
+                if (icon != null) setImageDrawable(icon) else { setImageResource(R.drawable.ic_set_style); imageTintList = ColorStateList.valueOf(p.muted) }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(16) })
+            addView(tv(a.label, TypeScale.ROW, p.text).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(box)
+            contentDescription = a.label
+            setOnClickListener {
+                box.toggle()
+                applyNow { copy(userDenylist = if (box.isChecked) userDenylist + a.pkg else userDenylist - a.pkg) }
             }
-            note("Save is at the top right.")
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = CheckBox::class.java.name
+                    info.isCheckable = true; info.isChecked = box.isChecked
+                }
+            }
         }
     }
 
@@ -899,10 +906,16 @@ class SettingsActivity : Activity() {
 
     companion object {
         const val EXTRA_PAGE = "page"
+        const val SAVED = "Saved"
+        private const val SAVED_DELAY_MS = 400L
+        /** Timing's seconds slider: 0.3–10 s ([Settings.ENDPOINT_RANGE_MS]) in 0.1 s steps. */
+        private const val SILENCE_STEP_MS = 100
         /** The Voice page's language (a [Settings.voiceLanguage] key). */
         const val EXTRA_LANG = "lang"
         /** The hub's group with Engines and Functions (D193). */
         const val ENGINES_AND_FUNCTIONS = "Engines & functions"
+        /** UX A13: Bubble & Carousel's first line, above the list. */
+        const val CAROUSEL_INTRO = "Hold the bubble to open the Carousel: these items, in this order."
         private const val REQ_BACKUP_EXPORT = 30
         private const val REQ_BACKUP_IMPORT = 31
         /** "Translate into" choices (D90): "" = the other keyboard language. */

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "App window: event listening and every app command except the overlay click and the note editor's own (load, edit, flush, delete, export).",
+  "description": "App window: event listening and every app command except the overlay click and the note editor's own (load, edit, flush, export).",
   "windows": [
     "settings"
   ],
@@ -25,10 +25,12 @@
     "allow-note-list",
     "allow-note-create",
     "allow-note-set-pinned",
+    "allow-note-delete",
     "allow-note-open",
     "allow-suggestions-list",
     "allow-suggestion-accept",
     "allow-suggestion-dismiss",
+    "allow-suggestions-dismiss-many",
     "allow-app-style-choices",
     "allow-recent-apps-clear",
     "allow-dictionary-import",
@@ -42,6 +44,7 @@
     "allow-machine-fit",
     "allow-whisper-backend",
     "allow-whats-new-seen",
+    "allow-whats-new-notes",
     "allow-model-download-start",
     "allow-model-import-start",
     "allow-model-folder-scan",
@@ -112,6 +115,7 @@
     "allow-meeting-get",
     "allow-meeting-copy",
     "allow-meeting-delete",
+    "allow-meeting-rename",
     "allow-meeting-retry",
     "allow-meeting-summarise"
   ]

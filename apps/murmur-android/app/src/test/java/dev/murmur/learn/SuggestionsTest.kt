@@ -40,6 +40,12 @@ class SuggestionsTest {
         assertFalse("accepting is not dismissing", "github" in s2.dismissed)
     }
 
+    @Test fun dismissAllEmptiesPendingAndRemembersEveryWord() {
+        val s = Suggestions().add(listOf(cand("cora", "Korra"), cand("get hub", "GitHub")), "a", 1, emptyList()).next.dismissAll()
+        assertTrue(s.pending.isEmpty())
+        assertEquals(listOf("github", "korra"), s.dismissed)
+    }
+
     @Test fun pendingIsCappedNewestFirstAndPruned() {
         var s = Suggestions()
         for (i in 0 until Suggestions.MAX_PENDING + 5) s = s.add(listOf(cand("x", "w$i")), "a", i.toLong(), emptyList()).next

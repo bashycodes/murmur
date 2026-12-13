@@ -462,10 +462,25 @@ class AssistantTest {
     @Test fun settingsRowOpensTheSystemChoiceAndExplainsIt() {
         val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.HUB)).setup().visible().get()
         val t = texts(a)
-        for (want in listOf(Assistant.TITLE, Assistant.ROW, Assistant.OFF, Assistant.NOTE)) assertTrue(want, want in t)
+        for (want in listOf(Assistant.TITLE, Assistant.ROW, Assistant.OFF, Assistant.HOW)) assertTrue(want, want in t)
+        // UX A12: the steps hide under "How to set up"; no side key page outside Samsung, so no button.
+        assertFalse(Assistant.STEPS[0] in t)
+        rowTitled(a, Assistant.HOW).performClick()
+        assertTrue(Assistant.STEPS.all { it in texts(a) })
+        assertFalse(Assistant.SIDE_KEY_BUTTON in texts(a))
         rowTitled(a, Assistant.ROW).performClick()
         assertEquals(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS, shadowOf(a).nextStartedActivity.action)
         shot(a)
+    }
+
+    /** UX A12: on a Samsung phone the steps end with a button to its side key page. */
+    @Test fun samsungSideKeyPageGetsAButton() {
+        val side = ComponentName("com.android.settings", "com.android.settings.Settings\$FunctionKeySettingsActivity")
+        shadowOf(ctx.packageManager).addActivityIfNotPresent(side)
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(ctx, Page.HUB)).setup().visible().get()
+        rowTitled(a, Assistant.HOW).performClick()
+        walk(a.window.decorView).first { it is android.widget.Button && it.text.toString() == Assistant.SIDE_KEY_BUTTON }.performClick()
+        assertEquals(side, shadowOf(a).nextStartedActivity.component)
     }
 
     /** The hub around the new entry, for the owner. */
