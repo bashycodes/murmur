@@ -444,7 +444,7 @@ current value and open a page:
 
 | Section · row | Page contents | Applies |
 |---|---|---|
-| General · *Language* | Auto-format; dictation language (Phone language first) | at once |
+| General · *Language* | Dictation language (Phone language first) | at once |
 | General · *Style* | Formal / Casual / Very casual for Personal messages, Work messages, Email, Other, each with an example line (default: chats casual, email + other formal); *Style per app*. The *Style* tab sets the same choices | at once |
 | Style · *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
 | General · *Carousel* | What holding the bubble shows: Read aloud, Command Mode, Translate (with *Translate into*), Copy last and each plugin that is on, each with a switch; *Change order* (↑ / ↓; the wheel always uses this order); *Bubble* card: Show the bubble, Bubble size, Shrink, Shrink to a dot, Shake to restore, Live preview | at once |
@@ -490,7 +490,7 @@ Developer settings are hidden until you tap the version row (*Settings → About
 
 ## 6. AI cleanup (optional)
 
-Formatting runs without it: while *Settings → Language → Auto-format* is on, the phone already
+Formatting always runs without it (D199): the phone already
 handles spoken punctuation, "quote … unquote", "in parentheses", "dash", fillers, "scratch that",
 numbers, lists and your *Style* (chats casual: no final period). A small local language
 model can additionally polish each transcript: run-on sentences, leftover fillers, corrections.
@@ -707,8 +707,8 @@ Every screen uses the app design (top bar, cards, light and dark):
       UI dump) the token field reads "set (hidden)", also after *Show*.
 - [ ] Parakeet (6-8 GB phone): folder import, `Loaded: client: Parakeet …`, jfk-style
       dictation accuracy and latency; hotwords work (`TMPDIR` = cache dir); low-RAM phone falls back to whisper.
-- [ ] core-p1: "comma"/"period" spoken → punctuation (*Settings → Language → Auto-format* on), off → literal
-      words; "um uh" only → "Only filler words heard"; "… press enter" sends Enter once in a chat.
+- [ ] core-p1: "comma"/"period" spoken → punctuation (always, no switch);
+      "um uh" only → "Only filler words heard"; "… press enter" sends Enter once in a chat.
 - [ ] Keyboard language (D58): the keyboard active when you stop decides. Start on English, switch to Hebrew,
       stop → Hebrew text (the bubble may say "Loading the Hebrew speech model…" first, then it inserts); the
       same keyboard throughout → no reload. With *Keep both languages loaded* there is never a load. Debug
@@ -776,7 +776,7 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
       plugin its own).
 - [ ] No `SIGILL` in the LLM (same dotprod/fp16 arch flags as whisper).
 - [ ] AI cleanup off → History shows *Transcript* and no `llm` time.
-- [ ] AI cleanup off, Auto-format on: "she said quote hello unquote" comes out with `"hello"` in quotation marks
+- [ ] AI cleanup off: "she said quote hello unquote" comes out with `"hello"` in quotation marks
   (formatting rules run without the model, D27).
 
 **Style** (D27)

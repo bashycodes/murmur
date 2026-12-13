@@ -27,7 +27,7 @@ pub const FILE_NAME: &str = "prefs.json";
 /// * 9 (D114): `developer.decode_while_speaking` is no longer read.
 /// * 10 (D105): the webhook setting becomes a voice action
 ///   ([`Prefs::take_legacy_webhook`], on every load).
-/// * 11 (D130): Verbatim cleanup becomes Rules only.
+/// * 11 (D130): Verbatim cleanup becomes Rules only (D199 then drops `spoken_cleanup`).
 /// * 12 (D134): Style per app rows of `other` for AI apps / terminals dropped.
 /// * 13 (D138): fixed-value settings are no longer read; `developer.server.tls`
 ///   becomes a `wss://` scheme
@@ -273,9 +273,6 @@ pub struct Prefs {
     /// Language-ID whisper model (H6/D34) from the server's library (D41);
     /// `None` = `ggml-tiny-q5_1.bin` in the models folder, when there.
     pub lid_model_path: Option<String>,
-    /// Deterministic spoken cleanup in the core (core-p1, D15): spoken
-    /// punctuation, fillers, "scratch that", money/time/date formatting.
-    pub spoken_cleanup: bool,
     /// Show the live partial transcript above the pill. Off by default:
     /// a fresh install shows no words while you speak.
     pub live_preview: bool,
@@ -374,7 +371,6 @@ impl Default for Prefs {
             hebrew_model_dir: None,
             model_source: ModelSource::Server,
             lid_model_path: None,
-            spoken_cleanup: true,
             live_preview: false,
             live_preview_interval_ms: 1500,
             hands_free_silence_ms: 0,
@@ -458,18 +454,15 @@ impl Prefs {
         if self.prefs_rev < 3 {
             // D27. Untouched old defaults move to the new ones; anything the
             // user chose stays. Behaviour the user had is kept: "None —
-            // exactly what you said" was verbatim (then `spoken_cleanup`
-            // off; rev 11 turns it into Rules only, rules on), `raw_mode`
-            // only ever skipped the LLM (now "No AI").
+            // exactly what you said" is Rules only (D130, D199: the rules
+            // always run), `raw_mode` only ever skipped the LLM (now "No AI").
             if self.llm_timeout_ms == OLD_LLM_TIMEOUT_MS {
                 self.llm_timeout_ms = DEFAULT_LLM_TIMEOUT_MS;
             }
             if all_formal(&self.styles) {
                 self.styles = default_styles();
             }
-            if self.cleanup_level == CleanupLevel::None {
-                self.spoken_cleanup = false;
-            } else if self.raw_mode {
+            if self.raw_mode {
                 self.cleanup_level = CleanupLevel::None;
             }
             self.raw_mode = false;
@@ -510,11 +503,6 @@ impl Prefs {
             // empty), so they go too.
             self.keyboard_language = false;
             self.languages.clear();
-        }
-        if self.prefs_rev < 11 && self.cleanup_level == CleanupLevel::None {
-            // D130: Verbatim (none with the rules off) is gone; Rules only
-            // always runs the formatting rules.
-            self.spoken_cleanup = true;
         }
         if self.prefs_rev < 12 {
             use crate::core_api::AppKind;
@@ -899,7 +887,8 @@ impl Prefs {
                 .live_preview
                 .then_some(self.live_preview_interval_ms.max(250)),
             llm_timeout_ms: self.llm_timeout_ms.clamp(200, 30_000),
-            spoken_cleanup: self.spoken_cleanup,
+            // D199: the formatting rules always run; a saved `spoken_cleanup` is ignored.
+            spoken_cleanup: true,
             // D22 live transcription, always on (D114), in both modes. The
             // core ignores it on the cloud route (D18), an older server too.
             segment_pause_ms: Some(murmur_core::segment::RECOMMENDED_PAUSE_MS),
@@ -1431,9 +1420,7 @@ mod tests {
         p.team_dictionary.clear();
         assert_eq!(c.max_samples, p.policy().max_samples());
         assert_eq!(c.cleanup_level, CleanupLevel::Medium);
-        assert!(c.spoken_cleanup, "core-p1 default on");
-        p.spoken_cleanup = false;
-        assert!(!p.session_config().spoken_cleanup);
+        assert!(c.spoken_cleanup, "D199: the formatting rules always run");
         p.live_preview = true;
         assert_eq!(p.session_config().partial_interval_ms, Some(1500));
     }
@@ -1458,10 +1445,9 @@ mod tests {
     }
 
     #[test]
-    fn old_prefs_files_get_whisper_and_spoken_cleanup() {
+    fn old_prefs_files_get_whisper() {
         let p: Prefs = serde_json::from_str(r#"{"model_path":"C:/m/x.bin"}"#).unwrap();
         assert_eq!(p.asr_engine, AsrEngineChoice::Whisper);
-        assert!(p.spoken_cleanup);
         let p: Prefs = serde_json::from_str(r#"{"asr_engine":"parakeet"}"#).unwrap();
         assert_eq!(p.asr_engine, AsrEngineChoice::Parakeet);
     }
@@ -2094,52 +2080,31 @@ mod tests {
 
     #[test]
     fn d27_migration_keeps_what_none_and_raw_mode_did() {
-        // "None — exactly what you said" became Verbatim, which D130 folds
-        // into Rules only: formatting on.
+        // "None — exactly what you said" is Rules only.
         let (p, _) = load_str("mig27-none", r#"{"prefs_rev":2,"cleanup_level":"none"}"#);
         assert_eq!(p.cleanup_level, CleanupLevel::None);
-        assert!(p.spoken_cleanup);
-        // raw_mode only ever skipped the LLM: now "No AI", formatting on.
+        // raw_mode only ever skipped the LLM: now "No AI".
         let (p, _) = load_str(
             "mig27-raw",
             r#"{"prefs_rev":2,"cleanup_level":"light","raw_mode":true}"#,
         );
         assert_eq!(p.cleanup_level, CleanupLevel::None);
         assert!(!p.raw_mode);
-        assert!(p.spoken_cleanup);
-        // A rev-3 "No AI" keeps formatting.
-        let (p, _) = load_str(
-            "mig27-noai",
-            &format!(r#"{{"prefs_rev":{PREFS_REV},"cleanup_level":"none"}}"#),
-        );
-        assert!(p.spoken_cleanup);
     }
 
     #[test]
-    fn d130_migration_turns_verbatim_into_rules_only() {
-        let verbatim = r#""cleanup_level":"none","spoken_cleanup":false"#;
-        let (p, _) = load_str(
-            "mig130-verbatim",
-            &format!(r#"{{"prefs_rev":10,{verbatim}}}"#),
-        );
-        assert_eq!(
-            (p.cleanup_level, p.spoken_cleanup),
-            (CleanupLevel::None, true)
-        );
-        assert!(p.session_config().spoken_cleanup);
-        assert_eq!(p.prefs_rev, PREFS_REV);
-        // An AI level keeps the Advanced choice of rules off.
-        let (p, _) = load_str(
-            "mig130-light",
-            r#"{"prefs_rev":10,"cleanup_level":"light","spoken_cleanup":false}"#,
-        );
-        assert!(!p.spoken_cleanup);
-        // It runs once: a rev-11 file is left as it is.
-        let (p, _) = load_str(
-            "mig130-new",
-            &format!(r#"{{"prefs_rev":{PREFS_REV},{verbatim}}}"#),
-        );
-        assert!(!p.spoken_cleanup);
+    fn d199_a_saved_rules_off_still_runs_the_rules() {
+        // Old files (Verbatim, or rules off at an AI level) still load; the key is dropped.
+        for (name, level) in [("d199-none", "none"), ("d199-light", "light")] {
+            let (p, _) = load_str(
+                name,
+                &format!(r#"{{"prefs_rev":10,"cleanup_level":"{level}","spoken_cleanup":false}}"#),
+            );
+            assert!(p.session_config().spoken_cleanup);
+            assert!(!serde_json::to_string(&p)
+                .unwrap()
+                .contains("spoken_cleanup"));
+        }
     }
 
     #[test]

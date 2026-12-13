@@ -68,7 +68,6 @@ export interface Prefs {
   model_source: ModelSource;
   /** Language-ID model from the server's library (D41); null = the default file. */
   lid_model_path?: string | null;
-  spoken_cleanup: boolean;
   llm_enabled: boolean;
   llm_model_path: string | null;
   llm_timeout_ms: number;

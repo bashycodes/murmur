@@ -6,7 +6,7 @@
 // D138: the text on screen is always read; with cloud cleanup on, the cloud
 // always gets the text around the cursor and the words on screen (never the
 // app name).
-import { advanced, group, row, toggle } from "../../lib/markup.js";
+import { advanced, group, row } from "../../lib/markup.js";
 import { browseButton, LLM_DOWNLOAD_ROW } from "../../features/models.js";
 import { engineGroup, functionPage } from "./functions.js";
 export const settingsCleanupPage = functionPage("settings-cleanup", "AI cleanup", `
@@ -63,5 +63,4 @@ ${advanced(row(`<label for="llm_timeout_ms">Give up after</label>`, `<span class
       <option value="8000">8 seconds</option>
       <option value="15000">15 seconds</option>
     </select>`) +
-    row("Formatting rules first", "Off: the AI gets your words as heard.", toggle("spoken_cleanup", "Formatting rules first", `data-save="prefs"`), `id="rules_row"`) +
     row("Model file", "Empty = the default model.", `<input id="llm_model_path" class="fl-input is-wide lw-mono-input" data-save="prefs" spellcheck="false" aria-label="AI cleanup model file" />${browseButton("llm_model_path")}`, `data-needs="local"`), `id="cleanup_advanced"`)}`, `Fixes punctuation and filler words. Tone per app: <button type="button" class="lw-link" data-go="style">Style →</button>`);

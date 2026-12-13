@@ -142,7 +142,7 @@ object SettingsSummary {
             Settings.LANGUAGE_UNSET -> "Phone language ($shown)"
             else -> LanguageDefault.name(s.language)
         }
-        return "$l · auto-format ${if (s.spokenCleanup) "on" else "off"}"
+        return l
     }
 
     /** The "Hebrew model" row (Speech to text, Model on this phone); [installed] = its label, null = none. */
@@ -165,8 +165,8 @@ object SettingsSummary {
     /** [cloud]: D28 cloud cleanup line ("OpenRouter (llama-3.3-70b-instruct), then on-device"), null when off. */
     fun cleanup(s: Settings, llm: String?, cloud: String? = null): String {
         if (cloud != null) return "$cloud · ${levelName(s.cleanupFor(true))}"
-        // D27: the LLM switch no longer gates the deterministic formatting ("Auto-format" does).
-        if (!s.llmEnabled) return if (s.spokenCleanup) "Off · auto-format still runs" else "Off · no formatting (auto-format off)"
+        // D199: the formatting rules always run, AI or not.
+        if (!s.llmEnabled) return "Off · formatting rules still run"
         return "On · ${shortModel(llm) ?: "no model imported"} · ${levelName(s.effectiveCleanup)}"
     }
 

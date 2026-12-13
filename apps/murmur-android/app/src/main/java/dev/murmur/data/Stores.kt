@@ -58,7 +58,6 @@ class SettingsStore(context: Context) {
         bubbleScale = loadBubbleScale(),
         carousel = loadCarousel(),
         translateTo = sp.getString("translate_to", null).orEmpty(),
-        spokenCleanup = sp.getBoolean("spoken_cleanup", true),
         asrEngine = dev.murmur.core.AsrEngine.entries.firstOrNull { it.wire == sp.getString("asr_engine", null) } ?: dev.murmur.core.AsrEngine.WHISPER,
         endpointSilenceMs = EndpointDefault.load(kv),
         styles = loadStyles(),
@@ -132,7 +131,7 @@ class SettingsStore(context: Context) {
             .putStringSet(CAROUSEL_HIDDEN, s.carousel.hidden)
             .remove("command_button").remove("translate_button")
             .putString("translate_to", s.translateTo)
-            .putBoolean("spoken_cleanup", s.spokenCleanup)
+            .remove("spoken_cleanup") // D199: the rules always run; an old or restored value is dropped
             .putString("asr_engine", s.asrEngine.wire)
             .putInt(EndpointDefault.key, s.endpointSilenceMs)
             .putBoolean(EndpointDefault.D22_MIGRATED, true)

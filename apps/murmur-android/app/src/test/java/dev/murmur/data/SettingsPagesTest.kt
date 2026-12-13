@@ -90,15 +90,15 @@ class SettingsPagesTest {
 
     @Test fun languageSubtitle() {
         val phone = s.copy(language = Settings.LANGUAGE_UNSET)
-        assertEquals("Phone language (English) · auto-format on", SettingsSummary.language(phone, "en"))
-        assertEquals("Phone language (auto-detect) · auto-format on", SettingsSummary.language(phone, "auto"))
+        assertEquals("Phone language (English)", SettingsSummary.language(phone, "en"))
+        assertEquals("Phone language (auto-detect)", SettingsSummary.language(phone, "auto"))
         val kb = s.copy(language = Settings.LANGUAGE_KEYBOARD)
-        assertEquals("Keyboard language (Hebrew) · auto-format on", SettingsSummary.language(kb, "he"))
-        assertEquals("Keyboard language (auto-detect) · auto-format on", SettingsSummary.language(kb, "auto"))
-        assertEquals("the default", "Automatic · auto-format on", SettingsSummary.language(s, "auto"))
-        assertEquals("Automatic (Hebrew) · auto-format on", SettingsSummary.language(s, "he"))
-        assertEquals("German · auto-format off", SettingsSummary.language(s.copy(language = "de", spokenCleanup = false), "de"))
-        assertEquals("Automatic · auto-format on", SettingsSummary.language(s.copy(language = "auto"), "auto"))
+        assertEquals("Keyboard language (Hebrew)", SettingsSummary.language(kb, "he"))
+        assertEquals("Keyboard language (auto-detect)", SettingsSummary.language(kb, "auto"))
+        assertEquals("the default", "Automatic", SettingsSummary.language(s, "auto"))
+        assertEquals("Automatic (Hebrew)", SettingsSummary.language(s, "he"))
+        assertEquals("German", SettingsSummary.language(s.copy(language = "de"), "de"))
+        assertEquals("Automatic", SettingsSummary.language(s.copy(language = "auto"), "auto"))
     }
 
     @Test fun engineSubtitle() {
@@ -110,8 +110,7 @@ class SettingsPagesTest {
     }
 
     @Test fun cleanupSubtitle() {
-        assertEquals("Off · auto-format still runs", SettingsSummary.cleanup(s, "qwen2.5-1.5b-instruct-q4_k_m.gguf"))
-        assertEquals("Off · no formatting (auto-format off)", SettingsSummary.cleanup(s.copy(spokenCleanup = false), null))
+        assertEquals("Off · formatting rules still run", SettingsSummary.cleanup(s, "qwen2.5-1.5b-instruct-q4_k_m.gguf"))
         // Stored NONE with the switch on runs MEDIUM (Settings.effectiveCleanup): show what runs.
         assertEquals("On · qwen2.5-1.5b · Medium", SettingsSummary.cleanup(s.copy(llmEnabled = true), "qwen2.5-1.5b-instruct-q4_k_m.gguf"))
         assertEquals("On · no model imported · High", SettingsSummary.cleanup(s.copy(llmEnabled = true, cleanup = CleanupLevel.HIGH), null))

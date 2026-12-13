@@ -18,7 +18,7 @@
     paste_method: "ctrl_v", restore_clipboard: true, max_dictation_minutes: 20, hands_free_silence_ms: 2000, retention: "keep", retry_audio_keep: 20,
     model_path: null, live_preview: true, llm_enabled: true, llm_model_path: null,
     llm_timeout_ms: 1500, learn_from_edits: true,
-    asr_engine: "whisper", parakeet_model_dir: null, hebrew_model: "zipformer", model_source: "server", spoken_cleanup: true,
+    asr_engine: "whisper", parakeet_model_dir: null, hebrew_model: "zipformer", model_source: "server",
     theme: "system", onboarded: true,
   };
   let setupServer = null;

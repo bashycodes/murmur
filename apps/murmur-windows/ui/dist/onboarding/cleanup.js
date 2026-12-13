@@ -284,7 +284,7 @@ async function applyOwn(level) {
     if (stt)
         await chooseFunction("speech", "own_ai");
     views.setOr(await invoke("dev_or_get"));
-    await prefsStore.save({ cleanup_level: level, spoken_cleanup: true, raw_mode: false });
+    await prefsStore.save({ cleanup_level: level, raw_mode: false });
     return true;
 }
 /** Switch the saved provider (its own fields kept): Cloud is OpenRouter, Keep
@@ -339,7 +339,7 @@ export async function applyCleanup() {
             // The tick above is OpenRouter's text consent (D177: AI cleanup only).
             await chooseFunction("cleanup", "openrouter", true);
             views.setOr(await invoke("dev_or_get"));
-            await prefsStore.save({ cleanup_level: level, spoken_cleanup: true, raw_mode: false });
+            await prefsStore.save({ cleanup_level: level, raw_mode: false });
             return true;
         }
         // Rules, this PC or the Murmur server: Cloud cleanup off if it was on.
@@ -356,16 +356,15 @@ export async function applyCleanup() {
             await chooseFunction("cleanup", st.cleanup === "server" ? "server" : "device");
         if (st.cleanup === "server") {
             // This PC's switch stays as it was: a backup when it is on.
-            await prefsStore.save({ cleanup_level: level, spoken_cleanup: true, raw_mode: false });
+            await prefsStore.save({ cleanup_level: level, raw_mode: false });
         }
         else if (st.cleanup === "rules") {
-            await prefsStore.save({ llm_enabled: false, cleanup_level: "none", spoken_cleanup: true, raw_mode: false });
+            await prefsStore.save({ llm_enabled: false, cleanup_level: "none", raw_mode: false });
         }
         else {
             await prefsStore.save({
                 llm_enabled: true,
                 cleanup_level: level,
-                spoken_cleanup: true,
                 raw_mode: false,
                 llm_model_path: llmPath,
             });

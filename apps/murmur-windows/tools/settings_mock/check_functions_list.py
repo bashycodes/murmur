@@ -170,7 +170,7 @@ with sync_playwright() as p:
 
     pg.locator("#fn_row_cleanup").click()
     pg.wait_for_timeout(250)
-    check("AI cleanup: engine and the old page's controls", on(pg, "settings-cleanup") and all(pg.locator(f"#page_settings-cleanup #{i}").count() == 1 for i in ["fn_engine_cleanup", "level_seg", "llm_timeout_ms", "or_cleanup_sort", "spoken_cleanup", "llm_model_path"]))
+    check("AI cleanup: engine and the old page's controls", on(pg, "settings-cleanup") and all(pg.locator(f"#page_settings-cleanup #{i}").count() == 1 for i in ["fn_engine_cleanup", "level_seg", "llm_timeout_ms", "or_cleanup_sort", "llm_model_path"]))
     pg.screenshot(path=str(out / "settings-functions-cleanup.png"))
 
     # A pick that asks consent first (stubbed: the backend asks once): after OK

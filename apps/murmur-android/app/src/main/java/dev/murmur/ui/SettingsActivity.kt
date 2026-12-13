@@ -58,7 +58,7 @@ import kotlin.math.roundToInt
  *             Functions), Data & privacy (keep history, learn from my edits, debug log), back up &
  *             restore, Server & diagnostics, About (version, build on tap; source on GitHub).
  *             Warnings sit in a callout at the top.
- *   language  dictation language, auto-format
+ *   language  dictation language
  *   app_styles  per-app bucket overrides (D27): app list + "Add app" picker, from the Style tab
  *   functions the list of functions; with [FunctionsPage.EXTRA_FN] one function's page: its engine,
  *             its options and (D193) the rest of its settings, formerly their own pages: AI cleanup's
@@ -496,11 +496,6 @@ class SettingsActivity : Activity() {
         val s = app.settings.load()
         val phone = java.util.Locale.getDefault().getDisplayLanguage(java.util.Locale.ENGLISH)
         page {
-            sectionLabel("FORMATTING")
-            card {
-                toggleRow("Auto-format", "Punctuation, fillers and spoken corrections", s.spokenCleanup)
-                    .onChange { on -> applyNow { copy(spokenCleanup = on) } }
-            }
             sectionLabel("DICTATION LANGUAGE")
             val effective = note("")
             card {

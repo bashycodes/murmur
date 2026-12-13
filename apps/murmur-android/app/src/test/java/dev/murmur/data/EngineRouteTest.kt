@@ -8,7 +8,6 @@ import dev.murmur.core.ModelConfig
 import dev.murmur.core.ParakeetDecoding
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -145,9 +144,8 @@ class EngineRouteTest {
         assertEquals(listOf("decoder*.onnx", "joiner*.onnx"), ParakeetFiles.missing(listOf("encoder.int8.onnx", "tokens.txt")))
     }
 
-    @Test fun spokenCleanupPrefReachesTheSessionConfig() {
+    @Test fun formattingRulesAlwaysReachTheSessionConfig() {
         assertTrue(Settings().toSessionConfig(emptyList()).spokenCleanup)
-        assertFalse(Settings(spokenCleanup = false).toSessionConfig(emptyList()).spokenCleanup)
     }
 
     // ---- D22: one Parakeet recognizer on the phone (saves ~0.6 GB RSS) ----
