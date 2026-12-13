@@ -1157,6 +1157,16 @@ export const pluginsPage = {
             if (prev === "plugins" && id !== "plugins")
                 stopRecording();
         });
+        // Settings → Shortcuts' Edit → on a plugin's row.
+        document.addEventListener("click", (e) => {
+            const id = e.target.closest("[data-edit-plugin]")?.dataset.editPlugin;
+            if (!id)
+                return;
+            router.go("plugins");
+            // An open draft with changes stays: opening another plugin would lose them.
+            if ($("va_editor").hidden || JSON.stringify(draft) === pristine)
+                open(id);
+        });
         listen("va_chord_rec", "click", () => void recordChord());
         listen("va_ai_try", "click", () => void previewAi());
         listen("va_path_pick", "click", () => void pickScript());

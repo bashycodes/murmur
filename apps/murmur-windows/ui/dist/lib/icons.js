@@ -10,6 +10,7 @@ export const ICON = {
     style: "M3 7V5h10v2M8 5v14M6 19h4M14 12v-1h7v1M17.5 11v8M16 19h3",
     settings: "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1",
     general: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+    keyboard: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10",
     system: "M3 4h18v12H3zM8 20h8M12 16v4",
     privacy: "M12 3l7 3v6c0 4.5-3 7.5-7 9c-4-1.5-7-4.5-7-9V6zM9 12l2 2 4-4",
     cleanup: "M4 20L15 9M17 3l1 2 2 1-2 1-1 2-1-2-2-1 2-1z",

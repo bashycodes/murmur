@@ -27,6 +27,8 @@ const tested = { server: null, own_ai: null, openrouter: null };
 /** What the page can see of the saved settings each result is for (the
  *  token and keys themselves never come back: their savers call forgetTest). */
 const testedFor = { server: "", own_ai: "", openrouter: "" };
+/** The setup page has edits not saved yet (only the server form tracks this). */
+const unsaved = { server: false, own_ai: false, openrouter: false };
 function show(id, [text, kind]) {
     const b = document.getElementById(`engine_badge_${id}`);
     if (!b)
@@ -49,13 +51,20 @@ function render() {
     for (const id of ["server", "own_ai", "openrouter"]) {
         const s = savedSetup(id);
         const ok = s === testedFor[id] ? tested[id] : null;
-        show(id, engineBadge(s !== "", ok));
+        show(id, engineBadge(s !== "", ok, unsaved[id]));
     }
 }
 /** A Test of the saved settings finished (or the server's last health check came in). */
 export function testResult(id, ok) {
     testedFor[id] = savedSetup(id);
     tested[id] = ok;
+    render();
+}
+/** The form's fields differ from the saved settings (or no longer do). */
+export function setUnsaved(id, on) {
+    if (unsaved[id] === on)
+        return;
+    unsaved[id] = on;
     render();
 }
 /** New settings were saved: the last result no longer applies. */

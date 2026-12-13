@@ -58,7 +58,7 @@ with sync_playwright() as p:
     if check_mode:
         check("own AI server named", "Your own AI server" in seen["provider button"], seen["provider button"])
         check("cleanup card title names own AI server", "Your own AI server" in seen["cleanup card title"] and "Cloud" not in seen["cleanup card title"], seen["cleanup card title"])
-        check("engines card: your server first", seen["engines card ai"].startswith("Your server"), seen["engines card ai"])
+        check("engines card: model, then your server", seen["engines card ai"].endswith("Your server"), seen["engines card ai"])
         check("Text to your server row shown", "Text to your server" in seen["leave rows"], seen["leave rows"])
 
     # Setup: the speech card (step 2) and the cleanup option (step 4).

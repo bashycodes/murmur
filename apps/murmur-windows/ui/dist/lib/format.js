@@ -91,3 +91,23 @@ export function dateTime(ms) {
     const mm = String(d.getMinutes()).padStart(2, "0");
     return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${hh}:${mm}`;
 }
+/**
+ * A failed server Test as one plain sentence with its fix, or null when the
+ * failure is not a common one (the raw text is shown instead). `host` and
+ * `port` are the ones tested.
+ */
+export function serverFix(h, host, port) {
+    const m = h.message ?? "";
+    if (h.error === "auth_failed")
+        return "Wrong access token.";
+    if (h.error === "connect_failed" && /resolve/i.test(m)) {
+        const name = host.replace(/^\w+:\/\//, "").replace(/[/:].*$/, "");
+        return `Can't find a computer called "${name}". Check the name, or that your VPN is on.`;
+    }
+    if (h.error === "timeout" || (h.error === "connect_failed" && /refused|timed out|unreachable/i.test(m))) {
+        return `Server didn't answer on port ${port}.`;
+    }
+    return null;
+}
+/** "murmur-server 1.15.0+abc1234.dirty" -> "murmur-server 1.15.0": no build hash on screen. */
+export const bareVersion = (v) => v.replace(/\+\S*/, "");

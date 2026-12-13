@@ -8,6 +8,8 @@ test("not set up wins over any test result, then the last test", () => {
   assert.deepEqual(engineBadge(true, null), ["Not tested", "light"]);
   assert.deepEqual(engineBadge(true, true), ["Connected", "success"]);
   assert.deepEqual(engineBadge(true, false), ["Error", "destructive"]);
+  assert.deepEqual(engineBadge(true, true, true), ["Saved settings: connected", "success"]);
+  assert.deepEqual(engineBadge(true, false, true), ["Error", "destructive"]);
 });
 
 test("this PC's models: installed, loaded, missing or failed", () => {

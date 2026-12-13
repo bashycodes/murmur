@@ -2,7 +2,7 @@
 // wait, never as "can't reach the server". Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { serverFailText, throttledLeft, throttledText } from "../dist/lib/format.js";
+import { bareVersion, serverFailText, serverFix, throttledLeft, throttledText } from "../dist/lib/format.js";
 
 const hint = (code) => (code === "connect_failed" ? "is murmur-server running?" : "");
 const later = "Too many wrong keys from this address. Try again later. Your key isn't checked until then.";
@@ -40,3 +40,20 @@ test("other failures keep code, message and hint", () => {
   assert.equal(serverFailText({ error: null, message: null }, hint), "error");
 });
 
+
+test("common server Test failures read as one sentence with the fix", () => {
+  const dns = { error: "connect_failed", message: "nosuch.example:7313: cannot resolve: No such host is known. (os error 11001)" };
+  assert.equal(serverFix(dns, "https://nosuch.example", 7313), `Can't find a computer called "nosuch.example". Check the name, or that your VPN is on.`);
+  const refused = { error: "connect_failed", message: "box.example:7313: Connection refused (os error 111)" };
+  assert.equal(serverFix(refused, "box.example", 7313), "Server didn't answer on port 7313.");
+  assert.equal(serverFix({ error: "timeout", message: null }, "box.example", 7400), "Server didn't answer on port 7400.");
+  assert.equal(serverFix({ error: "auth_failed", message: "server rejected the token (HTTP 401)" }, "box.example", 7313), "Wrong access token.");
+  assert.equal(serverFix({ error: "proto_mismatch", message: "x" }, "box.example", 7313), null);
+  assert.equal(serverFix({ error: "connect_failed", message: "unexpected reply to hello" }, "box.example", 7313), null);
+});
+
+test("the server version is shown without its build hash", () => {
+  assert.equal(bareVersion("murmur-server 1.15.0+0123456789abcdef0123456789abcdef01234567"), "murmur-server 1.15.0");
+  assert.equal(bareVersion("murmur-server 0.2.0+abc1234.dirty"), "murmur-server 0.2.0");
+  assert.equal(bareVersion("murmur-server 0.1.0"), "murmur-server 0.1.0");
+});

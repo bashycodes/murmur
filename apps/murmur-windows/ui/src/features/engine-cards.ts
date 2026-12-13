@@ -39,6 +39,9 @@ const tested: Record<Conn, boolean | null> = { server: null, own_ai: null, openr
  *  token and keys themselves never come back: their savers call forgetTest). */
 const testedFor: Record<Conn, string> = { server: "", own_ai: "", openrouter: "" };
 
+/** The setup page has edits not saved yet (only the server form tracks this). */
+const unsaved: Record<Conn, boolean> = { server: false, own_ai: false, openrouter: false };
+
 function show(id: string, [text, kind]: Badge): void {
   const b = document.getElementById(`engine_badge_${id}`);
   if (!b) return;
@@ -62,7 +65,7 @@ function render(): void {
   for (const id of ["server", "own_ai", "openrouter"] as Conn[]) {
     const s = savedSetup(id);
     const ok = s === testedFor[id] ? tested[id] : null;
-    show(id, engineBadge(s !== "", ok));
+    show(id, engineBadge(s !== "", ok, unsaved[id]));
   }
 }
 
@@ -70,6 +73,13 @@ function render(): void {
 export function testResult(id: Conn, ok: boolean): void {
   testedFor[id] = savedSetup(id);
   tested[id] = ok;
+  render();
+}
+
+/** The form's fields differ from the saved settings (or no longer do). */
+export function setUnsaved(id: Conn, on: boolean): void {
+  if (unsaved[id] === on) return;
+  unsaved[id] = on;
   render();
 }
 

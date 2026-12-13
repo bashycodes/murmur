@@ -1,8 +1,12 @@
 // Settings → Shortcuts: every global hotkey, plus the fixed Open Settings
-// keys (docs/design/app-design/SettingsGeneral.dc.html). Fields and the
-// keycap / Change editors: features/general.ts.
+// keys (docs/design/app-design/SettingsGeneral.dc.html) and, read-only,
+// each plugin's keys with a link to edit it (the Plugins page owns them).
+// Fields and the keycap / Change editors: features/general.ts.
 import { OPEN_SETTINGS_KEYS } from "../../lib/app-keys.js";
+import { $, el } from "../../lib/dom.js";
 import { group, heading, row } from "../../lib/markup.js";
+import { prefsStore } from "../../lib/prefs-store.js";
+import { pluginChip } from "../../lib/voice-actions.js";
 import { NOTETAKER_ENABLED } from "../notetaker.js";
 /** Keycaps of the saved shortcut + Change; Change records the keys the
  *  user presses ("Type instead" swaps in the text field). */
@@ -11,6 +15,29 @@ const key = (id, label) => `<div class="lw-edit" data-edit="${id}">` +
     `<input id="${id}" class="fl-input lw-edit-input" data-save="prefs" spellcheck="false" aria-label="${label} shortcut" hidden />` +
     `<button type="button" class="lw-link lw-edit-type" hidden>Type instead</button>` +
     `<button type="button" class="fl-btn fl-btn-secondary fl-btn-sm lw-edit-btn">Change</button></div>`;
+/** One row per plugin with keys: name, keycaps, Edit → (plugins.ts opens it). */
+function showPlugins(p) {
+    const rows = (p.voice_actions?.items ?? []).flatMap((a) => {
+        const { name, chord } = pluginChip(a);
+        if (!chord)
+            return [];
+        const text = el("div", "fl-row-text");
+        text.append(el("div", "fl-row-title", name));
+        const keys = el("span", "fl-kbd-group");
+        keys.append(...chord.split("+").map((k) => el("kbd", "fl-kbd", k.trim())));
+        const edit = el("button", "lw-link", "Edit →");
+        edit.type = "button";
+        edit.dataset.editPlugin = a.id;
+        edit.setAttribute("aria-label", `Edit ${name}`);
+        const control = el("div", "fl-row-control");
+        control.append(keys, edit);
+        const r = el("div", "fl-row");
+        r.append(text, control);
+        return [r];
+    });
+    $("sc_plugins").replaceChildren(...rows);
+    $("sc_plugins_group").hidden = !rows.length;
+}
 export const settingsShortcutsPage = {
     id: "settings-shortcuts",
     area: "settings",
@@ -30,5 +57,12 @@ ${group("", row("Push to talk", "Hold, speak, let go to paste.", key("ptt", "Pus
         // Fixed, and only while the Murmur window has focus (lib/app-keys.ts).
         row("Open Settings", "Only in the Murmur window.", `<span class="fl-kbd-group" id="open_settings_keys">${OPEN_SETTINGS_KEYS.map((k) => `<kbd class="fl-kbd">${k}</kbd>`).join("")}</span>`))}
 <p class="fl-help lw-group-help" id="keys_help" hidden>Keys joined by +, e.g. <code>Ctrl+Win</code> or <code>Right Alt</code>. Up to 3. Empty = off. Enter saves.</p>
+<section class="lw-section" id="sc_plugins_group" hidden><h3 class="fl-group-title">Plugins</h3><div class="fl-group" id="sc_plugins"></div></section>
 <p class="fl-help lw-group-help">Send a dictation to a webhook, or paste and send it at once: <span style="white-space:nowrap"><button type="button" class="lw-link" data-go="plugins">Plugins</button>.</span></p>`,
+    init() {
+        prefsStore.subscribe(showPlugins);
+        const p = prefsStore.get();
+        if (p)
+            showPlugins(p);
+    },
 };

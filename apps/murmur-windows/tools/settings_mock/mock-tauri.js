@@ -158,7 +158,7 @@
   };
   const health = {
     ok: true, engine: "remote", error: null, message: null, server: "100.64.0.10:7313", rtt_ms: { min: 3, median: 4, max: 6 },
-    server_version: "murmur-server 0.1.0", server_core: "0.1.0", postprocess_rev: "2026-10-21.1", postprocess_match: true,
+    server_version: "murmur-server 0.1.0+abc1234", server_core: "0.1.0", postprocess_rev: "2026-10-21.1", postprocess_match: true,
     proto: 1, asr_backend: "parakeet", asr_model: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", llm: false, workers: 1, busy: 0,
   };
   const route = () => ({
@@ -718,7 +718,14 @@
     setup_server_snapshot: () => { setupServer = { host: dev.host, port: dev.port, tls_pin_sha256: dev.tls_pin_sha256, token: dev.token }; return null; },
     setup_server_restore: () => { if (!setupServer) throw "Nothing to put back"; dev = { ...dev, ...setupServer }; return devView(); },
     dev_set: ({ form }) => { const c = devCheck(form); if (c.errors.length) throw c.errors; dev = structuredClone(form); return devView(); },
-    dev_test_connection: () => health,
+    // ?srvfail=dns|auth: Test connection fails that way (W9's plain sentences).
+    dev_test_connection: ({ form }) => {
+      const fail = new URLSearchParams(location.search).get("srvfail");
+      if (!fail) return health;
+      const dns = fail === "dns";
+      return { ...health, ok: false, rtt_ms: null, error: dns ? "connect_failed" : "auth_failed",
+        message: dns ? `${form.host}:${form.port}: cannot resolve: No such host is known. (os error 11001)` : "server rejected the token (HTTP 401)" };
+    },
     dev_test_session: () => ({ status: "EMPTY", empty_reason: "no_speech", error: null, engine: "remote", fallback: null, total_ms: 212 }),
     dev_route_status: route,
     dev_cloud_set_key: ({ key }) => { orKey = key.trim(); return keyState(); },

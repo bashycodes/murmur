@@ -6,9 +6,11 @@ export type Badge = [string, BadgeKind];
 
 /** A connection engine (own AI server, OpenRouter): not set up wins, then
  *  the last Test (`null` = not tested since it was set up or changed). */
-export function engineBadge(setUp: boolean, test: boolean | null): Badge {
+export function engineBadge(setUp: boolean, test: boolean | null, unsaved = false): Badge {
   if (!setUp) return ["Not set up", "light"];
   if (test === null) return ["Not tested", "light"];
+  // Edits not saved yet: the result is the saved settings', not the fields'.
+  if (test && unsaved) return ["Saved settings: connected", "success"];
   return test ? ["Connected", "success"] : ["Error", "destructive"];
 }
 

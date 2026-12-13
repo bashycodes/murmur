@@ -6,8 +6,8 @@
 // through the dev store: switches save at once, the server form on Save.
 import { $, el, setStatus } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
-import { forgetTest, testResult } from "./engine-cards.js";
-import { serverFailText, urlTls } from "../lib/format.js";
+import { forgetTest, setUnsaved, testResult } from "./engine-cards.js";
+import { bareVersion, serverFailText, serverFix, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { views } from "../lib/views.js";
 /** Switches that save at once (checkbox id = `dev_<field>`). */
@@ -22,6 +22,10 @@ let devValid = true;
 let serverDirty = false;
 /** Clear was pressed: the saved token is removed on Save. */
 let tokenCleared = false;
+function setDirty(on) {
+    serverDirty = on;
+    setUnsaved("server", on);
+}
 const HINTS = {
     auth_failed: "token rejected — copy it again from the server's token file",
     connect_failed: "is murmur-server running / LAN or VPN up?",
@@ -152,13 +156,13 @@ function healthText(h) {
     const r = h.rtt_ms;
     const parts = [
         r ? `OK · median ${r.median} ms (${r.min}-${r.max})` : "OK",
-        h.server_version ?? "",
+        bareVersion(h.server_version ?? ""),
         h.asr_backend ?? "",
     ].filter(Boolean);
     return parts.join(" · ");
 }
-/** The server card's result box: `ok` null = neutral (running). */
-function showResult(ok, lead, rest) {
+/** The server card's result box: `ok` null = neutral (running); `raw` goes behind Details. */
+function showResult(ok, lead, rest, raw = "") {
     const box = $("dev_test");
     box.hidden = false;
     box.classList.toggle("is-ok", ok === true);
@@ -168,6 +172,11 @@ function showResult(ok, lead, rest) {
     if (lead)
         t.append(el("b", undefined, lead), " ");
     t.append(rest);
+    if (raw) {
+        const d = el("details", "lw-result-details");
+        d.append(el("summary", undefined, "Details"), el("span", undefined, raw));
+        t.append(d);
+    }
 }
 /** "38 ms · murmur-server 0.6.0 · parakeet · same pipeline version as this app". */
 function connectedLine(h) {
@@ -176,13 +185,19 @@ function connectedLine(h) {
         : h.postprocess_match
             ? "same pipeline version as this app"
             : "";
-    return [h.rtt_ms ? `${h.rtt_ms.median} ms` : "", h.server_version ?? "", h.asr_backend ?? "", pp]
+    return [h.rtt_ms ? `${h.rtt_ms.median} ms` : "", bareVersion(h.server_version ?? ""), h.asr_backend ?? "", pp]
         .filter(Boolean)
         .join(" · ");
 }
-function showHealth(h) {
+/** `f`: the address and port the result is for (the fields tested, or the saved ones). */
+function showHealth(h, f = {}) {
     if (h.ok)
-        showResult(h.postprocess_match === false ? null : true, "Connected.", connectedLine(h));
+        return showResult(h.postprocess_match === false ? null : true, "Connected.", connectedLine(h));
+    const fix = serverFix(h, f.host ?? "", f.port ?? "");
+    // The problem in bold, its fix after it.
+    const [lead, ...then] = fix?.split(/(?<=\.) /) ?? [];
+    if (fix)
+        showResult(false, lead, then.join(" "), healthText(h));
     else
         showResult(false, "Not connected.", healthText(h));
 }
@@ -195,7 +210,7 @@ function showRoute(r) {
     if (r.health)
         testResult("server", r.health.ok);
     if (r.health && !testShown)
-        showHealth(r.health);
+        showHealth(r.health, views.dev?.form);
 }
 function showDev(v) {
     fillDev(v.form);
@@ -214,13 +229,13 @@ async function serverSave() {
     if (!devValid)
         return;
     try {
-        serverDirty = false;
+        setDirty(false);
         await devStore.save(readServer());
         forgetTest("server");
         setStatus("dev_status", "Saved — applies to the next dictation", true);
     }
     catch (e) {
-        serverDirty = true;
+        setDirty(true);
         setStatus("dev_status", errorText(e), false);
     }
 }
@@ -232,10 +247,11 @@ async function devTestConnection() {
     try {
         // A test of edits not saved yet says nothing about the saved settings.
         const saved = !serverDirty;
-        const h = await invoke("dev_test_connection", { form: devStore.form(readServer()) });
+        const form = devStore.form(readServer());
+        const h = await invoke("dev_test_connection", { form });
         if (saved)
             testResult("server", h.ok);
-        showHealth(h);
+        showHealth(h, form);
     }
     catch (e) {
         if (!serverDirty)
@@ -275,7 +291,7 @@ export const engines = {
         }
         for (const i of document.querySelectorAll("[data-dev-field]")) {
             const edited = () => {
-                serverDirty = true;
+                setDirty(true);
                 showPinRow();
                 scheduleCheck();
             };
@@ -298,7 +314,7 @@ export const engines = {
                 .readText()
                 .then((t) => {
                 $("dev_token").value = t.trim();
-                serverDirty = true;
+                setDirty(true);
                 scheduleCheck();
             })
                 .catch(() => setStatus("dev_status", "Clipboard not readable: paste with Ctrl+V", false));
@@ -306,7 +322,7 @@ export const engines = {
         $("dev_token_clear").addEventListener("click", () => {
             $("dev_token").value = "";
             tokenCleared = true;
-            serverDirty = true;
+            setDirty(true);
             showTokenSaved(false);
             scheduleCheck();
         });
