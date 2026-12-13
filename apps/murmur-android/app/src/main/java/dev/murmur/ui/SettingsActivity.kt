@@ -4,10 +4,18 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.CheckBox
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Toast
 import dev.murmur.EngineHolder
@@ -16,6 +24,7 @@ import dev.murmur.R
 import dev.murmur.assistant.Assistant
 import dev.murmur.core.AsrEngine
 import dev.murmur.core.HealthReport
+import dev.murmur.data.AppStyles
 import dev.murmur.data.AppTheme
 import dev.murmur.data.Backup
 import dev.murmur.data.BackupIo
@@ -23,8 +32,8 @@ import dev.murmur.data.Carousel
 import dev.murmur.data.CloudUsage
 import dev.murmur.data.DevPages
 import dev.murmur.data.DevSettingsForm
-import dev.murmur.data.OpenRouter
 import dev.murmur.data.LanguageDefault
+import dev.murmur.data.OpenRouter
 import dev.murmur.data.Retention
 import dev.murmur.data.RetryLogic
 import dev.murmur.data.ServerHealth
@@ -32,10 +41,10 @@ import dev.murmur.data.Settings
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.SettingsSummary
-import dev.murmur.policy.PolicyLists
+import dev.murmur.data.ShellPages
 import dev.murmur.data.WhatsNew
 import dev.murmur.data.serverModelNames
-import dev.murmur.data.ShellPages
+import dev.murmur.policy.PolicyLists
 import dev.murmur.service.SpeechPlayer
 import java.io.File
 import kotlin.concurrent.thread
@@ -110,6 +119,11 @@ class SettingsActivity : Activity() {
         if (page == Page.HUB) app.team.refresh()
     }
 
+    override fun onDestroy() {
+        main.removeCallbacks(showSaved)
+        super.onDestroy()
+    }
+
     override fun onPause() {
         main.removeCallbacks(poll)
         sampler?.stop()
@@ -147,9 +161,9 @@ class SettingsActivity : Activity() {
 
     /**
      * Your server's state: the newer of the shared probe ([MurmurApp.serverHealth]: Test connection,
-     * Save) and the router's own health when recent, else one probe of the saved config (off the
-     * main thread; a few bytes over your LAN / VPN). A shared probe shows at once, also while the
-     * router is still reopening after a Save.
+     * a server save in Engines) and the router's own health when recent, else one probe of the saved
+     * config (off the main thread; a few bytes over your LAN / VPN). A shared probe shows at once,
+     * also while the router is still reopening after a save.
      */
     private fun checkServer() {
         val d = app.dev.load()
@@ -571,7 +585,7 @@ class SettingsActivity : Activity() {
     // Timing & limits
     // =====================================================================================
 
-    /** A stored silence outside the slider (0.3 s, 1.23 s) is kept until the slider moves: it rounds the display only. */
+    /** A stored silence off the slider's 0.1 s steps (1.234 s) is kept until the slider moves: it rounds the display only. */
     private fun renderTiming() = with(ui) {
         val s = app.settings.load()
         // What the switch turns back on: the stored silence, else the recommended one.
@@ -580,7 +594,7 @@ class SettingsActivity : Activity() {
             sectionLabel("HANDS-FREE")
             card {
                 val auto = toggleRow("Stop by itself after silence", "", s.endpointSilenceMs > 0)
-                val after = sliderRow("After", "", SILENCE_MIN_MS, Settings.ENDPOINT_RANGE_MS.last, SILENCE_STEP_MS, lastOn) { "${SettingsSummary.seconds(it)} s" }
+                val after = sliderRow("After", "", Settings.ENDPOINT_RANGE_MS.first, Settings.ENDPOINT_RANGE_MS.last, SILENCE_STEP_MS, lastOn) { "${SettingsSummary.seconds(it)} s" }
                 after.row.visibility = if (auto.isChecked) View.VISIBLE else View.GONE
                 auto.onChange { on ->
                     after.row.visibility = if (on) View.VISIBLE else View.GONE
@@ -801,7 +815,7 @@ class SettingsActivity : Activity() {
         page {
             note("The bubble stays hidden in these apps.")
             sectionLabel("ALWAYS HIDDEN")
-            card { navRow(null, "Banking and payment apps", "Built in", chevron = false) {}.view.apply { isClickable = false; background = null } }
+            card { navRow(null, "Banking and payment apps", "Built in", chevron = false) {}.view.apply { isClickable = false; isFocusable = false; background = null } }
             sectionLabel("YOUR APPS")
             searchField("Search apps") { q -> query = q; fill() }
             list = card { }
@@ -811,24 +825,24 @@ class SettingsActivity : Activity() {
     }
 
     /** Icon, name and a checkbox; the row toggles and reads to TalkBack as one checkbox. */
-    private fun excludedRow(a: dev.murmur.data.AppStyles.App, icon: android.graphics.drawable.Drawable?): View = with(ui) {
-        val box = android.widget.CheckBox(this@SettingsActivity).apply {
+    private fun excludedRow(a: AppStyles.App, icon: Drawable?): View = with(ui) {
+        val box = CheckBox(this@SettingsActivity).apply {
             isChecked = a.pkg in app.settings.load().userDenylist
             isClickable = false; isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            buttonTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(p.text, p.muted))
+            buttonTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(p.text, p.muted))
         }
         LinearLayout(this@SettingsActivity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(56)
             setPadding(dp(20), dp(6), dp(12), dp(6))
             background = ripple(null); isClickable = true; isFocusable = true
-            addView(android.widget.ImageView(this@SettingsActivity).apply {
-                if (icon != null) setImageDrawable(icon) else { setImageResource(R.drawable.ic_set_style); imageTintList = android.content.res.ColorStateList.valueOf(p.muted) }
+            addView(ImageView(this@SettingsActivity).apply {
+                if (icon != null) setImageDrawable(icon) else { setImageResource(R.drawable.ic_set_style); imageTintList = ColorStateList.valueOf(p.muted) }
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(16) })
-            addView(tv(a.label, TypeScale.ROW, p.text).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END },
-                LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(tv(a.label, TypeScale.ROW, p.text).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(box)
             contentDescription = a.label
             setOnClickListener {
@@ -836,9 +850,9 @@ class SettingsActivity : Activity() {
                 applyNow { copy(userDenylist = if (box.isChecked) userDenylist + a.pkg else userDenylist - a.pkg) }
             }
             accessibilityDelegate = object : View.AccessibilityDelegate() {
-                override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.className = android.widget.CheckBox::class.java.name
+                    info.className = CheckBox::class.java.name
                     info.isCheckable = true; info.isChecked = box.isChecked
                 }
             }
@@ -889,8 +903,7 @@ class SettingsActivity : Activity() {
         const val EXTRA_PAGE = "page"
         const val SAVED = "Saved"
         private const val SAVED_DELAY_MS = 400L
-        /** Timing's seconds slider: 0.5–10 s in 0.1 s steps. */
-        private const val SILENCE_MIN_MS = 500
+        /** Timing's seconds slider: 0.3–10 s ([Settings.ENDPOINT_RANGE_MS]) in 0.1 s steps. */
         private const val SILENCE_STEP_MS = 100
         /** The Voice page's language (a [Settings.voiceLanguage] key). */
         const val EXTRA_LANG = "lang"

@@ -70,8 +70,8 @@ class SettingsAutoSaveUiTest {
         assertTrue(texts(a).toString(), "1.5 s" in texts(a))
         assertEquals(SettingsActivity.SAVED, settledToast())
 
-        // 0.5–10 s in 0.1 s steps.
-        assertEquals(95, bar.max - bar.min)
+        // 0.3–10 s in 0.1 s steps.
+        assertEquals(97, bar.max - bar.min)
         shadowOf(bar).onSeekBarChangeListener.onProgressChanged(bar, bar.max, true)
         assertEquals(10_000, app.settings.load().endpointSilenceMs)
         assertTrue("10 s" in texts(a))
@@ -96,7 +96,7 @@ class SettingsAutoSaveUiTest {
         assertFalse("at the top: + is off", walk(a.window.decorView).filterIsInstance<Button>().single { it.text.toString() == "+" }.isEnabled)
         assertEquals("opening the page rewrites nothing", 1_234, app.settings.load().endpointSilenceMs)
         app.settings.save(Settings().copy(endpointSilenceMs = 300))
-        launch(Page.TIMING)
+        assertTrue("the slider reaches the range's low end", "0.3 s" in texts(launch(Page.TIMING)))
         assertEquals(300, app.settings.load().endpointSilenceMs)
     }
 
