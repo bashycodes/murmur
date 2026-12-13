@@ -408,6 +408,8 @@ export const homePage = {
     area: "main",
     template: TEMPLATE,
     init() {
+        // Out of the app shell: Undo stays reachable while Settings makes the shell inert.
+        document.body.append($("hist_toast"));
         let searchTimer = 0;
         $("hist_query").addEventListener("input", () => {
             clearTimeout(searchTimer);

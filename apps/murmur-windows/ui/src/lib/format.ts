@@ -113,13 +113,14 @@ export function dateTime(ms: number): string {
  */
 export function serverFix(h: FailedHealth, host: string, port: number | string): string | null {
   const m = h.message ?? "";
-  if (h.error === "auth_failed") return "Wrong access token.";
+  if (h.error === "auth_failed") return "Wrong access token. Copy it again from the server's token file.";
   if (h.error === "connect_failed" && /resolve/i.test(m)) {
     const name = host.replace(/^\w+:\/\//, "").replace(/[/:].*$/, "");
     return `Can't find a computer called "${name}". Check the name, or that your VPN is on.`;
   }
-  if (h.error === "timeout" || (h.error === "connect_failed" && /refused|timed out|unreachable/i.test(m))) {
-    return `Server didn't answer on port ${port}.`;
+  // Windows says "did not properly respond" (os error 10060); the handshake timeout is ours.
+  if (h.error === "timeout" || (h.error === "connect_failed" && /refused|timed out|unreachable|no handshake|did not properly respond/i.test(m))) {
+    return `Server didn't answer on port ${port}. Check murmur-server is running and your VPN is on.`;
   }
   return null;
 }

@@ -6,7 +6,7 @@ import { OPEN_SETTINGS_KEYS } from "../../lib/app-keys.js";
 import { $, el } from "../../lib/dom.js";
 import { group, heading, row } from "../../lib/markup.js";
 import { prefsStore } from "../../lib/prefs-store.js";
-import { pluginChip } from "../../lib/voice-actions.js";
+import { chordKeys, pluginChip } from "../../lib/voice-actions.js";
 import { NOTETAKER_ENABLED } from "../notetaker.js";
 /** Keycaps of the saved shortcut + Change; Change records the keys the
  *  user presses ("Type instead" swaps in the text field). */
@@ -18,13 +18,16 @@ const key = (id, label) => `<div class="lw-edit" data-edit="${id}">` +
 /** One row per plugin with keys: name, keycaps, Edit → (plugins.ts opens it). */
 function showPlugins(p) {
     const rows = (p.voice_actions?.items ?? []).flatMap((a) => {
-        const { name, chord } = pluginChip(a);
+        const { name, chord, on } = pluginChip(a);
         if (!chord)
             return [];
         const text = el("div", "fl-row-text");
         text.append(el("div", "fl-row-title", name));
         const keys = el("span", "fl-kbd-group");
-        keys.append(...chord.split("+").map((k) => el("kbd", "fl-kbd", k.trim())));
+        if (on)
+            keys.append(...chordKeys(chord).map((k) => el("kbd", "fl-kbd", k)));
+        else
+            keys.append(el("span", "lw-edit-off", "Off"));
         const edit = el("button", "lw-link", "Edit →");
         edit.type = "button";
         edit.dataset.editPlugin = a.id;

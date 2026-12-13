@@ -8,7 +8,7 @@ import { $, el } from "../../lib/dom.js";
 import { group, heading, row } from "../../lib/markup.js";
 import { prefsStore, type Prefs } from "../../lib/prefs-store.js";
 import type { Page } from "../../lib/router.js";
-import { pluginChip } from "../../lib/voice-actions.js";
+import { chordKeys, pluginChip } from "../../lib/voice-actions.js";
 import { NOTETAKER_ENABLED } from "../notetaker.js";
 
 /** Keycaps of the saved shortcut + Change; Change records the keys the
@@ -23,12 +23,13 @@ const key = (id: string, label: string): string =>
 /** One row per plugin with keys: name, keycaps, Edit → (plugins.ts opens it). */
 function showPlugins(p: Prefs): void {
   const rows = (p.voice_actions?.items ?? []).flatMap((a) => {
-    const { name, chord } = pluginChip(a);
+    const { name, chord, on } = pluginChip(a);
     if (!chord) return [];
     const text = el("div", "fl-row-text");
     text.append(el("div", "fl-row-title", name));
     const keys = el("span", "fl-kbd-group");
-    keys.append(...chord.split("+").map((k) => el("kbd", "fl-kbd", k.trim())));
+    if (on) keys.append(...chordKeys(chord).map((k) => el("kbd", "fl-kbd", k)));
+    else keys.append(el("span", "lw-edit-off", "Off"));
     const edit = el("button", "lw-link", "Edit →");
     edit.type = "button";
     edit.dataset.editPlugin = a.id;

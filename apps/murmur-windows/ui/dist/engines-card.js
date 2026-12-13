@@ -34,8 +34,9 @@ function label(f) {
     if (!t?.engine)
         return ["Off", DOT.failed];
     const c = fnCtx();
-    // The server's speech model is in its last health answer only.
-    const name = t.engine === "device" && f === "cleanup" ? fileStem(llm.path) || "local model" : fnModel(t, c) || (t.engine === "server" && f === "speech" ? (views.dev?.route.health?.asr_backend ?? "") : "");
+    // The server's speech model is named in its last health answer only (else the engine alone).
+    const said = views.dev?.route.health?.models?.speech;
+    const name = t.engine === "device" && f === "cleanup" ? fileStem(llm.path) || "local model" : fnModel(t, c) || (t.engine === "server" && f === "speech" ? said?.title || said?.id || "" : "");
     const text = `${name ? `${name} · ` : ""}${engineLabel(t.engine)}`;
     if (t.engine === "device")
         return [text, DOT[(f === "speech" ? model : llm).state] ?? DOT.off];

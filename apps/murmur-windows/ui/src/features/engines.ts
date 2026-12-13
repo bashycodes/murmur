@@ -7,7 +7,7 @@
 
 import { $, el, setStatus } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
-import { forgetTest, setUnsaved, testResult } from "./engine-cards.js";
+import { editsTested, forgetTest, setUnsaved, testResult } from "./engine-cards.js";
 import { bareVersion, serverFailText, serverFix, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import type { Feature } from "../lib/router.js";
@@ -265,9 +265,11 @@ async function devTestConnection(): Promise<void> {
     const form = devStore.form(readServer());
     const h = await invoke<Health>("dev_test_connection", { form });
     if (saved) testResult("server", h.ok);
+    else editsTested("server", h.ok);
     showHealth(h, form);
   } catch (e) {
     if (!serverDirty) testResult("server", false);
+    else editsTested("server", false);
     showResult(false, "Not connected.", String(e));
   }
 }

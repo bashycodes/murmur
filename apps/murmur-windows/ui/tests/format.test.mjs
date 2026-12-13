@@ -45,9 +45,16 @@ test("common server Test failures read as one sentence with the fix", () => {
   const dns = { error: "connect_failed", message: "nosuch.example:7313: cannot resolve: No such host is known. (os error 11001)" };
   assert.equal(serverFix(dns, "https://nosuch.example", 7313), `Can't find a computer called "nosuch.example". Check the name, or that your VPN is on.`);
   const refused = { error: "connect_failed", message: "box.example:7313: Connection refused (os error 111)" };
-  assert.equal(serverFix(refused, "box.example", 7313), "Server didn't answer on port 7313.");
-  assert.equal(serverFix({ error: "timeout", message: null }, "box.example", 7400), "Server didn't answer on port 7400.");
-  assert.equal(serverFix({ error: "auth_failed", message: "server rejected the token (HTTP 401)" }, "box.example", 7313), "Wrong access token.");
+  const noAnswer = (port) => `Server didn't answer on port ${port}. Check murmur-server is running and your VPN is on.`;
+  assert.equal(serverFix(refused, "box.example", 7313), noAnswer(7313));
+  assert.equal(serverFix({ error: "timeout", message: null }, "box.example", 7400), noAnswer(7400));
+  assert.equal(serverFix({ error: "connect_failed", message: "no handshake within 1500 ms" }, "box.example", 7313), noAnswer(7313));
+  const win = "box.example:7313: A connection attempt failed because the connected party did not properly respond after a period of time, or established connection failed because connected host has failed to respond. (os error 10060)";
+  assert.equal(serverFix({ error: "connect_failed", message: win }, "box.example", 7313), noAnswer(7313));
+  assert.equal(
+    serverFix({ error: "auth_failed", message: "server rejected the token (HTTP 401)" }, "box.example", 7313),
+    "Wrong access token. Copy it again from the server's token file.",
+  );
   assert.equal(serverFix({ error: "proto_mismatch", message: "x" }, "box.example", 7313), null);
   assert.equal(serverFix({ error: "connect_failed", message: "unexpected reply to hello" }, "box.example", 7313), null);
 });

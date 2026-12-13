@@ -21,7 +21,7 @@ import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -216,11 +216,7 @@ function saveFrom(change, okText) {
     return writes.run(() => save(change(current().items), okText));
 }
 function keys(combo) {
-    return combo
-        .split("+")
-        .map((k) => k.trim())
-        .filter(Boolean)
-        .map((k) => el("kbd", "fl-kbd", k));
+    return chordKeys(combo).map((k) => el("kbd", "fl-kbd", k));
 }
 const CARD_ICON = {
     script: ICON.script,
@@ -858,10 +854,10 @@ async function previewAi() {
     }
 }
 let savedTimer = 0;
-/** The small "Saved" beside Save, gone after a few seconds. */
-function flashSaved() {
+/** The small "Saved" (or `text`) beside Save, gone after a few seconds. */
+function flashSaved(text = "Saved") {
     const s = $("va_saved");
-    s.textContent = "Saved";
+    s.textContent = text;
     clearTimeout(savedTimer);
     savedTimer = setTimeout(() => (s.textContent = ""), 3000);
 }
@@ -1166,6 +1162,8 @@ export const pluginsPage = {
             // An open draft with changes stays: opening another plugin would lose them.
             if ($("va_editor").hidden || JSON.stringify(draft) === pristine)
                 open(id);
+            else if (id !== draft.id)
+                flashSaved(`Finish or discard ${draft.name || "this plugin"} first`);
         });
         listen("va_chord_rec", "click", () => void recordChord());
         listen("va_ai_try", "click", () => void previewAi());

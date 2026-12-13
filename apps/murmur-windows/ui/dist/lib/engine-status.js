@@ -2,13 +2,18 @@
 // checks it on the built dist.
 /** A connection engine (own AI server, OpenRouter): not set up wins, then
  *  the last Test (`null` = not tested since it was set up or changed). */
-export function engineBadge(setUp, test, unsaved = false) {
+export function engineBadge(setUp, test, edits) {
     if (!setUp)
         return ["Not set up", "light"];
+    // `edits`: unsaved edits, their Test result (null = not tested yet).
+    if (edits === false)
+        return ["Test failed", "destructive"];
+    if (edits === true)
+        return ["Test passed", "success"];
     if (test === null)
         return ["Not tested", "light"];
-    // Edits not saved yet: the result is the saved settings', not the fields'.
-    if (test && unsaved)
+    // Edited, not tested: the result is the saved settings', not the fields'.
+    if (test && edits === null)
         return ["Saved settings: connected", "success"];
     return test ? ["Connected", "success"] : ["Error", "destructive"];
 }

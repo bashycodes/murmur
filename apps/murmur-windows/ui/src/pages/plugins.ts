@@ -34,6 +34,7 @@ import { Serial } from "../lib/serial.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
 import {
   actionStatus,
+  chordKeys,
   iconMatches,
   pluginSymbol,
   addStep,
@@ -294,11 +295,7 @@ function saveFrom(change: (items: VoiceAction[]) => VoiceAction[], okText: strin
 }
 
 function keys(combo: string): HTMLElement[] {
-  return combo
-    .split("+")
-    .map((k) => k.trim())
-    .filter(Boolean)
-    .map((k) => el("kbd", "fl-kbd", k));
+  return chordKeys(combo).map((k) => el("kbd", "fl-kbd", k));
 }
 
 const CARD_ICON: Record<PluginIcon, string> = {
@@ -982,10 +979,10 @@ async function previewAi(): Promise<void> {
 }
 
 let savedTimer = 0;
-/** The small "Saved" beside Save, gone after a few seconds. */
-function flashSaved(): void {
+/** The small "Saved" (or `text`) beside Save, gone after a few seconds. */
+function flashSaved(text = "Saved"): void {
   const s = $<HTMLElement>("va_saved");
-  s.textContent = "Saved";
+  s.textContent = text;
   clearTimeout(savedTimer);
   savedTimer = setTimeout(() => (s.textContent = ""), 3000);
 }
@@ -1290,6 +1287,7 @@ export const pluginsPage: Page = {
       router.go("plugins");
       // An open draft with changes stays: opening another plugin would lose them.
       if ($<HTMLElement>("va_editor").hidden || JSON.stringify(draft) === pristine) open(id);
+      else if (id !== draft.id) flashSaved(`Finish or discard ${draft.name || "this plugin"} first`);
     });
     listen("va_chord_rec", "click", () => void recordChord());
     listen("va_ai_try", "click", () => void previewAi());
