@@ -3,10 +3,12 @@
 
 use serde::Serialize;
 
-const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+/// The newest releases of CHANGELOG.md, cut by build.rs (never the whole
+/// file: old entries name libraries the exe is checked never to contain).
+const CHANGELOG: &str = include_str!(concat!(env!("OUT_DIR"), "/changelog-recent.md"));
 
 /// Releases the dialog shows (the newest, then the older ones folded).
-const MAX_RELEASES: usize = 6;
+const MAX_RELEASES: usize = 4;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Release {
@@ -175,6 +177,18 @@ mod tests {
                 "Plugins: shared, kept.",
                 "No prefix at all, kept.",
             ]
+        );
+    }
+
+    #[test]
+    fn the_embedded_notes_carry_no_tts_library_marker() {
+        // tools/checks/no-tts-libs.sh greps the exe for these (D80).
+        for m in ["espeak-ng", "espeak_", "piper_phonemize", "phontab"] {
+            assert!(!CHANGELOG.contains(m), "embedded notes contain {m}");
+        }
+        assert!(
+            CHANGELOG.matches("\n## [").count() <= 7,
+            "only the newest releases"
         );
     }
 

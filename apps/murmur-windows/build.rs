@@ -1,4 +1,42 @@
+/// D80 markers no shipped file may contain (tools/checks/no-tts-libs.sh).
+const TTS_MARKERS: &[&str] = &["espeak-ng", "espeak_", "piper_phonemize", "phontab"];
+/// Release sections (after Unreleased) What's new embeds.
+const NOTES_RELEASES: usize = 6;
+
+/// W27: only the newest releases of CHANGELOG.md go into the app, and no
+/// entry naming a D80 marker (the exe is checked for them).
+fn recent_changelog() {
+    println!("cargo:rerun-if-changed=../../CHANGELOG.md");
+    let md = std::fs::read_to_string("../../CHANGELOG.md").unwrap_or_default();
+    let mut out = String::new();
+    let mut entry = String::new();
+    let mut versions = 0;
+    let flush = |entry: &mut String, out: &mut String| {
+        if !TTS_MARKERS.iter().any(|m| entry.contains(m)) {
+            out.push_str(entry);
+        }
+        entry.clear();
+    };
+    for line in md.lines().skip_while(|l| !l.starts_with("## [")) {
+        if line.starts_with("## [") && !line.starts_with("## [Unreleased]") {
+            versions += 1;
+            if versions > NOTES_RELEASES {
+                break;
+            }
+        }
+        if !(line.starts_with("  ") && !entry.is_empty()) {
+            flush(&mut entry, &mut out);
+        }
+        entry.push_str(line);
+        entry.push('\n');
+    }
+    flush(&mut entry, &mut out);
+    let dir = std::env::var("OUT_DIR").unwrap();
+    std::fs::write(std::path::Path::new(&dir).join("changelog-recent.md"), out).unwrap();
+}
+
 fn main() {
+    recent_changelog();
     // D26: the installer version is this package's (Tauri reads Cargo.toml);
     // it must equal the repo's VERSION (tools/release.sh stamps both).
     println!("cargo:rerun-if-changed=../../VERSION");
