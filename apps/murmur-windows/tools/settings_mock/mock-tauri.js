@@ -244,6 +244,8 @@
     { key: "line", exe: "line.exe", name: "LINE", default_bucket: "personal" },
   ];
   let suggestions = [{ word: "Korra Note", heard: "cora note", app: "slack.exe", ts: now, count: 2 }];
+  // ?sugg=2: a second suggestion, so "Dismiss all" shows.
+  if (new URLSearchParams(location.search).get("sugg") === "2") suggestions.push({ word: "Zentrix", heard: "zen tricks", app: "notepad.exe", ts: now, count: 1 });
   const listeners = {};
   const debugLog = { enabled: false, count: 12 };
   // ?onboard=1: a fresh install (onboarded false, no server, no model yet):
@@ -729,6 +731,7 @@
       return structuredClone(prefs);
     },
     suggestion_dismiss: ({ word }) => { suggestions = suggestions.filter((s) => s.word !== word); },
+    suggestions_dismiss_many: ({ words }) => { suggestions = suggestions.filter((s) => !words.includes(s.word)); },
     dictionary_import: ({ entries, json, replace }) => ({ entries: (replace ? [] : entries).concat(JSON.parse(json)), added: 1, updated: 0, skipped: 0 }),
     dictionary_export: () => "C:\\Users\\u\\Downloads\\murmur-dictionary.json",
     dictionary_export_text: ({ entries }) => JSON.stringify(entries, null, 2),

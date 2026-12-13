@@ -172,10 +172,35 @@ class DictionaryUiTest {
         app.suggestions.update { Suggestions(listOf(Suggestion("Hetzner", "hetsner", "pkg", 1L))) }
         val (a, _) = tab(Tab.DICTIONARY)
         assertTrue(texts(a).toString(), "Suggestions" in texts(a) && "Hetzner" in texts(a))
-        walk(a.window.decorView).first { it is android.widget.Button && it.text.toString() == "Add" }.performClick(); idle()
+        UiTestKit.assertTouchTargets(a, "suggestions")
+        assertFalse("One suggestion has no Dismiss all", "Dismiss all" in texts(a))
+        byDescription(a, "Add Hetzner").performClick(); idle()
         assertEquals(listOf(DictEntry("Hetzner")), store.all())
         assertFalse("Suggestions" in texts(a))
-        UiTestKit.assertTouchTargets(a, "suggestions")
+    }
+
+    @Test fun dismissAllClearsEverySuggestion() {
+        app.suggestions.update { Suggestions(listOf(Suggestion("Hetzner", "hetsner", "pkg", 1L), Suggestion("Quillon", "quill on", "pkg", 1L))) }
+        val before = app.suggestions.load()
+        val (a, _) = tab(Tab.DICTIONARY)
+        byDescription(a, "Dismiss Quillon")
+        UiTestKit.assertTouchTargets(a, "suggestions with Dismiss all")
+        val button = { label: String -> walk(a.window.decorView).first { it is android.widget.Button && it.text.toString() == label } }
+        button("Dismiss all").performClick(); idle()
+        assertFalse("Suggestions" in texts(a))
+        assertEquals(listOf("hetzner", "quillon"), app.suggestions.load().dismissed)
+        assertTrue(store.all().isEmpty())
+        // Undo restores both lists.
+        UiTestKit.assertTouchTargets(a, "dismiss all undo")
+        button("Undo").performClick(); idle()
+        assertEquals(before, app.suggestions.load())
+        assertTrue("Hetzner" in texts(a) && DictionaryTab.DISMISSED !in texts(a))
+        // Without Undo, the offer ends after 6 s.
+        button("Dismiss all").performClick(); idle()
+        assertTrue(DictionaryTab.DISMISSED in texts(a))
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(DictionaryTab.UNDO_MS + 1, java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertFalse(DictionaryTab.DISMISSED in texts(a))
+        assertEquals(listOf("hetzner", "quillon"), app.suggestions.load().dismissed)
     }
 
     @Test fun importExportActionOpensTheFilePicker() {

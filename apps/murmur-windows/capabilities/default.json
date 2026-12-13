@@ -30,6 +30,7 @@
     "allow-suggestions-list",
     "allow-suggestion-accept",
     "allow-suggestion-dismiss",
+    "allow-suggestions-dismiss-many",
     "allow-app-style-choices",
     "allow-recent-apps-clear",
     "allow-dictionary-import",

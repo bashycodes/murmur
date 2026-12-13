@@ -97,8 +97,10 @@ fn candidate(block: &[Step], sentence_initial: bool, dict: &Dictionary) -> Optio
     let original = orig.join(" ");
     let corrected = corr.join(" ");
     let sentence_case = sentence_initial && original.to_lowercase() == corrected.to_lowercase();
+    let name = looks_like_name(&corrected, sentence_initial);
     if sentence_case
-        || corr.iter().all(|w| is_stopword(w))
+        || (corr.len() > 1 && !name)
+        || corr.iter().all(|w| is_ordinary(w))
         || [&original, &corrected]
             .iter()
             .any(|s| s.contains(['\'', '’']))
@@ -109,7 +111,7 @@ fn candidate(block: &[Step], sentence_initial: bool, dict: &Dictionary) -> Optio
         return None;
     }
     Some(Candidate {
-        looks_like_name: looks_like_name(&corrected, sentence_initial),
+        looks_like_name: name,
         original,
         corrected,
     })
@@ -181,8 +183,80 @@ const STOPWORDS: &[&str] = &[
     "has", "had", "does", "did", "could",
 ];
 
-fn is_stopword(w: &str) -> bool {
-    STOPWORDS.contains(&w.to_lowercase().as_str())
+/// Number words, cardinal and ordinal: "two" → "three" or "third" → "fourth"
+/// is a mishearing of a number, not vocabulary.
+const NUMBER_WORDS: &[&str] = &[
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+    "hundred",
+    "thousand",
+    "million",
+    "billion",
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+    "tenth",
+    "eleventh",
+    "twelfth",
+    "thirteenth",
+    "fourteenth",
+    "fifteenth",
+    "sixteenth",
+    "seventeenth",
+    "eighteenth",
+    "nineteenth",
+    "twentieth",
+    "thirtieth",
+    "fortieth",
+    "fiftieth",
+    "sixtieth",
+    "seventieth",
+    "eightieth",
+    "ninetieth",
+    "hundredth",
+    "thousandth",
+    "millionth",
+];
+
+/// A stopword, number word or built-in common word (English or Hebrew):
+/// adding it to the dictionary would only corrupt later text.
+fn is_ordinary(w: &str) -> bool {
+    let k = w.to_lowercase();
+    STOPWORDS.contains(&k.as_str())
+        || NUMBER_WORDS.contains(&k.as_str())
+        || crate::screen_names::is_common(w)
 }
 
 #[cfg(test)]
@@ -266,34 +340,62 @@ mod tests {
     }
 
     #[test]
-    fn stopwords_are_exactly_the_list() {
+    fn ordinary_words_are_dropped() {
+        // Change: stopwords, number words and common words (English or
+        // Hebrew) are not vocabulary, whatever was heard.
         for w in [
-            "um", "uh", "like", "okay", "ok", "yes", "just", "very", "here", "could", "those",
+            "um",
+            "okay",
+            "here",
+            "could",
+            "those",
+            "his",
+            "well",
+            "now",
+            "really",
+            "may",
+            "three",
+            "Thirty",
+            "hundred",
+            "שלום",
+            "seventeenth",
         ] {
             assert!(
                 learn("we zentra fine", &format!("we {w} fine")).is_empty(),
                 "{w}"
             );
         }
-        for w in [
-            "his", "yeah", "well", "oh", "now", "really", "where", "am", "may", "er",
-        ] {
-            assert_eq!(
-                words(&learn("we zentra fine", &format!("we {w} fine"))),
-                vec![("zentra", w)],
-                "{w}"
-            );
-        }
-        // Case-insensitive, and only the corrected side counts.
+        assert!(learn("add thirty items", "add three items").is_empty());
+        assert!(learn("the third row", "the fourth row").is_empty());
+        assert!(learn("the third row", "the Twelfth row").is_empty());
         assert!(learn("we zentra fine", "we The fine").is_empty());
+        // Only the corrected side counts.
         assert_eq!(
             words(&learn("we um fine", "we Zentra fine")),
             vec![("um", "Zentra")]
         );
+        // Uncommon words in either script are kept.
         assert_eq!(
-            words(&learn("we zentra fine", "we the Lumio fine")),
-            vec![("zentra", "the Lumio")]
+            words(&learn("we zentra fine", "we kubernetes fine")),
+            vec![("zentra", "kubernetes")]
         );
+        assert_eq!(
+            words(&learn("פה טלמר שם", "פה טלמור שם")),
+            vec![("טלמר", "טלמור")]
+        );
+    }
+
+    #[test]
+    fn phrases_are_dropped_but_names_are_kept() {
+        // Change: a correction of several words is vocabulary only as a name.
+        assert!(learn("we zentra fine", "we the Lumio fine").is_empty());
+        assert!(learn("I want it", "add two items").is_empty());
+        assert_eq!(
+            words(&learn("call mara quil today", "call Mara Quill today")),
+            vec![("mara quil", "Mara Quill")]
+        );
+        // A name made only of common words is still ordinary.
+        assert!(learn("say good day", "say Good Day").is_empty());
     }
 
     #[test]
@@ -353,13 +455,10 @@ mod tests {
     fn lower_case_and_sentence_case_fixes_are_not_names() {
         let c = learn("deploy the cubernetes job", "deploy the kubernetes job");
         assert_eq!(names(&c), vec![("kubernetes", false)]);
-        let c = learn("Weather we go is open.", "Whether we go is open.");
-        assert_eq!(names(&c), vec![("Whether", false)]);
-        let c = learn("Done. Weather we go", "Done. Whether we go");
-        assert_eq!(names(&c), vec![("Whether", false)]);
-        let c = learn("call doc marlo today", "call Dr marlowe today");
-        assert_eq!(names(&c), vec![("Dr marlowe", false)]);
-        assert_eq!(words(&c), vec![("doc marlo", "Dr marlowe")]);
+        let c = learn("Zentrax runs here.", "Zentrix runs here.");
+        assert_eq!(names(&c), vec![("Zentrix", false)]);
+        let c = learn("Done. Zentrax runs", "Done. Zentrix runs");
+        assert_eq!(names(&c), vec![("Zentrix", false)]);
     }
 
     #[test]
@@ -398,16 +497,9 @@ mod tests {
     }
 
     #[test]
-    fn mixed_run_is_not_a_name() {
-        let c = learn("go to the lumo", "go to a Lumio");
-        assert_eq!(words(&c), vec![("the lumo", "a Lumio")]);
-        assert_eq!(names(&c), vec![("a Lumio", false)]);
-    }
-
-    #[test]
     fn insertions_next_to_a_substitution_join_it() {
-        let c = learn("see you at lumo", "see you at Lumio tomorrow then bye");
-        assert_eq!(words(&c), vec![("lumo", "Lumio tomorrow then bye")]);
+        let c = learn("see you at lumo", "see you at Lumio Hub");
+        assert_eq!(words(&c), vec![("lumo", "Lumio Hub")]);
         // Insertions or deletions alone give nothing.
         assert!(learn("see you at lumo", "see you at lumo again").is_empty());
         assert!(learn("see you at lumo again", "see you at lumo").is_empty());
@@ -430,12 +522,8 @@ mod tests {
         );
         // Same script, or a run that keeps one of its scripts, is kept.
         assert_eq!(
-            words(&learn("ask שלם now", "ask שלום now")),
-            vec![("שלם", "שלום")]
-        );
-        assert_eq!(
-            words(&learn("ask lumo now", "ask Lumio שלום now")),
-            vec![("lumo", "Lumio שלום")]
+            words(&learn("ask טלמר now", "ask טלמור now")),
+            vec![("טלמר", "טלמור")]
         );
         assert_eq!(
             words(&learn("visit cafe now", "visit Café now")),

@@ -21,10 +21,13 @@ type StatusListener = (s: AdminStatus) => void;
 const listeners: StatusListener[] = [];
 let status: AdminStatus = { configured: false, admin: false, name: "", id: "" };
 let checking = 0;
+let answered = false;
 
 /** The last `admin_status` (the shell hides the page unless `admin`). */
 export const adminStore = {
   get: (): AdminStatus => status,
+  /** Whether the server has said whose key this is (false until then, or after an error). */
+  known: (): boolean => answered && !status.error,
   onChange(l: StatusListener): void {
     listeners.push(l);
   },
@@ -39,6 +42,7 @@ export const adminStore = {
     }
     if (n === checking) {
       status = s;
+      answered = true;
       for (const l of listeners) l(s);
     }
     return s;

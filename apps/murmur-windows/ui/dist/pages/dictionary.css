@@ -31,6 +31,11 @@
 .lw-dict .lw-sugg {
   margin: 12px 0 0;
 }
+.lw-dict .lw-sugg-all {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
 .lw-dict .lw-sugg-row {
   display: flex;
   flex-wrap: wrap;

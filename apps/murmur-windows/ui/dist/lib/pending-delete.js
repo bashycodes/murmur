@@ -1,6 +1,6 @@
-// One deleted history row waiting out its "Deleted · Undo" toast: the real
-// delete is sent when the wait ends, when another row is deleted, or on
-// flush(). Tested in tests/pending-delete.test.mjs.
+// One delete (a history row, the Dictionary's dismissed suggestions) waiting
+// out its "Undo": the real delete is sent when the wait ends, when another
+// one starts, or on flush(). Tested in tests/pending-delete.test.mjs.
 export class PendingDelete {
     constructor(send, ms, 
     /** The toast is shown (true) or gone (false). */

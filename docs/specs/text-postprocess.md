@@ -580,9 +580,15 @@ dictionary candidates, in text order.
      is it this that i you we they he she my your be have do was are
      will can would should if what who me us him her them its our their
      these those which as by from were been has had does did could.
-     ("his", "yeah", "well", "oh", "now", "really", "where", "am",
-     "may", "er" are not stopwords.) Only the corrected side is checked:
+     Only the corrected side is checked:
      "we um fine" → "we Zentra fine" gives ("um", "Zentra");
+   * **Change**: every corrected word is ordinary: a number word,
+     cardinal or ordinal ("thirty" → "three", "third" → "fourth"), or a built-in common word
+     (`data/common-words-{en,he}.txt`, `data/screen-labels-en.txt`, as
+     `screen_names::is_common`; any case);
+   * **Change**: corrected has more than one word and is not a name
+     (`looks_like_name`, step 4): "I want" → "add two items" gives
+     nothing, "mara quil" → "Mara Quill" gives a candidate;
    * either side contains an apostrophe (`'` or `’`): "dont" → "don’t",
      "lumo’s" → "Lumio" give nothing;
    * corrected (case-insensitive) is already a dictionary word or a
