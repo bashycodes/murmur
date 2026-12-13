@@ -35,25 +35,32 @@ export function setStatus(id: string, text: string, ok: boolean): void {
 let lastChange: { el: Element; at: number } | null = null;
 globalThis.document?.addEventListener("change", (e) => (lastChange = { el: e.target as Element, at: Date.now() }), true);
 
+/** What a save may mark: a settings row, a list or table row, a style card, the meetings card. */
+const SAVED_ROWS = ".fl-row, .fl-list-row, .fl-option, .lw-mt-detect, tr";
+/** Long enough for a consent or confirm dialog between the change and the save. */
+const CHANGE_FRESH_MS = 15000;
+
 let savedHint: SavedHint<Element> | null = null;
 
 /** A setting saved: clear the status line `statusId` (an old error) and show
- *  the check on the changed row, with one "Saved" for screen readers (W17). */
-export function showSaved(statusId: string): void {
+ *  the check on `row`, or else on the changed control's row, with one "Saved"
+ *  for screen readers (W17). */
+export function showSaved(statusId: string, row?: Element | null): void {
   setStatus(statusId, "", true);
   if (!savedHint) {
     const live = el("span", "lw-sr");
     live.setAttribute("role", "status");
     document.body.append(live);
     savedHint = new SavedHint(
-      (row, on) => row.classList.toggle("is-saved", on),
-      (on) => (live.textContent = on ? "Saved" : ""),
+      (r, on) => r.classList.toggle("is-saved", on),
+      // A tick after the region is inserted, or the first "Saved" is not read.
+      (on) => (on ? setTimeout(() => (live.textContent = "Saved"), 50) : (live.textContent = "")),
     );
   }
-  // A change older than the save's own wait was some other edit: mark no row.
-  const c = lastChange && Date.now() - lastChange.at < 3000 ? lastChange.el : null;
+  // An older change was some other edit; a removed control has no row to mark.
+  const c = lastChange && Date.now() - lastChange.at < CHANGE_FRESH_MS ? lastChange.el : null;
   lastChange = null;
-  savedHint.saved(c?.closest(".fl-row, .fl-list-row") ?? null);
+  savedHint.saved(row ?? (c?.isConnected ? c.closest(SAVED_ROWS) : null) ?? null);
 }
 
 /** A page's static markup (never user text) as nodes. */

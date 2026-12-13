@@ -967,13 +967,19 @@ details.defaults summary {
 }
 
 /* Saved hint (W17): a tiny check in the changed row's corner for 1.5 s
-   (lib/saved-hint.ts toggles .is-saved). */
+   (lib/dom.ts showSaved toggles .is-saved; its SAVED_ROWS lists these). */
 .fl-row,
-.fl-list-row {
+.fl-list-row,
+.fl-option,
+.lw-mt-detect,
+tr {
   position: relative;
 }
 .fl-row::after,
-.fl-list-row::after {
+.fl-list-row::after,
+.fl-option::after,
+.lw-mt-detect::after,
+tr::after {
   content: "\2713";
   position: absolute;
   top: 2px;
@@ -985,13 +991,19 @@ details.defaults summary {
   transition: opacity 0.4s;
 }
 .fl-row.is-saved::after,
-.fl-list-row.is-saved::after {
+.fl-list-row.is-saved::after,
+.fl-option.is-saved::after,
+.lw-mt-detect.is-saved::after,
+tr.is-saved::after {
   opacity: 1;
   transition-duration: 0.15s;
 }
 @media (prefers-reduced-motion: reduce) {
   .fl-row::after,
-  .fl-list-row::after {
+  .fl-list-row::after,
+  .fl-option::after,
+  .lw-mt-detect::after,
+  tr::after {
     transition: none;
   }
 }

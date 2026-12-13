@@ -9,7 +9,7 @@
 // order, `meeting_summarise` = Regenerate. The open meeting shows two
 // tabs, Transcript (first) and Summary, each keeping its scroll position.
 
-import { $, askDialog, el } from "../lib/dom.js";
+import { $, askDialog, el, showSaved } from "../lib/dom.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore, type Prefs } from "../lib/prefs-store.js";
@@ -581,7 +581,7 @@ async function saveDetect(): Promise<void> {
   const value = $<HTMLSelectElement>("mt_detect").value as Prefs["meeting_detection"];
   try {
     await prefsStore.save({ meeting_detection: value });
-    say(value === "off" ? "Meeting detection is off" : "Saved");
+    showSaved("mt_status");
   } catch (e) {
     say(String(e), false);
     const p = prefsStore.get();
