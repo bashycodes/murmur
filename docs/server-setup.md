@@ -69,11 +69,11 @@ instead, add the build file:
 Find this machine's address: `hostname -I` lists it (the LAN one looks
 like `192.168.1.20`, a VPN one like `100.x.y.z`).
 
-* **Windows:** Settings → Engines → Your server. **Address**: `192.168.1.20` (no
+* **Windows:** Settings → Engines → Murmur server. **Address**: `192.168.1.20` (no
   `ws://`, no port), and `7313` in the port box next to it. **Access
   token**: the key. **Save**, then **Test connection**: it says
   `Connected.`
-* **Android:** Settings → Engines → Your server. **Host or IP**: `192.168.1.20`;
+* **Android:** Settings → Engines → Murmur server. **Host or IP**: `192.168.1.20`;
   **Port**: `7313`; **Token**: the key. Press **Test connection**.
 
 A wrong key fails with `auth_failed`; a wrong address, a stopped server or
@@ -100,7 +100,7 @@ the same `docker run` with the new version. With Compose:
 
 If you also run an OpenAI-compatible AI server (a LiteLLM proxy, for
 example), the server can name it to the apps: Windows' setup and Settings →
-Engines then fill its address into "Your own AI server" for you. Only
+Engines then fill its address into "AI server" for you. Only
 the address travels; each user still types their own key in the app, and
 the key never passes through murmur-server (D121).
 

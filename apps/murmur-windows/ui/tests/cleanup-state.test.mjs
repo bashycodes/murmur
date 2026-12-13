@@ -53,7 +53,7 @@ test("own AI server without an address: asks for it, not for consent or a key", 
     status({ provider: "custom", host: "", consent: false, blocked: "cloud_cleanup_not_configured" }),
     view({ keySet: false }),
   );
-  assert.equal(l.text, "Not used: enter your own AI server's address on the Engines page.");
+  assert.equal(l.text, "Not used: enter the AI server's address on the Engines page.");
 });
 
 test("custom server without a model: asks for one", () => {
@@ -105,6 +105,6 @@ test("the last engine is named in words", () => {
   assert.equal(cleanupEngineName("cloud", "custom", "10.0.0.5"), "10.0.0.5");
   assert.equal(cleanupEngineName("cloud", "openrouter"), "OpenRouter");
   assert.equal(cleanupEngineName("local", "openrouter"), "this PC");
-  assert.equal(cleanupEngineName("server", "openrouter"), "your server");
+  assert.equal(cleanupEngineName("server", "openrouter"), "the Murmur server");
   assert.equal(cleanupEngineName("some_new_engine", "openrouter"), "another engine");
 });

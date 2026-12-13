@@ -14,7 +14,7 @@ export const PARAKEET_TITLE = "English — fast";
 
 /**
  * The steps setup walks. The speech-model step only when speech runs on this
- * PC: with your server or the cloud doing the listening there is nothing to
+ * PC: with the Murmur server or the cloud doing the listening there is nothing to
  * set up here (a model for this PC can be added later in Settings).
  */
 export function setupSteps(hasPc: boolean, engine: "pc" | "server" | "cloud"): SetupStep[] {

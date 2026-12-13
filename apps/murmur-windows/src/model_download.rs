@@ -611,7 +611,7 @@ pub struct CatalogView {
     /// zip or file (`model_import`), with or without feature `download`.
     pub importable: bool,
     /// Downloads come from the server's library (D41: a server is set and
-    /// "Download from" is Your server, D79), never from Hugging Face;
+    /// "Download from" is Murmur server, D79), never from Hugging Face;
     /// `available` then means this build runs the engine
     /// (`server_library::catalog_for`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]

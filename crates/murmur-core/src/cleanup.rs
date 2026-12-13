@@ -2391,7 +2391,7 @@ mod tests {
 
     #[test]
     fn v6_longest_prompt_stays_at_its_measured_size() {
-        // The local engine (murmur-llm, also behind "Your server") refuses
+        // The local engine (murmur-llm, also behind "Murmur server") refuses
         // a prompt within 64 tokens of its 4096-token context and caps the
         // answer at what is left. Measured on the Qwen2.5 tokenizer
         // (docs/findings/2026-11-12-newline-punct-prompt.md): this longest

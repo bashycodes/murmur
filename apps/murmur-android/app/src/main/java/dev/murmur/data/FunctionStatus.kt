@@ -12,7 +12,7 @@ import dev.murmur.data.Functions.Fn
 object FunctionStatus {
     private fun engine(d: DevSettings, f: Fn) = Functions.engine(d, f) ?: Engine.OFF
 
-    /** [f]'s engine and, where known, its model: "OpenRouter · gemma-4-31b-it", "Your server · Parakeet", "Off". */
+    /** [f]'s engine and, where known, its model: "OpenRouter · gemma-4-31b-it", "Murmur server · Parakeet", "Off". */
     fun text(f: Fn, d: DevSettings, server: ServerModelNames = ServerModelNames()): String {
         val e = engine(d, f)
         val speech = f == Fn.SPEECH || f == Fn.HEBREW_SPEECH
@@ -41,14 +41,14 @@ object FunctionStatus {
 
     private fun where(e: Engine): String? = when (e) {
         Engine.DEVICE -> "on this phone"
-        Engine.SERVER -> "on your server"
+        Engine.SERVER -> "on the Murmur server"
         Engine.OPENROUTER -> "by OpenRouter"
         Engine.OWN_AI, Engine.OFF -> null
     }
 
     /**
      * Permissions' mic row: where speech becomes text, from Speech to text's engine, and Hebrew's when it
-     * differs ("…on this phone; Hebrew on your server"). Storage is promised for Murmur only, never for
+     * differs ("…on this phone; Hebrew on the Murmur server"). Storage is promised for Murmur only, never for
      * a third party it sends audio to.
      */
     fun mic(d: DevSettings, keepDebugAudio: Boolean): String {
@@ -85,7 +85,7 @@ object FunctionStatus {
     fun leaves(d: DevSettings, webPlugins: List<String> = emptyList()): String {
         val lines = listOf(Engine.SERVER, Engine.OWN_AI, Engine.OPENROUTER).mapNotNull { e ->
             usedBy(d, e).takeIf { it.isNotEmpty() }?.let { fs ->
-                val to = if (e == Engine.OPENROUTER) e.label else e.label.replaceFirstChar(Char::lowercase)
+                val to = e.inSentence
                 capped("Sent to $to: ", fs.map { it.title })
             }
         } + listOfNotNull(webPlugins.takeIf { it.isNotEmpty() }?.let { capped("Plugins send to web addresses: ", it) })

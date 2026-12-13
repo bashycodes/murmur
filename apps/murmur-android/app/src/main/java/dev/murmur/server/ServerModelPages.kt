@@ -3,7 +3,7 @@ package dev.murmur.server
 import dev.murmur.core.Lockout
 import dev.murmur.data.ModelPages
 
-/** D41: the words of the "From your server" block (JVM-tested; the views are [ServerModelsUi]). */
+/** D41: the words of the "From the Murmur server" block (JVM-tested; the views are [ServerModelsUi]). */
 object ServerModelPages {
     fun mb(bytes: Long): String = ModelPages.size(bytes)
 
@@ -41,8 +41,8 @@ object ServerModelPages {
     fun confirmMessage(m: LibraryModel, plan: Plan, host: String): String {
         val left = plan.bytes - plan.bytesOnDisk
         val amount = if (plan.bytesOnDisk > 0) "${mb(left)} left of ${mb(plan.bytes)}" else mb(plan.bytes)
-        val check = if (plan.catalogue != null) "the fingerprints built into this app" else "the fingerprints your server lists"
-        return "$amount from your server ($host); uses mobile data when off Wi-Fi. Checked against $check."
+        val check = if (plan.catalogue != null) "the fingerprints built into this app" else "the fingerprints the Murmur server lists"
+        return "$amount from the Murmur server ($host); uses mobile data when off Wi-Fi. Checked against $check."
     }
 
     fun progress(title: String, done: Long, total: Long): String {
@@ -51,23 +51,23 @@ object ServerModelPages {
     }
 
     fun failed(f: LibraryFailure, resumable: Boolean): String = when {
-        f.kind == "not_configured" -> "Set up your server first (Settings → Engines → Your server)."
-        f.kind == "auth" -> "Your server refused the key: check it in the server settings."
+        f.kind == "not_configured" -> "Set up the Murmur server first (Settings → Engines → Murmur server)."
+        f.kind == "auth" -> "The Murmur server refused the key: check it in the server settings."
         f.kind == Lockout.CODE -> Lockout.text(f.retryAfterS) + if (resumable) " What arrived is kept." else ""
         resumable -> "Download stopped: ${f.message}; tap Resume to continue."
         else -> "Download failed: ${f.message}"
     }
 
     fun listFailed(f: LibraryFailure): String = when (f.kind) {
-        "not_configured" -> "Set up your server first (Settings → Engines → Your server)."
-        "auth" -> "Your server refused the key: check it in the server settings."
+        "not_configured" -> "Set up the Murmur server first (Settings → Engines → Murmur server)."
+        "auth" -> "The Murmur server refused the key: check it in the server settings."
         Lockout.CODE -> Lockout.text(f.retryAfterS)
-        else -> "Couldn't read your server's models: ${f.message}"
+        else -> "Couldn't read the Murmur server's models: ${f.message}"
     }
 
     fun noSpace(needBytes: Long, freeBytes: Long) = "Not enough free space: needs ${mb(needBytes)}, ${mb(freeBytes)} free."
 
-    fun empty(screen: ModelPages.Screen) = "Your server has no ${when (screen) {
+    fun empty(screen: ModelPages.Screen) = "The Murmur server has no ${when (screen) {
         ModelPages.Screen.WHISPER -> "whisper speech"
         ModelPages.Screen.PARAKEET -> "Parakeet"
         ModelPages.Screen.HEBREW -> "Hebrew"

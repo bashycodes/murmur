@@ -239,7 +239,7 @@ data class DevSettings(
         fun parseCleanupOrder(csv: String?): List<CleanupRoute> =
             csv.orEmpty().split(',').mapNotNull { n -> CleanupRoute.entries.firstOrNull { it.wire == n.trim() } }.distinct()
 
-        /** D36 default: the phone's AI, then your server, then OpenRouter (off until the user opts in). */
+        /** D36 default: the phone's AI, then the Murmur server, then OpenRouter (off until the user opts in). */
         val DEFAULT_CLEANUP_ORDER = listOf(CleanupRoute.LOCAL, CleanupRoute.SERVER, CleanupRoute.CLOUD)
 
         /**
@@ -468,8 +468,8 @@ object DevSettingsForm {
     }
 
     const val BOTH_OFF = "Dictation disabled: turn on Allow server or Allow client."
-    const val NO_HOST = "Your server has no address yet, so it's skipped."
-    const val PLAINTEXT = "Unencrypted. Use https:// if your server has TLS."
+    const val NO_HOST = "The Murmur server has no address yet, so it's skipped."
+    const val PLAINTEXT = "Unencrypted. Use https:// if the Murmur server has TLS."
     const val CLOUD_NO_CONSENT = "Cloud speech has no consent yet (Engines › OpenRouter)."
     const val CLOUD_NOT_IN_ORDER = "Cloud allowed but not in the route order: it will not be used."
     const val NO_TOKEN = "No token: a server with auth (the default) will reject the connection."

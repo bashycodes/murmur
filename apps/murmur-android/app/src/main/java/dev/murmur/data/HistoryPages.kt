@@ -49,7 +49,7 @@ object HistoryPages {
     /** A card's text: everything the row shows (formatted, or raw with [raw]), or "(no speech)". */
     fun cardText(r: HistoryRow, raw: Boolean): String = HistoryView.text(r, raw).trim().ifEmpty { "(no speech)" }
 
-    /** A card's TalkBack text: "text. 9:37 AM · app, Your server, AI cleaned, Not inserted — tap to copy". */
+    /** A card's TalkBack text: "text. 9:37 AM · app, Murmur server, AI cleaned, Not inserted — tap to copy". */
     fun cardDescription(text: String, meta: String, route: String?, outcome: String, flag: String?): String =
         (if (text.trimEnd().lastOrNull() in SENTENCE_END) "$text " else "$text. ") + listOfNotNull(meta, route, outcome.ifEmpty { null }, flag).joinToString(", ")
 
@@ -63,12 +63,12 @@ object HistoryPages {
     /** Where it was transcribed, from [HistoryRow.route] (router engine); null when unknown. */
     fun routeLabel(r: HistoryRow): String? = when (r.route) {
         "local" -> "Phone"
-        "remote" -> "Server"
+        "remote" -> "Murmur server"
         "cloud" -> "Cloud"
         else -> null
     }
 
-    /** The engine outcome badge, prefixed with the route when the row has it: "Server · AI cleaned". */
+    /** The engine outcome badge, prefixed with the route when the row has it: "Murmur server · AI cleaned". */
     fun badge(r: HistoryRow): String = listOfNotNull(routeLabel(r), HistoryView.label(r)).joinToString(" · ")
 
     /**

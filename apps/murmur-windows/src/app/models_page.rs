@@ -16,7 +16,7 @@ pub(super) fn lid_model_present(state: tauri::State<'_, AppState>) -> bool {
 
 /// The speech and AI cleanup models this build can download (D31), with
 /// where each is saved and whether it is already there. With a server set
-/// and "Download from" on Your server (D41/D79) they come from its library
+/// and "Download from" on Murmur server (D41/D79) they come from its library
 /// (`from_server`; the UI marks the ones `server_models` lacks).
 #[tauri::command]
 pub(super) fn model_catalog(
@@ -233,7 +233,7 @@ pub(super) async fn machine_fit(
 
 /// Download catalogue model `id` (D9/D31: only ever sent after the user
 /// pressed Download). From the server's library when a server is set and
-/// "Download from" is Your server (D41/D79: its copy must match the
+/// "Download from" is Murmur server (D41/D79: its copy must match the
 /// built-in pins; never Hugging Face then), else from Hugging Face.
 /// Progress arrives as `model:download` events; on `done` the prefs point
 /// the local engine at it and it loads. `auto_detect` (setup's folder

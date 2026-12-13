@@ -93,7 +93,7 @@ const FUNCTIONS: Fn[] = [
       ) +
       row(
         `<label for="read_aloud_server_model">Speech model</label>`,
-        "A speech model on your own AI server, e.g. tts-1.",
+        "A speech model on the AI server, e.g. tts-1.",
         `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" />`,
         `data-fn-own`,
       ) +

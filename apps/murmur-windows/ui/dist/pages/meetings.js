@@ -248,7 +248,7 @@ function summaryBy(engine) {
     if (engine === "local")
         return "this PC's AI model";
     if (engine === "server")
-        return "your server";
+        return "the Murmur server";
     if (engine === "cloud")
         return cloudShortName(providerOf(views.or));
     return engine;
@@ -300,11 +300,11 @@ function routeName(r) {
     if (r === "local")
         return "this PC";
     if (r === "remote")
-        return "your server";
+        return "the Murmur server";
     return cloudRouteInSentence(providerOf(views.or));
 }
 /** "Transcribed on this PC"; with several routes, the most used first with
- * its share of chunks ("7 parts on your server, 1 on this PC"). */
+ * its share of chunks ("7 parts on the Murmur server, 1 on this PC"). */
 export function routesText(routes) {
     const used = Object.entries(routes ?? {})
         .filter(([r, n]) => n > 0 && ["local", "remote", "cloud"].includes(r))

@@ -112,11 +112,6 @@ body {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-#notes .badge {
-  height: 20px;
-  padding: 0 6px;
-  font-size: 11px;
-}
 #notes .meta {
   display: block;
   overflow: hidden;

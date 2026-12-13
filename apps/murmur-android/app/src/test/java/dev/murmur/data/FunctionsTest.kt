@@ -48,7 +48,7 @@ class FunctionsTest {
         )
         val m = migrated(d, Settings(llmEnabled = true))
         assertEquals(SERVER, m[Fn.SPEECH])
-        assertEquals("not known whether your server reads Hebrew: speech's engine, as the router does", SERVER, m[Fn.HEBREW_SPEECH])
+        assertEquals("not known whether the Murmur server reads Hebrew: speech's engine, as the router does", SERVER, m[Fn.HEBREW_SPEECH])
         val notHe = all.copy(serverHebrew = false)
         assertEquals("known not to: the phone's Hebrew model", DEVICE, migrated(d, Settings(llmEnabled = true), notHe)[Fn.HEBREW_SPEECH])
         assertEquals("…only with one", SERVER, migrated(d, Settings(llmEnabled = true), notHe.copy(hebrewModel = false))[Fn.HEBREW_SPEECH])
@@ -117,7 +117,7 @@ class FunctionsTest {
             "cloud" to CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = own.copy(model = "")).toJson().toString(),
         )
         assertEquals(DEVICE, migrated(ownHalf, Settings(llmEnabled = true))[Fn.CLEANUP])
-        // Read aloud: a server voice with address and token = your server; turned off + a model = own AI.
+        // Read aloud: a server voice with address and token = the Murmur server; turned off + a model = own AI.
         val token = prefs("server.host" to "203.0.113.5")
         assertEquals(SERVER, Functions.today(token.copy(token = "0123456789abcdef-x"), Settings(), all, Fn.READ_ALOUD))
         assertEquals(OWN_AI, Functions.today(token, Settings(readAloudMurmurVoice = Settings.SERVER_VOICE_OFF, readAloudServerModel = "tts-1"), all, Fn.READ_ALOUD))
@@ -169,8 +169,11 @@ class FunctionsTest {
         val bare = DevSettings.defaults()
         val none = Functions.Setup()
         assertTrue(Functions.set(bare, Settings(), none, Fn.SPEECH, SERVER, false, now) is Functions.Outcome.Refused)
-        assertTrue("commands never on your server", Functions.set(bare, Settings(), all, Fn.COMMANDS, SERVER, false, now) is Functions.Outcome.Refused)
+        assertTrue("commands never on the Murmur server", Functions.set(bare, Settings(), all, Fn.COMMANDS, SERVER, false, now) is Functions.Outcome.Refused)
         assertTrue(Functions.set(bare, Settings(), all, Fn.CALLS, SERVER, false, now) is Functions.Outcome.Refused)
+        // D198: refusals name the engine in a sentence, never a lowercased label.
+        assertEquals("Commands & plugins can't run on the Murmur server.", (Functions.set(bare, Settings(), all, Fn.COMMANDS, SERVER, false, now) as Functions.Outcome.Refused).message)
+        assertEquals("Set up the Murmur server in Engines first.", (Functions.set(bare, Settings(), none, Fn.SPEECH, SERVER, false, now) as Functions.Outcome.Refused).message)
         assertEquals(Functions.Outcome.Confirm(Functions.Plan(audio = true)), Functions.set(bare, Settings(), all, Fn.SPEECH, OPENROUTER, false, now))
         assertEquals(Functions.Outcome.Confirm(Functions.Plan(text = true)), Functions.set(bare, Settings(), all, Fn.TRANSLATE, OPENROUTER, false, now))
         // An older stored consent never covers a new use: it asks again.

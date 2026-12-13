@@ -78,7 +78,7 @@
     notice: "Cloud speech now runs only through OpenRouter. Your Groq provider was removed; your OpenRouter key was kept. Cloud speech was turned off: turn it on again in this tab.",
   };
   // ?cloud=custom: the user's own AI server (D52, wire "custom") picked, with
-  // an address, a model and consent, cleanup on, order your server -> it ->
+  // an address, a model and consent, cleanup on, order the Murmur server -> it ->
   // this PC (D96 naming, check_cloud_naming.py).
   if (new URLSearchParams(location.search).get("cloud") === "custom") {
     Object.assign(or.cleanup, {
@@ -89,7 +89,7 @@
     or.notice = null;
     fns.cleanup = "server";
   }
-  // ?privacy=1 (D177): speech on this PC, meetings and cleanup on your server
+  // ?privacy=1 (D177): speech on this PC, meetings and cleanup on the Murmur server
   // (plain ws://), Commands & plugins on OpenRouter with its flags off.
   if (new URLSearchParams(location.search).get("privacy") === "1") {
     orKey = "sk-or-mock-0000";
@@ -344,7 +344,7 @@
     prefs.asr_engine = "parakeet";
     prefs.model_path = "D:\\own\\ggml-custom.bin";
   }
-  // ?cleanup=server: AI cleanup runs on your server (first in the D36 order).
+  // ?cleanup=server: AI cleanup runs on the Murmur server (first in the D36 order).
   if (new URLSearchParams(location.search).get("cleanup") === "server") {
     or.cleanup.engines = [{ route: "server", enabled: true }, { route: "local", enabled: true }, { route: "cloud", enabled: false }];
   }
@@ -876,7 +876,7 @@
       const text = ["cleanup", "translate", "summaries"];
       const cloud = ["own_ai", "openrouter"];
       const moves = text.filter((g) => g !== f && text.includes(f) && cloud.includes(engine) && cloud.includes(fns[g]) && fns[g] !== engine);
-      const where = engine === "openrouter" ? "OpenRouter" : "your own AI server";
+      const where = engine === "openrouter" ? "OpenRouter" : "the AI server";
       const list = [...(engine === "openrouter" ? [f] : []), ...moves].map((g) => `${FN_TITLES[g]} runs on ${where}`);
       const prompt = moves.length
         ? `Confirm: ${list.join("; ")}. They share one cloud provider.${engine === "openrouter" ? " Your text will be sent to OpenRouter." : ""}`

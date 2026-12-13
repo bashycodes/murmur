@@ -79,7 +79,7 @@ class FunctionsUiTest {
         for (f in Fn.entries) assertTrue(f.title, f.title in t)
         assertTrue("no dropdowns or options on the list", walk(a.window.decorView).none { it is Spinner })
         assertFalse("options live on each function's page", "STRENGTH" in t)
-        assertEquals("Speech to text, Your server", listValue(a, Fn.SPEECH))
+        assertEquals("Speech to text, Murmur server", listValue(a, Fn.SPEECH))
         assertEquals("AI cleanup, Off", listValue(a, Fn.CLEANUP))
         val calls = walk(a.window.decorView).first { it.contentDescription?.startsWith("Calls,") == true }
         assertFalse("calls run on this phone only", calls.isClickable)
@@ -114,12 +114,12 @@ class FunctionsUiTest {
     @Test fun aPickIsSavedAtOnceAndTheOldListFollows() {
         app.dev.save(app.dev.load().copy(host = "203.0.113.5"))
         val a = launch()
-        detail(a, Fn.SPEECH).choose("Your server")
+        detail(a, Fn.SPEECH).choose("Murmur server")
         val d = app.dev.load()
         assertEquals(Engine.SERVER, d.functions[Fn.SPEECH])
         assertEquals(DevSettings.Route.SERVER, d.routeOrder.first())
         assertTrue(d.allowServer)
-        assertEquals("Speech to text, Your server", listValue(launch(), Fn.SPEECH))
+        assertEquals("Speech to text, Murmur server", listValue(launch(), Fn.SPEECH))
     }
 
     @Test fun openRouterAsksItsConsentFirst() {

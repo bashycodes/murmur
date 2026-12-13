@@ -1,15 +1,15 @@
-"""Headless check of the D96 naming: "Cloud" is OpenRouter only, the
-OpenAI-compatible path is "Your own AI server", and Data and privacy
+"""Headless check of the D96/D198 naming: "OpenRouter" by name, the
+OpenAI-compatible path is "AI server", and Data and privacy
 follow the live engines.
 
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_cloud_naming.py [port] [label]
 Loads settings.html?server=1&cloud=custom (mock-tauri.js: own AI server at
-10.0.0.5 picked with consent, cleanup order your server -> it -> this PC),
+10.0.0.5 picked with consent, cleanup order the Murmur server -> it -> this PC),
 prints the labels in question and shoots each page to
 shots/<label>-naming-<page>.png (gitignored). Then the same with OpenRouter
-(no ?cloud), where "Cloud · OpenRouter" must stay.
+(no ?cloud), where the title is "OpenRouter".
 """
 import pathlib
 import sys
@@ -56,10 +56,10 @@ with sync_playwright() as p:
     for k, v in seen.items():
         print(f"  {k}: {v}")
     if check_mode:
-        check("own AI server named", "Your own AI server" in seen["provider button"], seen["provider button"])
-        check("cleanup card title names own AI server", "Your own AI server" in seen["cleanup card title"] and "Cloud" not in seen["cleanup card title"], seen["cleanup card title"])
-        check("engines card: model, then your server", seen["engines card ai"].endswith("Your server"), seen["engines card ai"])
-        check("Text to your server row shown", "Text to your server" in seen["leave rows"], seen["leave rows"])
+        check("own AI server named", "AI server" in seen["provider button"], seen["provider button"])
+        check("cleanup card title names own AI server", "AI server" in seen["cleanup card title"] and "Cloud" not in seen["cleanup card title"], seen["cleanup card title"])
+        check("engines card: model, then the Murmur server", seen["engines card ai"].endswith("Murmur server"), seen["engines card ai"])
+        check("Text to the Murmur server row shown", "Text to the Murmur server" in seen["leave rows"], seen["leave rows"])
 
     # Setup: the speech card (step 2) and the cleanup option (step 4).
     flat = "e => e.textContent.replace(/\\s+/g, ' ').trim()"
@@ -70,7 +70,7 @@ with sync_playwright() as p:
         pg.wait_for_timeout(300)
         card = pg.eval_on_selector("[data-ob-engine=cloud]", flat)
         pg.evaluate("window.__obCleanupText = () => document.querySelector('[data-ob-cleanup=cloud] [data-ob-title]').textContent + ' | ' + document.querySelector('[data-ob-cleanup=cloud] [data-ob-desc]').textContent")
-        # Fastest way to step 4: your server (address + Test); D94 skips the model step.
+        # Fastest way to step 4: the Murmur server (address + Test); D94 skips the model step.
         pg.click("[data-ob-engine=server]")
         pg.fill("#ob_host", "100.64.0.10")
         pg.fill("#ob_token", "abcdefghijklmnop1234")
@@ -82,10 +82,11 @@ with sync_playwright() as p:
         print(f"  setup ({'own' if own else 'openrouter'}): card: {card}  ||  cleanup: {opt}")
         pg.screenshot(path=str(out / f"{label}-naming-setup-{'own' if own else 'or'}.png"), full_page=True)
         if check_mode and own:
-            check("setup card not 'Cloud'/'online' for own server", "Your own AI server" in card and "online" not in card and "Cloud" not in card, card)
-            check("setup cleanup option not 'Cloud'/'online'", opt.startswith("Your own AI server") and "online" not in opt, opt)
+            check("setup card not 'Cloud'/'online' for own server", "AI server" in card and "online" not in card and "Cloud" not in card, card)
+            own_opt = pg.eval_on_selector("[data-ob-cleanup=own] [data-ob-title]", flat)
+            check("setup has an AI server cleanup option", own_opt.startswith("AI server"), own_opt)
         if check_mode and not own:
-            check("setup keeps 'Cloud' for OpenRouter", "Cloud" in card and opt.startswith("Cloud"), f"{card} / {opt}")
+            check("setup names OpenRouter", "OpenRouter" in card and opt.startswith("OpenRouter"), f"{card} / {opt}")
     b.close()
 
 if fails:

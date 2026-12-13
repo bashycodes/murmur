@@ -10,7 +10,7 @@ import type { FunctionTile, OrView } from "./types.js";
 
 /** What the rows need besides the map. */
 export interface Ctx {
-  /** Your server's address as typed (its scheme says TLS). */
+  /** The Murmur server's address as typed (its scheme says TLS). */
   host: string;
   or: OrView | null;
   /** This PC's speech and AI model names ("" = unknown). */
@@ -42,7 +42,7 @@ export interface LeaveRow {
 /** Speech to text and Meetings send audio; every other function sends text. */
 export const sendsAudio = (f: string): boolean => f === "speech" || f === "meetings";
 
-const IN_SENTENCE: Record<string, string> = { server: "your server", own_ai: "your own AI server", openrouter: "OpenRouter" };
+const IN_SENTENCE: Record<string, string> = { server: "the Murmur server", own_ai: "the AI server", openrouter: "OpenRouter" };
 
 /** The function's page: Speech to text and AI cleanup have their own. */
 export const fnPage = (f: string): string =>
@@ -70,20 +70,20 @@ export function fnModel(t: FunctionTile, c: Ctx): string {
   }
 }
 
-/** A function page's read-only line: "Now: Your server · gemma-4". */
+/** A function page's read-only line: "Now: Murmur server · gemma-4". */
 export function fnNow(t: FunctionTile, c: Ctx): string {
   if (!t.engine) return "Now: Off";
   const m = fnModel(t, c);
   return `Now: ${engineLabel(t.engine)}${m ? ` · ${m}` : ""}`;
 }
 
-/** `t` sends to your server or your own AI server over plain http / ws. */
+/** `t` sends to the Murmur server or the AI server over plain http / ws. */
 export function unencrypted(t: FunctionTile, c: Ctx): boolean {
   if (t.engine === "server") return !!c.host && !urlTls(c.host);
   return t.engine === "own_ai" && !!c.or?.cleanup.custom.plain_http;
 }
 
-/** A function page's warning: "Audio goes to your server unencrypted." ("" = none). */
+/** A function page's warning: "Audio goes to the Murmur server unencrypted." ("" = none). */
 export function unencryptedLine(t: FunctionTile, c: Ctx): string {
   if (!unencrypted(t, c)) return "";
   return `${sendsAudio(t.function) ? "Audio" : "Text"} goes to ${IN_SENTENCE[t.engine ?? ""]} unencrypted.`;

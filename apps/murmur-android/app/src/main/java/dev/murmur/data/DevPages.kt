@@ -146,7 +146,7 @@ object DevSummary {
         if (r == null) return null
         val route = r.route
         val engine = when (route?.engine) {
-            "remote" -> "Server"
+            "remote" -> "Murmur server"
             "local", null -> "On-device"
             "cloud" -> "Cloud (${OpenRouter.NAME})"
             else -> route.engine

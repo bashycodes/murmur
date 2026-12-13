@@ -17,7 +17,7 @@ const PIN_ICON = "M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6";
 const TEMPLATE = `
 <div class="lw-page lw-sp">
   <div class="lw-page-head lw-sp-head">
-    <h1 class="fl-page-title">Scratchpad</h1>
+    <h1 class="fl-page-title">Notes</h1>
     <span class="lw-sp-grow"></span>
     <span class="fl-kbd-group" id="sp_keys" hidden title="Opens the Quick note from any app"></span>
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="sp_shortcut" data-go="settings-shortcuts">Set a shortcut</button>
@@ -179,7 +179,7 @@ function showShortcut(p) {
     const b = $("sp_shortcut");
     b.textContent = keys.length ? "Change" : "Set a shortcut";
     b.className = keys.length ? "fl-btn fl-btn-ghost fl-btn-sm" : "fl-btn fl-btn-secondary fl-btn-sm";
-    b.title = keys.length ? "Settings › Shortcuts" : "Open the Scratchpad from any app";
+    b.title = keys.length ? "Settings › Shortcuts" : "Open Notes from any app";
 }
 export const scratchpadPage = {
     id: "scratchpad",

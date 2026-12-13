@@ -1,5 +1,5 @@
 //! D36 cleanup order on Windows: prefs.json holds all three engines (this
-//! PC, your server, OpenRouter) with an on/off flag each; a pre-D36 file
+//! PC, the Murmur server, OpenRouter) with an on/off flag each; a pre-D36 file
 //! (`allow_cloud_cleanup` + `[cloud, local]` / `[local, cloud]`) is
 //! migrated on load; the router always gets the whole order with the
 //! switched-off entries in `cleanup_off`.

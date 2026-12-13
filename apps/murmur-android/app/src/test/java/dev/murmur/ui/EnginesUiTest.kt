@@ -44,7 +44,7 @@ class EnginesUiTest {
     private val ctx get() = RuntimeEnvironment.getApplication()
     private val app get() = MurmurApp.of(ctx)
 
-    /** Your server's page unless [e] says otherwise; null = the list. */
+    /** The Murmur server's page unless [e] says otherwise; null = the list. */
     private fun controller(e: Engine? = Engine.SERVER) = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, e)).setup().visible()
 
     private fun launch(e: Engine? = Engine.SERVER) = controller(e).get()
@@ -57,7 +57,7 @@ class EnginesUiTest {
 
     private fun buttons(a: android.app.Activity) = walk(a.window.decorView).filterIsInstance<ImageButton>()
 
-    /** A card's header row: its one TalkBack stop ("Your server, Not set up. …"). */
+    /** A card's header row: its one TalkBack stop ("Murmur server, Not set up. …"). */
     private fun header(a: android.app.Activity, engine: String): View =
         walk(a.window.decorView).first { it.isAccessibilityHeading && it.contentDescription?.startsWith("$engine, ") == true }
 
@@ -101,20 +101,20 @@ class EnginesUiTest {
         // No token: Robolectric has no AndroidKeyStore to seal one.
         app.dev.save(app.dev.load().copy(host = "100.64.0.10"))
         val c = controller()
-        assertTrue(header(c.get(), EnginesActivity.SERVER).contentDescription.startsWith("Your server, Not tested"))
+        assertTrue(header(c.get(), EnginesActivity.SERVER).contentDescription.startsWith("Murmur server, Not tested"))
         val e = app.dev.load().effective()
         app.serverHealth.record(e, HealthReport(ok = false, error = "cert_untrusted", message = "100.64.0.10's certificate has expired"), System.currentTimeMillis())
         c.pause().resume()
         val d = header(c.get(), EnginesActivity.SERVER).contentDescription.toString()
-        assertTrue(d, d.startsWith("Your server, Error: cert_untrusted"))
+        assertTrue(d, d.startsWith("Murmur server, Error: cert_untrusted"))
         assertTrue("the cause is named (D162)", d.contains("certificate has expired"))
         app.serverHealth.record(e, HealthReport(ok = true), System.currentTimeMillis() + 1)
         c.pause().resume()
-        assertTrue(header(c.get(), EnginesActivity.SERVER).contentDescription.startsWith("Your server, Connected"))
+        assertTrue(header(c.get(), EnginesActivity.SERVER).contentDescription.startsWith("Murmur server, Connected"))
         // A Test of other (unsaved) values never colours this one: it is not known any more.
         app.serverHealth.record(e.copy(host = "100.64.0.11"), HealthReport(ok = false, error = "connect_failed"), System.currentTimeMillis() + 2)
         c.pause().resume()
-        assertTrue(header(c.get(), EnginesActivity.SERVER).contentDescription.startsWith("Your server, Not tested"))
+        assertTrue(header(c.get(), EnginesActivity.SERVER).contentDescription.startsWith("Murmur server, Not tested"))
     }
 
     @Test fun ownServerAndOpenRouterBadgesCountOnlyTheirSavedSetup() {

@@ -949,7 +949,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<(MenuItem<tauri::Wry>, MenuItem
         .state::<AppState>()
         .meeting_item
         .set(meeting_item.clone());
-    let scratch = MenuItem::with_id(app, "scratchpad", "Scratchpad…", true, None::<&str>)?;
+    let scratch = MenuItem::with_id(app, "scratchpad", "Notes…", true, None::<&str>)?;
     let notes_item = MenuItem::with_id(app, "notes", "Notes…", true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", "Settings…", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;

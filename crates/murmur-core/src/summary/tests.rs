@@ -206,7 +206,7 @@ fn the_order_falls_through_to_the_next_engine() {
     assert_eq!(
         summarise(chain, &transcript(4), &Options::default()),
         Err(SummaryError::Engine(
-            "Summaries is set to your server, which is too old to write summaries.".into()
+            "Summaries is set to the Murmur server, which is too old to write summaries.".into()
         ))
     );
 }

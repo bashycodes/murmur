@@ -53,7 +53,7 @@ const FUNCTIONS = [
         title: "Read aloud",
         desc: `Reads a selection to you. Speed: ${link("settings-read-aloud", "Read aloud")}`,
         options: row(`<label for="read_aloud_voice">Voice</label>`, "Automatic picks one for the language.", `<select id="read_aloud_voice" class="fl-select is-wide" data-save="prefs"><option value="">Automatic</option></select>`, `data-fn-voice`) +
-            row(`<label for="read_aloud_server_model">Speech model</label>`, "A speech model on your own AI server, e.g. tts-1.", `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" />`, `data-fn-own`) +
+            row(`<label for="read_aloud_server_model">Speech model</label>`, "A speech model on the AI server, e.g. tts-1.", `<input id="read_aloud_server_model" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="tts-1" />`, `data-fn-own`) +
             row(`<label for="read_aloud_server_voice">Voice</label>`, "A voice that model offers. Empty = its default.", `<input id="read_aloud_server_voice" class="fl-input lw-w220 lw-mono-input" data-save="prefs" spellcheck="false" autocomplete="off" placeholder="alloy" />`, `data-fn-own`),
     },
     { f: "summaries", page: "settings-fn-summaries", icon: ICON.summary, title: "Summaries", desc: "Writes the summary of a meeting or note." },

@@ -291,7 +291,7 @@ test("a plugin card's icon and line come from what it does, never its name", () 
   assert.equal(pluginIcon(act([ai, step("s", "script")])), "script");
   assert.equal(pluginIcon(act([])), "flow");
   assert.equal(pluginDoes(act([step("s", "script")])), "Runs a script");
-  assert.equal(pluginDoes(act([step("p", "popup")])), "Shows in the bubble");
+  assert.equal(pluginDoes(act([step("p", "popup")])), "Shows in a card");
   assert.equal(pluginDoes(act([step("p", "paste"), step("w", "webhook")])), "Pastes where you are and sends to a webhook");
   assert.equal(
     pluginDoes(act([ai, step("p", "paste"), step("w", "webhook"), step("s", "script")])),

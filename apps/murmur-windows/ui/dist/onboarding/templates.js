@@ -96,12 +96,12 @@ const engine = stepPanel("engine", 2, `
     "About 1 second after you stop talking",
     "Nothing leaves this PC",
 ])}
-      ${engineCard("server", ICON.server, "Your server", "Use a faster computer you own.", [
+      ${engineCard("server", ICON.server, "Murmur server", "Use a faster computer you own.", [
     "Good for older laptops",
     "Audio goes only to your computer",
     "This PC can step in if it’s off",
 ])}
-      ${engineCard("cloud", ICON.cloud, "Cloud", "Best accuracy. Audio is sent online.", [
+      ${engineCard("cloud", ICON.cloud, "OpenRouter", "Best accuracy. Audio is sent online.", [
     "Needs an account key",
     "Pay per use, a few cents an hour of audio",
     "Nothing to download",
@@ -118,7 +118,7 @@ const engine = stepPanel("engine", 2, `
           <div class="fl-row-control"><input id="ob_host" class="fl-input is-wide" spellcheck="false" placeholder="mybox.local" /></div>
         </div>
         <div class="fl-row">
-          <div class="fl-row-text"><label class="fl-row-title" for="ob_token">Access token</label><div class="fl-row-desc"><span id="ob_token_desc">Shown when you set up your server.</span> <small class="field-err" id="ob_token_err"></small></div></div>
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_token">Access token</label><div class="fl-row-desc"><span id="ob_token_desc">Shown when you set up the Murmur server.</span> <small class="field-err" id="ob_token_err"></small></div></div>
           <div class="fl-row-control"><input id="ob_token" class="fl-input is-wide" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the token" /><button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="ob_test_conn">Test</button></div>
         </div>
         <div class="lw-ob-status" id="ob_server_status"></div>
@@ -138,14 +138,14 @@ const engine = stepPanel("engine", 2, `
     </div>
   </div>`, foot(true, "Continue", "ob_engine_hint"));
 /**
- * "Download from: Your server | Hugging Face" (D79) on a step, and the slot the
- * step-2 server fields move into when "Your server" is picked with none saved.
+ * "Download from: Murmur server | Hugging Face" (D79) on a step, and the slot the
+ * step-2 server fields move into when "Murmur server" is picked with none saved.
  */
 const source = (step) => `
 <div class="lw-ob-src" data-ob-src-box hidden>
   <span class="fl-row-title" id="ob_src_label_${step}">Download from</span>
   <div class="lw-seg" role="radiogroup" aria-labelledby="ob_src_label_${step}">
-    <button type="button" role="radio" aria-checked="false" data-ob-src="server">Your server</button>
+    <button type="button" role="radio" aria-checked="false" data-ob-src="server">Murmur server</button>
     <button type="button" role="radio" aria-checked="false" data-ob-src="huggingface">Hugging Face</button>
   </div>
   <span class="lw-ob-src-hint" data-ob-src-hint></span>
@@ -220,9 +220,9 @@ const cleanup = stepPanel("cleanup", 4, `
     <div role="radiogroup" aria-label="AI cleanup" class="lw-ob-main">
       ${cleanupOption("rules", "Rules only", 'Instant. Fixed rules, no model.')}
       ${cleanupOption("pc", "On this PC", "A small AI model on this PC. Private, about 1 GB.")}
-      ${cleanupOption("server", "Your server", "Your server's AI model. Text goes only to your server.")}
-      ${cleanupOption("own", "Your own AI server", "An OpenAI-compatible server you run. Sends text there only.")}
-      ${cleanupOption("cloud", "Cloud", "An online AI model via OpenRouter. Best quality. Text only.")}
+      ${cleanupOption("server", "Murmur server", "The Murmur server's AI model. Text goes only to the Murmur server.")}
+      ${cleanupOption("own", "AI server", "An OpenAI-compatible server you run. Sends text there only.")}
+      ${cleanupOption("cloud", "OpenRouter", "An online AI model. Best quality. Text only.")}
       <div class="lw-ob-llm" id="ob_llm_detail" hidden>
         ${source("cleanup")}
         <div class="fl-group">
@@ -233,7 +233,7 @@ const cleanup = stepPanel("cleanup", 4, `
               <div class="fl-row-desc" id="ob_llm_dl_desc"></div>
             </div>
             <span class="lw-ob-model-actions">
-              <span class="fl-badge fl-badge-light" id="ob_llm_missing" hidden>Not on your server</span>
+              <span class="fl-badge fl-badge-light" id="ob_llm_missing" hidden>Not on the Murmur server</span>
               <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="ob_llm_dl_start" hidden>Download</button>
               <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="ob_llm_dl_cancel" hidden>Cancel</button>
             </span>
@@ -266,7 +266,7 @@ const cleanup = stepPanel("cleanup", 4, `
           <div class="fl-row-control"><input id="ob_ai_key" class="fl-input is-wide" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…" /></div>
         </div>
         <div class="fl-row" id="ob_ai_model_row" hidden>
-          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_model">Model</label><div class="fl-row-desc">Picked from your server's list.</div></div>
+          <div class="fl-row-text"><label class="fl-row-title" for="ob_ai_model">Model</label><div class="fl-row-desc">Picked from the Murmur server's list.</div></div>
           <div class="fl-row-control"><select id="ob_ai_model" class="fl-select"></select></div>
         </div>
         <label class="fl-row lw-ob-consent" id="ob_ai_stt_row" hidden>

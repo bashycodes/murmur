@@ -105,12 +105,6 @@
             const title = document.createElement("span");
             title.className = "title";
             title.textContent = n.title;
-            if (n.quick) {
-                const badge = document.createElement("span");
-                badge.className = "fl-badge fl-badge-light badge";
-                badge.textContent = "Scratchpad";
-                title.append(badge);
-            }
             const meta = document.createElement("span");
             meta.className = "meta muted";
             const bits = [when(n.updated_ms), plural(n.words, "word")].filter((s) => s);

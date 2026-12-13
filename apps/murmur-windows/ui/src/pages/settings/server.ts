@@ -1,7 +1,7 @@
-// Engines › Your server (design: SettingsServer.dc.html; a sub-page of
+// Engines › Murmur server (design: SettingsServer.dc.html; a sub-page of
 // Engines since D194): the connection (address, token, fingerprint, Save
 // and Tests: SERVER_SETUP, features/engines.ts), its users and keys (D39:
-// admin keys only, Engines › Your server › Users & keys) and the models in
+// admin keys only, Engines › Murmur server › Users & keys) and the models in
 // its library (features/models.ts). Markup only.
 
 import { group, row } from "../../lib/markup.js";
@@ -11,7 +11,7 @@ import { extLink, SERVER_HELP, SERVER_MODELS_GROUP } from "../../features/models
 
 export const settingsServerPage: Page = enginePage(
   "settings-server",
-  "Your server",
+  "Murmur server",
   `${SERVER_SETUP}
 ${group(
   "Users & keys",

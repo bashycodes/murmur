@@ -27,7 +27,7 @@ import kotlin.concurrent.thread
  * app-private storage and point the engine at it. Two kinds share this screen:
  * - speech (whisper.cpp ggml-*.bin) → `files/models/`;
  * - AI cleanup (llama.cpp *.gguf) → `files/llm/`.
- * D41: "From your server" ([ServerModelsSection]): the same slots, downloaded from the set
+ * D41: "From the Murmur server" ([ServerModelsSection]): the same slots, downloaded from the set
  * server's library on a tap.
  */
 class ModelImportActivity : Activity() {

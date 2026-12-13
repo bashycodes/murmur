@@ -54,7 +54,7 @@ import kotlin.math.roundToInt
  * Settings (docs/design/app-design/AndroidSettings.dc.html) as a hub + focused sub-pages, one
  * activity instance per page ([EXTRA_PAGE]), each under the design's 64 dp top bar (back, title):
  *   hub       General (language, writing style (opens the Style tab), style per app, Bubble & Carousel, excluded apps, timing, plugins), Engines &
- *             functions (D193: Engines with your server's state from the router's health probe;
+ *             functions (D193: Engines with the Murmur server's state from the router's health probe;
  *             Functions), Data & privacy (keep history, learn from my edits, debug log), back up &
  *             restore, Server & diagnostics, About (version, build on tap; source on GitHub).
  *             Warnings sit in a callout at the top.
@@ -80,7 +80,7 @@ class SettingsActivity : Activity() {
     private var status: (() -> Unit)? = null
     /** The Voice page's play-sample player, stopped when the page is left (onPause). */
     private var sampler: SpeechPlayer? = null
-    /** The router's last server health probe (Your server row, Speech to text, AI cleanup's Engines). */
+    /** The router's last server health probe (Murmur server row, Speech to text, AI cleanup's Engines). */
     private var health: HealthReport? = null
     private var checking = false
     private val main = Handler(Looper.getMainLooper())
@@ -113,7 +113,7 @@ class SettingsActivity : Activity() {
         refresh()
         if (status != null) poll.run()
         if (page == Page.HUB) checkServer()
-        // The team dictionary may have changed on the server, or the server itself (Your server).
+        // The team dictionary may have changed on the server, or the server itself (Murmur server).
         if (page == Page.HUB) app.team.refresh()
     }
 
@@ -158,7 +158,7 @@ class SettingsActivity : Activity() {
     private fun saved() { main.removeCallbacks(showSaved); main.postDelayed(showSaved, SAVED_DELAY_MS) }
 
     /**
-     * Your server's state: the newer of the shared probe ([MurmurApp.serverHealth]: Test connection,
+     * The Murmur server's state: the newer of the shared probe ([MurmurApp.serverHealth]: Test connection,
      * a server save in Engines) and the router's own health when recent, else one probe of the saved
      * config (off the main thread; a few bytes over your LAN / VPN). A shared probe shows at once,
      * also while the router is still reopening after a save.
@@ -224,7 +224,7 @@ class SettingsActivity : Activity() {
             sectionLabel("General")
             val language = rowCard(SettingsPages.TITLES.getValue(Page.LANGUAGE)) { open(Page.LANGUAGE) }
             // UX A22: the Style tab is the one place to pick styles.
-            val style = rowCard("Writing style") { startActivity(MainActivity.intent(this@SettingsActivity, ShellPages.Tab.STYLE, backToSettings = true)) }
+            val style = rowCard("Style") { startActivity(MainActivity.intent(this@SettingsActivity, ShellPages.Tab.STYLE, backToSettings = true)) }
             val appStyles = rowCard(SettingsPages.TITLES.getValue(Page.APP_STYLES)) { open(Page.APP_STYLES) }
             val bubble = rowCard(SettingsPages.TITLES.getValue(Page.BUBBLE)) { open(Page.BUBBLE) }
             val apps = rowCard(SettingsPages.TITLES.getValue(Page.APPS)) { open(Page.APPS) }
@@ -293,7 +293,7 @@ class SettingsActivity : Activity() {
                 assistant.setSubtitle(if (Assistant.held(this@SettingsActivity)) Assistant.ON else Assistant.OFF)
                 functions.setSubtitle(SettingsSummary.functions(d, app.serverModels(d)))
                 engines.setSubtitle(
-                    "Your server: " + SettingsSummary.serverUse(d, health, checking) + "\n" +
+                    "Murmur server: " + SettingsSummary.serverUse(d, health, checking) + "\n" +
                         SettingsSummary.cloud(d, app.cloudKeys.has(OpenRouter.ID), CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)),
                 )
                 history.setSubtitle(SettingsSummary.keepHistory(s.retention))

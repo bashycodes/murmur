@@ -2,7 +2,7 @@
 // "Settings · Cloud", the model picker: ModelPicker.dc.html): the OpenRouter
 // key (OPENROUTER_SETUP), what it is used for, privacy and this month's
 // spend. The Cloud provider switch (one at a time: OpenRouter or your own
-// AI server, D52) is at the top of the Engines list (features/openrouter.ts). Your own AI server's models
+// AI server, D52) is at the top of the Engines list (features/openrouter.ts). AI server's models
 // and privacy line are on Engines › Own AI server (OWN_AI_MODELS, joined to
 // its page here). `data-cloud` parts show for one provider only. Markup only.
 
@@ -25,7 +25,7 @@ ${group(
       "Speech model",
       "Turns speech into text.",
       `<select id="cu_stt_model" class="fl-select lw-w220" aria-label="Speech model">
-        <option value="">None: speech stays on this PC and your server</option>
+        <option value="">None: speech stays on this PC and the Murmur server</option>
       </select>`,
     ),
   `data-cloud="custom"`,
@@ -56,7 +56,7 @@ export const settingsOpenrouterPage: Page = enginePage(
 ${OPENROUTER_SETUP}
 <ul id="or_warnings" class="lw-warnings"></ul>
 <div class="fl-callout fl-callout-peach lw-section" id="or_notice_box" hidden>
-  <div class="fl-grow"><div class="fl-callout-title">AI provider settings changed</div><div class="fl-callout-body" id="or_notice"></div></div>
+  <div class="fl-grow"><div class="fl-callout-title">OpenRouter settings changed</div><div class="fl-callout-body" id="or_notice"></div></div>
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="or_notice_ok">OK</button>
 </div>
 ${group(
@@ -92,7 +92,7 @@ ${group(
       <div class="lw-meter" id="or_usage_meter" hidden><span id="or_usage_bar"></span></div>
       <div class="lw-usage-split"><span id="or_usage_total"></span></div>
       <ul id="or_usage_rows" class="lw-plain lw-usage-rows"></ul>
-      <p class="fl-row-desc" data-cloud="custom">Shown when your own AI server reports a cost.</p>
+      <p class="fl-row-desc" data-cloud="custom">Shown when the AI server reports a cost.</p>
     </div>
     ${row(
       "Monthly budget",

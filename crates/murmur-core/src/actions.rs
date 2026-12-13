@@ -455,7 +455,7 @@ impl Action {
         let label = match s.kind {
             StepKind::Webhook { .. } => " (webhook)",
             StepKind::Script { .. } => " (script)",
-            StepKind::Popup => " (pop-up)",
+            StepKind::Popup => " (card)",
             StepKind::Tasker => " (Tasker)",
             StepKind::System { .. } => " (phone app)",
             _ => " (paste)",
@@ -538,7 +538,7 @@ impl Action {
         // D133: one output per plugin.
         if self.sink_steps().count() > 1 {
             return Err(format!(
-                "plugin \"{name}\": a plugin sends to one place (paste, webhook, script, pop-up, Tasker or a phone app)"
+                "plugin \"{name}\": a plugin sends to one place (paste, webhook, script, card, Tasker or a phone app)"
             ));
         }
         Ok(())
@@ -1192,7 +1192,7 @@ mod tests {
         let mut on = a.clone();
         on.steps[1].next = vec!["ai".into()];
         assert!(ok(&on).unwrap_err().contains("last one"));
-        // Reached second, the pop-up splits off as "<name> (pop-up)".
+        // Reached second, the pop-up splits off as "<name> (card)".
         two.entry.insert(0, "p".into());
         let mut v = VoiceActions {
             items: vec![two],
@@ -1200,7 +1200,7 @@ mod tests {
         };
         v.split_sinks();
         assert_eq!(v.items.len(), 2);
-        assert_eq!(v.items[1].name, "Show (pop-up)");
+        assert_eq!(v.items[1].name, "Show (card)");
         assert_eq!(v.items[1].sink().unwrap().kind, StepKind::Popup);
     }
 

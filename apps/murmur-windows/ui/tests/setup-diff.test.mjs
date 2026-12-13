@@ -26,11 +26,11 @@ test("nothing changed: no changes, and the line says so", () => {
 
 test("one change, in setup's words", () => {
   const ch = setupChanges({ ...cfg, cleanup: "server" }, { ...cfg, cleanup: "rules" }, L);
-  assert.deepEqual(ch, [{ key: "cleanup", what: "Cleanup", from: "Your server", to: "Rules only" }]);
-  assert.equal(changesLine(ch), "Finish changes Cleanup: Your server → Rules only.");
+  assert.deepEqual(ch, [{ key: "cleanup", what: "Cleanup", from: "Murmur server", to: "Rules only" }]);
+  assert.equal(changesLine(ch), "Finish changes Cleanup: Murmur server → Rules only.");
 });
 
-test("the server's address, edited while the engine stays Your server", () => {
+test("the server's address, edited while the engine stays Murmur server", () => {
   const ch = setupChanges(cfg, { ...cfg, host: "100.64.0.20" }, L);
   assert.equal(changesLine(ch), "Finish changes Server address: 100.64.0.10 → 100.64.0.20.");
   assert.equal(STEP_OF[ch[0].key], "engine");
@@ -53,7 +53,7 @@ test("the cleanup model file, changed while cleanup stays On this PC", () => {
 
 test("download source", () => {
   const ch = setupChanges(cfg, { ...cfg, source: "huggingface" }, L);
-  assert.equal(changesLine(ch), "Finish changes Download from: Your server → Hugging Face.");
+  assert.equal(changesLine(ch), "Finish changes Download from: Murmur server → Hugging Face.");
   assert.equal(STEP_OF.source, "cleanup");
 });
 
@@ -79,7 +79,7 @@ test("several changes, in step order", () => {
   );
   assert.equal(
     changesLine(ch),
-    "Finish changes Speech: Your server → This PC; Server address: 100.64.0.10 → None; Cleanup: On this PC → Rules only; Shortcut: Right Alt → Ctrl + Win; Microphone: System default → USB Mic.",
+    "Finish changes Speech: Murmur server → This PC; Server address: 100.64.0.10 → None; Cleanup: On this PC → Rules only; Shortcut: Right Alt → Ctrl + Win; Microphone: System default → USB Mic.",
   );
 });
 
@@ -91,19 +91,19 @@ test("labels for the empty cases", () => {
   // An empty microphone is the system default, the same as null: no change.
   assert.equal(choiceLabel("mic", none, L), "System default");
   assert.deepEqual(setupChanges({ ...cfg, mic: null }, { ...cfg, mic: "" }, L), []);
-  assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "cloud" }, L), "Cloud");
+  assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "cloud" }, L), "OpenRouter");
 });
 
-test("D96: the line names your own AI server, not Cloud, when that is the provider", () => {
+test("D96: the line names the AI server, not Cloud, when that is the provider", () => {
   const own = { ...L, provider: "custom" };
   // D121: setup's cleanup step has its own option for it; Cloud is OpenRouter.
-  assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "own" }, own), "Your own AI server");
-  assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "cloud" }, own), "Cloud");
-  assert.equal(choiceLabel("engine", { ...cfg, engine: "cloud" }, own), "Your own AI server");
-  assert.equal(choiceLabel("engine", { ...cfg, engine: "cloud" }, { ...L, provider: "openrouter" }), "Cloud");
+  assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "own" }, own), "AI server");
+  assert.equal(choiceLabel("cleanup", { ...cfg, cleanup: "cloud" }, own), "OpenRouter");
+  assert.equal(choiceLabel("engine", { ...cfg, engine: "cloud" }, own), "AI server");
+  assert.equal(choiceLabel("engine", { ...cfg, engine: "cloud" }, { ...L, provider: "openrouter" }), "OpenRouter");
   assert.equal(
     changesLine(setupChanges({ ...cfg, cleanup: "own" }, { ...cfg, cleanup: "rules" }, own)),
-    "Finish changes Cleanup: Your own AI server → Rules only.",
+    "Finish changes Cleanup: AI server → Rules only.",
   );
 });
 

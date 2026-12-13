@@ -12,6 +12,7 @@ import { invoke } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { views } from "../lib/views.js";
 import { engineLabel } from "../lib/engine-status.js";
+import { OWN_AI_SERVER_FULL } from "../lib/provider-names.js";
 import { fnNow, unencryptedLine } from "../lib/privacy-rows.js";
 import { CONFIRM, confirmMoves, showOr } from "./openrouter.js";
 let tiles = [];
@@ -43,7 +44,9 @@ function render(picked) {
         if (document.activeElement === sel && sel !== picked)
             continue;
         const opts = t.options.map((o) => {
-            const opt = new Option(o.missing ? `${engineLabel(o.engine)} · ${o.missing}` : engineLabel(o.engine), o.engine);
+            // D198: the full name where the two servers sit side by side.
+            const name = o.engine === "own_ai" ? OWN_AI_SERVER_FULL : engineLabel(o.engine);
+            const opt = new Option(o.missing ? `${name} · ${o.missing}` : name, o.engine);
             opt.disabled = !!o.missing && o.engine !== t.engine;
             return opt;
         });
@@ -59,7 +62,7 @@ function render(picked) {
     }
     showVoiceRows();
 }
-/** Read aloud: the voice list for this PC or your server, the model fields for the own AI server. */
+/** Read aloud: the voice list for this PC or the Murmur server, the model fields for the own AI server. */
 function showVoiceRows() {
     const e = tiles.find((t) => t.function === "read_aloud")?.engine ?? "device";
     for (const r of document.querySelectorAll("[data-fn-own]"))
@@ -140,7 +143,7 @@ export const functions = {
         // A key, address or model saved elsewhere can set an engine up.
         views.onDev(() => void load());
         views.onOr((v) => {
-            // The one-time notices (e.g. this PC no longer takes over from your server).
+            // The one-time notices (e.g. this PC no longer takes over from the Murmur server).
             $("fn_notice_box").hidden = !v?.notice;
             $("fn_notice").textContent = v?.notice ?? "";
             void load();

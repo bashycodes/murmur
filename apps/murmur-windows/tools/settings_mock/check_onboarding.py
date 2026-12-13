@@ -19,8 +19,8 @@ finishes. Asserts what reached dev_set / dev_or_set_* / set_prefs, that
 Finish saves onboarded = true and that Settings → Appearance and app → Run setup
 opens it again. Re-run walks (D95): Continue through every step changing
 nothing leaves prefs, the developer form and the cloud settings as they
-were and says so before Finish; changing cleanup from Your server to Rules
-only says "Cleanup: Your server → Rules only", Keep puts it back, Change
+were and says so before Finish; changing cleanup from Murmur server to Rules
+only says "Cleanup: Murmur server → Rules only", Keep puts it back, Change
 goes to step 4. Writes shots/ob-*.png (gitignored).
 """
 import pathlib
@@ -100,12 +100,12 @@ def walk(pg, scheme):
     jargon = [w for w in ("murmur-server", "VPN", "LiteLLM", "ws://", "gen-token", "GGUF", "Q4_K_M") if w in copy]
     check(tag + "no jargon on steps 1-2", not jargon, str(jargon))
     check(tag + "no OpenRouter on screen one", "OpenRouter" not in pg.inner_text("[data-ob-step=welcome]"))
-    # D78: the online card is "Cloud" and available in this build.
-    check(tag + "cloud card", pg.inner_text("[data-ob-engine=cloud] .lw-ob-card-title").strip() == "Cloud" and not pg.is_disabled("[data-ob-engine=cloud]"))
+    # D198: the online card is "OpenRouter" and available in this build.
+    check(tag + "cloud card", pg.inner_text("[data-ob-engine=cloud] .lw-ob-card-title").strip() == "OpenRouter" and not pg.is_disabled("[data-ob-engine=cloud]"))
     check(tag + "step counter", pg.inner_text("[data-ob-step=engine] .fl-overline").strip().lower() == "step 2 of 5")
     shot("2-engine")
 
-    # Your server: address required, Test, then Continue saves it first in the order.
+    # Murmur server: address required, Test, then Continue saves it first in the order.
     pg.click("[data-ob-engine=server]")
     check(tag + "address and token show straight away", pg.is_visible("#ob_host") and pg.is_visible("#ob_token") and pg.is_visible("#ob_test_conn") and not pg.is_visible("#ob_server_more"))
     check(tag + "set up a server link kept", pg.is_visible("#ob_server_detail [data-open-url]"))
@@ -122,7 +122,7 @@ def walk(pg, scheme):
     check(tag + "test connection on click", "Connected" in pg.inner_text("#ob_server_status"), pg.inner_text("#ob_server_status"))
     nxt(pg)
     d = dev(pg)
-    # Your server does the listening: no speech-model step (UX review on 1.3.0).
+    # Murmur server does the listening: no speech-model step (UX review on 1.3.0).
     check(tag + "server saved, model step skipped", visible_step(pg) == "cleanup" and d["host"] == "100.64.0.10" and d["allow_server"] and d["route_order"][0] == "server", f"{visible_step(pg)} {d}")
     check(tag + "server: step 3 of 4", pg.inner_text("[data-ob-step=cleanup] .fl-overline").strip().lower() == "step 3 of 4", pg.inner_text("[data-ob-step=cleanup] .fl-overline"))
     back(pg)
@@ -170,7 +170,7 @@ def walk(pg, scheme):
     # A server was saved above, so downloads come from it; it has no Parakeet:
     # setup says so and lets you carry on (check_download_source.py covers
     # the Hugging Face download).
-    check(tag + "not on your server", "doesn't have this model" in pg.inner_text("#ob_model_status") and not pg.is_visible("[data-ob-dl=parakeet]") and not pg.is_disabled(f"{model} [data-ob=next]"), pg.inner_text("#ob_model_status"))
+    check(tag + "not on the Murmur server", "doesn't have this model" in pg.inner_text("#ob_model_status") and not pg.is_visible("[data-ob-dl=parakeet]") and not pg.is_disabled(f"{model} [data-ob=next]"), pg.inner_text("#ob_model_status"))
     pg.click("#ob_model_more")
     pg.wait_for_timeout(100)
     check(tag + "More languages opens Whisper", pg.is_visible("[data-ob-model=whisper]") and pg.get_attribute("#ob_model_more", "aria-expanded") == "true")
@@ -179,7 +179,7 @@ def walk(pg, scheme):
     pg.click("[data-ob-dl=whisper]")
     pg.wait_for_timeout(150)
     check(tag + "download picks the row", picked() == ["whisper"])
-    check(tag + "confirm dialog", pg.is_visible("#dl_confirm") and "Whisper" in pg.inner_text("#dl_title") and "Your server" in pg.inner_text("#dl_from"), pg.inner_text("#dl_title"))
+    check(tag + "confirm dialog", pg.is_visible("#dl_confirm") and "Whisper" in pg.inner_text("#dl_title") and "Murmur server" in pg.inner_text("#dl_from"), pg.inner_text("#dl_title"))
     shot("3c-download-confirm")
     pg.click("#dl_cancel")
     pg.wait_for_timeout(150)
@@ -338,11 +338,11 @@ def rerun(pg, scheme):
     while visible_step(pg) != "cleanup":
         nxt(pg, 400)
     picked = checked(pg, "[data-ob-cleanup]", "data-ob-cleanup")
-    check(tag + "cleanup preselects your server", picked == ["server"], str(picked))
+    check(tag + "cleanup preselects the Murmur server", picked == ["server"], str(picked))
     pg.click("[data-ob-cleanup=rules]")
     nxt(pg, 400)
     check(tag + "step 5", visible_step(pg) == "try")
-    check(tag + "says what Finish changes", summary(pg) == "Finish changes Cleanup: Your server → Rules only.", str(summary(pg)))
+    check(tag + "says what Finish changes", summary(pg) == "Finish changes Cleanup: Murmur server → Rules only.", str(summary(pg)))
     check(tag + "Keep / Change shown", pg.is_visible("#ob_summary_keep") and pg.is_visible("#ob_summary_change"))
     shot("cleanup")
     pg.click("#ob_summary_change")
@@ -370,7 +370,7 @@ def rerun(pg, scheme):
             diff = sorted(x for x in set(before[k]) | set(after[k]) if before[k].get(x) != after[k].get(x))
             check(tag + f"{what}: {k} as before", not diff, str(diff))
 
-    # Your server stays the engine, its address and token change: both named
+    # Murmur server stays the engine, its address and token change: both named
     # (the token never shown); Keep puts back the address and the token.
     before = rerun_open(pg)
     nxt(pg)
@@ -401,7 +401,7 @@ def rerun(pg, scheme):
     to_try()
     line = summary(pg) or ""
     check(tag + "cleanup model change named", "Cleanup model: None → other.gguf" in line, line)
-    check(tag + "download source change named", "Download from: Your server → Hugging Face" in line, line)
+    check(tag + "download source change named", "Download from: Murmur server → Hugging Face" in line, line)
     pg.click("#ob_summary_change")
     pg.wait_for_timeout(300)
     check(tag + "Change goes to step 4 (Download from)", visible_step(pg) == "cleanup", visible_step(pg))

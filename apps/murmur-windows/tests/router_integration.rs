@@ -256,7 +256,8 @@ fn on_on_server_down_names_the_server() {
     let errs = r.os.errors();
     assert!(
         errs.iter()
-            .any(|e| e.contains("Speech to text is set to your server, which can't be reached.")),
+            .any(|e| e
+                .contains("Speech to text is set to the Murmur server, which can't be reached.")),
         "{errs:?}"
     );
     assert!(t0.elapsed() < Duration::from_secs(10));
@@ -275,7 +276,7 @@ fn on_on_server_dies_mid_dictation_names_the_server() {
     let errs = r.os.errors();
     assert!(
         errs.iter()
-            .any(|e| e.contains("Speech to text is set to your server")),
+            .any(|e| e.contains("Speech to text is set to the Murmur server")),
         "{errs:?}"
     );
 }
@@ -298,7 +299,8 @@ fn on_off_server_down_names_the_server() {
     let errs = r.os.errors();
     assert!(
         errs.iter()
-            .any(|e| e.contains("Speech to text is set to your server, which can't be reached.")),
+            .any(|e| e
+                .contains("Speech to text is set to the Murmur server, which can't be reached.")),
         "{errs:?}"
     );
 }

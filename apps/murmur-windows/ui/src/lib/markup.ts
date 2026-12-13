@@ -17,7 +17,7 @@ export function group(title: string, rows: string, attrs = ""): string {
 }
 
 /** A group titled "Advanced", closed until the user opens it (a `<details>`
- *  fold; Speech to text, AI cleanup and Your server). `attrs` go on the fold. */
+ *  fold; Speech to text, AI cleanup and Murmur server). `attrs` go on the fold. */
 export function advanced(rows: string, attrs = ""): string {
   return `<details class="lw-section lw-fold"${attrs ? ` ${attrs}` : ""}><summary class="fl-group-title">Advanced</summary><div class="fl-group">${rows}</div></details>`;
 }

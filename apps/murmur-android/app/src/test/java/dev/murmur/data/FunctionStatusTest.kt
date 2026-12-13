@@ -22,8 +22,8 @@ class FunctionStatusTest {
         assertEquals("Off", FunctionStatus.text(Fn.CLEANUP, d()))
         assertEquals("This phone", FunctionStatus.text(Fn.CALLS, d()))
         val own = d(Fn.CLEANUP to Engine.OWN_AI).let { it.copy(cloud = it.cloud.copy(customCleanup = it.cloud.customCleanup.copy(model = "qwen3-8b"))) }
-        assertEquals("Your own AI server · qwen3-8b", FunctionStatus.text(Fn.CLEANUP, own))
-        assertEquals("Your own AI server", FunctionStatus.text(Fn.READ_ALOUD, own.copy(functions = mapOf(Fn.READ_ALOUD to Engine.OWN_AI))))
+        assertEquals("AI server · qwen3-8b", FunctionStatus.text(Fn.CLEANUP, own))
+        assertEquals("AI server", FunctionStatus.text(Fn.READ_ALOUD, own.copy(functions = mapOf(Fn.READ_ALOUD to Engine.OWN_AI))))
     }
 
     @Test fun usageListsTheFunctionsOnAnEngine() {
@@ -35,7 +35,7 @@ class FunctionStatusTest {
 
     @Test fun micSaysWhereAudioBecomesText() {
         assertEquals("Audio is turned into text on this phone. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.DEVICE), false))
-        assertEquals("Audio is turned into text on your server. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER), false))
+        assertEquals("Audio is turned into text on the Murmur server. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER), false))
         // A third party's storage is never promised: only Murmur's.
         assertEquals("Audio is turned into text by OpenRouter. Murmur never stores it (except debug audio)", FunctionStatus.mic(d(Fn.SPEECH to Engine.OPENROUTER), true))
         assertEquals("Murmur never stores audio", FunctionStatus.mic(d(), false))
@@ -43,19 +43,19 @@ class FunctionStatusTest {
 
     @Test fun micNamesHebrewWhenItRunsElsewhere() {
         assertEquals(
-            "Audio is turned into text on this phone; Hebrew on your server. Murmur never stores it",
+            "Audio is turned into text on this phone; Hebrew on the Murmur server. Murmur never stores it",
             FunctionStatus.mic(d(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.SERVER), false),
         )
-        assertEquals("Audio is turned into text on your server. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER), false))
+        assertEquals("Audio is turned into text on the Murmur server. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER), false))
     }
 
     @Test fun footerListsWhatLeavesThePhone() {
         assertEquals("Nothing leaves this phone", FunctionStatus.leaves(d(Fn.SPEECH to Engine.DEVICE, Fn.CLEANUP to Engine.OFF)))
         assertEquals(
-            "Sent to your server: Speech to text\nSent to OpenRouter: AI cleanup and Commands & plugins",
+            "Sent to the Murmur server: Speech to text\nSent to OpenRouter: AI cleanup and Commands & plugins",
             FunctionStatus.leaves(d(Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.OPENROUTER, Fn.COMMANDS to Engine.OPENROUTER, Fn.TRANSLATE to Engine.DEVICE)),
         )
-        assertEquals("Sent to your own AI server: Read aloud", FunctionStatus.leaves(d(Fn.READ_ALOUD to Engine.OWN_AI)))
+        assertEquals("Sent to the AI server: Read aloud", FunctionStatus.leaves(d(Fn.READ_ALOUD to Engine.OWN_AI)))
     }
 
     @Test fun webhookPluginsCountAsLeaving() {

@@ -42,7 +42,7 @@ class PreviewLogicTest {
         for (other in listOf("backend", "empty", "no_text", "no_target", "text_too_long")) {
             assertEquals(other, "Not translated. Typed as said.", line(other, "he"))
         }        // D173: the engine that failed, named by the core.
-        val why = "Translate is set to your server, which can't be reached."
+        val why = "Translate is set to the Murmur server, which can't be reached."
         assertEquals(
             "$why Typed as said.",
             PreviewContent.line(DictationState.Ready, null, DictationHint.NotTranslated("engine", "he", message = why), false)!!.text,

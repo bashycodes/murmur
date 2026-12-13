@@ -115,7 +115,10 @@ fn a_dead_server_ends_the_job_without_trying_this_device() {
     let Err(meeting::MeetingError::Failed(m)) = e else {
         panic!("{e:?}")
     };
-    assert!(m.contains("Speech to text is set to your server"), "{m}");
+    assert!(
+        m.contains("Speech to text is set to the Murmur server"),
+        "{m}"
+    );
     assert!(tries.load(Ordering::SeqCst) >= 1);
 }
 
@@ -133,7 +136,10 @@ fn a_meeting_router_names_meetings() {
     let Err(meeting::MeetingError::Failed(m)) = e else {
         panic!("{e:?}")
     };
-    assert!(m.contains("Meetings is set to your server, which"), "{m}");
+    assert!(
+        m.contains("Meetings is set to the Murmur server, which"),
+        "{m}"
+    );
 }
 
 #[test]

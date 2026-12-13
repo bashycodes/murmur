@@ -421,7 +421,7 @@ impl std::fmt::Display for SummaryError {
             SummaryError::Empty => write!(f, "The transcript is empty"),
             SummaryError::NoEngine => write!(
                 f,
-                "Summaries need AI cleanup: turn on this PC's AI model, your server or OpenRouter in the cleanup order"
+                "Summaries need AI cleanup: turn on this PC's AI model, the Murmur server or OpenRouter in the cleanup order"
             ),
             SummaryError::Cancelled => write!(f, "cancelled"),
             SummaryError::Failed(e) => write!(f, "The summary failed: {e}"),

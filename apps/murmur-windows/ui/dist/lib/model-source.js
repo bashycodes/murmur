@@ -1,4 +1,4 @@
-// "Download from: Your server | Hugging Face" (D79): what setup shows for
+// "Download from: Murmur server | Hugging Face" (D79): what setup shows for
 // it, whether the server has a model, and setup's Skip / Continue on the
 // model step. Where downloads really come from is the backend's call
 // (server_library::Origin, seen as the catalogue's from_server); this only
@@ -30,8 +30,8 @@ export function sourceHint(v, host) {
     if (v.shown === "huggingface")
         return "huggingface.co · needs the internet";
     if (v.serverForm)
-        return "Add your server below. No internet needed.";
-    return `${host || "Your server"} · no internet needed`;
+        return "Add the Murmur server below. No internet needed.";
+    return `${host || "Murmur server"} · no internet needed`;
 }
 /**
  * Setup's model step footer: "Skip — use my server only" while speech runs on

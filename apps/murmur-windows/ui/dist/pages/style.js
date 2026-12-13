@@ -25,7 +25,7 @@ const TEMPLATE = `
     </div>
     <div class="lw-style-chips" id="style_chips"></div>
   </div>
-  <div class="lw-style-options" role="radiogroup" aria-label="Writing style" id="style_options"></div>
+  <div class="lw-style-options" role="radiogroup" aria-label="Style" id="style_options"></div>
   <section class="lw-section lw-style-apps" id="style_apps">
     <h3 class="fl-group-title">Style per app</h3>
     <p class="lw-sub">Put an app in another group. Yours override the built-in groups below.</p>

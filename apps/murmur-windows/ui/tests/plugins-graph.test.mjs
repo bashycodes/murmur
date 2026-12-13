@@ -391,19 +391,19 @@ test("pop-up output (D135): added like the others, named, ready without a URL or
   assert.deepEqual(a.steps.find((s) => s.kind === "interpret").next, [out.id]);
   assert.ok(cardHeight("popup") > cardHeight("paste"), "its card has a Shows row");
   const st = actionStatus({ ...a, trigger: { kind: "hold", chord: "Ctrl+Alt+V" }, steps: a.steps.map((s) => (s.kind === "interpret" ? { ...s, fields: [{ name: "title" }] } : s)) });
-  assert.equal(st.text, "On: hold Ctrl+Alt+V and speak, or select text and tap it. Ask AI; its fields are shown in the bubble, not typed or sent.");
+  assert.equal(st.text, "On: hold Ctrl+Alt+V and speak, or select text and tap it. Ask AI; its fields are shown in a card, not typed or sent.");
 });
 
-test("the pop-up output is named for the bubble while its window is shelved (D139)", async () => {
+test("the pop-up output is named a card while its window is shelved (D139, D198)", async () => {
   const { POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginChip, sinkLabel } = await import("../dist/lib/voice-actions.js");
   const { pluginsPage } = await import("../dist/pages/plugins.js");
   assert.equal(POPUP_WINDOW_ENABLED, false);
-  assert.equal(POPUP_LABEL, "Show in the bubble");
-  assert.equal(sinkLabel({ kind: "popup", url: "" }), "Show in the bubble");
-  assert.equal(pluginChip(act([sink("send", "popup")])).output, "Bubble");
+  assert.equal(POPUP_LABEL, "Show in a card");
+  assert.equal(sinkLabel({ kind: "popup", url: "" }), "Show in a card");
+  assert.equal(pluginChip(act([sink("send", "popup")])).output, "Card");
   const t = pluginsPage.template;
-  assert.match(t, /<option value="popup">Show in the bubble<\/option>/);
-  assert.match(t, /data-kind="popup">Output: bubble</);
+  assert.match(t, /<option value="popup">Show in a card<\/option>/);
+  assert.match(t, /data-kind="popup">Output: card</);
   assert.match(t, /id="va_popup_hint">Shows the text above the bar/);
   assert.doesNotMatch(t, /pop-up/i);
 });

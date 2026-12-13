@@ -49,9 +49,9 @@ into a command. With any other push-to-talk shortcut Right Alt passes
 through as before, and AltGr's fake Left Ctrl is ignored for shortcuts, so
 a shortcut that needs Ctrl never fires on AltGr alone.
 
-## Scratchpad and Notes
+## Notes
 
-Tray → **Scratchpad…** (or the optional *Open Scratchpad* shortcut, unset by
+Tray → **Notes…** (or the optional *Open Notes* shortcut, unset by
 default, Settings → Shortcuts) opens the Quick note (id
 `scratchpad`). Dictate into it like any app: the transcript is pasted at the
 caret, style bucket *Other*. Learn-from-edits never watches our own windows
@@ -135,7 +135,7 @@ cross-check builds).
 ## Engine and server settings (hybrid mode)
 
 Settings → **Speech to text** (which engines run, in which order) and
-Settings → **Your server** (builds with `remote`). The Developer page is gone
+Settings → **Murmur server** (builds with `remote`). The Developer page is gone
 (D138):
 
 * **Allow server** / **Allow client** — both on: the first entry of the route
@@ -352,7 +352,7 @@ Settings → AI cleanup:
   becomes No AI and is gone from the UI. The *Verbatim* level (none with the
   rules off) is gone since D130: `prefs_rev` 11 turns the rules back on, so a
   saved Verbatim opens as Rules only.
-* **Writing style** per bucket (Personal chats / Work chats / Email /
+* **Style** per bucket (Personal chats / Work chats / Email /
   Everything else: Formal, Casual, Very casual, Excited, each with an example
   line). Defaults: chats casual (no final period), email and everything else
   formal; an untouched all-formal set moves to these once. **Style per app**:
@@ -510,7 +510,7 @@ More info → Run anyway.
 3. **Server** (hybrid build): on the server, `murmur-server gen-token --out
    <file>` and start it bound to its VPN/LAN address (see
    `crates/murmur-server/dist/config.example.toml`). On Windows: Settings →
-   Engines → Your server → Address = the server's VPN/LAN IP or name (no path, no
+   Engines → Murmur server → Address = the server's VPN/LAN IP or name (no path, no
    port), Port = 7313, Token = the file's contents (Paste); start the address with `https://` only if the
    server has `[tls]` (then paste the certificate pin), Save. **Test
    connection** must say `OK · median N ms · murmur-server … · parakeet`;
@@ -527,7 +527,7 @@ More info → Run anyway.
 - [ ] (1 min) Copy something, dictate → afterwards Ctrl+V gives your original clipboard. Press Shift+Alt+Z twice quickly → still your original clipboard afterwards. Shift+Alt+X then Win+V → the transcript is **not** in clipboard history.
 - [ ] (1 min) Run `cmd` as administrator, hold Right Alt over it and release → the "runs as administrator" pill; then type `dle` in Notepad: plain letters appear (a stuck Alt would open Notepad's menus instead; with a Ctrl+Win push-to-talk, a stuck Win key would show the desktop / lock the PC, and Start must not open).
 - [ ] (1 min) OpenRouter (optional, costs cents): OpenRouter tab → paste key → Save key → Check key (credit shown) → Speech-to-text Test `OK · "And so, my fellow Americans"…`; tick "Transcribe with OpenRouter" → accept the audio consent; dictate → the line says "Transcribing via OpenRouter (openai/whisper-large-v3-turbo)…", the pill shows **C**. Tick "Clean up text with OpenRouter" → a *second* consent (text) appears.
-- [ ] (1 min) Client-only build (from source, see Build flavours): Your server page hidden; dictation works with the model; `netstat -ano | findstr <pid>` shows no outbound connection.
+- [ ] (1 min) Client-only build (from source, see Build flavours): Murmur server page hidden; dictation works with the model; `netstat -ano | findstr <pid>` shows no outbound connection.
 
 Report failures with `%APPDATA%\Murmur\prefs.json` (no secrets in it) and the
 console output (`"C:\Program Files\Murmur\Murmur.exe"` started from a
@@ -612,7 +612,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] History tab: search filters, Copy, Re-paste (Settings hides, text lands in the previously focused app), Delete, Delete all (second click), retention change prunes.
 - [ ] Undo AI edit: the diff shows removed/added words; "Re-paste original" inserts the raw ASR text.
 - [ ] Learn from edits: dictate "I use cora note daily" into Notepad, fix it to "Korra Note" within ~45 s, click elsewhere → tray "1 dictionary suggestion…"; Dictionary tab lists it; nothing was added until "Add word". Same in Chrome (textarea), Word and Slack.
-- [ ] Scratchpad: tray → Scratchpad… (and a set *Open Scratchpad* shortcut) opens it focused; Right Alt dictation lands at the caret; editing it adds no dictionary suggestion and Settings → AI cleanup → *Add* doesn't list Murmur; Quit, start again, reopen → text is there (`%APPDATA%\Murmur\notes\scratchpad.txt`; an old `Murmur\scratchpad.txt` from before Notes was moved there); Copy all → Ctrl+V in Notepad gives the full text; Clear → Undo clear restores it.
+- [ ] Quick note: tray → Notes… (and a set *Open Notes* shortcut) opens it focused; Right Alt dictation lands at the caret; editing it adds no dictionary suggestion and Settings → AI cleanup → *Add* doesn't list Murmur; Quit, start again, reopen → text is there (`%APPDATA%\Murmur\notes\scratchpad.txt`; an old `Murmur\scratchpad.txt` from before Notes was moved there); Copy all → Ctrl+V in Notepad gives the full text; Clear → Undo clear restores it.
 - [ ] Notes: tray → Notes… lists the Quick note; New note ×3 with text, Quit, start again → all 4 there with content (`%APPDATA%\Murmur\notes\*.txt`); search finds a word from a body line; Pin moves a note to the top and survives a restart; Export… .md lands in Downloads (a second export is `(2)`); Delete twice removes the `.txt`; a set *New note + dictate* shortcut from Notepad opens a new note in front and the hands-free dictation lands in it (not in Notepad); a `.txt` copied into `notes\` by hand is listed.
 - [ ] Learn from edits ignores password fields, and a chat message sent with "press enter".
 - [ ] Dictionary editor: add/edit/delete rows, snippet with a multi-line body, Save; export writes `Downloads\murmur-dictionary.json`; importing that file (merge) changes nothing; importing the Android app's export works.
@@ -622,9 +622,9 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 
 - [ ] Debug log: Data and privacy → tick "Debug log (includes transcripts)", dictate into Notepad → the count says 1 entry, Open log folder shows `dictations.jsonl` with `"mode":"hold"`, `"insert":{"outcome":"inserted",…}`, `"target":"notepad.exe"`; stop the server and dictate (server-first) → `"fallback":"connect_failed"`; untick → the delete prompt appears, Delete → the file is gone; dictate again → no file.
 
-#### Your server / hybrid mode (needs a `murmur-server` on the LAN or a VPN)
+#### Murmur server / hybrid mode (needs a `murmur-server` on the LAN or a VPN)
 
-- [ ] Hybrid build: Your server page is visible; Settings has no Developer page (D138); header line no longer says "nothing is sent over the network".
+- [ ] Hybrid build: Murmur server page is visible; Settings has no Developer page (D138); header line no longer says "nothing is sent over the network".
 - [ ] Host field: `ftp://1.2.3.4`, `https://box/path`, `1.2.3.4:7313`, `256.1.1.1`, `my box` each show an inline error and disable Save / Test connection; `100.64.0.10`, `[fd7a:115c:a1e0::1]`, `mybox.local` are accepted (brackets dropped on save). Port 0 / 70000 rejected.
 - [ ] Any host (`example.com`, `203.0.113.5`, 100.x, 192.168.x) is accepted with or without a scheme: `https://` or `wss://` encrypts; without one the page notes "Unencrypted: …" (D138).
 - [ ] Token: Show / Paste / Clear work; a 10-char token is rejected; after Save, `prefs.json` contains `token_dpapi` and **not** the token text; copying `prefs.json` to another Windows account leaves the token empty there.
@@ -636,7 +636,7 @@ terminal prints `[audio]`, `[hotkeys]`, `[cloud]` lines).
 - [ ] Allow client off + server down → error pill "Server unreachable (…)"; Allow server off → dictation never opens a connection (check with `netstat -n` / Resource Monitor); both off → "Dictation disabled — turn on an engine under Settings → Speech to text".
 - [ ] Changing toggles / host and pressing Save takes effect on the next dictation without restarting; the local model is not reloaded (tray line unchanged).
 - [ ] Route order "Move up" (client first) with both on → dictation runs on this PC even with the server up.
-- [ ] Client-only build (`--no-default-features --features local,app`): Your server page hidden; `murmur-windows.exe` has no ws/tls code (`cargo tree -e normal --no-default-features --features local,app | findstr tungstenite` prints nothing).
+- [ ] Client-only build (`--no-default-features --features local,app`): Murmur server page hidden; `murmur-windows.exe` has no ws/tls code (`cargo tree -e normal --no-default-features --features local,app | findstr tungstenite` prints nothing).
 - [ ] Server-only build (`--no-default-features --features remote,app`): starts without any model file or `murmur_llm.dll`, tray says "Speech: your murmur-server"; dictation works through the server; Allow client is disabled ("not in this build").
 
 #### OpenRouter (needs internet and a real OpenRouter key)

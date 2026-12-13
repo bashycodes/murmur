@@ -1,6 +1,6 @@
 // Re-running setup (Settings → Appearance and app → Run setup): what the saved settings
 // say for each choice setup can change, and the one line before Finish that
-// says what Finish leaves changed ("Cleanup: Your server → Rules only") with
+// says what Finish leaves changed ("Cleanup: Murmur server → Rules only") with
 // Keep / Change, so a re-run never silently replaces a working setup (D95).
 // Choices are compared as saved (paths, addresses),
 // never by their display names; names are only for the line. Pure, so
@@ -22,7 +22,7 @@ export interface SpeechModel {
 export interface SetupConfig {
   /** Where speech runs: the first engine the saved settings would use (null: none set up). */
   engine: SetupEngine | null;
-  /** Your server's address, trimmed ("" = none). */
+  /** The Murmur server's address, trimmed ("" = none). */
   host: string;
   /** How many times a server token was saved since setup opened (the token itself is never read). */
   tokenSaves: number;
@@ -61,7 +61,7 @@ export interface Labels {
   hebrewName?: (model: string) => string;
   /** Language codes by name (default: the codes). */
   languageNames?: (codes: string[]) => string[];
-  /** The saved provider: "Cloud" is OpenRouter only, the other is "Your own AI server" (D96). */
+  /** The saved provider: "OpenRouter" or "AI server" (D96, D198). */
   provider?: CloudProvider;
 }
 
@@ -80,8 +80,8 @@ const WHAT: Record<SetupKey, string> = {
   mic: "Microphone",
 };
 
-const CLEANUP: Record<SetupCleanup, string> = { rules: "Rules only", pc: "On this PC", server: "Your server", cloud: "Cloud", own: "Your own AI server" };
-const SOURCE: Record<string, string> = { server: "Your server", huggingface: "Hugging Face" };
+const CLEANUP: Record<SetupCleanup, string> = { rules: "Rules only", pc: "On this PC", server: "Murmur server", cloud: "OpenRouter", own: "AI server" };
+const SOURCE: Record<string, string> = { server: "Murmur server", huggingface: "Hugging Face" };
 
 const fileName = (p: string): string => p.split(/[\\/]/).pop() || p;
 const sameModel = (a: SpeechModel | null, b: SpeechModel | null): boolean =>

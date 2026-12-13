@@ -60,7 +60,7 @@ function show(s: Step): void {
   else showCounter();
   if (s === "model") {
     renderModel();
-    // A fresh listing for "Not on your server" each time the step opens.
+    // A fresh listing for "Not on the Murmur server" each time the step opens.
     if (models.fromServer()) void models.refreshServer();
   }
   if (s === "cleanup") {
@@ -163,7 +163,7 @@ function initialChoices(): void {
   $<HTMLInputElement>("ob_token").placeholder = dev?.token_saved ? "Saved" : "Paste the token";
   $<HTMLElement>("ob_token_desc").textContent = dev?.token_saved
     ? "A token is saved. Paste a new one only to replace it."
-    : "Shown when you set up your server.";
+    : "Shown when you set up the Murmur server.";
   $<HTMLInputElement>("ob_stt_consent").checked = !!or?.stt.consent;
   $<HTMLInputElement>("ob_clean_consent").checked = cloudConsent();
   showKeyRows();

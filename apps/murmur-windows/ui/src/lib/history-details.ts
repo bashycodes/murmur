@@ -47,7 +47,7 @@ function kind(h: DetailsRow): string {
 
 export const NOT_USED = "Not used";
 
-const ENGINES: Record<string, string> = { server: "your server", local: "this PC", cloud: "cloud" };
+const ENGINES: Record<string, string> = { server: "the Murmur server", local: "this PC", cloud: "cloud" };
 
 /** With `cleanup`: the model (or engine) that ran, then how it went in the Rust
  *  wording (`cleanup_label`, from `llm_outcome_label`). Older rows, same rule as

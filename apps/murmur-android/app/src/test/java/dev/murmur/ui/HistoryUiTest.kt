@@ -157,7 +157,7 @@ class HistoryUiTest {
         val a = expanded(settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) })
         val t = texts(a)
         assertTrue(t.toString(), t.any { it.startsWith("Not inserted") && it.endsWith("You switched apps") })
-        assertTrue(t.toString(), "Server · Transcript" in t)
+        assertTrue(t.toString(), "Murmur server · Transcript" in t)
         val insert = walk(a.window.decorView).first { it is android.widget.Button && it.text == HistoryActivity.REINSERT }
         UiTestKit.assertTouchTargets(a, "history detail with re-insert")
         // The service is not running in a unit test: say so instead of starting it.

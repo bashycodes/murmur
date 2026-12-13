@@ -9,11 +9,11 @@
     <string name="title_settings">Settings</string>
     <string name="title_dictionary">Dictionary &amp; snippets</string>
     <string name="title_history">History</string>
-    <string name="title_scratchpad">Quick note</string>
+    <string name="title_scratchpad">Note</string>
     <string name="title_notes">Notes</string>
     <string name="title_insights">Insights</string>
-    <string name="shortcut_scratchpad_short">Quick note</string>
-    <string name="shortcut_scratchpad_long">Dictate into the Quick note</string>
+    <string name="shortcut_scratchpad_short">Note</string>
+    <string name="shortcut_scratchpad_long">Dictate a note</string>
     <!-- The share sheet's entry for PluginShareActivity. -->
     <!-- D166: the dictate entry's label (starts a dictation, no screen); no icon of its own since D175. -->
     <string name="dictate_label">Murmur: dictate</string>

@@ -44,8 +44,8 @@ class HistoryPagesTest {
 
     @Test fun cardTextIsTheWholeTextAndItsDescriptionOneSentence() {
         assertEquals("line one\nline two", HistoryPages.cardText(row(1, now, "  line one\nline two \n"), raw = false))
-        assertEquals("Running late. 9:37 AM · com.whatsapp, Your server, Transcript",
-            HistoryPages.cardDescription("Running late.", "9:37 AM · com.whatsapp", "Your server", "Transcript", null))
+        assertEquals("Running late. 9:37 AM · com.whatsapp, Murmur server, Transcript",
+            HistoryPages.cardDescription("Running late.", "9:37 AM · com.whatsapp", "Murmur server", "Transcript", null))
         assertEquals("Call me back. 9:37 AM · app, AI cleaned, Not inserted — tap to copy",
             HistoryPages.cardDescription("Call me back", "9:37 AM · app", null, "AI cleaned", "Not inserted — tap to copy"))
     }
@@ -86,7 +86,7 @@ class HistoryPagesTest {
 
     @Test fun badgeIsPrefixedWithTheRouteWhenKnown() {
         assertEquals("Phone · Transcript", HistoryPages.badge(row(1, now).copy(route = "local")))
-        assertEquals("Server · AI cleaned", HistoryPages.badge(row(1, now, status = "FORMATTED").copy(route = "remote")))
+        assertEquals("Murmur server · AI cleaned", HistoryPages.badge(row(1, now, status = "FORMATTED").copy(route = "remote")))
         assertEquals("Cloud · Transcript", HistoryPages.badge(row(1, now).copy(route = "cloud")))
         assertEquals("unknown route: no prefix", "Transcript", HistoryPages.badge(row(1, now).copy(route = "warp")))
         assertEquals("Transcript", HistoryPages.badge(row(1, now)))

@@ -326,7 +326,7 @@ async function refreshList(): Promise<void> {
 /** Who wrote the summary; the cloud route by the saved provider (D96). */
 function summaryBy(engine: string): string {
   if (engine === "local") return "this PC's AI model";
-  if (engine === "server") return "your server";
+  if (engine === "server") return "the Murmur server";
   if (engine === "cloud") return cloudShortName(providerOf(views.or));
   return engine;
 }
@@ -376,12 +376,12 @@ function showSummary(m: Meeting): void {
 /** A meeting route inside a sentence; the cloud route by the saved provider (D96). */
 function routeName(r: string): string {
   if (r === "local") return "this PC";
-  if (r === "remote") return "your server";
+  if (r === "remote") return "the Murmur server";
   return cloudRouteInSentence(providerOf(views.or));
 }
 
 /** "Transcribed on this PC"; with several routes, the most used first with
- * its share of chunks ("7 parts on your server, 1 on this PC"). */
+ * its share of chunks ("7 parts on the Murmur server, 1 on this PC"). */
 export function routesText(routes: Record<string, number> | undefined): string {
   const used = Object.entries(routes ?? {})
     .filter(([r, n]) => n > 0 && ["local", "remote", "cloud"].includes(r))

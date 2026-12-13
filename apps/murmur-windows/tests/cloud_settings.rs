@@ -44,7 +44,7 @@ fn tmp(tag: &str) -> PathBuf {
     ))
 }
 
-/// What the Your server page sends on Save (`dev_set`): no OpenRouter fields.
+/// What the Murmur server page sends on Save (`dev_set`): no OpenRouter fields.
 fn ui_form() -> DevForm {
     serde_json::from_value(serde_json::json!({
         "allow_server": true,

@@ -24,7 +24,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * UX A12/A13/A14/A22/A26: draws the drawer, the Settings home (assistant steps open), Bubble &
- * Carousel, the Style tab and Server & diagnostics to app/build/reports/screens/drawer-settings/.
+ * Carousel, the Style tab and Server & diagnostics to app/build/reports/screens/drawer-settings/;
+ * D198: also Engines and AI cleanup's Functions page, where the two servers' names sit together.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
@@ -75,6 +76,17 @@ class DrawerSettingsShotUiTest {
         val a = Robolectric.buildActivity(DeveloperActivity::class.java).setup().visible().get()
         assertTrue("Mock engine" in texts(a))
         shot(a, "server-diagnostics")
+    }
+
+    @Test fun engines() {
+        val a = Robolectric.buildActivity(EnginesActivity::class.java).setup().visible().get()
+        assertTrue(EnginesActivity.OWN_AI in texts(a))
+        shot(a, "engines")
+    }
+
+    @Test fun cleanupFunction() {
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, FunctionsPage.intent(a(), dev.murmur.data.Functions.Fn.CLEANUP)).setup().visible().get()
+        shot(a, "functions-cleanup")
     }
 
     private fun a() = org.robolectric.RuntimeEnvironment.getApplication()

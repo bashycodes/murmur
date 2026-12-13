@@ -3,11 +3,11 @@
 // app's date format. Tested in tests/insights-text.test.mjs.
 import { cloudShortName } from "./provider-names.js";
 export const ROUTES = ["pc", "server", "cloud"];
-/** A route's name; the cloud route by the saved provider (D96: "Cloud" is OpenRouter only). */
+/** A route's name; the cloud route by the saved provider (D198: "OpenRouter", never "Cloud"). */
 export function routeLabel(r, provider) {
     if (r === "cloud")
         return cloudShortName(provider);
-    return r === "pc" ? "This PC" : "Your server";
+    return r === "pc" ? "This PC" : "Murmur server";
 }
 /** Percent per known route (unknown left out); null when none is known. */
 export function routeShare(r) {

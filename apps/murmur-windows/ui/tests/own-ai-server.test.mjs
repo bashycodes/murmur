@@ -1,4 +1,4 @@
-// D121: setting up your own AI server: the recommended address only fills an
+// D121: setting up the AI server: the recommended address only fills an
 // empty field, the model is preselected from Test connection's list, it
 // becomes the first cleaner, and only OpenRouter asks for consent. Runs on
 // the built dist: `npm test`.

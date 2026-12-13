@@ -1,4 +1,4 @@
-// Setup's AI cleanup step offers "Your server" (D36 server cleanup) once a
+// Setup's AI cleanup step offers "Murmur server" (D36 server cleanup) once a
 // server is saved in step 2, recommends it over this PC unless the server is
 // known to lack a cleanup model, and saves the same cleanup order as
 // Settings → AI cleanup's switch. Runs on the built dist: `npm test`.
@@ -15,7 +15,7 @@ const D36 = [
 ];
 const saved = { build: true, saved: true, llm: true };
 
-test("no server saved: Your server is disabled with a reason, This PC is recommended", () => {
+test("no server saved: Murmur server is disabled with a reason, This PC is recommended", () => {
   const facts = { build: true, saved: false, llm: null };
   const o = serverOption(facts);
   assert.equal(o.hidden, false);
@@ -24,7 +24,7 @@ test("no server saved: Your server is disabled with a reason, This PC is recomme
   assert.equal(recommendedCleanup(facts, true), "pc");
 });
 
-test("build without a server engine: Your server is hidden", () => {
+test("build without a server engine: Murmur server is hidden", () => {
   const facts = { build: false, saved: false, llm: null };
   assert.equal(serverOption(facts).hidden, true);
   assert.equal(recommendedCleanup(facts, true), "pc");
@@ -54,7 +54,7 @@ test("server without a cleanup model: still pickable, says why, This PC recommen
 /** The order with `route` switched off, the rest unchanged. */
 const withOff = (list, route) => list.map((e) => (e.route === route ? { ...e, enabled: false } : { ...e }));
 
-test("choosing Your server turns its D36 switch on and puts it first", () => {
+test("choosing Murmur server turns its D36 switch on and puts it first", () => {
   const off = withOff(D36, "server");
   assert.deepEqual(enginesFor("server", off), [
     { route: "server", enabled: true },
@@ -65,7 +65,7 @@ test("choosing Your server turns its D36 switch on and puts it first", () => {
   assert.equal(enginesFor("server", enginesFor("server", D36)), null);
 });
 
-test("choosing This PC after Your server puts this PC ahead again; otherwise the order is kept", () => {
+test("choosing This PC after Murmur server puts this PC ahead again; otherwise the order is kept", () => {
   const serverFirst = enginesFor("server", D36);
   assert.deepEqual(enginesFor("pc", serverFirst), [
     { route: "local", enabled: true },
@@ -101,7 +101,7 @@ test("Cloud cleanup says what is missing before it can start", () => {
   assert.equal(cloudMissingLine(or), "Needs an OpenRouter key.");
   assert.equal(cloudMissingLine({ ...or, keySet: true }), null);
   const ll = { provider: "custom", keySet: false, baseUrl: "http://10.0.0.5:4000/v1", model: "" };
-  assert.match(cloudMissingLine(ll), /own AI server.s address/);
+  assert.match(cloudMissingLine(ll), /the AI server.s address/);
   assert.equal(cloudMissingLine({ ...ll, model: "some-model" }), null);
   assert.match(cloudMissingLine({ ...ll, baseUrl: " ", model: "some-model" }), /address/);
 });

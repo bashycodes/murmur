@@ -1,4 +1,4 @@
-// Step 2's "Your server" panel: the address and token show straight away
+// Step 2's "Murmur server" panel: the address and token show straight away
 // (no "I already have a server" fold), and "set up a server" stays.
 import { test } from "node:test";
 import assert from "node:assert/strict";

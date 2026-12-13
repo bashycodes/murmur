@@ -157,7 +157,7 @@ fn speech_today(dev: &DevSettings, caps: BuildCaps, or_key: bool) -> Option<Engi
 }
 
 /// D173 Read aloud without a choice: a picked server voice, or none with
-/// a server set up (its default voice), = your server; else the Speech
+/// a server set up (its default voice), = the Murmur server; else the Speech
 /// model = the own AI server, else this PC.
 fn read_aloud_today(p: &Prefs) -> Option<Engine> {
     let voice = &p.read_aloud_voice;
@@ -203,7 +203,7 @@ pub fn legacy(p: &Prefs, caps: BuildCaps, or_key: bool, f: Function) -> Option<E
 
 /// Shown once after the migration to server-first users.
 pub const SERVER_ONLY_NOTICE: &str =
-    "Speech to text now runs on your server only. Change it under Settings → Functions.";
+    "Speech to text now runs on the Murmur server only. Change it under Settings → Functions.";
 
 /// Fill each function without a choice with the engine it runs on today,
 /// or explicit off when nothing runs it: after this every function has a
@@ -328,7 +328,7 @@ pub fn set(
         return Err(prompt);
     }
     accept(dev, mine.into_iter().chain(moves), now_ms);
-    // Your own AI server needs no consent (it's yours): implied (D121; a
+    // AI server needs no consent (it's yours): implied (D121; a
     // saved key stays bound to its host).
     if e == Engine::OwnAi {
         crate::openrouter::imply_own_server_consent(&mut dev.cloud, now_ms, keys.custom);
@@ -784,7 +784,7 @@ mod tests {
             1,
         )
         .unwrap_err();
-        assert!(e.contains("Set up your server"), "{e}");
+        assert!(e.contains("Set up the Murmur server"), "{e}");
         assert!(pick(&mut p, Function::ReadAloud, Engine::OpenRouter, "").is_err());
         let ask = pick(&mut p, Function::Cleanup, Engine::OpenRouter, "").unwrap_err();
         assert_eq!(ask, "Accept sending text to OpenRouter first.");
@@ -851,7 +851,7 @@ mod tests {
         let ask = pick(&mut p, Function::Translate, Engine::OwnAi, "").unwrap_err();
         assert_eq!(
             ask,
-            "Confirm: Speech to text runs on your own AI server; AI cleanup runs on your own AI server. \
+            "Confirm: Speech to text runs on the AI server; AI cleanup runs on the AI server. \
              They share one cloud provider."
         );
         pick(&mut p, Function::Translate, Engine::OwnAi, &ask).unwrap();

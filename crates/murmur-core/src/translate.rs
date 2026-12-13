@@ -62,7 +62,9 @@ pub enum TranslateError {
     #[error("Pick a target language to translate into")]
     NoTarget,
     /// No AI cleanup engine at all (no local model, server or cloud).
-    #[error("Translation needs AI: turn on AI cleanup (your server, the cloud or a local model)")]
+    #[error(
+        "Translation needs AI: turn on AI cleanup (the Murmur server, the cloud or a local model)"
+    )]
     NoLlm,
     #[error("AI didn't translate within {secs} s")]
     Timeout { secs: u64 },

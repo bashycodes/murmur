@@ -1,7 +1,7 @@
 // The sidebar's Engines card: which engine turns speech into text and
 // which cleans it up right now, from the Functions map (D177) like every
 // function page's "Now" line; the dot is the engine's state (this PC's
-// model, your server's health). Model names, never the server's host.
+// model, the Murmur server's health). Model names, never the server's host.
 // A click opens Settings → Functions.
 import { fnCtx } from "./features/functions.js";
 import { $ } from "./lib/dom.js";
@@ -26,7 +26,7 @@ function fileStem(path) {
     const f = (path ?? "").split(/[\\/]/).pop() ?? "";
     return f.replace(/\.(gguf|bin)$/i, "");
 }
-/** "gemma-4 · Your server" and its dot, for Speech to text or AI cleanup. */
+/** "gemma-4 · Murmur server" and its dot, for Speech to text or AI cleanup. */
 function label(f) {
     if (f === "cleanup" && prefsStore.get()?.cleanup_level === "none")
         return ["Formatting rules only", DOT.off];

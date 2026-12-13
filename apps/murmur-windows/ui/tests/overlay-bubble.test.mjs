@@ -11,8 +11,8 @@ test("an answer is a card without a fix link", () => {
 });
 
 test("errors and notices keep their dot and fix link", () => {
-  assert.deepEqual(bubbleFor({ state: "error", message: "Couldn't reach your server" }), {
-    text: "Couldn't reach your server",
+  assert.deepEqual(bubbleFor({ state: "error", message: "Couldn't reach the Murmur server" }), {
+    text: "Couldn't reach the Murmur server",
     kind: "error",
     fix: { page: "settings-server", label: "Fix →" },
   });

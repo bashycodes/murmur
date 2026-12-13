@@ -253,7 +253,7 @@ fn catalogue_models_come_from_the_server_never_hugging_face() {
     let Err(Stop::Failed(why)) = r else {
         panic!("{r:?}")
     };
-    assert!(why.contains("not on your server"), "{why}");
+    assert!(why.contains("not on the Murmur server"), "{why}");
 
     assert_eq!(
         hf_calls.load(Ordering::SeqCst),
@@ -352,7 +352,7 @@ fn hugging_face_blocked_the_server_installs_and_resumes_a_catalogue_model() {
     assert!(matches!(r, Err(Stop::Failed(_))), "{r:?}");
     assert_eq!(hf_requests.swap(0, Ordering::SeqCst), 1);
 
-    // "Your server" (the default): an interrupted download left a prefix
+    // "Murmur server" (the default): an interrupted download left a prefix
     // in the `.part` file; the retry asks only for the rest, checks the
     // pin and installs it.
     let models = d.join("models");

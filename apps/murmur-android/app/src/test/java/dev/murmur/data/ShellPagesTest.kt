@@ -90,7 +90,7 @@ class ShellPagesTest {
         // A1: the drawer reads the Functions map, so it says what Functions says.
         val or = fns(Functions.Fn.SPEECH to Functions.Engine.SERVER, Functions.Fn.CLEANUP to Functions.Engine.OPENROUTER)
         assertEquals(
-            ShellPages.EngineLine("Speech to text", "Your server", Dot.OK, speechPage, Functions.Fn.SPEECH),
+            ShellPages.EngineLine("Speech to text", "Murmur server", Dot.OK, speechPage, Functions.Fn.SPEECH),
             ShellPages.speechLine(or, phoneReady = true),
         )
         val cleanup = ShellPages.cleanupLine(or)

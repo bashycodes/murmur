@@ -12,7 +12,7 @@ history.
 No internet at all (a home network with only your own server): see `docs/air-gapped.md`.
 The app then downloads its models from the server's library (each model
 screen → *From your server*), and an admin key manages the other devices' keys
-(Settings → *Your server* → *Users & keys*).
+(Settings → *Murmur server* → *Users & keys*).
 
 Requirements: Android 13 or newer (minSdk 33), an arm64 phone, and about 200 MB free
 (APK about 14 MB, model 30–150 MB). Optional AI cleanup needs another 0.5–1.1 GB of storage
@@ -58,9 +58,9 @@ Murmur → ⋮ → *Allow restricted settings*, then retry) → *Notifications* 
 background* (each is a row on the *Permissions* page, menu ☰ → Permissions: tap it). *Settings → Server & diagnostics* → *Engine* card must show
 *Native engine* `murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26).
 
-**3. Point it at the server.** Menu ☰ → *Settings* → *Engines* → *Your server*: host = the PC's
+**3. Point it at the server.** Menu ☰ → *Settings* → *Engines* → *Murmur server*: host = the PC's
 `100.x.y.z` (or its VPN DNS name), port `7313`, *Paste* the key, *Test connection* → `OK · median N ms … · parakeet`; Back saves it. *Settings → Functions →
-Speech to text*: pick *Your server* (applies at once). Plain `ws://` works to any address. To
+Speech to text*: pick *Murmur server* (applies at once). Plain `ws://` works to any address. To
 dictate on the phone instead, import a model (§2, §5) or tick *Settings → Server & diagnostics → Mock engine*, and pick
 *This phone*.
 
@@ -361,12 +361,12 @@ debug log says "Hebrew model failed: …". Auto-detect stays English-first.
    to its VPN `100.x` address or the LAN; `murmur-server keys add <name>` prints the key to
    paste into the app as the token.
 2. Phone: join the same VPN (or be on the same LAN). No extra permission is needed.
-3. Menu ☰ → **Settings** → **Engines** → *Your server* (Developer settings' old *Server* page opens it too):
+3. Menu ☰ → **Settings** → **Engines** → *Murmur server* (Developer settings' old *Server* page opens it too):
    host = the server's `100.x.y.z` or its VPN DNS name, port `7313`, *Paste* the key,
    *Test connection* → "OK · median N ms (…) · murmur-server … · parakeet"; leaving the page saves it.
 4. Dictate: the hub's status card shows *Last dictation* `Server · client N ms`; *Status &
    server info → Active engine* shows `Server 100.x.y.z:7313 · …`.
-5. **Engines → Your server · Timeouts → Connect timeout** (default **2500 ms** since D24; a stored 800, the old default, becomes 2500
+5. **Engines → Murmur server · Timeouts → Connect timeout** (default **2500 ms** since D24; a stored 800, the old default, becomes 2500
    once). Over a VPN relay the handshake is 3+ round trips of 150-300 ms, which 800 ms
    could not fit. After a successful *Test connection* the router raises it further to
    `RTT × 6` (1.5-10 s) on slow paths; it never lowers what you set.
@@ -380,7 +380,7 @@ debug log says "Hebrew model failed: …". Auto-detect stays English-first.
 
 ## 5c. Cloud (opt-in, third party)
 
-The *Cloud* page holds the app's online models (D78). It has one *Provider* switch with two
+The *OpenRouter* engine page holds the app's online models (D78). It has one *Provider* switch with two
 choices, and only one is on at a time:
 
 - **OpenRouter** (openrouter.ai, D28): **cloud speech-to-text** (your audio) and **text cleanup**
@@ -392,12 +392,12 @@ Each use is off by default and has its own consent; turning one on never turns t
 LiteLLM's consent is tied to the host you typed. No extra permission: it uses `INTERNET`.
 
 The credentials live on *Settings → Engines*: the *OpenRouter* card (key) and the *Your own AI
-server* card (*Address*, optional *API key*, *Test connection*, *Model*). The Cloud page's
+server* card (*Address*, optional *API key*, *Test connection*, *Model*). The OpenRouter page's
 *Set up in Engines →* row opens it and says what is set ("OpenRouter · key saved"). The steps
 below are for OpenRouter. With LiteLLM picked, the page hides the *Privacy* card and, under
 *Text cleanup*, the *Model*, *Provider choice* and *Time limit* rows.
 
-Open it from *Settings → Cloud* (under *Connections*) or *Developer settings → Cloud*:
+Open it from *Settings → Engines → OpenRouter*:
 
 1. **API key** (*Settings → Engines → OpenRouter*): paste a key from openrouter.ai/keys (*Paste*),
    *Save key*. It is stored only Keystore-encrypted; the card shows `••••` + the last 4 characters
@@ -420,7 +420,7 @@ Open it from *Settings → Cloud* (under *Connections*) or *Developer settings �
    formatted text is pasted and the request is cancelled). It runs on phone and cloud dictations,
    never on your own server's. With it on, the cleanup step runs even when the local AI is off.
 5. **Model picker**: every OpenRouter model that can do the job, from the list OpenRouter
-   publishes (cached 24 h; an offline list is built in; refreshed only when the Cloud page
+   publishes (cached 24 h; an offline list is built in; refreshed only when the OpenRouter page
    or the picker opens, or a use is switched on). Search by name or id; chips *Transcription* /
    *Chat audio* (speech) or *Text* (cleanup), *Zero-retention only* (on), *Fast providers*,
    *Free*. Each row: name (★ = recommended), id, price (per hour of audio, or ≈ per dictation),
@@ -433,7 +433,7 @@ Open it from *Settings → Cloud* (under *Connections*) or *Developer settings �
 Upgrading from 0.4.0 or older: on the first start the old provider list is converted once. An
 OpenRouter entry keeps its key, model and consent; every other provider and its stored key is
 deleted. If another provider was the active one, cloud speech-to-text is switched off (not moved
-to OpenRouter). A banner on *Developer settings* and on the Cloud page says what changed
+to OpenRouter). A banner on *Developer settings* and on the OpenRouter page says what changed
 until you tap *Dismiss*.
 
 ## Settings layout
@@ -445,24 +445,24 @@ current value and open a page:
 | Section · row | Page contents | Applies |
 |---|---|---|
 | General · *Language* | Auto-format; dictation language (Phone language first) | at once |
-| General · *Writing style* | Formal / Casual / Very casual for Personal messages, Work messages, Email, Other, each with an example line (default: chats casual, email + other formal); *Style per app*. The *Style* tab sets the same choices | at once |
-| Writing style · *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
+| General · *Style* | Formal / Casual / Very casual for Personal messages, Work messages, Email, Other, each with an example line (default: chats casual, email + other formal); *Style per app*. The *Style* tab sets the same choices | at once |
+| Style · *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
 | General · *Carousel* | What holding the bubble shows: Read aloud, Command Mode, Translate (with *Translate into*), Copy last and each plugin that is on, each with a switch; *Change order* (↑ / ↓; the wheel always uses this order); *Bubble* card: Show the bubble, Bubble size, Shrink, Shrink to a dot, Shake to restore, Live preview | at once |
 | General · *Read aloud* | Reading speed (0.5–2×); *Engine* (which one reads: *Settings → Functions*); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed | at once |
 | General · *Excluded apps* | Built-in banking and payment apps (read-only), then a searchable list of launcher apps with a checkbox each; saved ones first, also when not installed | at once |
 | General · *Timing & limits* | *Stop by itself after silence* switch, *After* slider (0.3–10 s) when on; *Longest dictation* stepper (1–20 min) | at once |
 | Digital assistant | *Use Murmur as the digital assistant* (On / Off) opens the system's Digital assistant app choice; a note says what the side key's long press then does and how to switch back (D172) | system screen |
 | Models · *Speech to text* | *Engine* (chosen on *Functions*). *On this phone*: the model in use → *Model on this phone* (Whisper or Parakeet, *Speech model (whisper)* / *Parakeet model folder* imports), *Import another model*, *Keep loaded while the server is used* (hybrid) | at once (reloads) |
-| Models · *AI cleanup* | *Engine* (chosen on *Functions*); *AI cleanup model* import; strength; give up after. The row says e.g. "Medium · Your server, then rules" | at once (reloads) |
-| Connections · *Functions* | One tile per function: *Speech to text*, *Hebrew speech*, *AI cleanup*, *Commands & plugins*, *Translate*, *Read aloud*, *Calls* (this phone only, shown for clarity). Each has one *Engine* dropdown (TalkBack: "<function> engine"): This phone, Your server, Your own AI server, OpenRouter, as the function allows (Commands never your server, Read aloud never OpenRouter); one not set up is listed disabled with why ("Not set up", "No AI model"), and *Set up in Engines →* opens Engines. AI cleanup also has *Off*. Then the function's own options: its model (phone model, OpenRouter's model picker), *Translate into*, Read aloud's voice (your server's voice, your own AI server's speech model and voice, or the phone's voice per language). OpenRouter asks its consent first (every time a function moves onto it); a pick that moves another function (one cloud provider) names it in the same dialog, and Cancel changes nothing. This phone for a text function loads the AI model; none on it unloads it. One engine, no fallback: if it can't run, the function stops with a message naming it (D178). The row says "Speech to text: Your server · AI cleanup: This phone" | at once |
-| Connections · *Engines* | One card per engine, each with a status badge (*Not set up* / *Not tested* / *Connected* / *Error* with the cause; TalkBack reads the card's name and status and announces a change): *This phone* (speech, Hebrew and AI models → their import pages), *Your server* (host, port, certificate pin, token, timeouts; *Test connection*; *Users & keys* with an admin key), *Your own AI server* (address, optional key, *Test connection*, model), *OpenRouter* (key: *Save key*, *Test*; the consents given). Which engine each function uses is chosen on *Functions*. The row shows the server's last check ("Your server: connected · 41 ms") | on leaving the page (server), at once (keys) |
-| Connections · *Cloud* | The Cloud page (§5c); the row shows this month's cost | at once |
+| Models · *AI cleanup* | *Engine* (chosen on *Functions*); *AI cleanup model* import; strength; give up after. The row says e.g. "Medium · Murmur server, then rules" | at once (reloads) |
+| Connections · *Functions* | One tile per function: *Speech to text*, *Hebrew speech*, *AI cleanup*, *Commands & plugins*, *Translate*, *Read aloud*, *Calls* (this phone only, shown for clarity). Each has one *Engine* dropdown (TalkBack: "<function> engine"): This phone, Murmur server, AI server, OpenRouter, as the function allows (Commands never your server, Read aloud never OpenRouter); one not set up is listed disabled with why ("Not set up", "No AI model"), and *Set up in Engines →* opens Engines. AI cleanup also has *Off*. Then the function's own options: its model (phone model, OpenRouter's model picker), *Translate into*, Read aloud's voice (your server's voice, your own AI server's speech model and voice, or the phone's voice per language). OpenRouter asks its consent first (every time a function moves onto it); a pick that moves another function (one cloud provider) names it in the same dialog, and Cancel changes nothing. This phone for a text function loads the AI model; none on it unloads it. One engine, no fallback: if it can't run, the function stops with a message naming it (D178). The row says "Speech to text: Murmur server · AI cleanup: This phone" | at once |
+| Connections · *Engines* | One card per engine, each with a status badge (*Not set up* / *Not tested* / *Connected* / *Error* with the cause; TalkBack reads the card's name and status and announces a change): *This phone* (speech, Hebrew and AI models → their import pages), *Murmur server* (host, port, certificate pin, token, timeouts; *Test connection*; *Users & keys* with an admin key), *AI server* (address, optional key, *Test connection*, model), *OpenRouter* (key: *Save key*, *Test*; the consents given). Which engine each function uses is chosen on *Functions*. The row shows the server's last check ("Murmur server: connected · 41 ms") | on leaving the page (server), at once (keys) |
+| Engines · *OpenRouter* | The OpenRouter page (§5c); the row shows this month's cost | at once |
 | Data & privacy | *Keep history* (Keep / 24 hours / Never save, asks before deleting); *Learn from my edits*; *Debug log* | at once |
 | Back up & restore | *Export all data*, *Restore from a backup* | – |
 | Advanced | *Server & diagnostics* (holds the *Mock engine* switch) | at once |
 | About | version | – |
 
-The rule: every change applies at once and shows a short "Saved". Engines › *Your server* saves
+The rule: every change applies at once and shows a short "Saved". Engines › *Murmur server* saves
 valid edits when you leave the page or the app; invalid ones ask *Discard changes?*. The
 *Server & diagnostics*' *Language* and *AI cleanup* lines open their pages.
 
@@ -476,11 +476,11 @@ A hub with grouped cards; each row shows its current value and opens a focused p
 | *Speech to text* | Opens *Settings → Speech to text* (engines on/off and their order moved there) | at once |
 | *Engine options* | Engine badge, Parakeet decoding (both apply at once); *Test session* | – |
 | *Engines* | Opens *Settings → Engines* (your server's address and token moved there; an old link to the *Server* page lands there too) | – |
-| *Cloud* | The Cloud page (§5c); the row says "Speech on/off · Cleanup on/off" (+ "no key", budget). A one-time migration notice sits on top of the hub until dismissed | at once |
+| *OpenRouter* | The OpenRouter page (§5c); the row says "Speech on/off · Cleanup on/off" (+ "no key", budget). A one-time migration notice sits on top of the hub until dismissed | at once |
 | *Debug log & audio* | Debug log, Keep last dictation audio (apply at once); View / Share / Clear | – |
 | *Build* | native library, *Reset to defaults* (asks first), *Lock* | – |
 
-Changes apply at once; typed server fields are on *Settings → Engines › Your server*, which
+Changes apply at once; typed server fields are on *Settings → Engines › Murmur server*, which
 saves valid edits on leaving and asks *Discard changes?* for invalid ones. Secrets never appear in the accessibility
 tree (other accessibility services only see "set (hidden)").
 
@@ -492,7 +492,7 @@ Developer settings are hidden until you tap the version row (*Settings → About
 
 Formatting runs without it: while *Settings → Language → Auto-format* is on, the phone already
 handles spoken punctuation, "quote … unquote", "in parentheses", "dash", fillers, "scratch that",
-numbers, lists and your *Writing style* (chats casual: no final period). A small local language
+numbers, lists and your *Style* (chats casual: no final period). A small local language
 model can additionally polish each transcript: run-on sentences, leftover fillers, corrections.
 It is **off by default** and never uses the network.
 
@@ -545,7 +545,7 @@ the raw transcript and per-stage timings. A dictation that never reached its fie
 fields, a protected field) says **Not inserted — tap to copy**: tap the row to copy it. Its detail
 page says why (*You switched apps*, *Protected field*, *Couldn't paste*) and offers *Insert with
 the bubble*: go back to the app, tap the field, then ✓ on the bubble. The badge names where it was
-transcribed (*Phone*, *Server*, *Cloud*) for dictations saved from 0.4.0 on.
+transcribed (*Phone*, *Murmur server*, *Cloud*) for dictations saved from 0.4.0 on.
 
 ### Dictate from a button (side key, Routines, Edge panel)
 
@@ -673,15 +673,15 @@ Every screen uses the app design (top bar, cards, light and dark):
 | Notes | **+** (*New note*), search (by content), notes as cards (first line, last changed · more text, *Pinned* badge) under *Pinned* and *Notes*; tap opens the note editor, ⋮ / long-press / TalkBack actions: *Pin* or *Unpin*, *Share*, *Delete* (asks). The *Quick note* (the old Scratchpad) is one of them, pinned by default |
 | Note editor (Quick note, any note) | word count, *Copy all*, *Share*, *Clear* (asks), one big field; saves as you go; the only screen of ours with the bubble |
 | Speech model / Parakeet model / AI cleanup model | *Status* (Active model, Size, Engine), *Import model file…* / *Import model folder…* with progress and errors under it, *Recommended* (tap = copy download link), *Imported* (*Use*, *Delete* asks first) |
-| Engines (Settings → Engines) | *This phone*, *Your server*, *Your own AI server*, *OpenRouter* cards, each with its status badge and Test |
-| Cloud (Settings → Cloud, Developer settings) | *Provider* (OpenRouter / LiteLLM) and *Set up in Engines →*, *Privacy*, *Speech-to-text* (opt-in + consent, Model, Language, Send dictionary words, *Test*), *Text cleanup* (opt-in + its own consent, Model, order, Provider choice, Time limit, Status), *What cleanup sends*, *Usage* (budget, Reset counters) |
+| Engines (Settings → Engines) | *This phone*, *Murmur server*, *AI server*, *OpenRouter* cards, each with its status badge and Test |
+| OpenRouter (Settings → Engines → OpenRouter) | *Provider* (OpenRouter / LiteLLM) and *Set up in Engines →*, *Privacy*, *Speech-to-text* (opt-in + consent, Model, Language, Send dictionary words, *Test*), *Text cleanup* (opt-in + its own consent, Model, order, Provider choice, Time limit, Status), *What cleanup sends*, *Usage* (budget, Reset counters) |
 | Model picker (Cloud → Model) | *In use*, list source + *Refresh*, search, filter chips, rows (name, id, price, context, badges), *Use custom model id…* |
 
 ## Device test checklist
 
 **Developer settings (D17)**
 - [ ] Over a retired `local` or `remote` install: dictionary/history kept. Developer settings
-      visible in *Settings → Advanced*. Host validation (*Engines › Your server*): `http://x`, `10.0.0.1:7313`, `256.1.1.1`,
+      visible in *Settings → Advanced*. Host validation (*Engines › Murmur server*): `http://x`, `10.0.0.1:7313`, `256.1.1.1`,
       `a_b.com` show inline errors, and Back asks *Discard changes?*.
 - [ ] Server off: dictation works on the phone (Server & diagnostics `Loaded: client: …`); *Test
       session* (*Developer settings → Engine options*) says `OK: Client (on-device) · … EMPTY (no_speech)`.
@@ -779,10 +779,10 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
 - [ ] AI cleanup off, Auto-format on: "she said quote hello unquote" comes out with `"hello"` in quotation marks
   (formatting rules run without the model, D27).
 
-**Writing style** (D27)
-- [ ] *Settings* hub row *Writing style* reads `Chats casual · Email formal` on a fresh install.
+**Style** (D27)
+- [ ] *Settings* hub row *Style* reads `Chats casual · Email formal` on a fresh install.
 - [ ] WhatsApp / Messages: "sounds good see you there" ends without a final period; Gmail: the same words keep it.
-- [ ] *Writing style → Work messages → Formal* applies at once: the next Slack dictation keeps the period.
+- [ ] *Style → Work messages → Formal* applies at once: the next Slack dictation keeps the period.
 - [ ] *Style per app*: *Add app* → Keep → Personal; a Keep dictation now drops the final period. Recently dictated-into apps head the list; search finds an app by name; the group dropdown and remove apply at once.
 - [ ] Developer debug log line shows `style` (`casual` in a chat app) and `llm` (`llm_skipped_clean` reads
   *AI not needed (already clean)* in the viewer).
@@ -824,7 +824,7 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
       *Dismiss*ed and the same edit repeated is not suggested again. Switch the field or app mid-watch:
       nothing more is read (debug log `learn_edit end=focus_changed`). *Settings → Learn from my edits*
       off → no `learn_edit` event after a dictation. Never in a password field (no bubble there anyway).
-- [ ] Quick note (*Menu ☰ → Quick note*, and long-press the app icon → *Quick note*; the Scratchpad before Notes): the keyboard
+- [ ] Quick note (long-press the app icon → *Note*; the Scratchpad before Notes): the keyboard
       opens and the bubble shows; dictate twice → each text appears **once** (`MurmurA11y` log `insert
       SUCCESS_TEXT_FOUND`, no `node_tier` step); swipe the app away from Recents and reopen → the text is
       still there. *Copy all* pastes elsewhere; *Share* opens the share sheet; *Clear* asks, then empties

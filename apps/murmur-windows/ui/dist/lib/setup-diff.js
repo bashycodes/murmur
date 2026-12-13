@@ -1,6 +1,6 @@
 // Re-running setup (Settings → Appearance and app → Run setup): what the saved settings
 // say for each choice setup can change, and the one line before Finish that
-// says what Finish leaves changed ("Cleanup: Your server → Rules only") with
+// says what Finish leaves changed ("Cleanup: Murmur server → Rules only") with
 // Keep / Change, so a re-run never silently replaces a working setup (D95).
 // Choices are compared as saved (paths, addresses),
 // never by their display names; names are only for the line. Pure, so
@@ -21,8 +21,8 @@ const WHAT = {
     ptt: "Shortcut",
     mic: "Microphone",
 };
-const CLEANUP = { rules: "Rules only", pc: "On this PC", server: "Your server", cloud: "Cloud", own: "Your own AI server" };
-const SOURCE = { server: "Your server", huggingface: "Hugging Face" };
+const CLEANUP = { rules: "Rules only", pc: "On this PC", server: "Murmur server", cloud: "OpenRouter", own: "AI server" };
+const SOURCE = { server: "Murmur server", huggingface: "Hugging Face" };
 const fileName = (p) => p.split(/[\\/]/).pop() || p;
 const sameModel = (a, b) => a === b ||
     (!!a &&

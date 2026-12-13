@@ -75,10 +75,10 @@ object PreviewContent {
     /** Shown once ([dev.murmur.session.DictationHint.CleanupTimedOut]); Windows' pill says the same. */
     const val CLEANUP_TIMED_OUT = "AI cleanup timed out, rules used. To wait longer: AI cleanup › Give up after"
 
-    /** D167: "AI cleanup: your server failed — rules only" ([engine] = the core's `fallback_engine`); Windows' pill says the same. */
+    /** D167: "AI cleanup: the Murmur server failed — rules only" ([engine] = the core's `fallback_engine`); Windows' pill says the same. */
     fun cleanupFailed(engine: String): String = "AI cleanup: " + when (engine) {
         "local" -> "this phone"
-        "server" -> "your server"
+        "server" -> "the Murmur server"
         else -> "the cloud"
     } + " failed — rules only"
 

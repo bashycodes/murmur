@@ -67,7 +67,7 @@ export function hasCleanup(c) {
         return views.dev ? views.dev.caps.local || views.dev.capabilities.llm : true;
     if (c === "server")
         return !serverOption(serverFacts()).disabled;
-    // Cloud (OpenRouter) and your own AI server both need the cloud client.
+    // Cloud (OpenRouter) and the AI server both need the cloud client.
     return !!views.or?.supported;
 }
 /** Step 4's selection from the saved settings (Cloud on, the level, the D36 order). */

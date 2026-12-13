@@ -556,10 +556,10 @@ The wire format (`GET /v1/models`, downloads with `Range`) is in
 
 With this server set, the Windows app downloads models from the library
 by default (setup's model steps and Settings → Speech to text → Advanced →
-Download from: **Your server**, D79): it then never contacts Hugging Face,
+Download from: **Murmur server**, D79): it then never contacts Hugging Face,
 even for a model the library lacks (that one shows *Not on your server*;
 pick Hugging Face there to get it from the internet). Built-in models
-download from their usual rows; anything else from Settings → Your server →
+download from their usual rows; anything else from Settings → Murmur server →
 *Models on your server*.
 Folders with a
 `catalogue_id` must match the hashes built into the app (a different copy

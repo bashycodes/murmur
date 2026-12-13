@@ -2,7 +2,7 @@
 // "Settings · Cloud", the model picker: ModelPicker.dc.html): the OpenRouter
 // key (OPENROUTER_SETUP), what it is used for, privacy and this month's
 // spend. The Cloud provider switch (one at a time: OpenRouter or your own
-// AI server, D52) is at the top of the Engines list (features/openrouter.ts). Your own AI server's models
+// AI server, D52) is at the top of the Engines list (features/openrouter.ts). AI server's models
 // and privacy line are on Engines › Own AI server (OWN_AI_MODELS, joined to
 // its page here). `data-cloud` parts show for one provider only. Markup only.
 import { ICON, iconSvg } from "../../lib/icons.js";
@@ -13,7 +13,7 @@ export const settingsOwnAiPage = ownAiSetup(`
 ${group("Models", row("Cleanup model", "Cleans your text.", `<select id="cu_model_sel" class="fl-select lw-w220" aria-label="Cleanup model" hidden></select>
        <input id="cu_model" class="fl-input lw-w220 lw-mono-input" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" aria-label="Cleanup model name" />`) +
     row("Speech model", "Turns speech into text.", `<select id="cu_stt_model" class="fl-select lw-w220" aria-label="Speech model">
-        <option value="">None: speech stays on this PC and your server</option>
+        <option value="">None: speech stays on this PC and the Murmur server</option>
       </select>`), `data-cloud="custom"`)}
 ${group("Privacy", row(`Sent only to <span id="cloud_ll_host" class="lw-mono"></span>`, "Your text, and audio when speech uses it.", ""), `data-cloud="custom"`)}
 ${group("", row("Its models and privacy", "Shown when it is the Cloud provider.", `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`), `data-cloud="openrouter"`)}`);
@@ -21,7 +21,7 @@ export const settingsOpenrouterPage = enginePage("settings-openrouter", "OpenRou
 ${OPENROUTER_SETUP}
 <ul id="or_warnings" class="lw-warnings"></ul>
 <div class="fl-callout fl-callout-peach lw-section" id="or_notice_box" hidden>
-  <div class="fl-grow"><div class="fl-callout-title">AI provider settings changed</div><div class="fl-callout-body" id="or_notice"></div></div>
+  <div class="fl-grow"><div class="fl-callout-title">OpenRouter settings changed</div><div class="fl-callout-body" id="or_notice"></div></div>
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="or_notice_ok">OK</button>
 </div>
 ${group("", row("Its privacy and budget", "Shown when it is the Cloud provider.", `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`), `data-cloud="custom"`)}
@@ -36,7 +36,7 @@ ${group("Privacy", row("Zero-retention providers only", "Recommended.", toggle("
       <div class="lw-meter" id="or_usage_meter" hidden><span id="or_usage_bar"></span></div>
       <div class="lw-usage-split"><span id="or_usage_total"></span></div>
       <ul id="or_usage_rows" class="lw-plain lw-usage-rows"></ul>
-      <p class="fl-row-desc" data-cloud="custom">Shown when your own AI server reports a cost.</p>
+      <p class="fl-row-desc" data-cloud="custom">Shown when the AI server reports a cost.</p>
     </div>
     ${row("Monthly budget", `<span id="or_usage_status"></span>`, `<select id="or_budget" class="fl-select lw-w160" aria-label="Monthly budget">
         <option value="">No limit</option>

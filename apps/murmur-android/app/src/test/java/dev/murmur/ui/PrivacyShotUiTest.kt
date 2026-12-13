@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * A1/A2/A20: with speech and Read aloud on your server and cleanup and plugins on OpenRouter, every
+ * A1/A2/A20: with speech and Read aloud on the Murmur server and cleanup and plugins on OpenRouter, every
  * screen says so. Draws Permissions, Server & diagnostics, the Settings home and the drawer to
  * app/build/reports/screens/privacy/.
  */
@@ -63,8 +63,8 @@ class PrivacyShotUiTest {
         mixed()
         val a = Robolectric.buildActivity(PermissionsActivity::class.java).setup().visible().get()
         val t = texts(a)
-        assertTrue(t.toString(), t.any { it.startsWith("Audio is turned into text on your server") })
-        assertTrue(t.toString(), "Sent to your server: Speech to text and Read aloud\nSent to OpenRouter: AI cleanup and Commands & plugins" in t)
+        assertTrue(t.toString(), t.any { it.startsWith("Audio is turned into text on the Murmur server") })
+        assertTrue(t.toString(), "Sent to the Murmur server: Speech to text and Read aloud\nSent to OpenRouter: AI cleanup and Commands & plugins" in t)
         shot(a, "permissions")
     }
 
@@ -78,7 +78,7 @@ class PrivacyShotUiTest {
     @Test fun settingsRowsSayWhatUsesTheServer() {
         mixed()
         val a = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible().get()
-        assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Your server: Used by Speech to text and Read aloud") })
+        assertTrue(texts(a).toString(), texts(a).any { it.startsWith("Murmur server: Used by Speech to text and Read aloud") })
         shot(a, "settings")
     }
 

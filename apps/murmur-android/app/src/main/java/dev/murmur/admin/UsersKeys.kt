@@ -9,7 +9,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Settings → Your server → Users & keys (D39), the Android twin of the Windows page
+ * Settings → Murmur server → Users & keys (D39), the Android twin of the Windows page
  * (apps/murmur-windows/src/server_admin.rs): the owner lists, creates and revokes the server's
  * named keys (D38) when this app's saved token is an admin key. The page and its entry are
  * hidden for a non-admin key (`forbidden` / `whoami.admin == false`) and in the `local`

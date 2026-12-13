@@ -178,14 +178,14 @@ object LiteLLM {
     /** Secure-storage id of its optional key (`SecretVault("murmur_cloud_custom")`, `set_cloud_key("custom")`). */
     const val ID = "custom"
     /** D78/D96: the provider's name in the cloud provider switch (top of Engines) and in summaries (as on Windows). */
-    const val NAME = "Your own AI server"
+    const val NAME = "AI server"
     /** D78: its line in the usage card. */
-    const val USAGE_LABEL = "Your own AI server"
+    const val USAGE_LABEL = "AI server"
     const val TIMEOUT_MIN = 800L
     const val TIMEOUT_MAX = 30_000L
     const val DEFAULT_TIMEOUT_MS = 4_000L
     /** The own server selected but its address or model is unusable: the router gets no cleanup consent. */
-    const val NOT_SET_UP = "Your own AI server isn't set up yet"
+    const val NOT_SET_UP = "The AI server isn't set up yet"
     const val URL_HINT = "/v1 is added if no path is given"
 
     /** The router's reader; replaced in JVM tests. A library without D52 reads every address as unusable. */
@@ -430,11 +430,11 @@ object CloudText {
     const val LITELLM_DESC = "Cleanup only, on your own OpenAI-compatible server."
 
     /** D78: why cloud speech cannot be turned on while LiteLLM is the Cloud provider. */
-    const val LITELLM_NO_STT = "Your own AI server does cleanup only. Pick OpenRouter for cloud speech."
+    const val LITELLM_NO_STT = "The AI server does cleanup only. Pick OpenRouter for cloud speech."
     /** D78: the cloud speech switch and Settings row while LiteLLM is the Cloud provider (as on Windows). */
     const val STT_NOT_AVAILABLE = "Not available"
     /** D78: the one-time notice when a saved LiteLLM + cloud speech mix is fixed on load, and when picking LiteLLM turns it off. */
-    const val LITELLM_STT_OFF_NOTICE = "Cloud speech is off: your own AI server does cleanup only."
+    const val LITELLM_STT_OFF_NOTICE = "Cloud speech is off: the AI server does cleanup only."
 
     const val ZDR_OFF_TITLE = "Allow providers that keep data?"
     const val ZDR_OFF_BODY = "Some providers may keep or train on your audio and text."
@@ -456,7 +456,7 @@ object CloudText {
 
     /** Shown under an http:// base URL. */
     const val HTTP_WARNING = "http:// sends the key and text unencrypted."
-    const val CUSTOM_STT_NOTE = "Your own AI server does cleanup only."
+    const val CUSTOM_STT_NOTE = "The AI server does cleanup only."
 
     /** OpenRouter's cleanup consent dialog: (title, body, button). D121: the user's own server has none. */
     fun cleanupConsent(): Triple<String, String, String> =
@@ -578,7 +578,7 @@ object CloudText {
         val i = order.indexOf(DevSettings.Route.CLOUD)
         if (i <= 0) return null
         return when (order[i - 1]) {
-            DevSettings.Route.SERVER -> "When your server is unreachable, audio goes to OpenRouter."
+            DevSettings.Route.SERVER -> "When the Murmur server is unreachable, audio goes to OpenRouter."
             DevSettings.Route.CLIENT -> "When no on-device model is loaded, audio goes to OpenRouter."
             DevSettings.Route.CLOUD -> null
         }

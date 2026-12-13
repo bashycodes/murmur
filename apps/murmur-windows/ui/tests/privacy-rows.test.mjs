@@ -37,7 +37,7 @@ test("one row per function off this PC, named by function and engine", () => {
   const rows = leaveRows(tiles({ speech: "device", meetings: "server", cleanup: "server", commands: "openrouter", read_aloud: "own_ai" }), ctx());
   assert.deepEqual(
     rows.map((r) => r.title),
-    ["Audio to your server: Meetings", "Text to your server: AI cleanup", "Text to OpenRouter: Commands & plugins", "Text to your own AI server: Read aloud"],
+    ["Audio to the Murmur server: Meetings", "Text to the Murmur server: AI cleanup", "Text to OpenRouter: Commands & plugins", "Text to the AI server: Read aloud"],
   );
   const [meet, clean, cmd, read] = rows;
   assert.equal(cmd.desc, "gemma-4-31b-it · zero-retention only");
@@ -67,9 +67,9 @@ test("Home says nothing goes to a third party only while no function uses OpenRo
 test("the Now line and the page warning", () => {
   const [speech, cleanup, cmd, meet] = tiles({ speech: "device", cleanup: "server", commands: null, meetings: "server" });
   assert.equal(fnNow(speech, ctx()), "Now: This PC · Parakeet");
-  assert.equal(fnNow(cleanup, ctx()), "Now: Your server · qwen-7b");
+  assert.equal(fnNow(cleanup, ctx()), "Now: Murmur server · qwen-7b");
   assert.equal(fnNow(cmd, ctx()), "Now: Off");
-  assert.equal(unencryptedLine(meet, ctx()), "Audio goes to your server unencrypted.");
+  assert.equal(unencryptedLine(meet, ctx()), "Audio goes to the Murmur server unencrypted.");
   assert.equal(unencryptedLine(speech, ctx()), "");
   assert.equal(unencryptedLine(meet, ctx("wss://box.example.org")), "");
 });

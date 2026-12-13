@@ -203,8 +203,8 @@ export function sinkLabel(s: Sink): string {
  *  src/voice_actions.rs (`popup_window_switch_matches_the_ui`). */
 export const POPUP_WINDOW_ENABLED = false;
 
-/** Where the pop-up output shows, in a few words ("the bubble"). */
-export const POPUP_WHERE = POPUP_WINDOW_ENABLED ? "a pop-up" : "the bubble";
+/** Where the pop-up output shows, in a few words (D198: "a card", as on Android). */
+export const POPUP_WHERE = "a card";
 
 /** The pop-up output, as the menu, the graph and the inspector name it. */
 export const POPUP_LABEL = `Show in ${POPUP_WHERE}`;
@@ -220,7 +220,7 @@ function sinkOf(s: ActionStep): Sink {
   return { kind: s.kind as SinkKind, url: s.url ?? "", path: s.path };
 }
 
-const OUTPUT: Record<SinkKind, string> = { paste: "Paste", webhook: "Webhook", script: "Script", popup: POPUP_WINDOW_ENABLED ? "Pop-up" : "Bubble" };
+const OUTPUT: Record<SinkKind, string> = { paste: "Paste", webhook: "Webhook", script: "Script", popup: "Card" };
 
 /** What a sink does, as the plugin card's line under the name says it. */
 const DOES: Record<SinkKind, string> = {

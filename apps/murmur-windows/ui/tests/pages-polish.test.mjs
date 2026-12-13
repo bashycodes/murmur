@@ -1,4 +1,4 @@
-// W22 / W25 / W27: Scratchpad out of Beta with one New note button, the
+// W22 / W25 / W27: Notes out of Beta with one New note button, the
 // meeting route line in words, and page references in What's new as links.
 // Runs on the built dist: `npm test`.
 import { test } from "node:test";
@@ -9,7 +9,7 @@ import { routesText } from "../dist/pages/meetings.js";
 import { pageLinks, whatsNewTitle } from "../dist/lib/page-links.js";
 import { displayName } from "../dist/pages/style.js";
 
-test("Scratchpad is not Beta and has one New note button", () => {
+test("Notes is not Beta and has one New note button", () => {
   assert.ok(!MAIN_NAV.find((n) => n.page === "scratchpad").beta);
   assert.doesNotMatch(scratchpadPage.template, />Beta</);
   assert.doesNotMatch(scratchpadPage.template, /fl-banner/);
@@ -17,8 +17,8 @@ test("Scratchpad is not Beta and has one New note button", () => {
 });
 
 test("the meeting route line says where its parts were transcribed", () => {
-  assert.equal(routesText({ remote: 7, local: 1 }), "7 parts on your server, 1 on this PC");
-  assert.equal(routesText({ local: 1, remote: 1, none: 3 }), "1 part on this PC, 1 on your server");
+  assert.equal(routesText({ remote: 7, local: 1 }), "7 parts on the Murmur server, 1 on this PC");
+  assert.equal(routesText({ local: 1, remote: 1, none: 3 }), "1 part on this PC, 1 on the Murmur server");
   assert.equal(routesText({ local: 12 }), "Transcribed on this PC");
   assert.equal(routesText({}), "");
 });

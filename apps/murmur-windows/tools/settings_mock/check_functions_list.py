@@ -3,7 +3,7 @@
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_functions_list.py [port] [shots dir]
-The nav has one "Engines & functions" group (no Models, Your server,
+The nav has one "Engines & functions" group (no Models, Murmur server,
 Users & keys or AI provider items). Each list has one row per engine or
 function with its status; a row (click or Enter) opens its sub-page titled
 with a breadcrumb; the breadcrumb and Esc go back with focus on the row and
@@ -110,13 +110,13 @@ with sync_playwright() as p:
     pg.wait_for_selector("#srv_keys button[data-go='settings-keys']", state="visible", timeout=5000)
     pg.click("#srv_keys button[data-go='settings-keys']")
     pg.wait_for_timeout(300)
-    check("Users & keys: Engines › Your server › Users & keys", "Your server" in pg.locator("#page_settings-keys h2").inner_text() and marked(pg) == "settings-engines")
+    check("Users & keys: Engines › Murmur server › Users & keys", "Murmur server" in pg.locator("#page_settings-keys h2").inner_text() and marked(pg) == "settings-engines")
     pg.keyboard.press("Escape")
     pg.wait_for_timeout(250)
-    check("Esc from Users & keys: Your server", on(pg, "settings-server"))
+    check("Esc from Users & keys: Murmur server", on(pg, "settings-server"))
     pg.locator("#page_settings-server .lw-crumb").click()
     pg.wait_for_timeout(250)
-    check("breadcrumb Engines: back, focus on the Your server row", on(pg, "settings-engines") and focused(pg) == "engine_row_server", focused(pg))
+    check("breadcrumb Engines: back, focus on the Murmur server row", on(pg, "settings-engines") and focused(pg) == "engine_row_server", focused(pg))
     pg.close()
     # Search skips a sub-page whose row or link is hidden: Users & keys
     # without an admin key (D39).

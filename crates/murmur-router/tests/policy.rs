@@ -328,13 +328,13 @@ fn on_on_connect_failure_fails_naming_the_server() {
         .unwrap_err();
     assert_eq!(
         e.to_string(),
-        "server_unavailable: Speech to text is set to your server, which can't be reached."
+        "server_unavailable: Speech to text is set to the Murmur server, which can't be reached."
     );
     let r = dictate(&k.router);
     assert_eq!(r.status, CommitStatus::Error);
     assert_eq!(
         r.error.as_deref(),
-        Some("server_unavailable: Speech to text is set to your server, which can't be reached.")
+        Some("server_unavailable: Speech to text is set to the Murmur server, which can't be reached.")
     );
     assert_eq!(route(&r).engine, "remote");
     assert_eq!(route(&r).fallback.as_deref(), Some("connect_failed"));
@@ -354,7 +354,7 @@ fn auth_failure_is_not_retried_until_config_changes() {
         .unwrap_err();
     assert_eq!(
         e.to_string(),
-        "server_unavailable: Speech to text is set to your server, which refused the key."
+        "server_unavailable: Speech to text is set to the Murmur server, which refused the key."
     );
     assert!(k.router.start_session(SessionConfig::default()).is_err());
     assert_eq!(k.remote.starts(), 1);
@@ -434,7 +434,7 @@ fn mid_session_death_fails_naming_the_server() {
     assert_eq!(r.status, CommitStatus::Error);
     assert_eq!(
         r.error.as_deref(),
-        Some("server_unavailable: Speech to text is set to your server, which can't be reached.")
+        Some("server_unavailable: Speech to text is set to the Murmur server, which can't be reached.")
     );
     assert_eq!(route(&r).fallback.as_deref(), Some("disconnected"));
     assert!(k.remote.cancels.load(Ordering::SeqCst) >= 1);
@@ -453,7 +453,9 @@ fn commit_timeout_fails_naming_the_server() {
     assert_eq!(r.status, CommitStatus::Error);
     assert_eq!(
         r.error.as_deref(),
-        Some("server_unavailable: Speech to text is set to your server, which took too long.")
+        Some(
+            "server_unavailable: Speech to text is set to the Murmur server, which took too long."
+        )
     );
     assert_eq!(route(&r).fallback.as_deref(), Some("timeout"));
     assert_eq!(k.local.starts(), 0);
@@ -1519,7 +1521,7 @@ fn an_explicit_speech_engine_wins_over_the_order_and_toggles() {
     c.functions = Functions([(Function::Speech, Engine::OwnAi)].into());
     assert_eq!(
         c.validate().unwrap_err().to_string(),
-        "Speech to text is set to your own AI server, which isn't the Cloud provider."
+        "Speech to text is set to the AI server, which isn't the Cloud provider."
     );
 }
 
@@ -1537,7 +1539,7 @@ fn a_hebrew_dictation_names_hebrew_speech_and_takes_its_own_engine() {
     let k = rig_with(c.clone(), Fake::new(EngineKind::Local), down());
     assert_eq!(
         k.router.start_session(hebrew()).unwrap_err().to_string(),
-        "server_unavailable: Hebrew speech is set to your server, which can't be reached."
+        "server_unavailable: Hebrew speech is set to the Murmur server, which can't be reached."
     );
     // English on the same router still says speech to text.
     let e = k
@@ -1546,7 +1548,7 @@ fn a_hebrew_dictation_names_hebrew_speech_and_takes_its_own_engine() {
         .unwrap_err();
     assert!(
         e.to_string()
-            .contains("Speech to text is set to your server"),
+            .contains("Speech to text is set to the Murmur server"),
         "{e}"
     );
     // A shell without the function (Windows) keeps speech to text's name.
@@ -1554,7 +1556,7 @@ fn a_hebrew_dictation_names_hebrew_speech_and_takes_its_own_engine() {
     let e = k.router.start_session(hebrew()).unwrap_err();
     assert!(
         e.to_string()
-            .contains("Speech to text is set to your server"),
+            .contains("Speech to text is set to the Murmur server"),
         "{e}"
     );
     // Without its own engine, Hebrew speech takes speech to text's

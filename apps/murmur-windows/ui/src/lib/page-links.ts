@@ -11,7 +11,7 @@ export const PAGE_BY_LABEL: Record<string, string> = Object.fromEntries([
   // Sub-pages (D194), reached from Engines or Functions.
   ["Speech to text", "settings-speech"],
   ["AI cleanup", "settings-cleanup"],
-  ["Your server", "settings-server"],
+  ["Murmur server", "settings-server"],
   ["Users & keys", "settings-keys"],
   ["OpenRouter", "settings-openrouter"],
 ]);

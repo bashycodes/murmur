@@ -57,7 +57,7 @@ impl Origin {
 /// `model_catalog` rows for `origin`: from the server, a catalogue model
 /// downloads through the library client whenever this build runs its
 /// engine (whether the server has it is the server listing's answer, shown
-/// as "Not on your server"); from Hugging Face, the rows are unchanged.
+/// as "Not on the Murmur server"); from Hugging Face, the rows are unchanged.
 pub fn catalog_for(mut rows: Vec<md::CatalogView>, origin: &Origin) -> Vec<md::CatalogView> {
     if origin.is_server() {
         for r in &mut rows {
@@ -452,7 +452,7 @@ impl md::FileSource for ServerSource<'_> {
             .find_map(|m| m.files.iter().find(|s| pinned(s)).map(|s| (m, s)));
         let Some((m, s)) = found else {
             return Err(Stop::Failed(format!(
-                "{} is not on your server with the fingerprint built into this version",
+                "{} is not on the Murmur server with the fingerprint built into this version",
                 f.name
             )));
         };
@@ -498,7 +498,7 @@ pub fn download_catalogue(
         .collect();
     if copies.is_empty() {
         return Err(Stop::Failed(format!(
-            "{} is not on your server: ask its admin, or download it from Hugging Face",
+            "{} is not on the Murmur server: ask its admin, or download it from Hugging Face",
             e.title
         )));
     }
@@ -508,7 +508,10 @@ pub fn download_catalogue(
         .find(|m| pins_match(e, m).is_ok())
         .ok_or_else(|| {
             let why = pins_match(e, copies[0]).err().unwrap_or_default();
-            Stop::Failed(format!("{} on your server can't be used: {why}", e.title))
+            Stop::Failed(format!(
+                "{} on the Murmur server can't be used: {why}",
+                e.title
+            ))
         })?;
     let src = ServerSource {
         client: &client,

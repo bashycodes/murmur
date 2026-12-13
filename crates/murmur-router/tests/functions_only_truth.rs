@@ -162,7 +162,7 @@ fn the_own_ai_server_chosen_but_not_set_up_fails_named() {
     let (r, or) = rig(c);
     assert_eq!(
         translate(&r),
-        Err("Translate is set to your own AI server, which isn't set up.".into())
+        Err("Translate is set to the AI server, which isn't set up.".into())
     );
     assert_eq!(or.0.load(Ordering::SeqCst), 0, "never OpenRouter");
 }

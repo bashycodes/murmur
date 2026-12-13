@@ -1088,7 +1088,7 @@ internal class DevUi(val activity: Activity) {
     }
 
     /** Where a dictation ran (`.lw-route`). */
-    enum class Route(val label: String) { PHONE("This phone"), SERVER("Your server"), CLOUD("Cloud") }
+    enum class Route(val label: String) { PHONE("This phone"), SERVER("Murmur server"), CLOUD("Cloud") }
 
     /** `.lw-route` tag: 20 dp, 4 dp radius, 11 sp medium, teal / lilac / peach per [route]. Not attached. */
     fun routeTag(route: Route, label: String = route.label): TextView {

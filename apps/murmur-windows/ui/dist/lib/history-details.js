@@ -20,7 +20,7 @@ function kind(h) {
     return h.transform ? `Dictation, then plugin: ${h.transform}` : "Dictation";
 }
 export const NOT_USED = "Not used";
-const ENGINES = { server: "your server", local: "this PC", cloud: "cloud" };
+const ENGINES = { server: "the Murmur server", local: "this PC", cloud: "cloud" };
 /** With `cleanup`: the model (or engine) that ran, then how it went in the Rust
  *  wording (`cleanup_label`, from `llm_outcome_label`). Older rows, same rule as
  *  Android: the model whose text was used; NOT_USED when the row was recorded

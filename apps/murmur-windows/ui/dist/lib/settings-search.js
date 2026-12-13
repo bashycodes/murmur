@@ -15,7 +15,7 @@ export const SYNONYMS = {
     "settings-engines": "connection credentials api key token address litellm",
     "settings-functions": "engine route fallback which voice translate summary commands",
     "settings-openrouter": "ai provider cloud budget spend",
-    "settings-server": "murmur-server home server",
+    "settings-server": "murmur-server home",
     Microphone: "audio input mic device",
     Languages: "language hebrew english",
     Theme: "dark mode light colour color",

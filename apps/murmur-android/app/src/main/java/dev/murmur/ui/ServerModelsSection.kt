@@ -6,7 +6,7 @@ import dev.murmur.data.ModelPages
 import java.io.File
 
 /**
- * D41: the "From your server" block of a model screen ([ModelImportActivity]), built by
+ * D41: the "From the Murmur server" block of a model screen ([ModelImportActivity]), built by
  * `dev.murmur.server.ServerModels`.
  */
 internal interface ServerModelsSection {

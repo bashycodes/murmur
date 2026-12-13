@@ -26,7 +26,7 @@
     },
     {
       "input": {"err": "no_llm"},
-      "json": {"ok": false, "kind": "no_llm", "error": "Translation needs AI: turn on AI cleanup (your server, the cloud or a local model)"},
+      "json": {"ok": false, "kind": "no_llm", "error": "Translation needs AI: turn on AI cleanup (the Murmur server, the cloud or a local model)"},
       "notice": "No AI set up for translation."
     },
     {
@@ -50,9 +50,9 @@
       "notice": "Not translated. Typed as said."
     },
     {
-      "input": {"err": "engine", "detail": "Translate is set to your server, which can't be reached."},
-      "json": {"ok": false, "kind": "engine", "error": "Translate is set to your server, which can't be reached."},
-      "notice": "Translate is set to your server, which can't be reached. Typed as said."
+      "input": {"err": "engine", "detail": "Translate is set to the Murmur server, which can't be reached."},
+      "json": {"ok": false, "kind": "engine", "error": "Translate is set to the Murmur server, which can't be reached."},
+      "notice": "Translate is set to the Murmur server, which can't be reached. Typed as said."
     }
   ]
 }

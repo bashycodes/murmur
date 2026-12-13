@@ -25,7 +25,7 @@ import dev.murmur.core.DictEntry
 import kotlin.concurrent.thread
 
 /**
- * Settings → Your server → Users & keys (D39; Windows: pages/settings/keys.ts). Reached from the
+ * Settings → Murmur server → Users & keys (D39; Windows: pages/settings/keys.ts). Reached from the
  * Server page's USERS & KEYS row, which only appears when this app's saved token is an admin key.
  *   KEYS     every key with its usage (client, last used, last connected, dictations, audio, model downloads);
  *            tap / "Revoke" → confirm (warns when it is this app's own key). The last admin key

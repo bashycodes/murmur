@@ -121,7 +121,7 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         fun gap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) }
         lateinit var more: View
         more = iconButton(R.drawable.ic_lw_more, "More actions for dictation from $whenText") { menu(r, more) }
-        // A4: tapping the card copies; one TalkBack stop "text. 9:37am, Your server" with the click read as "Copy", ⋮ its own stop.
+        // A4: tapping the card copies; one TalkBack stop "text. 9:37am, Murmur server" with the click read as "Copy", ⋮ its own stop.
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(p.surface, 24)

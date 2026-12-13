@@ -112,7 +112,7 @@ class Upgrade20Test {
         val server = arrayOf<Pair<String, Any>>(
             "allow_server" to true, "allow_client" to true, "route_order" to "server,client", "server.host" to "https://homebox.example.lan",
         )
-        // At the upgrade's start no health report is in yet: Hebrew stays on your server, as the router sends it.
+        // At the upgrade's start no health report is in yet: Hebrew stays on the Murmur server, as the router sends it.
         assertEquals(SERVER, upgrade(v1(*server))[Fn.HEBREW_SPEECH])
         // Known: a server with a Hebrew model keeps it; one without (and the phone's Hebrew model) moves to the phone.
         assertEquals(SERVER, upgrade(v1(*server), setup = all.copy(serverHebrew = true)).m[Fn.HEBREW_SPEECH])

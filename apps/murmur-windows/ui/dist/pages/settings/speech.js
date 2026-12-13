@@ -5,7 +5,7 @@
 // and an Advanced fold with the model plumbing
 // (Hebrew model, keep loaded, download source, other models, a folder of
 // model files (features/model-folder.ts), model file).
-// The server's model library is on Settings → Engines → Your server. Markup only.
+// The server's model library is on Settings → Engines → Murmur server. Markup only.
 import { advanced, group, row, toggle } from "../../lib/markup.js";
 import { engineGroup, functionPage } from "./functions.js";
 import { FOLDER_ROW } from "../../features/model-folder.js";
@@ -21,10 +21,10 @@ ${group("", row(`<label for="asr_engine">This PC model</label>`, `<span class="l
     <button type="button" class="fl-btn fl-btn-secondary" id="pc_model_dl" hidden>Download…</button>`, `id="pc_model_row"`), `data-needs="local"`)}
 
 <section class="lw-section" id="or_stt_group" data-needs="cloud">
-  <h3 class="fl-group-title lw-title-badge"><span id="or_stt_provider_name">Cloud · OpenRouter</span> <span class="fl-badge fl-badge-light" id="or_stt_used_badge">Used only when chosen on Functions</span> <button type="button" class="lw-link lw-link-sm" data-go="settings-openrouter">Change provider →</button></h3>
+  <h3 class="fl-group-title lw-title-badge"><span id="or_stt_provider_name">OpenRouter</span> <span class="fl-badge fl-badge-light" id="or_stt_used_badge">Used only when chosen on Functions</span> <button type="button" class="lw-link lw-link-sm" data-go="settings-openrouter">Change provider →</button></h3>
   <div class="fl-group" id="or_stt_box">
     ${row(`<span id="or_stt_model_name"></span> <span id="or_stt_model_badges" class="pills"></span>`, `<span id="or_stt_model_desc"></span> <code id="or_stt_model_id" class="lw-mono"></code>`, `<button type="button" class="fl-btn fl-btn-secondary lw-btn-160" id="or_stt_change">Change</button>`, `data-stt-provider="openrouter"`)}
-    ${row(`<code id="cu_stt_model_name" class="lw-mono"></code>`, `Speech model on your own AI server at <span id="cu_stt_host" class="lw-mono"></span>. Pick another on Engines → Your own AI server.`, "", `data-stt-provider="custom" hidden`)}
+    ${row(`<code id="cu_stt_model_name" class="lw-mono"></code>`, `Speech model on the AI server at <span id="cu_stt_host" class="lw-mono"></span>. Pick another on Engines → AI server.`, "", `data-stt-provider="custom" hidden`)}
     ${row("Language", "", `<input id="or_stt_language" class="fl-input lw-w160" spellcheck="false" placeholder="Automatic" aria-label="Language (empty = Automatic)" />`, `data-stt-provider="openrouter"`)}
     ${row("Speech path", "A chat model with audio input may paraphrase.", `<select id="or_stt_path" class="fl-select is-wide">
         <option value="auto">Auto (from the catalogue)</option>

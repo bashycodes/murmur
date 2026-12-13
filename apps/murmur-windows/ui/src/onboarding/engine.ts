@@ -1,4 +1,4 @@
-// Setup step 2: where speech runs (this PC, your server or the cloud), with the server fields.
+// Setup step 2: where speech runs (this PC, the Murmur server or the cloud), with the server fields.
 
 import { devStore } from "../lib/dev-store.js";
 import { $, el } from "../lib/dom.js";
@@ -26,7 +26,7 @@ export function renderEngine(): void {
     (b.querySelector("[data-ob-na]") as HTMLElement).hidden = has(id);
     (b.querySelector("[data-ob-rec]") as HTMLElement).hidden = id !== st.recEngine;
   }
-  // D96: the cloud card names your own AI server when that is the provider.
+  // D96: the cloud card names the AI server when that is the provider.
   const copy = setupCloudCopy(providerOf(views.or));
   const card = document.querySelector<HTMLElement>('#onboarding [data-ob-engine="cloud"]');
   if (card) {
@@ -62,7 +62,7 @@ async function saveServer(patch: Partial<DevForm>): Promise<boolean> {
   $<HTMLElement>("ob_token_err").textContent = "";
   const host = $<HTMLInputElement>("ob_host").value.trim();
   if (!host) {
-    $<HTMLElement>("ob_host_err").textContent = "Type your server's address.";
+    $<HTMLElement>("ob_host_err").textContent = "Type the Murmur server's address.";
     $<HTMLInputElement>("ob_host").focus();
     return false;
   }
@@ -89,7 +89,7 @@ export async function connectServer(): Promise<void> {
   if (await saveServer({})) await testServer();
 }
 
-/** Step 2's server fields live on step 2, or on step 4 while "Your server" is picked with none saved. */
+/** Step 2's server fields live on step 2, or on step 4 while "Murmur server" is picked with none saved. */
 export function placeServerForm(): void {
   const form = $<HTMLElement>("ob_server_detail");
   const here = st.step === "cleanup" ? st.step : "engine";

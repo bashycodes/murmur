@@ -300,7 +300,7 @@ data class Settings(
     /**
      * D28: with cloud cleanup on (OpenRouter, consent given) the LLM step runs even when the
      * on-device AI is off, at the chosen strength ([strength]). D36: likewise
-     * with your server's cleanup on ([DevSettings.offPhoneCleanup]).
+     * with the Murmur server's cleanup on ([DevSettings.offPhoneCleanup]).
      */
     fun cleanupFor(cloudCleanup: Boolean): CleanupLevel =
         if (cloudCleanup && effectiveCleanup == CleanupLevel.NONE) strength

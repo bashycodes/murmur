@@ -128,7 +128,7 @@ class CloudUiTest {
         walk(a.window.decorView).first { it is android.widget.TextView && it.isClickable && it.text.toString() == label }
 
     @Test fun ownAiServerComesBeforeOpenRouter() {
-        assertEquals(listOf("Your own AI server", "OpenRouter"), CloudSection.PROVIDERS.map { it.second })
+        assertEquals(listOf("AI server", "OpenRouter"), CloudSection.PROVIDERS.map { it.second })
     }
 
     /** D78: one provider at a time, switched atop the Engines list (D193); Models & limits follows it. */
@@ -136,7 +136,7 @@ class CloudUiTest {
         // Cloud speech on with OpenRouter first.
         app.dev.saveCloud(allowCloud = true, cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1)))
         val list = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get()
-        segment(list, "Your own AI server").performClick(); idle()
+        segment(list, "AI server").performClick(); idle()
         val s = app.dev.load()
         assertTrue(s.cloud.customProvider); assertFalse(s.allowCloud)
         assertTrue("OpenRouter's speech consent is kept", s.cloud.stt.consentOk)
