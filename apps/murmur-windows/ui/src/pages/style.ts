@@ -184,14 +184,20 @@ function pickTab(b: Bucket, focus = false): void {
   if (focus) $<HTMLElement>(`style_tab_${b}`).focus();
 }
 
+/** An app without a known name: its exe stem capitalised ("mychat" ->
+ *  "Mychat"); a web host stays as typed. */
+export function displayName(key: string): string {
+  return key.includes(".") ? key : key.charAt(0).toUpperCase() + key.slice(1);
+}
+
 /** Apps that land in `b` now: your rows, then built-ins you didn't move.
  *  [display name, exe name or web host] (W26: the name shows, the exe is
  *  the tooltip). */
 function appsIn(b: Bucket): [string, string][] {
   const apps: [string, string][] = [];
   const push = (key: string, c: AppChoice | undefined) => {
-    const name = c?.name ?? appKey(key);
-    if (!apps.some(([n]) => n === name)) apps.push([name, c?.exe ?? key]);
+    const name = c?.name ?? displayName(appKey(key));
+    if (!apps.some(([n]) => n === name)) apps.push([name, c?.exe ?? (key.includes(".") ? key : `${appKey(key)}.exe`)]);
   };
   for (const r of appRows) if (r.bucket === b) push(r.key, choiceFor(r.key));
   for (const c of styleChoices.defaults) if (c.default_bucket === b && !hasAppRow(c.key)) push(c.key, c);

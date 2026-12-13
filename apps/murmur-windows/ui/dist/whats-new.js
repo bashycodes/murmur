@@ -6,10 +6,12 @@
 // the like are links to the page.
 import { $, el, html } from "./lib/dom.js";
 import { invoke } from "./lib/ipc.js";
-import { pageLinks } from "./lib/page-links.js";
+import { pageLinks, whatsNewTitle } from "./lib/page-links.js";
 import { prefsStore } from "./lib/prefs-store.js";
+import { views } from "./lib/views.js";
 const MARKUP = `<dialog id="whats_new" class="fl-dialog" aria-labelledby="whats_new_title">
-  <h3 id="whats_new_title">What's new in Murmur</h3>
+  <h3 id="whats_new_title">What's new</h3>
+  <h4 class="lw-whats-new-ver" id="whats_new_ver" hidden></h4>
   <ul class="lw-whats-new" id="whats_new_items"></ul>
   <details class="lw-whats-new-older" id="whats_new_older" hidden>
     <summary>Older releases</summary>
@@ -39,11 +41,21 @@ function item(text) {
     }
     return li;
 }
+let newestVersion;
+/** Title by the installed version; otherwise the notes name their own. */
+function showTitle() {
+    const title = whatsNewTitle(newestVersion, views.dev?.version);
+    $("whats_new_title").textContent = title;
+    const ver = $("whats_new_ver");
+    ver.textContent = newestVersion ?? "";
+    ver.hidden = !newestVersion || title !== "What's new";
+}
 function render(notes) {
     const [newest, ...older] = notes;
     if (!newest)
         return;
-    $("whats_new_title").textContent = `What's new in Murmur ${newest.version}`;
+    newestVersion = newest.version;
+    showTitle();
     $("whats_new_items").replaceChildren(...newest.items.map(item));
     $("whats_new_older_list").replaceChildren(...older.flatMap((r) => [el("h4", "lw-whats-new-ver", r.version), items(r)]));
     $("whats_new_older").hidden = older.length === 0;
@@ -72,6 +84,7 @@ export const whatsNew = {
         const d = $("whats_new");
         // The 2.0 upgrade line only over the upgrade's own showing.
         $("whats_new_upgrade").hidden = !prefsStore.get()?.whats_new_2;
+        showTitle();
         if (!d.open)
             d.showModal();
     },

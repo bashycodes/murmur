@@ -73,10 +73,7 @@ export function noteWhen(ms: number, now = new Date()): string {
 
 let searchTimer = 0;
 let statusTimer = 0;
-/** Note whose Delete was clicked once; a second click deletes (as in the
- *  notes window's list). */
-let armed: string | null = null;
-let armTimer = 0;
+
 
 function say(text: string, ok = true): void {
   const s = $<HTMLElement>("sp_status");
@@ -105,21 +102,20 @@ async function newNote(): Promise<void> {
   await refresh();
 }
 
+/** First click arms this row's Delete (shown red), a second one deletes
+ *  (as in the notes window's list). The state lives on the button, so a
+ *  list refresh drops it with the row. */
 async function remove(id: string, btn: HTMLButtonElement): Promise<void> {
-  if (armed !== id) {
-    armed = id;
+  if (!btn.classList.contains("lw-danger")) {
     btn.classList.add("lw-danger");
     btn.title = "Click again to delete";
-    clearTimeout(armTimer);
-    armTimer = setTimeout(() => {
-      armed = null;
+    setTimeout(() => {
       btn.classList.remove("lw-danger");
       btn.title = "Delete";
     }, 3000);
     say("Click again to delete");
     return;
   }
-  armed = null;
   try {
     await invoke("note_delete", { id });
     say("Deleted");

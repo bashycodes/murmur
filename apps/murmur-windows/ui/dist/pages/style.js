@@ -152,15 +152,20 @@ function pickTab(b, focus = false) {
     if (focus)
         $(`style_tab_${b}`).focus();
 }
+/** An app without a known name: its exe stem capitalised ("mychat" ->
+ *  "Mychat"); a web host stays as typed. */
+export function displayName(key) {
+    return key.includes(".") ? key : key.charAt(0).toUpperCase() + key.slice(1);
+}
 /** Apps that land in `b` now: your rows, then built-ins you didn't move.
  *  [display name, exe name or web host] (W26: the name shows, the exe is
  *  the tooltip). */
 function appsIn(b) {
     const apps = [];
     const push = (key, c) => {
-        const name = c?.name ?? appKey(key);
+        const name = c?.name ?? displayName(appKey(key));
         if (!apps.some(([n]) => n === name))
-            apps.push([name, c?.exe ?? key]);
+            apps.push([name, c?.exe ?? (key.includes(".") ? key : `${appKey(key)}.exe`)]);
     };
     for (const r of appRows)
         if (r.bucket === b)

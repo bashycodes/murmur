@@ -57,10 +57,6 @@ export function noteWhen(ms, now = new Date()) {
 }
 let searchTimer = 0;
 let statusTimer = 0;
-/** Note whose Delete was clicked once; a second click deletes (as in the
- *  notes window's list). */
-let armed = null;
-let armTimer = 0;
 function say(text, ok = true) {
     const s = $("sp_status");
     s.textContent = text;
@@ -88,21 +84,20 @@ async function newNote() {
     }
     await refresh();
 }
+/** First click arms this row's Delete (shown red), a second one deletes
+ *  (as in the notes window's list). The state lives on the button, so a
+ *  list refresh drops it with the row. */
 async function remove(id, btn) {
-    if (armed !== id) {
-        armed = id;
+    if (!btn.classList.contains("lw-danger")) {
         btn.classList.add("lw-danger");
         btn.title = "Click again to delete";
-        clearTimeout(armTimer);
-        armTimer = setTimeout(() => {
-            armed = null;
+        setTimeout(() => {
             btn.classList.remove("lw-danger");
             btn.title = "Delete";
         }, 3000);
         say("Click again to delete");
         return;
     }
-    armed = null;
     try {
         await invoke("note_delete", { id });
         say("Deleted");

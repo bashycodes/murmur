@@ -58,19 +58,27 @@ pub fn releases(md: &str, max: usize) -> Vec<Release> {
     out
 }
 
-/// An entry as plain text, or `None` when it is about another part
-/// (Android, the server, docs). "Windows: " is dropped, decision ids too.
+/// Entry prefixes ("Android: …", "Server: …") of parts this app is not.
+const OTHER_PARTS: &[&str] = &["Android", "Server", "murmur-server", "Docs", "CI", "Core"];
+
+/// An entry as plain text, or `None` when it is about another part. By its
+/// prefix (the text before the first ':', when short) only:
+/// - "Windows" or "Windows and …" / "… and Windows" / "Both": kept
+///   ("Windows: " itself is dropped);
+/// - starting with one of [`OTHER_PARTS`]: dropped;
+/// - anything else, or no prefix (shared changes like "Plugins: …"): kept.
+///
+/// Decision ids ("(D193)") are dropped too.
 fn for_windows(entry: &str) -> Option<String> {
     let text: String = entry.chars().filter(|c| !matches!(c, '*' | '`')).collect();
     let mut text = text.trim().to_string();
     if let Some((prefix, rest)) = text.split_once(':').filter(|(p, _)| p.len() <= 40) {
+        let prefix = prefix.trim();
         if prefix == "Windows" {
             text = rest.trim().to_string();
-        } else if !prefix.contains("Windows")
-            && ["Android", "erver", "Docs", "Core", "CI", "core"]
-                .iter()
-                .any(|w| prefix.contains(w))
-        {
+        } else if prefix.contains("Windows") || prefix.starts_with("Both") {
+            // kept whole: it names the other part too
+        } else if OTHER_PARTS.iter().any(|p| prefix.starts_with(p)) {
             return None;
         }
     }
@@ -134,6 +142,40 @@ mod tests {
             ]
         );
         assert_eq!(releases(MD, 1).len(), 1);
+    }
+
+    #[test]
+    fn entries_are_kept_or_dropped_by_their_prefix() {
+        let md = "## [9.0.0] - 2030-01-01\n\n\
+- Windows: kept, prefix dropped.\n\
+- **Windows**: bold prefix too.\n\
+- Windows and Android: kept whole.\n\
+- Android and Windows: kept whole.\n\
+- murmur-server and Windows: kept whole.\n\
+- Both apps: kept whole.\n\
+- Plugins: shared, kept.\n\
+- No prefix at all, kept.\n\
+- Android: dropped.\n\
+- Android Settings, Functions: dropped.\n\
+- **Android debug**: dropped.\n\
+- Server: dropped.\n\
+- **murmur-server**: dropped.\n\
+- Docs: dropped.\n\
+- CI: dropped.\n\
+- Core: dropped.\n";
+        assert_eq!(
+            releases(md, 6)[0].items,
+            [
+                "kept, prefix dropped.",
+                "bold prefix too.",
+                "Windows and Android: kept whole.",
+                "Android and Windows: kept whole.",
+                "murmur-server and Windows: kept whole.",
+                "Both apps: kept whole.",
+                "Plugins: shared, kept.",
+                "No prefix at all, kept.",
+            ]
+        );
     }
 
     #[test]

@@ -35,3 +35,11 @@ export function pageLinks(text: string): (string | [string, string])[] {
   if (at < text.length) out.push(text.slice(at));
   return out;
 }
+
+/** The dialog's title: the newest notes' version only when it is the
+ *  installed one (a release with no Windows entries has no section, so
+ *  the newest notes can be older than the app). */
+export function whatsNewTitle(newest: string | undefined, installed: string | undefined): string {
+  const base = (installed ?? "").split("+")[0];
+  return newest && newest === base ? `What's new in Murmur ${newest}` : "What's new";
+}
