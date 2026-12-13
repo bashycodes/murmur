@@ -310,8 +310,9 @@ impl InsightsStore {
         self.data.summary(today, DEFAULT_TYPING_WPM)
     }
 
-    /// The Insights page: [`Summary`] + heatmap, route share, fixes.
-    pub fn view(&self, today: LocalDate) -> View {
+    /// The Insights page: [`Summary`] + heatmap, route share, fixes. Top
+    /// apps by display name, without `own_exe` (Murmur's own windows).
+    pub fn view(&self, today: LocalDate, own_exe: Option<&str>) -> View {
         let words = |d: LocalDate| self.data.days.get(&d.key()).map_or(0, |s| s.words);
         let first = week_start(today).add_days(-7 * (HEATMAP_WEEKS as i64 - 1));
         let heatmap = (0..7 * HEATMAP_WEEKS as i64)
@@ -344,8 +345,24 @@ impl InsightsStore {
             .fixes
             .values()
             .fold((0, 0), |(a, d), f| (a + f.ai, d + f.dictionary));
+        // Apps by display name (teams.exe + ms-teams.exe = one row), without
+        // our own windows, before the summary picks the top ones.
+        let mut data = self.data.clone();
+        for d in data.days.values_mut() {
+            let mut apps = BTreeMap::new();
+            for (a, w) in std::mem::take(&mut d.apps) {
+                if own_exe.is_some_and(|o| a.eq_ignore_ascii_case(o)) {
+                    continue;
+                }
+                *apps
+                    .entry(crate::recent_apps::display_name(&a))
+                    .or_default() += w;
+            }
+            d.apps = apps;
+        }
+        let summary = data.summary(today, DEFAULT_TYPING_WPM);
         View {
-            summary: self.summary(today),
+            summary,
             heatmap,
             routes_7d,
             fixes: FixTotals {
@@ -454,7 +471,7 @@ mod tests {
         let mut s = InsightsStore::in_memory();
         s.record(today, 9, 1000, "a.exe");
         s.record(today.add_days(-125), 4, 1000, "a.exe");
-        let v = s.view(today);
+        let v = s.view(today, None);
         assert_eq!(v.heatmap.len(), 18 * 7);
         assert_eq!(v.heatmap[0].date, "2026-06-29", "a Monday");
         let last = &v.heatmap[18 * 7 - 1];
@@ -466,6 +483,34 @@ mod tests {
         let j = serde_json::to_value(&v).unwrap();
         assert_eq!(j["total_words"], 13, "summary fields flattened");
         assert!(j["heatmap"].is_array() && j["routes_7d"].is_object());
+    }
+
+    #[test]
+    fn view_top_apps_use_friendly_names_without_murmur() {
+        let today = LocalDate::parse("2026-10-30").unwrap();
+        let mut s = InsightsStore::in_memory();
+        s.record(today, 9, 1000, "murmur-windows.exe");
+        s.record(today, 5, 1000, "windowsterminal.exe");
+        s.record(today, 3, 1000, "mychat.exe");
+        s.record(today, 2, 1000, "teams.exe");
+        s.record(today, 2, 1000, "ms-teams.exe");
+        let v = s.view(today, Some("murmur-windows.exe"));
+        let top: Vec<_> = v
+            .summary
+            .top_apps
+            .iter()
+            .map(|a| (a.app.as_str(), a.words))
+            .collect();
+        assert_eq!(
+            top,
+            [
+                ("Windows Terminal", 5),
+                ("Microsoft Teams", 4),
+                ("Mychat", 3)
+            ],
+            "one row per friendly name"
+        );
+        assert_eq!(v.summary.total_words, 21, "totals still count every app");
     }
 
     #[test]
@@ -483,7 +528,7 @@ mod tests {
             s.record(d, 2, 1000, "a.exe");
             s.record_extras(d, route, Fixes::default());
         }
-        let r = s.view(today).routes_7d;
+        let r = s.view(today, None).routes_7d;
         assert_eq!(
             r,
             RouteShare {
@@ -532,7 +577,7 @@ mod tests {
         assert_eq!(back.extra, s.extra);
         assert_eq!(back.data, s.data);
         assert_eq!(
-            back.view(day).fixes,
+            back.view(day, None).fixes,
             FixTotals {
                 ai: 2,
                 dictionary: 2,
@@ -540,7 +585,7 @@ mod tests {
             }
         );
         s.reset();
-        assert_eq!(s.view(day).fixes.total, 0);
+        assert_eq!(s.view(day, None).fixes.total, 0);
         let _ = std::fs::remove_dir_all(&d);
     }
 

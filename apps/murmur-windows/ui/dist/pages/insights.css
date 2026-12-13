@@ -28,7 +28,7 @@
 .fl-usage-bar { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 22px; min-width: 30px; border-radius: 4px; font: 600 12px/20px var(--font-sans); }
 .fl-usage-bar.is-top { background: var(--fathom-900); color: var(--pure-white); }
 .fl-usage-bar.is-mid { background: var(--fathom-500); color: var(--vast-950); }
-.fl-usage-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px/20px var(--font-sans); letter-spacing: .075em; text-transform: uppercase; color: var(--foreground); }
+.fl-usage-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px/20px var(--font-sans); color: var(--foreground); }
 
 /* Split bar: where speech ran (pc / server / cloud) */
 .lw-split { display: flex; gap: 3px; height: 22px; font: 550 12px/18px var(--font-sans); }
