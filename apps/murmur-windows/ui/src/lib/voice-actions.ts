@@ -685,6 +685,7 @@ export function editStep(a: VoiceAction, id: string, patch: Partial<ActionStep>)
       if (patch.kind && patch.kind !== s.kind) {
         delete base.url;
         delete base.path;
+        delete base.env;
       }
       return { ...base, ...patch, id };
     }),

@@ -11,18 +11,33 @@ export const CARDS = [
     {
         id: "ticktick",
         title: "TickTick task",
-        desc: "AI reads a title, due date and list; your script adds the task. Needs TICKTICK_TOKEN.",
+        desc: "Adds a task to your TickTick list.",
         script: "ticktick_add.py",
         icon: "task_alt",
+        setup: [{ env: "TICKTICK_TOKEN", kind: "secret", label: "TickTick token" }],
         ai: {
             prompt: "A task for my to-do list.",
             fields: [{ name: "title" }, { name: "due", hint: "YYYY-MM-DD or null" }, { name: "list", hint: "list name or null" }],
         },
     },
-    { id: "agent", title: "Start Claude agent", desc: "Starts claude -p with what you say, in MURMUR_AGENT_DIR.", script: "start_agent.py", icon: "smart_toy" },
-    { id: "webhook", title: "Send to webhook", desc: "POSTs the dictation as JSON to a URL you set.", sink: "webhook", icon: "webhook" },
-    { id: "script", title: "Python script", desc: "A starter script that gets the dictation as JSON.", script: "example.py", icon: "code" },
-    { id: "notes", title: "Notes file", desc: "Appends each dictation to the file in MURMUR_NOTES_FILE.", script: "append_note.py", icon: "edit_note" },
+    {
+        id: "agent",
+        title: "Start Claude agent",
+        desc: "Gives what you say to a Claude agent in a folder you choose.",
+        script: "start_agent.py",
+        icon: "smart_toy",
+        setup: [{ env: "MURMUR_AGENT_DIR", kind: "folder", label: "Agent's folder" }],
+    },
+    { id: "webhook", title: "Send to webhook", desc: "Sends what you say to a web address you set.", sink: "webhook", icon: "webhook" },
+    { id: "script", title: "Python script", desc: "Runs your own Python script on what you say.", script: "example.py", icon: "code" },
+    {
+        id: "notes",
+        title: "Notes file",
+        desc: "Saves each note to a file you choose.",
+        script: "append_note.py",
+        icon: "edit_note",
+        setup: [{ env: "MURMUR_NOTES_FILE", kind: "file", label: "Notes file" }],
+    },
     {
         id: "polish",
         title: "Polish",
@@ -58,6 +73,8 @@ export const EXAMPLES = {
     polish: ["I ask to polish selected text", "so um the review moved to thursday i think"],
     prompt_builder: ["I ask to turn a rough request into a prompt", "make a script that renames my photos by date"],
 };
+/** The fields a plugin made from `template` shows on its script step. */
+export const setupFor = (template) => CARDS.find((c) => c.id === template)?.setup ?? [];
 /** Test sample when the template has none (custom plugins). */
 export const FALLBACK_SAMPLE = "remind me to water the plants tomorrow morning";
 /** The "Use when…" placeholder: the template's example, else one from

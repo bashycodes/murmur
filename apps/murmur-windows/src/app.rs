@@ -722,6 +722,8 @@ pub fn run() {
             voice_action_template,
             voice_action_test,
             plugins_export,
+            plugin_secret_state,
+            plugin_secret_set,
             plugins_import_preview,
             plugins_import,
             hotkey_capture_start,

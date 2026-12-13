@@ -14,6 +14,44 @@ pub(super) fn voice_action_template(
     crate::action_templates::install(&dir, &name).map(|p| p.display().to_string())
 }
 
+/// D197: a plugin secret's state (`TICKTICK_TOKEN`, …) for its field.
+#[tauri::command]
+pub(super) fn plugin_secret_state(
+    state: tauri::State<'_, AppState>,
+    name: String,
+) -> Result<KeyState, String> {
+    if !credentials::is_plugin_secret(&name) {
+        return Err("unknown plugin secret".into());
+    }
+    Ok(credentials::key_state(
+        &*state.creds,
+        &credentials::plugin_secret_id(&name),
+    ))
+}
+
+/// D197: save plugin secret `name` in Credential Manager (never echoed
+/// back, never in prefs or the plugins file); `""` deletes it.
+#[tauri::command]
+pub(super) fn plugin_secret_set(
+    state: tauri::State<'_, AppState>,
+    name: String,
+    value: String,
+) -> Result<KeyState, String> {
+    if !credentials::is_plugin_secret(&name) {
+        return Err("unknown plugin secret".into());
+    }
+    let id = credentials::plugin_secret_id(&name);
+    if value.trim().is_empty() {
+        state.creds.delete(&id)?;
+    } else {
+        let v = credentials::normalize_key(&value).map_err(|e| e.replace("API key", "Token"))?;
+        state.creds.set(&id, &v)?;
+    }
+    let dev = state.prefs.read().unwrap().developer.clone();
+    refresh_debug_secrets(&state, &dev);
+    Ok(credentials::key_state(&*state.creds, &id))
+}
+
 /// The voice action editor's AI step "Preview": the fields `prompt` reads
 /// out of `text` typed in the page, on the route a dictation would use.
 /// Nothing is sent or recorded. A non-JSON answer is shown as it came.
