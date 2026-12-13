@@ -173,10 +173,13 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
     companion object {
         /** A5: the row that ends the Home list and opens History. */
         const val OLDER = "Older dictations"
+        /** Tapping a "(no speech)" card. */
+        const val NOTHING = "Nothing to copy"
     }
 
     /** A sensitive clip, removed again after a minute (same as History). */
     private fun copy(text: String) {
+        if (text.isBlank()) { Toast.makeText(activity, NOTHING, Toast.LENGTH_SHORT).show(); return }
         app.clipboard.copy(text)
         Toast.makeText(activity, "Copied (cleared after 1 minute)", Toast.LENGTH_SHORT).show()
         ui.announce("Copied")

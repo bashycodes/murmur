@@ -101,6 +101,7 @@ class HistoryActivity : Activity() {
 
     /** Sensitive clip, removed again after a minute. */
     private fun copy(text: String) {
+        if (text.isBlank()) { Toast.makeText(this, HomeTab.NOTHING, Toast.LENGTH_SHORT).show(); return }
         app.clipboard.copy(text)
         Toast.makeText(this, "Copied (cleared after 1 minute)", Toast.LENGTH_SHORT).show()
         ui.announce("Copied")

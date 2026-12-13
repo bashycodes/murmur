@@ -86,6 +86,14 @@ class MainUiTest {
         assertTrue(org.robolectric.shadows.ShadowToast.getTextOfLatestToast().startsWith("Copied"))
     }
 
+    @Test fun tappingAnEmptyCardCopiesNothing() {
+        app.history.add(HistoryRow(0, System.currentTimeMillis(), "com.example.chat", "EMPTY", "", "", false, 800), Retention.KEEP)
+        val a = launch()
+        walk(a.window.decorView).first { it.isClickable && it.contentDescription?.startsWith("(no speech)") == true }.performClick()
+        assertEquals(HomeTab.NOTHING, org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertEquals(null, ctx.getSystemService(ClipboardManager::class.java).primaryClip)
+    }
+
     /** A5: the Home list ends with a row into History (all dictations, and search). */
     @Test fun olderDictationsRowOpensHistory() {
         add("Only one so far.")

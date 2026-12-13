@@ -97,6 +97,7 @@ class HistoryPagesTest {
         val r = row(1, now, "1. eggs\n2. milk", inserted = false).copy(asrText = "first eggs second milk")
         assertEquals("1. eggs\n2. milk", HistoryPages.copyText(r))
         assertEquals("first eggs second milk", HistoryPages.copyText(r.copy(finalText = "")))
+        assertEquals("never the (no speech) placeholder", "", HistoryPages.copyText(r.copy(finalText = "", asrText = "")))
     }
 
     @Test fun timingsLineForTheLatencyChecklist() {
@@ -114,9 +115,13 @@ class HistoryPagesTest {
         val failed = sent.copy(insertOutcome = dev.murmur.debug.InsertOutcome.PLUGIN_FAILED)
         assertEquals("Couldn't send it to Notes · 0.9 s", HistoryPages.summary(failed, PluginTrace("Notes")))
         assertEquals("Inserted · Transcript · 1.4 s", HistoryPages.summary(row(1, now), null))
-        assertEquals("Not inserted · AI cleaned · 1.4 s", HistoryPages.summary(row(1, now, inserted = false, status = "FORMATTED"), null))
-        // Auto picked nothing: it was typed as a dictation.
-        assertEquals("Inserted · Transcript · 1.4 s", HistoryPages.summary(row(1, now), PluginTrace("Auto", PluginTrace.Auto(null, 300))))
+        // The banner below says "Not inserted"; empty and failed rows get no verb.
+        assertEquals("AI cleaned · 1.4 s", HistoryPages.summary(row(1, now, inserted = false, status = "FORMATTED"), null))
+        assertEquals("No speech · 1.4 s", HistoryPages.summary(row(1, now, "", inserted = false, status = "EMPTY"), null))
+        assertEquals("Error · 1.4 s", HistoryPages.summary(row(1, now, inserted = false, status = "ERROR"), null))
+        // Auto picked nothing: typed as a dictation, or failed.
+        assertEquals("Auto found no plugin · Inserted · Transcript · 1.4 s", HistoryPages.summary(row(1, now), PluginTrace("Auto", PluginTrace.Auto(null, 300))))
+        assertEquals("Auto found no plugin · Transcript · 0.9 s", HistoryPages.summary(failed, PluginTrace("Auto", PluginTrace.Auto(null, 300, "timeout"))))
     }
 
     /** A15: language names spelled out, rows not recorded left out. */

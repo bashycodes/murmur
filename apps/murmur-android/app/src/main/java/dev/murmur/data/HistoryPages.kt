@@ -76,7 +76,7 @@ object HistoryPages {
      * line breaks included), or what was typed instead of it (D90's translation). The
      * "Dictation not inserted" notification copies the same text.
      */
-    fun copyText(r: HistoryRow): String = r.transformed ?: HistoryView.text(r, raw = false)
+    fun copyText(r: HistoryRow): String = r.transformed ?: if (!r.isCommand && !hasText(r)) "" else HistoryView.text(r, raw = false)
 
     private fun hasText(r: HistoryRow) = r.finalText.isNotBlank() || r.asrText.isNotBlank()
 
@@ -156,10 +156,12 @@ object HistoryPages {
 
     /**
      * A15: the detail page's one-line summary: what happened and how long it took
-     * ("Auto sent it to Shopping list · 0.9 s", "Inserted · AI cleaned · 1.4 s").
+     * ("Auto sent it to Shopping list · 0.9 s", "Inserted · AI cleaned · 1.4 s"). "Not inserted" is
+     * left to the banner under it.
      */
     fun summary(r: HistoryRow, t: PluginTrace?): String {
-        val plugin = t?.takeIf { pluginRan(r) }?.let {
+        val noPick = if (t?.auto != null && t.auto.picked == null) "Auto found no plugin" else null
+        val plugin = t?.takeIf { noPick == null && pluginRan(r) }?.let {
             val picked = it.auto?.picked
             val verb = when (r.insertOutcome) {
                 dev.murmur.debug.InsertOutcome.PLUGIN_SENT -> "sent it to"
@@ -168,12 +170,8 @@ object HistoryPages {
             }
             "${if (picked != null) "Auto " else ""}$verb ${picked ?: it.plugin}".replaceFirstChar(Char::uppercase)
         }
-        val what = plugin ?: when {
-            r.isCommand || r.isSpoken -> null
-            r.inserted -> "Inserted"
-            else -> "Not inserted"
-        }
-        return listOfNotNull(what, if (plugin == null) HistoryView.label(r) else null, seconds(r.totalMs)).joinToString(" · ")
+        val what = plugin ?: if (r.inserted && !r.isCommand) "Inserted" else null
+        return listOfNotNull(noPick, what, if (plugin == null) HistoryView.label(r) else null, seconds(r.totalMs)).joinToString(" · ")
     }
 
     /**
