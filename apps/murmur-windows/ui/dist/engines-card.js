@@ -1,7 +1,8 @@
 // The sidebar's Engines card: which engine turns speech into text and
 // which cleans it up right now, from the Functions map (D177) like every
 // function page's "Now" line; the dot is the engine's state (this PC's
-// model, your server's health). A click opens Settings → Speech to text.
+// model, your server's health). Model names, never the server's host.
+// A click opens Settings → Functions.
 import { fnCtx } from "./features/functions.js";
 import { $ } from "./lib/dom.js";
 import { engineLabel } from "./lib/engine-status.js";
@@ -25,7 +26,7 @@ function fileStem(path) {
     const f = (path ?? "").split(/[\\/]/).pop() ?? "";
     return f.replace(/\.(gguf|bin)$/i, "");
 }
-/** "Your server · gemma-4" and its dot, for Speech to text or AI cleanup. */
+/** "gemma-4 · Your server" and its dot, for Speech to text or AI cleanup. */
 function label(f) {
     if (f === "cleanup" && prefsStore.get()?.cleanup_level === "none")
         return ["Formatting rules only", DOT.off];
@@ -33,8 +34,10 @@ function label(f) {
     if (!t?.engine)
         return ["Off", DOT.failed];
     const c = fnCtx();
-    const detail = t.engine === "device" && f === "cleanup" ? fileStem(llm.path) || "local model" : fnModel(t, c) || (t.engine === "server" ? c.host : "");
-    const text = `${engineLabel(t.engine)}${detail ? ` · ${detail}` : ""}`;
+    // The server's speech model is named in its last health answer only (else the engine alone).
+    const said = views.dev?.route.health?.models?.speech;
+    const name = t.engine === "device" && f === "cleanup" ? fileStem(llm.path) || "local model" : fnModel(t, c) || (t.engine === "server" && f === "speech" ? said?.title || said?.id || "" : "");
+    const text = `${name ? `${name} · ` : ""}${engineLabel(t.engine)}`;
     if (t.engine === "device")
         return [text, DOT[(f === "speech" ? model : llm).state] ?? DOT.off];
     if (t.engine === "server") {

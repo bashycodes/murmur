@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  chordKeys,
   actionStatus as statusOf,
   draftProblem,
   ensureLayout,
@@ -339,4 +340,12 @@ test("templates bring a default icon from the list", async () => {
     if (c.id === "blank") assert.equal(a.icon, undefined);
     else assert.ok(Object.hasOwn(PLUGIN_ICONS, a.icon), c.id);
   }
+});
+
+test("a chord splits into its keys, the + key included", () => {
+  assert.deepEqual(chordKeys("Ctrl+Alt+Q"), ["Ctrl", "Alt", "Q"]);
+  assert.deepEqual(chordKeys("Ctrl + Win + Shift"), ["Ctrl", "Win", "Shift"]);
+  assert.deepEqual(chordKeys("Ctrl++"), ["Ctrl", "+"]);
+  assert.deepEqual(chordKeys("Ctrl+Alt++"), ["Ctrl", "Alt", "+"]);
+  assert.deepEqual(chordKeys(""), []);
 });

@@ -39,6 +39,10 @@ const tested: Record<Conn, boolean | null> = { server: null, own_ai: null, openr
  *  token and keys themselves never come back: their savers call forgetTest). */
 const testedFor: Record<Conn, string> = { server: "", own_ai: "", openrouter: "" };
 
+/** Edits not saved yet on the setup page (only the server form tracks this):
+ *  undefined = none, null = not tested, else their last Test result. */
+const edits: Record<Conn, boolean | null | undefined> = { server: undefined, own_ai: undefined, openrouter: undefined };
+
 function show(id: string, [text, kind]: Badge): void {
   const b = document.getElementById(`engine_badge_${id}`);
   if (!b) return;
@@ -62,7 +66,7 @@ function render(): void {
   for (const id of ["server", "own_ai", "openrouter"] as Conn[]) {
     const s = savedSetup(id);
     const ok = s === testedFor[id] ? tested[id] : null;
-    show(id, engineBadge(s !== "", ok));
+    show(id, engineBadge(s !== "", ok, edits[id]));
   }
 }
 
@@ -70,6 +74,20 @@ function render(): void {
 export function testResult(id: Conn, ok: boolean): void {
   testedFor[id] = savedSetup(id);
   tested[id] = ok;
+  render();
+}
+
+/** The form's fields changed (not tested yet), or were saved (`on` false). */
+export function setUnsaved(id: Conn, on: boolean): void {
+  const next = on ? null : undefined;
+  if (edits[id] === next) return;
+  edits[id] = next;
+  render();
+}
+
+/** A Test of the unsaved edits finished. */
+export function editsTested(id: Conn, ok: boolean): void {
+  edits[id] = ok;
   render();
 }
 
