@@ -1,6 +1,7 @@
 package dev.murmur.ui
 
 import android.content.ClipboardManager
+import android.view.View
 import dev.murmur.MurmurApp
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.Retention
@@ -102,6 +103,40 @@ class MainUiTest {
         val i = shadowOf(a).nextStartedActivity
         assertEquals(HistoryActivity::class.java.name, i.component?.className)
         assertEquals(-1L, i.getLongExtra(HistoryActivity.EXTRA_ID, -1))
+    }
+
+    /** A5: the slim search field filters with History's matcher (inserted and raw text), × clears it. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun searchFiltersAndClears() {
+        add("Water the plants tonight.")
+        add("Running ten minutes late.")
+        add("להשקות את העציצים בערב.")
+        add("Plants need a bigger pot.", at = System.currentTimeMillis() - 86_400_000L)
+        val a = launch()
+        val search = walk(a.window.decorView).filterIsInstance<android.widget.EditText>().single { it.contentDescription == HomeTab.SEARCH }
+        fun clear() = walk(a.window.decorView).single { it.contentDescription == HomeTab.CLEAR }
+        assertFalse("no × before typing", clear().isShown)
+        fun typed(q: String, until: (List<String>) -> Boolean): List<String> {
+            search.setText(q)
+            repeat(200) { idle(); if (until(texts(a))) return texts(a); Thread.sleep(10) }
+            return texts(a)
+        }
+        var t = typed("PLANTS") { "Running ten minutes late." !in it }
+        assertTrue(t.toString(), "Water the plants tonight." in t && "Plants need a bigger pot." in t)
+        assertFalse("Older dictations hides while searching", HomeTab.OLDER in t)
+        assertTrue(clear().isShown)
+        UiTestKit.assertTouchTargets(a, "home-search")
+        UiTestKit.shot(a, "home", "home-search.png")
+        t = typed("עציצים") { "Water the plants tonight." !in it }
+        assertTrue(t.toString(), "להשקות את העציצים בערב." in t)
+        assertEquals(View.TEXT_DIRECTION_FIRST_STRONG, search.textDirection)
+        t = typed("zebra") { it.any { s -> s.startsWith("Nothing matches") } }
+        assertTrue(t.toString(), "Nothing matches “zebra”" in t)
+        clear().performClick()
+        t = typed(search.text.toString()) { "Running ten minutes late." in it }
+        assertEquals("", search.text.toString())
+        assertTrue(t.toString(), "Running ten minutes late." in t && HomeTab.OLDER in t)
+        assertFalse(clear().isShown)
     }
 
     @Test fun moreMenuOpensDetailsAndDeletes() {

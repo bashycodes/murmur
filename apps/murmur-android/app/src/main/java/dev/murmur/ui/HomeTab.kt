@@ -7,6 +7,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.Toast
@@ -15,6 +17,7 @@ import dev.murmur.R
 import dev.murmur.data.HistoryPages
 import dev.murmur.data.HistoryRow
 import dev.murmur.data.HistoryVersion
+import dev.murmur.data.HistoryView
 import dev.murmur.data.RetryLogic
 import dev.murmur.ui.RetryUi.versionPills
 import dev.murmur.data.ShellPages
@@ -27,7 +30,8 @@ import kotlin.concurrent.thread
  * (Open details → HistoryActivity detail, Retry with current settings while the recording is kept
  * (D35), Delete); tapping the card copies. "Older dictations" at the end opens History. A retried
  * card shows numbered version pills (0 = the original; view only). Above the cards, problem
- * notices (setup missing, engine down) that open where they are fixed. Reloads on every [onShow].
+ * notices (setup missing, engine down) that open where they are fixed, then a slim search field
+ * (A5) that filters all saved dictations like History does. Reloads on every [onShow].
  */
 internal class HomeTab(private val activity: Activity, private val ui: DevUi) : ShellTab {
     private val app get() = MurmurApp.of(activity)
@@ -38,6 +42,9 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
 
     private lateinit var notices: LinearLayout
     private lateinit var list: LinearLayout
+    private lateinit var searchBox: View
+    private lateinit var search: EditText
+    private var query = ""
     private var view: View? = null
     private var loadSeq = 0
     /** True once the first load has rendered (tests wait for it). */
@@ -45,10 +52,31 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
 
     override fun createView(): View = view ?: ui.scrollColumn(ui.t.bg) {
         notices = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
+        searchBox = searchBox().also { addView(it) }
         list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }.also { addView(it) }
     }.first.also { v -> view = v; RetryUi.watch(activity, v) { load() } }
 
     override fun onShow() = load()
+
+    /** A5: History's search field, slimmer, with a × that clears it. Hidden until there is something to search. */
+    private fun searchBox(): View = with(ui) {
+        lateinit var clear: View
+        val holder = LinearLayout(activity)
+        search = holder.searchField(SEARCH, query) { q -> query = q; clear.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE; load() }.apply {
+            minHeight = dp(48); minimumHeight = dp(48)
+            setPadding(dp(16), dp(4), dp(52), dp(4))
+            // Hebrew queries type and read right to left.
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+        }
+        holder.removeView(search)
+        clear = iconButton(R.drawable.ic_lw_close, CLEAR, p.muted) { search.setText("") }.apply { visibility = View.GONE }
+        FrameLayout(activity).apply {
+            visibility = View.GONE
+            addView(search, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(clear, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.CENTER_VERTICAL))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(8) }
+        }
+    }
 
     fun setNotices(items: List<Notice>): Unit = with(ui) {
         if (view == null) createView()
@@ -65,14 +93,19 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         val seq = ++loadSeq
         thread(name = "home-load") {
             val retention = app.settings.load().retention
-            val rows = runCatching { app.history.purge(retention); app.history.recent(ShellPages.HOME_LIMIT) }.getOrDefault(emptyList())
+            val q = query
+            // A search covers what History lists, not just Home's recent rows.
+            val rows = runCatching {
+                app.history.purge(retention)
+                if (q.isBlank()) app.history.recent(ShellPages.HOME_LIMIT) else HistoryView.filter(app.history.recent(), q)
+            }.getOrDefault(emptyList())
             val ids = rows.map { it.id }
             val audio = runCatching { app.history.withAudio(ids) }.getOrDefault(emptySet())
             val versions = runCatching { app.history.versionsFor(ids) }.getOrDefault(emptyMap())
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed || seq != loadSeq) return@runOnUiThread
                 this.audio = audio; this.versions = versions
-                render(rows, retention)
+                render(rows, retention, q)
             }
         }
     }
@@ -83,10 +116,18 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
 
     private fun time(r: HistoryRow) = DateFormat.getTimeFormat(activity).format(Date(r.createdAt))
 
-    private fun render(rows: List<HistoryRow>, retention: dev.murmur.data.Retention): Unit = with(ui) {
+    private fun render(rows: List<HistoryRow>, retention: dev.murmur.data.Retention, q: String): Unit = with(ui) {
         if (view == null) createView()
         list.removeAllViews()
         loaded = true
+        val searching = q.isNotBlank()
+        searchBox.visibility = if (rows.isEmpty() && !searching) View.GONE else View.VISIBLE
+        if (rows.isEmpty() && searching) {
+            list.addView(tv(HistoryPages.empty(retention, q, 1).title, TypeScale.SUB, p.muted).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(24), 0, dp(24)); textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            })
+            return@with
+        }
         if (rows.isEmpty()) {
             val e = HistoryPages.empty(retention, "", 0)
             list.card { emptyState(e.title, e.hint) }
@@ -98,8 +139,8 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
             list.heading(g.label)
             for (r in g.rows) list.historyCard(r, now, usual)
         }
-        // A5: the rest (and search) live in History.
-        list.navRow(null, OLDER) { activity.startActivity(Intent(activity, HistoryActivity::class.java)) }
+        // A5: the rest live in History; a search already covers them.
+        if (!searching) list.navRow(null, OLDER) { activity.startActivity(Intent(activity, HistoryActivity::class.java)) }
     }
 
     private fun route(r: HistoryRow): DevUi.Route? = when (ShellPages.route(r)) {
@@ -173,6 +214,9 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
     companion object {
         /** A5: the row that ends the Home list and opens History. */
         const val OLDER = "Older dictations"
+        /** A5: the search field's hint and TalkBack label, and its clear button. */
+        const val SEARCH = "Search dictations"
+        const val CLEAR = "Clear search"
         /** Tapping a "(no speech)" card. */
         const val NOTHING = "Nothing to copy"
     }

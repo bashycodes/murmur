@@ -664,7 +664,7 @@ Every screen uses the app design (top bar, cards, light and dark):
 | Screen | Contents |
 |---|---|
 | Shell | top bar with the menu ☰; bottom bar *Home* / *Dictionary* / *Style* / *Snippets*; drawer: words / wpm / day streak, *Engines* card (opens where routing is set), *Settings*, *Permissions* (badge "N to fix"), *Help*, *More* (Notes with the quick note pinned on top, Insights, History, Calls, a Bubble switch), version. Back closes the drawer first |
-| Home | notices while dictation can't start (they open Permissions / Settings); recent dictations as cards by day (text, time · app, route tag, *Copy*, ⋮ *Open details* / *Delete*) |
+| Home | notices while dictation can't start (they open Permissions / Settings); a slim search field (filters all saved dictations, × clears); recent dictations as cards by day (text, time · app, route tag, *Copy*, ⋮ *Open details* / *Delete*) |
 | Permissions | banner while a required permission is missing; *Setup* (5 permissions + *Keep it running*); footer: what leaves the phone, from Functions. The engine status moved to Server & diagnostics → *Engine* |
 | Dictionary / Snippets tabs | search, cards (*heard → word*, *say → paste*), **+** to add, tap to edit, TalkBack action / long-press to delete; *Suggestions* card above the words while any wait; top-bar *Import or export* (JSON). Edit page: *Save* and *Delete* in the top bar (Save when changed + valid), Discard prompt, *Snippet* switch |
 | Style tab | group pills (Personal / Work / Email / Other), the phone's apps in that group (**+** adds one), a card per style with its rule and an example; a tap saves it |
