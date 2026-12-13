@@ -58,4 +58,18 @@ internal object UiTestKit {
     }
 
     fun idle() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    /** The whole scrolled page as a PNG under build/reports/screens/[dir] (the owner's screenshot). */
+    fun shot(a: Activity, dir: String, name: String) {
+        val scroll = walk(a.window.decorView).filterIsInstance<android.widget.ScrollView>().firstOrNull() ?: return
+        val col = scroll.getChildAt(0)
+        col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width.coerceAtLeast(1080), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
+        col.draw(c)
+        val out = java.io.File("build/reports/screens/$dir").apply { mkdirs() }
+        java.io.File(out, name).outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }

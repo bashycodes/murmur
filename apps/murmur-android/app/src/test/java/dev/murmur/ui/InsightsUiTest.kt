@@ -58,6 +58,7 @@ class InsightsUiTest {
         UiTestKit.assertTouchTargets(a, "insights")
     }
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun showsTheRecordedStatsAndRefreshesOnReturn() {
         val now = System.currentTimeMillis()
         app.insights.record(now, "one two three four five six", 6_000, "com.example.chat")
@@ -65,7 +66,8 @@ class InsightsUiTest {
         val a = settle(c.get()) { "TOTALS" in texts(it) }
         assertEquals("6", value(a, "Words dictated"))
         assertEquals("6", value(a, "Last 7 days"))
-        assertEquals("1 dictation", value(a, "Dictations"))
+        assertEquals("1", value(a, "Dictations"))
+        UiTestKit.shot(a, "insights", "insights.png")
         assertEquals("60 words/min", value(a, "Average speed"))
         assertEquals("1 day", value(a, "Current streak"))
         assertTrue(texts(a).toString(), "com.example.chat" in texts(a))
@@ -80,7 +82,7 @@ class InsightsUiTest {
         c.resume()
         settle(a) { value(it, "Words dictated") == "8" }
         assertEquals("8", value(a, "Words dictated"))
-        assertEquals("2 dictations", value(a, "Dictations"))
+        assertEquals("2", value(a, "Dictations"))
     }
 
     @Test fun clearingHistoryKeepsTheStats() {
