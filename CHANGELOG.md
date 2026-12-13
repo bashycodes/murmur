@@ -25,6 +25,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Android: the drawer, Settings, Permissions and Server & diagnostics all show what Functions chose (no more "Cloud, then rules"); Permissions says where audio goes and what leaves the phone, and keeps only permissions (engine status moved to Server & diagnostics).
 - Android: compact Home cards (tap to copy) with an "Older dictations" row, a summary line on dictation details, a clearer Calls language toggle.
 - Windows Settings: keyboard focus stays inside it, a failed server test says what to fix, Shortcuts lists plugin keys, the sidebar card shows models and opens Functions, and each settings item has its own icon.
+- Both apps: each plugin template has its own "Use when…" example and test sample, an empty "Use when…" asks to be filled in, placeholders are italic, and the Windows shortcut field says "Press keys…".
 
 ## [2.1.1] - 2026-12-12
 

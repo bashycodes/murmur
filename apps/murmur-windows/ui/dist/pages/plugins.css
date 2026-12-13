@@ -156,3 +156,6 @@ dialog.fl-dialog.lw-import-dlg { gap: 16px; width: min(560px, calc(100vw - 48px)
 #va_full:not([hidden]) { display: inline-block; margin-left: 8px; }
 .lw-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
 .lw-pick-card { border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+/* W11: shown while "Use when…" is empty. */
+.lw-pge-use-warn { color: var(--warning); }
+.lw-pge-use-warn[hidden] { display: none; }

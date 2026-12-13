@@ -65,6 +65,33 @@ export const CARDS: Card[] = [
   },
 ];
 
+/** Each template's "Use when…" example and test sample (W11). Android's
+ *  Plugins.EXAMPLES holds the same entry for an id both apps have; its
+ *  PluginExamplesTest checks they agree. Blank has none. */
+export const EXAMPLES: Record<string, [useWhen: string, sample: string]> = {
+  ticktick: ["I ask to add a task or a reminder", "remind me to water the plants tomorrow morning"],
+  agent: ["I ask an agent to change something in my project", "add a dark mode switch to the settings page"],
+  webhook: ["I want to send something to my web app", "log a thirty minute run in the park"],
+  script: ["I want my script to handle what I say", "count the words in this sentence"],
+  notes: ["I want to save a note", "idea: a reading list for the summer trip"],
+  polish: ["I ask to polish selected text", "so um the review moved to thursday i think"],
+  prompt_builder: ["I ask to turn a rough request into a prompt", "make a script that renames my photos by date"],
+};
+
+/** Test sample when the template has none (custom plugins). */
+export const FALLBACK_SAMPLE = "remind me to water the plants tomorrow morning";
+
+/** The "Use when…" placeholder: the template's example, else one from
+ *  the plugin's name. */
+export function useWhenHint(template: string | undefined, name: string): string {
+  const ex = EXAMPLES[template ?? ""]?.[0];
+  if (ex) return `e.g. ${ex}`;
+  return name.trim() ? `e.g. I ask for “${name.trim()}”` : "e.g. I ask to send it to my notes";
+}
+
+/** The test sample of a plugin made from `template`. */
+export const sampleFor = (template: string | undefined): string => EXAMPLES[template ?? ""]?.[1] ?? FALLBACK_SAMPLE;
+
 /** The editor's pre-fill for `card`; `path` = its script's copy. */
 export function prefill(card: Card, path = ""): Linear {
   return {

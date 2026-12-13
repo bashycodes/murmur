@@ -363,6 +363,40 @@ object Plugins {
         return if (cut < 0) u else u.substring(0, cut) + "?…"
     }
 
+    /**
+     * A10: each template's "Use when…" example and test sample. The Windows app's EXAMPLES
+     * (ui/src/lib/voice-action-templates.ts) holds the same entry for an id both apps have;
+     * PluginExamplesTest checks they agree. Blank has none.
+     */
+    val EXAMPLES = mapOf(
+        "webhook" to ("I want to send something to my web app" to "log a thirty minute run in the park"),
+        "webhook_ai" to ("I ask to send a task to my list" to "buy oat milk on friday"),
+        "popup" to ("I want to see the text in a card" to "the meeting room code is four two seven one"),
+        "popup_ai" to ("I ask to note down a task" to "call the dentist next tuesday"),
+        DoNotDisturb.TEMPLATE to ("I ask to silence my phone for a while" to "don't disturb me until three pm"),
+        "system_calendar" to ("I ask to add an event to my calendar" to "lunch with Sam on friday at noon"),
+        "system_timer" to ("I ask for a timer" to "set a timer for ten minutes for the pasta"),
+        "system_alarm" to ("I ask to set an alarm" to "alarm at seven thirty called gym"),
+        "system_contact" to ("I ask to save a new contact" to "new contact Alex Rivera, phone 555 0100"),
+        "system_email" to ("I ask to write an email" to "email the team that the demo moves to monday"),
+        "system_sms" to ("I ask to text someone" to "text Sam that I'm running ten minutes late"),
+        "system_wake_alarm" to ("I ask to be woken up" to "wake me up at six forty five"),
+        "selection_arabic" to ("I ask to write Arabic in Arabic script" to "marhaba, kifak?"),
+        "selection_grammar" to ("I ask to fix the grammar" to "their going too the store tomorow"),
+        "selection_shorter" to ("I ask to make text shorter" to "I just wanted to follow up and ask if you saw it"),
+    )
+
+    /** Test sample when the template has none (custom plugins). */
+    const val FALLBACK_SAMPLE = "Remind me to water the plants tomorrow morning"
+
+    /** The "Use when…" placeholder: the template's example, else one from the plugin's name. */
+    fun useWhenHint(template: String?, name: String): String =
+        EXAMPLES[template]?.let { "e.g. ${it.first}" }
+            ?: if (name.isBlank()) "e.g. I ask to send it to my notes" else "e.g. I ask for “${name.trim()}”"
+
+    /** The test sample of a plugin made from [template]. */
+    fun sampleFor(template: String?): String = EXAMPLES[template]?.second ?: FALLBACK_SAMPLE
+
     /** A template in the "New plugin" picker; [ai] = its AI step's prompt and fields (null = none). */
     data class Template(
         val id: String, val title: String, val description: String, val sink: String, val ai: Pair<String, List<PluginField>>? = null, val system: String = "",

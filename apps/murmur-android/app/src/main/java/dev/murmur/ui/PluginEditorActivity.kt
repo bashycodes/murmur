@@ -113,11 +113,11 @@ class PluginEditorActivity : Activity(), DictationScreen {
             else if (!r?.problem.isNullOrEmpty()) banner().show("${r!!.problem}: it can't run until you fix it.", Tone.WARN)
             card {
                 name = fieldRow("Name", r?.name ?: template?.title?.takeIf { template?.id != "blank" }.orEmpty(),
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, hint = "Send to my notes") { name.setError(null) }
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, hint = "Send to my notes") { name.setError(null); showUseWhen() }
                 name.edit.filters = arrayOf(android.text.InputFilter.LengthFilter(Plugins.MAX_NAME))
                 // D170: what Auto reads to pick this plugin.
                 useWhen = fieldRow("Use when…", r?.useWhen ?: template?.useWhen.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
-                    hint = "I ask to add a task or a reminder", help = "One line for Auto, which picks the plugin that fits what you say.") {}
+                    help = USE_WHEN_HELP) { showUseWhen() }
                 useWhen.edit.filters = arrayOf(android.text.InputFilter.LengthFilter(Plugins.MAX_USE_WHEN))
                 on = toggleRow("On", "Offered on the phone; off keeps it here unused", r?.enabled ?: true)
                 iconRow = navRow(PluginIcons.res(icon) ?: PluginsActivity.iconFor(sink), "Icon", PluginIconPicker.label(icon)) {
@@ -173,7 +173,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
                         aiFields = fieldRow("Fields, one per line (name: what it looks like)", Plugins.fieldsText(fields),
                             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                             hint = "title\ndue: YYYY-MM-DD or null", help = AI_HINT, minLines = 3) { aiFields.setError(null) }
-                        aiSample = fieldRow("Preview with", SAMPLE, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) {}
+                        aiSample = fieldRow("Preview with", Plugins.sampleFor(templateId), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) {}
                     }.also(::addView)
                 }
                 aiTry = action("Preview") { preview() }
@@ -188,6 +188,18 @@ class PluginEditorActivity : Activity(), DictationScreen {
             }
         }
         showUrl()
+        showUseWhen()
+    }
+
+    private val templateId get() = template?.id ?: row?.template
+
+    /** A10: "Use when…"'s placeholder, and a warning under it while it is empty. */
+    private fun showUseWhen() {
+        if (!::useWhen.isInitialized || !::name.isInitialized) return
+        ui.hint(useWhen.edit, Plugins.useWhenHint(templateId, name.text))
+        val empty = useWhen.text.isBlank() && !readOnly
+        useWhen.help.text = if (empty) NO_USE_WHEN else USE_WHEN_HELP
+        useWhen.help.setTextColor(if (empty) ui.t.badgeWarnFg else ui.p.muted)
     }
 
     /** The AI card; its box only while on. */
@@ -328,7 +340,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"
         const val AI_HINT = "Read from what you say. If they can't be, nothing is sent."
         const val AI_PASTE_NOTE = "Pastes the field named text, or the first field."
-        const val SAMPLE = "Remind me to water the plants tomorrow morning"
+        const val USE_WHEN_HELP = "One line for Auto, which picks the plugin that fits what you say."
+        const val NO_USE_WHEN = "Fill this in so Auto knows when to pick it."
 
         /** A Preview's fields in the step's order, `name: value` like the pop-up ("—" = not said). */
         internal fun previewText(fieldsJson: String, names: List<String>): String {
