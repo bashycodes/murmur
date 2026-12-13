@@ -495,10 +495,10 @@ internal class DevUi(val activity: Activity) {
         var text: String get() = edit.text.toString(); set(v) { edit.setText(v) }
     }
 
-    /** A10: a placeholder, italic and lighter than help text, so it never looks filled in. */
+    /** A10: a placeholder, italic in the muted colour, so it never looks filled in. */
     fun hint(e: EditText, text: CharSequence) {
         e.hint = SpannableStringBuilder(text).apply { setSpan(android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), 0, length, Spanned.SPAN_INCLUSIVE_INCLUSIVE) }
-        e.setHintTextColor((p.muted and 0xFFFFFF) or (0xA0 shl 24))
+        e.setHintTextColor(p.muted)
     }
 
     /** Label above an outlined input (10 dp radius, 1.5 dp outline); grey help and a red inline error below it. */

@@ -137,7 +137,7 @@ test("the name and the on switch sit above the graph, outside the step panel (D1
   assert.match(aside, /id="va_chord"/);
   // W11: no example chord, which another plugin may already use.
   assert.match(aside, /id="va_chord" placeholder="Press keys…"/);
-  assert.match(t, /id="va_use_warn">Auto can't pick this plugin until you fill this in\.</);
+  assert.match(t, /id="va_use_warn">Fill this in so Auto knows when to pick it\.</);
 });
 
 test("Esc with a test's bubble up only closes the bubble (D139)", async () => {

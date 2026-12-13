@@ -145,7 +145,7 @@ ${PICKER}
     <span class="lw-tf-hint" id="va_off_note"></span>
     <label class="lw-tf-field lw-pge-use"><span>Use when… <span class="lw-tf-hint">(for the Auto plugin shortcut)</span></span>
       <input class="fl-input" id="va_use_when" maxlength="${MAX_USE_WHEN}" />
-      <span class="lw-tf-hint lw-pge-use-warn" id="va_use_warn">Auto can't pick this plugin until you fill this in.</span></label>
+      <span class="lw-tf-hint lw-pge-use-warn" id="va_use_warn">Fill this in so Auto knows when to pick it.</span></label>
   </div>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
   <p class="lw-tf-err" id="va_err" role="alert"></p>

@@ -22,7 +22,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: Data and privacy, the Home banner, OpenRouter's "Used for", spend labels and the sidebar card follow Functions; each function page shows what runs it now and its unencrypted warning.
 - Windows plugin editor: Test run says what it would paste (with Copy) under the toolbar and opens the last step's output; the AI step is "Ask AI" with a growing Instructions box; a new plugin asks for a name only on Save.
 - Android: quieter Plugins page and editor. Rows say what a plugin does (no host, no AI badge), the tile choice is one row, Tasker details fold away, and the editor pins Save with Add to home screen and Delete in a ⋮ menu.
-- Both apps: each plugin template has its own "Use when…" example and test sample, an empty "Use when…" warns that Auto can't pick the plugin, placeholders are lighter and italic, and the Windows shortcut field says "Press keys…".
+- Both apps: each plugin template has its own "Use when…" example and test sample, an empty "Use when…" asks to be filled in, placeholders are italic, and the Windows shortcut field says "Press keys…".
 
 ## [2.1.1] - 2026-12-12
 

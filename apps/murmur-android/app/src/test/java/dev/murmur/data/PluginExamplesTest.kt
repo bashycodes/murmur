@@ -24,9 +24,12 @@ class PluginExamplesTest {
     @Test fun windowsAgreesOnSharedTemplates() {
         val ts = File("../../murmur-windows/ui/src/lib/voice-action-templates.ts")
         assertTrue("run from the app module", ts.isFile)
+        val text = ts.readText()
+        val block = text.substringAfter("export const EXAMPLES").substringAfter("{\n").substringBefore("\n};")
         val windows = Regex("""^\s*(\w+): \["((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"],$""", RegexOption.MULTILINE)
-            .findAll(ts.readText()).associate { it.groupValues[1] to (it.groupValues[2] to it.groupValues[3]) }
-        assertTrue("Windows' EXAMPLES not found", windows.size >= 5)
+            .findAll(block).associate { it.groupValues[1] to (it.groupValues[2] to it.groupValues[3]) }
+        // One entry per line: a wrapped entry fails here instead of being skipped.
+        assertEquals("Windows' EXAMPLES entries", block.lines().count { it.isNotBlank() }, windows.size)
         val shared = windows.keys intersect Plugins.EXAMPLES.keys
         assertTrue("webhook" in shared)
         for (id in shared) assertEquals(id, windows[id], Plugins.EXAMPLES[id])

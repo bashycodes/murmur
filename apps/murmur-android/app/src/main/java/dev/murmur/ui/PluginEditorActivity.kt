@@ -341,7 +341,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val AI_HINT = "Read from what you say. If they can't be, nothing is sent."
         const val AI_PASTE_NOTE = "Pastes the field named text, or the first field."
         const val USE_WHEN_HELP = "One line for Auto, which picks the plugin that fits what you say."
-        const val NO_USE_WHEN = "Auto can't pick this plugin until you fill this in."
+        const val NO_USE_WHEN = "Fill this in so Auto knows when to pick it."
 
         /** A Preview's fields in the step's order, `name: value` like the pop-up ("—" = not said). */
         internal fun previewText(fieldsJson: String, names: List<String>): String {

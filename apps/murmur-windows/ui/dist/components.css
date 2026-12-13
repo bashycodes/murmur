@@ -70,7 +70,7 @@
 
 /* Inputs — 36px, radius 8, 1px neutral-300 outline, 2px neutral-500 on hover/focus */
 .fl-input { display: flex; height: 36px; width: 200px; padding: 10px 12px; border: none; border-radius: 8px; outline: 1px solid var(--neutral-300); background: var(--shade-white); color: var(--neutral-800); font: 400 16px/24px var(--font-sans); }
-.fl-input::placeholder { color: var(--foreground-tertiary); opacity: .75; font-size: 15px; font-style: italic; }
+.fl-input::placeholder { color: var(--foreground-tertiary); font-size: 15px; font-style: italic; }
 .fl-input:hover, .fl-input:focus { outline: 2px solid var(--neutral-500); }
 .fl-input:disabled { opacity: .5; cursor: not-allowed; }
 .fl-select { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 36px; width: 100%; padding: 8px 12px; border: none; border-radius: 8px; outline: 1px solid var(--neutral-300); background: var(--shade-white); color: var(--foreground); font: 400 15px/20px var(--font-sans); cursor: pointer; text-align: left; transition: all .3s; }
