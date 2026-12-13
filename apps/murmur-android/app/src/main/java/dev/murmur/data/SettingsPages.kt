@@ -15,16 +15,17 @@ import java.util.Locale
  */
 object SettingsPages {
     /**
-     * [STYLE] = Writing style (D27); [APP_STYLES] = its per-app bucket list, opened from [STYLE] (not a hub row).
+     * [APP_STYLES] = Writing style's per-app bucket list (D27), opened from the Style tab (UX A22: the hub's
+     * Writing style row opens that tab; no page of its own).
      * [FUNCTIONS] = the functions, or one function's page (D178, D193: Speech to text, AI cleanup and
      * Read aloud have no pages of their own any more). [VOICE] = one language's voice picker, opened
      * from Functions › Read aloud (not a hub row).
      */
-    enum class Page { HUB, LANGUAGE, STYLE, APP_STYLES, TIMING, BUBBLE, VOICE, APPS, HISTORY, FUNCTIONS, WHATS_NEW }
+    enum class Page { HUB, LANGUAGE, APP_STYLES, TIMING, BUBBLE, VOICE, APPS, HISTORY, FUNCTIONS, WHATS_NEW }
 
     val TITLES = mapOf(
-        Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.STYLE to "Writing style", Page.APP_STYLES to "Style per app",
-        Page.TIMING to "Timing & limits", Page.BUBBLE to "Carousel", Page.VOICE to "Voice", Page.APPS to "Excluded apps", Page.HISTORY to "History",
+        Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.APP_STYLES to "Style per app",
+        Page.TIMING to "Timing & limits", Page.BUBBLE to "Bubble & Carousel", Page.VOICE to "Voice", Page.APPS to "Excluded apps", Page.HISTORY to "History",
         Page.FUNCTIONS to "Functions", Page.WHATS_NEW to WhatsNew.TITLE,
     )
 
@@ -179,12 +180,11 @@ object SettingsSummary {
     fun timing(s: Settings): String =
         (if (s.endpointSilenceMs > 0) "Stops after a ${seconds(s.endpointSilenceMs)} s pause" else "Stops when you tap") + " · ${s.capMinutes} min max"
 
-    /** Carousel row (D168): the bubble's size ("100%"), then what else its Bubble card has on. */
-    fun bubble(s: Settings): String = listOfNotNull(
+    /** Bubble & Carousel row (D168, UX A13): the Carousel's [items] shown, the bubble's size, how it shrinks ("5 items · 75% · shrinks when idle"). */
+    fun bubble(s: Settings, items: Int): String = listOfNotNull(
+        if (items == 1) "1 item" else "$items items",
         "${bubbleSizePercent(s.bubbleScale)}%",
-        if (s.livePreview) "live preview" else null,
         if (!s.shrinkBubble) null else if (s.shrinkToDot) "shrinks to a dot" else "shrinks when idle",
-        if (s.shakeToReveal) "shake to restore" else null,
     ).joinToString(" · ")
 
     /** Reading speed as shown: "1×", "1.25×". */

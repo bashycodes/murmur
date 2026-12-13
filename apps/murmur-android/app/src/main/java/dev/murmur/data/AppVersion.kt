@@ -8,8 +8,11 @@ import dev.murmur.BuildConfig
  *   build = `abc1234` / `abc1234-dirty` / `unknown`; full = `0.2.0+abc1234.dirty` (SemVer build metadata).
  */
 data class AppBuild(val version: String, val code: Int, val build: String, val full: String) {
-    /** Settings footer: "Version 0.2.0 · abc1234". */
-    fun label() = "Version $version · $build"
+    /** Settings → About: "Version 0.2.0"; a tap shows [label]. */
+    fun versionLabel() = "Version $version"
+
+    /** "Version 0.2.0 · abc1234". */
+    fun label() = "${versionLabel()} · $build"
 
     /** Developer → Build row: "0.2.0 (200) · build abc1234". */
     fun detail() = "$version ($code) · build $build"

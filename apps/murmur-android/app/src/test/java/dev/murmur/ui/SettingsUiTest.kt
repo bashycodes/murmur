@@ -52,13 +52,15 @@ class SettingsUiTest {
         val t = texts(a)
         // AndroidSettings.dc.html: General / Engines & functions (D193) / Data & privacy.
         for (want in listOf("General", SettingsActivity.ENGINES_AND_FUNCTIONS, "Data & privacy", "Advanced", "About", "Language", "Writing style", "Chats casual · Email formal",
-            "Carousel", "Excluded apps", "Timing & limits", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
+            "Bubble & Carousel", "Excluded apps", "Timing & limits", "Keep history", "Debug log", "Learn from my edits")) {
             assertTrue(want, want in t)
         }
         // D193: a function's settings are on its Functions page; the cloud's on Engines › OpenRouter.
         for (gone in listOf("Models", "Connections", "Speech to text", "AI cleanup", "Read aloud", "Cloud")) assertFalse(gone, gone in t)
         // Omitted on purpose: no opacity setting, no screen reading; the Bubble row names its read-aloud and command sections.
         for (gone in listOf("Bubble opacity", "Use what's on screen", "Bubble size")) assertFalse(gone, gone in t)
+        // UX A26: the test switch lives in Server & diagnostics.
+        assertFalse("Mock engine" in t)
         for (want in listOf(EnginesActivity.TITLE, "Functions", "Server & diagnostics")) assertTrue(want, want in t)
         assertTrue(t.any { it.startsWith("Version ") && "(" !in it })
     }
@@ -75,9 +77,20 @@ class SettingsUiTest {
     @Test fun aboutRowShowsTheAppVersionLabel() {
         val a = launch()
         val label = AppVersion.current.label()
-        // D26: the About row names the commit, like the main screen.
+        // UX A26: "Version x.y.z"; a tap shows the commit (D26).
+        val short = AppVersion.current.versionLabel()
+        assertTrue(short in texts(a))
+        assertFalse(label in texts(a))
+        val row = rowTitled(a, short)
+        row.performClick()
         assertTrue(label, label in texts(a))
         assertTrue(label, label.endsWith(" · ${AppVersion.current.build}"))
+        row.performClick()
+        assertFalse("a second tap hides it", label in texts(a))
+        // A long press copies the full line for bug reports.
+        row.performLongClick()
+        val clip = a.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertEquals(label, clip.getItemAt(0).text.toString())
     }
 
     @Test fun aboutSourceRowOpensTheProjectPage() {
@@ -93,12 +106,12 @@ class SettingsUiTest {
     @Test fun hubRowsShowTheirCurrentValue() {
         val a = launch()
         val t = texts(a)
-        assertTrue(t.toString(), "100% · shrinks to a dot · shake to restore" in t)
+        assertTrue(t.toString(), t.any { Regex("""\d+ items? · 100% · shrinks to a dot""").matches(it) })
         assertTrue("Banking apps" in t)
         assertTrue("Until you delete it. Stored only on this phone." in t)
         assertTrue("D104: a fresh install never auto-ends", t.any { it.startsWith("Stops when you tap") })
-        val row = rowTitled(a, "Carousel")
-        assertTrue(row.contentDescription.toString(), row.contentDescription.startsWith("Carousel, 100%"))
+        val row = rowTitled(a, "Bubble & Carousel")
+        assertTrue(row.contentDescription.toString(), Regex("""Bubble & Carousel, \d+ items? · 100%.*""").matches(row.contentDescription))
     }
 
     @Test fun debugLogRowAppliesAtOnce() {
@@ -115,7 +128,7 @@ class SettingsUiTest {
 
     @Test fun everyTouchTargetIsAtLeast48dp() {
         val fns = dev.murmur.data.Functions.Fn.entries.map { FunctionsPage.intent(androidx_ctx(), it) }
-        for (i in listOf(Page.HUB, Page.LANGUAGE, Page.STYLE, Page.APP_STYLES, Page.TIMING, Page.BUBBLE, Page.APPS, Page.HISTORY, Page.FUNCTIONS).map { SettingsActivity.intent(androidx_ctx(), it) } + fns) {
+        for (i in listOf(Page.HUB, Page.LANGUAGE, Page.APP_STYLES, Page.TIMING, Page.BUBBLE, Page.APPS, Page.HISTORY, Page.FUNCTIONS).map { SettingsActivity.intent(androidx_ctx(), it) } + fns) {
             val a = Robolectric.buildActivity(SettingsActivity::class.java, i).setup().visible().get()
             val p = a.title
             for (v in walk(a.window.decorView).filter { it.isClickable && it.visibility == View.VISIBLE && !(it is TextView && it.isTextSelectable && it !is EditText) }) {
@@ -126,7 +139,8 @@ class SettingsUiTest {
     }
 
     @Test fun switchRowsReadAsOneSwitchAndApplyAtOnce() {
-        val a = launch()
+        // UX A26: Mock engine is in Server & diagnostics.
+        val a = Robolectric.buildActivity(DeveloperActivity::class.java).setup().visible().get()
         val row = rowTitled(a, "Mock engine")
         val info = row.createAccessibilityNodeInfo()
         assertEquals(Switch::class.java.name, info.className)
@@ -140,6 +154,15 @@ class SettingsUiTest {
         assertTrue(row.createAccessibilityNodeInfo().isChecked)
         row.performClick()
         assertFalse(app.settings.load().mockEngine)
+    }
+
+    @Test fun mockEngineSwitchFollowsTheStoreOnResume() {
+        val c = Robolectric.buildActivity(DeveloperActivity::class.java).setup().visible()
+        val app = MurmurApp.of(c.get())
+        app.settings.save(app.settings.load().copy(mockEngine = true))
+        c.pause().resume()
+        assertTrue(rowTitled(c.get(), "Mock engine").createAccessibilityNodeInfo().isChecked)
+        app.settings.save(app.settings.load().copy(mockEngine = false))
     }
 
     @Test fun bubbleSizeSliderShowsThePercentAndAppliesAtOnce() {
@@ -184,7 +207,9 @@ class SettingsUiTest {
 
     @Test fun theCarouselPageKeepsOnlyTheCarouselAndTheBubble() {
         val t = texts(launch(Page.BUBBLE))
-        assertTrue("Carousel" in t)
+        assertTrue("Bubble & Carousel" in t)
+        // UX A13: the explanation comes first, above the list.
+        assertEquals(SettingsActivity.CAROUSEL_INTRO, t.first { it != "Bubble & Carousel" })
         // D168: the scattered wheel settings are gone.
         for (gone in listOf("Reading speed", "READ ALOUD", "Your own AI server's speech model", "Translate button", "COMMAND MODE", "When text is selected", "Always")) assertFalse(gone, gone in t)
     }
@@ -263,21 +288,21 @@ class SettingsUiTest {
         assertTrue(rowTitled(a, "Keep").createAccessibilityNodeInfo().isChecked)
     }
 
-    /** D27: one choice group per bucket, apply at once, with an example line per choice. */
-    @Test fun writingStylePageAppliesAtOnce() {
-        val a = launch(Page.STYLE)
-        val t = texts(a)
-        for (want in listOf("PERSONAL MESSAGES", "WORK MESSAGES", "EMAIL", "CODE", "OTHER", "Style per app", "Built-in list only")) assertTrue(want, want in t)
-        assertTrue(t.toString(), t.any { it.startsWith("“Sounds good. See you at 7:30”") })
-        val app = MurmurApp.of(a)
-        // Second "Very casual" row = Work messages (bucket order: personal, work, email, other).
-        val rows = walk(a.window.decorView).filter { v -> v.isClickable && v is ViewGroup && walk(v).any { it is TextView && it.text.toString() == "Very casual" } }
-        assertEquals(4, rows.size)
-        rows[1].performClick()
-        assertEquals(dev.murmur.core.Style.VERY_CASUAL, app.settings.load().styles.work)
-        assertEquals(dev.murmur.core.Style.CASUAL, app.settings.load().styles.personal)
-        assertTrue(rows[1].createAccessibilityNodeInfo().isChecked)
-        app.settings.save(app.settings.load().copy(styles = dev.murmur.core.Styles()))
+    @Test fun stylePerAppRowOpensItsPage() {
+        val a = launch()
+        assertTrue("Built-in list only" in texts(a))
+        rowTitled(a, "Style per app").performClick()
+        assertEquals(Page.APP_STYLES.name, shadowOf(a).nextStartedActivity.getStringExtra(SettingsActivity.EXTRA_PAGE))
+    }
+
+    /** UX A22: Writing style opens the Style tab; there is no second page. */
+    @Test fun writingStyleRowOpensTheStyleTab() {
+        val a = launch()
+        rowTitled(a, "Writing style").performClick()
+        val i = shadowOf(a).nextStartedActivity
+        assertEquals(MainActivity::class.java.name, i.component?.className)
+        assertEquals(ShellPages.Tab.STYLE.name, i.getStringExtra(MainActivity.EXTRA_TAB))
+        assertTrue("Back comes here again", i.getBooleanExtra(MainActivity.EXTRA_BACK_TO_SETTINGS, false))
     }
 
     @Test fun hubOffersBackupAndRestoreThroughTheSystemFilePicker() {

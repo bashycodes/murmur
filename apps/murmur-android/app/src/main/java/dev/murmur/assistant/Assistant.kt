@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.Settings
 import android.service.voice.VoiceInteractionService
@@ -83,9 +84,26 @@ object Assistant {
     /** The fallback when a phone has no voice input screen: Default apps. */
     fun defaultAppsIntent(): Intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    /**
+     * UX A12: Samsung's side key settings (the page's name differs across One UI versions), the first
+     * that resolves; null on other phones, where the setup steps show without the button.
+     */
+    fun sideKeyIntent(pm: PackageManager): Intent? = SIDE_KEY_PAGES
+        .map { Intent().setClassName(SETTINGS_PACKAGE, it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        .firstOrNull { pm.resolveActivity(it, 0) != null }
+
+    private const val SETTINGS_PACKAGE = "com.android.settings"
+    private val SIDE_KEY_PAGES = listOf("$SETTINGS_PACKAGE.Settings\$FunctionKeySettingsActivity", "$SETTINGS_PACKAGE.Settings\$SideKeySettingsActivity")
+
     const val TITLE = "Digital assistant"
     const val ROW = "Use Murmur as the digital assistant"
-    const val ON = "On: the side key's long press starts Auto"
+    const val ON = "On · hold the side key to dictate"
     const val OFF = "Off"
-    const val NOTE = "Hold the side key to run Auto. On Samsung, set Side button › Press and hold too."
+    const val HOW = "How to set up"
+    val STEPS = listOf(
+        "1. Turn this on: pick Murmur as the digital assistant app.",
+        "2. Samsung: Side button › Press and hold › Digital assistant.",
+        "3. Hold the side key and speak.",
+    )
+    const val SIDE_KEY_BUTTON = "Open side button settings"
 }

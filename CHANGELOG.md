@@ -29,6 +29,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows Settings: keyboard focus stays inside it, a failed server test says what to fix, Shortcuts lists plugin keys, the sidebar card shows models and opens Functions, and each settings item has its own icon.
 - Both apps: each plugin template has its own "Use when…" example and test sample, an empty "Use when…" asks to be filled in, placeholders are italic, and the Windows shortcut field says "Press keys…".
 - Android: settings pages save each change at once ("Saved"), Excluded apps is a searchable app list with checkboxes, and Timing uses a switch, a seconds slider and a minutes stepper.
+- Android: shorter drawer (one Bubble switch; the quick note sits in Notes), "Bubble & Carousel" page, digital assistant setup steps, Writing style opens the Style tab, Mock engine moved to Server & diagnostics, version without the build hash until tapped.
 
 ## [2.1.1] - 2026-12-12
 
