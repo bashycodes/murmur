@@ -26,7 +26,12 @@
 .lw-mt-actions { flex: none; display: flex; align-self: center; gap: 2px; }
 
 .lw-mt-detail-head { display: flex; align-items: center; gap: 8px; }
-.lw-mt-title { margin: 12px 0 0; font: 600 20px/28px var(--font-sans); color: var(--foreground); }
+.lw-mt-title-row { display: flex; align-items: center; gap: 4px; margin-top: 12px; }
+.lw-mt-title { field-sizing: content; min-width: 8ch; max-width: 100%; margin: 0 0 0 -6px; padding: 0 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; font: 600 20px/32px var(--font-sans); color: var(--foreground); }
+.lw-mt-title:hover { border-color: var(--border); }
+.lw-mt-title:focus { outline: none; border-color: var(--foreground-tertiary); }
+.lw-mt-title::placeholder { color: var(--foreground-tertiary); }
+.lw-mt-title-edit { display: flex; color: var(--foreground-tertiary); cursor: pointer; }
 .lw-mt-sub { margin: 0; color: var(--foreground-tertiary); }
 .lw-mt-note { margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--background-tertiary); color: var(--neutral-600); }
 .lw-mt-turns { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }

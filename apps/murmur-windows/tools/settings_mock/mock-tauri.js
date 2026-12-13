@@ -233,6 +233,8 @@
     { key: "slack", exe: "slack.exe", name: "Slack", default_bucket: "work" },
     { key: "telegram", exe: "telegram.exe", name: "Telegram", default_bucket: "personal" },
     { key: "whatsapp", exe: "whatsapp.exe", name: "WhatsApp", default_bucket: "personal" },
+    { key: "element", exe: "element.exe", name: "Element", default_bucket: "personal" },
+    { key: "line", exe: "line.exe", name: "LINE", default_bucket: "personal" },
   ];
   let suggestions = [{ word: "Korra Note", heard: "cora note", app: "slack.exe", ts: now, count: 2 }];
   const listeners = {};
@@ -496,7 +498,7 @@
   let noteSeq = 4;
   let meetingView = { recording: null, transcribing: null, queued: 0, warning: "" };
   let meetings = [
-    { id: "m2", started_ms: now - 3600e3, duration_ms: 1520e3, app: "teams.exe", status: "done", has_audio: true, routes: { local: 51 }, turns: [
+    { id: "m2", started_ms: now - 3600e3, duration_ms: 1520e3, app: "teams.exe", status: "done", has_audio: true, routes: { remote: 7, local: 1 }, turns: [
       { speaker: "me", start_ms: 1000, end_ms: 4000, text: "Thanks for joining, let's go over the release plan." },
       { speaker: "others", start_ms: 5200, end_ms: 9800, text: "Sounds good. The installer build is ready for testing." },
       { speaker: "me", start_ms: 12000, end_ms: 15000, text: "Great, I'll try it on the laptop tonight." },
@@ -515,6 +517,8 @@
   // ?meetings=0: a fresh install, nothing recorded yet (D136).
   if (new URLSearchParams(location.search).get("meetings") === "0") meetings = [];
   window.__opened = [];
+  // meetings::store::title_of, roughly: the user's, else the summary's first words.
+  const meetingTitle = (m) => m.title || (m.summary?.status === "done" ? m.summary.text.split(/[.!?;:\n]/)[0].split(/\s+/).slice(0, 6).join(" ") : "");
   const noteOrder = (a, b) => b.pinned - a.pinned || b.updated_ms - a.updated_ms || (a.id < b.id ? -1 : 1);
   const cmds = {
     note_list: ({ query }) => {
@@ -525,6 +529,10 @@
       const id = `note-${noteSeq++}`;
       notes.push({ id, title: "Untitled", preview: "", words: 0, created_ms: Date.now(), updated_ms: Date.now(), pinned: false, quick: false });
       return id;
+    },
+    note_delete: ({ id }) => {
+      if (id === "scratchpad") throw "the Quick note cannot be deleted (use Clear)";
+      notes = notes.filter((n) => n.id !== id);
     },
     note_set_pinned: ({ id, pinned }) => {
       const n = notes.find((x) => x.id === id);
@@ -539,12 +547,18 @@
     meeting_state: () => ({ ...meetingView }),
     meeting_list: () => meetings.map((m) => ({
       id: m.id, started_ms: m.started_ms, duration_ms: m.duration_ms, app: m.app ?? null, status: m.status,
-      error: m.error ?? null, turns: m.turns.length, preview: (m.turns[0]?.text ?? "").slice(0, 120), has_audio: m.has_audio,
+      error: m.error ?? null, title: meetingTitle(m), turns: m.turns.length, preview: (m.turns[0]?.text ?? "").slice(0, 120), has_audio: m.has_audio,
     })),
     meeting_get: ({ id }) => {
       const m = meetings.find((x) => x.id === id);
       if (!m) throw "this meeting no longer exists";
-      return JSON.parse(JSON.stringify(m));
+      return { ...JSON.parse(JSON.stringify(m)), title: meetingTitle(m) || undefined };
+    },
+    meeting_rename: ({ id, title }) => {
+      const m = meetings.find((x) => x.id === id);
+      if (!m) throw "no such meeting";
+      m.title = title.trim() || undefined;
+      window.__emit("meetings:changed", meetingView);
     },
     meeting_copy: ({ id }) => {
       const m = meetings.find((x) => x.id === id);
@@ -588,6 +602,12 @@
     },
     get_prefs: () => structuredClone(prefs),
     whats_new_seen: () => { prefs.whats_new_2 = false; },
+    // W27: whats_new::notes(), synthetic.
+    whats_new_notes: () => [
+      { version: "2.1.1", items: ["Shorter help texts: one short line per setting, set up each engine once under Settings → Engines.", "Pick which engine runs each function under Settings › Functions."] },
+      { version: "2.1.0", items: ["Settings is simpler: Engines and Functions are compact lists."] },
+      { version: "2.0.6", items: ["Plugins: pick an icon for a plugin."] },
+    ],
     // The editor's Test run (D139: the draft itself, saved or not): every
     // step reports at once, a pop-up step with the sample as its text.
     voice_action_test: ({ action, text, step }) => {

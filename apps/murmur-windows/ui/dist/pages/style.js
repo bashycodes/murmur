@@ -152,28 +152,36 @@ function pickTab(b, focus = false) {
     if (focus)
         $(`style_tab_${b}`).focus();
 }
-/** Apps that land in `b` now: your rows, then built-ins you didn't move. */
+/** Apps that land in `b` now: your rows, then built-ins you didn't move.
+ *  [display name, exe name or web host] (W26: the name shows, the exe is
+ *  the tooltip). */
 function appsIn(b) {
-    const names = [];
-    const push = (n) => {
-        if (!names.includes(n))
-            names.push(n);
+    const apps = [];
+    const push = (key, c) => {
+        const name = c?.name ?? appKey(key);
+        if (!apps.some(([n]) => n === name))
+            apps.push([name, c?.exe ?? key]);
     };
     for (const r of appRows)
         if (r.bucket === b)
-            push(choiceFor(r.key)?.name ?? r.key);
+            push(r.key, choiceFor(r.key));
     for (const c of styleChoices.defaults)
         if (c.default_bucket === b && !hasAppRow(c.key))
-            push(c.name ?? c.exe);
-    return names;
+            push(c.key, c);
+    return apps;
 }
 function renderBanner() {
     $("style_banner_title").textContent = TABS[tab].banner;
     const names = appsIn(tab);
-    const chips = names.slice(0, MAX_CHIPS).map((n) => el("span", "lw-style-chip", n));
+    const chips = names.slice(0, MAX_CHIPS).map(([n, exe]) => {
+        const chip = el("span", "lw-style-chip", n);
+        if (exe !== n)
+            chip.title = exe;
+        return chip;
+    });
     if (names.length > MAX_CHIPS) {
         const more = el("span", "lw-style-chip", `+${names.length - MAX_CHIPS} more`);
-        more.title = names.slice(MAX_CHIPS).join(", ");
+        more.title = names.slice(MAX_CHIPS).map(([n]) => n).join(", ");
         chips.push(more);
     }
     if (names.length === 0)

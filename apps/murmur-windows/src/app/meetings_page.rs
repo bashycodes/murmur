@@ -258,9 +258,22 @@ pub(super) fn meeting_get(
     state: tauri::State<'_, AppState>,
     id: String,
 ) -> Result<meetings::store::Meeting, String> {
-    meetings_of(&state)?
+    let mut m = meetings_of(&state)?
         .get(&id)
-        .ok_or_else(|| "this meeting no longer exists".to_string())
+        .ok_or_else(|| "this meeting no longer exists".to_string())?;
+    // What the page shows: the user's title or the default one.
+    m.title = Some(meetings::store::title_of(&m)).filter(|t| !t.is_empty());
+    Ok(m)
+}
+
+/// W25: the title typed on the meeting's page ("" = the default again).
+#[tauri::command]
+pub(super) fn meeting_rename(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    title: String,
+) -> Result<(), String> {
+    meetings_of(&state)?.rename(&id, &title)
 }
 
 /// The transcript as "[m:ss] Me: …" lines, on the clipboard.

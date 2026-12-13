@@ -54,3 +54,4 @@ pub mod transforms;
 pub mod tts;
 pub mod voice_actions;
 pub mod webhook;
+pub mod whats_new;

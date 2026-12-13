@@ -1,0 +1,145 @@
+//! What's new (W27): the release notes of CHANGELOG.md, read at build
+//! time, newest release first, cut to what this app shows.
+
+use serde::Serialize;
+
+const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+
+/// Releases the dialog shows (the newest, then the older ones folded).
+const MAX_RELEASES: usize = 6;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Release {
+    pub version: String,
+    pub items: Vec<String>,
+}
+
+/// The bundled CHANGELOG's releases.
+pub fn notes() -> Vec<Release> {
+    releases(CHANGELOG, MAX_RELEASES)
+}
+
+/// The dated releases of a Keep a Changelog file, newest first (Unreleased
+/// skipped), each with the entries a Windows user cares about; releases
+/// left with none are skipped.
+pub fn releases(md: &str, max: usize) -> Vec<Release> {
+    let mut out: Vec<Release> = Vec::new();
+    let mut cur: Option<Release> = None;
+    let mut item: Option<String> = None;
+    fn finish_item(cur: &mut Option<Release>, item: &mut Option<String>) {
+        if let (Some(r), Some(t)) = (cur.as_mut(), item.take()) {
+            r.items.extend(for_windows(&t));
+        }
+    }
+    for line in md.lines() {
+        if let Some(h) = line.strip_prefix("## [") {
+            finish_item(&mut cur, &mut item);
+            out.extend(cur.take().filter(|r| !r.items.is_empty()));
+            let version = h.split(']').next().unwrap_or("");
+            if version.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                cur = Some(Release {
+                    version: version.to_string(),
+                    items: Vec::new(),
+                });
+            }
+        } else if let Some(t) = line.strip_prefix("- ") {
+            finish_item(&mut cur, &mut item);
+            item = Some(t.trim().to_string());
+        } else if let (Some(t), true) = (item.as_mut(), line.starts_with("  ")) {
+            t.push(' ');
+            t.push_str(line.trim());
+        } else {
+            finish_item(&mut cur, &mut item);
+        }
+    }
+    finish_item(&mut cur, &mut item);
+    out.extend(cur.filter(|r| !r.items.is_empty()));
+    out.truncate(max);
+    out
+}
+
+/// An entry as plain text, or `None` when it is about another part
+/// (Android, the server, docs). "Windows: " is dropped, decision ids too.
+fn for_windows(entry: &str) -> Option<String> {
+    let text: String = entry.chars().filter(|c| !matches!(c, '*' | '`')).collect();
+    let mut text = text.trim().to_string();
+    if let Some((prefix, rest)) = text.split_once(':').filter(|(p, _)| p.len() <= 40) {
+        if prefix == "Windows" {
+            text = rest.trim().to_string();
+        } else if !prefix.contains("Windows")
+            && ["Android", "erver", "Docs", "Core", "CI", "core"]
+                .iter()
+                .any(|w| prefix.contains(w))
+        {
+            return None;
+        }
+    }
+    let text = drop_decision_ids(&text);
+    (!text.is_empty()).then_some(text)
+}
+
+/// " (D193)" and " (D85, D121)" go; other brackets stay.
+fn drop_decision_ids(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find(" (D") {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i + 2..];
+        match tail.find(')') {
+            Some(j)
+                if tail[..j].split(", ").all(|d| {
+                    d.len() > 1 && d.starts_with('D') && d[1..].chars().all(|c| c.is_ascii_digit())
+                }) =>
+            {
+                rest = &tail[j + 1..];
+            }
+            _ => {
+                out.push_str(" (");
+                rest = tail;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MD: &str = "# Changelog\n\nIntro.\n\n## [Unreleased]\n\n- Windows: not out yet.\n\n\
+## [3.1.0] - 2027-01-02\n\n### Added\n\n- Windows: a new button in Settings → Engines (D300).\n\
+- Android: phone only.\n- Plugins: both apps, with a long line\n  that wraps (see D12 notes).\n\
+- **Server**: server only.\n- murmur-server and Windows: both (D1, D2).\n\n\
+## [3.0.1] - 2027-01-01\n\n- Android: phone only.\n\n## [3.0.0] - 2026-12-31\n\n- First.\n";
+
+    #[test]
+    fn newest_release_first_with_only_windows_entries() {
+        let r = releases(MD, 6);
+        assert_eq!(
+            r,
+            [
+                Release {
+                    version: "3.1.0".into(),
+                    items: vec![
+                        "a new button in Settings → Engines.".into(),
+                        "Plugins: both apps, with a long line that wraps (see D12 notes).".into(),
+                        "murmur-server and Windows: both.".into(),
+                    ],
+                },
+                Release {
+                    version: "3.0.0".into(),
+                    items: vec!["First.".into()],
+                },
+            ]
+        );
+        assert_eq!(releases(MD, 1).len(), 1);
+    }
+
+    #[test]
+    fn the_bundled_changelog_has_notes() {
+        let n = notes();
+        assert!(!n.is_empty() && n.len() <= MAX_RELEASES);
+        assert!(n.iter().all(|r| !r.items.is_empty()));
+    }
+}

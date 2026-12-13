@@ -2,8 +2,10 @@
 // pinned first, then the most recent. Opening a note (or New note)
 // shows it in the notes window (`note_open`; ui/src/scratchpad.ts is that
 // window's editor). This window never reads or writes a note's text itself:
-// it only lists (`note_list`), creates (`note_create`) and pins
-// (`note_set_pinned`) — the capability split tests/capabilities.rs checks.
+// it only lists (`note_list`), creates (`note_create`), pins
+// (`note_set_pinned`) and deletes (`note_delete`) — the capability split
+// tests/capabilities.rs checks. A note left empty is discarded by the notes
+// window when it leaves it (`note_flush`).
 // The design's "Add to Murmur bar" toggle has no backend and is left out.
 
 import { $, el } from "../lib/dom.js";
@@ -32,25 +34,16 @@ const TEMPLATE = `
 <div class="lw-page lw-sp">
   <div class="lw-page-head lw-sp-head">
     <h1 class="fl-page-title">Scratchpad</h1>
-    <span class="fl-badge fl-badge-dark">Beta</span>
     <span class="lw-sp-grow"></span>
     <span class="fl-kbd-group" id="sp_keys" hidden title="Opens the Quick note from any app"></span>
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="sp_shortcut" data-go="settings-shortcuts">Set a shortcut</button>
-  </div>
-
-  <div class="fl-banner fl-banner-amber">
-    <h3 class="fl-banner-title">Notes you dictate and keep</h3>
-    <p class="fl-banner-body">Saved on this PC only.</p>
-    <div class="fl-banner-actions">
-      <button type="button" class="fl-btn fl-btn-lumen" id="sp_new">${iconSvg(ICON.plus)}New note</button>
-    </div>
   </div>
 
   <div class="lw-sp-bar">
     <span class="lw-sp-bar-title">Recents</span>
     <input type="search" class="fl-input lw-sp-search" id="sp_search" placeholder="Search notes" aria-label="Search notes" hidden />
     <button type="button" class="fl-iconbtn is-toolbar" id="sp_search_btn" aria-label="Search notes" title="Search notes" aria-expanded="false">${iconSvg(ICON.search)}</button>
-    <button type="button" class="fl-iconbtn is-toolbar" id="sp_new2" aria-label="New note" title="New note">${iconSvg(ICON.plus)}</button>
+    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="sp_new">${iconSvg(ICON.plus)}New note</button>
   </div>
 
   <section id="sp_pinned_sec" hidden>
@@ -80,6 +73,10 @@ export function noteWhen(ms: number, now = new Date()): string {
 
 let searchTimer = 0;
 let statusTimer = 0;
+/** Note whose Delete was clicked once; a second click deletes (as in the
+ *  notes window's list). */
+let armed: string | null = null;
+let armTimer = 0;
 
 function say(text: string, ok = true): void {
   const s = $<HTMLElement>("sp_status");
@@ -104,6 +101,30 @@ async function newNote(): Promise<void> {
     await openNote(id);
   } catch (e) {
     say(`Could not create a note: ${e}`, false);
+  }
+  await refresh();
+}
+
+async function remove(id: string, btn: HTMLButtonElement): Promise<void> {
+  if (armed !== id) {
+    armed = id;
+    btn.classList.add("lw-danger");
+    btn.title = "Click again to delete";
+    clearTimeout(armTimer);
+    armTimer = setTimeout(() => {
+      armed = null;
+      btn.classList.remove("lw-danger");
+      btn.title = "Delete";
+    }, 3000);
+    say("Click again to delete");
+    return;
+  }
+  armed = null;
+  try {
+    await invoke("note_delete", { id });
+    say("Deleted");
+  } catch (e) {
+    say(`Could not delete the note: ${e}`, false);
   }
   await refresh();
 }
@@ -142,7 +163,15 @@ function row(n: NoteMeta): HTMLElement {
     await refresh();
   });
 
+  const del = el("button", "fl-iconbtn is-toolbar lw-sp-del");
+  del.type = "button";
+  del.title = "Delete";
+  del.setAttribute("aria-label", `Delete: ${n.title}`);
+  del.append(iconEl(ICON.trash, 18));
+  del.addEventListener("click", () => void remove(n.id, del));
+
   r.append(open, pin);
+  if (!n.quick) r.append(del);
   return r;
 }
 
@@ -183,7 +212,6 @@ export const scratchpadPage: Page = {
   template: TEMPLATE,
   init(): void {
     $<HTMLButtonElement>("sp_new").addEventListener("click", () => void newNote());
-    $<HTMLButtonElement>("sp_new2").addEventListener("click", () => void newNote());
     const search = $<HTMLInputElement>("sp_search");
     const searchBtn = $<HTMLButtonElement>("sp_search_btn");
     searchBtn.addEventListener("click", () => {

@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Windows: Scratchpad is out of Beta, notes can be deleted and empty ones are discarded; meetings can be renamed; Style chips show app names; What's new shows the newest release, with links to the pages it names.
+
 ## [2.1.1] - 2026-12-12
 
 ### Changed

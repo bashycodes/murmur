@@ -188,6 +188,48 @@ pub fn friendly_name(stem: &str) -> Option<&'static str> {
         "explorer" => "File Explorer",
         "chatgpt" => "ChatGPT",
         "claude" => "Claude",
+        "mattermost" => "Mattermost",
+        "zulip" => "Zulip",
+        "ringcentral" => "RingCentral",
+        "webex" => "Webex",
+        "mailbird" => "Mailbird",
+        "mailclient" => "eM Client",
+        "mailspring" => "Mailspring",
+        "hey" => "HEY",
+        "viber" => "Viber",
+        "line" => "LINE",
+        "wechat" => "WeChat",
+        "element" => "Element",
+        "windsurf" => "Windsurf",
+        "zed" => "Zed",
+        "warp" => "Warp",
+        "devenv" => "Visual Studio",
+        "idea64" => "IntelliJ IDEA",
+        "pycharm64" => "PyCharm",
+        "webstorm64" => "WebStorm",
+        "rider64" => "Rider",
+        "goland64" => "GoLand",
+        "clion64" => "CLion",
+        "phpstorm64" => "PhpStorm",
+        "rustrover64" => "RustRover",
+        "datagrip64" => "DataGrip",
+        "code - insiders" | "code-insiders" => "VS Code Insiders",
+        "copilot" => "Copilot",
+        "ollama" | "ollama app" => "Ollama",
+        "lm studio" => "LM Studio",
+        "perplexity" => "Perplexity",
+        "wt" => "Windows Terminal",
+        "cmd" => "Command Prompt",
+        "powershell" => "Windows PowerShell",
+        "pwsh" => "PowerShell",
+        "conhost" => "Console Host",
+        "wezterm" | "wezterm-gui" => "WezTerm",
+        "alacritty" => "Alacritty",
+        "mintty" => "mintty",
+        "putty" => "PuTTY",
+        "kitty" => "kitty",
+        "hyper" => "Hyper",
+        "mobaxterm" => "MobaXterm",
         _ => return None,
     })
 }
@@ -195,6 +237,14 @@ pub fn friendly_name(stem: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_built_in_app_has_a_display_name() {
+        // W26: the Style chips show names, never exe names.
+        for (stem, _) in built_in_exe_buckets() {
+            assert!(friendly_name(&stem).is_some(), "{stem} has no display name");
+        }
+    }
 
     #[test]
     fn record_dedupes_moves_to_front_and_caps() {

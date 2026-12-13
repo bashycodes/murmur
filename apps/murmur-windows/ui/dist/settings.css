@@ -886,7 +886,10 @@ details.defaults summary {
   }
 }
 
-/* What's new in Murmur 2.0 (D181) */
+/* What's new (D181, W27) */
+#whats_new { max-width: 560px; max-height: 80vh; overflow-y: auto; }
+.lw-whats-new-older summary { cursor: pointer; color: var(--foreground-tertiary); }
+.lw-whats-new-ver { margin: 12px 0 6px; }
 .lw-whats-new {
   display: flex;
   flex-direction: column;
