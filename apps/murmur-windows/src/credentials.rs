@@ -54,6 +54,34 @@ pub fn plugin_secret(store: &dyn CredentialStore, name: &str) -> Option<String> 
     (!v.is_empty()).then_some(v)
 }
 
+/// What the page may know about plugin secret `name`; unknown names refused.
+pub fn plugin_secret_state(store: &dyn CredentialStore, name: &str) -> Result<KeyState, String> {
+    if !is_plugin_secret(name) {
+        return Err("unknown plugin secret".into());
+    }
+    Ok(key_state(store, &plugin_secret_id(name)))
+}
+
+/// Save plugin secret `name` (`""` or blanks = delete it, so its variable
+/// applies again); unknown names refused.
+pub fn set_plugin_secret(
+    store: &dyn CredentialStore,
+    name: &str,
+    value: &str,
+) -> Result<KeyState, String> {
+    if !is_plugin_secret(name) {
+        return Err("unknown plugin secret".into());
+    }
+    let id = plugin_secret_id(name);
+    if value.trim().is_empty() {
+        store.delete(&id)?;
+    } else {
+        let v = normalize_key(value).map_err(|e| e.replace("API key", "Token"))?;
+        store.set(&id, &v)?;
+    }
+    Ok(key_state(store, &id))
+}
+
 /// Every saved plugin secret (for the debug log's scrub list).
 pub fn plugin_secrets(store: &dyn CredentialStore) -> Vec<String> {
     PLUGIN_SECRETS
@@ -458,6 +486,20 @@ mod tests {
         );
         assert_eq!(template_secrets("notes").count(), 0);
         assert!(is_plugin_secret("TICKTICK_TOKEN") && !is_plugin_secret("PATH"));
+    }
+
+    #[test]
+    fn set_plugin_secret_refuses_unknown_names_and_empty_deletes() {
+        let s = MemoryStore::new();
+        assert!(set_plugin_secret(&*s, "PATH", "x").is_err());
+        assert!(plugin_secret_state(&*s, "OPENROUTER").is_err());
+        assert!(s.targets().is_empty());
+        let k = set_plugin_secret(&*s, "TICKTICK_TOKEN", " tok_synthetic_1234 ").unwrap();
+        assert!(k.set && k.masked == "••••1234");
+        assert!(set_plugin_secret(&*s, "TICKTICK_TOKEN", "two words").is_err());
+        let k = set_plugin_secret(&*s, "TICKTICK_TOKEN", "  ").unwrap();
+        assert!(!k.set && plugin_secret(&*s, "TICKTICK_TOKEN").is_none());
+        assert!(s.targets().is_empty());
     }
 
     #[test]

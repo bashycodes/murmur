@@ -396,6 +396,8 @@ pub struct Controller {
     webhook_send: WebhookSend,
     /// A voice action's script sink runs with it.
     script_run: ScriptRun,
+    /// Plugin secrets for script steps (D197); the app passes its own store.
+    creds: Arc<dyn crate::credentials::CredentialStore>,
     /// Read aloud on the own AI server: (turn, paused). Stop or a new read
     /// bumps the turn, so audio that arrives after it never plays.
     speech_turn: Arc<Mutex<(u64, bool)>>,
@@ -432,6 +434,7 @@ impl Controller {
             cancel_outcome: outcome::CANCELLED,
             webhook_send: Arc::new(crate::webhook::post),
             script_run: Arc::new(crate::action_script::run),
+            creds: crate::credentials::MemoryStore::new(),
             speech_turn: Arc::default(),
         }
     }
@@ -439,6 +442,12 @@ impl Controller {
     /// Replace the webhook sender (tests: a fake server).
     pub fn with_webhook_sender(mut self, send: WebhookSend) -> Self {
         self.webhook_send = send;
+        self
+    }
+
+    /// The credential store plugin secrets come from (the app's).
+    pub fn with_credentials(mut self, creds: Arc<dyn crate::credentials::CredentialStore>) -> Self {
+        self.creds = creds;
         self
     }
 

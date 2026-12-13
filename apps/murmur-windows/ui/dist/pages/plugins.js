@@ -504,6 +504,8 @@ function importRow(r, chosen, changed) {
     text.append(el("strong", "", r.name), el("span", "fl-help", importWhy(r)));
     if (r.note)
         text.append(el("span", "fl-help lw-import-note", r.note));
+    for (const t of r.targets ?? [])
+        text.append(el("span", "fl-help lw-mono", `Uses ${t}`));
     const pick = el("select", "fl-select");
     pick.setAttribute("aria-label", r.name);
     for (const c of r.choices)
@@ -789,7 +791,7 @@ function showSetup(setup) {
         if (f.kind === "secret") {
             input.type = "password";
             input.autocomplete = "off";
-            input.placeholder = `Paste (or set ${f.env})`;
+            input.placeholder = "Paste token";
             const hint = el("p", "lw-tf-hint", "Saved in Windows Credential Manager");
             hint.id = `${id}_state`;
             input.setAttribute("aria-describedby", hint.id);
@@ -798,8 +800,10 @@ function showSetup(setup) {
         }
         else {
             input.value = env[f.env] ?? "";
-            input.placeholder = `Not set (uses ${f.env})`;
+            input.placeholder = "Not set";
         }
+        // The advanced fallback: an empty field leaves this variable in charge.
+        input.title = `Empty: uses ${f.env}`;
         return box;
     }));
 }
@@ -809,7 +813,7 @@ function showSecret(name, k) {
     if (!input)
         return;
     input.value = "";
-    input.placeholder = k.set ? `${k.masked} saved` : `Paste (or set ${name})`;
+    input.placeholder = k.set ? `${k.masked} saved` : "Paste token";
     input.dataset.saved = k.set ? "1" : "";
     secretButton(input);
 }

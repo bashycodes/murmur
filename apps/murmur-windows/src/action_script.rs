@@ -14,7 +14,8 @@
 //! * The script's folder is the working directory; the environment is the
 //!   user's plus `MURMUR_ACTION_ID`, `MURMUR_ACTION_NAME`, `PYTHONUTF8=1`
 //!   and the step's template fields (`action_run::script_env`, D197: its
-//!   template's own plugin secret, never an app key or the server token).
+//!   template's plugin secret, never an app key or the server token; the
+//!   template id is a label, not a check).
 //! * [`TIMEOUT`]: then the whole tree is killed (a Job object with
 //!   `KILL_ON_JOB_CLOSE`; a process group elsewhere). Whatever the script
 //!   left running is killed when it exits too, except a child started

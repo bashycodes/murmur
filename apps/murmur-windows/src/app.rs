@@ -862,7 +862,8 @@ pub fn run() {
                 .with_insights(insights_store.clone())
                 .with_suggestions(suggestions.clone())
                 .with_recent_apps(recent_apps.clone())
-                .with_debug_log(debug.clone());
+                .with_debug_log(debug.clone())
+                .with_credentials(app.state::<AppState>().creds.clone());
             let pending = suggestions.lock().unwrap().data.pending.len();
             show_suggestion_count(&handle, pending);
             let dictating = controller.dictating_flag();
