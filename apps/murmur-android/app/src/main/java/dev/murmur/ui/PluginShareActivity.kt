@@ -138,7 +138,7 @@ class PluginShareActivity : Activity() {
     })
 
     /** A plugin as the Plugins list shows it: its coloured tile, name and what it does; one touch target. */
-    private fun LinearLayout.row(r: PluginRow, onClick: () -> Unit) = row(PluginsActivity.glyph(ui, r), r.name, Plugins.does(r), onClick)
+    private fun LinearLayout.row(r: PluginRow, onClick: () -> Unit) = row(PluginsActivity.glyph(ui, r), r.name, Plugins.subtitle(r), onClick)
 
     private fun LinearLayout.row(icon: Int, name: String, does: String, onClick: () -> Unit) = row(
         android.widget.FrameLayout(context).apply {

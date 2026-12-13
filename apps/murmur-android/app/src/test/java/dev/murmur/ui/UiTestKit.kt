@@ -47,5 +47,15 @@ internal object UiTestKit {
         listOfNotNull(info.text?.toString(), info.contentDescription?.toString(), (v as? TextView)?.hint?.toString())
     }
 
+    /** Opens the top bar's ⋮ ([description]) and returns its items' titles; [pick] taps that one. */
+    fun moreMenu(a: Activity, description: String, pick: String? = null): List<String> {
+        walk(a.window.decorView).first { it.contentDescription == description }.performClick(); idle()
+        val m = org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu()
+        val items = (0 until m.menu.size()).map { m.menu.getItem(it) }
+        if (pick != null) org.robolectric.Shadows.shadowOf(m).onMenuItemClickListener.onMenuItemClick(items.first { it.title == pick })
+        idle()
+        return items.map { it.title.toString() }
+    }
+
     fun idle() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
 }

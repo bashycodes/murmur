@@ -24,9 +24,9 @@ import dev.murmur.service.MurmurService
 /**
  * The plugin editor (docs/proposals/android-plugins.md, Screens 3–4): the PC's plugin as a linear
  * form (name, On, what it runs on (D187: what I say, or the selected text with one tap), output: paste / webhook / card / Tasker with its setup text / a phone app (D169), and the web address with "Sends to" and an
- * http:// hint), the optional AI step (what it is, its fields, Preview on a sample sentence), Save,
- * Test run, Add to home screen ([PluginShortcuts]) and Delete. A plugin the phone can't change (a
- * script, a graph, a newer version's) opens read-only with a banner saying why. The first save or test
+ * http:// hint), the optional AI step (what it is, its fields, Preview on a sample sentence) and
+ * Test run; Save is pinned at the bottom, Add to home screen ([PluginShortcuts]) and Delete sit in
+ * the top bar's ⋮. A plugin the phone can't change (a script, a graph, a newer version's) opens read-only with a banner saying why. The first save or test
  * for a new webhook host shows the privacy sheet (what leaves the phone; once per address).
  *
  * Test run saves and starts the plugin on the bubble ([MurmurService.ACTION_RUN_PLUGIN]): speak,
@@ -55,7 +55,10 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var systemBox: View? = null
     private var systemFields: android.widget.TextView? = null
     private var quiet: DevUi.ToggleRow? = null
-    private lateinit var status: DevUi.Result
+    /** The Save bar's line ("Saved", why it can't save). */
+    private var status: DevUi.Result? = null
+    /** Under Test run: "Speak now…", why it can't run or be pinned. */
+    private lateinit var runStatus: DevUi.Result
     internal lateinit var aiOn: DevUi.ToggleRow
     private lateinit var aiBox: View
     private lateinit var aiPrompt: DevUi.FieldRow
@@ -86,7 +89,26 @@ class PluginEditorActivity : Activity(), DictationScreen {
 
     private fun render(): Unit = with(ui) {
         val r = row
-        screen(t.bgSettings, header = { topBar(if (r == null) "New plugin" else "Edit plugin", DevUi.TopNav.BACK, { finish() }) }) {
+        // A9: Add to home screen and Delete in the top bar's ⋮; Save pinned at the bottom.
+        val more = listOfNotNull(
+            (ADD_TO_HOME to { if (!PluginShortcuts.pin(this@PluginEditorActivity, r!!)) runStatus.show("Your home screen can't add it.", Tone.WARN) })
+                .takeIf { r != null && r.offered && PluginShortcuts.canPin(this@PluginEditorActivity) },
+            ("Delete" to { confirm("Delete ${r!!.name}?", "It goes from this phone. A copy on your PC stays.", "Delete", onYes = { delete(r) }) })
+                .takeIf { r != null },
+        )
+        screen(t.bgSettings, header = {
+            lateinit var bar: DevUi.TopBar
+            bar = topBar(if (r == null) "New plugin" else "Edit plugin", DevUi.TopNav.BACK, { finish() },
+                actions = if (more.isEmpty()) emptyList() else listOf(DevUi.TopAction(dev.murmur.R.drawable.ic_lw_more, MORE) {
+                    android.widget.PopupMenu(this@PluginEditorActivity, bar.actions.single()).apply {
+                        more.forEachIndexed { i, (label, _) -> menu.add(0, i, i, label) }
+                        setOnMenuItemClickListener { more[it.itemId].second(); true }
+                    }.show()
+                }))
+        }, footer = if (readOnly) null else ({
+            val st = result().also { status = it }
+            action("Save", DevUi.Style.PRIMARY) { save { st.show("Saved", Tone.OK); st.view.postDelayed({ if (st.text == "Saved") st.show("") }, 3_000) } }
+        })) {
             if (readOnly) banner().show(readOnlyWhy(r!!), Tone.WARN)
             else if (!r?.problem.isNullOrEmpty()) banner().show("${r!!.problem}: it can't run until you fix it.", Tone.WARN)
             card {
@@ -158,17 +180,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 aiOut = result()
             }.also(::addView)
             whatIsSent = note("")
-            status = result()
-            if (!readOnly) {
-                action("Save", DevUi.Style.PRIMARY) { save { status.show("Saved", Tone.OK); status.view.postDelayed({ if (status.text == "Saved") status.show("") }, 3_000) } }
-                action("Test run") { test() }
-            }
-            if (r != null && r.offered && PluginShortcuts.canPin(this@PluginEditorActivity)) action(ADD_TO_HOME) {
-                if (!PluginShortcuts.pin(this@PluginEditorActivity, r)) status.show("Your home screen can't add it.", Tone.WARN)
-            }
-            if (r != null) action("Delete", DevUi.Style.DANGER) {
-                confirm("Delete ${r.name}?", "It goes from this phone. A copy on your PC stays.", "Delete", onYes = { delete(r) })
-            }
+            if (!readOnly) action("Test run") { test() }
+            runStatus = result()
             if (readOnly) {
                 name.edit.isEnabled = false; useWhen.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false
                 aiOn.isEnabled = false; aiPrompt.edit.isEnabled = false; aiFields.edit.isEnabled = false
@@ -263,7 +276,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             when {
                 sink == "webhook" && hostOf(url?.text?.trim().orEmpty()) == null -> url?.setError(m)
                 aiOn.isChecked && "field" in m -> aiFields.setError(m)
-                else -> status.show(m, Tone.BAD)
+                else -> status?.show(m, Tone.BAD)
             }
             return
         }
@@ -275,13 +288,13 @@ class PluginEditorActivity : Activity(), DictationScreen {
     }
 
     private fun test() = save { r ->
-        if (!r.enabled) { status.show("Turn it on to test it.", Tone.WARN); return@save }
+        if (!r.enabled) { runStatus.show("Turn it on to test it.", Tone.WARN); return@save }
         run(r)
     }
 
     private fun run(r: PluginRow) {
         startService(Intent(this, MurmurService::class.java).setAction(MurmurService.ACTION_RUN_PLUGIN).putExtra(MurmurService.EXTRA_PLUGIN_ID, r.id))
-        status.show("Speak now. It stops when you pause; the bubble shows how it went.")
+        runStatus.show("Speak now. It stops when you pause; the bubble shows how it went.")
     }
 
     private fun copy(text: String) {
@@ -292,7 +305,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private fun delete(r: PluginRow) {
         Plugins.save(app.settings.voiceActions, Plugins.delete(r.id))
             .onSuccess { app.settings.voiceActions = it.first; finish() }
-            .onFailure { status.show(it.message.orEmpty(), Tone.BAD) }
+            .onFailure { runStatus.show(it.message.orEmpty(), Tone.BAD) }
     }
 
     /** The URL field's look while not focused: everything after `?` masked (it may hold a token). */
@@ -309,6 +322,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val EXTRA_TEMPLATE = "template"
         const val EXTRA_CONSENT = "consent"
         const val ADD_TO_HOME = "Add to home screen"
+        const val MORE = "More options"
         const val QUIET = "Set without opening Clock"
         const val HINT = "From n8n, Make, Zapier or Home Assistant"
         const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"

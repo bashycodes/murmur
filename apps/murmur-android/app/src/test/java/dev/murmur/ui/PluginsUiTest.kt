@@ -38,8 +38,9 @@ class PluginsUiTest {
         fake.rows = FakePluginsNative.SAMPLE
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
         val t = texts(a)
-        for (w in listOf("Add a task", "Sends to hooks.example.com", "Shows in a card", "Windows only", "AI", "On this phone", "Only on your PC")) assertTrue(w, w in t)
-        assertFalse("no URL query on the list", t.any { "token" in it })
+        for (w in listOf("Add a task", "Sends to a web address", "Shows in a card", "Windows only", "A task for my to-do list.", "On this phone", "Only on your PC")) assertTrue(w, w in t)
+        assertFalse("no host or URL query on the list", t.any { "token" in it || "example.com" in it || "192.168" in it })
+        assertFalse("A23: no AI badge", "AI" in t || "No AI" in t)
         val switches = walk(a.window.decorView).filterIsInstance<Switch>()
         assertEquals("six plugins and Allow automation apps", 7, switches.size)
         assertFalse("a Windows-only plugin can't be switched on here", switches.first { it.contentDescription == "Start coding agent" }.isEnabled)
@@ -53,7 +54,8 @@ class PluginsUiTest {
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(RuntimeEnvironment.getApplication(), "va_a7q2")).setup().get()
         assertTrue(texts(a).any { it.startsWith("Windows only: change it on your PC") })
         assertFalse("no Save on a read-only plugin", "Save" in texts(a))
-        assertTrue("Delete" in texts(a))
+        assertEquals("Delete in the ⋮, not on the page", listOf("Delete"), UiTestKit.moreMenu(a, PluginEditorActivity.MORE))
+        assertFalse("Delete" in texts(a))
     }
 
     @Test fun aTriggerForANewHostOpensTheSheetAndSendRunsIt() {

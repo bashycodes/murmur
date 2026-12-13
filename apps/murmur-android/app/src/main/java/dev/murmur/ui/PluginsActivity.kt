@@ -91,11 +91,23 @@ class PluginsActivity : Activity() {
                 )
             }
             item {
-                addView(tv("Tasker: Send Intent", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(12), dp(20), 0) })
-                selectableText(dev.murmur.automation.Automation.taskerBlock(dev.murmur.data.CloudText.mask(key), example), TypeScale.SUB).apply {
-                    typeface = android.graphics.Typeface.MONOSPACE
+                // A16: the intent text only on request; the copy holds all of it.
+                val details = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL; visibility = View.GONE
+                    addView(tv("Tasker: Send Intent", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(12), dp(20), 0) })
+                    selectableText(dev.murmur.automation.Automation.taskerBlock(dev.murmur.data.CloudText.mask(key), example), TypeScale.SUB).apply {
+                        typeface = android.graphics.Typeface.MONOSPACE
+                    }
                 }
-                chipRow(chip("Copy Tasker setup") { copy("Tasker setup", dev.murmur.automation.Automation.taskerBlock(key, example)) })
+                chipRow(
+                    chip("Copy Tasker setup") { copy("Tasker setup", dev.murmur.automation.Automation.taskerBlock(key, example)) },
+                    chip(SHOW_DETAILS) { b ->
+                        val open = details.visibility != View.VISIBLE
+                        details.visibility = if (open) View.VISIBLE else View.GONE
+                        b.text = if (open) HIDE_DETAILS else SHOW_DETAILS
+                    },
+                )
+                addView(details)
             }
         }
     }
@@ -103,21 +115,17 @@ class PluginsActivity : Activity() {
     private fun copy(label: String, secret: String) =
         ui.announce(if (dev.murmur.admin.SecretClip.copy(this, label, secret)) "Copied" else "Couldn't copy")
 
-    /** One plugin: icon, name (+ AI chip), what it does or its badge, and its switch (off-limits when it can't run here). */
+    /** One plugin: icon, name, what it does (and why it can't run here), and its switch (off-limits when it can't run here). */
     private fun row(r: PluginRow): View = with(ui) {
         val glyph = glyph(ui, r)
-        val name = LinearLayout(this@PluginsActivity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(tv(r.name, TypeScale.ROW, if (r.runnable) p.text else p.muted, TypeScale.W_MEDIUM).apply {
-                maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            if (r.hasAi) addView(badge("AI"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6) })
+        val name = tv(r.name, TypeScale.ROW, if (r.runnable) p.text else p.muted, TypeScale.W_MEDIUM).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val line = LinearLayout(this@PluginsActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             if (r.problem.isNotEmpty()) addView(badge(r.problem, if (r.problem == WINDOWS_ONLY) DevUi.BadgeTone.WARNING else DevUi.BadgeTone.NEUTRAL),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
-            addView(tv(Plugins.does(r), TypeScale.SUB, p.muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            addView(tv(Plugins.subtitle(r), TypeScale.SUB, p.muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         }
         val texts = LinearLayout(this@PluginsActivity).apply {
             orientation = LinearLayout.VERTICAL
@@ -140,7 +148,7 @@ class PluginsActivity : Activity() {
             addView(glyph, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
             addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
             addView(sw)
-            contentDescription = listOf(r.name, if (r.hasAi) "AI" else "", r.problem, Plugins.does(r)).filter { it.isNotEmpty() }.joinToString(", ")
+            contentDescription = listOf(r.name, r.problem, Plugins.subtitle(r)).filter { it.isNotEmpty() }.joinToString(", ")
             for (i in 0 until childCount) if (getChildAt(i) !== sw) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
@@ -158,13 +166,21 @@ class PluginsActivity : Activity() {
             .onFailure { ui.announce(it.message.orEmpty()); fill() }
     }
 
-    /** Screen 11: the plugin the Quick Settings tile runs; until one is picked, the most used. */
+    /** Screen 11 (A16): one row naming the plugin the Quick Settings tile runs; a tap picks another (until then, the most used). */
     private fun tilePicker(box: LinearLayout, offered: List<PluginRow>) = with(ui) {
-        box.sectionLabel(TILE)
-        box.note(TILE_HELP)
         val top = PluginTileService.chosen(offered, null, app.dev.pluginUsage())?.name.orEmpty()
-        val choices = listOf(DevUi.Choice("", MOST_USED, "Now: $top")) + offered.map { DevUi.Choice(it.id, it.name) }
-        box.card { choiceRows(choices, app.dev.tilePlugin.orEmpty()) { app.dev.tilePlugin = it.ifEmpty { null } } }
+        val choices = listOf("" to "$MOST_USED ($top)") + offered.map { it.id to it.name }
+        // A picked plugin now off or deleted: say so, as the tile does, until another is picked (-1 = none checked).
+        val now = choices.indexOfFirst { it.first == app.dev.tilePlugin.orEmpty() }
+        box.card {
+            navRow(null, TILE, choices.getOrNull(now)?.second ?: TILE_GONE) {
+                android.app.AlertDialog.Builder(this@PluginsActivity).setTitle(TILE)
+                    .setSingleChoiceItems(choices.map { it.second }.toTypedArray(), now) { d, i ->
+                        app.dev.tilePlugin = choices[i].first.ifEmpty { null }; d.dismiss(); fill()
+                    }
+                    .setNegativeButton("Cancel", null).show()
+            }
+        }
     }
 
     /** Screen 2: the templates, each with its output icon and one line; picking one opens the editor. */
@@ -248,7 +264,9 @@ class PluginsActivity : Activity() {
         const val WINDOWS_ONLY = "Windows only"
         const val TILE = "Quick Settings tile"
         const val MOST_USED = "Most used"
-        const val TILE_HELP = "The Run plugin tile in the pull-down panel runs this plugin."
+        const val TILE_GONE = "Plugin off or deleted"
+        const val SHOW_DETAILS = "Show details"
+        const val HIDE_DETAILS = "Hide details"
         const val AUTOMATION = "Allow automation apps"
         const val AUTOMATION_RISK = "Apps like Tasker can run plugins with the key below."
         const val INTRO = "Send what you say to a web address, a card or an app."

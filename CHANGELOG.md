@@ -21,6 +21,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: Home and Insights fit the smallest window, deleting a dictation can be undone for 6 s, Hebrew previews and transcripts read right to left, and Insights names apps (leaving Murmur out).
 - Windows: Data and privacy, the Home banner, OpenRouter's "Used for", spend labels and the sidebar card follow Functions; each function page shows what runs it now and its unencrypted warning.
 - Windows plugin editor: Test run says what it would paste (with Copy) under the toolbar and opens the last step's output; the AI step is "Ask AI" with a growing Instructions box; a new plugin asks for a name only on Save.
+- Android: quieter Plugins page and editor. Rows say what a plugin does (no host, no AI badge), the tile choice is one row, Tasker details fold away, and the editor pins Save with Add to home screen and Delete in a ⋮ menu.
 
 ## [2.1.1] - 2026-12-12
 

@@ -186,7 +186,7 @@ class WheelChooserView(
             minimumHeight = px(56)
             setPadding(px(16), px(6), px(16), px(6))
             addView(TextView(context).apply { text = p.label; textSize = 15f; setTextColor(BubbleColors.onSurface) })
-            if (detail.isNotEmpty()) addView(TextView(context).apply { text = detail; textSize = 12f; setTextColor(Tokens.DARK.badgeNeutralFg) })
+            if (detail.isNotEmpty()) addView(TextView(context).apply { text = detail; textSize = 12f; setTextColor(Tokens.DARK.badgeNeutralFg); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             isClickable = true
             setOnClickListener { onPick(p) }
             contentDescription = listOf(p.label, detail).filter { it.isNotEmpty() }.joinToString(". ")

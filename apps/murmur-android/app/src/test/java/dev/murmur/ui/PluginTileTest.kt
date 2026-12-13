@@ -2,8 +2,6 @@ package dev.murmur.ui
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.service.quicksettings.Tile
 import android.widget.RadioButton
 import android.widget.TextView
@@ -25,12 +23,10 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /**
  * The "Run plugin" Quick Settings tile (slice 6): its look for no / an off / a deleted / the chosen
- * plugin, the unlock-first tap, the API 13 vs 14+ start, and the picker in Settings › Plugins (also
- * drawn to app/build/reports/screens/plugins-tile.png).
+ * plugin, the unlock-first tap, the API 13 vs 14+ start, and the picker row in Settings › Plugins.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class, qualifiers = "w411dp-h1400dp-xxhdpi")
@@ -166,20 +162,18 @@ class PluginTileTest {
         app.dev.countPluginRun("va_q1w2")
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
         val texts = walk(a.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }
-        assertTrue(PluginsActivity.TILE.uppercase() in texts.map { it.uppercase() })
-        val radios = walk(a.window.decorView).filterIsInstance<RadioButton>()
-        assertEquals("Most used, then one per plugin that is on", 4, radios.size)
-        assertEquals("Most used by default", 0, radios.indexOfFirst { it.isChecked })
-        assertTrue("Now: Home lights" in texts)
-        // Drawn before the tap: the default picked, no radio mid-animation.
-        val root = a.window.decorView
-        val bmp = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        root.draw(Canvas(bmp))
-        val out = File("build/reports/screens/plugins-tile.png").apply { parentFile!!.mkdirs() }
-        out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        (radios[2].parent as android.view.View).performClick(); idle()
+        assertTrue("A16: one row, no radio list", walk(a.window.decorView).none { it is RadioButton })
+        assertTrue("Most used (Home lights)" in texts)
+        UiTestKit.rowTitled(a, PluginsActivity.TILE).performClick(); idle()
+        val d = org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog
+        val list = d.listView
+        assertEquals("Most used, then one per plugin that is on", 4, list.adapter.count)
+        assertEquals("Most used by default", 0, list.checkedItemPosition)
+        list.performItemClick(list.getChildAt(2) ?: list, 2, 2); idle()
         assertEquals("va_abcd", app.dev.tilePlugin)
-        (radios[0].parent as android.view.View).performClick(); idle()
+        assertTrue("the row names the pick", walk(UiTestKit.rowTitled(a, PluginsActivity.TILE)).any { it is TextView && it.text == "Ask my notes" })
+        UiTestKit.rowTitled(a, PluginsActivity.TILE).performClick(); idle()
+        (org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog).listView.let { it.performItemClick(it, 0, 0) }; idle()
         assertNull("back to most used", app.dev.tilePlugin)
     }
 }

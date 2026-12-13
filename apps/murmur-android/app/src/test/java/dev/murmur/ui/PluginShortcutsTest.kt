@@ -148,7 +148,7 @@ class PluginShortcutsTest {
     @Test fun addToHomeScreenPinsTheEditedPluginAndAPinnedOneFollowsARename() {
         fake.rows = listOf(row("a", "Alpha"))
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, "a")).setup().get()
-        walk(a.window.decorView).first { it is android.widget.Button && it.text == PluginEditorActivity.ADD_TO_HOME }.performClick(); idle()
+        UiTestKit.moreMenu(a, PluginEditorActivity.MORE, pick = PluginEditorActivity.ADD_TO_HOME)
         assertEquals(listOf(PluginShortcuts.PREFIX + "a"), sm.pinnedShortcuts.map { it.id })
         change(listOf(row("a", "Renamed")))
         assertEquals("Renamed", sm.pinnedShortcuts.single().shortLabel.toString())
@@ -165,10 +165,10 @@ class PluginShortcutsTest {
     @Test fun noAddToHomeScreenForAnOffPluginOrALauncherThatCantPin() {
         fake.rows = listOf(row("a", "Alpha", enabled = false), row("b", "Beta"))
         val off = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, "a")).setup().get()
-        assertFalse(PluginEditorActivity.ADD_TO_HOME in texts(off))
+        assertEquals(listOf("Delete"), UiTestKit.moreMenu(off, PluginEditorActivity.MORE))
         shadowOf(sm).setIsRequestPinShortcutSupported(false)
         val on = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, "b")).setup().get()
-        assertFalse(PluginEditorActivity.ADD_TO_HOME in texts(on))
+        assertEquals(listOf("Delete"), UiTestKit.moreMenu(on, PluginEditorActivity.MORE))
     }
 
     @Test fun problemsSayWhy() {

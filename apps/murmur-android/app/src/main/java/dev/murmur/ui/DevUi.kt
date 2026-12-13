@@ -116,9 +116,12 @@ internal class DevUi(val activity: Activity) {
      * content scrolls *below* the status bar, never under the clock; only the bottom (navigation
      * bar, keyboard) stays edge-to-edge, as scroll padding the last card can move past.
      * [header] (a settings page's top bar) is built above the scroll view and stays put while
-     * the column scrolls.
+     * the column scrolls. [footer] (a pinned Save bar) is built below it, above the navigation bar and keyboard.
      */
-    fun screen(background: Int = p.bg, header: (LinearLayout.() -> Unit)? = null, build: LinearLayout.() -> Unit): LinearLayout {
+    fun screen(
+        background: Int = p.bg, header: (LinearLayout.() -> Unit)? = null, footer: (LinearLayout.() -> Unit)? = null,
+        build: LinearLayout.() -> Unit,
+    ): LinearLayout {
         val col = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             build()
@@ -131,13 +134,13 @@ internal class DevUi(val activity: Activity) {
             addView(col, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         val head = header?.let { h -> LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; h() } }
-        val content: View = head?.let {
-            LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            }
-        } ?: scroll
+        val foot = footer?.let { f -> LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(background); f() } }
+        val content: View = if (head == null && foot == null) scroll else LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            if (head != null) addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            if (foot != null) addView(foot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
         val frame = FrameLayout(ctx).apply {
             setBackgroundColor(background)
             addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -147,7 +150,9 @@ internal class DevUi(val activity: Activity) {
                 v.setPadding(pad.frameLeft, pad.frameTop, pad.frameRight, 0)
                 // The header lines up with the column (its top bar undoes the same side padding).
                 head?.setPadding(pad.scrollSide, pad.scrollTop, pad.scrollSide, 0)
-                scroll.setPadding(pad.scrollSide, if (head == null) pad.scrollTop else 0, pad.scrollSide, pad.scrollBottom)
+                // With a footer, the bottom bar / keyboard pad the footer instead of the scroll.
+                foot?.setPadding(pad.scrollSide, dp(8), pad.scrollSide, i.bottom + dp(8))
+                scroll.setPadding(pad.scrollSide, if (head == null) pad.scrollTop else 0, pad.scrollSide, if (foot == null) pad.scrollBottom else dp(16))
                 insets
             }
         }
