@@ -57,6 +57,8 @@
     "allow-voice-action-template",
     "allow-voice-action-test",
     "allow-plugins-export",
+    "allow-plugin-secret-state",
+    "allow-plugin-secret-set",
     "allow-plugins-import-preview",
     "allow-plugins-import",
     "allow-hotkey-capture-start",
