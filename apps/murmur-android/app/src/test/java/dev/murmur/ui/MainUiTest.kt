@@ -141,6 +141,52 @@ class MainUiTest {
         assertFalse(clear().isShown)
     }
 
+    private fun searchBox(a: MainActivity) = walk(a.window.decorView).filterIsInstance<android.widget.EditText>().single { it.contentDescription == HomeTab.SEARCH }
+    private fun waitFor(a: MainActivity, until: (List<String>) -> Boolean): List<String> {
+        repeat(200) { idle(); if (until(texts(a))) return texts(a); Thread.sleep(10) }
+        return texts(a)
+    }
+
+    /** A5: deleting a card from search results redraws the filtered list. */
+    @Test fun deleteFromASearchRefreshesIt() {
+        add("Water the plants tonight.")
+        add("Plants need a bigger pot.")
+        add("Running ten minutes late.")
+        val a = launch()
+        searchBox(a).setText("plants")
+        waitFor(a) { "Running ten minutes late." !in it }
+        // Newest first: the first ⋮ is "Plants need a bigger pot."
+        walk(a.window.decorView).first { it.isClickable && it.contentDescription?.startsWith("More actions for dictation from ") == true }.performClick()
+        val m = ShadowPopupMenu.getLatestPopupMenu()
+        shadowOf(m).onMenuItemClickListener.onMenuItemClick(m.menu.getItem(1))
+        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        val t = waitFor(a) { "Plants need a bigger pot." !in it }
+        assertTrue(t.toString(), "Water the plants tonight." in t)
+        assertFalse(t.toString(), "Plants need a bigger pot." in t || "Running ten minutes late." in t)
+    }
+
+    /** A5: spaces alone are no search: every card, no ×, "Older dictations" stays. */
+    @Test fun blankQueryIsNoSearch() {
+        add("Water the plants tonight.")
+        add("Running ten minutes late.")
+        val a = launch()
+        searchBox(a).setText("   ")
+        val t = waitFor(a) { false }
+        assertTrue(t.toString(), "Water the plants tonight." in t && "Running ten minutes late." in t && HomeTab.OLDER in t)
+        assertFalse(walk(a.window.decorView).single { it.contentDescription == HomeTab.CLEAR }.isShown)
+    }
+
+    /** A5: a search draws at most HOME_LIMIT cards and then keeps "Older dictations" one tap away. */
+    @Test fun aCappedSearchKeepsOlderDictations() {
+        val now = System.currentTimeMillis()
+        repeat(dev.murmur.data.ShellPages.HOME_LIMIT + 1) { add("Plant note $it.", at = now - it * 1_000L) }
+        val a = launch()
+        searchBox(a).setText("plant")
+        val t = waitFor(a) { HomeTab.OLDER in it && "Plant note 0." in it }
+        assertTrue(t.toString(), HomeTab.OLDER in t)
+        assertFalse("the oldest match is cut", "Plant note ${dev.murmur.data.ShellPages.HOME_LIMIT}." in t)
+    }
+
     @Test fun moreMenuOpensDetailsAndDeletes() {
         add("Delete me.")
         val a = launch()

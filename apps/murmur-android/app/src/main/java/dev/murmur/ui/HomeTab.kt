@@ -62,9 +62,9 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
     private fun searchBox(): View = with(ui) {
         lateinit var clear: View
         val holder = LinearLayout(activity)
-        search = holder.searchField(SEARCH, query) { q -> query = q; clear.visibility = if (q.isEmpty()) View.GONE else View.VISIBLE; load() }.apply {
+        search = holder.searchField(SEARCH, query) { q -> query = q; clear.visibility = if (q.isBlank()) View.GONE else View.VISIBLE; load(purge = false) }.apply {
             minHeight = dp(48); minimumHeight = dp(48)
-            setPadding(dp(16), dp(4), dp(52), dp(4))
+            setPaddingRelative(dp(16), dp(4), dp(52), dp(4))
             // Hebrew queries type and read right to left.
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG
         }
@@ -89,23 +89,26 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         }.also { if (n.onDismiss != null) notices.chipRow(chip("Dismiss") { n.onDismiss.invoke() }.apply { contentDescription = "Dismiss: ${n.lead}" }) }
     }
 
-    private fun load() {
+    /** [purge]: drop rows past retention first; skipped when only the search query changed. */
+    private fun load(purge: Boolean = true) {
         val seq = ++loadSeq
         thread(name = "home-load") {
             val retention = app.settings.load().retention
             val q = query
-            // A search covers what History lists, not just Home's recent rows.
-            val rows = runCatching {
-                app.history.purge(retention)
+            // A search covers what History lists, not just Home's recent rows; Home still draws at most HOME_LIMIT.
+            val found = runCatching {
+                if (purge) app.history.purge(retention)
                 if (q.isBlank()) app.history.recent(ShellPages.HOME_LIMIT) else HistoryView.filter(app.history.recent(), q)
             }.getOrDefault(emptyList())
+            val capped = q.isNotBlank() && found.size > ShellPages.HOME_LIMIT
+            val rows = found.take(ShellPages.HOME_LIMIT)
             val ids = rows.map { it.id }
             val audio = runCatching { app.history.withAudio(ids) }.getOrDefault(emptySet())
             val versions = runCatching { app.history.versionsFor(ids) }.getOrDefault(emptyMap())
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed || seq != loadSeq) return@runOnUiThread
                 this.audio = audio; this.versions = versions
-                render(rows, retention, q)
+                render(rows, retention, q, capped)
             }
         }
     }
@@ -116,7 +119,7 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
 
     private fun time(r: HistoryRow) = DateFormat.getTimeFormat(activity).format(Date(r.createdAt))
 
-    private fun render(rows: List<HistoryRow>, retention: dev.murmur.data.Retention, q: String): Unit = with(ui) {
+    private fun render(rows: List<HistoryRow>, retention: dev.murmur.data.Retention, q: String, capped: Boolean): Unit = with(ui) {
         if (view == null) createView()
         list.removeAllViews()
         loaded = true
@@ -139,8 +142,8 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
             list.heading(g.label)
             for (r in g.rows) list.historyCard(r, now, usual)
         }
-        // A5: the rest live in History; a search already covers them.
-        if (!searching) list.navRow(null, OLDER) { activity.startActivity(Intent(activity, HistoryActivity::class.java)) }
+        // A5: the rest live in History; a search covers them unless its results were cut at HOME_LIMIT.
+        if (!searching || capped) list.navRow(null, OLDER) { activity.startActivity(Intent(activity, HistoryActivity::class.java)) }
     }
 
     private fun route(r: HistoryRow): DevUi.Route? = when (ShellPages.route(r)) {
