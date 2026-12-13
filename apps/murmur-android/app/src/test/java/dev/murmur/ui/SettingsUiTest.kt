@@ -24,7 +24,7 @@ import org.robolectric.shadows.ShadowAlertDialog
 
 /**
  * Main Settings layout: the hub's rows, 48 dp targets, switch rows that read as one switch, apply-at-once
- * switches, and the Save / Discard behaviour of a form page.
+ * switches (form pages: SettingsAutoSaveUiTest).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = MurmurApp::class)
@@ -52,7 +52,7 @@ class SettingsUiTest {
         val t = texts(a)
         // AndroidSettings.dc.html: General / Engines & functions (D193) / Data & privacy.
         for (want in listOf("General", SettingsActivity.ENGINES_AND_FUNCTIONS, "Data & privacy", "Advanced", "About", "Language", "Writing style", "Chats casual · Email formal",
-            "Carousel", "Excluded apps", "Timing and limits", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
+            "Carousel", "Excluded apps", "Timing & limits", "Keep history", "Debug log", "Learn from my edits", "Mock engine")) {
             assertTrue(want, want in t)
         }
         // D193: a function's settings are on its Functions page; the cloud's on Engines › OpenRouter.
@@ -261,36 +261,6 @@ class SettingsUiTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(dev.murmur.data.Retention.KEEP, MurmurApp.of(a).settings.load().retention)
         assertTrue(rowTitled(a, "Keep").createAccessibilityNodeInfo().isChecked)
-    }
-
-    @Test fun formPageSavesOnlyWhenChangedAndValidAndAsksBeforeDiscarding() {
-        val ctl = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(androidx_ctx(), Page.TIMING)).setup().visible()
-        val a = ctl.get()
-        // Top bar: back first, Save as the trailing action (no options menu).
-        val buttons = walk(a.window.decorView).filterIsInstance<android.widget.ImageButton>()
-        val back = buttons.first { it.contentDescription == "Back" }
-        val save = buttons.first { it.contentDescription.toString().startsWith("Save") }
-        assertEquals("Save Timing & limits", save.contentDescription)
-        assertFalse("nothing changed yet", save.isEnabled)
-        val fields = walk(a.window.decorView).filterIsInstance<EditText>()
-        val cap = fields[1]
-        cap.setText("30")
-        assertFalse("invalid", save.isEnabled)
-        assertTrue(texts(a).contains("Enter 1–20 minutes"))
-        cap.setText("12")
-        assertTrue(save.isEnabled)
-        // Back with unsaved edits asks first.
-        back.performClick()
-        val d = ShadowAlertDialog.getLatestAlertDialog()
-        assertNotNull(d); assertTrue(d.isShowing)
-        assertFalse(a.isFinishing)
-        d.dismiss()
-        save.performClick()
-        assertEquals(12, MurmurApp.of(a).settings.load().capMinutes)
-        assertFalse("clean after Save", save.isEnabled)
-        back.performClick()
-        assertTrue("clean page leaves without asking", a.isFinishing)
-        MurmurApp.of(a).settings.save(MurmurApp.of(a).settings.load().copy(capMinutes = dev.murmur.data.Settings().capMinutes))
     }
 
     /** D27: one choice group per bucket, apply at once, with an example line per choice. */

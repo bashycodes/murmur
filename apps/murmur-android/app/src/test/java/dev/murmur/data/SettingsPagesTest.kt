@@ -7,7 +7,6 @@ import dev.murmur.core.Rtt
 import dev.murmur.core.RouterJson
 import dev.murmur.core.ServerModelName
 import dev.murmur.core.ServerModelNames
-import dev.murmur.data.SettingsPages.Field
 import dev.murmur.data.SettingsPages.Page
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,81 +18,20 @@ import org.junit.Test
 class SettingsPagesTest {
     private val s = Settings()
 
-    @Test fun onlyPagesWithTypedFieldsHaveSave() {
-        // The rule: typed fields → Save (+ discard prompt); switches / choices → apply at once.
-        assertEquals(setOf(Page.TIMING, Page.APPS), Page.entries.filter { SettingsPages.hasForm(it) }.toSet())
-        for (f in Field.entries) assertTrue("$f", SettingsPages.hasForm(SettingsPages.pageOf(f)))
-    }
+    // ---- Excluded apps ----
 
-    // ---- form validation ----
-
-    private fun draft(p: Page, base: Settings = s) = SettingsDraft.of(base, p)
-
-    @Test fun freshDraftIsCleanAndCannotSave() {
-        val d = draft(Page.TIMING)
-        assertFalse(d.dirty); assertFalse(d.canSave())
-        assertTrue(d.result().errors.isEmpty())
-    }
-
-    @Test fun editMakesDirtyAndUndoMakesClean() {
-        val d = draft(Page.TIMING).edit { copy(capMinutes = "10") }
-        assertTrue(d.dirty); assertTrue(d.canSave())
-        assertEquals(10, d.result().settings!!.capMinutes)
-        assertFalse(d.edit { copy(capMinutes = "5") }.dirty)
-    }
-
-    @Test fun capOutOfRangeIsAnInlineErrorNotASilentClamp() {
-        for (bad in listOf("0", "21", "", "x")) {
-            val d = draft(Page.TIMING).edit { copy(capMinutes = bad) }
-            assertFalse(bad, d.canSave())
-            assertTrue(bad, Field.CAP in d.result().errors)
-        }
-        assertTrue(draft(Page.TIMING).edit { copy(capMinutes = " 20 ") }.canSave())
-    }
-
-    @Test fun endpointZeroOrBlankIsOffAndRangeIsChecked() {
-        assertEquals(0, draft(Page.TIMING).edit { copy(endpointMs = "0") }.result().settings!!.endpointSilenceMs)
-        assertEquals(0, draft(Page.TIMING).edit { copy(endpointMs = "") }.result().settings!!.endpointSilenceMs)
-        assertEquals(300, draft(Page.TIMING).edit { copy(endpointMs = "300") }.result().settings!!.endpointSilenceMs)
-        assertEquals(10_000, draft(Page.TIMING).edit { copy(endpointMs = "10000") }.result().settings!!.endpointSilenceMs)
-        for (bad in listOf("299", "10001", "abc", "-5")) {
-            val r = draft(Page.TIMING).edit { copy(endpointMs = bad) }.result()
-            assertNull(bad, r.settings)
-            assertTrue(bad, Field.ENDPOINT in r.errors)
-        }
-    }
-
-    @Test fun denylistIsTrimmedDedupedAndValidated() {
-        val d = draft(Page.APPS).edit { copy(denylist = "  com.example.app \n\ncom.example.app\norg.foo_bar.Baz\n") }
-        assertEquals(setOf("com.example.app", "org.foo_bar.Baz"), d.result().settings!!.userDenylist)
-        val bad = draft(Page.APPS).edit { copy(denylist = "com.ok.app\nnot a package\nsingle") }.result()
-        assertNull(bad.settings)
-        val e = bad.errors.getValue(Field.DENYLIST)
-        assertTrue(e, "not a package" in e && "single" in e)
-        assertTrue(draft(Page.APPS).edit { copy(denylist = "") }.result().settings!!.userDenylist.isEmpty())
-    }
-
-    @Test fun storedDenylistShowsSortedAndIsClean() {
-        val d = draft(Page.APPS, s.copy(userDenylist = setOf("org.b", "com.a")))
-        assertEquals("com.a\norg.b", d.draft.denylist)
-        assertFalse(d.dirty)
-    }
-
-    @Test fun savingAPageOnlyWritesThatPagesFields() {
-        // Another page / an immediate switch changed the store meanwhile: Save must not undo it.
-        val d = draft(Page.TIMING).edit { copy(capMinutes = "7") }
-        val stored = s.copy(livePreview = true, userDenylist = setOf("com.x.y"), language = "de")
-        val out = d.result(stored).settings!!
-        assertEquals(7, out.capMinutes)
-        assertEquals(stored.copy(capMinutes = 7), out)
-    }
-
-    @Test fun rebaseKeepsEditsAndTakesNewStoredValues() {
-        val d = draft(Page.APPS).edit { copy(denylist = "com.a.b") }
-        val r = d.rebase(s.copy(capMinutes = 9))
-        assertEquals("com.a.b", r.draft.denylist)
-        assertEquals("9", r.saved.capMinutes)
-        assertTrue(r.dirty)
+    @Test fun excludedRowsPutSavedFirstKeepMissingOnesAndSkipTheBuiltInList() {
+        val installed = listOf(
+            AppStyles.App("com.example.zeta", "Zeta"), AppStyles.App("com.example.alpha", "alpha"),
+            AppStyles.App("com.example.bank", "Bank"), AppStyles.App("com.example.notes", "Notes"),
+        )
+        val saved = setOf("com.example.notes", "com.example.gone")
+        val rows = SettingsPages.excludedRows(installed, saved, builtIn = { it == "com.example.bank" })
+        // Saved first (a missing one by its package name, so it can be unchecked), then the rest by label.
+        assertEquals(listOf("com.example.gone", "com.example.notes", "com.example.alpha", "com.example.zeta"), rows.map { it.pkg })
+        assertEquals("com.example.gone", rows[0].label)
+        assertEquals(listOf("com.example.notes"), SettingsPages.excludedRows(installed, saved, { false }, " NOT ").map { it.pkg })
+        assertEquals("matches the package too", listOf("com.example.gone"), SettingsPages.excludedRows(installed, saved, { false }, "gone").map { it.pkg })
     }
 
     // ---- immediate changes ----

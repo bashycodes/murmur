@@ -49,8 +49,8 @@ import kotlin.concurrent.thread
  * everything it needs:
  *   This phone          the speech model and its imports, Whisper / Parakeet, the AI model ([PhonePage];
  *                       formerly Settings → Speech to text and Model on this phone)
- *   Your server         address (its scheme sets TLS), port, pin, token (secret), timeouts; Save,
- *                       Test connection; with an admin key (D39) USERS & KEYS. Formerly Server &
+ *   Your server         address (its scheme sets TLS), port, pin, token (secret), timeouts; Test
+ *                       connection; with an admin key (D39) USERS & KEYS. Formerly Server &
  *                       diagnostics → Server ([DevPages.Page.SERVER] now opens this page)
  *   Your own AI server  D52/D121 address, optional key, Test connection (saves both and picks the
  *                       model), model. Formerly on the separate cloud page
@@ -60,7 +60,7 @@ import kotlin.concurrent.thread
  * The list starts with the cloud provider switch (your own AI server | OpenRouter, as on Windows).
  * Which engine each function uses is chosen on Settings → Functions (D178). Keys and the token never
  * reach the a11y tree, logs or the badges.
- * The server form saves like the old Server page: Save, or valid edits when leaving ([DevDraft]).
+ * The server form auto-saves like every settings page: valid edits when leaving or backgrounding ([DevDraft]).
  */
 class EnginesActivity : Activity() {
     private val app get() = MurmurApp.of(this)
@@ -233,7 +233,6 @@ class EnginesActivity : Activity() {
     private lateinit var token: DevUi.FieldRow
     private lateinit var connectTimeout: DevUi.FieldRow
     private lateinit var commitTimeout: DevUi.FieldRow
-    private lateinit var saveAction: View
     private var banner: DevUi.Result? = null
     private var probeResult: DevUi.Result? = null
     private var usersKeys: UsersKeysActivity.Entry? = null
@@ -260,7 +259,6 @@ class EnginesActivity : Activity() {
                 head.show(SERVER, badge(Engine.SERVER), DevSummary.server(d), h?.takeIf { !it.ok }?.let(DevText::probe))
             }
         }
-        saveAction = action("Save", DevUi.Style.PRIMARY) { onSave() }
         action("Test connection") { onTestConnection() }.contentDescription = "Test the connection to your server"
         probeResult = result()
         sectionLabel("YOUR SERVER · TIMEOUTS")
@@ -316,8 +314,6 @@ class EnginesActivity : Activity() {
         // Every server field is on this page; "no engine is on" is Speech to text's.
         val lines = DevPages.warningsFor(DevPages.Page.SERVER, r.warnings)
         if (lines.isEmpty()) banner?.show(NO_WARNINGS) else banner?.show(lines.joinToString("\n"), Tone.WARN)
-        val can = draft.canSave()
-        if (saveAction.isEnabled != can) { saveAction.isEnabled = can; saveAction.alpha = if (can) 1f else 0.35f }
         return r
     }
 

@@ -26,6 +26,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Android: compact Home cards (tap to copy) with an "Older dictations" row, a summary line on dictation details, a clearer Calls language toggle.
 - Windows Settings: keyboard focus stays inside it, a failed server test says what to fix, Shortcuts lists plugin keys, the sidebar card shows models and opens Functions, and each settings item has its own icon.
 - Both apps: each plugin template has its own "Use when…" example and test sample, an empty "Use when…" asks to be filled in, placeholders are italic, and the Windows shortcut field says "Press keys…".
+- Android: settings pages save each change at once ("Saved"), Excluded apps is a searchable app list with checkboxes, and Timing uses a switch, a seconds slider and a minutes stepper.
 
 ## [2.1.1] - 2026-12-12
 

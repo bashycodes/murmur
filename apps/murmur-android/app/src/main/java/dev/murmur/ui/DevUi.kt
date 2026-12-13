@@ -428,6 +428,64 @@ internal class DevUi(val activity: Activity) {
         return SliderRow(row, bar, v, step, label)
     }
 
+    // ---- stepper ----
+
+    /**
+     * Title, then − [label] + on the right: [min]..[max] in steps of one; [onChange] gets each new
+     * value. TalkBack reads the value and steps it with its scroll actions, like a slider.
+     */
+    fun LinearLayout.stepperRow(title: String, min: Int, max: Int, value: Int, label: (Int) -> String, onChange: (Int) -> Unit): View {
+        var v = value
+        val shown = tv(label(v), TypeScale.ROW, p.text, TypeScale.W_SEMIBOLD).apply {
+            gravity = Gravity.CENTER; minWidth = dp(64)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        lateinit var row: LinearLayout
+        lateinit var minus: Button
+        lateinit var plus: Button
+        fun show(c: Int) {
+            minus.isEnabled = c > min; plus.isEnabled = c < max
+            minus.alpha = if (minus.isEnabled) 1f else 0.35f; plus.alpha = if (plus.isEnabled) 1f else 0.35f
+            shown.text = label(c); row.stateDescription = label(c)
+        }
+        fun set(n: Int) {
+            val c = n.coerceIn(min, max)
+            show(c)
+            if (c != v) { v = c; onChange(c) }
+        }
+        fun step(text: String, d: Int) = outlinedButton(text, pill = true) { set(v + d) }.apply {
+            minWidth = dp(48); minimumWidth = dp(48); minHeight = dp(48); minimumHeight = dp(48)
+            setPadding(0, 0, 0, 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        minus = step("−", -1); plus = step("+", 1)
+        val (texts, _) = titleSub(title, "")
+        row = LinearLayout(ctx).apply {
+            rowBox(false, endPad = 12)
+            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+            addView(minus); addView(shown); addView(plus)
+            isFocusable = true
+            contentDescription = title
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = SeekBar::class.java.name
+                    if (v < max) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+                    if (v > min) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+                }
+                override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean = when (action) {
+                    AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> { set(v + 1); true }
+                    AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> { set(v - 1); true }
+                    else -> super.performAccessibilityAction(host, action, args)
+                }
+            }
+        }
+        // A stored value is shown, never rewritten, until a step.
+        show(v.coerceIn(min, max))
+        addView(row)
+        return row
+    }
+
     // ---- single choice ----
 
     class Choice<T>(val value: T, val title: String, val description: String = "")
