@@ -6,6 +6,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import dev.murmur.R
 import dev.murmur.core.DictEntry
 import dev.murmur.data.DictionaryPages
 import dev.murmur.data.DictionaryPages.Kind
@@ -18,8 +19,8 @@ import dev.murmur.ui.TypeScale
 /**
  * Dictionary tab (AndroidDictionary.dc.html): one card of words, "heard →" in grey before a word
  * that replaces what the engine hears. Above it, while any wait, the learn-from-my-edits
- * suggestions (Add / Dismiss; nothing is added without Add). No "learned" marker: entries carry
- * no such flag. Below it, with a server that has one, the team dictionary: read-only (admins
+ * suggestions (✓ Add / ✕ Dismiss, or Dismiss all; nothing is added without Add). No "learned"
+ * marker: entries carry no such flag. Below it, with a server that has one, the team dictionary: read-only (admins
  * edit it in Users & keys); a personal entry wins on the same word.
  */
 internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity, ui, Kind.WORDS) {
@@ -54,13 +55,17 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
     override fun above(col: LinearLayout): Unit = with(ui) {
         val pending = app.suggestions.update { it.pruneKnown(app.dictationDictionary()) }.pending
         if (pending.isEmpty()) return@with
-        col.sectionLabel("Suggestions")
+        col.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            sectionLabel("Suggestions").layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            if (pending.size > 1) addView(chip("Dismiss all") { dismissAll() })
+        })
         col.card {
             for (s in pending) {
                 val buttons = LinearLayout(activity).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    addView(chip("Add") { addSuggestion(s.word, false) })
-                    addView(chip("Dismiss") { dismissSuggestion(s.word) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+                    addView(iconButton(R.drawable.ic_lw_check, "Add ${s.word}") { addSuggestion(s.word, false) })
+                    addView(iconButton(R.drawable.ic_lw_close, "Dismiss ${s.word}", t.ink2) { dismissSuggestion(s.word) })
                 }
                 listRow(
                     s.word, Suggestions.subtitle(s), trailing = buttons,
@@ -95,6 +100,11 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
     private fun addSuggestion(word: String, asFix: Boolean) = done(SuggestionDialog.add(app, word, asFix))
 
     private fun dismissSuggestion(word: String) = done(SuggestionDialog.dismiss(app, word))
+
+    private fun dismissAll() {
+        app.suggestions.update { it.dismissAll() }
+        done("Dismissed all suggestions")
+    }
 
     private fun done(announcement: String) {
         ui.announce(announcement)

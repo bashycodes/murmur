@@ -2,7 +2,7 @@
 // Runs on the built dist: `npm test`. Words are made up.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { teamEntryFrom, teamNote, teamRows, teamSummary, wordKey } from "../dist/lib/team-dict.js";
+import { teamEntryFrom, teamIntro, teamNote, teamRows, teamSummary, wordKey } from "../dist/lib/team-dict.js";
 
 const team = [
   { word: "zephyr", replacement: "ZephyrCo" },
@@ -50,4 +50,9 @@ test("teamNote: the backend's reason wins, so a refused key never reads as a sav
     text: "1 word from your server.",
     err: false,
   });
+});
+
+test("teamIntro: only a non-admin key is told to ask the admin", () => {
+  assert.doesNotMatch(teamIntro(true), /admin/);
+  assert.match(teamIntro(false), /Ask your server's admin/);
 });

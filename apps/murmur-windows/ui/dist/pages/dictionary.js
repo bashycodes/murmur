@@ -12,8 +12,9 @@ import { $, button, el, setStatus } from "../lib/dom.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
-import { teamNote, teamRows } from "../lib/team-dict.js";
+import { teamIntro, teamNote, teamRows } from "../lib/team-dict.js";
 import { teamStore } from "../lib/team-store.js";
+import { adminStore } from "./settings/keys.js";
 // Page-local icons (24x24 stroke paths, same style as lib/icons.ts).
 const SORT_ICON = "M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4";
 const EDIT_ICON = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
@@ -33,6 +34,7 @@ const DICT_TEMPLATE = `
       </div>
       <input type="checkbox" class="fl-toggle" id="dict_learn" aria-label="Learn from my corrections" />
     </div>
+    <div class="lw-sugg-all" id="sugg_all" hidden><button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="sugg_dismiss_all">Dismiss all</button></div>
     <ul id="sugg_list" class="lw-plain lw-sugg" hidden></ul>
   </div>
 
@@ -63,7 +65,7 @@ const DICT_TEMPLATE = `
 
   <section class="lw-section" id="team_section" hidden>
     <h3 class="fl-group-title">Team dictionary</h3>
-    <p class="lw-dict-note">Shared by everyone on your server. Your own words win.</p>
+    <p class="lw-dict-note" id="team_intro"></p>
     <div class="fl-list" id="team_rows"></div>
     <p class="lw-status-line" id="team_note"></p>
   </section>
@@ -72,7 +74,7 @@ const DICT_TEMPLATE = `
     <h3 class="fl-group-title">Import and export</h3>
     <div class="fl-group">
       <div class="fl-row">
-        <div class="fl-row-text"><div class="fl-row-title">Export</div><div class="fl-row-desc">Words and snippets as JSON, same as the Android app.</div></div>
+        <div class="fl-row-text"><div class="fl-row-title">Export</div><div class="fl-row-desc">Save your words and snippets to a file (works with the Android app).</div></div>
         <div class="fl-row-control">
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="dict_export">Save to Downloads</button>
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="dict_copy">Copy JSON</button>
@@ -372,6 +374,7 @@ function renderTeam() {
     $("team_section").hidden = !v.configured;
     if (!v.configured)
         return;
+    $("team_intro").textContent = teamIntro(adminStore.get().admin);
     $("team_rows").replaceChildren(...teamRows(v.entries, dict).map((r) => {
         const row = el("div", "fl-list-row lw-dict-row");
         const text = el("span", "lw-dict-text");
@@ -500,6 +503,7 @@ async function loadSuggestions() {
     showSuggestionCount(list.length);
     const ul = $("sugg_list");
     ul.hidden = list.length === 0;
+    $("sugg_all").hidden = list.length < 2;
     ul.replaceChildren(...list.map((s) => {
         const li = el("li", "lw-sugg-row");
         const what = el("span", "lw-dict-text");
@@ -545,6 +549,8 @@ export const dictionaryPage = {
         });
         void onEvent("suggestions:changed", () => void loadSuggestions());
         teamStore.onChange(renderTeam);
+        adminStore.onChange(renderTeam);
+        $("sugg_dismiss_all").addEventListener("click", () => void invoke("suggestions_dismiss_all").then(loadSuggestions));
         // Every add / edit / delete is saved at once, so the saved list is
         // the page's list: take changes made elsewhere (e.g. an import on the
         // other page, or a suggestion accepted) whenever they differ.

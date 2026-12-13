@@ -58,6 +58,20 @@ pub(super) fn suggestion_dismiss(
     Ok(())
 }
 
+#[tauri::command]
+pub(super) fn suggestions_dismiss_all(
+    app: AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    {
+        let mut s = state.suggestions.lock().unwrap();
+        s.data.dismiss_all();
+        s.save().map_err(|e| e.to_string())?;
+    }
+    show_suggestion_count(&app, 0);
+    Ok(())
+}
+
 /// Parse an exchange file the UI read and merge it into `entries` (not
 /// saved until the user presses Save).
 #[tauri::command]

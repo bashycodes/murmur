@@ -42,6 +42,13 @@ export function teamEntryFrom(word: string, heard: string): { word: string; repl
   return h ? { word: h, replacement: w } : { word: w, replacement: "" };
 }
 
+/** The line under "Team dictionary": only an admin key sees Users & keys,
+ *  so anyone else is told who can change the list. */
+export function teamIntro(admin: boolean): string {
+  const base = "Shared by everyone on your server. Your own words win.";
+  return admin ? base : `${base} Ask your server's admin to change it.`;
+}
+
 /** The line under the team list. */
 export function teamSummary(team: TeamEntry[], personal: DictEntry[]): string {
   if (!team.length) return "Your server's team dictionary is empty.";

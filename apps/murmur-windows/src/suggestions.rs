@@ -122,6 +122,13 @@ impl Suggestions {
         self.pending.len() != before
     }
 
+    /// Dismiss every pending word.
+    pub fn dismiss_all(&mut self) {
+        for s in std::mem::take(&mut self.pending) {
+            self.dismiss(&s.word);
+        }
+    }
+
     /// Drop pending words that have since been added by hand.
     pub fn prune_known(&mut self, dict: &[DictEntry]) {
         self.pending.retain(|s| !in_dictionary(&s.word, dict));
@@ -208,6 +215,20 @@ mod tests {
         assert!(s.dismiss("KORRA"));
         assert!(s.pending.is_empty());
         assert_eq!(s.add(&[cand("Korra", "cora")], "x", 3, &[]), 0, "dismissed");
+    }
+
+    #[test]
+    fn dismiss_all_empties_pending_and_remembers_every_word() {
+        let mut s = Suggestions::default();
+        s.add(
+            &[cand("Korra", "cora"), cand("GitHub", "get hub")],
+            "a",
+            1,
+            &[],
+        );
+        s.dismiss_all();
+        assert!(s.pending.is_empty());
+        assert_eq!(s.dismissed, ["github", "korra"]);
     }
 
     #[test]

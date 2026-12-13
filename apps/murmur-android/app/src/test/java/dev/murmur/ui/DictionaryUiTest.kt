@@ -172,10 +172,21 @@ class DictionaryUiTest {
         app.suggestions.update { Suggestions(listOf(Suggestion("Hetzner", "hetsner", "pkg", 1L))) }
         val (a, _) = tab(Tab.DICTIONARY)
         assertTrue(texts(a).toString(), "Suggestions" in texts(a) && "Hetzner" in texts(a))
-        walk(a.window.decorView).first { it is android.widget.Button && it.text.toString() == "Add" }.performClick(); idle()
+        UiTestKit.assertTouchTargets(a, "suggestions")
+        assertFalse("One suggestion has no Dismiss all", "Dismiss all" in texts(a))
+        byDescription(a, "Add Hetzner").performClick(); idle()
         assertEquals(listOf(DictEntry("Hetzner")), store.all())
         assertFalse("Suggestions" in texts(a))
-        UiTestKit.assertTouchTargets(a, "suggestions")
+    }
+
+    @Test fun dismissAllClearsEverySuggestion() {
+        app.suggestions.update { Suggestions(listOf(Suggestion("Hetzner", "hetsner", "pkg", 1L), Suggestion("Quillon", "quill on", "pkg", 1L))) }
+        val (a, _) = tab(Tab.DICTIONARY)
+        byDescription(a, "Dismiss Quillon")
+        walk(a.window.decorView).first { it is android.widget.Button && it.text.toString() == "Dismiss all" }.performClick(); idle()
+        assertFalse("Suggestions" in texts(a))
+        assertEquals(listOf("hetzner", "quillon"), app.suggestions.load().dismissed)
+        assertTrue(store.all().isEmpty())
     }
 
     @Test fun importExportActionOpensTheFilePicker() {
