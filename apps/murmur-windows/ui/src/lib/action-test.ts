@@ -2,7 +2,7 @@
 // the backend reports (`voice-action:steps`, src/action_run.rs), how a
 // retry folds into them, and the badge each result puts on its node.
 
-import { STT_NODE, TRIGGER_NODE } from "./voice-actions.js";
+import { STT_NODE, TRIGGER_NODE, type VoiceAction } from "./voice-actions.js";
 
 /** One step of a run (`StepResult` in src/voice_actions.rs). */
 export interface StepResult {
@@ -93,11 +93,32 @@ export function retryInput(shown: StepResult[], id: string): string | null {
   return input;
 }
 
-/** The live region's line for a finished run. */
-export function runSummary(steps: StepResult[], name: (id: string) => string): string {
+/** What a paste step pastes, from the envelope it got: the AI step's
+ *  `text` field (else its first), else the cleaned text. Mirrors core's
+ *  `actions::paste_field`. */
+export function pasteText(a: VoiceAction, envelope: string): string {
+  const env = jsonObject(envelope);
+  const got = env?.fields && typeof env.fields === "object" ? (env.fields as Record<string, unknown>) : null;
+  const declared = a.steps.find((s) => s.kind === "interpret")?.fields ?? [];
+  const f = declared.find((x) => x.name.trim().toLowerCase() === "text") ?? declared[0];
+  const v = f && got?.[f.name.trim()];
+  if (typeof v === "string" && v.trim()) return v;
+  return typeof env?.text === "string" ? env.text : "";
+}
+
+/** The strip under the toolbar for a finished run: where it failed, or
+ *  what it would paste (or show), with that text for Copy. */
+export function runResult(a: VoiceAction, steps: StepResult[], name: (id: string) => string): { ok: boolean; text: string; copy: string | null } {
   const bad = steps.find((s) => !s.ok);
-  if (bad) return `Test failed${bad.id ? ` at ${name(bad.id)}` : ""}: ${bad.error ?? "no reason given"}`;
-  return `Test passed: ${steps.length} ${steps.length === 1 ? "step" : "steps"} ok`;
+  if (bad) return { ok: false, text: `Failed${bad.id ? ` at ${name(bad.id)}` : ""}: ${bad.error ?? "no reason given"}`, copy: null };
+  const last = steps[steps.length - 1];
+  const kind = a.steps.find((s) => s.id === last?.id)?.kind;
+  if (kind === "paste") {
+    const t = pasteText(a, last.input);
+    return { ok: true, text: `Passed · would paste: “${t}”`, copy: t };
+  }
+  if (kind === "popup") return { ok: true, text: `Passed · would show: “${last.output}”`, copy: last.output };
+  return { ok: true, text: `Passed: ${steps.length} ${steps.length === 1 ? "step" : "steps"} ok`, copy: null };
 }
 
 /** JSON shown indented, anything else as it came. */

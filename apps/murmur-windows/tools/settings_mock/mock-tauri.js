@@ -597,10 +597,16 @@
     whats_new_seen: () => { prefs.whats_new_2 = false; },
     // The editor's Test run (D139: the draft itself, saved or not): every
     // step reports at once, a pop-up step with the sample as its text.
+    // An AI step's fields all read the sample; a sink gets the envelope.
     voice_action_test: ({ action, text, step }) => {
+      const ai = action.steps.find((s) => s.kind === "interpret");
+      const fields = ai ? Object.fromEntries((ai.fields ?? []).map((f) => [f.name, text])) : undefined;
+      const env = JSON.stringify({ text, raw: text, app: "", time: "", fields });
       const steps = action.steps
         .filter((s) => !step || s.id === step)
-        .map((s) => ({ id: s.id, ok: true, ms: 1, input: text, output: s.kind === "popup" ? text : "Dry run: not sent", error: null }));
+        .map((s) => s.kind === "interpret"
+          ? { id: s.id, ok: true, ms: 712, input: text, output: JSON.stringify(fields), error: null }
+          : { id: s.id, ok: true, ms: 1, input: step ? text : env, output: s.kind === "popup" ? text : "Dry run: not sent", error: null });
       setTimeout(() => window.__emit("voice-action:steps", { id: action.id, steps, retry: !!step, source: "typed" }), 20);
     },
     // D155 plugins file: Export writes to Documents; Import's file holds a

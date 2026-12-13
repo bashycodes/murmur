@@ -62,7 +62,7 @@ with sync_playwright() as p:
             pg.wait_for_timeout(100)
             check(f"{name}: 4 nodes, {3 + i} edges", pg.locator(".lw-pg-node").count() == 4 and pg.locator(".lw-pg-edges path").count() == 3 + i)
             check(f"{name}: no dashed edges (D133: no also-send)", pg.locator(".lw-pg-edges path.is-also").count() == 0)
-            check(f"{name}: inspector names the AI step", "AI reads" in pg.inner_text("#va_insp_title") and pg.locator("#va_insp_over").is_visible())
+            check(f"{name}: inspector names the AI step", pg.inner_text("#va_insp_title") == "Ask AI" and pg.locator("#va_insp_over").is_visible())
             check(f"{name}: drawn at full size", pg.locator(".lw-pg-plane").get_attribute("style").count("scale(1)") == 1)
             xs = sorted({round(n.bounding_box()["x"]) for n in pg.locator(".lw-pg-node").all()})
             check(f"{name}: 3 columns (old automatic layout redone)", len(xs) == 3)

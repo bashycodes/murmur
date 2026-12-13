@@ -90,6 +90,14 @@
 .lw-pge-dry { font: 400 13px/18px var(--font-sans); }
 .lw-pge-hint { flex-basis: 100%; margin: 0; text-align: right; font: 400 12px/16px var(--font-sans); color: var(--pg-muted); }
 .lw-pge-menu { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The last test's result, under the toolbar; nothing drawn while empty
+   (kept on screen so its live regions announce). */
+.lw-pge-result { display: flex; align-items: center; gap: 10px; margin: 0 12px 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); font: 400 14px/20px var(--font-sans); }
+.lw-pge-result:not(:has(> p:not(:empty))) { margin: 0; padding: 0; border: 0; }
+.lw-pge-result > p { flex: 1; margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.lw-pge-result > p:empty, .lw-pge-result > [hidden] { display: none; }
+/* The AI step's instructions grow with their text. */
+#va_ai_prompt { field-sizing: content; min-height: calc(8lh + 16px); max-height: calc(30lh + 16px); resize: vertical; }
 .lw-pge-insp { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: var(--background-tertiary); }
 .lw-pge-insp pre { max-width: 100%; overflow-x: auto; }
 .lw-pge-insp h4 { margin: 0; font: 600 18px/24px var(--font-sans); }
@@ -103,7 +111,7 @@
 
 /* A test run on the editor's graph (lib/action-test.ts): a badge per node
    with its result in words; colour only repeats what the text says. */
-.lw-pg-badge { flex: 0 0 auto; margin-left: auto; max-width: 60%; min-width: 0; overflow: hidden; letter-spacing: normal; text-transform: none; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 999px; background: var(--background-secondary); color: var(--foreground-secondary); font: 500 11px/16px var(--font-sans); animation: lw-pg-badge-in .2s ease; }
+.lw-pg-badge { align-self: flex-start; max-width: 100%; min-width: 0; overflow: hidden; letter-spacing: normal; text-transform: none; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; border-radius: 999px; background: var(--background-secondary); color: var(--foreground-secondary); font: 500 11px/16px var(--font-sans); animation: lw-pg-badge-in .2s ease; }
 .lw-pg-badge.is-ok { color: var(--success); }
 .lw-pg-badge.is-fail { color: var(--destructive); }
 @keyframes lw-pg-badge-in { from { opacity: 0; } to { opacity: 1; } }
