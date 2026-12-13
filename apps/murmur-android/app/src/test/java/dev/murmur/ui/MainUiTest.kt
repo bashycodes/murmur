@@ -126,6 +126,8 @@ class MainUiTest {
         assertFalse("Older dictations hides while searching", HomeTab.OLDER in t)
         assertTrue(clear().isShown)
         UiTestKit.assertTouchTargets(a, "home-search")
+        // The test machine's notices (engine library path) stay out of the owner's screenshot.
+        (a.tab(dev.murmur.data.ShellPages.Tab.HOME) as HomeTab).setNotices(emptyList())
         UiTestKit.shot(a, "home", "home-search.png")
         t = typed("עציצים") { "Water the plants tonight." !in it }
         assertTrue(t.toString(), "להשקות את העציצים בערב." in t)
