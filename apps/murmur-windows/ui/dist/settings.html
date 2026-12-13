@@ -24,12 +24,12 @@
     <!-- The app window: the sidebar and the main panel (Home, Insights,
          Dictionary, Snippets, Style). Pages render into empty containers
          (ui/src/pages/*.ts); the shell is ui/src/settings.ts. -->
-    <div class="lw-app">
+    <div class="lw-app" id="app_shell">
       <nav class="fl-sidebar lw-sidebar" aria-label="Main">
         <div class="fl-logo">Murmur</div>
         <div id="main_nav" class="lw-nav"></div>
         <div class="lw-spacer"></div>
-        <button type="button" class="lw-engines" id="engines_card" data-page="settings-speech" hidden>
+        <button type="button" class="lw-engines" id="engines_card" data-page="settings-functions" hidden>
           <span class="fl-overline">Engines</span>
           <span class="lw-engines-line">
             <span class="lw-engines-label">Speech to text</span>

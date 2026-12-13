@@ -20,8 +20,9 @@ import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js"
 import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
+import { sampleFor, useWhenHint } from "../lib/voice-action-templates.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -70,7 +71,8 @@ ${PICKER}
     <label class="lw-pge-on"><input type="checkbox" id="va_enabled" /> On</label>
     <span class="lw-tf-hint" id="va_off_note"></span>
     <label class="lw-tf-field lw-pge-use"><span>Use when… <span class="lw-tf-hint">(for the Auto plugin shortcut)</span></span>
-      <input class="fl-input" id="va_use_when" maxlength="${MAX_USE_WHEN}" placeholder="I ask to add a task or a reminder" /></label>
+      <input class="fl-input" id="va_use_when" maxlength="${MAX_USE_WHEN}" />
+      <span class="lw-tf-hint lw-pge-use-warn" id="va_use_warn">Fill this in so Auto knows when to pick it.</span></label>
   </div>
   <p class="lw-tf-hint" id="va_line" aria-live="polite"></p>
   <p class="lw-tf-err" id="va_err" role="alert"></p>
@@ -92,7 +94,7 @@ ${PICKER}
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="popup">Output: ${POPUP_WINDOW_ENABLED ? "pop-up" : "bubble"}</button>
           </div>
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test run</button>
-          <input class="fl-input lw-pge-sample" id="va_test_text" aria-label="Sample to test with" value="remind me to water the plants tomorrow morning" />
+          <input class="fl-input lw-pge-sample" id="va_test_text" aria-label="Sample to test with" />
           <label class="lw-pge-dry"><input type="checkbox" id="va_test_dry" checked /> Dry run</label>
           <p class="lw-pge-hint">Drag a step, or use the arrow keys, to move it.</p>
         </div>
@@ -110,7 +112,7 @@ ${PICKER}
       <h4 id="va_insp_title">Trigger</h4></div>
       <div id="va_insp_plugin" class="lw-pge-sect">
         <div class="lw-tf-field"><label for="va_chord" id="va_chord_label">Hold these keys</label>
-          <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Ctrl+Alt+W" spellcheck="false" />
+          <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Press keys…" spellcheck="false" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_chord_rec">Press keys</button></span></div>
       </div>
       <p class="lw-tf-hint" id="va_stt_hint">The cleaned dictation, or the selected text.</p>
@@ -123,7 +125,7 @@ ${PICKER}
           <textarea class="fl-input lw-mono-input" id="va_ai_fields" rows="3" spellcheck="false" placeholder="title&#10;due: YYYY-MM-DD or null"></textarea></label>
         <p class="lw-tf-hint">The AI fills these fields from the text, one per line.</p>
         <div class="lw-tf-field"><label for="va_ai_sample">Preview with</label>
-          <span class="lw-tf-keyrow"><input class="fl-input" id="va_ai_sample" value="remind me to water the plants tomorrow morning" />
+          <span class="lw-tf-keyrow"><input class="fl-input" id="va_ai_sample" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_ai_try">Preview</button></span></div>
         <pre class="lw-mono" id="va_ai_out" aria-live="polite" hidden></pre>
       </div>
@@ -216,11 +218,7 @@ function saveFrom(change, okText) {
     return writes.run(() => save(change(current().items), okText));
 }
 function keys(combo) {
-    return combo
-        .split("+")
-        .map((k) => k.trim())
-        .filter(Boolean)
-        .map((k) => el("kbd", "fl-kbd", k));
+    return chordKeys(combo).map((k) => el("kbd", "fl-kbd", k));
 }
 const CARD_ICON = {
     script: ICON.script,
@@ -763,6 +761,11 @@ async function pickScript() {
         console.error("pick_path", e);
     }
 }
+/** "Use when…": its placeholder, and the warning while it is empty. */
+function showUseWhen() {
+    $("va_use_when").placeholder = useWhenHint(draft.template, draft.name);
+    $("va_use_warn").hidden = !!draft.use_when?.trim();
+}
 /** Edit action `id`, or a new one (`start`: a picked template's graph). */
 function open(id, start = blankAction) {
     const a = id ? current().items.find((x) => x.id === id) : undefined;
@@ -775,6 +778,9 @@ function open(id, start = blankAction) {
     showIcon();
     setIconPicker(false);
     $("va_use_when").value = draft.use_when ?? "";
+    showUseWhen();
+    $("va_test_text").value = sampleFor(draft.template);
+    $("va_ai_sample").value = sampleFor(draft.template);
     const hold = draft.trigger.kind === "hold";
     $("va_chord").value = hold ? (draft.trigger.chord ?? "") : triggerLabel(draft);
     $("va_chord").disabled = !hold;
@@ -858,10 +864,10 @@ async function previewAi() {
     }
 }
 let savedTimer = 0;
-/** The small "Saved" beside Save, gone after a few seconds. */
-function flashSaved() {
+/** The small "Saved" (or `text`) beside Save, gone after a few seconds. */
+function flashSaved(text = "Saved") {
     const s = $("va_saved");
-    s.textContent = "Saved";
+    s.textContent = text;
     clearTimeout(savedTimer);
     savedTimer = setTimeout(() => (s.textContent = ""), 3000);
 }
@@ -1021,7 +1027,7 @@ let recording = false;
 function showRecording(on) {
     recording = on;
     const input = $("va_chord");
-    input.placeholder = on ? RECORDING_TEXT : "Ctrl+Alt+W";
+    input.placeholder = on ? RECORDING_TEXT : "Press keys…";
     input.classList.toggle("is-recording", on);
     $("va_chord_rec").textContent = on ? "Stop" : "Press keys";
 }
@@ -1157,6 +1163,18 @@ export const pluginsPage = {
             if (prev === "plugins" && id !== "plugins")
                 stopRecording();
         });
+        // Settings → Shortcuts' Edit → on a plugin's row.
+        document.addEventListener("click", (e) => {
+            const id = e.target.closest("[data-edit-plugin]")?.dataset.editPlugin;
+            if (!id)
+                return;
+            router.go("plugins");
+            // An open draft with changes stays: opening another plugin would lose them.
+            if ($("va_editor").hidden || JSON.stringify(draft) === pristine)
+                open(id);
+            else if (id !== draft.id)
+                flashSaved(`Finish or discard ${draft.name || "this plugin"} first`);
+        });
         listen("va_chord_rec", "click", () => void recordChord());
         listen("va_ai_try", "click", () => void previewAi());
         listen("va_path_pick", "click", () => void pickScript());
@@ -1185,6 +1203,7 @@ export const pluginsPage = {
         });
         listen("va_name", "input", (t) => {
             draft = { ...draft, name: t.value };
+            showUseWhen();
             drawGraph();
         });
         listen("va_name", "blur", (t) => {
@@ -1204,6 +1223,7 @@ export const pluginsPage = {
             // Not saved when empty, as the backend writes it.
             const { use_when: _, ...rest } = draft;
             draft = t.value.trim() ? { ...rest, use_when: t.value } : rest;
+            showUseWhen();
         });
         listen("va_chord", "input", (t) => {
             stopRecording();

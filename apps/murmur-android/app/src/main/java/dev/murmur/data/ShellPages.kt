@@ -144,6 +144,10 @@ object ShellPages {
         else -> null
     }
 
+    /** A4: the route most of [rows] ran on (ties: the newest's); Home tags only the cards that differ. */
+    fun usualRoute(rows: List<HistoryRow>): RouteKind? =
+        rows.mapNotNull(::route).groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+
     /** The card's text: what was inserted (formatted), or "(no speech)". */
     fun cardText(r: HistoryRow): String = HistoryView.text(r, raw = false).trim().ifEmpty { "(no speech)" }
 

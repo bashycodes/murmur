@@ -97,13 +97,40 @@ class HistoryPagesTest {
         val r = row(1, now, "1. eggs\n2. milk", inserted = false).copy(asrText = "first eggs second milk")
         assertEquals("1. eggs\n2. milk", HistoryPages.copyText(r))
         assertEquals("first eggs second milk", HistoryPages.copyText(r.copy(finalText = "")))
+        assertEquals("never the (no speech) placeholder", "", HistoryPages.copyText(r.copy(finalText = "", asrText = "")))
     }
 
     @Test fun timingsLineForTheLatencyChecklist() {
-        assertEquals("2.1 s audio · asr 830 ms · total 1400 ms", HistoryPages.timings(row(1, now)))
+        assertEquals("2.1 s audio · speech 830 ms · total 1400 ms", HistoryPages.timings(row(1, now)))
         val r = row(1, now).copy(llmMs = 410, fallbackReason = "llm_timeout")
-        assertEquals("2.1 s audio · asr 830 ms · llm 410 ms · total 1400 ms · AI too slow, formatted text used", HistoryPages.timings(r))
+        assertEquals("2.1 s audio · speech 830 ms · AI 410 ms · total 1400 ms · AI too slow, formatted text used", HistoryPages.timings(r))
         assertEquals("", HistoryPages.timings(row(1, now).copy(audioMs = 0, asrMs = 0, totalMs = 0)))
+    }
+
+    /** A15: the detail page's top line says what happened and how long it took. */
+    @Test fun detailSummaryLine() {
+        val sent = row(1, now).copy(insertOutcome = dev.murmur.debug.InsertOutcome.PLUGIN_SENT, inserted = false, totalMs = 900)
+        assertEquals("Auto sent it to Shopping list · 0.9 s", HistoryPages.summary(sent, PluginTrace("Shopping list", PluginTrace.Auto("Shopping list", 400))))
+        assertEquals("Sent it to Notes · 0.9 s", HistoryPages.summary(sent, PluginTrace("Notes")))
+        val failed = sent.copy(insertOutcome = dev.murmur.debug.InsertOutcome.PLUGIN_FAILED)
+        assertEquals("Couldn't send it to Notes · 0.9 s", HistoryPages.summary(failed, PluginTrace("Notes")))
+        assertEquals("Inserted · Transcript · 1.4 s", HistoryPages.summary(row(1, now), null))
+        // The banner below says "Not inserted"; empty and failed rows get no verb.
+        assertEquals("AI cleaned · 1.4 s", HistoryPages.summary(row(1, now, inserted = false, status = "FORMATTED"), null))
+        assertEquals("No speech · 1.4 s", HistoryPages.summary(row(1, now, "", inserted = false, status = "EMPTY"), null))
+        assertEquals("Error · 1.4 s", HistoryPages.summary(row(1, now, inserted = false, status = "ERROR"), null))
+        // Auto picked nothing: typed as a dictation, or failed.
+        assertEquals("Auto found no plugin · Inserted · Transcript · 1.4 s", HistoryPages.summary(row(1, now), PluginTrace("Auto", PluginTrace.Auto(null, 300))))
+        assertEquals("Auto found no plugin · Transcript · 0.9 s", HistoryPages.summary(failed, PluginTrace("Auto", PluginTrace.Auto(null, 300, "timeout"))))
+    }
+
+    /** A15: language names spelled out, rows not recorded left out. */
+    @Test fun detailRowsSkipNotRecordedAndNameTheLanguage() {
+        val d = HistoryPages.details(row(1, now).copy(language = "en")).toMap()
+        assertEquals("English", d["Language"])
+        assertFalse(d.toString(), HistoryPages.NOT_RECORDED in d.values)
+        assertFalse("Speech model" in d)
+        assertEquals("Hebrew", HistoryPages.languageName("he"))
     }
 
     @Test fun summaryAndRetention() {

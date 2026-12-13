@@ -428,6 +428,64 @@ internal class DevUi(val activity: Activity) {
         return SliderRow(row, bar, v, step, label)
     }
 
+    // ---- stepper ----
+
+    /**
+     * Title, then − [label] + on the right: [min]..[max] in steps of one; [onChange] gets each new
+     * value. TalkBack reads the value and steps it with its scroll actions, like a slider.
+     */
+    fun LinearLayout.stepperRow(title: String, min: Int, max: Int, value: Int, label: (Int) -> String, onChange: (Int) -> Unit): View {
+        var v = value
+        val shown = tv(label(v), TypeScale.ROW, p.text, TypeScale.W_SEMIBOLD).apply {
+            gravity = Gravity.CENTER; minWidth = dp(64)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        lateinit var row: LinearLayout
+        lateinit var minus: Button
+        lateinit var plus: Button
+        fun show(c: Int) {
+            minus.isEnabled = c > min; plus.isEnabled = c < max
+            minus.alpha = if (minus.isEnabled) 1f else 0.35f; plus.alpha = if (plus.isEnabled) 1f else 0.35f
+            shown.text = label(c); row.stateDescription = label(c)
+        }
+        fun set(n: Int) {
+            val c = n.coerceIn(min, max)
+            show(c)
+            if (c != v) { v = c; onChange(c) }
+        }
+        fun step(text: String, d: Int) = outlinedButton(text, pill = true) { set(v + d) }.apply {
+            minWidth = dp(48); minimumWidth = dp(48); minHeight = dp(48); minimumHeight = dp(48)
+            setPadding(0, 0, 0, 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        minus = step("−", -1); plus = step("+", 1)
+        val (texts, _) = titleSub(title, "")
+        row = LinearLayout(ctx).apply {
+            rowBox(false, endPad = 12)
+            addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+            addView(minus); addView(shown); addView(plus)
+            isFocusable = true
+            contentDescription = title
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = SeekBar::class.java.name
+                    if (v < max) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+                    if (v > min) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+                }
+                override fun performAccessibilityAction(host: View, action: Int, args: android.os.Bundle?): Boolean = when (action) {
+                    AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> { set(v + 1); true }
+                    AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> { set(v - 1); true }
+                    else -> super.performAccessibilityAction(host, action, args)
+                }
+            }
+        }
+        // A stored value is shown, never rewritten, until a step.
+        show(v.coerceIn(min, max))
+        addView(row)
+        return row
+    }
+
     // ---- single choice ----
 
     class Choice<T>(val value: T, val title: String, val description: String = "")
@@ -495,6 +553,12 @@ internal class DevUi(val activity: Activity) {
         var text: String get() = edit.text.toString(); set(v) { edit.setText(v) }
     }
 
+    /** A10: a placeholder, italic in the muted colour, so it never looks filled in. */
+    fun hint(e: EditText, text: CharSequence) {
+        e.hint = SpannableStringBuilder(text).apply { setSpan(android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), 0, length, Spanned.SPAN_INCLUSIVE_INCLUSIVE) }
+        e.setHintTextColor(p.muted)
+    }
+
     /** Label above an outlined input (10 dp radius, 1.5 dp outline); grey help and a red inline error below it. */
     fun LinearLayout.fieldRow(label: String, value: String, inputType: Int, help: String = "", hint: String = "", minLines: Int = 1, onEdit: () -> Unit): FieldRow {
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(12)) }
@@ -503,7 +567,7 @@ internal class DevUi(val activity: Activity) {
             id = View.generateViewId()
             this.inputType = inputType; setText(value)
             if (minLines > 1) { isSingleLine = false; this.minLines = minLines; gravity = Gravity.TOP or Gravity.START } else isSingleLine = true
-            this.hint = hint; setHintTextColor(p.muted)
+            hint(this, hint)
             textSize = TypeScale.ROW; setTextColor(p.text); sans()
             background = outlined(p.field, 10)
             setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -1088,9 +1152,9 @@ internal class DevUi(val activity: Activity) {
             btns.forEachIndexed { i, b ->
                 val on = i == sel
                 b.isSelected = on
-                b.setTextColor(if (on) t.segOnText else t.segText)
-                b.background = if (on) rounded(t.segOn, 8).also { if (!t.night) b.elevation = dpf(1f) } else ripple(null, 8)
-                if (!on) b.elevation = 0f
+                // A27: the chosen side in the accent fill, readable in dark mode too.
+                b.setTextColor(if (on) p.onAccent else t.segText)
+                b.background = if (on) rounded(p.accent, 8) else ripple(null, 8)
             }
         }
         seg.select(selected)

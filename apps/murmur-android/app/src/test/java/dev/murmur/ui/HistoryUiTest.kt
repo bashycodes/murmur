@@ -45,6 +45,9 @@ class HistoryUiTest {
         idle(); return a
     }
 
+    /** A15: Technical details start folded; open them to read their rows. */
+    private fun <T : Activity> expanded(a: T): T { rowTitled(a, HistoryActivity.TECHNICAL).performClick(); idle(); return a }
+
     private fun launchList() = Robolectric.buildActivity(HistoryActivity::class.java).setup().visible().get()
 
     @Test fun emptyHistoryShowsStatusAndEmptyState() {
@@ -103,9 +106,9 @@ class HistoryUiTest {
     @Test fun detailShowsTextTimingsAndDeletes() {
         add("Full text\nsecond line", inserted = false, asr = "full text second line")
         val id = app.history.recent().first().id
-        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val a = expanded(settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) })
         val t = texts(a)
-        for (want in listOf("TEXT", "Full text\nsecond line", "RAW TRANSCRIPT", "full text second line", "App", "com.example.chat", "Inserted", "No", "Timings", "2.1 s audio · asr 830 ms · total 1400 ms", "Copy", "Delete dictation")) {
+        for (want in listOf("TEXT", "Full text\nsecond line", "RAW TRANSCRIPT", "full text second line", "App", "com.example.chat", "Inserted", "No", "Timings", "2.1 s audio · speech 830 ms · total 1400 ms", "Copy", "Delete dictation")) {
             assertTrue(want, want in t)
         }
         assertTrue(t.any { it.startsWith("Not inserted. Copy it") })
@@ -119,16 +122,14 @@ class HistoryUiTest {
         assertTrue(app.history.recent().isEmpty())
     }
 
-    /** D131: an old row (saved before the details were recorded) shows "Not recorded", never fails. */
-    @Test fun detailOfAnOldRowSaysNotRecorded() {
+    /** D131, A15: an old row (saved before the details were recorded) leaves those rows out, never fails. */
+    @Test fun detailOfAnOldRowLeavesOutWhatWasNotRecorded() {
         add("Saved long ago")
         val id = app.history.recent().first().id
-        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val a = expanded(settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) })
         val t = texts(a)
-        for (want in listOf("Type", "Dictation", "Speech model", "AI cleanup model", "Cleanup level", "Style", "Language", "Words", "3")) {
-            assertTrue(want, want in t)
-        }
-        assertTrue(t.toString(), t.count { it == HistoryPages.NOT_RECORDED } >= 6)
+        for (want in listOf("Inserted · Transcript · 1.4 s", "Type", "Dictation", "Words", "3")) assertTrue(want, want in t)
+        for (gone in listOf("Speech model", "Cleanup level", "Style", "Language", HistoryPages.NOT_RECORDED)) assertFalse(gone, gone in t)
     }
 
     /** D131: a recorded row names its models, level and style. */
@@ -141,9 +142,9 @@ class HistoryUiTest {
             Retention.KEEP,
         )
         val id = app.history.recent().first().id
-        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val a = expanded(settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) })
         val t = texts(a)
-        for (want in listOf("Cloud", "example/speech-1", "example/cleanup-2", "High", "Very casual", "en")) assertTrue(want, want in t)
+        for (want in listOf("Cloud", "example/speech-1", "example/cleanup-2", "High", "Very casual", "English")) assertTrue(want, want in t)
     }
 
     /** The insert outcome and route that fix/route-order records show on the detail page. */
@@ -153,7 +154,7 @@ class HistoryUiTest {
             Retention.KEEP,
         )
         val id = app.history.recent().first().id
-        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val a = expanded(settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) })
         val t = texts(a)
         assertTrue(t.toString(), t.any { it.startsWith("Not inserted") && it.endsWith("You switched apps") })
         assertTrue(t.toString(), "Server · Transcript" in t)
@@ -169,7 +170,7 @@ class HistoryUiTest {
         add("ask gina about it")
         val id = app.history.recent().first().id
         org.junit.Assume.assumeFalse(app.engine.state.value is dev.murmur.EngineHolder.State.Ready)
-        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) }
         walk(a.window.decorView).first { it is android.widget.Button && it.text == HistoryActivity.CORRECT }.performClick()
         val d = ShadowAlertDialog.getLatestAlertDialog()
         walk(d.window!!.decorView).filterIsInstance<android.widget.EditText>().single().setText("ask Jenna about it")
@@ -203,43 +204,32 @@ class HistoryUiTest {
             Retention.KEEP,
         )
         val id = app.history.recent().first().id
-        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) }
         val t = texts(a)
         for (want in listOf(
             HistoryActivity.PLUGIN_RUN, "Plugin", "Auto → Shopping list", "Auto picked", "Shopping list · 0.8 s", "AI engine", "Your AI server",
             PluginTrace.AI_FIELDS_BY_AUTO, "OK", "· item", "milk", "· list", "Shopping",
             "Sends to hooks.example.com", "Failed: Webhook failed (HTTP 500) · 1.2 s",
         )) assertTrue("$want in $t", want in t)
+        assertTrue(t.toString(), "Auto couldn't send it to Shopping list" in t)
         UiTestKit.assertTouchTargets(a, "history detail, plugin run")
-        shot(a, "history-auto-run.png")
+        UiTestKit.shot(a, "history", "history-auto-run.png")
+        // A15: a plugin run never meant to type, so no "Inserted" row.
+        assertFalse(texts(expanded(a)).toString(), "Inserted" in texts(a))
     }
 
     /** Old rows and dictations that ran no plugin have no plugin section. */
     @Test fun detailWithoutATraceHasNoPluginSection() {
         add("plain words")
         val id = app.history.recent().first().id
-        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) }
         assertFalse(HistoryActivity.PLUGIN_RUN in texts(a))
-    }
-
-    /** The whole scrolled page as a PNG under build/reports/screens/history (the owner's screenshot). */
-    private fun shot(a: Activity, name: String) {
-        val scroll = walk(a.window.decorView).filterIsInstance<android.widget.ScrollView>().firstOrNull() ?: return
-        val col = scroll.getChildAt(0)
-        col.measure(android.view.View.MeasureSpec.makeMeasureSpec(scroll.width.coerceAtLeast(1080), android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.UNSPECIFIED)
-        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
-        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(bmp)
-        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
-        col.draw(c)
-        val out = java.io.File("build/reports/screens/history").apply { mkdirs() }
-        java.io.File(out, name).outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun insertedDetailHasNoReinsert() {
         add("went in")
         val id = app.history.recent().first().id
-        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { "DETAILS" in texts(it) }
+        val a = settle(Robolectric.buildActivity(HistoryActivity::class.java, HistoryActivity.detailIntent(ctx, id)).setup().visible().get()) { HistoryActivity.TECHNICAL in texts(it) }
         assertFalse(walk(a.window.decorView).any { it is android.widget.Button && it.text == HistoryActivity.REINSERT })
     }
 

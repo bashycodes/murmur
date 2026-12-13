@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  chordKeys,
   actionStatus as statusOf,
   draftProblem,
   ensureLayout,
@@ -224,6 +225,20 @@ test("every template's fields survive the fields box", async () => {
   }
 });
 
+test("W11: each template has its own Use when example and sample", async () => {
+  const { CARDS, EXAMPLES, FALLBACK_SAMPLE, sampleFor, useWhenHint } = await import("../dist/lib/voice-action-templates.js");
+  const ids = CARDS.map((c) => c.id).filter((id) => id !== "blank");
+  assert.deepEqual(Object.keys(EXAMPLES).sort(), ids.sort(), "one entry per template but Blank");
+  const samples = Object.values(EXAMPLES).map(([, s]) => s);
+  assert.equal(new Set(samples).size, samples.length, "no two templates share a sample");
+  assert.equal(useWhenHint("polish", "Polish"), "e.g. I ask to polish selected text");
+  assert.equal(sampleFor("polish"), "so um the review moved to thursday i think");
+  // A custom plugin: from its name; the sample falls back.
+  assert.equal(useWhenHint(undefined, " Meal plan "), "e.g. I ask for “Meal plan”");
+  assert.equal(useWhenHint("blank", ""), "e.g. I ask to send it to my notes");
+  assert.equal(sampleFor(undefined), FALLBACK_SAMPLE);
+});
+
 test("each template opens a laid-out graph core would save", async () => {
   const { CARDS, prefill, templateAction } = await import("../dist/lib/voice-action-templates.js");
   assert.deepEqual(
@@ -339,4 +354,12 @@ test("templates bring a default icon from the list", async () => {
     if (c.id === "blank") assert.equal(a.icon, undefined);
     else assert.ok(Object.hasOwn(PLUGIN_ICONS, a.icon), c.id);
   }
+});
+
+test("a chord splits into its keys, the + key included", () => {
+  assert.deepEqual(chordKeys("Ctrl+Alt+Q"), ["Ctrl", "Alt", "Q"]);
+  assert.deepEqual(chordKeys("Ctrl + Win + Shift"), ["Ctrl", "Win", "Shift"]);
+  assert.deepEqual(chordKeys("Ctrl++"), ["Ctrl", "+"]);
+  assert.deepEqual(chordKeys("Ctrl+Alt++"), ["Ctrl", "Alt", "+"]);
+  assert.deepEqual(chordKeys(""), []);
 });

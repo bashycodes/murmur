@@ -23,6 +23,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows plugin editor: Test run says what it would paste (with Copy) under the toolbar and opens the last step's output; the AI step is "Ask AI" with a growing Instructions box; a new plugin asks for a name only on Save.
 - Android: quieter Plugins page and editor. Rows say what a plugin does (no host, no AI badge), the tile choice is one row, Tasker details fold away, and the editor pins Save with Add to home screen and Delete in a ⋮ menu.
 - Android: the drawer, Settings, Permissions and Server & diagnostics all show what Functions chose (no more "Cloud, then rules"); Permissions says where audio goes and what leaves the phone, and keeps only permissions (engine status moved to Server & diagnostics).
+- Android: compact Home cards (tap to copy) with an "Older dictations" row, a summary line on dictation details, a clearer Calls language toggle.
+- Windows Settings: keyboard focus stays inside it, a failed server test says what to fix, Shortcuts lists plugin keys, the sidebar card shows models and opens Functions, and each settings item has its own icon.
+- Both apps: each plugin template has its own "Use when…" example and test sample, an empty "Use when…" asks to be filled in, placeholders are italic, and the Windows shortcut field says "Press keys…".
+- Android: settings pages save each change at once ("Saved"), Excluded apps is a searchable app list with checkboxes, and Timing uses a switch, a seconds slider and a minutes stepper.
 - Android: shorter drawer (one Bubble switch; the quick note sits in Notes), "Bubble & Carousel" page, digital assistant setup steps, Writing style opens the Style tab, Mock engine moved to Server & diagnostics, version without the build hash until tapped.
 
 ## [2.1.1] - 2026-12-12

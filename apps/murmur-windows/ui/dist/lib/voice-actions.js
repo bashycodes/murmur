@@ -211,6 +211,13 @@ export function pluginDoes(a) {
 /** A saved plugin's chip on the Plugins page: its name, shortcut, on/off,
  *  output type, what keeps it from running (`needs`, "" when nothing but
  *  its switch does) and the label a screen reader reads for its button. */
+/** A chord's keys: "Ctrl+Alt++" is Ctrl, Alt and the + key itself. */
+export function chordKeys(chord) {
+    return chord
+        .split(/\+(?=.)/)
+        .map((k) => k.trim())
+        .filter(Boolean);
+}
 export function pluginChip(a) {
     const kinds = sinkKinds(a);
     const output = kinds.length ? kinds.map((k) => OUTPUT[k]).join(" and ") : (phoneOnly(a) ?? "No output yet");

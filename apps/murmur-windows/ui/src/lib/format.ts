@@ -105,3 +105,25 @@ export function dateTime(ms: number): string {
   const mm = String(d.getMinutes()).padStart(2, "0");
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${hh}:${mm}`;
 }
+
+/**
+ * A failed server Test as one plain sentence with its fix, or null when the
+ * failure is not a common one (the raw text is shown instead). `host` and
+ * `port` are the ones tested.
+ */
+export function serverFix(h: FailedHealth, host: string, port: number | string): string | null {
+  const m = h.message ?? "";
+  if (h.error === "auth_failed") return "Wrong access token. Copy it again from the server's token file.";
+  if (h.error === "connect_failed" && /resolve/i.test(m)) {
+    const name = host.replace(/^\w+:\/\//, "").replace(/[/:].*$/, "");
+    return `Can't find a computer called "${name}". Check the name, or that your VPN is on.`;
+  }
+  // Windows says "did not properly respond" (os error 10060); the handshake timeout is ours.
+  if (h.error === "timeout" || (h.error === "connect_failed" && /refused|timed out|unreachable|no handshake|did not properly respond/i.test(m))) {
+    return `Server didn't answer on port ${port}. Check murmur-server is running and your VPN is on.`;
+  }
+  return null;
+}
+
+/** "murmur-server 1.15.0+abc1234.dirty" -> "murmur-server 1.15.0": no build hash on screen. */
+export const bareVersion = (v: string): string => v.replace(/\+\S*/, "");

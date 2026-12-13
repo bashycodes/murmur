@@ -12,8 +12,6 @@ object InsightsPage {
 
     fun days(n: Int) = if (n == 1) "1 day" else "$n days"
 
-    fun dictations(n: Long, locale: Locale = Locale.getDefault()) = if (n == 1L) "1 dictation" else "${number(n, locale)} dictations"
-
     fun wpm(avg: Double?): String = avg?.let { "${it.roundToLong()} words/min" } ?: "No recordings yet"
 
     fun saved(minutes: Double): String {

@@ -76,7 +76,7 @@ object HistoryPages {
      * line breaks included), or what was typed instead of it (D90's translation). The
      * "Dictation not inserted" notification copies the same text.
      */
-    fun copyText(r: HistoryRow): String = r.transformed ?: HistoryView.text(r, raw = false)
+    fun copyText(r: HistoryRow): String = r.transformed ?: if (!r.isCommand && !hasText(r)) "" else HistoryView.text(r, raw = false)
 
     private fun hasText(r: HistoryRow) = r.finalText.isNotBlank() || r.asrText.isNotBlank()
 
@@ -112,8 +112,8 @@ object HistoryPages {
     /** Per-stage timings (INSTALL.md device latency checklist reads them on the detail page). */
     fun timings(r: HistoryRow): String = buildList {
         if (r.audioMs > 0) add("${r.audioMs / 100 / 10.0} s audio")
-        if (r.asrMs > 0) add("asr ${r.asrMs} ms")
-        if (r.llmMs > 0) add("llm ${r.llmMs} ms")
+        if (r.asrMs > 0) add("speech ${r.asrMs} ms")
+        if (r.llmMs > 0) add("AI ${r.llmMs} ms")
         if (r.totalMs > 0) add("total ${r.totalMs} ms")
         LlmOutcome.label(r.fallbackReason)?.let { add(it) }
     }.joinToString(" · ")
@@ -128,7 +128,7 @@ object HistoryPages {
      * did not report) read [NOT_RECORDED].
      */
     fun details(r: HistoryRow): List<Pair<String, String>> {
-        return listOf(
+        return listOf<Pair<String, String>>(
             "Type" to when {
                 r.isCommand -> "Command Mode"
                 r.transform != null -> "Dictation, then ${r.transform}"
@@ -142,9 +142,36 @@ object HistoryPages {
             "AI cleanup model" to cleanupModel(r),
             "Cleanup level" to (r.cleanupLevel?.let { LEVELS[it] ?: it } ?: NOT_RECORDED),
             "Style" to (r.style?.let { STYLES[it] ?: it } ?: NOT_RECORDED),
-            "Language" to (r.language ?: NOT_RECORDED),
+            "Language" to (r.language?.let(::languageName) ?: NOT_RECORDED),
             "Words" to Insights.words(HistoryView.text(r, raw = false)).toString(),
-        )
+        ).filter { it.second != NOT_RECORDED } // A15: rows with nothing to say stay hidden
+    }
+
+    /** "en" → "English"; a code Java doesn't know stays as it is. */
+    fun languageName(code: String): String =
+        java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.ENGLISH).ifEmpty { code }
+
+    /** A plugin sent, showed or failed to send it: "Inserted" says nothing there (A15). */
+    fun pluginRan(r: HistoryRow) = pluginDone(r) || r.insertOutcome == dev.murmur.debug.InsertOutcome.PLUGIN_FAILED
+
+    /**
+     * A15: the detail page's one-line summary: what happened and how long it took
+     * ("Auto sent it to Shopping list · 0.9 s", "Inserted · AI cleaned · 1.4 s"). "Not inserted" is
+     * left to the banner under it.
+     */
+    fun summary(r: HistoryRow, t: PluginTrace?): String {
+        val noPick = if (t?.auto != null && t.auto.picked == null) "Auto found no plugin" else null
+        val plugin = t?.takeIf { noPick == null && pluginRan(r) }?.let {
+            val picked = it.auto?.picked
+            val verb = when (r.insertOutcome) {
+                dev.murmur.debug.InsertOutcome.PLUGIN_SENT -> "sent it to"
+                dev.murmur.debug.InsertOutcome.PLUGIN_SHOWN -> "showed it with"
+                else -> "couldn't send it to"
+            }
+            "${if (picked != null) "Auto " else ""}$verb ${picked ?: it.plugin}".replaceFirstChar(Char::uppercase)
+        }
+        val what = plugin ?: if (r.inserted && !r.isCommand) "Inserted" else null
+        return listOfNotNull(noPick, what, if (plugin == null) HistoryView.label(r) else null, seconds(r.totalMs)).joinToString(" · ")
     }
 
     /**

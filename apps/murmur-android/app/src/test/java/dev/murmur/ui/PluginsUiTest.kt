@@ -147,7 +147,7 @@ class PluginsUiTest {
     @Test fun previewRefusesAnEmptySampleWithoutAsking() {
         fake.rows = FakePluginsNative.SAMPLE
         val a = editor("va_t5x1")
-        walk(a.window.decorView).filterIsInstance<android.widget.EditText>().first { it.text.toString() == PluginEditorActivity.SAMPLE }.setText("")
+        walk(a.window.decorView).filterIsInstance<android.widget.EditText>().first { it.text.toString() == Plugins.FALLBACK_SAMPLE }.setText("")
         button(a, "Preview").performClick(); idle()
         assertEquals("Type some sample text.", a.aiOut.text.toString())
         assertTrue(fake.interprets.isEmpty())
@@ -261,6 +261,40 @@ class PluginsUiTest {
         field.setText(" when I ask a question about my notes ")
         button(a, "Save").performClick(); idle()
         assertEquals("when I ask a question about my notes", fake.edits.last().getString("use_when"))
+    }
+
+    // ---- A10: each template's own example and sample; a warning while Use when… is empty ----
+
+    private fun useWhenEdit(a: PluginEditorActivity) =
+        walk(a.window.decorView).filterIsInstance<android.widget.EditText>().first { it.hint?.toString().orEmpty().startsWith("e.g. I ask") }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun aTemplateBringsItsOwnExampleAndSample() {
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.create(RuntimeEnvironment.getApplication(), "selection_grammar")).setup().get()
+        assertEquals("e.g. I ask to fix the grammar", useWhenEdit(a).hint.toString())
+        assertTrue(Plugins.EXAMPLES.getValue("selection_grammar").second in texts(a))
+        assertTrue(PluginEditorActivity.NO_USE_WHEN in texts(a))
+        // Drawn for the owner (app/build/reports/screens/plugins/).
+        val scroll = walk(a.window.decorView).filterIsInstance<android.widget.ScrollView>().first()
+        val col = scroll.getChildAt(0)
+        col.measure(android.view.View.MeasureSpec.makeMeasureSpec(scroll.width, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.UNSPECIFIED)
+        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
+        col.draw(c)
+        val out = java.io.File("build/reports/screens/plugins").apply { mkdirs() }
+        java.io.File(out, "plugin-editor-examples.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        useWhenEdit(a).setText("I ask to fix my spelling")
+        assertFalse(PluginEditorActivity.NO_USE_WHEN in texts(a))
+        assertTrue(PluginEditorActivity.USE_WHEN_HELP in texts(a))
+    }
+
+    @Test fun aCustomPluginsExampleComesFromItsName() {
+        fake.rows = FakePluginsNative.SAMPLE
+        val a = editor("va_t5x1")
+        assertEquals("e.g. I ask for “Meeting digest”", useWhenEdit(a).hint.toString())
+        assertTrue(Plugins.FALLBACK_SAMPLE in texts(a))
     }
 
     // ---- D187 / D190: the selected-text templates; no "Runs on" ----
