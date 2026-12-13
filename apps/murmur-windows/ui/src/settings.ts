@@ -15,7 +15,7 @@ import { modelFolderFeature } from "./features/model-folder.js";
 import { modelsFeature } from "./features/models.js";
 import { openrouter } from "./features/openrouter.js";
 import { shouldFocusSearch, shouldOpenSettings, type WindowState } from "./lib/app-keys.js";
-import { $, el, html, setStatus } from "./lib/dom.js";
+import { $, el, html, setStatus, showSaved } from "./lib/dom.js";
 import { ICON, iconEl } from "./lib/icons.js";
 import { onEvent } from "./lib/ipc.js";
 import { prefsStore, type Prefs } from "./lib/prefs-store.js";
@@ -232,7 +232,7 @@ async function savePrefs(): Promise<void> {
   const patch: Partial<Prefs> = { ...collectGeneral(), ...collectAi() };
   try {
     await prefsStore.save(patch);
-    setStatus("status", "Saved", true);
+    showSaved("status");
   } catch (e) {
     setStatus("status", String(e), false);
   }

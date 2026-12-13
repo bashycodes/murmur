@@ -5,7 +5,7 @@
 // unchanged; the backend matches them case- and `.exe`-insensitively
 // (`context::bucket_key`).
 
-import { $, button, el, setStatus } from "../lib/dom.js";
+import { $, button, el, setStatus, showSaved } from "../lib/dom.js";
 import { ICON, iconEl } from "../lib/icons.js";
 import { invoke } from "../lib/ipc.js";
 import { prefsStore, type Prefs } from "../lib/prefs-store.js";
@@ -261,8 +261,9 @@ function pickStyle(id: string, focus = false): void {
   if (picked[tab] === id) return;
   picked[tab] = id;
   renderOptions();
-  if (focus) $<HTMLElement>("style_options").querySelector<HTMLElement>(`[data-style="${id}"]`)?.focus();
-  void saveStyle();
+  const card = $<HTMLElement>("style_options").querySelector<HTMLElement>(`[data-style="${id}"]`);
+  if (focus) card?.focus();
+  void saveStyle(card);
 }
 
 /** Arrow keys move along the tabs / style cards (ARIA tablist, radiogroup). */
@@ -454,11 +455,12 @@ function fill(p: Prefs): void {
   fillAppRows(p.app_buckets);
 }
 
-/** Every change saves at once (the page has no Save button). */
-async function saveStyle(): Promise<void> {
+/** Every change saves at once (the page has no Save button). `row`: the
+ *  card just picked (redrawn, so not the clicked one). */
+async function saveStyle(row?: Element | null): Promise<void> {
   try {
     await prefsStore.save(collectStyle());
-    setStatus("style_status", "Saved", true);
+    showSaved("style_status", row);
   } catch (e) {
     setStatus("style_status", String(e), false);
   }

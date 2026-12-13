@@ -8,7 +8,7 @@
 // no consent dialog (D121); an address the Murmur server recommends
 // prefills the empty field (lib/own-ai-server.ts).
 
-import { $, askDialog, el, setStatus, setValue, when } from "../lib/dom.js";
+import { $, askDialog, el, setStatus, setValue, showSaved, when } from "../lib/dom.js";
 import { iconEl } from "../lib/icons.js";
 import { cleanupBlockedLine, cleanupEngineName, cleanupTestFailText, plainHint } from "../lib/cleanup-state.js";
 import { cloudRouteTitle, ownServerOr } from "../lib/provider-names.js";
@@ -501,10 +501,12 @@ async function orPrivacyChanged(): Promise<void> {
     "dev_or_set_privacy",
     { zdr: zdrBox.checked, dataCollection: dcBox.checked ? "deny" : "allow" },
     "or_privacy_status",
-    "Saved",
+    "",
   );
-  if (r) showOr(r);
-  else if (views.or) showOr(views.or);
+  if (r) {
+    showSaved("or_privacy_status");
+    showOr(r);
+  } else if (views.or) showOr(views.or);
 }
 
 // ---- speech-to-text

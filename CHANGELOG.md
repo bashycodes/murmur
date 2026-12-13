@@ -19,6 +19,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Changed
 
 - Android: Home has a slim search field above the cards; it filters all saved dictations as you type, with a × to clear.
+- Windows: a saved setting shows a tiny green check in its row's corner for a moment, instead of "Saved" at the bottom of Settings.
 
 ## [2.2.0] - 2026-12-13
 

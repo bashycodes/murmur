@@ -4,7 +4,7 @@
 // Keys keep the spelling they were stored with, so old prefs save back
 // unchanged; the backend matches them case- and `.exe`-insensitively
 // (`context::bucket_key`).
-import { $, button, el, setStatus } from "../lib/dom.js";
+import { $, button, el, setStatus, showSaved } from "../lib/dom.js";
 import { ICON, iconEl } from "../lib/icons.js";
 import { invoke } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
@@ -230,9 +230,10 @@ function pickStyle(id, focus = false) {
         return;
     picked[tab] = id;
     renderOptions();
+    const card = $("style_options").querySelector(`[data-style="${id}"]`);
     if (focus)
-        $("style_options").querySelector(`[data-style="${id}"]`)?.focus();
-    void saveStyle();
+        card?.focus();
+    void saveStyle(card);
 }
 /** Arrow keys move along the tabs / style cards (ARIA tablist, radiogroup). */
 function arrowStep(e) {
@@ -407,11 +408,12 @@ function fill(p) {
     renderOptions();
     fillAppRows(p.app_buckets);
 }
-/** Every change saves at once (the page has no Save button). */
-async function saveStyle() {
+/** Every change saves at once (the page has no Save button). `row`: the
+ *  card just picked (redrawn, so not the clicked one). */
+async function saveStyle(row) {
     try {
         await prefsStore.save(collectStyle());
-        setStatus("style_status", "Saved", true);
+        showSaved("style_status", row);
     }
     catch (e) {
         setStatus("style_status", String(e), false);
