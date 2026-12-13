@@ -2101,7 +2101,9 @@ mod tests {
                 &format!(r#"{{"prefs_rev":10,"cleanup_level":"{level}","spoken_cleanup":false}}"#),
             );
             assert!(p.session_config().spoken_cleanup);
-            assert!(!serde_json::to_string(&p).unwrap().contains("spoken_cleanup"));
+            assert!(!serde_json::to_string(&p)
+                .unwrap()
+                .contains("spoken_cleanup"));
         }
     }
 
