@@ -29,7 +29,7 @@ class StrengthDefaultTest {
     }
 
     @Test fun upgradeWithoutTheCleanupKeyKeepsLight() {
-        // Only the language migration had written prefs; your server cleaned at Light (D36).
+        // Only the language migration had written prefs; the Murmur server cleaned at Light (D36).
         val kv = MemKV().apply { m["language_default_device"] = true; m["language_default_keyboard"] = true; m["language"] = "keyboard" }
         kv.keepOld()
         assertEquals("light", kv.getString("cleanup"))

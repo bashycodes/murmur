@@ -17,7 +17,7 @@ class EngineStatusTest {
 
     @Test fun spokenNamesTheCauseOnlyForAnError() {
         assertEquals("OpenRouter, Error: key rejected", EngineStatus.spoken("OpenRouter", Badge.ERROR, "key rejected"))
-        assertEquals("Your server, Connected", EngineStatus.spoken("Your server", Badge.CONNECTED, "stale"))
+        assertEquals("Murmur server, Connected", EngineStatus.spoken("Murmur server", Badge.CONNECTED, "stale"))
     }
 
     @Test fun aTestCountsOnlyForTheSetupItRanAgainst() {

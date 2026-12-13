@@ -1,5 +1,5 @@
 // The cloud cleanup "Try it" row's words (Settings → AI cleanup → Cloud or
-// your own AI server): plain sentences, never a backend code. Pure, so `npm test` runs
+// the AI server): plain sentences, never a backend code. Pure, so `npm test` runs
 // it on the built dist without a page.
 
 import { cloudHint } from "./format.js";
@@ -31,7 +31,7 @@ export function cleanupBlockedLine(st: CleanupStatus, v: OrView | null): Cleanup
   const where = custom ? ownServerOr(st.host) : "OpenRouter";
   if (!st.supported) return { text: "Not in this build.", cls: "hint" };
   if (!st.enabled) {
-    const what = custom ? "Cleanup on your own AI server" : "Cloud cleanup";
+    const what = custom ? "Cleanup on the AI server" : "Cloud cleanup";
     return { text: `${what} isn't chosen on Functions: ${where} gets no text.`, cls: "hint", turnOn: true };
   }
   if (!st.blocked) return null;
@@ -39,7 +39,7 @@ export function cleanupBlockedLine(st: CleanupStatus, v: OrView | null): Cleanup
     return { text: `Not used: ${plainHint(st.blocked)}.`, cls: "hint err" };
   }
   let why: string;
-  if (custom && !v?.cleanup.custom.base_url) why = "enter your own AI server's address on the Engines page";
+  if (custom && !v?.cleanup.custom.base_url) why = "enter the AI server's address on the Engines page";
   else if (custom && !v?.cleanup.custom.model) why = "pick a model";
   else if (!st.consent) why = "accept the consent first (choose it again on Functions)";
   else if (!custom && v && !v.key.set) why = "save an OpenRouter key";
@@ -51,7 +51,7 @@ export function cleanupBlockedLine(st: CleanupStatus, v: OrView | null): Cleanup
 export function cleanupEngineName(engine: string, provider: CloudProvider | undefined, host?: string): string {
   if (engine === "cloud") return provider === "custom" ? ownServerOr(host) : "OpenRouter";
   if (engine === "local") return "this PC";
-  if (engine === "server") return "your server";
+  if (engine === "server") return "the Murmur server";
   return "another engine";
 }
 
@@ -71,7 +71,7 @@ export function cleanupTestFailText(
 ): string {
   let why: string;
   if (code === "cloud_not_configured") {
-    why = provider === "custom" ? "this build can't reach your own AI server" : "save an OpenRouter key first";
+    why = provider === "custom" ? "this build can't reach the AI server" : "save an OpenRouter key first";
   } else {
     why = plainHint(code ?? "error");
   }

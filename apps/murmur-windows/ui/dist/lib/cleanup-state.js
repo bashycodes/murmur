@@ -1,5 +1,5 @@
 // The cloud cleanup "Try it" row's words (Settings → AI cleanup → Cloud or
-// your own AI server): plain sentences, never a backend code. Pure, so `npm test` runs
+// the AI server): plain sentences, never a backend code. Pure, so `npm test` runs
 // it on the built dist without a page.
 import { cloudHint } from "./format.js";
 import { ownServerOr } from "./provider-names.js";
@@ -21,7 +21,7 @@ export function cleanupBlockedLine(st, v) {
     if (!st.supported)
         return { text: "Not in this build.", cls: "hint" };
     if (!st.enabled) {
-        const what = custom ? "Cleanup on your own AI server" : "Cloud cleanup";
+        const what = custom ? "Cleanup on the AI server" : "Cloud cleanup";
         return { text: `${what} isn't chosen on Functions: ${where} gets no text.`, cls: "hint", turnOn: true };
     }
     if (!st.blocked)
@@ -31,7 +31,7 @@ export function cleanupBlockedLine(st, v) {
     }
     let why;
     if (custom && !v?.cleanup.custom.base_url)
-        why = "enter your own AI server's address on the Engines page";
+        why = "enter the AI server's address on the Engines page";
     else if (custom && !v?.cleanup.custom.model)
         why = "pick a model";
     else if (!st.consent)
@@ -49,7 +49,7 @@ export function cleanupEngineName(engine, provider, host) {
     if (engine === "local")
         return "this PC";
     if (engine === "server")
-        return "your server";
+        return "the Murmur server";
     return "another engine";
 }
 /** A backend detail is shown only when it is a sentence, not a code. */
@@ -63,7 +63,7 @@ const CODE_LIKE = /\b[a-z0-9]+(?:_[a-z0-9]+)+\b/;
 export function cleanupTestFailText(code, message, provider) {
     let why;
     if (code === "cloud_not_configured") {
-        why = provider === "custom" ? "this build can't reach your own AI server" : "save an OpenRouter key first";
+        why = provider === "custom" ? "this build can't reach the AI server" : "save an OpenRouter key first";
     }
     else {
         why = plainHint(code ?? "error");

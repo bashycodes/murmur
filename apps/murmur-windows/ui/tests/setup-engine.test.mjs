@@ -1,5 +1,5 @@
 // Setup's speech step recommends This PC on a new install (step 1 promises it)
-// and "Your server" only once one is saved (UX review on 1.3.0, amends D73).
+// and "Murmur server" only once one is saved (UX review on 1.3.0, amends D73).
 // An engine already in use stays picked. Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ test("new install, no server saved: This PC is recommended", () => {
   assert.equal(recommendedEngine(f(full, false)), "pc");
 });
 
-test("a saved server: Your server is recommended", () => {
+test("a saved server: Murmur server is recommended", () => {
   assert.equal(recommendedEngine(f(full, true)), "server");
 });
 
@@ -32,7 +32,7 @@ test("clean install (this PC on by default, never chosen): This PC is pre-select
   assert.equal(initialEngine(null, false, f(full, false)), "pc");
 });
 
-test("clean install with a server address saved: Your server is pre-selected", () => {
+test("clean install with a server address saved: Murmur server is pre-selected", () => {
   assert.equal(initialEngine("pc", false, f(full, true)), "server");
 });
 
@@ -45,7 +45,7 @@ test("setup re-run after choosing This PC keeps This PC", () => {
   assert.equal(initialEngine("pc", true, f(full, true)), "pc");
 });
 
-test("builds without This PC fall back to Your server, then the cloud", () => {
+test("builds without This PC fall back to Murmur server, then the cloud", () => {
   assert.equal(initialEngine(null, false, f(build("server", "cloud"), false)), "server");
   assert.equal(initialEngine(null, false, f(build("cloud"), false)), "cloud");
   assert.equal(initialEngine("pc", false, f(build("pc", "cloud"), false)), "pc");

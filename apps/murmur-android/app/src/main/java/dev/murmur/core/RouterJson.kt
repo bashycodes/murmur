@@ -109,7 +109,7 @@ data class CleanupStatus(
     val serverCircuit: CircuitStatus? = null,
     /** D98: the server's cleanup model (its title, else its id); null = not known yet or an older server. */
     val serverLlmModel: String? = null,
-    /** D121: the AI server address the Murmur server recommends (`hello_ok.ai_server`); only prefills Engines › Your own AI server. */
+    /** D121: the AI server address the Murmur server recommends (`hello_ok.ai_server`); only prefills Engines › AI server. */
     val serverAiUrl: String? = null,
     /** D52: "openrouter" | "custom" (the cloud cleanup route's service). */
     val provider: String = "openrouter",
@@ -377,7 +377,7 @@ object DevText {
         val openRouter = (c.monthCostUsd - c.customMonthCostUsd).coerceAtLeast(0.0)
         val isCustom = c.provider == "custom"
         val orLine = if (!isCustom) "this month ${usd(openRouter)}" else openRouter.takeIf { it > 0 }?.let { "OpenRouter this month ${usd(it)}" }
-        val custom = c.customMonthCostUsd.takeIf { it > 0 }?.let { "${usd(it)} on your server this month (not in budget)" }
+        val custom = c.customMonthCostUsd.takeIf { it > 0 }?.let { "${usd(it)} on the AI server this month (not in budget)" }
         val who = if (isCustom) dev.murmur.data.LiteLLM.NAME + (if (c.host.isEmpty()) "" else " (${c.host})") else null
         return listOfNotNull("On", who, c.model, why, last, orLine, custom).joinToString(" · ")
     }

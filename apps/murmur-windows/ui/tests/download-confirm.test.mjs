@@ -20,14 +20,14 @@ const hebrew = {
 };
 
 test("a Hebrew model missing only the language-ID model asks for just that file", () => {
-  assert.deepEqual(confirmFacts(hebrew, "home server"), {
+  assert.deepEqual(confirmFacts(hebrew, "Murmur server"), {
     title: "the language-detection model",
     from: lid.url,
     size: 32_152_673,
     files: 1,
     dest: "C:\\Data\\Murmur\\models",
   });
-  assert.equal(confirmFacts({ ...hebrew, from_server: true }, "home server").from, "home server");
+  assert.equal(confirmFacts({ ...hebrew, from_server: true }, "Murmur server").from, "Murmur server");
 });
 
 test("a model not yet installed, or complete, shows the whole model", () => {

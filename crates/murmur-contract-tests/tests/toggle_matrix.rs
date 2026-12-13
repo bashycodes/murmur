@@ -153,7 +153,7 @@ fn matrix_on_on_down_fails_naming_the_server() {
     );
     assert_eq!(s.unwrap_err().kind(), "server_unavailable");
     assert_eq!(engine(&r), ("remote".into(), Some("connect_failed".into())));
-    failed_naming(&k.asr, &r, "your server");
+    failed_naming(&k.asr, &r, "the Murmur server");
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn matrix_on_on_stalls_commit_times_out_naming_the_server() {
     let t = Instant::now();
     let (_, r) = dictate(&k.router);
     assert_eq!(engine(&r).1.as_deref(), Some("timeout"));
-    failed_naming(&k.asr, &r, "your server, which took too long");
+    failed_naming(&k.asr, &r, "the Murmur server, which took too long");
     // Deadline = 500 base + 0.3 × 2000 ms audio + 0 LLM = 1.1 s, plus pushes.
     assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
 }
@@ -173,7 +173,7 @@ fn matrix_on_on_dies_mid_session_fails_naming_the_server() {
     let k = rig(true, true);
     let (_, r) = dictate_with(&k.router, || k.server.kill());
     assert_eq!(engine(&r).1.as_deref(), Some("disconnected"));
-    failed_naming(&k.asr, &r, "your server");
+    failed_naming(&k.asr, &r, "the Murmur server");
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn matrix_on_on_bad_token_auth_failed_not_retried() {
     });
     let (_, r) = dictate(&k.router);
     assert_eq!(engine(&r), ("remote".into(), Some("auth_failed".into())));
-    failed_naming(&k.asr, &r, "your server, which refused the key");
+    failed_naming(&k.asr, &r, "the Murmur server, which refused the key");
     let conns = k.server.connections();
     assert_eq!(conns, 1);
     let (s, _) = dictate(&k.router);
@@ -483,7 +483,7 @@ fn matrix_cloud_server_down_never_uses_the_cloud() {
     let (_, r) = dictate(&k.router);
     // A dead warm connection fails as `disconnected`, a fresh one as
     // `connect_failed`: either way the server is named and nothing else runs.
-    failed_naming(&k.asr, &r, "your server");
+    failed_naming(&k.asr, &r, "the Murmur server");
     assert_eq!(k.provider.count(), 0);
 }
 

@@ -18,6 +18,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
+- Both apps: one name per thing. "Murmur server" (murmur-server) and "AI server (OpenAI-compatible)" replace "Your server" / "Your own AI server"; the OpenRouter page, Notes, Style and "Show in a card" are named the same on Windows and Android.
 - Windows: Scratchpad is out of Beta, notes can be deleted and empty ones are discarded; meetings can be renamed; Style chips show app names; What's new shows the newest release, with links to the pages it names.
 - Both apps: dictionary suggestions skip phrases, number words and common words, and add "Dismiss all"; Android uses compact ✓ / ✕ buttons, Windows explains export in plain words.
 - Windows: Home and Insights fit the smallest window, deleting a dictation can be undone for 6 s, Hebrew previews and transcripts read right to left, and Insights names apps (leaving Murmur out).

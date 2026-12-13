@@ -329,7 +329,7 @@ class DictationControllerTest {
         val gate = java.util.concurrent.CountDownLatch(1)
         core.onStart = {
             gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
-            throw dev.murmur.core.CoreException("server_unavailable: Speech to text is set to your server, which can't be reached.", "server_unavailable")
+            throw dev.murmur.core.CoreException("server_unavailable: Speech to text is set to the Murmur server, which can't be reached.", "server_unavailable")
         }
         val pool = java.util.concurrent.Executors.newCachedThreadPool()
         try {
@@ -343,7 +343,7 @@ class DictationControllerTest {
             until { c.state.value is DictationState.Error }
             val (row, inserted) = host.history.single()
             assertEquals(dev.murmur.core.CommitStatus.ERROR, row.status)
-            assertEquals("Speech to text is set to your server, which can't be reached.", row.error)
+            assertEquals("Speech to text is set to the Murmur server, which can't be reached.", row.error)
             assertFalse(inserted)
             assertEquals(8_000, host.recordings.single()!!.pcm.size)
         } finally { pool.shutdownNow() }
@@ -948,12 +948,12 @@ class DictationControllerTest {
         // D167: no other engine stepped in, so the bar says which one failed.
         val c = dictate(CommitResult(dev.murmur.core.CommitStatus.RAW_TRANSCRIPT, finalText = "Send it.", fallbackReason = "llm_error: connect_failed", fallbackEngine = "server"))
         assertEquals(DictationHint.CleanupFailed("server"), c.hint.value)
-        assertEquals("AI cleanup: your server failed — rules only", dev.murmur.bubble.PreviewContent.line(DictationState.Ready, null, c.hint.value, enabled = false)!!.text)
+        assertEquals("AI cleanup: the Murmur server failed — rules only", dev.murmur.bubble.PreviewContent.line(DictationState.Ready, null, c.hint.value, enabled = false)!!.text)
     }
 
     @Test fun aSpeechEngineFailureShowsTheSentenceNamingIt() = runTest {
         // D171: no fallback; the router's sentence names speech to text's engine.
-        val sentence = "Speech to text is set to your server, which can't be reached."
+        val sentence = "Speech to text is set to the Murmur server, which can't be reached."
         val c = dictate(CommitResult(dev.murmur.core.CommitStatus.ERROR, error = "server_unavailable: $sentence"))
         val s = c.state.value as DictationState.Error
         assertEquals(ErrorKind.EngineUnavailable(sentence), s.kind)

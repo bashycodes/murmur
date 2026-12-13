@@ -190,9 +190,9 @@ object SettingsSummary {
     /** Reading speed as shown: "1×", "1.25×". */
     fun speed(x: Float): String = "%.2f".format(Locale.ROOT, x).trimEnd('0').trimEnd('.') + "×"
 
-    /** Read aloud row: the speed, then whose voice reads ("1× · voice set for Hebrew", "1.5× · your server's voice first"). */
+    /** Read aloud row: the speed, then whose voice reads ("1× · voice set for Hebrew", "1.5× · the Murmur server's voice first"). */
     fun readAloud(s: Settings, rate: Float): String = speed(rate) + " · " + when {
-        s.readAloudServerModel.isNotBlank() -> "your server's voice first"
+        s.readAloudServerModel.isNotBlank() -> "the Murmur server's voice first"
         s.readAloudVoices.isEmpty() -> "automatic voices"
         else -> "voice set for " + Prose.list(s.readAloudVoices.keys.sorted().map(LanguageDefault::name), "and")
     }
@@ -225,18 +225,15 @@ object SettingsSummary {
     /** D178: where an engine picker used to be, a row that opens Settings → Functions. */
     const val ENGINE_ROW = "Engine"
 
-    /** That row's line: "Your server · chosen in Functions" ("Off" when off or none chosen). */
+    /** That row's line: "Murmur server · chosen in Functions" ("Off" when off or none chosen). */
     fun functionLine(f: Functions.Fn, d: DevSettings): String = FunctionStatus.text(f, d) + " · chosen in Functions"
 
-    /** Settings hub "Functions" row, one [FunctionStatus.line] each: "Speech to text: Your server\nAI cleanup: OpenRouter · gemma-4-31b-it". */
+    /** Settings hub "Functions" row, one [FunctionStatus.line] each: "Speech to text: Murmur server\nAI cleanup: OpenRouter · gemma-4-31b-it". */
     fun functions(d: DevSettings, server: dev.murmur.core.ServerModelNames = dev.murmur.core.ServerModelNames()): String =
         listOf(Functions.Fn.SPEECH, Functions.Fn.CLEANUP).joinToString("\n") { FunctionStatus.line(it, d, server) }
 
-    /** D78: the umbrella name of the online models (the cloud settings, engine rows, summaries). */
-    const val CLOUD = "Cloud"
-
     /**
-     * "Your server" row from the router's last health probe ([h], null = none; [checking] while one runs):
+     * "Murmur server" row from the router's last health probe ([h], null = none; [checking] while one runs):
      * "Connected · 41 ms" / "Not reachable" / "Not set up" / "Off".
      */
     fun server(d: DevSettings, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String = when {
@@ -248,13 +245,13 @@ object SettingsSummary {
         else -> "Not reachable"
     }
 
-    /** Settings hub Engines row: what uses your server, then its state ("Used by Read aloud · Connected · 41 ms"), never the old "Off". */
+    /** Settings hub Engines row: what uses the Murmur server, then its state ("Used by Read aloud · Connected · 41 ms"), never the old "Off". */
     fun serverUse(d: DevSettings, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String =
         if (!d.serverConfigured) "Not set up"
         else FunctionStatus.usage(d, Functions.Engine.SERVER) + " · " + server(d.copy(allowServer = true), h, checking)
 
     /**
-     * D98: Speech to text's "Your server" engine row: [server], then the server's speech models once
+     * D98: Speech to text's "Murmur server" engine row: [server], then the server's speech models once
      * connected ("Connected · 41 ms · Parakeet · Hebrew: Zipformer"). An older server names none: [server] as is.
      */
     fun serverEngine(d: DevSettings, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String =

@@ -150,7 +150,7 @@ function errorText(e: unknown): string {
   if (Array.isArray(errs)) {
     showCheck({ errors: errs, warnings: [] });
     const fields = errs.map((x) => x.message).join("; ");
-    return `Your server needs fixing first: ${fields}`;
+    return `The Murmur server needs fixing first: ${fields}`;
   }
   return String(e);
 }
@@ -274,7 +274,7 @@ async function devTestConnection(): Promise<void> {
   }
 }
 
-/** One silent 1 s session through the saved settings (Your server: Test a dictation). */
+/** One silent 1 s session through the saved settings (Murmur server: Test a dictation). */
 async function devTestSession(show: (ok: boolean | null, text: string) => void): Promise<void> {
   show(null, "Running a 1 s silent session through the saved settings…");
   try {

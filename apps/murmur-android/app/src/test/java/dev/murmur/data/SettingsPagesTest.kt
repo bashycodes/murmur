@@ -199,8 +199,8 @@ class SettingsPagesTest {
         assertEquals("Connected · 4 ms", SettingsSummary.serverEngine(dev, older))
         assertEquals("Not reachable", SettingsSummary.serverEngine(dev, newer.copy(ok = false)))
         val onServer = dev.copy(functions = mapOf(Functions.Fn.SPEECH to Functions.Engine.SERVER, Functions.Fn.CLEANUP to Functions.Engine.SERVER))
-        assertEquals("Your server · $speech", FunctionStatus.text(Functions.Fn.SPEECH, onServer, models))
-        assertEquals("Your server", FunctionStatus.text(Functions.Fn.SPEECH, onServer, older.serverModelNames()))
+        assertEquals("Murmur server · $speech", FunctionStatus.text(Functions.Fn.SPEECH, onServer, models))
+        assertEquals("Murmur server", FunctionStatus.text(Functions.Fn.SPEECH, onServer, older.serverModelNames()))
         // A language with no known name keeps its code.
         assertEquals("fr: whisper-fr", ServerModelNames(languages = mapOf("fr" to ServerModelName("whisper-fr"))).speechLabel())
         // Cleanup: the router's hello (cleanup_status) ahead of the probe's; none from an older server or a failed probe.
@@ -208,10 +208,10 @@ class SettingsPagesTest {
         assertEquals("Gemma 3 12B", newer.serverModelNames("Gemma 3 12B").cleanupLabel())
         assertNull(older.serverModelNames().cleanupLabel())
         assertNull(newer.copy(ok = false).serverModelNames().cleanupLabel())
-        assertEquals("Your server · Qwen 2.5 1.5B (cleanup)", FunctionStatus.text(Functions.Fn.CLEANUP, onServer, models))
+        assertEquals("Murmur server · Qwen 2.5 1.5B (cleanup)", FunctionStatus.text(Functions.Fn.CLEANUP, onServer, models))
         // The drawer's Engines card shows the same text.
-        assertEquals("Your server · $speech", ShellPages.speechLine(onServer, true, models).text)
-        assertEquals("Your server · Qwen 2.5 1.5B (cleanup)", ShellPages.cleanupLine(onServer, models).text)
+        assertEquals("Murmur server · $speech", ShellPages.speechLine(onServer, true, models).text)
+        assertEquals("Murmur server · Qwen 2.5 1.5B (cleanup)", ShellPages.cleanupLine(onServer, models).text)
     }
 
     @Test fun cloudRowNamesTheProviderKeyAndThisMonthsCost() {
@@ -225,9 +225,9 @@ class SettingsPagesTest {
         assertEquals("OpenRouter · key saved · \$0.42 this month", SettingsSummary.cloud(d, true, custom))
         // D78: LiteLLM is named with its host and the cost it reported (never OpenRouter's).
         val ll = d.copy(cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = CustomCleanupSettings("http://10.0.0.5:4000/v1", "gpt-4o-mini")))
-        assertEquals("Your own AI server · 10.0.0.5 · \$3.00 this month", SettingsSummary.cloud(ll, false, custom))
-        assertEquals("Your own AI server · 10.0.0.5", SettingsSummary.cloud(ll, true, u))
-        assertEquals("Your own AI server · not set up", SettingsSummary.cloud(CloudPage.withCustom(ll) { copy(model = "") }, true, u))
+        assertEquals("AI server · 10.0.0.5 · \$3.00 this month", SettingsSummary.cloud(ll, false, custom))
+        assertEquals("AI server · 10.0.0.5", SettingsSummary.cloud(ll, true, u))
+        assertEquals("AI server · not set up", SettingsSummary.cloud(CloudPage.withCustom(ll) { copy(model = "") }, true, u))
     }
 
     @Test fun cloudSpeechRowIsNotAvailableWithLiteLlm() {
@@ -292,7 +292,7 @@ class SettingsPagesTest {
         assertEquals("1× · automatic voices", SettingsSummary.readAloud(Settings(), 1f))
         assertEquals("1.25× · voice set for English and Hebrew",
             SettingsSummary.readAloud(Settings(readAloudVoices = mapOf("he" to "h", "en" to "e")), 1.25f))
-        assertEquals("0.5× · your server's voice first", SettingsSummary.readAloud(Settings(readAloudServerModel = "tts-1"), 0.5f))
+        assertEquals("0.5× · the Murmur server's voice first", SettingsSummary.readAloud(Settings(readAloudServerModel = "tts-1"), 0.5f))
     }
 
     @Test fun readAloudVoicesStoreAndTheOldOneVoiceMigrates() {

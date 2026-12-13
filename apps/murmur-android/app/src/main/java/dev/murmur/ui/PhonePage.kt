@@ -142,7 +142,7 @@ internal class PhonePage(
         val engine = if (pk) AsrEngine.PARAKEET else AsrEngine.WHISPER
         if (f == null) {
             title.text = "No model imported"
-            modelSub?.text = "Import one to dictate without your server or the internet"
+            modelSub?.text = "Import one to dictate without the Murmur server or the internet"
             importButton?.text = "Import a model"
         } else {
             title.text = (if (pk) "Parakeet" else "Whisper") + " · " + (SettingsSummary.shortModel(f.name) ?: f.name)

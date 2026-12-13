@@ -46,10 +46,10 @@ test("impossible days pass through unformatted", () => {
 test("the words-bar key names every used route with its share, in bar order", () => {
   assert.deepEqual(splitKey({ pc: 6, server: 3, cloud: 1, unknown: 5 }), [
     { route: "pc", text: "This PC 60%" },
-    { route: "server", text: "Your server 30%" },
-    { route: "cloud", text: "Cloud 10%" },
+    { route: "server", text: "Murmur server 30%" },
+    { route: "cloud", text: "OpenRouter 10%" },
   ]);
-  assert.deepEqual(splitKey({ pc: 0, server: 1, cloud: 0, unknown: 0 }), [{ route: "server", text: "Your server 100%" }]);
+  assert.deepEqual(splitKey({ pc: 0, server: 1, cloud: 0, unknown: 0 }), [{ route: "server", text: "Murmur server 100%" }]);
   assert.deepEqual(splitKey({ pc: 0, server: 0, cloud: 0, unknown: 4 }), []);
 });
 

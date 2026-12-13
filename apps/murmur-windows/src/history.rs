@@ -81,7 +81,7 @@ pub struct Entry {
 /// `None` on rows from before the columns ("Not recorded").
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
 pub struct Details {
-    /// The speech model that made the text (cloud: its id; your server:
+    /// The speech model that made the text (cloud: its id; the Murmur server:
     /// the name its hello gives; this PC: the model's file or folder).
     pub stt_model: Option<String>,
     /// The AI cleanup model that ran, its text used or not (`None` = no

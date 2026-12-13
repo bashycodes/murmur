@@ -113,7 +113,7 @@ pub struct NoteMeta {
     pub created_ms: u64,
     pub updated_ms: u64,
     pub pinned: bool,
-    /// The Scratchpad (tray "Scratchpad…" opens it; cannot be deleted).
+    /// The Scratchpad (tray "Notes…" opens it; cannot be deleted).
     pub quick: bool,
 }
 

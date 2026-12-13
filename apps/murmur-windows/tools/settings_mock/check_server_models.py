@@ -3,11 +3,11 @@
 Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_server_models.py [port]
-With a server set (?server=1) Settings -> Your server lists the server's
-library under "Models on your server": every model with its kind and size, a
+With a server set (?server=1) Settings -> Murmur server lists the server's
+library under "Models on the Murmur server": every model with its kind and size, a
 Download / Use button for the ones this app can load and the reason for the
 others. The catalogue rows download from the server ("Download models
-from: Your server", D79); one the library lacks says "Not on your server". Covers: a custom whisper model (confirm dialog says "your server" and
+from: Murmur server", D79); one the library lacks says "Not on the Murmur server". Covers: a custom whisper model (confirm dialog says "the Murmur server" and
 the server-listed fingerprint, `server_model_download`, prefs point at it,
 "in use"), a catalogue copy (built-in fingerprint, `model_download_start`
 with the catalogue id), a custom Hebrew model (the Hebrew row says it uses
@@ -56,7 +56,7 @@ def open_page(b, scheme, query):
 
 
 def go(pg, page):
-    """The library is on Your server; the speech picker is in Speech to text's Advanced fold."""
+    """The library is on Murmur server; the speech picker is in Speech to text's Advanced fold."""
     pg.evaluate(f"window.__goPage('{page}'); document.querySelectorAll('details.lw-fold').forEach(d => d.open = true)")
     pg.wait_for_timeout(300)
 
@@ -85,7 +85,7 @@ with sync_playwright() as p:
         pg.select_option("#dl_model", "whisper-small-q5_1")
         pg.wait_for_timeout(100)
         st = pg.inner_text("#dl_status")
-        check(tag + "speech row: not on the server, no Download", not pg.is_visible("#dl_start") and pg.is_visible("#dl_import") and pg.is_visible("#dl_missing") and "Not on your server" in st, st)
+        check(tag + "speech row: not on the server, no Download", not pg.is_visible("#dl_start") and pg.is_visible("#dl_import") and pg.is_visible("#dl_missing") and "Not on the Murmur server" in st, st)
         go(pg, "settings-server")
         if scheme == "light":
             pg.locator("#srv_group").screenshot(path=str(out / "server-list.png"))
@@ -94,7 +94,7 @@ with sync_playwright() as p:
         row(pg, "whisper-large-he").locator("button").click()
         pg.wait_for_timeout(100)
         check(tag + "confirm dialog first", pg.is_visible("#dl_confirm") and calls(pg, "server_model_download") == [])
-        check(tag + "dialog: from your server, its fingerprint", pg.inner_text("#dl_from").startswith("Your server") and "your server's SHA-256" in pg.inner_text("#dl_check"), pg.inner_text("#dl_check"))
+        check(tag + "dialog: from the Murmur server, its fingerprint", pg.inner_text("#dl_from").startswith("Murmur server") and "the Murmur server's SHA-256" in pg.inner_text("#dl_check"), pg.inner_text("#dl_check"))
         check(tag + "dialog: saved under models\\server", pg.inner_text("#dl_dest").endswith("server\\whisper-large-he\\ggml-large-he.bin"), pg.inner_text("#dl_dest"))
         if scheme == "light":
             pg.locator("#dl_confirm").screenshot(path=str(out / "server-confirm.png"))
@@ -106,7 +106,7 @@ with sync_playwright() as p:
         pg.click("#dl_ok")
         pg.wait_for_timeout(60)
         txt = row(pg, "whisper-large-he").inner_text()
-        check(tag + "progress from your server", "from your server" in txt or "fingerprint" in txt, txt)
+        check(tag + "progress from the Murmur server", "from the Murmur server" in txt or "fingerprint" in txt, txt)
         pg.wait_for_timeout(900)
         after = prefs(pg)
         check(tag + "custom: server_model_download, never model_download_start", calls(pg, "server_model_download") == [{"id": "whisper-large-he"}] and calls(pg, "model_download_start") == [])
@@ -147,7 +147,7 @@ with sync_playwright() as p:
         check(tag + "Hebrew: route points at the server folder", after["hebrew_model"] == "zipformer" and after["hebrew_model_dir"].endswith("server\\zipformer-he-v2"), str(after.get("hebrew_model_dir")))
         go(pg, "settings-speech")
         st = pg.inner_text("#he_status")
-        check(tag + "Hebrew row: uses it", "from your server" in st, st)
+        check(tag + "Hebrew row: uses it", "from the Murmur server" in st, st)
         check(tag + "no page errors so far", not errors, "; ".join(errors[:3]))
         pg.close()
 

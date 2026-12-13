@@ -25,7 +25,7 @@ class CleanupTimeoutTest {
         val off = DevSettings.defaults()
         assertEquals("cloud cleanup off: kept", 3_000L, CloudPage.giveUpAfterFrom(3_000, off))
         val custom = CloudPage.withCustom(CloudPage.withProvider(off.copy(allowCloudCleanup = true), CleanupProvider.CUSTOM)) { copy(timeoutMs = 4_000) }
-        assertEquals("your own AI server's 4 s: the next choice up", 5_000L, CloudPage.giveUpAfterFrom(3_000, custom))
+        assertEquals("the AI server's 4 s: the next choice up", 5_000L, CloudPage.giveUpAfterFrom(3_000, custom))
         assertEquals("a longer pick is kept", 8_000L, CloudPage.giveUpAfterFrom(8_000, custom))
         val openRouter = off.copy(allowCloudCleanup = true)
         assertEquals(3_000L, CloudPage.giveUpAfterFrom(3_000, openRouter))

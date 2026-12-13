@@ -52,13 +52,13 @@ export const adminStore = {
 export const settingsKeysPage: Page = {
   id: "settings-keys",
   area: "settings",
-  // D194: under Engines › Your server.
+  // D194: under Engines › Murmur server.
   parent: "settings-server",
   template: `
 ${crumbs(
   [
     ["settings-engines", "Engines"],
-    ["settings-server", "Your server"],
+    ["settings-server", "Murmur server"],
   ],
   "Users & keys",
   "One key per person or device; revoke any one.",
@@ -362,7 +362,7 @@ async function removeTeamWord(key: string, label: string): Promise<void> {
 views.onDev((v) => {
   if (v.caps.remote) void adminStore.refresh();
 });
-// Opening Your server checks again (the server may have come up since).
+// Opening Murmur server checks again (the server may have come up since).
 router.onNavigate((id, prev) => {
   if (id === "settings-server" && prev !== id && views.dev?.caps.remote) void adminStore.refresh();
 });

@@ -9,7 +9,7 @@ Writes shots/<prefix>-*.png (gitignored; prefix defaults to "setup"):
   3-rerun   Run setup on a PC whose speech runs on the server, with a
             whisper file of its own and this PC kept cold, switched to
             This PC (?whisper=turbo)
-  5-rerun   Run setup with cleanup on your server, Rules only picked on the
+  5-rerun   Run setup with cleanup on the Murmur server, Rules only picked on the
             cleanup step, then on to the last step (?cleanup=server)
 Selectors are the ones every setup version has (cards, options, Continue),
 so the same script shoots before and after a change.

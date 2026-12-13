@@ -42,7 +42,7 @@ class ReadAloudVoicePickerTest {
         val out = File("build/reports/screens/read-aloud.png").apply { parentFile!!.mkdirs() }
         out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         // D178: the engine and its voice moved to Settings → Functions; the phone's voices per language stay.
-        for (gone in listOf("MURMUR SERVER'S VOICE", "YOUR OWN AI SERVER", "Your own AI server's speech model")) assertFalse(gone, gone in t)
+        for (gone in listOf("MURMUR SERVER'S VOICE", "YOUR OWN AI SERVER", "AI server's speech model")) assertFalse(gone, gone in t)
         assertTrue(dev.murmur.data.SettingsSummary.ENGINE_ROW in t)
         assertTrue("VOICE PER LANGUAGE" in t)
     }

@@ -303,16 +303,16 @@ on the USB stick and delete the file afterwards.
 Install the apps from the files you carried over: the Windows installer,
 and on Android the APK (allow installing from files once).
 
-In each app open Settings → Engines → Your server: the server's address (Windows **Address**,
+In each app open Settings → Engines → Murmur server: the server's address (Windows **Address**,
 Android **Host or IP**; `hostname -I` on the server shows it), port `7313`, the key
 (**Access token** / **Token**), and the TLS pin if you use TLS. **Test connection**
 says `Connected.` on Windows.
 
-**Windows.** Settings → Your server → **Models on your server** lists the
+**Windows.** Settings → Murmur server → **Models on your server** lists the
 library. Press Download (it asks first), and the model is checked,
 installed and selected; **Use** switches to one you already have. AI
 cleanup and Hebrew models come the same way. With a server set, downloads
-come from it (Download models from: **Your server**, the default; setup's
+come from it (Download models from: **Murmur server**, the default; setup's
 model steps offer it too, D79) and the app never contacts Hugging Face.
 
 **Android.** Each model screen (Speech model, Parakeet, Hebrew

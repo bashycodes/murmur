@@ -545,7 +545,7 @@ pub(super) fn speech_engine(cfg: &RouterConfig, kind: EngineKind) -> Engine {
 
 /// D171: speech function `f` (speech to text, Hebrew speech or Meetings,
 /// D173) failed on its one engine; the sentence the shells show ("Speech
-/// to text is set to your server, which can't be reached.").
+/// to text is set to the Murmur server, which can't be reached.").
 pub(super) fn speech_failed(f: Function, e: Engine, why: &str) -> String {
     murmur_core::engines::unavailable(f, e, "this device", why)
 }

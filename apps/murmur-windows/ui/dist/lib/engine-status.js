@@ -36,5 +36,5 @@ export function localModelBadge(state) {
 }
 /** An engine's name in Settings → Functions' dropdowns (D177). */
 export function engineLabel(e) {
-    return { device: "This PC", server: "Your server", own_ai: "Your own AI server", openrouter: "OpenRouter" }[e] ?? e;
+    return { device: "This PC", server: "Murmur server", own_ai: "AI server", openrouter: "OpenRouter" }[e] ?? e;
 }

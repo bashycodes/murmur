@@ -779,7 +779,7 @@ fn server_meant_to_clean_but_without_llm_says_so() {
         r.fallback_reason
             .as_deref()
             .unwrap_or("")
-            .contains("your server"),
+            .contains("the Murmur server"),
         "{r:?}"
     );
     assert_eq!(k.server.levels(), vec![session().cleanup_level]);

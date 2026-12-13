@@ -1,7 +1,7 @@
 // Pure rules behind the decluttered Speech to text and AI cleanup pages:
 // the This PC model status chip, the "AI engines are skipped" warning, the
 // formatting rules that follow the cleanup level (D27), the one "Give up
-// after" that sets every cleanup engine's time limit, the Your server
+// after" that sets every cleanup engine's time limit, the Murmur server
 // engine lines (D98) and `languageNames` ("he" → "Hebrew"). No DOM, so
 // node tests run them on the built dist.
 

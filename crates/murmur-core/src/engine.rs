@@ -199,7 +199,7 @@ pub struct CommitResult {
     pub language_wanted: Option<String>,
     /// D167: the AI cleanup engine whose failure `fallback_reason` reports
     /// (the cleaner's engine: `local`, `server` or `cloud`), so the shells
-    /// can say "AI cleanup: your server failed". Set only with a failure
+    /// can say "AI cleanup: the Murmur server failed". Set only with a failure
     /// (an error, timeout or empty answer); omitted while `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_engine: Option<String>,

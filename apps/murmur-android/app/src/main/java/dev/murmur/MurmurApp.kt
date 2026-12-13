@@ -387,7 +387,7 @@ class MurmurApp : Application() {
 
     /** What Settings → Functions needs besides the stores (D178): which engines have their models and keys. */
     /**
-     * D98: your server's models from this process's last probe of it (in memory, no network call) and
+     * D98: the Murmur server's models from this process's last probe of it (in memory, no network call) and
      * the router's hello (cleanup_status); none when no server is set up. The drawer, Settings and
      * Server & diagnostics name the same models.
      */

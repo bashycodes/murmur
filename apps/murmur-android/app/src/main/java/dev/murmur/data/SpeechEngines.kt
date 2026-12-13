@@ -29,7 +29,7 @@ object SpeechEngines {
 
     /**
      * The engines a dictation will try, in order: switched on and able to run ([phoneReady] for the
-     * phone, a server address for your server, consent for the cloud). Empty = dictation cannot work yet.
+     * phone, a server address for the Murmur server, consent for the cloud). Empty = dictation cannot work yet.
      */
     fun planned(d: DevSettings, phoneReady: Boolean): List<Route> {
         val e = d.effective()

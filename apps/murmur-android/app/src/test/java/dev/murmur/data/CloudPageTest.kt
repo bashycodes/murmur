@@ -18,7 +18,7 @@ class CloudPageTest {
     /** The AI cleanup summary without the rules ("Medium · …"), null when no AI engine runs. */
     private fun line(d: DevSettings, phoneAi: Boolean) =
         CleanupEngines.plannedFor(Settings(llmEnabled = phoneAi), d).takeIf { it.isNotEmpty() }?.joinToString(", then ") { r ->
-            when (r) { CleanupRoute.LOCAL -> "this phone"; CleanupRoute.SERVER -> "your server"; CleanupRoute.CLOUD -> "cloud" }
+            when (r) { CleanupRoute.LOCAL -> "this phone"; CleanupRoute.SERVER -> "Murmur server"; CleanupRoute.CLOUD -> "cloud" }
         }?.let { "Medium · " + it.replaceFirstChar(Char::uppercase) }
 
     @Test fun sttAndCleanupAreIndependent() {
@@ -52,7 +52,7 @@ class CloudPageTest {
         // D167: only the engine that cleans is named; a switched-off one is skipped.
         val withServer = cl.copy(host = "100.64.0.10")
         assertEquals("Medium · This phone", line(withServer, phoneAi = true))
-        assertEquals("Medium · Your server", line(withServer.withCleanup(CleanupRoute.LOCAL, false), phoneAi = true))
+        assertEquals("Medium · Murmur server", line(withServer.withCleanup(CleanupRoute.LOCAL, false), phoneAi = true))
         // A chosen order survives off → on.
         assertEquals(cloudFirst.cleanupOrder, CloudPage.enableCleanup(CloudPage.disableCleanup(cloudFirst), now).cleanupOrder)
         assertNull(line(base, phoneAi = false))
@@ -232,7 +232,7 @@ class CloudPageTest {
         val on = CloudPage.enableCleanup(base.copy(cloud = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server)), now)
         val broken = CloudPage.withCustom(on) { copy(model = "") }
         assertTrue(broken.cloud.customNotSetUp)
-        assertEquals("Speech off · Cleanup off (your own AI server not set up)", CloudPage.settingsSummary(broken, hasKey = true))
+        assertEquals("Speech off · Cleanup off (AI server not set up)", CloudPage.settingsSummary(broken, hasKey = true))
         assertNull(line(broken, phoneAi = false))
         assertFalse(CloudPage.settingsSummary(broken, hasKey = true).contains("OpenRouter"))
     }
@@ -291,9 +291,9 @@ class CloudPageTest {
     @Test fun theCloudPagesSetupLineNamesNoKey() {
         assertEquals("OpenRouter · no key", CloudPage.setupLine(base, openRouterKey = false))
         assertEquals("OpenRouter · key saved", CloudPage.setupLine(base, openRouterKey = true))
-        assertEquals("Your own AI server · not set up", CloudPage.setupLine(CloudPage.withProvider(base, CleanupProvider.CUSTOM), true))
+        assertEquals("AI server · not set up", CloudPage.setupLine(CloudPage.withProvider(base, CleanupProvider.CUSTOM), true))
         val own = CloudPage.withProvider(CloudPage.ownServerTested(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now), CleanupProvider.CUSTOM)
-        assertEquals("Your own AI server · 10.0.0.5 · llama3", CloudPage.setupLine(own, false))
+        assertEquals("AI server · 10.0.0.5 · llama3", CloudPage.setupLine(own, false))
     }
 
     @Test fun oldSettingsGetTheOwnServerConsentOnLoadUnlessAKeyIsSaved() {

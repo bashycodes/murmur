@@ -63,7 +63,7 @@ class MainUiTest {
         assertTrue(t.toString(), "Today" in t)
         assertTrue("Yesterday" in t)
         assertTrue("Running ten minutes late." in t)
-        assertFalse("the usual route gets no tag", "Your server" in t)
+        assertFalse("the usual route gets no tag", "Murmur server" in t)
         assertTrue("This phone" in t)
         assertFalse("no separate Copy row", "Copy" in t)
         assertTrue("Today above its cards", t.indexOf("Today") < t.indexOf("Running ten minutes late."))

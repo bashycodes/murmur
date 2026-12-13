@@ -15,13 +15,13 @@ class ServerModelPagesTest {
         val m = model("whisper-base", ModelKind.STT, "whisper", e.pins, catalogueId = e.id, title = "Whisper base")
         val p = ServerSlots.plan(m, dirs).getOrThrow()
         val msg = ServerModelPages.confirmMessage(m, p, "10.0.0.2")
-        assertTrue(msg, msg.startsWith("147 MB from your server (10.0.0.2)"))
+        assertTrue(msg, msg.startsWith("147 MB from the Murmur server (10.0.0.2)"))
         assertTrue(msg, msg.contains("mobile data"))
         assertTrue(msg, msg.contains("built into this app"))
         assertEquals("Download Whisper base?", ServerModelPages.confirmTitle(m))
         val c = model("c", ModelKind.STT, "whisper", listOf(f("c.bin", 2_500_000_000)))
         val cm = ServerModelPages.confirmMessage(c, ServerSlots.plan(c, dirs).getOrThrow(), "h")
-        assertTrue(cm, cm.startsWith("2.5 GB") && cm.contains("your server lists"))
+        assertTrue(cm, cm.startsWith("2.5 GB") && cm.contains("the Murmur server lists"))
     }
 
     @Test fun rowWords() {

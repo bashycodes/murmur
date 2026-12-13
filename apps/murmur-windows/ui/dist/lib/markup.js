@@ -13,7 +13,7 @@ export function group(title, rows, attrs = "") {
     return `<section class="lw-section"${attrs ? ` ${attrs}` : ""}>${t}<div class="fl-group">${rows}</div></section>`;
 }
 /** A group titled "Advanced", closed until the user opens it (a `<details>`
- *  fold; Speech to text, AI cleanup and Your server). `attrs` go on the fold. */
+ *  fold; Speech to text, AI cleanup and Murmur server). `attrs` go on the fold. */
 export function advanced(rows, attrs = "") {
     return `<details class="lw-section lw-fold"${attrs ? ` ${attrs}` : ""}><summary class="fl-group-title">Advanced</summary><div class="fl-group">${rows}</div></details>`;
 }

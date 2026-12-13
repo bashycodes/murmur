@@ -42,7 +42,7 @@ import kotlin.concurrent.thread
  *   server   moved to Settings → Engines ([EnginesActivity]); opening it lands there
  *   debug    debug log, keep last dictation audio (both apply at once)
  *   status   active engine, circuits, server info, native capabilities; Reset circuit
- * The hub's CONNECTION card opens Engines › Your server and Engines › OpenRouter (with the cloud settings, D193).
+ * The hub's CONNECTION card opens Engines › Murmur server and Engines › OpenRouter (with the cloud settings, D193).
  */
 class DeveloperActivity : Activity() {
     private val app get() = MurmurApp.of(this)

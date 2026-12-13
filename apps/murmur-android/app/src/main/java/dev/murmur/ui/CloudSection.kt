@@ -28,13 +28,13 @@ import kotlin.concurrent.thread
 /**
  * The cloud settings (D78, formerly their own page; D193: Engines › OpenRouter › Models & limits), in
  * the app design's look (desktop SettingsOpenRouter.dc.html adapted to the phone). OpenRouter's key
- * is on Engines › OpenRouter; your own AI server's address, key and model on its own Engines page.
+ * is on Engines › OpenRouter; the AI server's address, key and model on its own Engines page.
  *   PROVIDER         ([renderProvider], at the top of the Engines list, as on Windows) your own AI
  *                    server | OpenRouter switch (one provider at a time, [CloudPage.withProvider]),
  *                    what each one is and offers
  *   PRIVACY          OpenRouter: zero-retention providers only, deny data collection (confirm to turn off)
  *   SPEECH-TO-TEXT   whether speech uses it (D178: chosen on Functions, which asks the consent), model →
- *                    picker, language, dictionary; Test. "Not available" with your own AI server (cleanup only)
+ *                    picker, language, dictionary; Test. "Not available" with the AI server (cleanup only)
  *   TEXT CLEANUP     whether cleanup uses it (Functions), model → picker, provider choice,
  *                    time limit, what is sent (PromptScope), live status
  *   USAGE            this month's cost (total / speech / cleanup), requests, budget, reset; your own server's line
@@ -333,8 +333,6 @@ internal class CloudSection(private val a: Activity, private val ui: DevUi) {
     private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
     companion object {
-        /** D78: the umbrella name; the provider is named only in the switch and its fields. */
-        const val TITLE = SettingsSummary.CLOUD
         /** The switch's segments, in order: the own AI server above the cloud. */
         const val PROVIDER = "CLOUD PROVIDER"
         val PROVIDERS = listOf(CleanupProvider.CUSTOM to LiteLLM.NAME, CleanupProvider.OPENROUTER to OpenRouter.NAME)

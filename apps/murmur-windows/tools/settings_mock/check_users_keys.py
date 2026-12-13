@@ -4,7 +4,7 @@ Probe (Playwright + its bundled Chromium):
     python3 tools/settings_mock/serve.py 8765 &
     python3 tools/settings_mock/check_users_keys.py [port]
 The page shows only when this app's saved server key is an admin key
-(`admin_status`): nav item + a "Manage keys" group on Your server. Covers the
+(`admin_status`): nav item + a "Manage keys" group on Murmur server. Covers the
 key list (Name / Last used / Dictations / Revoke, the build string
 and usage on hover, revoked keys folded under "Show revoked (N)", no
 horizontal scroll at 1040px, the solid header under the close button, the last admin key's Revoke disabled),
@@ -62,9 +62,9 @@ with sync_playwright() as p:
         pg = open_page(b, scheme)
         pg.evaluate("window.__goPage('settings-server')")
         pg.wait_for_timeout(300)
-        # D194: no nav item; Users & keys is a sub-page of Engines > Your server.
-        check(tag + "admin key: no nav item, under Your server", pg.locator("#settings_nav [data-page=settings-keys]").count() == 0 and pg.is_visible("#page_settings-server"))
-        check(tag + "Your server: Manage keys group", pg.is_visible("#srv_keys") and "owner" in pg.inner_text("#srv_keys_who"), pg.inner_text("#srv_keys"))
+        # D194: no nav item; Users & keys is a sub-page of Engines > Murmur server.
+        check(tag + "admin key: no nav item, under Murmur server", pg.locator("#settings_nav [data-page=settings-keys]").count() == 0 and pg.is_visible("#page_settings-server"))
+        check(tag + "Murmur server: Manage keys group", pg.is_visible("#srv_keys") and "owner" in pg.inner_text("#srv_keys_who"), pg.inner_text("#srv_keys"))
         pg.click("#srv_keys button[data-go='settings-keys']")
         pg.wait_for_timeout(300)
         check(tag + "Manage keys opens the page", pg.is_visible("#page_settings-keys") and len(calls(pg, "admin_list_keys")) == 1)

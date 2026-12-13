@@ -41,8 +41,8 @@ impl Engine {
     pub fn name(self, device: &str) -> String {
         match self {
             Engine::Device => device.to_string(),
-            Engine::Server => "your server".into(),
-            Engine::OwnAi => "your own AI server".into(),
+            Engine::Server => "the Murmur server".into(),
+            Engine::OwnAi => "the AI server".into(),
             Engine::OpenRouter => "OpenRouter".into(),
             Engine::Off => "no engine".into(),
         }
@@ -186,7 +186,7 @@ pub fn needs_consent(f: Function) -> String {
 }
 
 /// The failure of a function whose engine can't run (`why` = "can't be
-/// reached", "isn't set up", …): "AI cleanup is set to your server, which
+/// reached", "isn't set up", …): "AI cleanup is set to the Murmur server, which
 /// can't be reached." No other engine is tried (D167).
 pub fn unavailable(f: Function, e: Engine, device: &str, why: &str) -> String {
     format!("{} is set to {}, which {why}.", f.title(), e.name(device))
@@ -218,7 +218,7 @@ pub fn failed_name(by: &crate::cleanup::FailedBy) -> String {
 }
 
 /// D173: text function `f` failed with `msg` (a failure code or a
-/// message): "Translate is set to your server, which can't be reached."
+/// message): "Translate is set to the Murmur server, which can't be reached."
 /// The engine is the hop that failed (`usage.failed_by`), else the
 /// cleaner `c` called. A message that already names its engine (a router
 /// refusal) is kept as it is.
@@ -290,7 +290,10 @@ mod tests {
     #[test]
     fn calls_stay_on_the_device_and_commands_off_the_server() {
         let f = Functions([(Function::Calls, Engine::Server)].into());
-        assert_eq!(f.validate().unwrap_err(), "Calls can't run on your server.");
+        assert_eq!(
+            f.validate().unwrap_err(),
+            "Calls can't run on the Murmur server."
+        );
         let f = Functions([(Function::Commands, Engine::Server)].into());
         assert!(f.validate().is_err());
         let f = Functions([(Function::Cleanup, Engine::Server)].into());
@@ -338,11 +341,11 @@ mod tests {
     fn a_text_failure_names_the_cleaners_engine() {
         assert_eq!(
             fails(Named("server", None, ""), "connect_failed"),
-            "Translate is set to your server, which can't be reached."
+            "Translate is set to the Murmur server, which can't be reached."
         );
         assert_eq!(
             fails(Named("cloud", Some("LiteLLM (10.0.0.5)"), ""), "HTTP 500"),
-            "Translate is set to your own AI server, which failed (HTTP 500)."
+            "Translate is set to the AI server, which failed (HTTP 500)."
         );
         assert_eq!(
             fails(Named("cloud", Some("OpenRouter"), ""), "auth_failed"),
@@ -357,7 +360,7 @@ mod tests {
             fails(Named("local", None, ""), "timeout"),
             format!("Translate is set to {THIS_DEVICE}, which took too long.")
         );
-        let named = "AI cleanup is set to your server, which can't be reached.";
+        let named = "AI cleanup is set to the Murmur server, which can't be reached.";
         assert_eq!(fails(Named("server", None, ""), named), named);
     }
 
@@ -394,7 +397,7 @@ mod tests {
                 Arc::new(Named("server", None, "connect_failed")),
                 Arc::new(Named("cloud", Some("LiteLLM (10.0.0.5)"), "HTTP 502")),
             ]),
-            "Translate is set to your own AI server, which failed (HTTP 502)."
+            "Translate is set to the AI server, which failed (HTTP 502)."
         );
         // D167's one engine: the own AI server first and failing is named,
         // never OpenRouter and never the device behind it.
@@ -418,7 +421,7 @@ mod tests {
         );
         assert_eq!(
             text_failed(Function::Translate, &*one, &u, r.unwrap_err().code()),
-            "Translate is set to your own AI server, which failed (HTTP 502)."
+            "Translate is set to the AI server, which failed (HTTP 502)."
         );
         let by = FailedBy {
             engine: "cloud",
@@ -435,7 +438,7 @@ mod tests {
                 &u,
                 "HTTP 500"
             ),
-            "Commands and plugins is set to your own AI server, which failed (HTTP 500).",
+            "Commands and plugins is set to the AI server, which failed (HTTP 500).",
             "the hop that failed, not the cleaner called"
         );
     }

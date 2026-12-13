@@ -46,7 +46,7 @@ export function lidWarning(i) {
         show: true,
         text: why,
         go: i.serverHebrew
-            ? { page: "settings-server", label: "Get it from your server →" }
+            ? { page: "settings-server", label: "Get it from the Murmur server →" }
             : { page: "settings-speech", label: "Get it under Speech to text →" },
     };
 }

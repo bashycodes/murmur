@@ -46,17 +46,17 @@ export function teamEntryFrom(word: string, heard: string): { word: string; repl
  *  so a key the server says is not an admin is told who can change the list
  *  (`admin` undefined: not known yet). */
 export function teamIntro(admin: boolean | undefined): string {
-  const base = "Shared by everyone on your server. Your own words win.";
-  return admin === false ? `${base} Ask your server's admin to change it.` : base;
+  const base = "Shared by everyone on the Murmur server. Your own words win.";
+  return admin === false ? `${base} Ask the Murmur server's admin to change it.` : base;
 }
 
 /** The line under the team list. */
 export function teamSummary(team: TeamEntry[], personal: DictEntry[]): string {
-  if (!team.length) return "Your server's team dictionary is empty.";
+  if (!team.length) return "The Murmur server's team dictionary is empty.";
   const n = teamRows(team, personal).filter((r) => r.overridden).length;
   const words = team.length === 1 ? "1 word" : `${team.length} words`;
-  if (!n) return `${words} from your server.`;
-  return `${words} from your server. ${n} also in your dictionary: yours ${n === 1 ? "is" : "are"} used.`;
+  if (!n) return `${words} from the Murmur server.`;
+  return `${words} from the Murmur server. ${n} also in your dictionary: yours ${n === 1 ? "is" : "are"} used.`;
 }
 
 /** The Dictionary page's line under the team list: the backend's reason when

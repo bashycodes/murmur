@@ -43,7 +43,7 @@ class DevUiSecretTest {
                     toggleRow("Use TLS (wss)", "Encrypt the connection", false)
                 }
                 sectionLabel("AUTHENTICATION")
-                card { token = secretRow("Token", secret, "Run `murmur-server keys add <name>` on your server and paste the key it prints.", "token", onEdit = {}) }
+                card { token = secretRow("Token", secret, "Run `murmur-server keys add <name>` on the Murmur server and paste the key it prints.", "token", onEdit = {}) }
                 action("Test connection") {}
             }
         }

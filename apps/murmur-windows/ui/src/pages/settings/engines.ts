@@ -1,8 +1,8 @@
 // Settings → Engines (D167, D194): where Murmur's functions can run, a
 // compact list with each engine's status badge (features/engine-cards.ts).
 // A row opens the engine's sub-page, where it is set up once: this PC's
-// models (here), your server's address and token (server.ts, with
-// SERVER_SETUP), your own AI server's address and key (here), the
+// models (here), the Murmur server's address and token (server.ts, with
+// SERVER_SETUP), the AI server's address and key (here), the
 // OpenRouter key (openrouter.ts, with OPENROUTER_SETUP). The fields keep
 // their ids: features/engines.ts wires the server form,
 // features/openrouter.ts the own AI server and OpenRouter. Which engine
@@ -14,7 +14,7 @@ import { ICON } from "../../lib/icons.js";
 import { advanced, crumbs, heading, linkRow, row } from "../../lib/markup.js";
 import type { Page } from "../../lib/router.js";
 import { extLink } from "../../features/models.js";
-import { OWN_AI_SERVER } from "../../lib/provider-names.js";
+import { OWN_AI_SERVER_FULL } from "../../lib/provider-names.js";
 
 const err = (field: string): string => `<small class="field-err" data-err="${field}"></small>`;
 
@@ -50,7 +50,7 @@ const localModel = (id: string, title: string, page: string): string =>
     `${badge(id)}<button type="button" class="lw-link" data-go="${page}" aria-label="Manage ${title.toLowerCase()}s">Manage models →</button>`,
   );
 
-/** Your server's address, token and fingerprint, Save and Tests, timeouts (Engines › Your server). */
+/** The Murmur server's address, token and fingerprint, Save and Tests, timeouts (Engines › Murmur server). */
 export const SERVER_SETUP = `
 ${card(
   "Connection",
@@ -152,8 +152,8 @@ ${heading(
 <section class="lw-section" data-needs="cloud">
   <h3 class="fl-group-title">Cloud provider</h3>
   <div class="fl-group lw-pad">
-    <div class="lw-seg" role="radiogroup" aria-label="AI provider" id="cloud_provider_seg">
-      <button type="button" role="radio" data-cloud-provider="custom">Your own AI server</button>
+    <div class="lw-seg" role="radiogroup" aria-label="Cloud provider" id="cloud_provider_seg">
+      <button type="button" role="radio" data-cloud-provider="custom">AI server</button>
       <button type="button" role="radio" data-cloud-provider="openrouter">OpenRouter</button>
     </div>
     <p class="fl-row-desc" id="cloud_provider_desc"></p>
@@ -162,8 +162,8 @@ ${heading(
 </section>
 <div class="fl-list lw-section">${
     linkRow("settings-engine-pc", ICON.system, "This PC", value("pc"), `id="engine_row_pc" data-needs="local"`) +
-    linkRow("settings-server", ICON.server, "Your server", value("server"), `id="engine_row_server" data-needs="remote"`) +
-    linkRow("settings-own-ai", ICON.chip, OWN_AI_SERVER, value("own_ai"), `id="engine_row_own_ai" data-needs="cloud"`) +
+    linkRow("settings-server", ICON.server, "Murmur server", value("server"), `id="engine_row_server" data-needs="remote"`) +
+    linkRow("settings-own-ai", ICON.chip, OWN_AI_SERVER_FULL, value("own_ai"), `id="engine_row_own_ai" data-needs="cloud"`) +
     linkRow("settings-openrouter", ICON.cloud, "OpenRouter", value("openrouter"), `id="engine_row_openrouter"`)
   }</div>`,
 };
@@ -180,7 +180,7 @@ export const settingsEnginePcPage: Page = enginePage(
 export const ownAiSetup = (more: string): Page =>
   enginePage(
     "settings-own-ai",
-    OWN_AI_SERVER,
+    OWN_AI_SERVER_FULL,
     `
 ${card(
   "Connection",

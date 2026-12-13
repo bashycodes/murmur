@@ -17,7 +17,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-/** D41: model screens get a "From your server" block. */
+/** D41: model screens get a "From the Murmur server" block. */
 internal object ServerModels {
     fun section(host: ServerModelsHost): ServerModelsSection = ServerModelsUi(host)
 }
@@ -114,21 +114,21 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
         parent.sectionLabel("FROM YOUR SERVER")
         if (!s.serverConfigured) {
             parent.note("Download models from your own server.")
-            parent.action("Set up your server", DevUi.Style.TONAL) { EnginesActivity.open(host.activity, dev.murmur.data.Functions.Engine.SERVER) }
+            parent.action("Set up the Murmur server", DevUi.Style.TONAL) { EnginesActivity.open(host.activity, dev.murmur.data.Functions.Engine.SERVER) }
             return
         }
         val list = models
         val job = ServerDownloads.job
         if (list == null) {
-            parent.note("Only from your server (${s.host}).")
-            parent.action(if (listing) "Checking your server…" else "Show models on your server", DevUi.Style.TONAL) { if (!listing) list() }
+            parent.note("Only from the Murmur server (${s.host}).")
+            parent.action(if (listing) "Checking the Murmur server…" else "Show models on the Murmur server", DevUi.Style.TONAL) { if (!listing) list() }
         } else {
             val mine = list.filter { ServerSlots.screenOf(it) == host.screen }
             parent.card {
                 if (mine.isEmpty()) emptyState("No models for this screen", ServerModelPages.empty(host.screen))
                 for (m in mine) row(m, job)
             }
-            parent.action(if (listing) "Checking your server…" else "Refresh", DevUi.Style.TONAL) { if (!listing) list() }
+            parent.action(if (listing) "Checking the Murmur server…" else "Refresh", DevUi.Style.TONAL) { if (!listing) list() }
         }
         progressLine = parent.result().also { r ->
             if (job != null && job.screen == host.screen) r.show(ServerModelPages.progress(job.title, job.done, job.total))

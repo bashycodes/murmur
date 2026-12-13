@@ -90,7 +90,7 @@ internal class FunctionsPage(
             listOfNotNull(Triple(Engine.OFF, null, true).takeIf { f != Fn.CALLS })
         sectionLabel(ENGINE)
         card {
-            choiceRows(choices.map { DevUi.Choice(it.first, it.first.label, it.second.orEmpty()) }, e) { picked ->
+            choiceRows(choices.map { DevUi.Choice(it.first, if (it.first == Engine.OWN_AI) EnginesActivity.OWN_AI_FULL else it.first.label, it.second.orEmpty()) }, e) { picked ->
                 if (choices.first { it.first == picked }.third) pick(f, picked)
             }
             choices.forEachIndexed { i, c -> if (!c.third) getChildAt(i).apply { isEnabled = false; alpha = 0.4f } }
@@ -134,7 +134,7 @@ internal class FunctionsPage(
                 Engine.SERVER -> {
                     val voices = NativeMurmurCore.serverVoices()
                     val id = ReadAloud.serverVoiceId(s.readAloudMurmurVoice, voices.map { it.first })
-                    navRow(R.drawable.ic_scr_play, "Voice", voices.firstOrNull { it.first == id }?.second ?: "Your server's default") { pickServerVoice(voices, id) }
+                    navRow(R.drawable.ic_scr_play, "Voice", voices.firstOrNull { it.first == id }?.second ?: "The Murmur server's default") { pickServerVoice(voices, id) }
                 }
                 Engine.OWN_AI -> {
                     lateinit var model: DevUi.FieldRow
@@ -157,7 +157,7 @@ internal class FunctionsPage(
 
     private fun pickServerVoice(voices: List<Pair<String, String>>, id: String) {
         if (voices.isEmpty()) return
-        AlertDialog.Builder(activity).setTitle("Your server's voice")
+        AlertDialog.Builder(activity).setTitle("The Murmur server's voice")
             .setSingleChoiceItems(voices.map { it.second }.toTypedArray(), voices.indexOfFirst { it.first == id }) { dlg, i ->
                 update { copy(readAloudMurmurVoice = voices[i].first) }
                 dlg.dismiss(); shown = null; refresh()

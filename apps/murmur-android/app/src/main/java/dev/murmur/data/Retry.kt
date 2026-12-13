@@ -132,7 +132,7 @@ object RetryLogic {
         cleanupLevel = level, style = style,
     )
 
-    /** D131: the speech model a result names (cloud speech only; the phone and your server name none). */
+    /** D131: the speech model a result names (cloud speech only; the phone and the Murmur server name none). */
     fun sttModel(r: CommitResult): String? = r.route?.takeIf { it.engine == "cloud" }?.model
 
     /** D131: the AI cleanup model whose text was used. */

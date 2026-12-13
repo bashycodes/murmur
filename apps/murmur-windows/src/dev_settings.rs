@@ -58,7 +58,7 @@ pub struct CleanupEngine {
     pub enabled: bool,
 }
 
-/// The D36 default: this PC → your server → OpenRouter (off until the
+/// The D36 default: this PC → the Murmur server → OpenRouter (off until the
 /// user turns it on and consents).
 pub const DEFAULT_CLEANUP: [CleanupEngine; 3] = [
     CleanupEngine {
@@ -221,7 +221,7 @@ impl ServerSettings {
 /// D78/D85: shown once when [`DevSettings::one_cloud_provider`] turns cloud
 /// speech off.
 pub const LITELLM_STT_OFF_NOTICE: &str =
-    "Speech to text on your own AI server is off: it has no speech model.";
+    "Speech to text on the AI server is off: it has no speech model.";
 
 /// `prefs.json` → `"developer"`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -683,9 +683,9 @@ impl DevSettings {
         j
     }
 
-    /// Warnings shown on the Your server page (valid but probably not meant).
+    /// Warnings shown on the Murmur server page (valid but probably not meant).
     /// Plain ws:// is not one: the page puts it on each function that uses
-    /// your server (D177, ui/src/lib/privacy-rows.ts).
+    /// the Murmur server (D177, ui/src/lib/privacy-rows.ts).
     pub fn warnings(&self, caps: BuildCaps) -> Vec<String> {
         let (srv, cli) = self.effective(caps);
         let mut w = Vec::new();
@@ -732,7 +732,7 @@ impl DevSettings {
             if let Some(i) = order.iter().position(|r| *r == Route::Cloud) {
                 match order[..i].last() {
                     Some(Route::Server) => w.push(format!(
-                        "When your server is unreachable, audio goes to {OPENROUTER_NAME}."
+                        "When the Murmur server is unreachable, audio goes to {OPENROUTER_NAME}."
                     )),
                     Some(Route::Client) => w.push(format!(
                         "When no local model is loaded, audio goes to {OPENROUTER_NAME}."
@@ -750,7 +750,7 @@ impl DevSettings {
                 w.push(format!(
                     "Cloud text cleanup is not used until you accept sending text to {}.",
                     if host.is_empty() {
-                        "your server"
+                        "the Murmur server"
                     } else {
                         &host
                     }
@@ -804,7 +804,7 @@ pub const NO_MEETING_ROUTE_MSG: &str =
 pub const NO_ENGINE_MSG: &str =
     "Dictation disabled — turn on an engine under Settings → Functions → Speech to text";
 
-/// What the Speech to text and Your server pages edit. Numbers are i64 so "0" or "70000" reach
+/// What the Speech to text and Murmur server pages edit. Numbers are i64 so "0" or "70000" reach
 /// validation instead of failing deserialisation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

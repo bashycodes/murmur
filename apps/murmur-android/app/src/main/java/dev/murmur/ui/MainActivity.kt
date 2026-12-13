@@ -341,7 +341,7 @@ class MainActivity : Activity() {
             Intent(ctx, MainActivity::class.java).putExtra(EXTRA_TAB, tab.name).putExtra(EXTRA_BACK_TO_SETTINGS, backToSettings)
         /** D121 Home card (lead, text). */
         const val SETUP_CLEANUP = "Set up AI cleanup."
-        const val SETUP_CLEANUP_TEXT = "Optional: tidy dictations with your own AI server."
+        const val SETUP_CLEANUP_TEXT = "Optional: tidy dictations with the AI server."
         private val EXTRA_ICONS = mapOf(
             Extra.NOTES to R.drawable.ic_scr_snippet, Extra.INSIGHTS to R.drawable.ic_scr_chart,
             Extra.HISTORY to R.drawable.ic_set_history, Extra.CALLS to R.drawable.ic_scr_file,

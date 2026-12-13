@@ -1,4 +1,4 @@
-// "Download from: Your server | Hugging Face" (D79): what setup shows for
+// "Download from: Murmur server | Hugging Face" (D79): what setup shows for
 // it, whether the server has a model, and setup's Skip / Continue on the
 // model step. Where downloads really come from is the backend's call
 // (server_library::Origin, seen as the catalogue's from_server); this only
@@ -37,9 +37,9 @@ export interface SourceState {
 export interface SourceView {
   /** The switch position. */
   shown: ModelSource;
-  /** "Your server" is offered. */
+  /** "Murmur server" is offered. */
   serverButton: boolean;
-  /** "Your server" picked with none saved: show the server fields here. */
+  /** "Murmur server" picked with none saved: show the server fields here. */
   serverForm: boolean;
   /** Download buttons show: they fetch from what the switch says. */
   downloads: boolean;
@@ -62,8 +62,8 @@ export function sourceView(s: SourceState): SourceView {
 /** The line next to the "Download from" switch. */
 export function sourceHint(v: SourceView, host: string): string {
   if (v.shown === "huggingface") return "huggingface.co · needs the internet";
-  if (v.serverForm) return "Add your server below. No internet needed.";
-  return `${host || "Your server"} · no internet needed`;
+  if (v.serverForm) return "Add the Murmur server below. No internet needed.";
+  return `${host || "Murmur server"} · no internet needed`;
 }
 
 export interface ModelStep {

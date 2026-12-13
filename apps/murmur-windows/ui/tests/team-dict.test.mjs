@@ -28,11 +28,11 @@ test("teamRows: server order, heard → word, personal words win", () => {
 });
 
 test("teamSummary counts the words and the ones yours replace", () => {
-  assert.equal(teamSummary([], []), "Your server's team dictionary is empty.");
-  assert.equal(teamSummary(team.slice(1, 2), []), "1 word from your server.");
+  assert.equal(teamSummary([], []), "The Murmur server's team dictionary is empty.");
+  assert.equal(teamSummary(team.slice(1, 2), []), "1 word from the Murmur server.");
   assert.equal(
     teamSummary(team, [{ word: "Zephyr" }]),
-    "3 words from your server. 1 also in your dictionary: yours is used.",
+    "3 words from the Murmur server. 1 also in your dictionary: yours is used.",
   );
 });
 
@@ -47,7 +47,7 @@ test("teamNote: the backend's reason wins, so a refused key never reads as a sav
   const refused = "The server refused this app's key, so no team list is in use.";
   assert.deepEqual(teamNote({ configured: true, entries: [], error: refused }, []), { text: refused, err: true });
   assert.deepEqual(teamNote({ configured: true, entries: team.slice(1, 2) }, []), {
-    text: "1 word from your server.",
+    text: "1 word from the Murmur server.",
     err: false,
   });
 });
@@ -55,5 +55,5 @@ test("teamNote: the backend's reason wins, so a refused key never reads as a sav
 test("teamIntro: only a key known not to be an admin is told to ask the admin", () => {
   assert.doesNotMatch(teamIntro(true), /admin/);
   assert.doesNotMatch(teamIntro(undefined), /admin/);
-  assert.match(teamIntro(false), /Ask your server's admin/);
+  assert.match(teamIntro(false), /Ask the Murmur server's admin/);
 });

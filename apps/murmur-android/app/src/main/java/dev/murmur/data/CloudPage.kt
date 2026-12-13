@@ -226,7 +226,7 @@ object CloudPage {
     fun settingsSummary(s: DevSettings, hasKey: Boolean): String {
         val speech = if (s.cloudRouted && s.cloud.stt.consentOk) "Speech on" else "Speech off"
         val cleanup = when {
-            s.cloud.customNotSetUp && s.allowCloudCleanup -> "Cleanup off (your own AI server not set up)"
+            s.cloud.customNotSetUp && s.allowCloudCleanup -> "Cleanup off (AI server not set up)"
             s.cloudCleanupRouted && s.cloud.cleanupConsentOk -> "Cleanup on (${cleanupWho(s.cloud)})"
             else -> "Cleanup off"
         }

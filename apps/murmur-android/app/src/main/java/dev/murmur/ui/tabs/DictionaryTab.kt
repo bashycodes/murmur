@@ -139,7 +139,7 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
 
     companion object {
         const val TEAM_LABEL = "Team"
-        const val TEAM_NOTE = "From your server. Your own entries win."
+        const val TEAM_NOTE = "From the Murmur server. Your own entries win."
         const val DISMISSED = "Suggestions dismissed"
         const val UNDO_MS = 6_000L
     }

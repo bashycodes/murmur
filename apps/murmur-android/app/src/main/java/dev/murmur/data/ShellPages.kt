@@ -83,7 +83,7 @@ object ShellPages {
 
     fun versionLine(version: String) = "$APP_NAME $version"
 
-    /** Status dot of an engine line: green = on the phone / your server, glow = cloud, grey = off, red = disabled or not set up. */
+    /** Status dot of an engine line: green = on the phone / the Murmur server, glow = cloud, grey = off, red = disabled or not set up. */
     enum class Dot { OK, CLOUD, OFF, BAD }
 
     /** A drawer engine line; tapping it opens Settings at [page], on function [fn]'s page when set (D193). */
@@ -125,7 +125,7 @@ object ShellPages {
      * diagnostics live in Settings only; the quick note is pinned on top of Notes). [BUBBLE] is a switch.
      */
     enum class Extra(val title: String, val subtitle: String) {
-        NOTES("Notes", "Saved notes and the quick note"),
+        NOTES("Notes", "Saved notes"),
         INSIGHTS("Insights", "Words, speed, streaks and top apps"),
         HISTORY("History", "Every saved dictation"),
         CALLS("Calls", "Transcribe a call recording"),

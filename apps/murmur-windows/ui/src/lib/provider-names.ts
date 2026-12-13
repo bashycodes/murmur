@@ -1,15 +1,14 @@
-// D96: what the cloud route is called, from the saved provider. "Cloud"
-// means OpenRouter only; the OpenAI-compatible path (D52, wire "custom",
-// e.g. a LiteLLM proxy) is "Your own AI server"; "Your server" stays the
-// Murmur server. The Cloud provider switch on Settings → Engines picks one of the two.
+// D96, D198: what the cloud route is called, from the saved provider:
+// "OpenRouter", or "AI server" for the OpenAI-compatible path (D52, wire
+// "custom", e.g. a LiteLLM proxy); "Murmur server" is murmur-server. The Cloud provider switch on Settings → Engines picks one of the two.
 // Also which model and host the provider uses, and whether its cleanup is
 // ready. Pure, so `npm test` runs it on the built dist without a page.
 
 import type { CloudProvider, OrView, Purpose } from "./types.js";
 
-export const OWN_AI_SERVER = "Your own AI server";
-export const OWN_AI_SERVER_FULL = "Your own AI server (OpenAI-compatible)";
-const OWN_IN_SENTENCE = "your own AI server";
+export const OWN_AI_SERVER = "AI server";
+export const OWN_AI_SERVER_FULL = "AI server (OpenAI-compatible)";
+const OWN_IN_SENTENCE = "the AI server";
 
 const isOwn = (p: CloudProvider | undefined): boolean => p === "custom";
 
@@ -18,32 +17,32 @@ export function providerOf(or: OrView | null | undefined): CloudProvider {
   return or?.cleanup.provider ?? "openrouter";
 }
 
-/** The provider's name on its own: "OpenRouter" / "Your own AI server (OpenAI-compatible)". */
+/** The provider's name on its own: "OpenRouter" / "AI server (OpenAI-compatible)". */
 export function providerName(p: CloudProvider | undefined): string {
   return isOwn(p) ? OWN_AI_SERVER_FULL : "OpenRouter";
 }
 
-/** The cloud route's short name (Insights, Meetings, history): "Cloud" / "Your own AI server". */
+/** The cloud route's short name (Insights, Meetings, history): "OpenRouter" / "AI server". */
 export function cloudShortName(p: CloudProvider | undefined): string {
-  return isOwn(p) ? OWN_AI_SERVER : "Cloud";
+  return isOwn(p) ? OWN_AI_SERVER : "OpenRouter";
 }
 
 /** The cloud route's title in an engine list or a card heading. */
 export function cloudRouteTitle(p: CloudProvider | undefined): string {
-  return isOwn(p) ? OWN_AI_SERVER : "Cloud · OpenRouter";
+  return isOwn(p) ? OWN_AI_SERVER : "OpenRouter";
 }
 
-/** The cloud route inside a sentence: "OpenRouter in the cloud" / "your own AI server". */
+/** The cloud route inside a sentence: "OpenRouter in the cloud" / "the AI server". */
 export function cloudRouteInSentence(p: CloudProvider | undefined): string {
   return isOwn(p) ? OWN_IN_SENTENCE : "OpenRouter in the cloud";
 }
 
-/** Where the cloud route did the work: "in the cloud" / "on your own AI server". */
+/** Where the cloud route did the work: "in the cloud" / "on the AI server". */
 export function cloudWhere(p: CloudProvider | undefined): string {
   return isOwn(p) ? `on ${OWN_IN_SENTENCE}` : "in the cloud";
 }
 
-/** The sidebar Engines card's live label: "Cloud · <model>" / "Your own AI server · <host>". */
+/** The sidebar Engines card's live label: "OpenRouter · <model>" / "AI server · <model>". */
 export function cloudLiveLabel(p: CloudProvider | undefined, detail: string): string {
   const head = cloudShortName(p);
   return detail ? `${head} · ${detail}` : head;
@@ -62,7 +61,7 @@ export function providerModel(or: OrView | null | undefined, purpose: Purpose): 
   return own ? or.cleanup.custom.model : or.cleanup.model;
 }
 
-/** The same model as a short label: OpenRouter's id without its vendor (`meta-llama/x` -> `x`), your own AI server's as typed. */
+/** The same model as a short label: OpenRouter's id without its vendor (`meta-llama/x` -> `x`), the AI server's as typed. */
 export function providerModelLabel(or: OrView | null | undefined, purpose: Purpose): string {
   const id = providerModel(or, purpose);
   return isOwn(providerOf(or)) ? id : id.split("/").pop() ?? id;
@@ -70,7 +69,7 @@ export function providerModelLabel(or: OrView | null | undefined, purpose: Purpo
 
 /**
  * The cloud cleanup route could answer now: on, consent given, and a key
- * (OpenRouter) or a model (your own AI server, whose consent is bound to
+ * (OpenRouter) or a model (the AI server, whose consent is bound to
  * its current host).
  */
 export function cloudCleanupUsable(or: OrView | null | undefined): boolean {
@@ -79,7 +78,7 @@ export function cloudCleanupUsable(or: OrView | null | undefined): boolean {
   return isOwn(c.provider) ? c.custom.consent && c.custom.model !== "" : c.consent && or.key.set;
 }
 
-/** Setup's copy for the cloud speech card and cleanup option (D96: never "Cloud" or "online" for a home server). */
+/** Setup's copy for the cloud speech card and cleanup option (D96: never "Cloud" or "online" for a Murmur server). */
 export interface SetupCloudCopy {
   sttTitle: string;
   sttDesc: string;
@@ -99,10 +98,10 @@ export function setupCloudCopy(p: CloudProvider | undefined): SetupCloudCopy {
     };
   }
   return {
-    sttTitle: "Cloud",
+    sttTitle: "OpenRouter",
     sttDesc: "Best accuracy. Audio is sent online.",
     sttFacts: ["Needs an account key", "Pay per use, a few cents an hour of audio", "Nothing to download"],
-    cleanTitle: "Cloud",
+    cleanTitle: "OpenRouter",
     cleanDesc: "A large online AI model. Best quality. Sends text, never audio.",
   };
 }

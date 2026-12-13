@@ -58,7 +58,7 @@ pub fn failure_message(code: &str, used: Option<&str>) -> String {
     let why = failure_text(code).unwrap_or(code);
     match used {
         Some("local") => format!("Cloud STT failed ({why}); used this PC"),
-        Some("remote") => format!("Cloud STT failed ({why}); used your server"),
+        Some("remote") => format!("Cloud STT failed ({why}); used the Murmur server"),
         Some(other) => format!("Cloud STT failed ({why}); used {other}"),
         None => format!("Cloud STT failed ({why})"),
     }
@@ -93,7 +93,7 @@ pub fn engine_row(model: &str, cost_usd: Option<f64>, estimated: bool) -> String
 }
 
 /// The LLM step's row: `<outcome> · OpenRouter · <model> · $cost` for a
-/// cloud cleanup, `<outcome> · this PC` / `· your server` otherwise.
+/// cloud cleanup, `<outcome> · this PC` / `· the Murmur server` otherwise.
 /// `None` when the LLM did not run (no outcome).
 pub fn llm_row(
     outcome: Option<&str>,
@@ -115,7 +115,7 @@ pub fn llm_row(
             }
         }
         Some("local") => parts.push("this PC".into()),
-        Some("server") => parts.push("your server".into()),
+        Some("server") => parts.push("the Murmur server".into()),
         _ => {}
     }
     Some(parts.join(" · "))
@@ -252,7 +252,7 @@ pub fn usage_view(u: &CloudUsage, budget: Option<f64>) -> UsageView {
             label: match purpose {
                 PURPOSE_STT => "Speech-to-text",
                 PURPOSE_CLEANUP => "Text cleanup",
-                PURPOSE_CUSTOM => "Your own AI server",
+                PURPOSE_CUSTOM => "AI server",
                 _ => "Removed providers (before OpenRouter only)",
             }
             .into(),
@@ -548,7 +548,7 @@ mod tests {
                 row.requests,
                 row.cost.as_str()
             ),
-            (PURPOSE_CUSTOM, "Your own AI server", 9, "$5.00")
+            (PURPOSE_CUSTOM, "AI server", 9, "$5.00")
         );
     }
 

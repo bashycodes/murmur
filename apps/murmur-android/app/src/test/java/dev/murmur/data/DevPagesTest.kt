@@ -94,7 +94,7 @@ class DevPagesTest {
     }
 
     @Test fun warningsGoToTheirPage() {
-        val order = "When your server is unreachable, audio goes to OpenRouter."
+        val order = "When the Murmur server is unreachable, audio goes to OpenRouter."
         val all = listOf(DevSettingsForm.BOTH_OFF, DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN, DevSettingsForm.CLOUD_NO_CONSENT, order)
         assertEquals(listOf(DevSettingsForm.BOTH_OFF), DevPages.warningsFor(Page.HUB, all))
         assertEquals(listOf(DevSettingsForm.NO_HOST, DevSettingsForm.PLAINTEXT, DevSettingsForm.NO_TOKEN), DevPages.warningsFor(Page.SERVER, all))
@@ -147,7 +147,7 @@ class DevPagesTest {
     @Test fun statusCardLastDictation() {
         assertNull(DevSummary.lastShort(null))
         val r = CommitResult(CommitStatus.FORMATTED, timings = Timings(totalMs = 900), route = RouteInfo(engine = "remote", server = "100.64.0.10:7313", clientMs = 412))
-        assertEquals("Server · client 412 ms", DevSummary.lastShort(r))
+        assertEquals("Murmur server · client 412 ms", DevSummary.lastShort(r))
         val l = CommitResult(CommitStatus.FORMATTED, timings = Timings(totalMs = 650), route = RouteInfo(engine = "local", fallback = "connect_failed"))
         assertEquals("On-device (fallback: connect_failed) · total 650 ms", DevSummary.lastShort(l))
     }

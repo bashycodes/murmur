@@ -1,4 +1,4 @@
-// Setup's "Polish what you say?" step: the "Your server" choice (D36 server
+// Setup's "Polish what you say?" step: the "Murmur server" choice (D36 server
 // cleanup), which option carries "Recommended", which one starts selected,
 // and the cleanup order a choice saves. Pure, so `npm test` runs it on the
 // built dist without a page.
@@ -18,7 +18,7 @@ export interface ServerFacts {
   llm: boolean | null | undefined;
 }
 
-/** How the "Your server" option shows: hidden, or disabled with the reason, or usable. */
+/** How the "Murmur server" option shows: hidden, or disabled with the reason, or usable. */
 export interface ServerOption {
   hidden: boolean;
   disabled: boolean;
@@ -28,13 +28,13 @@ export interface ServerOption {
 
 export function serverOption(s: ServerFacts): ServerOption {
   if (!s.build) return { hidden: true, disabled: true, reason: "" };
-  if (!s.saved) return { hidden: false, disabled: true, reason: "Set up your server in step 2 first (Back), or later in Settings." };
-  if (s.llm === false) return { hidden: false, disabled: false, reason: "Your server has no AI cleanup model yet." };
+  if (!s.saved) return { hidden: false, disabled: true, reason: "Set up the Murmur server in step 2 first (Back), or later in Settings." };
+  if (s.llm === false) return { hidden: false, disabled: false, reason: "The Murmur server has no AI cleanup model yet." };
   return { hidden: false, disabled: false, reason: "" };
 }
 
 /**
- * The option setup recommends: your server when one is saved and not known to
+ * The option setup recommends: the Murmur server when one is saved and not known to
  * lack a cleanup model (the server's answer is only known once the app has
  * talked to it), else this PC when the build has local cleanup and the
  * machine-class table picks a cleanup model for it (`pcFits`, D117: below
@@ -82,7 +82,7 @@ export interface SavedCleanup {
 /**
  * The option selected when the step opens: Cloud (OpenRouter) or your own
  * AI server when the cloud cleaner is on, Rules when
- * the level has no AI, else whichever of this PC and your server comes first
+ * the level has no AI, else whichever of this PC and the Murmur server comes first
  * in the cleanup order and is on (the server only when one is saved).
  */
 export function initialCleanup(saved: SavedCleanup, serverSaved: boolean): SetupCleanup {
@@ -97,9 +97,9 @@ export function initialCleanup(saved: SavedCleanup, serverSaved: boolean): Setup
 
 /**
  * The cleanup order a setup choice saves, or null when it stays as it is.
- * Your server: its switch on and first, so it cleans before this PC (which
- * stays a backup when it is on). This PC: ahead of your server again if the
- * server was first. Rules, Cloud and your own AI server keep the order (they
+ * Murmur server: its switch on and first, so it cleans before this PC (which
+ * stays a backup when it is on). This PC: ahead of the Murmur server again if the
+ * server was first. Rules, Cloud and the AI server keep the order (they
  * save their own).
  */
 export function enginesFor(choice: SetupCleanup, list: CleanupEngine[]): CleanupEngine[] | null {
@@ -139,7 +139,7 @@ export interface CloudFacts {
  */
 export function cloudMissingLine(c: CloudFacts): string | null {
   if (c.provider === "custom") {
-    return c.baseUrl.trim() && c.model.trim() ? null : "Needs your own AI server's address.";
+    return c.baseUrl.trim() && c.model.trim() ? null : "Needs the AI server's address.";
   }
   return c.keySet ? null : "Needs an OpenRouter key.";
 }

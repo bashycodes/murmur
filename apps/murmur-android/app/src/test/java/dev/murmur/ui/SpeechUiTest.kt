@@ -52,7 +52,7 @@ class SpeechUiTest {
         val a = launch()
         assertEquals(EnginesActivity.PHONE, a.title.toString())
         val t = texts(a)
-        for (gone in listOf(SettingsSummary.ENGINE_ROW, "Change order", "Use your server", "Use this phone")) assertFalse(gone, gone in t)
+        for (gone in listOf(SettingsSummary.ENGINE_ROW, "Change order", "Use the Murmur server", "Use this phone")) assertFalse(gone, gone in t)
         for (want in listOf("Speech model", "On-device engine", "Whisper", "Parakeet", "AI cleanup model")) assertTrue(want, want in t)
     }
 

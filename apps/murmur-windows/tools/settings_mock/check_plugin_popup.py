@@ -1,6 +1,6 @@
 """Headless check of a plugin's pop-up output (D135): the editor card and
 the pop-up window (plugin-popup.html) against the mocks. Since D139 the
-output shows in the answer bubble ("Show in the bubble") and the window is
+output shows in the answer bubble ("Show in a card", D198) and the window is
 shelved behind `POPUP_WINDOW_ENABLED`; its page is still checked so it
 works when switched back on.
 
@@ -70,7 +70,7 @@ with sync_playwright() as p:
         pg.locator(".lw-plugin-chip-open").first.click()
         pg.wait_for_timeout(200)
         node = pg.locator('.lw-pg-node[data-key$="/show"]')
-        check(f"{scheme}: bubble card on the graph (D139)", "Show in the bubble" in node.inner_text())
+        check(f"{scheme}: bubble card on the graph (D139)", "Show in a card" in node.inner_text())
         node.click()
         pg.wait_for_timeout(100)
         check(f"{scheme}: inspector hint", pg.locator("#va_popup_hint").is_visible())

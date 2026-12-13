@@ -62,8 +62,8 @@ export function renderTry() {
 const WHERE = {
     local: "on this PC",
     client: "on this PC",
-    remote: "by your server",
-    server: "by your server",
+    remote: "by the Murmur server",
+    server: "by the Murmur server",
 };
 /** Where the try-it dictation ran; the cloud route by the saved provider (D96). */
 const whereRan = (engine) => (engine === "cloud" ? cloudWhere(providerOf(views.or)) : WHERE[engine]);

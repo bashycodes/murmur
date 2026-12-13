@@ -67,8 +67,8 @@ export function renderTry(): void {
 const WHERE: Record<string, string> = {
   local: "on this PC",
   client: "on this PC",
-  remote: "by your server",
-  server: "by your server",
+  remote: "by the Murmur server",
+  server: "by the Murmur server",
 };
 
 /** Where the try-it dictation ran; the cloud route by the saved provider (D96). */

@@ -7,7 +7,7 @@ Each card's status badge: Not set up (own AI server, OpenRouter on a fresh
 mock), Not tested after a save, Connected after a good Test, Error after a
 failed one (a certificate failure, whose text names the host and never
 OpenRouter for another endpoint), a Test of unsaved server edits that
-leaves the badge alone, and this PC's models. The old Your server page
+leaves the badge alone, and this PC's models. The old Murmur server page
 links to Engines. Writes engines-*.png to the shots dir (default
 shots/, gitignored).
 """
@@ -123,7 +123,7 @@ with sync_playwright() as p:
     check("own AI server: error names its host, not OpenRouter", "10.0.0.5" in text and "OpenRouter" not in text, text)
     shot(pg, "own-ai-error", "own_ai")
 
-    # Your server: a failed Test of unsaved edits leaves the saved server's badge alone.
+    # Murmur server: a failed Test of unsaved edits leaves the saved server's badge alone.
     stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "mybox's certificate has expired"})
     sub(pg, "settings-server")
     pg.fill("#dev_host", "https://mybox")
@@ -133,7 +133,7 @@ with sync_playwright() as p:
     check("server: test of unsaved edits keeps the badge", badge(pg, "server") == "Connected", badge(pg, "server"))
     pg.close()
 
-    # Your server: the saved settings fail their Test -> Error with the cause.
+    # Murmur server: the saved settings fail their Test -> Error with the cause.
     pg = open_page(b)
     stub(pg, "dev_test_connection", {"ok": False, "error": "cert_untrusted", "message": "100.64.0.10's certificate has expired"})
     sub(pg, "settings-server")
@@ -148,7 +148,7 @@ with sync_playwright() as p:
     pg.evaluate("window.__goPage('settings-server')")
     pg.wait_for_timeout(200)
     link = pg.locator("#page_settings-server [data-go='settings-engines']")
-    check("Your server links to Engines", link.is_visible())
+    check("Murmur server links to Engines", link.is_visible())
     link.click()
     pg.wait_for_timeout(200)
     check("the link opens Engines", pg.locator("#page_settings-engines").is_visible())

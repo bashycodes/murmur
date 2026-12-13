@@ -28,7 +28,7 @@ export const MAIN_NAV: NavItem[] = [
   { page: "snippets", label: "Snippets", icon: ICON.snippets },
   { page: "style", label: "Style", icon: ICON.style },
   { page: "plugins", label: "Plugins", icon: ICON.plugins },
-  { page: "scratchpad", label: "Scratchpad", icon: "M5 4h14v16H5zM8.5 9h7M8.5 13h4" },
+  { page: "scratchpad", label: "Notes", icon: "M5 4h14v16H5zM8.5 9h7M8.5 13h4" },
 ];
 
 export const SETTINGS_NAV: [string, NavItem[], string?][] = [
@@ -44,7 +44,7 @@ export const SETTINGS_NAV: [string, NavItem[], string?][] = [
   ],
   [
     // D194: the engines and what runs on them; their sub-pages hold the rest
-    // (Speech to text, AI cleanup, Your server, Users & keys, OpenRouter).
+    // (Speech to text, AI cleanup, Murmur server, Users & keys, OpenRouter).
     "Engines & functions",
     [
       { page: "settings-engines", label: "Engines", icon: ICON.chip, badge: "or_badge" },

@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 /// `[model] llm_draft` when the config sets none (D69): the cleanup
 /// model guesses up to this many tokens ahead from the transcript and
-/// checks them in one decode step. On the home server's 4-core CPU this
+/// checks them in one decode step. On the Murmur server's 4-core CPU this
 /// halves the decode time of a long dictation; 0 in the config turns it off.
 pub const DEFAULT_LLM_DRAFT: usize = 4;
 

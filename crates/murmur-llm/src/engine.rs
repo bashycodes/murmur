@@ -720,7 +720,7 @@ impl State<'_> {
 /// Longest draft: tokens decoded speculatively per forward pass.
 const DRAFT_MAX: usize = 8;
 /// Off unless the caller sets it ([`Engine::set_draft`]; murmur-server does,
-/// D69). On the i7-6700 home server with Qwen2.5-1.5B, 4 drafted tokens per
+/// D69). On the i7-6700 Murmur server with Qwen2.5-1.5B, 4 drafted tokens per
 /// step cut the decode of the parity main set's long dictations from 2.9 to
 /// 1.5 s p50 (`docs/findings/2026-11-07-server-cleanup-speed.md`); short
 /// probes found drafts slower, and the phone and

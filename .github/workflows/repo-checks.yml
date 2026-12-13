@@ -70,6 +70,9 @@ jobs:
         run: cargo test --locked -p murmur-asr-sherpa --lib
       - name: Decision ids unique
         run: tools/checks/decision-ids.sh
+      # D198: one name per concept; retired UI names stay out of both apps.
+      - name: UI names
+        run: tools/checks/ui-names_test.sh && tools/checks/ui-names.sh
       # The android-build native gate on a stub toolchain: no SIGPIPE flake,
       # and a failure names its check.
       - name: Native gate test

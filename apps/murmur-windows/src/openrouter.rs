@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 
 /// D96: the OpenAI-compatible provider (D52, `CloudProvider::LiteLlm`) as
 /// Windows names it inside a sentence. "Cloud" means OpenRouter only.
-pub const OWN_AI_SERVER: &str = "your own AI server";
+pub const OWN_AI_SERVER: &str = "the AI server";
 
 /// D96: the own AI server by its host, or by name while no host is set.
 pub fn own_server_or(host: &str) -> String {
@@ -44,7 +44,7 @@ pub fn own_server_or(host: &str) -> String {
 
 /// D96: the shared router names the own AI server "LiteLLM (host)" in
 /// Command Mode and plugin refusals (`CloudConfig::cleanup_destination`,
-/// kept for Android); Windows says "your own AI server (host)".
+/// kept for Android); Windows says "the AI server (host)".
 pub fn windows_destination_names(msg: String) -> String {
     let lite = CloudProvider::LiteLlm.label();
     if msg.contains(lite) {
@@ -57,7 +57,7 @@ pub fn windows_destination_names(msg: String) -> String {
 /// D78/D85: why cloud speech can't be switched on while LiteLLM is the
 /// Cloud provider without a speech model.
 pub const LITELLM_NO_STT: &str =
-    "Your own AI server has no speech model. Press Test connection to find one, or pick OpenRouter";
+    "The AI server has no speech model. Press Test connection to find one, or pick OpenRouter";
 
 /// Speech-to-text card.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -619,7 +619,7 @@ fn reorder_cleanup(dev: &mut DevSettings, order: &[CleanupRoute]) {
 }
 
 /// D36 cleanup order (AI cleanup page): the order of `engines` and the
-/// on/off flags of this PC and your server. OpenRouter keeps its flag: it
+/// on/off flags of this PC and the Murmur server. OpenRouter keeps its flag: it
 /// is switched with its consent ([`apply_cleanup`]).
 pub fn apply_cleanup_engines(
     dev: &mut DevSettings,
@@ -705,11 +705,11 @@ mod tests {
     fn d96_refusals_name_the_own_ai_server_not_litellm() {
         assert_eq!(
             windows_destination_names("would send the selection to LiteLLM: x".into()),
-            "would send the selection to your own AI server: x"
+            "would send the selection to the AI server: x"
         );
         let or = "Command Mode would send the selection to OpenRouter: x".to_string();
         assert_eq!(windows_destination_names(or.clone()), or);
-        assert_eq!(own_server_or(""), "your own AI server");
+        assert_eq!(own_server_or(""), "the AI server");
         assert_eq!(own_server_or("10.0.0.5"), "10.0.0.5");
     }
 

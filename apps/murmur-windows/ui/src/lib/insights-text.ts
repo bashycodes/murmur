@@ -10,10 +10,10 @@ export type Route = "pc" | "server" | "cloud";
 
 export const ROUTES: Route[] = ["pc", "server", "cloud"];
 
-/** A route's name; the cloud route by the saved provider (D96: "Cloud" is OpenRouter only). */
+/** A route's name; the cloud route by the saved provider (D198: "OpenRouter", never "Cloud"). */
 export function routeLabel(r: Route, provider?: CloudProvider): string {
   if (r === "cloud") return cloudShortName(provider);
-  return r === "pc" ? "This PC" : "Your server";
+  return r === "pc" ? "This PC" : "Murmur server";
 }
 
 /** Dictations per route (`InsightsView.routes_7d`). */

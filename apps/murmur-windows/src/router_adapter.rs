@@ -735,7 +735,7 @@ impl RouterAdapter {
         let detail = match skip {
             Some(e) if e.kind == Failure::ServerNotConfigured => {
                 return Some(
-                    "There's no server address yet. Type your server's address in the \
+                    "There's no server address yet. Type the Murmur server's address in the \
                      \"where speech runs\" step."
                         .into(),
                 )
@@ -755,7 +755,7 @@ impl RouterAdapter {
             }
         };
         Some(format!(
-            "Your server at {addr} can't be reached ({detail}). Check that it's running \
+            "Murmur server at {addr} can't be reached ({detail}). Check that it's running \
              and that this PC can reach it."
         ))
     }
@@ -808,12 +808,12 @@ impl RouterAdapter {
                 .and_then(|l| l.status().problem())
                 .unwrap_or_else(|| "Speech model is not loaded".into()),
             RouterError::ServerNotConfigured => {
-                "Server unreachable (no server address set under Settings → Engines → Your server)"
+                "Server unreachable (no server address set under Settings → Engines → Murmur server)"
                     .into()
             }
             // D171: the router's sentence naming speech to text's engine.
             RouterError::ServerUnavailable(why) => why,
-            RouterError::BadConfig(m) => format!("Your server settings are invalid: {m}"),
+            RouterError::BadConfig(m) => format!("Murmur server settings are invalid: {m}"),
             // D112: the sentence itself ("Too many wrong keys … Try again in N s.").
             RouterError::Throttled { message, .. } => message,
         }
@@ -1990,7 +1990,10 @@ mod tests {
         let m = meeting_engine(plan, &down);
         let r = m.transcribe_chunk(&[3000; 32_000], &cfg);
         assert_eq!(r.status, murmur_core::CommitStatus::Error, "{r:?}");
-        assert!(r.error.unwrap().contains("Meetings is set to your server"));
+        assert!(r
+            .error
+            .unwrap()
+            .contains("Meetings is set to the Murmur server"));
         assert!(!m.adapter().local().unwrap().is_ready());
     }
 
@@ -2093,7 +2096,7 @@ mod tests {
         r.server.up.store(false, Ordering::SeqCst);
         assert_eq!(
             dictate(&r.router).unwrap_err(),
-            "Speech to text is set to your server, which can't be reached."
+            "Speech to text is set to the Murmur server, which can't be reached."
         );
     }
 
@@ -2112,7 +2115,7 @@ mod tests {
         assert_eq!(out.status, CommitStatus::Error, "{out:?}");
         assert_eq!(
             out.error.as_deref(),
-            Some("Speech to text is set to your server, which can't be reached.")
+            Some("Speech to text is set to the Murmur server, which can't be reached.")
         );
         assert_eq!(out.route.unwrap().engine, "remote");
     }
@@ -2150,7 +2153,7 @@ mod tests {
         };
         assert_eq!(
             err,
-            "Speech to text is set to your server, which can't be reached."
+            "Speech to text is set to the Murmur server, which can't be reached."
         );
     }
 
@@ -2283,7 +2286,7 @@ mod tests {
         RouterAdapter::new(router_config(&d, BOTH).unwrap(), Some(local), Some(factory))
     }
 
-    /// D75 + D171: "Your server" first but with no address isn't set up,
+    /// D75 + D171: "Murmur server" first but with no address isn't set up,
     /// so this PC is speech to text's engine and its missing model is the
     /// reason.
     #[test]

@@ -453,7 +453,7 @@ impl Router {
                     "Commands and transforms are set to the AI model on {this_device}, which isn't on. {CHOOSE_ANOTHER}"
                 ))
             }
-            CommandRoute::OwnServer => "your own AI server",
+            CommandRoute::OwnServer => "the AI server",
             CommandRoute::OpenRouter => "OpenRouter",
         };
         let Some(cloud) = self.command_cloud(&cfg, custom_key_saved) else {

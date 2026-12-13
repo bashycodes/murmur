@@ -48,7 +48,7 @@ export function progressLine(p, entry) {
     }
     if (imp)
         return `Copying ${got} of ${mb(p.total)}${left} · from this PC`;
-    const host = entry?.from_server || p.id.startsWith("server:") ? "your server" : entry ? new URL(entry.files[0]?.url ?? entry.page).host : "";
+    const host = entry?.from_server || p.id.startsWith("server:") ? "the Murmur server" : entry ? new URL(entry.files[0]?.url ?? entry.page).host : "";
     return `${got} of ${mb(p.total)}${left}${host ? ` · from ${host}` : ""}`;
 }
 // ------------------------------------------------------------ pickers + links
@@ -138,7 +138,7 @@ export const models = {
         refreshMachine();
         return catalog;
     },
-    /** Downloads come from the server's library (D41; "Download from" = Your server, D79). */
+    /** Downloads come from the server's library (D41; "Download from" = Murmur server, D79). */
     fromServer() {
         return catalog.some((c) => c.from_server);
     },
@@ -287,7 +287,7 @@ function serverHost() {
 /** "From" in the confirm dialog for a download from the server. */
 function serverName() {
     const host = serverHost();
-    return host ? `Your server, ${host}` : "Your server's model library";
+    return host ? `Murmur server, ${host}` : "The Murmur server's model library";
 }
 /** A server is set (and this build talks to servers). */
 export function hasServer() {
@@ -325,7 +325,7 @@ function askDownload(title, from, size, files, dest, check) {
 }
 const CHECK_PINNED = "Against a built-in SHA-256. A mismatch is deleted, never loaded.";
 const CHECK_PINNED_SERVER = "Against a built-in SHA-256. A mismatch is deleted, never loaded.";
-const CHECK_SERVER = "Against your server's SHA-256. A mismatch is deleted, never loaded.";
+const CHECK_SERVER = "Against the Murmur server's SHA-256. A mismatch is deleted, never loaded.";
 const CHECK = `<svg class="lw-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>`;
 const DIALOG = `
 <dialog class="fl-dialog lw-dl-dialog" id="dl_confirm" aria-labelledby="dl_title">
@@ -410,9 +410,9 @@ function showCredit(box, e) {
         box.append(e.license ? `${e.license} · ` : "", html(extLink(e.page, "model page")));
 }
 /** Under a catalogue model the server lacks (D79). */
-const NOT_ON_SERVER = "Not on your server. Ask its admin, or download from Hugging Face.";
-/** The "Not on your server" badge (design: OnboardModel / SettingsSpeech). */
-export const NOT_ON_SERVER_BADGE = (id) => `<span class="fl-badge fl-badge-light" id="${id}" hidden>Not on your server</span>`;
+const NOT_ON_SERVER = "Not on the Murmur server. Ask its admin, or download from Hugging Face.";
+/** The "Not on the Murmur server" badge (design: OnboardModel / SettingsSpeech). */
+export const NOT_ON_SERVER_BADGE = (id) => `<span class="fl-badge fl-badge-light" id="${id}" hidden>Not on the Murmur server</span>`;
 // ------------------------------------------------------------ Settings → AI cleanup row
 /** The file the app loads when no cleanup model is set (core_adapter DEFAULT_LLM_FILE, D11). */
 const DEFAULT_LLM_FILE = "qwen2.5-1.5b-instruct-q4_k_m.gguf";
@@ -748,12 +748,12 @@ function renderHebrewRow() {
     }
     const custom = hebrewServerDir();
     if (custom) {
-        set(`Uses ${custom} (from your server).`, "ok");
+        set(`Uses ${custom} (from the Murmur server).`, "ok");
         return;
     }
     if (!e.installed) {
         const how = missing
-            ? "not on your server; ask its admin, or download from Hugging Face"
+            ? "not on the Murmur server; ask its admin, or download from Hugging Face"
             : e.available
                 ? "press Download"
                 : e.importable
@@ -805,7 +805,7 @@ export const HEBREW_ROW = `
     <button type="button" class="fl-btn fl-btn-secondary" id="he_stop" hidden>Cancel</button>
   </div>
 </div>`;
-// ------------------------------------------------------------ Settings → Engines → Your server: Models on your server (D41)
+// ------------------------------------------------------------ Settings → Engines → Murmur server: Models on the Murmur server (D41)
 const KIND_LABEL = {
     stt: "Speech to text",
     hebrew: "Hebrew",
@@ -902,11 +902,11 @@ function renderServerModels() {
         return;
     const note = $("srv_note");
     if (lib.error) {
-        note.textContent = `Could not read your server's library: ${lib.error}`;
+        note.textContent = `Could not read the Murmur server's library: ${lib.error}`;
         note.className = "hint err";
     }
     else if (!lib.models.length) {
-        note.textContent = "Your server lists no models.";
+        note.textContent = "The Murmur server lists no models.";
         note.className = "hint";
     }
     else {
@@ -915,12 +915,12 @@ function renderServerModels() {
     }
     box.replaceChildren(...(lib.models ?? []).map(serverRow));
 }
-/** Settings → Engines → Your server: the server's model library (shown when a server is set).
+/** Settings → Engines → Murmur server: the server's model library (shown when a server is set).
  *  The wrapper takes data-needs, so applyNeeds can't unhide a group with no server. */
 export const SERVER_MODELS_GROUP = `
 <div data-needs="local">
 <section class="lw-section" id="srv_group" hidden>
-  <h3 class="fl-group-title lw-title-badge">Models on your server <button type="button" class="fl-btn fl-btn-ghost lw-btn-sm" id="srv_refresh">Refresh</button></h3>
+  <h3 class="fl-group-title lw-title-badge">Models on the Murmur server <button type="button" class="fl-btn fl-btn-ghost lw-btn-sm" id="srv_refresh">Refresh</button></h3>
   <div class="fl-group">
     <div class="fl-row">
       <div class="fl-row-text"><div class="fl-row-desc">Download one to use it on this PC.<span class="lw-status-sub" id="srv_note"></span></div></div>
@@ -935,11 +935,11 @@ export const SOURCE_ROW = `
 <div class="fl-row" id="src_row" hidden>
   <div class="fl-row-text">
     <div class="fl-row-title"><label for="model_source">Download from</label></div>
-    <div class="fl-row-desc">Speech and cleanup models. Your server works offline.</div>
+    <div class="fl-row-desc">Speech and cleanup models. The Murmur server works offline.</div>
   </div>
   <div class="fl-row-control">
     <select id="model_source" class="fl-select lw-w220" data-save="prefs" aria-label="Download models from">
-      <option value="server">Your server</option>
+      <option value="server">Murmur server</option>
       <option value="huggingface">Hugging Face</option>
     </select>
   </div>

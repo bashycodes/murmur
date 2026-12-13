@@ -79,13 +79,13 @@ class ReadAloudTest {
         var ended: String? = "not yet"
         speak(own) { ended = it }
         runJobs()
-        assertEquals("Read aloud is set to your own AI server, which failed.", ended)
+        assertEquals("Read aloud is set to the AI server, which failed.", ended)
         log.clear()
         reply = MP3
         speak(own) { ended = it }
         runJobs()
         audioDone!!(SpeechPlayer.FAILED)
-        assertEquals(ReadAloud.failed("your own AI server"), ended)
+        assertEquals(ReadAloud.failed("the AI server"), ended)
         assertEquals("the phone never takes over", listOf("play synthetic-mp3"), log.filter { !it.startsWith("fetch") && !it.contains("pause") })
     }
 
@@ -153,7 +153,7 @@ class ReadAloudTest {
         runJobs()
         assertEquals("not yet", ended)
         audioDone!!(null)
-        assertEquals(ReadAloud.failed("your own AI server"), ended)
+        assertEquals(ReadAloud.failed("the AI server"), ended)
         runJobs()
         assertEquals(listOf("play mp3-one"), plays())
         assertEquals(listOf("one", "two"), fetches())
@@ -166,7 +166,7 @@ class ReadAloudTest {
         audioDone!!(null)
         runJobs()
         audioDone!!("bad audio")
-        assertEquals(ReadAloud.failed("your own AI server"), ended)
+        assertEquals(ReadAloud.failed("the AI server"), ended)
         assertEquals(listOf("play mp3-one", "play mp3-two"), plays())
     }
 
@@ -200,7 +200,7 @@ class ReadAloudTest {
         speak(own) { ended = it }
         runJobs()
         assertEquals(listOf("server  en 2.0 $TEXT"), sent())
-        assertEquals("Read aloud is set to your server, which failed.", ended)
+        assertEquals("Read aloud is set to the Murmur server, which failed.", ended)
         log.clear()
         speak(own)
         runJobs()
@@ -215,7 +215,7 @@ class ReadAloudTest {
         audioDone!!(SpeechPlayer.FAILED)
         runJobs()
         assertEquals(listOf("server  en 2.0 $TEXT"), sent())
-        assertEquals(ReadAloud.failed("your server"), ended)
+        assertEquals(ReadAloud.failed("the Murmur server"), ended)
     }
 
     @Test fun notSavedOrTurnedOffNothingGoesToMurmurServer() {
@@ -295,7 +295,7 @@ class ReadAloudTest {
         runJobs()
         audioDone!!(null)
         runJobs()
-        assertEquals(ReadAloud.failed("your server"), ended)
+        assertEquals(ReadAloud.failed("the Murmur server"), ended)
         assertEquals("asked again next time", "server  en 1.0 $TEXT", readNow())
     }
 

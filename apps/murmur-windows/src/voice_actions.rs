@@ -285,7 +285,7 @@ pub const PHONE_ONLY: &str = "Runs on the phone only";
 /// Bar text of a pasted sink.
 pub const PASTED: &str = "Pasted";
 /// Bar text of a pop-up sink shown in its own window.
-pub const SHOWN: &str = "Shown in a pop-up";
+pub const SHOWN: &str = "Shown in a card";
 
 /// D139 (amends D135): the pop-up output shows in Command Mode's answer
 /// bubble, and the separate `plugin-popup` window is shelved behind this

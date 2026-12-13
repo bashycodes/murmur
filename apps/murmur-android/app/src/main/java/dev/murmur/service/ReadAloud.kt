@@ -74,12 +74,12 @@ class ReadAloud(
         val server = s.readAloudMurmurVoice
         val model = s.readAloudServerModel.trim()
         val voice = s.readAloudServerVoice.trim()
-        val serverSource = key?.let { k -> Source(::serverReads, failed("your server")) { t, l -> serverSpeech(k, t, server, l, speed) } }
-        val ownSource = model.takeIf { it.isNotEmpty() }?.let { m -> Source({ true }, failed("your own AI server")) { t, _ -> fetch(t, m, voice, speed) } }
+        val serverSource = key?.let { k -> Source(::serverReads, failed("the Murmur server")) { t, l -> serverSpeech(k, t, server, l, speed) } }
+        val ownSource = model.takeIf { it.isNotEmpty() }?.let { m -> Source({ true }, failed("the AI server")) { t, _ -> fetch(t, m, voice, speed) } }
         // D178: the chosen engine reads, or the reading fails naming it; nothing else takes over.
         val source = when (engine) {
-            Functions.Engine.SERVER -> serverSource ?: return done(notSetUp("your server"))
-            Functions.Engine.OWN_AI -> ownSource ?: return done(notSetUp("your own AI server"))
+            Functions.Engine.SERVER -> serverSource ?: return done(notSetUp("the Murmur server"))
+            Functions.Engine.OWN_AI -> ownSource ?: return done(notSetUp("the AI server"))
             Functions.Engine.OFF -> return done(Functions.noEngine(Functions.Fn.READ_ALOUD))
             Functions.Engine.DEVICE, Functions.Engine.OPENROUTER -> null
             null -> serverSource.takeIf { server != Settings.SERVER_VOICE_OFF } ?: ownSource

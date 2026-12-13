@@ -91,7 +91,7 @@ ${PICKER}
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="paste">Output: paste</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="webhook">Output: webhook</button>
             <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="script">Output: script</button>
-            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="popup">Output: ${POPUP_WINDOW_ENABLED ? "pop-up" : "bubble"}</button>
+            <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" data-kind="popup">Output: card</button>
           </div>
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_test" aria-describedby="va_test_why va_test_hint">Test run</button>
           <input class="fl-input lw-pge-sample" id="va_test_text" aria-label="Sample to test with" />

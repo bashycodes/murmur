@@ -60,7 +60,7 @@ class KitUiTest {
                         addView(badge("Granted", DevUi.BadgeTone.SUCCESS)); addView(dot(t.dotOk))
                     })
                     toggle = toggleRow("Use dictionary words", "Better at names.", checked = false)
-                    navRow(null, "Speech to text", "Your server, then this phone") {}
+                    navRow(null, "Speech to text", "Murmur server, then this phone") {}
                     addView(filledButton("Turn on") {})
                     addView(outlinedButton("Import another model") {})
                     addView(outlinedButton("Grant", pill = true) {})

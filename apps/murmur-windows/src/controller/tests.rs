@@ -1338,7 +1338,7 @@ fn a_held_popup_plugin_shows_the_text_in_the_answer_bubble_and_esc_closes_it() {
         panic!("{log:?}")
     };
     assert!(line.starts_with("overlay Answer"), "{line}");
-    // Not the "Shown in a pop-up" notice: the bubble is the outcome.
+    // Not the "Shown in a card" notice: the bubble is the outcome.
     assert!(
         !log.iter().any(|l| l.contains(crate::voice_actions::SHOWN)),
         "{log:?}"
@@ -2009,7 +2009,7 @@ fn the_own_server_failing_ends_the_reading_naming_it() {
     let mut r = own_voice_rig(Err("cannot reach the server".into()), Duration::ZERO);
     ends_with(
         &mut r,
-        "Read aloud is set to your own AI server, which failed (cannot reach the server).",
+        "Read aloud is set to the AI server, which failed (cannot reach the server).",
     );
     assert!(!r.fake.log().iter().any(|l| l.starts_with("play audio")));
 }
@@ -2027,7 +2027,7 @@ fn audio_that_cannot_play_ends_the_reading_naming_the_engine() {
     done(Err("Couldn't read aloud".into()));
     ends_with(
         &mut r,
-        "Read aloud is set to your own AI server, which sent audio that won't play (Couldn't read aloud).",
+        "Read aloud is set to the AI server, which sent audio that won't play (Couldn't read aloud).",
     );
 }
 
@@ -2106,7 +2106,7 @@ fn a_later_chunk_failing_ends_the_reading_naming_the_engine() {
     end_audio(&r, Ok(()));
     ends_with(
         &mut r,
-        "Read aloud is set to your own AI server, which failed (the server timed out).",
+        "Read aloud is set to the AI server, which failed (the server timed out).",
     );
     assert_eq!(
         r.core.speech_texts().len(),
@@ -2125,7 +2125,7 @@ fn a_later_chunk_that_will_not_play_ends_the_reading() {
     end_audio(&r, Err("no audio device".into()));
     ends_with(
         &mut r,
-        "Read aloud is set to your own AI server, which sent audio that won't play (no audio device).",
+        "Read aloud is set to the AI server, which sent audio that won't play (no audio device).",
     );
     assert!(!r.fake.log().iter().any(|l| l == "play audio three"));
 }
@@ -2176,7 +2176,7 @@ fn the_server_voice_failing_ends_the_reading_naming_it() {
     let mut r = server_voice_rig("", vec![Err("HTTP 503".into())]);
     ends_with(
         &mut r,
-        "Read aloud is set to your server, which failed (HTTP 503).",
+        "Read aloud is set to the Murmur server, which failed (HTTP 503).",
     );
     assert_eq!(
         r.core.server_speech_calls(),
@@ -3084,7 +3084,7 @@ fn a_failed_start_keeps_an_error_row_with_the_recording() {
     r.at(0, Input::Hotkey(HotkeyAction::PttDown));
     r.fake.feed_audio(&[1000; 16_000]);
     let session = r.c.current_session().unwrap();
-    let message = "Speech to text is set to your server, which can't be reached.".to_string();
+    let message = "Speech to text is set to the Murmur server, which can't be reached.".to_string();
     r.c.handle(Input::StartFailed {
         session,
         message: message.clone(),
@@ -4292,7 +4292,7 @@ fn a_cleanup_timeout_shows_its_hint_once_after_the_paste() {
     let mut r = rig_with(Fake::default(), Prefs::default(), scripted(other));
     dictate_then(&mut r, |_| {});
     let want = crate::dictation::cleanup_failed_hint("server");
-    assert_eq!(want, "AI cleanup: your server failed — rules only");
+    assert_eq!(want, "AI cleanup: the Murmur server failed — rules only");
     let log = r.fake.log();
     assert!(
         log.iter()

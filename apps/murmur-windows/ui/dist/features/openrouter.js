@@ -252,7 +252,7 @@ function showCleanupStatus(st) {
     if (month.openrouter > 0)
         text += ` · ${st.provider === "custom" ? "OpenRouter " : ""}${money(month.openrouter)} this month`;
     if (month.custom > 0)
-        text += ` · ${money(month.custom)} on your server this month (not in budget)`;
+        text += ` · ${money(month.custom)} on the AI server this month (not in budget)`;
     e.textContent = text;
     e.className = cls;
     if (blocked?.turnOn)
@@ -574,7 +574,7 @@ const PROVIDER_TEXT = {
     },
 };
 /** The parts of the Engines pages and AI cleanup for the saved `provider`
- *  (`data-cloud` on Engines → OpenRouter and Your own AI server, `data-provider` in the cleanup card). */
+ *  (`data-cloud` on Engines → OpenRouter and AI server, `data-provider` in the cleanup card). */
 function showProviderRows(provider) {
     for (const b of document.querySelectorAll("#cloud_provider_seg [data-cloud-provider]")) {
         const on = b.dataset.cloudProvider === provider;
@@ -584,7 +584,7 @@ function showProviderRows(provider) {
     const t = PROVIDER_TEXT[provider];
     $("cloud_provider_desc").textContent = t.desc;
     $("cloud_provider_offers").textContent = t.offers;
-    // D96: "Cloud" only for OpenRouter; the other provider is "Your own AI server".
+    // D96, D198: "OpenRouter" or "AI server".
     $("or_cleanup_title_name").textContent = cloudRouteTitle(provider);
     for (const r of document.querySelectorAll("[data-cloud]")) {
         r.hidden = r.dataset.cloud !== provider;
@@ -701,7 +701,7 @@ async function cuModelsNow(outId) {
     const out = $(outId);
     const baseUrl = $("cu_base_url").value.trim();
     if (baseUrl === "") {
-        out.textContent = "Enter your own AI server's address first.";
+        out.textContent = "Enter the AI server's address first.";
         out.className = "hint err";
         return;
     }
@@ -765,7 +765,7 @@ async function cuPickModels(ids, speechIds) {
     showModelPick(ids, model);
     const sel = $("cu_stt_model");
     const savedStt = views.or?.stt.custom_model ?? "";
-    sel.replaceChildren(new Option("None: speech stays on this PC and your server", ""), ...[...new Set([...speechIds, ...(savedStt ? [savedStt] : [])])].map((id) => new Option(id, id)));
+    sel.replaceChildren(new Option("None: speech stays on this PC and the Murmur server", ""), ...[...new Set([...speechIds, ...(savedStt ? [savedStt] : [])])].map((id) => new Option(id, id)));
     sel.value = savedStt || (speechIds[0] ?? "");
     const changed = model !== savedModel || sel.value !== savedStt;
     if (changed && views.or?.cleanup.provider === "custom" && !(await cuApply("custom", false)))

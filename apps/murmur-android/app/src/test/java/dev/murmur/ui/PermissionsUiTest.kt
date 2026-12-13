@@ -47,15 +47,15 @@ class PermissionsUiTest {
     @Test fun onlyPermissionsAndAFooterFromFunctions() {
         // A20: the engine status card and the own AI server row moved out (Server & diagnostics, Engines).
         val t = texts(launch())
-        for (gone in listOf("STATUS", "Native engine", "Your own AI server")) assertFalse("$gone in $t", gone in t)
+        for (gone in listOf("STATUS", "Native engine", "AI server")) assertFalse("$gone in $t", gone in t)
         // A2: the app migrates Functions at start; the defaults run on this phone.
         assertTrue(t.toString(), "Nothing leaves this phone" in t)
         val d = MurmurApp.of(app).dev
         d.save(d.load().copy(host = "203.0.113.5", functions = mapOf(dev.murmur.data.Functions.Fn.SPEECH to dev.murmur.data.Functions.Engine.SERVER)))
         try {
             val t2 = texts(launch())
-            assertTrue(t2.toString(), "Sent to your server: Speech to text" in t2)
-            assertTrue(t2.toString(), t2.any { it.startsWith("Audio is turned into text on your server") })
+            assertTrue(t2.toString(), "Sent to the Murmur server: Speech to text" in t2)
+            assertTrue(t2.toString(), t2.any { it.startsWith("Audio is turned into text on the Murmur server") })
         } finally { d.save(dev.murmur.data.DevSettings.defaults()) }
     }
 

@@ -53,7 +53,7 @@ ${group("", row("Push to talk", "Hold, speak, let go to paste.", key("ptt", "Pus
         row("Auto plugin", "Hold and say what you want: the AI picks a plugin.", key("auto", "Auto plugin")) +
         row("Paste last dictation", "", key("paste_last", "Paste last dictation")) +
         row("Copy last dictation", "", key("copy_last", "Copy last dictation")) +
-        row("Open Scratchpad", "", key("scratchpad", "Open Scratchpad")) +
+        row("Open Notes", "", key("scratchpad", "Open Notes")) +
         row("New note and dictate", "", key("new_note", "New note and dictate")) +
         // Kept in the DOM (the form reads it) but hidden with the Notetaker (D51).
         row("Start or stop a meeting recording", "", key("meeting", "Start or stop a meeting recording"), NOTETAKER_ENABLED ? "" : "hidden") +

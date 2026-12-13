@@ -514,7 +514,7 @@ pub const CLEANUP_TIMED_OUT_HINT: &str =
 pub fn cleanup_failed_hint(engine: &str) -> String {
     let name = match engine {
         "local" => "this PC",
-        "server" => "your server",
+        "server" => "the Murmur server",
         _ => "the cloud",
     };
     format!("AI cleanup: {name} failed — rules only")

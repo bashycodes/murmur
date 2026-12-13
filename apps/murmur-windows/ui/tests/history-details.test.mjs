@@ -51,10 +51,10 @@ test("a recorded row names everything", () => {
       style: "very_casual",
       total_ms: 512,
     },
-    "Cloud",
+    "OpenRouter",
   );
   assert.equal(value(rows, "App"), "mail (mail.example.com)");
-  assert.equal(value(rows, "Speech ran on"), "Cloud");
+  assert.equal(value(rows, "Speech ran on"), "OpenRouter");
   assert.equal(value(rows, "Speech model"), "example/speech-1");
   assert.equal(value(rows, "AI cleanup model"), "example/cleanup-2");
   assert.equal(value(rows, "Cleanup level"), "Medium");
@@ -81,6 +81,6 @@ test("the cleanup outcome names the model and how it went", () => {
     row("server:llm_timeout", "Example 1.5B", "AI too slow, formatted text used"),
     "Example 1.5B · AI too slow, formatted text used",
   );
-  assert.equal(row("server:llm_timeout", null, "AI too slow, formatted text used"), "your server · AI too slow, formatted text used");
+  assert.equal(row("server:llm_timeout", null, "AI too slow, formatted text used"), "the Murmur server · AI too slow, formatted text used");
   assert.equal(row("cloud:formatted", "m", null), "m");
 });

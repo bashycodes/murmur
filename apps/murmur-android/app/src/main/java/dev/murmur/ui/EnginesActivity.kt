@@ -49,15 +49,15 @@ import kotlin.concurrent.thread
  * everything it needs:
  *   This phone          the speech model and its imports, Whisper / Parakeet, the AI model ([PhonePage];
  *                       formerly Settings → Speech to text and Model on this phone)
- *   Your server         address (its scheme sets TLS), port, pin, token (secret), timeouts; Test
+ *   Murmur server         address (its scheme sets TLS), port, pin, token (secret), timeouts; Test
  *                       connection; with an admin key (D39) USERS & KEYS. Formerly Server &
  *                       diagnostics → Server ([DevPages.Page.SERVER] now opens this page)
- *   Your own AI server  D52/D121 address, optional key, Test connection (saves both and picks the
+ *   AI server  D52/D121 address, optional key, Test connection (saves both and picks the
  *                       model), model. Formerly on the separate cloud page
  *   OpenRouter          the key (Save, Test), the consents given, this month's cost, and a row to its
  *                       sub-page Models & limits ([EXTRA_CLOUD]: [CloudSection], privacy, speech-to-text,
  *                       cleanup, usage; formerly the separate cloud page)
- * The list starts with the cloud provider switch (your own AI server | OpenRouter, as on Windows).
+ * The list starts with the cloud provider switch (the AI server | OpenRouter, as on Windows).
  * Which engine each function uses is chosen on Settings → Functions (D178). Keys and the token never
  * reach the a11y tree, logs or the badges.
  * The server form auto-saves like every settings page: valid edits when leaving or backgrounding ([DevDraft]).
@@ -223,7 +223,7 @@ class EnginesActivity : Activity() {
     }
 
     // =====================================================================================
-    // Your server (murmur-server): the form formerly on Server & diagnostics → Server
+    // Murmur server (murmur-server): the form formerly on Server & diagnostics → Server
     // =====================================================================================
 
     private lateinit var draft: DevDraft
@@ -259,7 +259,7 @@ class EnginesActivity : Activity() {
                 head.show(SERVER, badge(Engine.SERVER), DevSummary.server(d), h?.takeIf { !it.ok }?.let(DevText::probe))
             }
         }
-        action("Test connection") { onTestConnection() }.contentDescription = "Test the connection to your server"
+        action("Test connection") { onTestConnection() }.contentDescription = "Test the connection to the Murmur server"
         probeResult = result()
         sectionLabel("YOUR SERVER · TIMEOUTS")
         card {
@@ -303,7 +303,7 @@ class EnginesActivity : Activity() {
     }
 
     private fun validate(): DevSettingsForm.Result {
-        // The server form is only on Your server's page.
+        // The server form is only on The Murmur server's page.
         if (fieldRows.isEmpty()) return draft.result()
         draft = draft.edit { readViews(this) }
         val r = draft.result()
@@ -371,7 +371,7 @@ class EnginesActivity : Activity() {
     }
 
     // =====================================================================================
-    // Your own AI server (D52, D121): formerly on the separate cloud page
+    // AI server (D52, D121): formerly on the separate cloud page
     // =====================================================================================
 
     private lateinit var customUrlField: DevUi.FieldRow
@@ -410,12 +410,12 @@ class EnginesActivity : Activity() {
             http = note(CloudText.HTTP_WARNING, color = p.danger).apply { visibility = View.GONE }
             val keyLine = infoRow("Stored key")
             val key = secretRow(
-                "API key (optional)", "", "Only if your server asks for one.",
+                "API key (optional)", "", "Only if the Murmur server asks for one.",
                 "server key", onEdit = {}, clearLabel = "Clear", onClear = { confirmClearCustomKey() },
             )
             customKeyField = key.edit
             imeChain(customUrlField, key)
-            chipRow(chip("Test connection") { testCustom() }.apply { contentDescription = "Test the connection to your own AI server and save it" })
+            chipRow(chip("Test connection") { testCustom() }.apply { contentDescription = "Test the connection to the AI server and save it" })
             val model = navRow(R.drawable.ic_set_sparkle, "Model") { pickCustomModel() }
             refreshers += {
                 val d = app.dev.load()
@@ -456,7 +456,7 @@ class EnginesActivity : Activity() {
 
     private fun editCustomModel() = textDialog(
         "Model", app.dev.load().cloud.customCleanup.model, "gpt-4o-mini", InputType.TYPE_CLASS_TEXT,
-        "As your server lists it (Test connection loads the list).", { CloudInput.customModel(it).error },
+        "As the Murmur server lists it (Test connection loads the list).", { CloudInput.customModel(it).error },
     ) { raw -> val v = CloudInput.customModel(raw).value!!; change { CloudPage.withCustom(it) { copy(model = v) } } }
 
     /** The Model row: the list from the last Test connection (and typing one), else typing. */
@@ -501,7 +501,7 @@ class EnginesActivity : Activity() {
         if (CloudPage.savedKeyWithheld(typed, app.cloudKeys.has(LiteLLM.ID), app.dev.load().cloud.customCleanup, url)) {
             customResult.show(CloudPage.KEY_FOR_ANOTHER_ADDRESS, Tone.WARN); return
         }
-        customResult.show("Connecting to your own AI server…")
+        customResult.show("Connecting to the AI server…")
         thread(name = "custom-models") {
             val m = runCatching { app.engine.customCleanupModels(url, typed) }
                 .getOrElse { dev.murmur.core.CustomModels(error = "error", message = it.javaClass.simpleName) }
@@ -664,12 +664,14 @@ class EnginesActivity : Activity() {
         const val TITLE = "Engines"
         const val INTRO = "Where your functions can run."
         const val PHONE = "This phone"
-        const val SERVER = "Your server"
-        const val OWN_AI = "Your own AI server"
+        const val SERVER = "Murmur server"
+        const val OWN_AI = "AI server"
+        /** D198: its name in Functions' pickers, next to the Murmur server (the Engines row is too narrow). */
+        const val OWN_AI_FULL = "AI server (OpenAI-compatible)"
         /** Where a credential used to be: a row that opens this page. */
         const val SET_UP_IN_ENGINES = "Set up in Engines →"
         /** The server CLI command that makes a key (crates/murmur-server `keys add`). */
-        const val TOKEN_HELP = "From `murmur-server keys add <name>` on your server."
+        const val TOKEN_HELP = "From `murmur-server keys add <name>` on the Murmur server."
         /** The server banner's fixed height: room for the no-address warning on a phone. */
         private const val BANNER_LINES = 3
         /** The banner's line while nothing needs fixing (it keeps its height either way). */

@@ -11,7 +11,7 @@ class CloudNeedsTlsTest {
     }
 
     @Test fun serverErrorsAreShownAsIs() {
-        val sentence = "Speech to text is set to your server, which can't be reached."
+        val sentence = "Speech to text is set to the Murmur server, which can't be reached."
         assertEquals(sentence, RouterErrors.userMessage(RouterErrors.SERVER_UNAVAILABLE, "server_unavailable: $sentence"))
     }
 }

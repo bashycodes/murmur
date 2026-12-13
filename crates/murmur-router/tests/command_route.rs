@@ -208,7 +208,7 @@ fn an_unavailable_choice_never_falls_back() {
     assert!(k.router.command_cleaner(k.base()).is_none());
     let why = k.router.command_unavailable(true, "this PC").unwrap();
     assert!(
-        why.contains("your own AI server") && why.contains("isn't set up"),
+        why.contains("the AI server") && why.contains("isn't set up"),
         "{why}"
     );
     assert!(k.command(k.base()).is_err());

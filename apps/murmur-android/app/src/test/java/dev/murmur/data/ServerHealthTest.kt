@@ -10,7 +10,7 @@ class ServerHealthTest {
     private val ok = HealthReport(ok = true)
 
     @Test fun aTestConnectionShowsOnTheSavedServerAtOnce() {
-        // Owner report: right after a passing Test connection, Settings → Your server said "Not checked yet".
+        // Owner report: right after a passing Test connection, Settings → Murmur server said "Not checked yet".
         val cache = ServerHealth()
         assertNull(cache.fresh(saved, 1_000))
         cache.record(saved, ok, 1_000)

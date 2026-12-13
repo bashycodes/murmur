@@ -11,7 +11,7 @@ export const UNKNOWN = { title: "Where your data goes", line: "Not known yet. Re
 const sending = (tiles, c) => tiles.filter((t) => !(c.rulesOnly && t.function === "cleanup"));
 /** Speech to text and Meetings send audio; every other function sends text. */
 export const sendsAudio = (f) => f === "speech" || f === "meetings";
-const IN_SENTENCE = { server: "your server", own_ai: "your own AI server", openrouter: "OpenRouter" };
+const IN_SENTENCE = { server: "the Murmur server", own_ai: "the AI server", openrouter: "OpenRouter" };
 /** The function's page: Speech to text and AI cleanup have their own. */
 export const fnPage = (f) => f === "speech" || f === "cleanup" ? `settings-${f}` : `settings-fn-${f.replace(/_/g, "-")}`;
 /** The model `t` runs on its engine ("" = none known; Read aloud's voices aren't models). */
@@ -36,20 +36,20 @@ export function fnModel(t, c) {
             return "";
     }
 }
-/** A function page's read-only line: "Now: Your server · gemma-4". */
+/** A function page's read-only line: "Now: Murmur server · gemma-4". */
 export function fnNow(t, c) {
     if (!t.engine)
         return "Now: Off";
     const m = fnModel(t, c);
     return `Now: ${engineLabel(t.engine)}${m ? ` · ${m}` : ""}`;
 }
-/** `t` sends to your server or your own AI server over plain http / ws. */
+/** `t` sends to the Murmur server or the AI server over plain http / ws. */
 export function unencrypted(t, c) {
     if (t.engine === "server")
         return !!c.host && !urlTls(c.host);
     return t.engine === "own_ai" && !!c.or?.cleanup.custom.plain_http;
 }
-/** A function page's warning: "Audio goes to your server unencrypted." ("" = none). */
+/** A function page's warning: "Audio goes to the Murmur server unencrypted." ("" = none). */
 export function unencryptedLine(t, c) {
     if (!unencrypted(t, c))
         return "";

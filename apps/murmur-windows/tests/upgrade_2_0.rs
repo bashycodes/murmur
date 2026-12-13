@@ -169,7 +169,7 @@ fn everything_on_this_pc_stays_on_this_pc() {
 
 #[test]
 fn your_server_and_openrouter_with_consent_keep_their_engines() {
-    // Speech on your server (it reads Hebrew itself), AI cleanup and the
+    // Speech on the Murmur server (it reads Hebrew itself), AI cleanup and the
     // other text functions on OpenRouter, consents given, key saved.
     let file = v1(json!({
         "developer": {

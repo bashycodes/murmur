@@ -31,13 +31,13 @@ object Functions {
     }
 
     /** `murmur_core::engines::Engine`. */
-    enum class Engine(val wire: String, val label: String) {
-        DEVICE("device", "This phone"),
-        SERVER("server", "Your server"),
-        OWN_AI("own_ai", LiteLLM.NAME),
+    enum class Engine(val wire: String, val label: String, val inSentence: String = label) {
+        DEVICE("device", "This phone", "this phone"),
+        SERVER("server", "Murmur server", "the Murmur server"),
+        OWN_AI("own_ai", LiteLLM.NAME, "the AI server"),
         OPENROUTER("openrouter", OpenRouter.NAME),
         /** Turned off: AI cleanup doesn't clean, any other function fails with [noEngine]. Never a place to run. */
-        OFF("off", "Off"),
+        OFF("off", "Off", "off"),
     }
 
     /** `murmur_core::engines::no_engine`: [f] is [Engine.OFF] (or has no choice). */
@@ -51,12 +51,12 @@ object Functions {
         val hebrewModel: Boolean = false,
         /** An AI model (GGUF) is imported. */
         val phoneAi: Boolean = false,
-        /** Your server transcribes Hebrew ([serverHebrew]); null = not known. */
+        /** Murmur server transcribes Hebrew ([serverHebrew]); null = not known. */
         val serverHebrew: Boolean? = null,
     )
 
     /**
-     * Does your server read Hebrew, from its last health report this process saw (D98 `models`)?
+     * Does the Murmur server read Hebrew, from its last health report this process saw (D98 `models`)?
      * Yes with a Hebrew model or a Whisper default (multilingual); no only when it names its speech
      * model and that is neither; null when unknown (no report, or an older server that names none).
      */
@@ -70,7 +70,7 @@ object Functions {
     private fun speechLike(f: Fn) = f == Fn.SPEECH || f == Fn.HEBREW_SPEECH
     private fun textLike(f: Fn) = f == Fn.CLEANUP || f == Fn.TRANSLATE || f == Fn.COMMANDS
 
-    /** The engines [f]'s dropdown lists: commands never your server, Read aloud never OpenRouter, calls only the phone. */
+    /** The engines [f]'s dropdown lists: commands never the Murmur server, Read aloud never OpenRouter, calls only the phone. */
     fun offered(f: Fn): List<Engine> = when (f) {
         Fn.SPEECH, Fn.HEBREW_SPEECH -> listOf(Engine.DEVICE, Engine.SERVER, Engine.OPENROUTER)
         Fn.CLEANUP, Fn.TRANSLATE -> listOf(Engine.DEVICE, Engine.SERVER, Engine.OWN_AI, Engine.OPENROUTER)
@@ -132,7 +132,7 @@ object Functions {
      * OpenRouter counts only with its key and consent and the own AI server only when ready: a cloud
      * entry first in a list without them is skipped to the next engine, so a working function never
      * becomes a failing one on upgrade. Hebrew speech: the router sends it where speech goes; only
-     * when your server is known not to read Hebrew ([Setup.serverHebrew] false) and the phone has its
+     * when the Murmur server is known not to read Hebrew ([Setup.serverHebrew] false) and the phone has its
      * Hebrew model does it move to the phone. Unknown keeps speech's engine.
      */
     fun today(d0: DevSettings, s: Settings, setup: Setup, f: Fn): Engine? {
@@ -266,8 +266,8 @@ object Functions {
             else n0.copy(allowCloudCleanup = false, cleanupOff = setOf(CleanupRoute.LOCAL, CleanupRoute.SERVER))
             return Outcome.Done(Change(n, s.copy(llmEnabled = phoneAiUsed(fns))))
         }
-        if (e !in offered(f) || f == Fn.CALLS) return Outcome.Refused("${f.title} can't run on ${e.label.lowercase()}.")
-        if (missing(d, setup, f, e) != null) return Outcome.Refused("Set up ${e.label.lowercase()} in Engines first.")
+        if (e !in offered(f) || f == Fn.CALLS) return Outcome.Refused("${f.title} can't run on ${e.inSentence}.")
+        if (missing(d, setup, f, e) != null) return Outcome.Refused("Set up ${e.inSentence} in Engines first.")
         // One Cloud provider (D78): the pick decides it for the text functions' gate and cloud speech.
         val p = when {
             e == Engine.OWN_AI && f in TEXT -> CleanupProvider.CUSTOM

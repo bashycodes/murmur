@@ -120,8 +120,8 @@ the bubble and slide to ✎ (*Settings → Carousel* can hide it). You need
 AI cleanup on the device or in the cloud; your server is not used for
 Command Mode. The cloud is used only if you allow it to get the text
 around the cursor (Windows: *AI cleanup → Advanced → Also send to the
-cloud → Text around the cursor*; Android: *Settings → Cloud → Send text
-around the cursor*).
+cloud → Text around the cursor*; Android: *Settings → Engines → OpenRouter → Send
+text around the cursor*).
 
 **Snippets** (Both). Say a short phrase and get a long text you saved,
 such as "my calendar link" → the link.
@@ -146,8 +146,7 @@ with an admin key. See [server-advanced.md](server-advanced.md) §4.
 email and everything else a formal one. You can change the style for each
 group and move a single app into another group.
 *How:* Windows: sidebar **Style** (with *Style per app* below it).
-Android: the **Style** tab, or *Settings → Writing style* and *Style per
-app*.
+Android: the **Style** tab, or *Settings → Style* and *Style per app*.
 
 **Retry with current settings** (Both). Murmur keeps the audio of your
 newest 20 dictations. After you change the model or the cleanup, run one
@@ -244,10 +243,10 @@ preview*. Android: *Settings → Bubble & commands → Live preview*.
 
 ## Notes and recordings
 
-**Scratchpad and notes** (Windows). Notes you dictate and keep on this PC.
+**Notes** (Windows). Notes you dictate and keep on this PC.
 One shortcut makes a new note and starts a hands-free dictation into it.
-*How:* sidebar **Scratchpad**, or tray **Notes…**. *Settings → Shortcuts*
-has shortcuts for **Open Scratchpad** and **New note and dictate**; neither
+*How:* sidebar **Notes**, or tray **Notes…**. *Settings → Shortcuts*
+has shortcuts for **Open Notes** and **New note and dictate**; neither
 has one by default.
 
 **Transcribe call recordings** (Android). Pick an audio file or call
@@ -262,7 +261,7 @@ notetaker yet. The Windows meeting recorder is hidden in this version.)
 your own machine and your PCs and phones dictate through it over your LAN
 or VPN. If the server can't be reached, the dictation is done on the
 device instead and nothing is lost.
-*How:* [server-setup.md](server-setup.md). Then *Settings → Your server*
+*How:* [server-setup.md](server-setup.md). Then *Settings → Murmur server*
 in each app. To have the on-device model ready at once, use *Keep model
 loaded* (Windows: Speech to text → Advanced) or *Keep loaded while the
 server is used* (Android, on by default).
@@ -321,13 +320,13 @@ dictation itself.
 **Models from your own server** (Both). The apps download speech and
 cleanup models from your server's model library, so a network with no
 internet works.
-*How:* [air-gapped.md](air-gapped.md). Windows: *Settings → Your server →
+*How:* [air-gapped.md](air-gapped.md). Windows: *Settings → Murmur server →
 Models on your server*.
 
 **Cloud only if you ask** (Both). Cloud speech-to-text and cleanup
 (OpenRouter, or your own OpenAI-compatible server such as LiteLLM) are
 off until you add a key and agree, for each provider.
-*How:* Windows: *Settings → AI provider*. Android: *Settings → Cloud*.
+*How:* Windows: *Settings → OpenRouter*. Android: *Settings → Engines → OpenRouter*.
 Details: [cloud-stt.md](cloud-stt.md).
 
 **Back up and restore** (Android). Notes, History, Dictionary, Insights

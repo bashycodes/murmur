@@ -118,7 +118,7 @@ object ModelPages {
     /** The line under RECOMMENDED: where the files come from. */
     fun recommendedNote(folder: Boolean, server: Boolean): String {
         val what = if (folder) "folder" else "file"
-        return if (server) "Download from your server, or copy the $what to the phone and import it."
+        return if (server) "Download from the Murmur server, or copy the $what to the phone and import it."
         else "Download on a computer, then import the $what."
     }
 

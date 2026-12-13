@@ -1,0 +1,16 @@
+# Allowed uses of retired names for tools/checks/ui-names.sh: `path:text on the line`.
+# "Quick note" is the title of the one note that can't be deleted (both apps),
+# not the name of the feature, which is Notes (D198); its file keeps the name.
+apps/murmur-android/app/src/main/java/dev/murmur/notes/Notes.kt:const val QUICK_NOTE = "Quick note"
+apps/murmur-android/app/src/main/java/dev/murmur/ui/NotesActivity.kt:"the Quick note"
+apps/murmur-windows/src/notes.rs:"the Quick note cannot be deleted
+apps/murmur-windows/src/notes.rs:("Quick note".to_string(), line)
+apps/murmur-windows/src/notes.rs:            "Quick note"
+apps/murmur-windows/src/notes.rs:assert_eq!(quick.title, "Quick note");
+apps/murmur-windows/src/notes.rs:"Quick note.txt"
+apps/murmur-windows/ui/src/pages/scratchpad.ts:title="Opens the Quick note from any app"
+apps/murmur-windows/ui/src/scratchpad.ts:name.textContent = "Quick note";
+# The route tag of a dictation that went to a cloud engine (OpenRouter or the
+# AI server: the history row doesn't record which), not the OpenRouter page.
+apps/murmur-android/app/src/main/java/dev/murmur/data/HistoryPages.kt:"cloud" -> "Cloud"
+apps/murmur-android/app/src/main/java/dev/murmur/ui/DevUi.kt:CLOUD("Cloud")

@@ -9,7 +9,7 @@ The words the speech model heard, before any cleanup.
 _Avoid_: raw text, ASR output
 
 **Live transcription**:
-Transcribing a dictation while the user still speaks: each phrase is turned into text at a pause of 0.8 s or more, so stopping leaves only the last phrase to transcribe (D22, `segment_pause_ms`). Always on, with no setting, since D114. The speech model on the device and the user's own server do it; the cloud route does not (it gets the audio once, after the user stops). Not the live preview, which only shows words next to the bar or bubble.
+Transcribing a dictation while the user still speaks: each phrase is turned into text at a pause of 0.8 s or more, so stopping leaves only the last phrase to transcribe (D22, `segment_pause_ms`). Always on, with no setting, since D114. The speech model on the device and the Murmur server do it; the cloud route does not (it gets the audio once, after the user stops). Not the live preview, which only shows words next to the bar or bubble.
 _Avoid_: decode while speaking, transcribe while I speak (old setting names), streaming (that is an engine kind)
 
 **AI cleanup**:
@@ -27,6 +27,18 @@ _Avoid_: terminal mode, developer style, raw mode
 **Plugin**:
 A saved "hold these keys, speak, let go" shortcut that sends the cleaned-up dictation where the user chose: pasted where they are, to a webhook, or both at once (Windows, D124). Stored as a small graph of steps so a node editor can open it later. It replaced the single webhook setting of D105. Called a voice action until D132; code and the `voice_actions` prefs key keep that name.
 _Avoid_: voice action (in the UI), webhook shortcut, send to webhook (as a setting), recipe
+
+**Show in a card**:
+A plugin output that shows its result in a card with Copy instead of typing or sending it (Android: above the bubble; Windows: in Command Mode's answer bubble, D139). Code keeps `popup` (D198).
+_Avoid_: pop-up, show in the bubble (as the output's name)
+
+**Notes**:
+Saved text notes in the app, one of them the **Quick note** that can't be deleted and that the Notes shortcut opens. Code, files and the `scratchpad` shortcut key keep the old name (D198).
+_Avoid_: Scratchpad
+
+**Style**:
+The page (Android: tab) that sets each **Style group**'s writing style. Settings rows and labels say "Style" (D198).
+_Avoid_: Writing style (as a label)
 
 **Plugin icon**:
 The symbol a **Plugin** shows wherever it is listed, picked in its editor from the apps' shared list of Material Symbols and saved as the symbol's name in its `icon` (D191). None, or a name this build's list doesn't have, shows its output's icon.
@@ -48,13 +60,21 @@ _Avoid_: voice assistant, Murmur assistant (for Auto)
 The language setting (Android `keyboard`, Windows "Keyboard language" on; the default from D37 until Automatic replaced it, D113) that makes a dictation use the language of the keyboard active when the recording stops (D58): a keyboard switched mid-recording changes the language, and the whole recording is transcribed again in it. The start keyboard only opens the live session (D37).
 _Avoid_: input language, IME language, start language (as the result's language)
 
+**Murmur server**:
+The self-hosted murmur-server: speech to text, AI cleanup and voices on the user's own machine, reached with a key. In sentences "the Murmur server".
+_Avoid_: your server, home server, server (alone, in UI copy)
+
+**OpenRouter**:
+The online engine reached with the user's OpenRouter key. Its Engines page and every label name it "OpenRouter" (D198); prose may still say "the cloud".
+_Avoid_: Cloud (as a page or label), AI provider, online service
+
 **Cloud**:
-Online models the app can use, through one **Cloud provider** at a time (enforced by each app's settings layer): OpenRouter (speech to text and AI cleanup) or the user's LiteLLM proxy (AI cleanup, and speech to text once a speech model is set for it, D85). The UI says "Cloud"; a provider's name appears only in the provider switch and its own fields, and in consent refusals, which name the destination (provider and host, e.g. "LiteLLM (10.0.0.5)") because consent is bound to it (D52, D78). On Windows the user's own AI server ("Your own AI server") asks no consent: typing its address is the consent (D121); a murmur-server may recommend that address (`hello_ok.ai_server`). Other messages say "the cloud".
+The two engines that send text or audio off the user's own machines: OpenRouter or the **AI server**, one **Cloud provider** at a time (enforced by each app's settings layer). Consent refusals name the destination (provider and host, e.g. "AI server (10.0.0.5)") because consent is bound to it (D52, D78). On Windows the AI server asks no consent: typing its address is the consent (D121); a Murmur server may recommend that address (`hello_ok.ai_server`). Other messages say "the cloud".
 _Avoid_: OpenRouter (as the umbrella term), online service
 
-**LiteLLM proxy**:
-The Cloud provider that is the user's own OpenAI-compatible server (typically LiteLLM; vLLM or Ollama work too). In code and settings it is still `custom` (`cloud.cleanup_provider = "custom"`, `cloud.custom_cleanup`, key id `custom`; its speech model is `cloud.custom_cleanup.stt_model`; D52, D78, D85).
-_Avoid_: custom server (in UI copy), local server (that is murmur-server), your server (that is murmur-server)
+**AI server**:
+The Cloud provider that is any other OpenAI-compatible endpoint the user runs (typically a LiteLLM proxy; vLLM or Ollama work too). Labels say "AI server (OpenAI-compatible)" where it sits next to the Murmur server (Functions pickers, Windows Engines), "AI server" elsewhere, "the AI server" in sentences (D198). In code and settings it is still `custom` or `own_ai` (`cloud.cleanup_provider = "custom"`, `cloud.custom_cleanup`, key id `custom`; its speech model is `cloud.custom_cleanup.stt_model`; D52, D78, D85).
+_Avoid_: your own AI server, custom server (in UI copy), local server (that is the Murmur server), your server (that is the Murmur server)
 
 **Carousel**:
 The half circle of modes that opens round the Android bubble while it is held (D154): Command Mode, Translate, Read aloud, Copy last and the plugins that are on. Settings → Bubble & Carousel chooses which of them it shows and in what order; the wheel always keeps that order (D168). An item still shows only where it works: Read aloud with selected text, Command Mode and Translate in a text field. The code calls it the mode wheel (`ModeWheel`, `WheelItem`); the UI says Carousel.
@@ -65,11 +85,11 @@ Speaking an instruction about the selected text instead of dictating ("make this
 _Avoid_: edit mode, AI command, transform (a saved instruction is a **Selected-text plugin**)
 
 **Read aloud**:
-Command Mode's third outcome: asked to read, speak or say the selection aloud, the AI replies `[SPEAK]` and the selection's language, and the app speaks the selected text itself (never the AI's reply) with a voice installed on the device or one of your server's voices. Nothing is written; starting any dictation or command stops it first. On Android it is also a mode wheel slice while text is selected (D160) and the first row when Murmur is picked in a text selection menu (D163).
+Command Mode's third outcome: asked to read, speak or say the selection aloud, the AI replies `[SPEAK]` and the selection's language, and the app speaks the selected text itself (never the AI's reply) with a voice installed on the device or one of the Murmur server's voices. Nothing is written; starting any dictation or command stops it first. On Android it is also a mode wheel slice while text is selected (D160) and the first row when Murmur is picked in a text selection menu (D163).
 _Avoid_: TTS, narrate, text to speech (the engine, not the feature)
 
 **Engine**:
-A place a function runs: this device (phone or PC), your server (murmur-server), your own AI server (OpenAI-compatible, e.g. LiteLLM) or OpenRouter. Each function has exactly one; there is no fallback list (D167).
+A place a function runs: this device (phone or PC), the **Murmur server**, the **AI server** (OpenAI-compatible, e.g. LiteLLM) or **OpenRouter**. Each function has exactly one; there is no fallback list (D167).
 _Avoid_: route (the old speech list's entries), provider (a Cloud provider is one of the two cloud engines), backend
 
 **Function**:

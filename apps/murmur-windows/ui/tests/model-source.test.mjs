@@ -1,6 +1,6 @@
 // "Download from" (D79): setup's switch over the backend's source (steps 3
-// and 4), with step 2's server fields when Your server is picked with none
-// saved; a catalogue model the server lacks is "Not on your server"; the
+// and 4), with step 2's server fields when Murmur server is picked with none
+// saved; a catalogue model the server lacks is "Not on the Murmur server"; the
 // model step offers Skip when speech runs on the server. Runs on the built
 // dist: `npm test`.
 import { test } from "node:test";
@@ -16,14 +16,14 @@ test("the switch follows the backend until the user picks", () => {
   assert.deepEqual(hf, { shown: "huggingface", serverButton: true, serverForm: false, downloads: true, hfLinks: true });
 });
 
-test("air-gapped setup on This PC: Your server with none saved shows the server fields, no Download until it's saved", () => {
+test("air-gapped setup on This PC: Murmur server with none saved shows the server fields, no Download until it's saved", () => {
   const v = sourceView({ pick: "server", effective: "huggingface", remote: true, serverSet: false });
   assert.equal(v.shown, "server");
   assert.equal(v.serverForm, true);
   // Download would still fetch from Hugging Face, so it waits for the server.
   assert.equal(v.downloads, false);
   assert.equal(v.hfLinks, false);
-  assert.equal(sourceHint(v, ""), "Add your server below. No internet needed.");
+  assert.equal(sourceHint(v, ""), "Add the Murmur server below. No internet needed.");
   // Connected: the backend now downloads from the server; the fields go.
   const saved = sourceView({ pick: "server", effective: "server", remote: true, serverSet: true });
   assert.deepEqual(saved, { shown: "server", serverButton: true, serverForm: false, downloads: true, hfLinks: false });

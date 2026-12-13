@@ -51,7 +51,7 @@ class SettingsUiTest {
         val a = launch()
         val t = texts(a)
         // AndroidSettings.dc.html: General / Engines & functions (D193) / Data & privacy.
-        for (want in listOf("General", SettingsActivity.ENGINES_AND_FUNCTIONS, "Data & privacy", "Advanced", "About", "Language", "Writing style", "Chats casual · Email formal",
+        for (want in listOf("General", SettingsActivity.ENGINES_AND_FUNCTIONS, "Data & privacy", "Advanced", "About", "Language", "Style", "Chats casual · Email formal",
             "Bubble & Carousel", "Excluded apps", "Timing & limits", "Keep history", "Debug log", "Learn from my edits")) {
             assertTrue(want, want in t)
         }
@@ -211,7 +211,7 @@ class SettingsUiTest {
         // UX A13: the explanation comes first, above the list.
         assertEquals(SettingsActivity.CAROUSEL_INTRO, t.first { it != "Bubble & Carousel" })
         // D168: the scattered wheel settings are gone.
-        for (gone in listOf("Reading speed", "READ ALOUD", "Your own AI server's speech model", "Translate button", "COMMAND MODE", "When text is selected", "Always")) assertFalse(gone, gone in t)
+        for (gone in listOf("Reading speed", "READ ALOUD", "AI server's speech model", "Translate button", "COMMAND MODE", "When text is selected", "Always")) assertFalse(gone, gone in t)
     }
 
     @Test fun theVoicePageListsAutomaticFirstWithASampleAndSavesPerLanguage() {
@@ -298,7 +298,7 @@ class SettingsUiTest {
     /** UX A22: Writing style opens the Style tab; there is no second page. */
     @Test fun writingStyleRowOpensTheStyleTab() {
         val a = launch()
-        rowTitled(a, "Writing style").performClick()
+        rowTitled(a, "Style").performClick()
         val i = shadowOf(a).nextStartedActivity
         assertEquals(MainActivity::class.java.name, i.component?.className)
         assertEquals(ShellPages.Tab.STYLE.name, i.getStringExtra(MainActivity.EXTRA_TAB))

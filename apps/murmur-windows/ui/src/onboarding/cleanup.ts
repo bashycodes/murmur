@@ -1,4 +1,4 @@
-// Setup step 4: AI cleanup (rules, this PC, your server, the cloud or your own AI server).
+// Setup step 4: AI cleanup (rules, this PC, the Murmur server, the cloud or the AI server).
 
 import { $ } from "../lib/dom.js";
 import { mb, models, pickPath, recommendedLlm, type CatalogEntry } from "../features/models.js";
@@ -24,7 +24,7 @@ const SAMPLE: Record<SetupCleanup, string> = {
   own: "Lunch is on Thursday.",
 };
 
-/** Step 4's "Download from: Your server | Hugging Face" (D79) and the server fields under it. */
+/** Step 4's "Download from: Murmur server | Hugging Face" (D79) and the server fields under it. */
 function renderSource(dl: boolean): SourceView {
   const v = srcView();
   const box = panel("cleanup").querySelector<HTMLElement>("[data-ob-src-box]") as HTMLElement;
@@ -78,7 +78,7 @@ export function llmLine(s: LlmStatus | undefined): string {
   }
 }
 
-/** The options: selected, Recommended, and "Your server" shown only with a server engine, disabled with
+/** The options: selected, Recommended, and "Murmur server" shown only with a server engine, disabled with
  *  the reason until a server is saved (step 2). Redrawn when the server or its cleanup status changes. */
 export function renderCleanupOptions(): void {
   const facts = serverFacts();
@@ -151,7 +151,7 @@ function renderLlmDownload(): void {
   const machine = models.machine();
   const fits = fitText(machine, e.id);
   $<HTMLElement>("ob_llm_dl_desc").textContent = missing
-    ? `${mb(e.size)}. Not on your server. Ask its admin, or switch to Hugging Face.`
+    ? `${mb(e.size)}. Not on the Murmur server. Ask its admin, or switch to Hugging Face.`
     : doesNotFit(machine, e.id)
       ? `${fitWarning(machine, e.id, e.title)} ${machineLine(machine)}.`
       : `${fits || "Works on any PC"} · ${mb(e.size)}${e.installed ? " · downloaded and checked" : ""}`;
@@ -191,7 +191,7 @@ export function cloudConsent(): boolean {
   return !!views.or?.cleanup.consent;
 }
 
-// ---- D121: your own AI server
+// ---- D121: the AI server
 
 /** The address the Murmur server recommends: from its last hello, else this run's Test. */
 function recommendedAiUrl(): string {
@@ -261,7 +261,7 @@ export async function testOwn(): Promise<boolean> {
   }
 }
 
-/** Continue with your own AI server: once it answered, the typed key (bound
+/** Continue with the AI server: once it answered, the typed key (bound
  *  to this address), address and model saved, then it cleans first (D121, no consent). */
 async function applyOwn(level: string): Promise<boolean> {
   if (!(await testOwn())) return false;
@@ -350,11 +350,11 @@ export async function applyCleanup(): Promise<boolean> {
       await prefsStore.save({ cleanup_level: level, spoken_cleanup: true, raw_mode: false });
       return true;
     }
-    // Rules, this PC or your server: Cloud cleanup off if it was on.
+    // Rules, this PC or the Murmur server: Cloud cleanup off if it was on.
     if (views.or?.supported && views.or.cleanup.allow) {
       views.setOr(await invoke<OrView>("dev_or_set_cleanup", { form: cleanupForm(false, false) }));
     }
-    // Your server / this PC first in the D36 cleanup order, through the same
+    // Murmur server / this PC first in the D36 cleanup order, through the same
     // command as Settings → AI cleanup's switches (features/ai.ts).
     const order = enginesFor(st.cleanup, cleanupEngines());
     if (order) views.setOr(await invoke<OrView>("dev_cleanup_set_engines", { engines: order }));
