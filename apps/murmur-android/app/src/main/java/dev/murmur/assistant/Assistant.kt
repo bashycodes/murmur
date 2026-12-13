@@ -98,7 +98,7 @@ object Assistant {
     const val TITLE = "Digital assistant"
     const val ROW = "Use Murmur as the digital assistant"
     const val ON = "On · hold the side key to dictate"
-    const val OFF = "Off · hold the side key to dictate"
+    const val OFF = "Off"
     const val HOW = "How to set up"
     val STEPS = listOf(
         "1. Turn this on: pick Murmur as the digital assistant app.",

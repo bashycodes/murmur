@@ -73,6 +73,16 @@ class DeveloperActivity : Activity() {
 
     private fun refresh() { for (r in refreshers) r() }
 
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** The engine reloads after a Mock engine toggle: refresh until it has loaded (at most [left] × 0.5 s). */
+    private fun refreshUntilSettled(left: Int = 20) {
+        refresh()
+        val st = app.engine.state.value
+        if (left > 0 && !isDestroyed && (st == EngineHolder.State.Loading || st == EngineHolder.State.NotLoaded))
+            main.postDelayed({ refreshUntilSettled(left - 1) }, 500)
+    }
+
     private fun page(build: LinearLayout.() -> Unit): LinearLayout = with(ui) {
         screen(header = { topBar(TITLES.getValue(page), DevUi.TopNav.BACK, onNav = ::finish) }, build = build)
     }
@@ -132,8 +142,9 @@ class DeveloperActivity : Activity() {
                 val debug = navRow(R.drawable.ic_dev_debug, "Debug log & audio") { open(Page.DEBUG) }
                 refreshers += { debug.setSubtitle(DevSummary.debug(app.dev.debugLog, app.dev.keepDebugAudio)) }
                 // UX A26: a test switch, out of the main Settings.
-                toggleRow("Mock engine", "Inserts a fixed sentence; for testing without a model", app.settings.load().mockEngine)
-                    .onChange { on -> SettingsActivity.applySettings(this@DeveloperActivity) { copy(mockEngine = on) } }
+                val mock = toggleRow("Mock engine", "Inserts a fixed sentence; for testing without a model", app.settings.load().mockEngine)
+                mock.onChange { on -> if (SettingsActivity.applySettings(this@DeveloperActivity) { copy(mockEngine = on) }) refreshUntilSettled() }
+                refreshers += { app.settings.load().mockEngine.let { if (mock.isChecked != it) mock.isChecked = it } }
                 // English 1 spike: the probe screen exists only in debug builds (src/debug),
                 // so the row shows only where the activity resolves. It never touches dictation routing.
                 probeIntent()?.let { i ->

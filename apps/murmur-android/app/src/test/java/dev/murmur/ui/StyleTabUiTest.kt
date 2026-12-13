@@ -155,9 +155,21 @@ class StyleTabUiTest {
     /** UX A22: the group's icons open Style per app (Settings has no Writing style page any more). */
     @Test fun appIconsOpenStylePerApp() {
         val (a, _) = launch()
-        appRow(a)!!.performClick()
+        val icons = appRow(a)!!
+        assertTrue(icons.createAccessibilityNodeInfo().actionList.any { it.id == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK && it.label == StyleTab.OPEN_APP_STYLES })
+        icons.performClick()
         val i = shadowOf(a).nextStartedActivity
         assertEquals(SettingsActivity::class.java.name, i.component?.className)
         assertEquals(dev.murmur.data.SettingsPages.Page.APP_STYLES.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
+    }
+
+    /** A group with no apps has nothing to tap; Settings → Style per app still is. */
+    @Test fun aGroupWithNoAppsHasNoIconTarget() {
+        val (a, _) = launch()
+        tab(a, "Code").performClick()
+        idle()
+        val empty = walk(a.window.decorView).single { it.contentDescription?.startsWith("No apps on this phone in ") == true }
+        assertFalse(empty.isClickable)
+        assertTrue(walk(a.window.decorView).any { it.contentDescription == "Add an app to Code" })
     }
 }

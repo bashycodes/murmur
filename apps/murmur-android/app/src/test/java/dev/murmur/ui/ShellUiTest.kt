@@ -107,6 +107,21 @@ class ShellUiTest {
         row.performClick()
         assertEquals(dev.murmur.service.MurmurService.ACTION_SHOW, shadowOf(a).nextStartedService?.action)
         assertTrue(row.createAccessibilityNodeInfo().isChecked)
+        // The service never came up (not run here): the switch shows that.
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        assertFalse(row.createAccessibilityNodeInfo().isChecked)
+    }
+
+    @Test fun backFromATabOpenedBySettingsReturnsToSettings() {
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val a = c.get().also { idle() }
+        c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); idle()
+        @Suppress("DEPRECATION") a.onBackPressed()
+        assertEquals(SettingsActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
+        assertFalse(a.isFinishing)
+        // Once only: the next Back leaves as usual.
+        @Suppress("DEPRECATION") a.onBackPressed()
+        assertEquals(null, shadowOf(a).nextStartedActivity)
     }
 
     @Test fun aTabIntentBringsTheShellBackOnThatTab() {

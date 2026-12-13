@@ -66,12 +66,25 @@ class MainActivity : Activity() {
         setContentView(frame.root)
         frame.root.requestApplyInsets()
         show(ShellPages.tabOf(savedInstanceState?.getString(STATE_TAB) ?: intent.getStringExtra(EXTRA_TAB)).takeIf { tab(it).launchIntent() == null } ?: Tab.HOME)
+        backToSettings = savedInstanceState == null && intent.getBooleanExtra(EXTRA_BACK_TO_SETTINGS, false)
     }
 
     /** singleTask: [intent] with [EXTRA_TAB] (Settings → Writing style) brings the shell back on that tab. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_TAB)?.let { pick(ShellPages.tabOf(it)) }
+        backToSettings = intent.getBooleanExtra(EXTRA_BACK_TO_SETTINGS, false)
+    }
+
+    /**
+     * Opened from Settings: singleTask cleared Settings off the task, so Back opens it again. Until the
+     * shell is left ([onStop]).
+     */
+    private var backToSettings = false
+
+    override fun onStop() {
+        backToSettings = false
+        super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -191,7 +204,11 @@ class MainActivity : Activity() {
     /** Back closes the drawer first (when predictive back is off; [backCallback] when it is on). */
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (frame.drawerOpen) frame.closeDrawer() else @Suppress("DEPRECATION") super.onBackPressed()
+        when {
+            frame.drawerOpen -> frame.closeDrawer()
+            backToSettings -> { backToSettings = false; startActivity(SettingsActivity.intent(this)) }
+            else -> @Suppress("DEPRECATION") super.onBackPressed()
+        }
     }
 
     /** Close the drawer, then go. */
@@ -300,6 +317,8 @@ class MainActivity : Activity() {
         row.onChange { on ->
             if (!on) { if (MurmurService.running) runCatching { startService(Intent(this@MainActivity, MurmurService::class.java).setAction(MurmurService.ACTION_STOP)) } }
             else if (!startBubble()) row.isChecked = false
+            // The service may still refuse to start (or stop slowly): show what really runs.
+            else main.postDelayed({ if (row.isChecked != MurmurService.running) row.isChecked = MurmurService.running }, BUBBLE_CHECK_MS)
         }
     }
 
@@ -313,10 +332,13 @@ class MainActivity : Activity() {
 
     companion object {
         private const val STATE_TAB = "tab"
+        private const val BUBBLE_CHECK_MS = 1_500L
         const val EXTRA_TAB = "tab"
+        const val EXTRA_BACK_TO_SETTINGS = "back_to_settings"
 
-        /** The shell on [tab]. */
-        fun intent(ctx: android.content.Context, tab: Tab): Intent = Intent(ctx, MainActivity::class.java).putExtra(EXTRA_TAB, tab.name)
+        /** The shell on [tab]; [backToSettings]: Back reopens Settings. */
+        fun intent(ctx: android.content.Context, tab: Tab, backToSettings: Boolean = false): Intent =
+            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_TAB, tab.name).putExtra(EXTRA_BACK_TO_SETTINGS, backToSettings)
         /** D121 Home card (lead, text). */
         const val SETUP_CLEANUP = "Set up AI cleanup."
         const val SETUP_CLEANUP_TEXT = "Optional: tidy dictations with your own AI server."

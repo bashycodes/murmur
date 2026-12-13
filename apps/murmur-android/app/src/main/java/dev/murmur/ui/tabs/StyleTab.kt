@@ -142,10 +142,18 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
             if (all != null) {
                 isFocusable = true
                 contentDescription = AppStyles.appsDescription(category, list, shown.size)
-                // UX A22: Settings → Writing style is this tab now; the icons open Style per app.
-                isClickable = true
-                foreground = ui.ripple(null, 25)
-                setOnClickListener { SettingsActivity.open(activity, SettingsPages.Page.APP_STYLES) }
+                // UX A22: the icons also open Style per app (Settings has a row for it too); nothing to tap without apps.
+                if (list.isNotEmpty()) {
+                    isClickable = true
+                    foreground = ui.ripple(null, 25)
+                    setOnClickListener { SettingsActivity.open(activity, SettingsPages.Page.APP_STYLES) }
+                    accessibilityDelegate = object : View.AccessibilityDelegate() {
+                        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                            super.onInitializeAccessibilityNodeInfo(host, info)
+                            info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, OPEN_APP_STYLES))
+                        }
+                    }
+                }
             }
         }
         appRow.addView(icons)
@@ -243,9 +251,11 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
         for (i in 0 until childCount) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
-    private companion object {
+    internal companion object {
         /** Icons before "+N" (the artboard shows four; five still fit 390 dp with the "+"). */
         const val MAX_ICONS = 5
+        /** TalkBack's "Double-tap to …" on the app icons. */
+        const val OPEN_APP_STYLES = "open Style per app"
         /** murmur-theme.css --dawn-500 (the bubble's avatar dot), --dawn-700 on dark. */
         val DAWN_500 = Color.parseColor("#f0d7ff")
         val DAWN_700 = Color.parseColor("#a26ec1")

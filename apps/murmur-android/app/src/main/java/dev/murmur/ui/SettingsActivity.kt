@@ -278,7 +278,8 @@ class SettingsActivity : Activity() {
             sectionLabel("General")
             val language = rowCard(SettingsPages.TITLES.getValue(Page.LANGUAGE)) { open(Page.LANGUAGE) }
             // UX A22: the Style tab is the one place to pick styles.
-            val style = rowCard("Writing style") { startActivity(MainActivity.intent(this@SettingsActivity, ShellPages.Tab.STYLE)) }
+            val style = rowCard("Writing style") { startActivity(MainActivity.intent(this@SettingsActivity, ShellPages.Tab.STYLE, backToSettings = true)) }
+            val appStyles = rowCard(SettingsPages.TITLES.getValue(Page.APP_STYLES)) { open(Page.APP_STYLES) }
             val bubble = rowCard(SettingsPages.TITLES.getValue(Page.BUBBLE)) { open(Page.BUBBLE) }
             val apps = rowCard("Excluded apps") { open(Page.APPS) }
             val timing = rowCard("Timing and limits") { open(Page.TIMING) }
@@ -338,6 +339,7 @@ class SettingsActivity : Activity() {
                 val d = app.dev.load()
                 language.setSubtitle(SettingsSummary.language(s, app.effectiveLanguage(s)))
                 style.setSubtitle(dev.murmur.data.WritingStyle.summary(s))
+                appStyles.setSubtitle(appStylesSummary(s.appBuckets.size))
                 bubble.setSubtitle(SettingsSummary.bubble(s, carouselItems()))
                 apps.setSubtitle(SettingsSummary.apps(s))
                 timing.setSubtitle(SettingsSummary.timing(s))
@@ -368,13 +370,19 @@ class SettingsActivity : Activity() {
 
             sectionLabel("About")
             card {
-                // UX A26: the build hash shows on tap.
+                // UX A26: a tap shows / hides the build hash; a long press copies the line for bug reports.
                 val build = dev.murmur.data.AppVersion.current
                 infoRow(ShellPages.APP_NAME, build.versionLabel()).apply {
                     setTextIsSelectable(false)
+                    val v = this
                     (parent as View).apply {
-                        background = ripple(null); isClickable = true; isFocusable = true
-                        setOnClickListener { text = build.label() }
+                        background = ripple(null); isClickable = true; isFocusable = true; isLongClickable = true
+                        setOnClickListener { v.text = if (v.text == build.label()) build.versionLabel() else build.label() }
+                        setOnLongClickListener {
+                            getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText(ShellPages.APP_NAME, build.label()))
+                            Toast.makeText(this@SettingsActivity, "Copied", Toast.LENGTH_SHORT).show()
+                            true
+                        }
                     }
                 }
                 navRow(null, WhatsNew.TITLE) { open(Page.WHATS_NEW) }
@@ -384,6 +392,9 @@ class SettingsActivity : Activity() {
             }
         }
     }
+
+    /** "Style per app" row: "Built-in list only", "1 app moved to another group". */
+    private fun appStylesSummary(n: Int) = when (n) { 0 -> "Built-in list only"; 1 -> "1 app moved to another group"; else -> "$n apps moved to another group" }
 
     private fun openAssistantSettings() {
         runCatching { startActivity(Assistant.settingsIntent()) }.recoverCatching { startActivity(Assistant.defaultAppsIntent()) }

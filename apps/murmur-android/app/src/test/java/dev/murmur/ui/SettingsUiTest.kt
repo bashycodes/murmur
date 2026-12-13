@@ -81,9 +81,16 @@ class SettingsUiTest {
         val short = AppVersion.current.versionLabel()
         assertTrue(short in texts(a))
         assertFalse(label in texts(a))
-        rowTitled(a, short).performClick()
+        val row = rowTitled(a, short)
+        row.performClick()
         assertTrue(label, label in texts(a))
         assertTrue(label, label.endsWith(" · ${AppVersion.current.build}"))
+        row.performClick()
+        assertFalse("a second tap hides it", label in texts(a))
+        // A long press copies the full line for bug reports.
+        row.performLongClick()
+        val clip = a.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertEquals(label, clip.getItemAt(0).text.toString())
     }
 
     @Test fun aboutSourceRowOpensTheProjectPage() {
@@ -147,6 +154,15 @@ class SettingsUiTest {
         assertTrue(row.createAccessibilityNodeInfo().isChecked)
         row.performClick()
         assertFalse(app.settings.load().mockEngine)
+    }
+
+    @Test fun mockEngineSwitchFollowsTheStoreOnResume() {
+        val c = Robolectric.buildActivity(DeveloperActivity::class.java).setup().visible()
+        val app = MurmurApp.of(c.get())
+        app.settings.save(app.settings.load().copy(mockEngine = true))
+        c.pause().resume()
+        assertTrue(rowTitled(c.get(), "Mock engine").createAccessibilityNodeInfo().isChecked)
+        app.settings.save(app.settings.load().copy(mockEngine = false))
     }
 
     @Test fun bubbleSizeSliderShowsThePercentAndAppliesAtOnce() {
@@ -302,6 +318,13 @@ class SettingsUiTest {
         MurmurApp.of(a).settings.save(MurmurApp.of(a).settings.load().copy(capMinutes = dev.murmur.data.Settings().capMinutes))
     }
 
+    @Test fun stylePerAppRowOpensItsPage() {
+        val a = launch()
+        assertTrue("Built-in list only" in texts(a))
+        rowTitled(a, "Style per app").performClick()
+        assertEquals(Page.APP_STYLES.name, shadowOf(a).nextStartedActivity.getStringExtra(SettingsActivity.EXTRA_PAGE))
+    }
+
     /** UX A22: Writing style opens the Style tab; there is no second page. */
     @Test fun writingStyleRowOpensTheStyleTab() {
         val a = launch()
@@ -309,6 +332,7 @@ class SettingsUiTest {
         val i = shadowOf(a).nextStartedActivity
         assertEquals(MainActivity::class.java.name, i.component?.className)
         assertEquals(ShellPages.Tab.STYLE.name, i.getStringExtra(MainActivity.EXTRA_TAB))
+        assertTrue("Back comes here again", i.getBooleanExtra(MainActivity.EXTRA_BACK_TO_SETTINGS, false))
     }
 
     @Test fun hubOffersBackupAndRestoreThroughTheSystemFilePicker() {
