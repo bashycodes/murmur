@@ -14,6 +14,29 @@ pub(super) fn voice_action_template(
     crate::action_templates::install(&dir, &name).map(|p| p.display().to_string())
 }
 
+/// D197: a plugin secret's state (`TICKTICK_TOKEN`, …) for its field.
+#[tauri::command]
+pub(super) fn plugin_secret_state(
+    state: tauri::State<'_, AppState>,
+    name: String,
+) -> Result<KeyState, String> {
+    credentials::plugin_secret_state(&*state.creds, &name)
+}
+
+/// D197: save plugin secret `name` in Credential Manager (never echoed
+/// back, never in prefs or the plugins file); `""` deletes it.
+#[tauri::command]
+pub(super) fn plugin_secret_set(
+    state: tauri::State<'_, AppState>,
+    name: String,
+    value: String,
+) -> Result<KeyState, String> {
+    let k = credentials::set_plugin_secret(&*state.creds, &name, &value)?;
+    let dev = state.prefs.read().unwrap().developer.clone();
+    refresh_debug_secrets(&state, &dev);
+    Ok(k)
+}
+
 /// The voice action editor's AI step "Preview": the fields `prompt` reads
 /// out of `text` typed in the page, on the route a dictation would use.
 /// Nothing is sent or recorded. A non-JSON answer is shown as it came.
@@ -143,11 +166,20 @@ pub(super) fn plugins_import_preview(
         .into_iter()
         .zip(notes)
         .map(|(mut r, note)| {
+            // D197: the folders / files an imported script step points at.
+            let targets: Vec<String> = incoming
+                .items
+                .iter()
+                .filter(|a| a.id == r.id)
+                .flat_map(|a| a.steps.iter().flat_map(crate::action_run::step_env))
+                .map(|(_, v)| v)
+                .collect();
             if note.starts_with("Can't import") {
                 (r.choice, r.choices) = (Choice::Skip, vec![Choice::Skip]);
             }
             let mut v = serde_json::to_value(r).unwrap_or_default();
             v["note"] = note.into();
+            v["targets"] = targets.into();
             v
         })
         .collect())

@@ -182,6 +182,7 @@ pub(super) fn refresh_debug_secrets(state: &AppState, dev: &DevSettings) {
     if let Some(k) = credentials::custom_key(&*state.creds) {
         secrets.push(k);
     }
+    secrets.extend(credentials::plugin_secrets(&*state.creds));
     secrets.retain(|s| !s.is_empty());
     state.debug.set_secrets(secrets);
 }

@@ -27,6 +27,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Android: the drawer, Settings, Permissions and Server & diagnostics all show what Functions chose (no more "Cloud, then rules"); Permissions says where audio goes and what leaves the phone, and keeps only permissions (engine status moved to Server & diagnostics).
 - Android: compact Home cards (tap to copy) with an "Older dictations" row, a summary line on dictation details, a clearer Calls language toggle.
 - Windows Settings: keyboard focus stays inside it, a failed server test says what to fix, Shortcuts lists plugin keys, the sidebar card shows models and opens Functions, and each settings item has its own icon.
+- Windows plugin templates: the TickTick token, the agent's folder and the notes file are set on the plugin (the token in Credential Manager), and each template says what it does in plain words.
 - Both apps: each plugin template has its own "Use when…" example and test sample, an empty "Use when…" asks to be filled in, placeholders are italic, and the Windows shortcut field says "Press keys…".
 - Android: settings pages save each change at once ("Saved"), Excluded apps is a searchable app list with checkboxes, and Timing uses a switch, a seconds slider and a minutes stepper.
 - Android: shorter drawer (one Bubble switch; the quick note sits in Notes), "Bubble & Carousel" page, digital assistant setup steps, Writing style opens the Style tab, Mock engine moved to Server & diagnostics, version without the build hash until tapped.

@@ -20,7 +20,7 @@ import { captureChord, RECORDING_TEXT, stopCapture } from "../lib/keycapture.js"
 import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
-import { sampleFor, useWhenHint } from "../lib/voice-action-templates.js";
+import { sampleFor, setupFor, useWhenHint } from "../lib/voice-action-templates.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
 import { actionStatus, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
@@ -138,7 +138,8 @@ ${PICKER}
         <div class="lw-tf-field"><label for="va_path">Script</label>
           <span class="lw-tf-keyrow"><input class="fl-input lw-mono-input" id="va_path" readonly placeholder="No file chosen" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_path_pick">Browse</button></span></div>
-        <div class="lw-tf-hint"><p>Gets the dictation as JSON on stdin; its first line out shows on the bar.</p>
+        <div id="va_setup"></div>
+        <div class="lw-tf-hint" id="va_script_hint"><p>Gets the dictation as JSON on stdin; its first line out shows on the bar.</p>
           <pre class="lw-mono">import json, sys
 d = json.load(sys.stdin)
 print("Got", len(d["text"].split()), "words")</pre></div>
@@ -503,6 +504,8 @@ function importRow(r, chosen, changed) {
     text.append(el("strong", "", r.name), el("span", "fl-help", importWhy(r)));
     if (r.note)
         text.append(el("span", "fl-help lw-import-note", r.note));
+    for (const t of r.targets ?? [])
+        text.append(el("span", "fl-help lw-mono", `Uses ${t}`));
     const pick = el("select", "fl-select");
     pick.setAttribute("aria-label", r.name);
     for (const c of r.choices)
@@ -638,6 +641,7 @@ function showInspector(openOutput = false) {
     }
     $("va_url").value = s?.url ?? "";
     $("va_path").value = s?.path ?? "";
+    showSetup(kind === "script" ? setupFor(draft.template) : []);
     const label = (id) => {
         const t = draft.steps.find((x) => x.id === id);
         return t ? stepLabel(t) : id;
@@ -759,6 +763,98 @@ async function pickScript() {
     }
     catch (e) {
         console.error("pick_path", e);
+    }
+}
+/** The selected script step's `env` (D197: folder / file fields). */
+const stepEnv = () => ({ ...(selStep()?.env ?? {}) });
+/** D197: the template's fields on its script step (a token, a folder, a
+ *  file); the developer hint only when it has none. */
+function showSetup(setup) {
+    $("va_script_hint").hidden = setup.length > 0;
+    const env = stepEnv();
+    $("va_setup").replaceChildren(...setup.map((f) => {
+        const id = `va_setup_${f.env}`;
+        const box = el("div", "lw-tf-field");
+        const label = el("label", "", f.label);
+        label.htmlFor = id;
+        const input = el("input", "fl-input lw-mono-input");
+        input.id = id;
+        input.spellcheck = false;
+        input.dataset.env = f.env;
+        const btn = el("button", "fl-btn fl-btn-secondary fl-btn-sm", f.kind === "secret" ? "Save" : "Choose…");
+        btn.type = "button";
+        btn.dataset.setup = f.env;
+        btn.dataset.kind = f.kind;
+        const row = el("span", "lw-tf-keyrow");
+        row.append(input, btn);
+        box.append(label, row);
+        if (f.kind === "secret") {
+            input.type = "password";
+            input.autocomplete = "off";
+            input.placeholder = "Paste token";
+            const hint = el("p", "lw-tf-hint", "Saved in Windows Credential Manager");
+            hint.id = `${id}_state`;
+            input.setAttribute("aria-describedby", hint.id);
+            box.append(hint);
+            void invoke("plugin_secret_state", { name: f.env }).then((k) => showSecret(f.env, k), (e) => console.error("plugin_secret_state", e));
+        }
+        else {
+            input.value = env[f.env] ?? "";
+            input.placeholder = "Not set";
+        }
+        // The advanced fallback: an empty field leaves this variable in charge.
+        input.title = `Empty: uses ${f.env}`;
+        return box;
+    }));
+}
+/** A token field's saved state: "•••• saved" in its placeholder. */
+function showSecret(name, k) {
+    const input = document.getElementById(`va_setup_${name}`);
+    if (!input)
+        return;
+    input.value = "";
+    input.placeholder = k.set ? `${k.masked} saved` : "Paste token";
+    input.dataset.saved = k.set ? "1" : "";
+    secretButton(input);
+}
+/** An empty token field over a saved token offers Remove, else Save. */
+function secretButton(input) {
+    const btn = document.querySelector(`[data-setup="${input.dataset.env}"]`);
+    if (btn)
+        btn.textContent = input.dataset.saved && !input.value ? "Remove" : "Save";
+}
+/** A folder / file field typed in: kept in the step's `env` ("" = unset). */
+function setEnv(name, value) {
+    const env = stepEnv();
+    if (value.trim())
+        env[name] = value.trim();
+    else
+        delete env[name];
+    edit({ env });
+}
+/** "Choose…" / "Save" on a template field. */
+async function setupAction(b) {
+    const name = b.dataset.setup ?? "";
+    const input = document.getElementById(`va_setup_${name}`);
+    if (!input)
+        return;
+    try {
+        if (b.dataset.kind === "secret") {
+            // Remove (empty): the env var applies again.
+            const k = await invoke("plugin_secret_set", { name, value: input.value });
+            showSecret(name, k);
+            flashSaved(k.set ? "Token saved" : "Token removed");
+            return;
+        }
+        const folder = b.dataset.kind === "folder";
+        const p = await pickPath(folder ? "folder" : "file", folder ? "Choose the folder" : "Choose the file");
+        if (!p)
+            return;
+        input.value = p;
+        setEnv(name, p);
+    }
+    catch (e) {
+        flashSaved(String(e));
     }
 }
 /** "Use when…": its placeholder, and the warning while it is empty. */
@@ -1178,6 +1274,21 @@ export const pluginsPage = {
         listen("va_chord_rec", "click", () => void recordChord());
         listen("va_ai_try", "click", () => void previewAi());
         listen("va_path_pick", "click", () => void pickScript());
+        $("va_setup").addEventListener("click", (e) => {
+            const b = e.target.closest("button[data-setup]");
+            if (b)
+                void setupAction(b);
+        });
+        $("va_setup").addEventListener("input", (e) => {
+            const i = e.target;
+            if (i.type === "password")
+                secretButton(i);
+        });
+        $("va_setup").addEventListener("change", (e) => {
+            const i = e.target;
+            if (i.type !== "password" && i.dataset.env)
+                setEnv(i.dataset.env, i.value);
+        });
         listen("va_add", "click", () => setAddMenu($("va_add_menu").hidden));
         for (const b of $("va_add_menu").querySelectorAll("button")) {
             b.addEventListener("click", () => add(b.dataset.kind));

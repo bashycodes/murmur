@@ -61,6 +61,49 @@ pub const TOO_LONG: &str = "Too long for the Commands & plugins engine: select l
 /// "Retry this step" on a step the saved action no longer has.
 pub const STEP_GONE: &str = "That step is no longer in the saved action";
 
+/// D197: a script step's `env` (the editor's folder / file fields):
+/// `MURMUR_*` names (not `MURMUR_ACTION_*`) with a non-empty text value;
+/// anything else is ignored. Also what Import shows a plugin targets.
+pub fn step_env(s: &Step) -> Vec<(String, String)> {
+    let named = |k: &str| {
+        k.strip_prefix("MURMUR_").is_some_and(|r| {
+            !r.is_empty()
+                && !r.starts_with("ACTION_")
+                && r.bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        })
+    };
+    s.extra
+        .get("env")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| Some((k, v.as_str()?.trim())))
+        .filter(|(k, v)| named(k) && !v.is_empty() && !v.contains('\0'))
+        .map(|(k, v)| (k.clone(), v.to_string()))
+        .collect()
+}
+
+/// D197: what a script step adds to the user's environment: [`step_env`]
+/// (an unset field leaves the user's own variable) and the saved secret
+/// of its template. The template id is a label, not a check: any plugin
+/// can claim it, and its script runs as the same user who could read
+/// Credential Manager anyway; it only keeps a secret out of unrelated
+/// scripts by default.
+pub fn script_env(
+    a: &Action,
+    s: &Step,
+    store: &dyn crate::credentials::CredentialStore,
+) -> Vec<(String, String)> {
+    let mut out = step_env(s);
+    for name in crate::credentials::template_secrets(&a.template) {
+        if let Some(v) = crate::credentials::plugin_secret(store, name) {
+            out.push((name.to_string(), v));
+        }
+    }
+    out
+}
+
 /// The dictation a run starts from (a typed test: its text, both ways).
 pub struct Dictated {
     pub text: String,
@@ -80,6 +123,8 @@ pub struct Runner {
     pub debug: Option<Arc<DebugLog>>,
     /// It runs on a selection, not on what was said (D190).
     pub selection: bool,
+    /// Where a script step's template secret is read (D197): the app's store.
+    pub creds: Arc<dyn crate::credentials::CredentialStore>,
 }
 
 impl Runner {
@@ -307,10 +352,13 @@ impl Runner {
                 o
             }
             StepKind::Script { path } => {
-                let env = [
-                    ("MURMUR_ACTION_ID", a.id.as_str()),
-                    ("MURMUR_ACTION_NAME", a.name.as_str()),
-                ];
+                let owned = script_env(a, s, &*self.creds);
+                let mut env: Vec<(&str, &str)> = owned
+                    .iter()
+                    .map(|(k, v)| (k.as_str(), v.as_str()))
+                    .collect();
+                env.push(("MURMUR_ACTION_ID", a.id.as_str()));
+                env.push(("MURMUR_ACTION_NAME", a.name.as_str()));
                 let r = (self.script)(std::path::Path::new(path.trim()), body, &env);
                 if let Ok(run) = &r {
                     // The test shows all of it; the bar only its first line.
@@ -385,5 +433,49 @@ fn result(
         input: input.into(),
         output: detail.or_else(|| said.map(|(m, _)| m)).unwrap_or_default(),
         error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::credentials::{plugin_secret_id, CredentialStore, MemoryStore};
+
+    fn action(template: &str, env: Value) -> Action {
+        serde_json::from_value(serde_json::json!({
+            "id": "va_t", "name": "T", "template": template,
+            "trigger": {"kind": "hold", "chord": ""}, "entry": ["s"],
+            "steps": [{"id": "s", "kind": "script", "path": "C:\\x.py", "env": env}],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn script_env_takes_murmur_fields_and_the_templates_saved_secret() {
+        let store = MemoryStore::new();
+        let a = action(
+            "notes",
+            serde_json::json!({
+                "MURMUR_NOTES_FILE": " C:\\notes.md ", "MURMUR_AGENT_DIR": "",
+                "PATH": "C:\\evil", "MURMUR_ACTION_ID": "spoof", "MURMUR_X": 3,
+            }),
+        );
+        let env = script_env(&a, &a.steps[0], &*store);
+        assert_eq!(env, [("MURMUR_NOTES_FILE".into(), "C:\\notes.md".into())]);
+
+        let t = action("ticktick", serde_json::json!({}));
+        assert!(
+            script_env(&t, &t.steps[0], &*store).is_empty(),
+            "unsaved: user's own var"
+        );
+        store
+            .set(&plugin_secret_id("TICKTICK_TOKEN"), "tok_synthetic")
+            .unwrap();
+        let env = script_env(&t, &t.steps[0], &*store);
+        assert_eq!(env, [("TICKTICK_TOKEN".into(), "tok_synthetic".into())]);
+        // Only that template's scripts get it.
+        assert!(script_env(&a, &a.steps[0], &*store)
+            .iter()
+            .all(|(k, _)| k != "TICKTICK_TOKEN"));
     }
 }

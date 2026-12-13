@@ -483,6 +483,7 @@ impl Controller {
             cancelled,
             debug: self.debug.clone(),
             selection: false,
+            creds: self.creds.clone(),
         }
     }
 
