@@ -24,7 +24,7 @@ fn recent_changelog() {
                 break;
             }
         }
-        if !(line.starts_with("  ") && !entry.is_empty()) {
+        if !line.starts_with("  ") || entry.is_empty() {
             flush(&mut entry, &mut out);
         }
         entry.push_str(line);
