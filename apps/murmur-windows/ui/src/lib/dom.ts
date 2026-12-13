@@ -1,6 +1,7 @@
 // Small DOM helpers shared by every page. User text always goes in with
 // textContent; `html()` is only for the pages' own static templates.
 
+import { SavedHint } from "./saved-hint.js";
 import { Serial } from "./serial.js";
 
 export const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -28,6 +29,31 @@ export function setStatus(id: string, text: string, ok: boolean): void {
   s.textContent = text;
   s.classList.toggle("ok", ok);
   s.classList.toggle("err", !ok);
+}
+
+/** The control the user last changed, and when (the row the save marks). */
+let lastChange: { el: Element; at: number } | null = null;
+globalThis.document?.addEventListener("change", (e) => (lastChange = { el: e.target as Element, at: Date.now() }), true);
+
+let savedHint: SavedHint<Element> | null = null;
+
+/** A setting saved: clear the status line `statusId` (an old error) and show
+ *  the check on the changed row, with one "Saved" for screen readers (W17). */
+export function showSaved(statusId: string): void {
+  setStatus(statusId, "", true);
+  if (!savedHint) {
+    const live = el("span", "lw-sr");
+    live.setAttribute("role", "status");
+    document.body.append(live);
+    savedHint = new SavedHint(
+      (row, on) => row.classList.toggle("is-saved", on),
+      (on) => (live.textContent = on ? "Saved" : ""),
+    );
+  }
+  // A change older than the save's own wait was some other edit: mark no row.
+  const c = lastChange && Date.now() - lastChange.at < 3000 ? lastChange.el : null;
+  lastChange = null;
+  savedHint.saved(c?.closest(".fl-row, .fl-list-row") ?? null);
 }
 
 /** A page's static markup (never user text) as nodes. */

@@ -14,7 +14,7 @@ import { modelFolderFeature } from "./features/model-folder.js";
 import { modelsFeature } from "./features/models.js";
 import { openrouter } from "./features/openrouter.js";
 import { shouldFocusSearch, shouldOpenSettings } from "./lib/app-keys.js";
-import { $, el, html, setStatus } from "./lib/dom.js";
+import { $, el, html, setStatus, showSaved } from "./lib/dom.js";
 import { ICON, iconEl } from "./lib/icons.js";
 import { onEvent } from "./lib/ipc.js";
 import { prefsStore } from "./lib/prefs-store.js";
@@ -231,7 +231,7 @@ async function savePrefs() {
     const patch = { ...collectGeneral(), ...collectAi() };
     try {
         await prefsStore.save(patch);
-        setStatus("status", "Saved", true);
+        showSaved("status");
     }
     catch (e) {
         setStatus("status", String(e), false);

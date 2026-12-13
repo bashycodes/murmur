@@ -4,7 +4,7 @@
 // owns validation (`dev_validate`), so the inline errors and Save use the
 // same rules; the token is typed here but stored DPAPI-encrypted. Saves go
 // through the dev store: switches save at once, the server form on Save.
-import { $, el, setStatus } from "../lib/dom.js";
+import { $, el, setStatus, showSaved } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
 import { editsTested, forgetTest, setUnsaved, testResult } from "./engine-cards.js";
 import { bareVersion, serverFailText, serverFix, urlTls } from "../lib/format.js";
@@ -142,7 +142,7 @@ function errorText(e) {
 async function saveSwitch(patch) {
     try {
         await devStore.save(patch);
-        setStatus("status", "Saved — applies to the next dictation", true);
+        showSaved("status");
     }
     catch (e) {
         setStatus("status", errorText(e), false);

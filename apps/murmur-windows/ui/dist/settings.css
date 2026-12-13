@@ -965,3 +965,42 @@ details.defaults summary {
 .lw-crumbs:focus {
   outline: none;
 }
+
+/* Saved hint (W17): a tiny check in the changed row's corner for 1.5 s
+   (lib/saved-hint.ts toggles .is-saved). */
+.fl-row,
+.fl-list-row {
+  position: relative;
+}
+.fl-row::after,
+.fl-list-row::after {
+  content: "\2713";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  font: 600 11px/1 var(--font-sans);
+  color: var(--success);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+.fl-row.is-saved::after,
+.fl-list-row.is-saved::after {
+  opacity: 1;
+  transition-duration: 0.15s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fl-row::after,
+  .fl-list-row::after {
+    transition: none;
+  }
+}
+/* Read by screen readers only. */
+.lw-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

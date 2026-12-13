@@ -8,7 +8,7 @@
 // warning come from the same map, published as `views.fns` for the pages
 // that summarise it (Home, Data and privacy, OpenRouter, the sidebar card).
 
-import { $, askDialog, setStatus } from "../lib/dom.js";
+import { $, askDialog, setStatus, showSaved } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import type { Feature } from "../lib/router.js";
@@ -121,7 +121,7 @@ async function picked(f: string, sel: HTMLSelectElement): Promise<void> {
     }
     tiles = r;
     views.setFns(tiles);
-    setStatus(`fn_msg_${f}`, "Saved", true);
+    showSaved(`fn_msg_${f}`);
     // The old lists, the AI model switch and Read aloud's voice changed with it.
     await prefsStore.load();
     views.setDev(await invoke<DevView>("dev_get"));

@@ -3,7 +3,7 @@
 // the Functions map, D177; changed on each function's page), history
 // retention, and the opt-in debug log (README "Debug log").
 
-import { $, askDialog, el, setStatus } from "../../lib/dom.js";
+import { $, askDialog, el, setStatus, showSaved } from "../../lib/dom.js";
 import { leaveRows } from "../../lib/privacy-rows.js";
 import { fnCtx } from "../../features/functions.js";
 import { invoke, onEvent } from "../../lib/ipc.js";
@@ -130,7 +130,7 @@ function showRetention(r: string): void {
 async function saveRetention(): Promise<void> {
   try {
     await prefsStore.save({ retention: $<HTMLSelectElement>("retention").value });
-    setStatus("priv_status", "Saved", true);
+    showSaved("priv_status");
     await reloadHistory();
   } catch (e) {
     setStatus("priv_status", String(e), false);
@@ -148,7 +148,7 @@ function showRetryKeep(n: number | undefined): void {
 async function saveRetryKeep(): Promise<void> {
   try {
     await prefsStore.save({ retry_audio_keep: Number($<HTMLSelectElement>("retry_audio_keep").value) });
-    setStatus("priv_status", "Saved", true);
+    showSaved("priv_status");
     await reloadHistory();
   } catch (e) {
     setStatus("priv_status", String(e), false);
