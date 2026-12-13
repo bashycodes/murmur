@@ -495,6 +495,12 @@ internal class DevUi(val activity: Activity) {
         var text: String get() = edit.text.toString(); set(v) { edit.setText(v) }
     }
 
+    /** A10: a placeholder, italic and lighter than help text, so it never looks filled in. */
+    fun hint(e: EditText, text: CharSequence) {
+        e.hint = SpannableStringBuilder(text).apply { setSpan(android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), 0, length, Spanned.SPAN_INCLUSIVE_INCLUSIVE) }
+        e.setHintTextColor((p.muted and 0xFFFFFF) or (0xA0 shl 24))
+    }
+
     /** Label above an outlined input (10 dp radius, 1.5 dp outline); grey help and a red inline error below it. */
     fun LinearLayout.fieldRow(label: String, value: String, inputType: Int, help: String = "", hint: String = "", minLines: Int = 1, onEdit: () -> Unit): FieldRow {
         val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(12)) }
@@ -503,7 +509,7 @@ internal class DevUi(val activity: Activity) {
             id = View.generateViewId()
             this.inputType = inputType; setText(value)
             if (minLines > 1) { isSingleLine = false; this.minLines = minLines; gravity = Gravity.TOP or Gravity.START } else isSingleLine = true
-            this.hint = hint; setHintTextColor(p.muted)
+            hint(this, hint)
             textSize = TypeScale.ROW; setTextColor(p.text); sans()
             background = outlined(p.field, 10)
             setPadding(dp(14), dp(12), dp(14), dp(12))

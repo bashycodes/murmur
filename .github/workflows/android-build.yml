@@ -24,6 +24,8 @@ on:
       - "tools/versioning/**"
       - "tools/check-version.sh"
       - "tools/check-build-matrix.sh"
+      # PluginExamplesTest reads its EXAMPLES.
+      - "apps/murmur-windows/ui/src/lib/voice-action-templates.ts"
       - ".github/workflows/android-build.yml"
   pull_request:
     paths:
@@ -34,6 +36,8 @@ on:
       - "tools/versioning/**"
       - "tools/check-version.sh"
       - "tools/check-build-matrix.sh"
+      # PluginExamplesTest reads its EXAMPLES.
+      - "apps/murmur-windows/ui/src/lib/voice-action-templates.ts"
       - ".github/workflows/android-build.yml"
 
 concurrency:
