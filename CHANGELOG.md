@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Android: Home has a slim search field above the cards; it filters all saved dictations as you type, with a × to clear.
+
 ## [2.2.0] - 2026-12-13
 
 ### Changed
