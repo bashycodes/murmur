@@ -4,6 +4,7 @@ import dev.murmur.data.Functions.Engine
 import dev.murmur.data.Functions.Fn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** A1/A2: every status line, the mic row and the privacy footer come from the Functions map. */
@@ -33,10 +34,19 @@ class FunctionStatusTest {
     }
 
     @Test fun micSaysWhereAudioBecomesText() {
-        assertEquals("Audio is turned into text on this phone; never stored", FunctionStatus.mic(d(Fn.SPEECH to Engine.DEVICE), false))
-        assertEquals("Audio is turned into text on your server; never stored", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER), false))
-        assertEquals("Audio is turned into text by OpenRouter; never stored (except debug audio)", FunctionStatus.mic(d(Fn.SPEECH to Engine.OPENROUTER), true))
-        assertEquals("Audio is never stored", FunctionStatus.mic(d(), false))
+        assertEquals("Audio is turned into text on this phone. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.DEVICE), false))
+        assertEquals("Audio is turned into text on your server. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER), false))
+        // A third party's storage is never promised: only Murmur's.
+        assertEquals("Audio is turned into text by OpenRouter. Murmur never stores it (except debug audio)", FunctionStatus.mic(d(Fn.SPEECH to Engine.OPENROUTER), true))
+        assertEquals("Murmur never stores audio", FunctionStatus.mic(d(), false))
+    }
+
+    @Test fun micNamesHebrewWhenItRunsElsewhere() {
+        assertEquals(
+            "Audio is turned into text on this phone; Hebrew on your server. Murmur never stores it",
+            FunctionStatus.mic(d(Fn.SPEECH to Engine.DEVICE, Fn.HEBREW_SPEECH to Engine.SERVER), false),
+        )
+        assertEquals("Audio is turned into text on your server. Murmur never stores it", FunctionStatus.mic(d(Fn.SPEECH to Engine.SERVER, Fn.HEBREW_SPEECH to Engine.SERVER), false))
     }
 
     @Test fun footerListsWhatLeavesThePhone() {
@@ -46,5 +56,33 @@ class FunctionStatusTest {
             FunctionStatus.leaves(d(Fn.SPEECH to Engine.SERVER, Fn.CLEANUP to Engine.OPENROUTER, Fn.COMMANDS to Engine.OPENROUTER, Fn.TRANSLATE to Engine.DEVICE)),
         )
         assertEquals("Sent to your own AI server: Read aloud", FunctionStatus.leaves(d(Fn.READ_ALOUD to Engine.OWN_AI)))
+    }
+
+    @Test fun webhookPluginsCountAsLeaving() {
+        val rows = listOf(
+            PluginRow("1", "Tasks", enabled = true, sink = "webhook", host = "hooks.example.com"),
+            PluginRow("2", "Off hook", enabled = false, sink = "webhook"),
+            PluginRow("3", "Paste", enabled = true, sink = "paste"),
+        )
+        val web = FunctionStatus.webPlugins(rows)
+        assertEquals(listOf("Tasks"), web)
+        val local = d(Fn.SPEECH to Engine.DEVICE)
+        assertEquals("Plugins send to web addresses: Tasks", FunctionStatus.leaves(local, web))
+        assertFalse("example.com" in FunctionStatus.leaves(local, web))
+    }
+
+    @Test fun noChoicesYetIsNeutral() {
+        // Unmigrated: the router still uses the old settings, so never "Nothing leaves this phone".
+        val t = FunctionStatus.leaves(d())
+        assertEquals("Choose engines in Functions to see what leaves this phone", t)
+        assertFalse("Nothing leaves" in FunctionStatus.leaves(d(), listOf("Tasks")))
+    }
+
+    @Test fun everyFooterLineFitsOneShortLine() {
+        val all = DevSettings.defaults().copy(functions = Fn.entries.filter { it != Fn.CALLS && it != Fn.READ_ALOUD }.associateWith { Engine.OPENROUTER })
+        val line = FunctionStatus.leaves(all)
+        assertTrue(line, line.length <= 90 && line.startsWith("Sent to OpenRouter: ") && line.endsWith(" more"))
+        val many = FunctionStatus.leaves(d(Fn.SPEECH to Engine.DEVICE), (1..9).map { "Plugin number $it" })
+        assertTrue(many, many.length <= 90)
     }
 }

@@ -39,26 +39,60 @@ object FunctionStatus {
     fun usage(d: DevSettings, e: Engine): String =
         usedBy(d, e).let { fs -> if (fs.isEmpty()) "Not used" else "Used by " + Prose.list(fs.map { it.title }) }
 
-    /** Permissions' mic row: where speech becomes text, from Speech to text's engine. */
-    fun mic(d: DevSettings, keepDebugAudio: Boolean): String {
-        val where: String? = when (engine(d, Fn.SPEECH)) {
-            Engine.DEVICE -> "Audio is turned into text on this phone"
-            Engine.SERVER -> "Audio is turned into text on your server"
-            Engine.OPENROUTER -> "Audio is turned into text by OpenRouter"
-            Engine.OWN_AI, Engine.OFF -> null
-        }
-        return (where?.let { "$it; never stored" } ?: "Audio is never stored") + if (keepDebugAudio) " (except debug audio)" else ""
+    private fun where(e: Engine): String? = when (e) {
+        Engine.DEVICE -> "on this phone"
+        Engine.SERVER -> "on your server"
+        Engine.OPENROUTER -> "by OpenRouter"
+        Engine.OWN_AI, Engine.OFF -> null
     }
 
     /**
-     * Permissions' footer: what leaves the phone, per engine ("Sent to OpenRouter: AI cleanup and
-     * Commands & plugins"), one line each. "Nothing leaves this phone" only when every function runs here (or is off).
+     * Permissions' mic row: where speech becomes text, from Speech to text's engine, and Hebrew's when it
+     * differs ("…on this phone; Hebrew on your server"). Storage is promised for Murmur only, never for
+     * a third party it sends audio to.
      */
-    fun leaves(d: DevSettings): String =
-        listOf(Engine.SERVER, Engine.OWN_AI, Engine.OPENROUTER).mapNotNull { e ->
+    fun mic(d: DevSettings, keepDebugAudio: Boolean): String {
+        val speech = engine(d, Fn.SPEECH)
+        val hebrew = engine(d, Fn.HEBREW_SPEECH).takeIf { it != speech }?.let(::where)
+        val store = "Murmur never stores it" + if (keepDebugAudio) " (except debug audio)" else ""
+        val main = where(speech)?.let { "Audio is turned into text $it" + (hebrew?.let { h -> "; Hebrew $h" } ?: "") }
+        return if (main == null) "Murmur never stores audio" + if (keepDebugAudio) " (except debug audio)" else "" else "$main. $store"
+    }
+
+    /** The enabled plugins whose output posts to a web address (webhooks): their names, never the host. */
+    fun webPlugins(rows: List<PluginRow>): List<String> = rows.filter { it.offered && it.sink == "webhook" }.map { it.name }
+
+    /** "[lead]A, B and C", cut to "…and N more" so the line fits [MAX] characters. */
+    private fun capped(lead: String, names: List<String>): String {
+        for (k in names.size downTo 1) {
+            val shown = names.take(k) + listOfNotNull("${names.size - k} more".takeIf { k < names.size })
+            val line = lead + Prose.list(shown)
+            if (line.length <= MAX || k == 1) return line
+        }
+        return lead
+    }
+
+    private const val MAX = 90
+
+    /**
+     * Permissions' footer: what leaves the phone, one line per engine ("Sent to OpenRouter: AI cleanup
+     * and Commands & plugins") and one for [webPlugins] ("Plugins send to web addresses: Tasks").
+     * "Nothing leaves this phone" only when every function is chosen and runs here (or is off) and no
+     * such plugin is on. With no choices yet (an unmigrated map) the router still uses the old
+     * settings, so it says nothing either way. Read aloud on This phone uses the phone's text-to-speech
+     * engine, which may itself use the network; that is the phone's setting, not Murmur's.
+     */
+    fun leaves(d: DevSettings, webPlugins: List<String> = emptyList()): String {
+        val lines = listOf(Engine.SERVER, Engine.OWN_AI, Engine.OPENROUTER).mapNotNull { e ->
             usedBy(d, e).takeIf { it.isNotEmpty() }?.let { fs ->
                 val to = if (e == Engine.OPENROUTER) e.label else e.label.replaceFirstChar(Char::lowercase)
-                "Sent to $to: " + Prose.list(fs.map { it.title })
+                capped("Sent to $to: ", fs.map { it.title })
             }
-        }.ifEmpty { listOf("Nothing leaves this phone") }.joinToString("\n")
+        } + listOfNotNull(webPlugins.takeIf { it.isNotEmpty() }?.let { capped("Plugins send to web addresses: ", it) })
+        return when {
+            d.functions.isEmpty() -> (listOf("Choose engines in Functions to see what leaves this phone") + lines).joinToString("\n")
+            lines.isEmpty() -> "Nothing leaves this phone"
+            else -> lines.joinToString("\n")
+        }
+    }
 }

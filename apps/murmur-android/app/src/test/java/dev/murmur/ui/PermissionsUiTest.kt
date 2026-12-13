@@ -48,7 +48,7 @@ class PermissionsUiTest {
         // A20: the engine status card and the own AI server row moved out (Server & diagnostics, Engines).
         val t = texts(launch())
         for (gone in listOf("STATUS", "Native engine", "Your own AI server")) assertFalse("$gone in $t", gone in t)
-        // A2: nothing chosen off the phone, so nothing leaves it.
+        // A2: the app migrates Functions at start; the defaults run on this phone.
         assertTrue(t.toString(), "Nothing leaves this phone" in t)
         val d = MurmurApp.of(app).dev
         d.save(d.load().copy(host = "203.0.113.5", functions = mapOf(dev.murmur.data.Functions.Fn.SPEECH to dev.murmur.data.Functions.Engine.SERVER)))

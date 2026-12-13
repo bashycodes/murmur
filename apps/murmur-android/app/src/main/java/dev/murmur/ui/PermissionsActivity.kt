@@ -21,6 +21,7 @@ import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.data.FunctionStatus
+import dev.murmur.data.Plugins
 import dev.murmur.data.SetupChecklist
 import dev.murmur.data.SetupChecklist.Item
 import dev.murmur.data.ShellPages
@@ -90,7 +91,8 @@ class PermissionsActivity : Activity() {
                 ex.header.setOnClickListener { ex.expanded = !ex.expanded; oemOpen = ex.expanded }
             }
             // What leaves the phone, from Functions (the mic row says where speech goes).
-            note(FunctionStatus.leaves(app.dev.load()))
+            val web = FunctionStatus.webPlugins(runCatching { Plugins.rows(app.settings.voiceActions).getOrNull() }.getOrNull().orEmpty())
+            note(FunctionStatus.leaves(app.dev.load(), web))
         }
         announce(SetupChecklist.newlyDone(lastSetup, s).joinToString(". "))
         lastSetup = s

@@ -94,7 +94,7 @@ class DeveloperActivity : Activity() {
                 navRow(R.drawable.ic_dev_status, "Status & server info", "Engines, circuits, last probe") { open(Page.STATUS) }
                 refreshers += {
                     val s = app.dev.load()
-                    route.text = FunctionStatus.text(Fn.SPEECH, s)
+                    route.text = FunctionStatus.text(Fn.SPEECH, s, app.serverModels(s))
                     val l = app.lastRoute.value
                     last.text = l?.let { d ->
                         DevSummary.lastShort(d.result) + " · " +
@@ -112,7 +112,7 @@ class DeveloperActivity : Activity() {
                 val speech = navRow(R.drawable.ic_dev_route, "Speech to text", "") { SettingsActivity.open(this@DeveloperActivity, dev.murmur.data.SettingsPages.Page.FUNCTIONS) }
                 navRow(R.drawable.ic_dev_engine, TITLES.getValue(Page.ENGINES), TEST_SESSION_NOTE) { open(Page.ENGINES) }
                 refreshers += {
-                    speech.setSubtitle("Engine · " + FunctionStatus.text(Fn.SPEECH, app.dev.load()))
+                    speech.setSubtitle("Engine · " + FunctionStatus.text(Fn.SPEECH, app.dev.load(), app.serverModels()))
                 }
             }
 
@@ -392,7 +392,7 @@ class DeveloperActivity : Activity() {
                 val settings = app.settings.load()
                 val d = app.dev.load()
                 lang.setValue(app.resolveLanguage(settings, app.dictationGoesOffPhone()).let { dev.murmur.data.LanguageDefault.label(settings.language, it.language, it.source) })
-                cleanup.setValue(FunctionStatus.text(Fn.CLEANUP, d))
+                cleanup.setValue(FunctionStatus.text(Fn.CLEANUP, d, app.serverModels(d)))
                 // The phone's AI model matters only while a function runs on it.
                 val l = (st as? EngineHolder.State.Ready)?.llm
                 llm.view.visibility = if (Functions.phoneAiUsed(d.functions) && l != null) View.VISIBLE else View.GONE

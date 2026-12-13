@@ -340,7 +340,7 @@ class SettingsActivity : Activity() {
                 timing.setSubtitle(SettingsSummary.timing(s))
                 plugins.setSubtitle(PluginsActivity.summary(app.settings.voiceActions))
                 assistant.setSubtitle(if (Assistant.held(this@SettingsActivity)) Assistant.ON else Assistant.OFF)
-                functions.setSubtitle(SettingsSummary.functions(d))
+                functions.setSubtitle(SettingsSummary.functions(d, app.serverModels(d)))
                 engines.setSubtitle(
                     "Your server: " + SettingsSummary.serverUse(d, health, checking) + "\n" +
                         SettingsSummary.cloud(d, app.cloudKeys.has(OpenRouter.ID), CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)),

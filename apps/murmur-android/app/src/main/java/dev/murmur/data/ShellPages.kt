@@ -108,14 +108,14 @@ object ShellPages {
 
     /**
      * The drawer's AI cleanup line ([FunctionStatus.text]): grey when Off, glow on a cloud engine,
-     * red on a server not set up. Opens Functions › AI cleanup (D193).
+     * red on a server not set up or this phone without an AI model ([phoneAi]). Opens Functions › AI cleanup (D193).
      */
-    fun cleanupLine(d: DevSettings, server: ServerModelNames = ServerModelNames()): EngineLine {
+    fun cleanupLine(d: DevSettings, server: ServerModelNames = ServerModelNames(), phoneAi: Boolean = true): EngineLine {
         val dot = when (Functions.engine(d, Functions.Fn.CLEANUP) ?: Functions.Engine.OFF) {
             Functions.Engine.OFF -> Dot.OFF
             Functions.Engine.OWN_AI, Functions.Engine.OPENROUTER -> Dot.CLOUD
             Functions.Engine.SERVER -> if (d.serverConfigured) Dot.OK else Dot.BAD
-            Functions.Engine.DEVICE -> Dot.OK
+            Functions.Engine.DEVICE -> if (phoneAi) Dot.OK else Dot.BAD
         }
         return EngineLine("AI cleanup", FunctionStatus.text(Functions.Fn.CLEANUP, d, server), dot, SettingsPages.Page.FUNCTIONS, Functions.Fn.CLEANUP)
     }

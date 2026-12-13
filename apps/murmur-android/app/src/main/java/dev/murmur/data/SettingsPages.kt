@@ -284,8 +284,8 @@ object SettingsSummary {
     fun functionLine(f: Functions.Fn, d: DevSettings): String = FunctionStatus.text(f, d) + " · chosen in Functions"
 
     /** Settings hub "Functions" row, one [FunctionStatus.line] each: "Speech to text: Your server\nAI cleanup: OpenRouter · gemma-4-31b-it". */
-    fun functions(d: DevSettings): String =
-        listOf(Functions.Fn.SPEECH, Functions.Fn.CLEANUP).joinToString("\n") { FunctionStatus.line(it, d) }
+    fun functions(d: DevSettings, server: dev.murmur.core.ServerModelNames = dev.murmur.core.ServerModelNames()): String =
+        listOf(Functions.Fn.SPEECH, Functions.Fn.CLEANUP).joinToString("\n") { FunctionStatus.line(it, d, server) }
 
     /** D78: the umbrella name of the online models (the cloud settings, engine rows, summaries). */
     const val CLOUD = "Cloud"

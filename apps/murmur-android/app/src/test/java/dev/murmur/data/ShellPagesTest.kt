@@ -100,6 +100,8 @@ class ShellPagesTest {
         assertFalse("rules" in cleanup.text)
         assertEquals("Off" to Dot.OFF, ShellPages.cleanupLine(fns(Functions.Fn.CLEANUP to Functions.Engine.OFF)).let { it.text to it.dot })
         assertEquals("This phone" to Dot.OK, ShellPages.cleanupLine(fns(Functions.Fn.CLEANUP to Functions.Engine.DEVICE)).let { it.text to it.dot })
+        // This phone without an imported AI model can't clean: red, like speech without a model.
+        assertEquals(Dot.BAD, ShellPages.cleanupLine(fns(Functions.Fn.CLEANUP to Functions.Engine.DEVICE), phoneAi = false).dot)
     }
 
     @Test fun speechLineIsRedWhenItCantRun() {
