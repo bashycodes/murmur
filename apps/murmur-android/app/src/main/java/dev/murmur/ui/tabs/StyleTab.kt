@@ -15,23 +15,25 @@ import dev.murmur.MurmurApp
 import dev.murmur.R
 import dev.murmur.data.AppStyles
 import dev.murmur.data.Settings
+import dev.murmur.data.SettingsPages
 import dev.murmur.data.ShellPages
 import dev.murmur.data.WritingStyle
 import dev.murmur.policy.AppCategorizer.Category
 import dev.murmur.ui.AppStylesPage
 import dev.murmur.ui.DevUi
 import dev.murmur.ui.LwDrawables
+import dev.murmur.ui.SettingsActivity
 import dev.murmur.ui.ShellTab
 import dev.murmur.ui.TypeScale
 
 /**
  * Style tab (AndroidStyle.dc.html): pill tabs per group (Personal / Work / Email / Other), the
- * apps on this phone whose dictation gets that group's style (overlapping icons; "+" opens the
- * Style-per-app "Add app" picker, [AppStylesPage]), and one card per writing style with its short
- * rule and an example bubble. Tapping a card saves it for the group at once ([Settings.styles]).
+ * apps on this phone whose dictation gets that group's style (overlapping icons that open Style per
+ * app; a "+" chip opens its "Add app" picker, [AppStylesPage]), and one card per writing style with
+ * its short rule and an example bubble. Tapping a card saves it for the group at once ([Settings.styles]).
+ * Settings → Writing style opens this tab (UX A22).
  *
- * Not drawn: the artboard's English-only footer note (no such limit in
- * the core). Per-app moves beyond "+" stay in Settings → Writing style → Style per app.
+ * Not drawn: the artboard's English-only footer note (no such limit in the core).
  */
 internal class StyleTab(private val activity: Activity, private val ui: DevUi) : ShellTab {
     private val app get() = MurmurApp.of(activity)
@@ -59,7 +61,7 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
         render()
     }.first.also { view = it }
 
-    /** Settings may have changed elsewhere (Settings → Writing style): show the stored state. */
+    /** Settings may have changed elsewhere (Style per app, a backup restore): show the stored state. */
     override fun onShow() {
         if (view == null) createView()
         apps.load()
@@ -140,10 +142,14 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
             if (all != null) {
                 isFocusable = true
                 contentDescription = AppStyles.appsDescription(category, list, shown.size)
+                // UX A22: Settings → Writing style is this tab now; the icons open Style per app.
+                isClickable = true
+                foreground = ui.ripple(null, 25)
+                setOnClickListener { SettingsActivity.open(activity, SettingsPages.Page.APP_STYLES) }
             }
         }
         appRow.addView(icons)
-        appRow.addView(plusCircle(), circleLp(overlap = false))
+        appRow.addView(plusChip(), LinearLayout.LayoutParams(ui.dp(64), ui.dp(48)).apply { marginStart = ui.dp(12) })
     }
 
     private fun circleLp(overlap: Boolean) = LinearLayout.LayoutParams(ui.dp(50), ui.dp(50)).apply { if (overlap) marginEnd = -ui.dp(10) }
@@ -172,12 +178,11 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    private fun plusCircle(): View = circle(ui.t.card).apply {
-        addView(ui.icon(R.drawable.ic_lw_plus, ui.t.ink2, 24), FrameLayout.LayoutParams(ui.dp(24), ui.dp(24), Gravity.CENTER))
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    /** UX A22: an outlined pill chip with "+" only (owner: no text); TalkBack reads what it adds. */
+    private fun plusChip(): View = FrameLayout(activity).apply {
+        addView(ui.icon(R.drawable.ic_lw_plus, ui.t.ink, 24), FrameLayout.LayoutParams(ui.dp(24), ui.dp(24), Gravity.CENTER))
+        background = ui.ripple(ui.outlined(Color.TRANSPARENT, 24), 24)
         isClickable = true; isFocusable = true
-        minimumHeight = ui.dp(48)
-        foreground = ui.ripple(null, 25)
         contentDescription = "Add an app to ${AppStyles.groupName(category)}"
         setOnClickListener { apps.openPicker(category) }
     }

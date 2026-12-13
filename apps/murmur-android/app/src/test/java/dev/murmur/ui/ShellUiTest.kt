@@ -57,12 +57,11 @@ class ShellUiTest {
         val t = texts(a)
         for (want in listOf(
             "words", "wpm", "day streak", "Engines", "Speech to text", "AI cleanup", "Settings", "Permissions", "Help",
-            "Notes", "Quick note", "Insights", "History", "Start / show bubble", "Stop bubble",
+            "Notes", "Insights", "History", "Calls", "Bubble",
         )) assertTrue("$want in $t", want in t)
         assertTrue(ShellPages.versionLine(AppVersion.current.version) in t)
-        val app = MurmurApp.of(a)
-        assertTrue("Speech model" in t)
-        assertTrue("Server & diagnostics" in t)
+        // UX A14: Settings has these; the quick note is pinned on top of Notes; one Bubble switch.
+        for (gone in listOf("Quick note", "Speech model", "Server & diagnostics", "Start / show bubble", "Stop bubble")) assertFalse(gone, gone in t)
         // Nothing granted under Robolectric: mic, overlay, a11y, battery, notifications.
         assertTrue(t.toString(), "5 to fix" in t)
         assertEquals(
@@ -93,15 +92,28 @@ class ShellUiTest {
             rowTitled(a, title).performClick()
             assertEquals(title, cls.name, shadowOf(a).nextStartedActivity.component?.className)
         }
+    }
+
+    @Test fun bubbleSwitchStartsTheBubbleOrSaysWhatIsMissing() {
+        val a = launch()
         openDrawer(a)
-        rowTitled(a, "Quick note").performClick()
-        shadowOf(a).nextStartedActivity.let {
-            assertEquals(NoteEditorActivity::class.java.name, it.component?.className)
-            assertEquals(null, it.getStringExtra(NoteEditorActivity.EXTRA_DOC))
-        }
-        openDrawer(a)
-        rowTitled(a, "Start / show bubble").performClick()
+        val row = rowTitled(a, "Bubble")
+        assertEquals(android.widget.Switch::class.java.name, row.createAccessibilityNodeInfo().className)
+        row.performClick()
         assertTrue(ShadowToast.getTextOfLatestToast().startsWith("Allow Display over other apps first"))
+        assertFalse("no overlay permission: stays off", row.createAccessibilityNodeInfo().isChecked)
+        assertTrue("a switch keeps the drawer open", a.frame.drawerOpen)
+        ShadowSettings.setCanDrawOverlays(true)
+        row.performClick()
+        assertEquals(dev.murmur.service.MurmurService.ACTION_SHOW, shadowOf(a).nextStartedService?.action)
+        assertTrue(row.createAccessibilityNodeInfo().isChecked)
+    }
+
+    @Test fun aTabIntentBringsTheShellBackOnThatTab() {
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        idle()
+        c.newIntent(MainActivity.intent(c.get(), Tab.STYLE)); idle()
+        assertEquals(Tab.STYLE, c.get().current)
     }
 
     private fun engineLine(a: MainActivity, label: String) =

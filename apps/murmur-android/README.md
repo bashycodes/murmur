@@ -32,7 +32,7 @@ Install on a phone (sideload, permissions, model import, device checklist): [`IN
 - `local.properties` (git-ignored) holds `sdk.dir=~/Android/Sdk`.
 - Without `app/src/main/jniLibs/arm64-v8a/libmurmur_ffi.so` the APK still builds and runs. The
   Permissions page then says the native engine is unavailable, and dictation shows an
-  "engine unavailable" bubble error instead of crashing. **Settings → Mock engine** swaps in
+  "engine unavailable" bubble error instead of crashing. **Settings → Server & diagnostics → Mock engine** swaps in
   `FakeMurmurCore`, which inserts a fixed sentence, so the shell can be tested on a device
   without the .so or a model.
 

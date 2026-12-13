@@ -49,19 +49,18 @@ import kotlin.math.roundToInt
  * Settings (docs/design/app-design/AndroidSettings.dc.html) as a hub + focused sub-pages, one
  * activity instance per page ([EXTRA_PAGE]), each under the design's 64 dp top bar (back, title,
  * Save as the trailing action on form pages):
- *   hub       General (language, writing style, Carousel, excluded apps, timing, plugins), Engines &
+ *   hub       General (language, writing style (opens the Style tab), Bubble & Carousel, excluded apps, timing, plugins), Engines &
  *             functions (D193: Engines with your server's state from the router's health probe;
  *             Functions), Data & privacy (keep history, learn from my edits, debug log), back up &
- *             restore, Developer settings + Mock engine, About (version; source on GitHub).
+ *             restore, Server & diagnostics, About (version, build on tap; source on GitHub).
  *             Warnings sit in a callout at the top.
  *   language  dictation language, auto-format
- *   style     writing style per bucket (personal / work / email / other), D27
- *   app_styles  per-app bucket overrides: app list + "Add app" picker, from the style page
+ *   app_styles  per-app bucket overrides (D27): app list + "Add app" picker, from the Style tab
  *   functions the list of functions; with [FunctionsPage.EXTRA_FN] one function's page: its engine,
  *             its options and (D193) the rest of its settings, formerly their own pages: AI cleanup's
  *             strength and give up after, Read aloud's speed and voice per language
  *   timing    hands-free stop after silence, session limit                               [Save]
- *   bubble    "Carousel" (D168): what the wheel shows and its order, Translate into, the bubble's look
+ *   bubble    "Bubble & Carousel" (D168): what the wheel shows and its order, Translate into, the bubble's look
  *   voice     one language's offline voices with a play-sample button ([EXTRA_LANG]), from Functions › Read aloud
  *   apps      excluded apps (package names)                                              [Save]
  *   history   retention (asks before deleting)
@@ -99,7 +98,6 @@ class SettingsActivity : Activity() {
         when (page) {
             Page.HUB -> renderHub()
             Page.LANGUAGE -> renderLanguage()
-            Page.STYLE -> renderStyle()
             Page.APP_STYLES -> renderAppStyles()
             Page.TIMING -> renderTiming()
             Page.BUBBLE -> renderBubble()
@@ -279,7 +277,8 @@ class SettingsActivity : Activity() {
 
             sectionLabel("General")
             val language = rowCard(SettingsPages.TITLES.getValue(Page.LANGUAGE)) { open(Page.LANGUAGE) }
-            val style = rowCard("Writing style") { open(Page.STYLE) }
+            // UX A22: the Style tab is the one place to pick styles.
+            val style = rowCard("Writing style") { startActivity(MainActivity.intent(this@SettingsActivity, ShellPages.Tab.STYLE)) }
             val bubble = rowCard(SettingsPages.TITLES.getValue(Page.BUBBLE)) { open(Page.BUBBLE) }
             val apps = rowCard("Excluded apps") { open(Page.APPS) }
             val timing = rowCard("Timing and limits") { open(Page.TIMING) }
@@ -289,11 +288,15 @@ class SettingsActivity : Activity() {
             sectionLabel(Assistant.TITLE)
             lateinit var assistant: DevUi.NavRow
             card {
-                assistant = navRow(null, Assistant.ROW, endIcon = R.drawable.ic_lw_external) {
-                    runCatching { startActivity(Assistant.settingsIntent()) }.recoverCatching { startActivity(Assistant.defaultAppsIntent()) }
+                assistant = navRow(null, Assistant.ROW, endIcon = R.drawable.ic_lw_external) { openAssistantSettings() }
+                expandRow(null, Assistant.HOW, "") {
+                    for (step in Assistant.STEPS) addView(tv(step, TypeScale.SUB, p.text).apply { setPadding(dp(20), dp(2), dp(20), dp(2)) })
+                    Assistant.sideKeyIntent(packageManager)?.let { i ->
+                        addView(outlinedButton(Assistant.SIDE_KEY_BUTTON) { runCatching { startActivity(i) }.onFailure { openAssistantSettings() } },
+                            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(20), dp(10), dp(20), 0) })
+                    }
                 }
             }
-            note(Assistant.NOTE)
 
             sectionLabel("Theme")
             card {
@@ -335,7 +338,7 @@ class SettingsActivity : Activity() {
                 val d = app.dev.load()
                 language.setSubtitle(SettingsSummary.language(s, app.effectiveLanguage(s)))
                 style.setSubtitle(dev.murmur.data.WritingStyle.summary(s))
-                bubble.setSubtitle(SettingsSummary.bubble(s))
+                bubble.setSubtitle(SettingsSummary.bubble(s, carouselItems()))
                 apps.setSubtitle(SettingsSummary.apps(s))
                 timing.setSubtitle(SettingsSummary.timing(s))
                 plugins.setSubtitle(PluginsActivity.summary(app.settings.voiceActions))
@@ -358,22 +361,32 @@ class SettingsActivity : Activity() {
 
             sectionLabel("Advanced")
             card {
-                navRow(null, "Server & diagnostics", "Engine test, debug log, status") {
+                navRow(null, "Server & diagnostics", "Engine test, debug log, Mock engine") {
                     startActivity(Intent(this@SettingsActivity, DeveloperActivity::class.java))
                 }
-                val mock = toggleRow("Mock engine", "Inserts a fixed sentence; for testing without a model", app.settings.load().mockEngine)
-                mock.onChange { on -> applyNow { copy(mockEngine = on) } }
             }
 
             sectionLabel("About")
             card {
-                infoRow(ShellPages.APP_NAME, dev.murmur.data.AppVersion.current.label())
+                // UX A26: the build hash shows on tap.
+                val build = dev.murmur.data.AppVersion.current
+                infoRow(ShellPages.APP_NAME, build.versionLabel()).apply {
+                    setTextIsSelectable(false)
+                    (parent as View).apply {
+                        background = ripple(null); isClickable = true; isFocusable = true
+                        setOnClickListener { text = build.label() }
+                    }
+                }
                 navRow(null, WhatsNew.TITLE) { open(Page.WHATS_NEW) }
                 navRow(null, ShellPages.SOURCE_TITLE, endIcon = R.drawable.ic_lw_external) {
                     openInBrowser(ShellPages.PROJECT_URL)
                 }.view.contentDescription = ShellPages.SOURCE_DESCRIPTION
             }
         }
+    }
+
+    private fun openAssistantSettings() {
+        runCatching { startActivity(Assistant.settingsIntent()) }.recoverCatching { startActivity(Assistant.defaultAppsIntent()) }
     }
 
     // =====================================================================================
@@ -562,34 +575,8 @@ class SettingsActivity : Activity() {
     }
 
     // =====================================================================================
-    // Writing style (D27)
+    // Style per app (D27), from the Style tab
     // =====================================================================================
-
-    private fun renderStyle() = with(ui) {
-        val s = app.settings.load()
-        page {
-            for (b in dev.murmur.data.WritingStyle.BUCKETS) {
-                sectionLabel(b.title.uppercase())
-                card {
-                    val current = b.get(s.styles)
-                    choiceRows(
-                        dev.murmur.data.WritingStyle.choicesFor(current).map { DevUi.Choice(it.style, it.name, it.description) },
-                        current,
-                    ) { st -> applyNow { copy(styles = b.set(styles, st)) } }
-                }
-                note(b.examples)
-            }
-            sectionLabel("APPS")
-            card {
-                val apps = navRow(R.drawable.ic_set_style, "Style per app") { open(Page.APP_STYLES) }
-                refreshers += {
-                    val n = app.settings.load().appBuckets.size
-                    apps.setSubtitle(if (n == 0) "Built-in list only" else if (n == 1) "1 app moved to another group" else "$n apps moved to another group")
-                }
-            }
-        }
-        refresh()
-    }
 
     /** Per-app overrides as an app list ([AppStylesPage]); changes apply at once. */
     private fun renderAppStyles() {
@@ -668,6 +655,7 @@ class SettingsActivity : Activity() {
     private fun renderBubble() = with(ui) {
         val s = app.settings.load()
         page {
+            note(CAROUSEL_INTRO)
             sectionLabel("ON THE CAROUSEL")
             lateinit var box: LinearLayout
             lateinit var order: DevUi.OrderRow
@@ -681,7 +669,6 @@ class SettingsActivity : Activity() {
                 addView(order.view)
             }
             fillCarousel(box)
-            note("Hold the bubble to open the Carousel.")
             sectionLabel("BUBBLE")
             card {
                 choiceRows(
@@ -708,6 +695,13 @@ class SettingsActivity : Activity() {
                     .onChange { on -> applyNow { copy(livePreview = on) } }
             }
         }
+    }
+
+    /** How many items the Carousel shows now (Settings row summary). */
+    private fun carouselItems(): Int {
+        val ids = dev.murmur.data.Plugins.rows(app.settings.voiceActions).getOrNull().orEmpty().filter { it.offered }.map { it.id }
+        val c = app.settings.load().carousel
+        return c.keys(ids, ids.size).count(c::shows)
     }
 
     /** The Carousel's rows: a show / hide switch each (Translate with its language), or ↑ / ↓ while reordering. */
@@ -903,6 +897,8 @@ class SettingsActivity : Activity() {
         const val EXTRA_LANG = "lang"
         /** The hub's group with Engines and Functions (D193). */
         const val ENGINES_AND_FUNCTIONS = "Engines & functions"
+        /** UX A13: Bubble & Carousel's first line, above the list. */
+        const val CAROUSEL_INTRO = "Hold the bubble to open the Carousel: these items, in this order."
         private const val REQ_BACKUP_EXPORT = 30
         private const val REQ_BACKUP_IMPORT = 31
         /** "Translate into" choices (D90): "" = the other keyboard language. */

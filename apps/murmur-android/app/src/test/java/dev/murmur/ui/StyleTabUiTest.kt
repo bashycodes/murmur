@@ -151,4 +151,13 @@ class StyleTabUiTest {
         assertEquals(mapOf("com.Slack" to Category.PERSONAL), SettingsStore(a).load().appBuckets)
         assertEquals("Apps in Personal: Slack, WhatsApp", appRow(a)!!.contentDescription)
     }
+
+    /** UX A22: the group's icons open Style per app (Settings has no Writing style page any more). */
+    @Test fun appIconsOpenStylePerApp() {
+        val (a, _) = launch()
+        appRow(a)!!.performClick()
+        val i = shadowOf(a).nextStartedActivity
+        assertEquals(SettingsActivity::class.java.name, i.component?.className)
+        assertEquals(dev.murmur.data.SettingsPages.Page.APP_STYLES.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
+    }
 }

@@ -121,20 +121,15 @@ object ShellPages {
     }
 
     /**
-     * Drawer features the design has no slot for (they lived on the old main screen), in the
-     * second card. [SPEECH_MODEL] and [CALLS] (D46) only where the build transcribes on the phone, [DEVELOPER] only
-     * once Developer settings are unlocked.
+     * Drawer features the design has no slot for, in the second card (UX A14: Speech model and Server &
+     * diagnostics live in Settings only; the quick note is pinned on top of Notes). [BUBBLE] is a switch.
      */
     enum class Extra(val title: String, val subtitle: String) {
-        NOTES("Notes", "Saved notes to dictate into"),
-        QUICK_NOTE("Quick note", "One note to dictate into and copy out"),
+        NOTES("Notes", "Saved notes and the quick note"),
         INSIGHTS("Insights", "Words, speed, streaks and top apps"),
         HISTORY("History", "Every saved dictation"),
         CALLS("Calls", "Transcribe a call recording"),
-        START_BUBBLE("Start / show bubble", "Shows the dictation bubble over other apps"),
-        STOP_BUBBLE("Stop bubble", "Hides it until you start it again"),
-        SPEECH_MODEL("Speech model", "Import an on-device model"),
-        DEVELOPER("Server & diagnostics", "Engine test, debug log"),
+        BUBBLE("Bubble", "Shown over other apps"),
     }
 
     // ---- Home ----

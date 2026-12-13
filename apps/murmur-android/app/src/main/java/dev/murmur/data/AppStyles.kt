@@ -4,7 +4,7 @@ import dev.murmur.policy.AppCategorizer
 import dev.murmur.policy.AppCategorizer.Category
 
 /**
- * Settings → Writing style → Style per app: the per-app bucket overrides ([Settings.appBuckets])
+ * Style tab → Style per app: the per-app bucket overrides ([Settings.appBuckets])
  * as a list of apps instead of typed `package = bucket` lines. Storage is unchanged (the
  * `app_buckets` pref in [WritingStyle.formatOverrides] form), so overrides typed before this page
  * load as rows. Pure logic; the page (ui/AppStylesPage) supplies the installed apps.

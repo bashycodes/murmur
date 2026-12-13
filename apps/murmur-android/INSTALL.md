@@ -61,7 +61,7 @@ background* (each is a row on the *Permissions* page, menu ☰ → Permissions: 
 **3. Point it at the server.** Menu ☰ → *Settings* → *Engines* → *Your server*: host = the PC's
 `100.x.y.z` (or its VPN DNS name), port `7313`, *Paste* the key, *Save*, then *Test connection* → `OK · median N ms … · parakeet`. *Settings → Functions →
 Speech to text*: pick *Your server* (applies at once). Plain `ws://` works to any address. To
-dictate on the phone instead, import a model (§2, §5) or tick *Settings → Mock engine*, and pick
+dictate on the phone instead, import a model (§2, §5) or tick *Settings → Server & diagnostics → Mock engine*, and pick
 *This phone*.
 
 **4. Smoke checklist (10 minutes).** Note the phone model, Android version and pass/fail per line.
@@ -459,7 +459,7 @@ current value and open a page:
 | Connections · *Cloud* | The Cloud page (§5c); the row shows this month's cost | at once |
 | Data & privacy | *Keep history* (Keep / 24 hours / Never save, asks before deleting); *Learn from my edits*; *Debug log* | at once |
 | Back up & restore | *Export all data*, *Restore from a backup* | – |
-| Advanced | *Developer settings*, *Mock engine* switch | at once |
+| Advanced | *Server & diagnostics* (holds the *Mock engine* switch) | at once |
 | About | version | – |
 
 The rule: a page with typed fields has *Save* in the top bar (grey until something changed and
@@ -522,7 +522,7 @@ The AI's answer is otherwise used as it gave it (D59).
 
 ## 7. Use it
 
-Menu ☰ → **Start / show bubble**. Focus any text field and the bubble appears by the
+Menu ☰ → **Bubble** switch. Focus any text field and the bubble appears by the
 keyboard:
 
 - **tap** starts hands-free dictation; tap again to stop and insert;
@@ -665,7 +665,7 @@ Every screen uses the app design (top bar, cards, light and dark):
 
 | Screen | Contents |
 |---|---|
-| Shell | top bar with the menu ☰; bottom bar *Home* / *Dictionary* / *Style* / *Snippets*; drawer: words / wpm / day streak, *Engines* card (opens where routing is set), *Settings*, *Permissions* (badge "N to fix"), *Help*, *More* (Notes, Quick note, Insights, History, Start / show bubble, Stop bubble, Speech model (local / hybrid), Developer settings (when visible)), version. Back closes the drawer first |
+| Shell | top bar with the menu ☰; bottom bar *Home* / *Dictionary* / *Style* / *Snippets*; drawer: words / wpm / day streak, *Engines* card (opens where routing is set), *Settings*, *Permissions* (badge "N to fix"), *Help*, *More* (Notes with the quick note pinned on top, Insights, History, Calls, a Bubble switch), version. Back closes the drawer first |
 | Home | notices while dictation can't start (they open Permissions / Settings); recent dictations as cards by day (text, time · app, route tag, *Copy*, ⋮ *Open details* / *Delete*) |
 | Permissions | banner while a required permission is missing; *Setup* (5 permissions + *Keep it running*); footer: what leaves the phone, from Functions. The engine status moved to Server & diagnostics → *Engine* |
 | Dictionary / Snippets tabs | search, cards (*heard → word*, *say → paste*), **+** to add, tap to edit, TalkBack action / long-press to delete; *Suggestions* card above the words while any wait; top-bar *Import or export* (JSON). Edit page: *Save* and *Delete* in the top bar (Save when changed + valid), Discard prompt, *Snippet* switch |
@@ -805,8 +805,8 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
 - [ ] Reboot the phone: the bubble service comes back without opening the app (accessibility
       on), or a "Turn Murmur back on" notification appears (accessibility off).
 - [ ] Update in place (reinstall with `-r`): the service restarts (MY_PACKAGE_REPLACED).
-- [ ] *Stop bubble*: the service stays stopped (the a11y watchdog and the boot receiver
-      respect it); *Start / show bubble* brings it back.
+- [ ] *Bubble* switch off: the service stays stopped (the a11y watchdog and the boot receiver
+      respect it); switching it on brings it back.
 
 **Live preview / silence**
 - [ ] Fresh install: *Live preview* is off and no transcript shows while speaking; turn it on.
@@ -880,7 +880,7 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
 - [ ] TalkBack: Permissions page rows read as one item each ("Microphone, Granted…"); *Keep it running*
       announces expanded / collapsed; Dictionary rows offer *Delete* in the actions menu.
 
-**Shell** (mock engine: *Settings → Mock engine*, then the real engine)
+**Shell** (mock engine: *Settings → Server & diagnostics → Mock engine*, then the real engine)
 - [ ] Tap dictation into Notes, WhatsApp, the Chrome URL bar and a notification reply.
 - [ ] Mode wheel (D154): hold the bubble docked right, then left, high and low on the screen and just
       above the keyboard: the half circle opens away from the edge, every slice fully on screen. Slide

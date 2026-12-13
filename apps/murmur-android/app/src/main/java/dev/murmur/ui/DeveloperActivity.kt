@@ -131,6 +131,9 @@ class DeveloperActivity : Activity() {
             card {
                 val debug = navRow(R.drawable.ic_dev_debug, "Debug log & audio") { open(Page.DEBUG) }
                 refreshers += { debug.setSubtitle(DevSummary.debug(app.dev.debugLog, app.dev.keepDebugAudio)) }
+                // UX A26: a test switch, out of the main Settings.
+                toggleRow("Mock engine", "Inserts a fixed sentence; for testing without a model", app.settings.load().mockEngine)
+                    .onChange { on -> SettingsActivity.applySettings(this@DeveloperActivity) { copy(mockEngine = on) } }
                 // English 1 spike: the probe screen exists only in debug builds (src/debug),
                 // so the row shows only where the activity resolves. It never touches dictation routing.
                 probeIntent()?.let { i ->

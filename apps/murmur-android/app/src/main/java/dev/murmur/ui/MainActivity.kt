@@ -65,7 +65,13 @@ class MainActivity : Activity() {
         window.decorView.setBackgroundColor(ui.t.bg)
         setContentView(frame.root)
         frame.root.requestApplyInsets()
-        show(ShellPages.tabOf(savedInstanceState?.getString(STATE_TAB)).takeIf { tab(it).launchIntent() == null } ?: Tab.HOME)
+        show(ShellPages.tabOf(savedInstanceState?.getString(STATE_TAB) ?: intent.getStringExtra(EXTRA_TAB)).takeIf { tab(it).launchIntent() == null } ?: Tab.HOME)
+    }
+
+    /** singleTask: [intent] with [EXTRA_TAB] (Settings → Writing style) brings the shell back on that tab. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_TAB)?.let { pick(ShellPages.tabOf(it)) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -227,7 +233,7 @@ class MainActivity : Activity() {
             }
             sectionLabel("More")
             card {
-                for (e in ShellPages.Extra.entries) navRow(EXTRA_ICONS.getValue(e), e.title, e.subtitle, chevron = false) { go { extra(e) } }
+                for (e in Extra.entries) if (e == Extra.BUBBLE) bubbleRow() else navRow(EXTRA_ICONS.getValue(e), e.title, e.subtitle, chevron = false) { go { extra(e) } }
             }
             note(ShellPages.versionLine(AppVersion.current.version), p.muted, TypeScale.META).apply { setPadding(dp(8), dp(8), dp(8), 0) }
         }
@@ -281,34 +287,42 @@ class MainActivity : Activity() {
     private fun extra(e: Extra) {
         when (e) {
             Extra.NOTES -> startActivity(Intent(this, NotesActivity::class.java))
-            Extra.QUICK_NOTE -> startActivity(NoteEditorActivity.scratchpad(this))
             Extra.INSIGHTS -> startActivity(Intent(this, InsightsActivity::class.java))
             Extra.HISTORY -> startActivity(Intent(this, HistoryActivity::class.java))
             Extra.CALLS -> startActivity(Intent(this, CallsActivity::class.java))
-            Extra.START_BUBBLE -> startBubble()
-            Extra.STOP_BUBBLE -> runCatching { startService(Intent(this, MurmurService::class.java).setAction(MurmurService.ACTION_STOP)) }
-            Extra.SPEECH_MODEL -> startActivity(Intent(this, ModelImportActivity::class.java))
-            Extra.DEVELOPER -> startActivity(Intent(this, DeveloperActivity::class.java))
+            Extra.BUBBLE -> Unit
         }
     }
 
-    private fun startBubble() {
+    /** UX A14: one switch for the bubble service (was Start / Stop rows); it stays open, as a switch should. */
+    private fun LinearLayout.bubbleRow() = with(ui) {
+        val row = toggleRow(Extra.BUBBLE.title, Extra.BUBBLE.subtitle, MurmurService.running)
+        row.onChange { on ->
+            if (!on) { if (MurmurService.running) runCatching { startService(Intent(this@MainActivity, MurmurService::class.java).setAction(MurmurService.ACTION_STOP)) } }
+            else if (!startBubble()) row.isChecked = false
+        }
+    }
+
+    private fun startBubble(): Boolean {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Allow Display over other apps first (Permissions).", Toast.LENGTH_LONG).show()
-            return
+            return false
         }
-        runCatching { startForegroundService(Intent(this, MurmurService::class.java).setAction(MurmurService.ACTION_SHOW)) }
+        return runCatching { startForegroundService(Intent(this, MurmurService::class.java).setAction(MurmurService.ACTION_SHOW)) }.isSuccess
     }
 
     companion object {
         private const val STATE_TAB = "tab"
+        const val EXTRA_TAB = "tab"
+
+        /** The shell on [tab]. */
+        fun intent(ctx: android.content.Context, tab: Tab): Intent = Intent(ctx, MainActivity::class.java).putExtra(EXTRA_TAB, tab.name)
         /** D121 Home card (lead, text). */
         const val SETUP_CLEANUP = "Set up AI cleanup."
         const val SETUP_CLEANUP_TEXT = "Optional: tidy dictations with your own AI server."
         private val EXTRA_ICONS = mapOf(
-            Extra.NOTES to R.drawable.ic_scr_snippet, Extra.QUICK_NOTE to R.drawable.ic_scr_file, Extra.INSIGHTS to R.drawable.ic_scr_chart,
-            Extra.HISTORY to R.drawable.ic_set_history, Extra.CALLS to R.drawable.ic_scr_file, Extra.START_BUBBLE to R.drawable.ic_scr_play, Extra.STOP_BUBBLE to R.drawable.ic_scr_stop,
-            Extra.SPEECH_MODEL to R.drawable.ic_set_mic, Extra.DEVELOPER to R.drawable.ic_set_code,
+            Extra.NOTES to R.drawable.ic_scr_snippet, Extra.INSIGHTS to R.drawable.ic_scr_chart,
+            Extra.HISTORY to R.drawable.ic_set_history, Extra.CALLS to R.drawable.ic_scr_file,
         )
     }
 }
