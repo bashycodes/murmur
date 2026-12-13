@@ -19,7 +19,7 @@ sealed interface WheelItem {
     data object Translate : WheelItem { override val label = "Translate" }
     /** Copies the last dictation again (D168; the resting ⧉ stays too). */
     data object CopyLast : WheelItem { override val label = "Copy last" }
-    /** [detail]: what it does ("Sends to hooks.example.com"), for the list chooser. [icon]: its icon id (D191). */
+    /** [detail]: what it does ("Adds a task"), for the list chooser. [icon]: its icon id (D191). */
     data class Plugin(val id: String, val name: String, val sink: String, val detail: String = "", val icon: String = "") : WheelItem {
         override val label get() = name
         override val action get() = "Run $name"

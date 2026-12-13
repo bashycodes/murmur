@@ -35,8 +35,8 @@ export const SETTINGS_NAV: [string, NavItem[], string?][] = [
   [
     "Settings",
     [
-      { page: "settings-dictation", label: "Dictation", icon: ICON.notetaker },
-      { page: "settings-shortcuts", label: "Shortcuts", icon: ICON.general },
+      { page: "settings-dictation", label: "Dictation", icon: ICON.dictation },
+      { page: "settings-shortcuts", label: "Shortcuts", icon: ICON.keyboard },
       { page: "settings-read-aloud", label: "Read aloud", icon: ICON.readAloud },
       { page: "settings-app", label: "Appearance and app", icon: ICON.system },
       { page: "settings-privacy", label: "Data and privacy", icon: ICON.privacy },

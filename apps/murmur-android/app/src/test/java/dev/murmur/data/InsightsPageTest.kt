@@ -14,8 +14,6 @@ class InsightsPageTest {
         assertEquals("1 day", InsightsPage.days(1))
         assertEquals("0 days", InsightsPage.days(0))
         assertEquals("4 days", InsightsPage.days(4))
-        assertEquals("1 dictation", InsightsPage.dictations(1, en))
-        assertEquals("1,200 dictations", InsightsPage.dictations(1_200, en))
     }
 
     @Test fun speed() {

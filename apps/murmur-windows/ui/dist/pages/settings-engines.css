@@ -195,6 +195,14 @@ details.lw-fold > summary:focus-visible {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.lw-result-details {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.lw-result-details summary {
+  cursor: pointer;
+}
 .lw-result.is-ok {
   border-color: var(--green-100);
   background: var(--recording-background);

@@ -290,18 +290,26 @@ export function pluginIcon(a: VoiceAction): PluginIcon {
 }
 
 /** The card's line under the name: what the plugin does, every output
- *  ("AI reads fields, then pastes where you are and sends to a webhook"). */
+ *  ("Ask AI, then pastes where you are and sends to a webhook"). */
 export function pluginDoes(a: VoiceAction): string {
   const does = sinkKinds(a).map((k) => DOES[k]);
   if (!does.length) return phoneOnly(a) ?? "No output yet";
   const list = does.length > 1 ? `${does.slice(0, -1).join(", ")} and ${does[does.length - 1]}` : does[0];
-  const line = a.steps.some((s) => s.kind === "interpret") ? `AI reads fields, then ${list}` : list;
+  const line = a.steps.some((s) => s.kind === "interpret") ? `Ask AI, then ${list}` : list;
   return line[0].toUpperCase() + line.slice(1);
 }
 
 /** A saved plugin's chip on the Plugins page: its name, shortcut, on/off,
  *  output type, what keeps it from running (`needs`, "" when nothing but
  *  its switch does) and the label a screen reader reads for its button. */
+/** A chord's keys: "Ctrl+Alt++" is Ctrl, Alt and the + key itself. */
+export function chordKeys(chord: string): string[] {
+  return chord
+    .split(/\+(?=.)/)
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
 export function pluginChip(a: VoiceAction): {
   name: string;
   chord: string;
@@ -352,7 +360,7 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
     : "On, with no shortcut: the Auto plugin shortcut picks it.";
   const text = "the text";
   if (s.kind === "popup") {
-    const what = ai ? "AI reads the fields; they are" : `${cap(text)} is`;
+    const what = ai ? "Ask AI; its fields are" : `${cap(text)} is`;
     return { ready: true, text: `${on} ${what} shown in ${POPUP_WHERE}, not typed or sent.` };
   }
   const where =
@@ -364,7 +372,7 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
   const pasted = s.kind === "paste";
   return {
     ready: true,
-    text: `${on} ${ai ? `AI reads the fields, then ${pasted ? "what it wrote" : text} is` : `${cap(text)} is`} ${where}${pasted ? "" : " and not pasted"}.`,
+    text: `${on} ${ai ? `Ask AI, then ${pasted ? "what it wrote" : text} is` : `${cap(text)} is`} ${where}${pasted ? "" : " and not pasted"}.`,
   };
 }
 
@@ -550,7 +558,7 @@ export function nodeAria(id: string, label: string, selected: boolean): Record<s
 
 /** What a step does, in a few words (an unknown kind says so). */
 export function stepLabel(s: ActionStep): string {
-  if (s.kind === "interpret") return `AI reads ${(s.fields ?? []).map((f) => f.name).join(", ") || "fields"}`;
+  if (s.kind === "interpret") return "Ask AI";
   if (isSinkKind(s.kind)) {
     return sinkLabel({ kind: s.kind, url: s.url ?? "", path: s.path });
   }
@@ -706,11 +714,12 @@ export function forSave(a: VoiceAction): { action: VoiceAction; note: string } {
  *  in a few words; null when it would save. Mirrors every rule there, in
  *  its order. (Unique plugin ids, the one list-wide rule, is the page's:
  *  `newActionId`.) The editor lets a draft break these mid-way and keeps
- *  Save off until this is null. */
-export function draftProblem(a: VoiceAction): string | null {
+ *  Save off until this is null. `checkName` false skips an empty name: a
+ *  new plugin says so only on Save, or when its name field is left empty. */
+export function draftProblem(a: VoiceAction, checkName = true): string | null {
   const name = a.name.trim();
   if (!a.id.trim()) return "The plugin has no id.";
-  if (!name) return "Give the plugin a name.";
+  if (!name && checkName) return "Give the plugin a name.";
   if (chars(name) > MAX_NAME) return `The name is longer than ${MAX_NAME} characters.`;
   const ids = a.steps.map((s) => s.id);
   if (ids.some((i) => !i.trim())) return "A step has no id.";

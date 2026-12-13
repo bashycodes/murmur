@@ -122,7 +122,10 @@ class AutomationReceiverTest {
         val t = texts(a)
         assertTrue("Automation key" in t)
         assertFalse("the key is masked on screen", t.any { key in it })
-        assertTrue(t.any { "Class: dev.murmur.automation.PluginIntentReceiver" in it })
+        assertFalse("A16: the intent text waits behind Show details", t.any { "Class: dev.murmur.automation.PluginIntentReceiver" in it })
+        walk(a.window.decorView).first { it is android.widget.Button && it.text == PluginsActivity.SHOW_DETAILS }.performClick()
+        assertTrue(texts(a).any { "Class: dev.murmur.automation.PluginIntentReceiver" in it })
+        assertFalse("the shown block masks the key too", texts(a).any { key in it })
         walk(a.window.decorView).first { it is android.widget.Button && it.text == "Copy Tasker setup" }.performClick()
         val clip = ctx.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
         assertTrue("the copy has the whole key", key in clip.getItemAt(0).text)

@@ -165,10 +165,6 @@ class EnginesUiTest {
         // Settings → Engines & functions → Engines.
         val s = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible().get()
         rowTitled(s, EnginesActivity.TITLE).performClick(); opens(s)
-        // Permissions → Your own AI server (D121).
-        val p = Robolectric.buildActivity(PermissionsActivity::class.java).setup().get()
-        rowTitled(p, PermissionsActivity.OWN_AI_SERVER).performClick()
-        assertEquals(Engine.OWN_AI, EnginesActivity.engineOf(shadowOf(p).nextStartedActivity))
         // The list's own AI server row (the provider switch above it no longer hides it, D193).
         val c = launch(null)
         rowTitled(c, EnginesActivity.OWN_AI).performClick()

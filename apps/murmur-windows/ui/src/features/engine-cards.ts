@@ -31,13 +31,17 @@ function where(b: Local["backend"]): string {
 function aiLine(m: Local, stem: string): string {
   if (m.state === "ready" && m.load_ms != null) return `${stem}. Private; ${where(m.backend)}loaded in ${(m.load_ms / 1000).toFixed(1)} s.`;
   if (m.state === "missing") return `Model file not found: ${m.path}. Dictation keeps working without cleanup.`;
-  return m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem);
+  return m.message ?? (m.state === "off" ? "Not loaded: no function uses it." : stem);
 }
 
 const tested: Record<Conn, boolean | null> = { server: null, own_ai: null, openrouter: null };
 /** What the page can see of the saved settings each result is for (the
  *  token and keys themselves never come back: their savers call forgetTest). */
 const testedFor: Record<Conn, string> = { server: "", own_ai: "", openrouter: "" };
+
+/** Edits not saved yet on the setup page (only the server form tracks this):
+ *  undefined = none, null = not tested, else their last Test result. */
+const edits: Record<Conn, boolean | null | undefined> = { server: undefined, own_ai: undefined, openrouter: undefined };
 
 function show(id: string, [text, kind]: Badge): void {
   const b = document.getElementById(`engine_badge_${id}`);
@@ -62,7 +66,7 @@ function render(): void {
   for (const id of ["server", "own_ai", "openrouter"] as Conn[]) {
     const s = savedSetup(id);
     const ok = s === testedFor[id] ? tested[id] : null;
-    show(id, engineBadge(s !== "", ok));
+    show(id, engineBadge(s !== "", ok, edits[id]));
   }
 }
 
@@ -70,6 +74,20 @@ function render(): void {
 export function testResult(id: Conn, ok: boolean): void {
   testedFor[id] = savedSetup(id);
   tested[id] = ok;
+  render();
+}
+
+/** The form's fields changed (not tested yet), or were saved (`on` false). */
+export function setUnsaved(id: Conn, on: boolean): void {
+  const next = on ? null : undefined;
+  if (edits[id] === next) return;
+  edits[id] = next;
+  render();
+}
+
+/** A Test of the unsaved edits finished. */
+export function editsTested(id: Conn, ok: boolean): void {
+  edits[id] = ok;
   render();
 }
 
@@ -88,7 +106,7 @@ function showLocal(id: "device_speech" | "device_ai", m: Local): void {
   const both = [local.device_speech, local.device_ai].filter((b): b is Badge => !!b);
   show("pc", both.find((b) => b[1] === "destructive") ?? both.find((b) => b[1] === "warning") ?? both[0]);
   const stem = (m.path ?? "").split(/[\\/]/).pop() ?? "";
-  const line = id === "device_ai" ? aiLine(m, stem.replace(/\.gguf$/i, "")) : (m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem));
+  const line = id === "device_ai" ? aiLine(m, stem.replace(/\.gguf$/i, "")) : (m.message ?? (m.state === "off" ? "Not loaded: no function uses it." : stem));
   const e = document.getElementById(`engine_${id}_text`);
   if (e) e.textContent = line;
 }

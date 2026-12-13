@@ -47,5 +47,29 @@ internal object UiTestKit {
         listOfNotNull(info.text?.toString(), info.contentDescription?.toString(), (v as? TextView)?.hint?.toString())
     }
 
+    /** Opens the top bar's ⋮ ([description]) and returns its items' titles; [pick] taps that one. */
+    fun moreMenu(a: Activity, description: String, pick: String? = null): List<String> {
+        walk(a.window.decorView).first { it.contentDescription == description }.performClick(); idle()
+        val m = org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu()
+        val items = (0 until m.menu.size()).map { m.menu.getItem(it) }
+        if (pick != null) org.robolectric.Shadows.shadowOf(m).onMenuItemClickListener.onMenuItemClick(items.first { it.title == pick })
+        idle()
+        return items.map { it.title.toString() }
+    }
+
     fun idle() = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+    /** The whole scrolled page as a PNG under build/reports/screens/[dir] (the owner's screenshot). */
+    fun shot(a: Activity, dir: String, name: String) {
+        val scroll = walk(a.window.decorView).filterIsInstance<android.widget.ScrollView>().firstOrNull() ?: return
+        val col = scroll.getChildAt(0)
+        col.measure(View.MeasureSpec.makeMeasureSpec(scroll.width.coerceAtLeast(1080), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        col.layout(0, 0, col.measuredWidth, col.measuredHeight)
+        val bmp = android.graphics.Bitmap.createBitmap(col.measuredWidth, col.measuredHeight, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        (scroll.background ?: a.window.decorView.background)?.let { it.setBounds(0, 0, bmp.width, bmp.height); it.draw(c) }
+        col.draw(c)
+        val out = java.io.File("build/reports/screens/$dir").apply { mkdirs() }
+        java.io.File(out, name).outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }

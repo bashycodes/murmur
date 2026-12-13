@@ -63,6 +63,21 @@ class DeveloperUiTest {
         UiTestKit.assertTouchTargets(a, "dev hub")
     }
 
+    @Test fun hubHoldsTheEngineStatusThatLeftPermissions() {
+        // A20: formerly Permissions' Status card; INSTALL.md's device checklist reads it here.
+        val a = launch(Page.HUB)
+        val t = texts(a)
+        for (want in listOf("ENGINE", "Native engine", "Speech engine", "Language", "AI cleanup")) assertTrue("$want in $t", want in t)
+        // No function runs on this phone: no line for its AI model.
+        assertTrue(UiTestKit.rowsTitled(a, DeveloperActivity.LLM).isEmpty())
+        val lang = rowTitled(a, "Language")
+        assertTrue(lang.contentDescription.toString(), lang.contentDescription.endsWith("Opens Language settings"))
+        lang.performClick()
+        val i = shadowOf(a).nextStartedActivity
+        assertEquals(SettingsActivity::class.java.name, i.component?.className)
+        assertEquals(SettingsPages.Page.LANGUAGE.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
+    }
+
     @Test fun noPageHasSaveAndTheServerPageLandsOnEngines() {
         for (p in listOf(Page.HUB, Page.ENGINES, Page.DEBUG, Page.STATUS)) {
             val a = launch(p)

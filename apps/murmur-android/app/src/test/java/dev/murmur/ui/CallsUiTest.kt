@@ -207,4 +207,11 @@ class CallsUiTest {
 
     private fun button(a: Activity, label: String) =
         walk(a.window.decorView).first { it is android.widget.Button && it.text.toString() == label }
+
+    /** A27: the chosen call language in the accent fill, drawn dark (where it used to vanish). */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "night") @Test fun drawTheLanguageToggleDark() {
+        val a = await(Robolectric.buildActivity(CallsActivity::class.java).setup().visible().get(), "Hebrew")
+        UiTestKit.shot(a, "calls", "calls-dark.png")
+    }
 }

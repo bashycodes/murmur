@@ -4,7 +4,7 @@
 // `insights_reset`; kept apart from History, never sent anywhere).
 import { $, askDialog, el, setStatus } from "../lib/dom.js";
 import { ICON, iconEl } from "../lib/icons.js";
-import { dayText, legendHtml, routeLabel, ROUTES, routeShare, splitKey, streakText, } from "../lib/insights-text.js";
+import { dayText, legendHtml, routeLabel, ROUTES, routeShare, splitKey, streakText, weeksThatFit, } from "../lib/insights-text.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { providerOf } from "../lib/provider-names.js";
 import { router } from "../lib/router.js";
@@ -56,7 +56,7 @@ const TEMPLATE = `
     <div class="fl-card lw-ins-card lw-ins-big">
       <div class="lw-ins-cardhead"><span class="lw-ins-title" id="ins_streak">0 day streak</span><span class="fl-metric-cap" id="ins_longest" hidden></span></div>
       <div>
-        <div class="fl-heat" id="ins_heat" role="img" aria-label="Words per day, last 18 weeks"></div>
+        <div class="fl-heat" id="ins_heat" role="img" aria-label="Words per day"></div>
         <div class="fl-heat-legend">${legendHtml()}</div>
       </div>
     </div>
@@ -135,7 +135,7 @@ function showApps(s) {
         const track = el("span", "fl-usage-track");
         const bar = el("span", `fl-usage-bar ${i === 0 ? "is-top" : "is-mid"}`, `${pcts[i]}%`);
         bar.style.width = `${Math.max(30, Math.round((pcts[i] / max) * 180))}px`;
-        const name = (a.app || "Unknown app").replace(/\.exe$/i, "");
+        const name = a.app || "Unknown app"; // the backend's friendly name
         track.append(bar, el("span", "fl-usage-label", name));
         track.title = `${name}: ${a.words.toLocaleString()} words`;
         cells.push(icon, track);
@@ -153,14 +153,20 @@ function level(words, max) {
         return "h0";
     return `h${Math.min(4, Math.max(1, Math.ceil(4 * Math.sqrt(words / max))))}`;
 }
-/** Rows = weekdays (Mon first), columns = weeks (oldest left). */
+let lastView = null;
+/** Rows = weekdays (Mon first), columns = weeks (oldest left): only the
+ *  newest weeks that fit the card, so the current one is never cut off. */
 function showHeatmap(s) {
+    lastView = s;
+    const heat = $("ins_heat");
+    const all = s.heatmap.length / 7;
+    const keep = heat.parentElement?.clientWidth ? weeksThatFit(heat.parentElement.clientWidth, all) : all;
     const weeks = [];
-    for (let i = 0; i < s.heatmap.length; i += 7)
+    for (let i = (all - keep) * 7; i < s.heatmap.length; i += 7)
         weeks.push(s.heatmap.slice(i, i + 7));
     const max = Math.max(1, ...s.heatmap.map((d) => d.words ?? 0));
-    const heat = $("ins_heat");
     heat.style.setProperty("--cols", String(weeks.length));
+    heat.setAttribute("aria-label", `Words per day, last ${weeks.length} weeks`);
     const cells = [];
     WEEKDAYS.forEach((name, d) => {
         cells.push(el("span", undefined, name));
@@ -218,6 +224,15 @@ export const insightsPage = {
     template: TEMPLATE,
     init() {
         $("ins_reset").addEventListener("click", () => void resetInsights());
+        let fitWidth = 0;
+        new ResizeObserver(([e]) => {
+            const w = Math.round(e.contentRect.width);
+            if (w === fitWidth)
+                return; // re-rendering the grid must not loop
+            fitWidth = w;
+            if (lastView)
+                showHeatmap(lastView);
+        }).observe($("ins_heat").parentElement);
         void onEvent("insights:changed", () => {
             if (router.active() === "insights")
                 void loadInsights();

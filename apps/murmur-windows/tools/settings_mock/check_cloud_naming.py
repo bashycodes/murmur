@@ -51,18 +51,15 @@ with sync_playwright() as p:
     seen["provider button"] = text(pg, '#cloud_provider_seg [data-cloud-provider="custom"]')
     seen["cleanup card title"] = text(pg, "#or_cleanup_title")
     seen["engines card ai"] = text(pg, "#eng_ai")
-    for k in ["leave_server_cleanup", "leave_or_text", "leave_or_audio"]:
-        loc = pg.locator(f"#{k}")
-        shown = loc.count() and not loc.evaluate("e => e.hidden")
-        seen[k] = " | ".join(loc.evaluate("e => [...e.querySelectorAll('.fl-row-title, .fl-row-desc, .fl-badge')].map(n => n.textContent.trim())")) if shown else "(hidden/absent)"
+    # D177: one row per function off this PC (privacy-rows.test.mjs checks the wording).
+    seen["leave rows"] = pg.locator("#leave_rows").inner_text().replace("\n", " | ")
     for k, v in seen.items():
         print(f"  {k}: {v}")
     if check_mode:
         check("own AI server named", "Your own AI server" in seen["provider button"], seen["provider button"])
         check("cleanup card title names own AI server", "Your own AI server" in seen["cleanup card title"] and "Cloud" not in seen["cleanup card title"], seen["cleanup card title"])
-        check("engines card: your server first", seen["engines card ai"].startswith("Your server"), seen["engines card ai"])
-        check("Text to your server row shown", seen["leave_server_cleanup"].startswith("Text to your server"), seen["leave_server_cleanup"])
-        check("text row names own AI server", "own AI server" in seen["leave_or_text"], seen["leave_or_text"])
+        check("engines card: model, then your server", seen["engines card ai"].endswith("Your server"), seen["engines card ai"])
+        check("Text to your server row shown", "Text to your server" in seen["leave rows"], seen["leave rows"])
 
     # Setup: the speech card (step 2) and the cleanup option (step 4).
     flat = "e => e.textContent.replace(/\\s+/g, ' ').trim()"

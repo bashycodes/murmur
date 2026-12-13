@@ -85,9 +85,16 @@
       custom: { base_url: "http://10.0.0.5:4000/v1", model: "gpt-4o-mini", timeout_ms: 4000, consent_host: "10.0.0.5", consent_at_ms: Date.now() },
     });
     or.notice = null;
+    fns.cleanup = "server";
+  }
+  // ?privacy=1 (D177): speech on this PC, meetings and cleanup on your server
+  // (plain ws://), Commands & plugins on OpenRouter with its flags off.
+  if (new URLSearchParams(location.search).get("privacy") === "1") {
+    orKey = "sk-or-mock-0000";
+    Object.assign(fns, { speech: "device", cleanup: "server", commands: "openrouter" });
   }
   const usage = () => ({
-    month: "2026-10", speech: "$0.0234", cleanup: "$0.0140", total: "$0.0374", budget: or.budget, budget_reached: false,
+    month: "2026-10", speech: "$0.0234", cleanup: "$0.0140", total: "$0.0374", budget: or.budget, budget_reached: !!window.__budgetReached,
     rows: [
       { purpose: "stt", label: "Speech (openai/whisper-large-v3-turbo)", requests: 42, minutes: 5.2, cost: "$0.0234" },
       { purpose: "cleanup", label: "Cleanup (meta-llama/llama-3.3-70b-instruct)", requests: 20, minutes: 0, cost: "$0.0140" },
@@ -96,7 +103,7 @@
   const cleanupStatus = () => ({
     supported: true, enabled: or.cleanup.allow && or.cleanup.consent && !!orKey, consent: or.cleanup.consent,
     blocked: or.cleanup.allow && !orKey ? "cloud_cleanup_not_configured" : null,
-    order: or.cleanup.engines.filter((e) => e.enabled).map((e) => e.route), server_llm: window.__serverLlm ?? true, server_circuit: null, circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
+    order: or.cleanup.engines.filter((e) => e.enabled).map((e) => e.route), server_llm: window.__serverLlm ?? true, server_llm_model: "qwen2.5-7b-instruct", server_circuit: null, circuit: { open: false, reason: null, retry_in_ms: null, until_config_change: false },
     model: or.cleanup.model, timeout_ms: or.cleanup.timeout_ms,
     last: { engine: "cloud", model: or.cleanup.model, cost_usd: 0.0007, ttft_ms: 310, latency_ms: 640, generation_id: "gen-mock" },
     month_cost_usd: 0.014,
@@ -146,12 +153,12 @@
     if (f.token && f.token.length < 16) errors.push({ field: "token", message: "Token must be at least 16 characters (or empty)" });
     const warnings = [];
     if (!f.allow_server && !f.allow_client) warnings.push("Dictation disabled — turn on an engine under Settings → Functions → Speech to text");
-    else if (f.allow_server && !tls && h) warnings.push("Unencrypted: audio, text and the token cross the network as plain text. Use https:// if you can.");
+    // Plain ws:// is no longer a warning here (D177: each function page shows it).
     return { errors, warnings };
   };
   const health = {
     ok: true, engine: "remote", error: null, message: null, server: "100.64.0.10:7313", rtt_ms: { min: 3, median: 4, max: 6 },
-    server_version: "murmur-server 0.1.0", server_core: "0.1.0", postprocess_rev: "2026-10-21.1", postprocess_match: true,
+    server_version: "murmur-server 0.1.0+abc1234", server_core: "0.1.0", postprocess_rev: "2026-10-21.1", postprocess_match: true,
     proto: 1, asr_backend: "parakeet", asr_model: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", llm: false, workers: 1, busy: 0,
   };
   const route = () => ({
@@ -181,7 +188,7 @@
   let insights = {
     total_words: 12840, week_words: 2315, dictations: 412, total_ms: 5_400_000, avg_wpm: 142.7,
     current_streak: 4, longest_streak: 11, typing_wpm: 40, saved_minutes: 231,
-    top_apps: [{ app: "slack.exe", words: 6120 }, { app: "code.exe", words: 3011 }, { app: "", words: 90 }],
+    top_apps: [{ app: "Slack", words: 6120 }, { app: "Visual Studio Code", words: 3011 }, { app: "", words: 90 }],
     last7: [120, 0, 540, 300, 780, 210, 365].map((words, i) => ({ date: `2026-10-${22 + i}`, words })),
     since: "2026-08-02",
     // 18 Monday-first weeks ending this week; null = after today.
@@ -610,10 +617,16 @@
     ],
     // The editor's Test run (D139: the draft itself, saved or not): every
     // step reports at once, a pop-up step with the sample as its text.
+    // An AI step's fields all read the sample; a sink gets the envelope.
     voice_action_test: ({ action, text, step }) => {
+      const ai = action.steps.find((s) => s.kind === "interpret");
+      const fields = ai ? Object.fromEntries((ai.fields ?? []).map((f) => [f.name, text])) : undefined;
+      const env = JSON.stringify({ text, raw: text, app: "", time: "", fields });
       const steps = action.steps
         .filter((s) => !step || s.id === step)
-        .map((s) => ({ id: s.id, ok: true, ms: 1, input: text, output: s.kind === "popup" ? text : "Dry run: not sent", error: null }));
+        .map((s) => s.kind === "interpret"
+          ? { id: s.id, ok: true, ms: 712, input: text, output: JSON.stringify(fields), error: null }
+          : { id: s.id, ok: true, ms: 1, input: step ? text : env, output: s.kind === "popup" ? text : "Dry run: not sent", error: null });
       setTimeout(() => window.__emit("voice-action:steps", { id: action.id, steps, retry: !!step, source: "typed" }), 20);
     },
     // D155 plugins file: Export writes to Documents; Import's file holds a
@@ -725,7 +738,14 @@
     setup_server_snapshot: () => { setupServer = { host: dev.host, port: dev.port, tls_pin_sha256: dev.tls_pin_sha256, token: dev.token }; return null; },
     setup_server_restore: () => { if (!setupServer) throw "Nothing to put back"; dev = { ...dev, ...setupServer }; return devView(); },
     dev_set: ({ form }) => { const c = devCheck(form); if (c.errors.length) throw c.errors; dev = structuredClone(form); return devView(); },
-    dev_test_connection: () => health,
+    // ?srvfail=dns|auth: Test connection fails that way (W9's plain sentences).
+    dev_test_connection: ({ form }) => {
+      const fail = new URLSearchParams(location.search).get("srvfail");
+      if (!fail) return health;
+      const dns = fail === "dns";
+      return { ...health, ok: false, rtt_ms: null, error: dns ? "connect_failed" : "auth_failed",
+        message: dns ? `${form.host}:${form.port}: cannot resolve: No such host is known. (os error 11001)` : "server rejected the token (HTTP 401)" };
+    },
     dev_test_session: () => ({ status: "EMPTY", empty_reason: "no_speech", error: null, engine: "remote", fallback: null, total_ms: 212 }),
     dev_route_status: route,
     dev_cloud_set_key: ({ key }) => { orKey = key.trim(); return keyState(); },
@@ -831,7 +851,8 @@
       return orView();
     },
     // D177 (functions::view / set): one engine per function; one not set up is listed with why.
-    dev_functions_get: () => fnTiles(),
+    // ?fns=fail: the map never loads (the summaries must stay neutral).
+    dev_functions_get: () => { if (new URLSearchParams(location.search).get("fns") === "fail") throw "mock: no map"; return fnTiles(); },
     dev_function_set: ({ function: f, engine, answered }) => {
       if (engine === null) {
         fns[f] = null;

@@ -38,11 +38,12 @@ import kotlin.concurrent.thread
  *           current settings while the recording is kept (D35), Delete); tapping a card opens its
  *           details, except a dictation that never reached its field ("Not inserted — tap to
  *           copy"), which copies; Clear all in the top bar
- *   detail  full text (+ raw transcript when it differs), when / app / result / per-stage
- *           timings (the device latency checklist in INSTALL.md reads them), how it was made
- *           (D131: models, level, style, language; "Not recorded" on old rows), what a plugin run did
- *           (D180: plugin, Auto's pick, AI engine, each step's outcome, time and fields), Copy, Retry, earlier
- *           versions, Delete
+ *   detail  a one-line summary (what happened, how long), full text (+ raw transcript when it
+ *           differs), Copy, Retry, earlier versions, what a plugin run did (D180: plugin, Auto's
+ *           pick, AI engine, each step's outcome, time and fields), then folded "Technical details":
+ *           when / app / result / per-stage timings (the device latency checklist in INSTALL.md
+ *           reads them), how it was made (D131: models, level, style, language; rows not recorded
+ *           are left out), Delete
  * [dev.murmur.data.HistoryStore] calls: purge on open, recent, delete, clear.
  */
 class HistoryActivity : Activity() {
@@ -100,6 +101,7 @@ class HistoryActivity : Activity() {
 
     /** Sensitive clip, removed again after a minute. */
     private fun copy(text: String) {
+        if (text.isBlank()) { Toast.makeText(this, HomeTab.NOTHING, Toast.LENGTH_SHORT).show(); return }
         app.clipboard.copy(text)
         Toast.makeText(this, "Copied (cleared after 1 minute)", Toast.LENGTH_SHORT).show()
         ui.announce("Copied")
@@ -220,6 +222,8 @@ class HistoryActivity : Activity() {
     private fun renderDetail(r: HistoryRow): Unit = with(ui) {
         rebuild {
             topBar(DETAIL_TITLE, DevUi.TopNav.BACK, { finish() })
+            val trace = dev.murmur.data.PluginTrace.parse(r.pluginTrace)
+            note(HistoryPages.summary(r, trace), p.text, 17f)
             if (HistoryPages.notInserted(r)) {
                 banner().show(
                     listOfNotNull("Not inserted. Copy it and paste it yourself.", HistoryPages.reason(r)).joinToString(" "),
@@ -265,18 +269,20 @@ class HistoryActivity : Activity() {
                     }
                 }
             }
-            dev.murmur.data.PluginTrace.parse(r.pluginTrace)?.let { t ->
+            trace?.let { t ->
                 sectionLabel(PLUGIN_RUN)
                 card { for ((k, v) in HistoryPages.pluginRun(t)) infoRow(k, v) }
             }
-            sectionLabel("DETAILS")
+            // A15: the rest stays folded; most visits only need the summary above.
             card {
-                infoRow("When", DateFormat.getLongDateFormat(this@HistoryActivity).format(Date(r.createdAt)) + ", " + time(r))
-                infoRow("App", HistoryPages.app(r))
-                infoRow("Result", listOfNotNull(HistoryPages.badge(r), dev.murmur.data.LlmOutcome.label(r.fallbackReason, r.llmMs)).joinToString(" · "))
-                infoRow("Inserted", if (r.inserted) "Yes" else "No")
-                HistoryPages.timings(r).takeIf { it.isNotEmpty() }?.let { infoRow("Timings", it) }
-                for ((k, v) in HistoryPages.details(r)) infoRow(k, v)
+                expandRow(null, TECHNICAL, "") {
+                    infoRow("When", DateFormat.getLongDateFormat(this@HistoryActivity).format(Date(r.createdAt)) + ", " + time(r))
+                    infoRow("App", HistoryPages.app(r))
+                    infoRow("Result", listOfNotNull(HistoryPages.badge(r), dev.murmur.data.LlmOutcome.label(r.fallbackReason, r.llmMs)).joinToString(" · "))
+                    if (!HistoryPages.pluginRan(r)) infoRow("Inserted", if (r.inserted) "Yes" else "No")
+                    HistoryPages.timings(r).takeIf { it.isNotEmpty() }?.let { infoRow("Timings", it) }
+                    for ((k, v) in HistoryPages.details(r)) infoRow(k, v)
+                }
             }
             action("Delete dictation", DevUi.Style.DANGER) { delete(r) { finish() } }
         }
@@ -397,6 +403,8 @@ class HistoryActivity : Activity() {
         const val DETAIL_TITLE = "Dictation"
         /** D180: the detail page's section for what a plugin run did. */
         const val PLUGIN_RUN = "PLUGIN RUN"
+        /** A15: the detail page's folded section with when, app, timings and models. */
+        const val TECHNICAL = "Technical details"
         /** The top bar's Clear all button (TalkBack label). */
         const val CLEAR_ALL = "Clear all history"
 

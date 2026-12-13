@@ -21,12 +21,15 @@ function aiLine(m, stem) {
         return `${stem}. Private; ${where(m.backend)}loaded in ${(m.load_ms / 1000).toFixed(1)} s.`;
     if (m.state === "missing")
         return `Model file not found: ${m.path}. Dictation keeps working without cleanup.`;
-    return m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem);
+    return m.message ?? (m.state === "off" ? "Not loaded: no function uses it." : stem);
 }
 const tested = { server: null, own_ai: null, openrouter: null };
 /** What the page can see of the saved settings each result is for (the
  *  token and keys themselves never come back: their savers call forgetTest). */
 const testedFor = { server: "", own_ai: "", openrouter: "" };
+/** Edits not saved yet on the setup page (only the server form tracks this):
+ *  undefined = none, null = not tested, else their last Test result. */
+const edits = { server: undefined, own_ai: undefined, openrouter: undefined };
 function show(id, [text, kind]) {
     const b = document.getElementById(`engine_badge_${id}`);
     if (!b)
@@ -49,13 +52,26 @@ function render() {
     for (const id of ["server", "own_ai", "openrouter"]) {
         const s = savedSetup(id);
         const ok = s === testedFor[id] ? tested[id] : null;
-        show(id, engineBadge(s !== "", ok));
+        show(id, engineBadge(s !== "", ok, edits[id]));
     }
 }
 /** A Test of the saved settings finished (or the server's last health check came in). */
 export function testResult(id, ok) {
     testedFor[id] = savedSetup(id);
     tested[id] = ok;
+    render();
+}
+/** The form's fields changed (not tested yet), or were saved (`on` false). */
+export function setUnsaved(id, on) {
+    const next = on ? null : undefined;
+    if (edits[id] === next)
+        return;
+    edits[id] = next;
+    render();
+}
+/** A Test of the unsaved edits finished. */
+export function editsTested(id, ok) {
+    edits[id] = ok;
     render();
 }
 /** New settings were saved: the last result no longer applies. */
@@ -71,7 +87,7 @@ function showLocal(id, m) {
     const both = [local.device_speech, local.device_ai].filter((b) => !!b);
     show("pc", both.find((b) => b[1] === "destructive") ?? both.find((b) => b[1] === "warning") ?? both[0]);
     const stem = (m.path ?? "").split(/[\\/]/).pop() ?? "";
-    const line = id === "device_ai" ? aiLine(m, stem.replace(/\.gguf$/i, "")) : (m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem));
+    const line = id === "device_ai" ? aiLine(m, stem.replace(/\.gguf$/i, "")) : (m.message ?? (m.state === "off" ? "Not loaded: no function uses it." : stem));
     const e = document.getElementById(`engine_${id}_text`);
     if (e)
         e.textContent = line;

@@ -200,8 +200,11 @@ function row(m) {
     text.append(el("span", "lw-mt-when", m.title || when), el("span", "lw-mt-facts", facts));
     const st = statusText(m);
     const line = st || m.preview || (m.turns ? "" : "Nothing was said");
-    if (line)
-        text.append(el("span", `lw-mt-preview${m.status === "failed" ? " is-err" : ""}`, line));
+    if (line) {
+        const p = el("span", `lw-mt-preview${m.status === "failed" ? " is-err" : ""}`, line);
+        p.dir = "auto";
+        text.append(p);
+    }
     const ico = iconEl(ICON.notetaker, 20);
     ico.classList.add("lw-mt-ico");
     open.append(ico, text);
@@ -330,7 +333,9 @@ function showDetail(m) {
     $("mt_retry").hidden = m.status !== "failed";
     const turns = m.turns.map((t) => {
         const r = el("div", `lw-mt-turn is-${t.speaker}`);
-        r.append(el("span", "lw-mt-stamp", clock(t.start_ms)), el("span", "lw-mt-who", t.speaker === "me" ? "Me" : "Others"), el("p", `lw-mt-said${t.error ? " is-err" : ""}`, t.error ? `Not transcribed: ${t.error}` : t.text));
+        const said = el("p", `lw-mt-said${t.error ? " is-err" : ""}`, t.error ? `Not transcribed: ${t.error}` : t.text);
+        said.dir = "auto";
+        r.append(el("span", "lw-mt-stamp", clock(t.start_ms)), el("span", "lw-mt-who", t.speaker === "me" ? "Me" : "Others"), said);
         return r;
     });
     if (!turns.length && m.status === "done") {

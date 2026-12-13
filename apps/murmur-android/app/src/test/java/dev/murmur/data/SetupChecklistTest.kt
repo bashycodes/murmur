@@ -63,11 +63,9 @@ class SetupChecklistTest {
         assertNull(SetupChecklist.banner(allOk.copy(a11y = Status.STARTING)))
     }
 
-    @Test fun micSubtitleMentionsTheDebugAudioException() {
-        val on = SetupChecklist.rows(allOk.copy(mic = false, keepDebugAudio = true)).first()
-        assertTrue(on.subtitle, "debug audio" in on.subtitle)
-        val off = SetupChecklist.rows(allOk.copy(mic = false)).first()
-        assertFalse("debug audio" in off.subtitle)
+    @Test fun micSubtitleIsTheStateText() {
+        assertEquals("Audio is never stored", SetupChecklist.rows(allOk).first().subtitle)
+        assertEquals("X", SetupChecklist.rows(allOk.copy(audio = "X")).first().subtitle)
     }
 
     @Test fun bannerNamesRequiredStepsFirstThenRecommended() {

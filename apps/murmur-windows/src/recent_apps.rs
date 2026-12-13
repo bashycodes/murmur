@@ -155,6 +155,19 @@ pub fn style_choices(recent: &RecentApps) -> StyleChoices {
     }
 }
 
+/// What Insights calls an app: its friendly name, else the exe stem with a
+/// capital (`mychat.exe` -> `Mychat`). Only exe names are kept, so there is
+/// no path to read a file description from.
+pub fn display_name(exe: &str) -> String {
+    let stem = bucket_key(&exe_name(exe.trim()));
+    if let Some(n) = friendly_name(&stem) {
+        return n.to_string();
+    }
+    let mut c = stem.chars();
+    c.next()
+        .map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+}
+
 /// Display names for common Windows exe stems (no file-version lookup).
 pub fn friendly_name(stem: &str) -> Option<&'static str> {
     Some(match stem {
@@ -293,6 +306,14 @@ mod tests {
         std::fs::write(&p, "not json").unwrap();
         assert!(RecentAppStore::open(&p).data.apps.is_empty());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn display_name_is_friendly_or_capitalised_stem() {
+        assert_eq!(display_name("WindowsTerminal.exe"), "Windows Terminal");
+        assert_eq!(display_name("explorer.exe"), "File Explorer");
+        assert_eq!(display_name("mychat.exe"), "Mychat");
+        assert_eq!(display_name(""), "");
     }
 
     #[test]

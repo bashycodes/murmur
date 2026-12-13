@@ -16,13 +16,14 @@ export const functionsLink = `<button type="button" class="lw-link" data-go="set
 
 const link = (page: string, text: string): string => `<button type="button" class="lw-link" data-go="${page}">${text} →</button>`;
 
-/** A function's engine: its dropdown, `desc` (what it does) and the save message. */
+/** A function's engine: what runs it now (and an unencrypted warning), its
+ *  dropdown, `desc` (what it does) and the save message. */
 export const engineGroup = (f: string, desc: string): string =>
   group(
     "Engine",
     row(
       `<label for="fn_engine_${f}">Engine</label>`,
-      `${desc} <span id="fn_msg_${f}" class="hint" role="status"></span>`,
+      `<span class="lw-fn-now" id="fn_now_${f}"></span> <span class="lw-fn-now err" id="fn_warn_${f}"></span> ${desc} <span id="fn_msg_${f}" class="hint" role="status"></span>`,
       `<select id="fn_engine_${f}" class="fl-select lw-w220" data-function="${f}"></select>
      <button type="button" class="lw-link" data-go="settings-engines" id="fn_setup_${f}" hidden>Set up →</button>`,
     ),

@@ -329,7 +329,7 @@ object Plugins {
         return Accent.entries[(h % Accent.entries.size).toInt()]
     }
 
-    /** The row's line under the name: what the plugin does (the badge says why it can't run). */
+    /** What the plugin's output does, with a webhook's host (the editor, a run's steps); the lists show [subtitle]. */
     fun does(r: PluginRow): String = when (r.sink) {
         "paste" -> "Pastes where you are"
         "popup" -> "Shows in a card"
@@ -338,6 +338,22 @@ object Plugins {
         "tasker" -> "Sends to Tasker"
         "system" -> SystemOutput.app(r.system)?.let { "Opens ${it.noun}" } ?: "Opens an app"
         else -> "No output yet"
+    }
+
+    /**
+     * A8: the line under a plugin's name in the lists (Plugins, Carousel, Selected text sheet): its AI
+     * step's "What it is", else "When …" from its "Use when…" line, else [does] without the host (that
+     * shows only in the editor). Always one line.
+     */
+    fun subtitle(r: PluginRow): String {
+        val what = aiOf(r.ai).first.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val use = r.useWhen.replace(Regex("\\s+"), " ").trim()
+        return when {
+            what.isNotEmpty() -> what.replaceFirstChar { it.uppercase() }
+            use.isNotEmpty() -> if (use.startsWith("when", ignoreCase = true)) use.replaceFirstChar { it.uppercase() } else "When $use"
+            r.sink == "webhook" -> "Sends to a web address"
+            else -> does(r)
+        }
     }
 
     /** The URL with its query masked: what is shown outside the URL field. */

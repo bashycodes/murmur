@@ -21,7 +21,7 @@
 .lw-mt-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lw-mt-when { font-weight: 550; }
 .lw-mt-facts { color: var(--foreground-tertiary); }
-.lw-mt-preview { color: var(--foreground-tertiary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lw-mt-preview { color: var(--foreground-tertiary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; unicode-bidi: plaintext; }
 .lw-mt-preview.is-err, .lw-mt-said.is-err { color: var(--destructive); }
 .lw-mt-actions { flex: none; display: flex; align-self: center; gap: 2px; }
 

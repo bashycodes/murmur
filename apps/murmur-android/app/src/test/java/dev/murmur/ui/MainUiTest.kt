@@ -52,8 +52,10 @@ class MainUiTest {
         assertFalse("Microphone" in t)
     }
 
-    @Test fun cardsAreGroupedByDayWithRouteTagAndTalkBackText() {
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun cardsAreGroupedByDayAndTagOnlyAnUnusualRoute() {
         add("Running ten minutes late.", route = "remote")
+        add("Water the plants tonight.", route = "remote")
         add("Send me the address again?", route = "local")
         add("Groceries on the way home?", route = null, at = System.currentTimeMillis() - 86_400_000L)
         val a = launch()
@@ -61,21 +63,45 @@ class MainUiTest {
         assertTrue(t.toString(), "Today" in t)
         assertTrue("Yesterday" in t)
         assertTrue("Running ten minutes late." in t)
-        assertTrue("Your server" in t)
+        assertFalse("the usual route gets no tag", "Your server" in t)
         assertTrue("This phone" in t)
+        assertFalse("no separate Copy row", "Copy" in t)
         assertTrue("Today above its cards", t.indexOf("Today") < t.indexOf("Running ten minutes late."))
         assertTrue("newest first", t.indexOf("Send me the address again?") < t.indexOf("Running ten minutes late."))
-        val card = walk(a.window.decorView).first { it.isFocusable && it.contentDescription?.startsWith("Running ten minutes late.") == true }
-        assertTrue(card.contentDescription.toString(), card.contentDescription.endsWith(", Your server"))
+        val card = walk(a.window.decorView).first { it.isFocusable && it.contentDescription?.startsWith("Send me the address again?") == true }
+        assertTrue(card.contentDescription.toString(), card.contentDescription.endsWith(", This phone"))
+        val info = android.view.accessibility.AccessibilityNodeInfo.obtain()
+        card.onInitializeAccessibilityNodeInfo(info)
+        assertTrue(info.actionList.toString(), info.actionList.any { it.id == android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK && it.label == "Copy" })
         UiTestKit.assertTouchTargets(a, "home")
+        UiTestKit.shot(a, "home", "home.png")
     }
 
-    @Test fun copyPutsTheTextOnTheClipboard() {
+    @Test fun tappingACardCopiesItsText() {
         add("Copy me please.")
         val a = launch()
-        walk(a.window.decorView).first { it.isClickable && it.contentDescription?.startsWith("Copy dictation from ") == true }.performClick()
+        walk(a.window.decorView).first { it.isClickable && it.contentDescription?.startsWith("Copy me please.") == true }.performClick()
         val clip = ctx.getSystemService(ClipboardManager::class.java).primaryClip
         assertEquals("Copy me please.", clip?.getItemAt(0)?.text?.toString())
+        assertTrue(org.robolectric.shadows.ShadowToast.getTextOfLatestToast().startsWith("Copied"))
+    }
+
+    @Test fun tappingAnEmptyCardCopiesNothing() {
+        app.history.add(HistoryRow(0, System.currentTimeMillis(), "com.example.chat", "EMPTY", "", "", false, 800), Retention.KEEP)
+        val a = launch()
+        walk(a.window.decorView).first { it.isClickable && it.contentDescription?.startsWith("(no speech)") == true }.performClick()
+        assertEquals(HomeTab.NOTHING, org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertEquals(null, ctx.getSystemService(ClipboardManager::class.java).primaryClip)
+    }
+
+    /** A5: the Home list ends with a row into History (all dictations, and search). */
+    @Test fun olderDictationsRowOpensHistory() {
+        add("Only one so far.")
+        val a = launch()
+        UiTestKit.rowTitled(a, HomeTab.OLDER).performClick()
+        val i = shadowOf(a).nextStartedActivity
+        assertEquals(HistoryActivity::class.java.name, i.component?.className)
+        assertEquals(-1L, i.getLongExtra(HistoryActivity.EXTRA_ID, -1))
     }
 
     @Test fun moreMenuOpensDetailsAndDeletes() {

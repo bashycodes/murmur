@@ -1,25 +1,31 @@
-// The last DevView (`dev_get` / `dev_set`) and OrView (`dev_or_*`) the page
-// received, shared by every page that shows engine or cloud state. The
-// page that fetched a view publishes it; others subscribe instead of
-// reaching into each other.
+// The last DevView (`dev_get` / `dev_set`), OrView (`dev_or_*`) and
+// Functions map (`dev_functions_get`) the page received, shared by every
+// page that shows engine or cloud state. The page that fetched a view
+// publishes it; others subscribe instead of reaching into each other.
 
-import type { DevView, OrView } from "./types.js";
+import type { DevView, FunctionTile, OrView } from "./types.js";
 
 type DevListener = (v: DevView) => void;
 type OrListener = (v: OrView | null, prev: OrView | null) => void;
 
 const devListeners: DevListener[] = [];
 const orListeners: OrListener[] = [];
+const fnListeners: (() => void)[] = [];
 
 export const views = {
   dev: null as DevView | null,
   or: null as OrView | null,
+  /** D177: Settings → Functions (`dev_functions_get`); null until loaded or when it failed. */
+  fns: null as FunctionTile[] | null,
 
   onDev(l: DevListener): void {
     devListeners.push(l);
   },
   onOr(l: OrListener): void {
     orListeners.push(l);
+  },
+  onFns(l: () => void): void {
+    fnListeners.push(l);
   },
 
   setDev(v: DevView): void {
@@ -31,5 +37,9 @@ export const views = {
     const prev = views.or;
     views.or = v;
     for (const l of orListeners) l(v, prev);
+  },
+  setFns(v: FunctionTile[] | null): void {
+    views.fns = v;
+    for (const l of fnListeners) l();
   },
 };

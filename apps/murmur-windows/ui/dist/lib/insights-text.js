@@ -1,5 +1,5 @@
 // Insights words that need no DOM: route names and shares, the words-bar
-// key, the heatmap legend, the streak pair, and backend ISO days in the
+// key, the heatmap legend and width, the streak pair, and backend ISO days in the
 // app's date format. Tested in tests/insights-text.test.mjs.
 import { cloudShortName } from "./provider-names.js";
 export const ROUTES = ["pc", "server", "cloud"];
@@ -30,6 +30,14 @@ export const LEGEND_LEVELS = ["h1", "h2", "h3", "h4"];
 /** The heatmap legend's markup, reading Less → More. */
 export function legendHtml() {
     return `Less${LEGEND_LEVELS.map((h) => `<i class="${h}"></i>`).join("")}More`;
+}
+/** Heatmap columns (insights.css .fl-heat): weekday label 28 px, then
+ *  13 px weeks, 6 px apart. */
+const LABEL_PX = 28;
+const WEEK_PX = 13 + 6;
+/** How many of the newest `all` weeks fit `width` px (at least 1). */
+export function weeksThatFit(width, all) {
+    return Math.max(1, Math.min(all, Math.floor((width - LABEL_PX) / WEEK_PX)));
 }
 function days(n) {
     return n === 1 ? "1 day" : `${n} days`;

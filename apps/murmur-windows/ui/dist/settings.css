@@ -224,6 +224,13 @@ p.hint,
 .hint.warn {
   color: var(--warning);
 }
+/* A function page's "Now: <engine> · <model>" line and its warning (D177). */
+.lw-fn-now {
+  display: block;
+}
+.lw-fn-now:empty {
+  display: none;
+}
 .lw-actions,
 .lw-toolbar {
   display: flex;

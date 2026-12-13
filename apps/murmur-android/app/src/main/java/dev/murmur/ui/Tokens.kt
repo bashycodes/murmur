@@ -46,8 +46,8 @@ internal class Tokens private constructor(
     val routePhoneBg: Int, val routePhoneFg: Int, val routeServerBg: Int, val routeServerFg: Int, val routeCloudBg: Int, val routeCloudFg: Int,
     /** `.lw-rank`. */
     val rankBg: Int, val rankFg: Int,
-    /** `.lw-seg`: track, selected segment, selected text, other text. */
-    val segBg: Int, val segOn: Int, val segOnText: Int, val segText: Int,
+    /** `.lw-seg`: track, other text (the selected segment takes the accent, A27). */
+    val segBg: Int, val segText: Int,
     /** Status dots (`--success-500`, `--glow-300`). */
     val dotOk: Int, val dotWarn: Int,
 ) {
@@ -72,7 +72,7 @@ internal class Tokens private constructor(
             routePhoneBg = c("#ceedea"), routePhoneFg = c("#034f46"), routeServerBg = c("#f7ebff"), routeServerFg = c("#502b66"),
             routeCloudBg = c("#fce5d1"), routeCloudFg = c("#3c2407"),
             rankBg = c("#eeebe3"), rankFg = c("#30302f"),
-            segBg = c("#eeebe3"), segOn = c("#ffffff"), segOnText = c("#1a1a1a"), segText = c("#30302f"),
+            segBg = c("#eeebe3"), segText = c("#30302f"),
             dotOk = c("#4fbf78"), dotWarn = c("#ffa946"),
         )
 
@@ -90,7 +90,7 @@ internal class Tokens private constructor(
             routePhoneBg = c("#034f46"), routePhoneFg = c("#b8e4dc"), routeServerBg = c("#3c2947"), routeServerFg = c("#f0d7ff"),
             routeCloudBg = c("#251403"), routeCloudFg = c("#facda1"),
             rankBg = c("#30302f"), rankFg = c("#deddd7"),
-            segBg = c("#30302f"), segOn = c("#1a1a1a"), segOnText = c("#e9e8e1"), segText = c("#deddd7"),
+            segBg = c("#30302f"), segText = c("#deddd7"),
             dotOk = c("#34d399"), dotWarn = c("#f97316"),
         )
     }

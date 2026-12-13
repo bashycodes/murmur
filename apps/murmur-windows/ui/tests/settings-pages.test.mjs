@@ -123,3 +123,11 @@ test("engines are chosen on Functions only; the old pickers are gone", async () 
 test("Appearance and app shows what's new again", () => {
   assert.match(settingsAppPage.template, /data-whats-new/);
 });
+
+test("every Settings nav item has its own icon, none borrowed from a main page", async () => {
+  const { MAIN_NAV, SETTINGS_NAV } = await import("../dist/nav.js");
+  const items = SETTINGS_NAV.flatMap(([, list]) => list);
+  assert.equal(new Set(items.map((n) => n.icon)).size, items.length);
+  const main = new Map(MAIN_NAV.map((n) => [n.icon, n.label]));
+  for (const n of items) if (main.has(n.icon)) assert.equal(main.get(n.icon), n.label, `${n.label} uses the ${main.get(n.icon)} icon`);
+});

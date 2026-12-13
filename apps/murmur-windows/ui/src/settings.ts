@@ -189,6 +189,7 @@ router.onNavigate((id, prev) => {
   const p = PAGES.find((x) => x.id === id);
   if (!p) return;
   const settings = $<HTMLElement>("settings");
+  const wasOpen = !settings.hidden;
   if (p.area === "main") {
     lastMain = id;
     settings.hidden = true;
@@ -200,6 +201,13 @@ router.onNavigate((id, prev) => {
     showPage("settings", id);
     $<HTMLElement>("settings_body").scrollTop = 0;
     focusRowOf(id, prev);
+  }
+  // W6: Settings is modal: the app behind it is inert while it is open;
+  // focus goes to its search field, and back to the Settings button after.
+  const open = !settings.hidden;
+  if (open !== wasOpen) {
+    $<HTMLElement>("app_shell").inert = open;
+    $<HTMLElement>(open ? "settings_search" : "nav_settings").focus();
   }
   markNav();
 });

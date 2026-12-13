@@ -55,7 +55,7 @@ unknown apps" for Files), or use the platform-tools install command over USB. Op
 and grant, in this order: *Microphone* → *Display over other apps* → *Accessibility service*
 (Settings → Accessibility → Murmur → on; if the switch is greyed out: Settings → Apps →
 Murmur → ⋮ → *Allow restricted settings*, then retry) → *Notifications* → *Battery: allow
-background* (each is a row on the *Permissions* page, menu ☰ → Permissions: tap it). The Permissions page's *Status* card must show
+background* (each is a row on the *Permissions* page, menu ☰ → Permissions: tap it). *Settings → Server & diagnostics* → *Engine* card must show
 *Native engine* `murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26).
 
 **3. Point it at the server.** Menu ☰ → *Settings* → *Engines* → *Your server*: host = the PC's
@@ -227,9 +227,9 @@ tools/check_native_so.sh app/build/outputs/apk/debug/app-debug.apk
 manifest asks for any network permission but INTERNET (`verifyDebugOnlyInternetPermission`).
 `check_native_so.sh` also requires the cloud STT client in the native library (D18).
 
-If you skip `build-native.sh`, the APK still installs, but the Permissions page's *Native engine* row
+If you skip `build-native.sh`, the APK still installs, but the *Server & diagnostics* page's *Native engine* row
 says "Unavailable". Only the mock engine works in that build. Without the LLM plugin
-(`--no-llm`) dictation works, and turning on AI cleanup makes the Permissions page's *AI cleanup* row
+(`--no-llm`) dictation works, and turning on AI cleanup makes the *Server & diagnostics* page's *AI model on this phone* row
 say "Failed to load … plugin missing". If the home screen says **"Native library mismatch"**, the
 APK was packaged with a `libmurmur_ffi.so` that lacks the phone engine or the server route:
 rebuild it with `tools/build-native.sh`.
@@ -259,7 +259,7 @@ as Bulgarian on `base-q5_1` + auto). So *Settings → Language* now defaults to 
 language**: with a multilingual whisper model loaded, the phone's language is used (if whisper
 supports it); with an English-only file, Parakeet, or no phone engine it stays auto. Pick
 *Auto-detect* or a language to override; an explicit choice is kept. A stored *Auto-detect*
-from before this change is treated as the default once. The Permissions page shows the language the
+from before this change is treated as the default once. The *Server & diagnostics* page shows the language the
 next dictation uses ("Language: English (phone language)"). A direct link looks like
 `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin`.
 
@@ -315,7 +315,7 @@ whisper files with size / speed / quality; tapping one copies its download link 
 
 The app copies the file into its private storage (`files/models/`) and loads it. The
 original in `Download/` can be deleted afterwards. The import page's *Status* card shows it as
-*Active model*; the Permissions page's *Status* card shows *Native engine* `murmur-ffi <version>+<commit>`
+*Active model*; the *Server & diagnostics* page's *Engine* card shows *Native engine* `murmur-ffi <version>+<commit>`
 (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26) and *Speech engine* `Loaded: ggml-base.en-q5_1.bin`. To switch
 models, tap *Use* under another imported file. *Delete* (asks first) frees the space.
 
@@ -327,7 +327,7 @@ English-only, more accurate engine (D12). On the PC, get the folder
 folder to the phone. *Settings → Speech to text* → tap the model card (*Model on this phone*) → *Parakeet
 model folder → Import model folder…* and pick the folder; the app copies the four files into
 `files/parakeet/<name>/` and switches the engine. *Model on this phone → Whisper* switches back. If Parakeet fails to load (RAM, files), the
-app loads the whisper model instead and the Permissions page says "Parakeet failed: …".
+app loads the whisper model instead and the *Server & diagnostics* page says "Parakeet failed: …".
 On the phone Parakeet decodes **greedy** (one recognizer; saves ≈ 0.6 GB RAM, dictionary words
 are not used as hotwords). *Developer settings → Engine options → On-device decoding (Parakeet)* switches to *Auto* (beam
 search with dictionary hotwords, plus a greedy recognizer) or *Beam only*; changing it reloads
@@ -351,7 +351,7 @@ SHA-256 against the pins; anything else is refused with the file that differs.
 
 Set *Settings → Language* to *Hebrew* (or leave *Phone language* on a Hebrew phone). The phone keeps
 **one** speech model in RAM: while the language is Hebrew it loads only the Hebrew model, and
-switching to another language reloads the default engine (a few seconds; the Permissions page shows
+switching to another language reloads the default engine (a few seconds; the *Server & diagnostics* page shows
 "Loading the Hebrew speech model…"). If the Hebrew model fails to load, whisper is used and the
 debug log says "Hebrew model failed: …". Auto-detect stays English-first.
 
@@ -465,7 +465,7 @@ current value and open a page:
 The rule: a page with typed fields has *Save* in the top bar (grey until something changed and
 every field is valid; errors under the field; leaving with unsaved changes asks *Discard
 changes?*); switches and choices apply at once, like Developer → *Debug log & audio*. The
-Permissions page's *Language* and *AI cleanup* lines open their pages.
+*Server & diagnostics*' *Language* and *AI cleanup* lines open their pages.
 
 ## Developer settings layout
 
@@ -510,8 +510,8 @@ It is **off by default** and never uses the network.
 2. Copy it to the phone's `Download/`.
 3. *Settings → AI cleanup → AI cleanup model → Import model file…*. The import refuses non-GGUF files
    and checks free space; a 1 GB copy takes a minute.
-4. *Settings → AI cleanup → Clean up with local AI* → on, pick the strength (both apply at once). The Permissions page's
-   *AI cleanup* row shows `qwen2.5-…gguf` once it has loaded (10–60 s; a little longer than in 0.2,
+4. *Settings → AI cleanup → Clean up with local AI* → on, pick the strength (both apply at once). The *Server & diagnostics* page's
+   *AI model on this phone* row shows `qwen2.5-…gguf` once it has loaded (10–60 s; a little longer than in 0.2,
    because the model's instructions are prepared at load).
 
 When the formatted text leaves nothing for the model to do, it is skipped: History and
@@ -667,7 +667,7 @@ Every screen uses the app design (top bar, cards, light and dark):
 |---|---|
 | Shell | top bar with the menu ☰; bottom bar *Home* / *Dictionary* / *Style* / *Snippets*; drawer: words / wpm / day streak, *Engines* card (opens where routing is set), *Settings*, *Permissions* (badge "N to fix"), *Help*, *More* (Notes, Quick note, Insights, History, Start / show bubble, Stop bubble, Speech model (local / hybrid), Developer settings (when visible)), version. Back closes the drawer first |
 | Home | notices while dictation can't start (they open Permissions / Settings); recent dictations as cards by day (text, time · app, route tag, *Copy*, ⋮ *Open details* / *Delete*) |
-| Permissions | banner while a required permission is missing; *Setup* (5 permissions + *Keep it running*); *Status* (Native engine, Speech engine, Language → Settings · Language, AI cleanup → Settings · AI cleanup, Version) |
+| Permissions | banner while a required permission is missing; *Setup* (5 permissions + *Keep it running*); footer: what leaves the phone, from Functions. The engine status moved to Server & diagnostics → *Engine* |
 | Dictionary / Snippets tabs | search, cards (*heard → word*, *say → paste*), **+** to add, tap to edit, TalkBack action / long-press to delete; *Suggestions* card above the words while any wait; top-bar *Import or export* (JSON). Edit page: *Save* and *Delete* in the top bar (Save when changed + valid), Discard prompt, *Snippet* switch |
 | Style tab | group pills (Personal / Work / Email / Other), the phone's apps in that group (**+** adds one), a card per style with its rule and an example; a tap saves it |
 | History | *Keep dictations* (→ Settings · History), *Show the raw transcript*, search from 8 entries, cards grouped by day (text, time · app, route tag, result badge, *Copy*, ⋮ *Open details* / *Delete*); *Clear all* in the top bar. Detail: text, raw transcript, when / app / result / inserted / timings, *Copy*, *Delete dictation* |
@@ -685,7 +685,7 @@ Every screen uses the app design (top bar, cards, light and dark):
 - [ ] Over a retired `local` or `remote` install: dictionary/history kept. Developer settings
       visible in *Settings → Advanced*. Host validation (*Server* page): `http://x`, `10.0.0.1:7313`, `256.1.1.1`,
       `a_b.com` show inline errors and the top-bar *Save* greys out.
-- [ ] Server off: dictation works on the phone (Permissions page `Loaded: client: …`); *Test
+- [ ] Server off: dictation works on the phone (Server & diagnostics `Loaded: client: …`); *Test
       session* (*Developer settings → Engine options*) says `OK: Client (on-device) · … EMPTY (no_speech)`.
 - [ ] Server up (VPN): *Test connection* shows median RTT + server version;
       dictation → last engine `Server …`, optional badge `[S]` on the preview line; Server info
@@ -703,7 +703,7 @@ Every screen uses the app design (top bar, cards, light and dark):
       changes the hub row on Back without *Save*; *Timing & limits* *Save* stays grey for 25 min
       (red "Enter 1–20 minutes") and Back after an edit asks *Discard changes?*; TalkBack reads
       each switch row as one switch and each choice as a radio button; dark mode follows the phone.
-- [ ] Settings changes apply to the next dictation without reloading the model (Permissions page
+- [ ] Settings changes apply to the next dictation without reloading the model (Server & diagnostics
       keeps `Loaded:`; logcat `MurmurEngine` shows no reload) unless *Keep loaded while the server is used* changed.
 - [ ] Token survives an app restart (Keystore); *Clear* + *Save* removes it. With TalkBack (or a
       UI dump) the token field reads "set (hidden)", also after *Show*.
@@ -750,7 +750,7 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
 - [ ] logcat (`MurmurEngine`, `MurmurService`, `MurmurDebug`) never shows the key (search for its last 8 characters).
 
 **Native engine / packaging**
-- [ ] The Permissions page's *Native engine* row shows `murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26), not "Unavailable". This is
+- [ ] The *Server & diagnostics* page's *Native engine* row shows `murmur-ffi <version>+<commit>` (e.g. `murmur-ffi 0.2.0+1a2b3c4`; D26), not "Unavailable". This is
       the first time `System.loadLibrary` runs on bionic: `libc++_shared.so` is resolved,
       and there is no `dlopen` error under `MurmurEngine`.
 - [ ] Android 15 / 16 KB-page device (e.g. Pixel 8+ with the 16 KB developer option): the
@@ -767,11 +767,11 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
       `dropped_samples` yet.
 
 **AI cleanup** (`tools/build-native.sh --whisper --llm`; host-proven with Qwen2.5 0.5B/1.5B)
-- [ ] The Permissions page's *AI cleanup* row shows `qwen2.5-0.5b-instruct-q4_k_m.gguf`, not "Failed to
+- [ ] The *Server & diagnostics* page's *AI model on this phone* row shows `qwen2.5-0.5b-instruct-q4_k_m.gguf`, not "Failed to
       load". This is the first `System.loadLibrary("murmur_llm")` plus the core's
       `dlopen("libmurmur_llm.so")` on bionic. Note the load time (switch on → line appears).
 - [ ] Dictate "um so I think we should meet tomorrow at noon". History shows *AI cleaned*
-      and its detail page `llm … ms`. Note `asr`/`llm` ms, phone and SoC. Over 3 s → `llm_timeout` and the raw
+      and its detail page (Technical details) `AI … ms`. Note the speech / AI ms, phone and SoC. Over 3 s → `llm_timeout` and the raw
       text (expected on slow phones; then try 0.5B or turn it off).
 - [ ] Whisper and the LLM loaded together: no crash, no low-memory kill of the service
       while switching apps (both ggml copies coexist: `libmurmur_ffi.so` keeps whisper's, the

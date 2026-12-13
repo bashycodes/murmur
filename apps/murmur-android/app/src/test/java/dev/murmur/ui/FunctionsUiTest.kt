@@ -203,7 +203,7 @@ class FunctionsUiTest {
         assertEquals(Page.FUNCTIONS.name, shadowOf(hub).nextStartedActivity.getStringExtra(SettingsActivity.EXTRA_PAGE))
         // The drawer's Speech to text and AI cleanup lines.
         assertEquals(Page.FUNCTIONS, ShellPages.speechLine(app.dev.load(), true).page)
-        assertEquals(Page.FUNCTIONS, ShellPages.cleanupLine(app.settings.load(), app.dev.load()).page)
+        assertEquals(Page.FUNCTIONS, ShellPages.cleanupLine(app.dev.load()).page)
     }
 
     @Test fun drawsThePage() {

@@ -63,7 +63,10 @@ pub(super) fn history_clear(state: tauri::State<'_, AppState>) -> Result<usize, 
 #[tauri::command]
 pub(super) fn insights_get(state: tauri::State<'_, AppState>) -> insights::View {
     let today = insights::local_date(history::now_ms());
-    state.insights.lock().unwrap().view(today)
+    let own = std::env::current_exe()
+        .ok()
+        .map(|p| crate::context::exe_name(&p.to_string_lossy()));
+    state.insights.lock().unwrap().view(today, own.as_deref())
 }
 
 /// Clear every count (History is untouched and is not re-added).

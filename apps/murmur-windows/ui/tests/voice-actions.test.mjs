@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  chordKeys,
   actionStatus as statusOf,
   draftProblem,
   ensureLayout,
@@ -144,11 +145,11 @@ test("every plugin runs on what is said or on selected text; an older runs_on ch
   assert.deepEqual(statusOf(old), statusOf(plain));
   assert.deepEqual(statusOf(old), {
     ready: true,
-    text: "On: hold Win+Shift+Q and speak, or select text and tap it. AI reads the fields, then what it wrote is pasted where you are.",
+    text: "On: hold Win+Shift+Q and speak, or select text and tap it. Ask AI, then what it wrote is pasted where you are.",
   });
   assert.equal(triggerLabel(old), "Hold Win+Shift+Q");
   const bare = { ...old, trigger: { kind: "hold", chord: "" } };
-  assert.deepEqual(statusOf(bare), { ready: true, text: "On, with no shortcut: the Auto plugin shortcut picks it. AI reads the fields, then what it wrote is pasted where you are." });
+  assert.deepEqual(statusOf(bare), { ready: true, text: "On, with no shortcut: the Auto plugin shortcut picks it. Ask AI, then what it wrote is pasted where you are." });
 });
 
 test("a phone-app output is kept and labelled phone only, never ready", () => {
@@ -195,9 +196,9 @@ test("an AI step comes first and its fields edge to the sink", () => {
     next: ["send"],
   });
   assert.equal(a.steps.length, 2);
-  assert.match(actionStatus(l).text, /AI reads the fields, then the text is sent to/);
+  assert.match(actionStatus(l).text, /Ask AI, then the text is sent to/);
   // A paste pastes the AI step's text field (D164).
-  assert.match(actionStatus(linear({ ai, primary: PASTE })).text, /AI reads the fields, then what it wrote is pasted where you are\.$/);
+  assert.match(actionStatus(linear({ ai, primary: PASTE })).text, /Ask AI, then what it wrote is pasted where you are\.$/);
   // Switching it off drops the step; the sinks keep their ids.
   const b = fromLinear({ ...l, ai: null }, a);
   assert.deepEqual(b.entry, ["send"]);
@@ -241,6 +242,8 @@ test("each template opens a laid-out graph core would save", async () => {
     const named = c.id === "blank" ? { ...saved, name: "Sample" } : saved;
     assert.equal(draftProblem(tidyAction(named)), null, c.id);
     if (c.id === "blank") assert.equal(draftProblem(saved), "Give the plugin a name.");
+    // W16: until Save or leaving the field, a missing name isn't said.
+    if (c.id === "blank") assert.equal(draftProblem(saved, false), null);
     const outs = saved.steps.filter((s) => ["paste", "webhook", "script"].includes(s.kind));
     assert.deepEqual(outs.map((s) => s.kind), [l.primary.kind], c.id);
     assert.equal(saved.steps.length, l.ai ? 2 : 1, c.id);
@@ -278,7 +281,7 @@ test("a plugin card's icon and line come from what it does, never its name", () 
   assert.equal(pluginDoes(act([step("p", "paste"), step("w", "webhook")])), "Pastes where you are and sends to a webhook");
   assert.equal(
     pluginDoes(act([ai, step("p", "paste"), step("w", "webhook"), step("s", "script")])),
-    "AI reads fields, then pastes where you are, sends to a webhook and runs a script",
+    "Ask AI, then pastes where you are, sends to a webhook and runs a script",
   );
   assert.equal(pluginDoes(act([ai])), "No output yet");
   assert.equal(pluginChip(act([step("p", "paste"), step("w", "webhook")])).output, "Paste and Webhook");
@@ -337,4 +340,12 @@ test("templates bring a default icon from the list", async () => {
     if (c.id === "blank") assert.equal(a.icon, undefined);
     else assert.ok(Object.hasOwn(PLUGIN_ICONS, a.icon), c.id);
   }
+});
+
+test("a chord splits into its keys, the + key included", () => {
+  assert.deepEqual(chordKeys("Ctrl+Alt+Q"), ["Ctrl", "Alt", "Q"]);
+  assert.deepEqual(chordKeys("Ctrl + Win + Shift"), ["Ctrl", "Win", "Shift"]);
+  assert.deepEqual(chordKeys("Ctrl++"), ["Ctrl", "+"]);
+  assert.deepEqual(chordKeys("Ctrl+Alt++"), ["Ctrl", "Alt", "+"]);
+  assert.deepEqual(chordKeys(""), []);
 });

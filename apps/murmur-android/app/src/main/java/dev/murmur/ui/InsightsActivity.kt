@@ -66,7 +66,7 @@ class InsightsActivity : Activity() {
             sectionLabel("TOTALS")
             card {
                 infoRow("Words dictated", InsightsPage.number(s.totalWords))
-                infoRow("Dictations", InsightsPage.dictations(s.dictations))
+                infoRow("Dictations", InsightsPage.number(s.dictations))
                 infoRow("Average speed", InsightsPage.wpm(s.avgWpm))
                 infoRow("Current streak", InsightsPage.days(s.currentStreak))
                 infoRow("Longest streak", InsightsPage.days(s.longestStreak))

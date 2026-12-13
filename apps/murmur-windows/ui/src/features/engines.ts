@@ -7,8 +7,8 @@
 
 import { $, el, setStatus } from "../lib/dom.js";
 import { devStore } from "../lib/dev-store.js";
-import { forgetTest, testResult } from "./engine-cards.js";
-import { serverFailText, urlTls } from "../lib/format.js";
+import { editsTested, forgetTest, setUnsaved, testResult } from "./engine-cards.js";
+import { bareVersion, serverFailText, serverFix, urlTls } from "../lib/format.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import type { Feature } from "../lib/router.js";
 import type { DevCheck, DevForm, DevView, FieldError, Health, RouteView } from "../lib/types.js";
@@ -36,6 +36,11 @@ let devValid = true;
 let serverDirty = false;
 /** Clear was pressed: the saved token is removed on Save. */
 let tokenCleared = false;
+
+function setDirty(on: boolean): void {
+  serverDirty = on;
+  setUnsaved("server", on);
+}
 
 const HINTS: Record<string, string> = {
   auth_failed: "token rejected — copy it again from the server's token file",
@@ -93,6 +98,8 @@ function fillServer(f: DevForm): void {
 
 function fillDev(f: DevForm): void {
   for (const k of DEV_SWITCHES) $<HTMLInputElement>(`dev_${k}`).checked = f[k];
+  // The saved address (an engine fact; each function page says what it sends).
+  $<HTMLElement>("dev_plain").textContent = f.host && !urlTls(f.host) ? "Unencrypted connection" : "";
   if (!serverDirty) fillServer(f);
   showPinRow();
   // Keeping this PC's model loaded means nothing while this PC is off.
@@ -164,14 +171,14 @@ function healthText(h: Health): string {
   const r = h.rtt_ms;
   const parts = [
     r ? `OK · median ${r.median} ms (${r.min}-${r.max})` : "OK",
-    h.server_version ?? "",
+    bareVersion(h.server_version ?? ""),
     h.asr_backend ?? "",
   ].filter(Boolean);
   return parts.join(" · ");
 }
 
-/** The server card's result box: `ok` null = neutral (running). */
-function showResult(ok: boolean | null, lead: string, rest: string): void {
+/** The server card's result box: `ok` null = neutral (running); `raw` goes behind Details. */
+function showResult(ok: boolean | null, lead: string, rest: string, raw = ""): void {
   const box = $<HTMLElement>("dev_test");
   box.hidden = false;
   box.classList.toggle("is-ok", ok === true);
@@ -180,6 +187,11 @@ function showResult(ok: boolean | null, lead: string, rest: string): void {
   t.replaceChildren();
   if (lead) t.append(el("b", undefined, lead), " ");
   t.append(rest);
+  if (raw) {
+    const d = el("details", "lw-result-details");
+    d.append(el("summary", undefined, "Details"), el("span", undefined, raw));
+    t.append(d);
+  }
 }
 
 /** "38 ms · murmur-server 0.6.0 · parakeet · same pipeline version as this app". */
@@ -190,13 +202,18 @@ function connectedLine(h: Health): string {
       : h.postprocess_match
         ? "same pipeline version as this app"
         : "";
-  return [h.rtt_ms ? `${h.rtt_ms.median} ms` : "", h.server_version ?? "", h.asr_backend ?? "", pp]
+  return [h.rtt_ms ? `${h.rtt_ms.median} ms` : "", bareVersion(h.server_version ?? ""), h.asr_backend ?? "", pp]
     .filter(Boolean)
     .join(" · ");
 }
 
-function showHealth(h: Health): void {
-  if (h.ok) showResult(h.postprocess_match === false ? null : true, "Connected.", connectedLine(h));
+/** `f`: the address and port the result is for (the fields tested, or the saved ones). */
+function showHealth(h: Health, f: Partial<Pick<DevForm, "host" | "port">> = {}): void {
+  if (h.ok) return showResult(h.postprocess_match === false ? null : true, "Connected.", connectedLine(h));
+  const fix = serverFix(h, f.host ?? "", f.port ?? "");
+  // The problem in bold, its fix after it.
+  const [lead, ...then] = fix?.split(/(?<=\.) /) ?? [];
+  if (fix) showResult(false, lead, then.join(" "), healthText(h));
   else showResult(false, "Not connected.", healthText(h));
 }
 
@@ -208,7 +225,7 @@ function showPinRow(): void {
 function showRoute(r: RouteView): void {
   // The backend's health is for the saved settings.
   if (r.health) testResult("server", r.health.ok);
-  if (r.health && !testShown) showHealth(r.health);
+  if (r.health && !testShown) showHealth(r.health, views.dev?.form);
 }
 
 function showDev(v: DevView): void {
@@ -228,12 +245,12 @@ async function loadDev(): Promise<void> {
 async function serverSave(): Promise<void> {
   if (!devValid) return;
   try {
-    serverDirty = false;
+    setDirty(false);
     await devStore.save(readServer());
     forgetTest("server");
     setStatus("dev_status", "Saved — applies to the next dictation", true);
   } catch (e) {
-    serverDirty = true;
+    setDirty(true);
     setStatus("dev_status", errorText(e), false);
   }
 }
@@ -245,11 +262,14 @@ async function devTestConnection(): Promise<void> {
   try {
     // A test of edits not saved yet says nothing about the saved settings.
     const saved = !serverDirty;
-    const h = await invoke<Health>("dev_test_connection", { form: devStore.form(readServer()) });
+    const form = devStore.form(readServer());
+    const h = await invoke<Health>("dev_test_connection", { form });
     if (saved) testResult("server", h.ok);
-    showHealth(h);
+    else editsTested("server", h.ok);
+    showHealth(h, form);
   } catch (e) {
     if (!serverDirty) testResult("server", false);
+    else editsTested("server", false);
     showResult(false, "Not connected.", String(e));
   }
 }
@@ -289,7 +309,7 @@ export const engines: Feature = {
     }
     for (const i of document.querySelectorAll<HTMLInputElement>("[data-dev-field]")) {
       const edited = (): void => {
-        serverDirty = true;
+        setDirty(true);
         showPinRow();
         scheduleCheck();
       };
@@ -312,7 +332,7 @@ export const engines: Feature = {
         .readText()
         .then((t) => {
           $<HTMLInputElement>("dev_token").value = t.trim();
-          serverDirty = true;
+          setDirty(true);
           scheduleCheck();
         })
         .catch(() => setStatus("dev_status", "Clipboard not readable: paste with Ctrl+V", false));
@@ -320,7 +340,7 @@ export const engines: Feature = {
     $<HTMLButtonElement>("dev_token_clear").addEventListener("click", () => {
       $<HTMLInputElement>("dev_token").value = "";
       tokenCleared = true;
-      serverDirty = true;
+      setDirty(true);
       showTokenSaved(false);
       scheduleCheck();
     });
