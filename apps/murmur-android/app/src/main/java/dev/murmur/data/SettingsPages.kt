@@ -8,14 +8,10 @@ import java.util.Locale
 /**
  * Main Settings is a hub with focused sub-pages (ui/SettingsActivity), like Developer settings.
  *
- * Save rule (one for the whole app, matching Developer settings):
- *  * a page with typed fields (Timing & limits, Excluded apps) has Save in the top bar, enabled
- *    only when something changed and every field validates; leaving with unsaved edits asks
- *    "Discard changes?" ([SettingsDraft]);
- *  * a page of switches and choices applies each change at once (Developer → Debug log & audio
- *    and Parakeet decoding work the same way); [effects] says what a change triggers.
- * Either way the whole [Settings] is written (the language / endpoint migrations rely on that),
- * starting from what is stored now, so a page only ever changes its own fields.
+ * Save rule: every page applies each change at once and says "Saved" (switches, choices, sliders,
+ * steppers, checkboxes; no typed fields); [effects] says what a change triggers. The whole
+ * [Settings] is written (the language / endpoint migrations rely on that), starting from what is
+ * stored now, so a page only ever changes its own fields.
  */
 object SettingsPages {
     /**
@@ -25,13 +21,6 @@ object SettingsPages {
      * from Functions › Read aloud (not a hub row).
      */
     enum class Page { HUB, LANGUAGE, STYLE, APP_STYLES, TIMING, BUBBLE, VOICE, APPS, HISTORY, FUNCTIONS, WHATS_NEW }
-
-    enum class Field { ENDPOINT, CAP, DENYLIST }
-
-
-    fun hasForm(p: Page) = p == Page.TIMING || p == Page.APPS
-
-    fun pageOf(f: Field): Page = when (f) { Field.DENYLIST -> Page.APPS; else -> Page.TIMING }
 
     val TITLES = mapOf(
         Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.STYLE to "Writing style", Page.APP_STYLES to "Style per app",
@@ -108,63 +97,18 @@ object SettingsPages {
     /** A retention change that deletes saved dictations right away: confirm first. */
     fun deletesHistory(old: Retention, new: Retention) = strictness(new) > strictness(old)
 
-    private val PACKAGE = Regex("""[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+""")
-
-    /** The form pages' inputs as typed. */
-    data class Input(val endpointMs: String, val capMinutes: String, val denylist: String) {
-        companion object {
-            fun of(s: Settings) = Input(
-                endpointMs = s.endpointSilenceMs.toString(), capMinutes = s.capMinutes.toString(),
-                denylist = s.userDenylist.sorted().joinToString("\n"),
-            )
-        }
-    }
-
-    /** [settings] = [base] with [p]'s fields from [i], or null while any error is shown. */
-    data class Result(val errors: Map<Field, String>, val settings: Settings?)
-
-    fun validate(base: Settings, i: Input, p: Page): Result {
-        val errors = LinkedHashMap<Field, String>()
-        var out = base
-        if (p == Page.TIMING) {
-            val e = i.endpointMs.trim()
-            val ms = if (e.isEmpty()) 0 else e.toIntOrNull()
-            val r = Settings.ENDPOINT_RANGE_MS
-            if (ms == null || (ms != 0 && ms !in r)) errors[Field.ENDPOINT] = "Enter ${r.first}–${r.last} ms, or 0 to stop only when you tap"
-            val cap = i.capMinutes.trim().toIntOrNull()
-            if (cap == null || cap !in 1..20) errors[Field.CAP] = "Enter 1–20 minutes"
-            if (errors.isEmpty()) out = out.copy(endpointSilenceMs = ms!!, capMinutes = cap!!)
-        }
-        if (p == Page.APPS) {
-            val lines = i.denylist.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            val bad = lines.filter { !PACKAGE.matches(it) }
-            if (bad.isNotEmpty()) errors[Field.DENYLIST] = "Not a package name: " + bad.distinct().joinToString(", ") + " (e.g. com.example.app)"
-            else out = out.copy(userDenylist = lines.toSet())
-        }
-        return Result(errors, if (errors.isEmpty()) out else null)
-    }
-}
-
-/** One form page's edit state: what is stored ([saved]) and what the page shows ([draft]). */
-data class SettingsDraft(val base: Settings, val saved: SettingsPages.Input, val draft: SettingsPages.Input, val page: SettingsPages.Page) {
-    val dirty: Boolean get() = when (page) {
-        SettingsPages.Page.TIMING -> draft.copy(denylist = "") != saved.copy(denylist = "")
-        SettingsPages.Page.APPS -> draft.denylist != saved.denylist
-        else -> false
-    }
-
-    fun edit(f: SettingsPages.Input.() -> SettingsPages.Input) = copy(draft = draft.f())
-
-    /** Validated against the store as it is now ([stored]), so Save never undoes another page. */
-    fun result(stored: Settings = base) = SettingsPages.validate(stored, draft, page)
-
-    fun canSave(stored: Settings = base) = dirty && result(stored).settings != null
-
-    /** The store changed under the page: keep this page's edits, take the new stored values. */
-    fun rebase(stored: Settings) = copy(base = stored, saved = SettingsPages.Input.of(stored))
-
-    companion object {
-        fun of(s: Settings, page: SettingsPages.Page) = SettingsPages.Input.of(s).let { SettingsDraft(s, it, it, page) }
+    /**
+     * Excluded apps' "Your apps" list: the [saved] packages first (also ones not installed, by
+     * package name, so they can be unchecked), then the other [installed] apps outside the
+     * [builtIn] list, each part by label; [query] matches label or package.
+     */
+    fun excludedRows(installed: List<AppStyles.App>, saved: Set<String>, builtIn: (String) -> Boolean, query: String = ""): List<AppStyles.App> {
+        val q = query.trim()
+        val byLabel = compareBy<AppStyles.App, String>(String.CASE_INSENSITIVE_ORDER) { it.label }.thenBy { it.pkg }
+        val known = installed.associateBy { it.pkg }
+        val mine = saved.map { known[it] ?: AppStyles.App(it, it) }.sortedWith(byLabel)
+        val rest = installed.filter { it.pkg !in saved && !builtIn(it.pkg) }.distinctBy { it.pkg }.sortedWith(byLabel)
+        return (mine + rest).filter { q.isEmpty() || it.label.contains(q, ignoreCase = true) || it.pkg.contains(q, ignoreCase = true) }
     }
 }
 
@@ -225,7 +169,8 @@ object SettingsSummary {
         return "On · ${shortModel(llm) ?: "no model imported"} · ${levelName(s.effectiveCleanup)}"
     }
 
-    private fun seconds(ms: Int): String {
+    /** 1500 → "1.5", 2000 → "2". */
+    fun seconds(ms: Int): String {
         val v = ms / 1000.0
         return if (ms % 1000 == 0) "${ms / 1000}" else String.format(Locale.ROOT, "%.1f", v).trimEnd('0').trimEnd('.')
     }

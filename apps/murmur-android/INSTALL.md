@@ -700,8 +700,8 @@ Every screen uses the app design (top bar, cards, light and dark):
 - [ ] Both engines off (*Settings → Speech to text*) → the red "Dictation disabled" banner (also on the hub's status card); tapping the bubble
       toasts "Dictation disabled — enable server or client in Developer settings".
 - [ ] *Settings* hub: every row's grey line matches its page; toggling *Bubble → Live preview*
-      changes the hub row on Back without *Save*; *Timing & limits* *Save* stays grey for 25 min
-      (red "Enter 1–20 minutes") and Back after an edit asks *Discard changes?*; TalkBack reads
+      changes the hub row on Back without *Save*; *Timing & limits* and *Excluded apps* save each
+      change at once with a short "Saved" (minutes stop at 1 and 20); TalkBack reads
       each switch row as one switch and each choice as a radio button; dark mode follows the phone.
 - [ ] Settings changes apply to the next dictation without reloading the model (Permissions page
       keeps `Loaded:`; logcat `MurmurEngine` shows no reload) unless *Keep loaded while the server is used* changed.

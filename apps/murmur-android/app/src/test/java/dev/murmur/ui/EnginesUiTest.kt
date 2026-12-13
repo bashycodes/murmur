@@ -78,7 +78,7 @@ class EnginesUiTest {
     @Test fun eachEnginesPageHoldsWhatItNeedsWithItsStatus() {
         val wants = mapOf(
             Engine.DEVICE to listOf("Speech model", "Hebrew model", "AI cleanup model", "Whisper", "Parakeet"),
-            Engine.SERVER to listOf("Host or IP", "Port", "Token", "Test connection", "Save"),
+            Engine.SERVER to listOf("Host or IP", "Port", "Token", "Test connection"),
             Engine.OWN_AI to listOf("Address", "API key (optional)", "Test connection", "Model"),
             Engine.OPENROUTER to listOf("OpenRouter API key", "Save key", "Test", "Consent", EnginesActivity.MODELS_AND_LIMITS),
         )
@@ -185,14 +185,10 @@ class EnginesUiTest {
         assertEquals(Engine.SERVER, EnginesActivity.engineOf(shadowOf(s).nextStartedActivity))
     }
 
-    @Test fun serverPageHasAVisibleSaveButtonThatSaves() {
+    /** UX A6: no Save button; the page saves on leaving like every settings page. */
+    @Test fun serverPageHasNoSaveButton() {
         val a = launch()
-        val save = walk(a.window.decorView).filterIsInstance<Button>().first { it.text.toString() == "Save" }
-        assertFalse("nothing to save yet", save.isEnabled)
-        field(a, "Port").setText("7401")
-        assertTrue(save.isEnabled)
-        save.performClick()
-        assertEquals(7401, app.dev.load().port)
+        assertFalse(walk(a.window.decorView).filterIsInstance<Button>().any { it.text.toString() == "Save" })
     }
 
     @Test fun backgroundingKeepsValidEdits() {
