@@ -34,6 +34,7 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
 
     override fun onHide() {
         app.team.removeListener(teamChanged)
+        endUndo()
         super.onHide()
     }
 
@@ -53,6 +54,12 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
         }
     }
     override fun above(col: LinearLayout): Unit = with(ui) {
+        if (beforeDismissAll != null) col.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(12), 0, 0)
+            addView(tv(DISMISSED, TypeScale.ROW, p.text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(chip("Undo") { undoDismissAll() })
+        })
         val pending = app.suggestions.update { it.pruneKnown(app.dictationDictionary()) }.pending
         if (pending.isEmpty()) return@with
         col.addView(LinearLayout(activity).apply {
@@ -101,9 +108,28 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
 
     private fun dismissSuggestion(word: String) = done(SuggestionDialog.dismiss(app, word))
 
+    /** The suggestions before "Dismiss all", while its Undo shows. */
+    private var beforeDismissAll: Suggestions? = null
+    private val undoTimeout = Runnable { endUndo(); if (!activity.isDestroyed) fill() }
+
     private fun dismissAll() {
+        val before = app.suggestions.load()
         app.suggestions.update { it.dismissAll() }
-        done("Dismissed all suggestions")
+        beforeDismissAll = before
+        activity.window.decorView.run { removeCallbacks(undoTimeout); postDelayed(undoTimeout, UNDO_MS) }
+        done(DISMISSED)
+    }
+
+    private fun undoDismissAll() {
+        val before = beforeDismissAll ?: return
+        app.suggestions.update { before }
+        endUndo()
+        done("Suggestions restored")
+    }
+
+    private fun endUndo() {
+        beforeDismissAll = null
+        activity.window.decorView.removeCallbacks(undoTimeout)
     }
 
     private fun done(announcement: String) {
@@ -114,5 +140,7 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
     companion object {
         const val TEAM_LABEL = "Team"
         const val TEAM_NOTE = "From your server. Your own entries win."
+        const val DISMISSED = "Suggestions dismissed"
+        const val UNDO_MS = 6_000L
     }
 }

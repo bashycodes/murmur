@@ -59,16 +59,20 @@ pub(super) fn suggestion_dismiss(
 }
 
 #[tauri::command]
-pub(super) fn suggestions_dismiss_all(
+pub(super) fn suggestions_dismiss_many(
     app: AppHandle,
     state: tauri::State<'_, AppState>,
+    words: Vec<String>,
 ) -> Result<(), String> {
-    {
+    let pending = {
         let mut s = state.suggestions.lock().unwrap();
-        s.data.dismiss_all();
+        for w in &words {
+            s.data.dismiss(w);
+        }
         s.save().map_err(|e| e.to_string())?;
-    }
-    show_suggestion_count(&app, 0);
+        s.data.pending.len()
+    };
+    show_suggestion_count(&app, pending);
     Ok(())
 }
 

@@ -14,6 +14,7 @@ import { ICON, iconEl, iconSvg } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore, type DictEntry, type Prefs } from "../lib/prefs-store.js";
 import type { Page } from "../lib/router.js";
+import { PendingDelete } from "../lib/pending-delete.js";
 import { teamIntro, teamNote, teamRows } from "../lib/team-dict.js";
 import { teamStore } from "../lib/team-store.js";
 import { adminStore } from "./settings/keys.js";
@@ -424,7 +425,7 @@ function renderTeam(): void {
   const v = teamStore.get();
   $<HTMLElement>("team_section").hidden = !v.configured;
   if (!v.configured) return;
-  $<HTMLElement>("team_intro").textContent = teamIntro(adminStore.get().admin);
+  $<HTMLElement>("team_intro").textContent = teamIntro(adminStore.known() ? adminStore.get().admin : undefined);
   $<HTMLElement>("team_rows").replaceChildren(
     ...teamRows(v.entries, dict).map((r) => {
       const row = el("div", "fl-list-row lw-dict-row");
@@ -547,6 +548,32 @@ async function copyJson(): Promise<void> {
 
 // ------------------------------------------------------------------ suggestions
 
+/** "Dismissed all · Undo": the suggestions leave at once, the dismissal is saved after 6 s. */
+let dismissUndo: HTMLButtonElement | null = null;
+const pendingDismiss = new PendingDelete<string[]>(
+  (words) =>
+    void invoke("suggestions_dismiss_many", { words }).then(loadSuggestions, (e) => {
+      setStatus("dict_status", String(e), false);
+      void loadSuggestions();
+    }),
+  6000,
+  (shown) => {
+    if (shown) {
+      setStatus("dict_status", "Dismissed all suggestions", true);
+      dismissUndo = button("Undo", undoDismissAll, "fl-btn fl-btn-link lw-undo");
+      $<HTMLElement>("dict_status").append(" ", dismissUndo);
+    } else if (dismissUndo?.isConnected) {
+      setStatus("dict_status", "", true);
+    }
+  },
+);
+
+function undoDismissAll(): void {
+  if (!pendingDismiss.undo()) return;
+  setStatus("dict_status", "Undone", true);
+  void loadSuggestions();
+}
+
 function showSuggestionCount(n: number): void {
   const b = $<HTMLElement>("sugg_badge");
   b.hidden = n === 0;
@@ -554,7 +581,8 @@ function showSuggestionCount(n: number): void {
 }
 
 async function loadSuggestions(): Promise<void> {
-  const list = await invoke<Suggestion[]>("suggestions_list");
+  const hidden = new Set(pendingDismiss.id ?? []);
+  const list = (await invoke<Suggestion[]>("suggestions_list")).filter((s) => !hidden.has(s.word));
   showSuggestionCount(list.length);
   const ul = $<HTMLUListElement>("sugg_list");
   ul.hidden = list.length === 0;
@@ -618,10 +646,12 @@ export const dictionaryPage: Page = {
     void onEvent<number>("suggestions:changed", () => void loadSuggestions());
     teamStore.onChange(renderTeam);
     adminStore.onChange(renderTeam);
-    $<HTMLButtonElement>("sugg_dismiss_all").addEventListener(
-      "click",
-      () => void invoke("suggestions_dismiss_all").then(loadSuggestions),
-    );
+    $<HTMLButtonElement>("sugg_dismiss_all").addEventListener("click", () => {
+      void invoke<Suggestion[]>("suggestions_list").then((list) => {
+        pendingDismiss.start(list.map((s) => s.word));
+        void loadSuggestions();
+      });
+    });
     // Every add / edit / delete is saved at once, so the saved list is
     // the page's list: take changes made elsewhere (e.g. an import on the
     // other page, or a suggestion accepted) whenever they differ.

@@ -711,7 +711,7 @@
       return structuredClone(prefs);
     },
     suggestion_dismiss: ({ word }) => { suggestions = suggestions.filter((s) => s.word !== word); },
-    suggestions_dismiss_all: () => { suggestions = []; },
+    suggestions_dismiss_many: ({ words }) => { suggestions = suggestions.filter((s) => !words.includes(s.word)); },
     dictionary_import: ({ entries, json, replace }) => ({ entries: (replace ? [] : entries).concat(JSON.parse(json)), added: 1, updated: 0, skipped: 0 }),
     dictionary_export: () => "C:\\Users\\u\\Downloads\\murmur-dictionary.json",
     dictionary_export_text: ({ entries }) => JSON.stringify(entries, null, 2),

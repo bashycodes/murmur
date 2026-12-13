@@ -17,9 +17,12 @@ import { views } from "../../lib/views.js";
 const listeners = [];
 let status = { configured: false, admin: false, name: "", id: "" };
 let checking = 0;
+let answered = false;
 /** The last `admin_status` (the shell hides the page unless `admin`). */
 export const adminStore = {
     get: () => status,
+    /** Whether the server has said whose key this is (false until then, or after an error). */
+    known: () => answered && !status.error,
     onChange(l) {
         listeners.push(l);
     },
@@ -35,6 +38,7 @@ export const adminStore = {
         }
         if (n === checking) {
             status = s;
+            answered = true;
             for (const l of listeners)
                 l(s);
         }

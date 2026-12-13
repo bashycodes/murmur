@@ -12,6 +12,7 @@ import { $, button, el, setStatus } from "../lib/dom.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
+import { PendingDelete } from "../lib/pending-delete.js";
 import { teamIntro, teamNote, teamRows } from "../lib/team-dict.js";
 import { teamStore } from "../lib/team-store.js";
 import { adminStore } from "./settings/keys.js";
@@ -374,7 +375,7 @@ function renderTeam() {
     $("team_section").hidden = !v.configured;
     if (!v.configured)
         return;
-    $("team_intro").textContent = teamIntro(adminStore.get().admin);
+    $("team_intro").textContent = teamIntro(adminStore.known() ? adminStore.get().admin : undefined);
     $("team_rows").replaceChildren(...teamRows(v.entries, dict).map((r) => {
         const row = el("div", "fl-list-row lw-dict-row");
         const text = el("span", "lw-dict-text");
@@ -493,13 +494,35 @@ async function copyJson() {
     }
 }
 // ------------------------------------------------------------------ suggestions
+/** "Dismissed all · Undo": the suggestions leave at once, the dismissal is saved after 6 s. */
+let dismissUndo = null;
+const pendingDismiss = new PendingDelete((words) => void invoke("suggestions_dismiss_many", { words }).then(loadSuggestions, (e) => {
+    setStatus("dict_status", String(e), false);
+    void loadSuggestions();
+}), 6000, (shown) => {
+    if (shown) {
+        setStatus("dict_status", "Dismissed all suggestions", true);
+        dismissUndo = button("Undo", undoDismissAll, "fl-btn fl-btn-link lw-undo");
+        $("dict_status").append(" ", dismissUndo);
+    }
+    else if (dismissUndo?.isConnected) {
+        setStatus("dict_status", "", true);
+    }
+});
+function undoDismissAll() {
+    if (!pendingDismiss.undo())
+        return;
+    setStatus("dict_status", "Undone", true);
+    void loadSuggestions();
+}
 function showSuggestionCount(n) {
     const b = $("sugg_badge");
     b.hidden = n === 0;
     b.textContent = String(n);
 }
 async function loadSuggestions() {
-    const list = await invoke("suggestions_list");
+    const hidden = new Set(pendingDismiss.id ?? []);
+    const list = (await invoke("suggestions_list")).filter((s) => !hidden.has(s.word));
     showSuggestionCount(list.length);
     const ul = $("sugg_list");
     ul.hidden = list.length === 0;
@@ -550,7 +573,12 @@ export const dictionaryPage = {
         void onEvent("suggestions:changed", () => void loadSuggestions());
         teamStore.onChange(renderTeam);
         adminStore.onChange(renderTeam);
-        $("sugg_dismiss_all").addEventListener("click", () => void invoke("suggestions_dismiss_all").then(loadSuggestions));
+        $("sugg_dismiss_all").addEventListener("click", () => {
+            void invoke("suggestions_list").then((list) => {
+                pendingDismiss.start(list.map((s) => s.word));
+                void loadSuggestions();
+            });
+        });
         // Every add / edit / delete is saved at once, so the saved list is
         // the page's list: take changes made elsewhere (e.g. an import on the
         // other page, or a suggestion accepted) whenever they differ.

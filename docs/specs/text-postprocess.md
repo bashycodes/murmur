@@ -582,8 +582,8 @@ dictionary candidates, in text order.
      these those which as by from were been has had does did could.
      Only the corrected side is checked:
      "we um fine" → "we Zentra fine" gives ("um", "Zentra");
-   * **Change**: every corrected word is ordinary: a cardinal number
-     word ("thirty" → "three"), or a built-in common word
+   * **Change**: every corrected word is ordinary: a number word,
+     cardinal or ordinal ("thirty" → "three", "third" → "fourth"), or a built-in common word
      (`data/common-words-{en,he}.txt`, `data/screen-labels-en.txt`, as
      `screen_names::is_common`; any case);
    * **Change**: corrected has more than one word and is not a name

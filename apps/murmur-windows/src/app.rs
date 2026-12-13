@@ -698,7 +698,7 @@ pub fn run() {
             suggestions_list,
             suggestion_accept,
             suggestion_dismiss,
-            suggestions_dismiss_all,
+            suggestions_dismiss_many,
             app_style_choices,
             recent_apps_clear,
             dictionary_import,

@@ -183,7 +183,8 @@ const STOPWORDS: &[&str] = &[
     "has", "had", "does", "did", "could",
 ];
 
-/// Cardinal number words: "two" → "three" is a mishearing of a number, not vocabulary.
+/// Number words, cardinal and ordinal: "two" → "three" or "third" → "fourth"
+/// is a mishearing of a number, not vocabulary.
 const NUMBER_WORDS: &[&str] = &[
     "zero",
     "one",
@@ -217,6 +218,36 @@ const NUMBER_WORDS: &[&str] = &[
     "thousand",
     "million",
     "billion",
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+    "tenth",
+    "eleventh",
+    "twelfth",
+    "thirteenth",
+    "fourteenth",
+    "fifteenth",
+    "sixteenth",
+    "seventeenth",
+    "eighteenth",
+    "nineteenth",
+    "twentieth",
+    "thirtieth",
+    "fortieth",
+    "fiftieth",
+    "sixtieth",
+    "seventieth",
+    "eightieth",
+    "ninetieth",
+    "hundredth",
+    "thousandth",
+    "millionth",
 ];
 
 /// A stopword, number word or built-in common word (English or Hebrew):
@@ -313,8 +344,21 @@ mod tests {
         // Change: stopwords, number words and common words (English or
         // Hebrew) are not vocabulary, whatever was heard.
         for w in [
-            "um", "okay", "here", "could", "those", "his", "well", "now", "really", "may", "three",
-            "Thirty", "hundred", "שלום",
+            "um",
+            "okay",
+            "here",
+            "could",
+            "those",
+            "his",
+            "well",
+            "now",
+            "really",
+            "may",
+            "three",
+            "Thirty",
+            "hundred",
+            "שלום",
+            "seventeenth",
         ] {
             assert!(
                 learn("we zentra fine", &format!("we {w} fine")).is_empty(),
@@ -322,6 +366,8 @@ mod tests {
             );
         }
         assert!(learn("add thirty items", "add three items").is_empty());
+        assert!(learn("the third row", "the fourth row").is_empty());
+        assert!(learn("the third row", "the Twelfth row").is_empty());
         assert!(learn("we zentra fine", "we The fine").is_empty());
         // Only the corrected side counts.
         assert_eq!(

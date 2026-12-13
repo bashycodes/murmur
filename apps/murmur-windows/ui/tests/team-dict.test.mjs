@@ -52,7 +52,8 @@ test("teamNote: the backend's reason wins, so a refused key never reads as a sav
   });
 });
 
-test("teamIntro: only a non-admin key is told to ask the admin", () => {
+test("teamIntro: only a key known not to be an admin is told to ask the admin", () => {
   assert.doesNotMatch(teamIntro(true), /admin/);
+  assert.doesNotMatch(teamIntro(undefined), /admin/);
   assert.match(teamIntro(false), /Ask your server's admin/);
 });

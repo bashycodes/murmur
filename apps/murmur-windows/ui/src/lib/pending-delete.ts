@@ -1,24 +1,24 @@
-// One deleted history row waiting out its "Deleted · Undo" toast: the real
-// delete is sent when the wait ends, when another row is deleted, or on
-// flush(). Tested in tests/pending-delete.test.mjs.
+// One delete (a history row, the Dictionary's dismissed suggestions) waiting
+// out its "Undo": the real delete is sent when the wait ends, when another
+// one starts, or on flush(). Tested in tests/pending-delete.test.mjs.
 
-export class PendingDelete {
-  private p: { id: number; timer: ReturnType<typeof setTimeout> } | null = null;
+export class PendingDelete<T = number> {
+  private p: { id: T; timer: ReturnType<typeof setTimeout> } | null = null;
 
   constructor(
-    private readonly send: (id: number) => void,
+    private readonly send: (id: T) => void,
     private readonly ms: number,
     /** The toast is shown (true) or gone (false). */
     private readonly onToast: (shown: boolean) => void,
   ) {}
 
   /** The row hidden from the list, if any. */
-  get id(): number | null {
+  get id(): T | null {
     return this.p?.id ?? null;
   }
 
   /** Hide `id`; a row already waiting is deleted now. */
-  start(id: number): void {
+  start(id: T): void {
     this.flush();
     this.p = { id, timer: setTimeout(() => this.flush(), this.ms) };
     this.onToast(true);

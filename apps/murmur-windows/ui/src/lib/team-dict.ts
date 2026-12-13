@@ -43,10 +43,11 @@ export function teamEntryFrom(word: string, heard: string): { word: string; repl
 }
 
 /** The line under "Team dictionary": only an admin key sees Users & keys,
- *  so anyone else is told who can change the list. */
-export function teamIntro(admin: boolean): string {
+ *  so a key the server says is not an admin is told who can change the list
+ *  (`admin` undefined: not known yet). */
+export function teamIntro(admin: boolean | undefined): string {
   const base = "Shared by everyone on your server. Your own words win.";
-  return admin ? base : `${base} Ask your server's admin to change it.`;
+  return admin === false ? `${base} Ask your server's admin to change it.` : base;
 }
 
 /** The line under the team list. */
