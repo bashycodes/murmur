@@ -876,3 +876,21 @@ fn a_summary_left_pending_is_made_at_the_next_start() {
         ["Others: a made-up update on the schedule"]
     );
 }
+
+#[test]
+fn a_meeting_is_renamed_and_a_blank_title_brings_the_default_back() {
+    let r = rig("rename", false);
+    let m = Meeting {
+        id: "m3".into(),
+        started_ms: 3,
+        status: Status::Done,
+        ..Meeting::default()
+    };
+    r.m.store().save(&m).unwrap();
+    r.m.rename("m3", "  Weekly sync  ").unwrap();
+    assert_eq!(r.m.get("m3").unwrap().title.as_deref(), Some("Weekly sync"));
+    assert_eq!(r.m.list()[0].title, "Weekly sync");
+    r.m.rename("m3", " ").unwrap();
+    assert_eq!(r.m.get("m3").unwrap().title, None);
+    assert!(r.m.rename("m404", "x").is_err());
+}

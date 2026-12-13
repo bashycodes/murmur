@@ -12,7 +12,7 @@ import { $, askDialog, el } from "../lib/dom.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
 import { prefsStore } from "../lib/prefs-store.js";
-import { cloudShortName, providerOf } from "../lib/provider-names.js";
+import { cloudRouteInSentence, cloudShortName, providerOf } from "../lib/provider-names.js";
 import { router } from "../lib/router.js";
 import { views } from "../lib/views.js";
 const TEMPLATE = `
@@ -32,7 +32,7 @@ const TEMPLATE = `
   </div>
   <p class="lw-mt-warn" id="mt_warn" role="alert" hidden></p>
 
-  <div class="lw-mt-detect">
+  <div class="lw-mt-detect" id="mt_detect_card">
     <label for="mt_detect" class="lw-mt-detect-label">When a Zoom, Webex or Jabber call starts
       <span class="fl-help">Stops when the call ends.</span>
     </label>
@@ -60,7 +60,10 @@ const TEMPLATE = `
       <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="mt_retry" hidden>Transcribe again</button>
       <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_delete">Delete</button>
     </div>
-    <h2 class="lw-mt-title" id="mt_title"></h2>
+    <div class="lw-mt-title-row">
+      <input type="text" class="lw-mt-title" id="mt_title" maxlength="120" spellcheck="false" placeholder="Add a title" aria-label="Meeting title" />
+      <label for="mt_title" class="lw-mt-title-edit" title="Rename">${iconSvg(ICON.edit, 16)}</label>
+    </div>
     <p class="lw-mt-sub" id="mt_sub"></p>
     <p class="lw-mt-note" id="mt_note" hidden></p>
     <div class="fl-tabs">
@@ -192,8 +195,9 @@ function row(m) {
     open.type = "button";
     open.title = "Open the transcript";
     const text = el("span", "lw-mt-text");
-    const facts = [duration(m.duration_ms), appName(m.app)].filter(Boolean).join(" · ");
-    text.append(el("span", "lw-mt-when", startedText(m.started_ms)), el("span", "lw-mt-facts", facts));
+    const when = startedText(m.started_ms);
+    const facts = [m.title ? when : "", duration(m.duration_ms), appName(m.app)].filter(Boolean).join(" · ");
+    text.append(el("span", "lw-mt-when", m.title || when), el("span", "lw-mt-facts", facts));
     const st = statusText(m);
     const line = st || m.preview || (m.turns ? "" : "Nothing was said");
     if (line) {
@@ -291,30 +295,33 @@ function showSummary(m) {
     btn.textContent = s ? "Regenerate" : "Summarise";
     btn.disabled = running || s?.status === "pending";
 }
-/** A meeting route's name; the cloud route by the saved provider (D96). */
+/** A meeting route inside a sentence; the cloud route by the saved provider (D96). */
 function routeName(r) {
     if (r === "local")
-        return "This PC";
+        return "this PC";
     if (r === "remote")
-        return "Your server";
-    return cloudShortName(providerOf(views.or));
+        return "your server";
+    return cloudRouteInSentence(providerOf(views.or));
 }
-/** "Transcribed on: This PC"; with several routes, the most used first
- * with the share of chunks ("This PC 4, Your server 2"). */
+/** "Transcribed on this PC"; with several routes, the most used first with
+ * its share of chunks ("7 parts on your server, 1 on this PC"). */
 export function routesText(routes) {
     const used = Object.entries(routes ?? {})
         .filter(([r, n]) => n > 0 && ["local", "remote", "cloud"].includes(r))
         .sort((a, b) => b[1] - a[1]);
     if (!used.length)
         return "";
-    const names = used.length === 1
-        ? routeName(used[0][0])
-        : used.map(([r, n]) => `${routeName(r)} ${n}`).join(", ");
-    return `Transcribed on: ${names}`;
+    if (used.length === 1)
+        return `Transcribed on ${routeName(used[0][0])}`;
+    return used
+        .map(([r, n], i) => `${n}${i === 0 ? (n === 1 ? " part" : " parts") : ""} on ${routeName(r)}`)
+        .join(", ");
 }
 function showDetail(m) {
-    $("mt_title").textContent = startedText(m.started_ms);
-    const facts = [duration(m.duration_ms), appName(m.app), statusText(m), routesText(m.routes)].filter(Boolean);
+    const title = $("mt_title");
+    if (document.activeElement !== title)
+        title.value = m.title ?? "";
+    const facts = [startedText(m.started_ms), duration(m.duration_ms), appName(m.app), statusText(m), routesText(m.routes)].filter(Boolean);
     $("mt_sub").textContent = facts.join(" · ");
     const note = $("mt_note");
     note.textContent = m.system_silent
@@ -389,6 +396,7 @@ async function openMeeting(id) {
         openId = id;
         showDetail(m);
         $("mt_list_view").hidden = true;
+        $("mt_detect_card").hidden = true;
         $("mt_detail").hidden = false;
     }
     catch (e) {
@@ -400,6 +408,7 @@ function closeMeeting() {
     openId = null;
     $("mt_detail").hidden = true;
     $("mt_list_view").hidden = false;
+    $("mt_detect_card").hidden = false;
     void refreshList();
 }
 async function copy(id) {
@@ -436,6 +445,19 @@ async function regenerate(id) {
     $("mt_regen").disabled = true;
     try {
         await invoke("meeting_summarise", { id });
+    }
+    catch (e) {
+        say(String(e), false);
+    }
+    await refresh();
+}
+/** Save the typed title (blank = the default title again). */
+async function rename() {
+    const input = $("mt_title");
+    if (!openId)
+        return;
+    try {
+        await invoke("meeting_rename", { id: openId, title: input.value });
     }
     catch (e) {
         say(String(e), false);
@@ -518,6 +540,12 @@ export const meetingsPage = {
         $("mt_retry").addEventListener("click", () => openId && void retry(openId));
         $("mt_regen").addEventListener("click", () => openId && void regenerate(openId));
         $("mt_copy_summary").addEventListener("click", () => void copySummary());
+        const title = $("mt_title");
+        title.addEventListener("change", () => void rename());
+        title.addEventListener("keydown", (e) => {
+            if (e.key === "Enter")
+                title.blur();
+        });
         wireTabs();
         prefsStore.subscribe(showShortcut);
         prefsStore.subscribe(showDetect);

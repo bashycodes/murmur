@@ -125,6 +125,50 @@ pub struct Meeting {
     /// the first summary job of this meeting.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary: Option<MeetingSummary>,
+    /// The name the user gave it (W25); absent = [`title_of`] picks one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Longest title kept (characters).
+pub const TITLE_MAX: usize = 120;
+/// Words of the summary's gist a default title takes.
+const TITLE_WORDS: usize = 6;
+
+/// What the meeting is called: the user's title, else the first words of
+/// its summary's first sentence, else "" (the page shows the date).
+pub fn title_of(m: &Meeting) -> String {
+    if let Some(t) = m.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        return t.to_string();
+    }
+    let Some(s) = m
+        .summary
+        .as_ref()
+        .filter(|s| s.status == SummaryStatus::Done)
+    else {
+        return String::new();
+    };
+    let line = s
+        .text
+        .lines()
+        .map(|l| l.trim_start_matches(['-', '*', '#', ' ']).trim())
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let sentence = line.split(['.', '!', '?', ';', ':']).next().unwrap_or("");
+    let mut words: Vec<&str> = sentence.split_whitespace().take(TITLE_WORDS).collect();
+    // Not "… with the": a cut title ends on a word that carries meaning.
+    while words.len() > 1 && words.last().is_some_and(|w| is_filler(w)) {
+        words.pop();
+    }
+    words.join(" ").trim_end_matches(',').to_string()
+}
+
+fn is_filler(word: &str) -> bool {
+    let w = word.trim_end_matches(',').to_lowercase();
+    [
+        "a", "an", "the", "and", "or", "of", "to", "for", "with", "in", "on", "at", "by",
+    ]
+    .contains(&w.as_str())
 }
 
 /// A row of the Meetings list.
@@ -136,6 +180,8 @@ pub struct MeetingMeta {
     pub app: Option<String>,
     pub status: Status,
     pub error: Option<String>,
+    /// [`title_of`]: "" until it has a title or a summary.
+    pub title: String,
     pub turns: usize,
     /// The first turn's text (cut).
     pub preview: String,
@@ -252,6 +298,7 @@ impl MeetingStore {
             .map(|m| MeetingMeta {
                 has_audio: self.has_audio(&m.id),
                 preview: preview(&m),
+                title: title_of(&m),
                 turns: m.turns.len(),
                 id: m.id,
                 started_ms: m.started_ms,
@@ -387,6 +434,32 @@ mod tests {
         assert_eq!(s.delete(&a.id), Ok(false));
         assert_eq!(s.list().len(), 1);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn title_is_the_users_else_the_summarys_first_words() {
+        let mut m = Meeting::default();
+        assert_eq!(title_of(&m), "", "no summary yet: the page shows the date");
+        m.summary = Some(MeetingSummary {
+            status: SummaryStatus::Done,
+            text:
+                "\nPlanning the spring garden party with the neighbours. More.\n\nKey points:\n- x"
+                    .into(),
+            ..MeetingSummary::default()
+        });
+        assert_eq!(title_of(&m), "Planning the spring garden party");
+        m.summary.as_mut().unwrap().text = "A quick sync, nothing else".into();
+        assert_eq!(title_of(&m), "A quick sync, nothing else");
+        m.summary.as_mut().unwrap().text = "The plan was reviewed; the build is ready".into();
+        assert_eq!(title_of(&m), "The plan was reviewed");
+        m.summary.as_mut().unwrap().status = SummaryStatus::Pending;
+        assert_eq!(title_of(&m), "");
+        m.title = Some("  Budget call ".into());
+        assert_eq!(title_of(&m), "Budget call");
+        // Files without a title (before W25) still load; none is written back.
+        let old: Meeting = serde_json::from_str(r#"{"id":"m1","status":"done"}"#).unwrap();
+        assert_eq!(old.title, None);
+        assert!(!serde_json::to_string(&old).unwrap().contains("title"));
     }
 
     #[test]

@@ -774,6 +774,20 @@ impl Meetings {
         self.inner.store.get(id)
     }
 
+    /// Name the meeting (W25); a blank title brings back the default.
+    pub fn rename(&self, id: &str, title: &str) -> Result<(), String> {
+        let i = &self.inner;
+        {
+            let _io = i.io.lock().unwrap();
+            let mut m = i.store.get(id).ok_or("no such meeting")?;
+            let t: String = title.trim().chars().take(store::TITLE_MAX).collect();
+            m.title = (!t.is_empty()).then_some(t);
+            i.store.save(&m)?;
+        }
+        i.notify();
+        Ok(())
+    }
+
     /// The transcript as text (`[0:42] Me: …` per line).
     pub fn text(&self, id: &str) -> Result<String, String> {
         let m = self.get(id).ok_or("no such meeting")?;

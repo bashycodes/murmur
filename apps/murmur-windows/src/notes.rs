@@ -485,6 +485,17 @@ impl AutoSave {
             .then(|| self.write(id.to_string()).1)
     }
 
+    /// The editor left the note (window closed or another note opened):
+    /// write it now, and discard it if it is still empty (W22). The Quick
+    /// note stays.
+    pub fn leave(&mut self, id: &str) -> Result<(), String> {
+        self.flush(id).unwrap_or(Ok(()))?;
+        if id != SCRATCHPAD && self.store.load(id)?.trim().is_empty() {
+            self.delete(id)?;
+        }
+        Ok(())
+    }
+
     /// Write every pending note now (app exit).
     pub fn flush_all(&mut self) -> Vec<(String, Result<(), String>)> {
         let ids: Vec<String> = self.pending.keys().cloned().collect();
@@ -866,6 +877,24 @@ mod tests {
         assert!(a.flush_all().is_empty());
         assert!(a.tick(10_000).is_empty());
         assert!(!dir.join(format!("{id}.txt")).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn leaving_an_empty_note_discards_it_but_keeps_the_rest() {
+        let dir = tmp("leave");
+        let mut a = AutoSave::new(NoteStore::new(&dir), 750);
+        let empty = a.create().unwrap();
+        let blank = a.create().unwrap();
+        a.edit(&blank, " \n ", 0).unwrap();
+        let kept = a.create().unwrap();
+        a.edit(&kept, "a synthetic line", 0).unwrap();
+        for id in [&empty, &blank, &kept] {
+            a.leave(id).unwrap();
+        }
+        a.leave(SCRATCHPAD).unwrap();
+        let ids: Vec<String> = a.list("").unwrap().into_iter().map(|n| n.id).collect();
+        assert_eq!(ids, [kept.clone(), SCRATCHPAD.to_string()]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

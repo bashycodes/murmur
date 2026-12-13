@@ -20,6 +20,7 @@
 .lw-sp-bar { display: flex; align-items: center; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .lw-sp-bar-title { flex: 1; font: 600 16px/24px var(--font-sans); color: var(--foreground); }
 .lw-sp-bar .lw-sp-search { width: 220px; height: 32px; margin-right: 6px; }
+.lw-sp-bar #sp_new { margin-left: 4px; }
 .lw-sp-sub { margin: 0 0 8px; }
 .lw-sp-row { gap: 4px; padding: 0 8px 0 0; }
 .lw-sp-open { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 16px; padding: 14px 8px 14px 16px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
@@ -29,8 +30,10 @@
 .lw-sp-title { font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lw-sp-preview { color: var(--foreground-tertiary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lw-sp-when { text-align: right; }
-.lw-sp-pin { align-self: center; opacity: 0; }
-.lw-sp-row:hover .lw-sp-pin, .lw-sp-pin:focus-visible, .lw-sp-row.is-pinned .lw-sp-pin { opacity: 1; }
+.lw-sp-pin, .lw-sp-del { align-self: center; opacity: 0; }
+.lw-sp-row:hover .lw-sp-pin, .lw-sp-pin:focus-visible, .lw-sp-row.is-pinned .lw-sp-pin,
+.lw-sp-row:hover .lw-sp-del, .lw-sp-del:focus-visible, .lw-sp-del.lw-danger { opacity: 1; }
+.lw-sp-del.lw-danger { color: var(--destructive); }
 .lw-sp-row.is-pinned .lw-sp-pin { color: var(--dawn-700); }
 .lw-sp-row.is-pinned .lw-sp-pin .fl-icon { fill: currentColor; }
 :root.lw-dark .lw-sp-row.is-pinned .lw-sp-pin { color: var(--dawn-600); }

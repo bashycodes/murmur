@@ -6,18 +6,12 @@
 //! the meeting prompt only its answer and its own size.
 
 /// The note editor's commands: only the Scratchpad / Notes window reads,
-/// writes, deletes or exports a note's text.
-const SCRATCHPAD_ONLY: &[&str] = &[
-    "note_load",
-    "note_edit",
-    "note_flush",
-    "note_delete",
-    "note_export",
-];
+/// writes or exports a note's text.
+const SCRATCHPAD_ONLY: &[&str] = &["note_load", "note_edit", "note_flush", "note_export"];
 
 /// The note list commands both windows use: the Notes list in the
 /// Scratchpad window and the app window's Scratchpad page.
-const NOTES_SHARED: &[&str] = &["note_list", "note_create", "note_set_pinned"];
+const NOTES_SHARED: &[&str] = &["note_list", "note_create", "note_set_pinned", "note_delete"];
 
 /// The app window's Scratchpad page opens a note in the notes window; the
 /// notes window navigates itself instead.

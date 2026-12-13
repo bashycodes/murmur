@@ -2,8 +2,10 @@
 // pinned first, then the most recent. Opening a note (or New note)
 // shows it in the notes window (`note_open`; ui/src/scratchpad.ts is that
 // window's editor). This window never reads or writes a note's text itself:
-// it only lists (`note_list`), creates (`note_create`) and pins
-// (`note_set_pinned`) — the capability split tests/capabilities.rs checks.
+// it only lists (`note_list`), creates (`note_create`), pins
+// (`note_set_pinned`) and deletes (`note_delete`) — the capability split
+// tests/capabilities.rs checks. A note left empty is discarded by the notes
+// window when it leaves it (`note_flush`).
 // The design's "Add to Murmur bar" toggle has no backend and is left out.
 import { $, el } from "../lib/dom.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
@@ -16,25 +18,16 @@ const TEMPLATE = `
 <div class="lw-page lw-sp">
   <div class="lw-page-head lw-sp-head">
     <h1 class="fl-page-title">Scratchpad</h1>
-    <span class="fl-badge fl-badge-dark">Beta</span>
     <span class="lw-sp-grow"></span>
     <span class="fl-kbd-group" id="sp_keys" hidden title="Opens the Quick note from any app"></span>
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="sp_shortcut" data-go="settings-shortcuts">Set a shortcut</button>
-  </div>
-
-  <div class="fl-banner fl-banner-amber">
-    <h3 class="fl-banner-title">Notes you dictate and keep</h3>
-    <p class="fl-banner-body">Saved on this PC only.</p>
-    <div class="fl-banner-actions">
-      <button type="button" class="fl-btn fl-btn-lumen" id="sp_new">${iconSvg(ICON.plus)}New note</button>
-    </div>
   </div>
 
   <div class="lw-sp-bar">
     <span class="lw-sp-bar-title">Recents</span>
     <input type="search" class="fl-input lw-sp-search" id="sp_search" placeholder="Search notes" aria-label="Search notes" hidden />
     <button type="button" class="fl-iconbtn is-toolbar" id="sp_search_btn" aria-label="Search notes" title="Search notes" aria-expanded="false">${iconSvg(ICON.search)}</button>
-    <button type="button" class="fl-iconbtn is-toolbar" id="sp_new2" aria-label="New note" title="New note">${iconSvg(ICON.plus)}</button>
+    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="sp_new">${iconSvg(ICON.plus)}New note</button>
   </div>
 
   <section id="sp_pinned_sec" hidden>
@@ -91,6 +84,29 @@ async function newNote() {
     }
     await refresh();
 }
+/** First click arms this row's Delete (shown red), a second one deletes
+ *  (as in the notes window's list). The state lives on the button, so a
+ *  list refresh drops it with the row. */
+async function remove(id, btn) {
+    if (!btn.classList.contains("lw-danger")) {
+        btn.classList.add("lw-danger");
+        btn.title = "Click again to delete";
+        setTimeout(() => {
+            btn.classList.remove("lw-danger");
+            btn.title = "Delete";
+        }, 3000);
+        say("Click again to delete");
+        return;
+    }
+    try {
+        await invoke("note_delete", { id });
+        say("Deleted");
+    }
+    catch (e) {
+        say(`Could not delete the note: ${e}`, false);
+    }
+    await refresh();
+}
 function row(n) {
     const r = el("div", "fl-list-row lw-sp-row");
     r.dataset.id = n.id;
@@ -124,7 +140,15 @@ function row(n) {
         }
         await refresh();
     });
+    const del = el("button", "fl-iconbtn is-toolbar lw-sp-del");
+    del.type = "button";
+    del.title = "Delete";
+    del.setAttribute("aria-label", `Delete: ${n.title}`);
+    del.append(iconEl(ICON.trash, 18));
+    del.addEventListener("click", () => void remove(n.id, del));
     r.append(open, pin);
+    if (!n.quick)
+        r.append(del);
     return r;
 }
 async function refresh() {
@@ -163,7 +187,6 @@ export const scratchpadPage = {
     template: TEMPLATE,
     init() {
         $("sp_new").addEventListener("click", () => void newNote());
-        $("sp_new2").addEventListener("click", () => void newNote());
         const search = $("sp_search");
         const searchBtn = $("sp_search_btn");
         searchBtn.addEventListener("click", () => {
