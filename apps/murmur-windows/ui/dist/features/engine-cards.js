@@ -21,7 +21,7 @@ function aiLine(m, stem) {
         return `${stem}. Private; ${where(m.backend)}loaded in ${(m.load_ms / 1000).toFixed(1)} s.`;
     if (m.state === "missing")
         return `Model file not found: ${m.path}. Dictation keeps working without cleanup.`;
-    return m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem);
+    return m.message ?? (m.state === "off" ? "Not loaded: no function uses it." : stem);
 }
 const tested = { server: null, own_ai: null, openrouter: null };
 /** What the page can see of the saved settings each result is for (the
@@ -71,7 +71,7 @@ function showLocal(id, m) {
     const both = [local.device_speech, local.device_ai].filter((b) => !!b);
     show("pc", both.find((b) => b[1] === "destructive") ?? both.find((b) => b[1] === "warning") ?? both[0]);
     const stem = (m.path ?? "").split(/[\\/]/).pop() ?? "";
-    const line = id === "device_ai" ? aiLine(m, stem.replace(/\.gguf$/i, "")) : (m.message ?? (m.state === "off" ? "Off: AI cleanup uses the formatting rules only." : stem));
+    const line = id === "device_ai" ? aiLine(m, stem.replace(/\.gguf$/i, "")) : (m.message ?? (m.state === "off" ? "Not loaded: no function uses it." : stem));
     const e = document.getElementById(`engine_${id}_text`);
     if (e)
         e.textContent = line;

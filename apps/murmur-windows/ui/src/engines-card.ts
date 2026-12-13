@@ -1,15 +1,14 @@
 // The sidebar's Engines card: which engine turns speech into text and
-// which cleans it up right now, and the fallback. Built only from what the
-// backend already reports (dev_get, dev_or_get, get_model_status and their
-// events); a click opens Settings → Speech to text.
+// which cleans it up right now, from the Functions map (D177) like every
+// function page's "Now" line; the dot is the engine's state (this PC's
+// model, your server's health). A click opens Settings → Speech to text.
 
-import { cleanupTarget } from "./features/openrouter.js";
+import { fnCtx } from "./features/functions.js";
 import { $ } from "./lib/dom.js";
-import { serverCleanupOn } from "./lib/cleanup-order.js";
-import { cloudCleanupUsable, cloudLiveLabel, providerModelLabel, providerOf } from "./lib/provider-names.js";
+import { engineLabel } from "./lib/engine-status.js";
 import { invoke, onEvent } from "./lib/ipc.js";
+import { fnModel } from "./lib/privacy-rows.js";
 import { prefsStore } from "./lib/prefs-store.js";
-import type { CleanupEngine, OrView, Route } from "./lib/types.js";
 import { views } from "./lib/views.js";
 
 type Load = { state: string; path?: string };
@@ -38,74 +37,31 @@ function fileStem(path: string | undefined): string {
   return f.replace(/\.(gguf|bin)$/i, "");
 }
 
-function routeOn(r: Route): boolean {
-  const dv = views.dev;
-  if (!dv) return false;
-  if (r === "server") return dv.caps.remote && dv.form.allow_server;
-  if (r === "client") return dv.caps.local && dv.form.allow_client;
-  return dv.caps.cloud && !!views.or?.supported && !!views.or.stt.allow;
-}
-
-function routeLabel(r: Route): [string, string] {
-  const dv = views.dev;
-  if (r === "server") {
-    const h = dv?.route.health;
-    return [`Your server · ${dv?.form.host || "not set up"}`, !h ? DOT.off : h.ok ? DOT.ready : DOT.failed];
+/** "Your server · gemma-4" and its dot, for Speech to text or AI cleanup. */
+function label(f: "speech" | "cleanup"): [string, string] {
+  if (f === "cleanup" && prefsStore.get()?.cleanup_level === "none") return ["Formatting rules only", DOT.off];
+  const t = views.fns?.find((x) => x.function === f);
+  if (!t?.engine) return ["Off", DOT.failed];
+  const c = fnCtx();
+  const detail =
+    t.engine === "device" && f === "cleanup" ? fileStem(llm.path) || "local model" : fnModel(t, c) || (t.engine === "server" ? c.host : "");
+  const text = `${engineLabel(t.engine)}${detail ? ` · ${detail}` : ""}`;
+  if (t.engine === "device") return [text, DOT[(f === "speech" ? model : llm).state] ?? DOT.off];
+  if (t.engine === "server") {
+    const h = views.dev?.route.health;
+    return [text, !h ? DOT.off : h.ok ? DOT.ready : DOT.failed];
   }
-  if (r === "client") {
-    const engine = prefsStore.get()?.asr_engine === "parakeet" ? "Parakeet" : "Whisper";
-    return [`This PC · ${engine}`, DOT[model.state] ?? DOT.off];
-  }
-  return [cloudLiveLabel(providerOf(views.or), providerModelLabel(views.or, "stt")), "var(--glow-300)"];
-}
-
-/**
- * The cloud cleanup engine's label when the router can use it: consent
- * given (`consent` is the backend's `consent_ok()`, bound to the custom
- * server's current host); D52: a custom server with a model, named by its
- * host, never "OpenRouter"; D96: "Your own AI server", never "Cloud".
- */
-function cloudCleanup(or: OrView | null): string | null {
-  if (!cloudCleanupUsable(or)) return null;
-  const p = providerOf(or);
-  return cloudLiveLabel(p, p === "custom" ? cleanupTarget(or) : providerModelLabel(or, "cleanup"));
-}
-
-function cleanupLabel(): [string, string] {
-  const p = prefsStore.get();
-  if (!p) return ["", DOT.off];
-  if (p.cleanup_level === "none") return ["Formatting rules only", DOT.off];
-  const or = views.or;
-  const dv = views.dev;
-  // D36: the first engine of the cleanup order that is on (and, for the
-  // server, set up and not known to lack an AI model).
-  const engines: CleanupEngine[] = or?.cleanup.engines ?? [
-    { route: "local", enabled: true },
-    { route: "server", enabled: true },
-  ];
-  for (const e of engines) {
-    const cloud = e.route === "cloud" ? cloudCleanup(or) : null;
-    if (cloud) return [cloud, "var(--glow-300)"];
-    if (e.route === "local" && e.enabled && p.llm_enabled && dv?.caps.local)
-      return [`This PC · ${fileStem(llm.path) || "local model"}`, DOT[llm.state] ?? DOT.off];
-    if (e.route === "server" && dv && serverCleanupOn([e], dv.form.host, dv.caps.remote, or?.cleanup.status.server_llm)) {
-      const h = dv.route?.health;
-      return [`Your server · ${dv.form.host}`, !h ? DOT.off : h.ok ? DOT.ready : DOT.failed];
-    }
-  }
-  return ["Formatting rules only", DOT.off];
+  return [text, "var(--glow-300)"];
 }
 
 function render(): void {
-  const dv = views.dev;
   const card = $<HTMLElement>("engines_card");
-  card.hidden = !dv;
-  if (!dv) return;
-  const order = dv.form.route_order.filter(routeOn);
-  const [stt, sttDot] = order.length ? routeLabel(order[0]) : ["Off: no engine is on", DOT.failed];
+  card.hidden = !views.dev;
+  if (!views.dev) return;
+  const [stt, sttDot] = label("speech");
   $<HTMLElement>("eng_stt").textContent = stt;
   $<HTMLElement>("eng_stt_dot").style.background = sttDot;
-  const [ai, aiDot] = cleanupLabel();
+  const [ai, aiDot] = label("cleanup");
   $<HTMLElement>("eng_ai").textContent = ai;
   $<HTMLElement>("eng_ai_dot").style.background = aiDot;
 }
@@ -114,6 +70,7 @@ export const enginesCard = {
   init(): void {
     views.onDev(render);
     views.onOr(render);
+    views.onFns(render);
     prefsStore.subscribe(render);
     void onEvent<Load>("model:status", (e) => {
       model = e.payload;

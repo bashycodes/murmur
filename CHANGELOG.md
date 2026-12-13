@@ -19,6 +19,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Changed
 
 - Windows: Home and Insights fit the smallest window, deleting a dictation can be undone for 6 s, Hebrew previews and transcripts read right to left, and Insights names apps (leaving Murmur out).
+- Windows: Data and privacy, the Home banner, OpenRouter's "Used for", spend labels and the sidebar card follow Functions; each function page shows what runs it now and its unencrypted warning.
 
 ## [2.1.1] - 2026-12-12
 

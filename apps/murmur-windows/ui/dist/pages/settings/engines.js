@@ -35,7 +35,7 @@ ${body}`,
 const localModel = (id, title, page) => row(title, `<span id="engine_${id}_text"></span>`, `${badge(id)}<button type="button" class="lw-link" data-go="${page}" aria-label="Manage ${title.toLowerCase()}s">Manage models →</button>`);
 /** Your server's address, token and fingerprint, Save and Tests, timeouts (Engines › Your server). */
 export const SERVER_SETUP = `
-${card("Connection", row(`<label for="dev_host">Address</label>`, `Name or IP of the computer running murmur-server. ${err("host")}${err("port")}`, `<input id="dev_host" class="fl-input lw-w220" data-dev-field spellcheck="false" placeholder="100.64.0.10 or https://mybox" />
+${card("Connection", row(`<label for="dev_host">Address</label>`, `Name or IP of the computer running murmur-server. <span class="lw-fn-now err" id="dev_plain"></span>${err("host")}${err("port")}`, `<input id="dev_host" class="fl-input lw-w220" data-dev-field spellcheck="false" placeholder="100.64.0.10 or https://mybox" />
      <input id="dev_port" class="fl-input lw-w72" data-dev-field type="number" min="1" max="65535" aria-label="Port" />`) +
     row(`<label for="dev_token">Access token</label>`, `From <code>murmur-server gen-token</code>. ${err("token")}`, `<input id="dev_token" class="fl-input lw-w180" data-dev-field type="password" autocomplete="off" spellcheck="false" placeholder="from murmur-server gen-token" />
        <button type="button" class="fl-btn fl-btn-secondary" id="dev_token_paste">Paste</button>

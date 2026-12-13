@@ -68,19 +68,7 @@ ${group(
   ),
   `data-cloud="custom"`,
 )}
-${group(
-  "Used for",
-  row(
-    "Speech to text",
-    `<span id="or_used_stt"></span>`,
-    `<span class="fl-badge fl-badge-light" id="or_used_stt_badge">Off</span><button type="button" class="lw-link" data-go="settings-speech" id="or_used_stt_link">Set up →</button>`,
-  ) +
-    row(
-      "AI cleanup",
-      `<span id="or_used_cleanup"></span>`,
-      `<span class="fl-badge fl-badge-light" id="or_used_cleanup_badge">Off</span><button type="button" class="lw-link" data-go="settings-cleanup" id="or_used_cleanup_link">Set up →</button>`,
-    ),
-)}
+${group("Used for", `<div id="or_used_rows"></div>`)}
 ${group(
   "Privacy",
   row(

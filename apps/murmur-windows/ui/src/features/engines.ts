@@ -93,6 +93,8 @@ function fillServer(f: DevForm): void {
 
 function fillDev(f: DevForm): void {
   for (const k of DEV_SWITCHES) $<HTMLInputElement>(`dev_${k}`).checked = f[k];
+  // The saved address (an engine fact; each function page says what it sends).
+  $<HTMLElement>("dev_plain").textContent = f.host && !urlTls(f.host) ? "Unencrypted connection" : "";
   if (!serverDirty) fillServer(f);
   showPinRow();
   // Keeping this PC's model loaded means nothing while this PC is off.

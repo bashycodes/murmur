@@ -4,6 +4,9 @@
 // disabled, with a "Set up" link to Engines), saved at once with
 // `dev_function_set`. OpenRouter asks its consent first, and a pick that
 // moves other functions asks once (the dialogs of Engines → OpenRouter). Read aloud shows only its engine's voice options.
+// Each page's read-only "Now: <engine> · <model>" line and its unencrypted
+// warning come from the same map, published as `views.fns` for the pages
+// that summarise it (Home, Data and privacy, OpenRouter, the sidebar card).
 
 import { $, askDialog, setStatus } from "../lib/dom.js";
 import { invoke } from "../lib/ipc.js";
@@ -12,9 +15,24 @@ import type { Feature } from "../lib/router.js";
 import type { DevView, Engine, FunctionTile, OrView } from "../lib/types.js";
 import { views } from "../lib/views.js";
 import { engineLabel } from "../lib/engine-status.js";
+import { type Ctx, fnNow, unencryptedLine } from "../lib/privacy-rows.js";
 import { CONFIRM, confirmMoves, showOr } from "./openrouter.js";
 
 let tiles: FunctionTile[] = [];
+
+/** What privacy-rows needs besides the map, from the views and prefs. */
+export function fnCtx(): Ctx {
+  const p = prefsStore.get();
+  // shortcut: the default AI model (no file set) has no name here; read llm:status if it needs one.
+  const ai = (p?.llm_model_path ?? "").split(/[\\/]/).pop()?.replace(/\.gguf$/i, "") ?? "";
+  return {
+    host: views.dev?.form.host ?? "",
+    or: views.or,
+    pcSpeech: p?.asr_engine === "parakeet" ? "Parakeet" : "Whisper",
+    pcAi: ai,
+    rulesOnly: p?.cleanup_level === "none",
+  };
+}
 
 /** `picked`: the dropdown just saved, refilled even though it has focus. */
 function render(picked?: HTMLSelectElement): void {
@@ -25,6 +43,8 @@ function render(picked?: HTMLSelectElement): void {
     const value = $<HTMLElement>(`fn_value_${t.function}`);
     value.textContent = t.engine ? engineLabel(t.engine) : t.options.every((o) => o.missing) ? "Set up" : "Off";
     value.classList.toggle("is-off", !t.engine);
+    $<HTMLElement>(`fn_now_${t.function}`).textContent = fnNow(t, fnCtx());
+    $<HTMLElement>(`fn_warn_${t.function}`).textContent = unencryptedLine(t, fnCtx());
     if (document.activeElement === sel && sel !== picked) continue;
     const opts = t.options.map((o) => {
       const opt = new Option(o.missing ? `${engineLabel(o.engine)} · ${o.missing}` : engineLabel(o.engine), o.engine);
@@ -58,8 +78,10 @@ async function load(): Promise<void> {
   try {
     tiles = await invoke<FunctionTile[]>("dev_functions_get");
     render();
+    views.setFns(tiles);
   } catch {
-    /* an older backend: the page stays empty */
+    // Unknown, never "nothing leaves": the summaries show neutral copy.
+    views.setFns(null);
   }
 }
 
@@ -95,6 +117,7 @@ async function picked(f: string, sel: HTMLSelectElement): Promise<void> {
       }
     }
     tiles = r;
+    views.setFns(tiles);
     setStatus(`fn_msg_${f}`, "Saved", true);
     // The old lists, the AI model switch and Read aloud's voice changed with it.
     await prefsStore.load();
@@ -122,7 +145,7 @@ export const functions: Feature = {
     $<HTMLButtonElement>("fn_notice_ok").addEventListener("click", () =>
       void invoke<OrView>("dev_or_ack_notice").then(showOr, () => undefined),
     );
-    prefsStore.subscribe(showVoiceRows);
+    prefsStore.subscribe(() => render());
   },
   load,
   shown(page: string, opened: boolean): void {

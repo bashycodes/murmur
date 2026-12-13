@@ -25,8 +25,7 @@ ${OPENROUTER_SETUP}
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="or_notice_ok">OK</button>
 </div>
 ${group("", row("Its privacy and budget", "Shown when it is the Cloud provider.", `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`), `data-cloud="custom"`)}
-${group("Used for", row("Speech to text", `<span id="or_used_stt"></span>`, `<span class="fl-badge fl-badge-light" id="or_used_stt_badge">Off</span><button type="button" class="lw-link" data-go="settings-speech" id="or_used_stt_link">Set up →</button>`) +
-    row("AI cleanup", `<span id="or_used_cleanup"></span>`, `<span class="fl-badge fl-badge-light" id="or_used_cleanup_badge">Off</span><button type="button" class="lw-link" data-go="settings-cleanup" id="or_used_cleanup_link">Set up →</button>`))}
+${group("Used for", `<div id="or_used_rows"></div>`)}
 ${group("Privacy", row("Zero-retention providers only", "Recommended.", toggle("or_zdr", "Zero-retention providers only"), `data-cloud="openrouter"`) +
     row("Block providers that collect data", `Skips providers that may train on what you send. <span id="or_privacy_status"></span>`, toggle("or_dc_deny", "Block providers that collect data"), `data-cloud="openrouter"`))}
 <section class="lw-section">

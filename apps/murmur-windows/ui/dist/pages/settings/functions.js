@@ -11,8 +11,9 @@ import { NOTETAKER_ENABLED } from "../notetaker.js";
 /** Where an engine used to be picked: a short link to this page. */
 export const functionsLink = `<button type="button" class="lw-link" data-go="settings-functions">Choose on Functions →</button>`;
 const link = (page, text) => `<button type="button" class="lw-link" data-go="${page}">${text} →</button>`;
-/** A function's engine: its dropdown, `desc` (what it does) and the save message. */
-export const engineGroup = (f, desc) => group("Engine", row(`<label for="fn_engine_${f}">Engine</label>`, `${desc} <span id="fn_msg_${f}" class="hint" role="status"></span>`, `<select id="fn_engine_${f}" class="fl-select lw-w220" data-function="${f}"></select>
+/** A function's engine: what runs it now (and an unencrypted warning), its
+ *  dropdown, `desc` (what it does) and the save message. */
+export const engineGroup = (f, desc) => group("Engine", row(`<label for="fn_engine_${f}">Engine</label>`, `<span class="lw-fn-now" id="fn_now_${f}"></span> <span class="lw-fn-now err" id="fn_warn_${f}"></span> ${desc} <span id="fn_msg_${f}" class="hint" role="status"></span>`, `<select id="fn_engine_${f}" class="fl-select lw-w220" data-function="${f}"></select>
      <button type="button" class="lw-link" data-go="settings-engines" id="fn_setup_${f}" hidden>Set up →</button>`));
 /** A function's sub-page under Functions. */
 export const functionPage = (id, title, body, intro = "") => ({
