@@ -48,6 +48,8 @@
   // D52/D78: the LiteLLM (custom) cleanup server's optional key.
   let customKey = "";
   const customKeyState = () => maskState(customKey);
+  // D197: plugin secrets by variable name (Credential Manager on the PC).
+  const pluginSecrets = {};
   const row = (id, name, o) => ({
     id, name, context_length: 0, input: ["text"], output: ["text"], stt_path: null, price: {}, zdr: true,
     zdr_providers: ["groq"], fast_zdr_providers: [], reasoning_mandatory: false, free: false, allowed_by_account: null,
@@ -620,6 +622,9 @@
     // The editor's Test run (D139: the draft itself, saved or not): every
     // step reports at once, a pop-up step with the sample as its text.
     // An AI step's fields all read the sample; a sink gets the envelope.
+    voice_action_template: ({ name }) => `D:\\Murmur\\actions\\${name}`,
+    plugin_secret_state: ({ name }) => maskState(pluginSecrets[name] ?? ""),
+    plugin_secret_set: ({ name, value }) => { pluginSecrets[name] = value.trim(); return maskState(pluginSecrets[name]); },
     voice_action_test: ({ action, text, step }) => {
       const ai = action.steps.find((s) => s.kind === "interpret");
       const fields = ai ? Object.fromEntries((ai.fields ?? []).map((f) => [f.name, text])) : undefined;

@@ -573,6 +573,7 @@ export function editStep(a, id, patch) {
             if (patch.kind && patch.kind !== s.kind) {
                 delete base.url;
                 delete base.path;
+                delete base.env;
             }
             return { ...base, ...patch, id };
         }),

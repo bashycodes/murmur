@@ -15,9 +15,79 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// Credential Manager target name of a provider's key.
+/// Credential Manager target name of a provider's key; a plugin secret's
+/// id (`plugin/<VAR>`, [`plugin_secret_id`]) is `murmur/plugin/<VAR>`.
 pub fn target_name(provider_id: &str) -> String {
+    if provider_id.starts_with("plugin/") {
+        return format!("murmur/{provider_id}");
+    }
     format!("murmur/cloud/{provider_id}")
+}
+
+/// D197: the secrets a plugin template's script reads from an environment
+/// variable, by template id. Their values live only in Credential Manager
+/// (one per variable, shared by the plugins of that template), never in
+/// the plugin JSON or the plugins file.
+const PLUGIN_SECRETS: &[(&str, &str)] = &[("ticktick", "TICKTICK_TOKEN")];
+
+/// The secret variables of `template`'s script.
+pub fn template_secrets(template: &str) -> impl Iterator<Item = &'static str> + '_ {
+    PLUGIN_SECRETS
+        .iter()
+        .filter(move |(t, _)| *t == template)
+        .map(|(_, v)| *v)
+}
+
+/// `name` is a plugin secret variable (the page may only touch those).
+pub fn is_plugin_secret(name: &str) -> bool {
+    PLUGIN_SECRETS.iter().any(|(_, v)| *v == name)
+}
+
+/// The store id of plugin secret `name`.
+pub fn plugin_secret_id(name: &str) -> String {
+    format!("plugin/{name}")
+}
+
+/// Saved plugin secret `name`, or `None`.
+pub fn plugin_secret(store: &dyn CredentialStore, name: &str) -> Option<String> {
+    let v = store.get(&plugin_secret_id(name)).ok().flatten()?;
+    (!v.is_empty()).then_some(v)
+}
+
+/// What the page may know about plugin secret `name`; unknown names refused.
+pub fn plugin_secret_state(store: &dyn CredentialStore, name: &str) -> Result<KeyState, String> {
+    if !is_plugin_secret(name) {
+        return Err("unknown plugin secret".into());
+    }
+    Ok(key_state(store, &plugin_secret_id(name)))
+}
+
+/// Save plugin secret `name` (`""` or blanks = delete it, so its variable
+/// applies again); unknown names refused.
+pub fn set_plugin_secret(
+    store: &dyn CredentialStore,
+    name: &str,
+    value: &str,
+) -> Result<KeyState, String> {
+    if !is_plugin_secret(name) {
+        return Err("unknown plugin secret".into());
+    }
+    let id = plugin_secret_id(name);
+    if value.trim().is_empty() {
+        store.delete(&id)?;
+    } else {
+        let v = normalize_key(value).map_err(|e| e.replace("API key", "Token"))?;
+        store.set(&id, &v)?;
+    }
+    Ok(key_state(store, &id))
+}
+
+/// Every saved plugin secret (for the debug log's scrub list).
+pub fn plugin_secrets(store: &dyn CredentialStore) -> Vec<String> {
+    PLUGIN_SECRETS
+        .iter()
+        .filter_map(|(_, v)| plugin_secret(store, v))
+        .collect()
 }
 
 /// Secure storage for provider keys, keyed by provider id.
@@ -397,6 +467,40 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugin_secrets_have_their_own_target_and_template() {
+        let s = MemoryStore::new();
+        assert_eq!(plugin_secret(&*s, "TICKTICK_TOKEN"), None);
+        s.set(&plugin_secret_id("TICKTICK_TOKEN"), "tok_synthetic")
+            .unwrap();
+        assert_eq!(s.targets(), vec!["murmur/plugin/TICKTICK_TOKEN"]);
+        assert_eq!(
+            plugin_secret(&*s, "TICKTICK_TOKEN").as_deref(),
+            Some("tok_synthetic")
+        );
+        assert_eq!(plugin_secrets(&*s), vec!["tok_synthetic"]);
+        assert_eq!(
+            template_secrets("ticktick").collect::<Vec<_>>(),
+            ["TICKTICK_TOKEN"]
+        );
+        assert_eq!(template_secrets("notes").count(), 0);
+        assert!(is_plugin_secret("TICKTICK_TOKEN") && !is_plugin_secret("PATH"));
+    }
+
+    #[test]
+    fn set_plugin_secret_refuses_unknown_names_and_empty_deletes() {
+        let s = MemoryStore::new();
+        assert!(set_plugin_secret(&*s, "PATH", "x").is_err());
+        assert!(plugin_secret_state(&*s, "OPENROUTER").is_err());
+        assert!(s.targets().is_empty());
+        let k = set_plugin_secret(&*s, "TICKTICK_TOKEN", " tok_synthetic_1234 ").unwrap();
+        assert!(k.set && k.masked == "••••1234");
+        assert!(set_plugin_secret(&*s, "TICKTICK_TOKEN", "two words").is_err());
+        let k = set_plugin_secret(&*s, "TICKTICK_TOKEN", "  ").unwrap();
+        assert!(!k.set && plugin_secret(&*s, "TICKTICK_TOKEN").is_none());
+        assert!(s.targets().is_empty());
+    }
 
     #[test]
     fn memory_store_is_a_keyring_stand_in() {

@@ -12,8 +12,10 @@
 //!   `.ps1` → System32's PowerShell; `.js` → node; anything else runs
 //!   itself. Only absolute PATH entries are searched.
 //! * The script's folder is the working directory; the environment is the
-//!   user's (secrets come from there) plus `MURMUR_ACTION_ID`,
-//!   `MURMUR_ACTION_NAME` and `PYTHONUTF8=1`. No Murmur secret is passed.
+//!   user's plus `MURMUR_ACTION_ID`, `MURMUR_ACTION_NAME`, `PYTHONUTF8=1`
+//!   and the step's template fields (`action_run::script_env`, D197: its
+//!   template's plugin secret, never an app key or the server token; the
+//!   template id is a label, not a check).
 //! * [`TIMEOUT`]: then the whole tree is killed (a Job object with
 //!   `KILL_ON_JOB_CLOSE`; a process group elsewhere). Whatever the script
 //!   left running is killed when it exits too, except a child started

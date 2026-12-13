@@ -363,3 +363,18 @@ test("a chord splits into its keys, the + key included", () => {
   assert.deepEqual(chordKeys("Ctrl+Alt++"), ["Ctrl", "Alt", "+"]);
   assert.deepEqual(chordKeys(""), []);
 });
+
+test("templates say what they do in plain words and set their variables on the script step (D197)", async () => {
+  const { CARDS, setupFor } = await import("../dist/lib/voice-action-templates.js");
+  for (const c of CARDS) assert.doesNotMatch(c.desc, /[A-Z]{3,}_|claude -p|POST|JSON/, c.id);
+  assert.deepEqual(setupFor("ticktick").map((f) => [f.env, f.kind]), [["TICKTICK_TOKEN", "secret"]]);
+  assert.deepEqual(setupFor("agent").map((f) => [f.env, f.kind]), [["MURMUR_AGENT_DIR", "folder"]]);
+  assert.deepEqual(setupFor("notes").map((f) => [f.env, f.kind]), [["MURMUR_NOTES_FILE", "file"]]);
+  assert.deepEqual(setupFor("blank"), []);
+  assert.deepEqual(setupFor(undefined), []);
+  // Changing the output's kind drops the script's env.
+  const a = { id: "va_1", name: "N", enabled: true, trigger: { kind: "hold", chord: "" }, entry: ["s"], steps: [{ id: "s", kind: "script", path: "C:\\n.py", env: { MURMUR_NOTES_FILE: "C:\\n.md" }, next: [] }] };
+  const { editStep } = await import("../dist/lib/voice-actions.js");
+  assert.equal(editStep(a, "s", { path: "C:\\m.py" }).steps[0].env.MURMUR_NOTES_FILE, "C:\\n.md");
+  assert.equal(editStep(a, "s", { kind: "paste" }).steps[0].env, undefined);
+});

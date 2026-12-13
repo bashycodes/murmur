@@ -225,7 +225,7 @@ shutil.which = lambda name, *a, **k: "claude-stub" if name == "claude" else None
         assert_eq!(spawn["stdin"], "buy oat milk tomorrow, put it on errands");
 
         let (ok, _, err) = smoke(&d, "ticktick_add.py", &body, &[("TICKTICK_TOKEN", "")]);
-        assert!(!ok && err.contains("Set TICKTICK_TOKEN"), "{err}");
+        assert!(!ok && err.contains("Add your TickTick token"), "{err}");
         // A refused or unreachable API: one line, no traceback.
         for (tok, says) in [
             ("tok_refused", "TickTick said 401 Unauthorized"),
