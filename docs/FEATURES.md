@@ -74,8 +74,7 @@ dictate straight into a **New note** or the **Quick note**.
 … unquote", "in parentheses", "open bracket … close bracket" and "dash" add
 the marks too. Amounts, times and dates become digits ("forty dollars" →
 $40, "three thirty pm" → 3:30 pm).
-*How:* this is on by default. Android: *Settings → Language →
-Auto-format*.
+*How:* always on (D199); there is no switch.
 
 **Change your mind mid-sentence** (Both). Say "scratch that" or "never
 mind" and the part before it is dropped. "No wait", "actually I mean" and
@@ -93,7 +92,7 @@ and sends it.
 ("first … second …") become a numbered list. Other lists of three or more
 items ("a few things for the trip: tent, stove and maps") become a list
 when AI cleanup is on.
-*How:* numbered lists come from Auto-format, which is on by default
+*How:* numbered lists come from the formatting rules, which always run
 (English). For other lists, turn on AI cleanup on the device, your server
 or the cloud.
 
