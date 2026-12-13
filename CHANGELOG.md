@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Android: compact Home cards (tap to copy) with an "Older dictations" row, a summary line on dictation details, a clearer Calls language toggle.
+
 ## [2.1.1] - 2026-12-12
 
 ### Changed

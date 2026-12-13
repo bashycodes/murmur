@@ -771,7 +771,7 @@ latency (stop → text) and the cost shown, in `docs/cloud-stt.md` / `PROJECT_CO
       load". This is the first `System.loadLibrary("murmur_llm")` plus the core's
       `dlopen("libmurmur_llm.so")` on bionic. Note the load time (switch on → line appears).
 - [ ] Dictate "um so I think we should meet tomorrow at noon". History shows *AI cleaned*
-      and its detail page `llm … ms`. Note `asr`/`llm` ms, phone and SoC. Over 3 s → `llm_timeout` and the raw
+      and its detail page (Technical details) `AI … ms`. Note the speech / AI ms, phone and SoC. Over 3 s → `llm_timeout` and the raw
       text (expected on slow phones; then try 0.5B or turn it off).
 - [ ] Whisper and the LLM loaded together: no crash, no low-memory kill of the service
       while switching apps (both ggml copies coexist: `libmurmur_ffi.so` keeps whisper's, the

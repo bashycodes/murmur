@@ -1083,9 +1083,9 @@ internal class DevUi(val activity: Activity) {
             btns.forEachIndexed { i, b ->
                 val on = i == sel
                 b.isSelected = on
-                b.setTextColor(if (on) t.segOnText else t.segText)
-                b.background = if (on) rounded(t.segOn, 8).also { if (!t.night) b.elevation = dpf(1f) } else ripple(null, 8)
-                if (!on) b.elevation = 0f
+                // A27: the chosen side in the accent fill, readable in dark mode too.
+                b.setTextColor(if (on) p.onAccent else t.segText)
+                b.background = if (on) rounded(p.accent, 8) else ripple(null, 8)
             }
         }
         seg.select(selected)

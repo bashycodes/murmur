@@ -1,10 +1,12 @@
 package dev.murmur.ui
 
 import android.app.Activity
+import android.content.Intent
 import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.Toast
@@ -21,8 +23,9 @@ import kotlin.concurrent.thread
 
 /**
  * Home tab (AndroidHome.dc.html): recent dictations as cards grouped by day ("Today",
- * "Yesterday", …): the text, time + route tag, Copy, and ⋮ (Open details → HistoryActivity
- * detail, Retry with current settings while the recording is kept (D35), Delete). A retried
+ * "Yesterday", …): the text, then the time, a route tag only when it is not the usual route, and ⋮
+ * (Open details → HistoryActivity detail, Retry with current settings while the recording is kept
+ * (D35), Delete); tapping the card copies. "Older dictations" at the end opens History. A retried
  * card shows numbered version pills (0 = the original; view only). Above the cards, problem
  * notices (setup missing, engine down) that open where they are fixed. Reloads on every [onShow].
  */
@@ -90,10 +93,13 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
             return@with
         }
         val now = System.currentTimeMillis()
+        val usual = ShellPages.usualRoute(rows)
         for (g in HistoryPages.groupByDay(rows, now)) {
             list.heading(g.label)
-            for (r in g.rows) list.historyCard(r, now)
+            for (r in g.rows) list.historyCard(r, now, usual)
         }
+        // A5: the rest (and search) live in History.
+        list.navRow(null, OLDER) { activity.startActivity(Intent(activity, HistoryActivity::class.java)) }
     }
 
     private fun route(r: HistoryRow): DevUi.Route? = when (ShellPages.route(r)) {
@@ -103,61 +109,47 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
         null -> null
     }
 
-    private fun LinearLayout.historyCard(r: HistoryRow, now: Long): Unit = with(ui) {
+    private fun LinearLayout.historyCard(r: HistoryRow, now: Long, usual: ShellPages.RouteKind?): Unit = with(ui) {
         val text = ShellPages.cardText(r)
         val whenText = ShellPages.cardTime(r.createdAt, now, time(r))
-        val rt = route(r)
+        // A4: the route tag only when it is not the usual one.
+        val rt = route(r)?.takeIf { ShellPages.route(r) != usual }
         val notInserted = HistoryPages.notInserted(r)
+        val meta = listOfNotNull(whenText, rt?.label, if (notInserted) "Not inserted" else null).joinToString(", ")
+        val textView = tv(text, TypeScale.ROW, p.text).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        fun quiet(v: View) = v.apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        fun gap() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) }
+        lateinit var more: View
+        more = iconButton(R.drawable.ic_lw_more, "More actions for dictation from $whenText") { menu(r, more) }
+        // A4: tapping the card copies; one TalkBack stop "text. 9:37am, Your server" with the click read as "Copy", ⋮ its own stop.
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(p.surface, 24)
-            setPadding(dp(20), dp(18), dp(20), dp(8))
-        }
-        val textView = tv(text, TypeScale.ROW, p.text)
-        val busy = r.id in app.retrying.value
-        val body = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(textView)
+            foreground = ripple(null, 24)
+            setPadding(dp(20), dp(14), dp(8), dp(4))
+            isClickable = true; isFocusable = true
+            contentDescription = "$text. $meta"
+            setOnClickListener { copy(HistoryPages.copyText(r)) }
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "Copy"))
+                }
+            }
+            addView(textView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(12) })
             addView(LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(tv(whenText, 14f, p.muted))
-                if (busy) addView(tv("Retrying…", 14f, p.muted, TypeScale.W_MEDIUM), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
-                if (rt != null) addView(routeTag(rt), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
-                if (notInserted) addView(tv("Not inserted", 14f, p.danger, TypeScale.W_MEDIUM), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-            // One TalkBack stop for the dictation: "text. 9:37am, Your server".
-            isFocusable = true
-            contentDescription = listOfNotNull(text, listOfNotNull(whenText, rt?.label, if (notInserted) "Not inserted" else null).joinToString(", ")).joinToString(". ")
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                addView(quiet(tv(whenText, 14f, p.muted)))
+                if (r.id in app.retrying.value) addView(quiet(tv("Retrying…", 14f, p.muted, TypeScale.W_MEDIUM)), gap())
+                if (rt != null) addView(quiet(routeTag(rt)), gap())
+                if (notInserted) addView(quiet(tv("Not inserted", 14f, p.danger, TypeScale.W_MEDIUM)), gap())
+                addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
+                addView(more)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        for (i in 0 until body.childCount) body.getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        card.addView(body)
-        val meta = listOfNotNull(whenText, rt?.label, if (notInserted) "Not inserted" else null).joinToString(", ")
-        versionPills(versions[r.id].orEmpty(), textView, text) { shown -> body.contentDescription = "$shown. $meta" }?.let {
-            card.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        versionPills(versions[r.id].orEmpty(), textView, text) { shown -> card.contentDescription = "$shown. $meta" }?.let {
+            card.addView(it, 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         }
-
-        val copy = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(48)
-            setPadding(dp(12), 0, dp(12), 0)
-            background = ripple(null, 24)
-            isClickable = true; isFocusable = true
-            contentDescription = "Copy dictation from $whenText"
-            addView(icon(R.drawable.ic_lw_copy, p.text, 18).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
-            addView(tv("Copy", 15f, p.text, TypeScale.W_MEDIUM))
-            setOnClickListener { copy(HistoryPages.copyText(r)) }
-        }
-        lateinit var more: View
-        more = iconButton(R.drawable.ic_lw_more, "More actions for dictation from $whenText") { menu(r, more) }
-        card.addView(LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(copy, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(View(activity), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(more)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(6); marginStart = -dp(8); marginEnd = -dp(8)
-        })
         addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6); bottomMargin = dp(6) })
     }
 
@@ -176,6 +168,11 @@ internal class HomeTab(private val activity: Activity, private val ui: DevUi) : 
                 true
             }
         }.show()
+    }
+
+    companion object {
+        /** A5: the row that ends the Home list and opens History. */
+        const val OLDER = "Older dictations"
     }
 
     /** A sensitive clip, removed again after a minute (same as History). */

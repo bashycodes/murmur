@@ -221,4 +221,12 @@ class ShellPagesTest {
         assertEquals("Oct 28, 6:55pm", ShellPages.cardTime(at(2026, 10, 28, 18), now, "6:55pm", zone))
         assertEquals("Dec 31, 2025, 18:55", ShellPages.cardTime(at(2025, 12, 31, 18), now, "18:55", zone))
     }
+
+    /** A4: the route most rows ran on; ties go to the newest row's. */
+    @Test fun usualRouteIsTheMostCommon() {
+        fun r(route: String?) = HistoryRow(0, 0, null, "FORMATTED", "a", "a", true, 1_000, route = route)
+        assertEquals(ShellPages.RouteKind.SERVER, ShellPages.usualRoute(listOf(r("local"), r("remote"), r("remote"), r(null))))
+        assertEquals(ShellPages.RouteKind.PHONE, ShellPages.usualRoute(listOf(r("local"), r("remote"))))
+        assertEquals(null, ShellPages.usualRoute(listOf(r(null))))
+    }
 }
