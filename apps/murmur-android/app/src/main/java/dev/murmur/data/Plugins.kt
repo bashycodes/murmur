@@ -341,14 +341,16 @@ object Plugins {
     }
 
     /**
-     * A8: the line under a plugin's name in the lists (Plugins, Carousel, Selected text sheet): its
-     * "Use when…" line, else its AI step's "What it is", else [does] without the host (that shows
-     * only in the editor).
+     * A8: the line under a plugin's name in the lists (Plugins, Carousel, Selected text sheet): its AI
+     * step's "What it is", else "When …" from its "Use when…" line, else [does] without the host (that
+     * shows only in the editor). Always one line.
      */
     fun subtitle(r: PluginRow): String {
-        val own = r.useWhen.ifBlank { aiOf(r.ai).first.lineSequence().firstOrNull().orEmpty() }.trim()
+        val what = aiOf(r.ai).first.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val use = r.useWhen.replace(Regex("\\s+"), " ").trim()
         return when {
-            own.isNotEmpty() -> own.replaceFirstChar { it.uppercase() }
+            what.isNotEmpty() -> what.replaceFirstChar { it.uppercase() }
+            use.isNotEmpty() -> if (use.startsWith("when", ignoreCase = true)) use.replaceFirstChar { it.uppercase() } else "When $use"
             r.sink == "webhook" -> "Sends to a web address"
             else -> does(r)
         }

@@ -55,7 +55,10 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private var systemBox: View? = null
     private var systemFields: android.widget.TextView? = null
     private var quiet: DevUi.ToggleRow? = null
-    private lateinit var status: DevUi.Result
+    /** The Save bar's line ("Saved", why it can't save). */
+    private var status: DevUi.Result? = null
+    /** Under Test run: "Speak now…", why it can't run or be pinned. */
+    private lateinit var runStatus: DevUi.Result
     internal lateinit var aiOn: DevUi.ToggleRow
     private lateinit var aiBox: View
     private lateinit var aiPrompt: DevUi.FieldRow
@@ -88,7 +91,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val r = row
         // A9: Add to home screen and Delete in the top bar's ⋮; Save pinned at the bottom.
         val more = listOfNotNull(
-            (ADD_TO_HOME to { if (!PluginShortcuts.pin(this@PluginEditorActivity, r!!)) status.show("Your home screen can't add it.", Tone.WARN) })
+            (ADD_TO_HOME to { if (!PluginShortcuts.pin(this@PluginEditorActivity, r!!)) runStatus.show("Your home screen can't add it.", Tone.WARN) })
                 .takeIf { r != null && r.offered && PluginShortcuts.canPin(this@PluginEditorActivity) },
             ("Delete" to { confirm("Delete ${r!!.name}?", "It goes from this phone. A copy on your PC stays.", "Delete", onYes = { delete(r) }) })
                 .takeIf { r != null },
@@ -103,8 +106,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
                     }.show()
                 }))
         }, footer = if (readOnly) null else ({
-            status = result()
-            action("Save", DevUi.Style.PRIMARY) { save { status.show("Saved", Tone.OK); status.view.postDelayed({ if (status.text == "Saved") status.show("") }, 3_000) } }
+            val st = result().also { status = it }
+            action("Save", DevUi.Style.PRIMARY) { save { st.show("Saved", Tone.OK); st.view.postDelayed({ if (st.text == "Saved") st.show("") }, 3_000) } }
         })) {
             if (readOnly) banner().show(readOnlyWhy(r!!), Tone.WARN)
             else if (!r?.problem.isNullOrEmpty()) banner().show("${r!!.problem}: it can't run until you fix it.", Tone.WARN)
@@ -177,8 +180,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 aiOut = result()
             }.also(::addView)
             whatIsSent = note("")
-            if (readOnly) status = result()
-            else action("Test run") { test() }
+            if (!readOnly) action("Test run") { test() }
+            runStatus = result()
             if (readOnly) {
                 name.edit.isEnabled = false; useWhen.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false
                 aiOn.isEnabled = false; aiPrompt.edit.isEnabled = false; aiFields.edit.isEnabled = false
@@ -273,7 +276,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             when {
                 sink == "webhook" && hostOf(url?.text?.trim().orEmpty()) == null -> url?.setError(m)
                 aiOn.isChecked && "field" in m -> aiFields.setError(m)
-                else -> status.show(m, Tone.BAD)
+                else -> status?.show(m, Tone.BAD)
             }
             return
         }
@@ -285,13 +288,13 @@ class PluginEditorActivity : Activity(), DictationScreen {
     }
 
     private fun test() = save { r ->
-        if (!r.enabled) { status.show("Turn it on to test it.", Tone.WARN); return@save }
+        if (!r.enabled) { runStatus.show("Turn it on to test it.", Tone.WARN); return@save }
         run(r)
     }
 
     private fun run(r: PluginRow) {
         startService(Intent(this, MurmurService::class.java).setAction(MurmurService.ACTION_RUN_PLUGIN).putExtra(MurmurService.EXTRA_PLUGIN_ID, r.id))
-        status.show("Speak now. It stops when you pause; the bubble shows how it went.")
+        runStatus.show("Speak now. It stops when you pause; the bubble shows how it went.")
     }
 
     private fun copy(text: String) {
@@ -302,7 +305,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private fun delete(r: PluginRow) {
         Plugins.save(app.settings.voiceActions, Plugins.delete(r.id))
             .onSuccess { app.settings.voiceActions = it.first; finish() }
-            .onFailure { status.show(it.message.orEmpty(), Tone.BAD) }
+            .onFailure { runStatus.show(it.message.orEmpty(), Tone.BAD) }
     }
 
     /** The URL field's look while not focused: everything after `?` masked (it may hold a token). */

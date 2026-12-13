@@ -69,8 +69,9 @@ class PluginsTest {
         val (hook, popup) = FakePluginsNative.SAMPLE
         assertEquals("Sends to a web address", Plugins.subtitle(hook))
         assertEquals("Shows in a card", Plugins.subtitle(popup))
-        assertEquals("Adds a task", Plugins.subtitle(hook.copy(useWhen = "adds a task", ai = Plugins.ai("A task.", emptyList()).toString())))
-        assertEquals("A task.", Plugins.subtitle(hook.copy(ai = Plugins.ai("A task.\nMore.", emptyList()).toString())))
+        assertEquals("the AI step first", "A task.", Plugins.subtitle(hook.copy(useWhen = "I ask", ai = Plugins.ai("\n a task. \nMore.", emptyList()).toString())))
+        assertEquals("When I ask about my notes", Plugins.subtitle(popup.copy(useWhen = "I ask about\nmy notes")))
+        assertEquals("When asked", Plugins.subtitle(popup.copy(useWhen = "when asked")))
     }
 
     @Test fun theFieldsBoxReadsLikeThePcs() {

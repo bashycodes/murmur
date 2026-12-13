@@ -70,7 +70,7 @@ class PluginsLayoutTest {
         fake.rows = rows()
         AutomationStore(ctx).enabled = true
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
-        assertTrue("I ask a question about my notes".replaceFirstChar { it.uppercase() } in texts(a))
+        assertTrue("When I ask a question about my notes" in texts(a))
         draw(a.window.decorView, "plugins-list")
         UiTestKit.rowTitled(a, PluginsActivity.TILE).performClick(); idle()
         draw(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView, "tile-picker")
@@ -87,5 +87,28 @@ class PluginsLayoutTest {
         draw(a.window.decorView, "plugin-editor")
         assertEquals(listOf(PluginEditorActivity.ADD_TO_HOME, "Delete"), UiTestKit.moreMenu(a, PluginEditorActivity.MORE))
         UiTestKit.assertTouchTargets(a, "plugin editor")
+        UiTestKit.moreMenu(a, PluginEditorActivity.MORE, pick = "Delete")
+        val d = org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog
+        assertTrue("Delete asks first", d.isShowing)
+        assertTrue("nothing deleted yet", fake.edits.none { it.optString("op") == "delete" })
+    }
+
+    @Test fun testRunSaysSoUnderItsButton() {
+        fake.rows = rows()
+        ctx.let { MurmurApp.of(it).settings.acceptPluginHost("hooks.example.com") }
+        val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, "va_k3m9")).setup().get()
+        walk(a.window.decorView).first { it is android.widget.Button && it.text == "Test run" }.performClick(); idle()
+        val scroll = walk(a.window.decorView).filterIsInstance<ScrollView>().first()
+        assertTrue("in the form, not the Save bar", walk(scroll).any { it is android.widget.TextView && it.text.startsWith("Speak now.") })
+    }
+
+    @Test fun aTilePluginSwitchedOffIsNotCalledMostUsed() {
+        fake.rows = rows()
+        MurmurApp.of(ctx).dev.tilePlugin = "va_0002" // Reply politely: off
+        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        val row = UiTestKit.rowTitled(a, PluginsActivity.TILE)
+        assertTrue(walk(row).any { it is android.widget.TextView && it.text == PluginsActivity.TILE_GONE })
+        row.performClick(); idle()
+        assertEquals("nothing checked", -1, (org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog).listView.checkedItemPosition)
     }
 }

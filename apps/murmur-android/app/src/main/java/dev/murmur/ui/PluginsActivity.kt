@@ -170,9 +170,10 @@ class PluginsActivity : Activity() {
     private fun tilePicker(box: LinearLayout, offered: List<PluginRow>) = with(ui) {
         val top = PluginTileService.chosen(offered, null, app.dev.pluginUsage())?.name.orEmpty()
         val choices = listOf("" to "$MOST_USED ($top)") + offered.map { it.id to it.name }
-        val now = choices.indexOfFirst { it.first == app.dev.tilePlugin.orEmpty() }.coerceAtLeast(0)
+        // A picked plugin now off or deleted: say so, as the tile does, until another is picked (-1 = none checked).
+        val now = choices.indexOfFirst { it.first == app.dev.tilePlugin.orEmpty() }
         box.card {
-            navRow(null, TILE, choices[now].second) {
+            navRow(null, TILE, choices.getOrNull(now)?.second ?: TILE_GONE) {
                 android.app.AlertDialog.Builder(this@PluginsActivity).setTitle(TILE)
                     .setSingleChoiceItems(choices.map { it.second }.toTypedArray(), now) { d, i ->
                         app.dev.tilePlugin = choices[i].first.ifEmpty { null }; d.dismiss(); fill()
@@ -263,6 +264,7 @@ class PluginsActivity : Activity() {
         const val WINDOWS_ONLY = "Windows only"
         const val TILE = "Quick Settings tile"
         const val MOST_USED = "Most used"
+        const val TILE_GONE = "Plugin off or deleted"
         const val SHOW_DETAILS = "Show details"
         const val HIDE_DETAILS = "Hide details"
         const val AUTOMATION = "Allow automation apps"
