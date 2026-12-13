@@ -9,14 +9,19 @@ set -euo pipefail
 root="${1:-$(cd "$(dirname "$0")/../.." && pwd)}"
 allow="$(cd "$(dirname "$0")" && pwd)/ui-names-allow.txt"
 cd "$root"
-old='[Yy]our server|[Yy]our own AI server|[Hh]ome server|AI provider|Scratchpad[^,;)\]]|Quick note|Writing style|[Pp]op-up|"Cloud"|Cloud · OpenRouter'
+# Phrases in any case ("YOUR SERVER" section labels too); "Scratchpad" and
+# "Cloud" only capitalised, and Scratchpad not as a code identifier
+# (`HotkeyAction::Scratchpad,`), since lowercase ids and wire values keep them.
+old='your server|your own ai server|home server|ai provider|quick note|writing style|pop-up'
+cap='(^|[^:A-Za-z_[])Scratchpad([^],;)A-Za-z_]|$)|"Cloud"|Cloud · OpenRouter'
 files=$( { find apps/murmur-windows/ui/src apps/murmur-windows/ui/dist apps/murmur-windows/src \
   apps/murmur-android/app/src/main crates/*/src -type f \
   \( -name '*.ts' -o -name '*.rs' -o -name '*.kt' -o -name 'strings.xml' -o -path '*/ui/dist/*.html' \) \
   ! -name '*.d.ts' 2>/dev/null || true; } | sort)
 hits=$(for f in $files; do
   # Drop whole-line comments and trailing ` // ...` comments, keep line numbers.
-  sed -E 's@^\s*(//|/\*|\*|<!--|#).*@@; s@ // .*$@@' "$f" | grep -nE "$old" | sed "s#^#$f:#" || true
+  t=$(sed -E 's@^\s*(//|/\*|\*|<!--|#).*@@; s@ // .*$@@' "$f")
+  { grep -niE "$old" <<<"$t"; grep -nE "$cap" <<<"$t"; } | sort -t: -k1,1n -u | sed "s#^#$f:#" || true
 done)
 left=$(printf '%s\n' "$hits" | { grep -v '^$' || true; } | while IFS= read -r h; do
   f=${h%%:*}; line=${h#*:}; line=${line#*:}

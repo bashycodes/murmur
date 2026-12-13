@@ -241,7 +241,7 @@ class EnginesActivity : Activity() {
     private fun LinearLayout.serverCard() = with(ui) {
         val s = app.dev.load()
         val edit = { if (fieldRows.isNotEmpty()) validate(); Unit }
-        sectionLabel("YOUR SERVER")
+        sectionLabel("MURMUR SERVER")
         // Fixed height: its lines come and go while you type, and a banner that grew and shrank
         // above the fields moved them under your finger.
         banner = fixedBanner(BANNER_LINES)
@@ -261,7 +261,7 @@ class EnginesActivity : Activity() {
         }
         action("Test connection") { onTestConnection() }.contentDescription = "Test the connection to the Murmur server"
         probeResult = result()
-        sectionLabel("YOUR SERVER · TIMEOUTS")
+        sectionLabel("MURMUR SERVER · TIMEOUTS")
         card {
             connectTimeout = fieldRow("Connect timeout (ms)", s.connectTimeoutMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "100-10000; default ${DevSettings.DEFAULT_CONNECT_TIMEOUT_MS}", onEdit = edit)
             commitTimeout = fieldRow("Commit timeout base (ms)", s.commitTimeoutBaseMs.toString(), InputType.TYPE_CLASS_NUMBER, help = "500-60000", onEdit = edit)
@@ -396,7 +396,7 @@ class EnginesActivity : Activity() {
     private fun openRouterSetup() = app.cloudKeys.masked(OpenRouter.ID)
 
     private fun LinearLayout.ownAiCard() = with(ui) {
-        sectionLabel("YOUR OWN AI SERVER")
+        sectionLabel("AI SERVER")
         card {
             val head = header(OWN_AI, R.drawable.ic_set_sparkle)
             var http: TextView? = null
@@ -410,7 +410,7 @@ class EnginesActivity : Activity() {
             http = note(CloudText.HTTP_WARNING, color = p.danger).apply { visibility = View.GONE }
             val keyLine = infoRow("Stored key")
             val key = secretRow(
-                "API key (optional)", "", "Only if the Murmur server asks for one.",
+                "API key (optional)", "", "Only if the AI server asks for one.",
                 "server key", onEdit = {}, clearLabel = "Clear", onClear = { confirmClearCustomKey() },
             )
             customKeyField = key.edit
@@ -456,7 +456,7 @@ class EnginesActivity : Activity() {
 
     private fun editCustomModel() = textDialog(
         "Model", app.dev.load().cloud.customCleanup.model, "gpt-4o-mini", InputType.TYPE_CLASS_TEXT,
-        "As the Murmur server lists it (Test connection loads the list).", { CloudInput.customModel(it).error },
+        "As the AI server lists it (Test connection loads the list).", { CloudInput.customModel(it).error },
     ) { raw -> val v = CloudInput.customModel(raw).value!!; change { CloudPage.withCustom(it) { copy(model = v) } } }
 
     /** The Model row: the list from the last Test connection (and typing one), else typing. */

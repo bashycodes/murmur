@@ -111,7 +111,7 @@ internal class ServerModelsUi(private val host: ServerModelsHost) : ServerModels
 
     override fun render(parent: LinearLayout): Unit = with(ui) {
         val s = server()
-        parent.sectionLabel("FROM YOUR SERVER")
+        parent.sectionLabel("FROM THE MURMUR SERVER")
         if (!s.serverConfigured) {
             parent.note("Download models from your own server.")
             parent.action("Set up the Murmur server", DevUi.Style.TONAL) { EnginesActivity.open(host.activity, dev.murmur.data.Functions.Engine.SERVER) }

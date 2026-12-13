@@ -14,3 +14,8 @@ apps/murmur-windows/ui/src/scratchpad.ts:name.textContent = "Quick note";
 # AI server: the history row doesn't record which), not the OpenRouter page.
 apps/murmur-android/app/src/main/java/dev/murmur/data/HistoryPages.kt:"cloud" -> "Cloud"
 apps/murmur-android/app/src/main/java/dev/murmur/ui/DevUi.kt:CLOUD("Cloud")
+# Not labels: a dictation sample, the list of what cloud cleanup is sent,
+# and search keywords that still find the page by its old name.
+crates/murmur-core/src/postprocess/spoken.rs:quick note
+apps/murmur-android/app/src/main/java/dev/murmur/data/CloudSettings.kt:"your writing style"
+apps/murmur-windows/ui/src/lib/settings-search.ts:"settings-openrouter": "ai provider cloud budget spend"

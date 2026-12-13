@@ -42,12 +42,6 @@ export function cloudWhere(p: CloudProvider | undefined): string {
   return isOwn(p) ? `on ${OWN_IN_SENTENCE}` : "in the cloud";
 }
 
-/** The sidebar Engines card's live label: "OpenRouter · <model>" / "AI server · <model>". */
-export function cloudLiveLabel(p: CloudProvider | undefined, detail: string): string {
-  const head = cloudShortName(p);
-  return detail ? `${head} · ${detail}` : head;
-}
-
 /** The own AI server by its host, or by name while no host is set (openrouter.rs `own_server_or`). */
 export function ownServerOr(host: string | undefined): string {
   return host || OWN_IN_SENTENCE;

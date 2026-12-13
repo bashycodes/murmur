@@ -5,7 +5,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   cloudCleanupUsable,
-  cloudLiveLabel,
   cloudRouteTitle,
   cloudShortName,
   cloudWhere,
@@ -37,8 +36,6 @@ test("Cloud names OpenRouter only; the custom path is the AI server", () => {
   assert.equal(cloudRouteTitle("custom"), "AI server");
   assert.equal(providerName("custom"), "AI server (OpenAI-compatible)");
   assert.equal(providerName(undefined), "OpenRouter");
-  assert.equal(cloudLiveLabel("custom", "10.0.0.5"), "AI server · 10.0.0.5");
-  assert.equal(cloudLiveLabel("openrouter", "llama"), "OpenRouter · llama");
   assert.equal(cloudWhere("custom"), "on the AI server");
   assert.equal(cloudWhere("openrouter"), "in the cloud");
   assert.equal(providerOf(null), "openrouter");
