@@ -380,7 +380,6 @@ jobs:
           for f in assets/*; do
             case "$(basename "$f")" in *"_${v}_"*) ;; *) echo "installer without version $v in its name: $f" >&2; exit 1 ;; esac
           done
-          (cd assets && sha256sum ./* | sed 's| \./| |' > "../SHA256SUMS-windows-$v.txt") && mv "SHA256SUMS-windows-$v.txt" assets/
           python3 tools/versioning/versioning.py section "$v" > notes.md
           gh release view "$tag" >/dev/null 2>&1 \
             || gh release create "$tag" --verify-tag --title "Murmur $v" --notes-file notes.md \

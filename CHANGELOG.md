@@ -27,6 +27,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Windows: meeting transcription's OpenRouter spend now counts in the monthly budget, and stops at it like dictation.
 
+### Changed
+
+- Releases no longer carry `SHA256SUMS-*.txt` files; check a download against the sha256 GitHub shows next to it.
+
 ## [2.3.1] - 2026-12-14
 
 ### Changed

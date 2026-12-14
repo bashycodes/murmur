@@ -292,7 +292,6 @@ jobs:
           tag="$GITHUB_REF_NAME"; v="${tag#v}"
           mkdir -p assets
           cp dl/murmur-debug.apk "assets/murmur-android-$v-debug.apk"
-          (cd assets && sha256sum ./*.apk | sed 's| \./| |' > "SHA256SUMS-android-$v.txt")
           ls -la assets
           python3 tools/versioning/versioning.py section "$v" > notes.md
           gh release view "$tag" >/dev/null 2>&1 \
