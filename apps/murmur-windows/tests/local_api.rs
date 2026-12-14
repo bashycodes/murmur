@@ -17,7 +17,7 @@ use murmur_core::cleanup::{CleanError, CleanPrompt, CleanUsage, Cleaner};
 use murmur_windows::core_adapter::{LlmLoaded, LlmSpec, ModelSpec, MurmurCoreAdapter};
 use murmur_windows::core_api::{CleanupLevel, CoreApi};
 use murmur_windows::local_api::http::{Control, Shared};
-use murmur_windows::local_api::KeyStore;
+use murmur_windows::local_api::{ApiPrefs, KeyStore};
 use murmur_windows::prefs::Prefs;
 
 const HEARD: &str = "the demo is on thursday right";
@@ -90,9 +90,14 @@ impl Rig {
             }));
             slot as Arc<dyn CoreApi>
         });
-        let mut p = Prefs::default();
-        p.cleanup_level = level;
-        p.local_api.port = free_port();
+        let p = Prefs {
+            cleanup_level: level,
+            local_api: ApiPrefs {
+                on: false,
+                port: free_port(),
+            },
+            ..Default::default()
+        };
         let prefs = Arc::new(RwLock::new(p));
         let mut keys = KeyStore::memory();
         let (_, secret) = keys.create("tests", 0).unwrap();

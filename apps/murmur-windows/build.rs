@@ -177,6 +177,10 @@ fn main() {
             "meeting_prompt_answer",
             "meeting_prompt_fit",
             "plugin_popup_fit",
+            "local_api_get",
+            "local_api_set",
+            "local_api_create_key",
+            "local_api_remove_key",
         ];
         tauri_build::try_build(
             tauri_build::Attributes::new()

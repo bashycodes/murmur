@@ -119,6 +119,10 @@
     "allow-meeting-delete",
     "allow-meeting-rename",
     "allow-meeting-retry",
-    "allow-meeting-summarise"
+    "allow-meeting-summarise",
+    "allow-local-api-get",
+    "allow-local-api-set",
+    "allow-local-api-create-key",
+    "allow-local-api-remove-key"
   ]
 }
