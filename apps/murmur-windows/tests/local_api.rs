@@ -1366,11 +1366,12 @@ fn realtime_pushes_back_while_the_engine_is_busy() {
 }
 
 /// Pings don't keep a socket open, a long commit isn't idleness, and every
-/// socket ends at the session limit.
+/// socket ends at the session limit. Every send happens well before the
+/// limit that closes the socket: a send after the close fails on Windows.
 #[test]
 fn realtime_idle_and_session_limits() {
     let limits = Limits {
-        idle: Duration::from_millis(600),
+        idle: Duration::from_millis(800),
         session: Duration::from_millis(2500),
     };
     let (k, live) = limited_rig("rt-limits", limits);
@@ -1382,9 +1383,9 @@ fn realtime_idle_and_session_limits() {
     }
     let e = until(&mut ws, "error").pop().unwrap();
     assert_eq!(e["error"]["code"], "idle_timeout", "{e}");
-    // 600 ms after opening; pings resetting it would make it 1000+.
+    // 800 ms after opening; pings resetting it would make it 1200+.
     assert!(
-        opened.elapsed() < Duration::from_millis(950),
+        opened.elapsed() < Duration::from_millis(1150),
         "{:?}",
         opened.elapsed()
     );
@@ -1406,7 +1407,7 @@ fn realtime_idle_and_session_limits() {
     commit(&mut ws);
     let l2 = live.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(900));
+        std::thread::sleep(Duration::from_millis(1000));
         l2.hold.store(false, Ordering::SeqCst);
     });
     let evs = until(
@@ -1414,23 +1415,16 @@ fn realtime_idle_and_session_limits() {
         "conversation.item.input_audio_transcription.completed",
     );
     assert_eq!(evs.last().unwrap()["transcript"], "Heard 1.0 s.");
-    // Audio keeps it from idling, not past the session limit.
-    ws.get_mut()
-        .set_read_timeout(Some(Duration::from_millis(100)))
-        .unwrap();
-    let e = loop {
+    // Audio keeps it from idling past 800 ms, not past the session limit:
+    // the last append at 1.9 s would idle out at 2.7 s, the session ends
+    // at 2.5 s.
+    while opened.elapsed() < Duration::from_millis(1900) {
         append(&mut ws, &[500; 2400]);
-        let e = match ws.read() {
-            Ok(tungstenite::Message::Text(t)) => {
-                serde_json::from_str::<serde_json::Value>(&t).unwrap()
-            }
-            _ => continue,
-        };
-        if e["type"] == "error" {
-            break e;
-        }
-    };
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let e = until(&mut ws, "error").pop().unwrap();
     assert_eq!(e["error"]["code"], "session_expired", "{e}");
+    assert!(next(&mut ws).is_null(), "closed");
     assert!(opened.elapsed() >= Duration::from_millis(2400));
 }
 
