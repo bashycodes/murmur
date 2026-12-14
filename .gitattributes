@@ -4,3 +4,5 @@
 apps/murmur-windows/ui/** text eol=lf
 # Fonts are binary: no eol conversion (it corrupts the woff2 files).
 apps/murmur-windows/ui/dist/fonts/*.woff2 binary
+# Audio fixtures (local API uploads): never eol-converted.
+apps/murmur-windows/tests/fixtures/audio/* binary

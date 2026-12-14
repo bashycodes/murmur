@@ -18,8 +18,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 
 use super::{
-    decode_wav, parse_language, remove_discovery, speech_on, transcribe, write_discovery, ApiError,
-    KeyStore, MAX_UPLOAD, RATE_PER_MIN,
+    decode_audio, parse_language, remove_discovery, speech_on, transcribe, write_discovery,
+    ApiError, KeyStore, MAX_UPLOAD, RATE_PER_MIN,
 };
 use crate::core_api::CoreApi;
 use crate::prefs::Prefs;
@@ -268,12 +268,23 @@ async fn models(State(ctx): State<Arc<Ctx>>, headers: HeaderMap) -> Response {
     )
 }
 
-/// Clears the busy flag when the job ends, however it ends.
-struct Busy<'a>(&'a AtomicBool);
+/// The one job slot: clears the busy flag when the job ends, however it
+/// ends (it travels into the blocking tasks, so a dropped request can't
+/// free it while they still run).
+struct Busy(Arc<Ctx>);
 
-impl Drop for Busy<'_> {
+impl Busy {
+    fn take(ctx: &Arc<Ctx>) -> Result<Busy, ApiError> {
+        ctx.busy
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .map(|_| Busy(ctx.clone()))
+            .map_err(|_| ApiError::new(503, "busy", "Murmur is busy; try again in a moment"))
+    }
+}
+
+impl Drop for Busy {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.0.busy.store(false, Ordering::SeqCst);
     }
 }
 
@@ -312,25 +323,18 @@ async fn transcribe_request(
     let bytes = axum::body::to_bytes(body, limit)
         .await
         .map_err(|_| too_large())?;
-    let up = tokio::task::spawn_blocking(move || parse_upload(&ctype, &bytes))
+    // One job at a time, taken before decoding: parallel uploads must not
+    // each decode up to 2 h of audio. A dictation meanwhile runs on its own
+    // router.
+    let busy = Busy::take(&ctx)?;
+    let (up, busy) = tokio::task::spawn_blocking(move || (parse_upload(&ctype, &bytes), busy))
         .await
-        .map_err(|_| ApiError::new(500, "server_error", "The job stopped"))??;
-    // One job at a time; a dictation meanwhile runs on its own router.
-    if ctx
-        .busy
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return Err(ApiError::new(
-            503,
-            "busy",
-            "Murmur is busy; try again in a moment",
-        ));
-    }
+        .map_err(|_| ApiError::new(500, "server_error", "The job stopped"))?;
+    let up = up?;
     let job = ctx.clone();
     let text_out = up.text_out;
     let text = tokio::task::spawn_blocking(move || {
-        let _busy = Busy(&job.busy);
+        let _busy = busy;
         let prefs = job.shared.prefs.read().unwrap().clone();
         speech_on(&prefs)?;
         let core = (job.shared.engine)().map_err(|m| ApiError::new(502, "engine_failed", m))?;
@@ -354,7 +358,7 @@ struct Upload {
     text_out: bool,
 }
 
-/// The form's fields and its WAV, decoded (blocking: up to 25 MB).
+/// The form's fields and its audio, decoded (blocking: up to 25 MB).
 fn parse_upload(ctype: &str, bytes: &[u8]) -> Result<Upload, ApiError> {
     let form = multipart(ctype, bytes).ok_or_else(|| {
         ApiError::new(
@@ -391,7 +395,7 @@ fn parse_upload(ctype: &str, bytes: &[u8]) -> Result<Upload, ApiError> {
     }
     // `model` and every other OpenAI field are accepted and ignored.
     Ok(Upload {
-        pcm: decode_wav(file)?,
+        pcm: decode_audio(file)?,
         language,
         prompt,
         text_out,
