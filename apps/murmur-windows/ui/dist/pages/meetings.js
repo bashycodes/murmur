@@ -243,14 +243,14 @@ async function refreshList() {
     $("mt_list").replaceChildren(...list.map(row));
     $("mt_empty").hidden = list.length > 0;
 }
-/** Who wrote the summary; the cloud route by the saved provider (D96). */
+/** Who wrote the summary; the cloud route by Summaries' engine now (D96, D200). */
 function summaryBy(engine) {
     if (engine === "local")
         return "this PC's AI model";
     if (engine === "server")
         return "the Murmur server";
     if (engine === "cloud")
-        return cloudShortName(providerOf(views.or));
+        return cloudShortName(views.fns?.find((t) => t.function === "summaries")?.engine === "own_ai" ? "custom" : "openrouter");
     return engine;
 }
 /** What the summary box says about its state ("" when it just shows it). */
@@ -295,7 +295,7 @@ function showSummary(m) {
     btn.textContent = s ? "Regenerate" : "Summarise";
     btn.disabled = running || s?.status === "pending";
 }
-/** A meeting route inside a sentence; the cloud route by the saved provider (D96). */
+/** A meeting route inside a sentence; the cloud route by speech's engine (D96). */
 function routeName(r) {
     if (r === "local")
         return "this PC";

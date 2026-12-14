@@ -8,7 +8,7 @@ import { KEY_FOR_ANOTHER_ADDRESS, addressValue, modelsArgs, pickCleanupModel, pl
 import { sourceHint, type SourceView } from "../lib/model-source.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { doesNotFit, fitText, fitWarning, machineLine } from "../lib/machine-fit.js";
-import type { CloudProvider, KeyState, OrView } from "../lib/types.js";
+import type { KeyState, OrView } from "../lib/types.js";
 import { cloudMissingLine, enginesFor, levelWhenOn, recommendedCleanup, serverOption, type SetupCleanup } from "../lib/setup-cleanup.js";
 import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
@@ -273,19 +273,14 @@ async function applyOwn(level: string): Promise<boolean> {
     own.tested = "";
   }
   const stt = $<HTMLInputElement>("ob_ai_stt").checked && own.speech.length > 0;
-  const c = views.or?.cleanup;
-  // Its address and models, the provider as it is: the switch is the
-  // function pick below (D177), which asks before moving anything else.
+  // Its address and models; the function picks below put AI cleanup on it (D177).
   views.setOr(
     await invoke<OrView>("dev_or_set_custom_cleanup", {
       form: {
-        provider: c?.provider ?? "custom",
         base_url: baseUrl,
         model: $<HTMLSelectElement>("ob_ai_model").value,
-        timeout_ms: c?.custom.timeout_ms ?? 4000,
-        consent: false,
+        timeout_ms: views.or?.cleanup.custom.timeout_ms ?? 4000,
         stt_model: stt ? own.speech[0] : null,
-        confirm: "",
       },
     }),
   );
@@ -295,24 +290,6 @@ async function applyOwn(level: string): Promise<boolean> {
   views.setOr(await invoke<OrView>("dev_or_get"));
   await prefsStore.save({ cleanup_level: level, raw_mode: false });
   return true;
-}
-
-/** Switch the saved provider (its own fields kept): Cloud is OpenRouter, Keep
- *  may put back either. `consent`: OpenRouter's tick, needed while cleanup is
- *  on. A switch turns the other provider's cloud speech off (D78). */
-export async function setProvider(provider: CloudProvider, consent: boolean): Promise<void> {
-  const c = views.or?.cleanup;
-  if (!c || c.provider === provider) return;
-  // D177: a switch that would move a function is never confirmed here: the provider stays.
-  try {
-    views.setOr(
-      await invoke<OrView>("dev_or_set_custom_cleanup", {
-        form: { provider, base_url: c.custom.base_url, model: c.custom.model, timeout_ms: c.custom.timeout_ms, consent, stt_model: null, confirm: "" },
-      }),
-    );
-  } catch (e) {
-    if (!String(e).startsWith("Confirm: ")) throw e;
-  }
 }
 
 export function cleanupForm(allow: boolean, consent: boolean): Record<string, unknown> {

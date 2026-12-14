@@ -14,7 +14,7 @@ import { views } from "../lib/views.js";
 import { engines as cleanupEngines } from "../features/ai.js";
 import { type Before, type Engine, chooseFunction, chosenFunctions, errText, has, savedCleanup, st } from "./state.js";
 import { activeModel } from "./model.js";
-import { cleanupForm, cloudConsent, setProvider } from "./cleanup.js";
+import { cleanupForm, cloudConsent } from "./cleanup.js";
 import { renderTry } from "./try.js";
 
 /** The engine the saved settings would use first (an address counts trimmed, as everywhere). */
@@ -66,7 +66,7 @@ export async function snapshot(): Promise<Before> {
     dev: { allow_client: !!dev?.allow_client, allow_server: !!dev?.allow_server, route_order: [...(dev?.route_order ?? [])] },
     stt: or?.supported ? { ...or.stt } : null,
     cleanup: or?.supported
-      ? { allow: or.cleanup.allow, consent: cloudConsent(), engines: cleanupEngines().map((e) => ({ ...e })), provider: or.cleanup.provider }
+      ? { allow: or.cleanup.allow, consent: cloudConsent(), engines: cleanupEngines().map((e) => ({ ...e })) }
       : null,
     prefs: p
       ? {
@@ -138,7 +138,6 @@ export async function keepBefore(): Promise<void> {
     if (keys.has("source")) Object.assign(back, savedPrefs("model_source"));
     if (keys.has("cleanup") || keys.has("llmPath")) {
       if (keys.has("cleanup") && b.cleanup && views.or) {
-        await setProvider(b.cleanup.provider, b.cleanup.consent);
         if (views.or.cleanup.allow !== b.cleanup.allow) {
           views.setOr(await invoke<OrView>("dev_or_set_cleanup", { form: cleanupForm(b.cleanup.allow, b.cleanup.consent) }));
         }

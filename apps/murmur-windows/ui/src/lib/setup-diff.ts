@@ -61,7 +61,7 @@ export interface Labels {
   hebrewName?: (model: string) => string;
   /** Language codes by name (default: the codes). */
   languageNames?: (codes: string[]) => string[];
-  /** The saved provider: "OpenRouter" or "AI server" (D96, D198). */
+  /** Speech's cloud engine: "OpenRouter" or "AI server" (D96, D198, D200). */
   provider?: CloudProvider;
 }
 

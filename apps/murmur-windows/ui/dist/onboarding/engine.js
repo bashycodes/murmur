@@ -22,7 +22,7 @@ export function renderEngine() {
         b.querySelector("[data-ob-na]").hidden = has(id);
         b.querySelector("[data-ob-rec]").hidden = id !== st.recEngine;
     }
-    // D96: the cloud card names the AI server when that is the provider.
+    // D96: the cloud card names the AI server when speech runs there.
     const copy = setupCloudCopy(providerOf(views.or));
     const card = document.querySelector('#onboarding [data-ob-engine="cloud"]');
     if (card) {

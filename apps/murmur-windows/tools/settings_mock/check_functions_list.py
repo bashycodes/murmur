@@ -73,8 +73,8 @@ with sync_playwright() as p:
     pg.screenshot(path=str(out / "settings-engines.png"))
     pg.locator("#settings_nav").screenshot(path=str(out / "settings-nav.png"))
 
-    # Engines: the one Cloud provider switch above the list; rows, statuses, sub-pages.
-    check("Cloud provider switch on Engines, once", pg.locator("#page_settings-engines #cloud_provider_seg").is_visible() and pg.locator("#cloud_provider_seg").count() == 1)
+    # Engines: rows, statuses, sub-pages (D200: no switch between the cloud engines).
+    check("no Cloud provider switch on Engines", pg.locator("#cloud_provider_seg").count() == 0)
     for e in ["server", "own_ai", "openrouter"]:
         check(f"engine row {e} shows a status", pg.locator(f"#engine_row_{e}").is_visible() and pg.locator(f"#engine_badge_{e}").inner_text().strip() != "")
     for row, page, ids in [

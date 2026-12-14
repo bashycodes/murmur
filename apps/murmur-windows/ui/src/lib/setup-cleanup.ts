@@ -69,7 +69,7 @@ export function levelWhenOn(saved: string): string {
 /** What the saved settings say about cleanup, for the option selected when the step opens. */
 export interface SavedCleanup {
   cloudAllow: boolean;
-  /** The Cloud provider behind `cloudAllow` (D121: `custom` is the `own` option). */
+  /** AI cleanup's cloud engine behind `cloudAllow` (D121: `custom` is the `own` option). */
   provider?: CloudProvider;
   /** The cleanup level is not "none" (Rules only). */
   aiLevel: boolean;
@@ -122,7 +122,7 @@ export function enginesFor(choice: SetupCleanup, list: CleanupEngine[]): Cleanup
   return null;
 }
 
-/** The saved Cloud provider, as setup's Cloud option sees it (D78). */
+/** A cloud engine, as setup's Cloud or AI server option sees it. */
 export interface CloudFacts {
   provider: "openrouter" | "custom";
   /** An OpenRouter key is saved. */

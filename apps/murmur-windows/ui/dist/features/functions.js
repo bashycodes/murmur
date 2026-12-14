@@ -14,7 +14,7 @@ import { views } from "../lib/views.js";
 import { engineLabel } from "../lib/engine-status.js";
 import { OWN_AI_SERVER_FULL } from "../lib/provider-names.js";
 import { fnNow, unencryptedLine } from "../lib/privacy-rows.js";
-import { CONFIRM, confirmMoves, showOr } from "./openrouter.js";
+import { showOr } from "./openrouter.js";
 let tiles = [];
 /** What privacy-rows needs besides the map, from the views and prefs. */
 export function fnCtx() {
@@ -84,8 +84,7 @@ async function load() {
         views.setFns(null);
     }
 }
-/** Save one dropdown. A pick that moves other functions (one cloud
- *  provider) or lands on OpenRouter without its consent asks once, then
+/** Save one dropdown. A pick of OpenRouter asks its consent once, then
  *  tries again; cancel changes nothing. */
 async function picked(f, sel) {
     const engine = sel.value;
@@ -106,9 +105,7 @@ async function picked(f, sel) {
                     throw e;
                 const audio = f === "speech" || f === "meetings";
                 let ok;
-                if (msg.startsWith(CONFIRM))
-                    ok = await confirmMoves(msg.slice(CONFIRM.length));
-                else if (!msg.startsWith("Accept sending"))
+                if (!msg.startsWith("Accept sending"))
                     throw e;
                 else if (audio)
                     ok = await askDialog("or_stt_consent_dlg", "or_stt_consent_ok", "or_stt_consent_cancel");

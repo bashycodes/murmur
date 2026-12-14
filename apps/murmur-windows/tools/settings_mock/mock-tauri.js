@@ -71,23 +71,32 @@
     privacy: { zdr: true, data_collection: "deny" },
     stt: { allow: false, consent: false, consent_at_ms: 0, model: "openai/whisper-large-v3-turbo", stt_path: "auto", language: "", send_dictionary: true },
     cleanup: { allow: false, consent: false, consent_at_ms: 0, engines: [{ route: "local", enabled: true }, { route: "server", enabled: true }, { route: "cloud", enabled: false }], model: "meta-llama/llama-3.3-70b-instruct", sort: "latency", timeout_ms: 2500,
-      // D78: one Cloud provider, OpenRouter (default) or LiteLLM (wire: "custom").
-      provider: "openrouter",
       custom: { base_url: "", model: "", timeout_ms: 4000, consent_host: "", consent_at_ms: 0 } },
     budget: null,
     notice: "Cloud speech now runs only through OpenRouter. Your Groq provider was removed; your OpenRouter key was kept. Cloud speech was turned off: turn it on again in this tab.",
   };
-  // ?cloud=custom: the user's own AI server (D52, wire "custom") picked, with
-  // an address, a model and consent, cleanup on, order the Murmur server -> it ->
-  // this PC (D96 naming, check_cloud_naming.py).
+  // ?cloud=custom: the user's own AI server (D52, wire "custom") set up, with
+  // an address, a model and consent, AI cleanup on it (D96 naming,
+  // check_cloud_naming.py).
   if (new URLSearchParams(location.search).get("cloud") === "custom") {
     Object.assign(or.cleanup, {
-      allow: true, provider: "custom",
+      allow: true,
       engines: [{ route: "server", enabled: true }, { route: "cloud", enabled: true }, { route: "local", enabled: true }],
       custom: { base_url: "http://10.0.0.5:4000/v1", model: "gpt-4o-mini", timeout_ms: 4000, consent_host: "10.0.0.5", consent_at_ms: Date.now() },
     });
     or.notice = null;
-    fns.cleanup = "server";
+    fns.cleanup = "own_ai";
+  }
+  // ?cloud=both (D200): both cloud engines set up; AI cleanup on OpenRouter,
+  // Commands and Translate on the AI server.
+  if (new URLSearchParams(location.search).get("cloud") === "both") {
+    orKey = "sk-or-mock-0000";
+    Object.assign(or.cleanup, {
+      allow: true, consent: true, consent_at_ms: Date.now(),
+      custom: { base_url: "http://10.0.0.5:4000/v1", model: "gpt-4o-mini", timeout_ms: 4000, consent_host: "10.0.0.5", consent_at_ms: Date.now() },
+    });
+    or.notice = null;
+    Object.assign(fns, { cleanup: "openrouter", commands: "own_ai", translate: "own_ai", summaries: "openrouter" });
   }
   // ?privacy=1 (D177): speech on this PC, meetings and cleanup on the Murmur server
   // (plain ws://), Commands & plugins on OpenRouter with its flags off.
@@ -136,8 +145,8 @@
     return { ...c, host: hostOf(c.base_url), consent: consentOk(c), plain_http: c.base_url.startsWith("http:"), key: customKeyState() };
   };
   const orView = () => ({
-    supported: true, key: keyState(), privacy: { ...or.privacy }, stt: { ...or.stt, available: or.cleanup.provider === "openrouter", provider: or.cleanup.provider },
-    cleanup: { ...or.cleanup, status: cleanupStatus(), custom: customView() }, budget: or.budget, usage: usage(), catalog: { ...catStatus },
+    supported: true, key: keyState(), privacy: { ...or.privacy }, stt: { ...or.stt, available: fns.speech !== "own_ai" || !!or.stt.custom_model, provider: fns.speech === "own_ai" ? "custom" : "openrouter" },
+    cleanup: { ...or.cleanup, provider: fns.cleanup === "own_ai" ? "custom" : "openrouter", status: cleanupStatus(), custom: customView() }, budget: or.budget, usage: usage(), catalog: { ...catStatus },
     notice: or.notice,
     warnings: [!orKey && (or.stt.allow || or.cleanup.allow) ? "OpenRouter is on but no key is saved." : "", or.privacy.zdr ? "" : "Zero retention is off: providers may keep your audio/text."].filter(Boolean),
     stt_model_info: info(or.stt.model), cleanup_model_info: info(or.cleanup.model),
@@ -772,19 +781,15 @@
       return url === null ? { error: "bad_base_url", message: "not a valid address", model_ok: !!model } : { url, host: hostOf(url), model_ok: !!model };
     },
     dev_or_set_custom_cleanup: ({ form }) => {
-      const custom = form.provider === "custom";
       const url = form.base_url.trim();
       const base = url === "" ? "" : normalizeBase(url);
       if (base === null) throw "Base URL: base URL must be http(s)://host[:port][/path]";
       const cc = { ...or.cleanup.custom, base_url: base, model: form.model.trim(), timeout_ms: form.timeout_ms };
       const host = hostOf(base);
-      if (form.consent && custom && !host) throw "Enter your proxy's address";
-      // record_cleanup_consent: consent goes to the selected provider.
-      if (form.consent && custom) Object.assign(cc, { consent_host: host, consent_at_ms: Date.now() });
-      if (form.consent && !custom) Object.assign(or.cleanup, { consent: true, consent_at_ms: Date.now() });
+      // imply_own_server_consent (D121): the typed address is the consent.
+      if (host && !customKey) Object.assign(cc, { consent_host: host, consent_at_ms: Date.now() });
       or.cleanup.custom = cc;
-      or.cleanup.provider = form.provider;
-      if (custom) or.stt.allow = false;
+      if (form.stt_model != null) or.stt.custom_model = form.stt_model;
       return orView();
     },
     // GET {base_url}/models (app.rs dev_or_custom_models): a saved key goes
@@ -798,7 +803,7 @@
         if (url === null) throw "Base URL: base URL must be http(s)://host[:port][/path]";
         const c = or.cleanup.custom;
         const saved = hostOf(c.base_url);
-        if (or.cleanup.provider === "openrouter" || !saved) c.base_url = url;
+        if (fns.cleanup !== "own_ai" || !saved) c.base_url = url;
         else if (saved !== host) throw "Save this server address first: cleanup still goes to your saved server";
         Object.assign(c, { consent_host: host, consent_at_ms: Date.now() });
       }
@@ -871,19 +876,10 @@
       if (o.missing) throw "Set up that engine in Engines first.";
       const audio = f === "speech" || f === "meetings";
       const c = audio ? or.stt : or.cleanup;
-      // functions::set: the text functions share one cloud provider; moving the others asks first,
-      // and OpenRouter asks on each pick; the yes is the prompt sent back word for word.
-      const text = ["cleanup", "translate", "summaries"];
-      const cloud = ["own_ai", "openrouter"];
-      const moves = text.filter((g) => g !== f && text.includes(f) && cloud.includes(engine) && cloud.includes(fns[g]) && fns[g] !== engine);
-      const where = engine === "openrouter" ? "OpenRouter" : "the AI server";
-      const list = [...(engine === "openrouter" ? [f] : []), ...moves].map((g) => `${FN_TITLES[g]} runs on ${where}`);
-      const prompt = moves.length
-        ? `Confirm: ${list.join("; ")}. They share one cloud provider.${engine === "openrouter" ? " Your text will be sent to OpenRouter." : ""}`
-        : engine === "openrouter" ? `Accept sending ${audio ? "audio" : "text"} to OpenRouter first.` : "";
+      // functions::set: OpenRouter asks on each pick; the yes is the prompt sent back word for word.
+      const prompt = engine === "openrouter" ? `Accept sending ${audio ? "audio" : "text"} to OpenRouter first.` : "";
       if (prompt && prompt !== answered) throw prompt;
       if (engine === "openrouter") Object.assign(c, { consent: true, consent_at_ms: Date.now() });
-      for (const g of moves) fns[g] = engine;
       fns[f] = engine;
       return fnTiles();
     },

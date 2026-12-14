@@ -71,7 +71,7 @@ const WHERE: Record<string, string> = {
   server: "by the Murmur server",
 };
 
-/** Where the try-it dictation ran; the cloud route by the saved provider (D96). */
+/** Where the try-it dictation ran; the cloud route by speech's engine (D96). */
 const whereRan = (engine: string): string | undefined => (engine === "cloud" ? cloudWhere(providerOf(views.or)) : WHERE[engine]);
 
 function setResult(line: TryLine): void {

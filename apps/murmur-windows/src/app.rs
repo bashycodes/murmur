@@ -544,8 +544,6 @@ pub fn run() {
     // other providers' keys leave Credential Manager (before any router or
     // key load sees them).
     let migrated = crate::cloud::migrate_d28(&mut prefs.developer, &*creds, &usage_path);
-    // D78: one Cloud provider at a time (LiteLLM has no cloud speech here).
-    let one_provider = prefs.developer.one_cloud_provider();
     // D121: a saved own AI server needs no consent (older files may lack it).
     let implied = crate::openrouter::imply_own_server_consent(
         &mut prefs.developer.cloud,
@@ -558,7 +556,7 @@ pub fn run() {
         BuildCaps::current(),
         credentials::key_state(&*creds, credentials::OPENROUTER).set,
     );
-    if migrated.is_some() || one_provider || implied || functions {
+    if migrated.is_some() || implied || functions {
         if let Err(e) = prefs.save(&path) {
             eprintln!("[cloud] could not save the migrated settings: {e}");
         }

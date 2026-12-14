@@ -277,10 +277,10 @@ export interface OrView {
   key: KeyState;
   privacy: { zdr: boolean; data_collection: "deny" | "allow" };
   stt: {
-    /** D78/D85: the Cloud provider can do speech to text (OpenRouter, or
-     *  LiteLLM with a speech model set). */
+    /** Speech's cloud engine can do speech to text (OpenRouter, or the
+     *  AI server with a speech model set). */
     available?: boolean;
-    /** D85: who cloud speech goes to. */
+    /** D200: who cloud speech goes to (Speech's engine). */
     provider?: CloudProvider;
     /** D85: the proxy's speech model ("" = none). */
     custom_model?: string;
@@ -305,7 +305,7 @@ export interface OrView {
     sort: string;
     timeout_ms: number;
     status: CleanupStatus;
-    /** D52: `allow` and the order are shared; the rest above is OpenRouter's. */
+    /** D200: AI cleanup's cloud engine; the rest above is OpenRouter's. */
     provider: CloudProvider;
     custom: CustomCleanupView;
     /** D126: missing in an older backend = "cleanup". */

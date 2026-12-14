@@ -23,8 +23,8 @@
 //! ([`DevSettings::keep_cloud`]). Older on-disk shapes are migrated once
 //! ([`DevSettings::migrate_d28`], [`DevSettings::migrate_d36`]).
 
-use murmur_core::engines::Functions;
-use murmur_router::{CleanupRoute, CloudConfig, CommandRoute, MigrationReport};
+use murmur_core::engines::{Engine, Function, Functions};
+use murmur_router::{CleanupRoute, CloudConfig, CloudProvider, CommandRoute, MigrationReport};
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, Ipv6Addr};
 
@@ -218,11 +218,6 @@ impl ServerSettings {
     }
 }
 
-/// D78/D85: shown once when [`DevSettings::one_cloud_provider`] turns cloud
-/// speech off.
-pub const LITELLM_STT_OFF_NOTICE: &str =
-    "Speech to text on the AI server is off: it has no speech model.";
-
 /// `prefs.json` → `"developer"`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -338,7 +333,6 @@ impl DevSettings {
     /// D177: Speech to text has a choice on Functions (an engine or off):
     /// the route switches and order are then that page's alone.
     pub fn speech_decided(&self) -> bool {
-        use murmur_core::engines::Function;
         self.functions.get(Function::Speech).is_some()
     }
 
@@ -380,24 +374,42 @@ impl DevSettings {
         rep
     }
 
-    /// D78/D85: one Cloud provider at a time. A saved file with LiteLLM as
-    /// the provider, no speech model for it and cloud speech on (made
-    /// before D78) has that switch turned off, with a one-time notice.
-    /// `true` when something changed (the caller saves prefs.json).
-    pub fn one_cloud_provider(&mut self) -> bool {
-        // D177: a speech engine chosen on Functions decides alone.
-        if self.cloud.offers_stt()
-            || !self.allow_cloud
-            || self
-                .functions
-                .get(murmur_core::engines::Function::Speech)
-                .is_some()
-        {
-            return false;
+    /// D200: the cloud provider `f`'s chosen engine is on, if it is on one.
+    fn chosen_provider(&self, f: Function) -> Option<CloudProvider> {
+        match self.functions.get(f)? {
+            Engine::OwnAi => Some(CloudProvider::LiteLlm),
+            Engine::OpenRouter => Some(CloudProvider::OpenRouter),
+            _ => None,
         }
-        self.allow_cloud = false;
-        self.cloud_notice = Some(LITELLM_STT_OFF_NOTICE.into());
-        true
+    }
+
+    /// D200: AI cleanup's cloud engine (the router's `text_provider`).
+    pub fn cleanup_provider(&self) -> CloudProvider {
+        self.chosen_provider(Function::Cleanup)
+            .unwrap_or(self.cloud.provider)
+    }
+
+    /// The cloud settings as AI cleanup's cloud engine sees them (model,
+    /// consent, readiness).
+    pub fn cleanup_cloud(&self) -> CloudConfig {
+        CloudConfig {
+            provider: self.cleanup_provider(),
+            ..self.cloud.clone()
+        }
+    }
+
+    /// D200: who cloud speech goes to: the Speech function's cloud engine
+    /// (the router's `speech_provider`).
+    pub fn speech_provider(&self) -> CloudProvider {
+        self.chosen_provider(Function::Speech)
+            .unwrap_or_else(|| self.cloud.speech_provider())
+    }
+
+    /// Cloud speech is available: OpenRouter always, the AI server once it
+    /// has a speech model.
+    pub fn offers_stt(&self) -> bool {
+        self.speech_provider().is_openrouter()
+            || !self.cloud.custom_cleanup.stt_model.trim().is_empty()
     }
 
     /// The cleanup order, always all three engines once (D36). A file from
@@ -741,7 +753,7 @@ impl DevSettings {
                 }
             }
         }
-        let custom = !self.cloud.provider.is_openrouter();
+        let custom = !self.cleanup_provider().is_openrouter();
         if self.cleanup_effective(caps) && custom {
             // D52: the user's own server; its key is optional.
             let cc = &self.cloud.custom_cleanup;

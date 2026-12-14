@@ -54,18 +54,18 @@ pub fn windows_destination_names(msg: String) -> String {
     }
 }
 
-/// D78/D85: why cloud speech can't be switched on while LiteLLM is the
-/// Cloud provider without a speech model.
+/// D85: why cloud speech can't be switched on while Speech is on the AI
+/// server without a speech model.
 pub const LITELLM_NO_STT: &str =
     "The AI server has no speech model. Press Test connection to find one, or pick OpenRouter";
 
 /// Speech-to-text card.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SttView {
-    /// D78/D85: the Cloud provider can do speech to text (OpenRouter, or
-    /// LiteLLM with a speech model).
+    /// Speech's cloud engine can do speech to text (OpenRouter, or the AI
+    /// server with a speech model).
     pub available: bool,
-    /// D85: who cloud speech goes to (`openrouter` | `custom`).
+    /// D200: who cloud speech goes to, Speech's engine (`openrouter` | `custom`).
     pub provider: CloudProvider,
     /// D85: the proxy's speech model (`""` = none).
     pub custom_model: String,
@@ -97,9 +97,9 @@ pub struct CleanupView {
     pub timeout_ms: u64,
     /// `Router::cleanup_status()` (blocked reason, circuit, last call).
     pub status: CleanupStatus,
-    /// D52: who the `cloud` cleanup route calls (`openrouter` | `custom`).
-    /// `allow`, the order and the "send …" switches are shared; `consent`,
-    /// `model` and `timeout_ms` above are OpenRouter's.
+    /// D200: who the `cloud` cleanup route calls, AI cleanup's engine
+    /// (`openrouter` | `custom`). `consent`, `model` and `timeout_ms` above
+    /// are OpenRouter's.
     pub provider: CloudProvider,
     pub custom: CustomView,
     /// D126: who runs Command Mode and plugins.
@@ -170,16 +170,16 @@ pub fn view(dev: &DevSettings, i: ViewInputs) -> OrView {
         supported: i.caps.cloud,
         privacy: or.privacy.clone(),
         stt: SttView {
-            available: dev.cloud.offers_stt(),
-            provider: dev.cloud.speech_provider(),
+            available: dev.offers_stt(),
+            provider: dev.speech_provider(),
             custom_model: dev.cloud.custom_cleanup.stt_model.clone(),
             allow: dev.allow_cloud,
-            consent: stt_consent_ok(&dev.cloud),
-            consent_at_ms: match dev.cloud.speech_provider() {
+            consent: stt_consent_ok(dev),
+            consent_at_ms: match dev.speech_provider() {
                 CloudProvider::OpenRouter => or.stt.consent_at_ms,
                 CloudProvider::LiteLlm => dev.cloud.custom_cleanup.stt_consent_at_ms,
             },
-            consent_host: stt_host(&dev.cloud),
+            consent_host: stt_host(dev),
             model: or.stt.model.clone(),
             stt_path: or.stt.stt_path.clone(),
             language: or.stt.language.clone(),
@@ -194,7 +194,7 @@ pub fn view(dev: &DevSettings, i: ViewInputs) -> OrView {
             sort: or.cleanup.sort.clone(),
             timeout_ms: or.cleanup.timeout_ms,
             status: i.cleanup_status,
-            provider: dev.cloud.provider,
+            provider: dev.cleanup_provider(),
             custom: custom_view(&dev.cloud.custom_cleanup, i.custom_key),
             command_route: dev.command_route,
         },
@@ -211,25 +211,27 @@ pub fn view(dev: &DevSettings, i: ViewInputs) -> OrView {
 }
 
 /// The speech provider's consent (D85: the proxy's own audio consent).
-fn stt_consent_ok(c: &murmur_router::cloud::CloudConfig) -> bool {
-    match c.speech_provider() {
+fn stt_consent_ok(dev: &DevSettings) -> bool {
+    let c = &dev.cloud;
+    match dev.speech_provider() {
         CloudProvider::OpenRouter => c.openrouter.stt.consent_ok(),
         CloudProvider::LiteLlm => c.custom_cleanup.stt_consent_ok(),
     }
 }
 
 /// Where cloud speech goes: `openrouter.ai` or the proxy's host.
-fn stt_host(c: &murmur_router::cloud::CloudConfig) -> String {
-    match c.speech_provider() {
+fn stt_host(dev: &DevSettings) -> String {
+    let c = &dev.cloud;
+    match dev.speech_provider() {
         CloudProvider::OpenRouter => OPENROUTER_HOST.into(),
         CloudProvider::LiteLlm => c.custom_cleanup.host(),
     }
 }
 
-/// D78/D85: cloud speech stays on only while the Cloud provider offers it
-/// and its audio consent holds (a new provider or proxy host asks again).
+/// D85: cloud speech stays on only while Speech's cloud engine offers it
+/// and its audio consent holds (a new proxy host asks again).
 fn keep_speech_consistent(dev: &mut DevSettings) {
-    if dev.allow_cloud && (!dev.cloud.offers_stt() || !stt_consent_ok(&dev.cloud)) {
+    if dev.allow_cloud && (!dev.offers_stt() || !stt_consent_ok(dev)) {
         dev.allow_cloud = false;
     }
 }
@@ -264,9 +266,6 @@ pub fn imply_own_server_consent(
     now_ms: u64,
     key_saved: bool,
 ) -> bool {
-    if cloud.provider.is_openrouter() {
-        return false;
-    }
     let cc = &mut cloud.custom_cleanup;
     let host = cc.host();
     if host.is_empty() {
@@ -296,7 +295,7 @@ pub const OWN_KEY_FOR_ANOTHER_ADDRESS: &str =
 
 /// D121: a key typed together with `base_url` (and tested there): that
 /// address is saved and the key bound to its host, with text and audio
-/// consent for it. The provider is not switched.
+/// consent for it.
 pub fn bind_custom_key(dev: &mut DevSettings, base_url: &str, now_ms: u64) -> Result<(), String> {
     let a = murmur_router::cloud::custom_server_address(base_url)
         .map_err(|e| format!("Base URL: {e}"))?;
@@ -341,26 +340,17 @@ pub struct CleanupForm {
     pub timeout_ms: i64,
 }
 
-/// `dev_or_set_custom_cleanup` (D52): the provider selector and the custom
-/// server's fields, saved together.
+/// `dev_or_set_custom_cleanup` (D52): the AI server's fields, saved together.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct CustomCleanupForm {
-    /// `"openrouter"` | `"custom"` (serde of [`CloudProvider`]).
-    pub provider: CloudProvider,
     /// As typed; `""` = not set yet (Custom is then saved but not used).
     pub base_url: String,
     pub model: String,
     /// i64 so 0 or 99999 reach validation instead of a parse error.
     pub timeout_ms: i64,
-    /// OpenRouter's cleanup consent dialog was accepted just now (a switch
-    /// to it while cleanup is on). D121: the own AI server has none.
-    pub consent: bool,
     /// D85: the proxy's speech model; `None` = keep, `""` = none.
     pub stt_model: Option<String>,
-    /// D177: the confirm prompt (`functions::CONFIRM`) the user said yes
-    /// to, naming the functions this switch moves; `""` = none.
-    pub confirm: String,
     /// D121: a key is saved in Credential Manager (set by the command, never
     /// by the page): the typed address is then not consent for it.
     #[serde(skip)]
@@ -377,7 +367,7 @@ pub struct CleanupTimeoutsForm {
     pub custom_ms: i64,
 }
 
-/// Only the two cloud cleanup time limits: the provider, the custom
+/// Only the two cloud cleanup time limits: the custom
 /// server's address and model, the switches and every consent are kept.
 pub fn apply_cleanup_timeouts(
     dev: &mut DevSettings,
@@ -424,7 +414,7 @@ pub fn apply_stt(dev: &mut DevSettings, f: &SttForm, now_ms: u64) -> Result<(), 
     if !f.stt_path.is_empty() {
         stt.stt_path = f.stt_path.clone();
     }
-    let speech = next.cloud.speech_provider();
+    let speech = next.speech_provider();
     let stt = &mut next.cloud.openrouter.stt;
     // D121: the dialog is OpenRouter's only. The own server's audio consent
     // comes with its address or key (the router sends the saved key with it).
@@ -432,11 +422,11 @@ pub fn apply_stt(dev: &mut DevSettings, f: &SttForm, now_ms: u64) -> Result<(), 
         stt.consent_host = OPENROUTER_HOST.into();
         stt.consent_at_ms = now_ms.max(1);
     }
-    if f.allow && !next.cloud.offers_stt() {
+    if f.allow && !next.offers_stt() {
         return Err(LITELLM_NO_STT.into());
     }
-    if f.allow && !stt_consent_ok(&next.cloud) {
-        return Err(match next.cloud.speech_provider() {
+    if f.allow && !stt_consent_ok(&next) {
+        return Err(match speech {
             CloudProvider::OpenRouter => {
                 "Accept sending audio to OpenRouter before turning this on".into()
             }
@@ -472,12 +462,13 @@ pub fn apply_cleanup(dev: &mut DevSettings, f: &CleanupForm, now_ms: u64) -> Res
     c.sort = f.sort.trim().to_string();
     // D121: the dialog is OpenRouter's only; the own AI server's consent
     // comes with its address (`apply_custom_cleanup`, `bind_custom_key`).
-    if f.consent && next.cloud.provider.is_openrouter() {
+    if f.consent {
         record_cleanup_consent(&mut next.cloud, now_ms);
     }
     // A custom server without its address or model is switched on unused.
-    if f.allow && next.cloud.cleanup_ready() && !next.cloud.cleanup_consent_ok() {
-        return Err(consent_missing(&next.cloud, "turning this on"));
+    let c = next.cleanup_cloud();
+    if f.allow && c.cleanup_ready() && !c.cleanup_consent_ok() {
+        return Err(consent_missing(&c, "turning this on"));
     }
     if let Some(order) = &f.order {
         reorder_cleanup(&mut next, order);
@@ -495,7 +486,7 @@ fn record_cleanup_consent(cloud: &mut murmur_router::cloud::CloudConfig, now_ms:
     cloud.openrouter.cleanup.consent_at_ms = now_ms.max(1);
 }
 
-/// Why cleanup can't go to the ready provider yet: OpenRouter's consent, or
+/// Why cleanup can't go to AI cleanup's ready engine yet: OpenRouter's consent, or
 /// (D121) the own AI server's key typed for another address.
 fn consent_missing(cloud: &murmur_router::cloud::CloudConfig, doing: &str) -> String {
     match cloud.provider {
@@ -504,22 +495,16 @@ fn consent_missing(cloud: &murmur_router::cloud::CloudConfig, doing: &str) -> St
     }
 }
 
-/// D52 provider selector + custom server card: base URL (normalised and
-/// stored as normalised), model id (free text), timeout, and consent for
-/// the typed URL's host. Custom is saved as soon as it is picked, so the
-/// selector always shows what dictation uses; until its address and model
-/// are set the router skips it ([`murmur_router::cloud::CustomCleanupConfig::ready`]).
-/// While the cloud cleanup switch is on, a ready provider needs its own
-/// consent first.
+/// D52 AI server card: base URL (normalised and stored as normalised),
+/// model id (free text), timeout, and consent for the typed URL's host
+/// (D121). Until its address and model are set the router skips it
+/// ([`murmur_router::cloud::CustomCleanupConfig::ready`]).
 pub fn apply_custom_cleanup(
     dev: &mut DevSettings,
     f: &CustomCleanupForm,
     now_ms: u64,
 ) -> Result<(), String> {
     let mut next = dev.clone();
-    let was_live = !dev.cloud.provider.is_openrouter() && dev.cloud.cleanup_ready();
-    next.cloud.provider = f.provider;
-    let custom = !f.provider.is_openrouter();
     let cc = &mut next.cloud.custom_cleanup;
     if let Some(m) = &f.stt_model {
         let m = m.trim();
@@ -544,51 +529,19 @@ pub fn apply_custom_cleanup(
         return Err(format!("Cleanup time limit must be {lo}-{hi} ms"));
     }
     cc.timeout_ms = f.timeout_ms as u64;
-    if f.consent && !custom {
-        record_cleanup_consent(&mut next.cloud, now_ms);
-    }
     imply_own_server_consent(&mut next.cloud, now_ms, f.key_saved);
-    // D121: the moment the own AI server can clean (picked, with address
-    // and model) it becomes the first cleaner, switched on; the others keep
-    // their order after it as fallbacks (the router tries the first engine
-    // that is on, then the next). Later saves keep the user's order.
-    // D177: not once AI cleanup has an engine chosen on Functions.
-    if custom
-        && !was_live
-        && next.cloud.cleanup_ready()
-        && next
-            .functions
-            .get(murmur_core::engines::Function::Cleanup)
-            .is_none()
-    {
-        let order: Vec<CleanupRoute> = std::iter::once(CleanupRoute::Cloud)
-            .chain(next.cleanup().into_iter().map(|e| e.route))
-            .collect();
-        reorder_cleanup(&mut next, &order);
-        next.set_cleanup_on(CleanupRoute::Cloud, true);
-    }
-    // D78/D85: one Cloud provider at a time. A provider switch, a proxy
-    // without a speech model or a new proxy host turns cloud speech off
-    // (each provider's consent is kept for a switch back).
+    // D85: a proxy without a speech model or a new proxy host turns cloud
+    // speech on it off.
     keep_speech_consistent(&mut next);
-    // D177: functions on the other cloud engine move with the provider.
-    // Never silently: the user confirms each move (and, for OpenRouter,
-    // what it will receive) first.
-    crate::functions::follow_provider(&mut next);
-    // `confirm` must be the very list the user said yes to.
-    let moves = crate::functions::moves(dev, &next, None);
-    let ask = crate::functions::confirm_text(&moves);
-    if !moves.is_empty() && f.confirm != ask {
-        return Err(ask);
-    }
-    crate::functions::accept(&mut next, moves, now_ms);
     // A custom server without its address or model yet is saved but not
     // used (the router skips it).
-    if next.cleanup_on(CleanupRoute::Cloud)
-        && next.cloud.cleanup_ready()
-        && !next.cloud.cleanup_consent_ok()
+    let c = next.cleanup_cloud();
+    if !c.provider.is_openrouter()
+        && next.cleanup_on(CleanupRoute::Cloud)
+        && c.cleanup_ready()
+        && !c.cleanup_consent_ok()
     {
-        return Err(consent_missing(&next.cloud, "using it"));
+        return Err(consent_missing(&c, "using it"));
     }
     check(&next)?;
     *dev = next;
@@ -700,6 +653,7 @@ pub const CLEANUP_SAMPLE: &str =
 #[cfg(test)]
 mod tests {
     use super::*;
+    use murmur_core::engines::{Engine, Function};
 
     #[test]
     fn d96_refusals_name_the_own_ai_server_not_litellm() {
@@ -962,17 +916,19 @@ mod tests {
     }
 
     /// `key_saved`: a key is in Credential Manager (D121).
-    fn custom(provider: &str, url: &str, model: &str, key_saved: bool) -> CustomCleanupForm {
+    fn custom(url: &str, model: &str, key_saved: bool) -> CustomCleanupForm {
         CustomCleanupForm {
-            provider: serde_json::from_value(serde_json::json!(provider)).unwrap(),
             base_url: url.into(),
             model: model.into(),
             timeout_ms: 4000,
-            consent: false,
             stt_model: None,
             key_saved,
-            confirm: String::new(),
         }
+    }
+
+    /// `f` chosen on the AI server (Settings → Functions).
+    fn on_own_ai(d: &mut DevSettings, f: Function) {
+        d.functions.0.insert(f, Engine::OwnAi);
     }
 
     #[test]
@@ -981,7 +937,8 @@ mod tests {
         // typed address is the consent, for audio too.
         let mut d = dev();
         apply_stt(&mut d, &stt(true, true), 7).unwrap();
-        let mut f = custom("custom", "http://10.0.0.5:4000", "local-cleanup", false);
+        on_own_ai(&mut d, Function::Speech);
+        let mut f = custom("http://10.0.0.5:4000", "local-cleanup", false);
         f.stt_model = Some("local-whisper".into());
         apply_custom_cleanup(&mut d, &f, 8).unwrap();
         let v = view(&d, inputs());
@@ -993,20 +950,16 @@ mod tests {
         apply_stt(&mut d, &stt(true, false), 10).unwrap();
         assert!(d.allow_cloud);
         assert!(d.cloud.custom_cleanup.stt_consent_ok());
-        assert_eq!(d.cloud.speech_provider(), CloudProvider::LiteLlm);
-        assert!(
-            !d.one_cloud_provider(),
-            "a LiteLLM speech setup is kept on load"
-        );
+        assert_eq!(d.speech_provider(), CloudProvider::LiteLlm);
         // Another host: the consent follows the typed address.
-        let mut f2 = custom("custom", "http://10.0.0.6:4000", "local-cleanup", false);
+        let mut f2 = custom("http://10.0.0.6:4000", "local-cleanup", false);
         f2.stt_model = None;
         apply_custom_cleanup(&mut d, &f2, 11).unwrap();
         assert_eq!(d.cloud.custom_cleanup.stt_model, "local-whisper", "kept");
         assert_eq!(d.cloud.custom_cleanup.stt_consent_host, "10.0.0.6");
         assert!(d.allow_cloud);
-        // No speech model: back to D78's "not available".
-        let mut f3 = custom("custom", "http://10.0.0.6:4000", "local-cleanup", false);
+        // No speech model: "not available".
+        let mut f3 = custom("http://10.0.0.6:4000", "local-cleanup", false);
         f3.stt_model = Some(String::new());
         apply_custom_cleanup(&mut d, &f3, 13).unwrap();
         assert!(!d.allow_cloud);
@@ -1015,58 +968,29 @@ mod tests {
             apply_stt(&mut d, &stt(true, true), 14),
             Err(LITELLM_NO_STT.into())
         );
-        let mut bad = custom("custom", "http://10.0.0.6:4000", "local-cleanup", false);
+        let mut bad = custom("http://10.0.0.6:4000", "local-cleanup", false);
         bad.stt_model = Some("has space".into());
         assert!(apply_custom_cleanup(&mut d, &bad, 15).is_err());
     }
 
+    /// D200: the AI server is its own engine: saving it never turns
+    /// OpenRouter speech off.
     #[test]
-    fn litellm_as_the_cloud_provider_keeps_cloud_speech_off() {
-        // D78: one provider at a time; LiteLLM does cleanup only.
+    fn the_ai_server_leaves_openrouter_speech_alone() {
         let mut d = dev();
         apply_stt(&mut d, &stt(true, true), 7).unwrap();
         assert!(d.allow_cloud);
         apply_custom_cleanup(
             &mut d,
-            &custom("custom", "http://10.0.0.5:4000", "local-cleanup", false),
+            &custom("http://10.0.0.5:4000", "local-cleanup", false),
             8,
         )
         .unwrap();
-        assert!(!d.allow_cloud, "picking LiteLLM turns cloud speech off");
-        assert!(
-            d.cloud.openrouter.stt.consent_ok(),
-            "OpenRouter's consent is kept for a switch back"
-        );
-        assert_eq!(
-            apply_stt(&mut d, &stt(true, true), 9),
-            Err(LITELLM_NO_STT.into())
-        );
-        assert!(!d.allow_cloud);
-        let v = view(&d, inputs());
-        assert!(!v.stt.available);
-        // Back to OpenRouter: speech can be turned on again, no new consent.
-        // Cleanup is on (the own server went first): OpenRouter asks its consent.
-        let mut back = custom("openrouter", "", "", false);
-        back.consent = true;
-        apply_custom_cleanup(&mut d, &back, 10).unwrap();
-        assert!(view(&d, inputs()).stt.available);
-        apply_stt(&mut d, &stt(true, false), 11).unwrap();
         assert!(d.allow_cloud);
-    }
-
-    #[test]
-    fn a_saved_mix_of_litellm_and_cloud_speech_is_fixed_once_on_load() {
-        let mut d = dev();
-        d.allow_cloud = true;
-        assert!(!d.one_cloud_provider(), "OpenRouter + speech is fine");
-        d.cloud.provider = CloudProvider::LiteLlm;
-        assert!(d.one_cloud_provider());
-        assert!(!d.allow_cloud);
-        assert_eq!(
-            d.cloud_notice.as_deref(),
-            Some(crate::dev_settings::LITELLM_STT_OFF_NOTICE)
-        );
-        assert!(!d.one_cloud_provider(), "once");
+        let v = view(&d, inputs());
+        assert!(v.stt.available);
+        assert_eq!(v.stt.provider, CloudProvider::OpenRouter);
+        assert!(d.cloud.custom_cleanup.consent_ok(), "implied");
     }
 
     fn inputs() -> ViewInputs {
@@ -1098,9 +1022,10 @@ mod tests {
         let b = "http://ai.example.lan:4000";
         let saved = || Some("sk-saved-LEAKCHECK".to_string());
         let mut d = dev();
+        on_own_ai(&mut d, Function::Cleanup);
+        d.set_cleanup_on(CleanupRoute::Cloud, true);
         bind_custom_key(&mut d, a, 7).unwrap();
-        assert_eq!(d.cloud.provider, CloudProvider::OpenRouter, "not switched");
-        apply_custom_cleanup(&mut d, &custom("custom", a, "m", true), 8).unwrap();
+        apply_custom_cleanup(&mut d, &custom(a, "m", true), 8).unwrap();
         let cc = &d.cloud.custom_cleanup;
         assert_eq!(
             crate::credentials::custom_key_for(None, saved, cc, a).unwrap(),
@@ -1116,12 +1041,12 @@ mod tests {
         );
         // Saving that address with the key saved: refused while it cleans,
         // the key's host unchanged.
-        let e = apply_custom_cleanup(&mut d, &custom("custom", b, "m", true), 9).unwrap_err();
+        let e = apply_custom_cleanup(&mut d, &custom(b, "m", true), 9).unwrap_err();
         assert_eq!(e, OWN_KEY_FOR_ANOTHER_ADDRESS);
         assert_eq!(d.cloud.custom_cleanup.consent_host, "100.64.0.99");
         let mut off = d.clone();
         off.set_cleanup_on(CleanupRoute::Cloud, false);
-        apply_custom_cleanup(&mut off, &custom("custom", b, "m", true), 9).unwrap();
+        apply_custom_cleanup(&mut off, &custom(b, "m", true), 9).unwrap();
         assert_eq!(off.cloud.custom_cleanup.consent_host, "100.64.0.99");
         assert!(!imply_own_server_consent(&mut off.cloud, 10, true));
         // A typed key goes with its own test; once it answers, bound to b.
@@ -1154,94 +1079,28 @@ mod tests {
     }
 
     #[test]
-    fn custom_is_saved_when_picked_and_used_once_ready() {
+    fn the_ai_server_is_saved_and_used_once_ready() {
+        // Owner report (1.1.2): address typed, no model yet: saved, and the
+        // router skips it until ready.
         let mut d = dev();
-        // The provider is typed: an unknown one never reaches the settings.
-        assert!(serde_json::from_value::<CustomCleanupForm>(
-            serde_json::json!({"provider": "lmstudio", "timeout_ms": 4000})
-        )
-        .is_err());
-        // Owner report (1.1.2): Custom picked, address typed, no model yet.
-        // It is saved as picked, so the selector (and a reload after the
-        // key's Save) shows Custom, and the router skips it until ready.
-        apply_custom_cleanup(&mut d, &custom("custom", "", "", false), 5).unwrap();
-        assert_eq!(d.cloud.provider, CloudProvider::LiteLlm);
-        assert!(!d.cloud.cleanup_ready());
-        apply_custom_cleanup(
-            &mut d,
-            &custom("custom", "http://10.0.0.5:4000", "", false),
-            5,
-        )
-        .unwrap();
-        assert_eq!(d.cloud.provider, CloudProvider::LiteLlm);
+        on_own_ai(&mut d, Function::Cleanup);
+        apply_custom_cleanup(&mut d, &custom("", "", false), 5).unwrap();
+        assert!(!d.cleanup_cloud().cleanup_ready());
+        apply_custom_cleanup(&mut d, &custom("http://10.0.0.5:4000", "", false), 5).unwrap();
         assert_eq!(d.cloud.custom_cleanup.base_url, "http://10.0.0.5:4000/v1");
-        assert!(!d.cloud.cleanup_ready());
+        assert!(!d.cleanup_cloud().cleanup_ready());
         apply_custom_cleanup(
             &mut d,
-            &custom("custom", "http://10.0.0.5:4000/v1", "gpt-4o-mini", false),
+            &custom("http://10.0.0.5:4000/v1", "gpt-4o-mini", false),
             5,
         )
         .unwrap();
-        assert!(d.cloud.cleanup_ready());
-        // Cleanup is on (the own server went first): OpenRouter asks its consent.
-        let mut back = custom("openrouter", "", "", false);
-        back.consent = true;
-        apply_custom_cleanup(&mut d, &back, 5).unwrap();
-        assert_eq!(d.cloud.provider, CloudProvider::OpenRouter);
-        assert!(d.cloud.custom_cleanup.base_url.is_empty());
-    }
-
-    #[test]
-    fn a_ready_own_server_needs_no_consent_and_cleans_first() {
-        // D121: picking the own AI server with an address and a model puts
-        // it first in the cleanup order, switched on; the others keep their
-        // order after it as fallbacks.
-        let mut d = dev();
-        let eng = |route, enabled| CleanupEngine { route, enabled };
-        d.cleanup_engines = vec![
-            eng(CleanupRoute::Server, true),
-            eng(CleanupRoute::Local, false),
-            eng(CleanupRoute::Cloud, false),
-        ];
-        // Not ready yet (no model): saved, the order untouched.
-        apply_custom_cleanup(
-            &mut d,
-            &custom("custom", "http://10.0.0.5:4000", "", false),
-            5,
-        )
-        .unwrap();
-        assert_eq!(d.cleanup()[0].route, CleanupRoute::Server);
-        assert!(!d.cleanup_on(CleanupRoute::Cloud));
-        // Ready: no dialog, first and on.
-        apply_custom_cleanup(
-            &mut d,
-            &custom("custom", "http://10.0.0.5:4000", "m", false),
-            6,
-        )
-        .unwrap();
-        assert!(d.cloud.cleanup_ready() && d.cloud.cleanup_consent_ok());
+        assert!(d.cleanup_cloud().cleanup_ready() && d.cleanup_cloud().cleanup_consent_ok());
         assert_eq!(
-            d.cleanup(),
-            vec![
-                eng(CleanupRoute::Cloud, true),
-                eng(CleanupRoute::Server, true),
-                eng(CleanupRoute::Local, false),
-            ]
+            d.cloud.provider,
+            CloudProvider::OpenRouter,
+            "legacy field untouched"
         );
-        // Later saves (a new model) keep the order the user set since.
-        d.cleanup_engines.swap(0, 1);
-        apply_custom_cleanup(
-            &mut d,
-            &custom("custom", "http://10.0.0.5:4000", "m2", false),
-            7,
-        )
-        .unwrap();
-        assert_eq!(d.cleanup()[0].route, CleanupRoute::Server);
-        // OpenRouter picked: the order is not touched.
-        let mut o = dev();
-        let before = o.cleanup();
-        apply_custom_cleanup(&mut o, &custom("openrouter", "", "", false), 8).unwrap();
-        assert_eq!(o.cleanup(), before);
     }
 
     #[test]
@@ -1255,7 +1114,7 @@ mod tests {
                 "https://llm.example.test/api/v1",
             ),
         ] {
-            apply_custom_cleanup(&mut d, &custom("custom", typed, "m", false), 5).unwrap();
+            apply_custom_cleanup(&mut d, &custom(typed, "m", false), 5).unwrap();
             assert_eq!(d.cloud.custom_cleanup.base_url, saved, "{typed}");
         }
         for bad in [
@@ -1264,14 +1123,14 @@ mod tests {
             "https://user:pw@llm.example.test",
             "https://llm.example.test/v1?x=1",
         ] {
-            let e = apply_custom_cleanup(&mut d, &custom("custom", bad, "m", false), 5);
+            let e = apply_custom_cleanup(&mut d, &custom(bad, "m", false), 5);
             assert!(e.unwrap_err().starts_with("Base URL"), "{bad}");
         }
         assert_eq!(
             d.cloud.custom_cleanup.base_url,
             "https://llm.example.test/api/v1"
         );
-        let mut f = custom("custom", "http://10.0.0.5:4000", "m", false);
+        let mut f = custom("http://10.0.0.5:4000", "m", false);
         for t in [0, 799, 30_001] {
             f.timeout_ms = t;
             assert!(apply_custom_cleanup(&mut d, &f, 5).is_err(), "{t}");
@@ -1284,12 +1143,7 @@ mod tests {
     #[test]
     fn cleanup_timeouts_change_only_the_two_limits() {
         let mut d = dev();
-        apply_custom_cleanup(
-            &mut d,
-            &custom("custom", "http://10.0.0.5:4000", "m", false),
-            5,
-        )
-        .unwrap();
+        apply_custom_cleanup(&mut d, &custom("http://10.0.0.5:4000", "m", false), 5).unwrap();
         let before = d.clone();
         for (or, cu) in [(799, 4000), (8001, 4000), (2500, 799), (2500, 30_001)] {
             let f = CleanupTimeoutsForm {
@@ -1314,24 +1168,17 @@ mod tests {
     fn custom_model_ids_are_free_text() {
         let mut d = dev();
         for id in ["gpt-4o", "Qwen/Qwen2.5-7B-Instruct", "ollama/llama3:8b"] {
-            apply_custom_cleanup(
-                &mut d,
-                &custom("custom", "http://10.0.0.5:4000", id, false),
-                5,
-            )
-            .unwrap();
+            apply_custom_cleanup(&mut d, &custom("http://10.0.0.5:4000", id, false), 5).unwrap();
             assert_eq!(
                 d.cloud.custom_cleanup.model, id,
                 "case and punctuation kept"
             );
         }
         for bad in ["two words", "tab\there", &"x".repeat(257)] {
-            assert!(apply_custom_cleanup(
-                &mut d,
-                &custom("custom", "http://10.0.0.5:4000", bad, false),
-                5
-            )
-            .is_err());
+            assert!(
+                apply_custom_cleanup(&mut d, &custom("http://10.0.0.5:4000", bad, false), 5)
+                    .is_err()
+            );
         }
     }
 
@@ -1341,12 +1188,7 @@ mod tests {
         // host (the saved key goes only there).
         let mut d = dev();
         apply_cleanup(&mut d, &cleanup(true, true), 10).unwrap();
-        apply_custom_cleanup(
-            &mut d,
-            &custom("custom", "http://10.0.0.5:4000", "m", false),
-            20,
-        )
-        .unwrap();
+        apply_custom_cleanup(&mut d, &custom("http://10.0.0.5:4000", "m", false), 20).unwrap();
         let cc = &d.cloud.custom_cleanup;
         assert_eq!(
             (cc.consent_host.as_str(), cc.consent_at_ms),
@@ -1359,18 +1201,13 @@ mod tests {
         // Same host, other port/path: the consent is not re-dated.
         apply_custom_cleanup(
             &mut d,
-            &custom("custom", "http://10.0.0.5:8000/api/v1", "m", false),
+            &custom("http://10.0.0.5:8000/api/v1", "m", false),
             30,
         )
         .unwrap();
         assert_eq!(d.cloud.custom_cleanup.consent_at_ms, 20);
         // Another host: the consent moves with it.
-        apply_custom_cleanup(
-            &mut d,
-            &custom("custom", "https://llm.example.test", "m", false),
-            40,
-        )
-        .unwrap();
+        apply_custom_cleanup(&mut d, &custom("https://llm.example.test", "m", false), 40).unwrap();
         assert_eq!(d.cloud.custom_cleanup.consent_host, "llm.example.test");
         assert_eq!(
             d.cloud.openrouter.cleanup.consent_at_ms, 10,
@@ -1383,27 +1220,18 @@ mod tests {
         old.cloud.custom_cleanup.stt_consent_host.clear();
         let mut keyed = old.clone();
         assert!(imply_own_server_consent(&mut old.cloud, 50, false));
-        assert!(old.cloud.cleanup_consent_ok() && old.cloud.custom_cleanup.stt_consent_ok());
+        let cc = &old.cloud.custom_cleanup;
+        assert!(cc.consent_ok() && cc.stt_consent_ok());
         assert!(!imply_own_server_consent(&mut old.cloud, 60, false), "once");
         // With a key saved the address is no consent: the key is retyped.
         assert!(!imply_own_server_consent(&mut keyed.cloud, 50, true));
-        assert!(!keyed.cloud.cleanup_consent_ok());
-        // OpenRouter as the provider: nothing is implied for the address.
-        let mut o = dev();
-        o.cloud.custom_cleanup.base_url = "http://10.0.0.5:4000/v1".into();
-        assert!(!imply_own_server_consent(&mut o.cloud, 70, false));
-        assert!(o.cloud.custom_cleanup.consent_host.is_empty());
+        assert!(!keyed.cloud.custom_cleanup.consent_ok());
     }
 
     #[test]
     fn the_openrouter_path_is_unchanged() {
         let mut d = dev();
-        apply_custom_cleanup(
-            &mut d,
-            &custom("openrouter", "http://10.0.0.5:4000", "m", false),
-            5,
-        )
-        .unwrap();
+        apply_custom_cleanup(&mut d, &custom("http://10.0.0.5:4000", "m", false), 5).unwrap();
         let e = apply_cleanup(&mut d, &cleanup(true, false), 10).unwrap_err();
         assert_eq!(
             e,
@@ -1415,33 +1243,17 @@ mod tests {
             (c.consent_host.as_str(), c.consent_at_ms),
             (OPENROUTER_HOST, 10)
         );
-        assert!(d.cloud.custom_cleanup.consent_host.is_empty());
         assert!(d.cleanup_on(CleanupRoute::Cloud));
-        // Back from Custom to OpenRouter needs no new consent: it has one.
-        apply_custom_cleanup(
-            &mut d,
-            &custom("custom", "http://10.0.0.5:4000", "m", false),
-            20,
-        )
-        .unwrap();
-        apply_custom_cleanup(
-            &mut d,
-            &custom("openrouter", "http://10.0.0.5:4000", "m", false),
-            30,
-        )
-        .unwrap();
-        assert_eq!(d.cloud.cleanup_model(), "meta-llama/llama-3.3-70b-instruct");
+        assert_eq!(
+            d.cleanup_cloud().cleanup_model(),
+            "meta-llama/llama-3.3-70b-instruct"
+        );
     }
 
     #[test]
     fn the_custom_view_flags_plain_http_and_never_holds_the_key() {
         let mut d = dev();
-        apply_custom_cleanup(
-            &mut d,
-            &custom("custom", "http://10.0.0.5:4000", "m", false),
-            5,
-        )
-        .unwrap();
+        apply_custom_cleanup(&mut d, &custom("http://10.0.0.5:4000", "m", false), 5).unwrap();
         let v = custom_view(
             &d.cloud.custom_cleanup,
             KeyState {
@@ -1456,12 +1268,7 @@ mod tests {
         // Another host with the key saved: not consented (D121), so with
         // cleanup off it is saved and the view says so.
         d.set_cleanup_on(CleanupRoute::Cloud, false);
-        apply_custom_cleanup(
-            &mut d,
-            &custom("custom", "https://llm.example.test", "m", true),
-            5,
-        )
-        .unwrap();
+        apply_custom_cleanup(&mut d, &custom("https://llm.example.test", "m", true), 5).unwrap();
         let v = custom_view(&d.cloud.custom_cleanup, v.key);
         assert!(!v.plain_http && !v.consent);
     }

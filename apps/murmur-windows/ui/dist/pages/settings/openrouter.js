@@ -1,10 +1,9 @@
 // Engines › OpenRouter (D78, D96, D194; design: SettingsOpenRouter.dc.html
 // "Settings · Cloud", the model picker: ModelPicker.dc.html): the OpenRouter
 // key (OPENROUTER_SETUP), what it is used for, privacy and this month's
-// spend. The Cloud provider switch (one at a time: OpenRouter or your own
-// AI server, D52) is at the top of the Engines list (features/openrouter.ts). AI server's models
-// and privacy line are on Engines › Own AI server (OWN_AI_MODELS, joined to
-// its page here). `data-cloud` parts show for one provider only. Markup only.
+// spend. D200: OpenRouter and your own AI server (D52) are separate engines,
+// each picked per function on Functions. AI server's models and privacy line
+// are on Engines › Own AI server (joined to its page here). Markup only.
 import { ICON, iconSvg } from "../../lib/icons.js";
 import { group, row, toggle } from "../../lib/markup.js";
 import { enginePage, OPENROUTER_SETUP, ownAiSetup } from "./engines.js";
@@ -14,9 +13,8 @@ ${group("Models", row("Cleanup model", "Cleans your text.", `<select id="cu_mode
        <input id="cu_model" class="fl-input lw-w220 lw-mono-input" spellcheck="false" autocomplete="off" placeholder="gpt-4o-mini" aria-label="Cleanup model name" />`) +
     row("Speech model", "Turns speech into text.", `<select id="cu_stt_model" class="fl-select lw-w220" aria-label="Speech model">
         <option value="">None: speech stays on this PC and the Murmur server</option>
-      </select>`), `data-cloud="custom"`)}
-${group("Privacy", row(`Sent only to <span id="cloud_ll_host" class="lw-mono"></span>`, "Your text, and audio when speech uses it.", ""), `data-cloud="custom"`)}
-${group("", row("Its models and privacy", "Shown when it is the Cloud provider.", `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`), `data-cloud="openrouter"`)}`);
+      </select>`))}
+${group("Privacy", row(`Sent only to <span id="cloud_ll_host" class="lw-mono"></span>`, "Your text, and audio when speech uses it.", ""))}`);
 export const settingsOpenrouterPage = enginePage("settings-openrouter", "OpenRouter", `
 ${OPENROUTER_SETUP}
 <ul id="or_warnings" class="lw-warnings"></ul>
@@ -24,10 +22,9 @@ ${OPENROUTER_SETUP}
   <div class="fl-grow"><div class="fl-callout-title">OpenRouter settings changed</div><div class="fl-callout-body" id="or_notice"></div></div>
   <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="or_notice_ok">OK</button>
 </div>
-${group("", row("Its privacy and budget", "Shown when it is the Cloud provider.", `<button type="button" class="lw-link" data-go="settings-engines">Cloud provider →</button>`), `data-cloud="custom"`)}
 ${group("Used for", `<div id="or_used_rows"></div>`)}
-${group("Privacy", row("Zero-retention providers only", "Recommended.", toggle("or_zdr", "Zero-retention providers only"), `data-cloud="openrouter"`) +
-    row("Block providers that collect data", `Skips providers that may train on what you send. <span id="or_privacy_status"></span>`, toggle("or_dc_deny", "Block providers that collect data"), `data-cloud="openrouter"`))}
+${group("Privacy", row("Zero-retention providers only", "Recommended.", toggle("or_zdr", "Zero-retention providers only")) +
+    row("Block providers that collect data", `Skips providers that may train on what you send. <span id="or_privacy_status"></span>`, toggle("or_dc_deny", "Block providers that collect data")))}
 <section class="lw-section">
   <h3 class="fl-group-title">This month</h3>
   <div class="fl-group">
@@ -36,7 +33,6 @@ ${group("Privacy", row("Zero-retention providers only", "Recommended.", toggle("
       <div class="lw-meter" id="or_usage_meter" hidden><span id="or_usage_bar"></span></div>
       <div class="lw-usage-split"><span id="or_usage_total"></span></div>
       <ul id="or_usage_rows" class="lw-plain lw-usage-rows"></ul>
-      <p class="fl-row-desc" data-cloud="custom">Shown when the AI server reports a cost.</p>
     </div>
     ${row("Monthly budget", `<span id="or_usage_status"></span>`, `<select id="or_budget" class="fl-select lw-w160" aria-label="Monthly budget">
         <option value="">No limit</option>
@@ -44,7 +40,7 @@ ${group("Privacy", row("Zero-retention providers only", "Recommended.", toggle("
         <option value="5">$5 a month</option>
         <option value="10">$10 a month</option>
         <option value="20">$20 a month</option>
-      </select>`, `data-cloud="openrouter"`)}
+      </select>`)}
     ${row("Reset counters", "", `<button type="button" class="fl-btn fl-btn-secondary" id="or_reset_usage">Reset</button>`)}
   </div>
 </section>
