@@ -220,6 +220,11 @@ impl KeyStore {
         self.save().inspect_err(|_| self.keys = before)
     }
 
+    /// Whether the key `id` still exists.
+    pub fn contains(&self, id: &str) -> bool {
+        self.keys.iter().any(|k| k.id == id)
+    }
+
     /// The id of the key `secret` is, and marks it used. Compares every
     /// key's hash in constant time.
     pub fn verify(&mut self, secret: &str, now_ms: i64) -> Option<String> {

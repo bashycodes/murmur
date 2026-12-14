@@ -17,6 +17,7 @@ use murmur_core::cleanup::{CleanError, CleanPrompt, CleanUsage, Cleaner};
 use murmur_windows::core_adapter::{LlmLoaded, LlmSpec, ModelSpec, MurmurCoreAdapter};
 use murmur_windows::core_api::{CleanupLevel, CoreApi};
 use murmur_windows::local_api::dictate::Call;
+use murmur_windows::local_api::http::realtime::Limits;
 use murmur_windows::local_api::http::{Control, Shared};
 use murmur_windows::local_api::{ApiPrefs, KeyStore};
 use murmur_windows::prefs::Prefs;
@@ -58,6 +59,7 @@ struct Rig {
     dictating: Arc<AtomicBool>,
     /// Dictate requests handed to the (fake) dictation controller.
     calls: Arc<Mutex<Vec<Call>>>,
+    keys: Arc<Mutex<KeyStore>>,
     secret: String,
     dir: std::path::PathBuf,
 }
@@ -76,6 +78,15 @@ impl Rig {
     }
 
     fn with_core(tag: &str, level: CleanupLevel, core: Option<Arc<dyn CoreApi>>) -> Rig {
+        Rig::with_limits(tag, level, core, Limits::default())
+    }
+
+    fn with_limits(
+        tag: &str,
+        level: CleanupLevel,
+        core: Option<Arc<dyn CoreApi>>,
+        realtime: Limits,
+    ) -> Rig {
         let llm = Arc::new(Llm::default());
         let core = core.unwrap_or_else(|| {
             let l2 = llm.clone();
@@ -107,6 +118,7 @@ impl Rig {
         let prefs = Arc::new(RwLock::new(p));
         let mut keys = KeyStore::memory();
         let (_, secret) = keys.create("tests", 0).unwrap();
+        let keys = Arc::new(Mutex::new(keys));
         let builds = Arc::new(AtomicUsize::new(0));
         let b2 = builds.clone();
         let dictating = Arc::new(AtomicBool::new(false));
@@ -120,12 +132,13 @@ impl Rig {
                     Ok(core.clone())
                 }),
                 prefs: prefs.clone(),
-                keys: Arc::new(Mutex::new(keys)),
+                keys: keys.clone(),
                 dictating: dictating.clone(),
                 dictate: {
                     let c = calls.clone();
                     Arc::new(move |call| c.lock().unwrap().push(call))
                 },
+                realtime,
             }),
             dir.join("api.json"),
         );
@@ -136,6 +149,7 @@ impl Rig {
             builds,
             dictating,
             calls,
+            keys,
             secret,
             dir,
         }
@@ -953,4 +967,498 @@ fn dictate_is_busy_while_the_user_dictates() {
         assert!(head.contains("retry-after: 2"), "{head}");
     }
     assert!(k.calls.lock().unwrap().is_empty());
+}
+
+// ------------------------------------------------------------- realtime
+
+/// A live engine: its live text is a word per 0.5 s heard ("w1 w2 …"),
+/// its commit says how much audio the turn held.
+#[derive(Default)]
+struct Live {
+    samples: AtomicUsize,
+    cancels: AtomicUsize,
+    /// While set, a commit waits.
+    hold: AtomicBool,
+}
+
+impl CoreApi for Live {
+    fn start_session(&self, _: murmur_windows::core_api::SessionConfig) -> Result<(), String> {
+        self.samples.store(0, Ordering::SeqCst);
+        Ok(())
+    }
+    fn push_audio(&self, p: &[i16]) {
+        self.samples.fetch_add(p.len(), Ordering::SeqCst);
+    }
+    fn set_context(&self, _: murmur_windows::core_api::FieldContext) {}
+    fn partial(&self) -> Option<String> {
+        let n = self.samples.load(Ordering::SeqCst) / 8000;
+        (n > 0).then(|| {
+            (1..=n)
+                .map(|i| format!("w{i}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    }
+    fn commit(&self) -> murmur_windows::core_api::CommitResult {
+        while self.hold.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let s = self.samples.swap(0, Ordering::SeqCst) as f64 / 16_000.0;
+        murmur_windows::core_api::CommitResult::text(
+            murmur_windows::core_api::CommitStatus::Formatted,
+            format!("Heard {s:.1} s."),
+            false,
+        )
+    }
+    fn cancel(&self) {
+        self.samples.store(0, Ordering::SeqCst);
+        self.cancels.fetch_add(1, Ordering::SeqCst);
+    }
+    fn learn_edit(&self, _: &str, _: &str) -> Vec<murmur_windows::core_api::LearnCandidate> {
+        Vec::new()
+    }
+}
+
+fn live_rig(tag: &str) -> (Rig, Arc<Live>) {
+    limited_rig(tag, Limits::default())
+}
+
+fn limited_rig(tag: &str, limits: Limits) -> (Rig, Arc<Live>) {
+    let live = Arc::new(Live::default());
+    let k = Rig::with_limits(tag, CleanupLevel::None, Some(live.clone()), limits);
+    k.on();
+    (k, live)
+}
+
+type Ws = tungstenite::WebSocket<TcpStream>;
+
+/// Opens `/v1/realtime`; `Err(status)` when the upgrade is refused.
+fn connect(k: &Rig, key: &str) -> Result<Ws, u16> {
+    use tungstenite::client::IntoClientRequest;
+    let port = k.control.port().unwrap();
+    let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut req = format!("ws://127.0.0.1:{port}/v1/realtime?intent=transcription")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut()
+        .insert("authorization", format!("Bearer {key}").parse().unwrap());
+    match tungstenite::client(req, s) {
+        Ok((ws, _)) => Ok(ws),
+        Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r))) => {
+            Err(r.status().as_u16())
+        }
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// The next server event (`Null` once the socket closed).
+fn next(ws: &mut Ws) -> serde_json::Value {
+    loop {
+        match ws.read() {
+            Ok(tungstenite::Message::Text(t)) => return serde_json::from_str(&t).unwrap(),
+            Ok(tungstenite::Message::Close(_)) | Err(_) => return serde_json::Value::Null,
+            Ok(_) => {}
+        }
+    }
+}
+
+/// Events up to and including the first of type `ty`.
+fn until(ws: &mut Ws, ty: &str) -> Vec<serde_json::Value> {
+    let mut seen = Vec::new();
+    loop {
+        let e = next(ws);
+        assert!(!e.is_null(), "closed before {ty}: {seen:?}");
+        let done = e["type"] == ty;
+        seen.push(e);
+        if done {
+            return seen;
+        }
+    }
+}
+
+fn event(ws: &mut Ws, v: serde_json::Value) {
+    ws.send(tungstenite::Message::text(v.to_string())).unwrap();
+}
+
+fn append(ws: &mut Ws, pcm: &[i16]) {
+    use base64::Engine as _;
+    let bytes: Vec<u8> = pcm.iter().flat_map(|s| s.to_le_bytes()).collect();
+    let audio = base64::engine::general_purpose::STANDARD.encode(bytes);
+    event(
+        ws,
+        serde_json::json!({ "type": "input_audio_buffer.append", "audio": audio }),
+    );
+}
+
+fn commit(ws: &mut Ws) {
+    event(
+        ws,
+        serde_json::json!({ "type": "input_audio_buffer.commit" }),
+    );
+}
+
+fn deltas(evs: &[serde_json::Value]) -> String {
+    evs.iter()
+        .filter(|e| e["type"] == "conversation.item.input_audio_transcription.delta")
+        .map(|e| e["delta"].as_str().unwrap())
+        .collect()
+}
+
+/// PCM16 at 24 kHz (OpenAI's rate) streams live deltas, then the commit's
+/// final text; a second turn at 16 kHz follows it.
+#[test]
+fn realtime_streams_deltas_then_the_completed_text() {
+    let (k, _) = live_rig("rt-stream");
+    let mut ws = connect(&k, &k.secret).unwrap();
+    let created = next(&mut ws);
+    assert_eq!(created["type"], "session.created", "{created}");
+    assert_eq!(
+        created["session"]["audio"]["input"]["format"]["rate"],
+        24_000
+    );
+    assert!(created["event_id"].is_string());
+    // 1.5 s at 24 kHz in quarter seconds.
+    for _ in 0..6 {
+        append(&mut ws, &[500; 6000]);
+    }
+    let mut evs = Vec::new();
+    while deltas(&evs) != "w1 w2 w3" {
+        let e = next(&mut ws);
+        assert!(!e.is_null(), "{evs:?}");
+        evs.push(e);
+    }
+    let item = evs[0]["item_id"].as_str().unwrap().to_string();
+    commit(&mut ws);
+    let evs = until(
+        &mut ws,
+        "conversation.item.input_audio_transcription.completed",
+    );
+    let committed = evs
+        .iter()
+        .find(|e| e["type"] == "input_audio_buffer.committed")
+        .unwrap();
+    assert_eq!(committed["item_id"], item.as_str());
+    assert!(committed["previous_item_id"].is_null());
+    let done = evs.last().unwrap();
+    assert_eq!(
+        (done["item_id"].as_str(), done["content_index"].as_u64()),
+        (Some(item.as_str()), Some(0))
+    );
+    assert_eq!(done["transcript"], "Heard 1.5 s.");
+    // Turn two: 16 kHz, a language.
+    event(
+        &mut ws,
+        serde_json::json!({ "type": "session.update", "session": { "type": "transcription",
+            "audio": { "input": { "format": { "type": "audio/pcm", "rate": 16000 },
+                "transcription": { "model": "gpt-4o-transcribe", "language": "en" } } } } }),
+    );
+    let up = until(&mut ws, "session.updated").pop().unwrap();
+    assert_eq!(up["session"]["audio"]["input"]["format"]["rate"], 16_000);
+    append(&mut ws, &[500; 16_000]);
+    commit(&mut ws);
+    let evs = until(
+        &mut ws,
+        "conversation.item.input_audio_transcription.completed",
+    );
+    let done = evs.last().unwrap();
+    assert_eq!(done["transcript"], "Heard 1.0 s.");
+    assert_ne!(done["item_id"], item.as_str());
+    let committed = evs
+        .iter()
+        .find(|e| e["type"] == "input_audio_buffer.committed")
+        .unwrap();
+    assert_eq!(committed["previous_item_id"], item.as_str());
+}
+
+/// The completed text is the user's dictation output: cleaned by their AI
+/// engine at a higher level.
+#[test]
+fn realtime_completed_text_follows_the_cleanup_level() {
+    let k = Rig::new("rt-high", CleanupLevel::High);
+    k.on();
+    let mut ws = connect(&k, &k.secret).unwrap();
+    event(
+        &mut ws,
+        serde_json::json!({ "type": "session.update", "session": {
+            "audio": { "input": { "format": { "type": "audio/pcm", "rate": 16000 } } } } }),
+    );
+    let pcm: Vec<i16> = (0..16_000)
+        .map(|i| ((i as f32 * 0.05).sin() * 8000.0) as i16)
+        .collect();
+    append(&mut ws, &pcm);
+    commit(&mut ws);
+    let evs = until(
+        &mut ws,
+        "conversation.item.input_audio_transcription.completed",
+    );
+    assert_eq!(evs.last().unwrap()["transcript"], AI_OUT, "{evs:?}");
+    assert_eq!(k.llm.calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn realtime_refuses_a_bad_key_before_the_upgrade() {
+    let (k, _) = live_rig("rt-auth");
+    assert_eq!(connect(&k, "mm_app_nope").err(), Some(401));
+    assert_eq!(connect(&k, "").err(), Some(401));
+}
+
+#[test]
+fn realtime_clear_drops_the_turn() {
+    let (k, _) = live_rig("rt-clear");
+    let mut ws = connect(&k, &k.secret).unwrap();
+    append(&mut ws, &[500; 24_000]);
+    event(
+        &mut ws,
+        serde_json::json!({ "type": "input_audio_buffer.clear" }),
+    );
+    until(&mut ws, "input_audio_buffer.cleared");
+    commit(&mut ws);
+    let e = until(&mut ws, "error").pop().unwrap();
+    assert_eq!(e["error"]["code"], "input_audio_buffer_commit_empty");
+    append(&mut ws, &[500; 12_000]);
+    commit(&mut ws);
+    let evs = until(
+        &mut ws,
+        "conversation.item.input_audio_transcription.completed",
+    );
+    assert_eq!(evs.last().unwrap()["transcript"], "Heard 0.5 s.");
+}
+
+/// The user starting a dictation ends the socket with `preempted`, and
+/// frees the slot.
+#[test]
+fn realtime_is_preempted_by_the_users_dictation() {
+    let (k, live) = live_rig("rt-preempt");
+    let mut ws = connect(&k, &k.secret).unwrap();
+    append(&mut ws, &[500; 24_000]);
+    until(&mut ws, "conversation.item.input_audio_transcription.delta");
+    k.dictating.store(true, Ordering::SeqCst);
+    let e = until(&mut ws, "error").pop().unwrap();
+    assert_eq!(e["error"]["code"], "preempted", "{e}");
+    assert!(next(&mut ws).is_null(), "closed");
+    assert!(live.cancels.load(Ordering::SeqCst) >= 1);
+    // While the user dictates a new socket is refused.
+    assert_eq!(connect(&k, &k.secret).err(), Some(409));
+    k.dictating.store(false, Ordering::SeqCst);
+    let (st, body) = k.post(&tone(16_000), &[]);
+    assert_eq!(st, 200, "{body}");
+}
+
+/// A socket holds the one job slot until it closes.
+#[test]
+fn realtime_holds_the_slot_until_the_socket_closes() {
+    let (k, _) = live_rig("rt-slot");
+    let mut ws = connect(&k, &k.secret).unwrap();
+    assert_eq!(next(&mut ws)["type"], "session.created");
+    let (st, body) = k.post(&tone(16_000), &[]);
+    assert_eq!((st, code(&body).as_str()), (503, "busy"));
+    assert_eq!(connect(&k, &k.secret).err(), Some(503));
+    ws.close(None).unwrap();
+    let _ = next(&mut ws);
+    let t0 = Instant::now();
+    let st = loop {
+        let (st, _) = k.post(&tone(16_000), &[]);
+        if st != 503 || t0.elapsed() > Duration::from_secs(10) {
+            break st;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(st, 200);
+}
+
+/// Raw bytes as one append (`append` with an odd byte count allowed).
+fn append_bytes(ws: &mut Ws, bytes: &[u8]) {
+    use base64::Engine as _;
+    let audio = base64::engine::general_purpose::STANDARD.encode(bytes);
+    event(
+        ws,
+        serde_json::json!({ "type": "input_audio_buffer.append", "audio": audio }),
+    );
+}
+
+/// An odd byte waits for the next append; a new rate starts with the next
+/// turn.
+#[test]
+fn realtime_carries_an_odd_byte_and_changes_rate_between_turns() {
+    let (k, _) = live_rig("rt-odd");
+    let mut ws = connect(&k, &k.secret).unwrap();
+    event(
+        &mut ws,
+        serde_json::json!({ "type": "session.update", "session": {
+            "audio": { "input": { "format": { "type": "audio/pcm", "rate": 16000 } } } } }),
+    );
+    until(&mut ws, "session.updated");
+    // 16000 samples as 16001 + 15999 bytes.
+    let bytes: Vec<u8> = [500i16; 16_000]
+        .iter()
+        .flat_map(|s| s.to_le_bytes())
+        .collect();
+    append_bytes(&mut ws, &bytes[..16_001]);
+    // Mid-turn: this rate is for the next turn.
+    event(
+        &mut ws,
+        serde_json::json!({ "type": "session.update", "session": {
+            "audio": { "input": { "format": { "type": "audio/pcm", "rate": 24000 } } } } }),
+    );
+    append_bytes(&mut ws, &bytes[16_001..]);
+    commit(&mut ws);
+    let evs = until(
+        &mut ws,
+        "conversation.item.input_audio_transcription.completed",
+    );
+    assert_eq!(evs.last().unwrap()["transcript"], "Heard 1.0 s.");
+    append(&mut ws, &[500; 24_000]);
+    commit(&mut ws);
+    let evs = until(
+        &mut ws,
+        "conversation.item.input_audio_transcription.completed",
+    );
+    assert_eq!(evs.last().unwrap()["transcript"], "Heard 1.0 s.");
+}
+
+/// While the engine is busy the socket stops being read: a caller that
+/// keeps sending is pushed back by TCP instead of filling memory, and
+/// nothing it sent is lost.
+#[test]
+fn realtime_pushes_back_while_the_engine_is_busy() {
+    let (k, live) = live_rig("rt-queue");
+    let mut ws = connect(&k, &k.secret).unwrap();
+    event(
+        &mut ws,
+        serde_json::json!({ "type": "session.update", "session": {
+            "audio": { "input": { "format": { "type": "audio/pcm", "rate": 16000 } } } } }),
+    );
+    append(&mut ws, &[500; 16_000]);
+    live.hold.store(true, Ordering::SeqCst);
+    commit(&mut ws);
+    until(&mut ws, "input_audio_buffer.committed");
+    // 100 appends of 9.4 s each (500 KB of base64): far over the queue and
+    // the socket buffers.
+    const N: usize = 100;
+    const S: usize = 150_000;
+    let sent = Arc::new(AtomicUsize::new(0));
+    let s2 = sent.clone();
+    let writer = std::thread::spawn(move || {
+        for _ in 0..N {
+            append(&mut ws, &[500; S]);
+            s2.fetch_add(1, Ordering::SeqCst);
+        }
+        ws
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    let stalled = sent.load(Ordering::SeqCst);
+    assert!(stalled < N, "the caller was never pushed back");
+    live.hold.store(false, Ordering::SeqCst);
+    let mut ws = writer.join().unwrap();
+    let evs = until(
+        &mut ws,
+        "conversation.item.input_audio_transcription.completed",
+    );
+    assert_eq!(evs.last().unwrap()["transcript"], "Heard 1.0 s.");
+    commit(&mut ws);
+    let evs = until(
+        &mut ws,
+        "conversation.item.input_audio_transcription.completed",
+    );
+    let want = format!("Heard {:.1} s.", (N * S) as f64 / 16_000.0);
+    assert_eq!(evs.last().unwrap()["transcript"], want.as_str());
+}
+
+/// Pings don't keep a socket open, a long commit isn't idleness, and every
+/// socket ends at the session limit.
+#[test]
+fn realtime_idle_and_session_limits() {
+    let limits = Limits {
+        idle: Duration::from_millis(600),
+        session: Duration::from_millis(2500),
+    };
+    let (k, live) = limited_rig("rt-limits", limits);
+    let opened = Instant::now();
+    let mut ws = connect(&k, &k.secret).unwrap();
+    for _ in 0..5 {
+        ws.send(tungstenite::Message::Ping(vec![1].into())).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let e = until(&mut ws, "error").pop().unwrap();
+    assert_eq!(e["error"]["code"], "idle_timeout", "{e}");
+    // 600 ms after opening; pings resetting it would make it 1000+.
+    assert!(
+        opened.elapsed() < Duration::from_millis(950),
+        "{:?}",
+        opened.elapsed()
+    );
+    assert!(next(&mut ws).is_null(), "closed");
+    // The slot frees once the socket's worker ends.
+    let t0 = Instant::now();
+    let mut ws = loop {
+        match connect(&k, &k.secret) {
+            Ok(ws) => break ws,
+            Err(503) if t0.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            Err(st) => panic!("{st}"),
+        }
+    };
+    let opened = Instant::now();
+    append(&mut ws, &[500; 24_000]);
+    live.hold.store(true, Ordering::SeqCst);
+    commit(&mut ws);
+    let l2 = live.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(900));
+        l2.hold.store(false, Ordering::SeqCst);
+    });
+    let evs = until(
+        &mut ws,
+        "conversation.item.input_audio_transcription.completed",
+    );
+    assert_eq!(evs.last().unwrap()["transcript"], "Heard 1.0 s.");
+    // Audio keeps it from idling, not past the session limit.
+    ws.get_mut()
+        .set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    let e = loop {
+        append(&mut ws, &[500; 2400]);
+        let e = match ws.read() {
+            Ok(tungstenite::Message::Text(t)) => {
+                serde_json::from_str::<serde_json::Value>(&t).unwrap()
+            }
+            _ => continue,
+        };
+        if e["type"] == "error" {
+            break e;
+        }
+    };
+    assert_eq!(e["error"]["code"], "session_expired", "{e}");
+    assert!(opened.elapsed() >= Duration::from_millis(2400));
+}
+
+/// Turning the API off or removing the socket's key ends it.
+#[test]
+fn realtime_ends_when_the_api_goes_off_or_its_key_is_removed() {
+    let (k, _) = live_rig("rt-revoke");
+    let mut ws = connect(&k, &k.secret).unwrap();
+    assert_eq!(next(&mut ws)["type"], "session.created");
+    k.prefs.write().unwrap().local_api.on = false;
+    let e = until(&mut ws, "error").pop().unwrap();
+    assert_eq!(e["error"]["code"], "api_off");
+    assert!(next(&mut ws).is_null(), "closed");
+    k.prefs.write().unwrap().local_api.on = true;
+    let t0 = Instant::now();
+    let mut ws = loop {
+        match connect(&k, &k.secret) {
+            Ok(ws) => break ws,
+            Err(503) if t0.elapsed() < Duration::from_secs(5) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            Err(st) => panic!("{st}"),
+        }
+    };
+    assert_eq!(next(&mut ws)["type"], "session.created");
+    let id = k.keys.lock().unwrap().views()[0].id.clone();
+    k.keys.lock().unwrap().remove(&id).unwrap();
+    let e = until(&mut ws, "error").pop().unwrap();
+    assert_eq!(e["error"]["code"], "invalid_api_key");
+    assert!(next(&mut ws).is_null(), "closed");
 }

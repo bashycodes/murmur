@@ -104,8 +104,8 @@ zip = { version = "2.6", default-features = false, features = ["deflate"] }
 tauri = { version = "2", optional = true, features = ["tray-icon", "image-png"] }
 # Local API keys (`mm_app_…`, D201): OS randomness.
 getrandom = "0.2"
-# Local API listener (feature `local-api`): plain HTTP/1.1 on loopback.
-axum = { version = "0.8", optional = true, default-features = false, features = ["http1", "tokio"] }
+# Local API listener (feature `local-api`): HTTP/1.1 and WebSocket on loopback.
+axum = { version = "0.8", optional = true, default-features = false, features = ["http1", "tokio", "ws"] }
 tokio = { version = "1", optional = true, features = ["rt", "net", "sync", "time"] }
 # The transcription stream's body (`stream=true`).
 futures-util = { version = "0.3", optional = true, default-features = false }
@@ -169,3 +169,5 @@ murmur-server = { path = "../../crates/murmur-server", default-features = false 
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros"] }
 # tests/cloud_integration.rs: murmur-cloud's in-process mock provider.
 murmur-cloud = { path = "../../crates/murmur-cloud", features = ["mock-server"] }
+# tests/local_api.rs: a blocking WebSocket client for /v1/realtime.
+tungstenite = "0.29"
