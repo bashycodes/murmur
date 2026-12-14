@@ -73,9 +73,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Foreground service hosting the bubble, recorder and warm engine.
- * Starts as `specialUse`; re-promotes to `microphone|specialUse` on the bubble touch that
- * starts recording (an overlay touch is a while-in-use exemption on Android 14+).
+ * Service hosting the bubble, recorder and warm engine.
+ * Starts as `specialUse` (callers use startForegroundService), then leaves the foreground while idle:
+ * the bound accessibility service keeps the process alive, so no idle notification. Promotes to
+ * `microphone|specialUse` on the touch or entry that starts recording (an overlay touch is a while-in-use
+ * exemption on Android 14+) and leaves the foreground again once the run ends. While accessibility needs
+ * repair nothing holds the process, so it stays in the foreground with the repair notification.
  */
 class MurmurService : Service() {
     companion object {
@@ -176,6 +179,8 @@ class MurmurService : Service() {
     private var copyJob: Job? = null
     private val cues = CuePlayer()
     private var micPromoted = false
+    /** In the foreground now (startForeground held, its notification up). */
+    private var foreground = false
     private lateinit var presence: BubblePresence
     private val repair = MutableStateFlow(false)
     private var health = AccessibilityHealth.Status.OK
@@ -273,6 +278,8 @@ class MurmurService : Service() {
                 }
             }
         }
+        // After the first health check above, so a broken accessibility keeps the foreground it started with.
+        scope.launch { controller.state.collect { syncForeground() } }
         scope.launch {
             controller.state.collect { s ->
                 if (s is DictationState.Error && s.kind == DictationState.ErrorKind.FailedToTranscribe) toast(R.string.toast_transcribe_failed)
@@ -410,13 +417,14 @@ class MurmurService : Service() {
             if (type == 0) startForeground(NOTIF_ID, serviceNotification()) else startForeground(NOTIF_ID, serviceNotification(), type)
         return try {
             start(want)
+            foreground = true
             micPromoted = want and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE != 0
             if (withMic) micPromotion = micPromoted
             true
         } catch (e: Exception) { // ForegroundServiceStartNotAllowedException / SecurityException
             Log.w(TAG, "startForeground($want) refused", e)
             if (withMic) micPromotion = false
-            if (want != special) runCatching { start(special) }.isSuccess else false
+            if (want != special) runCatching { start(special) }.isSuccess.also { if (it) foreground = true } else false
         }
     }
 
@@ -513,7 +521,29 @@ class MurmurService : Service() {
         repair.value = needsRepair
         Log.i(TAG, "accessibility health: $h")
         app.debugLog.event("a11y_health", h.name)
-        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, serviceNotification()) }
+        if (foreground) runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, serviceNotification()) }
+        syncForeground()
+    }
+
+    /**
+     * Foreground only while it is needed: a run (Recording / Processing) or an accessibility that needs repair.
+     * Idle and healthy: leave it (no notification); the next run promotes again, as the first one does.
+     */
+    private fun syncForeground() {
+        if (!::controller.isInitialized) return
+        val s = controller.state.value
+        val busy = s is DictationState.Recording || s is DictationState.Processing
+        val repair = health == AccessibilityHealth.Status.GHOST || health == AccessibilityHealth.Status.DISABLED
+        when {
+            busy -> Unit // the run promoted itself (beforeStart / onRecordingActive)
+            repair -> if (!foreground) promote(withMic = false)
+            foreground -> {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                foreground = false
+                micPromoted = false
+                micPromotion = null // the next shortcut / automation run waits for (or asks for) the promotion again
+            }
+        }
     }
 
     private fun snoozeDrop(): Boolean {
@@ -1025,6 +1055,7 @@ class MurmurService : Service() {
         if (hasMic() && !micPromoted && controller.state.value !is DictationState.Recording) {
             app.debugLog.event("plugin_mic_refused", "")
             toast(MIC_REFUSED)
+            syncForeground() // nothing starts: drop a fallback `specialUse` promotion
             return
         }
         controller.startPlugin(id, appLabel)
@@ -1038,7 +1069,7 @@ class MurmurService : Service() {
                 haptic(VibrationEffect.EFFECT_CLICK)
                 beforeStart()
                 // Without the microphone type Android hands the recorder silence: say so instead of recording.
-                if (hasMic() && !micPromoted) return toast(MIC_REFUSED)
+                if (hasMic() && !micPromoted) { toast(MIC_REFUSED); return syncForeground() }
                 controller.toggle(hold = false)
             }
             is DictationState.Recording -> controller.toggle(hold = false)

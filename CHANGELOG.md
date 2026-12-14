@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Android: no more "Ready to dictate" notification while Murmur is idle. It shows only during a long dictation, or when accessibility needs fixing.
+
 ## [2.2.1] - 2026-12-13
 
 ### Changed
