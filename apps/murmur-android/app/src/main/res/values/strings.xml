@@ -28,7 +28,8 @@
     <string name="notif_channel_service_desc">Keeps dictation available in the background</string>
     <string name="notif_channel_limit">Recording time limit</string>
     <string name="notif_title">Murmur</string>
-    <string name="notif_text">Ready to dictate</string>
+    <string name="notif_text">Listening…</string>
+    <string name="notif_text_processing">Processing…</string>
     <string name="notif_limit_title">Recording stopped</string>
     <string name="notif_limit_text">One recording can last at most %d minutes</string>
     <string name="toast_cap_warning">One minute of recording left.</string>

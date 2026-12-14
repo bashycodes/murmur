@@ -278,7 +278,8 @@ class MurmurService : Service() {
                 }
             }
         }
-        // After the first health check above, so a broken accessibility keeps the foreground it started with.
+        // After the first health check above (it ran inside its launch, as the scope is Main.immediate), so a broken
+        // accessibility keeps the foreground it started with.
         scope.launch { controller.state.collect { syncForeground() } }
         scope.launch {
             controller.state.collect { s ->
@@ -291,6 +292,14 @@ class MurmurService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // An idle service is out of the foreground, but a startForegroundService (boot, every accessibility connect)
+        // still owes a startForeground within seconds; the caller passed the background-start check, so it is allowed.
+        if (!foreground) promote(withMic = false)
+        // A run started here is Recording already (DictationController.start is synchronous), so this drops only an idle one.
+        return handleStart(intent).also { syncForeground() }
+    }
+
+    private fun handleStart(intent: Intent?): Int {
         if (!Settings.canDrawOverlays(this)) {
             toast(R.string.toast_no_overlay)
             stopSelf()
@@ -450,7 +459,8 @@ class MurmurService : Service() {
                 when (health) {
                     AccessibilityHealth.Status.GHOST -> R.string.notif_text_ghost
                     AccessibilityHealth.Status.DISABLED -> R.string.notif_text_a11y_off
-                    else -> R.string.notif_text
+                    // Healthy, it is up only for a run (syncForeground): say what the run is doing.
+                    else -> if (::controller.isInitialized && controller.state.value is DictationState.Processing) R.string.notif_text_processing else R.string.notif_text
                 },
             ),
         )
@@ -535,7 +545,8 @@ class MurmurService : Service() {
         val busy = s is DictationState.Recording || s is DictationState.Processing
         val repair = health == AccessibilityHealth.Status.GHOST || health == AccessibilityHealth.Status.DISABLED
         when {
-            busy -> Unit // the run promoted itself (beforeStart / onRecordingActive)
+            // The run promoted itself (beforeStart / onRecordingActive); keep its text current (Listening → Processing).
+            busy -> if (foreground) runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, serviceNotification()) }
             repair -> if (!foreground) promote(withMic = false)
             foreground -> {
                 stopForeground(STOP_FOREGROUND_REMOVE)
