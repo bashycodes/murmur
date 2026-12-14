@@ -163,6 +163,23 @@ class StyleTabUiTest {
         assertEquals(dev.murmur.data.SettingsPages.Page.APP_STYLES.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
     }
 
+    /** Owner flow: Settings → Style, Style per app and back, any number of times; Back then ends in Settings. */
+    @Test fun backReturnsToSettingsAfterStylePerAppRoundTrips() {
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val a = c.get().also { idle() }
+        repeat(3) {
+            // Settings → Style row (singleTask clears Settings off the task).
+            c.pause().stop(); c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); c.restart().start().resume()
+            settle { appRow(a) != null }
+            appRow(a)!!.performClick()
+            assertEquals(dev.murmur.data.SettingsPages.Page.APP_STYLES.name, shadowOf(a).nextStartedActivity.getStringExtra(SettingsActivity.EXTRA_PAGE))
+            c.pause().stop(); c.restart().start().resume(); idle()
+            @Suppress("DEPRECATION") a.onBackPressed()
+            assertEquals(SettingsActivity::class.java.name, shadowOf(a).nextStartedActivity?.component?.className)
+            assertFalse(a.isFinishing)
+        }
+    }
+
     /** A group with no apps has nothing to tap; its + still is. */
     @Test fun aGroupWithNoAppsHasNoIconTarget() {
         val (a, _) = launch()

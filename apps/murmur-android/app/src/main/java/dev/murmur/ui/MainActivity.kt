@@ -29,7 +29,7 @@ import kotlin.concurrent.thread
 /**
  * The app shell (launcher; AndroidHome / AndroidNav / AndroidDrawer.dc.html): top bar with the
  * menu button, the selected tab, bottom navigation (Home / Dictionary / Style / Snippets) and the
- * drawer (stats, engines, Settings / Permissions / Help, the features the design has no slot for (Plugins among them),
+ * drawer (stats, engines, Settings / Permissions / Help, the features the design has no slot for, such as Plugins,
  * version). Back closes the drawer first.
  *
  * Tabs: [createTab] maps each [Tab] to an embedded [ShellTab] (Home, Dictionary, Style, Snippets);
@@ -77,11 +77,19 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Opened from Settings: singleTask cleared Settings off the task, so Back opens it again. Kept while
-     * a page opened from here (Style per app) is on top, so any number of round trips end back in
-     * Settings; used once, or replaced by the next intent.
+     * Opened from Settings: singleTask cleared Settings off the task, so Back opens it again. Used once;
+     * cleared when the shell is left ([onStop]) or the tab changes, except for a trip to Style per app.
      */
     private var backToSettings = false
+
+    /** Set by the Style tab before it opens Style per app: the next [onStop] keeps [backToSettings]. */
+    var keepBackToSettingsOnce = false
+
+    override fun onStop() {
+        if (!keepBackToSettingsOnce) backToSettings = false
+        keepBackToSettingsOnce = false
+        super.onStop()
+    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -128,6 +136,7 @@ class MainActivity : Activity() {
         val st = tab(t)
         st.launchIntent()?.let { startActivity(it); return }
         if (t == current) return
+        backToSettings = false
         if (resumed) tab(current).onHide()
         show(t)
         if (resumed) st.onShow()

@@ -18,7 +18,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Changed
 
-- Android: Settings opens with Engines & functions. Theme is a row under General that opens its picker. Plugins moved from Settings to the menu. Settings has one Style row; Style per app opens from the Style tab's app icons.
+- Android: Settings opens with Engines & functions; Theme is a General row; Plugins moved to the menu; one Style row (Style per app opens from the Style tab).
 
 ### Fixed
 

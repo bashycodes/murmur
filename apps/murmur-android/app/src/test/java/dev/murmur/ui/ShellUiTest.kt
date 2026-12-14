@@ -124,19 +124,24 @@ class ShellUiTest {
         assertEquals(null, shadowOf(a).nextStartedActivity)
     }
 
-    /** Owner flow: Settings → Style, Back, Style again, Style per app and back, then Back ends in Settings, not the launcher. */
-    @Test fun backReturnsToSettingsAfterRoundTripsAndStylePerApp() {
+    /** Leaving the shell (Home key, a drawer page) ends the way back to Settings. */
+    @Test fun leavingTheShellForgetsSettings() {
         val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         val a = c.get().also { idle() }
-        repeat(3) {
-            // Settings → Style row (singleTask clears Settings off the task).
-            c.pause().stop(); c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); c.restart().start().resume(); idle()
-            // Style per app on top of the shell, then Back to the shell.
-            c.pause().stop(); c.restart().start().resume(); idle()
-            @Suppress("DEPRECATION") a.onBackPressed()
-            assertEquals(SettingsActivity::class.java.name, shadowOf(a).nextStartedActivity?.component?.className)
-            assertFalse(a.isFinishing)
-        }
+        c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); idle()
+        c.pause().stop(); c.restart().start().resume(); idle()
+        @Suppress("DEPRECATION") a.onBackPressed()
+        assertEquals(null, shadowOf(a).nextStartedActivity)
+    }
+
+    /** Picking another tab ends it too. */
+    @Test fun changingTabForgetsSettings() {
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val a = c.get().also { idle() }
+        c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); idle()
+        a.frame.navView(Tab.HOME).performClick(); idle()
+        @Suppress("DEPRECATION") a.onBackPressed()
+        assertEquals(null, shadowOf(a).nextStartedActivity)
     }
 
     @Test fun aTabIntentBringsTheShellBackOnThatTab() {

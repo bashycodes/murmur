@@ -146,7 +146,10 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
                 if (list.isNotEmpty()) {
                     isClickable = true
                     foreground = ui.ripple(null, 25)
-                    setOnClickListener { SettingsActivity.open(activity, SettingsPages.Page.APP_STYLES) }
+                    setOnClickListener {
+                        (activity as? dev.murmur.ui.MainActivity)?.keepBackToSettingsOnce = true
+                        SettingsActivity.open(activity, SettingsPages.Page.APP_STYLES)
+                    }
                     accessibilityDelegate = object : View.AccessibilityDelegate() {
                         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                             super.onInitializeAccessibilityNodeInfo(host, info)
