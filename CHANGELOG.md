@@ -19,6 +19,11 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Changed
 
 - Android: Insights titles the 7-day chart *Words per day*, and its total reads "8,725 words".
+- Android: Settings opens with Engines & functions; Theme is a General row; Plugins moved to the menu; one Style row (Style per app opens from the Style tab).
+
+### Fixed
+
+- Android: Back from the Style tab opened from Settings returns to Settings, also after several round trips or a visit to Style per app, instead of leaving the app.
 
 ## [2.2.1] - 2026-12-13
 

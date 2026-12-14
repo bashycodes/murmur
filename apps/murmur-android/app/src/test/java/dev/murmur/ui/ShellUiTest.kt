@@ -57,7 +57,7 @@ class ShellUiTest {
         val t = texts(a)
         for (want in listOf(
             "words", "wpm", "day streak", "Engines", "Speech to text", "AI cleanup", "Settings", "Permissions", "Help",
-            "Notes", "Insights", "History", "Calls", "Bubble",
+            "Notes", "Insights", "History", "Calls", "Plugins", "Bubble",
         )) assertTrue("$want in $t", want in t)
         assertTrue(ShellPages.versionLine(AppVersion.current.version) in t)
         // UX A14: Settings has these; the quick note is pinned on top of Notes; one Bubble switch.
@@ -87,7 +87,7 @@ class ShellUiTest {
         val help = shadowOf(a).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, help.action)
         assertEquals(ShellPages.PROJECT_URL, help.dataString)
-        for ((title, cls) in listOf("Settings" to SettingsActivity::class.java, "Notes" to NotesActivity::class.java, "Insights" to InsightsActivity::class.java, "History" to HistoryActivity::class.java)) {
+        for ((title, cls) in listOf("Settings" to SettingsActivity::class.java, "Notes" to NotesActivity::class.java, "Insights" to InsightsActivity::class.java, "History" to HistoryActivity::class.java, "Plugins" to PluginsActivity::class.java)) {
             openDrawer(a)
             rowTitled(a, title).performClick()
             assertEquals(title, cls.name, shadowOf(a).nextStartedActivity.component?.className)
@@ -120,6 +120,26 @@ class ShellUiTest {
         assertEquals(SettingsActivity::class.java.name, shadowOf(a).nextStartedActivity.component?.className)
         assertFalse(a.isFinishing)
         // Once only: the next Back leaves as usual.
+        @Suppress("DEPRECATION") a.onBackPressed()
+        assertEquals(null, shadowOf(a).nextStartedActivity)
+    }
+
+    /** Leaving the shell (Home key, a drawer page) ends the way back to Settings. */
+    @Test fun leavingTheShellForgetsSettings() {
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val a = c.get().also { idle() }
+        c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); idle()
+        c.pause().stop(); c.restart().start().resume(); idle()
+        @Suppress("DEPRECATION") a.onBackPressed()
+        assertEquals(null, shadowOf(a).nextStartedActivity)
+    }
+
+    /** Picking another tab ends it too. */
+    @Test fun changingTabForgetsSettings() {
+        val c = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val a = c.get().also { idle() }
+        c.newIntent(MainActivity.intent(a, Tab.STYLE, backToSettings = true)); idle()
+        a.frame.navView(Tab.HOME).performClick(); idle()
         @Suppress("DEPRECATION") a.onBackPressed()
         assertEquals(null, shadowOf(a).nextStartedActivity)
     }

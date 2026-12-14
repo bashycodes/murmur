@@ -29,7 +29,7 @@ import kotlin.concurrent.thread
 /**
  * The app shell (launcher; AndroidHome / AndroidNav / AndroidDrawer.dc.html): top bar with the
  * menu button, the selected tab, bottom navigation (Home / Dictionary / Style / Snippets) and the
- * drawer (stats, engines, Settings / Permissions / Help, the features the design has no slot for,
+ * drawer (stats, engines, Settings / Permissions / Help, the features the design has no slot for, such as Plugins,
  * version). Back closes the drawer first.
  *
  * Tabs: [createTab] maps each [Tab] to an embedded [ShellTab] (Home, Dictionary, Style, Snippets);
@@ -66,7 +66,7 @@ class MainActivity : Activity() {
         setContentView(frame.root)
         frame.root.requestApplyInsets()
         show(ShellPages.tabOf(savedInstanceState?.getString(STATE_TAB) ?: intent.getStringExtra(EXTRA_TAB)).takeIf { tab(it).launchIntent() == null } ?: Tab.HOME)
-        backToSettings = savedInstanceState == null && intent.getBooleanExtra(EXTRA_BACK_TO_SETTINGS, false)
+        backToSettings = savedInstanceState?.getBoolean(STATE_BACK_TO_SETTINGS) ?: intent.getBooleanExtra(EXTRA_BACK_TO_SETTINGS, false)
     }
 
     /** singleTask: [intent] with [EXTRA_TAB] (Settings → Writing style) brings the shell back on that tab. */
@@ -77,19 +77,24 @@ class MainActivity : Activity() {
     }
 
     /**
-     * Opened from Settings: singleTask cleared Settings off the task, so Back opens it again. Until the
-     * shell is left ([onStop]).
+     * Opened from Settings: singleTask cleared Settings off the task, so Back opens it again. Used once;
+     * cleared when the shell is left ([onStop]) or the tab changes, except for a trip to Style per app.
      */
     private var backToSettings = false
 
+    /** Set by the Style tab before it opens Style per app: the next [onStop] keeps [backToSettings]. */
+    var keepBackToSettingsOnce = false
+
     override fun onStop() {
-        backToSettings = false
+        if (!keepBackToSettingsOnce) backToSettings = false
+        keepBackToSettingsOnce = false
         super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_TAB, current.name)
+        outState.putBoolean(STATE_BACK_TO_SETTINGS, backToSettings)
     }
 
     override fun onResume() {
@@ -131,6 +136,7 @@ class MainActivity : Activity() {
         val st = tab(t)
         st.launchIntent()?.let { startActivity(it); return }
         if (t == current) return
+        backToSettings = false
         if (resumed) tab(current).onHide()
         show(t)
         if (resumed) st.onShow()
@@ -250,7 +256,7 @@ class MainActivity : Activity() {
             }
             sectionLabel("More")
             card {
-                for (e in Extra.entries) if (e == Extra.BUBBLE) bubbleRow() else navRow(EXTRA_ICONS.getValue(e), e.title, e.subtitle, chevron = false) { go { extra(e) } }
+                for (e in Extra.entries) if (e == Extra.BUBBLE) bubbleRow() else navRow(EXTRA_ICONS.getValue(e), e.title, if (e == Extra.PLUGINS) PluginsActivity.summary(app.settings.voiceActions) else e.subtitle, chevron = false) { go { extra(e) } }
             }
             note(ShellPages.versionLine(AppVersion.current.version), p.muted, TypeScale.META).apply { setPadding(dp(8), dp(8), dp(8), 0) }
         }
@@ -307,6 +313,7 @@ class MainActivity : Activity() {
             Extra.INSIGHTS -> startActivity(Intent(this, InsightsActivity::class.java))
             Extra.HISTORY -> startActivity(Intent(this, HistoryActivity::class.java))
             Extra.CALLS -> startActivity(Intent(this, CallsActivity::class.java))
+            Extra.PLUGINS -> startActivity(Intent(this, PluginsActivity::class.java))
             Extra.BUBBLE -> Unit
         }
     }
@@ -335,6 +342,7 @@ class MainActivity : Activity() {
         private const val BUBBLE_CHECK_MS = 1_500L
         const val EXTRA_TAB = "tab"
         const val EXTRA_BACK_TO_SETTINGS = "back_to_settings"
+        private const val STATE_BACK_TO_SETTINGS = "back_to_settings"
 
         /** The shell on [tab]; [backToSettings]: Back reopens Settings. */
         fun intent(ctx: android.content.Context, tab: Tab, backToSettings: Boolean = false): Intent =
@@ -345,6 +353,7 @@ class MainActivity : Activity() {
         private val EXTRA_ICONS = mapOf(
             Extra.NOTES to R.drawable.ic_scr_snippet, Extra.INSIGHTS to R.drawable.ic_scr_chart,
             Extra.HISTORY to R.drawable.ic_set_history, Extra.CALLS to R.drawable.ic_scr_file,
+            Extra.PLUGINS to R.drawable.ic_lw_plugin_auto,
         )
     }
 }

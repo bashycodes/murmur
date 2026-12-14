@@ -142,11 +142,14 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
             if (all != null) {
                 isFocusable = true
                 contentDescription = AppStyles.appsDescription(category, list, shown.size)
-                // UX A22: the icons also open Style per app (Settings has a row for it too); nothing to tap without apps.
+                // UX A22: the icons open Style per app (its only way in); nothing to tap without apps.
                 if (list.isNotEmpty()) {
                     isClickable = true
                     foreground = ui.ripple(null, 25)
-                    setOnClickListener { SettingsActivity.open(activity, SettingsPages.Page.APP_STYLES) }
+                    setOnClickListener {
+                        (activity as? dev.murmur.ui.MainActivity)?.keepBackToSettingsOnce = true
+                        SettingsActivity.open(activity, SettingsPages.Page.APP_STYLES)
+                    }
                     accessibilityDelegate = object : View.AccessibilityDelegate() {
                         override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                             super.onInitializeAccessibilityNodeInfo(host, info)

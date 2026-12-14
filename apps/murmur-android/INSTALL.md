@@ -445,8 +445,9 @@ current value and open a page:
 | Section · row | Page contents | Applies |
 |---|---|---|
 | General · *Language* | Dictation language (Phone language first) | at once |
-| General · *Style* | Formal / Casual / Very casual for Personal messages, Work messages, Email, Other, each with an example line (default: chats casual, email + other formal); *Style per app*. The *Style* tab sets the same choices | at once |
-| Style · *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
+| General · *Theme* | Dark, Light or System (follows the phone) | at once |
+| General · *Style* | Formal / Casual / Very casual for Personal messages, Work messages, Email, Other, each with an example line (default: chats casual, email + other formal). Opens the *Style* tab | at once |
+| Style tab · app icons → *Style per app* | One row per app moved to another group (icon, name, group dropdown, remove); *Add app* = searchable list of launcher apps, recently dictated-into first, then the group; overrides the built-in app list | at once |
 | General · *Carousel* | What holding the bubble shows: Read aloud, Command Mode, Translate (with *Translate into*), Copy last and each plugin that is on, each with a switch; *Change order* (↑ / ↓; the wheel always uses this order); *Bubble* card: Show the bubble, Bubble size, Shrink, Shrink to a dot, Shake to restore, Live preview | at once |
 | General · *Read aloud* | Reading speed (0.5–2×); *Engine* (which one reads: *Settings → Functions*); *Voice per language*: English, Hebrew, the Language page's and keyboard languages, any with a saved voice, each "Automatic" or a voice → that language's offline voices ("English (US) · Voice 3 · high quality"), Automatic first, ▶ plays a sample at the Reading speed | at once |
 | General · *Excluded apps* | Built-in banking and payment apps (read-only), then a searchable list of launcher apps with a checkbox each; saved ones first, also when not installed | at once |
@@ -582,7 +583,7 @@ than 2 plugins on, or no AI set up, it is a plain dictation. Same unlock and per
 - **RegiStar / Routines / home screen**: as above, pick *Murmur › Auto*.
 - **Automation apps**: the intent above plus the string extra `plugin_id` = `auto`. Any other
   `plugin_id` is ignored there (it dictates); to run a named plugin, use the automation intent of
-  Settings › Plugins › *Allow automation apps* (D157).
+  Menu › Plugins › *Allow automation apps* (D157).
 
 ### Read aloud or a plugin on selected text
 

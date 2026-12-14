@@ -63,6 +63,21 @@ class SettingsUiTest {
         assertFalse("Mock engine" in t)
         for (want in listOf(EnginesActivity.TITLE, "Functions", "Server & diagnostics")) assertTrue(want, want in t)
         assertTrue(t.any { it.startsWith("Version ") && "(" !in it })
+        // Owner feedback: Engines & functions first; Theme is a row; Plugins lives in the drawer.
+        assertTrue(t.indexOf(SettingsActivity.ENGINES_AND_FUNCTIONS) < t.indexOf("General"))
+        assertTrue("Theme" in t)
+        for (gone in listOf("Light", "System", PluginsActivity.TITLE)) assertFalse(gone, gone in t)
+    }
+
+    @Test fun themeRowOpensItsPickerAndShowsTheChoice() {
+        val hub = launch()
+        rowTitled(hub, "Theme").performClick()
+        val next = shadowOf(hub).nextStartedActivity
+        assertEquals(Page.THEME.name, next.getStringExtra(SettingsActivity.EXTRA_PAGE))
+        val page = launch(Page.THEME)
+        rowTitled(page, "Light").performClick()
+        assertEquals(dev.murmur.data.AppTheme.LIGHT, MurmurApp.of(page).settings.load().theme)
+        assertTrue("Light" in texts(launch()))
     }
 
     @Test fun formattingRulesHaveNoSwitch() {
@@ -296,11 +311,11 @@ class SettingsUiTest {
         assertTrue(rowTitled(a, "Keep").createAccessibilityNodeInfo().isChecked)
     }
 
-    @Test fun stylePerAppRowOpensItsPage() {
-        val a = launch()
-        assertTrue("Built-in list only" in texts(a))
-        rowTitled(a, "Style per app").performClick()
-        assertEquals(Page.APP_STYLES.name, shadowOf(a).nextStartedActivity.getStringExtra(SettingsActivity.EXTRA_PAGE))
+    /** Owner feedback: one Style row; Style per app opens from the Style tab only. */
+    @Test fun noStylePerAppRow() {
+        val t = texts(launch())
+        assertFalse("Style per app" in t)
+        assertFalse("Built-in list only" in t)
     }
 
     /** UX A22: Writing style opens the Style tab; there is no second page. */

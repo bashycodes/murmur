@@ -21,10 +21,10 @@ object SettingsPages {
      * Read aloud have no pages of their own any more). [VOICE] = one language's voice picker, opened
      * from Functions › Read aloud (not a hub row).
      */
-    enum class Page { HUB, LANGUAGE, APP_STYLES, TIMING, BUBBLE, VOICE, APPS, HISTORY, FUNCTIONS, WHATS_NEW }
+    enum class Page { HUB, LANGUAGE, THEME, APP_STYLES, TIMING, BUBBLE, VOICE, APPS, HISTORY, FUNCTIONS, WHATS_NEW }
 
     val TITLES = mapOf(
-        Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.APP_STYLES to "Style per app",
+        Page.HUB to "Settings", Page.LANGUAGE to "Language", Page.THEME to "Theme", Page.APP_STYLES to "Style per app",
         Page.TIMING to "Timing & limits", Page.BUBBLE to "Bubble & Carousel", Page.VOICE to "Voice", Page.APPS to "Excluded apps", Page.HISTORY to "History",
         Page.FUNCTIONS to "Functions", Page.WHATS_NEW to WhatsNew.TITLE,
     )

@@ -145,7 +145,7 @@ with an admin key. See [server-advanced.md](server-advanced.md) §4.
 email and everything else a formal one. You can change the style for each
 group and move a single app into another group.
 *How:* Windows: sidebar **Style** (with *Style per app* below it).
-Android: the **Style** tab, or *Settings → Style* and *Style per app*.
+Android: the **Style** tab (also *Settings → Style*); tap a group's app icons for *Style per app*.
 
 **Retry with current settings** (Both). Murmur keeps the audio of your
 newest 20 dictations. After you change the model or the cleanup, run one
