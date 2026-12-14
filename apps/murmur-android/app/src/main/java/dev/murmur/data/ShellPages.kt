@@ -129,6 +129,7 @@ object ShellPages {
         INSIGHTS("Insights", "Words, speed, streaks and top apps"),
         HISTORY("History", "Every saved dictation"),
         CALLS("Calls", "Transcribe a call recording"),
+        PLUGINS("Plugins", ""),
         BUBBLE("Bubble", "Shown over other apps"),
     }
 

@@ -18,7 +18,7 @@ import dev.murmur.data.Plugins
 import kotlin.concurrent.thread
 
 /**
- * Settings › Plugins (docs/proposals/android-plugins.md, Screens 1–2): every plugin as a row like
+ * Menu › Plugins (docs/proposals/android-plugins.md, Screens 1–2): every plugin as a row like
  * the PC's (an icon from what it does on a colour from its id, the name, what it does or why it
  * can't run here, and its switch), "New plugin" (the template picker) and the empty state. A row
  * opens [PluginEditorActivity]. The store is the PC's `voice_actions` block, read and changed only
@@ -298,7 +298,7 @@ class PluginsActivity : Activity() {
             else -> R.drawable.ic_lw_plugin_paste
         }
 
-        /** Settings hub row: how many plugins, and how many are on. */
+        /** Drawer row: how many plugins, and how many are on. */
         fun summary(actionsJson: String): String {
             val rows = Plugins.rows(actionsJson).getOrNull() ?: return ""
             val on = rows.count { it.offered }

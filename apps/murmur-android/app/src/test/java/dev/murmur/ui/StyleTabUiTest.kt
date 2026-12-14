@@ -163,7 +163,7 @@ class StyleTabUiTest {
         assertEquals(dev.murmur.data.SettingsPages.Page.APP_STYLES.name, i.getStringExtra(SettingsActivity.EXTRA_PAGE))
     }
 
-    /** A group with no apps has nothing to tap; Settings → Style per app still is. */
+    /** A group with no apps has nothing to tap; its + still is. */
     @Test fun aGroupWithNoAppsHasNoIconTarget() {
         val (a, _) = launch()
         tab(a, "Code").performClick()

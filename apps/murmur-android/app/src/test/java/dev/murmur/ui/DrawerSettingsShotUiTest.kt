@@ -66,6 +66,11 @@ class DrawerSettingsShotUiTest {
         shot(a, "language")
     }
 
+    @Test fun theme() {
+        val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(a(), Page.THEME)).setup().visible().get()
+        shot(a, "theme")
+    }
+
     @Test fun bubbleAndCarousel() {
         val a = Robolectric.buildActivity(SettingsActivity::class.java, SettingsActivity.intent(a(), Page.BUBBLE)).setup().visible().get()
         shot(a, "bubble-carousel")

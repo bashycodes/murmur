@@ -142,7 +142,7 @@ internal class StyleTab(private val activity: Activity, private val ui: DevUi) :
             if (all != null) {
                 isFocusable = true
                 contentDescription = AppStyles.appsDescription(category, list, shown.size)
-                // UX A22: the icons also open Style per app (Settings has a row for it too); nothing to tap without apps.
+                // UX A22: the icons open Style per app (its only way in); nothing to tap without apps.
                 if (list.isNotEmpty()) {
                     isClickable = true
                     foreground = ui.ripple(null, 25)
