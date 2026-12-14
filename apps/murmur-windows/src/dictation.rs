@@ -354,7 +354,10 @@ pub enum ApiEnd {
     Text(String),
     /// Esc, ✕, or the caller hung up.
     Cancelled,
-    Failed(String),
+    /// The mic or the engine failed (the controller says which; the
+    /// pill shows the details here, never to the app).
+    Failed,
+    TimedOut,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -839,7 +842,7 @@ impl Dictation {
             (_, Input::Hotkey(Cancel)) => self.cancel_listening(l.session),
             (_, Input::Finish) => self.stop_listening(&l, now_ms),
             (_, Input::StartFailed { session, message }) if session == l.session => {
-                let mut fx = self.api_end(session, ApiEnd::Failed(message.clone()));
+                let mut fx = self.api_end(session, ApiEnd::Failed);
                 fx.extend(self.cancel_listening(l.session));
                 fx.pop(); // replace the "resting" overlay with the error
                 fx.extend(self.fail(message, now_ms));
@@ -1036,7 +1039,7 @@ impl Dictation {
                     CommitOutcome::Notice(m) => {
                         (ApiEnd::Text(String::new()), self.notice(m, now_ms))
                     }
-                    CommitOutcome::Failed(m) => (ApiEnd::Failed(m.clone()), self.fail(m, now_ms)),
+                    CommitOutcome::Failed(m) => (ApiEnd::Failed, self.fail(m, now_ms)),
                 };
                 let mut fx = self.api_end(session, end);
                 fx.append(&mut rest);
@@ -1178,7 +1181,7 @@ impl Dictation {
                 } else {
                     "Transcription timed out"
                 };
-                fx.extend(self.api_end(session, ApiEnd::Failed(why.into())));
+                fx.extend(self.api_end(session, ApiEnd::TimedOut));
                 fx.extend(self.fail(why.into(), now_ms));
                 fx
             }

@@ -931,3 +931,26 @@ fn dictate_needs_a_key_and_an_engine() {
     assert_eq!((st, code(&body).as_str()), (503, "no_engine"));
     assert!(k.calls.lock().unwrap().is_empty());
 }
+
+/// Busy while the user dictates is a real 503 with `Retry-After`, also
+/// for a stream (before any event).
+#[test]
+fn dictate_is_busy_while_the_user_dictates() {
+    let k = Rig::new("dictate-busy", CleanupLevel::None);
+    let port = k.on();
+    k.dictating.store(true, Ordering::SeqCst);
+    for body in [r#"{"stream":true}"#, "{}"] {
+        let (st, head, body) = http_full(
+            port,
+            &format!("127.0.0.1:{port}"),
+            Some(&k.secret),
+            "POST",
+            "/v1/murmur/dictate",
+            "application/json",
+            body.as_bytes(),
+        );
+        assert_eq!((st, code(&body).as_str()), (503, "busy"));
+        assert!(head.contains("retry-after: 2"), "{head}");
+    }
+    assert!(k.calls.lock().unwrap().is_empty());
+}

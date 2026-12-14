@@ -56,6 +56,26 @@ pub fn cancelled() -> ApiError {
     ApiError::new(409, "cancelled", "Cancelled in Murmur")
 }
 
+pub fn mic_unavailable() -> ApiError {
+    ApiError::new(503, "mic_unavailable", "Murmur couldn't use the microphone")
+}
+
+/// Names only the engine's kind: the engine's own error can hold a
+/// server's address, so it stays on the user's bar.
+pub fn engine_failed(engine: Option<&str>) -> ApiError {
+    let on = match engine {
+        Some("local") => " on this PC",
+        Some("remote") => " on the Murmur server",
+        Some("cloud") => " in the cloud",
+        _ => "",
+    };
+    ApiError::new(502, "engine_failed", format!("Speech to text failed{on}"))
+}
+
+pub fn timed_out() -> ApiError {
+    ApiError::new(502, "engine_failed", "Speech to text timed out")
+}
+
 /// What a new partial adds to the text already streamed: whole words only
 /// (the last one may still grow), and only an extension (a revised
 /// partial sends nothing; `done` has the final text).
@@ -79,5 +99,14 @@ mod tests {
         assert_eq!(delta("so then", "so then plan is"), Some(" plan"));
         // A revision: nothing until it extends what was sent.
         assert_eq!(delta("so then", "go then plan is"), None);
+    }
+
+    #[test]
+    fn an_engine_failure_names_only_the_kind() {
+        assert_eq!(
+            engine_failed(Some("remote")).message,
+            "Speech to text failed on the Murmur server"
+        );
+        assert_eq!(engine_failed(None).message, "Speech to text failed");
     }
 }

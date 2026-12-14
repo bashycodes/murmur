@@ -348,6 +348,8 @@ struct SessionInfo {
     context_done: Option<Arc<StartGate>>,
     /// D205: an app's dictation (no screen read, no History, no log).
     api: bool,
+    /// D205: the mic failed (the app gets `mic_unavailable`).
+    mic_failed: bool,
 }
 
 #[derive(Default)]
@@ -752,6 +754,17 @@ impl Controller {
         if let Some(input) = looked {
             self.handle(input);
         }
+        // D205: the app hung up (recording or transcribing): cancel its
+        // session now, in this turn, so no cleanup is paid for a dead
+        // caller and no queued Esc can reach a later dictation. It answers
+        // the app, so this runs once per session.
+        let hung_up = self
+            .api
+            .as_ref()
+            .is_some_and(|(s, c)| self.current_session() == Some(*s) && c.reply.gone());
+        if tick && hung_up {
+            self.handle(Input::Hotkey(HotkeyAction::Cancel));
+        }
     }
 
     /// The pill after the paste of a dictation whose AI cleanup failed:
@@ -837,13 +850,11 @@ impl Controller {
             return;
         };
         let (session, mode) = (l.session, l.mode);
-        // D205: the app hung up: its recording is cancelled.
-        let api = self.api.as_ref().filter(|(s, _)| *s == session);
-        if api.is_some_and(|(_, c)| c.reply.gone()) {
-            let _ = self.tx.send(Input::Hotkey(HotkeyAction::Cancel));
-            return;
-        }
-        let api = api.filter(|(_, c)| c.stream).map(|(_, c)| c.reply.clone());
+        let api = self
+            .api
+            .as_ref()
+            .filter(|(s, c)| *s == session && c.stream)
+            .map(|(_, c)| c.reply.clone());
         let p = self.core.poll();
         // `None` mid-recording = the session died: keep the last label
         // (the commit reports the error).
@@ -1584,7 +1595,14 @@ impl Controller {
                 // A stream that dies mid-dictation ends it with an error
                 // pill instead of listening to nothing.
                 let tx = Mutex::new(self.tx.clone());
+                let shared = self.shared.clone();
+                let mic_failed = move |shared: &Shared| {
+                    if let Some(i) = shared.sessions.lock().unwrap().get_mut(&session) {
+                        i.mic_failed = true;
+                    }
+                };
                 let on_error = Box::new(move |message: String| {
+                    mic_failed(&shared);
                     if let Ok(tx) = tx.lock() {
                         let _ = tx.send(Input::StartFailed { session, message });
                     }
@@ -1593,6 +1611,7 @@ impl Controller {
                     self.platform
                         .start_capture_reporting(prefs.microphone.clone(), sink, on_error)
                 {
+                    mic_failed(&self.shared);
                     let _ = self.tx.send(Input::StartFailed { session, message });
                 }
             }
@@ -1703,12 +1722,21 @@ impl Controller {
             }
             Effect::ApiDone { session, end } => {
                 use crate::dictation::ApiEnd;
-                use crate::local_api::{dictate, ApiError};
+                use crate::local_api::dictate;
                 if let Some((_, call)) = self.api.take_if(|(s, _)| *s == session) {
+                    let (mic, engine) = self.shared.sessions.lock().unwrap().get(&session).map_or(
+                        (false, None),
+                        |i| {
+                            let r = i.result.as_ref().and_then(|r| r.route.as_ref());
+                            (i.mic_failed, r.map(|r| r.engine.clone()))
+                        },
+                    );
                     call.reply.done(match end {
                         ApiEnd::Text(t) => Ok(t),
                         ApiEnd::Cancelled => Err(dictate::cancelled()),
-                        ApiEnd::Failed(m) => Err(ApiError::new(502, "engine_failed", m)),
+                        ApiEnd::Failed if mic => Err(dictate::mic_unavailable()),
+                        ApiEnd::Failed => Err(dictate::engine_failed(engine.as_deref())),
+                        ApiEnd::TimedOut => Err(dictate::timed_out()),
                     });
                 }
             }

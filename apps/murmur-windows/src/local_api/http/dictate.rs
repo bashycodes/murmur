@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use super::*;
-use crate::local_api::dictate::{delta, Call, Reply};
+use crate::local_api::dictate::{busy, delta, Call, Reply};
 
 /// Hands a call to the dictation controller (`Input::ApiDictate`). A call
 /// it drops unanswered ends the request with `server_error`.
@@ -100,6 +100,11 @@ async fn start(
         _ => return Err(bad("stream must be true or false")),
     };
     speech_on(&ctx.shared.prefs.read().unwrap())?;
+    // A real 503 + Retry-After before a stream starts; the controller
+    // checks again (a dictation may start meanwhile).
+    if ctx.shared.dictating.load(Ordering::SeqCst) {
+        return Err(busy());
+    }
     let app = ctx
         .shared
         .keys

@@ -129,7 +129,7 @@ The recording stops when:
 - you go quiet, if Settings › Dictation › **Hands-free stops after** is
   set: the text goes to the app;
 - you press **Esc** or the bar's ✕: the app gets `409 cancelled`;
-- the app hangs up: the recording is dropped;
+- the app hangs up: the recording (or its transcription) is cancelled;
 - it reaches your maximum dictation length: the text goes to the app.
 
 The answer is `{"text":"…"}` (`""` when no speech was heard). With
@@ -146,8 +146,10 @@ The deltas are a live preview of the raw speech and may differ from the
 final text; `done.text` is the result. Esc or a failure ends the stream with
 an `error` event.
 
-If you are already dictating (or a command or read-aloud is running), the
-request gets `503 busy` at once. While an app's recording runs, your own
+If you are already dictating, the request gets `503 busy` (with
+`Retry-After`) before anything is streamed. A command or read-aloud that is
+running, or a dictation started in the same instant, also gives `busy`
+(with `stream`, as an `error` event). While an app's recording runs, your own
 dictation key ends it instead of starting a dictation.
 
 ## Errors
@@ -166,7 +168,8 @@ OpenAI's error shape: `{"error":{"message":"…","type":"…","code":"…"}}`.
 | 503 | `no_engine` | Speech to text has no engine chosen |
 | 503 | `busy` | Another request is running, or (dictate) you are dictating (`Retry-After` is set) |
 | 409 | `cancelled` | Dictate: you pressed Esc or ✕ |
-| 502 | `engine_failed` | The engine failed (dictate: also the microphone, or the transcription timed out); the message says why |
+| 503 | `mic_unavailable` | Dictate: the microphone couldn't be opened or stopped working |
+| 502 | `engine_failed` | The engine failed; the message names it (dictate: only where it ran, such as "Speech to text failed on the Murmur server", or that it timed out; the details show on your bar) |
 
 ## Security
 

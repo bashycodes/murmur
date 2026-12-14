@@ -4455,18 +4455,95 @@ fn an_app_is_busy_while_the_user_dictates() {
     );
 }
 
+/// The hang-up is acted on in the same turn (no queued Esc that could
+/// reach the user's next dictation), while recording or transcribing.
 #[test]
-fn hanging_up_cancels_an_api_dictation() {
+fn hanging_up_cancels_an_api_dictation_once() {
     let mut r = api_rig(Prefs::default());
     let reply = Arc::new(ApiReply::default());
     r.at(0, api_call(&reply, false));
     r.fake.feed_audio(&[1000; 8_000]);
     reply.gone.store(true, Ordering::SeqCst);
     r.at(500, Input::Tick);
-    r.pump(); // the cancel the hang-up sent
     assert_eq!(reply.ended(), vec![Err((409, "cancelled"))]);
     assert_eq!(r.c.machine().phase(), &Phase::Idle);
     assert!(r.fake.log().contains(&"capture stop".to_string()));
+    assert!(r.rx.try_recv().is_err(), "no Esc queued");
+    // The user's own dictation right after is untouched by later ticks.
+    r.at(600, Input::Hotkey(HotkeyAction::PttDown));
+    r.at(700, Input::Tick);
+    r.at(800, Input::Tick);
+    assert!(matches!(r.c.machine().phase(), Phase::Listening(_)));
+    assert_eq!(reply.ended().len(), 1);
+}
+
+#[test]
+fn hanging_up_while_transcribing_cancels_the_session() {
+    let mut r = api_rig(Prefs::default());
+    let reply = Arc::new(ApiReply::default());
+    r.at(0, api_call(&reply, false));
+    r.fake.feed_audio(&[1000; 16_000]);
+    r.at(1000, Input::Finish);
+    assert!(matches!(r.c.machine().phase(), Phase::Processing { .. }));
+    let cancels = r.core.cancels();
+    reply.gone.store(true, Ordering::SeqCst);
+    r.at(1100, Input::Tick);
+    assert_eq!(r.c.machine().phase(), &Phase::Idle);
+    assert!(r.core.cancels() > cancels, "the session is cancelled");
+    r.drain(); // a late commit is dropped
+    assert_eq!(reply.ended(), vec![Err((409, "cancelled"))]);
+    assert_nothing_kept(&r);
+}
+
+/// The engine's own error (it may name a server) stays on the user's bar.
+struct FailingCommit(Arc<StubCore>);
+
+impl CoreApi for FailingCommit {
+    fn start_session(&self, cfg: crate::core_api::SessionConfig) -> Result<(), String> {
+        self.0.start_session(cfg)
+    }
+    fn push_audio(&self, pcm: &[i16]) {
+        self.0.push_audio(pcm)
+    }
+    fn set_context(&self, ctx: FieldContext) {
+        self.0.set_context(ctx)
+    }
+    fn partial(&self) -> Option<String> {
+        None
+    }
+    fn poll(&self) -> crate::core_api::Poll {
+        self.0.poll()
+    }
+    fn commit(&self) -> CommitResult {
+        CommitResult::failed("server http://box.example:7313 unreachable")
+    }
+    fn cancel(&self) {
+        self.0.cancel()
+    }
+    fn learn_edit(&self, p: &str, e: &str) -> Vec<crate::core_api::LearnCandidate> {
+        self.0.learn_edit(p, e)
+    }
+}
+
+#[test]
+fn an_engine_failure_reaches_the_app_without_its_details() {
+    let mut r = rig_with(Fake::default(), Prefs::default(), |c| {
+        Arc::new(FailingCommit(c))
+    });
+    let reply = Arc::new(ApiReply::default());
+    r.at(0, api_call(&reply, false));
+    r.wait_config(1);
+    r.fake.feed_audio(&[1000; 16_000]);
+    r.at(1000, Input::Finish);
+    r.pump(); // Committed
+    let done = reply.done.lock().unwrap().clone();
+    let e = done[0].clone().unwrap_err();
+    assert_eq!((e.status, e.code), (502, "engine_failed"));
+    assert_eq!(e.message, "Speech to text failed");
+    assert!(
+        r.fake.log().iter().any(|l| l.contains("box.example")),
+        "the bar says why"
+    );
 }
 
 /// Silence (the user's hands-free setting) ends it; with `stream` the live
@@ -4513,7 +4590,7 @@ fn a_failed_api_dictation_says_why_and_keeps_nothing() {
     r.fake.feed_audio(&[1000; 16_000]);
     (r.fake.on_error.lock().unwrap().as_ref().unwrap())("Microphone stopped working".into());
     r.pump();
-    assert_eq!(reply.ended(), vec![Err((502, "engine_failed"))]);
+    assert_eq!(reply.ended(), vec![Err((503, "mic_unavailable"))]);
     assert!(matches!(r.c.machine().phase(), Phase::Error { .. }));
     assert_nothing_kept(&r);
 }
