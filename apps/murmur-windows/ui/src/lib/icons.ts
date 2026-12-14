@@ -35,6 +35,7 @@ export const ICON = {
   readAloud: "M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12",
   translate: "M4 5h10M9 3v2M6 9c1 3 4 6 8 7M12 5c-1 5-4 9-8 11M14 21l4-9 4 9M15.5 18h5",
   summary: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
+  apps: "M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 6l-3 12",
   keys: "M8 10a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM11 11l8-8M16 6l3 3M14 8l2 2",
   // Plugin outputs (the Plugins page cards).
   script: "M4 17l6-5-6-5M12 19h8",

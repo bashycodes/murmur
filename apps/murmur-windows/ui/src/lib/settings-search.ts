@@ -34,6 +34,7 @@ export const SYNONYMS: Record<string, string> = {
   "settings-functions": "engine route fallback which voice translate summary commands",
   "settings-openrouter": "ai provider cloud budget spend",
   "settings-server": "murmur-server home",
+  "settings-apps": "api openai integration localhost port key",
   Microphone: "audio input mic device",
   Languages: "language hebrew english",
   Theme: "dark mode light colour color",

@@ -131,3 +131,13 @@ test("every Settings nav item has its own icon, none borrowed from a main page",
   const main = new Map(MAIN_NAV.map((n) => [n.icon, n.label]));
   for (const n of items) if (main.has(n.icon)) assert.equal(main.get(n.icon), n.label, `${n.label} uses the ${main.get(n.icon)} icon`);
 });
+
+// D201: Settings › Apps holds the Local API switch, port and keys.
+test("Settings › Apps has the local API switch, port and New key", async () => {
+  const { SETTINGS_NAV } = await import("../dist/nav.js");
+  const { settingsAppsPage, baseUrl, lastUsedText } = await import("../dist/pages/settings/apps.js");
+  assert.ok(SETTINGS_NAV.flatMap(([, l]) => l).some((n) => n.page === "settings-apps"));
+  for (const id of ["api_on", "api_port", "api_new"]) assert.equal(count(settingsAppsPage.template, id), 1, id);
+  assert.equal(baseUrl(47201), "http://127.0.0.1:47201/v1");
+  assert.equal(lastUsedText({ id: "k", name: "n", created_ms: 0, last_used_ms: null }), "Never");
+});

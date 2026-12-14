@@ -1089,6 +1089,32 @@
       return { key: structuredClone(k) };
     },
   });
+  // Settings › Apps (D201): the Local API, invented keys.
+  const api = { on: true, port: 47201, keys: [
+    { id: "k-1", name: "Notes helper", created_ms: Date.now() - 864e5 * 3, last_used_ms: Date.now() - 36e5 },
+    { id: "k-2", name: "Meeting script", created_ms: Date.now() - 864e5, last_used_ms: null },
+  ] };
+  const apiView = () => ({ available: true, ...structuredClone(api) });
+  let apiNext = 3;
+  Object.assign(cmds, {
+    local_api_get: () => apiView(),
+    local_api_set: ({ on, port }) => {
+      if (!(port >= 1024 && port <= 65535)) throw "Pick a port from 1024 to 65535";
+      Object.assign(api, { on, port });
+      return apiView();
+    },
+    local_api_create_key: ({ name }) => {
+      name = name.trim();
+      if (!name) throw "Give the key a name (up to 64 characters)";
+      const key = { id: `k-${apiNext++}`, name, created_ms: Date.now(), last_used_ms: null };
+      api.keys.push(key);
+      return { key: structuredClone(key), secret: "mm_app_" + "x".repeat(32) };
+    },
+    local_api_remove_key: ({ id }) => {
+      api.keys = api.keys.filter((k) => k.id !== id);
+      return apiView();
+    },
+  });
   // The server's team dictionary (invented words).
   const team = [
     { word: "Quillon", replacement: null },
