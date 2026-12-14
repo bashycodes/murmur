@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-14
+
 ### Changed
 
 - Android: Insights titles the 7-day chart *Words per day*, and its total reads "8,725 words".
@@ -1926,7 +1928,8 @@ Murmur 2.0: every engine is set up in one place and every function runs on the o
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/bashycodes/murmur/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/bashycodes/murmur/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/bashycodes/murmur/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/bashycodes/murmur/compare/v2.1.0...v2.1.1
