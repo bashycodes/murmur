@@ -60,7 +60,7 @@ internal class DictionaryTab(activity: Activity, ui: DevUi) : EntryTab(activity,
             addView(tv(DISMISSED, TypeScale.ROW, p.text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             addView(chip("Undo") { undoDismissAll() })
         })
-        val pending = app.suggestions.update { it.pruneKnown(app.dictationDictionary()) }.pending
+        val pending = app.suggestions.update { it.pruneKnown(app.dictationDictionary()) }.ranked()
         if (pending.isEmpty()) return@with
         col.addView(LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL

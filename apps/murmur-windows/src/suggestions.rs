@@ -122,6 +122,13 @@ impl Suggestions {
         self.pending.len() != before
     }
 
+    /// The order the Dictionary lists them: most often fixed first, then the most recent.
+    pub fn ranked(&self) -> Vec<Suggestion> {
+        let mut v = self.pending.clone();
+        v.sort_by(|a, b| b.count.cmp(&a.count).then(b.ts.cmp(&a.ts)));
+        v
+    }
+
     /// Drop pending words that have since been added by hand.
     pub fn prune_known(&mut self, dict: &[DictEntry]) {
         self.pending.retain(|s| !in_dictionary(&s.word, dict));
@@ -189,6 +196,17 @@ mod tests {
                 is_snippet: false,
             })
             .collect()
+    }
+
+    #[test]
+    fn ranked_puts_most_fixed_first_then_newest() {
+        let mut s = Suggestions::default();
+        s.add(&[cand("Zorbit", "zor bit")], "a.exe", 1, &[]);
+        s.add(&[cand("Quillon", "quill on")], "a.exe", 2, &[]);
+        s.add(&[cand("Vexmar", "vex mar")], "a.exe", 3, &[]);
+        s.add(&[cand("Zorbit", "zor bit")], "a.exe", 4, &[]);
+        let words: Vec<_> = s.ranked().into_iter().map(|x| x.word).collect();
+        assert_eq!(words, ["Zorbit", "Vexmar", "Quillon"]);
     }
 
     #[test]

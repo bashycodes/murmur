@@ -246,13 +246,6 @@ class SettingsActivity : Activity() {
             lateinit var assistant: DevUi.NavRow
             card {
                 assistant = navRow(null, Assistant.ROW, endIcon = R.drawable.ic_lw_external) { openAssistantSettings() }
-                expandRow(null, Assistant.HOW, "") {
-                    for (step in Assistant.STEPS) addView(tv(step, TypeScale.SUB, p.text).apply { setPadding(dp(20), dp(2), dp(20), dp(2)) })
-                    Assistant.sideKeyIntent(packageManager)?.let { i ->
-                        addView(outlinedButton(Assistant.SIDE_KEY_BUTTON) { runCatching { startActivity(i) }.onFailure { openAssistantSettings() } },
-                            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(20), dp(10), dp(20), 0) })
-                    }
-                }
             }
 
             sectionLabel("Data & privacy")

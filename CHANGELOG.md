@@ -19,6 +19,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Changed
 
 - Android: the Plugins list drops the grey preview line; names get the row and wrap to two lines.
+- Android: Settings › Digital assistant is just the one row; the "How to set up" steps are gone.
+- Dictionary suggestions list the most often fixed words first, then the newest (both apps).
 
 ## [2.3.0] - 2026-12-14
 

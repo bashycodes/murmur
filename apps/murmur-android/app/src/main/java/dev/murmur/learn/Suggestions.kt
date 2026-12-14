@@ -72,6 +72,9 @@ data class Suggestions(val pending: List<Suggestion> = emptyList(), val dismisse
     /** Dismiss every pending word. */
     fun dismissAll(): Suggestions = pending.fold(this) { acc, s -> acc.dismiss(s.word) }
 
+    /** The order the Dictionary lists them: most often fixed first, then the most recent. */
+    fun ranked(): List<Suggestion> = pending.sortedWith(compareByDescending<Suggestion> { it.count }.thenByDescending { it.ts })
+
     /** Drop pending words that have since been added by hand. */
     fun pruneKnown(dict: List<DictEntry>) = copy(pending = pending.filterNot { inDictionary(it.word, dict) })
 
