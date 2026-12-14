@@ -1,0 +1,461 @@
+//! The Local API's listener (D201): axum on 127.0.0.1 only, on its own
+//! thread and tokio runtime. Routes: `GET /v1/models`,
+//! `POST /v1/audio/transcriptions` (OpenAI multipart). No CORS headers, and
+//! a Host other than `127.0.0.1:<port>` / `localhost:<port>` is refused
+//! (DNS rebinding from a web page).
+
+use std::collections::HashMap;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+
+use super::{
+    decode_wav, parse_language, remove_discovery, speech_on, transcribe, write_discovery, ApiError,
+    KeyStore, MAX_UPLOAD, RATE_PER_MIN,
+};
+use crate::core_api::CoreApi;
+use crate::prefs::Prefs;
+
+/// Builds the engine one job runs on: **its own** router with the
+/// dictation's settings (as meetings do, D44). A router holds one session,
+/// so sharing the dictation's would let a dictation started mid-job swap
+/// speech between the user and the calling app.
+pub type EngineFactory = Arc<dyn Fn() -> Result<Arc<dyn CoreApi>, String> + Send + Sync>;
+
+/// What the listener serves from: the job engine, prefs and keys.
+pub struct Shared {
+    pub engine: EngineFactory,
+    pub prefs: Arc<RwLock<Prefs>>,
+    pub keys: Arc<Mutex<KeyStore>>,
+}
+
+struct Ctx {
+    shared: Arc<Shared>,
+    port: u16,
+    /// One job at a time across all apps.
+    busy: AtomicBool,
+    /// Per key id: the current minute's start and its requests.
+    rate: Mutex<HashMap<String, (Instant, u32)>>,
+}
+
+/// A running listener; dropping it stops it (a job in flight finishes).
+pub struct Server {
+    port: u16,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl Server {
+    /// Listen on `127.0.0.1:port` (0 = any free port, for tests).
+    pub fn start(shared: Arc<Shared>, port: u16) -> Result<Server, String> {
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        // A listener just stopped (off then on) closes within moments.
+        let mut tries = 0;
+        let std = loop {
+            match TcpListener::bind(addr) {
+                Ok(l) => break l,
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && tries < 20 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => return Err(format!("Port {port} is not free: {e}")),
+            }
+        };
+        std.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let port = std.local_addr().map_err(|e| e.to_string())?.port();
+        let ctx = Arc::new(Ctx {
+            shared,
+            port,
+            busy: AtomicBool::new(false),
+            rate: Mutex::new(HashMap::new()),
+        });
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()
+            .map_err(|e| e.to_string())?;
+        std::thread::Builder::new()
+            .name("murmur-local-api".into())
+            .spawn(move || {
+                rt.block_on(async move {
+                    let Ok(listener) = tokio::net::TcpListener::from_std(std) else {
+                        return;
+                    };
+                    let _ = axum::serve(listener, app(ctx))
+                        .with_graceful_shutdown(async {
+                            let _ = rx.await;
+                        })
+                        .await;
+                });
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(Server {
+            port,
+            stop: Some(tx),
+        })
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if let Some(tx) = self.stop.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+/// Keeps the listener in step with `prefs.local_api` and `api.json` with
+/// the listener (the Apps page and app start call [`Control::apply`]).
+pub struct Control {
+    shared: Arc<Shared>,
+    discovery: PathBuf,
+    server: Mutex<Option<Server>>,
+}
+
+impl Control {
+    pub fn new(shared: Arc<Shared>, discovery: PathBuf) -> Self {
+        Control {
+            shared,
+            discovery,
+            server: Mutex::new(None),
+        }
+    }
+
+    /// Start, move or stop the listener to match the saved switch and port.
+    pub fn apply(&self) -> Result<(), String> {
+        let want = self.shared.prefs.read().unwrap().local_api.clone();
+        let mut g = self.server.lock().unwrap();
+        if !want.on {
+            *g = None;
+            // Also a file a crash or an older run left behind.
+            remove_discovery(&self.discovery);
+            return Ok(());
+        }
+        if g.as_ref().map(Server::port) == Some(want.port) {
+            return Ok(());
+        }
+        // The old listener goes first: the new one may want its port.
+        *g = None;
+        remove_discovery(&self.discovery);
+        let s = Server::start(self.shared.clone(), want.port)?;
+        write_discovery(&self.discovery, s.port()).map_err(|e| e.to_string())?;
+        *g = Some(s);
+        Ok(())
+    }
+
+    /// The port it listens on (`None` = off).
+    pub fn port(&self) -> Option<u16> {
+        self.server.lock().unwrap().as_ref().map(Server::port)
+    }
+}
+
+fn app(ctx: Arc<Ctx>) -> axum::Router {
+    axum::Router::new()
+        .route("/v1/models", get(models))
+        .route("/v1/audio/transcriptions", post(transcriptions))
+        .fallback(|| async { error(ApiError::new(404, "not_found", "No such endpoint")) })
+        .with_state(ctx)
+}
+
+/// axum's `Json` needs a crate the lockfile lacks; this is all it would do.
+fn json(status: StatusCode, v: serde_json::Value) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "application/json")],
+        v.to_string(),
+    )
+        .into_response()
+}
+
+fn error(e: ApiError) -> Response {
+    let status = StatusCode::from_u16(e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut r = json(status, e.body());
+    let retry = match e.code {
+        "rate_limited" => Some("60"),
+        "busy" => Some("2"),
+        _ => None,
+    };
+    if let Some(s) = retry {
+        r.headers_mut()
+            .insert(header::RETRY_AFTER, header::HeaderValue::from_static(s));
+    }
+    r
+}
+
+/// Host check, the switch, the key and its rate: every route's gate.
+fn admit(ctx: &Ctx, headers: &HeaderMap) -> Result<(), ApiError> {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
+    let p = ctx.port;
+    let host = host.to_ascii_lowercase();
+    if host != format!("127.0.0.1:{p}") && host != format!("localhost:{p}") {
+        return Err(ApiError::new(
+            400,
+            "bad_request",
+            format!("Host must be 127.0.0.1:{p} or localhost:{p}"),
+        ));
+    }
+    if !ctx.shared.prefs.read().unwrap().local_api.on {
+        return Err(ApiError::new(
+            503,
+            "api_off",
+            "The local API is off in Murmur",
+        ));
+    }
+    let key = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .map(str::trim)
+        .unwrap_or("");
+    let id = (!key.is_empty())
+        .then(|| {
+            ctx.shared
+                .keys
+                .lock()
+                .unwrap()
+                .verify(key, crate::history::now_ms())
+        })
+        .flatten()
+        .ok_or_else(|| {
+            ApiError::new(
+                401,
+                "invalid_api_key",
+                "Missing or wrong key: make one in Murmur › Settings › Apps",
+            )
+        })?;
+    let mut rate = ctx.rate.lock().unwrap();
+    let now = Instant::now();
+    let slot = rate.entry(id).or_insert((now, 0));
+    if now.duration_since(slot.0) >= Duration::from_secs(60) {
+        *slot = (now, 0);
+    }
+    slot.1 += 1;
+    if slot.1 > RATE_PER_MIN {
+        return Err(ApiError::new(
+            429,
+            "rate_limited",
+            format!("At most {RATE_PER_MIN} requests a minute per key"),
+        ));
+    }
+    Ok(())
+}
+
+async fn models(State(ctx): State<Arc<Ctx>>, headers: HeaderMap) -> Response {
+    if let Err(e) = admit(&ctx, &headers) {
+        return error(e);
+    }
+    json(
+        StatusCode::OK,
+        serde_json::json!({
+            "object": "list",
+            "data": [{ "id": "murmur", "object": "model", "created": 0, "owned_by": "murmur" }]
+        }),
+    )
+}
+
+/// Clears the busy flag when the job ends, however it ends.
+struct Busy<'a>(&'a AtomicBool);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+async fn transcriptions(State(ctx): State<Arc<Ctx>>, headers: HeaderMap, body: Body) -> Response {
+    match transcribe_request(ctx, &headers, body).await {
+        Ok((text, true)) => {
+            ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response()
+        }
+        Ok((text, false)) => json(StatusCode::OK, serde_json::json!({ "text": text })),
+        Err(e) => error(e),
+    }
+}
+
+/// `(text, as plain text)`.
+async fn transcribe_request(
+    ctx: Arc<Ctx>,
+    headers: &HeaderMap,
+    body: Body,
+) -> Result<(String, bool), ApiError> {
+    admit(&ctx, headers)?;
+    let too_large = || ApiError::new(400, "too_large", "The file is over 25 MB");
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<usize>().ok());
+    // The form's own headers and fields ride on top of the file.
+    let limit = MAX_UPLOAD + 64 * 1024;
+    if declared.is_some_and(|n| n > limit) {
+        return Err(too_large());
+    }
+    let ctype = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let bytes = axum::body::to_bytes(body, limit)
+        .await
+        .map_err(|_| too_large())?;
+    let up = tokio::task::spawn_blocking(move || parse_upload(&ctype, &bytes))
+        .await
+        .map_err(|_| ApiError::new(500, "server_error", "The job stopped"))??;
+    // One job at a time; a dictation meanwhile runs on its own router.
+    if ctx
+        .busy
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err(ApiError::new(
+            503,
+            "busy",
+            "Murmur is busy; try again in a moment",
+        ));
+    }
+    let job = ctx.clone();
+    let text_out = up.text_out;
+    let text = tokio::task::spawn_blocking(move || {
+        let _busy = Busy(&job.busy);
+        let prefs = job.shared.prefs.read().unwrap().clone();
+        speech_on(&prefs)?;
+        let core = (job.shared.engine)().map_err(|m| ApiError::new(502, "engine_failed", m))?;
+        transcribe(
+            &*core,
+            &prefs,
+            &up.pcm,
+            up.language.as_deref(),
+            up.prompt.as_deref(),
+        )
+    })
+    .await
+    .map_err(|_| ApiError::new(500, "server_error", "The job stopped"))??;
+    Ok((text, text_out))
+}
+
+struct Upload {
+    pcm: Vec<i16>,
+    language: Option<String>,
+    prompt: Option<String>,
+    text_out: bool,
+}
+
+/// The form's fields and its WAV, decoded (blocking: up to 25 MB).
+fn parse_upload(ctype: &str, bytes: &[u8]) -> Result<Upload, ApiError> {
+    let form = multipart(ctype, bytes).ok_or_else(|| {
+        ApiError::new(
+            400,
+            "bad_request",
+            "Send multipart/form-data with a file field",
+        )
+    })?;
+    let field = |n: &str| {
+        form.iter()
+            .find(|(k, _)| k == n)
+            .map(|(_, v)| String::from_utf8_lossy(v).trim().to_string())
+    };
+    let text_out = match field("response_format").as_deref() {
+        None | Some("") | Some("json") => false,
+        Some("text") => true,
+        Some(_) => {
+            return Err(ApiError::new(
+                400,
+                "bad_request",
+                "response_format must be json or text",
+            ))
+        }
+    };
+    let language = parse_language(&field("language").unwrap_or_default())?;
+    let prompt = field("prompt").filter(|p| !p.is_empty());
+    let file = form
+        .iter()
+        .find(|(k, _)| k == "file")
+        .map(|(_, v)| v.as_slice())
+        .ok_or_else(|| ApiError::new(400, "bad_request", "The file field is missing"))?;
+    if file.len() > MAX_UPLOAD {
+        return Err(ApiError::new(400, "too_large", "The file is over 25 MB"));
+    }
+    // `model` and every other OpenAI field are accepted and ignored.
+    Ok(Upload {
+        pcm: decode_wav(file)?,
+        language,
+        prompt,
+        text_out,
+    })
+}
+
+/// A `multipart/form-data` body as (field name, bytes) pairs; `None` when
+/// it isn't one.
+fn multipart(ctype: &str, body: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
+    let (kind, params) = ctype.split_once(';')?;
+    if !kind.trim().eq_ignore_ascii_case("multipart/form-data") {
+        return None;
+    }
+    let boundary = params.split(';').find_map(|p| {
+        let (k, v) = p.split_once('=')?;
+        k.trim()
+            .eq_ignore_ascii_case("boundary")
+            .then(|| v.trim().trim_matches('"').to_string())
+    })?;
+    // RFC 2046: 1-70 characters.
+    if boundary.is_empty() || boundary.len() > 70 {
+        return None;
+    }
+    let delim = format!("--{boundary}").into_bytes();
+    let find = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).position(|w| w == needle);
+    let mut rest = &body[find(body, &delim)? + delim.len()..];
+    let mut out = Vec::new();
+    loop {
+        if rest.starts_with(b"--") {
+            return Some(out);
+        }
+        rest = rest.strip_prefix(b"\r\n")?;
+        let head_end = find(rest, b"\r\n\r\n")?;
+        let head = std::str::from_utf8(&rest[..head_end]).ok()?;
+        let content = &rest[head_end + 4..];
+        let mut end_delim = b"\r\n".to_vec();
+        end_delim.extend_from_slice(&delim);
+        let end = find(content, &end_delim)?;
+        let name = head.lines().find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            if !k.trim().eq_ignore_ascii_case("content-disposition") {
+                return None;
+            }
+            v.split(';').find_map(|p| {
+                let (k, v) = p.trim().split_once('=')?;
+                (k == "name").then(|| v.trim_matches('"').to_string())
+            })
+        })?;
+        out.push((name, content[..end].to_vec()));
+        rest = &content[end + end_delim.len()..];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multipart_reads_fields_and_a_binary_file() {
+        let body = b"--XyZ\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-1\r\n--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\nRI\r\nFF\r\n--XyZ--\r\n";
+        let f = multipart("multipart/form-data; boundary=\"XyZ\"", body).unwrap();
+        assert_eq!(f[0], ("model".into(), b"whisper-1".to_vec()));
+        assert_eq!(f[1], ("file".into(), b"RI\r\nFF".to_vec()));
+        assert!(multipart("application/json", body).is_none());
+        assert!(multipart("multipart/form-data; boundary=XyZ", b"garbage").is_none());
+    }
+}

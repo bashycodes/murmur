@@ -40,6 +40,7 @@ export const SETTINGS_NAV: [string, NavItem[], string?][] = [
       { page: "settings-read-aloud", label: "Read aloud", icon: ICON.readAloud },
       { page: "settings-app", label: "Appearance and app", icon: ICON.system },
       { page: "settings-privacy", label: "Data and privacy", icon: ICON.privacy },
+      { page: "settings-apps", label: "Apps", icon: ICON.apps },
     ],
   ],
   [

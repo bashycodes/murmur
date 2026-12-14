@@ -24,6 +24,10 @@ _Avoid_: bucket, app category (in the UI)
 The writing style of the Code style group: terminals, code editors and AI chats. It starts with a capital, drops only the final full stop, writes numbers as digits ("5.4") and technical names in their official spelling ("PyMongo"). Spoken symbols ("dash m", "slash", "pipe") become characters when the words read as a command or a path, as AI cleanup judges from context.
 _Avoid_: terminal mode, developer style, raw mode
 
+**Local API**:
+The Windows app's OpenAI-compatible endpoint on 127.0.0.1 that lets other apps on the PC transcribe a WAV through Murmur, with the user's own engine and cleanup (D201, Settings › Apps). Each app uses an app key (`mm_app_…`) made by hand.
+_Avoid_: server (that is the Murmur server), plugin, integration
+
 **Plugin**:
 A saved "hold these keys, speak, let go" shortcut that sends the cleaned-up dictation where the user chose: pasted where they are, to a webhook, or both at once (Windows, D124). Stored as a small graph of steps so a node editor can open it later. It replaced the single webhook setting of D105. Called a voice action until D132; code and the `voice_actions` prefs key keep that name.
 _Avoid_: voice action (in the UI), webhook shortcut, send to webhook (as a setting), recipe

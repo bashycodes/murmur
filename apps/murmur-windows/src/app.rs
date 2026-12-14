@@ -51,6 +51,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 mod admin_page;
+mod apps_page;
 mod bar;
 mod cloud_page;
 mod dev_page;
@@ -67,6 +68,7 @@ mod popups;
 mod team_page;
 mod webviews;
 use admin_page::*;
+use apps_page::*;
 use bar::*;
 use cloud_page::*;
 use dev_page::*;
@@ -135,6 +137,11 @@ struct AppState {
     meeting_detect: OnceLock<Arc<meetings::detect::AutoDetect>>,
     /// Last state sent to the pill (shared with [`WinPlatform`]).
     overlay_state: Arc<Mutex<OverlayState>>,
+    /// Local API keys (D201, `api_keys.json`: hashes only).
+    api_keys: Arc<Mutex<crate::local_api::KeyStore>>,
+    /// Local API listener, set once the router exists.
+    #[cfg(feature = "local-api")]
+    local_api: OnceLock<crate::local_api::http::Control>,
     /// Did the bar's page paint after a show (`overlay_action` ready /
     /// painted).
     paint: Arc<crate::overlay::PaintWatch>,
@@ -272,6 +279,8 @@ fn save_prefs(app: &AppHandle, state: &AppState, mut prefs: Prefs) -> Result<(),
     // The Developer tab saves its own section (dev_set); a General/AI save
     // from a page loaded earlier must not roll it back.
     prefs.developer = state.prefs.read().unwrap().developer.clone();
+    // Settings › Apps saves its own (local_api_set).
+    prefs.local_api = state.prefs.read().unwrap().local_api.clone();
     // Set by the controller, never by a page.
     prefs.cleanup_timeout_hinted |= state.prefs.read().unwrap().cleanup_timeout_hinted;
     // Whatever the page sent, what is saved now is the current schema.
@@ -669,6 +678,11 @@ pub fn run() {
             meeting_item: OnceLock::new(),
             meeting_detect: OnceLock::new(),
             overlay_state: Arc::new(Mutex::new(OverlayState::Resting)),
+            api_keys: Arc::new(Mutex::new(crate::local_api::KeyStore::open(
+                crate::local_api::keys_path(appdata.as_deref()),
+            ))),
+            #[cfg(feature = "local-api")]
+            local_api: OnceLock::new(),
             paint: Arc::new(crate::overlay::PaintWatch::default()),
         })
         .invoke_handler(tauri::generate_handler![
@@ -792,7 +806,11 @@ pub fn run() {
             meeting_summarise,
             meeting_prompt_answer,
             meeting_prompt_fit,
-            plugin_popup_fit
+            plugin_popup_fit,
+            local_api_get,
+            local_api_set,
+            local_api_create_key,
+            local_api_remove_key
         ])
         .on_window_event(|window, event| {
             if window.label() == SETTINGS {
@@ -887,6 +905,8 @@ pub fn run() {
                 .name("murmur-controller".into())
                 .spawn(move || controller.run(rx))?;
 
+            #[cfg(feature = "local-api")]
+            start_local_api(&handle);
             install_hotkeys(app, &prefs, dictating, tx, start)?;
 
             spawn_note_saver(handle.clone());
@@ -911,6 +931,10 @@ pub fn run() {
                 }
                 // Quit with the Scratchpad open: its last edits.
                 log_note_writes(st.notes.lock().unwrap().flush_all());
+                // Nothing listens once the app is gone (D201).
+                crate::local_api::remove_discovery(&crate::local_api::discovery_path(
+                    st.appdata.as_deref(),
+                ));
                 // A recording is kept and transcribed next start.
                 if let Some(m) = st.meetings.get() {
                     m.shutdown();

@@ -1,0 +1,121 @@
+# Local API (Windows)
+
+Other apps on the PC can use Murmur as their speech-to-text provider. The
+Windows app serves an OpenAI-compatible endpoint on `127.0.0.1`, so any
+OpenAI SDK or tool with a "custom OpenAI URL" field works after changing
+the base URL and the key. Decision D201.
+
+What an app gets is exactly what your own dictation would give: your
+Speech to text engine (Settings › Functions), then your cleanup level
+(Rules only = no AI call; higher levels run AI cleanup on your AI cleanup
+engine) in the Other style group, with your dictionary. There is one model,
+`murmur`, and no raw option.
+
+## Turn it on
+
+Settings › Apps › **Local API**. It is off by default; while it is off
+nothing listens. The default port is **47201** (change it on the same
+page). Base URL: `http://127.0.0.1:47201/v1`.
+
+While it is on, the app writes `%APPDATA%\Murmur\api.json`:
+
+```json
+{"port": 47201, "api": 1}
+```
+
+It holds no secret, and it is removed when the API is turned off or the
+app quits. `api` changes only for a breaking change.
+
+## Keys
+
+Settings › Apps › **New key** asks for a name and shows the key once:
+`mm_app_` followed by 32 letters and digits. Copy it into the app. Murmur
+keeps only its SHA-256 hash (`%APPDATA%\Murmur\api_keys.json`), the name
+and when it was last used. **Remove** stops a key at once.
+
+Every request sends it as `Authorization: Bearer mm_app_…`.
+
+## Endpoints
+
+### `GET /v1/models`
+
+```json
+{"object":"list","data":[{"id":"murmur","object":"model","created":0,"owned_by":"murmur"}]}
+```
+
+### `POST /v1/audio/transcriptions`
+
+OpenAI's multipart form:
+
+| Field | |
+|---|---|
+| `file` | Required. **WAV only** for now (PCM or float, 8-192 kHz, 1-8 channels; converted to 16 kHz mono). Up to 25 MB and 2 hours. |
+| `model` | Any value; ignored (always `murmur`). |
+| `language` | ISO 639-1 code such as `en`; empty or missing = your language setting. |
+| `prompt` | Extra vocabulary for this request, added to your dictionary hints: terms separated by commas or new lines. |
+| `response_format` | `json` (default): `{"text":"…"}`. `text`: the text alone. |
+
+Other OpenAI fields (`temperature`, `timestamp_granularities`, …) are
+accepted and ignored.
+
+One job runs at a time across all apps. Each job runs on its own engine,
+built from your settings, so you can keep dictating while an app
+transcribes and neither ever gets the other's speech.
+Audio and text exist only for the request: they never go to History or a
+log. OpenRouter needs your existing consent, as for a dictation; without it
+the request fails the way a dictation would. OpenRouter spend counts in the
+same monthly total as your dictations, and the monthly budget stops API
+requests too.
+
+## Errors
+
+OpenAI's error shape: `{"error":{"message":"…","type":"…","code":"…"}}`.
+
+| HTTP | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | Not a multipart form, no `file`, a bad `language` or `response_format`, or a `Host` header other than `127.0.0.1:<port>` / `localhost:<port>` |
+| 400 | `unsupported_format` | Not a WAV, or outside 8-192 kHz / 1-8 channels |
+| 400 | `empty_audio` | The WAV has no samples |
+| 400 | `too_large` | Over 25 MB or 2 hours |
+| 401 | `invalid_api_key` | Missing or wrong key |
+| 429 | `rate_limited` | Over 60 requests a minute for this key (`Retry-After` is set) |
+| 503 | `api_off` | The API was turned off |
+| 503 | `no_engine` | Speech to text has no engine chosen |
+| 503 | `busy` | Another request is running (`Retry-After` is set) |
+| 502 | `engine_failed` | The engine failed; the message names it |
+
+## Security
+
+The listener binds `127.0.0.1` only, never the LAN. It sends no CORS
+headers and refuses any other `Host`, so a web page can't call it (DNS
+rebinding included). Any program running as you on this PC can reach the
+port, which is why every request needs a key.
+
+## Examples
+
+curl:
+
+```bash
+curl http://127.0.0.1:47201/v1/audio/transcriptions \
+  -H "Authorization: Bearer mm_app_…" \
+  -F file=@note.wav -F model=murmur
+# {"text":"Ship the build on Friday."}
+```
+
+Python, with the official `openai` package:
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:47201/v1", api_key="mm_app_…")
+with open("note.wav", "rb") as f:
+    result = client.audio.transcriptions.create(model="murmur", file=f)
+print(result.text)
+```
+
+Reading the port from `api.json`:
+
+```python
+import json, os
+port = json.load(open(os.path.expandvars(r"%APPDATA%\Murmur\api.json")))["port"]
+```

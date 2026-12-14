@@ -423,16 +423,30 @@ impl RouterAdapter {
         local: Option<Arc<MurmurCoreAdapter>>,
         remote: Option<RemoteFactory>,
     ) -> Arc<Self> {
+        Self::sharing_usage(cfg, local, remote, None)
+    }
+
+    /// [`RouterAdapter::new`] whose cloud use counts in `usage` (another
+    /// router's `cloud_usage_handle`): one monthly budget for both.
+    pub fn sharing_usage(
+        cfg: RouterConfig,
+        local: Option<Arc<MurmurCoreAdapter>>,
+        remote: Option<RemoteFactory>,
+        usage: Option<Arc<Mutex<murmur_router::CloudUsage>>>,
+    ) -> Arc<Self> {
         let backend = local
             .clone()
             .map(|a| LocalBackend::new(a) as Arc<dyn Backend>);
         let engines = local_engines();
-        let router = Router::new(cfg, backend, remote)
-            .with_local_capability(local.is_some())
-            .with_local_info(
-                if local.is_some() { engines } else { Vec::new() },
-                local.is_some(),
-            );
+        let router = match usage {
+            Some(u) => Router::with_cloud_usage(cfg, backend, remote, u),
+            None => Router::new(cfg, backend, remote),
+        }
+        .with_local_capability(local.is_some())
+        .with_local_info(
+            if local.is_some() { engines } else { Vec::new() },
+            local.is_some(),
+        );
         // D18: the cloud route, sharing the local LLM cleaner (looked up per
         // backend build; `refresh_local` drops the cached backend).
         #[cfg(feature = "cloud")]

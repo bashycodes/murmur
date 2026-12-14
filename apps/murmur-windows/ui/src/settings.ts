@@ -34,6 +34,7 @@ import { NOTETAKER_ENABLED, notetakerPage } from "./pages/notetaker.js";
 import { pluginsPage } from "./pages/plugins.js";
 import { scratchpadPage } from "./pages/scratchpad.js";
 import { settingsAppPage } from "./pages/settings/app.js";
+import { settingsAppsPage } from "./pages/settings/apps.js";
 import { settingsCleanupPage } from "./pages/settings/cleanup.js";
 import { settingsDictationPage } from "./pages/settings/dictation.js";
 import { settingsEnginePcPage, settingsEnginesPage } from "./pages/settings/engines.js";
@@ -65,6 +66,7 @@ const PAGES: Page[] = [
   settingsReadAloudPage,
   settingsAppPage,
   settingsPrivacyPage,
+  settingsAppsPage,
   // D194: Engines and Functions, each a list of sub-pages.
   settingsEnginesPage,
   settingsEnginePcPage,
