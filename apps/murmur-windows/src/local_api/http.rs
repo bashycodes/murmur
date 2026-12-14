@@ -18,20 +18,23 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 
 use super::{
-    decode_wav, parse_language, remove_discovery, transcribe, write_discovery, ApiError, KeyStore,
-    MAX_UPLOAD, RATE_PER_MIN,
+    decode_wav, parse_language, remove_discovery, speech_on, transcribe, write_discovery, ApiError,
+    KeyStore, MAX_UPLOAD, RATE_PER_MIN,
 };
 use crate::core_api::CoreApi;
 use crate::prefs::Prefs;
 
-/// What the listener serves from: the app's router, prefs and keys.
+/// Builds the engine one job runs on: **its own** router with the
+/// dictation's settings (as meetings do, D44). A router holds one session,
+/// so sharing the dictation's would let a dictation started mid-job swap
+/// speech between the user and the calling app.
+pub type EngineFactory = Arc<dyn Fn() -> Result<Arc<dyn CoreApi>, String> + Send + Sync>;
+
+/// What the listener serves from: the job engine, prefs and keys.
 pub struct Shared {
-    pub core: Arc<dyn CoreApi>,
+    pub engine: EngineFactory,
     pub prefs: Arc<RwLock<Prefs>>,
     pub keys: Arc<Mutex<KeyStore>>,
-    /// The controller's "dictation running" flag: the router runs one
-    /// session, so a request then is `busy`.
-    pub dictating: Arc<AtomicBool>,
 }
 
 struct Ctx {
@@ -52,8 +55,19 @@ pub struct Server {
 impl Server {
     /// Listen on `127.0.0.1:port` (0 = any free port, for tests).
     pub fn start(shared: Arc<Shared>, port: u16) -> Result<Server, String> {
-        let std = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
-            .map_err(|e| format!("Port {port} is not free: {e}"))?;
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        // A listener just stopped (off then on) closes within moments.
+        let mut tries = 0;
+        let std = loop {
+            match TcpListener::bind(addr) {
+                Ok(l) => break l,
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && tries < 20 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => return Err(format!("Port {port} is not free: {e}")),
+            }
+        };
         std.set_nonblocking(true).map_err(|e| e.to_string())?;
         let port = std.local_addr().map_err(|e| e.to_string())?.port();
         let ctx = Arc::new(Ctx {
@@ -123,15 +137,18 @@ impl Control {
     pub fn apply(&self) -> Result<(), String> {
         let want = self.shared.prefs.read().unwrap().local_api.clone();
         let mut g = self.server.lock().unwrap();
-        if g.as_ref().map(Server::port) == Some(want.port).filter(|_| want.on) {
+        if !want.on {
+            *g = None;
+            // Also a file a crash or an older run left behind.
+            remove_discovery(&self.discovery);
+            return Ok(());
+        }
+        if g.as_ref().map(Server::port) == Some(want.port) {
             return Ok(());
         }
         // The old listener goes first: the new one may want its port.
         *g = None;
         remove_discovery(&self.discovery);
-        if !want.on {
-            return Ok(());
-        }
         let s = Server::start(self.shared.clone(), want.port)?;
         write_discovery(&self.discovery, s.port()).map_err(|e| e.to_string())?;
         *g = Some(s);
@@ -184,6 +201,7 @@ fn admit(ctx: &Ctx, headers: &HeaderMap) -> Result<(), ApiError> {
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
     let p = ctx.port;
+    let host = host.to_ascii_lowercase();
     if host != format!("127.0.0.1:{p}") && host != format!("localhost:{p}") {
         return Err(ApiError::new(
             400,
@@ -294,7 +312,51 @@ async fn transcribe_request(
     let bytes = axum::body::to_bytes(body, limit)
         .await
         .map_err(|_| too_large())?;
-    let form = multipart(&ctype, &bytes).ok_or_else(|| {
+    let up = tokio::task::spawn_blocking(move || parse_upload(&ctype, &bytes))
+        .await
+        .map_err(|_| ApiError::new(500, "server_error", "The job stopped"))??;
+    // One job at a time; a dictation meanwhile runs on its own router.
+    if ctx
+        .busy
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err(ApiError::new(
+            503,
+            "busy",
+            "Murmur is busy; try again in a moment",
+        ));
+    }
+    let job = ctx.clone();
+    let text_out = up.text_out;
+    let text = tokio::task::spawn_blocking(move || {
+        let _busy = Busy(&job.busy);
+        let prefs = job.shared.prefs.read().unwrap().clone();
+        speech_on(&prefs)?;
+        let core = (job.shared.engine)().map_err(|m| ApiError::new(502, "engine_failed", m))?;
+        transcribe(
+            &*core,
+            &prefs,
+            &up.pcm,
+            up.language.as_deref(),
+            up.prompt.as_deref(),
+        )
+    })
+    .await
+    .map_err(|_| ApiError::new(500, "server_error", "The job stopped"))??;
+    Ok((text, text_out))
+}
+
+struct Upload {
+    pcm: Vec<i16>,
+    language: Option<String>,
+    prompt: Option<String>,
+    text_out: bool,
+}
+
+/// The form's fields and its WAV, decoded (blocking: up to 25 MB).
+fn parse_upload(ctype: &str, bytes: &[u8]) -> Result<Upload, ApiError> {
+    let form = multipart(ctype, bytes).ok_or_else(|| {
         ApiError::new(
             400,
             "bad_request",
@@ -325,38 +387,15 @@ async fn transcribe_request(
         .map(|(_, v)| v.as_slice())
         .ok_or_else(|| ApiError::new(400, "bad_request", "The file field is missing"))?;
     if file.len() > MAX_UPLOAD {
-        return Err(too_large());
+        return Err(ApiError::new(400, "too_large", "The file is over 25 MB"));
     }
-    let pcm = decode_wav(file)?;
     // `model` and every other OpenAI field are accepted and ignored.
-    let busy = || ApiError::new(503, "busy", "Murmur is busy; try again in a moment");
-    // shortcut: a dictation started while a job runs takes the router's
-    // session and the job fails; ticket "streaming + long files" waits instead.
-    if ctx.shared.dictating.load(Ordering::SeqCst) {
-        return Err(busy());
-    }
-    if ctx
-        .busy
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return Err(busy());
-    }
-    let job = ctx.clone();
-    let text = tokio::task::spawn_blocking(move || {
-        let _busy = Busy(&job.busy);
-        let prefs = job.shared.prefs.read().unwrap().clone();
-        transcribe(
-            &*job.shared.core,
-            &prefs,
-            &pcm,
-            language.as_deref(),
-            prompt.as_deref(),
-        )
+    Ok(Upload {
+        pcm: decode_wav(file)?,
+        language,
+        prompt,
+        text_out,
     })
-    .await
-    .map_err(|_| ApiError::new(500, "server_error", "The job stopped"))??;
-    Ok((text, text_out))
 }
 
 /// A `multipart/form-data` body as (field name, bytes) pairs; `None` when
@@ -372,6 +411,10 @@ fn multipart(ctype: &str, body: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
             .eq_ignore_ascii_case("boundary")
             .then(|| v.trim().trim_matches('"').to_string())
     })?;
+    // RFC 2046: 1-70 characters.
+    if boundary.is_empty() || boundary.len() > 70 {
+        return None;
+    }
     let delim = format!("--{boundary}").into_bytes();
     let find = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).position(|w| w == needle);
     let mut rest = &body[find(body, &delim)? + delim.len()..];

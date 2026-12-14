@@ -31,20 +31,53 @@ fn view(state: &AppState) -> ApiView {
     }
 }
 
-/// Listen when the saved switch says so (app start; the router and the
-/// controller's dictating flag exist by then).
+/// Listen when the saved switch says so (app start; the router exists by
+/// then). Each job runs on its own router and on-device slot built from the
+/// dictation's settings (as meetings do, D44): the dictation router holds
+/// one session, so sharing it could hand the user's speech to the caller.
 #[cfg(feature = "local-api")]
-pub(super) fn start_local_api(app: &AppHandle, dictating: Arc<std::sync::atomic::AtomicBool>) {
+pub(super) fn start_local_api(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let Some(router) = state.router.get().cloned() else {
+    let Some(main) = state.router.get().cloned() else {
         return;
     };
+    let p = state.prefs.clone();
+    let appdata = state.appdata.clone();
+    let creds = state.creds.clone();
+    let engine: local_api::http::EngineFactory = Arc::new(move || {
+        let prefs = p.read().unwrap().clone();
+        let ad = appdata.as_deref();
+        let caps = BuildCaps::current();
+        let slot = caps.local.then(MurmurCoreAdapter::new);
+        let r = RouterAdapter::new(
+            router_adapter::router_config(&prefs.developer, caps)?,
+            slot.clone(),
+            router_adapter::remote_factory(),
+        );
+        r.set_off(&prefs.developer);
+        r.load_cloud_keys(&*creds);
+        // shortcut: the job's cloud spend counts against the budget as it
+        // stood at the start, but is not added to the app's counters;
+        // merge it back if API use on OpenRouter grows.
+        r.router().set_cloud_usage(main.cloud_usage());
+        if let Some(s) = &slot {
+            let lang = LanguageSpec::from_prefs(&prefs, ad);
+            if want_local(&prefs) {
+                s.load_now(&ModelSpec::from_prefs(&prefs, ad));
+                s.load_language_now(lang);
+                r.refresh_local();
+            } else {
+                r.set_on_demand_with(on_demand_spec(&prefs, ad), lang);
+            }
+            s.load_llm_now(LlmSpec::from_prefs(&prefs, ad));
+        }
+        Ok(r as Arc<dyn crate::core_api::CoreApi>)
+    });
     let control = local_api::http::Control::new(
         Arc::new(local_api::http::Shared {
-            core: router,
+            engine,
             prefs: state.prefs.clone(),
             keys: state.api_keys.clone(),
-            dictating,
         }),
         local_api::discovery_path(state.appdata.as_deref()),
     );

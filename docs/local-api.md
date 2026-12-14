@@ -49,7 +49,7 @@ OpenAI's multipart form:
 
 | Field | |
 |---|---|
-| `file` | Required. **WAV only** for now (PCM or float, any sample rate, any channel count; converted to 16 kHz mono). Up to 25 MB. |
+| `file` | Required. **WAV only** for now (PCM or float, 8-192 kHz, 1-8 channels; converted to 16 kHz mono). Up to 25 MB and 2 hours. |
 | `model` | Any value; ignored (always `murmur`). |
 | `language` | ISO 639-1 code such as `en`; empty or missing = your language setting. |
 | `prompt` | Extra vocabulary for this request, added to your dictionary hints: terms separated by commas or new lines. |
@@ -58,7 +58,9 @@ OpenAI's multipart form:
 Other OpenAI fields (`temperature`, `timestamp_granularities`, …) are
 accepted and ignored.
 
-One job runs at a time across all apps, and none while you are dictating.
+One job runs at a time across all apps. Each job runs on its own engine,
+built from your settings, so you can keep dictating while an app
+transcribes and neither ever gets the other's speech.
 Audio and text exist only for the request: they never go to History or a
 log. OpenRouter needs your existing consent, as for a dictation; without it
 the request fails the way a dictation would.
@@ -70,14 +72,14 @@ OpenAI's error shape: `{"error":{"message":"…","type":"…","code":"…"}}`.
 | HTTP | `code` | When |
 |---|---|---|
 | 400 | `bad_request` | Not a multipart form, no `file`, a bad `language` or `response_format`, or a `Host` header other than `127.0.0.1:<port>` / `localhost:<port>` |
-| 400 | `unsupported_format` | The file is not a WAV |
+| 400 | `unsupported_format` | Not a WAV, or outside 8-192 kHz / 1-8 channels |
 | 400 | `empty_audio` | The WAV has no samples |
-| 400 | `too_large` | Over 25 MB |
+| 400 | `too_large` | Over 25 MB or 2 hours |
 | 401 | `invalid_api_key` | Missing or wrong key |
 | 429 | `rate_limited` | Over 60 requests a minute for this key (`Retry-After` is set) |
 | 503 | `api_off` | The API was turned off |
 | 503 | `no_engine` | Speech to text has no engine chosen |
-| 503 | `busy` | Another request is running or you are dictating (`Retry-After` is set) |
+| 503 | `busy` | Another request is running (`Retry-After` is set) |
 | 502 | `engine_failed` | The engine failed; the message names it |
 
 ## Security

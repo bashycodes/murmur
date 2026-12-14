@@ -51,7 +51,8 @@ struct Rig {
     control: Control,
     prefs: Arc<RwLock<Prefs>>,
     llm: Arc<Llm>,
-    dictating: Arc<AtomicBool>,
+    /// Engines built (one per job).
+    builds: Arc<AtomicUsize>,
     secret: String,
     dir: std::path::PathBuf,
 }
@@ -101,15 +102,18 @@ impl Rig {
         let prefs = Arc::new(RwLock::new(p));
         let mut keys = KeyStore::memory();
         let (_, secret) = keys.create("tests", 0).unwrap();
-        let dictating = Arc::new(AtomicBool::new(false));
+        let builds = Arc::new(AtomicUsize::new(0));
+        let b2 = builds.clone();
         let dir =
             std::env::temp_dir().join(format!("murmur-local-api-{tag}-{}", std::process::id()));
         let control = Control::new(
             Arc::new(Shared {
-                core,
+                engine: Arc::new(move || {
+                    b2.fetch_add(1, Ordering::SeqCst);
+                    Ok(core.clone())
+                }),
                 prefs: prefs.clone(),
                 keys: Arc::new(Mutex::new(keys)),
-                dictating: dictating.clone(),
             }),
             dir.join("api.json"),
         );
@@ -117,7 +121,7 @@ impl Rig {
             control,
             prefs,
             llm,
-            dictating,
+            builds,
             secret,
             dir,
         }
@@ -297,6 +301,20 @@ fn a_bad_key_is_401_and_a_foreign_host_is_refused() {
         b"",
     );
     assert_eq!(st, 200, "{body}");
+    let upper = format!("LocalHost:{port}");
+    assert_eq!(
+        http(
+            port,
+            &upper,
+            Some(&k.secret),
+            "GET",
+            "/v1/models",
+            "text/plain",
+            b""
+        )
+        .0,
+        200
+    );
     assert!(body.contains("\"murmur\"") && !body.to_lowercase().contains("access-control"));
 }
 
@@ -312,52 +330,97 @@ fn unsupported_format_and_empty_audio() {
     assert_eq!((st, code(&body).as_str()), (400, "bad_request"));
 }
 
-#[test]
-fn busy_while_the_user_dictates_or_another_job_runs() {
-    // An engine that holds its commit until released.
-    struct Slow(Arc<AtomicBool>, murmur_windows::core_api::StubCore);
-    impl CoreApi for Slow {
-        fn start_session(&self, c: murmur_windows::core_api::SessionConfig) -> Result<(), String> {
-            self.1.start_session(c)
-        }
-        fn push_audio(&self, p: &[i16]) {
-            self.1.push_audio(p)
-        }
-        fn set_context(&self, c: murmur_windows::core_api::FieldContext) {
-            self.1.set_context(c)
-        }
-        fn partial(&self) -> Option<String> {
-            None
-        }
-        fn commit(&self) -> murmur_windows::core_api::CommitResult {
-            while !self.0.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            self.1.commit()
-        }
-        fn cancel(&self) {}
-        fn learn_edit(&self, _: &str, _: &str) -> Vec<murmur_windows::core_api::LearnCandidate> {
-            Vec::new()
-        }
+/// The engine slot (mock ASR saying `text`) with no LLM.
+fn slot(text: &str) -> Arc<MurmurCoreAdapter> {
+    let s = MurmurCoreAdapter::new();
+    assert!(s
+        .load_now(&ModelSpec::Mock { text: text.into() })
+        .is_ready());
+    s
+}
+
+/// Holds its commit until released.
+struct Slow(Arc<AtomicBool>, Arc<dyn CoreApi>);
+
+impl CoreApi for Slow {
+    fn start_session(&self, c: murmur_windows::core_api::SessionConfig) -> Result<(), String> {
+        self.1.start_session(c)
     }
+    fn push_audio(&self, p: &[i16]) {
+        self.1.push_audio(p)
+    }
+    fn set_context(&self, c: murmur_windows::core_api::FieldContext) {
+        self.1.set_context(c)
+    }
+    fn partial(&self) -> Option<String> {
+        None
+    }
+    fn commit(&self) -> murmur_windows::core_api::CommitResult {
+        while !self.0.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        self.1.commit()
+    }
+    fn cancel(&self) {}
+    fn learn_edit(&self, _: &str, _: &str) -> Vec<murmur_windows::core_api::LearnCandidate> {
+        Vec::new()
+    }
+}
+
+/// One job at a time; a dictation during a job runs on the app's own
+/// engine, and neither gets the other's speech.
+#[test]
+fn a_dictation_during_a_job_keeps_both_texts_apart_and_a_second_job_is_busy() {
     let release = Arc::new(AtomicBool::new(false));
-    let slow = Arc::new(Slow(
-        release.clone(),
-        murmur_windows::core_api::StubCore::new(),
-    ));
-    let k = Arc::new(Rig::with_core("busy", CleanupLevel::None, Some(slow)));
+    let api_engine: Arc<dyn CoreApi> = Arc::new(Slow(release.clone(), slot("api caller audio")));
+    let k = Arc::new(Rig::with_core("busy", CleanupLevel::None, Some(api_engine)));
     k.on();
-    k.dictating.store(true, Ordering::SeqCst);
-    let (st, body) = k.post(&tone(16_000), &[]);
-    assert_eq!((st, code(&body).as_str()), (503, "busy"));
-    k.dictating.store(false, Ordering::SeqCst);
     let k2 = k.clone();
-    let first = std::thread::spawn(move || k2.post(&tone(16_000), &[]).0);
+    let first = std::thread::spawn(move || k2.post(&tone(16_000), &[]));
     std::thread::sleep(Duration::from_millis(300));
     let (st, body) = k.post(&tone(16_000), &[]);
     assert_eq!((st, code(&body).as_str()), (503, "busy"));
+    // The user dictates on the app's engine while the job holds.
+    let user = slot("the user dictation");
+    user.start_session(murmur_windows::core_api::SessionConfig {
+        max_samples: 16_000 * 60,
+        ..Default::default()
+    })
+    .unwrap();
+    let pcm: Vec<i16> = (0..16_000)
+        .map(|i| ((i as f32 * 0.05).sin() * 8000.0) as i16)
+        .collect();
+    user.push_audio(&pcm);
+    let mine = user.commit().plain().to_lowercase();
+    assert!(
+        mine.contains("user dictation") && !mine.contains("api"),
+        "{mine}"
+    );
     release.store(true, Ordering::SeqCst);
-    assert_eq!(first.join().unwrap(), 200);
+    let (st, body) = first.join().unwrap();
+    assert_eq!(st, 200, "{body}");
+    let text = body.to_lowercase();
+    assert!(
+        text.contains("api caller audio") && !text.contains("user"),
+        "{body}"
+    );
+    // Each job built its own engine (the busy one built none).
+    assert_eq!(k.builds.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_stale_api_json_goes_at_start_and_off_on_rebinds_the_same_port() {
+    let k = Rig::new("stale", CleanupLevel::None);
+    std::fs::create_dir_all(&k.dir).unwrap();
+    std::fs::write(k.dir.join("api.json"), r#"{"port":1,"api":1}"#).unwrap();
+    k.control.apply().unwrap();
+    assert!(!k.dir.join("api.json").exists());
+    let port = k.on();
+    k.prefs.write().unwrap().local_api.on = false;
+    k.control.apply().unwrap();
+    assert_eq!(k.on(), port, "on again at once, same port");
+    let (st, _) = k.post(&tone(16_000), &[]);
+    assert_eq!(st, 200);
 }
 
 #[test]

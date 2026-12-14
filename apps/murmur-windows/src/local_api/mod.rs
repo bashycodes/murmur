@@ -217,10 +217,13 @@ impl KeyStore {
             }
         }
         let k = &mut self.keys[hit?];
-        k.last_used_ms = Some(now_ms);
         let id = k.id.clone();
-        // Last used is a convenience: a failed write never refuses the key.
-        let _ = self.save();
+        // Last used is to the minute: at most one write a minute per key, and
+        // a failed write never refuses the key.
+        if k.last_used_ms.is_none_or(|t| now_ms - t >= 60_000) {
+            k.last_used_ms = Some(now_ms);
+            let _ = self.save();
+        }
         Some(id)
     }
 
@@ -322,31 +325,33 @@ pub fn parse_language(l: &str) -> Result<Option<String>, ApiError> {
     }
 }
 
-/// An uploaded WAV (any rate, any channel count) as 16 kHz mono PCM16.
+/// Longest upload, in seconds of audio.
+pub const MAX_AUDIO_S: u32 = 2 * 60 * 60;
+
+/// An uploaded WAV (8-192 kHz, 1-8 channels, up to 2 h) as 16 kHz mono
+/// PCM16. The header is checked before decoding: a lying sample rate would
+/// otherwise make the resampler allocate far more than the upload.
 pub fn decode_wav(bytes: &[u8]) -> Result<Vec<i16>, ApiError> {
-    let pcm = murmur_core::audio::decode_wav_16k_mono(bytes).map_err(|_| {
-        ApiError::new(
-            400,
-            "unsupported_format",
-            "Only WAV audio is supported for now",
-        )
-    })?;
+    let unsupported = |m: &str| ApiError::new(400, "unsupported_format", m);
+    let r = hound::WavReader::new(std::io::Cursor::new(bytes))
+        .map_err(|_| unsupported("Only WAV audio is supported for now"))?;
+    let spec = r.spec();
+    if !(8_000..=192_000).contains(&spec.sample_rate) || !(1..=8).contains(&spec.channels) {
+        return Err(unsupported("WAV must be 8-192 kHz with 1-8 channels"));
+    }
+    if r.duration() / spec.sample_rate > MAX_AUDIO_S {
+        return Err(ApiError::new(400, "too_large", "Audio over 2 hours"));
+    }
+    let pcm = murmur_core::audio::decode_wav_16k_mono(bytes)
+        .map_err(|_| unsupported("Only WAV audio is supported for now"))?;
     if pcm.is_empty() {
         return Err(ApiError::new(400, "empty_audio", "The audio file is empty"));
     }
     Ok(pcm)
 }
 
-/// One upload through the user's dictation pipeline (`core` is the app's
-/// router): start a session with their config, the Other style group, all
-/// the audio, commit. Blocking (ASR + any AI cleanup).
-pub fn transcribe(
-    core: &dyn CoreApi,
-    prefs: &Prefs,
-    pcm: &[i16],
-    language: Option<&str>,
-    prompt: Option<&str>,
-) -> Result<String, ApiError> {
+/// `no_engine` when Speech to text is off (checked before building an engine).
+pub fn speech_on(prefs: &Prefs) -> Result<(), ApiError> {
     use murmur_core::engines::Function;
     if crate::functions::is_off(&prefs.developer, Function::Speech) {
         return Err(ApiError::new(
@@ -355,6 +360,20 @@ pub fn transcribe(
             murmur_core::engines::no_engine(Function::Speech),
         ));
     }
+    Ok(())
+}
+
+/// One upload through the user's dictation pipeline (`core` is a router
+/// built for this job with the dictation settings, never the dictation's own): start a session with their config, the Other style group, all
+/// the audio, commit. Blocking (ASR + any AI cleanup).
+pub fn transcribe(
+    core: &dyn CoreApi,
+    prefs: &Prefs,
+    pcm: &[i16],
+    language: Option<&str>,
+    prompt: Option<&str>,
+) -> Result<String, ApiError> {
+    speech_on(prefs)?;
     let failed = |m: String| ApiError::new(502, "engine_failed", m);
     core.start_session(session_config(prefs, language, prompt, pcm.len()))
         .map_err(failed)?;
@@ -411,6 +430,17 @@ mod tests {
         let mut s = KeyStore::open(path.clone());
         assert_eq!(s.verify(&secret, 9).as_deref(), Some(v.id.as_str()));
         assert_eq!(s.views()[0].last_used_ms, Some(9));
+        // Within the minute the stored time (and the file) stay as they are.
+        assert!(s.verify(&secret, 50_000).is_some());
+        assert_eq!(
+            KeyStore::open(path.clone()).views()[0].last_used_ms,
+            Some(9)
+        );
+        assert!(s.verify(&secret, 70_000).is_some());
+        assert_eq!(
+            KeyStore::open(path.clone()).views()[0].last_used_ms,
+            Some(70_000)
+        );
         assert_eq!(s.verify("mm_app_wrong", 9), None);
         s.remove(&v.id).unwrap();
         assert_eq!(s.verify(&secret, 10), None);
@@ -470,6 +500,21 @@ mod tests {
         );
         let empty = murmur_core::audio::wav_pcm16(&[], 16_000);
         assert_eq!(decode_wav(&empty).unwrap_err().code, "empty_audio");
+    }
+
+    #[test]
+    fn a_lying_wav_header_is_refused_before_decoding() {
+        // 1 Hz would make the resampler allocate 16000 samples per byte.
+        let slow = murmur_core::audio::wav_pcm16(&[1; 1000], 1);
+        assert_eq!(decode_wav(&slow).unwrap_err().code, "unsupported_format");
+        let mut many = murmur_core::audio::wav_pcm16(&[1; 1000], 16_000);
+        many[22] = 9; // channels
+        assert_eq!(decode_wav(&many).unwrap_err().code, "unsupported_format");
+        // 8 kHz, a data chunk that claims more than 2 h.
+        let mut long = murmur_core::audio::wav_pcm16(&[1; 10], 8_000);
+        let claim = (8_000u32 * 2 * (MAX_AUDIO_S + 1)).to_le_bytes();
+        long[40..44].copy_from_slice(&claim);
+        assert_eq!(decode_wav(&long).unwrap_err().code, "too_large");
     }
 
     #[test]

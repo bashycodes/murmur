@@ -906,7 +906,7 @@ pub fn run() {
                 .spawn(move || controller.run(rx))?;
 
             #[cfg(feature = "local-api")]
-            start_local_api(&handle, dictating.clone());
+            start_local_api(&handle);
             install_hotkeys(app, &prefs, dictating, tx, start)?;
 
             spawn_note_saver(handle.clone());
