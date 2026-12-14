@@ -6,11 +6,9 @@ import android.graphics.Canvas
 import android.view.View
 import android.widget.ScrollView
 import dev.murmur.MurmurApp
-import dev.murmur.assistant.Assistant
 import dev.murmur.data.SettingsPages.Page
 import dev.murmur.data.ShellPages.Tab
 import dev.murmur.ui.UiTestKit.idle
-import dev.murmur.ui.UiTestKit.rowTitled
 import dev.murmur.ui.UiTestKit.texts
 import dev.murmur.ui.UiTestKit.walk
 import java.io.File
@@ -57,7 +55,6 @@ class DrawerSettingsShotUiTest {
 
     @Test fun settingsHome() {
         val a = Robolectric.buildActivity(SettingsActivity::class.java).setup().visible().get()
-        rowTitled(a, Assistant.HOW).performClick()
         shot(a, "settings")
     }
 
