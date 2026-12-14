@@ -70,7 +70,7 @@ class PluginsLayoutTest {
         fake.rows = rows()
         AutomationStore(ctx).enabled = true
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
-        assertTrue("When I ask a question about my notes" in texts(a))
+        assertFalse("no preview line", "When I ask a question about my notes" in texts(a))
         draw(a.window.decorView, "plugins-list")
         UiTestKit.rowTitled(a, PluginsActivity.TILE).performClick(); idle()
         draw(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView, "tile-picker")

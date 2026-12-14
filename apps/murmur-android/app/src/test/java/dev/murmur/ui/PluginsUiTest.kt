@@ -38,7 +38,11 @@ class PluginsUiTest {
         fake.rows = FakePluginsNative.SAMPLE
         val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
         val t = texts(a)
-        for (w in listOf("Add a task", "Sends to a web address", "Shows in a card", "Windows only", "A task for my to-do list.", "On this phone", "Only on your PC")) assertTrue(w, w in t)
+        for (w in listOf("Add a task", "Windows only", "On this phone", "Only on your PC")) assertTrue(w, w in t)
+        for (w in listOf("Sends to a web address", "Shows in a card", "A task for my to-do list.")) assertFalse("no preview line: $w", w in t)
+        val title = walk(a.window.decorView).first { it is android.widget.TextView && it.text == "Add a task" } as android.widget.TextView
+        assertEquals("the title may wrap once", 2, title.maxLines)
+        assertEquals("TalkBack reads the title", "Add a task", (title.parent.parent as android.view.View).contentDescription)
         assertFalse("no host or URL query on the list", t.any { "token" in it || "example.com" in it || "192.168" in it })
         assertFalse("A23: no AI badge", "AI" in t || "No AI" in t)
         val switches = walk(a.window.decorView).filterIsInstance<Switch>()

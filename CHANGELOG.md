@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Android: the Plugins list drops the grey preview line; names get the row and wrap to two lines.
+
 ## [2.3.0] - 2026-12-14
 
 ### Changed
