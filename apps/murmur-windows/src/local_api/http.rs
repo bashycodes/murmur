@@ -5,6 +5,7 @@
 //! (DNS rebinding from a web page).
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,12 +15,16 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 
+use murmur_core::meeting::{Segment, Transcript};
+use tokio::sync::mpsc::UnboundedReceiver;
+
 use super::{
-    decode_audio, parse_language, remove_discovery, speech_on, transcribe, write_discovery,
-    ApiError, KeyStore, MAX_UPLOAD, RATE_PER_MIN,
+    decode_audio, joined, parse_language, remove_discovery, speech_on, transcribe, verbose_json,
+    write_discovery, ApiError, KeyStore, MAX_UPLOAD, RATE_PER_MIN,
 };
 use crate::core_api::CoreApi;
 use crate::prefs::Prefs;
@@ -35,6 +40,9 @@ pub struct Shared {
     pub engine: EngineFactory,
     pub prefs: Arc<RwLock<Prefs>>,
     pub keys: Arc<Mutex<KeyStore>>,
+    /// Set while the user dictates: a job waits before each chunk (as
+    /// meetings do), so a long file never competes with them for the CPU.
+    pub dictating: Arc<AtomicBool>,
 }
 
 struct Ctx {
@@ -289,21 +297,96 @@ impl Drop for Busy {
 }
 
 async fn transcriptions(State(ctx): State<Arc<Ctx>>, headers: HeaderMap, body: Body) -> Response {
-    match transcribe_request(ctx, &headers, body).await {
-        Ok((text, true)) => {
-            ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response()
+    let (up, mut rx) = match start_job(ctx, &headers, body).await {
+        Ok(j) => j,
+        Err(e) => return error(e),
+    };
+    if up.stream {
+        return sse(rx);
+    }
+    // Dropping `rx` (the caller hung up) stops the job at the next chunk.
+    let t = loop {
+        match rx.recv().await {
+            Some(Msg::Done(r)) => break r,
+            Some(Msg::Segment(_)) => {}
+            None => break Err(stopped()),
         }
-        Ok((text, false)) => json(StatusCode::OK, serde_json::json!({ "text": text })),
-        Err(e) => error(e),
+    };
+    match (t, up.format) {
+        (Err(e), _) => error(e),
+        (Ok(t), Format::Text) => (
+            [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            joined(&t),
+        )
+            .into_response(),
+        (Ok(t), Format::Json) => json(StatusCode::OK, serde_json::json!({ "text": joined(&t) })),
+        (Ok(t), Format::Verbose) => json(StatusCode::OK, verbose_json(&t, up.language.as_deref())),
     }
 }
 
-/// `(text, as plain text)`.
-async fn transcribe_request(
+fn stopped() -> ApiError {
+    ApiError::new(500, "server_error", "The job stopped")
+}
+
+/// What a job sends while it runs: each chunk's segment, then the end.
+enum Msg {
+    Segment(Segment),
+    Done(Result<Transcript, ApiError>),
+}
+
+/// OpenAI's transcription stream: a `transcript.text.delta` per chunk as
+/// soon as it is ready, then `transcript.text.done` with the whole text
+/// (or an `error` event when the job fails part-way). A `: ping` comment
+/// every 10 s keeps idle connections open while a chunk runs.
+fn sse(rx: UnboundedReceiver<Msg>) -> Response {
+    let events = futures_util::stream::unfold((Some(rx), true), |(rx, first)| async move {
+        let mut rx = rx?;
+        let (ev, more) = match rx.recv().await {
+            Some(Msg::Segment(s)) => {
+                let delta = if first {
+                    s.text
+                } else {
+                    format!(" {}", s.text)
+                };
+                let ev = serde_json::json!({ "type": "transcript.text.delta", "delta": delta });
+                (ev, true)
+            }
+            Some(Msg::Done(Ok(t))) => {
+                let ev = serde_json::json!({ "type": "transcript.text.done", "text": joined(&t) });
+                (ev, false)
+            }
+            Some(Msg::Done(Err(e))) => (error_event(e), false),
+            // The job ended without a result (it panicked).
+            None => (error_event(stopped()), false),
+        };
+        let next = more.then_some(rx);
+        Some((
+            Ok::<_, Infallible>(Event::default().data(ev.to_string())),
+            (next, false),
+        ))
+    });
+    Sse::new(events)
+        .keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(10))
+                .text("ping"),
+        )
+        .into_response()
+}
+
+fn error_event(e: ApiError) -> serde_json::Value {
+    let mut b = e.body();
+    b["type"] = "error".into();
+    b
+}
+
+/// Checks the request, takes the one job slot and starts the job; its
+/// segments and result come on the receiver.
+async fn start_job(
     ctx: Arc<Ctx>,
     headers: &HeaderMap,
     body: Body,
-) -> Result<(String, bool), ApiError> {
+) -> Result<(Upload, UnboundedReceiver<Msg>), ApiError> {
     admit(&ctx, headers)?;
     let too_large = || ApiError::new(400, "too_large", "The file is over 25 MB");
     let declared = headers
@@ -329,33 +412,57 @@ async fn transcribe_request(
     let busy = Busy::take(&ctx)?;
     let (up, busy) = tokio::task::spawn_blocking(move || (parse_upload(&ctype, &bytes), busy))
         .await
-        .map_err(|_| ApiError::new(500, "server_error", "The job stopped"))?;
-    let up = up?;
-    let job = ctx.clone();
-    let text_out = up.text_out;
-    let text = tokio::task::spawn_blocking(move || {
-        let _busy = busy;
-        let prefs = job.shared.prefs.read().unwrap().clone();
-        speech_on(&prefs)?;
-        let core = (job.shared.engine)().map_err(|m| ApiError::new(502, "engine_failed", m))?;
-        transcribe(
-            &*core,
-            &prefs,
-            &up.pcm,
-            up.language.as_deref(),
-            up.prompt.as_deref(),
-        )
-    })
-    .await
-    .map_err(|_| ApiError::new(500, "server_error", "The job stopped"))??;
-    Ok((text, text_out))
+        .map_err(|_| stopped())?;
+    let mut up = up?;
+    // Checked before answering, so a stream starts only with an engine.
+    let prefs = ctx.shared.prefs.read().unwrap().clone();
+    speech_on(&prefs)?;
+    let factory = ctx.shared.engine.clone();
+    let core = tokio::task::spawn_blocking(move || factory())
+        .await
+        .map_err(|_| stopped())?
+        .map_err(|m| ApiError::new(502, "engine_failed", m))?;
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let pcm = std::mem::take(&mut up.pcm);
+    let (language, prompt) = (up.language.clone(), up.prompt.clone());
+    let dictating = ctx.shared.dictating.clone();
+    tokio::task::spawn_blocking(move || {
+        let r = {
+            // Freed before the result goes out, so the caller's next
+            // request is never busy.
+            let _busy = busy;
+            transcribe(
+                core,
+                dictating,
+                &prefs,
+                &pcm,
+                language.as_deref(),
+                prompt.as_deref(),
+                // A caller that hung up dropped `rx`.
+                |s| match s {
+                    Some(s) => tx.send(Msg::Segment(s.clone())).is_ok(),
+                    None => !tx.is_closed(),
+                },
+            )
+        };
+        let _ = tx.send(Msg::Done(r));
+    });
+    Ok((up, rx))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Json,
+    Text,
+    Verbose,
 }
 
 struct Upload {
     pcm: Vec<i16>,
     language: Option<String>,
     prompt: Option<String>,
-    text_out: bool,
+    format: Format,
+    stream: bool,
 }
 
 /// The form's fields and its audio, decoded (blocking: up to 25 MB).
@@ -372,17 +479,26 @@ fn parse_upload(ctype: &str, bytes: &[u8]) -> Result<Upload, ApiError> {
             .find(|(k, _)| k == n)
             .map(|(_, v)| String::from_utf8_lossy(v).trim().to_string())
     };
-    let text_out = match field("response_format").as_deref() {
-        None | Some("") | Some("json") => false,
-        Some("text") => true,
+    let format = match field("response_format").as_deref() {
+        None | Some("") | Some("json") => Format::Json,
+        Some("text") => Format::Text,
+        Some("verbose_json") => Format::Verbose,
         Some(_) => {
             return Err(ApiError::new(
                 400,
                 "bad_request",
-                "response_format must be json or text",
+                "response_format must be json, text or verbose_json",
             ))
         }
     };
+    let stream = field("stream").is_some_and(|s| s.eq_ignore_ascii_case("true") || s == "1");
+    if stream && format != Format::Json {
+        return Err(ApiError::new(
+            400,
+            "bad_request",
+            "stream=true needs response_format json",
+        ));
+    }
     let language = parse_language(&field("language").unwrap_or_default())?;
     let prompt = field("prompt").filter(|p| !p.is_empty());
     let file = form
@@ -398,7 +514,8 @@ fn parse_upload(ctype: &str, bytes: &[u8]) -> Result<Upload, ApiError> {
         pcm: decode_audio(file)?,
         language,
         prompt,
-        text_out,
+        format,
+        stream,
     })
 }
 

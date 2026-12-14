@@ -62,7 +62,7 @@ webhook = ["dep:murmur-cloud", "murmur-cloud/webhook"]
 # Local API (D201, docs/local-api.md): an OpenAI-compatible listener on
 # 127.0.0.1 for other apps on this PC, off until Settings › Apps turns it
 # on. In the default (hybrid) build; never in `local,app`.
-local-api = ["dep:axum", "dep:tokio"]
+local-api = ["dep:axum", "dep:tokio", "dep:futures-util"]
 # The Tauri shell (tray, overlay window, event loop). Off by default so the
 # platform-independent logic can be built/tested on any host without webkit.
 app = ["dep:tauri", "dep:tauri-build"]
@@ -107,6 +107,8 @@ getrandom = "0.2"
 # Local API listener (feature `local-api`): plain HTTP/1.1 on loopback.
 axum = { version = "0.8", optional = true, default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "1", optional = true, features = ["rt", "net", "sync", "time"] }
+# The transcription stream's body (`stream=true`).
+futures-util = { version = "0.3", optional = true, default-features = false }
 
 [build-dependencies]
 # `features = []` must stay: `tauri build` (the CI installers) rewrites a

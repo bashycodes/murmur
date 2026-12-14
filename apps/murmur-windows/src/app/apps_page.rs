@@ -87,6 +87,7 @@ pub(super) fn start_local_api(app: &AppHandle) {
             engine,
             prefs: state.prefs.clone(),
             keys: state.api_keys.clone(),
+            dictating: state.dictating.get().cloned().unwrap_or_default(),
         }),
         local_api::discovery_path(state.appdata.as_deref()),
     );

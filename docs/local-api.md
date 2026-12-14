@@ -3,7 +3,7 @@
 Other apps on the PC can use Murmur as their speech-to-text provider. The
 Windows app serves an OpenAI-compatible endpoint on `127.0.0.1`, so any
 OpenAI SDK or tool with a "custom OpenAI URL" field works after changing
-the base URL and the key. Decision D201.
+the base URL and the key. Decisions D201, D202.
 
 What an app gets is exactly what your own dictation would give: your
 Speech to text engine (Settings › Functions), then your cleanup level
@@ -53,7 +53,8 @@ OpenAI's multipart form:
 | `model` | Any value; ignored (always `murmur`). |
 | `language` | ISO 639-1 code such as `en`; empty or missing = your language setting. |
 | `prompt` | Extra vocabulary for this request, added to your dictionary hints: terms separated by commas or new lines. |
-| `response_format` | `json` (default): `{"text":"…"}`. `text`: the text alone. |
+| `response_format` | `json` (default): `{"text":"…"}`. `text`: the text alone. `verbose_json`: the text plus `segments` (below). |
+| `stream` | `true`: the text as server-sent events (below); only with `response_format` `json`. |
 
 MP3, M4A, WebM and Ogg are decoded by Windows (Media Foundation); Murmur
 ships no codec. MP3 and M4A work on every Windows 10/11 (N editions need
@@ -64,9 +65,39 @@ the PC can't decode is `unsupported_format`.
 Other OpenAI fields (`temperature`, `timestamp_granularities`, …) are
 accepted and ignored.
 
+Long files are cut at pauses into pieces of up to 30 seconds (as the
+Notetaker does). Each piece runs as one dictation, cleanup level included:
+one AI call per piece, so a long transcript stays inside the size and time
+an AI cleanup handles. A piece that fails fails the request.
+
+`verbose_json`, one segment per piece (times in seconds; `language` is the
+request's, else the one the engine reported):
+
+```json
+{"task":"transcribe","language":"en","duration":43.0,"text":"Part one. Part two.",
+ "segments":[{"id":0,"seek":0,"start":1.0,"end":13.0,"text":"Part one.","tokens":[],
+   "temperature":0.0,"avg_logprob":0.0,"compression_ratio":0.0,"no_speech_prob":0.0}, …]}
+```
+
+`stream=true` sends OpenAI's transcription events, a delta per piece as soon
+as it is ready, then the whole text:
+
+```
+data: {"type":"transcript.text.delta","delta":"Part one."}
+data: {"type":"transcript.text.delta","delta":" Part two."}
+data: {"type":"transcript.text.done","text":"Part one. Part two."}
+```
+
+The deltas joined are the final text. A failure after the stream started
+comes as `data: {"type":"error","error":{…}}` (shape below). A `: ping`
+comment every 10 s keeps the connection open while a piece runs. Hanging
+up stops the job after the current piece.
+
 One job runs at a time across all apps. Each job runs on its own engine,
 built from your settings, so you can keep dictating while an app
-transcribes and neither ever gets the other's speech.
+transcribes and neither ever gets the other's speech. While you dictate, a
+job waits before its next piece, so it doesn't slow your dictation down;
+after 30 s it goes on anyway.
 Audio and text exist only for the request: they never go to History or a
 log. OpenRouter needs your existing consent, as for a dictation; without it
 the request fails the way a dictation would. OpenRouter spend counts in the
@@ -79,7 +110,7 @@ OpenAI's error shape: `{"error":{"message":"…","type":"…","code":"…"}}`.
 
 | HTTP | `code` | When |
 |---|---|---|
-| 400 | `bad_request` | Not a multipart form, no `file`, a bad `language` or `response_format`, or a `Host` header other than `127.0.0.1:<port>` / `localhost:<port>` |
+| 400 | `bad_request` | Not a multipart form, no `file`, a bad `language` or `response_format`, `stream=true` without `json`, or a `Host` header other than `127.0.0.1:<port>` / `localhost:<port>` |
 | 400 | `unsupported_format` | Not one of the formats above, corrupt, not decodable on this PC, or outside 8-192 kHz / 1-8 channels |
 | 400 | `empty_audio` | A WAV with no samples |
 | 400 | `too_large` | Over 25 MB or 2 hours |
