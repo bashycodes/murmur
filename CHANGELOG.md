@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Android: Insights titles the 7-day chart *Words per day*, and its total reads "8,725 words".
+
 ## [2.2.1] - 2026-12-13
 
 ### Changed

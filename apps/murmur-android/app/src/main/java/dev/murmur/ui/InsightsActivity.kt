@@ -55,13 +55,13 @@ class InsightsActivity : Activity() {
             topBar(TITLE, DevUi.TopNav.BACK, { finish() })
             statRow(ShellPages.stats(s))
             InsightsPage.speedVsTyping(s.avgWpm, s.typingWpm)?.let { note(it, p.text) }
-            sectionLabel("LAST 7 DAYS")
+            sectionLabel("WORDS PER DAY")
             card {
                 addView(
                     InsightsChartView(context, p, s.last7),
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (160 * resources.displayMetrics.density).toInt()),
                 )
-                infoRow("Last 7 days", InsightsPage.number(s.weekWords))
+                infoRow("Last 7 days", "${InsightsPage.number(s.weekWords)} words")
             }
             sectionLabel("TOTALS")
             card {

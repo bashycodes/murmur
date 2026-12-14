@@ -47,7 +47,7 @@ class InsightsUiTest {
     @Test fun emptyPageExplainsAndShowsZeroes() {
         val a = settle(launch().get()) { "TOTALS" in texts(it) }
         val t = texts(a)
-        for (want in listOf("LAST 7 DAYS", "TOTALS", "TOP APPS", "Reset stats")) assertTrue(want, want in t)
+        for (want in listOf("WORDS PER DAY", "TOTALS", "TOP APPS", "Reset stats")) assertTrue(want, want in t)
         assertEquals("0", value(a, "Words dictated"))
         assertEquals("0 days", value(a, "Current streak"))
         assertEquals("No recordings yet", value(a, "Average speed"))
@@ -65,7 +65,7 @@ class InsightsUiTest {
         val c = launch()
         val a = settle(c.get()) { "TOTALS" in texts(it) }
         assertEquals("6", value(a, "Words dictated"))
-        assertEquals("6", value(a, "Last 7 days"))
+        assertEquals("6 words", value(a, "Last 7 days"))
         assertEquals("1", value(a, "Dictations"))
         UiTestKit.shot(a, "insights", "insights.png")
         assertEquals("60 words/min", value(a, "Average speed"))
