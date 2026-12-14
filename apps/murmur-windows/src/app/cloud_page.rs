@@ -691,6 +691,10 @@ pub(super) fn persist_usage(state: &AppState, r: &RouterAdapter) {
     if !r.cloud_capabilities().cloud {
         return;
     }
+    // Dictation and meeting chunks save concurrently: one at a time, so an
+    // older snapshot never lands after a newer one.
+    static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     if let Err(e) = crate::cloud::save_usage(&state.usage_path, &r.cloud_usage()) {
         eprintln!("[cloud] could not save usage: {e}");
         debug_log::event("cloud", &format!("could not save usage: {e}"));

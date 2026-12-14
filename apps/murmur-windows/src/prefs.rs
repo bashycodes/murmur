@@ -969,15 +969,20 @@ impl Prefs {
 }
 
 /// Pretty JSON to `path`, atomically (tmp + rename) so a crash never leaves
-/// half a file. Creates the folder.
+/// half a file. Creates the folder. Each write has its own tmp file, so
+/// concurrent writes of one file never share (and tear) one.
 pub fn write_json<T: Serialize + ?Sized>(path: &Path, value: &T) -> std::io::Result<()> {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}-{n}.tmp", std::process::id()));
     let json = serde_json::to_string_pretty(value).map_err(std::io::Error::other)?;
     std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, path)
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 #[cfg(test)]
@@ -990,6 +995,34 @@ mod tests {
             std::env::temp_dir().join(format!("murmur-windows-prefs-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn concurrent_write_json_leaves_valid_json() {
+        let d = tmpdir("concurrent-json");
+        let f = d.join("usage.json");
+        let threads: Vec<_> = (0..8)
+            .map(|t| {
+                let f = f.clone();
+                std::thread::spawn(move || {
+                    for i in 0..50 {
+                        let _ = write_json(&f, &vec![t * 1000 + i; 200]);
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let v: Vec<u32> = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        assert_eq!(v.len(), 200);
+        assert!(
+            v.iter().all(|x| *x == v[0]),
+            "one write's content, not a mix"
+        );
+        let left = std::fs::read_dir(&d).unwrap().count();
+        assert_eq!(left, 1, "no tmp files left behind");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn plugins_file(items: &str) -> VoiceActions {
