@@ -68,7 +68,7 @@ class EnginesUiTest {
         for (gone in listOf("Host or IP", "OpenRouter API key", "Speech model")) assertFalse("no forms on the list: $gone", gone in t)
         // Nothing saved yet: every connection engine says so.
         for (engine in listOf(EnginesActivity.OWN_AI, OpenRouter.NAME)) assertEquals("$engine, Not set up", rowTitled(a, engine).contentDescription)
-        assertTrue("the cloud provider switch tops the list", CloudSection.PROVIDER in t)
+        assertFalse("no cloud provider switch (D200)", "CLOUD PROVIDER" in t)
         rowTitled(a, EnginesActivity.SERVER).performClick()
         assertEquals(Engine.SERVER, EnginesActivity.engineOf(shadowOf(a).nextStartedActivity))
         assertEquals("Back", buttons(a).first().contentDescription)

@@ -229,11 +229,12 @@ class SettingsPagesTest {
         assertEquals("AI server · not set up", SettingsSummary.cloud(CloudPage.withCustom(ll) { copy(model = "") }, true, u))
     }
 
-    @Test fun cloudSpeechRowIsNotAvailableWithLiteLlm() {
+    @Test fun cloudSpeechRowStaysWithTheAiServerForCleanup() {
         val d = DevSettings.defaults()
         assertEquals("Sends audio · asks first", SettingsSummary.cloudEngine(d, hasKey = true))
-        val ll = CloudPage.withProvider(CloudPage.enableStt(d, 1), CleanupProvider.CUSTOM)
-        assertEquals("Not available", SettingsSummary.cloudEngine(ll, hasKey = true))
+        val on = CloudPage.enableStt(d, 1)
+        val ll = on.copy(cloud = on.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM))
+        assertEquals(SettingsSummary.cloudEngine(on, hasKey = true), SettingsSummary.cloudEngine(ll, hasKey = true))
     }
 
     @Test fun engineLines() {

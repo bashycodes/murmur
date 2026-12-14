@@ -20,7 +20,7 @@ import { routeLabel, splitKey } from "../dist/lib/insights-text.js";
 const or = (provider, over = {}) => ({
   supported: true,
   key: { set: true, masked: "sk-…abcd" },
-  stt: { allow: false, model: "openai/whisper-large-v3-turbo", custom_model: "whisper-1" },
+  stt: { allow: false, provider, model: "openai/whisper-large-v3-turbo", custom_model: "whisper-1" },
   cleanup: {
     allow: true,
     consent: true,
@@ -39,6 +39,11 @@ test("Cloud names OpenRouter only; the custom path is the AI server", () => {
   assert.equal(cloudWhere("custom"), "on the AI server");
   assert.equal(cloudWhere("openrouter"), "in the cloud");
   assert.equal(providerOf(null), "openrouter");
+  // D200: speech and AI cleanup each have their own engine.
+  const mixed = or("openrouter", { stt: { provider: "custom", model: "", custom_model: "whisper-1" } });
+  assert.equal(providerOf(mixed), "custom");
+  assert.equal(providerOf(mixed, "cleanup"), "openrouter");
+  assert.equal(providerModel(mixed, "stt"), "whisper-1");
   for (const p of ["custom", "openrouter"]) assert.doesNotMatch(cloudRouteTitle(p), /LiteLLM|proxy/);
 });
 

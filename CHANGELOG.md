@@ -25,6 +25,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Android: Back from the Style tab opened from Settings returns to Settings, also after several round trips or a visit to Style per app, instead of leaving the app.
 - Android: no more "Ready to dictate" notification while Murmur is idle. It shows only during a long dictation ("Listening…"), or when accessibility needs fixing. A voice run from an automation app now asks for a tap while Murmur is idle.
+- OpenRouter and the AI server are separate engines: the Cloud provider switch is gone from Engines, and each function picks either on Functions (e.g. AI cleanup on OpenRouter, Commands on the AI server). Upgrades keep every function on the engine it used (D200).
 
 ## [2.2.1] - 2026-12-13
 

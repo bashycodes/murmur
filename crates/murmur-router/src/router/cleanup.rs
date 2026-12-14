@@ -3,17 +3,30 @@
 use super::*;
 
 impl Router {
-    /// This build can clean up with the provider `cfg` selects (D52).
-    pub(super) fn cleanup_supported(&self, cfg: &RouterConfig) -> bool {
-        match cfg.cloud.provider {
+    /// This build can clean up with provider `p` (D52).
+    pub(super) fn cleanup_supported(&self, p: CloudProvider) -> bool {
+        match p {
             CloudProvider::OpenRouter => self.cleanup_factory.is_some(),
             CloudProvider::LiteLlm => self.custom_cleanup_factory.is_some(),
         }
     }
 
-    /// Cloud cleanup is supported and wanted by `cfg`.
+    /// D200: the text gate of provider `p`.
+    pub(super) fn text_gate(&self, p: CloudProvider) -> &Arc<Gate> {
+        match p {
+            CloudProvider::OpenRouter => &self.gate,
+            CloudProvider::LiteLlm => &self.own_gate,
+        }
+    }
+
+    /// Cloud text on provider `p` is supported and wanted by `cfg`.
+    pub(super) fn cloud_text_on(&self, cfg: &RouterConfig, p: CloudProvider) -> bool {
+        self.cleanup_supported(p) && cfg.cloud_text_wanted(p)
+    }
+
+    /// AI cleanup's cloud engine is supported and wanted by `cfg`.
     pub(super) fn cloud_cleanup_on(&self, cfg: &RouterConfig) -> bool {
-        self.cleanup_supported(cfg) && cfg.cloud_cleanup_wanted()
+        self.cloud_text_on(cfg, cfg.text_provider(Function::Cleanup))
     }
 
     /// D126: the cloud config of the provider `command_route` names, set as
@@ -138,25 +151,29 @@ impl Router {
                 (u.cost_for(crate::cloud::PURPOSE_CLEANUP), u.custom_cost()),
             )
         };
-        let supported = self.cleanup_supported(&cfg);
+        let p = cfg.text_provider(Function::Cleanup);
+        let supported = self.cleanup_supported(p);
+        let gate = self.text_gate(p);
+        // D200: AI cleanup's engine's settings, not the stored provider's.
+        let c = cfg.cloud_as(p);
         CleanupStatus {
             supported,
-            enabled: supported && cfg.cloud_cleanup_wanted(),
-            provider: cfg.cloud.provider,
-            host: cfg.cloud.cleanup_host(),
+            enabled: supported && cfg.cloud_text_wanted(p),
+            provider: p,
+            host: c.cleanup_host(),
             order: cfg.effective_cleanup_order(),
             server_llm: self.server_clean.server_llm(),
             server_circuit: self.server_clean.circuit_status(),
             server_llm_model: self.server_clean.server_llm_model(),
             server_ai_url: self.server_clean.server_ai_url(),
-            consent: cfg.cloud.cleanup_consent_ok(),
+            consent: c.cleanup_consent_ok(),
             blocked: supported
-                .then(|| self.gate.not_ready().map(|f| f.as_str().to_string()))
+                .then(|| gate.not_ready().map(|f| f.as_str().to_string()))
                 .flatten(),
-            circuit: supported.then(|| self.gate.circuit_status()),
-            model: cfg.cloud.cleanup_model().to_string(),
-            timeout_ms: cfg.cloud.cleanup_timeout_ms(),
-            last: self.gate.last(),
+            circuit: supported.then(|| gate.circuit_status()),
+            model: c.cleanup_model().to_string(),
+            timeout_ms: c.cleanup_timeout_ms(),
+            last: gate.last(),
             month_cost_usd: crate::Usd(spent.0),
             custom_month_cost_usd: crate::Usd(spent.1),
         }
@@ -176,18 +193,35 @@ impl Router {
     /// and (re)install the cleanup plan on every in-process engine (local,
     /// on-demand local, cloud STT). Never on the server route.
     pub(super) fn refresh_cleanup(&self, st: &mut State) {
+        // D200: one text gate per cloud engine.
+        for p in [CloudProvider::OpenRouter, CloudProvider::LiteLlm] {
+            let wanted = self.cloud_text_on(&st.cfg, p);
+            let key = Self::cleanup_key(st, p);
+            let slot = match p {
+                CloudProvider::OpenRouter => &mut st.cleanup_built,
+                CloudProvider::LiteLlm => &mut st.own_built,
+            };
+            let mut built = slot.take();
+            self.sync_gate(
+                self.text_gate(p),
+                &mut built,
+                &st.cfg.cloud_as(p),
+                wanted,
+                key,
+            );
+            match p {
+                CloudProvider::OpenRouter => st.cleanup_built = built,
+                CloudProvider::LiteLlm => st.own_built = built,
+            }
+        }
         let wanted = self.cloud_cleanup_on(&st.cfg);
-        let cloud = st.cfg.cloud.clone();
-        let key = Self::cleanup_key(st, cloud.provider);
-        let mut built = st.cleanup_built.take();
-        self.sync_gate(&self.gate, &mut built, &cloud, wanted, key);
-        st.cleanup_built = built;
+        let cloud = st.cfg.cloud_as(st.cfg.text_provider(Function::Cleanup));
         let command = self.command_cloud(&st.cfg, st.custom_key.is_some());
         let key = command
             .as_ref()
             .and_then(|c| Self::cleanup_key(st, c.provider));
         let mut built = st.command_built.take();
-        let cmd_cloud = command.clone().unwrap_or(cloud);
+        let cmd_cloud = command.clone().unwrap_or_else(|| cloud.clone());
         self.sync_gate(
             &self.command_gate,
             &mut built,
@@ -200,7 +234,7 @@ impl Router {
         st.cleanup_plan = Some(self.plan(&st.cfg, false));
         // D167: a cloud entry that isn't set up is skipped, like AI
         // cleanup's (`RouterConfig::engine`).
-        let cloud_set_up = st.cfg.cloud.cleanup_ready();
+        let cloud_set_up = cloud.cleanup_ready();
         // `effective_cleanup_order`, so an explicit D167 cleanup engine counts.
         let legacy: Vec<CleanupRoute> = st
             .cfg
@@ -211,7 +245,7 @@ impl Router {
             .collect();
         st.command_plan = match st.cfg.effective_command_route() {
             _ if st.cfg.commands_off() => None,
-            CommandRoute::Cleanup => wanted.then(|| self.legacy_plan(&legacy)),
+            CommandRoute::Cleanup => wanted.then(|| self.legacy_plan(&legacy, cloud.provider)),
             CommandRoute::Local => Some(Arc::new(|base| base) as CleanupPlan),
             CommandRoute::OwnServer | CommandRoute::OpenRouter => {
                 // Not set up (no address / model): nothing to run on.
@@ -300,9 +334,11 @@ impl Router {
             let u = EngineUnavailable::with(Engine::OpenRouter, cfg.no_engine(f));
             return Arc::new(move |_| Some(u.clone()));
         }
-        let gate: Option<Arc<dyn Cleaner>> = (self.cloud_cleanup_on(cfg)
-            && cfg.cloud.cleanup_ready())
-        .then(|| self.gate.clone() as Arc<dyn Cleaner>);
+        // D200: `f`'s own cloud engine.
+        let p = cfg.text_provider(f);
+        let gate: Option<Arc<dyn Cleaner>> = (self.cloud_text_on(cfg, p)
+            && cfg.cloud_as(p).cleanup_ready())
+        .then(|| self.text_gate(p).clone() as Arc<dyn Cleaner>);
         let gate = gate.or_else(|| {
             cfg.functions
                 .get(f)
@@ -395,8 +431,8 @@ impl Router {
     /// D167: one engine, the first of `order` that can run: the on-device
     /// LLM when `base` is loaded (`None` here: the caller uses `base`),
     /// else the cloud gate. A cloud that fails is not followed by `base`.
-    pub(super) fn legacy_plan(&self, order: &[CleanupRoute]) -> CleanupPlan {
-        let gate: Arc<dyn Cleaner> = self.gate.clone();
+    pub(super) fn legacy_plan(&self, order: &[CleanupRoute], p: CloudProvider) -> CleanupPlan {
+        let gate: Arc<dyn Cleaner> = self.text_gate(p).clone();
         let order = order.to_vec();
         Arc::new(move |base: Option<Arc<dyn Cleaner>>| {
             let first = order

@@ -297,8 +297,7 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
         putLong("server.connect_timeout_ms", s.connectTimeoutMs)
         putLong("server.commit_timeout_base_ms", s.commitTimeoutBaseMs)
         putBoolean("keep_local_warm", s.keepLocalWarm)
-        // D78: never cloud speech with LiteLLM as the Cloud provider.
-        putBoolean("allow_cloud", s.oneCloudProvider().allowCloud)
+        putBoolean("allow_cloud", s.allowCloud)
         putString("cloud", if (s.cloud.isDefault) null else s.cloud.toJson().toString())
         putCleanup(s.allowCloudCleanup, s.cleanupOrder, s.cleanupOff)
         putCommandRoute(s.commandRoute)
@@ -326,10 +325,8 @@ class DevStore(private val kv: KeyValue, private val box: SecretBox) {
     ) {
         // Read before the edit: load() may write its own one-time migration flag.
         val cur = if (allowCloudCleanup != null || cleanupOrder != null || cleanupOff != null) load() else null
-        // D78: LiteLLM as the Cloud provider turns cloud speech off, whatever the caller passed.
-        val stt = cloud.sttAllowed(allowCloud)
         kv.edit {
-            stt?.let { putBoolean("allow_cloud", it) }
+            allowCloud?.let { putBoolean("allow_cloud", it) }
             // Always written once touched: a schema-2 value marks the D28 migration as done.
             putString("cloud", cloud.toJson().toString())
             routeOrder?.let { o -> putString("route_order", o.joinToString(",") { it.wire }) }

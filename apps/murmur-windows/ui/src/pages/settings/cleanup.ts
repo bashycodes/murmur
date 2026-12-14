@@ -2,7 +2,7 @@
 // Functions since D194, with its engine group). Markup only: the
 // behaviour is in features/ai.ts, features/models.ts and features/openrouter.ts.
 // The engine is chosen on Settings → Functions (D177); cloud cleanup goes to
-// the Cloud provider (D78): OpenRouter, or the user's own server (D52).
+// the cloud engine picked there (D200): OpenRouter, or the user's own server (D52).
 // D138: the text on screen is always read; with cloud cleanup on, the cloud
 // always gets the text around the cursor and the words on screen (never the
 // app name).
@@ -48,7 +48,7 @@ ${engineGroup("cleanup", `<span id="or_cleanup_consent"></span>`)}
 ${group("", LLM_DOWNLOAD_ROW, `data-needs="local"`)}
 
 <section class="lw-section" id="or_cleanup_group" data-needs="cloud">
-  <h3 class="fl-group-title lw-title-badge" id="or_cleanup_title"><span id="or_cleanup_title_name">OpenRouter</span> <button type="button" class="lw-link lw-link-sm" data-go="settings-openrouter">Change provider →</button></h3>
+  <h3 class="fl-group-title lw-title-badge" id="or_cleanup_title"><span id="or_cleanup_title_name">OpenRouter</span></h3>
   <div class="fl-group" id="or_cleanup_box">
     ${row(
       `<code id="cu_model_name" class="lw-mono"></code>`,

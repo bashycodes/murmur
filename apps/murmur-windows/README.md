@@ -9,8 +9,9 @@ Speech-to-text runs either on this PC (the real `crates/murmur-core`: whisper.cp
 or Parakeet) or on **your own** `murmur-server` over your LAN or a VPN (hybrid mode,
 `docs/hybrid-architecture.md`, D17). Every dictation goes through
 `murmur_router::Router` (`src/router_adapter.rs`). Nothing reaches a third party
-unless you opt in to **OpenRouter** (the only cloud provider, D28) on the
-OpenRouter tab: speech-to-text and text cleanup are two separate opt-ins
+unless you opt in to **OpenRouter** (D28) or your own OpenAI-compatible
+AI server: two separate engines, each picked per function on Settings →
+Functions; speech-to-text and text cleanup are separate opt-ins
 (`docs/cloud-stt.md`; both off by default). A client-only build contains no
 network code at all.
 
@@ -382,8 +383,8 @@ before the paste.
   for controls without it, with a Ctrl+C whose clipboard change is undone
   right away (only if nothing else wrote to the clipboard meanwhile).
 * The rewrite needs an AI: the local model from [AI cleanup](#ai-cleanup-optional-off-by-default),
-  or cloud text cleanup on your Cloud provider, OpenRouter or LiteLLM
-  (same order, consent and budget as cleanup). With cloud cleanup on (and
+  or the cloud engine Commands runs on, OpenRouter or the AI server
+  (same consent and budget as cleanup). With cloud cleanup on (and
   its consent) the selected text goes there like the text around the
   cursor (D138). Prompt and answer cleaning (`crates/murmur-core/src/command.rs`)
   strip preambles ("Sure, here is…"), wrapping quotes, code fences and

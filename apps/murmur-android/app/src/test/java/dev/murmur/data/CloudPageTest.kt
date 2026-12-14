@@ -104,9 +104,12 @@ class CloudPageTest {
 
     private val server = CustomCleanupSettings(baseUrl = "http://10.0.0.5:4000/v1", model = "gpt-4o-mini")
 
+    /** AI cleanup's cloud engine set to [p] (D200: what a pick on Functions › AI cleanup stores). */
+    private fun prov(s: DevSettings, p: CleanupProvider) = s.copy(cloud = s.cloud.copy(cleanupProvider = p))
+
     @Test fun liteLlmIsSavedWhenPickedAndSaysWhatItStillNeeds() {
-        // D78: the switch shows what dictation uses; one not set up is sent as is (D178: a function on it fails naming it).
-        val picked = CloudPage.withProvider(base, CleanupProvider.CUSTOM)
+        // One not set up is sent as is (D178: a function on it fails naming it).
+        val picked = prov(base, CleanupProvider.CUSTOM)
         assertTrue(picked.cloud.customProvider); assertTrue(picked.cloud.customNotSetUp)
         assertEquals("custom", picked.cloud.routerJson().getString("cleanup_provider"))
         assertEquals("Set the server's address first", CloudPage.customMissing(picked.cloud.customCleanup))
@@ -116,91 +119,22 @@ class CloudPageTest {
         assertNull(CloudPage.customMissing(ready.cloud.customCleanup))
         assertFalse(ready.cloud.customNotSetUp)
         assertEquals("custom", ready.cloud.routerJson().getString("cleanup_provider"))
-        val back = CloudPage.withProvider(ready, CleanupProvider.OPENROUTER)
+        val back = prov(ready, CleanupProvider.OPENROUTER)
         assertFalse(back.cloud.customProvider)
         assertEquals("the proxy's fields are kept", server.baseUrl, back.cloud.customCleanup.baseUrl)
     }
 
-    // ---- D78 one Cloud provider at a time ----
+    // ---- D200: OpenRouter speech and the AI server's cleanup together ----
 
-    @Test fun pickingLiteLlmTurnsCloudSpeechOffAndKeepsItsConsent() {
-        val both = CloudPage.enableStt(base, now)
-        assertTrue(CloudPage.sttAvailable(both))
-        val ll = CloudPage.withProvider(both, CleanupProvider.CUSTOM)
-        assertFalse(ll.allowCloud); assertFalse(CloudPage.sttAvailable(ll))
-        assertTrue("OpenRouter's speech consent is kept", ll.cloud.stt.consentOk)
-        assertEquals("the route order is kept", both.routeOrder, ll.routeOrder)
-        // The speech switch refuses: enableStt changes nothing while LiteLLM is the provider.
-        assertEquals(ll, CloudPage.enableStt(ll, now + 1))
-        // Back to OpenRouter: speech stays off until turned on again, then asks nothing.
-        val or = CloudPage.withProvider(ll, CleanupProvider.OPENROUTER)
-        assertFalse(or.allowCloud); assertTrue(CloudPage.enableStt(or, now + 2).allowCloud)
-        assertFalse(CloudPage.sttNeedsConsent(or))
-    }
-
-    @Test fun aSavedMixNeverReachesTheRouterOrTheStore() {
-        val mix = base.copy(allowCloud = true, routeOrder = DevSettings.withCloudFirst(base.routeOrder),
-            cloud = CloudPage.enableStt(base, now).cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server))
-        assertEquals(mix.copy(allowCloud = false), CloudPage.oneProvider(mix))
-        assertFalse("the router gets no cloud speech", mix.effective().allowCloud)
-        assertFalse(mix.effective().cloudRouted)
-        // The store never writes the mix, whichever save is used.
+    @Test fun cloudSpeechStaysWithTheAiServerAsCleanupsEngine() {
+        val both = prov(CloudPage.enableStt(base, now), CleanupProvider.CUSTOM).let { CloudPage.withCustom(it) { server } }
+        assertTrue(both.allowCloud); assertTrue(both.effective().cloudRouted)
         val kv = MemKV()
         val store = DevStore(kv, SecretVault("murmur_dev_token", FakeVaultKeys()))
-        store.save(mix)
-        assertFalse(store.load().allowCloud)
-        store.saveCloud(allowCloud = true, cloud = mix.cloud)
-        assertFalse(store.load().allowCloud)
-        store.saveCloud(allowCloud = true, cloud = CloudSettings())
-        assertTrue("OpenRouter speech is allowed again", store.load().allowCloud)
-    }
-
-    @Test fun aMixSavedBeforeD78IsFixedOnLoadWithOneNotice() {
-        val kv = MemKV()
-        val store = DevStore(kv, SecretVault("murmur_dev_token", FakeVaultKeys()))
-        val cloud = CloudPage.enableStt(base, now).cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server)
-        // What an older app left: both switches on (written raw, as the old store did).
-        kv.edit { putBoolean("allow_cloud", true); putString("cloud", cloud.toJson().toString()) }
-        assertTrue(store.load().allowCloud)
-        assertTrue(CloudMigration.fixOneProvider(store))
-        val s = store.load()
-        assertFalse(s.allowCloud); assertTrue(s.cloud.customProvider); assertTrue(s.cloud.stt.consentOk)
-        assertEquals(CloudText.LITELLM_STT_OFF_NOTICE, store.cloudNotice)
-        // Once: nothing to fix next time, the notice stays until dismissed.
-        store.cloudNotice = null
-        assertFalse(CloudMigration.fixOneProvider(store))
-        assertNull(store.cloudNotice)
-        // OpenRouter with speech on is left alone.
-        store.saveCloud(allowCloud = true, cloud = cloud.copy(cleanupProvider = CleanupProvider.OPENROUTER))
-        assertFalse(CloudMigration.fixOneProvider(store)); assertTrue(store.load().allowCloud)
-    }
-
-    @Test fun theOneProviderNoticeKeepsANoticeNotYetDismissed() {
-        val kv = MemKV()
-        val store = DevStore(kv, SecretVault("murmur_dev_token", FakeVaultKeys()))
-        val cloud = CloudPage.enableStt(base, now).cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = server)
-        kv.edit { putBoolean("allow_cloud", true); putString("cloud", cloud.toJson().toString()) }
-        // A D28 migration notice written just before, on the same start.
-        store.addCloudNotice("Synthetic migration notice.")
-        assertTrue(CloudMigration.fixOneProvider(store))
-        assertEquals("Synthetic migration notice.\n\n" + CloudText.LITELLM_STT_OFF_NOTICE, store.cloudNotice)
-        // The router's notice later is added too, and a repeat is not doubled.
-        store.addCloudNotice("Synthetic router notice.")
-        store.addCloudNotice(CloudText.LITELLM_STT_OFF_NOTICE)
-        assertEquals(
-            listOf("Synthetic migration notice.", CloudText.LITELLM_STT_OFF_NOTICE, "Synthetic router notice."),
-            store.cloudNotice!!.split(DevStore.NOTICE_SEP),
-        )
-    }
-
-    @Test fun theOneProviderRuleLivesOnTheSettings() {
-        val ll = base.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM)
-        assertTrue(base.cloud.sttAvailable); assertFalse(ll.sttAvailable)
-        assertEquals(true, base.cloud.sttAllowed(true)); assertNull(base.cloud.sttAllowed(null))
-        assertEquals(false, ll.sttAllowed(true)); assertEquals(false, ll.sttAllowed(null))
-        val mix = CloudPage.enableStt(base, now).copy(cloud = ll)
-        assertEquals(mix.oneCloudProvider(), CloudPage.oneProvider(mix))
-        assertFalse(mix.effective().allowCloud)
+        store.save(both)
+        assertTrue("the store keeps it", store.load().allowCloud)
+        store.saveCloud(allowCloud = true, cloud = both.cloud)
+        assertTrue(store.load().allowCloud); assertTrue(store.load().cloud.customProvider)
     }
 
     @Test fun customConsentIsItsOwnAndFollowsTheHost() {
@@ -291,8 +225,8 @@ class CloudPageTest {
     @Test fun theCloudPagesSetupLineNamesNoKey() {
         assertEquals("OpenRouter · no key", CloudPage.setupLine(base, openRouterKey = false))
         assertEquals("OpenRouter · key saved", CloudPage.setupLine(base, openRouterKey = true))
-        assertEquals("AI server · not set up", CloudPage.setupLine(CloudPage.withProvider(base, CleanupProvider.CUSTOM), true))
-        val own = CloudPage.withProvider(CloudPage.ownServerTested(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now), CleanupProvider.CUSTOM)
+        assertEquals("AI server · not set up", CloudPage.setupLine(prov(base, CleanupProvider.CUSTOM), true))
+        val own = prov(CloudPage.ownServerTested(base, "http://10.0.0.5:4000/v1", listOf("llama3"), now), CleanupProvider.CUSTOM)
         assertEquals("AI server · 10.0.0.5 · llama3", CloudPage.setupLine(own, false))
     }
 
@@ -303,7 +237,7 @@ class CloudPageTest {
         assertEquals("once", fixed, CloudPage.implyOwnServerConsent(fixed, keySaved = false, nowMs = now + 1))
         assertEquals("a saved key stays bound to its host", old, CloudPage.implyOwnServerConsent(old, keySaved = true, nowMs = now))
         assertEquals("OpenRouter untouched", base, CloudPage.implyOwnServerConsent(base, keySaved = false, nowMs = now))
-        val noAddress = CloudPage.withProvider(base, CleanupProvider.CUSTOM)
+        val noAddress = prov(base, CleanupProvider.CUSTOM)
         assertEquals(noAddress, CloudPage.implyOwnServerConsent(noAddress, keySaved = false, nowMs = now))
         assertEquals(CloudPage.KEY_FOR_ANOTHER_ADDRESS, CloudPage.keyElsewhere(old, keySaved = true))
         assertNull(CloudPage.keyElsewhere(fixed, keySaved = true))

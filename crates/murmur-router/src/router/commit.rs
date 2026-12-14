@@ -110,7 +110,10 @@ impl Router {
             .map(|r| match r {
                 CleanupRoute::Local => session_ms,
                 CleanupRoute::Server if server => session_ms,
-                CleanupRoute::Cloud if cloud => st.cfg.cloud.cleanup_timeout_ms(),
+                CleanupRoute::Cloud if cloud => st
+                    .cfg
+                    .cloud_as(st.cfg.text_provider(Function::Cleanup))
+                    .cleanup_timeout_ms(),
                 _ => 0,
             })
             .sum();

@@ -323,11 +323,11 @@ async function refreshList(): Promise<void> {
   $<HTMLElement>("mt_empty").hidden = list.length > 0;
 }
 
-/** Who wrote the summary; the cloud route by the saved provider (D96). */
+/** Who wrote the summary; the cloud route by Summaries' engine now (D96, D200). */
 function summaryBy(engine: string): string {
   if (engine === "local") return "this PC's AI model";
   if (engine === "server") return "the Murmur server";
-  if (engine === "cloud") return cloudShortName(providerOf(views.or));
+  if (engine === "cloud") return cloudShortName(views.fns?.find((t) => t.function === "summaries")?.engine === "own_ai" ? "custom" : "openrouter");
   return engine;
 }
 
@@ -373,7 +373,7 @@ function showSummary(m: Meeting): void {
   btn.disabled = running || s?.status === "pending";
 }
 
-/** A meeting route inside a sentence; the cloud route by the saved provider (D96). */
+/** A meeting route inside a sentence; the cloud route by speech's engine (D96). */
 function routeName(r: string): string {
   if (r === "local") return "this PC";
   if (r === "remote") return "the Murmur server";

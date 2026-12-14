@@ -98,16 +98,13 @@ data class DevSettings(
     val prefer: Prefer
         get() = if (routeOrder.firstOrNull { it == Route.SERVER || it == Route.CLIENT } == Route.CLIENT) Prefer.CLIENT else Prefer.SERVER
 
-    /** D78: these settings with cloud speech off when LiteLLM is the Cloud provider ([CloudSettings.sttAvailable]; its consent is kept). */
-    fun oneCloudProvider(): DevSettings = if (allowCloud && !cloud.sttAvailable) copy(allowCloud = false) else this
-
     /**
      * What the router runs with (§1.3 "effective flags"). TLS follows the Host field's scheme: plain
-     * `ws://` to the user's own server is allowed at any address (D111). D78: no cloud speech
-     * while LiteLLM is the Cloud provider ([oneCloudProvider]). That is the only rule today; the
-     * ~30 router-facing call sites keep this name so a future rule lands in one place.
+     * `ws://` to the user's own server is allowed at any address (D111). No rule today (D200 retired
+     * D78's one Cloud provider); the ~30 router-facing call sites keep this name so a future rule
+     * lands in one place.
      */
-    fun effective() = oneCloudProvider()
+    fun effective() = this
 
     /** Cloud cleanup is on and in the order (the router still checks consent, key, circuit and budget per call). */
     val cloudCleanupRouted: Boolean get() = allowCloudCleanup && CleanupRoute.CLOUD in cleanupOrder

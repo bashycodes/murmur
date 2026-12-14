@@ -146,7 +146,7 @@ impl Router {
     /// success and records a failure otherwise.
     pub(super) fn note_probe(&self, view: &SttView, h: &HealthReport) {
         let mut st = self.state.lk();
-        if stt_view(&st.cfg.cloud) == *view {
+        if stt_view(&st.cfg) == *view {
             if h.ok {
                 st.cloud_circuit = Circuit::new(true);
             } else if let Some(k) = h.error.as_deref().and_then(failure_from_str) {
@@ -227,7 +227,10 @@ impl Router {
                 .then(|| st.cloud_circuit.status(now)),
             cleanup_circuit: (self.cleanup_factory.is_some()
                 || self.custom_cleanup_factory.is_some())
-            .then(|| self.gate.circuit_status()),
+            .then(|| {
+                self.text_gate(st.cfg.text_provider(Function::Cleanup))
+                    .circuit_status()
+            }),
         }
     }
 
@@ -237,6 +240,7 @@ impl Router {
         st.circuit = Circuit::new(false);
         st.cloud_circuit = Circuit::new(true);
         self.gate.reset_circuit();
+        self.own_gate.reset_circuit();
         self.command_gate.reset_circuit();
         self.server_clean.reset_circuit();
     }

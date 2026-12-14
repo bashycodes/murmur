@@ -1,15 +1,16 @@
 // D96, D198: what the cloud route is called, from the saved provider:
 // "OpenRouter", or "AI server" for the OpenAI-compatible path (D52, wire
-// "custom", e.g. a LiteLLM proxy); "Murmur server" is murmur-server. The Cloud provider switch on Settings → Engines picks one of the two.
+// "custom", e.g. a LiteLLM proxy); "Murmur server" is murmur-server. D200:
+// each function picks one of the two on Settings → Functions.
 // Also which model and host the provider uses, and whether its cleanup is
 // ready. Pure, so `npm test` runs it on the built dist without a page.
 export const OWN_AI_SERVER = "AI server";
 export const OWN_AI_SERVER_FULL = "AI server (OpenAI-compatible)";
 const OWN_IN_SENTENCE = "the AI server";
 const isOwn = (p) => p === "custom";
-/** The saved provider (one at a time, D78); OpenRouter when unknown. */
-export function providerOf(or) {
-    return or?.cleanup.provider ?? "openrouter";
+/** The cloud engine speech (default) or AI cleanup runs on (D200); OpenRouter when unknown. */
+export function providerOf(or, purpose = "stt") {
+    return (purpose === "stt" ? or?.stt.provider : or?.cleanup.provider) ?? "openrouter";
 }
 /** The provider's name on its own: "OpenRouter" / "AI server (OpenAI-compatible)". */
 export function providerName(p) {
@@ -39,7 +40,7 @@ export function ownServerOr(host) {
 export function providerModel(or, purpose) {
     if (!or)
         return "";
-    const own = isOwn(providerOf(or));
+    const own = isOwn(providerOf(or, purpose));
     if (purpose === "stt")
         return own ? or.stt.custom_model ?? "" : or.stt.model;
     return own ? or.cleanup.custom.model : or.cleanup.model;
@@ -47,7 +48,7 @@ export function providerModel(or, purpose) {
 /** The same model as a short label: OpenRouter's id without its vendor (`meta-llama/x` -> `x`), the AI server's as typed. */
 export function providerModelLabel(or, purpose) {
     const id = providerModel(or, purpose);
-    return isOwn(providerOf(or)) ? id : id.split("/").pop() ?? id;
+    return isOwn(providerOf(or, purpose)) ? id : id.split("/").pop() ?? id;
 }
 /**
  * The cloud cleanup route could answer now: on, consent given, and a key

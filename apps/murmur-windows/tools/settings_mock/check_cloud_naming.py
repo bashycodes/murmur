@@ -48,7 +48,7 @@ with sync_playwright() as p:
         pg.screenshot(path=str(out / f"{label}-naming-{page}.png"), full_page=True)
     # D194: OpenRouter is a row on Settings -> Engines, no longer a nav tab.
     seen["engines row"] = pg.locator("#engine_row_openrouter").inner_text().strip()
-    seen["provider button"] = text(pg, '#cloud_provider_seg [data-cloud-provider="custom"]')
+    seen["own ai row"] = pg.locator("#engine_row_own_ai").inner_text().strip()
     seen["cleanup card title"] = text(pg, "#or_cleanup_title")
     seen["engines card ai"] = text(pg, "#eng_ai")
     # D177: one row per function off this PC (privacy-rows.test.mjs checks the wording).
@@ -56,7 +56,7 @@ with sync_playwright() as p:
     for k, v in seen.items():
         print(f"  {k}: {v}")
     if check_mode:
-        check("own AI server named", "AI server" in seen["provider button"], seen["provider button"])
+        check("own AI server named", "AI server" in seen["own ai row"], seen["own ai row"])
         check("cleanup card title names own AI server", "AI server" in seen["cleanup card title"] and "Cloud" not in seen["cleanup card title"], seen["cleanup card title"])
         check("engines card: model, then the Murmur server", seen["engines card ai"].endswith("Murmur server"), seen["engines card ai"])
         check("Text to the Murmur server row shown", "Text to the Murmur server" in seen["leave rows"], seen["leave rows"])

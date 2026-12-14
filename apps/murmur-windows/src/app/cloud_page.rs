@@ -272,7 +272,7 @@ pub(super) fn dev_or_set_cleanup(
     })
 }
 
-/// D52: the cleanup provider selector and the custom server's base URL,
+/// D52: the AI server's base URL,
 /// model and time limit (D121: the typed host is the consent unless a key is
 /// saved for another one).
 #[tauri::command]
@@ -375,16 +375,17 @@ pub(super) async fn dev_or_test_stt(
 ) -> Result<murmur_router::HealthReport, String> {
     let state = app.state::<AppState>();
     let router = state.router.get().cloned().ok_or("router not ready")?;
-    let cloud = state.prefs.read().unwrap().developer.cloud.clone();
+    let dev = state.prefs.read().unwrap().developer.clone();
+    let cloud = dev.cloud.clone();
     let key = match key.as_deref().map(str::trim) {
         Some(k) if !k.is_empty() => Some(murmur_router::SecretString::new(
             credentials::normalize_key(k)?,
         )),
         _ => None,
     };
-    // D85: the proxy when it is the speech provider (the OpenRouter key
-    // field's text is never sent there).
-    let litellm = cloud.speech_provider() == murmur_router::CloudProvider::LiteLlm;
+    // D85: the proxy when Speech runs on it (the OpenRouter key field's
+    // text is never sent there).
+    let litellm = dev.speech_provider() == murmur_router::CloudProvider::LiteLlm;
     tauri::async_runtime::spawn_blocking(move || {
         if litellm {
             router
@@ -410,14 +411,14 @@ pub(super) struct CleanupTest {
     model: String,
 }
 
-/// "Test cleanup" on the selected provider (D52): OpenRouter with its key,
+/// "Test cleanup" on AI cleanup's cloud engine (D52): OpenRouter with its key,
 /// or the custom server with its optional key (the saved one only for the
 /// consented host). Never the OpenRouter key on a custom server.
 #[tauri::command]
 pub(super) async fn dev_or_test_cleanup(app: AppHandle) -> Result<CleanupTest, String> {
     let state = app.state::<AppState>();
     let router = state.router.get().cloned().ok_or("router not ready")?;
-    let cloud = state.prefs.read().unwrap().developer.cloud.clone();
+    let cloud = state.prefs.read().unwrap().developer.cleanup_cloud();
     if !cloud.provider.is_openrouter() {
         let cc = cloud.custom_cleanup;
         let key = credentials::custom_key_for(

@@ -392,14 +392,6 @@ function confirmOr(title: string, body: string, ok: string): Promise<boolean> {
   });
 }
 
-/** Starts a backend error that asks to confirm moving functions (D177, `functions::CONFIRM`). */
-export const CONFIRM = "Confirm: ";
-
-/** One dialog naming every function a pick or provider switch moves (and what OpenRouter would receive). */
-export function confirmMoves(body: string): Promise<boolean> {
-  return confirmOr("Move these functions too?", body, "Move them");
-}
-
 // ---- account
 
 async function orSaveKey(): Promise<void> {
@@ -598,11 +590,6 @@ export function setCloudTimeouts(ms: number): Promise<void> {
 
 // ---- D52: custom cleanup server
 
-/** OpenRouter's cleanup consent dialog (the own AI server has none, D121). */
-function askCleanupConsent(): Promise<boolean> {
-  return askDialog("or_cleanup_consent_dlg", "or_cleanup_consent_ok", "or_cleanup_consent_cancel");
-}
-
 /** The user edited the address field this session: a recommendation never replaces it, even when cleared (D121). */
 let addressEdited = false;
 
@@ -648,74 +635,27 @@ function showCustom(v: OrView): void {
   $<HTMLElement>("cu_key_entry").hidden = cu.key.set;
 }
 
-/** D78 provider texts under the Cloud provider switch on Engines (design: provDesc / offers). */
-const PROVIDER_TEXT: Record<CloudProvider, { desc: string; offers: string }> = {
-  openrouter: {
-    desc: "Hundreds of models, pay per use.",
-    offers: "",
-  },
-  custom: {
-    desc: "Any OpenAI-compatible server you run.",
-    offers: "",
-  },
-};
-
-/** The parts of the Engines pages and AI cleanup for the saved `provider`
- *  (`data-cloud` on Engines → OpenRouter and AI server, `data-provider` in the cleanup card). */
+/** AI cleanup's card for its cloud engine (`provider`, D200: AI cleanup's own pick). */
 function showProviderRows(provider: CloudProvider): void {
-  for (const b of document.querySelectorAll<HTMLButtonElement>("#cloud_provider_seg [data-cloud-provider]")) {
-    const on = b.dataset.cloudProvider === provider;
-    b.setAttribute("aria-checked", String(on));
-    b.classList.toggle("is-on", on);
-  }
-  const t = PROVIDER_TEXT[provider];
-  $<HTMLElement>("cloud_provider_desc").textContent = t.desc;
-  $<HTMLElement>("cloud_provider_offers").textContent = t.offers;
   // D96, D198: "OpenRouter" or "AI server".
   $<HTMLElement>("or_cleanup_title_name").textContent = cloudRouteTitle(provider);
-  for (const r of document.querySelectorAll<HTMLElement>("[data-cloud]")) {
-    r.hidden = r.dataset.cloud !== provider;
-  }
   for (const r of $<HTMLElement>("or_cleanup_box").querySelectorAll<HTMLElement>("[data-provider]")) {
     r.hidden = r.dataset.provider !== provider;
   }
-  // "Test cleanup" sends a fixed sample to the selected provider (D52).
+  // "Test cleanup" sends a fixed sample to that engine (D52).
   $<HTMLElement>("or_cleanup_test_out").textContent = "";
 }
 
-/** Save the provider selector and the custom server's fields together.
- *  Custom is saved as soon as it is picked (D52): the selector always shows
- *  what dictation uses, and the server is used once address and model are set. */
-async function cuApply(provider: CloudProvider, consent: boolean): Promise<boolean> {
+/** Save the AI server's fields together; it is used once address and model are set (D52). */
+async function cuApply(): Promise<boolean> {
   const form = {
-    provider,
     base_url: $<HTMLInputElement>("cu_base_url").value,
     model: $<HTMLInputElement>("cu_model").value,
     // Set only by AI cleanup → Give up after (setCloudTimeouts): kept.
     timeout_ms: cloudTimeout("custom", views.or?.cleanup.custom.timeout_ms ?? 4000),
-    consent,
     stt_model: $<HTMLSelectElement>("cu_stt_model").value,
-    confirm: "",
   };
-  const saved = "Saved — applies to the next dictation";
-  let r: OrView | null;
-  try {
-    r = await invoke<OrView>("dev_or_set_custom_cleanup", { form });
-    setStatus("or_cleanup_msg", saved, true);
-  } catch (e) {
-    const msg = String(e);
-    // D177: a switch that moves functions asks once; cancel saves nothing.
-    if (!msg.startsWith(CONFIRM)) {
-      setStatus("or_cleanup_msg", msg, false);
-      r = null;
-    } else if (await confirmMoves(msg.slice(CONFIRM.length))) {
-      form.confirm = msg;
-      r = await orCall<OrView>("dev_or_set_custom_cleanup", { form }, "or_cleanup_msg", saved);
-    } else {
-      if (views.or) showOr(views.or);
-      return false;
-    }
-  }
+  const r = await orCall<OrView>("dev_or_set_custom_cleanup", { form }, "or_cleanup_msg", "Saved — applies to the next dictation");
   if (r) {
     showOr(r);
     // Edited and saved: the field shows the address as saved (with /v1).
@@ -724,29 +664,19 @@ async function cuApply(provider: CloudProvider, consent: boolean): Promise<boole
   return r !== null;
 }
 
-/** A provider switch, or an edit of the own AI server's fields. A switch to
- *  OpenRouter while cloud cleanup is on asks its consent first; the own AI
- *  server never asks (D121). With an address but no model yet, it then
- *  tests the server, which picks the model (`cuModelsNow`). */
-function cuChanged(provider: CloudProvider): Promise<void> {
+/** An edit of the own AI server's fields; it never asks (D121). With an
+ *  address but no model yet, it then tests the server, which picks the
+ *  model (`cuModelsNow`). */
+function cuChanged(): Promise<void> {
   return writes.run(async () => {
-    const c = views.or?.cleanup;
-    let consent = false;
-    if (c?.allow && provider === "openrouter" && !c.consent) {
-      consent = await askCleanupConsent();
-      if (!consent) {
-        if (views.or) showOr(views.or);
-        return;
-      }
-    }
-    if ((await cuApply(provider, consent)) && needsModel()) await cuModelsNow("cu_test_out");
+    if ((await cuApply()) && needsModel()) await cuModelsNow("cu_test_out");
   });
 }
 
-/** The own AI server is picked with an address but no cleanup model yet. */
+/** The own AI server has an address but no cleanup model yet. */
 function needsModel(): boolean {
-  const c = views.or?.cleanup;
-  return c?.provider === "custom" && c.custom.base_url !== "" && c.custom.model === "";
+  const c = views.or?.cleanup.custom;
+  return c !== undefined && c.base_url !== "" && c.model === "";
 }
 
 /** Save: the typed key is tested on the typed address and saved (bound to
@@ -853,7 +783,7 @@ async function cuPickModels(ids: string[], speechIds: string[]): Promise<string>
   );
   sel.value = savedStt || (speechIds[0] ?? "");
   const changed = model !== savedModel || sel.value !== savedStt;
-  if (changed && views.or?.cleanup.provider === "custom" && !(await cuApply("custom", false))) return "";
+  if (changed && !(await cuApply())) return "";
   const speech = speechIds.length === 0 ? " · no speech model" : ` · speech model ${sel.value}`;
   return `${model ? ` · cleans with ${model}` : ""}${speech}`;
 }
@@ -1078,16 +1008,8 @@ function wire(): void {
   $<HTMLElement>("or_cleanup_sort").addEventListener("change", () => void writes.run(() => orApplyCleanup(false)));
   $<HTMLButtonElement>("or_cleanup_change").addEventListener("click", () => void openPicker("cleanup"));
   $<HTMLButtonElement>("or_cleanup_test").addEventListener("click", () => void orTestCleanup());
-  // The saved provider; the Cloud page's switch saves a new one (D78).
-  const provider = (): CloudProvider => views.or?.cleanup.provider ?? "openrouter";
-  for (const b of document.querySelectorAll<HTMLButtonElement>("#cloud_provider_seg [data-cloud-provider]")) {
-    b.addEventListener("click", () => {
-      const picked = (b.dataset.cloudProvider ?? "openrouter") as CloudProvider;
-      if (picked !== provider()) void cuChanged(picked);
-    });
-  }
   for (const id of ["cu_base_url", "cu_model", "cu_stt_model"]) {
-    $<HTMLElement>(id).addEventListener("change", () => void cuChanged(provider()));
+    $<HTMLElement>(id).addEventListener("change", () => void cuChanged());
   }
   $<HTMLSelectElement>("cu_model_sel").addEventListener("change", () => {
     const v = $<HTMLSelectElement>("cu_model_sel").value;
@@ -1099,7 +1021,7 @@ function wire(): void {
     }
     input.value = v;
     input.hidden = true;
-    void cuChanged(provider());
+    void cuChanged();
   });
   $<HTMLInputElement>("cu_base_url").addEventListener("input", () => {
     addressEdited = true;

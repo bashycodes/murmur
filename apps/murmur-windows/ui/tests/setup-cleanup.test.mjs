@@ -112,8 +112,11 @@ test("turning AI cleanup on from none saves Medium; a saved strength stays", () 
   for (const l of ["light", "medium", "high"]) assert.equal(levelWhenOn(l), l);
 });
 
-test("own AI server is listed above Cloud, in setup and in the Cloud provider switch on Engines", () => {
+test("own AI server is listed above Cloud, in setup and on Engines", () => {
   const order = (html, attr) => [...html.matchAll(new RegExp(`${attr}="([a-z]+)"`, "g"))].map((m) => m[1]);
   assert.deepEqual(order(TEMPLATE, "data-ob-cleanup"), ["rules", "pc", "server", "own", "cloud"]);
-  assert.deepEqual(order(settingsEnginesPage.template, "data-cloud-provider"), ["custom", "openrouter"]);
+  const t = settingsEnginesPage.template;
+  assert.ok(t.indexOf("engine_row_own_ai") < t.indexOf("engine_row_openrouter"));
+  // D200: two separate engines, no switch between them.
+  assert.doesNotMatch(t, /cloud_provider_seg/);
 });

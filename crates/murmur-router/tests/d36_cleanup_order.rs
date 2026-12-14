@@ -1082,7 +1082,7 @@ fn an_explicit_translate_or_summaries_engine_wins_over_the_cleanup_order() {
     assert_eq!(translate(&k).unwrap(), SERVER_OUT);
     assert_eq!((k.local_calls(), k.cloud_calls()), (0, 0));
     assert!(has(&dictate(&k.router), LOCAL_OUT), "dictations unchanged");
-    // Summaries chose OpenRouter (the Cloud provider) while cleanup is local.
+    // Summaries chose OpenRouter while cleanup is local.
     let mut c = cfg(&[L]);
     c.functions = Functions([(Function::Summaries, Engine::OpenRouter)].into());
     let k = rig(c);
@@ -1092,9 +1092,12 @@ fn an_explicit_translate_or_summaries_engine_wins_over_the_cleanup_order() {
         .function_cleaner(Function::Summaries, base)
         .unwrap();
     assert_eq!(cl.engine(), "cloud");
-    // An explicit cloud engine must be the Cloud provider.
+    // D200: any cloud engine, whatever the stored provider; the AI
+    // server's settings must then be valid.
     let mut c = cfg(&[L]);
     c.functions = Functions([(Function::Translate, Engine::OwnAi)].into());
+    assert!(c.validate().is_ok());
+    c.cloud.custom_cleanup.base_url = "not a url".into();
     assert!(c.validate().is_err());
 }
 

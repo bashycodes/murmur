@@ -128,7 +128,7 @@ impl Router {
         match r {
             Route::Server => self.remote_factory.is_some(),
             Route::Client => st.local_capable,
-            Route::Cloud => self.cloud_supported(&st.cfg.cloud),
+            Route::Cloud => self.cloud_supported(&st.cfg),
         }
     }
 
@@ -136,7 +136,7 @@ impl Router {
     pub(super) fn ranked_routes(&self, st: &State) -> Vec<Route> {
         let server_eff = self.remote_factory.is_some() && st.cfg.allow_server;
         let client_eff = st.local_capable && st.cfg.allow_client;
-        let cloud_eff = self.cloud_supported(&st.cfg.cloud) && st.cfg.allow_cloud;
+        let cloud_eff = self.cloud_supported(&st.cfg) && st.cfg.allow_cloud;
         let list = if st.cfg.order.is_empty() {
             // Legacy D17 policy: never the cloud.
             match st.cfg.prefer {

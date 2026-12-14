@@ -492,3 +492,60 @@ fn own_server_speech_follows_the_key_binding() {
     let k = rig(RouterConfig::default(), None);
     assert!(k.router.own_server_speech().is_none());
 }
+
+/// D200: each text function uses its own cloud engine, whatever the stored
+/// D78 provider says: AI cleanup on OpenRouter, Translate on the AI server.
+#[test]
+fn each_function_uses_its_own_cloud_engine() {
+    let mut c = custom_cfg();
+    c.cloud.openrouter.cleanup.consent_host = "openrouter.ai".into();
+    c.cloud.openrouter.cleanup.consent_at_ms = 1;
+    c.functions = Functions(
+        [
+            (Function::Speech, Engine::Device),
+            (Function::Cleanup, Engine::OpenRouter),
+            (Function::Translate, Engine::OwnAi),
+        ]
+        .into(),
+    );
+    c.validate().unwrap();
+    let k = rig(c, None);
+    assert!(dictate(&k.router).final_text.contains(OR_OUT));
+    assert_eq!((k.or.calls(), k.custom.calls()), (1, 0));
+    assert_eq!(
+        k.router.cleanup_status().provider,
+        CloudProvider::OpenRouter
+    );
+    let base = Some(Arc::new(Local) as Arc<dyn Cleaner>);
+    let tr = k
+        .router
+        .function_cleaner(Function::Translate, base)
+        .unwrap();
+    let p = CleanPrompt {
+        system: String::new(),
+        examples: Vec::new(),
+        user: "hola".into(),
+        transcript: "hola".into(),
+        source: None,
+        counts: Default::default(),
+    };
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    assert_eq!(tr.clean(&p, deadline).unwrap(), CUSTOM_OUT);
+    assert_eq!((k.or.calls(), k.custom.calls()), (1, 1));
+    // Swapped: AI cleanup on the AI server, Translate on OpenRouter.
+    let mut c = k.router.config();
+    c.cloud.provider = CloudProvider::OpenRouter;
+    c.functions.0.insert(Function::Cleanup, Engine::OwnAi);
+    c.functions
+        .0
+        .insert(Function::Translate, Engine::OpenRouter);
+    k.router.update_config(c);
+    assert!(dictate(&k.router).final_text.contains(CUSTOM_OUT));
+    // Status reads the AI server's model, timeout and consent, though the
+    // stored provider says OpenRouter.
+    let st = k.router.cleanup_status();
+    assert_eq!(st.provider, CloudProvider::LiteLlm);
+    assert_eq!((st.host.as_str(), st.consent), ("10.0.0.5", true));
+    assert_eq!(st.model, "Qwen/Qwen2.5-7B-Instruct");
+    assert_eq!(st.timeout_ms, 4000);
+}

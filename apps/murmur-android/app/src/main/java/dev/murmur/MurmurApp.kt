@@ -379,7 +379,6 @@ class MurmurApp : Application() {
                 debugLog.event("cloud_migration", "migrated=${r.migrated} removed=${r.removedNames.size} key_moved=${r.keyFrom != null} cloud_disabled=${r.cloudDisabled}")
             }
         }
-        if (runCatching { CloudMigration.fixOneProvider(dev) }.getOrDefault(false)) debugLog.event("cloud_one_provider", "cloud_stt=off")
         if (runCatching { CloudMigration.implyOwnServerConsent(dev, cloudKeys.has(LiteLLM.ID), System.currentTimeMillis()) }.getOrDefault(false)) {
             debugLog.event("own_server_consent", "implied")
         }

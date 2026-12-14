@@ -69,11 +69,11 @@ The online engine reached with the user's OpenRouter key. Its Engines page and e
 _Avoid_: Cloud (as a page or label), AI provider, online service
 
 **Cloud**:
-The two engines that send text or audio off the user's own machines: OpenRouter or the **AI server**, one **Cloud provider** at a time (enforced by each app's settings layer). Consent refusals name the destination (provider and host, e.g. "AI server (10.0.0.5)") because consent is bound to it (D52, D78). On Windows the AI server asks no consent: typing its address is the consent (D121); a Murmur server may recommend that address (`hello_ok.ai_server`). Other messages say "the cloud".
+The two engines that send text or audio off the user's own machines: OpenRouter and the **AI server**. They are separate engines: each function picks either, and both can be set up at once (D200; "one Cloud provider at a time", D78, is retired). Consent refusals name the destination (provider and host, e.g. "AI server (10.0.0.5)") because consent is bound to it (D52, D78). On Windows the AI server asks no consent: typing its address is the consent (D121); a Murmur server may recommend that address (`hello_ok.ai_server`). Other messages say "the cloud".
 _Avoid_: OpenRouter (as the umbrella term), online service
 
 **AI server**:
-The Cloud provider that is any other OpenAI-compatible endpoint the user runs (typically a LiteLLM proxy; vLLM or Ollama work too). Labels say "AI server (OpenAI-compatible)" where it sits next to the Murmur server (Functions pickers, Windows Engines), "AI server" elsewhere, "the AI server" in sentences (D198). In code and settings it is still `custom` or `own_ai` (`cloud.cleanup_provider = "custom"`, `cloud.custom_cleanup`, key id `custom`; its speech model is `cloud.custom_cleanup.stt_model`; D52, D78, D85).
+The cloud engine that is any other OpenAI-compatible endpoint the user runs (typically a LiteLLM proxy; vLLM or Ollama work too). Labels say "AI server (OpenAI-compatible)" where it sits next to the Murmur server (Functions pickers, Windows Engines), "AI server" elsewhere, "the AI server" in sentences (D198). In code and settings it is still `custom` or `own_ai` (`cloud.custom_cleanup`, key id `custom`; its speech model is `cloud.custom_cleanup.stt_model`; D52, D78, D85). `cloud.cleanup_provider = "custom"` now only says AI cleanup's cloud engine where no function choice exists (D200).
 _Avoid_: your own AI server, custom server (in UI copy), local server (that is the Murmur server), your server (that is the Murmur server)
 
 **Carousel**:
@@ -90,7 +90,7 @@ _Avoid_: TTS, narrate, text to speech (the engine, not the feature)
 
 **Engine**:
 A place a function runs: this device (phone or PC), the **Murmur server**, the **AI server** (OpenAI-compatible, e.g. LiteLLM) or **OpenRouter**. Each function has exactly one; there is no fallback list (D167).
-_Avoid_: route (the old speech list's entries), provider (a Cloud provider is one of the two cloud engines), backend
+_Avoid_: route (the old speech list's entries), provider, Cloud provider (retired, D200), backend
 
 **Function**:
 Something the app does that needs an engine: speech to text, Hebrew speech (Android), meetings (Windows), AI cleanup, commands and plugins, translate, read aloud, summaries (Windows), calls (Android, on the device only). Its own options (model, voice, target language) stay with it (D167). Windows picks each one's engine on Settings → **Functions** (D177).

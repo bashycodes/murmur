@@ -57,7 +57,6 @@ import kotlin.concurrent.thread
  *   OpenRouter          the key (Save, Test), the consents given, this month's cost, and a row to its
  *                       sub-page Models & limits ([EXTRA_CLOUD]: [CloudSection], privacy, speech-to-text,
  *                       cleanup, usage; formerly the separate cloud page)
- * The list starts with the cloud provider switch (the AI server | OpenRouter, as on Windows).
  * Which engine each function uses is chosen on Settings → Functions (D178). Keys and the token never
  * reach the a11y tree, logs or the badges.
  * The server form auto-saves like every settings page: valid edits when leaving or backgrounding ([DevDraft]).
@@ -139,8 +138,6 @@ class EnginesActivity : Activity() {
     /** The list: a row per engine with its status; a row opens its page. */
     private fun LinearLayout.list() = with(ui) {
         note(INTRO)
-        val col = this@list
-        CloudSection(this@EnginesActivity, ui).also { c -> c.renderProvider(col); refreshers += c::refresh }
         sectionLabel(TITLE)
         card {
             for ((e, icon) in ICONS) {
@@ -529,7 +526,6 @@ class EnginesActivity : Activity() {
         }
         proxyModels = m.models
         addressEdited = false
-        val before = app.dev.load()
         try {
             CloudPage.bindKeyInOrder(typed, ::setOwnKey) { change { CloudPage.ownServerTested(it, url, m.models, System.currentTimeMillis()) } }
         } catch (e: Exception) {
@@ -541,9 +537,7 @@ class EnginesActivity : Activity() {
         refresh()
         when {
             CloudPage.customMissing(now.cloud.customCleanup) != null -> pickCustomModel()
-            !now.cloud.customProvider -> customResult.show("$line. Saved. Pick it as the cloud provider to use it.", Tone.OK)
-            before.allowCloud && !now.allowCloud -> customResult.show("$line. ${CloudText.LITELLM_STT_OFF_NOTICE}", Tone.WARN)
-            now.cloudCleanupRouted -> customResult.show("$line. Cleanup uses ${now.cloud.customCleanup.model}.", Tone.OK)
+            Engine.OWN_AI !in now.functions.values -> customResult.show("$line. Saved. Pick it in Functions to use it.", Tone.OK)
         }
     }
 
@@ -592,7 +586,7 @@ class EnginesActivity : Activity() {
             val more = navRow(R.drawable.ic_dev_route, MODELS_AND_LIMITS) { startActivity(modelsAndLimits(this@EnginesActivity)) }
             refreshers += {
                 val u = dev.murmur.data.CloudUsage.decode(app.engine.router()?.cloudUsageJson() ?: app.dev.cloudUsageJson)
-                more.setSubtitle(SettingsSummary.cloud(app.dev.load(), app.cloudKeys.has(OpenRouter.ID), u))
+                more.setSubtitle(SettingsSummary.openRouter(app.cloudKeys.has(OpenRouter.ID), u))
             }
         }
     }

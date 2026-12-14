@@ -27,7 +27,7 @@ import java.io.File
  * the rest of a function's settings below (AI cleanup's strength and time limit, Read aloud's speed
  * and voices). The engines themselves are set up on Engines.
  * An engine that isn't set up is listed disabled with why, and the page links to Engines. A pick
- * applies at once ([Functions.set]); what else it moves and OpenRouter's consent are asked first, in one dialog.
+ * applies at once ([Functions.set]); OpenRouter's consent is asked first (D200: a pick never moves another function).
  * Calls run on this phone only and are listed for clarity.
  */
 internal class FunctionsPage(

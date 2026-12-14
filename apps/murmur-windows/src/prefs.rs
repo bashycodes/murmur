@@ -1153,23 +1153,20 @@ mod tests {
 
     #[test]
     fn custom_cleanup_server_survives_save_and_load() {
-        // Owner report (1.1.2): Custom picked, address typed, no model yet,
-        // then the key's Save reloaded the settings. Saved through the
-        // page's edit, it must come back as Custom with that address.
+        // Owner report (1.1.2): address typed, no model yet, then the key's
+        // Save reloaded the settings. Saved through the page's edit, it
+        // must come back with that address.
         let d = tmpdir("custom-cleanup");
         let path = d.join(FILE_NAME);
         let mut p = Prefs::default();
         crate::openrouter::apply_custom_cleanup(
             &mut p.developer,
             &crate::openrouter::CustomCleanupForm {
-                provider: murmur_router::CloudProvider::LiteLlm,
                 base_url: "http://100.64.0.99:4100".into(),
                 model: String::new(),
                 timeout_ms: 4000,
-                consent: false,
                 stt_model: None,
                 key_saved: false,
-                confirm: String::new(),
             },
             5,
         )
@@ -1178,7 +1175,6 @@ mod tests {
         let (q, o) = Prefs::load(&path);
         assert_eq!(o, LoadOutcome::Loaded);
         let c = &q.developer.cloud;
-        assert_eq!(c.provider, murmur_router::CloudProvider::LiteLlm);
         assert_eq!(c.custom_cleanup.base_url, "http://100.64.0.99:4100/v1");
         assert_eq!(q.developer.cloud, p.developer.cloud);
         // With a model and consent too.
