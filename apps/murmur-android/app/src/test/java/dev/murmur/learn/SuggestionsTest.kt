@@ -24,6 +24,16 @@ class SuggestionsTest {
         assertTrue(gone.add(listOf(cand("tailskale", "Tailscale")), "x", 3, emptyList()).next.pending.isEmpty())
     }
 
+    @Test fun rankedPutsMostFixedFirstThenNewest() {
+        val s = Suggestions(listOf(
+            Suggestion("Vexmar", "vex mar", "a", ts = 3),
+            Suggestion("Quillon", "quill on", "a", ts = 2, count = 4),
+            Suggestion("Zorbit", "zor bit", "a", ts = 1),
+            Suggestion("Brindle", "brin dle", "a", ts = 5, count = 2),
+        ))
+        assertEquals(listOf("Quillon", "Brindle", "Vexmar", "Zorbit"), s.ranked().map { it.word })
+    }
+
     @Test fun replacementTargetsCountAsKnown() {
         val r = Suggestions().add(listOf(cand("mer mur", "Murmur")), "a", 1, listOf(DictEntry("mer mur app", "Murmur")))
         assertTrue(r.added.isEmpty())

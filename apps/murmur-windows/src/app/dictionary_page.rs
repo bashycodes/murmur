@@ -17,7 +17,7 @@ pub(super) fn recent_apps_clear(state: tauri::State<'_, AppState>) -> Result<(),
 
 #[tauri::command]
 pub(super) fn suggestions_list(state: tauri::State<'_, AppState>) -> Vec<sugg::Suggestion> {
-    state.suggestions.lock().unwrap().data.pending.clone()
+    state.suggestions.lock().unwrap().data.ranked()
 }
 
 /// Explicit accept: the only way a learned word reaches the dictionary.
