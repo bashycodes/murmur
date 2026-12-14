@@ -97,11 +97,11 @@ fn litellm_view(c: &CustomCleanupConfig) -> SttView {
     }
 }
 
-/// The STT view of the provider cloud speech goes to (D85).
-fn stt_view(c: &CloudConfig) -> SttView {
+/// The STT view of the provider cloud speech goes to (D85, D200).
+fn stt_view(c: &RouterConfig) -> SttView {
     match c.speech_provider() {
-        CloudProvider::OpenRouter => or_view(&c.openrouter),
-        CloudProvider::LiteLlm => litellm_view(&c.custom_cleanup),
+        CloudProvider::OpenRouter => or_view(&c.cloud.openrouter),
+        CloudProvider::LiteLlm => litellm_view(&c.cloud.custom_cleanup),
     }
 }
 
@@ -282,6 +282,8 @@ struct State {
     command_plan: Option<CleanupPlan>,
     /// (cleanup view, key) the gate's cleaner was built for.
     cleanup_built: Option<(CleanupView, Option<SecretString>)>,
+    /// D200: the same for the AI server's text gate.
+    own_built: Option<(CleanupView, Option<SecretString>)>,
     /// D126: the same for the command gate.
     command_built: Option<(CleanupView, Option<SecretString>)>,
     /// A `prewarm` is connecting.
@@ -317,7 +319,7 @@ impl State {
         // D85: the LiteLLM proxy once it has a speech model. Its own audio
         // consent, bound to its host; the key is optional; the OpenRouter
         // budget never counts it (D52).
-        if self.cfg.cloud.speech_provider() == CloudProvider::LiteLlm {
+        if self.cfg.speech_provider() == CloudProvider::LiteLlm {
             let c = self.cfg.cloud.custom_cleanup.clone();
             c.validate().map_err(|e| not_cfg(&e))?;
             if !c.stt_ready() {
@@ -330,9 +332,6 @@ impl State {
             }
             return Ok(CloudGate::LiteLlm(c, self.custom_key.clone()));
         }
-        // D78: "one Cloud provider at a time" is a Windows settings rule
-        // (prefs), not the router's: Android still pairs LiteLLM cleanup
-        // (without a speech model) with OpenRouter speech.
         let o = self.cfg.cloud.openrouter.clone();
         o.validate().map_err(|e| not_cfg(&e))?;
         if !o.stt.consent_ok() {
@@ -499,9 +498,13 @@ pub struct Router {
     cleanup_factory: Option<CleanupFactory>,
     /// D52: builds the custom-server cleaner.
     custom_cleanup_factory: Option<CustomCleanupFactory>,
-    /// Cloud cleanup checks (D28); its own lock, never taken while it
-    /// waits on `state`.
+    /// OpenRouter's text gate (D28): cleanup checks for AI cleanup,
+    /// Translate and Summaries on OpenRouter; its own lock, never taken
+    /// while it waits on `state`.
     gate: Arc<Gate>,
+    /// D200: the same for those on the AI server (each function picks its
+    /// own cloud engine).
+    own_gate: Arc<Gate>,
     /// D126: Command Mode's own gate for the provider `command_route`
     /// names, whatever the D78 Cloud provider switch says; same checks and
     /// budget, its own circuit.
@@ -687,6 +690,7 @@ impl Router {
         let rep = cfg.migrate_d28();
         let r = Self {
             gate: Arc::new(Gate::new(usage.clone())),
+            own_gate: Arc::new(Gate::new(usage.clone())),
             command_gate: Arc::new(Gate::new(usage.clone())),
             server_clean: Arc::new(ServerClean::new()),
             cleanup_factory: None,
@@ -716,6 +720,7 @@ impl Router {
                 cleanup_plan: None,
                 command_plan: None,
                 cleanup_built: None,
+                own_built: None,
                 command_built: None,
                 warming: false,
             }),
@@ -849,8 +854,8 @@ impl Router {
         self
     }
 
-    /// This build can send speech to the provider `c` picks (D85).
-    fn cloud_supported(&self, c: &CloudConfig) -> bool {
+    /// This build can send speech to the provider `c` picks (D85, D200).
+    fn cloud_supported(&self, c: &RouterConfig) -> bool {
         match c.speech_provider() {
             CloudProvider::OpenRouter => self.cloud_factory.is_some(),
             CloudProvider::LiteLlm => self.custom_stt_factory.is_some(),

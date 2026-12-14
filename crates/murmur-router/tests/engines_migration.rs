@@ -164,10 +164,11 @@ fn an_explicit_choice_wins_and_bad_ones_are_refused() {
     v["functions"] = json!({"calls": "server"});
     let c: RouterConfig = serde_json::from_value(v.clone()).unwrap();
     assert!(c.validate().is_err());
-    // A cloud engine for cleanup must be the Cloud provider (one gate).
+    // D200: either cloud engine, whatever the stored provider.
     v["functions"] = json!({"cleanup": "own_ai"});
     let c: RouterConfig = serde_json::from_value(v).unwrap();
-    assert!(c.validate().is_err());
+    assert!(c.validate().is_ok());
+    assert_eq!(c.cloud_cleanup_engine(), Engine::OwnAi);
 }
 
 /// The shared fixtures (both shells parse them) as a golden table.

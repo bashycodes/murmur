@@ -26,7 +26,7 @@ impl Router {
             st.health = None;
             self.server_clean.reset_circuit();
         }
-        if stt_view(&st.cfg.cloud) != stt_view(&cfg.cloud) {
+        if stt_view(&st.cfg) != stt_view(&cfg) {
             st.cloud = None;
             st.cloud_circuit = Circuit::new(true);
         }
@@ -68,7 +68,7 @@ impl Router {
         if provider_id == CUSTOM_CLEANUP_ID {
             let key = key.filter(|k| !k.is_empty());
             // D85: the proxy's key is its speech key too.
-            let speech = st.cfg.cloud.speech_provider() == CloudProvider::LiteLlm;
+            let speech = st.cfg.speech_provider() == CloudProvider::LiteLlm;
             if st.custom_key != key && speech {
                 st.cloud = None;
                 st.cloud_circuit = Circuit::new(true);
@@ -146,9 +146,13 @@ impl Router {
     /// tested on. Never OpenRouter.
     pub fn own_server_speech(&self) -> Option<(String, Option<SecretString>)> {
         let st = self.state.lk();
-        // A leftover address must not get the text while OpenRouter is chosen.
-        if st.cfg.cloud.provider != CloudProvider::LiteLlm || self.custom_cleanup_factory.is_none()
-        {
+        // A leftover address must not get the text while Read aloud runs
+        // elsewhere (D200: its own engine; no choice = the D78 provider).
+        let chosen = match st.cfg.functions.get(Function::ReadAloud) {
+            Some(e) => e == Engine::OwnAi,
+            None => st.cfg.cloud.provider == CloudProvider::LiteLlm,
+        };
+        if !chosen || self.custom_cleanup_factory.is_none() {
             return None;
         }
         let c = &st.cfg.cloud.custom_cleanup;

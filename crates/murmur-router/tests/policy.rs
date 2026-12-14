@@ -1516,13 +1516,14 @@ fn an_explicit_speech_engine_wins_over_the_order_and_toggles() {
     k.router.start_session(SessionConfig::default()).unwrap();
     assert_eq!(route(&dictate(&k.router)).engine, "local");
     assert_eq!(k.remote.starts(), 0);
-    // An explicit cloud engine must be the Cloud provider (OpenRouter here).
+    // D200: either cloud engine, whatever the stored provider (OpenRouter
+    // here); the AI server without a speech model is its own failure, never
+    // OpenRouter.
     let mut c = cfg(true, true);
     c.functions = Functions([(Function::Speech, Engine::OwnAi)].into());
-    assert_eq!(
-        c.validate().unwrap_err().to_string(),
-        "Speech to text is set to the AI server, which isn't the Cloud provider."
-    );
+    c.validate().unwrap();
+    assert_eq!(c.speech_provider(), CloudProvider::LiteLlm);
+    assert_eq!(c.cloud_speech_engine(), Engine::OwnAi);
 }
 
 // ---- D173: Hebrew speech and Meetings name themselves ------------------------
