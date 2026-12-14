@@ -20,11 +20,20 @@ mod media;
 pub use media::available as media_available;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::time::Duration;
+
+use murmur_core::meeting::{
+    transcribe_stream, ChunkTranscriber, MeetingError, MeetingParams, MeetingTranscriber, Segment,
+    Transcript,
+};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::core_api::{CommitStatus, CoreApi, DictEntry, FieldContext, SessionConfig};
+use crate::core_api::{CommitResult, CoreApi, DictEntry, FieldContext, SessionConfig};
+use crate::meetings::YieldToDictation;
 use crate::prefs::Prefs;
 
 pub const DEFAULT_PORT: u16 = 47201;
@@ -424,34 +433,137 @@ pub fn speech_on(prefs: &Prefs) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// One upload through the user's dictation pipeline (`core` is a router
-/// built for this job with the dictation settings, never the dictation's own): start a session with their config, the Other style group, all
-/// the audio, commit. Blocking (ASR + any AI cleanup).
+/// Longest wait for a running dictation before each chunk (as meetings
+/// yield): a dictation is seconds long, and the caller's request is open.
+pub const MAX_YIELD: Duration = Duration::from_secs(30);
+
+/// A chunk's session holds at most this (the chunker cuts at 30 s).
+const CHUNK_CAP: usize = 32 * 16_000;
+
+/// One chunk of an upload as one dictation on the job's router.
+struct Chunks {
+    core: Arc<dyn CoreApi>,
+    cfg: SessionConfig,
+}
+
+impl ChunkTranscriber for Chunks {
+    fn transcribe_chunk(
+        &self,
+        pcm: &[i16],
+        _: &murmur_core::config::SessionConfig,
+    ) -> murmur_core::CommitResult {
+        let r = match self.core.start_session(self.cfg.clone()) {
+            Err(e) => CommitResult::failed(e),
+            Ok(()) => {
+                // The default context is the Other style group, with no app or screen text.
+                self.core.set_context(FieldContext::default());
+                for c in pcm.chunks(1600) {
+                    self.core.push_audio(c);
+                }
+                self.core.commit()
+            }
+        };
+        core_result(&r)
+    }
+
+    fn abort(&self) {
+        self.core.cancel()
+    }
+}
+
+/// What the chunker reads of the app's result, as the core's type.
+fn core_result(r: &CommitResult) -> murmur_core::CommitResult {
+    let zero = serde_json::json!({"audio_ms":0,"asr_ms":0,"llm_ms":0,"postprocess_ms":0,"total_ms":0,"dropped_samples":0});
+    serde_json::from_value(serde_json::json!({
+        "status": r.status, "asr_text": "", "final_text": r.plain(), "language": r.language,
+        "timings": zero, "press_enter": false, "fallback_reason": null, "truncated": false,
+        "error": r.error, "route": r.route,
+    }))
+    .expect("the core's CommitResult shape")
+}
+
+/// One upload through the user's dictation pipeline. `core` is a router
+/// built for this job with the dictation settings, never the dictation's
+/// own. The audio is cut at pauses into chunks of up to 30 s (the meeting
+/// chunker, D44), each one dictation with the user's config and cleanup
+/// level, waiting while the user dictates (`dictating`, as meetings do).
+/// `on_event` sees each chunk's segment as it is ready, and `None` after
+/// every second of audio read; it answers whether the caller is still
+/// there (`false` = stop after the chunk in flight). A chunk that fails
+/// fails the job. Blocking.
 pub fn transcribe(
-    core: &dyn CoreApi,
+    core: Arc<dyn CoreApi>,
+    dictating: Arc<AtomicBool>,
     prefs: &Prefs,
     pcm: &[i16],
     language: Option<&str>,
     prompt: Option<&str>,
-) -> Result<String, ApiError> {
+    on_event: impl FnMut(Option<&Segment>) -> bool,
+) -> Result<Transcript, ApiError> {
     speech_on(prefs)?;
-    let failed = |m: String| ApiError::new(502, "engine_failed", m);
-    core.start_session(session_config(prefs, language, prompt, pcm.len()))
-        .map_err(failed)?;
-    // The default context is the Other style group, with no app or screen text.
-    core.set_context(FieldContext::default());
-    for c in pcm.chunks(1600) {
-        core.push_audio(c);
-    }
-    let r = core.commit();
-    match r.status {
-        CommitStatus::Error => Err(failed(
-            r.error
-                .clone()
-                .unwrap_or_else(|| "Speech to text failed".into()),
-        )),
-        _ => Ok(r.plain()),
-    }
+    let cfg = session_config(prefs, language, prompt, pcm.len().min(CHUNK_CAP));
+    let engine = YieldToDictation::new(Arc::new(Chunks { core, cfg }), dictating, MAX_YIELD);
+    let params = MeetingParams {
+        max_consecutive_errors: 1,
+        ..Default::default()
+    };
+    // `Chunks` runs the app's config; the core one only carries the limits.
+    let mut job = MeetingTranscriber::new(Arc::new(engine), &Default::default(), params);
+    let cancel = job.cancel_handle();
+    // Both callbacks ask; they never run at the same time.
+    let on_event = std::cell::RefCell::new(on_event);
+    let ask = |s: Option<&Segment>| {
+        if !(on_event.borrow_mut())(s) {
+            cancel.cancel();
+        }
+    };
+    // 1 s blocks: each chunk is sent as soon as the chunker closes it.
+    let blocks = pcm.chunks(16_000);
+    transcribe_stream(
+        &mut job,
+        blocks,
+        Some(pcm.len()),
+        |s| ask(Some(s)),
+        |_| ask(None),
+    )
+    .map_err(|e| match e {
+        MeetingError::Failed(m) => ApiError::new(502, "engine_failed", m),
+        MeetingError::Cancelled => ApiError::new(500, "server_error", "The job stopped"),
+    })
+}
+
+/// The whole text: the chunks' texts, in order.
+pub fn joined(t: &Transcript) -> String {
+    t.segments
+        .iter()
+        .map(|s| s.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// OpenAI's `verbose_json`: the text plus a segment per chunk (seconds).
+pub fn verbose_json(t: &Transcript, language: Option<&str>) -> serde_json::Value {
+    let s = |ms: u64| ms as f64 / 1000.0;
+    let language = language.or_else(|| t.segments.iter().find_map(|s| s.language.as_deref()));
+    let segments: Vec<_> = t
+        .segments
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            serde_json::json!({
+                "id": i, "seek": 0, "start": s(g.start_ms), "end": s(g.end_ms), "text": g.text,
+                "tokens": [], "temperature": 0.0, "avg_logprob": 0.0,
+                "compression_ratio": 0.0, "no_speech_prob": 0.0,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "task": "transcribe",
+        "language": language.unwrap_or(""),
+        "duration": s(t.duration_ms),
+        "text": joined(t),
+        "segments": segments,
+    })
 }
 
 #[cfg(test)]
@@ -652,8 +764,17 @@ mod tests {
     fn speech_off_is_no_engine() {
         let mut p = Prefs::default();
         p.developer = crate::functions::all_off();
-        let core = crate::core_api::StubCore::new();
-        let e = transcribe(&core, &p, &[0; 1600], None, None).unwrap_err();
+        let core = Arc::new(crate::core_api::StubCore::new());
+        let e = transcribe(
+            core.clone(),
+            Default::default(),
+            &p,
+            &[0; 1600],
+            None,
+            None,
+            |_| true,
+        )
+        .unwrap_err();
         assert_eq!((e.status, e.code), (503, "no_engine"));
         assert_eq!(core.starts(), 0);
     }

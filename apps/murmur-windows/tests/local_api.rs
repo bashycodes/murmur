@@ -53,6 +53,8 @@ struct Rig {
     llm: Arc<Llm>,
     /// Engines built (one per job).
     builds: Arc<AtomicUsize>,
+    /// The app's "the user is dictating" flag.
+    dictating: Arc<AtomicBool>,
     secret: String,
     dir: std::path::PathBuf,
 }
@@ -104,6 +106,7 @@ impl Rig {
         let (_, secret) = keys.create("tests", 0).unwrap();
         let builds = Arc::new(AtomicUsize::new(0));
         let b2 = builds.clone();
+        let dictating = Arc::new(AtomicBool::new(false));
         let dir =
             std::env::temp_dir().join(format!("murmur-local-api-{tag}-{}", std::process::id()));
         let control = Control::new(
@@ -114,6 +117,7 @@ impl Rig {
                 }),
                 prefs: prefs.clone(),
                 keys: Arc::new(Mutex::new(keys)),
+                dictating: dictating.clone(),
             }),
             dir.join("api.json"),
         );
@@ -122,6 +126,7 @@ impl Rig {
             prefs,
             llm,
             builds,
+            dictating,
             secret,
             dir,
         }
@@ -187,6 +192,20 @@ fn http(
     ct: &str,
     body: &[u8],
 ) -> (u16, String) {
+    let (status, _, body) = http_full(port, host, key, method, path, ct, body);
+    (status, body)
+}
+
+/// [`http`] with the response head too.
+fn http_full(
+    port: u16,
+    host: &str,
+    key: Option<&str>,
+    method: &str,
+    path: &str,
+    ct: &str,
+    body: &[u8],
+) -> (u16, String, String) {
     let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
     let auth = key
@@ -201,11 +220,8 @@ fn http(
     let mut out = String::new();
     s.read_to_string(&mut out).unwrap();
     let status = out[9..12].parse().unwrap();
-    let body = out
-        .split_once("\r\n\r\n")
-        .map(|(_, b)| b.to_string())
-        .unwrap_or_default();
-    (status, body)
+    let (head, body) = out.split_once("\r\n\r\n").unwrap_or((&out, ""));
+    (status, head.to_lowercase(), body.to_string())
 }
 
 fn code(body: &str) -> String {
@@ -399,8 +415,19 @@ fn a_dictation_during_a_job_keeps_both_texts_apart_and_a_second_job_is_busy() {
     let k2 = k.clone();
     let first = std::thread::spawn(move || k2.post(&tone(16_000), &[]));
     std::thread::sleep(Duration::from_millis(300));
-    let (st, body) = k.post(&tone(16_000), &[]);
+    let port = k.control.port().unwrap();
+    let (ct, form_body) = form(&tone(16_000), &[]);
+    let (st, head, body) = http_full(
+        port,
+        &format!("127.0.0.1:{port}"),
+        Some(&k.secret),
+        "POST",
+        "/v1/audio/transcriptions",
+        &ct,
+        &form_body,
+    );
     assert_eq!((st, code(&body).as_str()), (503, "busy"));
+    assert!(head.contains("\r\nretry-after: 2"), "{head}");
     // The user dictates on the app's engine while the job holds.
     let user = slot("the user dictation");
     user.start_session(murmur_windows::core_api::SessionConfig {
@@ -507,4 +534,253 @@ fn an_openai_compatible_client_transcribes_through_it() {
         )
         .unwrap();
     assert_eq!(t.text, AI_OUT);
+}
+
+/// Voiced "speech": a 150 Hz tone with a 4 Hz syllable envelope.
+fn voiced(ms: usize) -> Vec<i16> {
+    (0..ms * 16)
+        .map(|i| {
+            let t = i as f32 / 16_000.0;
+            let env = 0.6 + 0.4 * (2.0 * std::f32::consts::PI * 4.0 * t).sin();
+            (8000.0 * env * (2.0 * std::f32::consts::PI * 150.0 * t).sin()) as i16
+        })
+        .collect()
+}
+
+/// Low room noise (deterministic).
+fn quiet(ms: usize) -> Vec<i16> {
+    let mut x: u32 = 12345;
+    (0..ms * 16)
+        .map(|_| {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            ((x >> 16) % 61) as i16 - 30
+        })
+        .collect()
+}
+
+/// About 40 s: three 12 s utterances 2 s apart (one chunk each).
+fn long_wav() -> Vec<u8> {
+    let mut pcm = quiet(1000);
+    for _ in 0..3 {
+        pcm.extend(voiced(12_000));
+        pcm.extend(quiet(2000));
+    }
+    murmur_core::audio::wav_pcm16(&pcm, 16_000)
+}
+
+/// A fake engine: chunk n is heard as "Part n.". From chunk `hold_from`
+/// on (0 = never) a commit waits until `open` is set.
+#[derive(Default)]
+struct Parts {
+    /// Commits started.
+    commits: AtomicUsize,
+    hold_from: usize,
+    open: AtomicBool,
+}
+
+impl CoreApi for Parts {
+    fn start_session(&self, _: murmur_windows::core_api::SessionConfig) -> Result<(), String> {
+        Ok(())
+    }
+    fn push_audio(&self, _: &[i16]) {}
+    fn set_context(&self, _: murmur_windows::core_api::FieldContext) {}
+    fn partial(&self) -> Option<String> {
+        None
+    }
+    fn commit(&self) -> murmur_windows::core_api::CommitResult {
+        let n = self.commits.fetch_add(1, Ordering::SeqCst) + 1;
+        while self.hold_from > 0 && n >= self.hold_from && !self.open.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        murmur_windows::core_api::CommitResult::text(
+            murmur_windows::core_api::CommitStatus::Formatted,
+            format!("Part {n}."),
+            false,
+        )
+    }
+    fn cancel(&self) {}
+    fn learn_edit(&self, _: &str, _: &str) -> Vec<murmur_windows::core_api::LearnCandidate> {
+        Vec::new()
+    }
+}
+
+fn parts_rig(tag: &str) -> (Rig, Arc<Parts>) {
+    held_rig(tag, 0)
+}
+
+fn held_rig(tag: &str, hold_from: usize) -> (Rig, Arc<Parts>) {
+    let parts = Arc::new(Parts {
+        hold_from,
+        ..Default::default()
+    });
+    let k = Rig::with_core(tag, CleanupLevel::None, Some(parts.clone()));
+    k.on();
+    (k, parts)
+}
+
+/// A long file is cut at pauses into chunks; `stream=true` sends one delta
+/// per chunk, then the whole text.
+#[test]
+fn stream_sends_a_delta_per_chunk_then_the_whole_text() {
+    let (k, parts) = parts_rig("stream");
+    let port = k.control.port().unwrap();
+    let (ct, body) = form(&long_wav(), &[("stream", "true")]);
+    let (st, head, body) = http_full(
+        port,
+        &format!("127.0.0.1:{port}"),
+        Some(&k.secret),
+        "POST",
+        "/v1/audio/transcriptions",
+        &ct,
+        &body,
+    );
+    assert_eq!(st, 200, "{body}");
+    assert!(head.contains("content-type: text/event-stream"), "{head}");
+    // Chunked transfer: the events are the JSON lines after `data: `.
+    let events: Vec<serde_json::Value> = body
+        .lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .map(|j| serde_json::from_str(j).unwrap())
+        .collect();
+    let deltas: Vec<&str> = events
+        .iter()
+        .filter(|e| e["type"] == "transcript.text.delta")
+        .map(|e| e["delta"].as_str().unwrap())
+        .collect();
+    assert_eq!(deltas, ["Part 1.", " Part 2.", " Part 3."], "{body}");
+    let last = events.last().unwrap();
+    assert_eq!(last["type"], "transcript.text.done");
+    assert_eq!(last["text"], "Part 1. Part 2. Part 3.");
+    assert_eq!(parts.commits.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn verbose_json_has_a_segment_per_chunk() {
+    let (k, _) = parts_rig("verbose");
+    let (st, body) = k.post(
+        &long_wav(),
+        &[("response_format", "verbose_json"), ("language", "en")],
+    );
+    assert_eq!(st, 200, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["task"], "transcribe");
+    assert_eq!(v["language"], "en");
+    assert_eq!(v["text"], "Part 1. Part 2. Part 3.");
+    assert!((v["duration"].as_f64().unwrap() - 43.0).abs() < 0.1, "{v}");
+    let segs = v["segments"].as_array().unwrap();
+    assert_eq!(segs.len(), 3);
+    let mut prev_end = 0.0;
+    for (i, s) in segs.iter().enumerate() {
+        assert_eq!(s["id"], i);
+        assert_eq!(s["text"], format!("Part {}.", i + 1));
+        let (a, b) = (s["start"].as_f64().unwrap(), s["end"].as_f64().unwrap());
+        assert!(prev_end <= a && a < b && b - a <= 30.0, "{s}");
+        prev_end = b;
+    }
+    // Each utterance starts 14 s after the previous one.
+    assert!(
+        (segs[1]["start"].as_f64().unwrap() - 15.0).abs() < 0.5,
+        "{v}"
+    );
+}
+
+/// While the user dictates, a job waits before its next chunk (as
+/// meetings do).
+#[test]
+fn a_job_waits_while_the_user_dictates() {
+    let (k, parts) = parts_rig("yield");
+    k.dictating.store(true, Ordering::SeqCst);
+    let k = Arc::new(k);
+    let k2 = k.clone();
+    let job = std::thread::spawn(move || k2.post(&long_wav(), &[]));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(parts.commits.load(Ordering::SeqCst), 0);
+    k.dictating.store(false, Ordering::SeqCst);
+    let (st, body) = job.join().unwrap();
+    assert_eq!(st, 200, "{body}");
+    assert_eq!(parts.commits.load(Ordering::SeqCst), 3);
+}
+
+/// Sends a transcription request and returns the open connection.
+fn send(k: &Rig, wav: &[u8], fields: &[(&str, &str)]) -> TcpStream {
+    let port = k.control.port().unwrap();
+    let (ct, body) = form(wav, fields);
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let head = format!(
+        "POST /v1/audio/transcriptions HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {}\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        k.secret,
+        body.len()
+    );
+    s.write_all(head.as_bytes()).unwrap();
+    s.write_all(&body).unwrap();
+    s
+}
+
+fn wait_until(what: &str, f: impl Fn() -> bool) {
+    let t0 = Instant::now();
+    while !f() {
+        assert!(t0.elapsed() < Duration::from_secs(10), "timed out: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The first delta goes out while later chunks are still running.
+#[test]
+fn deltas_arrive_while_the_job_still_runs() {
+    let (k, parts) = held_rig("live", 3);
+    let mut s = send(&k, &long_wav(), &[("stream", "true")]);
+    let mut got = Vec::new();
+    while !String::from_utf8_lossy(&got).contains("transcript.text.delta") {
+        let mut b = [0u8; 4096];
+        let n = s.read(&mut b).unwrap();
+        assert!(n > 0, "closed early: {}", String::from_utf8_lossy(&got));
+        got.extend_from_slice(&b[..n]);
+    }
+    assert!(
+        !String::from_utf8_lossy(&got).contains("text.done"),
+        "the last chunk is still held"
+    );
+    parts.open.store(true, Ordering::SeqCst);
+    s.read_to_end(&mut got).unwrap();
+    let all = String::from_utf8_lossy(&got);
+    assert!(all.contains(r#""text":"Part 1. Part 2. Part 3.""#), "{all}");
+}
+
+/// A caller that hangs up frees the job slot once the chunk in flight
+/// ends; the rest of its file is never transcribed.
+#[test]
+fn hanging_up_stops_the_job_and_frees_the_slot() {
+    for stream in ["false", "true"] {
+        let (k, parts) = held_rig(&format!("hangup-{stream}"), 1);
+        let s = send(&k, &long_wav(), &[("stream", stream)]);
+        wait_until("first chunk", || parts.commits.load(Ordering::SeqCst) == 1);
+        drop(s);
+        std::thread::sleep(Duration::from_millis(100));
+        parts.open.store(true, Ordering::SeqCst);
+        let t0 = Instant::now();
+        let (st, body) = loop {
+            let (st, body) = k.post(&tone(16_000), &[]);
+            if st != 503 || t0.elapsed() > Duration::from_secs(10) {
+                break (st, body);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        assert_eq!(st, 200, "{stream}: {body}");
+        // One chunk of the dropped job, then the 1 s tone's one.
+        assert_eq!(parts.commits.load(Ordering::SeqCst), 2, "{stream}");
+    }
+}
+
+#[test]
+fn stream_needs_json_and_a_missing_engine_is_an_http_error() {
+    let (k, _) = parts_rig("stream-errors");
+    let (st, body) = k.post(
+        &tone(16_000),
+        &[("stream", "true"), ("response_format", "text")],
+    );
+    assert_eq!((st, code(&body).as_str()), (400, "bad_request"));
+    k.prefs.write().unwrap().developer = murmur_windows::functions::all_off();
+    let (st, body) = k.post(&tone(16_000), &[("stream", "true")]);
+    assert_eq!((st, code(&body).as_str()), (503, "no_engine"), "{body}");
 }
