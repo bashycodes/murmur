@@ -7,10 +7,8 @@ import dev.murmur.data.DevSettings.Route
  * the JVM tests. Each use has its own opt-in and its own consent record: turning one on never
  * turns the other on, and turning a use off keeps its consent (turning it on again asks nothing).
  *
- * D78: one Cloud provider at a time, OpenRouter or LiteLLM ([CleanupProvider.CUSTOM], the D52
- * server). LiteLLM does AI cleanup only, so cloud speech is off while it is picked. This is the
- * app's settings rule, kept on [CloudSettings.sttAvailable] / [DevSettings.oneCloudProvider]; the
- * shared router still accepts the mix.
+ * D200: OpenRouter and the AI server ([CleanupProvider.CUSTOM], the D52 server) are separate
+ * engines; [CloudSettings.cleanupProvider] is AI cleanup's cloud engine only.
  */
 object CloudPage {
     /** Speech-to-text needs the consent dialog first. */
@@ -33,17 +31,8 @@ object CloudPage {
     /** [KEY_FOR_ANOTHER_ADDRESS] when [cleanupBlockedByKey] (the caller keeps cleanup off and shows it), else null. */
     fun keyElsewhere(s: DevSettings, keySaved: Boolean): String? = KEY_FOR_ANOTHER_ADDRESS.takeIf { cleanupBlockedByKey(s, keySaved) }
 
-    /** D78: cloud speech exists only with OpenRouter as the Cloud provider. */
-    fun sttAvailable(s: DevSettings) = s.cloud.sttAvailable
-
-    /** D78: [s] with cloud speech off when LiteLLM is the provider ([DevSettings.oneCloudProvider]). */
-    fun oneProvider(s: DevSettings): DevSettings = s.oneCloudProvider()
-
-    /**
-     * STT on (after its consent): the cloud goes first in the route order (§3.1 step 4). D78: with
-     * LiteLLM as the provider nothing changes (the caller says [CloudText.LITELLM_NO_STT]).
-     */
-    fun enableStt(s: DevSettings, nowMs: Long): DevSettings = if (!sttAvailable(s)) s else s.copy(
+    /** STT on (after its consent): the cloud goes first in the route order (§3.1 step 4). */
+    fun enableStt(s: DevSettings, nowMs: Long): DevSettings = s.copy(
         allowCloud = true,
         routeOrder = if (Route.CLOUD in s.routeOrder) s.routeOrder else DevSettings.withCloudFirst(s.routeOrder),
         cloud = if (s.cloud.stt.consentOk) s.cloud else s.cloud.copy(stt = s.cloud.stt.withConsent(nowMs)),
@@ -66,14 +55,6 @@ object CloudPage {
             else -> s.cloud.copy(cleanup = s.cloud.cleanup.withConsent(nowMs))
         },
     )
-
-    /**
-     * D78 provider switch. LiteLLM is saved as soon as it is picked, set up or not (the router is
-     * sent OpenRouter without cleanup consent until it is ready, [CloudSettings.routerJson]), and
-     * picking it turns cloud speech off ([oneProvider]).
-     */
-    fun withProvider(s: DevSettings, p: CleanupProvider): DevSettings =
-        oneProvider(s.copy(cloud = s.cloud.copy(cleanupProvider = p)))
 
     fun withCustom(s: DevSettings, f: CustomCleanupSettings.() -> CustomCleanupSettings) =
         s.copy(cloud = s.cloud.copy(customCleanup = s.cloud.customCleanup.f()))
@@ -169,7 +150,7 @@ object CloudPage {
      * D178: Settings → Engines' Test connection of the own AI server only tests and saves its setup:
      * the address [url] (normalised; the caller has checked [savedKeyWithheld]), the model preselected
      * from [ids], and its consent (D121: the typed address is it; a typed key is bound to it). Which
-     * function uses it, and the Cloud provider, are chosen on Settings → Functions only.
+     * function uses it is chosen on Settings → Functions only.
      */
     fun ownServerTested(s: DevSettings, url: String, ids: List<String>, nowMs: Long): DevSettings {
         val c = s.cloud.customCleanup.copy(baseUrl = url, model = pickCleanupModel(ids, s.cloud.customCleanup.model))

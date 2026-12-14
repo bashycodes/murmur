@@ -257,14 +257,18 @@ object SettingsSummary {
     fun serverEngine(d: DevSettings, h: dev.murmur.core.HealthReport?, checking: Boolean = false): String =
         withModel(server(d, h, checking), h.serverModelNames().speechLabel())
 
+    /** OpenRouter's own line (Engines › OpenRouter › Models & limits): "OpenRouter · key saved · $0.42 this month". */
+    fun openRouter(hasKey: Boolean, usage: CloudUsage) =
+        "${OpenRouter.NAME} · ${if (hasKey) "key saved" else "no key"} · ${CloudText.usd(usage.budgetCostUsd)} this month"
+
     /**
-     * D78 "Cloud" row, named by the provider (usage counted on this phone only):
+     * The cloud line of Settings › Engines, named by AI cleanup's cloud engine (usage counted on this phone only):
      * "OpenRouter · key saved · $0.42 this month" (OpenRouter's spend, what the budget counts) or
      * "LiteLLM · 10.0.0.5 · $4.00 this month" (the proxy's reported cost, once it reported one).
      */
     fun cloud(d: DevSettings, hasKey: Boolean, usage: CloudUsage): String {
         val c = d.cloud
-        if (!c.customProvider) return "${OpenRouter.NAME} · ${if (hasKey) "key saved" else "no key"} · ${CloudText.usd(usage.budgetCostUsd)} this month"
+        if (!c.customProvider) return openRouter(hasKey, usage)
         if (c.customNotSetUp) return "${LiteLLM.NAME} · not set up"
         return "${LiteLLM.NAME} · ${c.customCleanup.host}" + if (usage.customCostUsd > 0) " · ${CloudText.usd(usage.customCostUsd)} this month" else ""
     }
@@ -277,10 +281,9 @@ object SettingsSummary {
         else -> "No model imported"
     }
 
-    /** Cloud engine line: "Sends audio · asks first" until consent, then its model; D78: [CloudText.STT_NOT_AVAILABLE] with LiteLLM. */
+    /** Cloud engine line: "Sends audio · asks first" until consent, then its model. */
     fun cloudEngine(d: DevSettings, hasKey: Boolean): String =
-        if (!d.cloud.sttAvailable) CloudText.STT_NOT_AVAILABLE
-        else "Sends audio · " + (if (!d.cloud.stt.consentOk) "asks first" else d.cloud.stt.model.substringAfter('/')) +
+        "Sends audio · " + (if (!d.cloud.stt.consentOk) "asks first" else d.cloud.stt.model.substringAfter('/')) +
             if (d.allowCloud && !hasKey) " · no key" else ""
 
     /** "English" for Parakeet and *.en whisper models, else "Many languages". */

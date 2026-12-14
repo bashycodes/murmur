@@ -9,7 +9,6 @@ import android.view.View
 import android.widget.ScrollView
 import android.widget.Spinner
 import dev.murmur.MurmurApp
-import dev.murmur.data.CleanupProvider
 import dev.murmur.data.CustomCleanupSettings
 import dev.murmur.data.DevSettings
 import dev.murmur.data.Functions.Engine
@@ -171,29 +170,27 @@ class FunctionsUiTest {
         } finally { app.settings.llmModelPath = keep }
     }
 
-    @Test fun aProviderSwitchThatMovesAFunctionAsksFirstAndCancelChangesNothing() {
+    /** D200: AI cleanup on OpenRouter, Commands picked on the AI server: no dialog, nothing else moves. Draws Engines and Functions. */
+    @Test fun eachFunctionPicksItsOwnCloudEngine() {
         val prev = dev.murmur.data.LiteLLM.check
         dev.murmur.data.FakeCustomAddress.install()
         try {
+            prefs().edit().putString(KEY, "sealed").commit()
             val d = app.dev.load()
             app.dev.save(d.copy(
-                cloud = d.cloud.copy(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = CustomCleanupSettings("http://10.0.0.5:4000", "m")),
-                functions = mapOf(Fn.CLEANUP to Engine.OWN_AI),
+                cloud = d.cloud.copy(cleanup = d.cloud.cleanup.withConsent(1), customCleanup = CustomCleanupSettings("http://10.0.0.5:4000", "m")),
+                functions = mapOf(Fn.SPEECH to Engine.DEVICE, Fn.CLEANUP to Engine.OPENROUTER, Fn.TRANSLATE to Engine.OPENROUTER, Fn.COMMANDS to Engine.DEVICE),
+                openRouterConsent = setOf(Fn.CLEANUP, Fn.TRANSLATE),
             ))
-            val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get()
-            val before = app.dev.load()
-            val segment = { walk(a.window.decorView).first { it is android.widget.TextView && it.isClickable && it.text.toString() == "OpenRouter" } }
-            segment().performClick(); idle()
-            val dlg = ShadowAlertDialog.getLatestAlertDialog()
-            assertEquals("Move other functions too?", shadowOf(dlg).title.toString())
-            assertTrue(shadowOf(dlg).message.toString().contains("AI cleanup → OpenRouter"))
-            dlg.getButton(DialogInterface.BUTTON_NEGATIVE).performClick(); idle()
-            assertEquals(before, app.dev.load())
-            segment().performClick(); idle()
-            ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); idle()
+            val a = launch()
+            detail(a, Fn.COMMANDS).choose(EnginesActivity.OWN_AI_FULL)
+            assertEquals("no dialog", null, ShadowAlertDialog.getLatestAlertDialog())
             val after = app.dev.load()
-            assertEquals(Engine.OPENROUTER, after.functions[Fn.CLEANUP])
-            assertFalse(after.cloud.customProvider); assertTrue(after.cloud.cleanup.consentOk)
+            assertEquals(Engine.OWN_AI, after.functions[Fn.COMMANDS])
+            assertEquals(Engine.OPENROUTER, after.functions[Fn.CLEANUP]); assertEquals(Engine.OPENROUTER, after.functions[Fn.TRANSLATE])
+            assertFalse(after.cloud.customProvider)
+            draw(launch(), "separate-functions")
+            draw(Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get(), "separate-engines")
         } finally { dev.murmur.data.LiteLLM.check = prev }
     }
 

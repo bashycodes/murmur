@@ -57,8 +57,8 @@ class CloudUiTest {
         for (gone in listOf("Use the cloud for speech", "Use the cloud for cleanup")) assertFalse(gone, gone in t)
         assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_STT_MODEL) })
         assertTrue(t.any { it.startsWith(OpenRouter.DEFAULT_CLEANUP_MODEL) })
-        // D193: the key is on Engines › OpenRouter, the provider switch atop the Engines list.
-        for (gone in listOf("API KEY", "Check key", "Save key", CloudSection.PROVIDER, EnginesActivity.SET_UP_IN_ENGINES)) assertFalse(gone, gone in t)
+        // D193: the key is on Engines › OpenRouter; D200: no provider switch anywhere.
+        for (gone in listOf("API KEY", "Check key", "Save key", "CLOUD PROVIDER", EnginesActivity.SET_UP_IN_ENGINES)) assertFalse(gone, gone in t)
         assertEquals(EnginesActivity.MODELS_AND_LIMITS, a.title.toString())
         UiTestKit.assertTouchTargets(a, "openrouter")
     }
@@ -113,7 +113,7 @@ class CloudUiTest {
             assertTrue(dev.murmur.data.SettingsSummary.ENGINE_ROW in texts(c.get()))
             calls = 0
             c.pause().resume()
-            assertEquals(1, calls)
+            assertTrue("at most once (D200: OpenRouter's page needs none), was $calls", calls <= 1)
         } finally { dev.murmur.data.LiteLLM.check = prev }
     }
 
@@ -124,46 +124,16 @@ class CloudUiTest {
         assertEquals(dev.murmur.data.Functions.Engine.OPENROUTER, EnginesActivity.engineOf(org.robolectric.Shadows.shadowOf(a).nextStartedActivity))
     }
 
-    private fun segment(a: android.app.Activity, label: String) =
-        walk(a.window.decorView).first { it is android.widget.TextView && it.isClickable && it.text.toString() == label }
-
-    @Test fun ownAiServerComesBeforeOpenRouter() {
-        assertEquals(listOf("AI server", "OpenRouter"), CloudSection.PROVIDERS.map { it.second })
-    }
-
-    /** D78: one provider at a time, switched atop the Engines list (D193); Models & limits follows it. */
-    @Test fun pickingLiteLlmShowsTheProxyFieldsAndTurnsCloudSpeechOff() {
-        // Cloud speech on with OpenRouter first.
-        app.dev.saveCloud(allowCloud = true, cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1)))
-        val list = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get()
-        segment(list, "AI server").performClick(); idle()
-        val s = app.dev.load()
-        assertTrue(s.cloud.customProvider); assertFalse(s.allowCloud)
-        assertTrue("OpenRouter's speech consent is kept", s.cloud.stt.consentOk)
-        val lt = texts(list)
-        for (want in listOf(EnginesActivity.OWN_AI, dev.murmur.data.CloudText.LITELLM_DESC)) assertTrue("$want in $lt", want in lt)
-        // One result line: speech went off, and the address is still missing (set in Engines).
-        assertTrue(lt.any { it.startsWith(dev.murmur.data.CloudText.LITELLM_STT_OFF_NOTICE) && it.endsWith(" in Engines.") })
-        val t = texts(launch())
-        assertTrue(dev.murmur.data.CloudText.STT_NOT_AVAILABLE in t)
-        for (gone in listOf("PRIVACY", "Test speech-to-text", "Load models", "Address")) assertFalse(gone, gone in t)
-        // Back to OpenRouter: its fields return, speech stays off until turned on again.
-        segment(list, "OpenRouter").performClick(); idle()
-        assertFalse(app.dev.load().cloud.customProvider); assertFalse(app.dev.load().allowCloud)
-        val t2 = texts(launch())
-        assertTrue("PRIVACY" in t2)
-        assertFalse(dev.murmur.data.CloudText.STT_NOT_AVAILABLE in t2)
-    }
-
-    @Test fun aSavedMixIsFixedWhenThePageOpensWithANotice() {
-        // Written raw, as an app from before D78 could: LiteLLM cleanup next to OpenRouter speech.
+    /** D200: no provider switch; Models & limits is OpenRouter's whatever AI cleanup runs on, and cloud speech stays on. */
+    @Test fun noProviderSwitchAndOpenRoutersPageStaysWhole() {
         val cloud = app.dev.load().cloud.copy(stt = app.dev.load().cloud.stt.withConsent(1), cleanupProvider = dev.murmur.data.CleanupProvider.CUSTOM)
-        ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).edit()
-            .putBoolean("allow_cloud", true).putString("cloud", cloud.toJson().toString()).commit()
+        app.dev.saveCloud(allowCloud = true, cloud = cloud)
+        val list = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx)).setup().visible().get()
+        val lt = texts(list)
+        assertFalse(lt.toString(), lt.any { it.equals("CLOUD PROVIDER", ignoreCase = true) })
+        val t = texts(launch())
+        for (want in listOf("PRIVACY", "Test speech-to-text")) assertTrue(want, want in t)
         assertTrue(app.dev.load().allowCloud)
-        val a = launch()
-        assertFalse(app.dev.load().allowCloud)
-        assertTrue(texts(a).contains(dev.murmur.data.CloudText.LITELLM_STT_OFF_NOTICE))
     }
 
     @Test fun pagesHaveTheDesignTopBarWithALabelledBack() {

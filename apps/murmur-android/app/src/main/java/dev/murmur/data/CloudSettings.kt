@@ -177,7 +177,7 @@ fun interface CustomAddressCheck {
 object LiteLLM {
     /** Secure-storage id of its optional key (`SecretVault("murmur_cloud_custom")`, `set_cloud_key("custom")`). */
     const val ID = "custom"
-    /** D78/D96: the provider's name in the cloud provider switch (top of Engines) and in summaries (as on Windows). */
+    /** D96/D198: its name on Engines, Functions and in summaries (as on Windows). */
     const val NAME = "AI server"
     /** D78: its line in the usage card. */
     const val USAGE_LABEL = "AI server"
@@ -266,22 +266,15 @@ data class CloudSettings(
     val cleanup: CleanupSettings = CleanupSettings(),
     /** One budget for both uses; null = none. */
     val monthlyBudgetUsd: Double? = null,
-    /** D52: OpenRouter (default) or [customCleanup] for the cleanup route. */
+    /**
+     * D52 `cleanup_provider`: AI cleanup's cloud engine, OpenRouter (default) or [customCleanup].
+     * D200: written only by a pick on Functions › AI cleanup; every other function has its own engine.
+     */
     val cleanupProvider: CleanupProvider = CleanupProvider.OPENROUTER,
     val customCleanup: CustomCleanupSettings = CustomCleanupSettings(),
 ) {
     val isDefault: Boolean get() = this == CloudSettings()
     val customProvider: Boolean get() = cleanupProvider == CleanupProvider.CUSTOM
-
-    /**
-     * D78, the one-provider rule's home: cloud speech exists only with OpenRouter as the Cloud
-     * provider (LiteLLM does AI cleanup only). Applied by [DevStore], [DevSettings.effective] and
-     * [CloudMigration.fixOneProvider]; the shared router still accepts the mix.
-     */
-    val sttAvailable: Boolean get() = !customProvider
-
-    /** D78: the stored cloud-speech switch for a wanted value ([want] null = unchanged): never on without [sttAvailable]. */
-    fun sttAllowed(want: Boolean?): Boolean? = if (sttAvailable) want else false
 
     /** `CloudConfig::cleanup_consent_ok`: the selected provider's own consent. */
     val cleanupConsentOk: Boolean get() = if (customProvider) customCleanup.consentOk else cleanup.consentOk
@@ -318,11 +311,12 @@ data class CloudSettings(
     /**
      * [toJson] for the router: a custom server the router can't read ([CustomCleanupSettings.routable]:
      * a malformed address or model) would make it refuse the whole config, so it is sent as OpenRouter
-     * with no cleanup consent (no cleanup leaves the phone). One merely not set up (blank) is sent as
-     * it is, so a function chosen on it fails naming it (D178). The pages say [LiteLLM.NOT_SET_UP].
+     * (functions on it are sent as Off, [Functions.forRouter], so nothing moves to OpenRouter). One
+     * merely not set up (blank) is sent as it is, so a function chosen on it fails naming it (D178).
+     * The pages say [LiteLLM.NOT_SET_UP].
      */
     fun routerJson(): JSONObject =
-        if (customProvider && !customCleanup.routable) copy(cleanupProvider = CleanupProvider.OPENROUTER, cleanup = cleanup.withoutConsent()).toJson()
+        if (customProvider && !customCleanup.routable) copy(cleanupProvider = CleanupProvider.OPENROUTER).toJson()
         else toJson()
 
     companion object {
@@ -425,17 +419,6 @@ object CloudText {
     /** Models & limits' Time limit row: the cloud's own limit, set by AI cleanup › Give up after. */
     fun giveUpAfterLine(ms: Long) = "${LlmOutcome.seconds(ms)} s, set in AI cleanup › Give up after"
 
-    /** D78 provider switch: what each provider does here, in one line. */
-    const val OPENROUTER_DESC = "Speech and cleanup; pay per use with your key."
-    const val LITELLM_DESC = "Cleanup only, on your own OpenAI-compatible server."
-
-    /** D78: why cloud speech cannot be turned on while LiteLLM is the Cloud provider. */
-    const val LITELLM_NO_STT = "The AI server does cleanup only. Pick OpenRouter for cloud speech."
-    /** D78: the cloud speech switch and Settings row while LiteLLM is the Cloud provider (as on Windows). */
-    const val STT_NOT_AVAILABLE = "Not available"
-    /** D78: the one-time notice when a saved LiteLLM + cloud speech mix is fixed on load, and when picking LiteLLM turns it off. */
-    const val LITELLM_STT_OFF_NOTICE = "Cloud speech is off: the AI server does cleanup only."
-
     const val ZDR_OFF_TITLE = "Allow providers that keep data?"
     const val ZDR_OFF_BODY = "Some providers may keep or train on your audio and text."
     const val COLLECTION_OFF_TITLE = "Allow providers that collect data?"
@@ -456,7 +439,6 @@ object CloudText {
 
     /** Shown under an http:// base URL. */
     const val HTTP_WARNING = "http:// sends the key and text unencrypted."
-    const val CUSTOM_STT_NOTE = "The AI server does cleanup only."
 
     /** OpenRouter's cleanup consent dialog: (title, body, button). D121: the user's own server has none. */
     fun cleanupConsent(): Triple<String, String, String> =

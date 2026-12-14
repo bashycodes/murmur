@@ -146,7 +146,7 @@ One line per dictation; the fields are the same in the Windows app:
 | `audio` | Android: file name of the kept WAV in `files/debug/audio/` (*Keep last dictation audio*), else `null` |
 | `source` | Android: where the audio came from: `mic`, or `wav` for a dictation fed from a WAV file (debug builds, *Feed a WAV file as the microphone* below); the viewer shows `source=wav` |
 | `llm` | `formatted` (AI text used), `llm_skipped_clean` (nothing for the AI to do: a normal result), `llm_timeout`, `llm_error: <code>` (cloud cleanup refused up front: no consent / key / budget, open circuit, `no_private_route`), `null` = AI off |
-| `llm_engine` / `llm_provider` / `llm_model` / `llm_cost_usd` | who ran the AI cleanup (`local`, `cloud`, `server`); with `cloud`, `llm_provider` says which Cloud provider (`openrouter`, or `custom` = your LiteLLM proxy; the viewer shows "OpenRouter" / "LiteLLM"); its model; and the cost (OpenRouter's, or what your proxy reported, if anything) |
+| `llm_engine` / `llm_provider` / `llm_model` / `llm_cost_usd` | who ran the AI cleanup (`local`, `cloud`, `server`); with `cloud`, `llm_provider` says AI cleanup's cloud engine (`openrouter`, or `custom` = your LiteLLM proxy; the viewer shows "OpenRouter" / "LiteLLM"); its model; and the cost (OpenRouter's, or what your proxy reported, if anything) |
 | `llm_ttft_ms` / `llm_generation_id` | cloud cleanup: time to the first token; OpenRouter's generation id (none with LiteLLM) |
 | `stt_cost_usd` | what cloud speech-to-text cost for this dictation |
 
@@ -415,8 +415,8 @@ Open it from *Settings → Engines → OpenRouter*:
    *Commands & plugins* in *Settings → Functions*. OpenRouter's own dialog ("Send dictated
    text to OpenRouter?") lists exactly what is sent: the dictated words, the kind of app, your
    style and your dictionary words; *What cleanup sends* adds text around the cursor, on-screen
-   words or the app name, each off by default. AI cleanup and Translate share one cloud provider:
-   picking the other one for either asks first ("Move other functions too?", naming each one), then moves both; *Provider choice* (fastest by default); *Time limit* (2500 ms, 800-8000: after it the
+   words or the app name, each off by default. Each function picks its own engine, so AI cleanup
+   can use OpenRouter while Translate uses the AI server (D200); *Provider choice* (fastest by default); *Time limit* (2500 ms, 800-8000: after it the
    formatted text is pasted and the request is cancelled). It runs on phone and cloud dictations,
    never on your own server's. With it on, the cleanup step runs even when the local AI is off.
 5. **Model picker**: every OpenRouter model that can do the job, from the list OpenRouter

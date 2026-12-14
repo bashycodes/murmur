@@ -324,11 +324,12 @@ class CloudSettingsTest {
         assertEquals(ready.toJson().toString(), ready.routerJson().toString())
         // Not set up (blank): sent as it is, so a function on it fails naming it (D178).
         assertEquals("custom", CloudSettings(cleanupProvider = CleanupProvider.CUSTOM).routerJson().getString("cleanup_provider"))
-        // Malformed, which would make the router refuse the whole config: sent as OpenRouter without cleanup consent.
+        // Malformed, which would make the router refuse the whole config: sent as OpenRouter; OpenRouter's own
+        // consent stays for the functions on it (D200), the ones on the AI server go Off (Functions.forRouter).
         val broken = CloudSettings(cleanupProvider = CleanupProvider.CUSTOM, customCleanup = custom.copy(model = "bad model"), cleanup = CleanupSettings().withConsent(now))
         val j = broken.routerJson()
         assertFalse(j.has("cleanup_provider"))
-        assertEquals(0L, j.getJSONObject("openrouter").getJSONObject("cleanup").getLong("consent_at_ms"))
+        assertEquals(now, j.getJSONObject("openrouter").getJSONObject("cleanup").getLong("consent_at_ms"))
     }
 
     @Test fun customWordingNamesTheHost() {
