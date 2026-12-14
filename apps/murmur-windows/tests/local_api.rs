@@ -16,6 +16,7 @@ use murmur_core::asr::AbortFlag;
 use murmur_core::cleanup::{CleanError, CleanPrompt, CleanUsage, Cleaner};
 use murmur_windows::core_adapter::{LlmLoaded, LlmSpec, ModelSpec, MurmurCoreAdapter};
 use murmur_windows::core_api::{CleanupLevel, CoreApi};
+use murmur_windows::local_api::dictate::Call;
 use murmur_windows::local_api::http::{Control, Shared};
 use murmur_windows::local_api::{ApiPrefs, KeyStore};
 use murmur_windows::prefs::Prefs;
@@ -55,6 +56,8 @@ struct Rig {
     builds: Arc<AtomicUsize>,
     /// The app's "the user is dictating" flag.
     dictating: Arc<AtomicBool>,
+    /// Dictate requests handed to the (fake) dictation controller.
+    calls: Arc<Mutex<Vec<Call>>>,
     secret: String,
     dir: std::path::PathBuf,
 }
@@ -107,6 +110,7 @@ impl Rig {
         let builds = Arc::new(AtomicUsize::new(0));
         let b2 = builds.clone();
         let dictating = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(Mutex::new(Vec::new()));
         let dir =
             std::env::temp_dir().join(format!("murmur-local-api-{tag}-{}", std::process::id()));
         let control = Control::new(
@@ -118,6 +122,10 @@ impl Rig {
                 prefs: prefs.clone(),
                 keys: Arc::new(Mutex::new(keys)),
                 dictating: dictating.clone(),
+                dictate: {
+                    let c = calls.clone();
+                    Arc::new(move |call| c.lock().unwrap().push(call))
+                },
             }),
             dir.join("api.json"),
         );
@@ -127,6 +135,7 @@ impl Rig {
             llm,
             builds,
             dictating,
+            calls,
             secret,
             dir,
         }
@@ -783,4 +792,165 @@ fn stream_needs_json_and_a_missing_engine_is_an_http_error() {
     k.prefs.write().unwrap().developer = murmur_windows::functions::all_off();
     let (st, body) = k.post(&tone(16_000), &[("stream", "true")]);
     assert_eq!((st, code(&body).as_str()), (503, "no_engine"), "{body}");
+}
+
+/// Sends a dictate request with `body` and returns the open connection.
+fn send_dictate(k: &Rig, body: &str) -> TcpStream {
+    let port = k.control.port().unwrap();
+    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let head = format!(
+        "POST /v1/murmur/dictate HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        k.secret,
+        body.len()
+    );
+    s.write_all(head.as_bytes()).unwrap();
+    s.write_all(body.as_bytes()).unwrap();
+    s
+}
+
+/// The call the controller got (waits for it).
+fn next_call(k: &Rig) -> Call {
+    wait_until("dictate call", || !k.calls.lock().unwrap().is_empty());
+    k.calls.lock().unwrap().remove(0)
+}
+
+fn read_all(mut s: TcpStream) -> String {
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    out
+}
+
+/// D205: the request reaches the controller with the key's name and the
+/// fields; its answer is the response, a cancel is 409 `cancelled`.
+#[test]
+fn dictate_hands_the_call_to_dictation_and_returns_its_text() {
+    let k = Rig::new("dictate", CleanupLevel::None);
+    k.on();
+    let s = send_dictate(
+        &k,
+        r#"{"language":"HE","stream":false,"model":"whisper-1"}"#,
+    );
+    let call = next_call(&k);
+    assert_eq!(call.app, "tests");
+    assert_eq!(call.language.as_deref(), Some("he"));
+    assert!(!call.stream);
+    call.reply.partial("not streamed at all");
+    call.reply.done(Ok("Ship it on Friday.".into()));
+    let out = read_all(s);
+    assert!(out.starts_with("HTTP/1.1 200"), "{out}");
+    assert!(out.ends_with(r#"{"text":"Ship it on Friday."}"#), "{out}");
+    // No body at all: the user's languages, no stream.
+    let s = send_dictate(&k, "");
+    let call = next_call(&k);
+    assert_eq!(call.language, None);
+    call.reply
+        .done(Err(murmur_windows::local_api::dictate::cancelled()));
+    let out = read_all(s);
+    assert!(out.starts_with("HTTP/1.1 409"), "{out}");
+    let (_, body) = out.split_once("\r\n\r\n").unwrap();
+    assert_eq!(code(body), "cancelled");
+    // Bad fields never reach the controller.
+    for bad in [
+        r#"{"language":"english"}"#,
+        r#"{"stream":"yes"}"#,
+        "[1]",
+        "{",
+    ] {
+        let out = read_all(send_dictate(&k, bad));
+        assert!(out.starts_with("HTTP/1.1 400"), "{bad}: {out}");
+    }
+    assert!(k.calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn dictate_streams_whole_words_then_the_cleaned_text() {
+    let k = Rig::new("dictate-stream", CleanupLevel::None);
+    k.on();
+    let s = send_dictate(&k, r#"{"stream":true}"#);
+    let call = next_call(&k);
+    assert!(call.stream);
+    call.reply.partial("ship it");
+    call.reply.partial("ship it on fri");
+    call.reply.done(Ok("Ship it on Friday.".into()));
+    let out = read_all(s);
+    let events: Vec<&str> = out
+        .lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .collect();
+    assert_eq!(
+        events,
+        [
+            r#"{"delta":"ship","type":"transcript.text.delta"}"#,
+            r#"{"delta":" it on","type":"transcript.text.delta"}"#,
+            r#"{"text":"Ship it on Friday.","type":"transcript.text.done"}"#,
+        ],
+        "{out}"
+    );
+}
+
+/// The caller hanging up is seen by the controller (it cancels the
+/// recording on its next tick).
+#[test]
+fn dictate_hang_up_is_seen_as_gone() {
+    for stream in [false, true] {
+        let k = Rig::new(&format!("dictate-gone-{stream}"), CleanupLevel::None);
+        k.on();
+        let s = send_dictate(&k, &format!(r#"{{"stream":{stream}}}"#));
+        let call = next_call(&k);
+        assert!(!call.reply.gone());
+        drop(s);
+        wait_until("hang-up seen", || call.reply.gone());
+    }
+}
+
+#[test]
+fn dictate_needs_a_key_and_an_engine() {
+    let k = Rig::new("dictate-gate", CleanupLevel::None);
+    let port = k.on();
+    let (st, body) = http(
+        port,
+        &format!("127.0.0.1:{port}"),
+        None,
+        "POST",
+        "/v1/murmur/dictate",
+        "application/json",
+        b"{}",
+    );
+    assert_eq!((st, code(&body).as_str()), (401, "invalid_api_key"));
+    k.prefs.write().unwrap().developer = murmur_windows::functions::all_off();
+    let (st, body) = http(
+        port,
+        &format!("127.0.0.1:{port}"),
+        Some(&k.secret),
+        "POST",
+        "/v1/murmur/dictate",
+        "application/json",
+        b"{}",
+    );
+    assert_eq!((st, code(&body).as_str()), (503, "no_engine"));
+    assert!(k.calls.lock().unwrap().is_empty());
+}
+
+/// Busy while the user dictates is a real 503 with `Retry-After`, also
+/// for a stream (before any event).
+#[test]
+fn dictate_is_busy_while_the_user_dictates() {
+    let k = Rig::new("dictate-busy", CleanupLevel::None);
+    let port = k.on();
+    k.dictating.store(true, Ordering::SeqCst);
+    for body in [r#"{"stream":true}"#, "{}"] {
+        let (st, head, body) = http_full(
+            port,
+            &format!("127.0.0.1:{port}"),
+            Some(&k.secret),
+            "POST",
+            "/v1/murmur/dictate",
+            "application/json",
+            body.as_bytes(),
+        );
+        assert_eq!((st, code(&body).as_str()), (503, "busy"));
+        assert!(head.contains("retry-after: 2"), "{head}");
+    }
+    assert!(k.calls.lock().unwrap().is_empty());
 }

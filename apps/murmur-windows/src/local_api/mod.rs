@@ -12,6 +12,7 @@
 //! The HTTP side ([`http`]) is the `local-api` feature (axum); this part is
 //! pure and in every build.
 
+pub mod dictate;
 #[cfg(feature = "local-api")]
 pub mod http;
 #[cfg(windows)]

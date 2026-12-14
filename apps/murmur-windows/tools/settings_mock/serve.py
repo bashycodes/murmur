@@ -62,8 +62,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         elif self.path.startswith("/overlay.html"):
             html = (DIST / "overlay.html").read_text()
             body = html.replace(
-                '<script src="overlay.js">',
-                '<script src="mock-overlay.js"></script><script src="overlay.js">',
+                '<script type="module" src="overlay.js">',
+                '<script src="mock-overlay.js"></script><script type="module" src="overlay.js">',
             ).encode()
             ctype = "text/html"
         elif self.path.startswith("/plugin-popup.html"):

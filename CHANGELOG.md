@@ -21,6 +21,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - Windows: Settings › Apps turns on a local OpenAI-compatible API, so other apps on the PC can transcribe a WAV with your engine and cleanup (docs/local-api.md).
 - Windows: the local API also takes MP3, M4A, WebM and Ogg uploads, decoded by Windows itself (Ogg needs Web Media Extensions).
 - Windows: the local API streams the text as it is ready (`stream=true`), returns segments with times (`verbose_json`) and cuts long files at pauses, waiting while you dictate.
+- Windows: apps can ask Murmur to listen (`POST /v1/murmur/dictate`): the bar shows which app the text goes to, your dictation key or silence ends it, Esc cancels, and the text goes to the app instead of being pasted.
 
 ### Fixed
 

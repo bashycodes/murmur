@@ -44,6 +44,12 @@ STATES = {
         ("audio:level", 0.2),
         ("dictation:max-warning", 30000),
     ],
+    # D205: an app asked Murmur to listen; the chip names its key.
+    "api": [
+        ("dictation:api-app", "Notes helper"),
+        ("dictation:status", {"state": "active_locked"}),
+        ("audio:level", 0.2),
+    ],
     "command": [("dictation:status", {"state": "active_command"}), ("audio:level", 0.15)],
     "working": [("dictation:status", {"state": "processing"})],
     "done-L": [("dictation:route", {"letter": "L", "fallback": False}), ("dictation:status", {"state": "resting"})],
@@ -74,7 +80,7 @@ def actions(pg):
 
 def clicks(pg):
     """overlay_action calls other than link-box reports."""
-    return [a for a in actions(pg) if a["cmd"] == "overlay_action" and a["args"]["action"] != "link_rect"]
+    return [a for a in actions(pg) if a["cmd"] == "overlay_action" and a["args"]["action"] not in ("link_rect", "ready", "painted")]
 
 
 def link_rects(pg):
@@ -107,6 +113,16 @@ with sync_playwright() as p:
                 acts = clicks(pg)
                 check([a["args"]["action"] for a in acts] == ["cancel", "finish"], f"{scheme} overlay_action cancel/finish")
                 check(link_rects(pg) == [], f"{scheme} handsfree: no link box claimed")
+            if name == "api":
+                chip = pg.locator("#api-app")
+                check(chip.is_visible() and chip.inner_text() == "Sending to Notes helper", f"{scheme} api: chip names the app")
+                pg.evaluate("window.__emit('dictation:status', {state: 'processing'})")
+                check(not chip.is_visible(), f"{scheme} api: chip gone once it stops recording")
+                pg.evaluate("window.__emit('dictation:status', {state: 'active_locked'})")
+                check(not chip.is_visible(), f"{scheme} api: a later dictation has no chip")
+                for ev, payload in events:  # back to the state for the shot
+                    pg.evaluate("([e, p]) => window.__emit(e, p)", [ev, payload])
+                pg.wait_for_timeout(450)
             if name.startswith("done-") or name == "fellback":
                 check(pg.locator("#pill[data-done] #engine-badge").is_visible(), f"{scheme} {name}: done pill shows letter")
             if name == "fellback":
