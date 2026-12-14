@@ -330,6 +330,22 @@ fn unsupported_format_and_empty_audio() {
     assert_eq!((st, code(&body).as_str()), (400, "bad_request"));
 }
 
+/// An MP3 goes through the same job (Media Foundation: Windows only).
+#[cfg(windows)]
+#[test]
+fn an_mp3_upload_is_transcribed() {
+    let k = Rig::new("mp3", CleanupLevel::None);
+    k.on();
+    let mp3 = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/audio/tone.mp3"
+    ))
+    .unwrap();
+    let (st, body) = k.post(&mp3, &[("response_format", "text")]);
+    assert_eq!(st, 200, "{body}");
+    assert!(body.to_lowercase().contains("thursday"), "{body}");
+}
+
 /// The engine slot (mock ASR saying `text`) with no LLM.
 fn slot(text: &str) -> Arc<MurmurCoreAdapter> {
     let s = MurmurCoreAdapter::new();

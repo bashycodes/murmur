@@ -1,5 +1,5 @@
-//! Local API (D201, docs/local-api.md): other apps on this PC transcribe a
-//! WAV through Murmur with an OpenAI-compatible endpoint on 127.0.0.1.
+//! Local API (D201, docs/local-api.md): other apps on this PC transcribe an
+//! audio file through Murmur with an OpenAI-compatible endpoint on 127.0.0.1.
 //!
 //! * Off by default; Settings › Apps turns it on ([`ApiPrefs`]).
 //! * Manual keys only (`mm_app_` + 32 random characters); `api_keys.json`
@@ -14,6 +14,8 @@
 
 #[cfg(feature = "local-api")]
 pub mod http;
+#[cfg(windows)]
+mod media;
 
 use std::path::{Path, PathBuf};
 
@@ -328,22 +330,79 @@ pub fn parse_language(l: &str) -> Result<Option<String>, ApiError> {
 /// Longest upload, in seconds of audio.
 pub const MAX_AUDIO_S: u32 = 2 * 60 * 60;
 
-/// An uploaded WAV (8-192 kHz, 1-8 channels, up to 2 h) as 16 kHz mono
-/// PCM16. The header is checked before decoding: a lying sample rate would
-/// otherwise make the resampler allocate far more than the upload.
-pub fn decode_wav(bytes: &[u8]) -> Result<Vec<i16>, ApiError> {
-    let unsupported = |m: &str| ApiError::new(400, "unsupported_format", m);
-    let r = hound::WavReader::new(std::io::Cursor::new(bytes))
-        .map_err(|_| unsupported("Only WAV audio is supported for now"))?;
-    let spec = r.spec();
-    if !(8_000..=192_000).contains(&spec.sample_rate) || !(1..=8).contains(&spec.channels) {
-        return Err(unsupported("WAV must be 8-192 kHz with 1-8 channels"));
+/// The upload formats, told apart by their first bytes (never the name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Wav,
+    Mp3,
+    /// MP4 audio (AAC).
+    M4a,
+    /// Matroska/WebM (Opus).
+    WebM,
+    /// Ogg (Opus or Vorbis).
+    Ogg,
+}
+
+pub fn sniff(b: &[u8]) -> Option<Format> {
+    let at = |i: usize, m: &[u8]| b.get(i..i + m.len()) == Some(m);
+    if at(0, b"RIFF") && at(8, b"WAVE") {
+        Some(Format::Wav)
+    } else if at(0, b"ID3")
+        || (b.len() >= 2 && b[0] == 0xFF && b[1] & 0xE0 == 0xE0 && b[1] & 0x06 != 0)
+    {
+        // An ID3 tag, or an MPEG audio frame (layer bits 00 = ADTS AAC, not MP3).
+        Some(Format::Mp3)
+    } else if at(4, b"ftyp") {
+        Some(Format::M4a)
+    } else if at(0, &[0x1A, 0x45, 0xDF, 0xA3]) {
+        Some(Format::WebM)
+    } else if at(0, b"OggS") {
+        Some(Format::Ogg)
+    } else {
+        None
     }
+}
+
+const FORMATS: &str = "Send WAV, MP3, M4A, WebM or Ogg audio";
+
+fn unsupported(m: &str) -> ApiError {
+    ApiError::new(400, "unsupported_format", m)
+}
+
+/// The limits every format shares: a lying header must not make the
+/// resampler allocate far more than the upload.
+fn check_format(rate: u32, channels: u32) -> Result<(), ApiError> {
+    if !(8_000..=192_000).contains(&rate) || !(1..=8).contains(&channels) {
+        return Err(unsupported("Audio must be 8-192 kHz with 1-8 channels"));
+    }
+    Ok(())
+}
+
+/// An upload (WAV, MP3, M4A, WebM or Ogg; 8-192 kHz, 1-8 channels, up to
+/// 2 h) as 16 kHz mono PCM16. Blocking: run it off the async thread.
+pub fn decode_audio(bytes: &[u8]) -> Result<Vec<i16>, ApiError> {
+    match sniff(bytes) {
+        None => Err(unsupported(FORMATS)),
+        Some(Format::Wav) => decode_wav(bytes),
+        #[cfg(windows)]
+        Some(f) => media::decode(bytes, f),
+        #[cfg(not(windows))]
+        Some(_) => Err(unsupported("Only WAV decodes outside Windows")),
+    }
+}
+
+/// An uploaded WAV as 16 kHz mono PCM16. The header is checked before
+/// decoding.
+pub fn decode_wav(bytes: &[u8]) -> Result<Vec<i16>, ApiError> {
+    let r = hound::WavReader::new(std::io::Cursor::new(bytes))
+        .map_err(|_| unsupported("This WAV can't be read"))?;
+    let spec = r.spec();
+    check_format(spec.sample_rate, spec.channels.into())?;
     if r.duration() / spec.sample_rate > MAX_AUDIO_S {
         return Err(ApiError::new(400, "too_large", "Audio over 2 hours"));
     }
     let pcm = murmur_core::audio::decode_wav_16k_mono(bytes)
-        .map_err(|_| unsupported("Only WAV audio is supported for now"))?;
+        .map_err(|_| unsupported("This WAV can't be read"))?;
     if pcm.is_empty() {
         return Err(ApiError::new(400, "empty_audio", "The audio file is empty"));
     }
@@ -488,6 +547,72 @@ mod tests {
         assert_eq!(parse_language("").unwrap(), None);
         assert_eq!(parse_language("auto").unwrap(), None);
         assert_eq!(parse_language("english").unwrap_err().code, "bad_request");
+    }
+
+    #[test]
+    fn formats_are_sniffed_from_their_bytes() {
+        let fixture = |n: &str| {
+            std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/audio")
+                    .join(n),
+            )
+            .unwrap()
+        };
+        let wav = murmur_core::audio::wav_pcm16(&[1; 10], 16_000);
+        assert_eq!(sniff(&wav), Some(Format::Wav));
+        assert_eq!(sniff(&fixture("tone.mp3")), Some(Format::Mp3));
+        assert_eq!(sniff(&[0xFF, 0xFB, 0x90, 0x00]), Some(Format::Mp3));
+        assert_eq!(sniff(&fixture("tone.m4a")), Some(Format::M4a));
+        assert_eq!(sniff(&fixture("tone.webm")), Some(Format::WebM));
+        assert_eq!(sniff(&fixture("tone.ogg")), Some(Format::Ogg));
+        assert_eq!(sniff(&fixture("tone-vorbis.ogg")), Some(Format::Ogg));
+        // ADTS AAC, text, nothing.
+        assert_eq!(sniff(&[0xFF, 0xF1, 0x50, 0x80]), None);
+        assert_eq!(sniff(b"hello there"), None);
+        assert_eq!(sniff(b""), None);
+        assert_eq!(
+            decode_audio(b"hello").unwrap_err().code,
+            "unsupported_format"
+        );
+        assert_eq!(decode_audio(&wav).unwrap().len(), 10);
+    }
+
+    /// Real decoding needs Media Foundation: Windows (CI) only.
+    #[cfg(windows)]
+    #[test]
+    fn compressed_uploads_decode_on_windows() {
+        let fixture = |n: &str| {
+            std::fs::read(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/audio")
+                    .join(n),
+            )
+            .unwrap()
+        };
+        // MP3 and AAC are in every Windows Media Foundation: 1 s of tone,
+        // give or take the codec's padding.
+        for n in ["tone.mp3", "tone.m4a"] {
+            let pcm = decode_audio(&fixture(n)).unwrap_or_else(|e| panic!("{n}: {e:?}"));
+            assert!((15_000..=17_500).contains(&pcm.len()), "{n}: {}", pcm.len());
+            assert!(pcm.iter().any(|&s| s.unsigned_abs() > 1000), "{n}: silent");
+        }
+        // Opus/Vorbis depend on the edition's codecs: decoded, or refused
+        // cleanly.
+        for n in ["tone.webm", "tone.ogg", "tone-vorbis.ogg"] {
+            match decode_audio(&fixture(n)) {
+                Ok(pcm) => assert!((15_000..=17_500).contains(&pcm.len()), "{n}"),
+                Err(e) => assert_eq!(e.code, "unsupported_format", "{n}"),
+            }
+        }
+        // A truncated or corrupt file is refused, not a panic.
+        let mut cut = fixture("tone.mp3");
+        cut.truncate(40);
+        assert_eq!(decode_audio(&cut).unwrap_err().code, "unsupported_format");
+        assert_eq!(
+            decode_audio(b"ID3\x03 not really").unwrap_err().code,
+            "unsupported_format"
+        );
     }
 
     #[test]

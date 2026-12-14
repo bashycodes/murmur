@@ -18,8 +18,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 
 use super::{
-    decode_wav, parse_language, remove_discovery, speech_on, transcribe, write_discovery, ApiError,
-    KeyStore, MAX_UPLOAD, RATE_PER_MIN,
+    decode_audio, parse_language, remove_discovery, speech_on, transcribe, write_discovery,
+    ApiError, KeyStore, MAX_UPLOAD, RATE_PER_MIN,
 };
 use crate::core_api::CoreApi;
 use crate::prefs::Prefs;
@@ -354,7 +354,7 @@ struct Upload {
     text_out: bool,
 }
 
-/// The form's fields and its WAV, decoded (blocking: up to 25 MB).
+/// The form's fields and its audio, decoded (blocking: up to 25 MB).
 fn parse_upload(ctype: &str, bytes: &[u8]) -> Result<Upload, ApiError> {
     let form = multipart(ctype, bytes).ok_or_else(|| {
         ApiError::new(
@@ -391,7 +391,7 @@ fn parse_upload(ctype: &str, bytes: &[u8]) -> Result<Upload, ApiError> {
     }
     // `model` and every other OpenAI field are accepted and ignored.
     Ok(Upload {
-        pcm: decode_wav(file)?,
+        pcm: decode_audio(file)?,
         language,
         prompt,
         text_out,

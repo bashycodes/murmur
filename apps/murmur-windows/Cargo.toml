@@ -147,6 +147,8 @@ windows = { version = "0.58", features = [
   "Win32_UI_WindowsAndMessaging",
   "Win32_Media_Audio",
   "Win32_Media_Multimedia",
+  # Local API uploads (local_api/media.rs): MP3, M4A, WebM, Ogg.
+  "Win32_Media_MediaFoundation",
   "Win32_Devices_FunctionDiscovery",
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_Shell",
