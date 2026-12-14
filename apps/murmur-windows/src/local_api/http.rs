@@ -1,7 +1,8 @@
 //! The Local API's listener (D201): axum on 127.0.0.1 only, on its own
 //! thread and tokio runtime. Routes: `GET /v1/models`,
 //! `POST /v1/audio/transcriptions` (OpenAI multipart),
-//! `POST /v1/murmur/dictate` ([`dictate`], D205). No CORS headers, and
+//! `POST /v1/murmur/dictate` ([`dictate`], D205), `GET /v1/realtime`
+//! (WebSocket, [`realtime`], D204). No CORS headers, and
 //! a Host other than `127.0.0.1:<port>` / `localhost:<port>` is refused
 //! (DNS rebinding from a web page).
 
@@ -22,6 +23,8 @@ use axum::routing::{get, post};
 
 use murmur_core::meeting::{Segment, Transcript};
 use tokio::sync::mpsc::UnboundedReceiver;
+
+pub mod realtime;
 
 use super::{
     decode_audio, joined, parse_language, remove_discovery, speech_on, transcribe, verbose_json,
@@ -49,6 +52,8 @@ pub struct Shared {
     pub dictating: Arc<AtomicBool>,
     /// `POST /v1/murmur/dictate`: the dictation controller's door.
     pub dictate: Dictate,
+    /// How long a realtime socket may last.
+    pub realtime: realtime::Limits,
 }
 
 struct Ctx {
@@ -180,6 +185,7 @@ fn app(ctx: Arc<Ctx>) -> axum::Router {
         .route("/v1/models", get(models))
         .route("/v1/audio/transcriptions", post(transcriptions))
         .route("/v1/murmur/dictate", post(dictate::dictate))
+        .route("/v1/realtime", get(realtime::socket))
         .fallback(|| async { error(ApiError::new(404, "not_found", "No such endpoint")) })
         .with_state(ctx)
 }

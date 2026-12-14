@@ -4,7 +4,8 @@ Other apps on the PC can use Murmur as their speech-to-text provider. The
 Windows app serves an OpenAI-compatible endpoint on `127.0.0.1`, so any
 OpenAI SDK or tool with a "custom OpenAI URL" field works after changing
 the base URL and the key. An app can also ask Murmur to listen to you and
-hand it the text (`/v1/murmur/dictate`). Decisions D201, D202, D205.
+hand it the text (`/v1/murmur/dictate`), or stream audio and get live
+text back (`/v1/realtime`). Decisions D201-D205.
 
 What an app gets is exactly what your own dictation would give: your
 Speech to text engine (Settings › Functions), then your cleanup level
@@ -151,6 +152,59 @@ If you are already dictating, the request gets `503 busy` (with
 running, or a dictation started in the same instant, also gives `busy`
 (with `stream`, as an `error` event). While an app's recording runs, your own
 dictation key ends it instead of starting a dictation.
+### `GET /v1/realtime?intent=transcription` (WebSocket)
+
+Live transcription with OpenAI's realtime transcription events. Open
+`ws://127.0.0.1:47201/v1/realtime?intent=transcription` with the key in the
+upgrade request's `Authorization: Bearer mm_app_…` header. A refused
+upgrade is a plain HTTP error from the table below.
+
+Send JSON text messages:
+
+| Event | |
+|---|---|
+| `session.update` | Optional. `session.audio.input.format` `{"type":"audio/pcm","rate":24000}` (the default, as OpenAI) or `16000`; `session.audio.input.transcription.language`. Only this current shape is read, not the beta `transcription_session.update`. `turn_detection` must be null or missing; the model is ignored. Rate and language apply from the next turn. |
+| `input_audio_buffer.append` | `audio`: base64 PCM16, little-endian mono. An odd last byte joins the next append. |
+| `input_audio_buffer.commit` | Ends the turn; needs at least 100 ms of audio. |
+| `input_audio_buffer.clear` | Drops the turn's audio. |
+
+Murmur sends (every event has an `event_id`):
+
+| Event | |
+|---|---|
+| `session.created`, `session.updated` | The session: rate, language (`null` = yours), `turn_detection: null`. |
+| `conversation.item.input_audio_transcription.delta` | `item_id`, `content_index`, `delta`: new live text while you send audio. |
+| `input_audio_buffer.committed`, `input_audio_buffer.cleared` | `item_id`, `previous_item_id` on a commit. |
+| `conversation.item.input_audio_transcription.completed` | `item_id`, `content_index`, `transcript`: the turn's final text, after your cleanup level. |
+| `conversation.item.input_audio_transcription.failed` | The engine failed this turn (`error` as below); the socket stays open. |
+| `error` | `{"type":"error","error":{"message","type","code"}}`: a bad event (the socket stays open), or the end of the socket (`preempted`, `api_off`, `invalid_api_key`, `idle_timeout`, `session_expired`). |
+
+```
+→ {"type":"input_audio_buffer.append","audio":"AAAB…"}
+← {"type":"conversation.item.input_audio_transcription.delta","item_id":"item_…_1","content_index":0,"delta":"ship the","event_id":"event_2"}
+→ {"type":"input_audio_buffer.commit"}
+← {"type":"input_audio_buffer.committed","item_id":"item_…_1","previous_item_id":null,"event_id":"event_3"}
+← {"type":"conversation.item.input_audio_transcription.completed","item_id":"item_…_1","content_index":0,"transcript":"Ship the build on Friday.","event_id":"event_4"}
+```
+
+Each turn is one dictation on the socket's own engine. Unlike OpenAI,
+deltas come while you send audio, before `input_audio_buffer.committed`.
+Deltas only ever add text; when the live text is revised the deltas pause, and `completed`
+is the turn's real text. You commit each turn yourself (no voice activity
+detection). The socket holds the one job slot until it closes, so a file
+request meanwhile is `busy`, and so is a second socket.
+
+When you start your own dictation, the socket ends with an `error`
+`preempted` and closes: you always win. While you dictate, a new socket is
+refused with 409 `preempted`. Turning the API off (`api_off`) or removing
+the socket's key (`invalid_api_key`) also ends it.
+
+Limits: a turn holds up to your Longest dictation setting (later audio is
+dropped, with one `too_large` error, until you commit); messages up to
+1 MB; 60 s with no audio or commit closes the socket (`idle_timeout`;
+pings don't count, a running commit does); a socket lasts at most 30
+minutes (`session_expired`). While a commit runs, Murmur stops reading the
+socket after a few messages, so a fast sender waits instead of piling up.
 
 ## Errors
 
@@ -159,14 +213,18 @@ OpenAI's error shape: `{"error":{"message":"…","type":"…","code":"…"}}`.
 | HTTP | `code` | When |
 |---|---|---|
 | 400 | `bad_request` | Not a multipart form, no `file`, a bad `language` or `response_format`, `stream=true` without `json`, or a `Host` header other than `127.0.0.1:<port>` / `localhost:<port>` |
-| 400 | `unsupported_format` | Not one of the formats above, corrupt, not decodable on this PC, or outside 8-192 kHz / 1-8 channels |
+| 400 | `unsupported_format` | Not one of the formats above, corrupt, not decodable on this PC, or outside 8-192 kHz / 1-8 channels; realtime: not PCM16 at 24 or 16 kHz |
 | 400 | `empty_audio` | A WAV with no samples |
-| 400 | `too_large` | Over 25 MB or 2 hours |
+| 400 | `too_large` | Over 25 MB or 2 hours; realtime: a turn over your Longest dictation setting |
+| 400 | `input_audio_buffer_commit_empty` | Realtime: a commit with under 100 ms of audio |
 | 401 | `invalid_api_key` | Missing or wrong key |
+| 408 | `idle_timeout` | Realtime: no audio or commit for 60 s |
+| 408 | `session_expired` | Realtime: the socket reached 30 minutes |
+| 409 | `preempted` | Realtime: you are dictating, or started to |
 | 429 | `rate_limited` | Over 60 requests a minute for this key (`Retry-After` is set) |
-| 503 | `api_off` | The API was turned off |
+| 503 | `api_off` | The API was turned off (realtime: also ends an open socket) |
 | 503 | `no_engine` | Speech to text has no engine chosen |
-| 503 | `busy` | Another request is running, or (dictate) you are dictating (`Retry-After` is set) |
+| 503 | `busy` | Another request or realtime socket is running, or (dictate) you are dictating (`Retry-After` is set) |
 | 409 | `cancelled` | Dictate: you pressed Esc or ✕ |
 | 503 | `mic_unavailable` | Dictate: the microphone couldn't be opened or stopped working |
 | 502 | `engine_failed` | The engine failed; the message names it (dictate: only where it ran, such as "Speech to text failed on the Murmur server", or that it timed out; the details show on your bar) |
