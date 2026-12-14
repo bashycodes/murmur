@@ -822,8 +822,10 @@ impl Prefs {
     /// the LLM cleanup pass (`raw_mode`): it is read by the command LLM,
     /// never pasted, so cleaning it would only add latency.
     pub fn session_config_for(&self, mode: crate::dictation::Mode) -> SessionConfig {
+        use crate::dictation::Mode;
         let mut c = self.session_config();
-        if mode == crate::dictation::Mode::Locked {
+        // D205: an app's dictation is hands-free too.
+        if matches!(mode, Mode::Locked | Mode::Api) {
             c.endpoint_silence_ms = self.hands_free_endpoint();
         }
         // D90: a command or translation cleans in its own single call.
@@ -1510,6 +1512,11 @@ mod tests {
         assert_eq!(p.session_config_for(Mode::Ptt).endpoint_silence_ms, None);
         assert_eq!(
             p.session_config_for(Mode::Locked).endpoint_silence_ms,
+            Some(1500)
+        );
+        // D205: an app's dictation stops on the same silence.
+        assert_eq!(
+            p.session_config_for(Mode::Api).endpoint_silence_ms,
             Some(1500)
         );
         p.hands_free_silence_ms = 100;

@@ -1,6 +1,7 @@
 //! The Local API's listener (D201): axum on 127.0.0.1 only, on its own
 //! thread and tokio runtime. Routes: `GET /v1/models`,
-//! `POST /v1/audio/transcriptions` (OpenAI multipart). No CORS headers, and
+//! `POST /v1/audio/transcriptions` (OpenAI multipart),
+//! `POST /v1/murmur/dictate` ([`dictate`], D205). No CORS headers, and
 //! a Host other than `127.0.0.1:<port>` / `localhost:<port>` is refused
 //! (DNS rebinding from a web page).
 
@@ -29,6 +30,9 @@ use super::{
 use crate::core_api::CoreApi;
 use crate::prefs::Prefs;
 
+mod dictate;
+pub use dictate::Dictate;
+
 /// Builds the engine one job runs on: **its own** router with the
 /// dictation's settings (as meetings do, D44). A router holds one session,
 /// so sharing the dictation's would let a dictation started mid-job swap
@@ -43,6 +47,8 @@ pub struct Shared {
     /// Set while the user dictates: a job waits before each chunk (as
     /// meetings do), so a long file never competes with them for the CPU.
     pub dictating: Arc<AtomicBool>,
+    /// `POST /v1/murmur/dictate`: the dictation controller's door.
+    pub dictate: Dictate,
 }
 
 struct Ctx {
@@ -173,6 +179,7 @@ fn app(ctx: Arc<Ctx>) -> axum::Router {
     axum::Router::new()
         .route("/v1/models", get(models))
         .route("/v1/audio/transcriptions", post(transcriptions))
+        .route("/v1/murmur/dictate", post(dictate::dictate))
         .fallback(|| async { error(ApiError::new(404, "not_found", "No such endpoint")) })
         .with_state(ctx)
 }
@@ -203,7 +210,8 @@ fn error(e: ApiError) -> Response {
 }
 
 /// Host check, the switch, the key and its rate: every route's gate.
-fn admit(ctx: &Ctx, headers: &HeaderMap) -> Result<(), ApiError> {
+/// Returns the key's id.
+fn admit(ctx: &Ctx, headers: &HeaderMap) -> Result<String, ApiError> {
     let host = headers
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
@@ -248,7 +256,7 @@ fn admit(ctx: &Ctx, headers: &HeaderMap) -> Result<(), ApiError> {
         })?;
     let mut rate = ctx.rate.lock().unwrap();
     let now = Instant::now();
-    let slot = rate.entry(id).or_insert((now, 0));
+    let slot = rate.entry(id.clone()).or_insert((now, 0));
     if now.duration_since(slot.0) >= Duration::from_secs(60) {
         *slot = (now, 0);
     }
@@ -260,7 +268,7 @@ fn admit(ctx: &Ctx, headers: &HeaderMap) -> Result<(), ApiError> {
             format!("At most {RATE_PER_MIN} requests a minute per key"),
         ));
     }
-    Ok(())
+    Ok(id)
 }
 
 async fn models(State(ctx): State<Arc<Ctx>>, headers: HeaderMap) -> Response {

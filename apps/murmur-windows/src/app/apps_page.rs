@@ -88,6 +88,7 @@ pub(super) fn start_local_api(app: &AppHandle) {
             prefs: state.prefs.clone(),
             keys: state.api_keys.clone(),
             dictating: state.dictating.get().cloned().unwrap_or_default(),
+            dictate: dictate_door(&state),
         }),
         local_api::discovery_path(state.appdata.as_deref()),
     );
@@ -95,6 +96,18 @@ pub(super) fn start_local_api(app: &AppHandle) {
         debug_log::event("local_api", &e);
     }
     let _ = state.local_api.set(control);
+}
+
+/// D205: an app's dictate request goes to the dictation controller, which
+/// runs it as a hands-free dictation and answers instead of pasting.
+#[cfg(feature = "local-api")]
+fn dictate_door(state: &AppState) -> local_api::http::Dictate {
+    let tx = state.input.get().cloned();
+    Arc::new(move |call| {
+        if let Some(tx) = &tx {
+            let _ = tx.send(Input::ApiDictate(call));
+        }
+    })
 }
 
 #[cfg(feature = "local-api")]

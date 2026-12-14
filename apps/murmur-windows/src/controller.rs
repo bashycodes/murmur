@@ -86,6 +86,9 @@ pub trait Platform: Send + Sync + 'static {
     fn max_duration_warning(&self, remaining_ms: u64);
     /// Live partial transcript above the pill (`""` = hide).
     fn preview(&self, _text: &str) {}
+    /// D205: the app an API dictation's text goes to (the key's name),
+    /// shown on the bar while it records.
+    fn api_app(&self, _name: &str) {}
     /// "Transcribing via …" while recording/processing (`None` = hide).
     fn live_route(&self, _label: Option<&crate::core_api::LiveRouteLabel>) {}
     /// Press Tab or Enter (paste plan keys; Enter = spoken "press
@@ -343,6 +346,8 @@ struct SessionInfo {
     /// Opened by the field snapshot thread once `context` is filled in (or
     /// there is none); `None` = no snapshot was taken.
     context_done: Option<Arc<StartGate>>,
+    /// D205: an app's dictation (no screen read, no History, no log).
+    api: bool,
 }
 
 #[derive(Default)]
@@ -401,6 +406,9 @@ pub struct Controller {
     /// Read aloud on the own AI server: (turn, paused). Stop or a new read
     /// bumps the turn, so audio that arrives after it never plays.
     speech_turn: Arc<Mutex<(u64, bool)>>,
+    /// D205: the app waiting on the API dictation `session` (0 until its
+    /// session begins).
+    api: Option<(SessionId, crate::local_api::dictate::Call)>,
 }
 
 impl Controller {
@@ -436,6 +444,7 @@ impl Controller {
             script_run: Arc::new(crate::action_script::run),
             creds: crate::credentials::MemoryStore::new(),
             speech_turn: Arc::default(),
+            api: None,
         }
     }
 
@@ -587,6 +596,19 @@ impl Controller {
                 self.retry(*row);
                 return;
             }
+            // D205: an app's dictation starts only from rest (never over the
+            // user's own dictation, a command or read aloud).
+            Input::ApiDictate(call) => {
+                let resting = matches!(
+                    self.machine.phase(),
+                    Phase::Idle | Phase::Pasted { .. } | Phase::Error { .. } | Phase::Answer { .. }
+                );
+                if !resting {
+                    call.reply.done(Err(crate::local_api::dictate::busy()));
+                    return;
+                }
+                self.api = Some((0, call.clone()));
+            }
             Input::ActionTest {
                 action,
                 text,
@@ -700,6 +722,14 @@ impl Controller {
         for e in effects {
             self.execute(e);
         }
+        // D205: the app always gets an answer once its session is over.
+        if let Some((s, _)) = &self.api {
+            if *s == 0 || self.current_session() != Some(*s) {
+                if let Some((_, call)) = self.api.take() {
+                    call.reply.done(Err(crate::local_api::dictate::cancelled()));
+                }
+            }
+        }
         if let Some((session, message)) = start_failed {
             self.record_start_failed(session, &message);
         }
@@ -777,6 +807,7 @@ impl Controller {
                 crate::dictation::Mode::Command => "command",
                 crate::dictation::Mode::Translate => "translate",
                 crate::dictation::Mode::Action(_) => "action",
+                crate::dictation::Mode::Api => "api",
             };
         }
     }
@@ -806,11 +837,21 @@ impl Controller {
             return;
         };
         let (session, mode) = (l.session, l.mode);
+        // D205: the app hung up: its recording is cancelled.
+        let api = self.api.as_ref().filter(|(s, _)| *s == session);
+        if api.is_some_and(|(_, c)| c.reply.gone()) {
+            let _ = self.tx.send(Input::Hotkey(HotkeyAction::Cancel));
+            return;
+        }
+        let api = api.filter(|(_, c)| c.stream).map(|(_, c)| c.reply.clone());
         let p = self.core.poll();
         // `None` mid-recording = the session died: keep the last label
         // (the commit reports the error).
         if let Some(r) = p.route.clone() {
             self.show_route(r);
+        }
+        if let (Some(reply), Some(text)) = (api, p.partial.as_deref()) {
+            reply.partial(text.trim());
         }
         if self.prefs.read().unwrap().live_preview {
             let text = p.partial.as_deref().unwrap_or("").trim();
@@ -822,7 +863,10 @@ impl Controller {
         // Silence after speech ends a hands-free dictation exactly like
         // pressing the hands-free key again: stop sound, commit, paste.
         if p.endpoint_reached
-            && mode == crate::dictation::Mode::Locked
+            && matches!(
+                mode,
+                crate::dictation::Mode::Locked | crate::dictation::Mode::Api
+            )
             && self.endpoint_finished != Some(session)
         {
             self.endpoint_finished = Some(session);
@@ -936,7 +980,7 @@ impl Controller {
         let Some(info) = self.take_session(session) else {
             return;
         };
-        let (Some(h), None) = (&self.history, &info.command) else {
+        let (Some(h), None, false) = (&self.history, &info.command, info.api) else {
             return;
         };
         // No audio (the mic never opened): nothing to keep or retry.
@@ -1328,31 +1372,57 @@ impl Controller {
                 // no first word is lost.
                 let samples = Arc::new(AtomicU64::new(0));
                 let command = mode == crate::dictation::Mode::Command;
-                let silence = self.debug_on().then(|| Arc::new(SilenceTracker::default()));
+                // D205: an app's dictation: its own language, no screen
+                // read, no Retry copy, no re-run, never logged.
+                let api = match &mut self.api {
+                    Some((s, call)) if mode == crate::dictation::Mode::Api => {
+                        *s = session;
+                        self.platform.api_app(&call.app);
+                        Some(call.clone())
+                    }
+                    _ => None,
+                };
+                let silence =
+                    (self.debug_on() && api.is_none()).then(|| Arc::new(SilenceTracker::default()));
                 let gate = Arc::new(StartGate::default());
                 let pending: Arc<Mutex<Option<Vec<i16>>>> = Arc::new(Mutex::new(Some(Vec::new())));
                 // Retry: a copy of the recording, for the history row.
                 // D37: the layout of the window being dictated into, read now.
                 let mut cfg = prefs.session_config_for(mode);
-                let language_source = apply_keyboard_language(&mut cfg, &prefs, &*self.platform);
+                let language_source = match &api {
+                    None => apply_keyboard_language(&mut cfg, &prefs, &*self.platform),
+                    Some(call) => {
+                        if let Some(l) = &call.language {
+                            cfg.languages = vec![l.clone()];
+                        }
+                        if call.stream && cfg.partial_interval_ms.is_none() {
+                            cfg.partial_interval_ms = Some(prefs.live_preview_interval_ms.max(250));
+                        }
+                        crate::keyboard_language::Source::Fixed
+                    }
+                };
                 let keep_audio = (!command
+                    && api.is_none()
                     && self.history.is_some()
                     && prefs.retry_audio_keep > 0
                     && prefs.retention != crate::prefs::Retention::Never)
                     .then(|| Arc::new(Mutex::new(Vec::new())));
                 // D58: following the keyboard, the recording is kept for a
                 // re-run in the stop language (the Retry copy when there is one).
-                let rerun_audio = keep_audio.clone().or_else(|| {
-                    prefs
-                        .keyboard_language
-                        .then(|| Arc::new(Mutex::new(Vec::new())))
-                });
+                let follow_keyboard = prefs.keyboard_language && api.is_none();
+                let rerun_audio = keep_audio
+                    .clone()
+                    .or_else(|| follow_keyboard.then(|| Arc::new(Mutex::new(Vec::new()))));
                 self.shared.sessions.lock().unwrap().insert(
                     session,
                     SessionInfo {
                         samples: samples.clone(),
                         gate: gate.clone(),
-                        target: self.platform.focus_target(),
+                        target: if api.is_some() {
+                            None
+                        } else {
+                            self.platform.focus_target()
+                        },
                         silence: silence.clone(),
                         styles: prefs.styles.clone(),
                         level: Some(cfg.cleanup_level),
@@ -1361,9 +1431,12 @@ impl Controller {
                         language: cfg.languages.first().cloned(),
                         language_source: Some(language_source),
                         start_language: Some(language_wire(&cfg.languages)),
-                        start_cfg: prefs.keyboard_language.then(|| cfg.clone()),
+                        start_cfg: follow_keyboard.then(|| cfg.clone()),
                         rerun_audio: rerun_audio.clone(),
                         hold: hold.clone(),
+                        // The debug line counts as written: never logged.
+                        logged: api.is_some(),
+                        api: api.is_some(),
                         ..SessionInfo::default()
                     },
                 );
@@ -1428,7 +1501,9 @@ impl Controller {
                     }
                 }
                 // D138: the text on screen is always read (on this PC only).
-                {
+                // Never for an app (D205): its session stays in the default
+                // context (the Other style group, no app, no screen text).
+                if api.is_none() {
                     // set_context may legitimately arrive after audio started.
                     let done = Arc::new(StartGate::default());
                     if let Some(i) = self.shared.sessions.lock().unwrap().get_mut(&session) {
@@ -1625,6 +1700,17 @@ impl Controller {
                     let result = job(None);
                     let _ = tx.send(Input::PasteFinished { session, result });
                 });
+            }
+            Effect::ApiDone { session, end } => {
+                use crate::dictation::ApiEnd;
+                use crate::local_api::{dictate, ApiError};
+                if let Some((_, call)) = self.api.take_if(|(s, _)| *s == session) {
+                    call.reply.done(match end {
+                        ApiEnd::Text(t) => Ok(t),
+                        ApiEnd::Cancelled => Err(dictate::cancelled()),
+                        ApiEnd::Failed(m) => Err(ApiError::new(502, "engine_failed", m)),
+                    });
+                }
             }
             Effect::MaxDurationWarning { remaining_ms } => {
                 self.platform.max_duration_warning(remaining_ms)

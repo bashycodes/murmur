@@ -3,7 +3,8 @@
 // (+ data-done while the engine badge shows).
 // Backend events: `dictation:status` ({state, message?}), `audio:level`
 // (0..1, ~every 150 ms), `dictation:preview`, `dictation:route`,
-// `dictation:live-route`, `dictation:max-warning` (ms left), `overlay:theme`,
+// `dictation:live-route`, `dictation:max-warning` (ms left),
+// `dictation:api-app` (the app a local API dictation goes to), `overlay:theme`,
 // and `overlay:shown` (show number), acked with `overlay_action` painted.
 // The window is click-through, so the page reports a bubble link's box
 // (`overlay_action` link_rect, null once it is gone) and src/overlay.rs
@@ -101,7 +102,10 @@ function apply(s: OverlayState): void {
   if (isActive() && !wasActive) {
     pill.dataset.mic = "inactive"; // dim, still bars until real audio arrives
   }
-  if (!isActive()) showMaxWarning(0);
+  if (!isActive()) {
+    showMaxWarning(0);
+    showApiApp("");
+  }
   slowProcessing();
   syncDone();
 }
@@ -378,6 +382,16 @@ function showMaxWarning(remainingMs: number): void {
   if (!maxWarn.hidden) maxWarnTimer = setInterval(tick, 250);
 }
 void listen<number>("dictation:max-warning", (e) => showMaxWarning(e.payload));
+
+// D205: an app asked Murmur to listen (local API): while it records, a chip
+// names the app the text goes to (it is returned, never pasted). Sent just
+// before the pill turns active; gone once it stops recording.
+const apiApp = document.getElementById("api-app") as HTMLDivElement;
+function showApiApp(name: string): void {
+  apiApp.textContent = name ? `Sending to ${name}` : "";
+  apiApp.hidden = !name;
+}
+void listen<string>("dictation:api-app", (e) => showApiApp(e.payload));
 
 // Notetaker (D45): while a meeting records, a chip with its running time
 // (the pill stays up for it even when the resting pill is hidden).

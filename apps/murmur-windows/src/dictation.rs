@@ -61,6 +61,9 @@ pub enum Mode {
     /// The shortcut of voice action `i` held: release = run the action on
     /// the dictation instead of pasting it.
     Action(u8),
+    /// D205: an app asked to listen (local API): hands-free, and the text
+    /// goes back to the app (`Effect::ApiDone`), never pasted.
+    Api,
 }
 
 impl Mode {
@@ -339,6 +342,19 @@ pub enum Input {
     ShowAnswer {
         message: String,
     },
+    /// D205: an app's dictate request (local API). The controller answers
+    /// `busy` unless resting; the machine starts a [`Mode::Api`] session.
+    ApiDictate(crate::local_api::dictate::Call),
+}
+
+/// D205: how an API dictation ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApiEnd {
+    /// The cleaned text (`""` = nothing heard).
+    Text(String),
+    /// Esc, ✕, or the caller hung up.
+    Cancelled,
+    Failed(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -401,6 +417,11 @@ pub enum Effect {
     /// Hold the voice where it is (`paused`) or go on from there.
     PauseSpeech {
         paused: bool,
+    },
+    /// D205: answer the app that asked for this dictation.
+    ApiDone {
+        session: SessionId,
+        end: ApiEnd,
     },
     /// Max-duration about to be reached (overlay hint).
     MaxDurationWarning {
@@ -558,6 +579,8 @@ pub struct Dictation {
     /// This session's `Effect::RunAction` went out and its
     /// `ActionFinished` has not come back yet.
     action_running: Option<SessionId>,
+    /// D205: this session answers an app (no `Effect::ApiDone` yet).
+    api: Option<SessionId>,
 }
 
 impl Dictation {
@@ -572,6 +595,7 @@ impl Dictation {
             translate: None,
             action: None,
             action_running: None,
+            api: None,
         }
     }
 
@@ -712,6 +736,11 @@ impl Dictation {
             (_, Input::Hotkey(HotkeyAction::CommandDown)) => self.begin(Mode::Command, now_ms),
             (_, Input::Hotkey(HotkeyAction::TranslateDown)) => self.begin(Mode::Translate, now_ms),
             (_, Input::Hotkey(HotkeyAction::ActionDown(i))) => self.begin_plugin(i, now_ms),
+            (_, Input::ApiDictate(_)) => {
+                let fx = self.begin(Mode::Api, now_ms);
+                self.api = self.current();
+                fx
+            }
             (Phase::Pasted { since_ms }, Input::Tick)
                 if now_ms.saturating_sub(*since_ms) >= p.pasted_linger_ms =>
             {
@@ -810,7 +839,8 @@ impl Dictation {
             (_, Input::Hotkey(Cancel)) => self.cancel_listening(l.session),
             (_, Input::Finish) => self.stop_listening(&l, now_ms),
             (_, Input::StartFailed { session, message }) if session == l.session => {
-                let mut fx = self.cancel_listening(l.session);
+                let mut fx = self.api_end(session, ApiEnd::Failed(message.clone()));
+                fx.extend(self.cancel_listening(l.session));
                 fx.pop(); // replace the "resting" overlay with the error
                 fx.extend(self.fail(message, now_ms));
                 fx
@@ -943,6 +973,12 @@ impl Dictation {
                 }
             }
 
+            // ---- an app's dictation (D205) ----
+            // The user's own dictation key ends it: the text goes to the app.
+            (Mode::Api, Input::Hotkey(PttDown | HandsFreeToggle)) => {
+                self.stop_listening(&l, now_ms)
+            }
+
             // ---- clock ----
             (_, Input::Tick) => {
                 if l.released_at.is_some() && !self.within_gap(l.released_at, now_ms) {
@@ -982,10 +1018,29 @@ impl Dictation {
         match input {
             Input::Hotkey(HotkeyAction::Cancel) => {
                 self.phase = Phase::Idle;
-                vec![
+                let mut fx = self.api_end(session, ApiEnd::Cancelled);
+                fx.extend([
                     Effect::CancelSession(session),
                     Effect::Overlay(OverlayState::Resting),
-                ]
+                ]);
+                fx
+            }
+            // D205: the text goes to the app; nothing is pasted.
+            Input::Committed {
+                session: s,
+                outcome,
+            } if s == session && self.api == Some(session) => {
+                let (end, mut rest) = match outcome {
+                    CommitOutcome::Text(t) => (ApiEnd::Text(t), self.rest()),
+                    CommitOutcome::Empty => (ApiEnd::Text(String::new()), self.rest()),
+                    CommitOutcome::Notice(m) => {
+                        (ApiEnd::Text(String::new()), self.notice(m, now_ms))
+                    }
+                    CommitOutcome::Failed(m) => (ApiEnd::Failed(m.clone()), self.fail(m, now_ms)),
+                };
+                let mut fx = self.api_end(session, end);
+                fx.append(&mut rest);
+                fx
             }
             Input::Committed {
                 session: s,
@@ -1123,6 +1178,7 @@ impl Dictation {
                 } else {
                     "Transcription timed out"
                 };
+                fx.extend(self.api_end(session, ApiEnd::Failed(why.into())));
                 fx.extend(self.fail(why.into(), now_ms));
                 fx
             }
@@ -1151,6 +1207,8 @@ impl Dictation {
             Mode::Locked => (Sound::Lock, OverlayState::ActiveLocked),
             // D105: dictated as usual; only where the text goes differs.
             Mode::Action(_) => (Sound::Start, OverlayState::ActivePtt),
+            // D205: the hands-free pill (✕ / ✓ work); the bar names the app.
+            Mode::Api => (Sound::Start, OverlayState::ActiveLocked),
             _ => (Sound::Start, OverlayState::ActiveCommand),
         };
         vec![
@@ -1321,8 +1379,9 @@ impl Dictation {
     pub fn notice_after_paste(&mut self, session: SessionId, message: &str) -> bool {
         // A translation or plugin may put its own pill there (or not paste
         // at all): only a plain dictation's paste.
-        let plain =
-            self.translate != Some(session) && self.action.is_none_or(|(a, _)| a != session);
+        let plain = self.translate != Some(session)
+            && self.action.is_none_or(|(a, _)| a != session)
+            && self.api != Some(session);
         let free = plain && self.after_paste.as_ref().is_none_or(|(s, _)| *s != session);
         if free {
             self.after_paste = Some((session, message.into()));
@@ -1332,12 +1391,35 @@ impl Dictation {
 
     fn cancel_listening(&mut self, session: SessionId) -> Vec<Effect> {
         self.phase = Phase::Idle;
-        vec![
+        let mut fx = self.api_end(session, ApiEnd::Cancelled);
+        fx.extend([
             Effect::EndCapture,
             Effect::Unduck,
             Effect::CancelSession(session),
             Effect::Overlay(OverlayState::Resting),
-        ]
+        ]);
+        fx
+    }
+
+    /// D205: the app's answer, once, if `session` is an API dictation.
+    fn api_end(&mut self, session: SessionId, end: ApiEnd) -> Vec<Effect> {
+        match self.api.take_if(|s| *s == session) {
+            Some(_) => vec![Effect::ApiDone { session, end }],
+            None => Vec::new(),
+        }
+    }
+
+    fn current(&self) -> Option<SessionId> {
+        match &self.phase {
+            Phase::Listening(l) => Some(l.session),
+            Phase::Processing { session, .. } => Some(*session),
+            _ => None,
+        }
+    }
+
+    fn rest(&mut self) -> Vec<Effect> {
+        self.phase = Phase::Idle;
+        vec![Effect::Overlay(OverlayState::Resting)]
     }
 
     /// Error pill (with the error sound) for [`Policy::notice_linger_ms`].

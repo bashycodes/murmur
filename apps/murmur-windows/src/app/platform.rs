@@ -85,6 +85,10 @@ impl Platform for WinPlatform {
         let _ = self.app.emit_to(OVERLAY, "dictation:preview", text);
     }
 
+    fn api_app(&self, name: &str) {
+        let _ = self.app.emit_to(OVERLAY, "dictation:api-app", name);
+    }
+
     fn live_route(&self, label: Option<&crate::core_api::LiveRouteLabel>) {
         let _ = self.app.emit_to(OVERLAY, "dictation:live-route", label);
     }
