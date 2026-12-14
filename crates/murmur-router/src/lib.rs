@@ -628,8 +628,11 @@ impl RouterConfig {
             CleanupRoute::Server => {
                 (server_ai && self.server.is_configured()).then_some(Engine::Server)
             }
-            CleanupRoute::Cloud => (self.allow_cloud_cleanup && self.cloud.cleanup_ready())
-                .then_some(self.cloud_cleanup_engine()),
+            CleanupRoute::Cloud => (self.allow_cloud_cleanup
+                && self
+                    .cloud_as(self.text_provider(Function::Cleanup))
+                    .cleanup_ready())
+            .then_some(self.cloud_cleanup_engine()),
         })
     }
 

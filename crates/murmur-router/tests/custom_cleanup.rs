@@ -541,5 +541,11 @@ fn each_function_uses_its_own_cloud_engine() {
         .insert(Function::Translate, Engine::OpenRouter);
     k.router.update_config(c);
     assert!(dictate(&k.router).final_text.contains(CUSTOM_OUT));
-    assert_eq!(k.router.cleanup_status().provider, CloudProvider::LiteLlm);
+    // Status reads the AI server's model, timeout and consent, though the
+    // stored provider says OpenRouter.
+    let st = k.router.cleanup_status();
+    assert_eq!(st.provider, CloudProvider::LiteLlm);
+    assert_eq!((st.host.as_str(), st.consent), ("10.0.0.5", true));
+    assert_eq!(st.model, "Qwen/Qwen2.5-7B-Instruct");
+    assert_eq!(st.timeout_ms, 4000);
 }

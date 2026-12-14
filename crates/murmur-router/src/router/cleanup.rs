@@ -154,23 +154,25 @@ impl Router {
         let p = cfg.text_provider(Function::Cleanup);
         let supported = self.cleanup_supported(p);
         let gate = self.text_gate(p);
+        // D200: AI cleanup's engine's settings, not the stored provider's.
+        let c = cfg.cloud_as(p);
         CleanupStatus {
             supported,
             enabled: supported && cfg.cloud_text_wanted(p),
             provider: p,
-            host: cfg.cloud_as(p).cleanup_host(),
+            host: c.cleanup_host(),
             order: cfg.effective_cleanup_order(),
             server_llm: self.server_clean.server_llm(),
             server_circuit: self.server_clean.circuit_status(),
             server_llm_model: self.server_clean.server_llm_model(),
             server_ai_url: self.server_clean.server_ai_url(),
-            consent: cfg.cloud.cleanup_consent_ok(),
+            consent: c.cleanup_consent_ok(),
             blocked: supported
                 .then(|| gate.not_ready().map(|f| f.as_str().to_string()))
                 .flatten(),
             circuit: supported.then(|| gate.circuit_status()),
-            model: cfg.cloud.cleanup_model().to_string(),
-            timeout_ms: cfg.cloud.cleanup_timeout_ms(),
+            model: c.cleanup_model().to_string(),
+            timeout_ms: c.cleanup_timeout_ms(),
             last: gate.last(),
             month_cost_usd: crate::Usd(spent.0),
             custom_month_cost_usd: crate::Usd(spent.1),
