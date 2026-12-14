@@ -31,7 +31,8 @@ model), so it exercises both routes and the live "via …" label.
 Build it on this PC with `tools/build-native.sh` then `tools/dist.sh` (`dist/` is git-ignored;
 `dist/sizes.txt` lists the size and SHA-256 of each APK it built).
 
-Check a copy with `sha256sum murmur-debug.apk` before installing it. The CI artifact
+Check a copy with `sha256sum murmur-debug.apk` before installing it (a release APK against the
+sha256 GitHub shows next to it). The CI artifact
 and the release APKs (`.github/workflows/android-build.yml`) are signed with the same fixed debug
 key as this PC's builds (D56; cert SHA-256 in `apps/murmur-android/debug-cert.sha256`, checked by
 CI), so either installs over the other with `install -r` and keeps the app's data. An APK built

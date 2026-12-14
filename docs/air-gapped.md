@@ -24,8 +24,8 @@ On the connected machine:
 2. **Download the models** into a `murmur-models` folder outside the repo
    ([Download the models](#download-the-models)).
 3. **Build the server** and, for Docker, save the image (§1).
-4. **Check the installers** against the release's `SHA256SUMS-*.txt`
-   (`sha256sum -c`), then copy to the USB stick: installers, server build
+4. **Check the installers**: `sha256sum` each one and compare with the
+   sha256 GitHub shows next to it on the release page, then copy to the USB stick: installers, server build
    or image, `murmur-models/`, the repo.
 
 On the closed network:

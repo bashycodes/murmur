@@ -127,8 +127,8 @@ date and add compare links.
 On the pushed tag both workflows run `tools/check-version.sh --tag vX.Y.Z`
 (tag = `v` + `VERSION`, CHANGELOG section present), refuse a dirty tree, build
 as usual, and a `release` job (tags only, `contents: write`) attaches
-`murmur-android-X.Y.Z-debug.apk`, the Windows MSI/NSIS
-installers and `SHA256SUMS-*` to the GitHub release `vX.Y.Z`, creating it
+`murmur-android-X.Y.Z-debug.apk` and the Windows MSI/NSIS
+installers to the GitHub release `vX.Y.Z` (GitHub shows each file's sha256; D206), creating it
 from the CHANGELOG section if the other workflow has not yet. The APKs are
 debug-signed and the installers unsigned, as in every CI build (no secrets
 in CI).
