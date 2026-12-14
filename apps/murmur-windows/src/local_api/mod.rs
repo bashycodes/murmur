@@ -1,0 +1,483 @@
+//! Local API (D201, docs/local-api.md): other apps on this PC transcribe a
+//! WAV through Murmur with an OpenAI-compatible endpoint on 127.0.0.1.
+//!
+//! * Off by default; Settings › Apps turns it on ([`ApiPrefs`]).
+//! * Manual keys only (`mm_app_` + 32 random characters); `api_keys.json`
+//!   keeps their SHA-256, never the key ([`KeyStore`]).
+//! * Every request gets what the user's own dictation would ([`transcribe`]):
+//!   their Speech to text engine, their cleanup level (Rules only = no AI
+//!   call), the Other style group and the personal dictionary.
+//! * Audio and text live only for the request: never History, never logs.
+//!
+//! The HTTP side ([`http`]) is the `local-api` feature (axum); this part is
+//! pure and in every build.
+
+#[cfg(feature = "local-api")]
+pub mod http;
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::core_api::{CommitStatus, CoreApi, DictEntry, FieldContext, SessionConfig};
+use crate::prefs::Prefs;
+
+pub const DEFAULT_PORT: u16 = 47201;
+/// OpenAI's upload limit.
+pub const MAX_UPLOAD: usize = 25 * 1024 * 1024;
+/// Requests a minute per key.
+pub const RATE_PER_MIN: u32 = 60;
+pub const KEY_PREFIX: &str = "mm_app_";
+/// `api.json`'s `api`: bumped only for a breaking change.
+pub const API_VERSION: u32 = 1;
+
+/// Settings › Apps (prefs.json `local_api`). The keys are not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ApiPrefs {
+    pub on: bool,
+    pub port: u16,
+}
+
+impl Default for ApiPrefs {
+    fn default() -> Self {
+        ApiPrefs {
+            on: false,
+            port: DEFAULT_PORT,
+        }
+    }
+}
+
+/// Ports the page accepts (no privileged ports).
+pub fn valid_port(p: u16) -> bool {
+    p >= 1024
+}
+
+/// An OpenAI-shaped error: `{"error":{"message","type","code"}}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiError {
+    pub status: u16,
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl ApiError {
+    pub fn new(status: u16, code: &'static str, message: impl Into<String>) -> Self {
+        ApiError {
+            status,
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn body(&self) -> serde_json::Value {
+        let kind = match self.status {
+            401 => "authentication_error",
+            429 => "rate_limit_error",
+            500.. => "server_error",
+            _ => "invalid_request_error",
+        };
+        serde_json::json!({
+            "error": { "message": self.message, "type": kind, "code": self.code }
+        })
+    }
+}
+
+// ------------------------------------------------------------------ keys
+
+/// One app's key. `hash` = SHA-256 hex of the key; the key itself is shown
+/// once at creation and never stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppKey {
+    pub id: String,
+    pub name: String,
+    pub hash: String,
+    pub created_ms: i64,
+    #[serde(default)]
+    pub last_used_ms: Option<i64>,
+}
+
+/// What the Apps page shows of a key (no hash).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeyView {
+    pub id: String,
+    pub name: String,
+    pub created_ms: i64,
+    pub last_used_ms: Option<i64>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct KeysFile {
+    keys: Vec<AppKey>,
+}
+
+/// The keys, in `%APPDATA%\Murmur\api_keys.json` (`path` `None` = memory
+/// only, for tests).
+pub struct KeyStore {
+    path: Option<PathBuf>,
+    keys: Vec<AppKey>,
+}
+
+/// `%APPDATA%\Murmur\api_keys.json`.
+pub fn keys_path(appdata: Option<&str>) -> PathBuf {
+    crate::notes::app_dir(appdata).join("api_keys.json")
+}
+
+/// `%APPDATA%\Murmur\api.json`: how apps find the port (no secret in it).
+pub fn discovery_path(appdata: Option<&str>) -> PathBuf {
+    crate::notes::app_dir(appdata).join("api.json")
+}
+
+pub fn write_discovery(path: &Path, port: u16) -> std::io::Result<()> {
+    crate::prefs::write_json(
+        path,
+        &serde_json::json!({ "port": port, "api": API_VERSION }),
+    )
+}
+
+pub fn remove_discovery(path: &Path) {
+    let _ = std::fs::remove_file(path);
+}
+
+impl KeyStore {
+    pub fn memory() -> Self {
+        KeyStore {
+            path: None,
+            keys: Vec::new(),
+        }
+    }
+
+    /// An unreadable file is no keys (apps then get 401 until a new key).
+    pub fn open(path: PathBuf) -> Self {
+        let keys = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<KeysFile>(&t).ok())
+            .map(|f| f.keys)
+            .unwrap_or_default();
+        KeyStore {
+            path: Some(path),
+            keys,
+        }
+    }
+
+    pub fn views(&self) -> Vec<KeyView> {
+        self.keys
+            .iter()
+            .map(|k| KeyView {
+                id: k.id.clone(),
+                name: k.name.clone(),
+                created_ms: k.created_ms,
+                last_used_ms: k.last_used_ms,
+            })
+            .collect()
+    }
+
+    /// A new key named `name`; returns it with the secret (shown once).
+    pub fn create(&mut self, name: &str, now_ms: i64) -> Result<(KeyView, String), String> {
+        let name = name.trim();
+        if name.is_empty() || name.chars().count() > 64 {
+            return Err("Give the key a name (up to 64 characters)".into());
+        }
+        let secret = format!("{KEY_PREFIX}{}", random_chars(32)?);
+        let id = loop {
+            let id = format!("k-{}", random_chars(12)?);
+            if !self.keys.iter().any(|k| k.id == id) {
+                break id;
+            }
+        };
+        self.keys.push(AppKey {
+            id,
+            name: name.into(),
+            hash: sha256_hex(&secret),
+            created_ms: now_ms,
+            last_used_ms: None,
+        });
+        if let Err(e) = self.save() {
+            self.keys.pop();
+            return Err(e);
+        }
+        Ok((self.views().pop().expect("just pushed"), secret))
+    }
+
+    pub fn remove(&mut self, id: &str) -> Result<(), String> {
+        let before = self.keys.clone();
+        self.keys.retain(|k| k.id != id);
+        self.save().inspect_err(|_| self.keys = before)
+    }
+
+    /// The id of the key `secret` is, and marks it used. Compares every
+    /// key's hash in constant time.
+    pub fn verify(&mut self, secret: &str, now_ms: i64) -> Option<String> {
+        let h = sha256_hex(secret);
+        let mut hit = None;
+        for (i, k) in self.keys.iter().enumerate() {
+            if ct_eq(h.as_bytes(), k.hash.as_bytes()) && hit.is_none() {
+                hit = Some(i);
+            }
+        }
+        let k = &mut self.keys[hit?];
+        k.last_used_ms = Some(now_ms);
+        let id = k.id.clone();
+        // Last used is a convenience: a failed write never refuses the key.
+        let _ = self.save();
+        Some(id)
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let Some(p) = &self.path else { return Ok(()) };
+        crate::prefs::write_json(
+            p,
+            &KeysFile {
+                keys: self.keys.clone(),
+            },
+        )
+        .map_err(|e| format!("Couldn't save the keys: {e}"))
+    }
+}
+
+pub fn sha256_hex(s: &str) -> String {
+    Sha256::digest(s.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Constant-time equality (hashes are fixed-size, so length is not secret).
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+/// `n` characters of A-Z a-z 0-9 from the OS generator (unbiased).
+fn random_chars(n: usize) -> Result<String, String> {
+    const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    let mut out = String::with_capacity(n);
+    while out.len() < n {
+        let mut b = [0u8; 64];
+        getrandom::getrandom(&mut b).map_err(|e| format!("No randomness: {e}"))?;
+        // 248 = 4 × 62: bytes above it would favour the first letters.
+        for x in b.into_iter().filter(|&x| x < 248) {
+            if out.len() < n {
+                out.push(ABC[(x % 62) as usize] as char);
+            }
+        }
+    }
+    Ok(out)
+}
+
+// ------------------------------------------------------------------ the job
+
+/// The user's dictation session config for an upload of `samples` 16 kHz
+/// samples: their languages (or the request's `language`), cleanup level
+/// and dictionary, plus the request's `prompt` as extra vocabulary words.
+pub fn session_config(
+    prefs: &Prefs,
+    language: Option<&str>,
+    prompt: Option<&str>,
+    samples: usize,
+) -> SessionConfig {
+    let mut cfg = prefs.session_config();
+    if let Some(l) = language {
+        cfg.languages = vec![l.to_string()];
+    }
+    if let Some(p) = prompt {
+        cfg.dictionary
+            .extend(prompt_words(p).into_iter().map(|w| DictEntry {
+                word: w,
+                replacement: None,
+                is_snippet: false,
+            }));
+    }
+    cfg.max_samples = samples.max(1) as u64;
+    // A file has nothing to preview.
+    cfg.partial_interval_ms = None;
+    cfg
+}
+
+/// `prompt` as vocabulary: comma or line separated terms, each up to 6
+/// words; at most 50.
+fn prompt_words(p: &str) -> Vec<String> {
+    p.split([',', '\n', ';'])
+        .map(|t| t.trim().trim_end_matches('.').trim())
+        .filter(|t| !t.is_empty() && t.split_whitespace().count() <= 6 && t.len() <= 64)
+        .take(50)
+        .map(str::to_string)
+        .collect()
+}
+
+/// The request's `language`: an ISO 639-1/3 code, or none (the user's).
+pub fn parse_language(l: &str) -> Result<Option<String>, ApiError> {
+    let l = l.trim().to_ascii_lowercase();
+    if l.is_empty() || l == "auto" {
+        return Ok(None);
+    }
+    if (2..=3).contains(&l.len()) && l.chars().all(|c| c.is_ascii_lowercase()) {
+        Ok(Some(l))
+    } else {
+        Err(ApiError::new(
+            400,
+            "bad_request",
+            "language must be an ISO 639-1 code like en",
+        ))
+    }
+}
+
+/// An uploaded WAV (any rate, any channel count) as 16 kHz mono PCM16.
+pub fn decode_wav(bytes: &[u8]) -> Result<Vec<i16>, ApiError> {
+    let pcm = murmur_core::audio::decode_wav_16k_mono(bytes).map_err(|_| {
+        ApiError::new(
+            400,
+            "unsupported_format",
+            "Only WAV audio is supported for now",
+        )
+    })?;
+    if pcm.is_empty() {
+        return Err(ApiError::new(400, "empty_audio", "The audio file is empty"));
+    }
+    Ok(pcm)
+}
+
+/// One upload through the user's dictation pipeline (`core` is the app's
+/// router): start a session with their config, the Other style group, all
+/// the audio, commit. Blocking (ASR + any AI cleanup).
+pub fn transcribe(
+    core: &dyn CoreApi,
+    prefs: &Prefs,
+    pcm: &[i16],
+    language: Option<&str>,
+    prompt: Option<&str>,
+) -> Result<String, ApiError> {
+    use murmur_core::engines::Function;
+    if crate::functions::is_off(&prefs.developer, Function::Speech) {
+        return Err(ApiError::new(
+            503,
+            "no_engine",
+            murmur_core::engines::no_engine(Function::Speech),
+        ));
+    }
+    let failed = |m: String| ApiError::new(502, "engine_failed", m);
+    core.start_session(session_config(prefs, language, prompt, pcm.len()))
+        .map_err(failed)?;
+    // The default context is the Other style group, with no app or screen text.
+    core.set_context(FieldContext::default());
+    for c in pcm.chunks(1600) {
+        core.push_audio(c);
+    }
+    let r = core.commit();
+    match r.status {
+        CommitStatus::Error => Err(failed(
+            r.error
+                .clone()
+                .unwrap_or_else(|| "Speech to text failed".into()),
+        )),
+        _ => Ok(r.plain()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core_api::CleanupLevel;
+
+    #[test]
+    fn off_by_default_on_the_default_port() {
+        assert_eq!(
+            Prefs::default().local_api,
+            ApiPrefs {
+                on: false,
+                port: 47201
+            }
+        );
+        // An older prefs.json without the field loads it off.
+        let p: Prefs = serde_json::from_str("{}").unwrap();
+        assert!(!p.local_api.on);
+    }
+
+    #[test]
+    fn a_key_is_shown_once_and_only_its_hash_is_kept() {
+        let dir = std::env::temp_dir().join(format!("murmur-api-keys-{}", std::process::id()));
+        let path = dir.join("api_keys.json");
+        let mut s = KeyStore::open(path.clone());
+        let (v, secret) = s.create(" Notes helper ", 5).unwrap();
+        assert_eq!(v.name, "Notes helper");
+        assert!(secret.starts_with("mm_app_"), "{secret}");
+        assert_eq!(secret.len(), 7 + 32);
+        assert!(secret[7..].chars().all(|c| c.is_ascii_alphanumeric()));
+        let file = std::fs::read_to_string(&path).unwrap();
+        assert!(!file.contains(&secret));
+        assert!(file.contains(&sha256_hex(&secret)));
+        // Reopened, it still verifies and records the use.
+        let mut s = KeyStore::open(path.clone());
+        assert_eq!(s.verify(&secret, 9).as_deref(), Some(v.id.as_str()));
+        assert_eq!(s.views()[0].last_used_ms, Some(9));
+        assert_eq!(s.verify("mm_app_wrong", 9), None);
+        s.remove(&v.id).unwrap();
+        assert_eq!(s.verify(&secret, 10), None);
+        assert!(s.create("  ", 1).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn two_keys_differ() {
+        let mut s = KeyStore::memory();
+        let (_, a) = s.create("a", 0).unwrap();
+        let (_, b) = s.create("b", 0).unwrap();
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn the_session_is_the_users_dictation_plus_the_prompt_words() {
+        let mut p = Prefs::default();
+        p.cleanup_level = CleanupLevel::High;
+        p.languages = vec!["he".into()];
+        p.dictionary = vec![DictEntry {
+            word: "Quillon".into(),
+            replacement: None,
+            is_snippet: false,
+        }];
+        let c = session_config(
+            &p,
+            None,
+            Some("Zephyrine, Orbitek.\nnot a term because it is far too long here"),
+            16_000,
+        );
+        assert_eq!(c.cleanup_level, CleanupLevel::High);
+        assert_eq!(c.languages, vec!["he".to_string()]);
+        let words: Vec<_> = c.dictionary.iter().map(|e| e.word.as_str()).collect();
+        assert_eq!(words, ["Quillon", "Zephyrine", "Orbitek"]);
+        assert_eq!(c.max_samples, 16_000);
+        assert_eq!(c.partial_interval_ms, None);
+        let c = session_config(&p, Some("en"), None, 0);
+        assert_eq!(c.languages, vec!["en".to_string()]);
+    }
+
+    #[test]
+    fn language_codes() {
+        assert_eq!(parse_language("EN").unwrap().as_deref(), Some("en"));
+        assert_eq!(parse_language("").unwrap(), None);
+        assert_eq!(parse_language("auto").unwrap(), None);
+        assert_eq!(parse_language("english").unwrap_err().code, "bad_request");
+    }
+
+    #[test]
+    fn only_wav_decodes() {
+        let wav = murmur_core::audio::wav_pcm16(&[100; 4800], 48_000);
+        assert_eq!(decode_wav(&wav).unwrap().len(), 1600);
+        assert_eq!(
+            decode_wav(b"OggS....").unwrap_err().code,
+            "unsupported_format"
+        );
+        let empty = murmur_core::audio::wav_pcm16(&[], 16_000);
+        assert_eq!(decode_wav(&empty).unwrap_err().code, "empty_audio");
+    }
+
+    #[test]
+    fn speech_off_is_no_engine() {
+        let mut p = Prefs::default();
+        p.developer = crate::functions::all_off();
+        let core = crate::core_api::StubCore::new();
+        let e = transcribe(&core, &p, &[0; 1600], None, None).unwrap_err();
+        assert_eq!((e.status, e.code), (503, "no_engine"));
+        assert_eq!(core.starts(), 0);
+    }
+}

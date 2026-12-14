@@ -39,7 +39,19 @@ pub fn resample_to_16k(pcm: &[i16], rate: u32) -> Vec<i16> {
 /// Read any PCM WAV (int or float) as 16 kHz mono PCM16.
 #[cfg(feature = "wav")]
 pub fn read_wav_16k_mono(path: &std::path::Path) -> Result<Vec<i16>, String> {
-    let mut r = hound::WavReader::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let r = hound::WavReader::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    wav_16k_mono(r)
+}
+
+/// [`read_wav_16k_mono`] for a WAV already in memory (an upload).
+#[cfg(feature = "wav")]
+pub fn decode_wav_16k_mono(bytes: &[u8]) -> Result<Vec<i16>, String> {
+    let r = hound::WavReader::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    wav_16k_mono(r)
+}
+
+#[cfg(feature = "wav")]
+fn wav_16k_mono<R: std::io::Read>(mut r: hound::WavReader<R>) -> Result<Vec<i16>, String> {
     let spec = r.spec();
     let raw: Vec<i16> = match spec.sample_format {
         hound::SampleFormat::Int => {
@@ -271,5 +283,14 @@ mod tests {
         want.extend_from_slice(b"\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x06\0\0\0");
         want.extend_from_slice(b"\x01\0\xff\xff\x2c\x01");
         assert_eq!(wav_pcm16(&[1, -1, 300], 8000), want);
+    }
+
+    #[cfg(feature = "wav")]
+    #[test]
+    fn an_uploaded_wav_decodes_to_16k_and_junk_is_an_error() {
+        let pcm = decode_wav_16k_mono(&wav_pcm16(&[500; 800], 8000)).unwrap();
+        assert_eq!(pcm.len(), 1600);
+        assert!(pcm.iter().all(|&s| s == 500));
+        assert!(decode_wav_16k_mono(b"ID3 not a wav").is_err());
     }
 }

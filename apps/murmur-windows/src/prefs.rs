@@ -306,6 +306,9 @@ pub struct Prefs {
     pub meeting_detection: crate::meetings::detect::Mode,
     /// Developer settings: engine routing (local / self-hosted server).
     pub developer: crate::dev_settings::DevSettings,
+    /// D201: the Local API switch and port (Settings › Apps saves them on
+    /// their own; a page's prefs save keeps them). Its keys are not here.
+    pub local_api: crate::local_api::ApiPrefs,
     /// D189: the retired Transforms (D32) as an older file saved them,
     /// never read after rev 14's migration turned them into selected-text
     /// plugins; kept with no shortcuts so a downgrade still reads them
@@ -383,6 +386,7 @@ impl Default for Prefs {
             learn_poll_ms: crate::learn::DEFAULT_POLL_MS,
             meeting_detection: crate::meetings::detect::Mode::Off,
             developer: crate::dev_settings::DevSettings::default(),
+            local_api: Default::default(),
             legacy_transforms: None,
             plugins_notice: None,
             voice_actions: Default::default(),
