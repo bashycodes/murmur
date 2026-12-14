@@ -1253,20 +1253,32 @@ pub fn meeting_plan(dev: &DevSettings, caps: BuildCaps) -> Result<MeetingPlan, S
 /// cancel a dictation and vice versa; with its own engine both run.
 pub struct MeetingEngine {
     adapter: Arc<RouterAdapter>,
+    save: Option<Box<dyn Fn() + Send + Sync>>,
 }
+
+/// The dictation router's monthly cloud counter (`cloud_usage_handle`) and
+/// how to save it, for a job router that must count against the same budget.
+pub type SharedUsage = (
+    Arc<Mutex<murmur_router::CloudUsage>>,
+    Box<dyn Fn() + Send + Sync>,
+);
 
 impl MeetingEngine {
     /// `cfg` = the meeting route order ([`meeting_plan`]), `local` = the
     /// on-device model when this build has one, `remote` =
-    /// [`remote_factory`], `keys` = where the OpenRouter key is.
+    /// [`remote_factory`], `keys` = where the OpenRouter key is, `usage` =
+    /// dictation's counter: a chunk's cloud spend is checked against, added
+    /// to and saved with the same monthly total.
     pub fn new(
         cfg: RouterConfig,
         local: Option<MeetingLocal>,
         remote: Option<RemoteFactory>,
         keys: Option<&dyn crate::credentials::CredentialStore>,
+        usage: Option<SharedUsage>,
     ) -> Arc<MeetingEngine> {
         let slot = local.as_ref().map(|_| MurmurCoreAdapter::new());
-        let adapter = RouterAdapter::new(cfg, slot.clone(), remote);
+        let (usage, save) = usage.unzip();
+        let adapter = RouterAdapter::sharing_usage(cfg, slot.clone(), remote, usage);
         if let Some(k) = keys {
             adapter.load_cloud_keys(k);
         }
@@ -1278,7 +1290,7 @@ impl MeetingEngine {
             }
             adapter.set_on_demand_with(Some(l.spec), l.lang);
         }
-        Arc::new(MeetingEngine { adapter })
+        Arc::new(MeetingEngine { adapter, save })
     }
 
     pub fn adapter(&self) -> &Arc<RouterAdapter> {
@@ -1292,7 +1304,15 @@ impl murmur_router::meeting::ChunkTranscriber for MeetingEngine {
         pcm: &[i16],
         cfg: &murmur_core::config::SessionConfig,
     ) -> murmur_core::CommitResult {
-        self.adapter.router().transcribe_chunk(pcm, cfg)
+        let r = self.adapter.router().transcribe_chunk(pcm, cfg);
+        let cloud = r
+            .route
+            .as_ref()
+            .is_some_and(|x| x.engine == "cloud" || x.llm_engine.as_deref() == Some("cloud"));
+        if let (true, Some(save)) = (cloud, &self.save) {
+            save();
+        }
+        r
     }
 
     fn abort(&self) {
@@ -1804,6 +1824,7 @@ mod tests {
             }),
             None,
             None,
+            None,
         );
         let cfg = murmur_core::config::SessionConfig {
             raw_mode: true,
@@ -1848,6 +1869,7 @@ mod tests {
                 lang: Some(he),
                 warm: false,
             }),
+            None,
             None,
             None,
         );
@@ -1898,6 +1920,7 @@ mod tests {
             }),
             None,
             None,
+            None,
         );
         let loaded = rss_mb();
         let pcm: Vec<i16> = (0..16_000 * 20)
@@ -1937,6 +1960,7 @@ mod tests {
             }),
             None,
             None,
+            None,
         );
         assert!(!meeting.adapter().local().unwrap().is_ready());
         let cfg = murmur_core::config::SessionConfig::default();
@@ -1970,6 +1994,7 @@ mod tests {
                 warm: plan.warm,
             }),
             Some(factory),
+            None,
             None,
         )
     }

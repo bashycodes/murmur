@@ -50,6 +50,7 @@ pub(super) fn setup_meetings(
     let creds = st.creds.clone();
     let summary_busy = dictating.clone();
     let p = prefs.clone();
+    let h = app.clone();
     let engine: meetings::EngineFactory = Arc::new(move || {
         let prefs = p.read().unwrap().clone();
         // D47: the meeting route order, not dictation's.
@@ -64,6 +65,15 @@ pub(super) fn setup_meetings(
             local,
             router_adapter::remote_factory(),
             Some(&*creds),
+            // One monthly budget with dictation: checked per chunk against,
+            // and the spend saved to, the same total.
+            h.state::<AppState>().router.get().cloned().map(|m| {
+                let h = h.clone();
+                let usage = m.router().cloud_usage_handle();
+                let save: Box<dyn Fn() + Send + Sync> =
+                    Box::new(move || persist_usage(&h.state::<AppState>(), &m));
+                (usage, save)
+            }),
         );
         Ok(Arc::new(meetings::YieldToDictation::new(
             e,

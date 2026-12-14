@@ -633,6 +633,36 @@ fn a_router_sharing_usage_adds_to_one_budget() {
     assert_eq!(job.router.cloud_usage().providers[0].requests, 2);
 }
 
+/// A meeting's chunks (its own router, D44) count in the dictation's
+/// monthly total and are refused like a dictation once it is spent.
+#[test]
+fn meeting_chunks_share_the_dictation_budget() {
+    use murmur_router::meeting::ChunkTranscriber;
+    let mut c = cloud_cfg(&[Route::Cloud]);
+    c.cloud.monthly_budget_usd = Some(Usd(1.0));
+    let main = rig(c.clone());
+    let meeting = rig_usage(c, true, true, Some(main.router.cloud_usage_handle()));
+    let chunk = [100i16; N];
+    let cfg = SessionConfig::default();
+    assert_eq!(
+        route(&meeting.router.transcribe_chunk(&chunk, &cfg)).engine,
+        "cloud"
+    );
+    assert_eq!(main.router.cloud_usage().providers[0].requests, 1);
+    assert_eq!(
+        route(&meeting.router.transcribe_chunk(&chunk, &cfg)).engine,
+        "cloud"
+    );
+    // $1.00 spent by the meeting: dictation and the next chunk are refused.
+    assert!(main.router.start_session(cfg.clone()).is_err());
+    assert!(meeting
+        .router
+        .transcribe_chunk(&chunk, &cfg)
+        .route
+        .is_none());
+    assert_eq!(main.router.cloud_usage().providers[0].requests, 2);
+}
+
 #[test]
 fn persisted_usage_is_restored_and_old_months_dropped() {
     let mut c = cloud_cfg(&[Route::Cloud]);
