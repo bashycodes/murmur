@@ -314,13 +314,13 @@ async fn transcriptions(State(ctx): State<Arc<Ctx>>, headers: HeaderMap, body: B
     };
     match (t, up.format) {
         (Err(e), _) => error(e),
-        (Ok(t), Format::Text) => (
+        (Ok(t), Reply::Text) => (
             [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
             joined(&t),
         )
             .into_response(),
-        (Ok(t), Format::Json) => json(StatusCode::OK, serde_json::json!({ "text": joined(&t) })),
-        (Ok(t), Format::Verbose) => json(StatusCode::OK, verbose_json(&t, up.language.as_deref())),
+        (Ok(t), Reply::Json) => json(StatusCode::OK, serde_json::json!({ "text": joined(&t) })),
+        (Ok(t), Reply::Verbose) => json(StatusCode::OK, verbose_json(&t, up.language.as_deref())),
     }
 }
 
@@ -451,7 +451,7 @@ async fn start_job(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Format {
+enum Reply {
     Json,
     Text,
     Verbose,
@@ -461,7 +461,7 @@ struct Upload {
     pcm: Vec<i16>,
     language: Option<String>,
     prompt: Option<String>,
-    format: Format,
+    format: Reply,
     stream: bool,
 }
 
@@ -480,9 +480,9 @@ fn parse_upload(ctype: &str, bytes: &[u8]) -> Result<Upload, ApiError> {
             .map(|(_, v)| String::from_utf8_lossy(v).trim().to_string())
     };
     let format = match field("response_format").as_deref() {
-        None | Some("") | Some("json") => Format::Json,
-        Some("text") => Format::Text,
-        Some("verbose_json") => Format::Verbose,
+        None | Some("") | Some("json") => Reply::Json,
+        Some("text") => Reply::Text,
+        Some("verbose_json") => Reply::Verbose,
         Some(_) => {
             return Err(ApiError::new(
                 400,
@@ -492,7 +492,7 @@ fn parse_upload(ctype: &str, bytes: &[u8]) -> Result<Upload, ApiError> {
         }
     };
     let stream = field("stream").is_some_and(|s| s.eq_ignore_ascii_case("true") || s == "1");
-    if stream && format != Format::Json {
+    if stream && format != Reply::Json {
         return Err(ApiError::new(
             400,
             "bad_request",
