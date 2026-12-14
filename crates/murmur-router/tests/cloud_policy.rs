@@ -161,6 +161,15 @@ struct Rig {
 }
 
 fn rig_opts(c: RouterConfig, with_cloud: bool, key: bool) -> Rig {
+    rig_usage(c, with_cloud, key, None)
+}
+
+fn rig_usage(
+    c: RouterConfig,
+    with_cloud: bool,
+    key: bool,
+    usage: Option<Arc<Mutex<CloudUsage>>>,
+) -> Rig {
     let (local, remote, cloud) = (
         Fake::new(EngineKind::Local),
         Fake::new(EngineKind::Remote),
@@ -170,7 +179,11 @@ fn rig_opts(c: RouterConfig, with_cloud: bool, key: bool) -> Rig {
     let rf: RemoteFactory = Box::new(move |_s: &ServerConfig| r2.clone() as Arc<dyn Backend>);
     let calls = Arc::new(AtomicUsize::new(0));
     let keys = Arc::new(Mutex::new(Vec::new()));
-    let mut router = Router::new(c, Some(local.clone() as Arc<dyn Backend>), Some(rf));
+    let backend = Some(local.clone() as Arc<dyn Backend>);
+    let mut router = match usage {
+        Some(u) => Router::with_cloud_usage(c, backend, Some(rf), u),
+        None => Router::new(c, backend, Some(rf)),
+    };
     if with_cloud {
         let (c2, calls2, keys2) = (cloud.clone(), calls.clone(), keys.clone());
         router = router
@@ -598,6 +611,26 @@ fn usage_counts_cloud_dictations_and_budget_stops_the_route() {
     k.router.reset_cloud_usage();
     k.router.start_session(SessionConfig::default()).unwrap();
     assert_eq!(route(&dictate(&k.router)).engine, "cloud");
+}
+
+/// A second router for jobs that must not share the dictation's session
+/// (the Windows Local API) counts in the same monthly total, and the
+/// budget it checks per request is that total.
+#[test]
+fn a_router_sharing_usage_adds_to_one_budget() {
+    let mut c = cloud_cfg(&[Route::Cloud]);
+    c.cloud.monthly_budget_usd = Some(Usd(1.0));
+    let main = rig(c.clone());
+    let job = rig_usage(c, true, true, Some(main.router.cloud_usage_handle()));
+    job.router.start_session(SessionConfig::default()).unwrap();
+    assert_eq!(route(&dictate(&job.router)).engine, "cloud");
+    assert_eq!(main.router.cloud_usage().providers[0].requests, 1);
+    main.router.start_session(SessionConfig::default()).unwrap();
+    assert_eq!(route(&dictate(&main.router)).engine, "cloud");
+    // $1.00 spent between them: both refuse the cloud now.
+    assert!(job.router.start_session(SessionConfig::default()).is_err());
+    assert!(main.router.start_session(SessionConfig::default()).is_err());
+    assert_eq!(job.router.cloud_usage().providers[0].requests, 2);
 }
 
 #[test]

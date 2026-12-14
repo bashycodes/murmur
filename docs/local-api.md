@@ -63,7 +63,9 @@ built from your settings, so you can keep dictating while an app
 transcribes and neither ever gets the other's speech.
 Audio and text exist only for the request: they never go to History or a
 log. OpenRouter needs your existing consent, as for a dictation; without it
-the request fails the way a dictation would.
+the request fails the way a dictation would. OpenRouter spend counts in the
+same monthly total as your dictations, and the monthly budget stops API
+requests too.
 
 ## Errors
 

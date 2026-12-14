@@ -44,22 +44,31 @@ pub(super) fn start_local_api(app: &AppHandle) {
     let p = state.prefs.clone();
     let appdata = state.appdata.clone();
     let creds = state.creds.clone();
+    let h = app.clone();
     let engine: local_api::http::EngineFactory = Arc::new(move || {
         let prefs = p.read().unwrap().clone();
         let ad = appdata.as_deref();
         let caps = BuildCaps::current();
         let slot = caps.local.then(MurmurCoreAdapter::new);
-        let r = RouterAdapter::new(
+        // One monthly counter with dictation: the budget is checked per
+        // request against, and the job's spend added to, the same total.
+        let r = RouterAdapter::sharing_usage(
             router_adapter::router_config(&prefs.developer, caps)?,
             slot.clone(),
             router_adapter::remote_factory(),
+            Some(main.router().cloud_usage_handle()),
         );
         r.set_off(&prefs.developer);
+        // Saved like a dictation's spend (the shared counter, to disk).
+        let (h, m) = (h.clone(), main.clone());
+        r.on_route(move |last| {
+            if last.engine.as_deref() == Some("cloud")
+                || last.llm_engine.as_deref() == Some("cloud")
+            {
+                persist_usage(&h.state::<AppState>(), &m);
+            }
+        });
         r.load_cloud_keys(&*creds);
-        // shortcut: the job's cloud spend counts against the budget as it
-        // stood at the start, but is not added to the app's counters;
-        // merge it back if API use on OpenRouter grows.
-        r.router().set_cloud_usage(main.cloud_usage());
         if let Some(s) = &slot {
             let lang = LanguageSpec::from_prefs(&prefs, ad);
             if want_local(&prefs) {

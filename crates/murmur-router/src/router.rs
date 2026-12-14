@@ -686,6 +686,18 @@ impl Router {
             month: month_of(now_unix_ms()),
             providers: Vec::new(),
         }));
+        Self::with_cloud_usage(cfg, local, remote, usage)
+    }
+
+    /// [`Router::new`] counting cloud use in `usage`, another router's
+    /// [`Router::cloud_usage_handle`]: one monthly counter and budget for
+    /// both (a second router for jobs that must not share a session).
+    pub fn with_cloud_usage(
+        cfg: RouterConfig,
+        local: Option<Arc<dyn Backend>>,
+        remote: Option<RemoteFactory>,
+        usage: Arc<Mutex<CloudUsage>>,
+    ) -> Self {
         let mut cfg = cfg;
         let rep = cfg.migrate_d28();
         let r = Self {
@@ -736,6 +748,12 @@ impl Router {
             r.refresh_cleanup(&mut st);
         }
         r
+    }
+
+    /// This router's monthly cloud counter, to share with another router
+    /// ([`Router::with_cloud_usage`]).
+    pub fn cloud_usage_handle(&self) -> Arc<Mutex<CloudUsage>> {
+        self.state.lk().cloud_usage.clone()
     }
 
     /// Declare that this build has a local engine even before its models are
