@@ -66,6 +66,12 @@ Then in each app: Settings → Murmur server (Windows: Settings → Engines): th
 (`hostname -I`), port 7313, the key. Guide: [`docs/server-setup.md`](docs/server-setup.md)
 (without Docker: [`docs/server-advanced.md`](docs/server-advanced.md)).
 
+## Other apps
+
+On Windows, other apps on the PC can use Murmur for speech to text through
+an OpenAI-compatible endpoint on `127.0.0.1` (off by default; Settings ›
+Apps). Guide: [`docs/local-api.md`](docs/local-api.md).
+
 ## No internet
 
 Murmur runs on a network with no internet at all: one `murmur-server`

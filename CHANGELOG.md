@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Added
+
+- Windows: Settings › Apps turns on a local OpenAI-compatible API, so other apps on the PC can transcribe a WAV with your engine and cleanup (docs/local-api.md).
+
 ## [2.3.1] - 2026-12-14
 
 ### Changed
