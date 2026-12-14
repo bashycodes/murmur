@@ -115,22 +115,17 @@ class PluginsActivity : Activity() {
     private fun copy(label: String, secret: String) =
         ui.announce(if (dev.murmur.admin.SecretClip.copy(this, label, secret)) "Copied" else "Couldn't copy")
 
-    /** One plugin: icon, name, what it does (and why it can't run here), and its switch (off-limits when it can't run here). */
+    /** One plugin: icon, name (two lines, no preview), why it can't run here, and its switch (off-limits when it can't run here). */
     private fun row(r: PluginRow): View = with(ui) {
         val glyph = glyph(ui, r)
         val name = tv(r.name, TypeScale.ROW, if (r.runnable) p.text else p.muted, TypeScale.W_MEDIUM).apply {
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-        }
-        val line = LinearLayout(this@PluginsActivity).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            if (r.problem.isNotEmpty()) addView(badge(r.problem, if (r.problem == WINDOWS_ONLY) DevUi.BadgeTone.WARNING else DevUi.BadgeTone.NEUTRAL),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
-            addView(tv(Plugins.subtitle(r), TypeScale.SUB, p.muted).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
         }
         val texts = LinearLayout(this@PluginsActivity).apply {
             orientation = LinearLayout.VERTICAL
             addView(name)
-            addView(line, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+            if (r.problem.isNotEmpty()) addView(badge(r.problem, if (r.problem == WINDOWS_ONLY) DevUi.BadgeTone.WARNING else DevUi.BadgeTone.NEUTRAL),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
         }
         val sw: Switch = designSwitch(r.enabled && r.runnable).apply {
             isEnabled = r.runnable
@@ -148,7 +143,7 @@ class PluginsActivity : Activity() {
             addView(glyph, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
             addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
             addView(sw)
-            contentDescription = listOf(r.name, r.problem, Plugins.subtitle(r)).filter { it.isNotEmpty() }.joinToString(", ")
+            contentDescription = listOf(r.name, r.problem).filter { it.isNotEmpty() }.joinToString(", ")
             for (i in 0 until childCount) if (getChildAt(i) !== sw) getChildAt(i).importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
