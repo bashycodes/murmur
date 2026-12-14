@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- OpenRouter and the AI server are separate engines: the Cloud provider switch is gone from Engines, and each function picks either on Functions (e.g. AI cleanup on OpenRouter, Commands on the AI server). Upgrades keep every function on the engine it used (D200).
+
 ## [2.2.1] - 2026-12-13
 
 ### Changed
