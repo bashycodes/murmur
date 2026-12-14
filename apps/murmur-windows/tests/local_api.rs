@@ -334,6 +334,11 @@ fn unsupported_format_and_empty_audio() {
 #[cfg(windows)]
 #[test]
 fn an_mp3_upload_is_transcribed() {
+    // Server images and N editions can lack it (the app still starts).
+    if !murmur_windows::local_api::media_available() {
+        eprintln!("skipped: no Media Foundation on this PC");
+        return;
+    }
     let k = Rig::new("mp3", CleanupLevel::None);
     k.on();
     let mp3 = std::fs::read(concat!(

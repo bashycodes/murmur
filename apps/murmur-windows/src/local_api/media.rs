@@ -1,14 +1,20 @@
 //! MP3, M4A (AAC), WebM and Ogg uploads, decoded by Windows Media
-//! Foundation: no codec ships with Murmur. What a PC can decode is what
-//! Windows has: MP3 and AAC everywhere (not N editions without the Media
-//! Feature Pack), WebM/Opus on Windows 10+, Ogg only with the Store's Web
-//! Media Extensions (in Windows 11 by default). Anything missing is
+//! Foundation (D203): no codec ships with Murmur. What a PC can decode is
+//! what Windows has: MP3 and AAC wherever Media Foundation is (N editions
+//! need the Media Feature Pack, Windows Server its Media Foundation
+//! feature), WebM/Opus on Windows 10+, Ogg only with the Store's Web Media
+//! Extensions (in Windows 11 by default). Anything missing is
 //! `unsupported_format`, as for a corrupt file.
+//!
+//! mfplat.dll and mfreadwrite.dll are delay-loaded (build.rs), so the app
+//! starts on a PC without them; [`available`] checks before the first call.
 
 use murmur_core::audio::{downmix, Resampler};
-use windows::core::{IUnknown, Interface, HSTRING};
+use windows::core::{w, IUnknown, Interface, HSTRING};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use windows::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 
 use super::{check_format, unsupported, ApiError, Format, MAX_AUDIO_S};
@@ -36,8 +42,35 @@ impl Drop for Started {
     }
 }
 
+/// Whether this PC has Media Foundation. A delay-loaded call into a
+/// missing DLL would crash, so nothing calls MF unless this is true (the
+/// DLLs stay loaded for the delay-load stubs).
+pub fn available() -> bool {
+    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS.get_or_init(|| unsafe {
+        [w!("mfplat.dll"), w!("mfreadwrite.dll")]
+            .into_iter()
+            .all(|d| LoadLibraryExW(d, HANDLE::default(), LOAD_LIBRARY_SEARCH_SYSTEM32).is_ok())
+    })
+}
+
+/// Shuts the media source down on every exit (after the reader, which is
+/// declared later and so released first).
+struct Source(IMFMediaSource);
+
+impl Drop for Source {
+    fn drop(&mut self) {
+        let _ = unsafe { self.0.Shutdown() };
+    }
+}
+
 /// `bytes` (sniffed as `format`) as 16 kHz mono PCM16. Blocking.
 pub fn decode(bytes: &[u8], format: Format) -> Result<Vec<i16>, ApiError> {
+    if !available() {
+        return Err(unsupported(
+            "MP3, M4A, WebM and Ogg need Windows Media Foundation, which this PC lacks",
+        ));
+    }
     let bad = |_| unsupported(UNREADABLE);
     unsafe {
         let mut started = Started {
@@ -49,13 +82,18 @@ pub fn decode(bytes: &[u8], format: Format) -> Result<Vec<i16>, ApiError> {
 
         let stream = SHCreateMemStream(Some(bytes)).ok_or_else(|| unsupported(UNREADABLE))?;
         let byte_stream = MFCreateMFByteStreamOnStream(&stream).map_err(bad)?;
-        // The name's extension picks the handler; sniffing is the fallback.
-        let name = HSTRING::from(match format {
-            Format::Mp3 => "upload.mp3",
-            Format::M4a => "upload.m4a",
-            Format::WebM => "upload.webm",
-            _ => "upload.ogg",
-        });
+        // The sniffed format's extension and MIME type pick the one parser
+        // that runs; no other handler is tried.
+        let (name, mime) = match format {
+            Format::Mp3 => ("upload.mp3", "audio/mpeg"),
+            Format::M4a => ("upload.m4a", "audio/mp4"),
+            Format::WebM => ("upload.webm", "audio/webm"),
+            _ => ("upload.ogg", "audio/ogg"),
+        };
+        if let Ok(a) = byte_stream.cast::<IMFAttributes>() {
+            let _ = a.SetString(&MF_BYTESTREAM_CONTENT_TYPE, &HSTRING::from(mime));
+        }
+        let name = HSTRING::from(name);
         let mut kind = MF_OBJECT_INVALID;
         let mut source: Option<IUnknown> = None;
         MFCreateSourceResolver()
@@ -63,20 +101,31 @@ pub fn decode(bytes: &[u8], format: Format) -> Result<Vec<i16>, ApiError> {
                 r.CreateObjectFromByteStream(
                     &byte_stream,
                     &name,
-                    (MF_RESOLUTION_MEDIASOURCE.0
-                        | MF_RESOLUTION_CONTENT_DOES_NOT_HAVE_TO_MATCH_EXTENSION_OR_MIME_TYPE.0)
-                        as u32,
+                    MF_RESOLUTION_MEDIASOURCE.0 as u32,
                     None,
                     &mut kind,
                     &mut source,
                 )
             })
             .map_err(bad)?;
-        let source: IMFMediaSource = source
-            .ok_or_else(|| unsupported(UNREADABLE))?
-            .cast()
-            .map_err(bad)?;
-        let reader = MFCreateSourceReaderFromMediaSource(&source, None).map_err(bad)?;
+        let source = Source(
+            source
+                .ok_or_else(|| unsupported(UNREADABLE))?
+                .cast()
+                .map_err(bad)?,
+        );
+        // The container's length (100 ns units), refused before decoding: a
+        // 25 MB low-bitrate file can hold far more than 2 h. The running cap
+        // below still covers a missing or lying duration.
+        let duration = source
+            .0
+            .CreatePresentationDescriptor()
+            .and_then(|pd| pd.GetUINT64(&MF_PD_DURATION))
+            .unwrap_or(0);
+        if duration > u64::from(MAX_AUDIO_S) * 10_000_000 {
+            return Err(too_long());
+        }
+        let reader = MFCreateSourceReaderFromMediaSource(&source.0, None).map_err(bad)?;
         reader
             .SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)
             .and_then(|_| reader.SetStreamSelection(AUDIO, true))
@@ -119,7 +168,7 @@ pub fn decode(bytes: &[u8], format: Format) -> Result<Vec<i16>, ApiError> {
                 let _ = buf.Unlock();
                 resampler.push(&downmix(&pcm, fmt.1 as usize), &mut out);
                 if out.len() > max {
-                    return Err(ApiError::new(400, "too_large", "Audio over 2 hours"));
+                    return Err(too_long());
                 }
             }
             if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
@@ -144,4 +193,8 @@ unsafe fn pcm_format(reader: &IMFSourceReader) -> Result<(u32, u32), ApiError> {
     let channels = t.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).unwrap_or(0);
     check_format(rate, channels)?;
     Ok((rate, channels))
+}
+
+fn too_long() -> ApiError {
+    ApiError::new(400, "too_large", "Audio over 2 hours")
 }

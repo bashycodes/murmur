@@ -37,6 +37,18 @@ fn recent_changelog() {
 
 fn main() {
     recent_changelog();
+    // Local API decoding (src/local_api/media.rs, D203): Media Foundation is
+    // delay-loaded, so the app (and every test binary) starts on Windows N
+    // or Server without it; media::available() checks before any call.
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        for a in [
+            "/DELAYLOAD:mfplat.dll",
+            "/DELAYLOAD:mfreadwrite.dll",
+            "delayimp.lib",
+        ] {
+            println!("cargo:rustc-link-arg={a}");
+        }
+    }
     // D26: the installer version is this package's (Tauri reads Cargo.toml);
     // it must equal the repo's VERSION (tools/release.sh stamps both).
     println!("cargo:rerun-if-changed=../../VERSION");

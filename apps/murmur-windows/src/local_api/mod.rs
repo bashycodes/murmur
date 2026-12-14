@@ -16,6 +16,8 @@
 pub mod http;
 #[cfg(windows)]
 mod media;
+#[cfg(windows)]
+pub use media::available as media_available;
 
 use std::path::{Path, PathBuf};
 
@@ -582,6 +584,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn compressed_uploads_decode_on_windows() {
+        if !media::available() {
+            eprintln!("skipped: no Media Foundation on this PC");
+            return;
+        }
         let fixture = |n: &str| {
             std::fs::read(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
