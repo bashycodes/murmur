@@ -38,7 +38,17 @@ object EngineStatus {
         private val last = HashMap<String, Entry>()
         private val running = HashSet<String>()
 
-        @Synchronized fun record(engine: String, setup: String, ok: Boolean, cause: String? = null, atMs: Long = System.currentTimeMillis()) {
+        /**
+         * [atMs]: when the check started. Kept only while [current] (the saved setup now) is still
+         * [setup], and never over a result of a check that started later (D207: a slow quiet check
+         * cannot undo a newer Test).
+         */
+        @Synchronized fun record(
+            engine: String, setup: String, ok: Boolean, cause: String? = null,
+            atMs: Long = System.currentTimeMillis(), current: (() -> String)? = null,
+        ) {
+            if (current != null && current() != setup) return
+            if ((last[engine]?.atMs ?: Long.MIN_VALUE) > atMs) return
             last[engine] = Entry(setup, ok, cause, atMs)
         }
 

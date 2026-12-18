@@ -35,7 +35,6 @@ import dev.murmur.data.Functions.Engine
 import dev.murmur.data.HostRules
 import dev.murmur.data.LiteLLM
 import dev.murmur.data.OpenRouter
-import dev.murmur.data.ServerHealth
 import dev.murmur.data.SettingsPages
 import dev.murmur.data.SettingsSummary
 import java.io.File
@@ -106,6 +105,7 @@ class EnginesActivity : Activity() {
     /** Backgrounding (home, recents, another app to copy a token from) keeps valid server edits. */
     override fun onPause() {
         main.removeCallbacks(prefillPoll)
+        main.removeCallbacks(quietPoll)
         super.onPause()
         validate()
         if (draft.onLeave() == DevDraft.Leave.SAVE) onSave("Server settings saved")
@@ -162,37 +162,30 @@ class EnginesActivity : Activity() {
 
     private val tests get() = app.engineTests
 
-    /**
-     * D207: every set-up engine is checked quietly when a page opens, with Test's own calls (the
-     * server's health probe, OpenRouter's free key info, the AI server's model list; never a paid
-     * request), each on its own thread; a result younger than its max age is reused.
-     */
+    /** D207: Test's own calls, for the quiet checks ([QuietCheck]). */
+    private val probes = object : QuietCheck.Probes {
+        override fun ready() = app.engine.router() != null
+        override fun savedServer() = app.dev.load().takeIf { it.serverConfigured }?.effective()
+        override fun routerHealth() = app.engine.router()?.let { r -> runCatching { r.routeStatus().health }.getOrNull() }
+        // Test connection's probe: works before the engine loads and for a server nothing uses yet.
+        override fun server(d: DevSettings) = NativeMurmurCore.probeServer(d.toServerConfigJson().toString())
+        override fun ownUrl() = LiteLLM.normalizeBaseUrl(app.dev.load().cloud.customCleanup.baseUrl)
+        override fun ownSetup() = this@EnginesActivity.ownSetup()
+        override fun ownKeyStored() = app.cloudKeys.has(LiteLLM.ID)
+        override fun ownModels(url: String) = this@EnginesActivity.ownModels(url, null)
+        override fun openRouterSetup() = if (app.cloudKeys.has(OpenRouter.ID)) this@EnginesActivity.openRouterSetup() else null
+        override fun keyInfo() = app.engine.router()?.let(::keyCheck) ?: dev.murmur.core.CloudKeyInfo(error = "cloud_not_configured")
+    }
+    private val checks by lazy { QuietCheck(app.engineTests, app.serverHealth, probes) }
+
+    /** Retries while a check waits for the engine to load (a cold start). */
+    private val quietPoll = Runnable { quietCheck() }
+
     private fun quietCheck() {
-        val r = app.engine.router() ?: return
-        val d = app.dev.load()
-        val now = System.currentTimeMillis()
-        fun launch(name: String, stale: Boolean, check: () -> Unit) {
-            if (stale) thread(name = "engines-quiet-check") {
-                if (tests.quietly(name) { runOnUiThread { if (alive()) refresh() }; check() }) runOnUiThread { if (alive()) refresh() }
-            }
-        }
-        // As Settings' hub: only a server something uses (its router has no config otherwise).
-        if (d.serverConfigured && (d.allowServer || d.cleanupOn(DevSettings.CleanupRoute.SERVER))) launch(SERVER, ServerHealth.needsProbe(app.serverHealth.latest(d.effective(), runCatching { r.routeStatus().health }.getOrNull()), now)) {
-            val h = runCatching { r.probeSaved() }.getOrElse { HealthReport(ok = false, error = "error", message = it.message) }
-            // probeSaved reaches the router's config: count it only while that is still the saved one.
-            if (app.engine.router() === r && ServerHealth.sameServer(app.dev.load().effective(), d.effective())) probed(d, h)
-        }
-        LiteLLM.normalizeBaseUrl(d.cloud.customCleanup.baseUrl)?.let { url ->
-            val setup = ownSetup(d)
-            launch(OWN_AI, tests.stale(OWN_AI, setup, now)) {
-                val m = ownModels(url, null)
-                if (setup == ownSetup()) tests.record(OWN_AI, setup, m.error == null, CloudText.customModelsLine(m))
-            }
-        }
-        if (app.cloudKeys.has(OpenRouter.ID)) {
-            val setup = openRouterSetup()
-            launch(OpenRouter.NAME, tests.stale(OpenRouter.NAME, setup, now)) { keyCheck(r, setup) }
-        }
+        main.removeCallbacks(quietPoll)
+        // Every probe is native (none in JVM tests, where nothing could answer).
+        if (NativeMurmurCore.loadLibrary() !is NativeMurmurCore.LibraryState.Loaded) return
+        if (checks.start { runOnUiThread { if (alive()) refresh() } }) main.postDelayed(quietPoll, 1_000)
     }
 
     /** The newest probe of the saved server: a Test of other values never counts for it. */
@@ -667,23 +660,20 @@ class EnginesActivity : Activity() {
         if (!app.cloudKeys.has(OpenRouter.ID)) { keyResult.show("No key stored: paste one and tap Save key.", Tone.BAD); return }
         keyResult.show("Checking the key with OpenRouter…")
         val setup = openRouterSetup()
+        val started = System.currentTimeMillis()
         thread(name = "or-key-info") {
-            val k = keyCheck(r, setup)
+            val k = keyCheck(r)
+            checks.keyResult(setup, started, k)
             runOnUiThread {
                 if (alive()) { keyResult.show(DevText.keyInfo(k), if (k.error == null) (if (k.warnNoLimit) Tone.WARN else Tone.OK) else Tone.BAD); refresh() }
             }
         }
     }
 
-    /**
-     * OpenRouter's key info (`GET /api/v1/key`: free, never a completion), blocking, recorded for
-     * [setup]; Test and the quiet check (D207) share it.
-     */
-    private fun keyCheck(r: NativeMurmurCore, setup: String): dev.murmur.core.CloudKeyInfo {
+    /** OpenRouter's key info (`GET /api/v1/key`: free, never a completion), blocking; Test and the quiet check (D207) share it. */
+    private fun keyCheck(r: NativeMurmurCore): dev.murmur.core.CloudKeyInfo {
         val k = runCatching { r.cloudKeyInfo() }.getOrElse { dev.murmur.core.CloudKeyInfo(error = "error") }
         k.limitRemaining?.let { rem -> app.debugLog.event("cloud_key_info", "limit_remaining=$rem usage_monthly=${k.usageMonthly}") }
-        // A key saved or deleted during the check: the result is for the old one.
-        if (setup == openRouterSetup()) tests.record(OpenRouter.NAME, setup, k.error == null, DevText.keyInfo(k))
         return k
     }
 

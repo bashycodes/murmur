@@ -35,6 +35,18 @@ class ServerHealth {
     fun latest(d: DevSettings, router: HealthReport?): Probe? =
         newer(last?.takeIf { it.key == key(d) }?.probe, router)
 
+    /**
+     * Blocking (off the main thread): [d]'s newest probe ([latest] with the router's own [router]
+     * health), probing again with [probe] when missing or stale ([needsProbe]); the new probe is
+     * shared only while [stillSaved]. Settings' hub and Engines' quiet check (D207) both use it.
+     */
+    fun check(d: DevSettings, router: HealthReport?, nowMs: () -> Long, probe: () -> HealthReport, stillSaved: () -> Boolean): Probe? {
+        val p = latest(d, router)
+        if (!needsProbe(p, nowMs())) return p
+        val h = runCatching(probe).getOrElse { HealthReport(ok = false, error = "error", message = it.message) }
+        return Probe(h, nowMs()).also { if (stillSaved()) record(d, h, it.atMs) }
+    }
+
     companion object {
         /** A probe younger than this is shown as is (else the Settings page probes once). */
         const val MAX_AGE_MS = 60_000L
