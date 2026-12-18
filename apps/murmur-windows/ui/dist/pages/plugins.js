@@ -59,8 +59,8 @@ ${PICKER}
   <div class="lw-page-head">
     <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="va_back">← Plugins</button>
     <h1 class="fl-page-title" id="va_title">New plugin</h1>
+    <span class="lw-pge-saved-slot"><span class="lw-pge-saved" id="va_saved" role="status" aria-live="polite"></span></span>
     <button type="button" class="fl-btn fl-btn-destructive fl-btn-sm" id="va_delete">Delete</button>
-    <span class="lw-pge-saved" id="va_saved" role="status" aria-live="polite"></span>
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_save">Save</button>
   </div>
   <div class="lw-pge-meta" id="va_meta">
@@ -883,7 +883,7 @@ function open(id, start = blankAction) {
     $("va_chord_rec").disabled = !hold;
     $("va_enabled").checked = draft.enabled;
     $("va_off_note").textContent = "";
-    $("va_saved").textContent = "";
+    flashSaved("");
     $("va_delete").hidden = !a;
     setAddMenu(false);
     refuse();
@@ -963,9 +963,10 @@ let savedTimer = 0;
 /** The small "Saved" (or `text`) beside Save, gone after a few seconds. */
 function flashSaved(text = "Saved") {
     const s = $("va_saved");
-    s.textContent = text;
+    // The title holds the full text when the slot cuts it.
+    s.textContent = s.title = text;
     clearTimeout(savedTimer);
-    savedTimer = setTimeout(() => (s.textContent = ""), 3000);
+    savedTimer = setTimeout(() => (s.textContent = s.title = ""), 3000);
 }
 /** Say the name is missing, and go to it. */
 function askName() {

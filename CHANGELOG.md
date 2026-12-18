@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: the plugin editor's "Saved" no longer pushes the Delete and Save buttons around.
+
 ## [2.4.0] - 2026-12-14
 
 ### Added
