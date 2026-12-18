@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Changed
+
+- Android: Settings › Engines checks the Murmur server, AI server and OpenRouter quietly when it opens, so a working engine shows "Connected" instead of "Not tested"; a failure shows its cause.
+
 ## [2.4.0] - 2026-12-14
 
 ### Added

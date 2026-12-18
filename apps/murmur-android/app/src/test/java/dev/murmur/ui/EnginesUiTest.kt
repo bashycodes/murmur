@@ -136,6 +136,36 @@ class EnginesUiTest {
         assertEquals("${EnginesActivity.OWN_AI}, Error: Failed: server not reachable", header(c.get(), EnginesActivity.OWN_AI).contentDescription.toString())
     }
 
+    /** D207: the list shows the quiet checks' results; "Checking…" only while nothing is known yet. */
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun theListShowsQuietCheckResults() {
+        val prev = LiteLLM.check
+        dev.murmur.data.FakeCustomAddress.install()
+        try { quietCheckResults() } finally { LiteLLM.check = prev; app.engineTests.forget(OpenRouter.NAME); app.engineTests.forget(EnginesActivity.OWN_AI) }
+    }
+
+    private fun quietCheckResults() {
+        app.dev.save(app.dev.load().copy(host = "100.64.0.10"))
+        app.dev.saveCloud(cloud = app.dev.load().cloud.copy(customCleanup = dev.murmur.data.CustomCleanupSettings("http://10.0.0.5:4000", "m")))
+        // A stored OpenRouter key without the Keystore Robolectric lacks: only has() needs to see it.
+        ctx.getSharedPreferences(dev.murmur.data.DevStore.FILE, android.content.Context.MODE_PRIVATE).edit()
+            .putString(dev.murmur.data.CloudKeyStore.PREFIX + OpenRouter.ID, "sealed").commit()
+        val running = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val check = Thread { app.engineTests.quietly(OpenRouter.NAME) { running.countDown(); release.await() } }.apply { start() }
+        running.await()
+        val c = controller(null)
+        assertEquals("${OpenRouter.NAME}, Checking…", rowTitled(c.get(), OpenRouter.NAME).contentDescription)
+        UiTestKit.shot(c.get(), "engines-check", "checking.png")
+        app.engineTests.record(OpenRouter.NAME, app.cloudKeys.masked(OpenRouter.ID), true)
+        release.countDown(); check.join()
+        app.serverHealth.record(app.dev.load().effective(), HealthReport(ok = true), System.currentTimeMillis())
+        app.engineTests.record(EnginesActivity.OWN_AI, "http://10.0.0.5:4000|" + app.cloudKeys.masked(LiteLLM.ID), true)
+        c.pause().resume()
+        for (e in listOf(EnginesActivity.SERVER, EnginesActivity.OWN_AI, OpenRouter.NAME)) assertEquals("$e, Connected", rowTitled(c.get(), e).contentDescription)
+        UiTestKit.shot(c.get(), "engines-check", "connected.png")
+    }
+
     @Test fun typedKeysNeverReachTheA11yTree() {
         assertFalse("Token not in saved state", field(launch(), "Token").isSaveEnabled)
         val own = launch(Engine.OWN_AI)
