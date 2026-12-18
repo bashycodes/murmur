@@ -44,8 +44,8 @@ import kotlin.concurrent.thread
 
 /**
  * Settings → Engines (D167, D174, D193; Windows' Engines page): where the functions can run, each set
- * up once. The page is a compact list (icon, name, status: Not set up / Not tested / Connected / Ready /
- * Error); a row opens that engine's page ([EXTRA_ENGINE], same activity) with its status badge and
+ * up once. The page is a compact list (icon, name, status: Not set up / Checking… / Not tested / Connected /
+ * Ready / Error; D207: opening it checks each set-up engine quietly); a row opens that engine's page ([EXTRA_ENGINE], same activity) with its status badge and
  * everything it needs:
  *   This phone          the speech model and its imports, Whisper / Parakeet, the AI model ([PhonePage];
  *                       formerly Settings → Speech to text and Model on this phone)
@@ -98,12 +98,14 @@ class EnginesActivity : Activity() {
         draft = draft.rebase(app.dev.load())
         validate()
         refresh()
+        quietCheck()
         if (engine == Engine.OWN_AI) main.postDelayed(prefillPoll, 2_000)
     }
 
     /** Backgrounding (home, recents, another app to copy a token from) keeps valid server edits. */
     override fun onPause() {
         main.removeCallbacks(prefillPoll)
+        main.removeCallbacks(quietPoll)
         super.onPause()
         validate()
         if (draft.onLeave() == DevDraft.Leave.SAVE) onSave("Server settings saved")
@@ -152,10 +154,38 @@ class EnginesActivity : Activity() {
         val d = app.dev.load()
         return when (e) {
             Engine.DEVICE -> EngineStatus.phone(app.engine.phoneSpeechReady(app.settings.load()))
-            Engine.SERVER -> EngineStatus.of(d.serverConfigured, serverHealth(d)?.ok)
-            Engine.OWN_AI -> EngineStatus.of(LiteLLM.normalizeBaseUrl(d.cloud.customCleanup.baseUrl) != null, app.engineTests.result(OWN_AI, ownSetup(d)))
-            Engine.OPENROUTER, Engine.OFF -> EngineStatus.of(app.cloudKeys.has(OpenRouter.ID), app.engineTests.result(OpenRouter.NAME, openRouterSetup()))
+            Engine.SERVER -> EngineStatus.of(d.serverConfigured, serverHealth(d)?.ok, tests.checking(SERVER))
+            Engine.OWN_AI -> EngineStatus.of(LiteLLM.normalizeBaseUrl(d.cloud.customCleanup.baseUrl) != null, tests.result(OWN_AI, ownSetup(d)), tests.checking(OWN_AI))
+            Engine.OPENROUTER, Engine.OFF -> EngineStatus.of(app.cloudKeys.has(OpenRouter.ID), tests.result(OpenRouter.NAME, openRouterSetup()), tests.checking(OpenRouter.NAME))
         }
+    }
+
+    private val tests get() = app.engineTests
+
+    /** D207: Test's own calls, for the quiet checks ([QuietCheck]). */
+    private val probes = object : QuietCheck.Probes {
+        override fun ready() = app.engine.router() != null
+        override fun savedServer() = app.dev.load().takeIf { it.serverConfigured }?.effective()
+        override fun routerHealth() = app.engine.router()?.let { r -> runCatching { r.routeStatus().health }.getOrNull() }
+        // Test connection's probe: works before the engine loads and for a server nothing uses yet.
+        override fun server(d: DevSettings) = NativeMurmurCore.probeServer(d.toServerConfigJson().toString())
+        override fun ownUrl() = LiteLLM.normalizeBaseUrl(app.dev.load().cloud.customCleanup.baseUrl)
+        override fun ownSetup() = this@EnginesActivity.ownSetup()
+        override fun ownKeyStored() = app.cloudKeys.has(LiteLLM.ID)
+        override fun ownModels(url: String) = this@EnginesActivity.ownModels(url, null)
+        override fun openRouterSetup() = if (app.cloudKeys.has(OpenRouter.ID)) this@EnginesActivity.openRouterSetup() else null
+        override fun keyInfo() = app.engine.router()?.let(::keyCheck) ?: dev.murmur.core.CloudKeyInfo(error = "cloud_not_configured")
+    }
+    private val checks by lazy { QuietCheck(app.engineTests, app.serverHealth, probes) }
+
+    /** Retries while a check waits for the engine to load (a cold start). */
+    private val quietPoll = Runnable { quietCheck() }
+
+    private fun quietCheck() {
+        main.removeCallbacks(quietPoll)
+        // Every probe is native (none in JVM tests, where nothing could answer).
+        if (NativeMurmurCore.loadLibrary() !is NativeMurmurCore.LibraryState.Loaded) return
+        if (checks.start { runOnUiThread { if (alive()) refresh() } }) main.postDelayed(quietPoll, 1_000)
     }
 
     /** The newest probe of the saved server: a Test of other values never counts for it. */
@@ -194,7 +224,7 @@ class EnginesActivity : Activity() {
         ui.styleBadge(state, when (b) {
             Badge.CONNECTED, Badge.READY -> DevUi.BadgeTone.SUCCESS
             Badge.ERROR -> DevUi.BadgeTone.DANGER
-            Badge.NOT_SET_UP, Badge.NOT_TESTED -> DevUi.BadgeTone.NEUTRAL
+            Badge.NOT_SET_UP, Badge.NOT_TESTED, Badge.CHECKING -> DevUi.BadgeTone.NEUTRAL
         })
         subtitle.text = sub
         subtitle.visibility = if (sub.isEmpty()) View.GONE else View.VISIBLE
@@ -500,11 +530,17 @@ class EnginesActivity : Activity() {
         }
         customResult.show("Connecting to the AI server…")
         thread(name = "custom-models") {
-            val m = runCatching { app.engine.customCleanupModels(url, typed) }
-                .getOrElse { dev.murmur.core.CustomModels(error = "error", message = it.javaClass.simpleName) }
-            m.error?.let { app.debugLog.event("custom_models", "error=$it") }
+            val m = ownModels(url, typed)
             runOnUiThread { if (alive()) ownServerTested(url, typed, m) }
         }
+    }
+
+    /** `GET {url}/models` (blocking), for Test connection and the quiet check (D207). */
+    private fun ownModels(url: String, typed: String?): dev.murmur.core.CustomModels {
+        val m = runCatching { app.engine.customCleanupModels(url, typed) }
+            .getOrElse { dev.murmur.core.CustomModels(error = "error", message = it.javaClass.simpleName) }
+        m.error?.let { app.debugLog.event("custom_models", "error=$it") }
+        return m
     }
 
     /**
@@ -624,16 +660,21 @@ class EnginesActivity : Activity() {
         if (!app.cloudKeys.has(OpenRouter.ID)) { keyResult.show("No key stored: paste one and tap Save key.", Tone.BAD); return }
         keyResult.show("Checking the key with OpenRouter…")
         val setup = openRouterSetup()
+        val started = System.currentTimeMillis()
         thread(name = "or-key-info") {
-            val k = runCatching { r.cloudKeyInfo() }.getOrElse { dev.murmur.core.CloudKeyInfo(error = "error") }
-            k.limitRemaining?.let { rem -> app.debugLog.event("cloud_key_info", "limit_remaining=$rem usage_monthly=${k.usageMonthly}") }
+            val k = keyCheck(r)
+            checks.keyResult(setup, started, k)
             runOnUiThread {
-                val text = DevText.keyInfo(k)
-                // A key saved or deleted during the check: the result is for the old one.
-                if (setup == openRouterSetup()) app.engineTests.record(OpenRouter.NAME, setup, k.error == null, text)
-                if (alive()) { keyResult.show(text, if (k.error == null) (if (k.warnNoLimit) Tone.WARN else Tone.OK) else Tone.BAD); refresh() }
+                if (alive()) { keyResult.show(DevText.keyInfo(k), if (k.error == null) (if (k.warnNoLimit) Tone.WARN else Tone.OK) else Tone.BAD); refresh() }
             }
         }
+    }
+
+    /** OpenRouter's key info (`GET /api/v1/key`: free, never a completion), blocking; Test and the quiet check (D207) share it. */
+    private fun keyCheck(r: NativeMurmurCore): dev.murmur.core.CloudKeyInfo {
+        val k = runCatching { r.cloudKeyInfo() }.getOrElse { dev.murmur.core.CloudKeyInfo(error = "error") }
+        k.limitRemaining?.let { rem -> app.debugLog.event("cloud_key_info", "limit_remaining=$rem usage_monthly=${k.usageMonthly}") }
+        return k
     }
 
     // ---- small dialogs ----

@@ -178,14 +178,9 @@ class SettingsActivity : Activity() {
         checking = true
         refreshServer()
         thread(name = "settings-health") {
-            var p = app.serverHealth.latest(e, runCatching { r.routeStatus().health }.getOrNull())
-            if (ServerHealth.needsProbe(p, System.currentTimeMillis())) {
-                runCatching { r.probeSaved() }.getOrNull()?.let { h ->
-                    val now = System.currentTimeMillis()
-                    p = ServerHealth.Probe(h, now)
-                    // probeSaved reaches the router's config: share it only while that is still the saved one.
-                    if (app.engine.router() === r && ServerHealth.sameServer(app.dev.load().effective(), e)) app.serverHealth.record(e, h, now)
-                }
+            // probeSaved reaches the router's config: share it only while that is still the saved one.
+            val p = app.serverHealth.check(e, runCatching { r.routeStatus().health }.getOrNull(), System::currentTimeMillis, r::probeSaved) {
+                app.engine.router() === r && ServerHealth.sameServer(app.dev.load().effective(), e)
             }
             runOnUiThread {
                 checking = false

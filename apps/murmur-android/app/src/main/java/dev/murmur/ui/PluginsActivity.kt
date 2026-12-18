@@ -100,7 +100,7 @@ class PluginsActivity : Activity() {
                     }
                 }
                 chipRow(
-                    chip("Copy Tasker setup") { copy("Tasker setup", dev.murmur.automation.Automation.taskerBlock(key, example)) },
+                    chip("Copy setup") { copy("Copy setup", dev.murmur.automation.Automation.taskerBlock(key, example)) },
                     chip(SHOW_DETAILS) { b ->
                         val open = details.visibility != View.VISIBLE
                         details.visibility = if (open) View.VISIBLE else View.GONE

@@ -76,6 +76,50 @@ class PluginsLayoutTest {
         draw(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView, "tile-picker")
     }
 
+    /** Every chip row: one line per label (no split words), one height side by side, nothing clipped. */
+    private fun assertChipsFit(a: android.app.Activity, what: String) {
+        val rows = walk(a.window.decorView).filterIsInstance<DevUi.ChipRow>().filter { UiTestKit.visible(it) }
+        assertTrue("$what has chip rows", rows.isNotEmpty())
+        for (r in rows) {
+            val kids = (0 until r.childCount).map { r.getChildAt(it) as android.widget.Button }
+            kids.forEach {
+                assertEquals("$what: \"${it.text}\" on one line", 1, it.layout.lineCount)
+                assertTrue("$what: \"${it.text}\" inside its row", it.top >= 0 && it.bottom <= r.height)
+            }
+            if (r.orientation == android.widget.LinearLayout.HORIZONTAL) assertEquals("$what: one height", 1, kids.map { it.height }.distinct().size)
+        }
+    }
+
+    private fun atFontScale(scale: Float, block: () -> Unit) {
+        RuntimeEnvironment.setFontScale(scale)
+        try { block() } finally { RuntimeEnvironment.setFontScale(1f) }
+    }
+
+    @Config(qualifiers = "w411dp-h1600dp")
+    @Test fun automationChipsNeverWrapAtAnyFontScale() {
+        fake.rows = rows()
+        AutomationStore(ctx).enabled = true
+        for (scale in listOf(1f, 1.3f, 2f)) atFontScale(scale) {
+            val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+            assertChipsFit(a, "automation at $scale")
+            draw(a.window.decorView, "automation-font-$scale")
+        }
+    }
+
+    @Config(qualifiers = "w411dp-h2000dp")
+    @Test fun secretRowsAndPickerFiltersNeverWrapAtLargeFont() = atFontScale(2f) {
+        for (e in listOf(dev.murmur.data.Functions.Engine.SERVER, dev.murmur.data.Functions.Engine.OPENROUTER)) {
+            val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, e)).setup().visible().get()
+            assertChipsFit(a, "$e page")
+            draw(a.window.decorView, "engines-${e.name.lowercase()}-font-2.0")
+        }
+        val picker = android.content.Intent(ctx, ModelPickerActivity::class.java)
+            .putExtra(ModelPickerActivity.EXTRA_USE, dev.murmur.data.CloudCatalog.Use.STT.wire)
+        val a = Robolectric.buildActivity(ModelPickerActivity::class.java, picker).setup().visible().get()
+        assertChipsFit(a, "model picker")
+        draw(a.window.decorView, "model-picker-font-2.0")
+    }
+
     @Test fun theEditorPinsSaveAndMovesDeleteToTheMenu() {
         fake.rows = rows()
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, "va_k3m9")).setup().get()

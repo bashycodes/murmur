@@ -624,7 +624,7 @@ wireless debugging; Tasker does the switching.
 4. In Tasker, *Profiles › + › Event › System › Intent Received*, Action
    `dev.murmur.action.DND`, back, and pick the task `Murmur DND`.
 
-The editor shows the same steps with *Copy Tasker setup*. Tasker must be allowed to run in the
+The editor shows the same steps with *Copy setup*. Tasker must be allowed to run in the
 background (battery: unrestricted) for the wait to finish; after a restart the wait is gone and Do
 Not Disturb stays on until you turn it off.
 

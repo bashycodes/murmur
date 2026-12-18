@@ -148,7 +148,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
                 val setup = if (t == dev.murmur.data.DoNotDisturb.TEMPLATE) dev.murmur.data.DoNotDisturb.SETUP
                 else dev.murmur.data.TaskerOutput.SETUP
                 selectableText(setup, TypeScale.SUB).apply { typeface = android.graphics.Typeface.MONOSPACE }
-                chipRow(chip("Copy Tasker setup") { copy(setup) })
+                chipRow(chip("Copy setup") { copy(setup) })
             }
             // D169: which phone app opens, and the AI fields it reads.
             systemBox = card {
@@ -310,7 +310,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     }
 
     private fun copy(text: String) {
-        getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Tasker setup", text))
+        getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Copy setup", text))
         ui.announce("Copied")
     }
 
