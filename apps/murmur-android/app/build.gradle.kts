@@ -37,7 +37,7 @@ val murmurBuild: String = when {
 
 android {
     namespace = "dev.murmur"
-    compileSdk = 35
+    compileSdk = 36
     // Same NDK as tools/build-native.sh, so AGP can strip the prebuilt jniLibs.
     ndkVersion = "27.2.12479018"
 
@@ -129,7 +129,7 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation("org.json:json:20240303")
     // SecretFieldTest: real View / AccessibilityNodeInfo behaviour (the a11y tree must never hold a secret).
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.16.1")
 }
 
 // tools/jni_stub/run.sh: link-test NativeMurmurCore against a host stub .so.

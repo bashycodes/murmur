@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Added
+
+- Android 16: plugin runs and call transcriptions show as Live Updates (status-bar chip, lock screen, Now Bar) with progress, time left, Cancel and Retry; no text is shown.
+
 ## [2.4.0] - 2026-12-14
 
 ### Added

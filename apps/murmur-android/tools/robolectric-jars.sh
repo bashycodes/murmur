@@ -37,12 +37,15 @@ sdks=$({ echo "$target"; grep -rhoE 'sdk *= *\[[^]]*\]' "$app/src/test" | grep -
 # "<android-all-instrumented version> <jar SHA-512> <pom SHA-512>" for Robolectric $1, SDK $2.
 pinned() {
   case "$1:$2" in
-    4.14.1:34) echo 14-robolectric-10818077-i7 \
+    4.16.1:34) echo 14-robolectric-10818077-i7 \
       7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455 \
       fb97a3028bb1eb4c4b3d1ab9c23c8b6b245842139f76194afc16afe002a212c2f93baff400a83cb6f35e525d0753e5b13aeda172fbdf0f628b25d21aa4a065d6 ;;
-    4.14.1:35) echo 15-robolectric-12650502-i7 \
-      87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7 \
-      2fd37e590a1cc4e661975041a53a307f27e01aa56a4f391325d6644a435d46ce194f1ee9f8acaf8dfd164f8a9fe9b86fe2a0045b515964a3e8d7f02042732c3c ;;
+    4.16.1:35) echo 15-robolectric-13954326-i7 \
+      5fc64ffccf4788154162686b3966ddd63abea8326542c465e2a7f0129fc92770d0e1e8ddcfabd7f1500e491ec02e3b4104b9e51b61fccd9cf08006c9dc02987c \
+      e16eb42ba12b823ede906bec317f73688c58d05ebc7f6f4c39ff555c08926515aac59dbddddd888b87c85a022d756d6aa1520cc0276e2adee2caf946ad79e659 ;;
+    4.16.1:36) echo 16-robolectric-13921718-i7 \
+      0576318b89abb0a1c9a760a61bb68ccd2d509b33164b8265d6b1fb587a4b7629e1e805b6c7f8fbefab94fc03c8db8100b1d4856a32728803c242d2677aa7ec76 \
+      1638998c677480fb21c074cc66ce286123f581b6c6a9c7b82fdc13f2b1f3ae806bcadb790c8fb73c2606e63bcef71ef9e26c75e874bf94a02caf028a098333d6 ;;
     *) echo "robolectric-jars: no android-all-instrumented version for Robolectric $1, SDK $2: add it to $0" >&2; return 1 ;;
   esac
 }
