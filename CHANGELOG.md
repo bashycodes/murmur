@@ -19,6 +19,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Fixed
 
 - Windows: the plugin editor's "Saved" no longer pushes the Delete and Save buttons around.
+- Android: buttons in a row no longer wrap their label, split a word or get their bottom cut off (Settings › Plugins › Automation and elsewhere). With a large font they stack full width instead. "Copy Tasker setup" is now "Copy setup".
 
 ## [2.4.0] - 2026-12-14
 
