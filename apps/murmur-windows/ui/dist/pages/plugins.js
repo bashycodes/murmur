@@ -883,7 +883,7 @@ function open(id, start = blankAction) {
     $("va_chord_rec").disabled = !hold;
     $("va_enabled").checked = draft.enabled;
     $("va_off_note").textContent = "";
-    $("va_saved").textContent = "";
+    flashSaved("");
     $("va_delete").hidden = !a;
     setAddMenu(false);
     refuse();
@@ -963,9 +963,10 @@ let savedTimer = 0;
 /** The small "Saved" (or `text`) beside Save, gone after a few seconds. */
 function flashSaved(text = "Saved") {
     const s = $("va_saved");
-    s.textContent = text;
+    // The title holds the full text when the slot cuts it.
+    s.textContent = s.title = text;
     clearTimeout(savedTimer);
-    savedTimer = setTimeout(() => (s.textContent = ""), 3000);
+    savedTimer = setTimeout(() => (s.textContent = s.title = ""), 3000);
 }
 /** Say the name is missing, and go to it. */
 function askName() {

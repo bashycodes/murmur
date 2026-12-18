@@ -1012,7 +1012,7 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   $<HTMLButtonElement>("va_chord_rec").disabled = !hold;
   $<HTMLInputElement>("va_enabled").checked = draft.enabled;
   $<HTMLElement>("va_off_note").textContent = "";
-  $<HTMLElement>("va_saved").textContent = "";
+  flashSaved("");
   $<HTMLElement>("va_delete").hidden = !a;
   setAddMenu(false);
   refuse();
@@ -1092,9 +1092,10 @@ let savedTimer = 0;
 /** The small "Saved" (or `text`) beside Save, gone after a few seconds. */
 function flashSaved(text = "Saved"): void {
   const s = $<HTMLElement>("va_saved");
-  s.textContent = text;
+  // The title holds the full text when the slot cuts it.
+  s.textContent = s.title = text;
   clearTimeout(savedTimer);
-  savedTimer = setTimeout(() => (s.textContent = ""), 3000);
+  savedTimer = setTimeout(() => (s.textContent = s.title = ""), 3000);
 }
 
 /** Say the name is missing, and go to it. */
