@@ -20,7 +20,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** D207: plugin and call-transcription Live Updates: promoted on Android 16, plain before, never any text. */
+/** D208: plugin and call-transcription Live Updates: promoted on Android 16, plain before, never any text. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -33,9 +33,9 @@ class LiveUpdatesTest {
     private fun promoted(n: Notification) = n.extras.getBoolean(LiveUpdates.EXTRA_PROMOTE)
     private fun Notification.strings() = extras.keySet().map { extras.get(it).toString() } + actions.orEmpty().map { it.title.toString() }
     private fun phase(s: DictationState, h: DictationHint? = null, last: LiveUpdates.Plugin? = null) = LiveUpdates.pluginPhase(s, h, last)
-    private fun plugin(p: LiveUpdates.Plugin) = LiveUpdates.plugin(ctx, "c", p, pi)
-    private fun call(loading: Boolean, fraction: Float?, promote: Boolean = true) =
-        LiveUpdates.call(ctx, "c", loading, fraction, 125_000L, promote, pi, pi)
+    private fun plugin(p: LiveUpdates.Plugin) = LiveUpdates.plugin(ctx, p, pi)
+    private fun call(loading: Boolean, fraction: Float?, userStarted: Boolean = true) =
+        LiveUpdates.call(ctx, "c", loading, fraction, 125_000L, userStarted, pi, pi)
 
     @Test fun pluginPhases() {
         assertEquals(LiveUpdates.Plugin.Sending("Notes"), phase(DictationState.Processing(false, 0, plugin = "Notes")))
@@ -66,6 +66,21 @@ class LiveUpdatesTest {
         assertFalse(promoted(failed)) // swipeable end state
         assertEquals(listOf("Retry"), failed.actions.map { it.title.toString() })
         assertEquals("Webhook failed (HTTP 500)", failed.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        // Locked: the fixed public version, no server text.
+        assertEquals(Notification.VISIBILITY_PRIVATE, failed.visibility)
+        assertEquals("Couldn't send to Notes", failed.publicVersion.extras.getString(Notification.EXTRA_TITLE))
+        assertFalse(failed.publicVersion.extras.containsKey(Notification.EXTRA_TEXT))
+        assertEquals(LiveUpdates.CHANNEL, sending.channelId)
+    }
+
+    /**
+     * The post (and its MurmurLive log line) works on Android 16. Not asserted: `hasPromotableCharacteristics`,
+     * false for everything under Robolectric's SDK 36 (its feature flags are off), so the log is checked on the phone.
+     */
+    @Test fun postsOnAndroid16() {
+        LiveUpdates.createChannel(ctx)
+        LiveUpdates.post(ctx, 7, plugin(LiveUpdates.Plugin.Sending("Notes")))
+        assertEquals(listOf(7), ctx.getSystemService(android.app.NotificationManager::class.java).activeNotifications.map { it.id })
     }
 
     @Test @Config(sdk = [35]) fun pluginPlainOnAndroid15() {
@@ -79,17 +94,17 @@ class LiveUpdatesTest {
         val n = call(loading = false, fraction = 0.42f)
         assertTrue(promoted(n))
         val style = Notification.Builder.recoverBuilder(ctx, n).style as Notification.ProgressStyle
-        assertEquals(listOf(10, 80, 10), style.progressSegments.map { it.length })
-        assertEquals(10 + 33, style.progress)
+        assertEquals(listOf(10, 90), style.progressSegments.map { it.length })
+        assertEquals(10 + 37, style.progress)
         assertFalse(style.isProgressIndeterminate)
         assertEquals("42%", n.shortCriticalText)
-        assertEquals("42 % · 3 min left", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("42% · 3 min left", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(listOf("Cancel"), n.actions.map { it.title.toString() })
         assertTrue((Notification.Builder.recoverBuilder(ctx, call(loading = true, fraction = null)).style as Notification.ProgressStyle).isProgressIndeterminate)
     }
 
     @Test fun autoQueueCallNotPromoted() {
-        val n = call(loading = false, fraction = 0.42f, promote = false)
+        val n = call(loading = false, fraction = 0.42f, userStarted = false)
         assertFalse(n.extras.containsKey(LiveUpdates.EXTRA_PROMOTE))
         assertEquals(42, n.extras.getInt(Notification.EXTRA_PROGRESS))
     }
@@ -98,17 +113,16 @@ class LiveUpdatesTest {
         val n = call(loading = false, fraction = 0.42f)
         assertFalse(n.extras.containsKey(LiveUpdates.EXTRA_PROMOTE))
         assertEquals(42, n.extras.getInt(Notification.EXTRA_PROGRESS))
-        assertEquals("42 % · 3 min left", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("42% · 3 min left", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(listOf("Cancel"), n.actions.map { it.title.toString() })
     }
 
     @Test fun noDictatedTextAnywhere() {
         val failed = phase(DictationState.Error(DictationState.ErrorKind.PluginFailed("AI step failed", send)))!!
         val all = listOf(plugin(LiveUpdates.Plugin.Sending("Notes")), plugin(failed), plugin(LiveUpdates.Plugin.Sent("Notes")), call(false, 0.5f), call(true, null))
-        for (n in all) {
-            assertTrue(n.strings().none { it.contains("blue folder") })
-            assertEquals(Notification.VISIBILITY_PUBLIC, n.visibility)
-        }
+        for (n in all) assertTrue(n.strings().none { it.contains("blue folder") })
+        // What the lock screen shows: the notification itself when public, else its public version.
+        for (n in all) assertTrue(n.visibility == Notification.VISIBILITY_PUBLIC || n.publicVersion != null)
     }
 
     @Test fun timeLeft() {

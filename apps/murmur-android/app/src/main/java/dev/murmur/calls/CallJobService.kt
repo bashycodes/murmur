@@ -42,6 +42,8 @@ class CallJobService : Service() {
     private var lastPercent = -2
     /** When the current job's transcription (after the model load) started, for the time left; 0 = not yet. */
     private var transcribeSince = 0L
+    /** The job [transcribeSince] belongs to: another job (or none) starts the clock again. */
+    private var timedJob: CallRequest? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -84,6 +86,7 @@ class CallJobService : Service() {
         if (watch?.isActive == true) return
         watch = scope.launch {
             app.calls.state.collect { s ->
+                if (s !is CallJobState.Running) { timedJob = null; transcribeSince = 0L }
                 when (s) {
                     is CallJobState.Running -> { acquireWake(); update(s) }
                     is CallJobState.Idle -> Unit
@@ -105,6 +108,8 @@ class CallJobService : Service() {
     }
 
     private fun update(s: CallJobState.Running) {
+        val job = app.calls.current
+        if (job !== timedJob) { timedJob = job; transcribeSince = 0L; lastPercent = -2 }
         if (s.loading || s.fraction == null) transcribeSince = 0L
         else if (transcribeSince == 0L) transcribeSince = SystemClock.elapsedRealtime()
         val pct = if (s.loading) -1 else ((s.fraction ?: 0f) * 100).toInt()
@@ -116,7 +121,7 @@ class CallJobService : Service() {
     private fun progressNotification(s: CallJobState.Running): Notification {
         val left = transcribeSince.takeIf { it > 0 }?.let { LiveUpdates.timeLeftMs(SystemClock.elapsedRealtime() - it, s.fraction) }
         return LiveUpdates.call(
-            this, CHANNEL, s.loading, s.fraction, left, promote = app.calls.current?.auto == false, open = openPage(null),
+            this, CHANNEL, s.loading, s.fraction, left, userStarted = app.calls.current?.auto == false, open = openPage(null),
             cancel = PendingIntent.getService(this, 1, Intent(this, CallJobService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE),
         )
     }

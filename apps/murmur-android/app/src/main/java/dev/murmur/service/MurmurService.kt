@@ -106,7 +106,7 @@ class MurmurService : Service() {
          * recording). Sent by the plugin editor's Test run; the mode wheel calls the same entry.
          */
         const val ACTION_RUN_PLUGIN = "dev.murmur.action.RUN_PLUGIN"
-        /** D207: the plugin Live Update's Retry: the failed card's Send again. */
+        /** D208: the plugin Live Update's Retry: the failed card's Send again. */
         const val ACTION_PLUGIN_RETRY = "dev.murmur.action.PLUGIN_RETRY"
         const val EXTRA_PLUGIN_ID = "plugin_id"
         /** D166 "Murmur: dictate": start a tap dictation, or stop the one recording, as a tap on the bubble does. */
@@ -282,14 +282,13 @@ class MurmurService : Service() {
                 }
             }
         }
-        // D207: a plugin run's Live Update (Sending → Sent, or the failure with Retry).
+        // D208: a plugin run's Live Update (Sending → Sent, or the failure with Retry).
         scope.launch {
             var last: LiveUpdates.Plugin? = null
             combine(controller.state, controller.hint) { st, h -> LiveUpdates.pluginPhase(st, h, last) }.distinctUntilChanged().collect { p ->
-                val nm = getSystemService(NotificationManager::class.java)
                 when {
-                    p != null -> runCatching { nm.notify(NOTIF_PLUGIN_ID, LiveUpdates.plugin(this@MurmurService, CHANNEL_STATUS, p, pluginRetryIntent())) }
-                    last !is LiveUpdates.Plugin.Sent -> runCatching { nm.cancel(NOTIF_PLUGIN_ID) } // Sent times out by itself
+                    p != null -> LiveUpdates.post(this@MurmurService, NOTIF_PLUGIN_ID, LiveUpdates.plugin(this@MurmurService, p, pluginRetryIntent()))
+                    last !is LiveUpdates.Plugin.Sent -> runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIF_PLUGIN_ID) } // Sent times out by itself
                 }
                 last = p ?: last.takeIf { it is LiveUpdates.Plugin.Sent }
             }
@@ -466,6 +465,7 @@ class MurmurService : Service() {
         )
         nm.createNotificationChannel(NotificationChannel(CHANNEL_LIMIT, getString(R.string.notif_channel_limit), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CHANNEL_STATUS, getString(R.string.notif_channel_status), NotificationManager.IMPORTANCE_DEFAULT))
+        LiveUpdates.createChannel(this)
     }
 
     private fun pluginRetryIntent() = PendingIntent.getService(
