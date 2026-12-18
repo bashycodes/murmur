@@ -76,6 +76,27 @@ class PluginsLayoutTest {
         draw(org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView, "tile-picker")
     }
 
+    /** Automation card chips: one height per row, nothing clipped, at default and large font scales. */
+    @Config(qualifiers = "w411dp-h1600dp")
+    @Test fun automationChipsNeverClipAtAnyFontScale() {
+        fake.rows = rows()
+        AutomationStore(ctx).enabled = true
+        for (scale in listOf(1f, 1.3f, 2f)) {
+            RuntimeEnvironment.setFontScale(scale)
+            val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+            val rows = walk(a.window.decorView).filterIsInstance<android.widget.LinearLayout>()
+                .filter { r -> r.childCount > 1 && (0 until r.childCount).all { r.getChildAt(it) is android.widget.Button } }
+            assertTrue("Copy / Regenerate and Copy setup / Show details rows", rows.size >= 2)
+            for (r in rows) {
+                val kids = (0 until r.childCount).map(r::getChildAt)
+                assertEquals("one height at $scale", 1, kids.map { it.height }.distinct().size)
+                kids.forEach { assertTrue("inside its row at $scale", it.top >= 0 && it.bottom <= r.height - r.paddingBottom) }
+            }
+            draw(a.window.decorView, "automation-font-$scale")
+        }
+        RuntimeEnvironment.setFontScale(1f)
+    }
+
     @Test fun theEditorPinsSaveAndMovesDeleteToTheMenu() {
         fake.rows = rows()
         val a = Robolectric.buildActivity(PluginEditorActivity::class.java, PluginEditorActivity.edit(ctx, "va_k3m9")).setup().get()

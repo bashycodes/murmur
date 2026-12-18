@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: in Settings › Plugins › Automation, a button whose label wraps no longer gets its bottom cut off, and buttons side by side are always the same height, at any font size. "Copy Tasker setup" is now "Copy setup".
+
 ## [2.4.0] - 2026-12-14
 
 ### Added
