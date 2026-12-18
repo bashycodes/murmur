@@ -9,6 +9,7 @@ import android.os.Build
 import android.util.Log
 import dev.murmur.R
 import dev.murmur.data.PluginTrace
+import dev.murmur.data.Plugins
 import dev.murmur.session.DictationHint
 import dev.murmur.session.DictationState
 
@@ -26,6 +27,11 @@ object LiveUpdates {
     /** Plugin runs: low importance, so no sound (Android promotes any importance but MIN). */
     const val CHANNEL = "murmur_live"
     private const val TAG = "MurmurLive"
+    /**
+     * Brand violet (docs/brand). An accent only: `setColorized(true)` would block promotion (Live Update
+     * requirements), so the chip's own colour stays the system's choice.
+     */
+    const val BRAND_COLOR = 0xFF7C3AED.toInt()
 
     fun createChannel(ctx: Context) {
         runCatching {
@@ -57,30 +63,41 @@ object LiveUpdates {
 
     // ---- plugin run ----
 
+    /** [viaAuto]: Auto picked the plugin, so the card names the plugin it picked, never "Auto". */
     sealed interface Plugin {
-        val name: String
-        data class Sending(override val name: String) : Plugin
-        data class Sent(override val name: String) : Plugin
-        data class Failed(override val name: String, val reason: String) : Plugin
+        /** Auto hasn't picked a plugin yet. */
+        data object Choosing : Plugin
+        data class Sending(val name: String, val viaAuto: Boolean = false) : Plugin
+        data class Sent(val name: String, val viaAuto: Boolean = false) : Plugin
+        data class Failed(val name: String, val reason: String) : Plugin
     }
 
     /** The plugin run's phase from the bubble's state and hint; [last] names a Sent (its message may say "Tasker"). */
     fun pluginPhase(s: DictationState, h: DictationHint?, last: Plugin?): Plugin? {
         val kind = (s as? DictationState.Error)?.kind
+        val label = (s as? DictationState.Processing)?.plugin
         return when {
             kind is DictationState.ErrorKind.PluginFailed -> Plugin.Failed(kind.send.name, PluginTrace.redact(kind.message))
-            s is DictationState.Processing && s.plugin != null -> Plugin.Sending(s.plugin)
-            h is DictationHint.PluginSent && last != null -> Plugin.Sent(last.name)
+            label == Plugins.AUTO_ROW.name -> Plugin.Choosing
+            label != null -> Plugins.autoPick(label)?.let { Plugin.Sending(it, viaAuto = true) } ?: Plugin.Sending(label)
+            h is DictationHint.PluginSent && last is Plugin.Sending -> Plugin.Sent(last.name, last.viaAuto)
             else -> null
         }
     }
 
     fun plugin(ctx: Context, p: Plugin, retry: PendingIntent): Notification {
-        fun base() = Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_murmur).setOnlyAlertOnce(true)
+        fun base() = Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_stat_murmur).setColor(BRAND_COLOR).setOnlyAlertOnce(true)
         val b = base()
+        fun Notification.Builder.busy(title: String) = setContentTitle(title).setOngoing(true).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) setStyle(Notification.ProgressStyle().setProgressIndeterminate(true))
+            else setProgress(0, 0, true)
+        }.live("Sending")
+        // "via Auto" says why it went there; a direct run needs no second line.
+        fun Notification.Builder.via(auto: Boolean) = apply { if (auto) setContentText("via Auto") }
         return when (p) {
-            is Plugin.Sending -> b.setContentTitle("Sending to ${p.name}…").setProgress(0, 0, true).setOngoing(true).live()
-            is Plugin.Sent -> b.setContentTitle("✓ Sent to ${p.name}").setOngoing(true).setTimeoutAfter(SENT_SHOWN_MS).live("Sent")
+            Plugin.Choosing -> b.busy("Choosing a plugin…")
+            is Plugin.Sending -> b.busy("Sending to ${p.name}…").via(p.viaAuto)
+            is Plugin.Sent -> b.setContentTitle("✓ Sent to ${p.name}").via(p.viaAuto).setOngoing(true).setTimeoutAfter(SENT_SHOWN_MS).live("Sent")
             // An end state: swipeable, so not promoted (Android promotes ongoing notifications only). The
             // server's reason only unlocked: the lock screen gets the public version without it.
             is Plugin.Failed -> b.setContentTitle("Couldn't send to ${p.name}").setContentText(p.reason)
@@ -122,7 +139,8 @@ object LiveUpdates {
     ): Notification {
         val indeterminate = loading || fraction == null
         val b = Notification.Builder(ctx, channel)
-            .setSmallIcon(R.drawable.ic_murmur)
+            .setSmallIcon(R.drawable.ic_stat_murmur)
+            .setColor(BRAND_COLOR)
             .setContentTitle("Transcribing a call recording")
             .setContentText(callText(loading, fraction, leftMs))
             .setOngoing(true)

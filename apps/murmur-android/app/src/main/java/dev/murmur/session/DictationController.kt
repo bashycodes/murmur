@@ -1366,7 +1366,7 @@ class DictationController(
                 }
                 routed = fields
                 // The bubble says which plugin Auto ran.
-                if (p != null) _state.value = DictationState.Processing(rec.hold, now(), rec.command, "${Plugins.AUTO_ROW.name} → ${p.name}")
+                if (p != null) _state.value = DictationState.Processing(rec.hold, now(), rec.command, Plugins.autoLabel(p.name))
                 p
             }
             // Plugins: a paste plugin types it as usual (below), after its AI step's text if it has one (D164);

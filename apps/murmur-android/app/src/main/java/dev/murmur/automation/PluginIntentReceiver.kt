@@ -80,7 +80,7 @@ class PluginIntentReceiver : BroadcastReceiver() {
             .setContentTitle(title)
             // The lock screen sees only "Murmur", not the plugin's name.
             .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setSmallIcon(R.drawable.ic_murmur)
+            .setSmallIcon(R.drawable.ic_stat_murmur)
             .setAutoCancel(true)
             .setContentIntent(tap)
             .build()

@@ -488,7 +488,7 @@ class MurmurService : Service() {
                 },
             ),
         )
-        .setSmallIcon(R.drawable.ic_murmur)
+        .setSmallIcon(R.drawable.ic_stat_murmur)
         .setOngoing(true)
         .setContentIntent(openAppIntent())
         .build()
@@ -497,7 +497,7 @@ class MurmurService : Service() {
         val n = Notification.Builder(this, CHANNEL_LIMIT)
             .setContentTitle(getString(R.string.notif_limit_title))
             .setContentText(getString(R.string.notif_limit_text, app.settings.load().capMinutes))
-            .setSmallIcon(R.drawable.ic_murmur)
+            .setSmallIcon(R.drawable.ic_stat_murmur)
             .setAutoCancel(true)
             .setContentIntent(openAppIntent())
             .build()
@@ -513,7 +513,7 @@ class MurmurService : Service() {
 
     /** D157: a plugin answer held back on the lock screen; the lock screen sees only the public line. */
     private fun answerWaitsNotification(name: String) {
-        fun base() = Notification.Builder(this, CHANNEL_STATUS).setSmallIcon(R.drawable.ic_murmur)
+        fun base() = Notification.Builder(this, CHANNEL_STATUS).setSmallIcon(R.drawable.ic_stat_murmur)
         val n = base()
             .setContentTitle(getString(R.string.automation_answer_title, name))
             .setContentText(getString(R.string.automation_answer_text))
@@ -531,7 +531,7 @@ class MurmurService : Service() {
         val n = Notification.Builder(this, CHANNEL_STATUS)
             .setContentTitle(dev.murmur.session.NotInsertedNotice.TITLE)
             .setContentText(dev.murmur.session.NotInsertedNotice.text(outcome, text))
-            .setSmallIcon(R.drawable.ic_murmur)
+            .setSmallIcon(R.drawable.ic_stat_murmur)
             .setAutoCancel(true)
             .setContentIntent(
                 PendingIntent.getService(
@@ -587,7 +587,7 @@ class MurmurService : Service() {
         val n = Notification.Builder(this, CHANNEL_STATUS)
             .setContentTitle(getString(R.string.notif_snooze_title))
             .setContentText(getString(R.string.notif_snooze_text))
-            .setSmallIcon(R.drawable.ic_murmur)
+            .setSmallIcon(R.drawable.ic_stat_murmur)
             .setAutoCancel(true)
             .setTimeoutAfter(BubblePresence.SNOOZE_MS)
             .setContentIntent(
