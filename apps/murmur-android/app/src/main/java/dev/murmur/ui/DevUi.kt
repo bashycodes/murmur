@@ -612,11 +612,7 @@ internal class DevUi(val activity: Activity) {
             if (tx.isNullOrEmpty()) android.widget.Toast.makeText(ctx, "Clipboard is empty", android.widget.Toast.LENGTH_SHORT).show() else f.edit.setText(tx)
         }.apply { contentDescription = "Paste $what from the clipboard" }
         val clear = chip(clearLabel) { onClear?.invoke(f) ?: f.edit.setText("") }.apply { contentDescription = "$clearLabel $what" }
-        addView(LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false
-            setPadding(dp(16), 0, dp(16), dp(12))
-            for (b in listOf(show, paste, clear)) addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
-        })
+        chipRow(show, paste, clear)
         return f
     }
 
@@ -655,8 +651,7 @@ internal class DevUi(val activity: Activity) {
     fun chip(text: String, onClick: (Button) -> Unit): Button = baseButton(text).apply {
         textSize = 15f; setTextColor(p.text)
         background = ripple(outlined(Color.TRANSPARENT, 24), 24)
-        setPadding(dp(16), dp(6), dp(16), dp(6)) // wrapped text keeps clear of the pill's rounded ends
-        hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_FULL // a word too wide for big fonts breaks with a hyphen
+        setPadding(dp(16), 0, dp(16), 0)
         setOnClickListener { onClick(this) }
     }
 
@@ -670,14 +665,32 @@ internal class DevUi(val activity: Activity) {
     }.also { addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
 
     /**
-     * Row of chips inside a card, all as tall as the tallest. Baseline alignment off: it pushed a
-     * wrapped (two-line) chip down until the row clipped its bottom.
+     * Row of chips inside a card: side by side while every label fits on one line, else stacked
+     * full width, so a label never wraps (a wrap split words and got clipped at large font sizes).
      */
-    fun LinearLayout.chipRow(vararg chips: Button) = LinearLayout(ctx).apply {
-        orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false
+    fun LinearLayout.chipRow(vararg chips: Button) = ChipRow(ctx, dp(4)).apply {
         setPadding(dp(16), dp(4), dp(16), dp(14))
-        for (b in chips) addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
+        for (b in chips) addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
     }.also(::addView)
+
+    class ChipRow(ctx: Context, private val gap: Int) : LinearLayout(ctx) {
+        init { isBaselineAligned = false }
+
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            val chips = (0 until childCount).map { getChildAt(it) as Button }
+            val each = (MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight) / chips.size.coerceAtLeast(1) - 2 * gap
+            val side = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED ||
+                chips.all { it.paint.measureText(it.text.toString()) + it.paddingLeft + it.paddingRight <= each }
+            orientation = if (side) HORIZONTAL else VERTICAL
+            // Fields set in place: setLayoutParams would request another layout from inside measure.
+            for (b in chips) (b.layoutParams as LayoutParams).apply {
+                width = if (side) 0 else ViewGroup.LayoutParams.MATCH_PARENT
+                weight = if (side) 1f else 0f
+                topMargin = if (side) 0 else gap; bottomMargin = topMargin
+            }
+            super.onMeasure(widthSpec, heightSpec)
+        }
+    }
 
     /** 48 dp square icon button in ink (route order, top-bar actions). */
     fun iconButton(res: Int, description: String, tint: Int = p.text, onClick: () -> Unit) = ImageButton(ctx).apply {

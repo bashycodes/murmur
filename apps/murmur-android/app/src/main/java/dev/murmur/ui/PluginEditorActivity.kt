@@ -310,7 +310,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     }
 
     private fun copy(text: String) {
-        getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Tasker setup", text))
+        getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Copy setup", text))
         ui.announce("Copied")
     }
 
