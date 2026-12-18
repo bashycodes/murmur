@@ -134,6 +134,9 @@ object Plugins {
     const val AUTO_MIN = 2
     const val MAX_USE_WHEN = 200
     val AUTO_ROW = PluginRow(AUTO, "Auto", enabled = true, sink = AUTO)
+    /** The bubble's label once Auto has picked [name]; [autoPick] reads the plugin back out of it. */
+    fun autoLabel(name: String) = "${AUTO_ROW.name} → $name"
+    fun autoPick(label: String): String? = label.removePrefix(autoLabel("")).takeIf { it != label }
 
     /** Shown when the run's plugin was deleted or edited while it recorded (D124). */
     const val GONE = "Plugin was removed or changed"

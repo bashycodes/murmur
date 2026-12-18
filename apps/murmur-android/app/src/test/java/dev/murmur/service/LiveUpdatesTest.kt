@@ -30,6 +30,12 @@ class LiveUpdatesTest {
     private val dictated = "pick up the blue folder before noon"
     private val send = PluginSend("{}", "Notes", dictated, dictated, "app", 0L)
 
+    /** Murmur's mark and violet; never colorized, which would block promotion. */
+    private fun brand(n: Notification) {
+        assertEquals(dev.murmur.R.drawable.ic_stat_murmur, n.smallIcon.resId)
+        assertEquals(LiveUpdates.BRAND_COLOR, n.color)
+        assertFalse(n.extras.getBoolean(Notification.EXTRA_COLORIZED))
+    }
     private fun promoted(n: Notification) = n.extras.getBoolean(LiveUpdates.EXTRA_PROMOTE)
     private fun Notification.strings() = extras.keySet().map { extras.get(it).toString() } + actions.orEmpty().map { it.title.toString() }
     private fun phase(s: DictationState, h: DictationHint? = null, last: LiveUpdates.Plugin? = null) = LiveUpdates.pluginPhase(s, h, last)
@@ -42,6 +48,21 @@ class LiveUpdatesTest {
         assertEquals(LiveUpdates.Plugin.Sent("Notes"), phase(DictationState.Ready, DictationHint.PluginSent("Sent to Tasker"), LiveUpdates.Plugin.Sending("Notes")))
         val failed = phase(DictationState.Error(DictationState.ErrorKind.PluginFailed("Webhook failed (HTTP 500)", send)))
         assertEquals(LiveUpdates.Plugin.Failed("Notes", "Webhook failed (HTTP 500)"), failed)
+    }
+
+    /** Auto: "Choosing a plugin…" until it picks, then the picked plugin's name, never "Auto" or an arrow. */
+    @Test fun autoNamesThePickedPlugin() {
+        assertEquals(LiveUpdates.Plugin.Choosing, phase(DictationState.Processing(false, 0, plugin = "Auto")))
+        val sending = phase(DictationState.Processing(false, 0, plugin = dev.murmur.data.Plugins.autoLabel("Task list")))
+        assertEquals(LiveUpdates.Plugin.Sending("Task list", viaAuto = true), sending)
+        val sent = phase(DictationState.Ready, DictationHint.PluginSent("Sent to Task list"), sending)
+        assertEquals(LiveUpdates.Plugin.Sent("Task list", viaAuto = true), sent)
+        assertEquals("Choosing a plugin…", plugin(LiveUpdates.Plugin.Choosing).extras.getString(Notification.EXTRA_TITLE))
+        val n = plugin(sent!!)
+        assertEquals("✓ Sent to Task list", n.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("via Auto", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertEquals("Sending to Task list…", plugin(sending!!).extras.getString(Notification.EXTRA_TITLE))
+        assertFalse(plugin(LiveUpdates.Plugin.Sent("Notes")).extras.containsKey(Notification.EXTRA_TEXT))
     }
 
     @Test fun dictationGetsNoLiveUpdate() {
@@ -58,6 +79,8 @@ class LiveUpdatesTest {
         assertTrue(promoted(sending))
         assertTrue(sending.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertEquals("Sending to Notes…", sending.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Sending", sending.shortCriticalText)
+        assertTrue((Notification.Builder.recoverBuilder(ctx, sending).style as Notification.ProgressStyle).isProgressIndeterminate)
         val sent = plugin(LiveUpdates.Plugin.Sent("Notes"))
         assertTrue(promoted(sent))
         assertEquals(LiveUpdates.SENT_SHOWN_MS, sent.timeoutAfter)
@@ -71,6 +94,7 @@ class LiveUpdatesTest {
         assertEquals("Couldn't send to Notes", failed.publicVersion.extras.getString(Notification.EXTRA_TITLE))
         assertFalse(failed.publicVersion.extras.containsKey(Notification.EXTRA_TEXT))
         assertEquals(LiveUpdates.CHANNEL, sending.channelId)
+        for (n in listOf(sending, sent, failed)) brand(n)
     }
 
     /**
@@ -88,6 +112,7 @@ class LiveUpdatesTest {
         assertFalse(sending.extras.containsKey(LiveUpdates.EXTRA_PROMOTE))
         assertEquals("Sending to Notes…", sending.extras.getString(Notification.EXTRA_TITLE))
         assertTrue(sending.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertTrue(sending.extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
     }
 
     @Test fun callPromotedWithSegmentsOnAndroid16() {
@@ -100,6 +125,7 @@ class LiveUpdatesTest {
         assertEquals("42%", n.shortCriticalText)
         assertEquals("42% · 3 min left", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
         assertEquals(listOf("Cancel"), n.actions.map { it.title.toString() })
+        brand(n)
         assertTrue((Notification.Builder.recoverBuilder(ctx, call(loading = true, fraction = null)).style as Notification.ProgressStyle).isProgressIndeterminate)
     }
 
@@ -149,6 +175,7 @@ class LiveUpdatesTest {
         }
         save("plugin-sending", plugin(LiveUpdates.Plugin.Sending("Notes")))
         save("plugin-sent", plugin(LiveUpdates.Plugin.Sent("Notes")))
+        save("plugin-sent-auto", plugin(LiveUpdates.Plugin.Sent("Task list", viaAuto = true)))
         save("plugin-failed", plugin(LiveUpdates.Plugin.Failed("Notes", "Webhook failed (HTTP 500)")))
         save("call-loading", call(true, null))
         save("call-transcribing", call(false, 0.42f))
