@@ -264,6 +264,11 @@ fn key_info() {
     assert_eq!(e.code(), "auth_failed");
     let js = serde_json::to_string(&k).unwrap();
     assert!(!js.contains(KEY));
+    // Engines' quiet check runs this on every open (D207): free reads only, never a paid completion.
+    assert!(srv
+        .requests()
+        .iter()
+        .all(|r| r.method == "GET" && r.path() == "/api/v1/key"));
 }
 
 #[test]

@@ -2,7 +2,9 @@ package dev.murmur.data
 
 import dev.murmur.data.EngineStatus.Badge
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EngineStatusTest {
@@ -30,5 +32,39 @@ class EngineStatusTest {
         assertNull(t.cause("own", "http://a|no key"))
         t.forget("own")
         assertNull(t.result("own", "http://a|no key"))
+    }
+
+    /** D207: opening Engines checks quietly; the result shows without a Test and is reused for a while. */
+    @Test fun aQuietCheckShowsConnectedWithoutATest() {
+        val t = EngineStatus.Tests()
+        val setup = "sk-or-…1234"
+        assertTrue(t.stale("or", setup, 1_000))
+        var seen: Badge? = null
+        assertTrue(t.quietly("or") {
+            seen = EngineStatus.of(true, t.result("or", setup), t.checking("or"))
+            t.record("or", setup, true, atMs = 1_000)
+        })
+        assertEquals("nothing known yet while it runs", Badge.CHECKING, seen)
+        assertEquals(Badge.CONNECTED, EngineStatus.of(true, t.result("or", setup), t.checking("or")))
+        assertFalse("reopening soon reuses it", t.stale("or", setup, 1_000 + EngineStatus.CHECK_MAX_AGE_MS))
+        assertTrue("then it asks again", t.stale("or", setup, 1_001 + EngineStatus.CHECK_MAX_AGE_MS))
+        assertTrue("another key is not known", t.stale("or", "sk-or-…9999", 1_000))
+    }
+
+    @Test fun anUnreachableEngineShowsTheRealReason() {
+        val t = EngineStatus.Tests()
+        t.quietly("own") { t.record("own", "http://a|no key", false, "Failed: server not reachable") }
+        assertEquals(Badge.ERROR, EngineStatus.of(true, t.result("own", "http://a|no key")))
+        assertEquals("Failed: server not reachable", t.cause("own", "http://a|no key"))
+        assertEquals("a known result wins over Checking", Badge.ERROR, EngineStatus.of(true, false, checking = true))
+    }
+
+    @Test fun oneQuietCheckPerEngineAtATime() {
+        val t = EngineStatus.Tests()
+        var inner = true
+        assertTrue(t.quietly("srv") { inner = t.quietly("srv") {} })
+        assertFalse("a second open while one runs", inner)
+        assertFalse(t.checking("srv"))
+        assertTrue("a failing check frees it", runCatching { t.quietly("srv") { error("boom") } }.isFailure && !t.checking("srv"))
     }
 }

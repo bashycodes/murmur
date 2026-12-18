@@ -3,17 +3,20 @@ package dev.murmur.data
 /**
  * Settings → Engines (ui/EnginesActivity): each engine card's status badge, as on Windows. A
  * connection engine is "Not set up" until its address or key is saved, then "Not tested" until a
- * Test of those saved settings ran: "Connected", or "Error" with the cause beside it.
+ * Test of those saved settings ran: "Connected", or "Error" with the cause beside it. D207: opening
+ * Engines checks each set-up engine quietly ([Tests.quietly]), so "Checking…" stands in only while
+ * nothing is known yet.
  */
 object EngineStatus {
     enum class Badge(val text: String) {
         NOT_SET_UP("Not set up"), NOT_TESTED("Not tested"), CONNECTED("Connected"), ERROR("Error"), READY("Ready"),
+        CHECKING("Checking…"),
     }
 
-    /** [test]: the last Test of the saved settings, null = none since they were saved. */
-    fun of(setUp: Boolean, test: Boolean?): Badge = when {
+    /** [test]: the last Test of the saved settings, null = none since they were saved; [checking]: a quiet check runs. */
+    fun of(setUp: Boolean, test: Boolean?, checking: Boolean = false): Badge = when {
         !setUp -> Badge.NOT_SET_UP
-        test == null -> Badge.NOT_TESTED
+        test == null -> if (checking) Badge.CHECKING else Badge.NOT_TESTED
         test -> Badge.CONNECTED
         else -> Badge.ERROR
     }
@@ -31,11 +34,38 @@ object EngineStatus {
      * other settings, or new settings saved since, leaves the engine "Not tested".
      */
     class Tests {
-        private data class Entry(val setup: String, val ok: Boolean, val cause: String?)
+        private data class Entry(val setup: String, val ok: Boolean, val cause: String?, val atMs: Long)
         private val last = HashMap<String, Entry>()
+        private val running = HashSet<String>()
 
-        @Synchronized fun record(engine: String, setup: String, ok: Boolean, cause: String? = null) {
-            last[engine] = Entry(setup, ok, cause)
+        /**
+         * [atMs]: when the check started. Kept only while [current] (the saved setup now) is still
+         * [setup], and never over a result of a check that started later (D207: a slow quiet check
+         * cannot undo a newer Test).
+         */
+        @Synchronized fun record(
+            engine: String, setup: String, ok: Boolean, cause: String? = null,
+            atMs: Long = System.currentTimeMillis(), current: (() -> String)? = null,
+        ) {
+            if (current != null && current() != setup) return
+            if ((last[engine]?.atMs ?: Long.MIN_VALUE) > atMs) return
+            last[engine] = Entry(setup, ok, cause, atMs)
+        }
+
+        /** No result for [setup] younger than [maxAgeMs]: a quiet check would ask again. */
+        @Synchronized fun stale(engine: String, setup: String, nowMs: Long, maxAgeMs: Long = CHECK_MAX_AGE_MS): Boolean =
+            last[engine]?.takeIf { it.setup == setup && nowMs - it.atMs in 0..maxAgeMs } == null
+
+        @Synchronized fun checking(engine: String): Boolean = engine in running
+
+        /**
+         * D207: [check] (blocking: call it off the main thread; it records its own result, as Test does)
+         * unless a check of [engine] already runs; false when it did not run.
+         */
+        fun quietly(engine: String, check: () -> Unit): Boolean {
+            synchronized(this) { if (!running.add(engine)) return false }
+            try { check() } finally { synchronized(this) { running.remove(engine) } }
+            return true
         }
 
         @Synchronized fun forget(engine: String) { last.remove(engine) }
@@ -45,4 +75,7 @@ object EngineStatus {
 
         @Synchronized fun cause(engine: String, setup: String): String? = last[engine]?.takeIf { it.setup == setup && !it.ok }?.cause
     }
+
+    /** D207: a quiet check's result is reused this long, so reopening Engines does not ask again. */
+    const val CHECK_MAX_AGE_MS = 5 * 60_000L
 }
