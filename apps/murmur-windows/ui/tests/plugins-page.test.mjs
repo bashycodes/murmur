@@ -156,6 +156,8 @@ test("Save keeps the editor open and says Saved; Test runs the draft (D139)", ()
   assert.doesNotMatch(save, /showEditor\(false\)/);
   assert.match(save, /flashSaved\(\)/);
   assert.match(pluginsPage.template, /id="va_saved"[^>]*role="status"/);
+  // In a zero-width slot, so "Saved" never moves the buttons.
+  assert.match(pluginsPage.template, /<span class="lw-pge-saved-slot"><span class="lw-pge-saved" id="va_saved"/);
   // Test sends the draft itself and never asks to save first.
   assert.match(src, /invoke\("voice_action_test", \{ action,/);
   assert.doesNotMatch(src, /Save (the plugin )?to test/);

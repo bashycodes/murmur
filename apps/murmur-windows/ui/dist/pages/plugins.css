@@ -74,7 +74,10 @@
 .lw-icon-cell[aria-pressed="true"] { border-color: var(--foreground); }
 .lw-pge-on { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; font: 550 14px/20px var(--font-sans); }
 #va_off_note { display: inline-flex; align-items: center; min-height: 36px; margin: 0; }
-.lw-pge-saved { font: 400 13px/18px var(--font-sans); color: var(--success); }
+/* "Saved" takes no room: a zero-width slot (its -8px cancels the head's gap)
+   whose text overlays the title's free space, so no button moves. */
+.lw-pge-saved-slot { position: relative; width: 0; margin-left: -8px; align-self: stretch; }
+.lw-pge-saved { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); padding-left: 8px; white-space: nowrap; background: var(--background); font: 400 13px/18px var(--font-sans); color: var(--success); }
 .lw-pge { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 296px; gap: 16px; align-items: start; }
 .lw-pge-canvas { align-self: stretch; display: flex; flex-direction: column; }
 @media (max-width: 900px) { .lw-pge { grid-template-columns: minmax(0, 1fr); } }

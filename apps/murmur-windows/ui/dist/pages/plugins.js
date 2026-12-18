@@ -59,8 +59,8 @@ ${PICKER}
   <div class="lw-page-head">
     <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="va_back">← Plugins</button>
     <h1 class="fl-page-title" id="va_title">New plugin</h1>
+    <span class="lw-pge-saved-slot"><span class="lw-pge-saved" id="va_saved" role="status" aria-live="polite"></span></span>
     <button type="button" class="fl-btn fl-btn-destructive fl-btn-sm" id="va_delete">Delete</button>
-    <span class="lw-pge-saved" id="va_saved" role="status" aria-live="polite"></span>
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_save">Save</button>
   </div>
   <div class="lw-pge-meta" id="va_meta">

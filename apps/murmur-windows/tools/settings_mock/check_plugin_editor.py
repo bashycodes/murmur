@@ -8,7 +8,7 @@ A new plugin from the Blank template: no missing-name error until Save
 (W16); the name and On sit above the graph and are editable with the
 Trigger card not selected; Test run works before any save, sends the draft,
 says what it would paste with Copy and opens the last step's output (W10); Save without a shortcut keeps the editor
-open, says "Saved" and stores the plugin on (D170: the Auto plugin shortcut
+open, says "Saved" (moving no button) and stores the plugin on (D170: the Auto plugin shortcut
 runs it); Test runs again after the save. Writes shots/plugin-editor-*.png
 (gitignored). Exits non-zero on a failed check.
 """
@@ -80,6 +80,11 @@ with sync_playwright() as p:
         pg.wait_for_timeout(150)
         check(f"{scheme}: Save keeps the editor open", pg.locator("#va_editor").is_visible())
         check(f"{scheme}: Saved shown", pg.inner_text("#va_saved") == "Saved")
+        boxes = lambda: [pg.locator(s).bounding_box() for s in ("#va_delete", "#va_save")]
+        shown = boxes()
+        pg.evaluate("document.getElementById('va_saved').textContent = ''")
+        check(f"{scheme}: Saved going moves no button", boxes() == shown)
+        pg.evaluate("document.getElementById('va_saved').textContent = 'Saved'")
         check(f"{scheme}: title is Edit plugin", pg.inner_text("#va_title") == "Edit plugin")
         check(f"{scheme}: still on", pg.locator("#va_enabled").is_checked())
         check(f"{scheme}: no off note", pg.inner_text("#va_off_note") == "")
