@@ -19,7 +19,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Changed
 
 - Android: a plugin send's Live Update chip now reads "Sending" and its card shows a moving bar.
-- Android: plugin-run and call-transcription Live Updates show Murmur's mark and violet instead of a generic microphone.
+- Android: all notifications show Murmur's mark instead of a generic microphone; plugin-run and call-transcription Live Updates also use the brand violet.
 - Android: an Auto plugin run's Live Update names the plugin Auto picked ("✓ Sent to <plugin>", "via Auto"), and says "Choosing a plugin…" until then.
 
 ## [2.5.0] - 2026-12-18

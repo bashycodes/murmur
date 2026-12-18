@@ -180,7 +180,7 @@ class CallJobService : Service() {
             }
             createChannel(ctx)
             val n = Notification.Builder(ctx, CHANNEL)
-                .setSmallIcon(R.drawable.ic_murmur)
+                .setSmallIcon(R.drawable.ic_stat_murmur)
                 .setContentTitle(title)
                 .setContentText(req.name)
                 .setAutoCancel(true)

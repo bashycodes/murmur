@@ -54,7 +54,7 @@ class BootReceiver : BroadcastReceiver() {
             .setContentTitle(context.getString(R.string.notif_boot_title))
             .setContentText(context.getString(R.string.notif_boot_text))
             .setStyle(Notification.BigTextStyle().bigText(context.getString(R.string.notif_boot_text)))
-            .setSmallIcon(R.drawable.ic_murmur)
+            .setSmallIcon(R.drawable.ic_stat_murmur)
             .setAutoCancel(true)
             .setContentIntent(
                 PendingIntent.getActivity(
