@@ -11,10 +11,12 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import dev.murmur.MurmurApp
 import dev.murmur.R
+import dev.murmur.service.LiveUpdates
 import dev.murmur.ui.CallsActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +40,10 @@ class CallJobService : Service() {
     private var watch: Job? = null
     private var wake: PowerManager.WakeLock? = null
     private var lastPercent = -2
+    /** When the current job's transcription (after the model load) started, for the time left; 0 = not yet. */
+    private var transcribeSince = 0L
+    /** The job [transcribeSince] belongs to: another job (or none) starts the clock again. */
+    private var timedJob: CallRequest? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -80,6 +86,7 @@ class CallJobService : Service() {
         if (watch?.isActive == true) return
         watch = scope.launch {
             app.calls.state.collect { s ->
+                if (s !is CallJobState.Running) { timedJob = null; transcribeSince = 0L }
                 when (s) {
                     is CallJobState.Running -> { acquireWake(); update(s) }
                     is CallJobState.Idle -> Unit
@@ -101,28 +108,23 @@ class CallJobService : Service() {
     }
 
     private fun update(s: CallJobState.Running) {
+        val job = app.calls.current
+        if (job !== timedJob) { timedJob = job; transcribeSince = 0L; lastPercent = -2 }
+        if (s.loading || s.fraction == null) transcribeSince = 0L
+        else if (transcribeSince == 0L) transcribeSince = SystemClock.elapsedRealtime()
         val pct = if (s.loading) -1 else ((s.fraction ?: 0f) * 100).toInt()
         if (pct == lastPercent) return
         lastPercent = pct
         runCatching { nm().notify(NOTIF_ID, progressNotification(s)) }
     }
 
-    private fun progressNotification(s: CallJobState.Running): Notification =
-        Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_murmur)
-            .setContentTitle("Transcribing a call recording")
-            .setContentText(CallsView.progressLabel(s.name, s.fraction, s.loading))
-            .setProgress(100, ((s.fraction ?: 0f) * 100).toInt(), s.loading || s.fraction == null)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(openPage(null))
-            .addAction(
-                Notification.Action.Builder(
-                    null, "Cancel",
-                    PendingIntent.getService(this, 1, Intent(this, CallJobService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE),
-                ).build(),
-            )
-            .build()
+    private fun progressNotification(s: CallJobState.Running): Notification {
+        val left = transcribeSince.takeIf { it > 0 }?.let { LiveUpdates.timeLeftMs(SystemClock.elapsedRealtime() - it, s.fraction) }
+        return LiveUpdates.call(
+            this, CHANNEL, s.loading, s.fraction, left, userStarted = app.calls.current?.auto == false, open = openPage(null),
+            cancel = PendingIntent.getService(this, 1, Intent(this, CallJobService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE),
+        )
+    }
 
     private fun openPage(id: String?) = openPage(this, id)
 

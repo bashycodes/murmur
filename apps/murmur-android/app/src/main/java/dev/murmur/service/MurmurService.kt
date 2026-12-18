@@ -68,6 +68,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,6 +106,8 @@ class MurmurService : Service() {
          * recording). Sent by the plugin editor's Test run; the mode wheel calls the same entry.
          */
         const val ACTION_RUN_PLUGIN = "dev.murmur.action.RUN_PLUGIN"
+        /** D208: the plugin Live Update's Retry: the failed card's Send again. */
+        const val ACTION_PLUGIN_RETRY = "dev.murmur.action.PLUGIN_RETRY"
         const val EXTRA_PLUGIN_ID = "plugin_id"
         /** D166 "Murmur: dictate": start a tap dictation, or stop the one recording, as a tap on the bubble does. */
         const val ACTION_DICTATE = "dev.murmur.action.DICTATE"
@@ -124,6 +127,7 @@ class MurmurService : Service() {
         private const val NOTIF_LIMIT_ID = 3001
         private const val NOTIF_SNOOZE_ID = 789
         private const val NOTIF_UNSENT_ID = 3002
+        private const val NOTIF_PLUGIN_ID = 3104
         private const val HEALTH_TICK_MS = 15_000L
 
         /** For the a11y-side watchdog (same process). */
@@ -278,6 +282,17 @@ class MurmurService : Service() {
                 }
             }
         }
+        // D208: a plugin run's Live Update (Sending → Sent, or the failure with Retry).
+        scope.launch {
+            var last: LiveUpdates.Plugin? = null
+            combine(controller.state, controller.hint) { st, h -> LiveUpdates.pluginPhase(st, h, last) }.distinctUntilChanged().collect { p ->
+                when {
+                    p != null -> LiveUpdates.post(this@MurmurService, NOTIF_PLUGIN_ID, LiveUpdates.plugin(this@MurmurService, p, pluginRetryIntent()))
+                    last !is LiveUpdates.Plugin.Sent -> runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIF_PLUGIN_ID) } // Sent times out by itself
+                }
+                last = p ?: last.takeIf { it is LiveUpdates.Plugin.Sent }
+            }
+        }
         // After the first health check above (it ran inside its launch, as the scope is Main.immediate), so a broken
         // accessibility keeps the foreground it started with.
         scope.launch { controller.state.collect { syncForeground() } }
@@ -329,6 +344,10 @@ class MurmurService : Service() {
                     val armed = text != null && controller.offerInsert(text)
                     toast(if (armed) R.string.toast_offer_insert else R.string.toast_offer_insert_busy)
                 }
+                return START_STICKY
+            }
+            ACTION_PLUGIN_RETRY -> {
+                controller.resendPlugin()
                 return START_STICKY
             }
             ACTION_RETRY -> {
@@ -446,7 +465,12 @@ class MurmurService : Service() {
         )
         nm.createNotificationChannel(NotificationChannel(CHANNEL_LIMIT, getString(R.string.notif_channel_limit), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CHANNEL_STATUS, getString(R.string.notif_channel_status), NotificationManager.IMPORTANCE_DEFAULT))
+        LiveUpdates.createChannel(this)
     }
+
+    private fun pluginRetryIntent() = PendingIntent.getService(
+        this, 0, Intent(this, MurmurService::class.java).setAction(ACTION_PLUGIN_RETRY), PendingIntent.FLAG_IMMUTABLE,
+    )
 
     private fun openAppIntent() = PendingIntent.getActivity(
         this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
