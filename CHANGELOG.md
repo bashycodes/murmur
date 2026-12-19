@@ -16,6 +16,11 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Added
+
+- Android: a plugin can ask before sending. With "Ask before sending" on, the bubble shows the AI's fields (or the cleaned text) with Send and Cancel, and the output runs only on Send.
+- Plugins: a webhook output can post a custom JSON body. Placeholders `{{text}}`, `{{raw}}`, `{{app}}`, `{{time}}` and `{{fields.<name>}}` are filled in and escaped; a body that isn't valid JSON can't be saved. Set on Android; the PC sends it too.
+
 ## [2.5.1] - 2026-12-18
 
 ### Changed

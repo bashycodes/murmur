@@ -88,6 +88,12 @@ pub struct Action {
         deserialize_with = "icon_id"
     )]
     pub icon: String,
+    /// Ask before sending (D209): the phone shows what the output would get
+    /// (the AI step's fields, else the cleaned text) with Send and Cancel,
+    /// and runs the output only on Send. Saved only when on. The PC keeps
+    /// it as saved and runs as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirm: bool,
     pub trigger: Trigger,
     /// The trigger's out-edges: ids of the steps that get the envelope
     /// first.
@@ -194,10 +200,12 @@ pub const SYSTEM_ACTIONS: [&str; 6] = ["calendar", "timer", "alarm", "contact", 
 pub enum StepKind {
     /// Paste the envelope's `text` where the dictation started.
     Paste,
-    /// POST the envelope as JSON to `url` (the shell checks the URL).
+    /// POST the envelope as JSON to `url` (the shell checks the URL), or
+    /// `body`, a JSON template with placeholders ([`render_body`], D209;
+    /// `""` = the envelope; saved only when set).
     /// shortcut: the timeout is the shell's fixed one (10 s on Windows);
     /// add a `timeout_s` field when a user needs another.
-    Webhook { url: String },
+    Webhook { url: String, body: String },
     /// Run the program or script at `path` (absolute) with the envelope as
     /// JSON on stdin; the shell picks the interpreter and the timeout.
     Script { path: String },
@@ -249,9 +257,12 @@ impl Serialize for Step {
             StepKind::Paste => {
                 rest.insert("kind".into(), "paste".into());
             }
-            StepKind::Webhook { url } => {
+            StepKind::Webhook { url, body } => {
                 rest.insert("kind".into(), "webhook".into());
                 rest.insert("url".into(), url.as_str().into());
+                if !body.is_empty() {
+                    rest.insert("body".into(), body.as_str().into());
+                }
             }
             StepKind::Popup => {
                 rest.insert("kind".into(), "popup".into());
@@ -316,8 +327,10 @@ impl<'de> Deserialize<'de> for Step {
                 )
             }
             Some("webhook") => (
-                field("url").map(|url| StepKind::Webhook { url }),
-                &["url"][..],
+                field("url")
+                    .zip(field("body"))
+                    .map(|(url, body)| StepKind::Webhook { url, body }),
+                &["url", "body"][..],
             ),
             Some("script") => (
                 field("path").map(|path| StepKind::Script { path }),
@@ -535,6 +548,11 @@ impl Action {
         if self.has_cycle() {
             return Err(format!("plugin \"{name}\": its steps form a loop"));
         }
+        for s in &self.steps {
+            if let StepKind::Webhook { body, .. } = &s.kind {
+                check_body(body).map_err(|e| format!("plugin \"{name}\": {e}"))?;
+            }
+        }
         // D133: one output per plugin.
         if self.sink_steps().count() > 1 {
             return Err(format!(
@@ -647,6 +665,73 @@ impl Envelope {
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("strings always serialize")
     }
+}
+
+// ------------------------------------------------- webhook body template
+
+/// One `{{name}}` of a body template (D209): `text`, `raw`, `app`, `time`
+/// or `fields.<name>`, as JSON string content; `None` = not a placeholder.
+fn placeholder<'a>(env: &'a Value, name: &str) -> Option<std::borrow::Cow<'a, str>> {
+    let v = match name.strip_prefix("fields.") {
+        Some(f) => env["fields"].get(f).unwrap_or(&Value::Null),
+        None if ["text", "raw", "app", "time"].contains(&name) => &env[name],
+        None => return None,
+    };
+    Some(match v {
+        Value::String(s) => s.as_str().into(),
+        Value::Null => "".into(),
+        v => v.to_string().into(),
+    })
+}
+
+/// `template` with each `{{…}}` replaced by `value(name)` (name trimmed),
+/// JSON-string-escaped; a `{{` with no `}}` stays as written. Err = the
+/// first name `value` doesn't know.
+fn fill(template: &str, value: impl Fn(&str) -> Option<String>) -> Result<String, String> {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(i) = rest.find("{{") {
+        let Some(j) = rest[i + 2..].find("}}") else {
+            break;
+        };
+        let name = rest[i + 2..i + 2 + j].trim();
+        let v = value(name).ok_or_else(|| format!("unknown placeholder {{{{{name}}}}}"))?;
+        let quoted = serde_json::to_string(&v).expect("strings always serialize");
+        out.push_str(&rest[..i]);
+        out.push_str(&quoted[1..quoted.len() - 1]);
+        rest = &rest[i + 2 + j + 2..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// The body a webhook step POSTs: `envelope` (the envelope's JSON, as
+/// [`Envelope::to_json`]) as it is for a blank `template`, else the
+/// template filled from it ([`check_body`] passed on save). An unknown
+/// field is `""`.
+pub fn render_body(template: &str, envelope: &str) -> String {
+    if template.trim().is_empty() {
+        return envelope.to_string();
+    }
+    let env: Value = serde_json::from_str(envelope).unwrap_or_default();
+    fill(template, |n| {
+        Some(placeholder(&env, n).map_or_else(String::new, |v| v.into_owned()))
+    })
+    .unwrap_or_default()
+}
+
+/// A body template's problem, if any: an unknown placeholder, or not JSON
+/// once each placeholder holds a value (so they sit inside JSON strings).
+pub fn check_body(template: &str) -> Result<(), String> {
+    if template.trim().is_empty() {
+        return Ok(());
+    }
+    let dummy = serde_json::json!({"fields": {}});
+    let filled = fill(template, |n| placeholder(&dummy, n).map(|_| "x".into()))
+        .map_err(|e| format!("body template: {e}"))?;
+    serde_json::from_str::<Value>(&filled)
+        .map(|_| ())
+        .map_err(|_| "body template isn't valid JSON (placeholders go inside quotes)".into())
 }
 
 // ------------------------------------------------------------ AI step
@@ -1240,7 +1325,7 @@ mod tests {
         let v: VoiceActions = serde_json::from_str(saved).unwrap();
         let a = &v.items[0];
         assert_eq!(a.steps[0].kind, StepKind::Unknown);
-        assert!(matches!(&a.steps[1].kind, StepKind::Webhook { url } if url.ends_with("/in")));
+        assert!(matches!(&a.steps[1].kind, StepKind::Webhook { url, .. } if url.ends_with("/in")));
         assert_eq!(a.extra["colour"], "teal");
         assert!(!a.runnable());
         same_json(&serde_json::to_string(&v).unwrap(), saved);
@@ -1989,5 +2074,103 @@ mod tests {
             route_pick(&offered, &got(serde_json::json!({"plugin": "0"}))),
             None
         );
+    }
+
+    // ------------------------------------------- D209: confirm, body template
+
+    #[test]
+    fn confirm_round_trips_and_an_old_file_without_it_is_unchanged() {
+        let a = action(ONE_SINK);
+        assert!(!a.confirm);
+        let old = serde_json::to_string(&a).unwrap();
+        assert!(!old.contains("confirm"));
+        let mut b = a.clone();
+        b.confirm = true;
+        let s = serde_json::to_string(&b).unwrap();
+        assert!(s.contains(r#""confirm":true"#), "{s}");
+        assert_eq!(action(&s), b);
+    }
+
+    const TEMPLATE: &str = r#"{"session":"default","chatId":"{{fields.to}}","text":"{{ fields.message }}","at":"{{time}}"}"#;
+
+    #[test]
+    fn a_body_template_round_trips_and_a_blank_one_is_not_saved() {
+        let mut v: Value = serde_json::from_str(ONE_SINK).unwrap();
+        v["steps"][0]["body"] = TEMPLATE.into();
+        let a: Action = serde_json::from_value(v.clone()).unwrap();
+        assert!(matches!(&a.steps[0].kind, StepKind::Webhook { body, .. } if body == TEMPLATE));
+        assert!(a.steps[0].extra.is_empty());
+        same_json(&serde_json::to_string(&a).unwrap(), &v.to_string());
+        assert!(!serde_json::to_string(&action(ONE_SINK))
+            .unwrap()
+            .contains("body"));
+    }
+
+    fn envelope(fields: Option<Value>) -> String {
+        Envelope {
+            text: "Tell Dana I'm 10 minutes late".into(),
+            raw: "tell dana im ten minutes late".into(),
+            app: "com.example.chat".into(),
+            time: "2026-12-19T08:00:00.000Z".into(),
+            fields: fields.map(|f| f.as_object().unwrap().clone()),
+        }
+        .to_json()
+    }
+
+    #[test]
+    fn a_body_template_is_filled_with_escaped_values() {
+        let env = envelope(Some(serde_json::json!({
+            "to": "chat-0100",
+            "message": "She said \"hi\"\\ok\nשלום, אני מאחר",
+        })));
+        let got: Value = serde_json::from_str(&render_body(TEMPLATE, &env)).unwrap();
+        assert_eq!(
+            got,
+            serde_json::json!({"session":"default","chatId":"chat-0100",
+                "text":"She said \"hi\"\\ok\nשלום, אני מאחר","at":"2026-12-19T08:00:00.000Z"})
+        );
+        assert!(
+            render_body(TEMPLATE, &env).contains("שלום"),
+            "Hebrew kept as is"
+        );
+        let all = r#"{"t":"{{text}}","r":"{{raw}}","a":"{{app}}","n":"{{fields.nope}}"}"#;
+        assert_eq!(
+            serde_json::from_str::<Value>(&render_body(all, &envelope(None))).unwrap(),
+            serde_json::json!({"t":"Tell Dana I'm 10 minutes late","r":"tell dana im ten minutes late",
+                "a":"com.example.chat","n":""})
+        );
+        // A null field is empty; a blank template is today's envelope, byte for byte.
+        let null = envelope(Some(serde_json::json!({"to": null})));
+        assert!(render_body(TEMPLATE, &null).contains(r#""chatId":"""#));
+        assert_eq!(render_body("  ", &env), env);
+    }
+
+    #[test]
+    fn a_body_template_must_be_json_with_known_placeholders() {
+        assert_eq!(check_body(""), Ok(()));
+        assert_eq!(check_body(TEMPLATE), Ok(()));
+        assert_eq!(
+            check_body(r#"{"a":"{{text"}"#),
+            Ok(()),
+            "an open {{ is text"
+        );
+        for bad in [
+            r#"{"a":{{text}}}"#,
+            r#"{"a":"{{text}}""#,
+            "not json",
+            r#"{"a":"{{who}}"}"#,
+        ] {
+            assert!(check_body(bad).is_err(), "{bad}");
+        }
+        assert!(check_body(r#"{"a":"{{who}}"}"#)
+            .unwrap_err()
+            .contains("{{who}}"));
+        let mut v: Value = serde_json::from_str(ONE_SINK).unwrap();
+        v["steps"][0]["body"] = r#"{"a":{{text}}}"#.into();
+        let va = VoiceActions {
+            items: vec![serde_json::from_value(v).unwrap()],
+            ..Default::default()
+        };
+        assert!(va.validate().unwrap_err().contains("valid JSON"));
     }
 }

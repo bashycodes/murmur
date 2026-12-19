@@ -38,6 +38,10 @@ data class PluginRow(
     val skipUi: Boolean = false,
     /** D191: its icon id ([dev.murmur.ui.PluginIcons]), "" = none (the output's icon). */
     val icon: String = "",
+    /** D209: a webhook's JSON body template ("" = the usual body). */
+    val body: String = "",
+    /** D209: ask before sending: a card with Send and Cancel before the output runs. */
+    val confirm: Boolean = false,
 ) {
     /** Offered on the phone: on and runnable here. */
     val offered: Boolean get() = enabled && runnable
@@ -50,6 +54,8 @@ data class PluginRow(
 data class PluginSend(
     val json: String, val name: String, val text: String, val raw: String, val app: String, val nowMs: Long,
     val ai: String = "", val fields: String? = null,
+    /** D209: ask before the output runs ([PluginRow.confirm]). */
+    val confirm: Boolean = false,
 ) {
     /** D21: [json] holds the webhook URL (maybe a token), [text] and [fields] the dictation: never printed. */
     override fun toString() = "PluginSend(name=$name)"
@@ -78,6 +84,8 @@ sealed interface PluginOutcome {
     data class Popup(val text: String) : PluginOutcome
     data class Sent(val message: String) : PluginOutcome
     data class Failed(val message: String) : PluginOutcome
+    /** D209: nothing ran yet; ask first, showing [text] (the AI's fields, else the cleaned text). */
+    data class Confirm(val text: String) : PluginOutcome
 }
 
 /** The Rust side of Plugins; tests and the screenshot probe swap it ([Plugins.native]). */
@@ -154,7 +162,7 @@ object Plugins {
                 r.optString("url"), r.optString("host"), r.optBoolean("has_ai"), r.optString("ai"),
                 r.optBoolean("runnable_here"), r.optBoolean("editable_here"), r.optString("problem"), r.optString("json"), r.optString("template"),
                 r.optString("system"), r.optString("use_when"), r.optBoolean("skip_ui"),
-                r.optString("icon"),
+                r.optString("icon"), r.optString("body"), r.optBoolean("confirm"),
             )
         })
     }
@@ -170,10 +178,17 @@ object Plugins {
         else Result.failure(IllegalArgumentException(o.optString("error", "not saved")))
     }
 
-    /** [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170); [skipUi] = D182. */
-    fun put(id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = "", skipUi: Boolean = false): JSONObject =
+    /**
+     * [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170); [skipUi] = D182;
+     * [body] = a webhook's body template, [confirm] = ask before sending (D209).
+     */
+    fun put(
+        id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = "",
+        skipUi: Boolean = false, body: String = "", confirm: Boolean = false,
+    ): JSONObject =
         JSONObject().put("op", "put").put("id", id ?: "").put("name", name).put("enabled", enabled).put("sink", sink).put("url", url).put("template", template).put("use_when", useWhen)
-            .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system).put("skip_ui", skipUi) }
+            .put("confirm", confirm)
+            .apply { if (ai != null) put("ai", ai); if (sink == "system") put("system", system).put("skip_ui", skipUi); if (sink == "webhook") put("body", body) }
 
     /** An AI step as Rust takes it. */
     fun ai(prompt: String, fields: List<PluginField>): JSONObject = JSONObject().put("prompt", prompt).put("fields", JSONArray(fields.map {
@@ -243,7 +258,7 @@ object Plugins {
      * paste plugin's paste comes later). An AI failure runs no output; [engine] names Commands & plugins' engine in a too-long failure (D187). Blocking (≤ 25 s plus the output).
      */
     fun traced(
-        core: () -> MurmurCore, send: PluginSend, output: String?, clock: () -> Long, engine: String? = null, run: (PluginSend) -> PluginOutcome,
+        core: () -> MurmurCore, send: PluginSend, output: String?, clock: () -> Long, engine: String? = null, ask: Boolean = false, run: (PluginSend) -> PluginOutcome,
     ): Triple<PluginSend, PluginOutcome, List<PluginTrace.Step>> {
         val steps = mutableListOf<PluginTrace.Step>()
         // Fields already there on a first run: Auto read them in its pick (D170).
@@ -255,10 +270,23 @@ object Plugins {
             return Triple(send, PluginOutcome.Failed(why), steps)
         }
         if (send.fields == null && s.fields != null) steps += PluginTrace.Step(PluginTrace.AI_FIELDS, true, clock() - t, fields = PluginTrace.fields(s.fields))
-        t = clock()
+        // D209: [ask] stops before the output; [traceOutput] runs it after Send.
+        if (ask) return Triple(s, PluginOutcome.Confirm(confirmText(s)), steps)
+        val (out, step) = traceOutput(s, output, clock, run)
+        return Triple(s, out, steps + listOfNotNull(step))
+    }
+
+    /** [run] on [s], timed on [clock] as the trace's [output] step (null = not traced). */
+    fun traceOutput(s: PluginSend, output: String?, clock: () -> Long, run: (PluginSend) -> PluginOutcome): Pair<PluginOutcome, PluginTrace.Step?> {
+        val t = clock()
         val out = runCatching { run(s) }.getOrElse { PluginOutcome.Failed("Plugin failed") }
-        if (output != null) steps += PluginTrace.Step(output, out !is PluginOutcome.Failed, clock() - t, (out as? PluginOutcome.Failed)?.message?.let(PluginTrace::redact))
-        return Triple(s, out, steps)
+        return out to output?.let { PluginTrace.Step(it, out !is PluginOutcome.Failed, clock() - t, (out as? PluginOutcome.Failed)?.message?.let(PluginTrace::redact)) }
+    }
+
+    /** D209: what the ask-first card shows: the AI's fields as `name: value` lines, else the cleaned text. */
+    fun confirmText(s: PluginSend): String {
+        val o = s.fields?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return s.text
+        return o.keys().asSequence().joinToString("\n") { k -> "$k: " + (if (o.isNull(k)) "" else o.optString(k)) }
     }
 
     /** murmur_core::command::MAX_SELECTION_CHARS: the PC's limit on a Preview's sample. */

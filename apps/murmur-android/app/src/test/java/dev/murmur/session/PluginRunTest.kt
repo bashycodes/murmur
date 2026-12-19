@@ -229,6 +229,45 @@ class PluginRunTest {
         assertEquals(3, host.sends.size)
     }
 
+    // ---- D209: ask before sending ----
+
+    @Test fun askBeforeSendingShowsTheFieldsAndSendRunsTheOutputOnce() = runTest {
+        host.saved = hook.copy(confirm = true, hasAi = true, ai = """{"prompt":"A message.","fields":[{"name":"to"},{"name":"message"}]}""")
+        core.interpretReply = """{"ok":true,"fields":{"to":"Dana","message":"I'm 10 minutes late"}}"""
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        dictate(c)
+        val k = (c.state.value as DictationState.Error).kind as ErrorKind.PluginConfirm
+        assertEquals(ErrorKind.PluginConfirm("to: Dana\nmessage: I'm 10 minutes late", "Notes"), k)
+        assertEquals("nothing sent before Send", listOf<PluginSend>(), host.sends)
+        assertEquals(listOf<String?>(), host.outcomes)
+        assertFalse("no error tone", FeedbackEvent.CommandFailed in host.events)
+        assertEquals(listOf(BubbleButton.SEND, BubbleButton.DISMISS), BubbleGeometry.slots(BubbleUi(c.state.value), 232f, 112f, { it * 2 }).map { it.button })
+        assertFalse("D21", c.state.value.toString().contains("Dana"))
+        c.confirmPlugin(); runCurrent()
+        c.confirmPlugin(); runCurrent()
+        assertEquals("""{"to":"Dana","message":"I'm 10 minutes late"}""", host.sends.single().fields)
+        assertEquals(DictationHint.PluginSent("Sent to Notes"), c.hint.value)
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_SENT), host.outcomes)
+        val labels = host.runs.single()!!.steps.map { it.label }
+        assertEquals(1, labels.count { it == PluginTrace.AI_FIELDS })
+        assertEquals("the output is traced once, after Send", "Sends to hooks.example.com", labels.last())
+    }
+
+    @Test fun askBeforeSendingCancelRunsNothing() = runTest {
+        host.saved = hook.copy(sink = "tasker", host = "", confirm = true)
+        val c = controller()
+        c.runPluginText("va_1", "silence my phone", "tasker")
+        runCurrent()
+        assertEquals("no AI step: the cleaned text", ErrorKind.PluginConfirm("silence my phone", "Notes"), (c.state.value as DictationState.Error).kind)
+        c.dismissError(); runCurrent()
+        assertEquals(DictationState.Ready, c.state.value)
+        assertEquals(listOf<PluginSend>(), host.sends)
+        assertEquals(listOf<String?>(InsertOutcome.CANCELLED), host.outcomes)
+        c.confirmPlugin(); runCurrent()
+        assertEquals("Send after Cancel does nothing", listOf<PluginSend>(), host.sends)
+    }
+
     @Test fun aPopUpShowsTheAnswerCardWithCopy() = runTest {
         host.saved = hook.copy(sink = "popup")
         host.replies += PluginOutcome.Popup("Buy oat milk.")

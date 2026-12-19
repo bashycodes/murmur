@@ -2308,7 +2308,10 @@ mod tests {
         assert_eq!(a.trigger.chord(), "Ctrl+Alt+W");
         assert_eq!(
             a.sink().map(|s| &s.kind),
-            Some(&murmur_core::actions::StepKind::Webhook { url: url.into() })
+            Some(&murmur_core::actions::StepKind::Webhook {
+                url: url.into(),
+                body: String::new()
+            })
         );
         assert_eq!(p.validate().is_ok(), crate::webhook::CAN_WEBHOOK);
         let b = p.hotkey_bindings();

@@ -37,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -629,7 +630,7 @@ class DictationController(
         host.pluginStarted(p.id)
         val gen = ++generation
         // The AI step runs as on the bubble; a paste plugin's answer replaces [replace]'s selection, else shows as a card (D164: its text field).
-        val send = PluginSend(p.json, p.name, text, text, app, wallClock(), p.ai)
+        val send = PluginSend(p.json, p.name, text, text, app, wallClock(), p.ai, confirm = p.confirm)
         traceStart = null // no dictation: an X here must not trace the last one again
         _state.value = DictationState.Processing(false, now(), plugin = p.name)
         val run = TraceRun().also { traceFor(it, p.name, p, null) }
@@ -1382,7 +1383,7 @@ class DictationController(
                 }
                 if (plug.sink != "paste") {
                     val text = plan.filterIsInstance<PasteSegment.Text>().joinToString("") { it.text }
-                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai, routed), gen, Plugins.does(plug), pluginRun) { outcome, error ->
+                    runPlugin(PluginSend(plug.json, plug.name, text, result.asrText, plugApp ?: appId.orEmpty(), wallClock(), plug.ai, routed, plug.confirm), gen, Plugins.does(plug), pluginRun) { outcome, error ->
                         recordHistory(pluginRun, result, false, appId, outcome, recording, sentLevel, sentStyle)
                         done(outcome, result, error = error)
                     }
@@ -1598,8 +1599,24 @@ class DictationController(
     private suspend fun runPlugin(
         first: PluginSend, gen: Long, output: String, run: TraceRun, replace: CommandTarget.Field? = null, done: (outcome: String, error: String?) -> Unit,
     ) {
-        val (send, out) = withContext(commitDispatcher) { sendOnce(first, output, run) }
+        val (send, asked) = withContext(commitDispatcher) { sendOnce(first, output, run, ask = first.confirm) }
         if (generation != gen) return
+        var out = asked
+        if (out is PluginOutcome.Confirm) {
+            // D209: ask first; whatever replaces the card but Send (Cancel, a new dictation) runs nothing.
+            val ask = DictationState.ErrorKind.PluginConfirm(out.text, send.name)
+            val card = DictationState.Error(ask)
+            _state.value = card
+            _state.first { it !== card }
+            if (confirmed !== ask) return done(InsertOutcome.CANCELLED, null)
+            confirmed = null
+            out = withContext(commitDispatcher) {
+                val (o, step) = Plugins.traceOutput(send, output, now, host::runPlugin)
+                if (step != null) run.trace = run.trace?.let { it.copy(steps = it.steps + step) }
+                o
+            }
+            if (generation != gen) return
+        }
         // D187: a selected-text paste plugin's answer replaces the selection it ran on.
         if (out is PluginOutcome.Paste && replace != null) return done(applyToField(replace, Plugins.inPlaceOf(replace.selected.orEmpty(), out.text)), null)
         when (out) {
@@ -1626,7 +1643,19 @@ class DictationController(
                 _state.value = DictationState.Error(DictationState.ErrorKind.PluginFailed(out.message, send))
                 done(InsertOutcome.PLUGIN_FAILED, out.message)
             }
+            // Asked once above; never twice.
+            is PluginOutcome.Confirm -> { _state.value = restingState(); done(InsertOutcome.CANCELLED, null) }
         }
+    }
+
+    /** D209: the ask-first card's Send, which [runPlugin] waits for. */
+    private var confirmed: DictationState.ErrorKind.PluginConfirm? = null
+
+    /** D209: Send on the ask-first card: the output runs now (Cancel is [dismissError]). */
+    fun confirmPlugin() {
+        val k = (_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm ?: return
+        confirmed = k
+        _state.value = DictationState.Processing(false, now(), plugin = k.name)
     }
 
     /**
@@ -1634,8 +1663,8 @@ class DictationController(
      * failure there sends nothing: design "Run pipeline" 3), then the output. The send as it went,
      * fields included, so Send again posts the same body.
      */
-    private fun sendOnce(send: PluginSend, output: String?, run: TraceRun?): Pair<PluginSend, PluginOutcome> {
-        val (s, out, steps) = Plugins.traced(core, send, output, now, runCatching { host.aiEngine() }.getOrNull(), host::runPlugin)
+    private fun sendOnce(send: PluginSend, output: String?, run: TraceRun?, ask: Boolean = false): Pair<PluginSend, PluginOutcome> {
+        val (s, out, steps) = Plugins.traced(core, send, output, now, runCatching { host.aiEngine() }.getOrNull(), ask, host::runPlugin)
         run?.let { r -> r.trace = r.trace?.let { it.copy(steps = it.steps + steps) } }
         return s to out
     }

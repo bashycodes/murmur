@@ -29,7 +29,7 @@ The Windows app's OpenAI-compatible endpoint on 127.0.0.1 that lets other apps o
 _Avoid_: server (that is the Murmur server), plugin, integration
 
 **Plugin**:
-A saved "hold these keys, speak, let go" shortcut that sends the cleaned-up dictation where the user chose: pasted where they are, to a webhook, or both at once (Windows, D124). Stored as a small graph of steps so a node editor can open it later. It replaced the single webhook setting of D105. Called a voice action until D132; code and the `voice_actions` prefs key keep that name.
+A saved "hold these keys, speak, let go" shortcut that sends the cleaned-up dictation where the user chose: pasted where they are, to a webhook, or both at once (Windows, D124). Stored as a small graph of steps so a node editor can open it later. A webhook output may post a custom JSON body template, and a plugin may ask before sending (the phone shows what it would send, with Send and Cancel; D209). It replaced the single webhook setting of D105. Called a voice action until D132; code and the `voice_actions` prefs key keep that name.
 _Avoid_: voice action (in the UI), webhook shortcut, send to webhook (as a setting), recipe
 
 **Show in a card**:
