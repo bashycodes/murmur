@@ -129,6 +129,8 @@ class MurmurService : Service() {
         private const val NOTIF_UNSENT_ID = 3002
         private const val NOTIF_PLUGIN_ID = 3104
         private const val HEALTH_TICK_MS = 15_000L
+        /** D211: the Contacts-not-allowed row's detail line. */
+        const val OPENS_SETTINGS = "Opens settings"
 
         /** For the a11y-side watchdog (same process). */
         @Volatile var running = false; private set
@@ -267,10 +269,18 @@ class MurmurService : Service() {
         }
         scope.launch {
             // D211: two or more contacts for a spoken name: the pick list beside the bubble; a tap fills the field in.
-            controller.state.map { s -> ((s as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm)?.pick?.takeIf { it.matches.size > 1 && it.chosen == null } }
-                .distinctUntilChanged().collect { p ->
-                    if (p == null) overlay.hidePick()
-                    else overlay.showPick(PreviewContent.whichContact(p).uppercase(), p.matches.map { it.name to "+${it.phone}" }, controller::pickContact, controller::dismissError)
+            // No Contacts permission: one row that opens Murmur's settings page.
+            controller.state.map { s -> ((s as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm)?.takeIf { it.pick?.let(PreviewContent::listed) == true } }
+                .distinctUntilChanged().collect { k ->
+                    val p = k?.pick
+                    when {
+                        k == null || p == null -> overlay.hidePick()
+                        p.denied -> overlay.showPick("SEND TO ${k.name.uppercase()}?", listOf(PreviewContent.noContact(p) to OPENS_SETTINGS), {
+                            controller.dismissError()
+                            Assistant.open(this@MurmurService, Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+                        }, controller::dismissError)
+                        else -> overlay.showPick(PreviewContent.whichContact(p).uppercase(), p.matches.map { it.name to "+${it.phone}" }, controller::pickContact, controller::dismissError)
+                    }
                 }
         }
         scope.launch {

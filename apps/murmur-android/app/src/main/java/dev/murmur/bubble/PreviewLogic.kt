@@ -62,10 +62,13 @@ object PreviewContent {
     fun confirm(k: DictationState.ErrorKind.PluginConfirm): String = "Send to ${k.name}?\n" + (k.pick?.let { noContact(it) } ?: k.text)
     /** D211: why a contact field has no contact to send to (two or more: the pick list asks instead). */
     fun noContact(p: DictationState.ErrorKind.ContactPick): String = when {
+        p.failed -> "Couldn't read your contacts"
         p.denied -> "Allow Contacts to find ${p.spoken.ifBlank { p.field }}"
         p.spoken.isBlank() -> "No name heard for ${p.field}"
         else -> "No contact named ${p.spoken}"
     }
+    /** D211: [p] shows as the tappable list beside the bubble rather than the card. */
+    fun listed(p: DictationState.ErrorKind.ContactPick) = p.chosen == null && (p.matches.size > 1 || (p.denied && !p.failed))
     /** D211: the pick list's title. */
     fun whichContact(p: DictationState.ErrorKind.ContactPick): String = "Which ${p.spoken}?"
     const val CANT_HEAR = "Can't hear you. Check the microphone."
@@ -126,8 +129,8 @@ object PreviewContent {
         val failed = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginFailed
         if (failed != null) return Line(failed.message, dim = false)
         val ask = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm
-        // D211: two or more matches show as the pick list instead.
-        if (ask != null) return if ((ask.pick?.matches?.size ?: 0) > 1) null else Line(confirm(ask), dim = false, card = true)
+        // D211: two or more matches, or no permission (a tap opens settings), show as the pick list instead.
+        if (ask != null) return if (ask.pick?.let(::listed) == true) null else Line(confirm(ask), dim = false, card = true)
         val spoken = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking
         if (spoken != null) {
             // A missing voice ("No Hebrew voice installed") leads while the default one reads.

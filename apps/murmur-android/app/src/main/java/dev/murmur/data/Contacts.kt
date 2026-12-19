@@ -44,7 +44,8 @@ object Contacts {
         val k = key(spoken)
         if (k.isEmpty()) return emptyList()
         val people = book.groupBy { it.id }.values.map { nums -> nums.firstOrNull { it.mobile } ?: nums.first() }
-        return people.filter { key(it.name) == k }.ifEmpty { people.filter { key(it.name).substringBefore(' ') == k } }
+        // The same name and number twice (two accounts' copies) is one row.
+        return people.filter { key(it.name) == k }.ifEmpty { people.filter { key(it.name).substringBefore(' ') == k } }.distinctBy { it.name to it.phone }
     }
 
     /**
@@ -67,22 +68,20 @@ object Contacts {
 
     fun allowed(c: Context) = c.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
-    /** Every phone number in the phone's contacts, or null without the Contacts permission. Blocking. */
+    /** Every phone number in the phone's contacts, or null without the Contacts permission; throws when they can't be read. Blocking. */
     fun read(c: Context): List<Contact>? {
         if (!allowed(c)) return null
         val region = region(c)
         val cols = arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER, Phone.NORMALIZED_NUMBER, Phone.TYPE)
-        return runCatching {
-            c.contentResolver.query(Phone.CONTENT_URI, cols, null, null, null)?.use { r ->
-                buildList {
-                    while (r.moveToNext()) {
-                        val phone = phone(r.getString(2) ?: continue, r.getString(3), region)
-                        if (phone.isEmpty()) continue
-                        add(Contact(r.getLong(0), r.getString(1).orEmpty(), phone, r.getInt(4) == Phone.TYPE_MOBILE))
-                    }
+        return checkNotNull(c.contentResolver.query(Phone.CONTENT_URI, cols, null, null, null)) { "no contacts provider" }.use { r ->
+            buildList {
+                while (r.moveToNext()) {
+                    val phone = phone(r.getString(2) ?: continue, r.getString(3), region)
+                    if (phone.isEmpty()) continue
+                    add(Contact(r.getLong(0), r.getString(1).orEmpty(), phone, r.getInt(4) == Phone.TYPE_MOBILE))
                 }
             }
-        }.getOrNull().orEmpty()
+        }
     }
 
     /** Field [field]'s spoken name in [fieldsJson] ("" = none). */

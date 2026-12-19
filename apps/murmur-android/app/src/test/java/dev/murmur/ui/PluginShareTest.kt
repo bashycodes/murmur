@@ -286,6 +286,16 @@ class PluginShareTest {
         assertTrue("closes after 1.5 s", a.isFinishing)
     }
 
+    @Test fun aContactPluginIsNotSentFromTheShareSheet() {
+        val chat = ai.copy(id = "va_k7", name = "Message a friend", ai = """{"prompt":"A chat message.","fields":[{"name":"to","contact":true},{"name":"message"}]}""")
+        fake.rows = all + chat
+        app.settings.acceptPluginHost("hooks.example.com")
+        val a = open(share("tell Sam hi"))
+        tap(a, "Message a friend")
+        assertTrue(PluginShareActivity.BY_VOICE in texts(a))
+        assertTrue("nothing sent", fake.runs.isEmpty())
+    }
+
     @Test fun aFailureOffersSendAgainAndCopy() {
         fake.rows = all
         app.settings.acceptPluginHost("hooks.example.com")

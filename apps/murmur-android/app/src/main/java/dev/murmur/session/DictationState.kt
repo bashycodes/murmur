@@ -136,11 +136,12 @@ sealed interface DictationState {
         }
         /**
          * D211: contact field [field]'s spoken name [spoken] found no single contact: [matches] to tap one
-         * of (≥ 2; none = "No contact named …"), or [denied] (no Contacts permission). No Send until one is
-         * picked; [chosen] = the tapped match's index.
+         * of (≥ 2; none = "No contact named …"), [denied] (no Contacts permission) or [failed] (the contacts
+         * couldn't be read). No Send until one is picked; [chosen] = the tapped match's index.
          */
         data class ContactPick(
             val field: String, val spoken: String, val matches: List<dev.murmur.data.Contact>, val denied: Boolean = false, val chosen: Int? = null,
+            val failed: Boolean = false,
         )
         /**
          * Read aloud: the selection [text] is being spoken ([paused]: held, Resume goes on); the card

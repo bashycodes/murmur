@@ -53,6 +53,12 @@ class ContactsTest {
         assertEquals("no partial matches", listOf<String>(), names("Ale"))
     }
 
+    @Test fun theSameNameAndNumberTwiceIsOneRow() {
+        val twice = listOf(Contact(8, "Riley Park", "15550109"), Contact(9, "Riley Park", "15550109"), Contact(10, "Riley Stone", "15550110"))
+        assertEquals(listOf("Riley Park", "Riley Stone"), Contacts.match("Riley", twice).map { it.name })
+        assertEquals(1, Contacts.match("Riley Park", twice).size)
+    }
+
     @Test fun aPersonWithSeveralNumbersGivesTheMobileOne() {
         assertEquals(listOf("15550101"), Contacts.match("Dana Levi", book).map { it.phone })
         assertEquals("a first name finds the mobile too", listOf("15550107"), Contacts.match("Alex", book).map { it.phone })

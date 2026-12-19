@@ -246,7 +246,7 @@ class DictationController(
          */
         fun askContacts(p: PluginRow): Boolean = false
 
-        /** D211: every phone number in the phone's contacts, or null without the Contacts permission. Blocking. */
+        /** D211: every phone number in the phone's contacts, or null without the Contacts permission; throws when they can't be read. Blocking. */
         fun contacts(): List<dev.murmur.data.Contact>? = null
     }
 
@@ -1376,6 +1376,14 @@ class DictationController(
                     done(InsertOutcome.PLUGIN_FAILED, result, error = "host not accepted")
                     return@launch
                 }
+                // D211: Auto picked a plugin with a contact field before Contacts was ever asked for: the prompt
+                // opens (then that plugin starts again by voice); this run sends nothing.
+                if (p != null && host.askContacts(p)) {
+                    recordHistory(pluginRun, result, false, appId, InsertOutcome.CANCELLED, recording, sentLevel, sentStyle)
+                    _state.value = restingState()
+                    done(InsertOutcome.CANCELLED, result)
+                    return@launch
+                }
                 routed = fields
                 // The bubble says which plugin Auto ran.
                 if (p != null) _state.value = DictationState.Processing(rec.hold, now(), rec.command, Plugins.autoLabel(p.name))
@@ -1619,13 +1627,15 @@ class DictationController(
             // The bubble's label ("Auto → Notes") comes back after Send, so the Live Update keeps "via Auto".
             val label = (_state.value as? DictationState.Processing)?.plugin ?: send.name
             // D211: one match fills the field in; two or more, none, or no permission ask on the card, even without Ask before sending.
-            val book = if (contacts.isEmpty()) null else withContext(commitDispatcher) { runCatching { host.contacts() }.getOrNull() }
+            val read = if (contacts.isEmpty()) null else withContext(commitDispatcher) { runCatching { host.contacts() } }
+            val book = read?.getOrNull()
             val picks = ArrayDeque<DictationState.ErrorKind.ContactPick>()
             for (f in contacts) {
                 val spoken = dev.murmur.data.Contacts.spoken(send.fields, f)
                 val m = book?.let { dev.murmur.data.Contacts.match(spoken, it) }.orEmpty()
                 if (m.size == 1) send = send.copy(fields = dev.murmur.data.Contacts.put(send.fields, f, m[0]))
-                else picks += DictationState.ErrorKind.ContactPick(f, spoken, m.take(dev.murmur.data.Contacts.MAX_MATCHES), denied = book == null)
+                else picks += DictationState.ErrorKind.ContactPick(f, spoken, m.take(dev.murmur.data.Contacts.MAX_MATCHES),
+                    denied = read?.isSuccess == true && book == null, failed = read?.isFailure == true)
             }
             if (first.confirm || picks.isNotEmpty()) {
                 var pick = picks.removeFirstOrNull()
@@ -1639,6 +1649,8 @@ class DictationController(
                     if (pick != null && chosen != null) {
                         send = send.copy(fields = dev.murmur.data.Contacts.put(send.fields, pick.field, pick.matches[chosen]))
                         pick = picks.removeFirstOrNull()
+                        // Without Ask before sending, the tap was the choice: it sends now.
+                        if (pick == null && !first.confirm) { _state.value = DictationState.Processing(false, now(), plugin = label); break }
                         continue
                     }
                     if (confirmed !== ask) return done(InsertOutcome.CANCELLED, null)
