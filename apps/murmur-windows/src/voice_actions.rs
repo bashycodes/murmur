@@ -590,7 +590,7 @@ mod tests {
         use murmur_core::actions::Field;
         let f = |n: &str| Field {
             name: n.into(),
-            hint: String::new(),
+            ..Default::default()
         };
         assert_eq!(check_try("A task.", &[f("title")], "buy milk"), Ok(()));
         assert!(check_try("", &[], "buy milk")

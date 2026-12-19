@@ -280,7 +280,7 @@ fn voice_action_ai_steps_reach_openrouter_only_with_its_consent() {
     let ask = |k: &Rig| {
         let f = [Field {
             name: "title".into(),
-            hint: String::new(),
+            ..Default::default()
         }];
         let today = LocalDate::from_ymd(2026, 3, 2);
         // The fakes answer prose: the step fails, but the calls show where it went.
@@ -364,7 +364,7 @@ fn android_ai_fields_follow_the_command_engine() {
     use murmur_core::actions::{Field, InterpretError};
     let fields = [Field {
         name: "title".into(),
-        hint: String::new(),
+        ..Default::default()
     }];
     let today = murmur_core::insights::LocalDate::from_ymd(2026, 12, 7);
     let json = include_str!("../fixtures/router_config_command.json");

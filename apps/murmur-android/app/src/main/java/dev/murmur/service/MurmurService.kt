@@ -129,6 +129,8 @@ class MurmurService : Service() {
         private const val NOTIF_UNSENT_ID = 3002
         private const val NOTIF_PLUGIN_ID = 3104
         private const val HEALTH_TICK_MS = 15_000L
+        /** D211: the Contacts-not-allowed row's detail line. */
+        const val OPENS_SETTINGS = "Opens settings"
 
         /** For the a11y-side watchdog (same process). */
         @Volatile var running = false; private set
@@ -264,6 +266,22 @@ class MurmurService : Service() {
                 val route = dev.murmur.bubble.RouteLabel.of(r) { id -> if (id == dev.murmur.data.OpenRouter.ID) dev.murmur.data.OpenRouter.NAME else null }
                 PreviewContent.line(s, p, h, app.settings.load().livePreview, badge, route)
             }.collect { overlay.renderPreview(it) }
+        }
+        scope.launch {
+            // D211: two or more contacts for a spoken name: the pick list beside the bubble; a tap fills the field in.
+            // No Contacts permission: one row that opens Murmur's settings page.
+            controller.state.map { s -> ((s as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm)?.takeIf { it.pick?.let(PreviewContent::listed) == true } }
+                .distinctUntilChanged().collect { k ->
+                    val p = k?.pick
+                    when {
+                        k == null || p == null -> overlay.hidePick()
+                        p.denied -> overlay.showPick("SEND TO ${k.name.uppercase()}?", listOf(PreviewContent.noContact(p) to OPENS_SETTINGS), {
+                            controller.dismissError()
+                            Assistant.open(this@MurmurService, Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+                        }, controller::dismissError)
+                        else -> overlay.showPick(PreviewContent.whichContact(p).uppercase(), p.matches.map { it.name to "+${it.phone}" }, controller::pickContact, controller::dismissError)
+                    }
+                }
         }
         scope.launch {
             while (true) { checkHealth(); updateShakeListener(); delay(HEALTH_TICK_MS) }
@@ -805,6 +823,14 @@ class MurmurService : Service() {
             Assistant.open(this@MurmurService, dev.murmur.ui.PluginEditorActivity.consent(this@MurmurService, p.id))
             return true
         }
+
+        override fun askContacts(p: dev.murmur.data.PluginRow): Boolean {
+            if (app.settings.contactsAsked || dev.murmur.data.Contacts.allowed(this@MurmurService) || dev.murmur.data.Contacts.fields(p.ai).isEmpty()) return false
+            Assistant.open(this@MurmurService, dev.murmur.ui.PluginEditorActivity.contacts(this@MurmurService, p.id))
+            return true
+        }
+
+        override fun contacts() = dev.murmur.data.Contacts.read(this@MurmurService)
 
         override fun pluginStarted(id: String) {
             app.dev.countPluginRun(id)

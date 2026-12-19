@@ -226,6 +226,11 @@ class SettingsStore(context: Context) {
         sp.edit().putString("plugin_hosts_ok", all.distinct().joinToString("\n")).apply()
     }
 
+    /** D211: the Contacts permission prompt was shown once for a contact field (allowed or not, never again). */
+    var contactsAsked: Boolean
+        get() = sp.getBoolean("contacts_asked", false)
+        set(v) { sp.edit().putBoolean("contacts_asked", v).apply() }
+
     /** "What's new in Murmur 2.0" is still to show ([WhatsNew.mark]); set false once shown. */
     var whatsNewPending: Boolean
         get() = WhatsNew.pending(kv)

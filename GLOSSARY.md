@@ -52,6 +52,10 @@ _Avoid_: emoji, logo, avatar
 Not a kind of plugin any more (D190): every **Plugin** runs on the text the user has selected when it starts (the Carousel or selection menu on Android; its shortcut tapped, or held over a selection, on Windows), no speaking, and a Paste here output replaces the selection; with nothing selected it runs on what they say. The phrase now means a plugin run that way, and the templates made for it (D187, D189). D187's "Runs on" choice is gone; an older file's `runs_on` is kept and ignored. Windows' transforms (D32) became plugins (D189); code and History's `transform` column keep that name. Command Mode stays the way to give a one-off spoken instruction.
 _Avoid_: transform (in the UI; the retired Windows feature of D32), text plugin, "Runs on"
 
+**Contact field**:
+An AI field of a **Plugin** marked to be looked up in the phone's contacts (Android, D211): the AI reads a person's name, the phone finds the contact and the send also gets `<field>.phone` (digits with the country code, no `+`) and `<field>.name`. Two matches or none ask on the bubble; the PC treats it as a plain field.
+_Avoid_: recipient, contact lookup (in the UI)
+
 **Auto**:
 The built-in mode that picks the **Plugin** after the dictation: one AI call reads what was said against each plugin's name, "Use when…" line and AI fields, then runs the plugin that fits with the fields it read; when none fits, the text is typed as a normal dictation (D170). Windows: the Auto plugin shortcut; Android: a **Carousel** item.
 _Avoid_: router, assistant, agent (in the UI)

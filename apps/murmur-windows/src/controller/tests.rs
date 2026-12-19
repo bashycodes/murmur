@@ -745,7 +745,7 @@ fn a_selection_plugin_reading_several_fields_uses_the_fields_prompt() {
     {
         fields.push(murmur_core::actions::Field {
             name: "tone".into(),
-            hint: String::new(),
+            ..Default::default()
         });
     }
     let mut r = selection_rig(Ok(Some("teh draft".into())), prefs);

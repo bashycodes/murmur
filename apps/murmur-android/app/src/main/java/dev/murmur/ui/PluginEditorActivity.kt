@@ -68,6 +68,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private lateinit var aiBox: View
     private lateinit var aiPrompt: DevUi.FieldRow
     private lateinit var aiFields: DevUi.FieldRow
+    /** D211: the fields looked up in the phone's contacts, by name ("to"). */
+    internal lateinit var aiContact: DevUi.FieldRow
     private lateinit var aiSample: DevUi.FieldRow
     private lateinit var aiTry: android.widget.Button
     internal lateinit var aiOut: DevUi.Result
@@ -88,6 +90,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
         if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_CONSENT, false) && r != null && r.host.isNotEmpty()) {
             privacySheet(this, ui, r.host, r.hasAi) { app.settings.acceptPluginHost(r.host); run(r) }
         }
+        // D211: a run of a plugin with a contact field asks for Contacts once, then runs (allowed or not).
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_CONTACTS, false) && r != null) askContactsThen(r)
     }
 
     private val readOnly get() = row?.editable == false
@@ -188,6 +192,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
                         aiFields = fieldRow("Fields, one per line (name: what it looks like)", Plugins.fieldsText(fields),
                             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                             hint = "title\ndue: YYYY-MM-DD or null", help = AI_HINT, minLines = 3) { aiFields.setError(null) }
+                        aiContact = fieldRow(CONTACT_FIELD, fields.filter { it.contact }.joinToString(", ") { it.name },
+                            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, hint = "to", help = CONTACT_HELP) { aiContact.setError(null) }
                         aiSample = fieldRow("Preview with", Plugins.sampleFor(templateId), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) {}
                     }.also(::addView)
                 }
@@ -199,7 +205,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             runStatus = result()
             if (readOnly) {
                 name.edit.isEnabled = false; useWhen.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false; body?.edit?.isEnabled = false
-                aiOn.isEnabled = false; aiPrompt.edit.isEnabled = false; aiFields.edit.isEnabled = false
+                aiOn.isEnabled = false; aiPrompt.edit.isEnabled = false; aiFields.edit.isEnabled = false; aiContact.edit.isEnabled = false
             }
         }
         showUrl()
@@ -226,8 +232,11 @@ class PluginEditorActivity : Activity(), DictationScreen {
         (whatIsSent as? android.widget.TextView)?.text = if (aiOn.isChecked) "$WHAT_IS_SENT_START and the AI's fields." else "$WHAT_IS_SENT_START and the time."
     }
 
+    /** D211: the names typed in the Contact field box. */
+    private fun contactNames() = aiContact.text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+
     /** The AI step to save (null = off). */
-    private fun aiEdit() = if (aiOn.isChecked) Plugins.ai(aiPrompt.text.trim(), Plugins.parseFields(aiFields.text)) else null
+    private fun aiEdit() = if (aiOn.isChecked) Plugins.ai(aiPrompt.text.trim(), Plugins.parseFields(aiFields.text).map { it.copy(contact = it.name in contactNames()) }) else null
 
     /** Preview: the fields the AI reads out of the sample, on the engine Command Mode uses (D128). */
     private fun preview() {
@@ -296,6 +305,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private fun save(then: (PluginRow) -> Unit) {
         val n = name.text.trim()
         if (n.isEmpty()) { name.setError("Give it a name"); return }
+        if (aiOn.isChecked) contactNames().firstOrNull { c -> Plugins.parseFields(aiFields.text).none { it.name == c } }?.let { aiContact.setError("No field named $it"); return }
         val s = app.settings
         val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi(),
             body = body?.text.orEmpty(), confirm = sink != "paste" && ask?.isChecked == true)
@@ -319,7 +329,24 @@ class PluginEditorActivity : Activity(), DictationScreen {
 
     private fun test() = save { r ->
         if (!r.enabled) { runStatus.show("Turn it on to test it.", Tone.WARN); return@save }
-        run(r)
+        askContactsThen(r)
+    }
+
+    /** The plugin [askContactsThen] runs once the Contacts prompt is answered. */
+    private var afterContacts: PluginRow? = null
+
+    /** D211: [r] with a contact field asks for Contacts the first time (never again, whatever the answer), then runs. */
+    private fun askContactsThen(r: PluginRow) {
+        if (dev.murmur.data.Contacts.fields(r.ai).isEmpty() || app.settings.contactsAsked || dev.murmur.data.Contacts.allowed(this)) return run(r)
+        afterContacts = r
+        requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), REQ_CONTACTS)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_CONTACTS) return
+        app.settings.contactsAsked = true
+        afterContacts?.let { afterContacts = null; run(it) }
     }
 
     private fun run(r: PluginRow) {
@@ -351,6 +378,10 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val EXTRA_ID = "plugin_id"
         const val EXTRA_TEMPLATE = "template"
         const val EXTRA_CONSENT = "consent"
+        const val EXTRA_CONTACTS = "contacts"
+        private const val REQ_CONTACTS = 7
+        const val CONTACT_FIELD = "Contact field (optional)"
+        const val CONTACT_HELP = "Found in your contacts. Adds {{fields.to.phone}} and {{fields.to.name}}."
         const val ADD_TO_HOME = "Add to home screen"
         const val MORE = "More options"
         const val QUIET = "Set without opening Clock"
@@ -381,6 +412,8 @@ class PluginEditorActivity : Activity(), DictationScreen {
         fun edit(c: Context, id: String): Intent = Intent(c, PluginEditorActivity::class.java).putExtra(EXTRA_ID, id)
         /** Opens plugin [id] with its privacy sheet; Send accepts the host and runs it. */
         fun consent(c: Context, id: String): Intent = edit(c, id).putExtra(EXTRA_CONSENT, true)
+        /** D211: opens plugin [id], asks for Contacts, then runs it. */
+        fun contacts(c: Context, id: String): Intent = edit(c, id).putExtra(EXTRA_CONTACTS, true)
         fun create(c: Context, template: String): Intent = Intent(c, PluginEditorActivity::class.java).putExtra(EXTRA_TEMPLATE, template)
 
         /**

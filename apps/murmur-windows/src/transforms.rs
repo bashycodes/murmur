@@ -143,6 +143,7 @@ pub fn to_plugins(
                         fields: vec![Field {
                             name: "text".into(),
                             hint: "the rewritten text".into(),
+                            ..Default::default()
                         }],
                     },
                     next: vec!["paste".into()],

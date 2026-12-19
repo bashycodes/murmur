@@ -130,10 +130,19 @@ sealed interface DictationState {
          * cleaned text) with Send and Cancel; nothing has run yet. Not a failure: no error tone. [label] = the
          * Processing label to show after Send ("Auto → Notes" for an Auto pick, else [name]).
          */
-        data class PluginConfirm(val text: String, val name: String, val label: String = name) : ErrorKind {
-            /** D21: [text] is the dictation: never printed. */
+        data class PluginConfirm(val text: String, val name: String, val label: String = name, val pick: ContactPick? = null) : ErrorKind {
+            /** D21: [text] is the dictation, [pick] holds contacts: never printed. */
             override fun toString() = "PluginConfirm(name=$name)"
         }
+        /**
+         * D211: contact field [field]'s spoken name [spoken] found no single contact: [matches] to tap one
+         * of (≥ 2; none = "No contact named …"), [denied] (no Contacts permission) or [failed] (the contacts
+         * couldn't be read). No Send until one is picked; [chosen] = the tapped match's index.
+         */
+        data class ContactPick(
+            val field: String, val spoken: String, val matches: List<dev.murmur.data.Contact>, val denied: Boolean = false, val chosen: Int? = null,
+            val failed: Boolean = false,
+        )
         /**
          * Read aloud: the selection [text] is being spoken ([paused]: held, Resume goes on); the card
          * shows its start, Pause/Resume and Stop, and [notice] when the voice it wanted is missing ("No

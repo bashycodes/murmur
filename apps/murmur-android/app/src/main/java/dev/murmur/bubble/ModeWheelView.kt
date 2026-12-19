@@ -152,12 +152,17 @@ class ModeWheelView(context: Context) : View(context) {
 
 /**
  * The list chooser behind More (and TalkBack's long press): every item the wheel offers, plugins with what
- * they do, scrolling past five, with a close control. [onPick] gets the item; [onClose] the ✕.
+ * they do, scrolling past five, with a close control. [onPick] gets the row's index; [onClose] the ✕.
+ * D211's contact pick list is the same card under its own [title].
  */
 @SuppressLint("ViewConstructor")
 class WheelChooserView(
-    context: Context, items: List<WheelItem>, onPick: (WheelItem) -> Unit, onClose: () -> Unit,
+    context: Context, title: String, items: List<Pair<String, String>>, onPick: (Int) -> Unit, onClose: () -> Unit,
 ) : LinearLayout(context) {
+    /** The mode list: each item's label and a plugin's detail line. */
+    constructor(context: Context, items: List<WheelItem>, onPick: (WheelItem) -> Unit, onClose: () -> Unit) :
+        this(context, "PICK A MODE", items.map { it.label to (it as? WheelItem.Plugin)?.detail.orEmpty() }, { onPick(items[it]) }, onClose)
+
     private val d = resources.displayMetrics.density
     private fun px(v: Int) = (v * d).toInt()
 
@@ -169,7 +174,7 @@ class WheelChooserView(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(14), px(2), px(2), px(2))
             addView(TextView(context).apply {
-                text = "PICK A MODE"; textSize = 12f; letterSpacing = 0.06f; setTextColor(Tokens.DARK.badgeNeutralFg); paint.isFakeBoldText = true
+                text = title; textSize = 12f; letterSpacing = 0.06f; setTextColor(Tokens.DARK.badgeNeutralFg); paint.isFakeBoldText = true
             }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_lw_close); setColorFilter(BubbleColors.onSurface)
@@ -179,17 +184,17 @@ class WheelChooserView(
         }
         addView(head)
         val list = LinearLayout(context).apply { orientation = VERTICAL }
-        for (p in items) list.addView(LinearLayout(context).apply {
-            val detail = (p as? WheelItem.Plugin)?.detail.orEmpty()
+        for ((i, p) in items.withIndex()) list.addView(LinearLayout(context).apply {
+            val (label, detail) = p
             orientation = VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = px(56)
             setPadding(px(16), px(6), px(16), px(6))
-            addView(TextView(context).apply { text = p.label; textSize = 15f; setTextColor(BubbleColors.onSurface) })
+            addView(TextView(context).apply { text = label; textSize = 15f; setTextColor(BubbleColors.onSurface) })
             if (detail.isNotEmpty()) addView(TextView(context).apply { text = detail; textSize = 12f; setTextColor(Tokens.DARK.badgeNeutralFg); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             isClickable = true
-            setOnClickListener { onPick(p) }
-            contentDescription = listOf(p.label, detail).filter { it.isNotEmpty() }.joinToString(". ")
+            setOnClickListener { onPick(i) }
+            contentDescription = listOf(label, detail).filter { it.isNotEmpty() }.joinToString(". ")
         })
         addView(ScrollView(context).apply { addView(list) }, LayoutParams(LayoutParams.MATCH_PARENT, minOf(items.size, 5) * px(56) + if (items.size > 5) px(28) else 0))
         layoutParams = FrameLayout.LayoutParams(px(280), FrameLayout.LayoutParams.WRAP_CONTENT)

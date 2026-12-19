@@ -112,6 +112,7 @@ class PluginShareActivity : Activity() {
                     buttons("Cancel" to { finish() }, SEND_FIRST to { show(start(first(s.text), rows, shortcut)) })
                 }
                 is Sheet.Running -> { title(s.name); note(s.note) }
+                is Sheet.ByVoice -> { title(s.name); note(BY_VOICE); buttons("Close" to { finish() }) }
                 is Sheet.Sent -> {
                     title("✓ ${s.message}")
                     sheet.postDelayed({ finish() }, CLOSE_MS)
@@ -193,6 +194,8 @@ class PluginShareActivity : Activity() {
     private fun pick(text: String, r: PluginRow) {
         val send = PluginSend(r.json, r.name, text, text, "", System.currentTimeMillis(), r.ai)
         if (asking?.isShowing == true) return
+        // D211: a contact field is looked up only on the bubble's run; here it would send no number.
+        if (dev.murmur.data.Contacts.fields(r.ai).isNotEmpty()) return show(Sheet.ByVoice(r.name))
         if (r.sink == "webhook" && r.host.isNotEmpty() && !app.settings.pluginHostAccepted(r.host)) {
             asking = PluginEditorActivity.privacySheet(this, ui, r.host) { app.settings.acceptPluginHost(r.host); go(send, id = r.id, output = Plugins.does(r)) }
         } else go(send, id = r.id, output = Plugins.does(r))
@@ -254,11 +257,14 @@ class PluginShareActivity : Activity() {
         data class Sent(val message: String) : Sheet
         data class Shown(val name: String, val text: String) : Sheet
         data class Failed(val send: PluginSend, val message: String) : Sheet
+        /** D211: a plugin with a contact field runs only by voice; nothing was sent. */
+        data class ByVoice(val name: String) : Sheet
     }
 
     companion object {
         const val MAX = 10_000
         const val TOO_LONG = "Too long to send (10,000 characters max)"
+        const val BY_VOICE = "It finds a contact: use it by voice. Nothing was sent."
         const val SEND_FIRST = "Send the first 10,000"
         const val NOTHING = "Nothing to send"
         const val SHARED = "Shared text"
