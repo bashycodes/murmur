@@ -229,7 +229,7 @@ class PluginRunTest {
         assertEquals(3, host.sends.size)
     }
 
-    // ---- D209: ask before sending ----
+    // ---- D210: ask before sending ----
 
     @Test fun askBeforeSendingShowsTheFieldsAndSendRunsTheOutputOnce() = runTest {
         host.saved = hook.copy(confirm = true, hasAi = true, ai = """{"prompt":"A message.","fields":[{"name":"to"},{"name":"message"}]}""")

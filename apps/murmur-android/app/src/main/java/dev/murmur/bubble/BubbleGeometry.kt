@@ -121,7 +121,7 @@ object BubbleGeometry {
                 is ErrorKind.PluginFailed -> listOf(at(0f, BubbleButton.RESEND), at(px(60f), BubbleButton.COPY), at(px(120f), BubbleButton.DISMISS))
                 // A command's answer: nothing to paste, the card shows it.
                 is ErrorKind.CommandAnswer -> listOf(at(0f, BubbleButton.COPY), at(px(60f), BubbleButton.DISMISS))
-                // D209: ask before sending: Send, Cancel.
+                // D210: ask before sending: Send, Cancel.
                 is ErrorKind.PluginConfirm -> listOf(at(0f, BubbleButton.SEND), at(px(60f), BubbleButton.DISMISS))
                 // Read aloud: Pause/Resume, then Stop.
                 is ErrorKind.Speaking -> listOf(at(0f, BubbleButton.PAUSE), at(px(60f), BubbleButton.DISMISS))

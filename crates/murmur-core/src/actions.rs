@@ -88,7 +88,7 @@ pub struct Action {
         deserialize_with = "icon_id"
     )]
     pub icon: String,
-    /// Ask before sending (D209): the phone shows what the output would get
+    /// Ask before sending (D210): the phone shows what the output would get
     /// (the AI step's fields, else the cleaned text) with Send and Cancel,
     /// and runs the output only on Send. Saved only when on. The PC keeps
     /// it as saved and runs as before.
@@ -201,7 +201,7 @@ pub enum StepKind {
     /// Paste the envelope's `text` where the dictation started.
     Paste,
     /// POST the envelope as JSON to `url` (the shell checks the URL), or
-    /// `body`, a JSON template with placeholders ([`render_body`], D209;
+    /// `body`, a JSON template with placeholders ([`render_body`], D210;
     /// `""` = the envelope; saved only when set).
     /// shortcut: the timeout is the shell's fixed one (10 s on Windows);
     /// add a `timeout_s` field when a user needs another.
@@ -669,7 +669,7 @@ impl Envelope {
 
 // ------------------------------------------------- webhook body template
 
-/// One `{{name}}` of a body template (D209): `text`, `raw`, `app`, `time`
+/// One `{{name}}` of a body template (D210): `text`, `raw`, `app`, `time`
 /// or `fields.<name>`, as JSON string content; `None` = not a placeholder.
 fn placeholder<'a>(env: &'a Value, name: &str) -> Option<std::borrow::Cow<'a, str>> {
     let v = match name.strip_prefix("fields.") {
@@ -2076,7 +2076,7 @@ mod tests {
         );
     }
 
-    // ------------------------------------------- D209: confirm, body template
+    // ------------------------------------------- D210: confirm, body template
 
     #[test]
     fn confirm_round_trips_and_an_old_file_without_it_is_unchanged() {

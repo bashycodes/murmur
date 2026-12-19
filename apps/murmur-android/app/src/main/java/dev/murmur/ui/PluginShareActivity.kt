@@ -337,7 +337,7 @@ class PluginShareActivity : Activity() {
             is PluginOutcome.Sent -> Sheet.Sent(out.message)
             is PluginOutcome.Popup -> Sheet.Shown(send.name, out.text)
             is PluginOutcome.Paste -> Sheet.Shown(send.name, out.text)
-            // Picking it here is the ask (D209): never asked again.
+            // Picking it here is the ask (D210): never asked again.
             is PluginOutcome.Confirm -> Sheet.Shown(send.name, out.text)
             is PluginOutcome.Failed -> Sheet.Failed(send, out.message)
         }

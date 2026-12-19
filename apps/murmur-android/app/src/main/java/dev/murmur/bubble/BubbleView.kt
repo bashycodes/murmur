@@ -162,7 +162,7 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
                     circleButton(canvas, null, BubbleButton.DISMISS) { cx, cy -> drawCross(canvas, cx, cy, onSurface = true) }
                 }
                 is ErrorKind.PluginConfirm -> {
-                    // D209: Send (the primary action, like Paste here) · Cancel.
+                    // D210: Send (the primary action, like Paste here) · Cancel.
                     circleButton(canvas, primary, BubbleButton.SEND) { cx, cy -> drawCheck(canvas, cx, cy, onSurface = false) }
                     circleButton(canvas, null, BubbleButton.DISMISS) { cx, cy -> drawCross(canvas, cx, cy, onSurface = true) }
                 }

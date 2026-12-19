@@ -126,7 +126,7 @@ sealed interface DictationState {
          */
         data class PluginFailed(val message: String, val send: dev.murmur.data.PluginSend) : ErrorKind
         /**
-         * D209: ask before sending to plugin [name]: the card shows [text] (the AI's fields, else the
+         * D210: ask before sending to plugin [name]: the card shows [text] (the AI's fields, else the
          * cleaned text) with Send and Cancel; nothing has run yet. Not a failure: no error tone.
          */
         data class PluginConfirm(val text: String, val name: String) : ErrorKind {

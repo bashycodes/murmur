@@ -1603,7 +1603,7 @@ class DictationController(
         if (generation != gen) return
         var out = asked
         if (out is PluginOutcome.Confirm) {
-            // D209: ask first; whatever replaces the card but Send (Cancel, a new dictation) runs nothing.
+            // D210: ask first; whatever replaces the card but Send (Cancel, a new dictation) runs nothing.
             val ask = DictationState.ErrorKind.PluginConfirm(out.text, send.name)
             val card = DictationState.Error(ask)
             _state.value = card
@@ -1648,10 +1648,10 @@ class DictationController(
         }
     }
 
-    /** D209: the ask-first card's Send, which [runPlugin] waits for. */
+    /** D210: the ask-first card's Send, which [runPlugin] waits for. */
     private var confirmed: DictationState.ErrorKind.PluginConfirm? = null
 
-    /** D209: Send on the ask-first card: the output runs now (Cancel is [dismissError]). */
+    /** D210: Send on the ask-first card: the output runs now (Cancel is [dismissError]). */
     fun confirmPlugin() {
         val k = (_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm ?: return
         confirmed = k

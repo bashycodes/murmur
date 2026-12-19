@@ -38,9 +38,9 @@ data class PluginRow(
     val skipUi: Boolean = false,
     /** D191: its icon id ([dev.murmur.ui.PluginIcons]), "" = none (the output's icon). */
     val icon: String = "",
-    /** D209: a webhook's JSON body template ("" = the usual body). */
+    /** D210: a webhook's JSON body template ("" = the usual body). */
     val body: String = "",
-    /** D209: ask before sending: a card with Send and Cancel before the output runs. */
+    /** D210: ask before sending: a card with Send and Cancel before the output runs. */
     val confirm: Boolean = false,
 ) {
     /** Offered on the phone: on and runnable here. */
@@ -54,7 +54,7 @@ data class PluginRow(
 data class PluginSend(
     val json: String, val name: String, val text: String, val raw: String, val app: String, val nowMs: Long,
     val ai: String = "", val fields: String? = null,
-    /** D209: ask before the output runs ([PluginRow.confirm]). */
+    /** D210: ask before the output runs ([PluginRow.confirm]). */
     val confirm: Boolean = false,
 ) {
     /** D21: [json] holds the webhook URL (maybe a token), [text] and [fields] the dictation: never printed. */
@@ -84,7 +84,7 @@ sealed interface PluginOutcome {
     data class Popup(val text: String) : PluginOutcome
     data class Sent(val message: String) : PluginOutcome
     data class Failed(val message: String) : PluginOutcome
-    /** D209: nothing ran yet; ask first, showing [text] (the AI's fields, else the cleaned text). */
+    /** D210: nothing ran yet; ask first, showing [text] (the AI's fields, else the cleaned text). */
     data class Confirm(val text: String) : PluginOutcome
 }
 
@@ -180,7 +180,7 @@ object Plugins {
 
     /**
      * [ai] = the AI step to save before the output (null = none); [useWhen] = the "Use when…" line (D170); [skipUi] = D182;
-     * [body] = a webhook's body template, [confirm] = ask before sending (D209).
+     * [body] = a webhook's body template, [confirm] = ask before sending (D210).
      */
     fun put(
         id: String?, name: String, enabled: Boolean, sink: String, url: String, template: String = "", ai: JSONObject? = null, system: String = "", useWhen: String = "",
@@ -270,7 +270,7 @@ object Plugins {
             return Triple(send, PluginOutcome.Failed(why), steps)
         }
         if (send.fields == null && s.fields != null) steps += PluginTrace.Step(PluginTrace.AI_FIELDS, true, clock() - t, fields = PluginTrace.fields(s.fields))
-        // D209: [ask] stops before the output; [traceOutput] runs it after Send.
+        // D210: [ask] stops before the output; [traceOutput] runs it after Send.
         if (ask) return Triple(s, PluginOutcome.Confirm(confirmText(s)), steps)
         val (out, step) = traceOutput(s, output, clock, run)
         return Triple(s, out, steps + listOfNotNull(step))
@@ -283,7 +283,7 @@ object Plugins {
         return out to output?.let { PluginTrace.Step(it, out !is PluginOutcome.Failed, clock() - t, (out as? PluginOutcome.Failed)?.message?.let(PluginTrace::redact)) }
     }
 
-    /** D209: what the ask-first card shows: the AI's fields as `name: value` lines, else the cleaned text. */
+    /** D210: what the ask-first card shows: the AI's fields as `name: value` lines, else the cleaned text. */
     fun confirmText(s: PluginSend): String {
         val o = s.fields?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return s.text
         return o.keys().asSequence().joinToString("\n") { k -> "$k: " + (if (o.isNull(k)) "" else o.optString(k)) }

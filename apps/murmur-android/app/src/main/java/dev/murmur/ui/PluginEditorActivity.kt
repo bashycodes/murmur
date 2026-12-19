@@ -47,9 +47,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private lateinit var useWhen: DevUi.FieldRow
     private lateinit var on: DevUi.ToggleRow
     private var url: DevUi.FieldRow? = null
-    /** D209: the webhook's JSON body template ("" = the usual body). */
+    /** D210: the webhook's JSON body template ("" = the usual body). */
     internal var body: DevUi.FieldRow? = null
-    /** D209: ask before sending; not for a paste. */
+    /** D210: ask before sending; not for a paste. */
     internal var ask: DevUi.ToggleRow? = null
     private var askBox: View? = null
     private var urlBox: View? = null

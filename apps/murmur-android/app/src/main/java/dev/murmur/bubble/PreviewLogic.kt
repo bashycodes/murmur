@@ -58,7 +58,7 @@ object PreviewContent {
         val t = text.trim().replace(Regex("\\s+"), " ")
         return "$lead: " + if (t.length > READING_CHARS) t.take(READING_CHARS).trimEnd() + "…" else t
     }
-    /** D209: the ask-first card: which plugin, then what it would get. */
+    /** D210: the ask-first card: which plugin, then what it would get. */
     fun confirm(k: DictationState.ErrorKind.PluginConfirm): String = "Send to ${k.name}?\n${k.text}"
     const val CANT_HEAR = "Can't hear you. Check the microphone."
     const val NO_SPEECH = "No speech heard. Nothing was inserted."
