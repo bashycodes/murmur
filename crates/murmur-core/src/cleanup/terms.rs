@@ -8,11 +8,14 @@
 //! "Vo-Ra"), a near spelling (edit similarity >= 0.75, "Marbelford"), the
 //! same consonant skeleton ("sip-sip" / "ZipZip") or, for a long word, the
 //! same opening ("hyperbolic..."), always with the term's opening sound. A
-//! term already spelled exactly is left out, and so is a dictation with no
-//! near term: its prompt is the one without a dictionary. The model decides whether a named term is meant; nothing
+//! dictation with no near term gets the prompt without a dictionary. D212:
+//! the cleanup prompt matches each entry's sound-alike too and keeps exact
+//! spellings ([`select_entries`]); other callers leave exact ones out. The model decides whether a named term is meant; nothing
 //! here rewrites text.
 
 use std::collections::{HashMap, HashSet};
+
+use crate::dictionary::Dictionary;
 
 /// Most dictionary terms one prompt names (closest first).
 pub const MAX_PROMPT_TERMS: usize = 20;
@@ -229,23 +232,97 @@ fn closeness(term: &Term, win: &Window) -> Option<f32> {
 
 /// The terms of `terms` worth naming in a prompt for `transcript`, closest
 /// first (ties keep dictionary order), at most `cap`. Duplicates (ignoring
-/// case) are named once.
+/// case) are named once. A term already spelled exactly is left out.
 pub fn select_terms<'a>(terms: &[&'a str], transcript: &str, cap: usize) -> Vec<&'a str> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut picked: Vec<(f32, usize, &'a str)> = scores(terms, transcript, false)
+        .into_iter()
+        .enumerate()
+        .filter(|&(i, _)| seen.insert(words(terms[i]).iter().map(|w| w.norm.as_str()).collect()))
+        .filter_map(|(i, c)| c.map(|c| (c, i, terms[i])))
+        .collect();
+    picked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    picked.truncate(cap);
+    picked.into_iter().map(|(_, _, t)| t).collect()
+}
+
+/// D212: the dictionary entries a cleanup prompt names for `transcript`,
+/// closest first, at most `cap`, as `(sound-alike, term)`: a term near the
+/// transcript (plain or a replacement's target) is `(None, term)`; a
+/// replacement whose sound-alike is near is `(Some(word), target)`. Exact
+/// spellings count too: a short or odd term ("k9x") is otherwise what the
+/// model "corrects" away. Snippets are never named.
+pub fn select_entries<'a>(
+    dict: &'a Dictionary,
+    transcript: &str,
+    cap: usize,
+) -> Vec<(Option<&'a str>, &'a str)> {
+    let spellings = entry_spellings(dict);
+    let s: Vec<&str> = spellings.iter().map(|&(_, s)| s).collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut picked: Vec<(f32, usize)> = scores(&s, transcript, true)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, c)| c.map(|c| (c, i)))
+        .collect();
+    // Closest first, so a pair listed twice keeps its best place.
+    picked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    picked
+        .into_iter()
+        .map(|(_, i)| spellings[i].0)
+        .filter(|&(k, t)| {
+            seen.insert(format!(
+                "{}\u{0}{}",
+                k.unwrap_or("").to_lowercase(),
+                t.to_lowercase()
+            ))
+        })
+        .take(cap)
+        .collect()
+}
+
+/// Does `text` hold a likely misspelling of an entry's term or sound-alike
+/// ([`select_entries`] without exact spellings, which need no fix)?
+pub fn misspells_an_entry(dict: &Dictionary, text: &str) -> bool {
+    let s: Vec<&str> = entry_spellings(dict).iter().map(|&(_, s)| s).collect();
+    scores(&s, text, false).iter().any(Option::is_some)
+}
+
+/// Every spelling to match, with the prompt item it names: each
+/// non-snippet entry's term, and a replacement's sound-alike (unless it
+/// differs from the target only in case or spacing).
+#[allow(clippy::type_complexity)]
+fn entry_spellings(dict: &Dictionary) -> Vec<((Option<&str>, &str), &str)> {
+    let key = |s: &str| crate::postprocess::word_key(s).to_lowercase();
+    let mut out = Vec::new();
+    for e in dict.entries.iter().filter(|e| !e.is_snippet) {
+        let term = e.replacement.as_deref().unwrap_or(&e.word);
+        out.push(((None, term), term));
+        if term != e.word && key(term) != key(&e.word) {
+            out.push(((Some(e.word.as_str()), term), e.word.as_str()));
+        }
+    }
+    out
+}
+
+/// How close each of `terms` comes to a window of `transcript` (`None`:
+/// not near). Without `keep_exact`, words spelled exactly as the term take
+/// part in no window for it.
+fn scores(terms: &[&str], transcript: &str, keep_exact: bool) -> Vec<Option<f32>> {
     let plain = words(transcript);
     let digits = with_spoken_digits(&plain);
     // Joined windows of k words, built once per word list and k for every
     // term.
     let mut windows: HashMap<(bool, usize), Vec<Window>> = HashMap::new();
-    let mut picked: Vec<(f32, usize, &'a str)> = Vec::new();
-    let mut seen: HashSet<String> = HashSet::new();
-    for (idx, &term) in terms.iter().enumerate() {
+    let mut out = Vec::with_capacity(terms.len());
+    for &term in terms {
         let tw = words(term);
         let norm: String = tw.iter().map(|w| w.norm.as_str()).collect();
         let has_digit = norm.chars().any(|c| c.is_ascii_digit());
-        let Some(t) = Term::new(&norm) else { continue };
-        if !seen.insert(norm) {
+        let Some(t) = Term::new(&norm) else {
+            out.push(None);
             continue;
-        }
+        };
         let mut best: Option<f32> = None;
         // An entry with digits is also matched against the text with its
         // spoken numbers as digits.
@@ -258,7 +335,7 @@ pub fn select_terms<'a>(terms: &[&'a str], transcript: &str, cap: usize) -> Vec<
             // Words already spelled as the entry take part in no window.
             let mut exact = vec![false; ws.len()];
             for (i, win) in ws.windows(tw.len()).enumerate() {
-                if &transcript[win[0].start..win[tw.len() - 1].end] == term {
+                if !keep_exact && &transcript[win[0].start..win[tw.len() - 1].end] == term {
                     exact[i..i + tw.len()].iter_mut().for_each(|e| *e = true);
                 }
             }
@@ -280,13 +357,9 @@ pub fn select_terms<'a>(terms: &[&'a str], transcript: &str, cap: usize) -> Vec<
                 }
             }
         }
-        if let Some(c) = best {
-            picked.push((c, idx, term));
-        }
+        out.push(best);
     }
-    picked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    picked.truncate(cap);
-    picked.into_iter().map(|(_, _, t)| t).collect()
+    out
 }
 
 /// Is `phrase`, its words joined, one of `terms` in another spelling or a
@@ -334,6 +407,83 @@ mod tests {
             ["Kwill Bay"]
         );
         assert_eq!(sel(&terms, "The zentroba invoice is late."), ["Zentrova"]);
+    }
+
+    fn entries<'a>(d: &'a Dictionary, t: &str) -> Vec<(Option<&'a str>, &'a str)> {
+        select_entries(d, t, MAX_PROMPT_TERMS)
+    }
+
+    fn short_term_dict() -> Dictionary {
+        use crate::dictionary::DictEntry;
+        Dictionary {
+            entries: vec![
+                DictEntry::word("k9x"),
+                DictEntry::replacement("kay nine ex", "k9x"),
+                DictEntry::replacement("canine x", "k9x"),
+                DictEntry::replacement("zephyr", "Zephyr"),
+                DictEntry::snippet("my sig", "Best, Me"),
+                DictEntry::word("Quillmate"),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_short_term_is_named_when_spelled_exactly() {
+        let d = short_term_dict();
+        assert_eq!(entries(&d, "Deploy k9x now."), [(None, "k9x")]);
+        assert_eq!(entries(&d, "Deploy K9X now."), [(None, "k9x")]);
+    }
+
+    #[test]
+    fn a_sound_alike_and_its_variants_name_the_pair() {
+        let d = short_term_dict();
+        let pair = (Some("kay nine ex"), "k9x");
+        for t in [
+            "Push it to kay nine ex today.",   // the sound-alike itself
+            "Push it to kaynine ex today.",    // spaced differently
+            "Push it to kay nine x today.",    // split / shortened
+            "Push it to kay nine exes today.", // suffixed
+            "Push it to Kay-Nine-Ex today.",   // punctuated
+        ] {
+            assert!(entries(&d, t).contains(&pair), "{t}: {:?}", entries(&d, t));
+        }
+        assert_eq!(entries(&d, "the canines bark"), [(Some("canine x"), "k9x")]);
+    }
+
+    #[test]
+    fn unrelated_entries_and_snippets_stay_out() {
+        let d = short_term_dict();
+        assert!(entries(&d, "We walked to the market and bought gravel.").is_empty());
+        assert!(entries(&d, "add my sig please").is_empty());
+        // A case-only replacement is a plain term.
+        assert_eq!(entries(&d, "zephyr is up"), [(None, "Zephyr")]);
+    }
+
+    #[test]
+    fn entries_closest_first_and_capped() {
+        let d = short_term_dict();
+        let t = "k9x and quilmate and kay nine x";
+        assert_eq!(
+            entries(&d, t),
+            [
+                (None, "k9x"),
+                (Some("kay nine ex"), "k9x"),
+                (None, "Quillmate"),
+                (Some("canine x"), "k9x"),
+            ]
+        );
+        assert_eq!(select_entries(&d, t, 3).len(), 3);
+        // Several entries with one target name it once.
+        assert_eq!(entries(&d, "k9x, k9x"), [(None, "k9x")]);
+        assert_eq!(select_entries(&d, t, 1), [(None, "k9x")]);
+        assert!(select_entries(&d, t, 0).is_empty());
+    }
+
+    #[test]
+    fn an_exactly_spelled_entry_needs_no_fix() {
+        let d = short_term_dict();
+        assert!(!misspells_an_entry(&d, "Deploy k9x and Quillmate."));
+        assert!(misspells_an_entry(&d, "Push it to kaynine ex."));
     }
 
     #[test]
