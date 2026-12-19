@@ -16,6 +16,11 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: a realtime transcription commit that takes longer than the idle limit no longer
+  ends the socket with `idle_timeout` before its transcript is sent.
+
 ## [2.6.0] - 2026-12-19
 
 ### Added

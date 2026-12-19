@@ -181,8 +181,12 @@ async fn run(
                 if started.elapsed() >= limits.session {
                     break Some(ApiError::new(408, "session_expired", "The session reached its time limit"));
                 }
-                // Waiting on a busy engine is not the caller's idleness.
-                let waiting = working.load(Ordering::SeqCst) || pending.is_some();
+                // Waiting on a busy engine is not the caller's idleness, nor
+                // is an engine event not yet sent: select! may pick this tick
+                // over a ready `completed`, and the worker emits before it
+                // clears `working`.
+                let waiting =
+                    working.load(Ordering::SeqCst) || pending.is_some() || !events.is_empty();
                 if !waiting && last.elapsed() >= limits.idle {
                     break Some(ApiError::new(408, "idle_timeout", "No audio or commit for too long"));
                 }
