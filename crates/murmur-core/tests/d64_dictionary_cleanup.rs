@@ -129,8 +129,9 @@ fn ai_cleanup_names_the_entry_in_the_user_message_and_keeps_the_cached_prefix() 
 }
 
 #[test]
-fn a_spelled_right_entry_adds_nothing_to_the_prompt() {
+fn a_spelled_right_entry_is_still_named_so_the_model_keeps_it() {
+    // D212: an exact spelling is listed, or the model may "correct" it away.
     let t = "so the Quillmate notes went out";
     let r = dictate(t, "cloud", with_dict(&["Quillmate"]));
-    assert_eq!(dictionary_line(&r.prompts[0]), None);
+    assert_eq!(dictionary_line(&r.prompts[0]), Some("Quillmate"));
 }

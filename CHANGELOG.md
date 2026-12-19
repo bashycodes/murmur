@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- AI cleanup: dictionary entries now reach the AI when the dictation comes near them, short terms (like `k9x`) and exact spellings included, and a replacement is listed as `sound-alike → term`, so the AI can fix spellings it hasn't seen before.
+
 ## [2.6.1] - 2026-12-19
 
 ### Added

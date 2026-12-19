@@ -263,6 +263,21 @@ pub(super) const SCREEN_NAMES_RULE: &str =
     "(Names shown on screen: use one of these spellings only where the TRANSCRIPT \
 clearly refers to that name.)";
 
+/// D212: follows a DICTIONARY line with a pair, in the user message only, so
+/// the cached system prompt of every [`PromptVersion`] stays the same.
+pub(super) const DICT_PAIRS_RULE: &str =
+    "(\"x \u{2192} Y\": x is how speech-to-text may mishear Y; where the \
+speaker meant Y, write Y.)";
+
+/// Dictionary text as one prompt item: no line breaks, control characters
+/// or arrows of its own (they would forge a line or a pair).
+fn prompt_item(s: &str) -> String {
+    s.split(|c: char| c.is_control() || c == '\u{2192}')
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// D108: the on-screen names (`screen_names::name_candidates` of the raw
 /// screen words, newest first) that `transcript` plausibly misspells, picked
 /// like dictionary terms (`terms::select_terms`), at most
@@ -282,10 +297,11 @@ fn screen_names_for(screen_words: &[String], transcript: &str, dict_terms: &[&st
 /// How a per-dictation context line of [`UserMsg`] is written.
 #[derive(Clone, Copy)]
 enum Line {
-    /// A comma-separated list, bare.
-    List,
     /// A list followed by [`SCREEN_NAMES_RULE`] (D108).
     ScreenNames,
+    /// The DICTIONARY list, followed by [`DICT_PAIRS_RULE`] when it has a
+    /// `sound-alike → term` pair (D212).
+    Dictionary,
     /// Text from the field, quoted with « ».
     Text,
 }
@@ -293,8 +309,11 @@ enum Line {
 impl Line {
     fn render(self, label: &str, v: &str) -> String {
         match self {
-            Line::List => format!("{label}{v}\n"),
             Line::ScreenNames => format!("{label}{v}\n{SCREEN_NAMES_RULE}\n"),
+            Line::Dictionary if v.contains('\u{2192}') => {
+                format!("{label}{v}\n{DICT_PAIRS_RULE}\n")
+            }
+            Line::Dictionary => format!("{label}{v}\n"),
             Line::Text => format!("{label}\u{ab}{v}\u{bb}\n"),
         }
     }
@@ -327,7 +346,7 @@ impl UserMsg<'_> {
             s.push_str(&format!("STYLE: {r}\n"));
         }
         let lines = [
-            ("DICTIONARY: ", self.terms, Line::List),
+            ("DICTIONARY: ", self.terms, Line::Dictionary),
             ("SCREEN NAMES: ", self.screen_names, Line::ScreenNames),
             ("TEXT BEFORE CURSOR: ", self.before, Line::Text),
             (
@@ -478,8 +497,10 @@ pub fn build_prompt_versioned(
     if version == PromptVersion::V2 && script_kept(asr_text) == Some(Script::Hebrew) {
         examples.push(hebrew_turn());
     }
-    // D64: only the dictionary terms this text plausibly misspells.
-    let terms = terms::select_terms(&dict.vocabulary(), asr_text, terms::MAX_PROMPT_TERMS);
+    // D64/D212: only the dictionary entries near this text, sound-alikes
+    // as `sound-alike → term`.
+    let entries = terms::select_entries(dict, asr_text, terms::MAX_PROMPT_TERMS);
+    let terms: Vec<&str> = entries.iter().map(|&(_, t)| t).collect();
     // D108: the screen gives only names this text plausibly misspells, on
     // their own line; the raw screen words stay in `source` (D65's check).
     let screen_names = if scope.screen_words {
@@ -491,7 +512,14 @@ pub fn build_prompt_versioned(
         dict_terms: terms.len(),
         screen_names: screen_names.len(),
     };
-    let terms = terms.join(", ");
+    let terms = entries
+        .iter()
+        .map(|&(k, t)| match k {
+            Some(k) => format!("{} \u{2192} {}", prompt_item(k), prompt_item(t)),
+            None => prompt_item(t),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     let screen_names = screen_names.join(", ");
     let (before, selected, after) = if scope.surrounding_text {
         (prompt_before(ctx), ctx.selected.clone(), prompt_after(ctx))
