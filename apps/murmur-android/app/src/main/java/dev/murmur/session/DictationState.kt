@@ -127,9 +127,10 @@ sealed interface DictationState {
         data class PluginFailed(val message: String, val send: dev.murmur.data.PluginSend) : ErrorKind
         /**
          * D210: ask before sending to plugin [name]: the card shows [text] (the AI's fields, else the
-         * cleaned text) with Send and Cancel; nothing has run yet. Not a failure: no error tone.
+         * cleaned text) with Send and Cancel; nothing has run yet. Not a failure: no error tone. [label] = the
+         * Processing label to show after Send ("Auto → Notes" for an Auto pick, else [name]).
          */
-        data class PluginConfirm(val text: String, val name: String) : ErrorKind {
+        data class PluginConfirm(val text: String, val name: String, val label: String = name) : ErrorKind {
             /** D21: [text] is the dictation: never printed. */
             override fun toString() = "PluginConfirm(name=$name)"
         }

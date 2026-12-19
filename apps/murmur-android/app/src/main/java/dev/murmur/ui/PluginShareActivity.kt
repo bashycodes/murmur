@@ -204,7 +204,7 @@ class PluginShareActivity : Activity() {
         io {
             // A cold start: the AI step needs the engine, which may still be loading.
             if (send.ai.isNotEmpty() && send.fields == null) awaitEngine(app) { runOnUiThread { if (!isFinishing) show(Sheet.Running(send.name, "Getting ready…")) } }
-            val (sent, out, steps) = runCatching { Plugins.traced({ app.engine.current() }, send, output, System::currentTimeMillis, PluginTrace.engineName(app.dev.load()), Plugins::run) }
+            val (sent, out, steps) = runCatching { Plugins.traced({ app.engine.current() }, send, output, System::currentTimeMillis, PluginTrace.engineName(app.dev.load()), ask = false, run = Plugins::run) }
                 .getOrElse { Triple(send, PluginOutcome.Failed("Plugin failed"), emptyList()) }
             // D187: only an answer to the whole selection replaces it, never one to its first 10,000 characters.
             val replaces = editable && out is PluginOutcome.Paste && sent.text == shared(intent)

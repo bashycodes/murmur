@@ -1268,21 +1268,20 @@ mod tests {
     fn webhook_with_a_body_template_posts_the_filled_template() {
         let (url, h) = listener("200 OK");
         let mut a: Value = serde_json::from_str(&hook(&url)).unwrap();
-        a["steps"][0]["body"] =
-            r#"{"session":"default","chatId":"{{fields.to}}","text":"{{text}}"}"#.into();
+        a["steps"][0]["body"] = r#"{"to":"{{fields.to}}","message":"{{text}}"}"#.into();
         // The template's fields come from an AI step; without one the field is empty.
         let r = v(&run(&a.to_string(), "Say \"hi\"", "say hi", "", 0, ""));
         assert_eq!(r["outcome"], "sent", "{r}");
         let req = h.join().unwrap();
         assert!(
-            req.ends_with(r#"{"session":"default","chatId":"","text":"Say \"hi\""}"#),
+            req.ends_with(r#"{"to":"","message":"Say \"hi\""}"#),
             "{req}"
         );
     }
 
     #[test]
     fn ask_before_sending_and_the_body_template_save_and_list() {
-        let t = r#"{"chatId":"{{fields.to}}","text":"{{fields.message}}"}"#;
+        let t = r#"{"to":"{{fields.to}}","message":"{{fields.message}}"}"#;
         let put = json!({"op":"put","name":"Chat","sink":"webhook","url":"https://hooks.example.com/send?token=s3cret",
             "body": t, "confirm": true});
         let r = v(&save("", &put.to_string()));

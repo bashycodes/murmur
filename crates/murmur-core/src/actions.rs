@@ -2091,7 +2091,8 @@ mod tests {
         assert_eq!(action(&s), b);
     }
 
-    const TEMPLATE: &str = r#"{"session":"default","chatId":"{{fields.to}}","text":"{{ fields.message }}","at":"{{time}}"}"#;
+    const TEMPLATE: &str =
+        r#"{"to":"{{fields.to}}","message":"{{ fields.message }}","at":"{{time}}"}"#;
 
     #[test]
     fn a_body_template_round_trips_and_a_blank_one_is_not_saved() {
@@ -2126,8 +2127,8 @@ mod tests {
         let got: Value = serde_json::from_str(&render_body(TEMPLATE, &env)).unwrap();
         assert_eq!(
             got,
-            serde_json::json!({"session":"default","chatId":"chat-0100",
-                "text":"She said \"hi\"\\ok\nשלום, אני מאחר","at":"2026-12-19T08:00:00.000Z"})
+            serde_json::json!({"to":"chat-0100",
+                "message":"She said \"hi\"\\ok\nשלום, אני מאחר","at":"2026-12-19T08:00:00.000Z"})
         );
         assert!(
             render_body(TEMPLATE, &env).contains("שלום"),
@@ -2141,7 +2142,7 @@ mod tests {
         );
         // A null field is empty; a blank template is today's envelope, byte for byte.
         let null = envelope(Some(serde_json::json!({"to": null})));
-        assert!(render_body(TEMPLATE, &null).contains(r#""chatId":"""#));
+        assert!(render_body(TEMPLATE, &null).contains(r#""to":"""#));
         assert_eq!(render_body("  ", &env), env);
     }
 

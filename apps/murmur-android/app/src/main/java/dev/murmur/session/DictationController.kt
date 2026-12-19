@@ -1604,7 +1604,9 @@ class DictationController(
         var out = asked
         if (out is PluginOutcome.Confirm) {
             // D210: ask first; whatever replaces the card but Send (Cancel, a new dictation) runs nothing.
-            val ask = DictationState.ErrorKind.PluginConfirm(out.text, send.name)
+            // The bubble's label ("Auto → Notes") comes back after Send, so the Live Update keeps "via Auto".
+            val label = (_state.value as? DictationState.Processing)?.plugin ?: send.name
+            val ask = DictationState.ErrorKind.PluginConfirm(out.text, send.name, label)
             val card = DictationState.Error(ask)
             _state.value = card
             _state.first { it !== card }
@@ -1612,7 +1614,7 @@ class DictationController(
             confirmed = null
             out = withContext(commitDispatcher) {
                 val (o, step) = Plugins.traceOutput(send, output, now, host::runPlugin)
-                if (step != null) run.trace = run.trace?.let { it.copy(steps = it.steps + step) }
+                if (step != null) run.trace = run.trace?.with(step)
                 o
             }
             if (generation != gen) return
@@ -1655,7 +1657,7 @@ class DictationController(
     fun confirmPlugin() {
         val k = (_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm ?: return
         confirmed = k
-        _state.value = DictationState.Processing(false, now(), plugin = k.name)
+        _state.value = DictationState.Processing(false, now(), plugin = k.label)
     }
 
     /**
@@ -1664,7 +1666,7 @@ class DictationController(
      * fields included, so Send again posts the same body.
      */
     private fun sendOnce(send: PluginSend, output: String?, run: TraceRun?, ask: Boolean = false): Pair<PluginSend, PluginOutcome> {
-        val (s, out, steps) = Plugins.traced(core, send, output, now, runCatching { host.aiEngine() }.getOrNull(), ask, host::runPlugin)
+        val (s, out, steps) = Plugins.traced(core, send, output, now, runCatching { host.aiEngine() }.getOrNull(), ask = ask, run = host::runPlugin)
         run?.let { r -> r.trace = r.trace?.let { it.copy(steps = it.steps + steps) } }
         return s to out
     }

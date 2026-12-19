@@ -46,7 +46,7 @@ class PluginConfirmUiTest {
 
     @After fun restore() { Plugins.native = before }
 
-    private val template = """{"session":"default","chatId":"{{fields.to}}","text":"{{fields.message}}"}"""
+    private val template = """{"to":"{{fields.to}}","message":"{{fields.message}}"}"""
     private val chat = FakePluginsNative.SAMPLE[0].copy(
         name = "Message a friend", hasAi = true, body = template, confirm = true,
         ai = """{"prompt":"A chat message.","fields":[{"name":"to"},{"name":"message"}]}""",
