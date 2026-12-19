@@ -155,4 +155,26 @@ class PluginsLayoutTest {
         row.performClick(); idle()
         assertEquals("nothing checked", -1, (org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog).listView.checkedItemPosition)
     }
+
+    // The New plugin sheet scrolls to its last template, whole and tappable, at any font scale.
+    private fun lastTemplateIsReachable(name: String) {
+        val a = Robolectric.buildActivity(PluginsActivity::class.java).setup().get()
+        walk(a.window.decorView).first { it.contentDescription == PluginsActivity.NEW }.performClick(); idle()
+        val sheet = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+        val scroll = walk(sheet).filterIsInstance<ScrollView>().first()
+        scroll.fullScroll(View.FOCUS_DOWN); idle()
+        val tpl = Plugins.TEMPLATES.last()
+        val row = walk(sheet).first { it is android.widget.TextView && it.text == tpl.title }
+        val inView = android.graphics.Rect()
+        assertTrue("${tpl.title} is on screen", row.getGlobalVisibleRect(inView) && inView.height() == row.height)
+        assertTrue("sheet fits the screen", sheet.height <= a.resources.displayMetrics.heightPixels)
+        draw(sheet, name)
+        generateSequence(row) { it.parent as? View }.first { it.isClickable }.performClick(); idle()
+        val started = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
+        assertEquals(tpl.id, started.getStringExtra(PluginEditorActivity.EXTRA_TEMPLATE))
+    }
+
+    @Test fun theLastTemplateIsReachable() = lastTemplateIsReachable("template-sheet-end")
+
+    @Test fun theLastTemplateIsReachableAtLargeFont() = atFontScale(2f) { lastTemplateIsReachable("template-sheet-end-2x") }
 }

@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.Toast
 import dev.murmur.MurmurApp
@@ -184,7 +185,6 @@ class PluginsActivity : Activity() {
         val col = LinearLayout(this@PluginsActivity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(20), dp(16), dp(12))
-            background = rounded(t.bgSettings, 28)
             addView(tv("New plugin", TypeScale.HEADING, p.text, TypeScale.W_BOLD).apply { setPadding(dp(4), 0, dp(4), dp(4)); isAccessibilityHeading = true })
             note("Start from a template; you can change it after.")
             card {
@@ -194,7 +194,8 @@ class PluginsActivity : Activity() {
                 }
             }
         }
-        d.setContentView(col)
+        // Scrolls when the templates outgrow the screen (more templates, large font); the corners stay put.
+        d.setContentView(ScrollView(this@PluginsActivity).apply { background = rounded(t.bgSettings, 28); clipToOutline = true; addView(col) })
         d.window?.setBackgroundDrawableResource(android.R.color.transparent)
         d.show()
     }

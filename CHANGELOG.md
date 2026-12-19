@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: the New plugin template list scrolls, so every template is reachable on smaller screens and at large font sizes.
+
 ## [2.5.1] - 2026-12-18
 
 ### Changed
