@@ -16,6 +16,12 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Added
+
+- Android: a **Play a song** plugin template. Say "play Bohemian Rhapsody by Queen" or "put on
+  Yellow by Coldplay"; the AI reads the song and artist and Tasker asks Spotify to play the best
+  match. The editor's Tasker setup gives the exact Send Intent steps.
+
 ### Fixed
 
 - Android: the New plugin template list scrolls, so every template is reachable on smaller screens and at large font sizes.

@@ -67,7 +67,7 @@ class ShortCopyTest {
             "goes to OpenRouter (openrouter.ai)", "Reads the text around the cursor",
             "Murmur shows the dictation bubble when your keyboard opens",
             // AI prompts, not shown as UI copy.
-            "Write this Arabic", "Fix the spelling, grammar", "HH:mm when it should end",
+            "Write this Arabic", "Fix the spelling, grammar", "HH:mm when it should end", "A song to play on Spotify",
             // Links, SQL, language codes, logs.
             "https://", "SELECT ", "en zh de es", "LIKE ? AND", "DevSettings(server=", "commit \${r.status}",
             // Error messages: kept in full.

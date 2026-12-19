@@ -628,6 +628,29 @@ The editor shows the same steps with *Copy setup*. Tasker must be allowed to run
 background (battery: unrestricted) for the wait to finish; after a restart the wait is gone and Do
 Not Disturb stays on until you turn it off.
 
+### Play a song on Spotify through Tasker
+
+Say "play Bohemian Rhapsody by Queen" or "put on some <song>" (any language; names stay as said):
+the **Play a song** plugin asks Spotify to play the best match, with no tapping.
+
+1. In Murmur: *Plugins › New plugin › Play a song*, then Save. It sends to Tasker with its own
+   action, `dev.murmur.action.PLAY_SONG`, and the extras `%song`, `%artist` (empty when not said)
+   and `%query` (the song and artist together). The bubble says "Playing “…”".
+2. In Tasker, *Tasks › +*, name it `MurmurPlaySong`, and add *System › Send Intent*:
+   - Action `android.media.action.MEDIA_PLAY_FROM_SEARCH`
+   - Extra `query:%query`
+   - Extra `android.intent.extra.focus:vnd.android.cursor.item/audio`
+   - Extra `android.intent.extra.title:%song`
+   - Package `com.spotify.music`, Target **Activity**
+3. In Tasker, *Profiles › + › Event › System › Intent Received*, Action
+   `dev.murmur.action.PLAY_SONG`, back, and pick the task `MurmurPlaySong`.
+
+Caveats: Android blocks apps in the background from opening other apps unless they may *Display
+over other apps*; give Tasker that permission (Android *Settings › Apps › Tasker*). Spotify must
+be installed and logged in. With the screen off or locked, Spotify may open without playing;
+unlock and say it again. The match is Spotify's own search, so an unclear title may play a cover;
+saying the artist helps.
+
 ### Murmur as the digital assistant (side key, Auto)
 
 Murmur can be the phone's digital assistant (D172). A long press on the side key (or the assist
