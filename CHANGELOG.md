@@ -16,6 +16,10 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Fixed
+
+- Android: a speech model load that ends during a dictation no longer frees that dictation's engine when the dictionary or language changed at the same moment; the switch waits for the dictation to end.
+
 ## [2.6.2] - 2026-12-19
 
 ### Fixed

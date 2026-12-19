@@ -703,7 +703,8 @@ class EngineHolder(
                 next = load()
             }
             // The language resolution changed with the loaded engine: load the right model now.
-            if (_state.value !is State.Failed) ensureLanguage()
+            // Never under a running dictation (D68): its start or [dictionaryChanged] applies it later.
+            if (_state.value !is State.Failed && !app.dictationBusy.value) ensureLanguage()
         }
     }
 
