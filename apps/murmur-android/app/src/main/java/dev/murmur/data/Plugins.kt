@@ -282,9 +282,11 @@ object Plugins {
             "paste" -> PluginOutcome.Paste(o.optString("text"))
             "popup" -> PluginOutcome.Popup(o.optString("text"))
             "sent" -> PluginOutcome.Sent(o.optString("message"))
-            "tasker" -> if (runCatching { JSONObject(s.json).optString("template") }.getOrNull() == DoNotDisturb.TEMPLATE)
-                DoNotDisturb.run(o.optString("body"), System.currentTimeMillis()) { tasker(s.name, it, DoNotDisturb.ACTION) }
-            else tasker(s.name, o.optString("body"), TaskerOutput.ACTION)
+            "tasker" -> when (runCatching { JSONObject(s.json).optString("template") }.getOrNull()) {
+                DoNotDisturb.TEMPLATE -> DoNotDisturb.run(o.optString("body"), System.currentTimeMillis()) { tasker(s.name, it, DoNotDisturb.ACTION) }
+                PlaySong.TEMPLATE -> PlaySong.run(o.optString("body")) { tasker(s.name, it, PlaySong.ACTION) }
+                else -> tasker(s.name, o.optString("body"), TaskerOutput.ACTION)
+            }
             "system" -> system(o.optString("action"), o.optString("body"), o.optBoolean("skip_ui"))
             else -> PluginOutcome.Failed(o.optString("message", "Plugin failed"))
         }
@@ -377,6 +379,7 @@ object Plugins {
         "popup" to ("I want to see the text in a card" to "the meeting room code is four two seven one"),
         "popup_ai" to ("I ask to note down a task" to "call the dentist next tuesday"),
         DoNotDisturb.TEMPLATE to ("I ask to silence my phone for a while" to "don't disturb me until three pm"),
+        PlaySong.TEMPLATE to ("I ask to play or put on a song" to "play Bohemian Rhapsody by Queen"),
         "system_calendar" to ("I ask to add an event to my calendar" to "lunch with Sam on friday at noon"),
         "system_timer" to ("I ask for a timer" to "set a timer for ten minutes for the pasta"),
         "system_alarm" to ("I ask to set an alarm" to "alarm at seven thirty called gym"),
@@ -425,6 +428,8 @@ object Plugins {
         // D185: the AI reads the end time or a length; Tasker turns Do not disturb on, then off again.
         Template(DoNotDisturb.TEMPLATE, "Do not disturb", "Silences the phone until a time, via Tasker.", "tasker", DoNotDisturb.AI,
             useWhen = "I ask to silence or mute my phone, or for do not disturb, until a time or for a while", icon = "do_not_disturb_on"),
+        Template(PlaySong.TEMPLATE, "Play a song", "Plays a song on Spotify, via Tasker.", "tasker", PlaySong.AI,
+            useWhen = "I ask to play or put on a song, maybe by an artist", icon = "music_note"),
     ) + SystemOutput.APPS.map {
         // D169: one per phone app; the AI reads its fields and the app opens with them for you to confirm.
         Template("system_${it.id}", it.title, "Makes ${it.noun} from what you say.", "system", it.prompt to it.fields, it.id, icon = SYSTEM_ICONS[it.id].orEmpty())
