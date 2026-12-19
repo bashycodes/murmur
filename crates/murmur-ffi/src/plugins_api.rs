@@ -158,7 +158,7 @@ fn item(a: &Action) -> Value {
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
 /// (`id, name, enabled, sink_kind, system, skip_ui, url, body, confirm, host, has_ai, template, use_when, icon, ai, runnable_here,
-/// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?}]}`
+/// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?, contact?}]}`
 /// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
 pub fn summary(json: &str) -> String {
@@ -226,7 +226,7 @@ fn sink_step(
     })
 }
 
-/// The edit's `ai` (`{prompt, fields:[{name, hint?}]}`; absent or null =
+/// The edit's `ai` (`{prompt, fields:[{name, hint?, contact?}]}`; absent or null =
 /// no AI step), checked like the PC checks it (no fields is allowed while
 /// the plugin is off, [`NO_FIELDS`]).
 fn ai_step(v: Option<&Value>) -> Result<Option<StepKind>, String> {
@@ -241,6 +241,7 @@ fn ai_step(v: Option<&Value>) -> Result<Option<StepKind>, String> {
         .map(|f| Field {
             name: f.name.trim().into(),
             hint: f.hint.trim().into(),
+            contact: f.contact,
         })
         .collect();
     murmur_core::actions::check_interpret(prompt, &fields)?;
@@ -385,7 +386,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 /// (`skip_ui` = set an alarm without opening the clock, D182)
 /// (`use_when` = the one-line "Use when…" Auto reads, D170)
 /// (`system` = one of [`SYSTEM_ACTIONS`] for a phone-app output, D169)
-/// (`ai` = `{prompt, fields:[{name, hint?}]}`, the optional AI step before the output)
+/// (`ai` = `{prompt, fields:[{name, hint?, contact?}]}`, the optional AI step before the output)
 /// (no or unknown `id` = a new plugin), `{"op":"delete","id"}` or
 /// `{"op":"enable","id","enabled"}`. `{"ok":true,"json":<the new block>,"id"}`
 /// or `{"ok":false,"error":…}` (nothing changed; never the URL's query).

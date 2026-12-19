@@ -20,7 +20,7 @@ data class PluginRow(
     /** Where a webhook sends ("hooks.example.com"); "" otherwise. */
     val host: String = "",
     val hasAi: Boolean = false,
-    /** The AI step as `{prompt, fields:[{name, hint?}]}` ("" = none): what [Plugins.interpret] reads. */
+    /** The AI step as `{prompt, fields:[{name, hint?, contact?}]}` ("" = none): what [Plugins.interpret] reads. */
     val ai: String = "",
     /** It runs on the phone; else [problem] says why ("Windows only"). */
     val runnable: Boolean = true,
@@ -61,8 +61,8 @@ data class PluginSend(
     override fun toString() = "PluginSend(name=$name)"
 }
 
-/** An AI step's field as the editor shows it (`name: hint`). */
-data class PluginField(val name: String, val hint: String = "")
+/** An AI step's field as the editor shows it (`name: hint`); [contact] = looked up in the phone's contacts (D211). */
+data class PluginField(val name: String, val hint: String = "", val contact: Boolean = false)
 
 /**
  * One plugin of a plugins file in the import preview ([Plugins.importPreview]). [match] is `new`,
@@ -192,7 +192,7 @@ object Plugins {
 
     /** An AI step as Rust takes it. */
     fun ai(prompt: String, fields: List<PluginField>): JSONObject = JSONObject().put("prompt", prompt).put("fields", JSONArray(fields.map {
-        JSONObject().put("name", it.name).apply { if (it.hint.isNotEmpty()) put("hint", it.hint) }
+        JSONObject().put("name", it.name).apply { if (it.hint.isNotEmpty()) put("hint", it.hint); if (it.contact) put("contact", true) }
     }))
 
     /** [aiJson]'s prompt and fields ("" = none), to fill the editor. */
@@ -200,7 +200,7 @@ object Plugins {
         if (aiJson.isEmpty()) return "" to emptyList()
         val o = JSONObject(aiJson)
         val a = o.optJSONArray("fields") ?: JSONArray()
-        return o.optString("prompt") to List(a.length()) { a.getJSONObject(it).let { f -> PluginField(f.optString("name"), f.optString("hint")) } }
+        return o.optString("prompt") to List(a.length()) { a.getJSONObject(it).let { f -> PluginField(f.optString("name"), f.optString("hint"), f.optBoolean("contact")) } }
     }
 
     /** The editor's fields box, one per line, `name: what it looks like` (the PC's `parseFields`); a hint may hold `;`. */
@@ -283,10 +283,15 @@ object Plugins {
         return out to output?.let { PluginTrace.Step(it, out !is PluginOutcome.Failed, clock() - t, (out as? PluginOutcome.Failed)?.message?.let(PluginTrace::redact)) }
     }
 
-    /** D210: what the ask-first card shows: the AI's fields as `name: value` lines, else the cleaned text. */
+    /**
+     * D210: what the ask-first card shows: the AI's fields as `name: value` lines, else the cleaned text.
+     * D211: a found contact shows as its name and number ("to: Dana Levi, +15550100").
+     */
     fun confirmText(s: PluginSend): String {
         val o = s.fields?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return s.text
-        return o.keys().asSequence().joinToString("\n") { k -> "$k: " + (if (o.isNull(k)) "" else o.optString(k)) }
+        fun v(k: String) = if (o.isNull(k)) "" else o.optString(k)
+        return o.keys().asSequence().filterNot { k -> o.has("${k.substringBeforeLast('.')}.name") && (k.endsWith(".phone") || k.endsWith(".name")) }
+            .joinToString("\n") { k -> "$k: " + if (o.has("$k.name")) "${v("$k.name")}, +${v("$k.phone")}" else v(k) }
     }
 
     /** murmur_core::command::MAX_SELECTION_CHARS: the PC's limit on a Preview's sample. */

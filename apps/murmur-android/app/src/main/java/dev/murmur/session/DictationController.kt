@@ -239,6 +239,15 @@ class DictationController(
 
         /** D180: Commands & plugins' engine on Settings → Functions (D178; Auto follows it), for History; null = unknown. */
         fun aiEngine(): String? = null
+
+        /**
+         * D211: before [p] records, the Contacts permission prompt when it has a contact field and the
+         * prompt was never shown. True = the prompt was opened instead (nothing records).
+         */
+        fun askContacts(p: PluginRow): Boolean = false
+
+        /** D211: every phone number in the phone's contacts, or null without the Contacts permission. Blocking. */
+        fun contacts(): List<dev.murmur.data.Contact>? = null
     }
 
     /** D58: [languages] in the [SessionConfig.languages] shape; [source] = debug log `language_source`. */
@@ -554,6 +563,7 @@ class DictationController(
                 // D170: Auto picks its plugin after the dictation.
                 val p = (if (id == Plugins.AUTO) Plugins.AUTO_ROW else runCatching { host.plugin(id) }.getOrNull()) ?: return failCommand(Plugins.GONE)
                 if (p.sink == "webhook" && host.askPluginConsent(p)) return
+                if (host.askContacts(p)) return
                 if (p !== Plugins.AUTO_ROW) host.pluginStarted(p.id)
                 pluginApp = app
                 start(hold = false, plugin = p)
@@ -588,6 +598,7 @@ class DictationController(
         lastToggleAt = now()
         val p = runCatching { host.plugin(id) }.getOrNull() ?: run { failCommand(Plugins.GONE); return false }
         if (p.sink == "webhook" && host.askPluginConsent(p)) return false
+        if (host.askContacts(p)) return false
         // Captured now, before the AI step: the field and its selection that the answer replaces (Command Mode's rules).
         // The wheel's selection is trimmed (SelectionRead); the field's own whitespace is put back round the answer.
         val target = if (editable && p.sink == "paste") (host.captureCommand() as? CommandTarget.Field)?.takeIf { it.selected?.trim() == text } else null
@@ -1599,19 +1610,42 @@ class DictationController(
     private suspend fun runPlugin(
         first: PluginSend, gen: Long, output: String, run: TraceRun, replace: CommandTarget.Field? = null, done: (outcome: String, error: String?) -> Unit,
     ) {
-        val (send, asked) = withContext(commitDispatcher) { sendOnce(first, output, run, ask = first.confirm) }
+        // D211: a contact field always stops before the output, to look the name up.
+        val contacts = dev.murmur.data.Contacts.fields(first.ai)
+        var (send, out) = withContext(commitDispatcher) { sendOnce(first, output, run, ask = first.confirm || contacts.isNotEmpty()) }
         if (generation != gen) return
-        var out = asked
         if (out is PluginOutcome.Confirm) {
             // D210: ask first; whatever replaces the card but Send (Cancel, a new dictation) runs nothing.
             // The bubble's label ("Auto → Notes") comes back after Send, so the Live Update keeps "via Auto".
             val label = (_state.value as? DictationState.Processing)?.plugin ?: send.name
-            val ask = DictationState.ErrorKind.PluginConfirm(out.text, send.name, label)
-            val card = DictationState.Error(ask)
-            _state.value = card
-            _state.first { it !== card }
-            if (confirmed !== ask) return done(InsertOutcome.CANCELLED, null)
-            confirmed = null
+            // D211: one match fills the field in; two or more, none, or no permission ask on the card, even without Ask before sending.
+            val book = if (contacts.isEmpty()) null else withContext(commitDispatcher) { runCatching { host.contacts() }.getOrNull() }
+            val picks = ArrayDeque<DictationState.ErrorKind.ContactPick>()
+            for (f in contacts) {
+                val spoken = dev.murmur.data.Contacts.spoken(send.fields, f)
+                val m = book?.let { dev.murmur.data.Contacts.match(spoken, it) }.orEmpty()
+                if (m.size == 1) send = send.copy(fields = dev.murmur.data.Contacts.put(send.fields, f, m[0]))
+                else picks += DictationState.ErrorKind.ContactPick(f, spoken, m.take(dev.murmur.data.Contacts.MAX_MATCHES), denied = book == null)
+            }
+            if (first.confirm || picks.isNotEmpty()) {
+                var pick = picks.removeFirstOrNull()
+                while (true) {
+                    val ask = DictationState.ErrorKind.PluginConfirm(Plugins.confirmText(send), send.name, label, pick)
+                    val card = DictationState.Error(ask)
+                    _state.value = card
+                    val next = _state.first { it !== card }
+                    // A tapped match ([pickContact]) fills its field in; the next pick, or the card with Send, follows.
+                    val chosen = (((next as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm)?.pick)?.chosen
+                    if (pick != null && chosen != null) {
+                        send = send.copy(fields = dev.murmur.data.Contacts.put(send.fields, pick.field, pick.matches[chosen]))
+                        pick = picks.removeFirstOrNull()
+                        continue
+                    }
+                    if (confirmed !== ask) return done(InsertOutcome.CANCELLED, null)
+                    confirmed = null
+                    break
+                }
+            }
             out = withContext(commitDispatcher) {
                 val (o, step) = Plugins.traceOutput(send, output, now, host::runPlugin)
                 if (step != null) run.trace = run.trace?.with(step)
@@ -1653,11 +1687,19 @@ class DictationController(
     /** D210: the ask-first card's Send, which [runPlugin] waits for. */
     private var confirmed: DictationState.ErrorKind.PluginConfirm? = null
 
-    /** D210: Send on the ask-first card: the output runs now (Cancel is [dismissError]). */
+    /** D210: Send on the ask-first card: the output runs now (Cancel is [dismissError]); D211: not before the contact is found. */
     fun confirmPlugin() {
         val k = (_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm ?: return
+        if (k.pick != null) return
         confirmed = k
         _state.value = DictationState.Processing(false, now(), plugin = k.label)
+    }
+
+    /** D211: the pick list's tap: match [index] of the card's contact field; [runPlugin] fills it in. */
+    fun pickContact(index: Int) {
+        val k = (_state.value as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm ?: return
+        val p = k.pick?.takeIf { index in it.matches.indices && it.chosen == null } ?: return
+        _state.value = DictationState.Error(k.copy(pick = p.copy(chosen = index)))
     }
 
     /**

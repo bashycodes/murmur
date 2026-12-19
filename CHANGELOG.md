@@ -22,6 +22,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
   Yellow by Coldplay"; the AI reads the song and artist and Tasker asks Spotify to play the best
   match. The editor's Tasker setup gives the exact Send Intent steps.
 - Android: a plugin can ask before sending. With "Ask before sending" on, the bubble shows the AI's fields (or the cleaned text) with Send and Cancel, and the output runs only on Send.
+- Android: a plugin's AI field can be a **Contact field**. Say "tell Dana I'm 10 minutes late"; the phone finds Dana in its contacts and a body template can use `{{fields.to.phone}}` (digits with the country code, no `+`) and `{{fields.to.name}}`. Two matches show a short list to tap one; no match shows "No contact named Dana" and nothing is sent. Contacts are asked for on the first run of such a plugin and never leave the phone, except the picked number and name in that send.
 - Plugins: a webhook output can post a custom JSON body. Placeholders `{{text}}`, `{{raw}}`, `{{app}}`, `{{time}}` and `{{fields.<name>}}` are filled in and escaped; a body that isn't valid JSON can't be saved. Set on Android; the PC sends it too.
 
 ### Fixed

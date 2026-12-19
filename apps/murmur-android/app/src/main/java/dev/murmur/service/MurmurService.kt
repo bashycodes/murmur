@@ -266,6 +266,14 @@ class MurmurService : Service() {
             }.collect { overlay.renderPreview(it) }
         }
         scope.launch {
+            // D211: two or more contacts for a spoken name: the pick list beside the bubble; a tap fills the field in.
+            controller.state.map { s -> ((s as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm)?.pick?.takeIf { it.matches.size > 1 && it.chosen == null } }
+                .distinctUntilChanged().collect { p ->
+                    if (p == null) overlay.hidePick()
+                    else overlay.showPick(PreviewContent.whichContact(p).uppercase(), p.matches.map { it.name to "+${it.phone}" }, controller::pickContact, controller::dismissError)
+                }
+        }
+        scope.launch {
             while (true) { checkHealth(); updateShakeListener(); delay(HEALTH_TICK_MS) }
         }
         registerReceiver(screenReceiver, IntentFilter().apply {
@@ -805,6 +813,14 @@ class MurmurService : Service() {
             Assistant.open(this@MurmurService, dev.murmur.ui.PluginEditorActivity.consent(this@MurmurService, p.id))
             return true
         }
+
+        override fun askContacts(p: dev.murmur.data.PluginRow): Boolean {
+            if (app.settings.contactsAsked || dev.murmur.data.Contacts.allowed(this@MurmurService) || dev.murmur.data.Contacts.fields(p.ai).isEmpty()) return false
+            Assistant.open(this@MurmurService, dev.murmur.ui.PluginEditorActivity.contacts(this@MurmurService, p.id))
+            return true
+        }
+
+        override fun contacts() = dev.murmur.data.Contacts.read(this@MurmurService)
 
         override fun pluginStarted(id: String) {
             app.dev.countPluginRun(id)

@@ -8,6 +8,7 @@ import dev.murmur.core.CommitResult
 import dev.murmur.core.FakeMurmurCore
 import dev.murmur.core.FieldContext
 import dev.murmur.core.SessionConfig
+import dev.murmur.data.Contact
 import dev.murmur.data.PluginOutcome
 import dev.murmur.data.PluginRow
 import dev.murmur.data.PluginSend
@@ -23,6 +24,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,6 +69,8 @@ class PluginRunTest {
         val runs = mutableListOf<PluginTrace?>()
         override fun recordHistory(result: CommitResult, inserted: Boolean, appId: String?, outcome: String?) { outcomes += outcome; runs += result.plugin }
         override fun aiEngine() = "Your AI server"
+        var book: List<Contact>? = null
+        override fun contacts() = book
         override fun hasMicPermission() = true
         override fun captureContext() = FieldContext(appId = "com.example.notes")
         override fun sessionConfig() = SessionConfig(languages = listOf("en"))
@@ -266,6 +270,75 @@ class PluginRunTest {
         assertEquals(listOf<String?>(InsertOutcome.CANCELLED), host.outcomes)
         c.confirmPlugin(); runCurrent()
         assertEquals("Send after Cancel does nothing", listOf<PluginSend>(), host.sends)
+    }
+
+    // ---- D211: a contact field ----
+
+    private val chat = """{"prompt":"A chat message.","fields":[{"name":"to","contact":true},{"name":"message"}]}"""
+    private val sams = listOf(Contact(1, "Sam Rivera", "15550104"), Contact(2, "Sam Cohen", "15550105"))
+    private fun buttons(c: DictationController) = BubbleGeometry.slots(BubbleUi(c.state.value), 232f, 112f, { it * 2 }).map { it.button }
+
+    @Test fun severalContactsAskWhichAndTheTappedOnesNumberIsSent() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = chat)
+        host.book = sams
+        core.interpretReply = """{"ok":true,"fields":{"to":"Sam","message":"I'm 10 minutes late"}}"""
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        dictate(c)
+        val k = (c.state.value as DictationState.Error).kind as ErrorKind.PluginConfirm
+        assertEquals("asked though Ask before sending is off", sams, k.pick!!.matches)
+        assertEquals("no Send before a pick", listOf(BubbleButton.DISMISS), buttons(c))
+        assertEquals("the pick list shows instead of the card", null, PreviewContent.line(c.state.value, null, null, true))
+        c.confirmPlugin(); runCurrent()
+        assertEquals(listOf<PluginSend>(), host.sends)
+        c.pickContact(1); runCurrent()
+        val ask = (c.state.value as DictationState.Error).kind as ErrorKind.PluginConfirm
+        assertEquals(null, ask.pick)
+        assertEquals("to: Sam Cohen, +15550105\nmessage: I'm 10 minutes late", ask.text)
+        assertEquals(listOf(BubbleButton.SEND, BubbleButton.DISMISS), buttons(c))
+        assertEquals("nothing sent before Send", listOf<PluginSend>(), host.sends)
+        c.confirmPlugin(); runCurrent()
+        val f = JSONObject(host.sends.single().fields!!)
+        assertEquals("15550105", f.getString("to.phone"))
+        assertEquals("Sam Cohen", f.getString("to.name"))
+        assertEquals("the spoken name stays", "Sam", f.getString("to"))
+        assertEquals(listOf<String?>(InsertOutcome.PLUGIN_SENT), host.outcomes)
+        assertFalse("no number in the trace", host.runs.single().toString().contains("15550105"))
+    }
+
+    @Test fun noContactSaysSoAndSendsNothing() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = chat)
+        host.book = sams
+        core.interpretReply = """{"ok":true,"fields":{"to":"Jordan","message":"hi"}}"""
+        val c = controller()
+        dictate(c)
+        assertEquals("Send to Notes?\nNo contact named Jordan", PreviewContent.line(c.state.value, null, null, true)!!.text)
+        assertEquals(listOf(BubbleButton.DISMISS), buttons(c))
+        c.confirmPlugin(); c.pickContact(0); runCurrent()
+        assertEquals(listOf<PluginSend>(), host.sends)
+        c.dismissError(); runCurrent()
+        assertEquals(DictationState.Ready, c.state.value)
+        assertEquals(listOf<String?>(InsertOutcome.CANCELLED), host.outcomes)
+    }
+
+    @Test fun withoutTheContactsPermissionTheCardSaysSo() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = chat)
+        core.interpretReply = """{"ok":true,"fields":{"to":"Sam","message":"hi"}}"""
+        val c = controller()
+        dictate(c)
+        assertEquals("Send to Notes?\nAllow Contacts to find Sam", PreviewContent.line(c.state.value, null, null, true)!!.text)
+        assertEquals(listOf<PluginSend>(), host.sends)
+    }
+
+    @Test fun oneContactIsFilledInWithoutAsking() = runTest {
+        host.saved = hook.copy(hasAi = true, ai = chat)
+        host.book = sams + Contact(3, "Dana Levi", "15550100")
+        core.interpretReply = """{"ok":true,"fields":{"to":"dana","message":"hi"}}"""
+        host.replies += PluginOutcome.Sent("Sent to Notes")
+        val c = controller()
+        dictate(c)
+        assertEquals("15550100", JSONObject(host.sends.single().fields!!).getString("to.phone"))
+        assertEquals(DictationHint.PluginSent("Sent to Notes"), c.hint.value)
     }
 
     @Test fun aPopUpShowsTheAnswerCardWithCopy() = runTest {

@@ -190,6 +190,7 @@ class BubbleOverlay(
         target.hide()
         wheel.hide()
         chooser.hide()
+        picker.hide()
     }
 
     fun render(ui: BubbleUi) {
@@ -216,7 +217,7 @@ class BubbleOverlay(
             if (newW != oldW || newH != oldH) positioner().clampDrag(params.x, params.y, newW, newH).let { params.x = it.x; params.y = it.y }
         }
         applyVisibility(ui.visible)
-        if (!ui.visible) preview.hide()
+        if (!ui.visible) { preview.hide(); picker.hide() }
         // The wheel and the list belong to a resting, shown bubble: a dictation starting or the bubble hiding closes them.
         if (!ui.visible || !ui.resting) closeWheel()
     }
@@ -351,6 +352,19 @@ class BubbleOverlay(
     private val target = TargetWindow()
     private val wheel = WheelWindow()
     private val chooser = ChooserWindow()
+    /** D211: the contact pick list; an Error state, so the wheel's closing rules don't apply. */
+    private val picker = ChooserWindow()
+
+    /** D211: [rows] (name, number) to tap one of, under [title], beside the bubble until [hidePick]. */
+    fun showPick(title: String, rows: List<Pair<String, String>>, onPick: (Int) -> Unit, onClose: () -> Unit) {
+        if (!visible) return
+        picker.open(WheelChooserView(context, title, rows, onPick, onClose), "$title, ${rows.size} options", outsideHides = false)
+    }
+
+    fun hidePick() = picker.hide()
+
+    /** The open contact pick list, for tests; null when closed. */
+    internal val pickView: View? get() = picker.v
 
     private fun closeWheel() { wheel.hide(); chooser.hide() }
 
@@ -448,7 +462,7 @@ class BubbleOverlay(
         }
     }
 
-    /** The list chooser card next to the bubble; a touch outside it or its ✕ closes it. */
+    /** The list chooser card next to the bubble; its ✕ closes it, and a touch outside it unless opened without. */
     private inner class ChooserWindow {
         var v: View? = null; private set
         private val lp = WindowManager.LayoutParams(
@@ -460,12 +474,15 @@ class BubbleOverlay(
 
         /** [items]: every item the wheel offers (built-ins and plugins), so each is reachable from the list. */
         fun show(items: List<WheelItem>, selection: dev.murmur.command.SelectionRead.Selection? = null) {
-            hide()
             val ps = items.filter { it != WheelItem.More && it != WheelItem.Back }
-            val card = WheelChooserView(context, ps, { hide(); wheelHost.onWheelPick(it, selection) }, ::hide)
+            open(WheelChooserView(context, ps, { hide(); wheelHost.onWheelPick(it, selection) }, ::hide), "Choose a mode, ${ps.size} options")
+        }
+
+        fun open(card: View, announce: String, outsideHides: Boolean = true) {
+            hide()
             val root = object : FrameLayout(context) {
                 override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-                    if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) hide()
+                    if (outsideHides && e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) hide()
                     return super.onTouchEvent(e)
                 }
             }.apply { addView(card) }
@@ -480,7 +497,7 @@ class BubbleOverlay(
             val above = drawnY() - gap - h
             lp.y = (if (above >= area.top) above else drawnY() + bubbleH() + gap).coerceIn(area.top.toInt(), maxOf(area.top.toInt(), area.bottom.toInt() - h))
             runCatching { wm.addView(root, lp) }.onSuccess { v = root }
-            root.announceForAccessibility("Choose a mode, ${ps.size} options")
+            root.announceForAccessibility(announce)
         }
 
         fun hide() {

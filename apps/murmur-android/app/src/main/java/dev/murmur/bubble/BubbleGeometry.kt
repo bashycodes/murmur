@@ -56,7 +56,9 @@ object BubbleGeometry {
         is DictationState.Processing -> if (s.hold) 160f else 230f
         is DictationState.Error -> when (s.kind) {
             is ErrorKind.FailedToPaste, is ErrorKind.PluginFailed -> 176f
-            is ErrorKind.CommandAnswer, is ErrorKind.Speaking, is ErrorKind.PluginConfirm -> 116f
+            is ErrorKind.CommandAnswer, is ErrorKind.Speaking -> 116f
+            // D211: no Send until the contact is found.
+            is ErrorKind.PluginConfirm -> if (s.kind.pick == null) 116f else 56f
             else -> 56f
         }
     }
@@ -122,7 +124,8 @@ object BubbleGeometry {
                 // A command's answer: nothing to paste, the card shows it.
                 is ErrorKind.CommandAnswer -> listOf(at(0f, BubbleButton.COPY), at(px(60f), BubbleButton.DISMISS))
                 // D210: ask before sending: Send, Cancel.
-                is ErrorKind.PluginConfirm -> listOf(at(0f, BubbleButton.SEND), at(px(60f), BubbleButton.DISMISS))
+                is ErrorKind.PluginConfirm ->
+                    if (s.kind.pick == null) listOf(at(0f, BubbleButton.SEND), at(px(60f), BubbleButton.DISMISS)) else listOf(at(0f, BubbleButton.DISMISS))
                 // Read aloud: Pause/Resume, then Stop.
                 is ErrorKind.Speaking -> listOf(at(0f, BubbleButton.PAUSE), at(px(60f), BubbleButton.DISMISS))
                 else -> listOf(at(0f, BubbleButton.DISMISS))
