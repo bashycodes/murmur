@@ -398,10 +398,10 @@ fn deleting_a_meeting_mid_transcription_cancels_it_and_it_stays_deleted() {
     }
     assert_eq!(r.m.view().transcribing.as_ref().unwrap().id, id);
     // While a meeting transcribes, a new recording starts at once (the
-    // job runs on its own thread and engine).
-    let t = Instant::now();
+    // job runs on its own thread and engine). No clock bound: the held
+    // job is still running when start returns, so start did not wait on it.
     let second = r.m.start(None).unwrap();
-    assert!(t.elapsed() < Duration::from_secs(1));
+    assert_eq!(r.m.view().transcribing.as_ref().unwrap().id, id);
     r.m.stop().unwrap();
     assert_eq!(r.m.delete(&id), Ok(true));
     r.asr.hold.store(0, Ordering::SeqCst);
