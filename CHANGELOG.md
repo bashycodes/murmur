@@ -19,6 +19,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Fixed
 
 - AI cleanup: dictionary entries now reach the AI when the dictation comes near them, short terms (like `k9x`) and exact spellings included, and a replacement is listed as `sound-alike → term`, so the AI can fix spellings it hasn't seen before.
+- Android: a speech model load that ends during a dictation no longer frees that dictation's engine when the dictionary or language changed at the same moment; the switch waits for the dictation to end.
 
 ## [2.6.1] - 2026-12-19
 
