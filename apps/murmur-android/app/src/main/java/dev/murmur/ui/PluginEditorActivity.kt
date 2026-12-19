@@ -47,6 +47,11 @@ class PluginEditorActivity : Activity(), DictationScreen {
     private lateinit var useWhen: DevUi.FieldRow
     private lateinit var on: DevUi.ToggleRow
     private var url: DevUi.FieldRow? = null
+    /** D210: the webhook's JSON body template ("" = the usual body). */
+    internal var body: DevUi.FieldRow? = null
+    /** D210: ask before sending; not for a paste. */
+    internal var ask: DevUi.ToggleRow? = null
+    private var askBox: View? = null
     private var urlBox: View? = null
     private var whatIsSent: View? = null
     private var sendsTo: android.widget.TextView? = null
@@ -131,6 +136,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
                     g.isEnabled = !readOnly
                 } else infoRow("Output", Plugins.does(r!!))
             }
+            askBox = card {
+                ask = toggleRow(ASK, "Shows it with Send and Cancel first", r?.confirm ?: false).also { it.isEnabled = !readOnly }
+            }
             urlBox = card {
                 url = fieldRow("Web address", r?.url.orEmpty(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
                     hint = "https://hooks.example.com/…", help = HINT) { url?.setError(null); showSendsTo() }
@@ -139,6 +147,10 @@ class PluginEditorActivity : Activity(), DictationScreen {
                     setOnFocusChangeListener { v, has -> (v as android.widget.EditText).transformationMethod = if (has) null else QueryMask }
                 }
                 sendsTo = tv("", TypeScale.META, p.muted).apply { setPadding(dp(20), 0, dp(20), dp(14)) }.also(::addView)
+                body = fieldRow("Body (optional)", r?.body.orEmpty(),
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    hint = BODY_HINT, help = BODY_HELP, minLines = 3) { body?.setError(null) }
+                body!!.edit.typeface = android.graphics.Typeface.MONOSPACE
             }
             // D165: what to set up in Tasker; the Do not disturb template (D185) has its own task.
             taskerBox = card {
@@ -186,7 +198,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             if (!readOnly) action("Test run") { test() }
             runStatus = result()
             if (readOnly) {
-                name.edit.isEnabled = false; useWhen.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false
+                name.edit.isEnabled = false; useWhen.edit.isEnabled = false; on.isEnabled = false; url?.edit?.isEnabled = false; body?.edit?.isEnabled = false
                 aiOn.isEnabled = false; aiPrompt.edit.isEnabled = false; aiFields.edit.isEnabled = false
             }
         }
@@ -243,6 +255,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
         urlBox?.visibility = if (sink == "webhook") View.VISIBLE else View.GONE
         taskerBox?.visibility = if (sink == "tasker") View.VISIBLE else View.GONE
         systemBox?.visibility = if (sink == "system") View.VISIBLE else View.GONE
+        askBox?.visibility = if (sink == "paste") View.GONE else View.VISIBLE
         showSystem()
         whatIsSent?.visibility = urlBox?.visibility ?: View.GONE
         showSendsTo()
@@ -284,12 +297,14 @@ class PluginEditorActivity : Activity(), DictationScreen {
         val n = name.text.trim()
         if (n.isEmpty()) { name.setError("Give it a name"); return }
         val s = app.settings
-        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi())
+        val edit = Plugins.put(row?.id, n, on.isChecked, sink, url?.text.orEmpty(), template?.id.orEmpty(), aiEdit(), system, useWhen.text.trim(), skipUi(),
+            body = body?.text.orEmpty(), confirm = sink != "paste" && ask?.isChecked == true)
         if (icon != openedIcon || PluginIconPicker.valid(icon)) edit.put("icon", icon)
         val (json, id) = Plugins.save(s.voiceActions, edit).getOrElse { e ->
             val m = e.message.orEmpty().replaceFirstChar { it.uppercase() }
             when {
                 sink == "webhook" && hostOf(url?.text?.trim().orEmpty()) == null -> url?.setError(m)
+                sink == "webhook" && m.contains("body template", ignoreCase = true) -> body?.setError(m)
                 aiOn.isChecked && "field" in m -> aiFields.setError(m)
                 else -> status?.show(m, Tone.BAD)
             }
@@ -341,6 +356,9 @@ class PluginEditorActivity : Activity(), DictationScreen {
         const val QUIET = "Set without opening Clock"
         const val HINT = "From n8n, Make, Zapier or Home Assistant"
         const val WHAT_IS_SENT_START = "What is sent: the cleaned text, the raw transcript, the app's name, the time"
+        const val ASK = "Ask before sending"
+        const val BODY_HINT = "{\"text\":\"{{text}}\"}"
+        const val BODY_HELP = "JSON. Use {{text}}, {{raw}}, {{app}}, {{time}} or {{fields.name}} inside quotes."
         const val AI_HINT = "Read from what you say. If they can't be, nothing is sent."
         const val AI_PASTE_NOTE = "Pastes the field named text, or the first field."
         const val USE_WHEN_HELP = "One line for Auto, which picks the plugin that fits what you say."

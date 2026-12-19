@@ -58,6 +58,8 @@ object PreviewContent {
         val t = text.trim().replace(Regex("\\s+"), " ")
         return "$lead: " + if (t.length > READING_CHARS) t.take(READING_CHARS).trimEnd() + "…" else t
     }
+    /** D210: the ask-first card: which plugin, then what it would get. */
+    fun confirm(k: DictationState.ErrorKind.PluginConfirm): String = "Send to ${k.name}?\n${k.text}"
     const val CANT_HEAR = "Can't hear you. Check the microphone."
     const val NO_SPEECH = "No speech heard. Nothing was inserted."
     const val ONLY_FILLER = "Only filler words heard. Nothing was inserted."
@@ -115,6 +117,8 @@ object PreviewContent {
         if (answer != null) return Line(answer, dim = false, card = true)
         val failed = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginFailed
         if (failed != null) return Line(failed.message, dim = false)
+        val ask = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.PluginConfirm
+        if (ask != null) return Line(confirm(ask), dim = false, card = true)
         val spoken = (state as? DictationState.Error)?.kind as? DictationState.ErrorKind.Speaking
         if (spoken != null) {
             // A missing voice ("No Hebrew voice installed") leads while the default one reads.

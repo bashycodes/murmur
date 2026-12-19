@@ -343,8 +343,9 @@ impl Runner {
                 }
             },
             _ if self.cancelled.load(Ordering::SeqCst) => Outcome::Cancelled,
-            StepKind::Webhook { url } => {
-                let o = crate::webhook::outcome((self.send)(url.trim(), body));
+            StepKind::Webhook { url, body: tmpl } => {
+                let body = murmur_core::actions::render_body(tmpl, body);
+                let o = crate::webhook::outcome((self.send)(url.trim(), &body));
                 if let (Some(d), Outcome::Failed(m)) = (&self.debug, &o) {
                     // Never the full URL: its query may hold a token.
                     d.event("webhook", &format!("{m} ({})", crate::webhook::redact(url)));

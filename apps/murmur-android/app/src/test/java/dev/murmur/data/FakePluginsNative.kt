@@ -23,6 +23,7 @@ class FakePluginsNative(var rows: List<PluginRow> = emptyList()) : PluginsNative
         JSONObject().put("id", it.id).put("name", it.name).put("enabled", it.enabled).put("sink_kind", it.sink).put("url", it.url)
             .put("host", it.host).put("has_ai", it.hasAi).put("ai", it.ai).put("runnable_here", it.runnable).put("editable_here", it.editable)
             .put("problem", it.problem).put("json", it.json).put("template", it.template).put("system", it.system).put("use_when", it.useWhen).put("skip_ui", it.skipUi).put("icon", it.icon)
+            .put("body", it.body).put("confirm", it.confirm)
     })).toString()
 
     override fun save(actionsJson: String, editJson: String): String {

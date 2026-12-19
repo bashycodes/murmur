@@ -1223,6 +1223,7 @@ class MurmurService : Service() {
                 BubbleButton.DONE -> { haptic(VibrationEffect.EFFECT_CLICK); controller.release() }
                 BubbleButton.PASTE -> controller.pasteRetry()
                 BubbleButton.RESEND -> { haptic(VibrationEffect.EFFECT_CLICK); controller.resendPlugin() }
+                BubbleButton.SEND -> { haptic(VibrationEffect.EFFECT_CLICK); controller.confirmPlugin() }
                 BubbleButton.PAUSE -> controller.togglePauseSpeech()
                 BubbleButton.COPY -> {
                     // FailedToPaste (target changed / paste failed) or a command's answer: copy that text, not the previous one.
@@ -1230,6 +1231,7 @@ class MurmurService : Service() {
                         is DictationState.ErrorKind.FailedToPaste -> k.text
                         is DictationState.ErrorKind.CommandAnswer -> k.text
                         is DictationState.ErrorKind.PluginFailed -> k.send.text
+                        is DictationState.ErrorKind.PluginConfirm -> k.text
                         else -> null
                     }
                     (pending ?: lastText)?.let { copySensitive(it); showCopy.value = false }

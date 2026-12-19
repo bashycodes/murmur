@@ -101,7 +101,7 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
                 }
                 continue;
             }
-            let StepKind::Webhook { url } = &s.kind else {
+            let StepKind::Webhook { url, .. } = &s.kind else {
                 continue;
             };
             if url.trim().is_empty() {
@@ -188,6 +188,7 @@ pub fn from_legacy_webhook(url: &str, chord: Option<&Chord>) -> Option<Action> {
         template: "webhook".into(),
         use_when: String::new(),
         runs_on: String::new(),
+        confirm: false,
         icon: String::new(),
         trigger: Trigger::Hold {
             chord: chord.map(Chord::to_string).unwrap_or_default(),
@@ -196,7 +197,10 @@ pub fn from_legacy_webhook(url: &str, chord: Option<&Chord>) -> Option<Action> {
         layout: Default::default(),
         steps: vec![murmur_core::actions::Step {
             id: "webhook".into(),
-            kind: StepKind::Webhook { url: url.into() },
+            kind: StepKind::Webhook {
+                url: url.into(),
+                body: String::new(),
+            },
             next: Vec::new(),
             extra: Default::default(),
         }],
@@ -452,6 +456,7 @@ mod tests {
             template: String::new(),
             use_when: String::new(),
             runs_on: String::new(),
+            confirm: false,
             icon: String::new(),
             trigger: Trigger::Hold {
                 chord: chord.into(),
@@ -466,6 +471,7 @@ mod tests {
     fn hook() -> StepKind {
         StepKind::Webhook {
             url: "https://hooks.example.com/in".into(),
+            body: String::new(),
         }
     }
 
@@ -524,7 +530,10 @@ mod tests {
         };
         assert_eq!(chords(&v), [None, Some("Win+Shift+Q".parse().unwrap())]);
         assert_eq!(auto_offered(&v).len(), 2);
-        let empty = StepKind::Webhook { url: " ".into() };
+        let empty = StepKind::Webhook {
+            url: " ".into(),
+            body: String::new(),
+        };
         assert!(
             check(linear("a", "Ctrl+Alt+W", std::slice::from_ref(&empty)))
                 .unwrap_err()
@@ -538,6 +547,7 @@ mod tests {
             .contains("shortcut"));
         let bad = StepKind::Webhook {
             url: "ftp://hooks.example.com/in?token=s3cret".into(),
+            body: String::new(),
         };
         let e = check(linear("a", "Ctrl+Alt+W", &[bad])).unwrap_err();
         assert!(!e.contains("s3cret"), "{e}");

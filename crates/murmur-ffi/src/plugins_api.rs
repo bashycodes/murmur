@@ -65,7 +65,15 @@ fn skip_ui_of(a: &Action) -> bool {
 
 fn url_of(a: &Action) -> &str {
     match a.sink().map(|s| &s.kind) {
-        Some(StepKind::Webhook { url }) => url,
+        Some(StepKind::Webhook { url, .. }) => url,
+        _ => "",
+    }
+}
+
+/// A webhook output's body template (D210); `""` = the envelope.
+fn body_of(a: &Action) -> &str {
+    match a.sink().map(|s| &s.kind) {
+        Some(StepKind::Webhook { body, .. }) => body,
         _ => "",
     }
 }
@@ -133,6 +141,8 @@ fn item(a: &Action) -> Value {
         "system": system_of(a),
         "skip_ui": skip_ui_of(a),
         "url": url,
+        "body": body_of(a),
+        "confirm": a.confirm,
         "host": webhook::host(url).unwrap_or_default(),
         "has_ai": a.interpret().is_some(),
         "template": a.template,
@@ -147,7 +157,7 @@ fn item(a: &Action) -> Value {
 }
 
 /// `{"ok":true,"items":[…]}`: one flat row per plugin, in list order
-/// (`id, name, enabled, sink_kind, system, skip_ui, url, host, has_ai, template, use_when, icon, ai, runnable_here,
+/// (`id, name, enabled, sink_kind, system, skip_ui, url, body, confirm, host, has_ai, template, use_when, icon, ai, runnable_here,
 /// editable_here, problem, json`; `ai` = `{prompt, fields:[{name, hint?}]}`
 /// as a string or `""`, which [`interpret`] takes; `json` = the plugin as saved, which
 /// [`run`] takes). `{"ok":false,"error":…}` for a block that can't be read.
@@ -181,7 +191,13 @@ fn new_id(va: &VoiceActions) -> String {
     }
 }
 
-fn sink_step(kind: &str, url: &str, system: &str, skip_ui: bool) -> Result<StepKind, String> {
+fn sink_step(
+    kind: &str,
+    url: &str,
+    body: &str,
+    system: &str,
+    skip_ui: bool,
+) -> Result<StepKind, String> {
     Ok(match kind {
         "paste" => StepKind::Paste,
         "popup" => StepKind::Popup,
@@ -196,8 +212,14 @@ fn sink_step(kind: &str, url: &str, system: &str, skip_ui: bool) -> Result<StepK
                 return Err("set the web address to send to".into());
             }
             webhook::check_url(url)?;
+            murmur_core::actions::check_body(body)?;
             StepKind::Webhook {
                 url: url.trim().to_string(),
+                body: if body.trim().is_empty() {
+                    String::new()
+                } else {
+                    body.to_string()
+                },
             }
         }
         _ => return Err("choose where to send it".into()),
@@ -273,7 +295,9 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                 .get("skip_ui")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let kind = sink_step(s("sink"), s("url"), s("system"), skip_ui)?;
+            let kind = sink_step(s("sink"), s("url"), s("body"), s("system"), skip_ui)?;
+            // D210: left out = unchanged on an edit, off on a new plugin.
+            let confirm = edit.get("confirm").and_then(Value::as_bool);
             let ai = ai_step(edit.get("ai"))?;
             let enabled = edit.get("enabled").and_then(Value::as_bool).unwrap_or(true);
             let use_when: String = s("use_when")
@@ -302,6 +326,9 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                     if let Some(icon) = icon {
                         a.icon = icon;
                     }
+                    if let Some(c) = confirm {
+                        a.confirm = c;
+                    }
                     // Keep the PC's step ids (its layout is keyed by them) and unknown keys.
                     let mut sink = a.sink().cloned().ok_or("that plugin is gone")?;
                     let old_ai = a
@@ -324,6 +351,7 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
                         use_when,
                         runs_on: String::new(),
                         icon: icon.unwrap_or_default(),
+                        confirm: confirm.unwrap_or(false),
                         // No chord: on the PC it stays off until it gets a shortcut (D139).
                         trigger: Trigger::Hold {
                             chord: String::new(),
@@ -351,7 +379,8 @@ fn apply(va: &mut VoiceActions, edit: &Value) -> Result<String, String> {
 }
 
 /// Apply one `edit` to the saved block `json`:
-/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"template"?,"use_when"?,"icon"?,"ai"?}`
+/// `{"op":"put","id"?,"name","enabled","sink":"paste|webhook|popup|tasker|system","system"?,"skip_ui"?,"url"?,"body"?,"confirm"?,"template"?,"use_when"?,"icon"?,"ai"?}`
+/// (`body` = a webhook's JSON body template, `""` the envelope; `confirm` = ask before sending, left out = unchanged; D210)
 /// (`icon` = a plugin icon id, `""` none, D191; left out = unchanged)
 /// (`skip_ui` = set an alarm without opening the clock, D182)
 /// (`use_when` = the one-line "Use when…" Auto reads, D170)
@@ -571,7 +600,10 @@ pub fn run(plugin: &str, text: &str, raw: &str, app: &str, now_ms: u64, fields: 
         "tasker" => json!({"outcome": "tasker", "body": body}).to_string(),
         "system" => json!({"outcome": "system", "action": system_of(&a), "skip_ui": skip_ui_of(&a), "body": body})
             .to_string(),
-        _ => match webhook::outcome(post(url_of(&a), &body)) {
+        _ => match webhook::outcome(post(
+            url_of(&a),
+            &murmur_core::actions::render_body(body_of(&a), &body),
+        )) {
             Ok(()) => json!({"outcome": "sent", "message": format!("Sent to {}", a.name.trim())})
                 .to_string(),
             Err(m) => fail(m),
@@ -1228,6 +1260,62 @@ mod tests {
         assert!(req.ends_with(
             r#"{"text":"Buy oat milk.","raw":"buy oat milk","app":"notepad.exe","time":"1970-01-01T00:00:00.000Z","fields":{"due":null,"list":"errands","title":"Buy oat milk"}}"#
         ), "{req}");
+    }
+
+    /// D210: a body template is what the webhook posts, filled and escaped.
+    #[cfg(feature = "cloud")]
+    #[test]
+    fn webhook_with_a_body_template_posts_the_filled_template() {
+        let (url, h) = listener("200 OK");
+        let mut a: Value = serde_json::from_str(&hook(&url)).unwrap();
+        a["steps"][0]["body"] = r#"{"to":"{{fields.to}}","message":"{{text}}"}"#.into();
+        // The template's fields come from an AI step; without one the field is empty.
+        let r = v(&run(&a.to_string(), "Say \"hi\"", "say hi", "", 0, ""));
+        assert_eq!(r["outcome"], "sent", "{r}");
+        let req = h.join().unwrap();
+        assert!(
+            req.ends_with(r#"{"to":"","message":"Say \"hi\""}"#),
+            "{req}"
+        );
+    }
+
+    #[test]
+    fn ask_before_sending_and_the_body_template_save_and_list() {
+        let t = r#"{"to":"{{fields.to}}","message":"{{fields.message}}"}"#;
+        let put = json!({"op":"put","name":"Chat","sink":"webhook","url":"https://hooks.example.com/send?token=s3cret",
+            "body": t, "confirm": true});
+        let r = v(&save("", &put.to_string()));
+        assert_eq!(r["ok"], true, "{r}");
+        let it = &items(r["json"].as_str().unwrap())[0];
+        assert_eq!(
+            (it["body"].as_str(), it["confirm"].as_bool()),
+            (Some(t), Some(true))
+        );
+        // An edit without `confirm` keeps it; a blank body is not saved.
+        let id = r["id"].as_str().unwrap();
+        let r2 = v(&save(
+            r["json"].as_str().unwrap(),
+            &json!({"op":"put","id":id,"name":"Chat","sink":"webhook","url":"https://hooks.example.com/send","body":" "}).to_string(),
+        ));
+        let it = &items(r2["json"].as_str().unwrap())[0];
+        assert_eq!(
+            (it["body"].as_str(), it["confirm"].as_bool()),
+            (Some(""), Some(true))
+        );
+        assert!(!r2["json"].as_str().unwrap().contains("\"body\""));
+        // A template that isn't JSON is refused, without the URL's query.
+        let mut bad = put.clone();
+        bad["body"] = r#"{"text":{{text}}}"#.into();
+        let r3 = v(&save("", &bad.to_string()));
+        assert_eq!(r3["ok"], false);
+        assert!(r3["error"].as_str().unwrap().contains("valid JSON"), "{r3}");
+        assert!(!r3.to_string().contains("s3cret"));
+        // A plugin saved before has neither.
+        let old = &items(WINDOWS)[0];
+        assert_eq!(
+            (old["body"].as_str(), old["confirm"].as_bool()),
+            (Some(""), Some(false))
+        );
     }
 
     #[test]
