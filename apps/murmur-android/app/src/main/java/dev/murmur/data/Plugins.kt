@@ -428,6 +428,7 @@ object Plugins {
         // D185: the AI reads the end time or a length; Tasker turns Do not disturb on, then off again.
         Template(DoNotDisturb.TEMPLATE, "Do not disturb", "Silences the phone until a time, via Tasker.", "tasker", DoNotDisturb.AI,
             useWhen = "I ask to silence or mute my phone, or for do not disturb, until a time or for a while", icon = "do_not_disturb_on"),
+        // D209: the AI reads song and artist; Tasker asks Spotify to play the best match.
         Template(PlaySong.TEMPLATE, "Play a song", "Plays a song on Spotify, via Tasker.", "tasker", PlaySong.AI,
             useWhen = "I ask to play or put on a song, maybe by an artist", icon = "music_note"),
     ) + SystemOutput.APPS.map {

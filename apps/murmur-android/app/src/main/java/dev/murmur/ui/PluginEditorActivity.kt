@@ -144,7 +144,7 @@ class PluginEditorActivity : Activity(), DictationScreen {
             taskerBox = card {
                 addView(tv("Tasker setup", TypeScale.META, p.muted).apply { setPadding(dp(20), dp(12), dp(20), 0) })
                 val t = template?.id ?: r?.template
-                // D185's template and Play a song have their own action, so they replace the shared setup.
+                // D185's and D209's templates have their own action, so they replace the shared setup.
                 val setup = when (t) {
                     dev.murmur.data.DoNotDisturb.TEMPLATE -> dev.murmur.data.DoNotDisturb.SETUP
                     dev.murmur.data.PlaySong.TEMPLATE -> dev.murmur.data.PlaySong.SETUP
