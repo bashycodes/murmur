@@ -20,6 +20,11 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Android: a plugin's AI field can be a **Contact field**. Say "tell Dana I'm 10 minutes late"; the phone finds Dana in its contacts and a body template can use `{{fields.to.phone}}` (digits with the country code, no `+`) and `{{fields.to.name}}`. Two matches show a short list to tap one; no match shows "No contact named Dana" and nothing is sent. Such a plugin runs by voice only, not from the share sheet. Contacts are asked for on the first run of such a plugin and never leave the phone, except the picked number and name in that send.
 
+### Fixed
+
+- Windows: a realtime transcription commit that takes longer than the idle limit no longer
+  ends the socket with `idle_timeout` before its transcript is sent.
+
 ## [2.6.0] - 2026-12-19
 
 ### Added
