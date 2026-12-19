@@ -293,7 +293,11 @@ pub fn misspells_an_entry(dict: &Dictionary, text: &str) -> bool {
 /// differs from the target only in case or spacing).
 #[allow(clippy::type_complexity)]
 fn entry_spellings(dict: &Dictionary) -> Vec<((Option<&str>, &str), &str)> {
-    let key = |s: &str| crate::postprocess::word_key(s).to_lowercase();
+    let key = |s: &str| {
+        crate::postprocess::word_key(s)
+            .to_lowercase()
+            .replace(' ', "")
+    };
     let mut out = Vec::new();
     for e in dict.entries.iter().filter(|e| !e.is_snippet) {
         let term = e.replacement.as_deref().unwrap_or(&e.word);
@@ -339,7 +343,8 @@ fn scores(terms: &[&str], transcript: &str, keep_exact: bool) -> Vec<Option<f32>
                     exact[i..i + tw.len()].iter_mut().for_each(|e| *e = true);
                 }
             }
-            for k in tw.len().saturating_sub(1).max(1)..=tw.len() + 1 {
+            // Up to 3 words even for a one-word term: "kay b ex", "k nine x".
+            for k in tw.len().saturating_sub(1).max(1)..=(tw.len() + 1).max(3) {
                 let wins = windows.entry((as_digits, k)).or_insert_with(|| {
                     ws.windows(k)
                         .map(|win| {
@@ -477,6 +482,33 @@ mod tests {
         assert_eq!(entries(&d, "k9x, k9x"), [(None, "k9x")]);
         assert_eq!(select_entries(&d, t, 1), [(None, "k9x")]);
         assert!(select_entries(&d, t, 0).is_empty());
+    }
+
+    #[test]
+    fn a_one_word_entry_matches_three_spoken_words() {
+        use crate::dictionary::DictEntry;
+        let d = Dictionary {
+            entries: vec![
+                DictEntry::word("k9x"),
+                DictEntry::replacement("kaybex", "Q7v"),
+            ],
+        };
+        assert_eq!(entries(&d, "ship k nine x today"), [(None, "k9x")]);
+        assert_eq!(
+            entries(&d, "ship kay b ex today"),
+            [(Some("kaybex"), "Q7v")]
+        );
+        // Three ordinary words still name nothing.
+        assert!(entries(&d, "a cat and a dog ran by").is_empty());
+    }
+
+    #[test]
+    fn a_spacing_only_replacement_is_a_plain_term() {
+        use crate::dictionary::DictEntry;
+        let d = Dictionary {
+            entries: vec![DictEntry::replacement("quill mate", "Quillmate")],
+        };
+        assert_eq!(entries(&d, "open quill mate"), [(None, "Quillmate")]);
     }
 
     #[test]

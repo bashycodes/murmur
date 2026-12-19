@@ -265,7 +265,18 @@ clearly refers to that name.)";
 
 /// D212: follows a DICTIONARY line with a pair, in the user message only, so
 /// the cached system prompt of every [`PromptVersion`] stays the same.
-pub(super) const DICT_PAIRS_RULE: &str = "(\"a \u{2192} B\": the speech-to-text may write B as a or something like it; where it means B, write B.)";
+pub(super) const DICT_PAIRS_RULE: &str =
+    "(\"x \u{2192} Y\": x is how speech-to-text may mishear Y; where the \
+speaker meant Y, write Y.)";
+
+/// Dictionary text as one prompt item: no line breaks, control characters
+/// or arrows of its own (they would forge a line or a pair).
+fn prompt_item(s: &str) -> String {
+    s.split(|c: char| c.is_control() || c == '\u{2192}')
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 /// D108: the on-screen names (`screen_names::name_candidates` of the raw
 /// screen words, newest first) that `transcript` plausibly misspells, picked
@@ -503,7 +514,10 @@ pub fn build_prompt_versioned(
     };
     let terms = entries
         .iter()
-        .map(|&(k, t)| k.map_or(t.to_string(), |k| format!("{k} \u{2192} {t}")))
+        .map(|&(k, t)| match k {
+            Some(k) => format!("{} \u{2192} {}", prompt_item(k), prompt_item(t)),
+            None => prompt_item(t),
+        })
         .collect::<Vec<_>>()
         .join(", ");
     let screen_names = screen_names.join(", ");
