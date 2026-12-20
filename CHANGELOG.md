@@ -16,6 +16,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+## [2.6.3] - 2026-12-20
+
 ### Fixed
 
 - AI cleanup: every cleanup now lists up to 20 dictionary terms, even when speech-to-text heard a term as an ordinary word nothing matches. Terms near the dictation come first, then the ones you dictate most (both apps count each term's uses), then the newest; a term travels with its sound-alikes. A tidy dictation now also reaches the on-device AI when the dictionary has a short term or one with a digit (ordinary terms still skip it).
@@ -2013,7 +2015,8 @@ Murmur 2.0: every engine is set up in one place and every function runs on the o
   adaptive connect timeout, connection pre-warm.
 - All P1/P2 findings of the 2026-10-22 review (`docs/reviews/2026-10-22-integration.md`).
 
-[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.6.2...HEAD
+[Unreleased]: https://github.com/bashycodes/murmur/compare/v2.6.3...HEAD
+[2.6.3]: https://github.com/bashycodes/murmur/compare/v2.6.2...v2.6.3
 [2.6.2]: https://github.com/bashycodes/murmur/compare/v2.6.1...v2.6.2
 [2.6.1]: https://github.com/bashycodes/murmur/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/bashycodes/murmur/compare/v2.5.1...v2.6.0
