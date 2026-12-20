@@ -3588,6 +3588,7 @@ fn insights_count_route_and_fixes() {
         word: "gh".into(),
         replacement: Some("GitHub".into()),
         is_snippet: false,
+        uses: 0,
     });
     let mut r = rig_with(Fake::default(), prefs, |core| {
         Arc::new(Scripted {
@@ -3603,6 +3604,9 @@ fn insights_count_route_and_fixes() {
     assert_eq!(v.routes_7d.cloud, 1);
     assert_eq!(v.routes_7d.unknown, 0);
     assert_eq!((v.fixes.ai, v.fixes.dictionary), (1, 1));
+    // D213: the entry's term is in the text: one use, saved.
+    assert_eq!(r.c.prefs.read().unwrap().dictionary[0].uses, 1);
+    assert!(r.fake.log().contains(&"save_prefs".to_string()));
 }
 
 #[test]

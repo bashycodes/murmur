@@ -578,6 +578,7 @@ fn meeting_chunks_skip_the_ai_cleanup_but_keep_the_dictation_settings() {
         word: "Kubernetes".into(),
         replacement: None,
         is_snippet: false,
+        uses: 0,
     });
     p.languages = vec!["he".into()];
     let c = session_config(&p);

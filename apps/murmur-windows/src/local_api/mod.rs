@@ -308,6 +308,7 @@ pub fn session_config(
                 word: w,
                 replacement: None,
                 is_snippet: false,
+                uses: 0,
             }));
     }
     cfg.max_samples = samples.max(1) as u64;
@@ -644,6 +645,7 @@ mod tests {
             word: "Quillon".into(),
             replacement: None,
             is_snippet: false,
+            uses: 0,
         }];
         let c = session_config(
             &p,

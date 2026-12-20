@@ -10,8 +10,10 @@
 //! same opening ("hyperbolic..."), always with the term's opening sound. A
 //! dictation with no near term gets the prompt without a dictionary. D212:
 //! the cleanup prompt matches each entry's sound-alike too and keeps exact
-//! spellings ([`select_entries`]); other callers leave exact ones out. The model decides whether a named term is meant; nothing
-//! here rewrites text.
+//! spellings ([`select_entries`]); other callers leave exact ones out.
+//! D213: the cleanup prompt names up to 20 terms whether or not they match
+//! ([`prompt_entries`]); matching only orders them. The model decides
+//! whether a named term is meant; nothing here rewrites text.
 
 use std::collections::{HashMap, HashSet};
 
@@ -246,7 +248,8 @@ pub fn select_terms<'a>(terms: &[&'a str], transcript: &str, cap: usize) -> Vec<
     picked.into_iter().map(|(_, _, t)| t).collect()
 }
 
-/// D212: the dictionary entries a cleanup prompt names for `transcript`,
+/// D212: the dictionary entries `transcript` comes near (D213: they lead
+/// [`prompt_entries`]),
 /// closest first, at most `cap`, as `(sound-alike, term)`: a term near the
 /// transcript (plain or a replacement's target) is `(None, term)`; a
 /// replacement whose sound-alike is near is `(Some(word), target)`. Exact
@@ -281,11 +284,74 @@ pub fn select_entries<'a>(
         .collect()
 }
 
-/// Does `text` hold a likely misspelling of an entry's term or sound-alike
-/// ([`select_entries`] without exact spellings, which need no fix)?
-pub fn misspells_an_entry(dict: &Dictionary, text: &str) -> bool {
-    let s: Vec<&str> = entry_spellings(dict).iter().map(|&(_, s)| s).collect();
-    scores(&s, text, false).iter().any(Option::is_some)
+/// D213: the dictionary entries every cleanup prompt names, at most `cap`
+/// terms. One term's entries travel together (its sound-alike pairs and its
+/// plain word), and the cap counts terms, not lines. Order: terms this
+/// transcript names ([`select_entries`], closest first), then the most
+/// used ([`crate::dictionary::DictEntry::uses`], summed over the term's
+/// entries), then the newest (latest in the list). With `cap` terms or
+/// fewer, every entry is named, matched or not: speech-to-text keeps
+/// inventing new spellings of a short term that no match finds. Snippets
+/// are never named.
+pub fn prompt_entries<'a>(
+    dict: &'a Dictionary,
+    transcript: &str,
+    cap: usize,
+) -> Vec<(Option<&'a str>, &'a str)> {
+    struct Unit<'a> {
+        key: String,
+        items: Vec<(Option<&'a str>, &'a str)>,
+        uses: u32,
+        newest: usize,
+    }
+    let mut units: Vec<Unit<'a>> = Vec::new();
+    for (i, e) in dict
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| !e.is_snippet)
+    {
+        let term = e.replacement.as_deref().unwrap_or(&e.word);
+        let item = if term != e.word && spelling_key(term) != spelling_key(&e.word) {
+            (Some(e.word.as_str()), term)
+        } else {
+            (None, term)
+        };
+        let key = term.to_lowercase();
+        let u = match units.iter().position(|u| u.key == key) {
+            Some(p) => &mut units[p],
+            None => {
+                units.push(Unit {
+                    key,
+                    items: Vec::new(),
+                    uses: 0,
+                    newest: 0,
+                });
+                units.last_mut().expect("just pushed")
+            }
+        };
+        let lower = |(k, t): (Option<&str>, &str)| (k.map(str::to_lowercase), t.to_lowercase());
+        if !u.items.iter().any(|&x| lower(x) == lower(item)) {
+            u.items.push(item);
+        }
+        u.uses = u.uses.saturating_add(e.uses);
+        u.newest = i;
+    }
+    let matched: Vec<String> = select_entries(dict, transcript, usize::MAX)
+        .into_iter()
+        .map(|(_, t)| t.to_lowercase())
+        .collect();
+    units.sort_by_key(|u| {
+        (
+            matched
+                .iter()
+                .position(|m| *m == u.key)
+                .unwrap_or(usize::MAX),
+            std::cmp::Reverse(u.uses),
+            std::cmp::Reverse(u.newest),
+        )
+    });
+    units.into_iter().take(cap).flat_map(|u| u.items).collect()
 }
 
 /// Every spelling to match, with the prompt item it names: each
@@ -293,11 +359,7 @@ pub fn misspells_an_entry(dict: &Dictionary, text: &str) -> bool {
 /// differs from the target only in case or spacing).
 #[allow(clippy::type_complexity)]
 fn entry_spellings(dict: &Dictionary) -> Vec<((Option<&str>, &str), &str)> {
-    let key = |s: &str| {
-        crate::postprocess::word_key(s)
-            .to_lowercase()
-            .replace(' ', "")
-    };
+    let key = spelling_key;
     let mut out = Vec::new();
     for e in dict.entries.iter().filter(|e| !e.is_snippet) {
         let term = e.replacement.as_deref().unwrap_or(&e.word);
@@ -307,6 +369,14 @@ fn entry_spellings(dict: &Dictionary) -> Vec<((Option<&str>, &str), &str)> {
         }
     }
     out
+}
+
+/// A spelling with case and spacing ignored: a sound-alike equal to its
+/// target under it is no sound-alike.
+fn spelling_key(s: &str) -> String {
+    crate::postprocess::word_key(s)
+        .to_lowercase()
+        .replace(' ', "")
 }
 
 /// How close each of `terms` comes to a window of `transcript` (`None`:
@@ -382,6 +452,7 @@ pub fn names_a_term(terms: &[&str], phrase: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dictionary::DictEntry;
 
     fn sel<'a>(terms: &[&'a str], t: &str) -> Vec<&'a str> {
         select_terms(terms, t, MAX_PROMPT_TERMS)
@@ -419,7 +490,6 @@ mod tests {
     }
 
     fn short_term_dict() -> Dictionary {
-        use crate::dictionary::DictEntry;
         Dictionary {
             entries: vec![
                 DictEntry::word("k9x"),
@@ -430,6 +500,54 @@ mod tests {
                 DictEntry::word("Quillmate"),
             ],
         }
+    }
+
+    #[test]
+    fn prompt_entries_name_a_short_term_on_an_unseen_variant() {
+        let d = Dictionary {
+            entries: vec![
+                DictEntry::word("q4z"),
+                DictEntry::replacement("cue for zed", "q4z"),
+                DictEntry::snippet("my sig", "Best"),
+            ],
+        };
+        // No spelling near q4z: the term and its sound-alike still go.
+        assert_eq!(
+            prompt_entries(&d, "send the queue forest now", MAX_PROMPT_TERMS),
+            [(None, "q4z"), (Some("cue for zed"), "q4z")]
+        );
+    }
+
+    #[test]
+    fn prompt_entries_rank_matched_then_used_then_newest() {
+        let mut d = Dictionary {
+            entries: (0..25)
+                .map(|i| DictEntry::word(&format!("Zorbex{i}")))
+                .collect(),
+        };
+        d.entries[3].uses = 5;
+        d.entries[7].uses = 9;
+        d.entries
+            .push(DictEntry::replacement("marbel ford", "Marbleford"));
+        let got = prompt_entries(&d, "Meet me in Marbelford.", 20);
+        assert_eq!(got.len(), 20);
+        assert_eq!(got[0], (Some("marbel ford"), "Marbleford"), "matched first");
+        assert_eq!(got[1], (None, "Zorbex7"));
+        assert_eq!(got[2], (None, "Zorbex3"));
+        // Then newest first: 24, 23, ...
+        assert_eq!(got[3], (None, "Zorbex24"));
+        assert_eq!(got[19], (None, "Zorbex8"));
+        // A term's entries count once against the cap.
+        let mut d = Dictionary {
+            entries: vec![DictEntry::word("q4z"), DictEntry::word("Vellmar")],
+        };
+        d.entries
+            .push(DictEntry::replacement("cue four zee", "q4z"));
+        d.entries[0].uses = 3;
+        assert_eq!(
+            prompt_entries(&d, "hello", 1),
+            [(None, "q4z"), (Some("cue four zee"), "q4z")]
+        );
     }
 
     #[test]
@@ -486,7 +604,6 @@ mod tests {
 
     #[test]
     fn a_one_word_entry_matches_three_spoken_words() {
-        use crate::dictionary::DictEntry;
         let d = Dictionary {
             entries: vec![
                 DictEntry::word("k9x"),
@@ -504,18 +621,10 @@ mod tests {
 
     #[test]
     fn a_spacing_only_replacement_is_a_plain_term() {
-        use crate::dictionary::DictEntry;
         let d = Dictionary {
             entries: vec![DictEntry::replacement("quill mate", "Quillmate")],
         };
         assert_eq!(entries(&d, "open quill mate"), [(None, "Quillmate")]);
-    }
-
-    #[test]
-    fn an_exactly_spelled_entry_needs_no_fix() {
-        let d = short_term_dict();
-        assert!(!misspells_an_entry(&d, "Deploy k9x and Quillmate."));
-        assert!(misspells_an_entry(&d, "Push it to kaynine ex."));
     }
 
     #[test]

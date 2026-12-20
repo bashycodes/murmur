@@ -28,6 +28,14 @@ pub struct DictEntry {
     pub replacement: Option<String>,
     #[serde(default)]
     pub is_snippet: bool,
+    /// D213: dictations whose text held this entry's term (the controller
+    /// counts them); ranks the entry for the AI cleanup. Missing = 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub uses: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

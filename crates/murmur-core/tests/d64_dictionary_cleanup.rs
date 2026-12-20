@@ -1,7 +1,7 @@
-//! D64: the AI cleanup sees the dictionary terms a dictation plausibly
-//! misspells, in the per-dictation user message only; a tidy dictation
-//! with such a misspelling wakes the on-device model; the rules keep a
-//! repeated word that is an entry.
+//! D64/D213: the AI cleanup sees up to 20 dictionary terms (those the
+//! dictation plausibly misspells first), in the per-dictation user message
+//! only; a tidy dictation with a dictionary wakes the on-device model; the
+//! rules keep a repeated word that is an entry.
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -89,9 +89,12 @@ fn a_tidy_dictation_with_a_misspelled_entry_wakes_the_on_device_model() {
     let t = "The Zentroba invoice went out this morning.";
     let r = dictate(t, "local", with_dict(&["Zentrova", "Quillmate"]));
     assert_eq!(r.prompts.len(), 1, "{:?}", r.fallback_reason);
-    assert_eq!(dictionary_line(&r.prompts[0]), Some("Zentrova"));
-    // Without the entry the same line is "already clean".
+    assert_eq!(dictionary_line(&r.prompts[0]), Some("Zentrova, Quillmate"));
+    // D213: any dictionary term wakes it (the prompt names every term).
     let r = dictate(t, "local", with_dict(&["Quillmate"]));
+    assert_eq!(dictionary_line(&r.prompts[0]), Some("Quillmate"));
+    // Without a dictionary the same line is "already clean".
+    let r = dictate(t, "local", with_dict(&[]));
     assert!(r.prompts.is_empty());
     assert_eq!(r.fallback_reason.as_deref(), Some("llm_skipped_clean"));
 }
@@ -108,8 +111,8 @@ fn a_repeated_word_that_is_an_entry_reaches_the_on_device_model_whole() {
         r.prompts[0].transcript
     );
     assert_eq!(r.hotwords, vec!["BopBop".to_string()]);
-    // Without the entry it is a stutter, and the tidy line skips the model.
-    let r = dictate(t, "local", with_dict(&["Quillmate"]));
+    // Without a dictionary it is a stutter, and the tidy line skips the model.
+    let r = dictate(t, "local", with_dict(&[]));
     assert!(r.prompts.is_empty());
 }
 
@@ -119,7 +122,8 @@ fn ai_cleanup_names_the_entry_in_the_user_message_and_keeps_the_cached_prefix() 
     let with = dictate(t, "cloud", with_dict(&["Quillmate", "Marbleford"]));
     let without = dictate(t, "cloud", with_dict(&[]));
     let (a, b) = (&with.prompts[0], &without.prompts[0]);
-    assert_eq!(dictionary_line(a), Some("Quillmate"));
+    // D213: the unmatched entry is named too, after the matched one.
+    assert_eq!(dictionary_line(a), Some("Quillmate, Marbleford"));
     assert_eq!(dictionary_line(b), None);
     assert_eq!(a.system, b.system, "system prompt unchanged");
     assert_eq!(a.examples, b.examples, "few-shots unchanged");

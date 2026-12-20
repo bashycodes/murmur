@@ -596,16 +596,19 @@ mod tests {
                 word: "gh".into(),
                 replacement: Some("GitHub".into()),
                 is_snippet: false,
+                uses: 0,
             },
             DictEntry {
                 word: "Kubernetes".into(),
                 replacement: None,
                 is_snippet: false,
+                uses: 0,
             },
             DictEntry {
                 word: "addr".into(),
                 replacement: Some("1 Main St".into()),
                 is_snippet: true,
+                uses: 0,
             },
         ];
         assert_eq!(

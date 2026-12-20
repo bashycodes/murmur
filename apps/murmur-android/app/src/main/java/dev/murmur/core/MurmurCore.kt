@@ -322,8 +322,11 @@ data class Styles(
     }
 }
 
-/** Shared dictionary/snippet export row `{word, replacement, isSnippet}`. */
-data class DictEntry(val word: String, val replacement: String? = null, val isSnippet: Boolean = false)
+/**
+ * Shared dictionary/snippet export row `{word, replacement, isSnippet, uses}`. D213: [uses] = dictations
+ * whose text held the entry's term ([DictionaryStore.recordUse]); ranks it for the AI cleanup.
+ */
+data class DictEntry(val word: String, val replacement: String? = null, val isSnippet: Boolean = false, val uses: Int = 0)
 
 /**
  * murmur_router `SessionRoute`: the route a live session is on (`nativeStartSessionInfo` /

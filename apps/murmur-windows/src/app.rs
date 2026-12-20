@@ -286,6 +286,11 @@ fn save_prefs(app: &AppHandle, state: &AppState, mut prefs: Prefs) -> Result<(),
     // Whatever the page sent, what is saved now is the current schema.
     prefs.prefs_rev = crate::prefs::PREFS_REV;
     prefs.dictionary = crate::dictionary::normalize(prefs.dictionary);
+    // D213: use counts are the controller's; a page's copy may be older.
+    crate::dictionary::keep_uses(
+        &mut prefs.dictionary,
+        &state.prefs.read().unwrap().dictionary,
+    );
     // Rev 10: a page or an older build may still send D105's webhook fields.
     prefs.take_legacy_webhook();
     prefs.validate()?;

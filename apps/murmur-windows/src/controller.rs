@@ -1040,6 +1040,17 @@ impl Controller {
         self.platform.history_changed();
     }
 
+    /// D213: +1 use for every personal dictionary entry whose term `text`
+    /// holds (`Dictionary::used_in`); `true` when any count changed.
+    fn count_dictionary_uses(&self, text: &str) -> bool {
+        let mut p = self.prefs.write().unwrap();
+        let hits = crate::core_adapter::to_core_dict(&p.dictionary).used_in(text);
+        for &i in &hits {
+            p.dictionary[i].uses = p.dictionary[i].uses.saturating_add(1);
+        }
+        !hits.is_empty()
+    }
+
     /// History row (and insights, learn-from-edits) of a dictation.
     fn record_dictation(&self, info: SessionInfo, paste: &Result<(), String>) {
         let Some(r) = info.result else { return };
@@ -1077,6 +1088,9 @@ impl Controller {
             }
             drop(s);
             self.platform.insights_changed();
+        }
+        if words > 0 && self.count_dictionary_uses(&plain) {
+            self.platform.save_prefs();
         }
         let mut row = None;
         if let Some(h) = &self.history {

@@ -99,12 +99,14 @@ impl Suggestions {
                 word: s.heard,
                 replacement: Some(s.word),
                 is_snippet: false,
+                uses: 0,
             }
         } else {
             DictEntry {
                 word: s.word,
                 replacement: None,
                 is_snippet: false,
+                uses: 0,
             }
         })
     }
@@ -194,6 +196,7 @@ mod tests {
                 word: (*w).into(),
                 replacement: None,
                 is_snippet: false,
+                uses: 0,
             })
             .collect()
     }

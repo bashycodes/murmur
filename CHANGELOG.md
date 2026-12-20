@@ -18,6 +18,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ### Fixed
 
+- AI cleanup: every cleanup now lists up to 20 dictionary terms, even when speech-to-text heard a term as an ordinary word nothing matches. Terms near the dictation come first, then the ones you dictate most (both apps count each term's uses), then the newest; a term travels with its sound-alikes.
+
 - Android: a speech model load that ends during a dictation no longer frees that dictation's engine when the dictionary or language changed at the same moment; the switch waits for the dictation to end.
 
 ## [2.6.2] - 2026-12-19

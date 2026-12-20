@@ -68,6 +68,7 @@ impl TeamEntry {
             word: self.word.clone(),
             replacement: self.replacement.clone(),
             is_snippet: false,
+            uses: 0,
         }
     }
 }

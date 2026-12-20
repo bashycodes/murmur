@@ -386,6 +386,31 @@ pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeLearnEdit(
     guard(std::ptr::null_mut(), || out(&mut env, &r))
 }
 
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_core_NativeMurmurCore_nativeDictionaryUsedIn(
+    mut env: JNIEnv,
+    _c: JClass,
+    dict: JString,
+    text: JString,
+) -> jstring {
+    let r = guard("[]".to_owned(), || {
+        match (
+            jstr(&mut env, &dict, "dictionary_used_in dictionary"),
+            jstr(&mut env, &text, "dictionary_used_in text"),
+        ) {
+            (Some(d), Some(t)) => match murmur_core::dictionary::Dictionary::from_json(&d) {
+                Ok(d) => serde_json::to_string(&d.used_in(&t)).expect("indices serialize"),
+                Err(e) => {
+                    set_error(format!("dictionary_used_in: {e}"));
+                    "[]".to_owned()
+                }
+            },
+            _ => "[]".to_owned(),
+        }
+    });
+    guard(std::ptr::null_mut(), || out(&mut env, &r))
+}
+
 // ---- D17 router (JNI_CONTRACT.md "Router") -------------------------------
 // The handle returned by nativeOpenRouter works with every session symbol above.
 

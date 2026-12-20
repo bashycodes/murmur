@@ -284,7 +284,22 @@ class DictionaryStore(context: Context) {
         cache = entries
     }
 
-    fun upsert(e: DictEntry) = replaceAll(DictionaryMerge.merge(all(), listOf(e)))
+    /** An edited entry keeps the use count of the word it replaces (D213). */
+    fun upsert(e: DictEntry) {
+        val old = all().firstOrNull { it.word.equals(e.word, ignoreCase = true) }
+        replaceAll(DictionaryMerge.merge(all(), listOf(if (old != null && e.uses == 0) e.copy(uses = old.uses) else e)))
+    }
+
+    /**
+     * D213: +1 use for every entry [usedIn] names (indices into the list it gets; the core's
+     * `Dictionary::used_in`). No [onChange]: counts don't change the engine.
+     */
+    @Synchronized
+    fun recordUse(usedIn: (List<DictEntry>) -> List<Int>) {
+        val all = all()
+        val hit = usedIn(all).toSet()
+        if (hit.isNotEmpty()) write(all.mapIndexed { i, e -> if (i in hit) e.copy(uses = e.uses + 1) else e })
+    }
     fun remove(word: String) = replaceAll(all().filterNot { it.word.equals(word, ignoreCase = true) })
     fun importJson(json: String): Int { val inc = CoreJson.decodeDictionary(json); replaceAll(DictionaryMerge.merge(all(), inc)); return inc.size }
     fun exportJson(): String = CoreJson.encodeDictionary(all())

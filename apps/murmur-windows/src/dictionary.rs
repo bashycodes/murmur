@@ -20,6 +20,8 @@ enum AnyEntry {
         replacement: Option<String>,
         #[serde(default, rename = "isSnippet", alias = "is_snippet")]
         is_snippet: bool,
+        #[serde(default)]
+        uses: u32,
     },
 }
 
@@ -36,7 +38,12 @@ fn key(w: &str) -> String {
     w.trim().to_lowercase()
 }
 
-fn clean(word: String, replacement: Option<String>, is_snippet: bool) -> Option<DictEntry> {
+fn clean(
+    word: String,
+    replacement: Option<String>,
+    is_snippet: bool,
+    uses: u32,
+) -> Option<DictEntry> {
     let word = word.trim().to_string();
     if word.is_empty() {
         return None;
@@ -51,6 +58,7 @@ fn clean(word: String, replacement: Option<String>, is_snippet: bool) -> Option<
         word,
         replacement,
         is_snippet,
+        uses,
     })
 }
 
@@ -64,12 +72,13 @@ pub fn parse(json: &str) -> Result<(Vec<DictEntry>, usize), String> {
     let mut out: Vec<DictEntry> = Vec::new();
     for e in raw {
         let e = match e {
-            AnyEntry::Word(w) => clean(w, None, false),
+            AnyEntry::Word(w) => clean(w, None, false, 0),
             AnyEntry::Full {
                 word,
                 replacement,
                 is_snippet,
-            } => clean(word, replacement, is_snippet),
+                uses,
+            } => clean(word, replacement, is_snippet, uses),
         };
         let Some(e) = e else { continue };
         match out.iter_mut().find(|o| key(&o.word) == key(&e.word)) {
@@ -129,6 +138,17 @@ pub fn export(entries: &[DictEntry]) -> String {
     serde_json::to_string_pretty(entries).expect("entries serialise")
 }
 
+/// D213: each entry keeps the higher of its use count and that of the
+/// same word (case ignored) in `current`, so a page that loaded before a
+/// dictation, or an edited entry, doesn't lose the controller's counts.
+pub fn keep_uses(entries: &mut [DictEntry], current: &[DictEntry]) {
+    for e in entries {
+        if let Some(c) = current.iter().find(|c| key(&c.word) == key(&e.word)) {
+            e.uses = e.uses.max(c.uses);
+        }
+    }
+}
+
 /// Validate an edited list from the UI (same rules as import).
 pub fn normalize(entries: Vec<DictEntry>) -> Vec<DictEntry> {
     let json = serde_json::to_string(&entries).expect("entries serialise");
@@ -144,7 +164,23 @@ mod tests {
             word: w.into(),
             replacement: r.map(Into::into),
             is_snippet: s,
+            uses: 0,
         }
+    }
+
+    #[test]
+    fn use_counts_load_from_old_files_and_survive_a_page_save() {
+        let (mut v, _) = parse(r#"[{"word":"q4z"},{"word":"Vellmar","uses":4}]"#).unwrap();
+        assert_eq!((v[0].uses, v[1].uses), (0, 4));
+        assert!(
+            !export(&v[..1]).contains("uses"),
+            "a zero count is not written"
+        );
+        // A page that loaded before the last dictations sends older counts.
+        let mut current = v.clone();
+        current[0].uses = 2;
+        keep_uses(&mut v, &current);
+        assert_eq!((v[0].uses, v[1].uses), (2, 4));
     }
 
     #[test]

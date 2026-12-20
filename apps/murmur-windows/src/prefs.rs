@@ -877,6 +877,7 @@ impl Prefs {
             word: e.word,
             replacement: e.replacement,
             is_snippet: e.is_snippet,
+            uses: e.uses,
         })
         .collect()
     }
@@ -1404,22 +1405,26 @@ mod tests {
                 word: "Korra".into(),
                 replacement: None,
                 is_snippet: false,
+                uses: 0,
             },
             DictEntry {
                 word: "gh".into(),
                 replacement: Some("GitHub".into()),
                 is_snippet: false,
+                uses: 0,
             },
             DictEntry {
                 word: "my address".into(),
                 replacement: Some("1 Main St".into()),
                 is_snippet: true,
+                uses: 0,
             },
         ];
         p.dictionary.push(DictEntry {
             word: "  ".into(),
             replacement: None,
             is_snippet: false,
+            uses: 0,
         });
         let c = p.session_config();
         assert_eq!(c.languages, vec!["en"]);
@@ -1433,6 +1438,7 @@ mod tests {
             word: w.into(),
             replacement: r.map(Into::into),
             is_snippet: false,
+            uses: 0,
         };
         p.team_dictionary = vec![
             team("KORRA", Some("Korra Labs")),
