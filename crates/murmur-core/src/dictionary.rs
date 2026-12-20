@@ -51,6 +51,10 @@ impl DictEntry {
             uses: 0,
         }
     }
+    /// The spelling the user wants: the replacement, else the word.
+    pub fn term(&self) -> &str {
+        self.replacement.as_deref().unwrap_or(&self.word)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,7 +79,7 @@ impl Dictionary {
         self.entries
             .iter()
             .filter(|e| !e.is_snippet)
-            .map(|e| e.replacement.as_deref().unwrap_or(&e.word))
+            .map(DictEntry::term)
             .collect()
     }
 
@@ -98,19 +102,13 @@ impl Dictionary {
                             .is_some_and(char::is_alphanumeric)
                 })
         };
+        // One use per term and dictation, however many entries share it.
+        let mut seen = std::collections::HashSet::new();
         self.entries
             .iter()
             .enumerate()
-            .filter(|(_, e)| !e.is_snippet)
-            .filter(|(_, e)| {
-                is_word(
-                    &e.replacement
-                        .as_deref()
-                        .unwrap_or(&e.word)
-                        .trim()
-                        .to_lowercase(),
-                )
-            })
+            .filter(|(_, e)| !e.is_snippet && is_word(&e.term().trim().to_lowercase()))
+            .filter(|(_, e)| seen.insert(crate::cleanup::terms::spelling_key(e.term())))
             .map(|(i, _)| i)
             .collect()
     }
@@ -207,6 +205,16 @@ mod tests {
             ],
         };
         assert_eq!(d.used_in("Ship Q4Z to vellmar, via kwill bay."), [0, 1, 3]);
+        // A term with several entries (any spacing) counts once.
+        let d = Dictionary {
+            entries: vec![
+                DictEntry::word("Quillmate"),
+                DictEntry::replacement("quill mate", "Quill mate"),
+                DictEntry::replacement("kwil mate", "Quillmate"),
+            ],
+        };
+        assert_eq!(d.used_in("the quill mate notes"), [1]);
+        assert_eq!(d.used_in("the Quillmate notes"), [0]);
         // Inside a longer word is not a use.
         assert!(d.used_in("q4zz and orbit").is_empty());
     }

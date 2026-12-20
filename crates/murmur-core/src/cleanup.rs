@@ -753,12 +753,13 @@ pub fn llm_can_help(text: &str, cat: AppCategory, language: Option<&str>) -> boo
     lower_start || unpunctuated || help || repeat || run_on || enumeration || numbers
 }
 
-/// D213: does `dict` hold a term (any non-snippet entry)? Then the
-/// on-device LLM runs even when [`llm_can_help`] finds the text tidy: every
-/// cleanup prompt names the terms, and a tidy transcript may hold a real
-/// word speech-to-text heard for one (D64/D212 matched misspellings only).
-pub fn dictionary_can_help(dict: &Dictionary) -> bool {
-    dict.entries.iter().any(|e| !e.is_snippet)
+/// D64/D212/D213: should the on-device LLM run even when [`llm_can_help`]
+/// finds the text tidy? Yes when `text` holds a likely misspelling of a term
+/// or sound-alike, or when `dict` has a short or digit term: speech-to-text
+/// turns those into ordinary words no match finds, and the prompt names them
+/// anyway. Ordinary terms alone keep the skip.
+pub fn dictionary_can_help(text: &str, dict: &Dictionary) -> bool {
+    terms::misspells_an_entry(dict, text) || terms::has_short_or_digit_term(dict)
 }
 
 /// Run `cleaner` on its own thread with a hard `timeout`; on timeout the

@@ -138,7 +138,7 @@ pub(super) fn finish_text(
     if run_llm
         && cfg.llm_skip_clean
         && !cleanup::llm_can_help(&text, ctx.app_category, language.as_deref())
-        && !cleanup::dictionary_can_help(&cfg.dictionary)
+        && !cleanup::dictionary_can_help(&text, &cfg.dictionary)
     {
         if let Some(cl) = local_cleaner.take() {
             local_cleaner = match cleanup::first_ready_engine(&cl) {

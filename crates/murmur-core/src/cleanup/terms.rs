@@ -311,13 +311,13 @@ pub fn prompt_entries<'a>(
         .enumerate()
         .filter(|(_, e)| !e.is_snippet)
     {
-        let term = e.replacement.as_deref().unwrap_or(&e.word);
+        let term = e.term();
         let item = if term != e.word && spelling_key(term) != spelling_key(&e.word) {
             (Some(e.word.as_str()), term)
         } else {
             (None, term)
         };
-        let key = term.to_lowercase();
+        let key = spelling_key(term);
         let u = match units.iter().position(|u| u.key == key) {
             Some(p) => &mut units[p],
             None => {
@@ -339,7 +339,7 @@ pub fn prompt_entries<'a>(
     }
     let matched: Vec<String> = select_entries(dict, transcript, usize::MAX)
         .into_iter()
-        .map(|(_, t)| t.to_lowercase())
+        .map(|(_, t)| spelling_key(t))
         .collect();
     units.sort_by_key(|u| {
         (
@@ -354,6 +354,22 @@ pub fn prompt_entries<'a>(
     units.into_iter().take(cap).flat_map(|u| u.items).collect()
 }
 
+/// Does `text` hold a likely misspelling of an entry's term or sound-alike
+/// ([`select_entries`] without exact spellings, which need no fix)?
+pub fn misspells_an_entry(dict: &Dictionary, text: &str) -> bool {
+    let s: Vec<&str> = entry_spellings(dict).iter().map(|&(_, s)| s).collect();
+    scores(&s, text, false).iter().any(Option::is_some)
+}
+
+/// D213: does `dict` hold a term no match can find on a new spelling: at
+/// most [`EXACT_ONLY_LEN`] letters or digits, or with a digit ("q4z")?
+pub fn has_short_or_digit_term(dict: &Dictionary) -> bool {
+    dict.entries.iter().filter(|e| !e.is_snippet).any(|e| {
+        let norm: String = words(e.term()).into_iter().map(|w| w.norm).collect();
+        norm.chars().count() <= EXACT_ONLY_LEN || norm.chars().any(|c| c.is_ascii_digit())
+    })
+}
+
 /// Every spelling to match, with the prompt item it names: each
 /// non-snippet entry's term, and a replacement's sound-alike (unless it
 /// differs from the target only in case or spacing).
@@ -362,7 +378,7 @@ fn entry_spellings(dict: &Dictionary) -> Vec<((Option<&str>, &str), &str)> {
     let key = spelling_key;
     let mut out = Vec::new();
     for e in dict.entries.iter().filter(|e| !e.is_snippet) {
-        let term = e.replacement.as_deref().unwrap_or(&e.word);
+        let term = e.term();
         out.push(((None, term), term));
         if term != e.word && key(term) != key(&e.word) {
             out.push(((Some(e.word.as_str()), term), e.word.as_str()));
@@ -373,7 +389,7 @@ fn entry_spellings(dict: &Dictionary) -> Vec<((Option<&str>, &str), &str)> {
 
 /// A spelling with case and spacing ignored: a sound-alike equal to its
 /// target under it is no sound-alike.
-fn spelling_key(s: &str) -> String {
+pub(crate) fn spelling_key(s: &str) -> String {
     crate::postprocess::word_key(s)
         .to_lowercase()
         .replace(' ', "")
@@ -625,6 +641,42 @@ mod tests {
             entries: vec![DictEntry::replacement("quill mate", "Quillmate")],
         };
         assert_eq!(entries(&d, "open quill mate"), [(None, "Quillmate")]);
+    }
+
+    #[test]
+    fn an_exactly_spelled_entry_needs_no_fix() {
+        let d = short_term_dict();
+        assert!(!misspells_an_entry(&d, "Deploy k9x and Quillmate."));
+        assert!(misspells_an_entry(&d, "Push it to kaynine ex."));
+    }
+
+    #[test]
+    fn short_or_digit_terms_are_found() {
+        let d = |w: &str| Dictionary {
+            entries: vec![DictEntry::word("Quillmate"), DictEntry::word(w)],
+        };
+        assert!(has_short_or_digit_term(&d("Vex")));
+        assert!(has_short_or_digit_term(&d("Velk42")));
+        assert!(!has_short_or_digit_term(&d("Marbleford")));
+        let snippet = Dictionary {
+            entries: vec![DictEntry::snippet("q4", "body")],
+        };
+        assert!(!has_short_or_digit_term(&snippet));
+    }
+
+    #[test]
+    fn prompt_entries_group_a_term_across_spacing() {
+        let d = Dictionary {
+            entries: vec![
+                DictEntry::word("Quillmate"),
+                DictEntry::word("Vellmar"),
+                DictEntry::replacement("kwil mate", "Quill mate"),
+            ],
+        };
+        assert_eq!(
+            prompt_entries(&d, "hello", 1),
+            [(None, "Quillmate"), (Some("kwil mate"), "Quill mate")]
+        );
     }
 
     #[test]

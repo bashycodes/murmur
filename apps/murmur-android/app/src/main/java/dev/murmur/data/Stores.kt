@@ -271,6 +271,7 @@ class DictionaryStore(context: Context) {
      */
     @Volatile var onChange: (() -> Unit)? = null
 
+    /** D213: every read-modify-write ([update]) holds the store lock, or a save could drop a [recordUse] count. */
     fun replaceAll(entries: List<DictEntry>) {
         write(entries)
         onChange?.invoke()
@@ -285,9 +286,9 @@ class DictionaryStore(context: Context) {
     }
 
     /** An edited entry keeps the use count of the word it replaces (D213). */
-    fun upsert(e: DictEntry) {
-        val old = all().firstOrNull { it.word.equals(e.word, ignoreCase = true) }
-        replaceAll(DictionaryMerge.merge(all(), listOf(if (old != null && e.uses == 0) e.copy(uses = old.uses) else e)))
+    fun upsert(e: DictEntry) = update { all ->
+        val old = all.firstOrNull { it.word.equals(e.word, ignoreCase = true) }
+        DictionaryMerge.merge(all, listOf(if (old != null && e.uses == 0) e.copy(uses = old.uses) else e))
     }
 
     /**
@@ -300,8 +301,14 @@ class DictionaryStore(context: Context) {
         val hit = usedIn(all).toSet()
         if (hit.isNotEmpty()) write(all.mapIndexed { i, e -> if (i in hit) e.copy(uses = e.uses + 1) else e })
     }
-    fun remove(word: String) = replaceAll(all().filterNot { it.word.equals(word, ignoreCase = true) })
-    fun importJson(json: String): Int { val inc = CoreJson.decodeDictionary(json); replaceAll(DictionaryMerge.merge(all(), inc)); return inc.size }
+    fun remove(word: String) = update { all -> all.filterNot { it.word.equals(word, ignoreCase = true) } }
+    fun importJson(json: String): Int { val inc = CoreJson.decodeDictionary(json); update { DictionaryMerge.merge(it, inc) }; return inc.size }
+
+    /** Read, change and write under the store lock; [onChange] runs after, outside it (D68). */
+    private fun update(f: (List<DictEntry>) -> List<DictEntry>) {
+        synchronized(this) { write(f(all())) }
+        onChange?.invoke()
+    }
     fun exportJson(): String = CoreJson.encodeDictionary(all())
 }
 

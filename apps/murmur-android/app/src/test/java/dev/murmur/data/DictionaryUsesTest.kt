@@ -27,5 +27,7 @@ class DictionaryUsesTest {
         // An edit through the editor keeps the word's count.
         store.upsert(DictEntry("Q4Z"))
         assertEquals(2, store.all().single { it.word == "Q4Z" }.uses)
+        store.remove("Vellmar")
+        assertEquals(mapOf("cue for zed" to 1, "Q4Z" to 2), store.all().associate { it.word to it.uses })
     }
 }

@@ -1,6 +1,7 @@
 //! D64/D213: the AI cleanup sees up to 20 dictionary terms (those the
 //! dictation plausibly misspells first), in the per-dictation user message
-//! only; a tidy dictation with a dictionary wakes the on-device model; the
+//! only; a tidy dictation with a misspelled entry, or a dictionary with a
+//! short or digit term, wakes the on-device model; the
 //! rules keep a repeated word that is an entry.
 
 use std::sync::{Arc, Mutex};
@@ -90,13 +91,14 @@ fn a_tidy_dictation_with_a_misspelled_entry_wakes_the_on_device_model() {
     let r = dictate(t, "local", with_dict(&["Zentrova", "Quillmate"]));
     assert_eq!(r.prompts.len(), 1, "{:?}", r.fallback_reason);
     assert_eq!(dictionary_line(&r.prompts[0]), Some("Zentrova, Quillmate"));
-    // D213: any dictionary term wakes it (the prompt names every term).
+    // Without the entry the same line is "already clean".
     let r = dictate(t, "local", with_dict(&["Quillmate"]));
-    assert_eq!(dictionary_line(&r.prompts[0]), Some("Quillmate"));
-    // Without a dictionary the same line is "already clean".
-    let r = dictate(t, "local", with_dict(&[]));
     assert!(r.prompts.is_empty());
     assert_eq!(r.fallback_reason.as_deref(), Some("llm_skipped_clean"));
+    // D213: a short or digit term wakes it: its new spellings match nothing.
+    let r = dictate(t, "local", with_dict(&["Quillmate", "q4z"]));
+    assert_eq!(r.prompts.len(), 1, "{:?}", r.fallback_reason);
+    assert_eq!(dictionary_line(&r.prompts[0]), Some("q4z, Quillmate"));
 }
 
 #[test]
@@ -111,8 +113,8 @@ fn a_repeated_word_that_is_an_entry_reaches_the_on_device_model_whole() {
         r.prompts[0].transcript
     );
     assert_eq!(r.hotwords, vec!["BopBop".to_string()]);
-    // Without a dictionary it is a stutter, and the tidy line skips the model.
-    let r = dictate(t, "local", with_dict(&[]));
+    // Without the entry it is a stutter, and the tidy line skips the model.
+    let r = dictate(t, "local", with_dict(&["Quillmate"]));
     assert!(r.prompts.is_empty());
 }
 
