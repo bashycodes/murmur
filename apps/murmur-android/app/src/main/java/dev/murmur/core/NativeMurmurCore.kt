@@ -378,6 +378,15 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
             NativeMurmurCore(h, isRouter = true)
         }
 
+        /** D213: the indices of [entries] whose term [text] holds (`Dictionary::used_in`); empty without the library. */
+        fun dictionaryUsedIn(entries: List<DictEntry>, text: String): List<Int> {
+            if (loadLibrary() !is LibraryState.Loaded) return emptyList()
+            return runCatching {
+                val a = org.json.JSONArray(nativeDictionaryUsedIn(CoreJson.encodeDictionary(entries), text))
+                List(a.length()) { a.getInt(it) }
+            }.getOrDefault(emptyList())
+        }
+
         /** What the loaded library was built with (`murmur_router::Capabilities`); null without the library/symbol. */
         fun capabilities(): Capabilities? {
             if (loadLibrary() !is LibraryState.Loaded) return null
@@ -525,6 +534,7 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
         @JvmStatic external fun nativeCommit(handle: Long): String
         @JvmStatic external fun nativeCancel(handle: Long)
         @JvmStatic external fun nativeLearnEdit(handle: Long, pasted: String, edited: String): String
+        @JvmStatic external fun nativeDictionaryUsedIn(dictionaryJson: String, text: String): String
 
         // ---- live route + hands-free endpointing (JNI_CONTRACT.md); every flavour exports them ----
         @JvmStatic external fun nativeStartSessionInfo(handle: Long, sessionConfigJson: String): String?

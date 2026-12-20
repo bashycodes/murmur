@@ -753,11 +753,13 @@ pub fn llm_can_help(text: &str, cat: AppCategory, language: Option<&str>) -> boo
     lower_start || unpunctuated || help || repeat || run_on || enumeration || numbers
 }
 
-/// D64: does `text` hold a likely misspelling of a `dict` term or of an
-/// entry's sound-alike (D212)? Then the on-device LLM has something to fix even
-/// when [`llm_can_help`] finds the text tidy.
+/// D64/D212/D213: should the on-device LLM run even when [`llm_can_help`]
+/// finds the text tidy? Yes when `text` holds a likely misspelling of a term
+/// or sound-alike, or when `dict` has a short or digit term: speech-to-text
+/// turns those into ordinary words no match finds, and the prompt names them
+/// anyway. Ordinary terms alone keep the skip.
 pub fn dictionary_can_help(text: &str, dict: &Dictionary) -> bool {
-    terms::misspells_an_entry(dict, text)
+    terms::misspells_an_entry(dict, text) || terms::has_short_or_digit_term(dict)
 }
 
 /// Run `cleaner` on its own thread with a hard `timeout`; on timeout the
@@ -991,13 +993,21 @@ mod tests {
         assert!(p.user.contains("DICTIONARY: Kubernetes"), "{}", p.user);
         assert!(p.user.contains("um so yeah"));
         assert!(p.user.contains("Dear Bob,"));
-        // D64: an entry the transcript does not come near is not named.
+        // D213: an entry the transcript does not come near is named too.
         let p = build_prompt(
             "um so yeah",
             CleanupLevel::Medium,
             Style::Casual,
             &ctx(AppCategory::Email),
             &d,
+        );
+        assert!(p.user.contains("DICTIONARY: Kubernetes\n"), "{}", p.user);
+        let p = build_prompt(
+            "um so yeah",
+            CleanupLevel::Medium,
+            Style::Casual,
+            &ctx(AppCategory::Email),
+            &Dictionary::default(),
         );
         assert!(!p.user.contains("DICTIONARY"), "{}", p.user);
     }
@@ -1019,12 +1029,31 @@ mod tests {
             &d,
         );
         assert!(
+            p.user.contains(
+                "DICTIONARY: q4z, cue for zed \u{2192} q4z, Kubernetes\n(\"x \u{2192} Y\""
+            ),
+            "{}",
             p.user
-                .contains("DICTIONARY: q4z, cue for zed \u{2192} q4z\n(\"x \u{2192} Y\""),
+        );
+        // D213: an unseen variant still gets the term and its sound-alike
+        // (nothing matched: newest first).
+        let p = build_prompt(
+            "send it to the queue forest",
+            CleanupLevel::Light,
+            Style::Casual,
+            &ctx(AppCategory::Email),
+            &d,
+        );
+        assert!(
+            p.user
+                .contains("DICTIONARY: Kubernetes, q4z, cue for zed \u{2192} q4z\n"),
             "{}",
             p.user
         );
         // Without a pair the rule line stays out.
+        let d = Dictionary {
+            entries: vec![DictEntry::word("q4z"), DictEntry::word("Kubernetes")],
+        };
         let p = build_prompt(
             "ping q4z",
             CleanupLevel::Light,
@@ -1032,7 +1061,11 @@ mod tests {
             &ctx(AppCategory::Email),
             &d,
         );
-        assert!(p.user.contains("DICTIONARY: q4z\n"), "{}", p.user);
+        assert!(
+            p.user.contains("DICTIONARY: q4z, Kubernetes\n"),
+            "{}",
+            p.user
+        );
         assert!(!p.user.contains("\u{2192}"), "{}", p.user);
         // Entry text can't forge a line or a pair.
         let d = Dictionary {
@@ -1077,7 +1110,7 @@ mod tests {
         assert_eq!(p.counts, n(1, 1), "{}", p.user);
         c.screen_words.clear();
         let p = build_prompt("hello", CleanupLevel::Medium, Style::Casual, &c, &d);
-        assert_eq!(p.counts, n(0, 0), "{}", p.user);
+        assert_eq!(p.counts, n(1, 0), "{}", p.user);
     }
 
     fn line<'a>(p: &'a CleanPrompt, label: &str) -> Option<&'a str> {

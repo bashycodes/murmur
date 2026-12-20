@@ -153,6 +153,15 @@ class CoreJsonTest {
         assertEquals(entries, CoreJson.decodeDictionary(json))
     }
 
+    @Test fun dictionaryUseCountsRoundTripAndOldFilesLoad() {
+        val json = CoreJson.encodeDictionary(listOf(DictEntry("q4z", uses = 3), DictEntry("Vellmar")))
+        val arr = JSONArray(json)
+        assertEquals(3, arr.getJSONObject(0).getInt("uses"))
+        assertFalse("a zero count is not written", arr.getJSONObject(1).has("uses"))
+        assertEquals(listOf(DictEntry("q4z", uses = 3), DictEntry("Vellmar")), CoreJson.decodeDictionary(json))
+        assertEquals(0, CoreJson.decodeDictionary("""[{"word":"q4z"}]""").single().uses)
+    }
+
     @Test fun dictionaryImportToleratesMissingFieldsAndSkipsBlankWords() {
         val d = CoreJson.decodeDictionary("""[{"word":"x"},{"word":"  "},{"word":"y","replacement":"","isSnippet":false}]""")
         assertEquals(listOf(DictEntry("x"), DictEntry("y")), d)

@@ -15,6 +15,15 @@ pub struct DictEntry {
     pub replacement: Option<String>,
     #[serde(default)]
     pub is_snippet: bool,
+    /// D213: finished dictations whose text held this entry's term
+    /// ([`Dictionary::used_in`]); ranks the entry for the cleanup prompt.
+    /// Missing in older files (0).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub uses: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl DictEntry {
@@ -23,6 +32,7 @@ impl DictEntry {
             word: w.into(),
             replacement: None,
             is_snippet: false,
+            uses: 0,
         }
     }
     pub fn replacement(w: &str, r: &str) -> Self {
@@ -30,6 +40,7 @@ impl DictEntry {
             word: w.into(),
             replacement: Some(r.into()),
             is_snippet: false,
+            uses: 0,
         }
     }
     pub fn snippet(w: &str, body: &str) -> Self {
@@ -37,7 +48,12 @@ impl DictEntry {
             word: w.into(),
             replacement: Some(body.into()),
             is_snippet: true,
+            uses: 0,
         }
+    }
+    /// The spelling the user wants: the replacement, else the word.
+    pub fn term(&self) -> &str {
+        self.replacement.as_deref().unwrap_or(&self.word)
     }
 }
 
@@ -63,7 +79,37 @@ impl Dictionary {
         self.entries
             .iter()
             .filter(|e| !e.is_snippet)
-            .map(|e| e.replacement.as_deref().unwrap_or(&e.word))
+            .map(DictEntry::term)
+            .collect()
+    }
+
+    /// D213: the indices of the non-snippet entries whose term (the
+    /// replacement, else the word) is in `text` as whole words, case
+    /// ignored. Each finished dictation adds 1 to their `uses` (both apps
+    /// call this on the final text).
+    pub fn used_in(&self, text: &str) -> Vec<usize> {
+        let hay = text.to_lowercase();
+        let is_word = |t: &str| {
+            !t.is_empty()
+                && hay.match_indices(t).any(|(i, m)| {
+                    !hay[..i]
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_alphanumeric)
+                        && !hay[i + m.len()..]
+                            .chars()
+                            .next()
+                            .is_some_and(char::is_alphanumeric)
+                })
+        };
+        // One use per term and dictation, however many entries share it.
+        let mut seen = std::collections::HashSet::new();
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| !e.is_snippet && is_word(&e.term().trim().to_lowercase()))
+            .filter(|(_, e)| seen.insert(crate::cleanup::terms::spelling_key(e.term())))
+            .map(|(i, _)| i)
             .collect()
     }
 }
@@ -101,6 +147,7 @@ pub fn with_team(personal: &[DictEntry], team: &[DictEntry]) -> Dictionary {
                 .filter(|r| !r.is_empty())
                 .map(str::to_string),
             is_snippet: false,
+            uses: 0,
         });
     }
     Dictionary { entries }
@@ -144,5 +191,47 @@ mod tests {
             ],
         };
         assert_eq!(d.vocabulary(), vec!["Kubernetes", "Zephyr"]);
+    }
+
+    #[test]
+    fn used_in_finds_whole_terms_case_ignored() {
+        let d = Dictionary {
+            entries: vec![
+                DictEntry::word("q4z"),
+                DictEntry::replacement("cue for zed", "Vellmar"),
+                DictEntry::snippet("vellmar", "body"),
+                DictEntry::word("Kwill Bay"),
+                DictEntry::word("orb"),
+            ],
+        };
+        assert_eq!(d.used_in("Ship Q4Z to vellmar, via kwill bay."), [0, 1, 3]);
+        // A term with several entries (any spacing) counts once.
+        let d = Dictionary {
+            entries: vec![
+                DictEntry::word("Quillmate"),
+                DictEntry::replacement("quill mate", "Quill mate"),
+                DictEntry::replacement("kwil mate", "Quillmate"),
+            ],
+        };
+        assert_eq!(d.used_in("the quill mate notes"), [1]);
+        assert_eq!(d.used_in("the Quillmate notes"), [0]);
+        // Inside a longer word is not a use.
+        assert!(d.used_in("q4zz and orbit").is_empty());
+    }
+
+    #[test]
+    fn uses_persist_and_old_files_load() {
+        let old = Dictionary::from_json(r#"[{"word":"q4z"}]"#).unwrap();
+        assert_eq!(old.entries[0].uses, 0);
+        assert!(
+            !old.to_json().contains("uses"),
+            "a zero count is not written"
+        );
+        let mut d = old;
+        for i in d.used_in("q4z again") {
+            d.entries[i].uses += 1;
+        }
+        let back = Dictionary::from_json(&d.to_json()).unwrap();
+        assert_eq!(back.entries[0].uses, 1);
     }
 }

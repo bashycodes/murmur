@@ -52,6 +52,7 @@ still runs and shows an in-app message (`NativeMurmurCore.loadLibrary()` returns
 | `nativeCommit(handle: Long): String` | `(J)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeCommit` | `(env, _: JClass, h: jlong) -> jstring` | `commit()` serialised as `CommitResult` JSON. Blocks until ASR finishes. Kotlin calls it on `Dispatchers.Default` with a 20 s UI timeout, and then calls `nativeCancel` |
 | `nativeCancel(handle: Long)` | `(J)V` | `Java_dev_murmur_core_NativeMurmurCore_nativeCancel` | `(env, _: JClass, h: jlong)` | `cancel()`. Idempotent |
 | `nativeLearnEdit(handle: Long, pasted: String, edited: String): String` | `(JLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeLearnEdit` | `(env, _: JClass, h: jlong, pasted: JString, edited: JString) -> jstring` | JSON array `[{"original":…,"corrected":…}]`. Return `"[]"` on error |
+| `nativeDictionaryUsedIn(dictionaryJson: String, text: String): String` | `(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_core_NativeMurmurCore_nativeDictionaryUsedIn` | `(env, _: JClass, dict: JString, text: JString) -> jstring` | D213: `Dictionary::used_in` on the shared dictionary JSON: a JSON array of the indices of the entries whose term `text` holds (whole words, case ignored; no snippets). No handle. Return `"[]"` on error |
 
 ## Router (D17, docs/hybrid-architecture.md §6.2) — additive
 

@@ -1552,6 +1552,7 @@ pub(crate) fn to_core_dict(d: &[DictEntry]) -> murmur_core::dictionary::Dictiona
                 word: e.word.clone(),
                 replacement: e.replacement.clone(),
                 is_snippet: e.is_snippet && e.replacement.is_some(),
+                uses: e.uses,
             })
             .collect(),
     }
@@ -1707,11 +1708,13 @@ mod tests {
                     word: "gh".into(),
                     replacement: Some("GitHub".into()),
                     is_snippet: false,
+                    uses: 0,
                 },
                 DictEntry {
                     word: "sig".into(),
                     replacement: None,
                     is_snippet: true, // snippet without a body = plain word
+                    uses: 0,
                 },
             ],
             cleanup_level: CleanupLevel::None,

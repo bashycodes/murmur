@@ -84,6 +84,9 @@ JNIEXPORT jstring JNICALL FN(nativeLearnEdit)(JNIEnv *env, jclass c, jlong h, js
     return (*env)->NewStringUTF(env, "[{\"original\":\"tailscail\",\"corrected\":\"Tailscale\"}]");
 }
 
+/* D213: the stub counts nothing. */
+JNIEXPORT jstring JNICALL FN(nativeDictionaryUsedIn)(JNIEnv *env, jclass c, jstring d, jstring t) { return (*env)->NewStringUTF(env, "[]"); }
+
 /* Load 3: load timings and LLM keep. The stub loads nothing, so no timings and no LLM. */
 JNIEXPORT jstring JNICALL FN(nativeLastLoadTimings)(JNIEnv *env, jclass c) { return NULL; }
 JNIEXPORT jboolean JNICALL FN(nativeKeepLlm)(JNIEnv *env, jclass c, jlong h) { return JNI_FALSE; }

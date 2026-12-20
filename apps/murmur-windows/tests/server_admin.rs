@@ -155,6 +155,7 @@ fn team_dictionary_reaches_dictation_and_survives_offline() {
             word: "Zephyr".into(),
             replacement: Some("Zephyr Labs".into()),
             is_snippet: false,
+            uses: 0,
         }],
         team_dictionary: team::to_dict(&v.entries),
         ..Default::default()

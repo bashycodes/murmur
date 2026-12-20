@@ -497,9 +497,9 @@ pub fn build_prompt_versioned(
     if version == PromptVersion::V2 && script_kept(asr_text) == Some(Script::Hebrew) {
         examples.push(hebrew_turn());
     }
-    // D64/D212: only the dictionary entries near this text, sound-alikes
-    // as `sound-alike → term`.
-    let entries = terms::select_entries(dict, asr_text, terms::MAX_PROMPT_TERMS);
+    // D213: up to 20 dictionary terms, those near this text first,
+    // sound-alikes as `sound-alike → term`.
+    let entries = terms::prompt_entries(dict, asr_text, terms::MAX_PROMPT_TERMS);
     let terms: Vec<&str> = entries.iter().map(|&(_, t)| t).collect();
     // D108: the screen gives only names this text plausibly misspells, on
     // their own line; the raw screen words stay in `source` (D65's check).

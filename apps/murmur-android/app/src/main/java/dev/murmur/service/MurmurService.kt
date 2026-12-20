@@ -927,6 +927,9 @@ class MurmurService : Service() {
                 if (result.status != dev.murmur.core.CommitStatus.ERROR) {
                     runCatching { app.insights.record(row.createdAt, result.historyText, t.audioMs, appId) }
                         .onFailure { Log.w(TAG, "insights: ${it.message}") }
+                    // D213: count the dictionary entries this dictation used (ranks them for the AI cleanup).
+                    runCatching { app.dictionary.recordUse { dev.murmur.core.NativeMurmurCore.dictionaryUsedIn(it, result.historyText) } }
+                        .onFailure { Log.w(TAG, "dictionary uses: ${it.message}") }
                 }
                 runCatching {
                     val id = app.history.add(row, retention)

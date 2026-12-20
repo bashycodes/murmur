@@ -158,6 +158,7 @@ object CoreJson {
             put("word", e.word)
             if (e.replacement != null) put("replacement", e.replacement)
             put("isSnippet", e.isSnippet)
+            if (e.uses > 0) put("uses", e.uses)
         })
     }
 
@@ -172,7 +173,7 @@ object CoreJson {
             val word = o.optString("word").trim()
             if (word.isEmpty()) return@mapNotNull null
             val repl = o.optStringOrNull("replacement")?.takeIf { it.isNotEmpty() }
-            DictEntry(word, repl, o.optBoolean("isSnippet") && repl != null)
+            DictEntry(word, repl, o.optBoolean("isSnippet") && repl != null, o.optInt("uses").coerceAtLeast(0))
         }
     }
 }

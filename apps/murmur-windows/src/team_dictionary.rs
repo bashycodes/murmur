@@ -60,6 +60,7 @@ pub fn to_dict(entries: &[TeamEntry]) -> Vec<DictEntry> {
                 word: d.word,
                 replacement: d.replacement,
                 is_snippet: d.is_snippet,
+                uses: 0,
             }
         })
         .collect()
@@ -319,6 +320,7 @@ mod tests {
                 word: "zephyr".into(),
                 replacement: Some("Zephyr".into()),
                 is_snippet: false,
+                uses: 0,
             }],
             team_dictionary: team(),
             ..Default::default()
