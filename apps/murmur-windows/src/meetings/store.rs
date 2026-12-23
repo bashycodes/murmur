@@ -224,6 +224,29 @@ fn preview(m: &Meeting) -> String {
     }
 }
 
+/// `s` as the search compares it: lower case, Hebrew vowel marks dropped.
+/// The page marks the matches itself (`findText` in ui/src/pages/meetings.ts):
+/// tests/fixtures/meeting-search.json holds both to the same cases.
+fn fold(s: &str) -> String {
+    s.chars()
+        .filter(
+            |&c| !matches!(c as u32, 0x591..=0x5BD | 0x5BF | 0x5C1..=0x5C2 | 0x5C4..=0x5C5 | 0x5C7),
+        )
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// `folded` is in the meeting's title, transcript or summary, as the page
+/// shows them.
+fn matches(m: &Meeting, folded: &str) -> bool {
+    let has = |s: &str| fold(s).contains(folded);
+    has(&title_of(m))
+        || m.turns.iter().any(|t| has(&t.text))
+        || m.summary
+            .as_ref()
+            .is_some_and(|s| has(&s.text) || s.action_items.iter().any(|a| has(a)))
+}
+
 pub struct MeetingStore {
     dir: PathBuf,
 }
@@ -310,10 +333,13 @@ impl MeetingStore {
         v
     }
 
-    /// The Meetings list, newest first.
-    pub fn list(&self) -> Vec<MeetingMeta> {
+    /// The Meetings list, newest first: the meetings whose title,
+    /// transcript or summary contains `query` (blank = all).
+    pub fn list(&self, query: &str) -> Vec<MeetingMeta> {
+        let q = fold(query.trim());
         self.all()
             .into_iter()
+            .filter(|m| q.is_empty() || matches(m, &q))
             .map(|m| MeetingMeta {
                 has_audio: self.has_audio(&m.id),
                 preview: preview(&m),
@@ -434,12 +460,12 @@ mod tests {
     fn save_list_get_delete() {
         let d = tmp("crud");
         let s = MeetingStore::new(d.clone());
-        assert!(s.list().is_empty(), "no folder yet");
+        assert!(s.list("").is_empty(), "no folder yet");
         let a = meeting(&s, 1_000, Status::Done);
         let mut b = meeting(&s, 2_000, Status::Done);
         b.app = Some("zoom.exe".into());
         s.save(&b).unwrap();
-        let l = s.list();
+        let l = s.list("");
         assert_eq!(
             l.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
             [&b.id, &a.id]
@@ -451,8 +477,138 @@ mod tests {
         assert_eq!(s.delete(&a.id), Ok(true));
         assert!(!s.has_audio(&a.id));
         assert_eq!(s.delete(&a.id), Ok(false));
-        assert_eq!(s.list().len(), 1);
+        assert_eq!(s.list("").len(), 1);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn said(text: &str) -> Turn {
+        Turn {
+            speaker: Speaker::Others,
+            start_ms: 0,
+            end_ms: 1_000,
+            text: text.into(),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn list_finds_text_in_titles_transcripts_and_summaries() {
+        let d = tmp("search");
+        let s = MeetingStore::new(d.clone());
+        let mut m = meeting(&s, 1_000, Status::Done);
+        m.title = Some("Garden Party".into());
+        m.turns = vec![said("Hello"), said("Is 50% <b>off</b> & (a+b)* [x] ok?")];
+        s.save(&m).unwrap();
+        let mut m = meeting(&s, 2_000, Status::Done);
+        // "Shalom, meeting tomorrow", with vowel marks.
+        m.turns = vec![said("שָׁלוֹם, פְּגִישָׁה מָחָר")];
+        s.save(&m).unwrap();
+        let mut m = meeting(&s, 3_000, Status::Done);
+        m.turns = vec![said("ניפגש מחר בבוקר")];
+        m.summary = Some(MeetingSummary {
+            status: SummaryStatus::Done,
+            text: "Two people met.".into(),
+            action_items: vec!["Order the Lanterns".into()],
+            ..MeetingSummary::default()
+        });
+        s.save(&m).unwrap();
+        let found = |q: &str| -> Vec<u64> { s.list(q).iter().map(|m| m.started_ms).collect() };
+
+        assert_eq!(found("garden PARTY"), [1_000], "title, any case");
+        assert_eq!(found("hello"), [1_000], "transcript");
+        assert_eq!(found("people MET"), [3_000], "summary");
+        assert_eq!(found("lanterns"), [3_000], "action items");
+        assert_eq!(found("מחר"), [3_000, 2_000], "Hebrew without vowel marks");
+        assert_eq!(found("מָחָר"), [3_000, 2_000], "Hebrew with vowel marks");
+        assert_eq!(found("פגישה"), [2_000]);
+        for q in ["50% <b>", "</b> & (", "(a+b)*", "[x]", "ok?"] {
+            assert_eq!(found(q), [1_000], "{q}");
+        }
+        // Plain text: no pattern, no field name, no speaker label.
+        for q in ["zebra", ".*", "a.b", "h_llo", "others", "speaker"] {
+            assert!(found(q).is_empty(), "{q}");
+        }
+        assert_eq!(found("  hello "), [1_000], "blanks around it");
+        for q in ["", "  "] {
+            assert_eq!(found(q), [3_000, 2_000, 1_000], "cleared: all of them");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The cases the page's `findText` runs too (ui/tests/meetings-page.test.mjs).
+    #[test]
+    fn the_search_and_the_pages_marks_follow_the_same_cases() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            name: String,
+            text: String,
+            query: String,
+            found: Vec<String>,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../../tests/fixtures/meeting-search.json")).unwrap();
+        let d = tmp("cases");
+        let s = MeetingStore::new(d.clone());
+        let mut m = meeting(&s, 1_000, Status::Done);
+        for c in cases {
+            m.turns = vec![said(&c.text)];
+            s.save(&m).unwrap();
+            assert_eq!(
+                s.list(&c.query).is_empty(),
+                c.found.is_empty(),
+                "{}",
+                c.name
+            );
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Release mode only: `cargo test --release --lib -- --ignored
+    /// --nocapture searching_200`.
+    #[test]
+    #[ignore = "a benchmark"]
+    fn searching_200_one_hour_meetings_takes_under_300_ms() {
+        let d = tmp("bench");
+        let s = MeetingStore::new(d.clone());
+        let words: Vec<&str> = "budget the review פגישה is ready and מחר next Week"
+            .split(' ')
+            .collect();
+        for i in 0..200u64 {
+            // An hour at 150 words a minute, in turns of about 9 s.
+            let turns = (0..400u64)
+                .map(|t| {
+                    let text: Vec<&str> = (0..23)
+                        .map(|w| words[((i + t * 7 + w * 3 + t * w) % 10) as usize])
+                        .collect();
+                    Turn {
+                        start_ms: t * 9_000,
+                        end_ms: t * 9_000 + 8_500,
+                        ..said(&text.join(" "))
+                    }
+                })
+                .collect();
+            let m = Meeting {
+                id: s.new_id(i + 1),
+                started_ms: i + 1,
+                duration_ms: 3_600_000,
+                status: Status::Done,
+                turns,
+                ..Meeting::default()
+            };
+            s.save(&m).unwrap();
+        }
+        let mut worst = 0;
+        for (q, n) in [("", 200), ("budget", 200), ("not said anywhere", 0)] {
+            for _ in 0..5 {
+                let t = std::time::Instant::now();
+                assert_eq!(s.list(q).len(), n);
+                let ms = t.elapsed().as_millis();
+                println!("{q:?}: {ms} ms");
+                worst = worst.max(ms);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&d);
+        assert!(worst < 300, "{worst} ms");
     }
 
     #[test]
@@ -535,18 +691,18 @@ mod tests {
         let deleted = s.prune_audio(KEEP_AUDIO);
         assert_eq!(deleted.len(), 3 * 2 + 1);
         let with_audio: Vec<String> = s
-            .list()
+            .list("")
             .into_iter()
             .filter(|m| m.has_audio)
             .map(|m| m.id)
             .collect();
         assert_eq!(with_audio, ["m6000", "m5000", "m4000"]);
-        assert_eq!(s.list().len(), 6, "transcripts stay");
+        assert_eq!(s.list("").len(), 6, "transcripts stay");
         assert!(!d.join("m77.mic.wav").exists());
         // A fourth recording pushes the oldest kept one out.
         meeting(&s, 7_000, Status::Done);
         s.prune_audio(KEEP_AUDIO);
-        let n = s.list().iter().filter(|m| m.has_audio).count();
+        let n = s.list("").iter().filter(|m| m.has_audio).count();
         assert_eq!(n, 3);
         assert!(!s.has_audio("m4000"));
         let _ = std::fs::remove_dir_all(&d);

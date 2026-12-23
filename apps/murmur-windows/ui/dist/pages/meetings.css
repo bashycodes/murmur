@@ -64,3 +64,11 @@
 .lw-mt-panel { margin-top: 16px; }
 .lw-mt-panel:focus-visible { outline: 2px solid var(--foreground); outline-offset: 4px; border-radius: 8px; }
 .lw-mt-panel > .lw-mt-turns { margin-top: 0; }
+.lw-mt-search .fl-input { max-width: 280px; }
+/* In an open meeting it stays in view while Enter moves down the transcript
+   (-40px: .lw-main's padding, or lines show above it). */
+.lw-mt-search:has(~ #mt_detail:not([hidden])) { position: sticky; top: -40px; z-index: 1; margin: -8px 0; padding: 8px 0; background: var(--background); }
+#mt_list:empty { display: none; }
+.lw-mt mark { border-radius: 3px; background: var(--glow-200); color: var(--pure-black); }
+.lw-mt mark[aria-current] { background: var(--glow-300); outline: 2px solid var(--glow-300); }
+:root.lw-dark .lw-mt mark:not([aria-current]) { background: var(--glow-600); color: var(--pure-white); }

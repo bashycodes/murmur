@@ -9,7 +9,8 @@
 // order, `meeting_summarise` = Regenerate. The open meeting shows two
 // tabs, Transcript (first) and Summary, each keeping its scroll position.
 // The language menu (D215) transcribes the meeting again in the picked
-// language, while its audio is kept.
+// language, while its audio is kept. The search box filters the list
+// (`meeting_list`) and marks its matches in the open meeting.
 
 import { $, askDialog, el, showSaved } from "../lib/dom.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
@@ -118,8 +119,16 @@ const TEMPLATE = `
     </select>
   </div>
 
+  <div class="lw-search lw-mt-search">
+    <input id="mt_query" class="fl-input" type="search" placeholder="Search your meetings" spellcheck="false" aria-label="Search your meetings" />
+    <span id="mt_found" class="lw-status" role="status"></span>
+  </div>
+
   <section id="mt_list_view">
     <div class="fl-list" id="mt_list"></div>
+    <div class="fl-empty" id="mt_none" role="status" hidden>
+      <div class="fl-empty-body">No meeting matches your search.</div>
+    </div>
     <div class="lw-nt-hero lw-mt-empty" id="mt_empty" hidden>
       ${iconSvg(ICON.notetaker, 24)}
       <h2 class="fl-serif lw-nt-title">Meeting notes, <em>without the bot</em></h2>
@@ -293,7 +302,12 @@ function row(m: MeetingMeta): HTMLElement {
   const ico = iconEl(ICON.notetaker, 20);
   ico.classList.add("lw-mt-ico");
   open.append(ico, text);
-  open.addEventListener("click", () => void openMeeting(m.id));
+  open.addEventListener("click", () => {
+    // The row goes away: the box takes the focus, for Enter to move on.
+    const box = $<HTMLInputElement>("mt_query");
+    if (box.value.trim()) box.focus();
+    void openMeeting(m.id, true);
+  });
 
   const actions = el("div", "lw-mt-actions");
   if (m.status === "done") {
@@ -319,16 +333,131 @@ function iconButton(label: string, icon: string, onClick: () => void): HTMLButto
   return b;
 }
 
+let listing = false;
+let listAgain = false;
+/** One read at a time, then one more if asked meanwhile: progress events can
+ *  come faster than a read takes, and each read's list must still show. */
 async function refreshList(): Promise<void> {
+  listAgain = true;
+  if (listing) return;
+  listing = true;
+  try {
+    while (listAgain) {
+      listAgain = false;
+      await drawList();
+    }
+  } finally {
+    listing = false;
+  }
+}
+
+async function drawList(): Promise<void> {
+  const query = $<HTMLInputElement>("mt_query").value;
   let list: MeetingMeta[];
   try {
-    list = await invoke<MeetingMeta[]>("meeting_list");
+    list = await invoke<MeetingMeta[]>("meeting_list", { query });
   } catch (e) {
     say(`Could not list the meetings: ${e}`, false);
     return;
   }
   $<HTMLElement>("mt_list").replaceChildren(...list.map(row));
-  $<HTMLElement>("mt_empty").hidden = list.length > 0;
+  const searching = query.trim() !== "";
+  $<HTMLElement>("mt_none").hidden = list.length > 0 || !searching;
+  $<HTMLElement>("mt_empty").hidden = list.length > 0 || searching;
+}
+
+// ------------------------------------------------------------ search in a meeting
+
+const VOWEL_MARK = /[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/;
+/** One character as the search compares it, like `fold` in src/meetings/store.rs
+ *  (tests/fixtures/meeting-search.json holds both to the same cases). */
+const foldChar = (c: string): string => (VOWEL_MARK.test(c) ? "" : c.toLowerCase());
+
+/** Where `query` is in `text`, as [start, end) offsets: any case, Hebrew
+ *  with or without its vowel marks (a match takes the marks on its letters). */
+export function findText(text: string, query: string): [number, number][] {
+  const q = [...query.trim()].map(foldChar).join("");
+  if (!q) return [];
+  let hay = "";
+  const at: number[] = []; // where in `text` each character of `hay` is from
+  let pos = 0;
+  for (const c of text) {
+    const f = foldChar(c);
+    hay += f;
+    for (let i = 0; i < f.length; i++) at.push(pos);
+    pos += c.length;
+  }
+  at.push(text.length);
+  const out: [number, number][] = [];
+  for (let i = hay.indexOf(q); i >= 0; i = hay.indexOf(q, i + q.length)) {
+    let end = i + q.length;
+    // Never half of a character that folds to two (İ).
+    while (at[end] === at[end - 1]) end++;
+    out.push([at[i], at[end]]);
+  }
+  return out;
+}
+
+/** `text` in `e` as plain text, with what the search box says marked. */
+function showMarked(e: HTMLElement, text: string): void {
+  const out: (string | HTMLElement)[] = [];
+  let from = 0;
+  for (const [start, end] of findText(text, $<HTMLInputElement>("mt_query").value)) {
+    out.push(text.slice(from, start), el("mark", "", text.slice(start, end)));
+    from = end;
+  }
+  e.replaceChildren(...out, text.slice(from));
+}
+
+/** The open meeting's matches, transcript then summary, and the current one. */
+let marks: HTMLElement[] = [];
+let current = 0;
+
+const tabOf = (mark: HTMLElement): Tab => ($<HTMLElement>("mt_panel_summary").contains(mark) ? "summary" : "transcript");
+
+/** After a redraw: which match is the current one, and "2 of 7". */
+function showMatches(): void {
+  marks = [...$<HTMLElement>("mt_detail").querySelectorAll<HTMLElement>("mark")];
+  current = Math.max(0, Math.min(current, marks.length - 1));
+  marks.forEach((m, i) => (i === current ? m.setAttribute("aria-current", "true") : m.removeAttribute("aria-current")));
+  const query = $<HTMLInputElement>("mt_query").value;
+  const inTitle = findText($<HTMLInputElement>("mt_title").value, query).length > 0;
+  const text = marks.length ? `${current + 1} of ${marks.length}` : inTitle ? "In the title" : query.trim() ? "No matches" : "";
+  const found = $<HTMLElement>("mt_found");
+  // Progress redraws the page too: only a change is read out.
+  if (found.textContent !== text) found.textContent = text;
+}
+
+/** Show match `i`, on its tab. */
+function goToMatch(i: number): void {
+  current = i;
+  showMatches();
+  const mark = marks[current];
+  if (!mark) return;
+  pickTab(tabOf(mark));
+  mark.scrollIntoView({ block: "center" });
+}
+
+/** Enter / Shift+Enter: the next or previous match, round the ends. After
+ *  a switch of tabs it goes on in the tab that is shown. */
+function stepMatch(by: 1 | -1): void {
+  if (!marks.length) return;
+  let next = (current + by + marks.length) % marks.length;
+  if (tabOf(marks[current]) !== tab) {
+    const here = marks.filter((m) => tabOf(m) === tab);
+    if (here.length) next = marks.indexOf(here[by > 0 ? 0 : here.length - 1]);
+  }
+  goToMatch(next);
+}
+
+/** The search box changed: filter the list, or search the open meeting. */
+function search(): void {
+  current = 0;
+  if (router.active() !== "meetings") return; // `show` draws it
+  if (shown) {
+    showDetail(shown);
+    goToMatch(0);
+  } else void refreshList();
 }
 
 /** Who wrote the summary; the cloud route by Summaries' engine now (D96, D200). */
@@ -370,9 +499,13 @@ function showSummary(m: Meeting): void {
   st.classList.toggle("is-err", s?.status === "failed" && !running);
   $<HTMLElement>("mt_summary_by").textContent =
     s?.status === "done" && s.engine ? `by ${summaryBy(s.engine)}` : "";
-  $<HTMLElement>("mt_summary_text").textContent = s?.text ?? "";
-  const items = s?.action_items ?? [];
-  $<HTMLElement>("mt_items").replaceChildren(...items.map((t) => el("li", "", t)));
+  showMarked($<HTMLElement>("mt_summary_text"), s?.text ?? "");
+  const items = (s?.action_items ?? []).map((t) => {
+    const li = el("li");
+    showMarked(li, t);
+    return li;
+  });
+  $<HTMLElement>("mt_items").replaceChildren(...items);
   $<HTMLElement>("mt_items_title").hidden = items.length === 0;
   const btn = $<HTMLButtonElement>("mt_regen");
   btn.hidden = !done;
@@ -446,7 +579,9 @@ function showDetail(m: Meeting): void {
   showLanguage(m);
   const turns = m.turns.map((t) => {
     const r = el("div", `lw-mt-turn is-${t.speaker}`);
-    const said = el("p", `lw-mt-said${t.error ? " is-err" : ""}`, t.error ? `Not transcribed: ${t.error}` : t.text);
+    const said = el("p", `lw-mt-said${t.error ? " is-err" : ""}`);
+    if (t.error) said.textContent = `Not transcribed: ${t.error}`;
+    else showMarked(said, t.text);
     said.dir = "auto";
     r.append(el("span", "lw-mt-stamp", clock(t.start_ms)), el("span", "lw-mt-who", t.speaker === "me" ? "Me" : "Others"), said);
     return r;
@@ -456,6 +591,7 @@ function showDetail(m: Meeting): void {
   }
   $<HTMLElement>("mt_turns").replaceChildren(...turns);
   showSummary(m);
+  showMatches();
 }
 
 function scroller(): HTMLElement | null {
@@ -496,9 +632,21 @@ function wireTabs(): void {
   });
 }
 
-async function openMeeting(id: string): Promise<void> {
+/** The open meeting as last read; a search marks it again without a read. */
+let shown: Meeting | null = null;
+/** Reads are numbered; `newest` is the last click, Back or drawn reply, and
+ *  an older reply is dropped. */
+let asked = 0;
+let newest = 0;
+
+/** Open meeting `id` (`click`: at the search's first match), or redraw it. */
+async function openMeeting(id: string, click = false): Promise<void> {
+  const n = ++asked;
+  if (click) newest = n;
   try {
     const m = await invoke<Meeting>("meeting_get", { id });
+    if (n < newest) return;
+    newest = n;
     if (openId !== id) {
       // Another meeting: start again on its Transcript, at the top.
       tabScroll = { transcript: 0, summary: 0 };
@@ -506,11 +654,14 @@ async function openMeeting(id: string): Promise<void> {
       pickTab("transcript");
     }
     openId = id;
+    shown = m;
     showDetail(m);
     $<HTMLElement>("mt_list_view").hidden = true;
     $<HTMLElement>("mt_detect_card").hidden = true;
     $<HTMLElement>("mt_detail").hidden = false;
+    if (click) goToMatch(0);
   } catch (e) {
+    if (n < newest) return;
     say(String(e), false);
     await refreshList();
   }
@@ -518,9 +669,12 @@ async function openMeeting(id: string): Promise<void> {
 
 function closeMeeting(): void {
   openId = null;
+  shown = null;
+  newest = ++asked;
   $<HTMLElement>("mt_detail").hidden = true;
   $<HTMLElement>("mt_list_view").hidden = false;
   $<HTMLElement>("mt_detect_card").hidden = false;
+  $<HTMLElement>("mt_found").textContent = "";
   void refreshList();
 }
 
@@ -666,6 +820,23 @@ export const meetingsPage: Page = {
       if (e.key === "Enter") title.blur();
     });
     wireTabs();
+    let searchTimer = 0;
+    const runSearch = (): void => {
+      clearTimeout(searchTimer);
+      searchTimer = 0;
+      search();
+    };
+    const query = $<HTMLInputElement>("mt_query");
+    query.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(runSearch, 200);
+    });
+    query.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !openId) return;
+      e.preventDefault();
+      if (searchTimer) runSearch(); // typed a moment ago: move in its own matches
+      stepMatch(e.shiftKey ? -1 : 1);
+    });
     prefsStore.subscribe(showShortcut);
     prefsStore.subscribe(showDetect);
     $<HTMLSelectElement>("mt_detect").addEventListener("change", () => void saveDetect());

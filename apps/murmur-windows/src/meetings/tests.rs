@@ -386,8 +386,8 @@ fn only_the_last_three_meetings_keep_audio() {
     }
     let kept: Vec<bool> = ids.iter().map(|id| r.m.store().has_audio(id)).collect();
     assert_eq!(kept, [false, false, true, true, true]);
-    assert_eq!(r.m.list().len(), 5, "transcripts stay");
-    assert!(r.m.list().iter().all(|m| m.status == Status::Done));
+    assert_eq!(r.m.list("").len(), 5, "transcripts stay");
+    assert!(r.m.list("").iter().all(|m| m.status == Status::Done));
 }
 
 #[test]
@@ -401,7 +401,7 @@ fn delete_removes_the_meeting_but_not_while_recording() {
     assert_eq!(r.m.delete(&id), Ok(true));
     assert!(r.m.get(&id).is_none());
     assert!(!r.m.store().has_audio(&id));
-    assert!(r.m.list().is_empty());
+    assert!(r.m.list("").is_empty());
 }
 
 #[test]
@@ -435,7 +435,7 @@ fn deleting_a_meeting_mid_transcription_cancels_it_and_it_stays_deleted() {
 fn a_failed_capture_leaves_nothing_behind() {
     let r = rig("fail", true);
     assert_eq!(r.m.start(None).unwrap_err(), "no microphone");
-    assert!(r.m.list().is_empty());
+    assert!(r.m.list("").is_empty());
     assert!(!r.m.is_recording());
     assert_eq!(
         r.m.view().warning,
@@ -914,7 +914,7 @@ fn a_meeting_is_renamed_and_a_blank_title_brings_the_default_back() {
     r.m.store().save(&m).unwrap();
     r.m.rename("m3", "  Weekly sync  ").unwrap();
     assert_eq!(r.m.get("m3").unwrap().title.as_deref(), Some("Weekly sync"));
-    assert_eq!(r.m.list()[0].title, "Weekly sync");
+    assert_eq!(r.m.list("")[0].title, "Weekly sync");
     r.m.rename("m3", " ").unwrap();
     assert_eq!(r.m.get("m3").unwrap().title, None);
     assert!(r.m.rename("m404", "x").is_err());

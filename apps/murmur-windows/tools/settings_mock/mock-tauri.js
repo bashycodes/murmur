@@ -536,6 +536,13 @@
   ];
   // ?meetings=0: a fresh install, nothing recorded yet (D136).
   if (new URLSearchParams(location.search).get("meetings") === "0") meetings = [];
+  // ?meetings=search: a long meeting to search in, on top of the others.
+  if (new URLSearchParams(location.search).get("meetings") === "search") {
+    const lines = ["We looked at the numbers for the spring fair.", "Can you book the hall for the evening?", "The posters are at the printer.", "שָׁלוֹם, הַפְּגִישָׁה מָחָר בַּבֹּקֶר.", "Type <b>fair</b> & (a+b)* in the form."];
+    meetings.unshift({ id: "m5", started_ms: now - 600e3, duration_ms: 540e3, app: "zoom.exe", status: "done", has_audio: true, title: "Spring fair", language: "auto", routes: { local: 60 },
+      turns: Array.from({ length: 60 }, (_, i) => ({ speaker: i % 2 ? "others" : "me", start_ms: i * 9000, end_ms: i * 9000 + 8000, text: i === 41 ? "The lantern order came in, so the lantern walk is on." : lines[i % 5] })),
+      summary: { v: 1, status: "done", text: "The team planned the spring fair and a lantern walk.", action_items: ["Others: ask the orchestra for a quote"], language: "en", engine: "local", made_ms: now - 500e3 } });
+  }
   window.__opened = [];
   // meetings::store::title_of, roughly: the user's, else the summary's first words.
   const meetingTitle = (m) => m.title || (m.summary?.status === "done" ? m.summary.text.split(/[.!?;:\n]/)[0].split(/\s+/).slice(0, 6).join(" ") : "");
@@ -565,7 +572,10 @@
     },
     // Notetaker (D45): synthetic meetings, newest first.
     meeting_state: () => ({ ...meetingView }),
-    meeting_list: () => meetings.map((m) => ({
+    meeting_list: ({ query }) => meetings.filter((m) => {
+      const fold = (t) => t.replace(/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g, "").toLowerCase();
+      return [meetingTitle(m), ...m.turns.map((t) => t.text), m.summary?.text ?? "", ...(m.summary?.action_items ?? [])].some((t) => fold(t).includes(fold(query.trim())));
+    }).map((m) => ({
       id: m.id, started_ms: m.started_ms, duration_ms: m.duration_ms, app: m.app ?? null, status: m.status,
       error: m.error ?? null, title: meetingTitle(m), turns: m.turns.length, preview: (m.turns[0]?.text ?? "").slice(0, 120), has_audio: m.has_audio,
     })),

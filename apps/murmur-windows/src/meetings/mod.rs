@@ -810,8 +810,8 @@ impl Meetings {
         }
     }
 
-    pub fn list(&self) -> Vec<MeetingMeta> {
-        self.inner.store.list()
+    pub fn list(&self, query: &str) -> Vec<MeetingMeta> {
+        self.inner.store.list(query)
     }
 
     pub fn get(&self, id: &str) -> Option<Meeting> {

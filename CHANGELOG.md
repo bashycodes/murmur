@@ -20,10 +20,12 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 - Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
 - murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; the apps don't use it yet.
+- Windows: a search box on the Meetings page finds meetings by their title, transcript or summary; in an open meeting the matches are marked, and Enter and Shift+Enter move between them.
 
 ### Fixed
 
 - Windows: a meeting held mostly in one language no longer comes out with some lines in another; those parts are transcribed again in the meeting's main language.
+- Windows: a meeting no longer opens again by itself just after you go back to the list.
 
 ## [2.6.3] - 2026-12-20
 
