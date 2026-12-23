@@ -56,21 +56,36 @@ fn result(text: &str) -> CommitResult {
 #[derive(Default)]
 struct ToneAsr {
     calls: AtomicUsize,
-    /// Block every chunk until this is set to 0 (tests of a busy engine).
+    /// Block every chunk from this one on (1 = the first) until this is
+    /// set to 0 (tests of a busy engine).
     hold: AtomicUsize,
+    /// Answers of the next chunks, in turn, instead of the pitch's.
+    script: Mutex<VecDeque<CommitResult>>,
+    /// What each chunk ran with: its languages, pitch (Hz) and length (ms).
+    heard: Mutex<Vec<(Vec<String>, f32, usize)>>,
 }
 
 impl ChunkTranscriber for ToneAsr {
-    fn transcribe_chunk(&self, pcm: &[i16], _cfg: &SessionConfig) -> CommitResult {
+    fn transcribe_chunk(&self, pcm: &[i16], cfg: &SessionConfig) -> CommitResult {
         let n = self.calls.fetch_add(1, Ordering::SeqCst);
         let t0 = Instant::now();
-        while self.hold.load(Ordering::SeqCst) != 0 && t0.elapsed() < Duration::from_secs(10) {
+        while (1..=n + 1).contains(&self.hold.load(Ordering::SeqCst))
+            && t0.elapsed() < Duration::from_secs(10)
+        {
             std::thread::sleep(Duration::from_millis(5));
         }
         let loud: Vec<i16> = pcm.iter().copied().filter(|s| s.abs() > 1000).collect();
         let crossings = loud.windows(2).filter(|w| (w[0] < 0) != (w[1] < 0)).count();
         // Crossings per second of loud audio: 2 x the pitch.
         let hz = crossings as f32 * S as f32 / loud.len().max(1) as f32 / 2.0;
+        let ms = pcm.len() * 1000 / S;
+        self.heard
+            .lock()
+            .unwrap()
+            .push((cfg.languages.clone(), hz, ms));
+        if let Some(r) = self.script.lock().unwrap().pop_front() {
+            return r;
+        }
         // The user's chunks on this PC, the call's on the server (as if
         // this PC failed over): the meeting counts both.
         let (mut r, engine) = if hz < 220.0 {
@@ -132,7 +147,7 @@ fn rig_with(name: &str, fail: bool, summaries: Option<Summaries>) -> Rig {
             sinks: sinks.clone(),
             fail,
         }),
-        engine: Arc::new(move || {
+        engine: Arc::new(move |_| {
             built.fetch_add(1, Ordering::SeqCst);
             Ok(a.clone() as Arc<dyn ChunkTranscriber + Send + Sync>)
         }),
@@ -445,7 +460,7 @@ fn an_engine_that_cannot_load_fails_the_meeting_and_retry_runs_it_again() {
             sinks: sinks.clone(),
             fail: false,
         }),
-        engine: Arc::new(move || {
+        engine: Arc::new(move |_| {
             if o.load(Ordering::SeqCst) == 0 {
                 Err("speech model not found".into())
             } else {
@@ -626,7 +641,7 @@ fn a_dictation_started_mid_job_is_not_held_up_by_the_meeting() {
             sinks: sinks.clone(),
             fail: false,
         }),
-        engine: Arc::new(move || {
+        engine: Arc::new(move |_| {
             Ok(Arc::new(YieldToDictation::new(
                 s.clone(),
                 d.clone(),
@@ -894,4 +909,265 @@ fn a_meeting_is_renamed_and_a_blank_title_brings_the_default_back() {
     r.m.rename("m3", " ").unwrap();
     assert_eq!(r.m.get("m3").unwrap().title, None);
     assert!(r.m.rename("m404", "x").is_err());
+}
+
+// ---- D215: one language per meeting -----------------------------------------
+
+use transcript::Turn;
+
+fn said(language: Option<&str>, text: &str) -> CommitResult {
+    CommitResult {
+        language: language.map(Into::into),
+        ..result(text)
+    }
+}
+
+fn broken() -> CommitResult {
+    CommitResult {
+        status: murmur_core::CommitStatus::Error,
+        error: Some("server unreachable".into()),
+        ..result("")
+    }
+}
+
+/// Ten pieces (7 mic, then 3 call), the 3rd and the 9th in English. The
+/// engine names the language of only some; the text tells the others.
+fn eight_hebrew_two_english() -> Vec<CommitResult> {
+    (0..10)
+        .map(|n| match n {
+            2 => said(Some("en"), "wrong one"),
+            8 => said(None, "wrong two"),
+            n if n % 2 == 0 => said(None, &format!("משפט {n}")),
+            n => said(Some("he"), &format!("משפט {n}")),
+        })
+        .collect()
+}
+
+fn ten_hebrew() -> Vec<CommitResult> {
+    (0..10)
+        .map(|n| said(Some("he"), &format!("ישן {n}")))
+        .collect()
+}
+
+fn is_hebrew(t: &Turn) -> bool {
+    t.text.chars().any(|c| ('א'..='ת').contains(&c))
+}
+
+fn texts(m: &Meeting) -> Vec<&str> {
+    m.turns.iter().map(|t| t.text.as_str()).collect()
+}
+
+impl Rig {
+    fn script(&self, answers: impl IntoIterator<Item = CommitResult>) {
+        *self.asr.script.lock().unwrap() = answers.into_iter().collect();
+    }
+
+    fn calls(&self) -> usize {
+        self.asr.calls.load(Ordering::SeqCst)
+    }
+
+    /// Record 7 pieces on the mic and 3 on the call, 3 s each with 1 s
+    /// pauses, answered by `answers`.
+    fn ten_pieces(&self, answers: Vec<CommitResult>) -> Meeting {
+        let track = |hz: f32, pieces: usize| {
+            let mut pcm = Vec::new();
+            for _ in 0..pieces {
+                pcm.extend(voiced(hz, 3_000));
+                pcm.extend(quiet(1_000));
+            }
+            pcm
+        };
+        self.script(answers);
+        let id = self.m.start(None).unwrap();
+        self.play(&track(150.0, 7), &track(300.0, 3), |_| true);
+        self.m.stop().unwrap();
+        self.wait_done(&id)
+    }
+}
+
+#[test]
+fn pieces_in_another_language_are_redone_in_the_meetings_main_one() {
+    let r = rig("mainlang", false);
+    let mut answers = eight_hebrew_two_english();
+    answers.extend([said(Some("he"), "תיקון ראשון"), said(None, "תיקון שני")]);
+    let m = r.ten_pieces(answers);
+    assert_eq!(m.status, Status::Done, "{m:?}");
+    assert_eq!(m.turns.len(), 10, "{:?}", m.turns);
+    assert!(m.turns.iter().all(is_hebrew), "{:?}", m.turns);
+    assert_eq!(m.language.as_deref(), Some("auto"));
+    let heard = r.asr.heard.lock().unwrap().clone();
+    assert_eq!(heard.len(), 12, "exactly the two are redone");
+    assert!(heard[..10].iter().all(|h| h.0.is_empty()), "{heard:?}");
+    // Forced to Hebrew, on the right track's own audio.
+    for (h, on_mic) in heard[10..].iter().zip([true, false]) {
+        assert_eq!(h.0, ["he"]);
+        assert_eq!(h.1 < 220.0, on_mic, "{h:?}");
+        assert!((3_000..=3_900).contains(&h.2), "{h:?}");
+    }
+    let redone = |text: &str| m.turns.iter().find(|t| t.text == text).unwrap();
+    assert!(redone("תיקון ראשון").start_ms.abs_diff(8_000) <= 300);
+    assert_eq!(redone("תיקון ראשון").speaker, transcript::Speaker::Me);
+    assert!(redone("תיקון שני").start_ms.abs_diff(4_000) <= 300);
+    assert_eq!(redone("תיקון שני").speaker, transcript::Speaker::Others);
+}
+
+#[test]
+fn one_language_and_mixed_meetings_cost_no_extra_calls() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("mixed", false, summaries_on(Some(llm.clone())));
+    let m = r.ten_pieces(ten_hebrew());
+    assert_eq!((m.turns.len(), r.calls()), (10, 10));
+    r.wait_summary(&m.id);
+    // Mixed: each piece keeps its own language.
+    r.script(eight_hebrew_two_english());
+    r.m.set_language(&m.id, "mixed").unwrap();
+    let m = r.wait_done(&m.id);
+    assert_eq!((m.turns.len(), r.calls()), (10, 20));
+    assert_eq!(m.turns.iter().filter(|t| !is_hebrew(t)).count(), 2);
+    assert_eq!(m.language.as_deref(), Some("mixed"));
+    // A new transcript gets a new summary.
+    r.wait_summary(&m.id);
+    let seen = llm.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 2);
+    assert!(seen[1].contains("wrong one"), "{seen:?}");
+    // One language: every piece forced to it, whatever the engine reports.
+    r.script(eight_hebrew_two_english());
+    r.m.set_language(&m.id, "he-IL").unwrap();
+    let m = r.wait_done(&m.id);
+    assert_eq!(r.calls(), 30);
+    assert_eq!(m.language.as_deref(), Some("he"));
+    let heard = r.asr.heard.lock().unwrap().clone();
+    assert!(heard[20..].iter().all(|h| h.0 == ["he"]), "{heard:?}");
+}
+
+#[test]
+fn a_redo_that_gives_nothing_keeps_the_first_text() {
+    let r = rig("redoempty", false);
+    let mut answers = eight_hebrew_two_english();
+    answers.extend([said(Some("he"), ""), broken()]);
+    let m = r.ten_pieces(answers);
+    assert_eq!(m.status, Status::Done, "{m:?}");
+    assert_eq!(r.calls(), 12);
+    assert_eq!(m.turns.len(), 10);
+    assert!(m.turns.iter().all(|t| t.error.is_none()));
+    for first in ["wrong one", "wrong two"] {
+        assert!(texts(&m).contains(&first), "{:?}", m.turns);
+    }
+}
+
+#[test]
+fn stopping_midway_keeps_the_old_transcript_and_the_next_start_goes_on() {
+    let r = rig("relangstop", false);
+    let old = r.ten_pieces(ten_hebrew());
+    // Once in the first pass (its 5th chunk), once in the redo (its 1st).
+    for at in [5, 11] {
+        r.script(eight_hebrew_two_english());
+        let before = r.calls();
+        r.asr.hold.store(before + at, Ordering::SeqCst);
+        r.m.set_language(&old.id, "auto").unwrap();
+        assert!(r.m.set_language(&old.id, "en").is_err(), "one at a time");
+        let t0 = Instant::now();
+        while r.calls() < before + at {
+            assert!(t0.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        r.m.shutdown();
+        r.asr.hold.store(0, Ordering::SeqCst);
+        while r.m.view().transcribing.is_some() {
+            assert!(t0.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(r.calls(), before + at, "no chunk after the stop");
+        let m = r.m.get(&old.id).unwrap();
+        assert_eq!(m.turns, old.turns, "stopped at {at}");
+        assert_eq!(m.status, Status::Transcribing);
+        r.script(ten_hebrew());
+        r.m.recover();
+        assert_eq!(r.wait_done(&old.id).turns, old.turns);
+    }
+}
+
+#[test]
+fn failing_midway_keeps_the_old_transcript_and_can_be_retried() {
+    let r = rig("relangfail", false);
+    let old = r.ten_pieces(ten_hebrew());
+    // Three in a row fail the job; a single one leaves a hole the old
+    // transcript does not have; nothing at all is not a transcript.
+    let dead = || vec![result("new"), broken(), broken(), broken()];
+    let hole = || (0..10).map(|n| if n == 4 { broken() } else { result("new") });
+    let none = || (0..10).map(|_| result(""));
+    let cases: [(Vec<CommitResult>, &str); 3] = [
+        (dead(), "transcription failed: server unreachable"),
+        (hole().collect(), "server unreachable"),
+        (none().collect(), "no speech was recognised"),
+    ];
+    for (answers, error) in cases {
+        r.script(answers);
+        r.m.set_language(&old.id, "en").unwrap();
+        let m = r.wait_done(&old.id);
+        assert_eq!(m.status, Status::Done);
+        assert_eq!(m.error.as_deref(), Some(error));
+        assert_eq!(m.turns, old.turns);
+    }
+    r.script((0..10).map(|n| result(&format!("line {n}"))));
+    r.m.retry(&old.id).unwrap();
+    let m = r.wait_done(&old.id);
+    assert_eq!((m.status, m.error.as_deref()), (Status::Done, None));
+    assert_eq!(texts(&m)[0], "line 0");
+    assert_eq!(
+        m.language.as_deref(),
+        Some("en"),
+        "the retry keeps the pick"
+    );
+}
+
+#[test]
+fn the_language_menu_needs_the_audio_and_a_known_pick() {
+    let r = rig("relangno", false);
+    let m = r.ten_pieces(ten_hebrew());
+    assert!(r.m.set_language(&m.id, "klingon").is_err());
+    for p in r.m.store().audio_paths(&m.id) {
+        std::fs::remove_file(p).unwrap();
+    }
+    assert!(r.m.set_language(&m.id, "he").is_err());
+    assert_eq!(r.m.get(&m.id).unwrap(), m, "left as it was");
+}
+
+/// Probe (D215) with a real engine: how many turns of a Hebrew meeting come
+/// out in Latin letters with each piece's own language (Mixed) and with the
+/// meeting's main one (Automatic). `MURMUR_MEETING_MODELS` = a `ModelConfig`
+/// JSON file, `MURMUR_MEETING_WAVS` = `mic.wav,system.wav`. Audio and models
+/// are never committed. Run with `cargo test --features parakeet --lib
+/// a_hebrew_meeting_on -- --ignored --nocapture`.
+#[test]
+#[ignore = "probe: needs real models and audio"]
+fn a_hebrew_meeting_on_a_real_engine() {
+    let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
+    let models = std::fs::read_to_string(env("MURMUR_MEETING_MODELS")).unwrap();
+    let models = serde_json::from_str(&models).unwrap();
+    let wavs = env("MURMUR_MEETING_WAVS");
+    let (mic, system) = wavs.split_once(',').unwrap();
+    let core = murmur_core::MurmurCore::load_models(&models).unwrap();
+    let engine = Arc::new(RouteTally::new(Arc::new(core), |l| eprintln!("{l}")));
+    let latin = |pick: &str| {
+        let mut cfg = session_config(&crate::prefs::Prefs::default());
+        let one_language = transcript::use_language(&mut cfg, pick);
+        let turns = transcript::transcribe_meeting(
+            engine.clone(),
+            &cfg,
+            [mic.as_ref(), system.as_ref()],
+            MeetingParams::default(),
+            &Default::default(),
+            one_language,
+            |_| {},
+        )
+        .unwrap();
+        let n = turns.iter().filter(|t| !is_hebrew(t)).count();
+        eprintln!("{pick}: {n} of {} turns in Latin letters", turns.len());
+        eprintln!("{}", transcript::to_text(&turns));
+        n
+    };
+    let (before, after) = (latin(MIXED), latin(AUTO));
+    assert!(before > 0, "the audio does not show the problem");
+    assert_eq!(after, 0);
 }

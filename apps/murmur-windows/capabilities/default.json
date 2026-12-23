@@ -119,6 +119,7 @@
     "allow-meeting-delete",
     "allow-meeting-rename",
     "allow-meeting-retry",
+    "allow-meeting-set-language",
     "allow-meeting-summarise",
     "allow-local-api-get",
     "allow-local-api-set",

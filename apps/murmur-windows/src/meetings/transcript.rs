@@ -10,12 +10,18 @@
 //! Without headphones the mic also hears the call: a "Me" segment that
 //! overlaps an "Others" segment in time and repeats most of its words is
 //! that echo, and is dropped ([`drop_echo`]).
+//!
+//! D215: each piece's language is detected alone, and short speech leans to
+//! English, so on Automatic the pieces that came out in another language
+//! than the meeting's main one are transcribed again, forced to it.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use murmur_core::config::SessionConfig;
+use murmur_core::config::{primary_language, SessionConfig};
+use murmur_core::script_lock::{dominant, Script};
+use murmur_core::translate::script_of;
 use murmur_core::CommitResult;
 use murmur_router::meeting::{
     transcribe_stream, CancelHandle, ChunkTranscriber, MeetingError, MeetingParams,
@@ -23,7 +29,7 @@ use murmur_router::meeting::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::record::Source;
+use super::record::{Source, RATE};
 
 /// Who spoke: the mic is "Me", the PC's audio "Others".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +161,36 @@ impl ChunkTranscriber for DynEngine {
 /// stop it from another thread).
 pub type CancelSlot = Arc<Mutex<Option<CancelHandle>>>;
 
+/// Run one recording, or a piece of one, through the engine.
+fn run(
+    engine: &Arc<DynEngine>,
+    cfg: &SessionConfig,
+    params: MeetingParams,
+    cancel: &CancelSlot,
+    source: impl Iterator<Item = Vec<i16>>,
+    total: Option<usize>,
+    mut on_progress: impl FnMut(f32),
+) -> Result<Vec<Segment>, String> {
+    let mut job = MeetingTranscriber::new(engine.clone(), cfg, params);
+    // A cancel that landed between two runs of a job stops the next one.
+    let last = cancel.lock().unwrap().replace(job.cancel_handle());
+    if last.is_some_and(|c| c.is_cancelled()) {
+        return Err(CANCELLED.into());
+    }
+    transcribe_stream(
+        &mut job,
+        source,
+        total,
+        |_| {},
+        |p| on_progress(p.percent().unwrap_or(0.0)),
+    )
+    .map(|t| t.segments)
+    .map_err(|e| match e {
+        MeetingError::Cancelled => CANCELLED.into(),
+        e => e.to_string(),
+    })
+}
+
 /// Transcribe one file into segments. `on_progress` gets 0-100.
 fn transcribe_file(
     engine: &Arc<DynEngine>,
@@ -162,32 +198,27 @@ fn transcribe_file(
     path: &Path,
     params: MeetingParams,
     cancel: &CancelSlot,
-    mut on_progress: impl FnMut(f32),
+    on_progress: impl FnMut(f32),
 ) -> Result<Vec<Segment>, String> {
     if !path.is_file() {
         return Ok(Vec::new());
     }
     let blocks = murmur_core::audio::WavBlocks::open(path, RATE_BLOCK)?;
     let total = blocks.total_samples();
-    let mut job = MeetingTranscriber::new(engine.clone(), cfg, params);
-    *cancel.lock().unwrap() = Some(job.cancel_handle());
     let mut read_err = None;
     let source = blocks.map_while(|b| b.map_err(|e| read_err = Some(e)).ok());
-    let out = transcribe_stream(
-        &mut job,
+    let out = run(
+        engine,
+        cfg,
+        params,
+        cancel,
         source,
         Some(total),
-        |_| {},
-        |p| on_progress(p.percent().unwrap_or(0.0)),
+        on_progress,
     );
-    *cancel.lock().unwrap() = None;
-    if let Some(e) = read_err {
-        return Err(e);
-    }
-    match out {
-        Ok(t) => Ok(t.segments),
-        Err(MeetingError::Cancelled) => Err(CANCELLED.into()),
-        Err(e) => Err(e.to_string()),
+    match read_err {
+        Some(e) => Err(e),
+        None => out,
     }
 }
 
@@ -197,25 +228,184 @@ const RATE_BLOCK: usize = 16_000;
 /// The error of a cancelled job.
 pub const CANCELLED: &str = "cancelled";
 
+/// The language menu's picks that are not one language (D215).
+pub const AUTO: &str = "auto";
+pub const MIXED: &str = "mixed";
+
+/// Set a job's session to the meeting's `language` pick: one language is
+/// forced, Automatic and Mixed detect each piece. True = Automatic: pieces
+/// that come out in another language than the main one are redone.
+pub fn use_language(cfg: &mut SessionConfig, language: &str) -> bool {
+    if language != AUTO && language != MIXED {
+        cfg.languages = vec![language.into()];
+    } else if cfg.forced_language().is_some() {
+        cfg.languages.clear();
+    }
+    language == AUTO
+}
+
+/// The language a piece came out in: what the engine reported, else the
+/// script of its text (`own` = the user's languages, first in that script).
+fn language_of(s: &Segment, own: &[String]) -> Option<String> {
+    if let Some(l) = s.language.as_deref().and_then(primary_language) {
+        return Some(l);
+    }
+    let script = dominant(&s.text)?;
+    let mine = own.iter().find(|l| script_of(l) == Some(script));
+    mine.and_then(|l| primary_language(l)).or_else(|| {
+        let l = match script {
+            Script::Latin => "en",
+            Script::Hebrew => "he",
+            Script::Arabic => "ar",
+            Script::Cyrillic => "ru",
+            Script::Greek => "el",
+        };
+        Some(l.into())
+    })
+}
+
+/// The language with the most speech, both tracks together. A tie is not
+/// English: detection leans to it on short speech (`murmur_core::lid`).
+fn main_language(tracks: &[Vec<Segment>; 2], own: &[String]) -> Option<String> {
+    let mut time: BTreeMap<String, u64> = BTreeMap::new();
+    for s in tracks.iter().flatten() {
+        if let Some(l) = language_of(s, own) {
+            *time.entry(l).or_default() += s.end_ms.saturating_sub(s.start_ms);
+        }
+    }
+    time.into_iter()
+        .max_by_key(|(l, ms)| (*ms, l != "en"))
+        .map(|(l, _)| l)
+}
+
+/// Quiet kept around a redone piece's speech, so soft first and last
+/// sounds survive (the VAD's own padding).
+const REDO_PAD_MS: u64 = 400;
+
+/// `from_ms..to_ms` of a recording (`super::record`: 16 kHz mono PCM16).
+fn read_piece(path: &Path, from_ms: u64, to_ms: u64) -> Result<Vec<i16>, String> {
+    let at = |ms: u64| (ms * RATE / 1000) as u32;
+    let read = || -> Result<Vec<i16>, hound::Error> {
+        let mut r = hound::WavReader::open(path)?;
+        r.seek(at(from_ms))?;
+        let n = at(to_ms).saturating_sub(at(from_ms));
+        r.samples::<i16>().take(n as usize).collect()
+    };
+    read().map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// D215: transcribe the pieces that came out in another language than the
+/// meeting's main one again, forced to it. Works from each piece's times
+/// alone, however the pieces were cut. A redo that gives no text, or fails,
+/// keeps the first text; after `max_consecutive_errors` failures in a row
+/// the rest keep theirs too.
+fn redo_other_languages(
+    engine: &Arc<DynEngine>,
+    cfg: &SessionConfig,
+    paths: [&Path; 2],
+    params: MeetingParams,
+    cancel: &CancelSlot,
+    tracks: &mut [Vec<Segment>; 2],
+    mut on_progress: impl FnMut(f32),
+) -> Result<(), String> {
+    let Some(main) = main_language(tracks, &cfg.languages) else {
+        return Ok(());
+    };
+    let other: Vec<(usize, usize)> = (0..2)
+        .flat_map(|t| (0..tracks[t].len()).map(move |i| (t, i)))
+        .filter(|&(t, i)| language_of(&tracks[t][i], &cfg.languages).is_some_and(|l| l != main))
+        .collect();
+    let forced = SessionConfig {
+        languages: vec![main.clone()],
+        ..cfg.clone()
+    };
+    // One call per piece: no cut at a pause inside it.
+    let whole = MeetingParams {
+        min_ms: params.max_ms,
+        ..params
+    };
+    let mut failed_in_row = 0;
+    for (n, &(t, i)) in other.iter().enumerate() {
+        let track = &tracks[t];
+        let s = &track[i];
+        // The padding never reaches into the speech next to it.
+        let before = track[..i].last().map_or(0, |x| x.end_ms);
+        let after = track.get(i + 1).map_or(u64::MAX, |x| x.start_ms);
+        let from = s.start_ms.saturating_sub(REDO_PAD_MS).max(before);
+        let to = (s.end_ms + REDO_PAD_MS).min(after);
+        let pcm = read_piece(paths[t], from.min(s.start_ms), to.max(s.end_ms))?;
+        let out = run(
+            engine,
+            &forced,
+            whole,
+            cancel,
+            std::iter::once(pcm),
+            None,
+            |_| {},
+        );
+        let again = match out {
+            Err(e) if e == CANCELLED => return Err(e),
+            Ok(again) if again.iter().all(|x| x.error.is_none()) => again,
+            _ => {
+                failed_in_row += 1;
+                if failed_in_row == params.max_consecutive_errors {
+                    break;
+                }
+                continue;
+            }
+        };
+        failed_in_row = 0;
+        if !again.is_empty() {
+            let texts: Vec<&str> = again.iter().map(|x| x.text.as_str()).collect();
+            let s = &mut tracks[t][i];
+            s.text = texts.join(" ");
+            s.language = Some(main.clone());
+        }
+        on_progress((n + 1) as f32 * 100.0 / other.len() as f32);
+    }
+    Ok(())
+}
+
 /// Transcribe both files of a meeting (`paths` = mic, system) and merge
-/// them. `on_progress` gets 0-100 over the whole job.
+/// them. `one_language` = redo the pieces that came out in another language
+/// than the meeting's main one (D215). `on_progress` gets 0-100 over the
+/// whole job.
 pub fn transcribe_meeting(
     engine: Arc<dyn ChunkTranscriber + Send + Sync>,
     cfg: &SessionConfig,
     paths: [&Path; 2],
     params: MeetingParams,
     cancel: &CancelSlot,
+    one_language: bool,
     mut on_progress: impl FnMut(f32),
 ) -> Result<Vec<Turn>, String> {
     let engine = Arc::new(DynEngine(engine));
     let mut out: [Vec<Segment>; 2] = Default::default();
+    // The last tenth is the redo's.
+    let share = if one_language { 0.9 } else { 1.0 };
     for (i, slot) in out.iter_mut().enumerate() {
         *slot = transcribe_file(&engine, cfg, paths[i], params, cancel, |p| {
-            on_progress((i as f32 * 100.0 + p) / 2.0)
+            on_progress((i as f32 * 100.0 + p) / 2.0 * share)
+        })?;
+    }
+    if one_language {
+        redo_other_languages(&engine, cfg, paths, params, cancel, &mut out, |p| {
+            on_progress(90.0 + p / 10.0)
         })?;
     }
     on_progress(100.0);
     Ok(merge(&out[0], &out[1]))
+}
+
+/// `new`, when it may replace the transcript `old` (D215): it has text,
+/// and no more untranscribed pieces.
+pub fn replacing(old: &[Turn], new: Vec<Turn>) -> Result<Vec<Turn>, String> {
+    let failed = |t: &[Turn]| t.iter().filter(|t| t.error.is_some()).count();
+    if old.is_empty() || (!new.is_empty() && failed(&new) <= failed(old)) {
+        return Ok(new);
+    }
+    let error = new.into_iter().find_map(|t| t.error);
+    Err(error.unwrap_or_else(|| "no speech was recognised".into()))
 }
 
 #[cfg(test)]
@@ -309,5 +499,44 @@ mod tests {
         assert_eq!(stamp(0), "0:00");
         assert_eq!(stamp(61_999), "1:01");
         assert_eq!(stamp(3_725_000), "1:02:05");
+    }
+
+    #[test]
+    fn a_pick_sets_the_session_and_automatic_alone_redoes() {
+        let with = |languages: &[&str], pick: &str| {
+            let mut c = SessionConfig {
+                languages: languages.iter().map(|l| l.to_string()).collect(),
+                ..SessionConfig::default()
+            };
+            let redo = use_language(&mut c, pick);
+            (c.languages.join(","), redo)
+        };
+        assert_eq!(with(&[], AUTO), (String::new(), true));
+        // The user's own languages stay the ones to choose between.
+        assert_eq!(with(&["he", "ru"], AUTO), ("he,ru".into(), true));
+        assert_eq!(with(&["he", "ru"], MIXED), ("he,ru".into(), false));
+        // One dictation language does not force a meeting set to detect.
+        assert_eq!(with(&["he"], MIXED), (String::new(), false));
+        assert_eq!(with(&["he"], "en"), ("en".into(), false));
+    }
+
+    #[test]
+    fn the_main_language_has_the_most_speech_over_both_tracks() {
+        let lang = |start, end, l: &str| Segment {
+            language: (!l.is_empty()).then(|| l.into()),
+            ..seg(start, end, "")
+        };
+        let main = |mic: Vec<Segment>, sys: Vec<Segment>| main_language(&[mic, sys], &[]);
+        // More pieces in English, more speech in Hebrew; names and tags count.
+        let mic = vec![lang(0, 2_000, "en"), lang(3_000, 5_000, "English")];
+        let sys = vec![lang(0, 3_000, "he"), lang(4_000, 6_000, "iw")];
+        assert_eq!(main(mic, sys).as_deref(), Some("he"));
+        let tie = vec![lang(0, 2_000, "en"), lang(2_000, 4_000, "he")];
+        assert_eq!(main(tie, vec![]).as_deref(), Some("he"));
+        assert_eq!(main(vec![lang(0, 2_000, "")], vec![]), None);
+        // No report: the script, as the user's own language in it.
+        let s = seg(0, 1_000, "bonjour tout le monde");
+        assert_eq!(language_of(&s, &["fr".into()]).as_deref(), Some("fr"));
+        assert_eq!(language_of(&s, &[]).as_deref(), Some("en"));
     }
 }

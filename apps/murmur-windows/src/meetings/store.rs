@@ -39,7 +39,8 @@ pub enum Status {
     /// Recorded; waiting for or in transcription.
     Transcribing,
     Done,
-    /// Transcription failed (`error` says why); the audio is kept.
+    /// Transcription failed (`error` says why); the audio is kept. A
+    /// failed transcribing again is `Done` with an `error` ([`Meeting::fail`]).
     Failed,
 }
 
@@ -115,6 +116,10 @@ pub struct Meeting {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub system_silent: bool,
     pub turns: Vec<Turn>,
+    /// D215: the language it is transcribed in: `auto`, `mixed` or a
+    /// language code. Absent = not picked: dictation's language.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     /// Which route transcribed the meeting's chunks, as chunk counts by
     /// route (`local` = this PC, `remote` = the user's server, `cloud` =
     /// OpenRouter; `none` = a chunk no route served). Set by the last
@@ -128,6 +133,19 @@ pub struct Meeting {
     /// The name the user gave it (W25); absent = [`title_of`] picks one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+}
+
+impl Meeting {
+    /// Its transcription failed. A meeting transcribed before keeps that
+    /// transcript (D215: transcribing again), so it stays done.
+    pub fn fail(&mut self, error: String) {
+        self.status = if self.turns.is_empty() {
+            Status::Failed
+        } else {
+            Status::Done
+        };
+        self.error = Some(error);
+    }
 }
 
 /// Longest title kept (characters).
