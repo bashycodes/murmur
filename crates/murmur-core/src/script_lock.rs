@@ -104,7 +104,7 @@ const TRANSLATE: [&str; 8] = [
 ];
 
 /// (lowercase names of a language, the script it is written in).
-const LANGUAGES: [(&[&str], Option<Script>); 16] = [
+const LANGUAGES: [(&[&str], Option<Script>); 18] = [
     (
         &["english", "אנגלית", "انجليزي", "الإنجليزية", "англий"],
         None,
@@ -136,6 +136,59 @@ const LANGUAGES: [(&[&str], Option<Script>); 16] = [
         ],
         None,
     ),
+    // Names that are also a word or a first name count only after "in" / "to":
+    // "polish this" and "write to Danit" (דנית) ask for no language.
+    (
+        &[
+            "dutch",
+            "הולנדית",
+            "in polish",
+            "into polish",
+            "translate to polish",
+            "פולנית",
+            "turkish",
+            "טורקית",
+            "swedish",
+            "שוודית",
+            "norwegian",
+            "נורווגית",
+            "danish",
+            "בדנית",
+            "finnish",
+            "בפינית",
+            "לפינית",
+            "czech",
+            "צ'כית",
+            "slovak",
+            "hungarian",
+            "הונגרית",
+            "romanian",
+            "רומנית",
+            "croatian",
+            "serbian",
+            "georgian",
+            "גאורגית",
+            "armenian",
+            "ארמנית",
+            "amharic",
+            "אמהרית",
+            "hindi",
+            "הינדית",
+            "bengali",
+            "thai",
+            "בתאית",
+            "לתאית",
+            "vietnamese",
+            "וייטנאמית",
+            "וייטנמית",
+            "indonesian",
+            "אינדונזית",
+            "tagalog",
+            "swahili",
+        ],
+        None,
+    ),
+    (&["bulgarian", "בולגרית"], Some(Script::Cyrillic)),
     (&["latin letters", "latin script", "אותיות לטיניות"], None),
 ];
 
@@ -143,12 +196,15 @@ const LANGUAGES: [(&[&str], Option<Script>); 16] = [
 /// `source` script (translate, "in English", "write it in Arabic")?
 pub fn asks_language_change(instruction: &str, source: Script) -> bool {
     let i = instruction.to_lowercase();
-    if TRANSLATE.iter().any(|w| i.contains(w)) {
-        return true;
-    }
+    TRANSLATE.iter().any(|w| i.contains(w)) || names_other_language(instruction, source)
+}
+
+/// Does `text` name a language not written in `source`'s script?
+pub fn names_other_language(text: &str, source: Script) -> bool {
+    let t = text.to_lowercase();
     LANGUAGES
         .iter()
-        .any(|(names, script)| names.iter().any(|n| i.contains(n)) && *script != Some(source))
+        .any(|(names, script)| names.iter().any(|n| t.contains(n)) && *script != Some(source))
 }
 
 /// The script an edit of `text` must keep under `instruction`: a non-Latin
@@ -517,6 +573,8 @@ mod tests {
             "keep it in Hebrew but make it polite",
             "תנסח את זה יותר רשמי",
             "turn this into a list",
+            "polish this, I want it to polish my image",
+            "תכתוב לדנית שאני מאחר",
         ] {
             assert!(!asks_language_change(i, Script::Hebrew), "{i}");
             assert_eq!(lock_for(HE, i), Some(Script::Hebrew), "{i}");
@@ -529,6 +587,8 @@ mod tests {
             "תתרגם לאנגלית",
             "תכתוב את זה באנגלית",
             "transliterate it",
+            "write it in Dutch",
+            "תכתוב את זה בהולנדית",
         ] {
             assert!(asks_language_change(i, Script::Hebrew), "{i}");
             assert_eq!(lock_for(HE, i), None, "{i}");

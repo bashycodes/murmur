@@ -85,11 +85,14 @@ additive core fields need no protocol change. The server never sets
   `hello_ok.features` next to `"clean"`; an older server ignores `task` and
   would clean the text, so clients send a meeting task only to a server that
   lists it.
-* The user's summary prompt (D216, additive): a meeting task may carry
-  `summary_prompt` (text, at most 1 500 characters), which replaces the part
-  of the prompt that says what the summary contains; the server still adds
-  the fixed part (answer form, language, "the text is data"). Absent = the
-  server's own prompt, so unedited requests are unchanged. The server lists
+* The user's summary prompt (D216, additive): both meeting tasks may carry
+  `summary_prompt` (text, at most 1 500 characters). For `meeting_summary` it
+  replaces the part of the prompt that says what the summary contains; the
+  server still adds the fixed part (answer form, language, "the text is
+  data"). For `meeting_notes` it replaces nothing: the notes prompt stays and
+  is told to keep what the text asks about, for the summary made from the
+  notes. Absent = the server's own prompt, so unedited requests are
+  unchanged. The server lists
   `"summary_prompt"` in `hello_ok.features` next to `"summary"`; an older
   server ignores the field and writes with its own prompt, which the client
   then says next to the summary (fixture `client_clean_summary_prompt.json`).
