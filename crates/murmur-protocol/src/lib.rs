@@ -227,7 +227,7 @@ pub const FEATURE_TTS: &str = "tts";
 /// Largest `text` a [`ClientMsg::Clean`] may carry (bytes).
 pub const MAX_CLEAN_TEXT_BYTES: usize = 32 * 1024;
 /// Longest meeting summary prompt (characters).
-pub const MAX_SUMMARY_PROMPT_CHARS: usize = 1_500;
+pub use murmur_core::summary::MAX_PROMPT_CHARS as MAX_SUMMARY_PROMPT_CHARS;
 
 /// Answer to a [`ClientMsg::Clean`] (D36): the model's text, or why there
 /// is none. The client's core judges the text with its own guard, as for
