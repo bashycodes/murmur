@@ -186,7 +186,7 @@ pub fn team_dictionary_remove(server_json: &str, cache_path: &str, word: &str) -
 /// `GET /v1/org-setup` (D214) with the cached ETag; caches a new document at
 /// `cache_path`. Always `ok`: `{setup?, changed, error?:{code,message}}`
 /// (`murmur_remote::org_setup::Refresh`), `setup` being the entries this
-/// build knows; none when the server has no setup. A bad config is an error
+/// build knows; none, with the reason, when the server has no setup. A bad config is an error
 /// answer.
 pub fn org_setup_refresh(server_json: &str, cache_path: &str) -> String {
     if cache_path.trim().is_empty() {

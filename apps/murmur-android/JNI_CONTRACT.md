@@ -336,7 +336,7 @@ local file I/O only; the other three are **blocking** (one HTTP request, ≤ 15 
 
 | Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
 |---|---|---|---|
-| `nativeOrgSetupRefresh(serverConfigJson: String, cachePath: String): String` | `(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeOrgSetupRefresh` | **Blocking**: `GET /v1/org-setup` with `If-None-Match` → always `ok` with `value` = `{setup?, changed, error?:{code,message}}`. `setup` holds only the entries this build knows; missing with no `error` = the server has none (or is too old). When the server can't be reached: the cached `setup` and the `error`. `unauthorized` drops the cache. Only a bad config is `ok:false` |
+| `nativeOrgSetupRefresh(serverConfigJson: String, cachePath: String): String` | `(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeOrgSetupRefresh` | **Blocking**: `GET /v1/org-setup` with `If-None-Match` → always `ok` with `value` = `{setup?, changed, error?:{code,message}}`. `setup` holds only the entries this build knows. No `setup` and the `error` `not_found`, `auth_off` or `unsupported` = the server has none (or is too old). When the server can't be reached: the cached `setup` and the `error`. `unauthorized` drops the cache. Only a bad config is `ok:false` |
 
 ## Model library (D41, 2026-10-31) — additive
 

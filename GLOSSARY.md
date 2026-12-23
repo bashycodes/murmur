@@ -73,7 +73,7 @@ The self-hosted murmur-server: speech to text, AI cleanup and voices on the user
 _Avoid_: your server, home server, server (alone, in UI copy)
 
 **Organization setup**:
-The one file on a **Murmur server** with the settings a new person's app starts with: engines, AI server models, cleanup level, languages, summary prompt, speech model source (D214). The app applies it once, as defaults the person can change; it never carries keys, addresses or consent.
+The one file on a **Murmur server** with the settings a new person's app starts with: engines, AI server models, cleanup level, languages, summary prompt, speech model source (D214). It is there to give defaults the person can change, never to enforce them; it never carries keys, addresses or consent.
 _Avoid_: policy, managed settings, profile
 
 **OpenRouter**:

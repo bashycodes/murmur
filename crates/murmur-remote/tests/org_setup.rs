@@ -48,9 +48,10 @@ fn fetch_cache_304_and_offline() {
     let path = d.path().join("app").join("org-setup.json");
     let cache = OrgSetupCache::new(&path);
 
-    // No file: none, and no error to show.
+    // No file: none, and the code says so.
     let r = cache.refresh(&user);
-    assert_eq!((r.setup, r.changed, r.error), (None, false, None));
+    assert_eq!((r.setup, r.changed), (None, false));
+    assert_eq!(r.error.unwrap().code, code::NOT_FOUND);
 
     std::fs::write(&file, "name = \"Example Org\"\ncleanup_level = \"light\"\n").unwrap();
     let r = cache.refresh(&user);

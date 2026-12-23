@@ -90,7 +90,7 @@ impl AdminClient {
     }
 
     /// The server's organization setup document (D214, any active key), as
-    /// sent: [`murmur_protocol::org_setup::OrgSetup::known`] reads it.
+    /// sent: [`murmur_protocol::org_setup::OrgSetup::read`] reads it.
     /// `etag` and `Ok(None)` as [`Self::team_dictionary`].
     pub fn org_setup(
         &self,

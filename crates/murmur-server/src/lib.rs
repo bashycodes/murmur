@@ -14,6 +14,7 @@ mod admin;
 pub mod auth_throttle;
 pub mod capture;
 pub mod config;
+mod etag;
 mod health;
 pub mod keys;
 pub mod library;
@@ -283,10 +284,6 @@ pub async fn serve_with_pool(
             .and_then(|p| p.parent().map(Path::to_path_buf));
         Arc::new(team_dict::TeamDictStore::open(dir.as_deref()))
     });
-    let org_setup = cfg
-        .org_setup
-        .clone()
-        .map(|p| Arc::new(org_setup::OrgSetupStore::open(p)));
     let tls = acceptor(&cfg)?;
     if cfg.log.log_text {
         tracing::warn!("log_text = true: transcripts will be written to the log at debug level");
@@ -312,6 +309,10 @@ pub async fn serve_with_pool(
         None
     };
     let library = library::Library::from_config(&cfg).map(Arc::new);
+    let org_setup = cfg.org_setup.clone().map(|p| {
+        let dir = library.as_ref().map(|l| l.dir().to_path_buf());
+        Arc::new(org_setup::OrgSetupStore::open(p, dir))
+    });
     let (kill_tx, kill_rx) = watch::channel(false);
     if let Some(l) = &library {
         let every = Duration::from_secs(cfg.library.rescan_s);

@@ -761,6 +761,13 @@ pub fn model_name(library: Option<&Path>, path: &str) -> Option<murmur_protocol:
     Some(murmur_protocol::ServerModel { id, title })
 }
 
+/// `id` is a tagged model folder of the library in `dir`. Unlike a scan it
+/// hashes nothing, so `check-config` can ask too.
+pub(crate) fn has_model(dir: &Path, id: &str) -> bool {
+    is_safe_name(id)
+        && std::fs::read_to_string(dir.join(id).join(TAG_FILE)).is_ok_and(|t| parse_tag(&t).is_ok())
+}
+
 /// The library's model folder that holds `p` (both canonicalised when they
 /// exist), or `None` when `p` is not below `lib`.
 fn library_folder(lib: &Path, p: &Path) -> Option<PathBuf> {

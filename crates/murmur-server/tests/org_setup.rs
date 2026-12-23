@@ -6,7 +6,6 @@ mod common;
 
 use common::*;
 use murmur_protocol::admin::{code, AdminError};
-use murmur_protocol::org_setup::OrgSetup;
 use murmur_server::Config;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -74,8 +73,7 @@ async fn served_with_an_etag_and_edits_need_no_restart() {
     std::fs::write(&p, "name = \"Other Org\"\n").unwrap();
     let (status, new, body) = get(&s, Some(&user), Some(&tag)).await;
     assert_eq!((status, new != Some(tag)), (200, true));
-    let setup: OrgSetup = serde_json::from_str(&body).unwrap();
-    assert_eq!(setup.name.as_deref(), Some("Other Org"));
+    assert_eq!(body, r#"{"name":"Other Org"}"#);
 
     // Strangers learn nothing, file or not.
     for t in [None, Some("wrong-token-0123456789abcdef")] {
@@ -96,7 +94,7 @@ async fn not_configured_is_404_and_never_good_is_500() {
     // Broken from the start: dictation runs, the setup says it is broken.
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("org-setup.toml");
-    std::fs::write(&p, "nmae = \"Example Org\"\n").unwrap();
+    std::fs::write(&p, "ai = \"LEAKCHECK-value\"\n").unwrap();
     let s = start(Config {
         org_setup: Some(p),
         ..mock_cfg("hello")
@@ -104,5 +102,47 @@ async fn not_configured_is_404_and_never_good_is_500() {
     .await;
     let (status, _, body) = get(&s, Some(TOKEN), None).await;
     assert_eq!((status, err(&body).as_str()), (500, code::SERVER_ERROR));
+    assert!(!body.contains("LEAKCHECK"), "{body}");
     s.kill();
+}
+
+/// `check-config` never fails on the setup file, and never prints from it.
+#[test]
+fn check_config_reports_the_file() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("org-setup.toml");
+    let conf = d.path().join("config.toml");
+    let quoted = |p: &std::path::Path| format!("{:?}", p.to_str().unwrap());
+    std::fs::write(
+        &conf,
+        format!(
+            "auth = \"none\"\norg_setup = {}\n[library]\ndir = {}\n",
+            quoted(&file),
+            quoted(d.path())
+        ),
+    )
+    .unwrap();
+    for (text, says) in [
+        ("name = 'Example Org'\n", ": ok\n"),
+        (
+            "name = 'Example Org'\n[ai]\ntimeout_ms = 'LEAKCHECK-value'\n",
+            ": error: line 3: `ai.timeout_ms` must be a number, 800-30000\n",
+        ),
+        (
+            "[speech_model_source]\nlibrary = 'LEAKCHECK-value'\n",
+            ": ok, warning: `speech_model_source.library` is not a model",
+        ),
+        ("# only a comment\n", ": error: the file sets nothing\n"),
+    ] {
+        std::fs::write(&file, text).unwrap();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_murmur-server"))
+            .args(["check-config", "--config"])
+            .arg(&conf)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let shown = String::from_utf8(out.stdout).unwrap();
+        assert!(shown.contains(says), "{shown}");
+        assert!(!shown.contains("LEAKCHECK"), "{shown}");
+    }
 }

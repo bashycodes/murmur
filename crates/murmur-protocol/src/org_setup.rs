@@ -1,6 +1,6 @@
 //! Organization setup v1 (D214): the settings a new person's app starts
 //! with, written once by the server's admin and handed to every signed-in
-//! app. Defaults the app applies once, never enforced policy.
+//! app. Defaults for the app to start from, never enforced policy.
 //!
 //! | Method + path | Request | Answer |
 //! |---|---|---|
@@ -11,14 +11,24 @@
 //! a server without keys, no error body = an older server; 500
 //! `server_error` = a broken file the server never had a good version of.
 //!
-//! The server reads the file strictly: an unknown entry is an error, so
-//! nothing outside [`OrgSetup`] (keys, addresses, certificate pins, scripts,
-//! consent) can be handed out. A client reads the answer with
-//! [`OrgSetup::known`], which leaves out what it doesn't know.
+//! Both sides read a document entry by entry with [`OrgSetup::read`]. The
+//! server refuses a file with any [`Refused`] entry, so nothing outside
+//! [`OrgSetup`] (keys, addresses, certificate pins, scripts, consent) can be
+//! handed out. A client goes on without the refused ones: a newer server may
+//! send entries it doesn't know.
+//!
+//! An admin may paste a key anywhere in the file, so neither [`Refused`] nor
+//! `Debug` ever holds a value from it.
+
+use std::fmt;
 
 use murmur_core::config::CleanupLevel;
 use murmur_core::engines::{Engine, Function, Functions};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::MAX_SUMMARY_PROMPT_CHARS;
 
 /// The setup document, for any active key (`GET`, conditional with `ETag`).
 pub const PATH_ORG_SETUP: &str = "/v1/org-setup";
@@ -28,11 +38,12 @@ pub const MAX_NAME_CHARS: usize = 100;
 const MAX_FOLDER_CHARS: usize = 1024;
 /// The AI server's time limit range (ms), the apps' "Give up after".
 pub const AI_TIMEOUT_RANGE_MS: (u64, u64) = (800, 30_000);
+/// The entries that are tables of entries.
+const TABLES: [&str; 3] = ["engines", "ai", "speech_model_source"];
 
 /// Everything a setup file can set. Every entry is optional; a missing one
 /// leaves the app's own setting alone.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
 pub struct OrgSetup {
     /// The organization's name, as the app shows it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -43,14 +54,13 @@ pub struct OrgSetup {
     /// AI cleanup strength; `none` = no AI, the formatting rules only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup_level: Option<CleanupLevel>,
-    /// The meeting summary's instructions, plain text.
+    /// The meeting summary's instructions, plain text of at most
+    /// [`MAX_SUMMARY_PROMPT_CHARS`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub summary_prompt: Option<String>,
-    /// Engine per function. An engine is not consent: OpenRouter still asks.
-    #[serde(
-        skip_serializing_if = "Functions::is_empty",
-        deserialize_with = "strict_functions"
-    )]
+    /// Engine per function; never Calls, which only run on the device. An
+    /// engine is not consent: OpenRouter still asks.
+    #[serde(skip_serializing_if = "Functions::is_empty")]
     pub engines: Functions,
     /// The AI server's models. Its address is `hello_ok.ai_server`.
     #[serde(skip_serializing_if = "AiSetup::is_empty")]
@@ -59,9 +69,15 @@ pub struct OrgSetup {
     pub speech_model_source: Option<SpeechModelSource>,
 }
 
+/// No values: even a valid model name may be a key pasted in the wrong place.
+impl fmt::Debug for OrgSetup {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OrgSetup").finish_non_exhaustive()
+    }
+}
+
 /// Models of the AI server (OpenAI-compatible), by the names it lists.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
 pub struct AiSetup {
     /// AI cleanup, commands, translate, summaries.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -84,7 +100,7 @@ impl AiSetup {
 }
 
 /// Where the device's own speech model comes from: one of the two.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpeechModelSource {
     /// A folder on the PC (`C:\…` or a `\\server\share`).
@@ -93,9 +109,21 @@ pub enum SpeechModelSource {
     Library(String),
 }
 
-/// [`Functions`] whose unknown names are errors, not dropped.
-fn strict_functions<'de, D: Deserializer<'de>>(d: D) -> Result<Functions, D::Error> {
-    std::collections::BTreeMap::<Function, Engine>::deserialize(d).map(Functions)
+/// An entry [`OrgSetup::read`] left out. Its `Display` is a sentence that
+/// names the entry and what it takes, never what it held.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// The table the entry is in, `""` = none.
+    pub table: String,
+    pub entry: String,
+    why: String,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let dot = if self.table.is_empty() { "" } else { "." };
+        write!(f, "`{}{dot}{}` {}", self.table, self.entry, self.why)
+    }
 }
 
 /// An AI server's model names are free text (`gpt-4o`, `Qwen/Qwen2.5-7B`,
@@ -106,98 +134,142 @@ pub fn valid_ai_model_id(id: &str) -> bool {
 }
 
 /// `s` is one line of 1 to `max` characters.
-fn check_line(entry: &str, s: &str, max: usize) -> Result<(), String> {
-    if s.trim().is_empty() || s.chars().count() > max || s.chars().any(char::is_control) {
-        return Err(format!("{entry} must be one line of 1-{max} characters"));
-    }
-    Ok(())
+fn one_line(s: &str, max: usize) -> bool {
+    !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control)
+}
+
+/// A language code (`en`), not a language's name.
+fn language_code(s: &str) -> bool {
+    (2..=3).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+fn summary_prompt(p: &str) -> bool {
+    let odd = |c: char| c.is_control() && !matches!(c, '\n' | '\r' | '\t');
+    !p.trim().is_empty() && p.chars().count() <= MAX_SUMMARY_PROMPT_CHARS && !p.chars().any(odd)
+}
+
+/// A full Windows path, on a drive or a share.
+fn windows_folder(f: &str) -> bool {
+    let drive = matches!(f.as_bytes(), [d, b':', b'\\' | b'/', ..] if d.is_ascii_alphabetic());
+    one_line(f, MAX_FOLDER_CHARS) && (drive || f.starts_with(r"\\"))
+}
+
+/// Fill `slot` with `v` if that has the slot's type and is `ok`.
+fn take<T: DeserializeOwned>(slot: &mut Option<T>, v: &Value, ok: impl FnOnce(&T) -> bool) -> bool {
+    *slot = T::deserialize(v).ok().filter(ok);
+    slot.is_some()
 }
 
 impl OrgSetup {
-    /// The first entry whose value no app can use, named in a sentence.
-    pub fn validate(&self) -> Result<(), String> {
-        if let Some(n) = &self.name {
-            check_line("name", n, MAX_NAME_CHARS)?;
-        }
-        for l in self.languages.iter().flatten() {
-            if !((2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase())) {
-                return Err(format!(
-                    "languages: {l:?} is not a language code like \"en\" or \"he\" ([] = Automatic)"
-                ));
-            }
-        }
-        if let Some(p) = &self.summary_prompt {
-            let odd = |c: char| c.is_control() && !matches!(c, '\n' | '\r' | '\t');
-            if p.trim().is_empty() || p.chars().any(odd) {
-                return Err("summary_prompt must be plain text, not empty".into());
-            }
-        }
-        self.engines
-            .validate()
-            .map_err(|e| format!("engines: {e}"))?;
-        for (entry, m) in [
-            ("ai.chat_model", &self.ai.chat_model),
-            ("ai.speech_model", &self.ai.speech_model),
-            ("ai.voice_model", &self.ai.voice_model),
-        ] {
-            if m.as_deref().is_some_and(|m| !valid_ai_model_id(m)) {
-                return Err(format!(
-                    "{entry} must be a model name as the AI server lists it, without spaces"
-                ));
-            }
-        }
-        let (lo, hi) = AI_TIMEOUT_RANGE_MS;
-        if self.ai.timeout_ms.is_some_and(|t| !(lo..=hi).contains(&t)) {
-            return Err(format!("ai.timeout_ms must be {lo}-{hi}"));
-        }
-        match &self.speech_model_source {
-            Some(SpeechModelSource::Folder(f)) => {
-                check_line("speech_model_source.folder", f, MAX_FOLDER_CHARS)?;
-                let drive =
-                    matches!(f.as_bytes(), [d, b':', b'\\' | b'/', ..] if d.is_ascii_alphabetic());
-                if !drive && !f.starts_with(r"\\") {
-                    return Err(r"speech_model_source.folder must be a full Windows path like 'C:\Models\parakeet' (in single quotes)".into());
-                }
-            }
-            Some(SpeechModelSource::Library(id)) if !crate::library::is_safe_name(id) => {
-                return Err("speech_model_source.library must be a model id from `murmur-server library list`".into());
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    /// `doc` as a whole, or why not.
-    fn check(doc: serde_json::Value) -> Result<Self, String> {
-        let s: Self = serde_json::from_value(doc).map_err(|e| e.to_string())?;
-        s.validate()?;
-        Ok(s)
-    }
-
-    /// The client's reading of a server's document: each entry is taken or
-    /// left on its own, so one this build doesn't know (a newer server's)
-    /// never costs the others.
-    pub fn known(doc: &serde_json::Value) -> Self {
-        let mut kept = serde_json::json!({});
-        let mut out = Self::default();
-        let mut keep = |set: &dyn Fn(&mut serde_json::Value)| {
-            let mut next = kept.clone();
-            set(&mut next);
-            if let Ok(s) = Self::check(next.clone()) {
-                (kept, out) = (next, s);
-            }
-        };
+    /// Reads `doc`, each entry taken or left on its own: what it sets, and
+    /// the entries left out.
+    pub fn read(doc: &Value) -> (Self, Vec<Refused>) {
+        let (mut s, mut refused) = (Self::default(), Vec::new());
         for (k, v) in doc.as_object().into_iter().flatten() {
-            match v.as_object() {
-                Some(table) => {
-                    for (entry, x) in table {
-                        keep(&|d| d[k][entry] = x.clone());
-                    }
+            let table = v.as_object().filter(|_| TABLES.contains(&k.as_str()));
+            let entries: Vec<(&str, &String, &Value)> = match table {
+                Some(t) => t.iter().map(|(e, v)| (k.as_str(), e, v)).collect(),
+                None => vec![("", k, v)],
+            };
+            for (table, entry, v) in entries {
+                if let Err(why) = s.set(table, entry, v) {
+                    let (table, entry) = (table.into(), entry.clone());
+                    refused.push(Refused { table, entry, why });
                 }
-                None => keep(&|d| d[k] = v.clone()),
             }
         }
-        out
+        (s, refused)
+    }
+
+    /// Set one entry, or say what it takes.
+    fn set(&mut self, table: &str, entry: &str, v: &Value) -> Result<(), String> {
+        const UNKNOWN: &str = "is not an entry of the setup file";
+        const MODEL: &str = "must be a model name as the AI server lists it, without spaces";
+        let (ok, why) = match (table, entry) {
+            ("", "name") => (
+                take(&mut self.name, v, |n: &String| one_line(n, MAX_NAME_CHARS)),
+                format!("must be one line of 1-{MAX_NAME_CHARS} characters"),
+            ),
+            ("", "languages") => {
+                let all = v.as_array();
+                let codes = all.into_iter().flatten().filter_map(Value::as_str);
+                let codes: Vec<_> = codes.filter(|c| language_code(c)).map(Into::into).collect();
+                let whole = all.is_some_and(|a| a.len() == codes.len());
+                // [] means Automatic: a list that lost every code sets nothing.
+                if whole || !codes.is_empty() {
+                    self.languages = Some(codes);
+                }
+                let why = r#"must be a list of language codes like ["en", "he"] ([] = Automatic)"#;
+                (whole, why.into())
+            }
+            ("", "cleanup_level") => (
+                take(&mut self.cleanup_level, v, |_| true),
+                "must be none, light, medium or high".into(),
+            ),
+            ("", "summary_prompt") => (
+                take(&mut self.summary_prompt, v, |p: &String| summary_prompt(p)),
+                format!("must be plain text of 1-{MAX_SUMMARY_PROMPT_CHARS} characters"),
+            ),
+            ("", t) if TABLES.contains(&t) => (false, format!("must be a table, [{t}]")),
+            ("engines", name) => {
+                let f = Function::deserialize(&Value::from(name)).ok();
+                let Some(f) = f.filter(|f| *f != Function::Calls) else {
+                    return Err(UNKNOWN.into());
+                };
+                let e = Engine::deserialize(v).ok().filter(|e| f.allows(*e));
+                self.engines.0.extend(e.map(|e| (f, e)));
+                let server = if f.allows(Engine::Server) {
+                    "server, "
+                } else {
+                    ""
+                };
+                let why = format!("must be device, {server}own_ai, openrouter or off");
+                (e.is_some(), why)
+            }
+            ("ai", "chat_model" | "speech_model" | "voice_model") => {
+                let slot = match entry {
+                    "chat_model" => &mut self.ai.chat_model,
+                    "speech_model" => &mut self.ai.speech_model,
+                    _ => &mut self.ai.voice_model,
+                };
+                (
+                    take(slot, v, |m: &String| valid_ai_model_id(m)),
+                    MODEL.into(),
+                )
+            }
+            ("ai", "timeout_ms") => {
+                let (lo, hi) = AI_TIMEOUT_RANGE_MS;
+                (
+                    take(&mut self.ai.timeout_ms, v, |t| (lo..=hi).contains(t)),
+                    format!("must be a number, {lo}-{hi}"),
+                )
+            }
+            ("speech_model_source", "folder" | "library") => {
+                if self.speech_model_source.is_some() {
+                    return Err(
+                        "can't be set with the other: keep only one, folder or library".into(),
+                    );
+                }
+                let s = v.as_str();
+                let (source, why) = if entry == "folder" {
+                    (
+                        s.filter(|f| windows_folder(f))
+                            .map(|f| SpeechModelSource::Folder(f.into())),
+                        r"must be a full Windows path like 'C:\Models\parakeet' (in single quotes)",
+                    )
+                } else {
+                    (
+                        s.filter(|id| crate::library::is_safe_name(id))
+                            .map(|id| SpeechModelSource::Library(id.into())),
+                        "must be a model id from `murmur-server library list`",
+                    )
+                };
+                self.speech_model_source = source;
+                (self.speech_model_source.is_some(), why.into())
+            }
+            _ => (false, UNKNOWN.into()),
+        };
+        ok.then_some(()).ok_or(why)
     }
 }
 
@@ -206,16 +278,16 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn full() -> serde_json::Value {
+    fn full() -> Value {
         json!({
             "name": "Example Org",
             "languages": ["en", "he"],
             "cleanup_level": "light",
             "summary_prompt": "Decisions first.\nThen who does what.",
             "engines": {
-                "speech": "device", "meetings": "server", "cleanup": "own_ai",
-                "commands": "own_ai", "translate": "openrouter", "read_aloud": "device",
-                "summaries": "off"
+                "speech": "device", "hebrew_speech": "device", "meetings": "server",
+                "cleanup": "own_ai", "commands": "own_ai", "translate": "openrouter",
+                "read_aloud": "device", "summaries": "off"
             },
             "ai": {
                 "chat_model": "example/chat-8b", "speech_model": "example-stt",
@@ -225,73 +297,104 @@ mod tests {
         })
     }
 
-    #[test]
-    fn every_entry_round_trips() {
-        let doc = full();
-        let s = OrgSetup::check(doc.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&s).unwrap(), doc);
-        assert_eq!(OrgSetup::known(&doc), s);
-        // Each entry alone too, and the other speech model source.
-        for (k, v) in doc.as_object().unwrap() {
-            let one = json!({ k: v });
-            let s = OrgSetup::check(one.clone()).unwrap();
-            assert_eq!(serde_json::to_value(&s).unwrap(), one);
-        }
-        for f in [r"C:\Models\parakeet", r"\\files\models\parakeet"] {
-            let one = json!({"speech_model_source": {"folder": f}});
-            let s = OrgSetup::check(one.clone()).unwrap();
-            assert_eq!(serde_json::to_value(&s).unwrap(), one);
-        }
-        // Automatic is said, not left out.
-        let auto = json!({"languages": []});
-        let s = OrgSetup::check(auto.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&s).unwrap(), auto);
-        assert_eq!(
-            serde_json::to_value(OrgSetup::default()).unwrap(),
-            json!({})
-        );
+    /// `doc` read without a refused entry, back as JSON.
+    fn strict(doc: &Value) -> Value {
+        let (s, refused) = OrgSetup::read(doc);
+        assert_eq!(refused, [], "{doc}");
+        serde_json::to_value(&s).unwrap()
     }
 
     #[test]
-    fn a_bad_value_is_refused_by_name() {
-        for (doc, says) in [
-            (json!({"name": " "}), "name"),
-            (json!({"name": "a\nb"}), "name"),
-            (json!({"name": "x".repeat(MAX_NAME_CHARS + 1)}), "name"),
-            (json!({"languages": ["English"]}), "English"),
-            (json!({"languages": ["auto"]}), "auto"),
-            (json!({"cleanup_level": "max"}), "max"),
-            (json!({"summary_prompt": ""}), "summary_prompt"),
-            (json!({"summary_prompt": "a\u{0}b"}), "summary_prompt"),
-            (json!({"engines": {"telepathy": "device"}}), "telepathy"),
-            (json!({"engines": {"speech": "quantum"}}), "quantum"),
-            (json!({"engines": {"commands": "server"}}), "Commands"),
-            (json!({"ai": {"chat_model": "two words"}}), "ai.chat_model"),
-            (json!({"ai": {"speech_model": ""}}), "ai.speech_model"),
-            (json!({"ai": {"voice_model": " "}}), "ai.voice_model"),
-            (json!({"ai": {"timeout_ms": 799}}), "ai.timeout_ms"),
-            (json!({"ai": {"timeout_ms": 30001}}), "ai.timeout_ms"),
-            (
-                json!({"speech_model_source": {"folder": "models/parakeet"}}),
-                "speech_model_source.folder",
-            ),
-            // `"C:\temp"` in double quotes is a tab.
-            (
-                json!({"speech_model_source": {"folder": "C:\temp"}}),
-                "speech_model_source.folder",
-            ),
-            (
-                json!({"speech_model_source": {"library": "../keys.json"}}),
-                "speech_model_source.library",
-            ),
-            (json!({"speech_model_source": {"url": "x"}}), "url"),
-        ] {
-            let e = OrgSetup::check(doc.clone()).unwrap_err();
-            assert!(e.contains(says), "{doc}: {e}");
-            assert_eq!(OrgSetup::known(&doc), OrgSetup::default(), "{doc}");
+    fn every_entry_round_trips() {
+        let doc = full();
+        assert_eq!(strict(&doc), doc);
+        // Each entry alone too, and the other speech model source.
+        for (k, v) in doc.as_object().unwrap() {
+            let one = json!({ k: v });
+            assert_eq!(strict(&one), one);
         }
+        for f in [r"C:\Models\parakeet", r"\\files\models\parakeet"] {
+            let one = json!({"speech_model_source": {"folder": f}});
+            assert_eq!(strict(&one), one);
+        }
+        // Automatic is said, not left out.
+        let auto = json!({"languages": []});
+        assert_eq!(strict(&auto), auto);
+        let longest = json!({"summary_prompt": "\u{05d0}".repeat(MAX_SUMMARY_PROMPT_CHARS)});
+        assert_eq!(strict(&longest), longest);
+        assert_eq!(strict(&json!({})), json!({}));
+    }
+
+    #[test]
+    fn a_bad_value_is_refused_by_name_and_never_shown() {
+        const SECRET: &str = "LEAKCHECK value";
+        for (table, entry, bad) in [
+            ("", "name", json!(" ")),
+            ("", "name", json!(format!("{SECRET}\nb"))),
+            ("", "name", json!(SECRET.repeat(MAX_NAME_CHARS))),
+            ("", "name", json!([SECRET])),
+            ("", "languages", json!(SECRET)),
+            ("", "languages", json!([SECRET])),
+            ("", "languages", json!(["auto"])),
+            ("", "languages", json!([5])),
+            ("", "cleanup_level", json!(SECRET)),
+            ("", "cleanup_level", json!(5)),
+            ("", "summary_prompt", json!(" ")),
+            ("", "summary_prompt", json!("a\u{0}b")),
+            (
+                "",
+                "summary_prompt",
+                json!("x".repeat(MAX_SUMMARY_PROMPT_CHARS + 1)),
+            ),
+            ("", "engines", json!(SECRET)),
+            ("", "ai", json!(SECRET)),
+            ("", "speech_model_source", json!([SECRET])),
+            ("", "token", json!(SECRET)),
+            ("", "server", json!({"x": SECRET})),
+            ("engines", "telepathy", json!("device")),
+            ("engines", "calls", json!("device")),
+            ("engines", "speech", json!(SECRET)),
+            ("engines", "commands", json!("server")),
+            ("ai", "key", json!(SECRET)),
+            ("ai", "chat_model", json!(SECRET)),
+            ("ai", "speech_model", json!("")),
+            ("ai", "voice_model", json!({"x": SECRET})),
+            ("ai", "timeout_ms", json!(SECRET)),
+            ("ai", "timeout_ms", json!(799)),
+            ("ai", "timeout_ms", json!(30001)),
+            ("speech_model_source", "url", json!(SECRET)),
+            ("speech_model_source", "folder", json!(SECRET)),
+            // `"C:\temp"` in double quotes is a tab.
+            ("speech_model_source", "folder", json!("C:\temp")),
+            ("speech_model_source", "library", json!("../keys.json")),
+        ] {
+            let (doc, name) = match table {
+                "" => (json!({ entry: bad }), entry.to_string()),
+                t => (json!({ t: { entry: bad } }), format!("{t}.{entry}")),
+            };
+            let (s, refused) = OrgSetup::read(&doc);
+            assert!(s == OrgSetup::default(), "{doc}");
+            let [r] = &refused[..] else {
+                panic!("{doc}: {refused:?}")
+            };
+            assert_eq!((r.table.as_str(), r.entry.as_str()), (table, entry));
+            let said = r.to_string();
+            assert!(said.starts_with(&format!("`{name}` ")), "{said}");
+            assert!(!format!("{said}{r:?}").contains("LEAKCHECK"), "{said}");
+        }
+        // Accepted (it looks like a model name), so Debug must hide it.
+        let doc = json!({"ai": {"chat_model": "LEAKCHECK"}});
+        assert_eq!(strict(&doc), doc);
+        let shown = format!("{:?}", OrgSetup::read(&doc));
+        assert!(!shown.contains("LEAKCHECK"), "{shown}");
+    }
+
+    #[test]
+    fn two_speech_model_sources_say_to_keep_one() {
         let both = json!({"speech_model_source": {"folder": r"C:\m", "library": "m"}});
-        assert!(OrgSetup::check(both).is_err());
+        let (_, refused) = OrgSetup::read(&both);
+        assert_eq!(refused.len(), 1);
+        assert!(refused[0].to_string().contains("keep only one"));
     }
 
     #[test]
@@ -299,17 +402,19 @@ mod tests {
         let mut doc = full();
         doc["hologram"] = json!(true);
         doc["future"] = json!({"a": 1});
+        // A dotted name at the top is not the table's entry.
+        doc["ai.timeout_ms"] = json!(900);
         doc["engines"]["telepathy"] = json!("device");
-        doc["engines"]["calls"] = json!("quantum");
+        doc["engines"]["speech"] = json!("quantum");
         doc["ai"]["image_model"] = json!("x");
-        assert_eq!(
-            OrgSetup::known(&doc),
-            OrgSetup::check(full()).unwrap(),
-            "the known entries survive"
-        );
+        doc["languages"] = json!(["en", "zh-Hant", "he"]);
         doc["cleanup_level"] = json!("extreme");
-        let s = OrgSetup::known(&doc);
-        assert_eq!((s.cleanup_level, s.name.is_some()), (None, true));
-        assert_eq!(OrgSetup::known(&json!([1])), OrgSetup::default());
+        let mut known = full();
+        known["engines"].as_object_mut().unwrap().remove("speech");
+        known.as_object_mut().unwrap().remove("cleanup_level");
+        let (s, refused) = OrgSetup::read(&doc);
+        assert_eq!(serde_json::to_value(&s).unwrap(), known);
+        assert_eq!(refused.len(), 8, "{refused:?}");
+        assert!(OrgSetup::read(&json!([1])).0 == OrgSetup::default());
     }
 }

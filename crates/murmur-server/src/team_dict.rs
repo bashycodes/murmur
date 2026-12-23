@@ -18,8 +18,8 @@ use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Extension, Router};
 use murmur_core::postprocess::word_key;
@@ -29,6 +29,7 @@ use murmur_protocol::dictionary::{
     CODE_TOO_MANY, MAX_EDIT_BODY_BYTES, MAX_ENTRIES, PATH_ADMIN_DICTIONARY, PATH_DICTIONARY,
 };
 
+use crate::etag::{conditional, etag_of, tagged};
 use crate::AppState;
 
 pub const TEAM_DICTIONARY_FILE: &str = "team-dictionary.json";
@@ -59,11 +60,6 @@ pub struct TeamDictStore {
     /// The file did not parse: serve empty, refuse every edit.
     corrupt: bool,
     inner: Mutex<Current>,
-}
-
-pub(crate) fn etag_of<T: serde::Serialize>(doc: &T) -> String {
-    let body = serde_json::to_string(doc).expect("document serialises");
-    format!("\"{}\"", &crate::keys::sha256_hex(&body)[..16])
 }
 
 fn current(list: TeamDictionary) -> Current {
@@ -181,30 +177,6 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .layer(DefaultBodyLimit::max(MAX_EDIT_BODY_BYTES))
 }
 
-/// A document with its ETag. Clients revalidate (`no-cache`), never reuse
-/// it blindly.
-pub(crate) fn tagged<T: serde::Serialize>(
-    status: StatusCode,
-    doc: Option<&T>,
-    etag: &str,
-) -> Response {
-    let mut r = match doc {
-        Some(d) => (
-            status,
-            [(header::CONTENT_TYPE, "application/json")],
-            serde_json::to_string(d).expect("document serialises"),
-        )
-            .into_response(),
-        None => status.into_response(),
-    };
-    let h = r.headers_mut();
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    if let Ok(v) = HeaderValue::from_str(etag) {
-        h.insert(header::ETAG, v);
-    }
-    r
-}
-
 fn edit_error(e: EditError) -> Response {
     let (status, c, m) = match e {
         EditError::Bad(m) => (StatusCode::BAD_REQUEST, code::BAD_REQUEST, m),
@@ -259,17 +231,6 @@ fn store(
     Ok((key, s))
 }
 
-/// `If-None-Match` names `etag` (or `*`).
-pub(crate) fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
-    headers
-        .get_all(header::IF_NONE_MATCH)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
-        .map(|t| t.trim().trim_start_matches("W/"))
-        .any(|t| t == etag || t == "*")
-}
-
 async fn read(
     State(state): State<Arc<AppState>>,
     Extension(ConnectInfo(peer)): Extension<ConnectInfo<SocketAddr>>,
@@ -280,10 +241,7 @@ async fn read(
         Err(r) => return *r,
     };
     let (list, etag) = s.get();
-    if not_modified(&headers, &etag) {
-        return tagged::<TeamDictionary>(StatusCode::NOT_MODIFIED, None, &etag);
-    }
-    tagged(StatusCode::OK, Some(&list), &etag)
+    conditional(&headers, &list, &etag)
 }
 
 async fn edit(
@@ -295,7 +253,7 @@ async fn edit(
     match tokio::task::spawn_blocking(move || f(&s)).await {
         Ok(Ok((list, etag))) => {
             tracing::info!(by = %me.id, entries = list.entries.len(), "team dictionary: {what}");
-            tagged(StatusCode::OK, Some(&list), &etag)
+            tagged(&list, &etag)
         }
         Ok(Err(e)) => edit_error(e),
         Err(e) => edit_error(EditError::Io(e.to_string())),
@@ -419,17 +377,5 @@ mod tests {
         assert_eq!(broken.upsert(&e("Velloria", None)), Err(EditError::Corrupt));
         assert_eq!(broken.remove("Quillon"), Err(EditError::Corrupt));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "not json");
-    }
-
-    #[test]
-    fn if_none_match_lists_and_weak_tags() {
-        let mut h = HeaderMap::new();
-        assert!(!not_modified(&h, "\"abc\""));
-        h.insert(
-            header::IF_NONE_MATCH,
-            HeaderValue::from_static("\"x\", W/\"abc\""),
-        );
-        assert!(not_modified(&h, "\"abc\""));
-        assert!(!not_modified(&h, "\"abd\""));
     }
 }

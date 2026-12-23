@@ -4,12 +4,16 @@
 //!
 //! The file is TOML (`org_setup` in the config, else `MURMUR_ORG_SETUP`) and
 //! is read again on every request, so an edit needs no restart. It is read
-//! strictly: an entry [`OrgSetup`] doesn't have, or a bad value, is logged by
-//! name and line, and the last good version stays served. The server never
-//! writes it.
+//! strictly: an entry [`OrgSetup`] doesn't have, a bad value, or a file that
+//! sets nothing is logged, and the last good version stays served. The
+//! server never writes it.
+//!
+//! An admin may paste a key into the wrong entry, so no error, log line or
+//! `check-config` output holds a value from the file.
 //! shortcut: the last good version is in memory only, so a restart with a
 //! broken file serves none (500); keep a copy in the state dir if that bites.
 
+use std::fmt;
 use std::io::Read;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -21,29 +25,108 @@ use axum::response::Response;
 use axum::routing::get;
 use axum::{Extension, Router};
 use murmur_protocol::admin::code;
-use murmur_protocol::org_setup::{OrgSetup, PATH_ORG_SETUP};
+use murmur_protocol::org_setup::{OrgSetup, SpeechModelSource, PATH_ORG_SETUP};
+use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use toml::Spanned;
 
-use crate::team_dict::{etag_of, not_modified, tagged};
+use crate::etag::{conditional, etag_of};
 use crate::AppState;
 
 /// Largest setup file read.
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 
-/// Parse and check a setup file. The error names the entry and line, not
-/// the line's text (`toml`'s own display quotes it): a refused `token = …`
-/// must not reach the log with its value.
+/// A table's entry names with their place in the file, for the line in an
+/// error; empty for any other value.
+#[derive(Default)]
+struct Names(Vec<(Spanned<String>, Names)>);
+
+impl Names {
+    fn find(&self, name: &str) -> Option<&(Spanned<String>, Names)> {
+        self.0.iter().find(|(n, _)| n.get_ref() == name)
+    }
+
+    /// Where `entry` of `table` (`""` = none) starts, in bytes.
+    fn start(&self, table: &str, entry: &str) -> Option<usize> {
+        let names = match table {
+            "" => self,
+            t => &self.find(t)?.1,
+        };
+        names.find(entry).map(|(n, _)| n.span().start)
+    }
+}
+
+impl<'de> Deserialize<'de> for Names {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct AnyValue;
+        impl<'de> Visitor<'de> for AnyValue {
+            type Value = Names;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any value")
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Names, E> {
+                Ok(Names::default())
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Names, E> {
+                Ok(Names::default())
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Names, E> {
+                Ok(Names::default())
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Names, E> {
+                Ok(Names::default())
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Names, A::Error> {
+                while a.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Names::default())
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<Names, A::Error> {
+                let mut names = Vec::new();
+                // A date comes as a map whose key has no place: no names.
+                while let Ok(Some(name)) = m.next_key() {
+                    names.push((name, m.next_value()?));
+                }
+                Ok(Names(names))
+            }
+        }
+        d.deserialize_any(AnyValue)
+    }
+}
+
+/// Parse and check a setup file. The error is about the first mistake: the
+/// line and the entry, or only the line where the text is not TOML.
 pub fn parse(text: &str) -> Result<OrgSetup, String> {
-    let s: OrgSetup = toml::from_str(text).map_err(|e| {
-        let line = e.span().map_or(1, |s| {
-            1 + text.as_bytes()[..s.start.min(text.len())]
-                .iter()
-                .filter(|b| **b == b'\n')
-                .count()
-        });
-        format!("line {line}: {}", e.message().trim().replace('\n', ", "))
+    let line = |at: Option<usize>| {
+        let before = &text.as_bytes()[..at.unwrap_or(0).min(text.len())];
+        1 + before.iter().filter(|b| **b == b'\n').count()
+    };
+    let doc: serde_json::Value = toml::from_str(text).map_err(|e| {
+        let what = e.message().trim().replace('\n', ", ");
+        format!("line {}: {what}", line(e.span().map(|s| s.start)))
     })?;
-    s.validate()?;
-    Ok(s)
+    let (setup, refused) = OrgSetup::read(&doc);
+    let names: Names = toml::from_str(text).unwrap_or_default();
+    let place = |r: &murmur_protocol::org_setup::Refused| line(names.start(&r.table, &r.entry));
+    if let Some(r) = refused.iter().min_by_key(|r| place(r)) {
+        return Err(format!("line {}: {r}", place(r)));
+    }
+    // Some editors empty a file before they write it.
+    if setup == OrgSetup::default() {
+        return Err("the file sets nothing".into());
+    }
+    Ok(setup)
+}
+
+/// What a good setup asks for that this server lacks: a speech model that
+/// is not in its library (the folder `library`).
+pub fn warning(s: &OrgSetup, library: Option<&Path>) -> Option<&'static str> {
+    match &s.speech_model_source {
+        Some(SpeechModelSource::Library(id))
+            if !library.is_some_and(|dir| crate::library::has_model(dir, id)) =>
+        {
+            Some("`speech_model_source.library` is not a model of this server's library (see `murmur-server library list`)")
+        }
+        _ => None,
+    }
 }
 
 /// The file's setup; `None` = there is no file.
@@ -61,18 +144,28 @@ pub fn read(path: &Path) -> Result<Option<OrgSetup>, String> {
     parse(text).map(Some)
 }
 
+#[derive(Default)]
+struct Current {
+    /// The last good version.
+    good: Option<OrgSetup>,
+    /// The problem last logged.
+    logged: Option<String>,
+}
+
 /// The setup file and its last good version.
 pub struct OrgSetupStore {
     path: PathBuf,
-    /// The last good version, and the problem last logged.
-    inner: Mutex<(Option<OrgSetup>, Option<String>)>,
+    /// The model library's folder ([`warning`]).
+    library: Option<PathBuf>,
+    inner: Mutex<Current>,
 }
 
 impl OrgSetupStore {
     /// Reads the file once, so a problem is in the log from the start.
-    pub fn open(path: PathBuf) -> Self {
+    pub fn open(path: PathBuf, library: Option<PathBuf>) -> Self {
         let s = Self {
             path,
+            library,
             inner: Mutex::default(),
         };
         if let Ok(None) = s.get() {
@@ -85,25 +178,31 @@ impl OrgSetupStore {
     /// there is no file; the error = it is broken and never was good.
     pub fn get(&self) -> Result<Option<OrgSetup>, String> {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let (good, logged) = &mut *g;
+        let path = self.path.display();
         match read(&self.path) {
-            Ok(s) => {
-                if s != *good && s.is_some() {
-                    tracing::info!("organization setup: serving {}", self.path.display());
+            Ok(new) => {
+                if let Some(s) = new.as_ref().filter(|_| new != g.good) {
+                    tracing::info!("organization setup: serving {path}");
+                    if let Some(w) = warning(s, self.library.as_deref()) {
+                        tracing::warn!("organization setup {path}: {w}");
+                    }
                 }
-                (*good, *logged) = (s, None);
-                Ok(good.clone())
+                *g = Current {
+                    good: new,
+                    logged: None,
+                };
+                Ok(g.good.clone())
             }
             Err(e) => {
-                if logged.as_ref() != Some(&e) {
-                    let now = match good {
+                if g.logged.as_ref() != Some(&e) {
+                    let now = match g.good {
                         Some(_) => "still serving the last good version",
                         None => "serving none",
                     };
-                    tracing::error!("organization setup {}: {e}; {now}", self.path.display());
-                    *logged = Some(e.clone());
+                    tracing::error!("organization setup {path}: {e}; {now}");
+                    g.logged = Some(e.clone());
                 }
-                good.clone().map(Some).ok_or(e)
+                g.good.clone().map(Some).ok_or(e)
             }
         }
     }
@@ -128,13 +227,7 @@ async fn handler(
         None => Ok(None),
     };
     match setup {
-        Ok(Some(s)) => {
-            let etag = etag_of(&s);
-            if not_modified(&headers, &etag) {
-                return tagged::<OrgSetup>(StatusCode::NOT_MODIFIED, None, &etag);
-            }
-            tagged(StatusCode::OK, Some(&s), &etag)
-        }
+        Ok(Some(s)) => conditional(&headers, &s, &etag_of(&s)),
         Ok(None) => crate::admin::error(
             StatusCode::NOT_FOUND,
             code::NOT_FOUND,
@@ -161,7 +254,8 @@ mod tests {
         let v = serde_json::to_value(parse(text).unwrap()).unwrap();
         let keys = |v: &serde_json::Value| v.as_object().unwrap().len();
         assert_eq!((keys(&v), keys(&v["ai"])), (7, 4), "{v}");
-        let functions = murmur_core::engines::Function::ALL.len();
+        // All but Calls, which have no choice of engine.
+        let functions = murmur_core::engines::Function::ALL.len() - 1;
         assert_eq!(keys(&v["engines"]), functions, "{v}");
         // The commented-out alternative works too.
         let other = text
@@ -169,6 +263,84 @@ mod tests {
             .replace("\n# folder = ", "\nfolder = ");
         let v = serde_json::to_value(parse(&other).unwrap()).unwrap();
         assert!(v["speech_model_source"]["folder"].is_string(), "{v}");
+    }
+
+    #[test]
+    fn mistakes_name_the_entry_and_line_and_never_the_value() {
+        const SECRET: &str = "LEAKCHECK-value";
+        let long = format!("summary_prompt = '{SECRET}{}'", "x".repeat(1_500));
+        // (the text from line 3 on, the entry named, its line)
+        for (text, entry, at) in [
+            // A wrong type, a wrong variant, a bad list item.
+            ("ai = 'LEAKCHECK-value'", "ai", 3),
+            ("[[ai]]\nchat_model = 'LEAKCHECK-value'", "ai", 3),
+            ("summary_prompt = ['LEAKCHECK-value']", "summary_prompt", 3),
+            ("[ai]\ntimeout_ms = 'LEAKCHECK-value'", "ai.timeout_ms", 4),
+            (
+                "[ai]\n\nchat_model.x = 'LEAKCHECK-value'",
+                "ai.chat_model",
+                5,
+            ),
+            ("cleanup_level = 'LEAKCHECK-value'", "cleanup_level", 3),
+            ("[engines]\nspeech = 'LEAKCHECK-value'", "engines.speech", 4),
+            ("languages = [\n'en',\n'LEAKCHECK-value']", "languages", 3),
+            ("languages = 'LEAKCHECK-value'", "languages", 3),
+            ("cleanup_level = 1979-05-27", "cleanup_level", 3),
+            // A value no app can use.
+            (&long, "summary_prompt", 3),
+            (
+                "ai = { chat_model = 'LEAKCHECK-value x' }",
+                "ai.chat_model",
+                3,
+            ),
+            ("ai.timeout_ms = 5", "ai.timeout_ms", 3),
+            (
+                "[speech_model_source]\nfolder = 'LEAKCHECK-value'",
+                "speech_model_source.folder",
+                4,
+            ),
+            // The first of two mistakes, by line.
+            (
+                "[speech_model_source]\nlibrary = '/LEAKCHECK-value'\n[ai]\nurl = 'x'",
+                "speech_model_source.library",
+                4,
+            ),
+            // An entry that doesn't exist, close or not.
+            ("cleanup = 'LEAKCHECK-value'", "cleanup", 3),
+            ("[engines]\ncalls = 'device'", "engines.calls", 4),
+        ] {
+            let e = parse(&format!("name = 'Example Org'\r\n\n{text}\n")).unwrap_err();
+            assert!(
+                e.starts_with(&format!("line {at}: `{entry}` ")),
+                "{text}: {e}"
+            );
+            assert!(!e.contains("LEAKCHECK"), "{text}: {e}");
+        }
+        // Not TOML: the line, and still no value.
+        for text in [
+            "name = LEAKCHECK-value",
+            "name = 'LEAKCHECK-value",
+            "name = 'LEAKCHECK-value' LEAKCHECK-value",
+            "LEAKCHECK-value",
+            "languages = ['en', LEAKCHECK-value]",
+            "name = 1\nname = 'LEAKCHECK-value'",
+            "name =",
+        ] {
+            let e = parse(&format!("cleanup_level = 'light'\n{text}\n")).unwrap_err();
+            let line = 2 + text.matches('\n').count();
+            assert!(e.starts_with(&format!("line {line}: ")), "{text}: {e}");
+            assert!(!e.contains("LEAKCHECK") && !e.contains('\n'), "{text}: {e}");
+        }
+        let e = parse("[speech_model_source]\nfolder = 'C:\\m'\nlibrary = 'm'\n").unwrap_err();
+        assert!(
+            e.starts_with("line 3: ") && e.contains("keep only one"),
+            "{e}"
+        );
+        // Saved by Notepad: a byte order mark and CRLF.
+        let s = parse("\u{feff}name = \"Example Org\"\r\nlanguages = []\r\n").unwrap();
+        assert_eq!(s.languages, Some(vec![]));
+        let e = parse("\u{feff}name = \"Example Org\"\r\ntoken = 1\r\n").unwrap_err();
+        assert!(e.starts_with("line 2: `token` "), "{e}");
     }
 
     #[test]
@@ -207,8 +379,11 @@ mod tests {
                 "name = \"Example Org\"\n{head}{entry} = \"{SECRET}\"\n"
             ))
             .unwrap_err();
-            assert!(e.contains(&format!("`{entry}`")), "{table}.{entry}: {e}");
-            assert!(e.starts_with("line "), "{table}.{entry}: {e}");
+            let (line, name) = match table {
+                "" => (2, entry.to_string()),
+                t => (3, format!("{t}.{entry}")),
+            };
+            assert!(e.starts_with(&format!("line {line}: `{name}` ")), "{e}");
             assert!(!e.contains(SECRET), "{table}.{entry}: {e}");
         }
         // Whole tables of them as well.
@@ -219,33 +394,46 @@ mod tests {
     }
 
     #[test]
-    fn errors_say_the_line() {
-        let e = parse("name = \"Example Org\"\n\n[ai]\ntimeout = 5\n").unwrap_err();
-        assert!(e.starts_with("line 4: ") && e.contains("timeout_ms"), "{e}");
-        let e = parse("name = \"Example Org\"\nname = \n").unwrap_err();
-        assert!(e.starts_with("line 2: ") && !e.contains('\n'), "{e}");
-        let e = parse("[engines]\nspeech = \"device\"\ncleanup = \"quantum\"\n").unwrap_err();
-        assert!(e.starts_with("line 3: ") && e.contains("quantum"), "{e}");
-        // Saved by Notepad: a byte order mark and CRLF.
-        let s = parse("\u{feff}name = \"Example Org\"\r\nlanguages = []\r\n").unwrap();
-        assert_eq!(s.languages, Some(vec![]));
+    fn a_library_model_the_server_lacks_is_a_warning() {
+        let d = tempfile::tempdir().unwrap();
+        let lib = d.path().join("models");
+        std::fs::create_dir_all(lib.join("example-stt")).unwrap();
+        let s = parse("[speech_model_source]\nlibrary = 'example-stt'\n").unwrap();
+        assert!(warning(&s, None).is_some());
+        let w = warning(&s, Some(&lib)).expect("untagged folder");
+        assert!(w.contains("library") && !w.contains("example-stt"), "{w}");
+        let tag = "title = \"Example\"\nkind = \"stt\"\n";
+        std::fs::write(lib.join("example-stt/model.toml"), tag).unwrap();
+        assert_eq!(warning(&s, Some(&lib)), None);
+        assert_eq!(warning(&parse("name = 'x'").unwrap(), None), None);
+        // Only a warning: it is served.
+        let p = d.path().join("org-setup.toml");
+        std::fs::write(&p, "[speech_model_source]\nlibrary = 'other'\n").unwrap();
+        assert!(OrgSetupStore::open(p, Some(lib)).get().unwrap().is_some());
     }
 
     #[test]
     fn a_broken_edit_keeps_the_last_good_version() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("org-setup.toml");
-        let s = OrgSetupStore::open(p.clone());
+        let s = OrgSetupStore::open(p.clone(), None);
         let name = |s: &OrgSetupStore| s.get().map(|x| x.and_then(|x| x.name));
         assert_eq!(name(&s), Ok(None));
         // Broken before it was ever good: an error, not "no file".
         std::fs::write(&p, "nmae = \"One\"").unwrap();
         assert!(name(&s).unwrap_err().contains("nmae"));
+        std::fs::write(&p, "").unwrap();
+        assert!(name(&s).unwrap_err().contains("sets nothing"));
         std::fs::write(&p, "name = \"One\"").unwrap();
         assert_eq!(name(&s), Ok(Some("One".into())));
         for bad in [
             "name = \"Two\"\ntoken = \"x\"".to_string(),
             "name = ".into(),
+            // An editor that empties the file before it writes it.
+            "".into(),
+            " \r\n\t\n".into(),
+            "\u{feff}# name = \"Two\"\n".into(),
+            "[ai]\n".into(),
             "languages = [\"English\"]".into(),
             format!("# {}", "x".repeat(MAX_FILE_BYTES as usize)),
         ] {

@@ -1,88 +1,68 @@
 //! Client side of the organization setup (`murmur_protocol::org_setup`,
-//! D214): fetch the server's document with `If-None-Match` and keep the last
-//! copy on disk. Shared by murmur-windows and, through murmur-ffi, Android.
-//! Applying the settings (once, as defaults) is the app's.
+//! D214): fetch the server's document and keep the last copy on disk
+//! ([`crate::doc_cache`]). Shared by murmur-windows and, through murmur-ffi,
+//! Android. What to do with the settings is the app's.
 //!
 //! The cache file is `{server, etag, doc}`: the document as the server sent
-//! it, so an updated app also reads entries its older build didn't know. It
-//! never holds the key, and another server's cache is ignored.
+//! it, so an updated app also reads entries its older build didn't know.
 
 use std::path::PathBuf;
 
 use murmur_protocol::admin::{code, AdminError};
-use murmur_protocol::dictionary::valid_etag;
 use murmur_protocol::org_setup::OrgSetup;
 use serde::{Deserialize, Serialize};
 
 use crate::admin::AdminClient;
-use crate::team_dict::write_cache;
+use crate::doc_cache::DocCache;
 
-#[derive(Debug, Serialize, Deserialize)]
-struct CacheFile {
-    server: String,
-    etag: Option<String>,
+#[derive(Serialize, Deserialize)]
+struct AsSent {
     doc: serde_json::Value,
 }
 
 /// What [`OrgSetupCache::refresh`] found.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Refresh {
-    /// The setup to use, fresh or cached. `None` without an error: the
-    /// server has none (no file, no keys, or older than the feature).
+    /// The setup to use, fresh or cached; the entries this build knows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub setup: Option<OrgSetup>,
     /// `setup` differs from the cached copy.
     pub changed: bool,
-    /// Why the server could not be asked; `setup` is then the cached copy.
+    /// Why the server's setup could not be read; `setup` is then the cached
+    /// copy. `not_found`, `auth_off` and `unsupported` = the server has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<AdminError>,
 }
 
 /// The on-disk copy of one server's organization setup.
 #[derive(Debug, Clone)]
-pub struct OrgSetupCache {
-    path: PathBuf,
-}
+pub struct OrgSetupCache(DocCache);
 
 impl OrgSetupCache {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
-    }
-
-    fn read(&self, server: &str) -> Option<CacheFile> {
-        let c: CacheFile = serde_json::from_slice(&std::fs::read(&self.path).ok()?).ok()?;
-        (c.server == server).then_some(c)
+        Self(DocCache {
+            path: path.into(),
+            what: "organization setup",
+            // No file, auth off, or older than the feature.
+            none: &[code::NOT_FOUND, code::AUTH_OFF, code::UNSUPPORTED],
+        })
     }
 
     /// Fetch `client`'s setup if it changed since the cached copy.
     pub fn refresh(&self, client: &AdminClient) -> Refresh {
-        let server = client.server();
-        let cached = self.read(&server);
-        let old = cached.as_ref().map(|c| OrgSetup::known(&c.doc));
-        let etag = cached.as_ref().and_then(|c| c.etag.as_deref());
-        let (setup, error) = match client.org_setup(etag.filter(|t| valid_etag(t))) {
-            Ok(Some((doc, etag))) => {
-                let setup = OrgSetup::known(&doc);
-                let stored = write_cache(&self.path, &CacheFile { server, etag, doc });
-                let error = stored.err().map(|e| {
-                    AdminError::new(code::SERVER_ERROR, format!("organization setup cache: {e}"))
-                });
-                (Some(setup), error)
-            }
-            Ok(None) => (old.clone(), None),
-            Err(e) => match e.code.as_str() {
-                code::NOT_FOUND | code::AUTH_OFF | code::UNSUPPORTED | code::UNAUTHORIZED => {
-                    let _ = std::fs::remove_file(&self.path);
-                    (None, Some(e).filter(|e| e.code == code::UNAUTHORIZED))
-                }
-                // Offline, throttled, a server error: keep the last copy.
-                _ => (old.clone(), Some(e)),
+        let r = self.0.refresh(
+            &client.server(),
+            |s: &AsSent| Some(OrgSetup::read(&s.doc).0),
+            |etag| {
+                Ok(client
+                    .org_setup(etag)?
+                    .map(|(doc, etag)| (AsSent { doc }, etag)))
             },
-        };
+        );
         Refresh {
-            changed: setup != old,
-            setup,
-            error,
+            setup: r.doc,
+            changed: r.changed,
+            error: r.error,
         }
     }
 }

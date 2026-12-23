@@ -118,9 +118,9 @@ address the user already typed or saved is never replaced.
 
 One organization setup file on the server holds the settings a new person's
 app starts with, so nobody has to type them (D214). Any app signed in with a
-key can fetch it. The settings are defaults: an app applies them once, and
-the person can change them after. The apps' side is being built; until an
-app supports it, the file changes nothing there.
+key can fetch it. The settings are meant as defaults the person can change,
+not as rules. The apps' side is being built; until an app supports it, the
+file changes nothing there.
 
 Every entry is optional; leave out what you don't want to set. A complete
 file:
@@ -130,14 +130,15 @@ file:
 name = "Example Org"
 languages = ["en", "he"]        # dictation; [] = Automatic
 cleanup_level = "light"         # none (no AI), light, medium or high
+# At most 1500 characters.
 summary_prompt = """
 Start with the decisions, then who does what by when.
 Keep it under one page.
 """
 
 # Where each function runs: device, server (this server), own_ai (your AI
-# server), openrouter or off. commands can't run on server, calls only on
-# device. commands also covers plugins; hebrew_speech and calls are Android's.
+# server), openrouter or off. commands can't run on server; it also covers
+# plugins. hebrew_speech is Android's.
 [engines]
 speech = "device"
 hebrew_speech = "device"
@@ -147,7 +148,6 @@ commands = "own_ai"
 translate = "own_ai"
 read_aloud = "device"
 summaries = "own_ai"
-calls = "device"
 
 # Model names as your AI server lists them. Its address is ai_url /
 # MURMUR_AI_URL (above), not an entry here.
@@ -157,7 +157,8 @@ speech_model = "example-stt"
 voice_model = "example-tts"
 timeout_ms = 15000              # 800-30000: how long AI cleanup waits
 
-# The device's own speech model: this server's library or a folder on the PC.
+# The device's own speech model: this server's library or a folder on the PC,
+# not both.
 [speech_model_source]
 library = "parakeet-tdt-0.6b-v2-int8"   # an id from `murmur-server library list`
 # folder = 'C:\Models\parakeet'          # single quotes; a \\server\share works too
@@ -180,9 +181,14 @@ editor replaces it.
 
 * An edit is served at the next fetch, no restart.
 * An unknown entry or a bad value refuses the whole edit: the server's log
-  and `check-config` name the entry, and apps keep getting the last good
-  version. After a restart there is none until the file is fixed; dictation
-  is not affected.
+  and `check-config` name the first such entry and the line it starts on
+  (where the text isn't TOML at all, only the line), never its value. Apps
+  keep getting the last good version. After a restart there is none until
+  the file is fixed; dictation is not affected.
+* A file that sets nothing, empty or only comments, counts as broken too. To
+  stop handing out a setup, delete the file.
+* A `library` model this server doesn't have is only a warning in the log and
+  `check-config`: the setup is still served.
 * The file never carries keys, the server's or AI server's address, a
   certificate pin, scripts, plugins or cloud consent; such an entry is
   refused like any unknown one. Every key can read the file, so put nothing

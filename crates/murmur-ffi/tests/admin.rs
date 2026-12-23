@@ -171,8 +171,9 @@ fn org_setup_refresh() {
     let cache = cache.to_str().unwrap();
     let s = InProcessServer::start_with(|c| c.org_setup = Some(file.clone()));
     let cfg = s.cfg(TOKEN);
-    let none = serde_json::json!({"ok": true, "value": {"changed": false}});
-    assert_eq!(json(&admin_api::org_setup_refresh(&cfg, cache)), none);
+    let r = json(&admin_api::org_setup_refresh(&cfg, cache));
+    assert_eq!((&r["ok"], r["value"].get("setup")), (&true.into(), None));
+    assert_eq!(r["value"]["error"]["code"], "not_found", "{r}");
     std::fs::write(&file, "[ai]\nchat_model = \"example/chat-8b\"\n").unwrap();
     let r = json(&admin_api::org_setup_refresh(&cfg, cache));
     let setup = serde_json::json!({"ai": {"chat_model": "example/chat-8b"}});

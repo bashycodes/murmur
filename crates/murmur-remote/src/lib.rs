@@ -12,6 +12,7 @@
 
 pub mod admin;
 mod conn;
+mod doc_cache;
 #[cfg(feature = "library")]
 pub mod library;
 pub mod org_setup;
