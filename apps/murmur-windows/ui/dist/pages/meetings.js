@@ -8,9 +8,12 @@
 // summary + action items (D53): made after the transcript on the cleanup
 // order, `meeting_summarise` = Regenerate. The open meeting shows two
 // tabs, Transcript (first) and Summary, each keeping its scroll position.
+// The language menu (D215) transcribes the meeting again in the picked
+// language, while its audio is kept.
 import { $, askDialog, el, showSaved } from "../lib/dom.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
+import { languageNames } from "../lib/model-pages.js";
 import { prefsStore } from "../lib/prefs-store.js";
 import { cloudRouteInSentence, cloudShortName, providerOf } from "../lib/provider-names.js";
 import { router } from "../lib/router.js";
@@ -57,6 +60,8 @@ const TEMPLATE = `
     <div class="lw-mt-detail-head">
       <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_back">← All meetings</button>
       <span class="lw-mt-grow"></span>
+      <span class="fl-help" id="mt_lang_why" hidden>Audio deleted, can't transcribe again</span>
+      <select id="mt_lang" class="fl-select" aria-label="Meeting language" aria-describedby="mt_lang_why" title="Meeting language"></select>
       <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="mt_retry" hidden>Transcribe again</button>
       <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_delete">Delete</button>
     </div>
@@ -317,11 +322,31 @@ export function routesText(routes) {
         .map(([r, n], i) => `${n}${i === 0 ? (n === 1 ? " part" : " parts") : ""} on ${routeName(r)}`)
         .join(", ");
 }
+/** The language menu's `[value, label]` rows (D215): the user's own
+ *  dictation languages and the meeting's pick join Hebrew and English. */
+export function languageRows(own, picked) {
+    const codes = ["he", "en", ...own, picked].map((c) => c.trim().toLowerCase().split(/[-_]/)[0]);
+    const list = [...new Set(codes)].filter((c) => c && c !== "auto" && c !== "mixed");
+    const names = languageNames(list);
+    return [["auto", "Automatic"], ...list.map((c, i) => [c, names[i]]), ["mixed", "Mixed"]];
+}
+function showLanguage(m) {
+    const sel = $("mt_lang");
+    const picked = m.language ?? "auto";
+    const rows = languageRows(prefsStore.get()?.languages ?? [], picked);
+    sel.replaceChildren(...rows.map(([v, label]) => new Option(label, v)));
+    sel.value = picked;
+    const settled = m.status === "done" || m.status === "failed";
+    sel.disabled = !settled || !m.has_audio;
+    $("mt_lang_why").hidden = !settled || m.has_audio;
+}
 function showDetail(m) {
     const title = $("mt_title");
     if (document.activeElement !== title)
         title.value = m.title ?? "";
-    const facts = [startedText(m.started_ms), duration(m.duration_ms), appName(m.app), statusText(m), routesText(m.routes)].filter(Boolean);
+    // Transcribing it again failed: the old transcript is still the one shown.
+    const again = m.status === "done" && m.error ? `Could not transcribe again: ${m.error}` : statusText(m);
+    const facts = [startedText(m.started_ms), duration(m.duration_ms), appName(m.app), again, routesText(m.routes)].filter(Boolean);
     $("mt_sub").textContent = facts.join(" · ");
     const note = $("mt_note");
     note.textContent = m.system_silent
@@ -330,7 +355,8 @@ function showDetail(m) {
     note.hidden = !m.system_silent;
     $("mt_copy").disabled = m.status !== "done";
     $("mt_delete").disabled = m.status === "recording";
-    $("mt_retry").hidden = m.status !== "failed";
+    $("mt_retry").hidden = !m.has_audio || !(m.status === "failed" || (m.status === "done" && m.error));
+    showLanguage(m);
     const turns = m.turns.map((t) => {
         const r = el("div", `lw-mt-turn is-${t.speaker}`);
         const said = el("p", `lw-mt-said${t.error ? " is-err" : ""}`, t.error ? `Not transcribed: ${t.error}` : t.text);
@@ -441,6 +467,15 @@ async function retry(id) {
     }
     await refresh();
 }
+async function setLanguage(id, language) {
+    try {
+        await invoke("meeting_set_language", { id, language });
+    }
+    catch (e) {
+        say(String(e), false);
+    }
+    await refresh();
+}
 async function regenerate(id) {
     $("mt_regen").disabled = true;
     try {
@@ -538,6 +573,10 @@ export const meetingsPage = {
         $("mt_copy").addEventListener("click", () => openId && void copy(openId));
         $("mt_delete").addEventListener("click", () => openId && void remove(openId));
         $("mt_retry").addEventListener("click", () => openId && void retry(openId));
+        $("mt_lang").addEventListener("change", (e) => {
+            if (openId)
+                void setLanguage(openId, e.target.value);
+        });
         $("mt_regen").addEventListener("click", () => openId && void regenerate(openId));
         $("mt_copy_summary").addEventListener("click", () => void copySummary());
         const title = $("mt_title");

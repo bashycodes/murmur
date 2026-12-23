@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAIN_NAV } from "../dist/nav.js";
-import { meetingsPage } from "../dist/pages/meetings.js";
+import { languageRows, meetingsPage } from "../dist/pages/meetings.js";
 import { NOTETAKER_ENABLED } from "../dist/pages/notetaker.js";
 
 test("Meetings is in the sidebar, marked Beta", () => {
@@ -23,4 +23,12 @@ test("call detection starts at Do nothing", () => {
   const select = meetingsPage.template.match(/<select id="mt_detect"[\s\S]*?<\/select>/)[0];
   const first = select.match(/<option value="(\w+)"[^>]*>([^<]+)</);
   assert.deepEqual([first[1], first[2]], ["off", "Do nothing"]);
+});
+
+test("the language menu: Automatic, Hebrew, English, own languages, Mixed (D215)", () => {
+  const labels = (own, picked) => languageRows(own, picked).map((r) => r[1]);
+  assert.deepEqual(labels([], "auto"), ["Automatic", "Hebrew", "English", "Mixed"]);
+  assert.deepEqual(labels(["en", "fr-FR", "he"], "mixed"), ["Automatic", "Hebrew", "English", "French", "Mixed"]);
+  // A pick made with other dictation languages still shows.
+  assert.deepEqual(languageRows([], "ru")[3], ["ru", "Russian"]);
 });

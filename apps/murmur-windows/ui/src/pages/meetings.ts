@@ -8,10 +8,13 @@
 // summary + action items (D53): made after the transcript on the cleanup
 // order, `meeting_summarise` = Regenerate. The open meeting shows two
 // tabs, Transcript (first) and Summary, each keeping its scroll position.
+// The language menu (D215) transcribes the meeting again in the picked
+// language, while its audio is kept.
 
 import { $, askDialog, el, showSaved } from "../lib/dom.js";
 import { ICON, iconEl, iconSvg } from "../lib/icons.js";
 import { invoke, onEvent } from "../lib/ipc.js";
+import { languageNames } from "../lib/model-pages.js";
 import { prefsStore, type Prefs } from "../lib/prefs-store.js";
 import { cloudRouteInSentence, cloudShortName, providerOf } from "../lib/provider-names.js";
 import { router, type Page } from "../lib/router.js";
@@ -57,7 +60,7 @@ export interface MeetingSummary {
   made_ms: number;
 }
 
-/** `meetings::store::Meeting`. */
+/** `MeetingPage`: `meetings::store::Meeting` and whether its audio is kept. */
 export interface Meeting {
   id: string;
   started_ms: number;
@@ -72,6 +75,9 @@ export interface Meeting {
   summary?: MeetingSummary;
   /** The user's title or the default one (`meeting_get`). */
   title?: string;
+  /** `auto`, `mixed` or a language code; absent = not picked yet. */
+  language?: string;
+  has_audio: boolean;
 }
 
 /** `meetings::View`. */
@@ -126,6 +132,8 @@ const TEMPLATE = `
     <div class="lw-mt-detail-head">
       <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_back">← All meetings</button>
       <span class="lw-mt-grow"></span>
+      <span class="fl-help" id="mt_lang_why" hidden>Audio deleted, can't transcribe again</span>
+      <select id="mt_lang" class="fl-select" aria-label="Meeting language" aria-describedby="mt_lang_why" title="Meeting language"></select>
       <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="mt_retry" hidden>Transcribe again</button>
       <button type="button" class="fl-btn fl-btn-ghost fl-btn-sm" id="mt_delete">Delete</button>
     </div>
@@ -393,10 +401,32 @@ export function routesText(routes: Record<string, number> | undefined): string {
     .join(", ");
 }
 
+/** The language menu's `[value, label]` rows (D215): the user's own
+ *  dictation languages and the meeting's pick join Hebrew and English. */
+export function languageRows(own: string[], picked: string): [string, string][] {
+  const codes = ["he", "en", ...own, picked].map((c) => c.trim().toLowerCase().split(/[-_]/)[0]);
+  const list = [...new Set(codes)].filter((c) => c && c !== "auto" && c !== "mixed");
+  const names = languageNames(list);
+  return [["auto", "Automatic"], ...list.map((c, i): [string, string] => [c, names[i]]), ["mixed", "Mixed"]];
+}
+
+function showLanguage(m: Meeting): void {
+  const sel = $<HTMLSelectElement>("mt_lang");
+  const picked = m.language ?? "auto";
+  const rows = languageRows(prefsStore.get()?.languages ?? [], picked);
+  sel.replaceChildren(...rows.map(([v, label]) => new Option(label, v)));
+  sel.value = picked;
+  const settled = m.status === "done" || m.status === "failed";
+  sel.disabled = !settled || !m.has_audio;
+  $<HTMLElement>("mt_lang_why").hidden = !settled || m.has_audio;
+}
+
 function showDetail(m: Meeting): void {
   const title = $<HTMLInputElement>("mt_title");
   if (document.activeElement !== title) title.value = m.title ?? "";
-  const facts = [startedText(m.started_ms), duration(m.duration_ms), appName(m.app), statusText(m), routesText(m.routes)].filter(Boolean);
+  // Transcribing it again failed: the old transcript is still the one shown.
+  const again = m.status === "done" && m.error ? `Could not transcribe again: ${m.error}` : statusText(m);
+  const facts = [startedText(m.started_ms), duration(m.duration_ms), appName(m.app), again, routesText(m.routes)].filter(Boolean);
   $<HTMLElement>("mt_sub").textContent = facts.join(" · ");
   const note = $<HTMLElement>("mt_note");
   note.textContent = m.system_silent
@@ -405,7 +435,8 @@ function showDetail(m: Meeting): void {
   note.hidden = !m.system_silent;
   $<HTMLButtonElement>("mt_copy").disabled = m.status !== "done";
   $<HTMLButtonElement>("mt_delete").disabled = m.status === "recording";
-  $<HTMLButtonElement>("mt_retry").hidden = m.status !== "failed";
+  $<HTMLButtonElement>("mt_retry").hidden = !m.has_audio || !(m.status === "failed" || (m.status === "done" && m.error));
+  showLanguage(m);
   const turns = m.turns.map((t) => {
     const r = el("div", `lw-mt-turn is-${t.speaker}`);
     const said = el("p", `lw-mt-said${t.error ? " is-err" : ""}`, t.error ? `Not transcribed: ${t.error}` : t.text);
@@ -515,6 +546,15 @@ async function retry(id: string): Promise<void> {
   await refresh();
 }
 
+async function setLanguage(id: string, language: string): Promise<void> {
+  try {
+    await invoke("meeting_set_language", { id, language });
+  } catch (e) {
+    say(String(e), false);
+  }
+  await refresh();
+}
+
 async function regenerate(id: string): Promise<void> {
   $<HTMLButtonElement>("mt_regen").disabled = true;
   try {
@@ -608,6 +648,9 @@ export const meetingsPage: Page = {
     $<HTMLButtonElement>("mt_copy").addEventListener("click", () => openId && void copy(openId));
     $<HTMLButtonElement>("mt_delete").addEventListener("click", () => openId && void remove(openId));
     $<HTMLButtonElement>("mt_retry").addEventListener("click", () => openId && void retry(openId));
+    $<HTMLSelectElement>("mt_lang").addEventListener("change", (e) => {
+      if (openId) void setLanguage(openId, (e.target as HTMLSelectElement).value);
+    });
     $<HTMLButtonElement>("mt_regen").addEventListener("click", () => openId && void regenerate(openId));
     $<HTMLButtonElement>("mt_copy_summary").addEventListener("click", () => void copySummary());
     const title = $<HTMLInputElement>("mt_title");

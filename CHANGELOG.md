@@ -16,6 +16,14 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 
 ## [Unreleased]
 
+### Added
+
+- Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
+
+### Fixed
+
+- Windows: a meeting held mostly in one language no longer comes out with some lines in another; those parts are transcribed again in the meeting's main language.
+
 ## [2.6.3] - 2026-12-20
 
 ### Fixed
