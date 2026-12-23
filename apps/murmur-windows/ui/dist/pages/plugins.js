@@ -129,7 +129,7 @@ ${PICKER}
           <textarea class="fl-input" id="va_ai_prompt" rows="8" placeholder="A task for my to-do list."></textarea></label>
         <label class="lw-tf-field"><span>Fields, one per line (name: what it looks like)</span>
           <textarea class="fl-input lw-mono-input" id="va_ai_fields" rows="3" spellcheck="false" placeholder="title&#10;due: YYYY-MM-DD or null"></textarea></label>
-        <p class="lw-tf-hint">The AI fills these fields from the text, one per line.</p>
+        <p class="lw-tf-hint" id="va_ai_hint"></p>
         <div class="lw-tf-field"><label for="va_ai_sample">Preview with</label>
           <span class="lw-tf-keyrow"><input class="fl-input" id="va_ai_sample" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_ai_try">Preview</button></span></div>
@@ -675,7 +675,8 @@ function showTrigger() {
     $("va_use_row").hidden = meeting;
     $("va_test_text").hidden = meeting;
     $("va_test_hint").textContent = `Runs the plugin on ${meeting ? "a made-up meeting" : "the sample"}. Dry run sends nothing.`;
-    $("va_stt_hint").textContent = meeting ? "The text the steps get is the meeting's summary." : "The cleaned dictation, or the selected text.";
+    $("va_stt_hint").textContent = meeting ? "The meeting's title, start time, summary and action items." : "The cleaned dictation, or the selected text.";
+    $("va_ai_hint").textContent = meeting ? "The AI reads the title, start time, summary and action items." : "The AI fills these fields from the text, one per line.";
     $("va_script_in").textContent = `Gets the ${meeting ? "meeting and transcript" : "dictation"} as JSON on stdin; its first line out shows on the ${meeting ? "plugin's card" : "bar"}.`;
     $("va_ai_sample").value = meeting ? MEETING_SAMPLE : sampleFor(draft.template);
     // Nobody is at the keyboard for a paste or a card.

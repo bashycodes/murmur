@@ -429,14 +429,14 @@ const BODY_VALUES: Record<string, string> = {
 };
 
 /** What webhook step `s` of `a` sends after a meeting (D217): what its Body
- *  names, or without one everything but the transcript (`Runner::run`). */
+ *  names, or without one everything but the transcript and app (`Runner::run`). */
 export function meetingSends(a: VoiceAction, s: ActionStep): string {
   const ai = (a.steps.find((x) => x.kind === "interpret")?.fields ?? []).map((f) => `fields.${f.name}`);
   const body = s.body?.trim();
   const named = [...(body ?? "").matchAll(/\{\{(.*?)\}\}/gs)].map((m) => m[1].trim());
   const parts = body
     ? named.map((n) => (ai.includes(n) ? "AI fields" : BODY_VALUES[n])).filter(Boolean)
-    : ["title", "start time", "summary", "action items", ...(ai.length ? ["AI fields"] : [])];
+    : ["title", "start time", "summary", "action items", ...(ai.length ? ["AI fields"] : []), "send time"];
   const said = [...new Set(parts)];
   if (!said.length) return "only the Body's own text";
   const last = said.pop();

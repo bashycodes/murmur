@@ -852,8 +852,8 @@ fn a_webhook_gets_the_transcript_only_when_its_body_names_it_a_script_always() {
         let sent = sent.lock().unwrap().first().map(|s| s.1.clone());
         (sent, steps[0].input.clone())
     };
-    // No Body: title, start time, summary and action items, as the editor
-    // says; no transcript, no app. A dry run shows just that.
+    // No Body: title, start time, summary, action items and send time, as the
+    // editor says; no transcript, no app. A dry run shows just that.
     let (body, _) = post(" \n", false);
     let body = body.unwrap();
     assert_eq!(post("", true).1, body);
@@ -866,6 +866,7 @@ fn a_webhook_gets_the_transcript_only_when_its_body_names_it_a_script_always() {
         (&v["text"], &v["raw"], &v["app"]),
         (&d.text.clone().into(), &d.raw.clone().into(), &"".into())
     );
+    assert_eq!(v["time"], "1970-01-01T00:00:00.001Z");
     for turn in &m.turns {
         assert!(!body.contains(&turn.text.replace('"', "\\\"")), "{body}");
     }

@@ -83,7 +83,7 @@ with sync_playwright() as p:
         check(f"{scheme}: a Body with the transcript says so", "Sends the transcript to " in line() and hint().startswith("Sends the transcript. "))
         shot("webhook-transcript")
         pg.fill("#va_body", "")
-        every = "the title, start time, summary and action items"
+        every = "the title, start time, summary, action items and send time"
         check(f"{scheme}: no Body: no transcript", f"Sends {every} to " in line() and hint().startswith(f"Sends {every}. "))
         shot("webhook-no-body")
         pg.fill("#va_body", body)
@@ -130,6 +130,19 @@ with sync_playwright() as p:
         node.click()
         check(f"{scheme}: a cleared Body can be filled again", pg.locator("#va_body").is_visible() and pg.input_value("#va_body") == "")
         check(f"{scheme}: held, its hint is as before", hint() == "Gets the text, transcript, app and time as JSON. http:// isn't encrypted.")
+        ai_hint = lambda: pg.inner_text("#va_ai_hint")
+        ask_ai = lambda: (pg.click("#va_add"), pg.locator("#va_add_menu [data-kind=interpret]").click())
+        ask_ai()
+        check(f"{scheme}: held, the AI step's line is as before", ai_hint() == "The AI fills these fields from the text, one per line.")
+        pg.click("#va_back")
+        pg.click("#va_discard_ok")
+        cards.nth(0).click()
+        pg.wait_for_timeout(200)
+        pg.locator(".lw-pg-node").nth(1).click()
+        check(f"{scheme}: the summary step says what it gives", pg.inner_text("#va_stt_hint") == "The meeting's title, start time, summary and action items.")
+        ask_ai()
+        check(f"{scheme}: the AI step says what the engine reads", ai_hint() == "The AI reads the title, start time, summary and action items.")
+        shot("ai")
         pg.close()
     b.close()
 
