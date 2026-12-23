@@ -291,6 +291,8 @@ fn save_prefs(app: &AppHandle, state: &AppState, mut prefs: Prefs) -> Result<(),
         &mut prefs.dictionary,
         &state.prefs.read().unwrap().dictionary,
     );
+    // D216: Murmur's own text, sent back unedited or by Reset, is no edit.
+    prefs.summary_prompt = murmur_core::summary::stored_prompt(&prefs.summary_prompt);
     // Rev 10: a page or an older build may still send D105's webhook fields.
     prefs.take_legacy_webhook();
     prefs.validate()?;
@@ -810,6 +812,7 @@ pub fn run() {
             meeting_retry,
             meeting_set_language,
             meeting_summarise,
+            summary_prompt_default,
             meeting_prompt_answer,
             meeting_prompt_fit,
             plugin_popup_fit,

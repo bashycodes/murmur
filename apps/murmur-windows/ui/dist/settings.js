@@ -13,6 +13,7 @@ import { collectGeneral, general } from "./features/general.js";
 import { modelFolderFeature } from "./features/model-folder.js";
 import { modelsFeature } from "./features/models.js";
 import { openrouter } from "./features/openrouter.js";
+import { summaryPrompt } from "./features/summary-prompt.js";
 import { shouldFocusSearch, shouldOpenSettings } from "./lib/app-keys.js";
 import { $, el, html, setStatus, showSaved } from "./lib/dom.js";
 import { ICON, iconEl } from "./lib/icons.js";
@@ -76,7 +77,7 @@ const PAGES = [
     settingsCleanupPage,
     ...functionPages,
 ];
-const FEATURES = [general, ai, engines, openrouter, modelsFeature, modelFolderFeature, engineCards, functions];
+const FEATURES = [general, ai, engines, openrouter, modelsFeature, modelFolderFeature, engineCards, functions, summaryPrompt];
 /** Old tray / event tab names -> pages (the tray still sends `settings:tab`). */
 const OLD_TABS = {
     general: "settings-dictation",

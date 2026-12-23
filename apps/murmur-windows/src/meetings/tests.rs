@@ -739,13 +739,15 @@ fn notetaker_switch_matches_the_ui() {
 // ---- D53: summaries ---------------------------------------------------------
 
 use murmur_core::asr::AbortFlag;
-use murmur_core::cleanup::{CleanError, CleanPrompt};
+use murmur_core::cleanup::{CleanError, CleanPrompt, CleanUsage};
 
 /// A fake AI engine: answers every summary step with `answer` and keeps
 /// what it was given (synthetic transcripts only).
 struct FakeLlm {
     answer: Mutex<String>,
     seen: Mutex<Vec<String>>,
+    /// The user's prompt each call carried (D216).
+    prompts: Mutex<Vec<Option<String>>>,
 }
 
 impl Cleaner for FakeLlm {
@@ -754,6 +756,10 @@ impl Cleaner for FakeLlm {
             .lock()
             .unwrap()
             .push(p.source.as_ref().unwrap().text.clone());
+        self.prompts
+            .lock()
+            .unwrap()
+            .push(p.source.as_ref().unwrap().summary_prompt.clone());
         Ok(self.answer.lock().unwrap().clone())
     }
     fn clean_cancellable(
@@ -764,6 +770,19 @@ impl Cleaner for FakeLlm {
     ) -> Result<String, CleanError> {
         self.clean(p, d)
     }
+    /// As a server from before D216: it uses its own prompt.
+    fn clean_metered(
+        &self,
+        p: &CleanPrompt,
+        d: Instant,
+        _c: &AbortFlag,
+    ) -> (Result<String, CleanError>, CleanUsage) {
+        let usage = CleanUsage {
+            own_prompt: p.source.as_ref().unwrap().summary_prompt.is_some(),
+            ..Default::default()
+        };
+        (self.clean(p, d), usage)
+    }
     fn engine(&self) -> &'static str {
         "server"
     }
@@ -773,12 +792,14 @@ fn fake_llm(answer: &str) -> Arc<FakeLlm> {
     Arc::new(FakeLlm {
         answer: Mutex::new(answer.into()),
         seen: Mutex::default(),
+        prompts: Mutex::default(),
     })
 }
 
 fn summaries_on(llm: Option<Arc<FakeLlm>>) -> Option<Summaries> {
     Some(Summaries {
         engine: Arc::new(move || llm.clone().map(|l| l as Arc<dyn Cleaner>)),
+        prompt: Arc::new(|| None),
         options: murmur_core::summary::Options::default(),
     })
 }
@@ -848,6 +869,36 @@ fn a_transcribed_meeting_gets_a_summary_and_regenerate_remakes_it() {
     };
     assert_eq!((s.text.as_str(), s.action_items.len()), ("Second take.", 0));
     assert_eq!(llm.seen.lock().unwrap().len(), 2);
+}
+
+/// D216: each summary runs on the prompt saved at that moment: an edit
+/// reaches the next Regenerate, Reset the one after it.
+#[test]
+fn regenerate_uses_the_prompt_saved_now() {
+    let llm = fake_llm(ANSWER);
+    let prefs = Arc::new(Mutex::new(crate::prefs::Prefs::default()));
+    let p = prefs.clone();
+    let r = rig_with(
+        "summary-prompt",
+        false,
+        summaries_on(Some(llm.clone())).map(|s| Summaries {
+            prompt: Arc::new(move || p.lock().unwrap().summary_prompt()),
+            ..s
+        }),
+    );
+    let id = r.record_two_party();
+    r.wait_done(&id);
+    assert!(!r.wait_summary(&id).own_prompt);
+    for (saved, own_prompt) in [("Only the risks.", true), ("", false)] {
+        prefs.lock().unwrap().summary_prompt = saved.into();
+        r.m.summarise(&id).unwrap();
+        // The older server's own prompt is kept with the summary, for the note.
+        assert_eq!(r.wait_summary(&id).own_prompt, own_prompt, "{saved:?}");
+    }
+    assert_eq!(
+        *llm.prompts.lock().unwrap(),
+        [None, Some("Only the risks.".into()), None]
+    );
 }
 
 #[test]

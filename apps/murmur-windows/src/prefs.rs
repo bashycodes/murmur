@@ -304,6 +304,9 @@ pub struct Prefs {
     /// Notetaker meeting detection (D48): off (default), ask before
     /// recording a Zoom / Webex / Jabber call, or record it automatically.
     pub meeting_detection: crate::meetings::detect::Mode,
+    /// D216: the user's own summary prompt; "" = not edited, so later
+    /// versions of the default reach them ([`Prefs::summary_prompt`]).
+    pub summary_prompt: String,
     /// Developer settings: engine routing (local / self-hosted server).
     pub developer: crate::dev_settings::DevSettings,
     /// D201: the Local API switch and port (Settings › Apps saves them on
@@ -385,6 +388,7 @@ impl Default for Prefs {
             learn_window_ms: 45_000,
             learn_poll_ms: crate::learn::DEFAULT_POLL_MS,
             meeting_detection: crate::meetings::detect::Mode::Off,
+            summary_prompt: String::new(),
             developer: crate::dev_settings::DevSettings::default(),
             local_api: Default::default(),
             legacy_transforms: None,
@@ -613,6 +617,13 @@ impl Prefs {
         write_json(path, self)
     }
 
+    /// The prompt the next summary runs on (D216): the user's own; else an
+    /// organization's default, which goes here once a server sends one;
+    /// else `None`, Murmur's.
+    pub fn summary_prompt(&self) -> Option<String> {
+        Some(self.summary_prompt.clone()).filter(|p| !p.is_empty())
+    }
+
     /// Reject shortcut sets the matcher can't serve sensibly.
     pub fn validate(&self) -> Result<(), String> {
         let s = &self.shortcuts;
@@ -646,6 +657,7 @@ impl Prefs {
                 "translate to: \"{t}\" is not a language code (he, en, …)"
             ));
         }
+        murmur_core::summary::check_prompt(&self.summary_prompt)?;
         crate::voice_actions::validate(&self.voice_actions)?;
         if !self.shortcuts_distinct() {
             return Err("shortcuts must differ from each other".into());
@@ -1302,6 +1314,20 @@ mod tests {
         assert_eq!(ask.meeting_detection, Mode::Ask);
         let j = serde_json::to_value(&ask).unwrap();
         assert_eq!(j["meeting_detection"], "ask");
+    }
+
+    #[test]
+    fn the_summary_prompt_is_murmurs_until_edited() {
+        let (old, _) = load_str("prompt-old", r#"{"enable_sounds": true}"#);
+        assert_eq!(old.summary_prompt(), None, "files from before the pref");
+        let (own, _) = load_str("prompt-own", r#"{"summary_prompt": "Only risks."}"#);
+        assert_eq!(own.summary_prompt().as_deref(), Some("Only risks."));
+        let long = Prefs {
+            summary_prompt: "a".repeat(murmur_core::summary::MAX_PROMPT_CHARS + 1),
+            ..Prefs::default()
+        };
+        let e = long.validate().unwrap_err();
+        assert!(e.contains("too long"), "{e}");
     }
 
     #[test]

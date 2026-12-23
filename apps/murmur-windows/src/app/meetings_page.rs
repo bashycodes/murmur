@@ -101,6 +101,7 @@ pub(super) fn setup_meetings(
         keep_audio: meetings::store::KEEP_AUDIO,
         summaries: Some(meetings::Summaries {
             engine: summary_engine(app),
+            prompt: Arc::new(move || prefs.read().unwrap().summary_prompt()),
             options: murmur_core::summary::Options {
                 yield_to: Some(summary_busy),
                 max_yield: MEETING_MAX_YIELD,
@@ -334,6 +335,12 @@ pub(super) fn meeting_set_language(
     language: String,
 ) -> Result<(), String> {
     meetings_of(&state)?.set_language(&id, &language)
+}
+
+/// D216: Murmur's own prompt, what the "Summary prompt" setting starts from.
+#[tauri::command]
+pub(super) fn summary_prompt_default() -> String {
+    murmur_core::summary::default_prompt()
 }
 
 /// D53 Regenerate: make the meeting's summary again.

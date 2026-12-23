@@ -121,6 +121,7 @@
     "allow-meeting-retry",
     "allow-meeting-set-language",
     "allow-meeting-summarise",
+    "allow-summary-prompt-default",
     "allow-local-api-get",
     "allow-local-api-set",
     "allow-local-api-create-key",
