@@ -436,3 +436,36 @@ fn cancel_stops_the_call() {
     );
     assert!(t0.elapsed() < Duration::from_secs(2));
 }
+
+/// Every request Murmur's own prompt makes, as the engines get it: the
+/// chat messages, the output budget and the wire form for the server.
+fn default_requests() -> String {
+    let mut all = Vec::new();
+    for task in [CleanTask::MeetingSummary, CleanTask::MeetingNotes] {
+        for lang in [Some("en"), Some("he"), None] {
+            let p = build_prompt(task, "Me: hello", lang);
+            all.push(serde_json::json!({
+                "messages": p.messages(),
+                "budget": p.transcript,
+                "wire": serde_json::to_string(p.source.as_deref().unwrap()).unwrap(),
+            }));
+        }
+    }
+    serde_json::to_string_pretty(&all).unwrap() + "\n"
+}
+
+/// D216: without an edited prompt nothing changes. The fixture was written
+/// by the code before the setting existed; after a deliberate change to
+/// Murmur's prompt, rewrite it with `MURMUR_REGEN_FIXTURES=1`.
+#[test]
+fn the_default_prompt_makes_the_same_requests_as_before_the_setting() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/summary/default-requests.json"
+    );
+    if std::env::var_os("MURMUR_REGEN_FIXTURES").is_some() {
+        std::fs::write(path, default_requests()).unwrap();
+    }
+    let before = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    assert_eq!(default_requests(), before);
+}
