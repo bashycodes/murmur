@@ -4,10 +4,11 @@
 //! the meeting's file ([`Meeting::plugins`]), and nothing ever adds to that
 //! list later. That list is both rules at once: a meeting recorded before a
 //! plugin existed or was on never has it, and a plugin is marked in it right
-//! before its first step, so no regenerate, new transcription or restart
-//! runs it again. They run on the meetings' job thread, one after another,
-//! once the meeting has its first summary. A failed transcription or summary
-//! only leaves its reason: they still run on the first one that works.
+//! before it sends, so no regenerate, new transcription or restart runs it
+//! again. Its start is marked too: one the app closed on before it sent
+//! anything runs again, once. They run on the meetings' job thread, one after
+//! another, once the meeting has its first summary. A failed transcription or
+//! summary only leaves its reason: they still run on the first one that works.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
@@ -19,7 +20,7 @@ use serde_json::{Map, Value};
 
 use super::store::{title_of, Meeting, MeetingSummary, SummaryStatus};
 use super::transcript::{to_text, Speaker, Turn};
-use crate::action_run::{Dictated, Runner};
+use crate::action_run::{Dictated, Runner, Sending};
 use crate::prefs::Prefs;
 use crate::voice_actions::{after_meeting, Outcome, Sink};
 
@@ -29,8 +30,10 @@ use crate::voice_actions::{after_meeting, Outcome, Sink};
 pub struct PluginRun {
     /// The plugin's id.
     pub id: String,
-    /// It had its one run (or was off when that was due): never again.
+    /// It sent, failed, or was off when its turn came: never again.
     pub ran: bool,
+    /// How often it started.
+    pub tries: u32,
     /// Wall clock (ms) of `text`; 0 = nothing to say yet.
     pub at_ms: u64,
     pub ok: bool,
@@ -38,9 +41,13 @@ pub struct PluginRun {
     pub text: String,
 }
 
+/// A second start is for one the app closed on before it sent anything. No
+/// third: the AI step may be what closes the app.
+pub const MAX_TRIES: u32 = 2;
+
 impl PluginRun {
     pub fn due(&self) -> bool {
-        !self.ran
+        !self.ran && self.tries < MAX_TRIES
     }
 }
 
@@ -56,9 +63,16 @@ pub trait Plugins: Send + Sync {
     /// Wait until plugin `id` may start, or `cancel` (the meeting was
     /// deleted, the app quits).
     fn wait(&self, id: &str, cancel: &AtomicBool);
-    /// Run plugin `id` on `m`: whether it worked, and the line to show.
-    /// `None` = `cancel` stopped it before it sent anything.
-    fn run(&self, id: &str, m: &Meeting, cancel: &Arc<AtomicBool>) -> Option<(bool, String)>;
+    /// Run plugin `id` on `m`, asking `sending` right before its webhook or
+    /// script starts: whether it worked, and the line to show. `None` =
+    /// `cancel` or `sending` stopped it before it sent anything.
+    fn run(
+        &self,
+        id: &str,
+        m: &Meeting,
+        cancel: &Arc<AtomicBool>,
+        sending: Sending,
+    ) -> Option<(bool, String)>;
 }
 
 /// This PC's AI model is still loading (the app just started).
@@ -123,12 +137,19 @@ impl Plugins for AppPlugins {
         }
     }
 
-    fn run(&self, id: &str, m: &Meeting, cancel: &Arc<AtomicBool>) -> Option<(bool, String)> {
+    fn run(
+        &self,
+        id: &str,
+        m: &Meeting,
+        cancel: &Arc<AtomicBool>,
+        sending: Sending,
+    ) -> Option<(bool, String)> {
         let Some(a) = self.saved(id) else {
             return Some((false, NOT_ON.into()));
         };
         let runner = Runner {
             cancelled: cancel.clone(),
+            sending: Some(sending),
             ..self.runner.clone()
         };
         let d = dictated(m, crate::debug_log::now_unix_ms());

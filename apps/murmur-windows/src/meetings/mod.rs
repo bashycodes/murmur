@@ -59,6 +59,7 @@ use murmur_core::engines::{Engine, Function};
 use murmur_router::meeting::{ChunkTranscriber, MeetingParams};
 use serde::Serialize;
 
+use crate::action_run::Sending;
 use plugins::PluginRun;
 use record::{Clock, Recorder, Sink, Source};
 use store::{Meeting, MeetingMeta, MeetingStore, MeetingSummary, Status, SummaryStatus};
@@ -413,7 +414,7 @@ impl Inner {
         log_line(what);
     }
 
-    fn run_next(&self) -> bool {
+    fn run_next(self: &Arc<Self>) -> bool {
         let Some(job) = self.queue.lock().unwrap().pop_front() else {
             return false;
         };
@@ -439,7 +440,7 @@ impl Inner {
 
     /// Run the plugins still waiting for meeting `id`, one after another,
     /// once it has a summary.
-    fn run_plugins(&self, id: &str) {
+    fn run_plugins(self: &Arc<Self>, id: &str) {
         let Some(p) = self.plugins.clone() else {
             return;
         };
@@ -450,9 +451,16 @@ impl Inner {
     }
 
     /// Run the next plugin waiting for `id`; `false` = none can start now.
-    /// It is marked in the file right before it starts, and one whose mark
-    /// can't be saved doesn't start: at most one run, whatever happens after.
-    fn run_plugin(&self, id: &str, p: &dyn plugins::Plugins, cancel: &Arc<AtomicBool>) -> bool {
+    /// Its start is saved before its first step, and that it sends right
+    /// before it does ([`Self::mark_sent`]); one whose mark can't be saved
+    /// doesn't go on. So it sends at most once, whatever happens after, and
+    /// one the app closed on before that runs again, once.
+    fn run_plugin(
+        self: &Arc<Self>,
+        id: &str,
+        p: &dyn plugins::Plugins,
+        cancel: &Arc<AtomicBool>,
+    ) -> bool {
         let Some(m) = self.store.get(id) else {
             return false;
         };
@@ -470,7 +478,7 @@ impl Inner {
         }
         let plugin = m.plugins[at].id.clone();
         p.wait(&plugin, cancel);
-        let (m, was) = {
+        let m = {
             let _io = self.io.lock().unwrap();
             // Deleted, the app quits, or a Regenerate was asked for meanwhile.
             let ready = |m: &Meeting| {
@@ -482,22 +490,19 @@ impl Inner {
             let Some(r) = m.plugins.get_mut(at) else {
                 return false;
             };
-            let mark = PluginRun {
-                id: plugin.clone(),
-                ran: true,
-                at_ms: (self.wall)(),
-                ok: false,
-                text: plugins::STOPPED.into(),
-            };
-            let was = std::mem::replace(r, mark);
+            r.tries += 1;
+            r.at_ms = (self.wall)();
+            r.text = plugins::STOPPED.into();
             if let Err(e) = self.store.save(&m) {
                 self.log(&format!("save {id}: {e}"));
                 return false;
             }
-            (m, was)
+            m
         };
+        let (me, meeting, stop) = (self.clone(), id.to_string(), cancel.clone());
+        let sending: Sending = Arc::new(move || me.mark_sent(&meeting, at, &stop));
         // Its own thread, so a panic doesn't end the meetings' jobs.
-        let ran = std::thread::scope(|s| s.spawn(|| p.run(&plugin, &m, cancel)).join())
+        let ran = std::thread::scope(|s| s.spawn(|| p.run(&plugin, &m, cancel, sending)).join())
             .unwrap_or_else(|_| Some((false, crate::controller::ACTION_FAILED.into())));
         // Never the result's text: it can quote the meeting.
         let how = match &ran {
@@ -506,15 +511,11 @@ impl Inner {
             None => "stopped before it sent anything",
         };
         let more = ran.is_some() && !cancel.load(Ordering::SeqCst);
-        {
+        if let Some((ok, text)) = ran {
             let _io = self.io.lock().unwrap();
             if let Some(mut cur) = self.store.get(id) {
                 if let Some(r) = cur.plugins.get_mut(at) {
-                    match ran {
-                        Some((ok, text)) => (r.ok, r.text) = (ok, text),
-                        // Quit: it runs at the next start.
-                        None => *r = was,
-                    }
+                    (r.ran, r.ok, r.text) = (true, ok, text);
                 }
                 if let Err(e) = self.store.save(&cur) {
                     self.log(&format!("save {id}: {e}"));
@@ -524,6 +525,29 @@ impl Inner {
         self.log(&format!("plugin {plugin} for {id} {how}"));
         self.notify();
         more
+    }
+
+    /// Save that the plugin at `at` of meeting `id` sends now, so it never
+    /// runs again. `false` = it must not: the meeting was deleted, the app
+    /// quits, or this can't be saved.
+    fn mark_sent(&self, id: &str, at: usize, cancel: &AtomicBool) -> bool {
+        let _io = self.io.lock().unwrap();
+        let Some(mut m) = self
+            .store
+            .get(id)
+            .filter(|_| !cancel.load(Ordering::SeqCst))
+        else {
+            return false;
+        };
+        let Some(r) = m.plugins.get_mut(at) else {
+            return false;
+        };
+        r.ran = true;
+        let saved = self.store.save(&m);
+        if let Err(e) = &saved {
+            self.log(&format!("save {id}: {e}"));
+        }
+        saved.is_ok()
     }
 
     /// Say on the plugins still waiting for `id` why they didn't run.

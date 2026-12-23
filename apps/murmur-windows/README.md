@@ -119,8 +119,9 @@ only; transcripts stay until deleted on the Meetings page.
 A plugin can start when a meeting ends (D217, `src/meetings/plugins.rs`).
 The JSON's `plugins` lists the ones that were on when the recording
 stopped, and nothing is added to it later. `ran` is the once-only mark,
-written right before the plugin's first step; until then it waits for a
-summary that works. `text` is how it went or why it didn't run, `at_ms` when
+written right before the plugin sends (or when it failed); until then it
+waits for a summary that works. `tries` counts its starts: one the app
+closed on before it sent anything runs once more. `text` is how it went or why it didn't run, `at_ms` when
 that was written (0 = nothing to say yet).
 
 Meeting detection (D48, off by default; Meetings page → "When a Zoom,

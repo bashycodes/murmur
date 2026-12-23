@@ -488,6 +488,7 @@ impl Controller {
             selection: false,
             creds: self.creds.clone(),
             yield_to: None,
+            sending: None,
         }
     }
 

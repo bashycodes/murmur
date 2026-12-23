@@ -23,6 +23,9 @@ pub type PopupShow = Arc<dyn Fn(&str) + Send + Sync>;
 /// step made for it to paste instead (`actions::paste_field`, D164).
 pub type PasteJob = Box<dyn FnOnce(Option<String>) -> Result<(), String> + Send>;
 
+/// See [`Runner::sending`].
+pub type Sending = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// The AI step's fields, or why it could not read them.
 type Fields = Result<Map<String, Value>, String>;
 
@@ -139,6 +142,8 @@ pub struct Runner {
     /// its AI step lets the dictation have the engine, waiting at most this
     /// long each time.
     pub yield_to: Option<(Arc<AtomicBool>, Duration)>,
+    /// Asked right before a webhook or a script starts; `false` = it doesn't.
+    pub sending: Option<Sending>,
 }
 
 impl Runner {
@@ -414,6 +419,11 @@ impl Runner {
                 }
             },
             _ if self.cancelled.load(Ordering::SeqCst) => Outcome::Cancelled,
+            StepKind::Webhook { .. } | StepKind::Script { .. }
+                if self.sending.as_ref().is_some_and(|ask| !ask()) =>
+            {
+                Outcome::Cancelled
+            }
             StepKind::Webhook { url, body: tmpl } => {
                 let body = murmur_core::actions::render_body(tmpl, body);
                 let o = crate::webhook::outcome((self.send)(url.trim(), &body));

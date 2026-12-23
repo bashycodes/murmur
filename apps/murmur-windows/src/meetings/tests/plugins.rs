@@ -2,11 +2,12 @@
 //! the real step runner; the webhook, the AI and the meetings are made up.
 
 use super::*;
-use crate::action_run::Runner;
-use crate::core_api::StubCore;
+use crate::action_run::{Runner, Sending};
+use crate::core_api::{CoreApi, StubCore};
 use crate::credentials::MemoryStore;
 use crate::meetings::plugins::{
-    dictated, sample, AppPlugins, Loading, PluginRun, Plugins, NOT_ON, STOPPED, TRANSCRIPT,
+    dictated, sample, AppPlugins, Loading, PluginRun, Plugins, MAX_TRIES, NOT_ON, STOPPED,
+    TRANSCRIPT,
 };
 use crate::prefs::Prefs;
 use crate::webhook::Failure;
@@ -85,6 +86,7 @@ fn runner(sent: Sent, debug: Option<Arc<crate::debug_log::DebugLog>>) -> Runner 
         selection: false,
         creds: MemoryStore::new(),
         yield_to: None,
+        sending: None,
     }
 }
 
@@ -101,7 +103,7 @@ fn hooked_with(name: &str, items: Vec<Action>, s: Option<Summaries>, llm: Arc<Fa
     prefs.write().unwrap().voice_actions.items = items;
     let (sent, core) = (Sent::default(), stub_core());
     let (dictating, loading) = <(Arc<AtomicBool>, Arc<AtomicBool>)>::default();
-    let p = app_plugins(&prefs, &sent, &core, &dictating, &loading);
+    let p = app_plugins(&prefs, &sent, core.clone(), &dictating, &loading);
     Hooked {
         r: rig_plugins(name, false, s, Some(p)),
         prefs,
@@ -116,12 +118,12 @@ fn hooked_with(name: &str, items: Vec<Action>, s: Option<Summaries>, llm: Arc<Fa
 fn app_plugins(
     prefs: &Arc<RwLock<Prefs>>,
     sent: &Sent,
-    core: &Arc<StubCore>,
+    core: Arc<dyn CoreApi>,
     dictating: &Arc<AtomicBool>,
     loading: &Arc<AtomicBool>,
 ) -> Arc<dyn Plugins> {
     let r = Runner {
-        core: core.clone(),
+        core,
         ..runner(sent.clone(), None)
     };
     let l = loading.clone();
@@ -211,7 +213,13 @@ impl Hooked {
     /// The app started again on the same folder.
     fn restarted(&self) -> Meetings {
         let idle = Arc::default();
-        let p = app_plugins(&self.prefs, &self.sent, &self.core, &idle, &self.loading);
+        let p = app_plugins(
+            &self.prefs,
+            &self.sent,
+            self.core.clone(),
+            &idle,
+            &self.loading,
+        );
         let m = Meetings::new(Options {
             dir: self.r.dir.clone(),
             sources: Arc::new(FakeSources {
@@ -528,7 +536,8 @@ fn quitting_before_anything_is_sent_keeps_the_run_for_the_next_start() {
         until("the end", || {
             h.r.m.inner.plugin_job.lock().unwrap().is_none()
         });
-        assert_eq!(h.r.m.get(&id).unwrap().plugins, [waiting("va_a")]);
+        let left = h.r.m.get(&id).unwrap().plugins.remove(0);
+        assert!(left.due() && left.tries == u32::from(ai), "{left:?}");
         assert!(h.posts().is_empty());
         h.core.set_interpret_delay(Duration::ZERO);
         let _next = h.restarted();
@@ -567,6 +576,7 @@ fn a_restart_runs_only_what_had_not_started() {
     let cut_off = PluginRun {
         id: "va_a".into(),
         ran: true,
+        tries: 1,
         at_ms: 4,
         ok: false,
         text: STOPPED.into(),
@@ -587,16 +597,180 @@ fn a_restart_runs_only_what_had_not_started() {
     assert_eq!(live.len(), 3, "{live:?}");
 }
 
+/// The app killed at this moment and started again: it has only the files.
+fn killed(h: &Hooked, name: &str) -> Hooked {
+    let next = hooked(name, h.prefs.read().unwrap().voice_actions.items.clone());
+    std::fs::create_dir_all(&next.r.dir).unwrap();
+    for f in std::fs::read_dir(&h.r.dir).unwrap().map(Result::unwrap) {
+        std::fs::copy(f.path(), next.r.dir.join(f.file_name())).unwrap();
+    }
+    next
+}
+
+/// An AI step that crashes the app must not do so at every start.
 #[test]
-fn it_is_marked_in_the_file_before_it_starts() {
-    struct Peek(Mutex<Option<Meeting>>, PathBuf);
+fn a_run_killed_before_it_sent_anything_runs_once_more_and_no_third_time() {
+    let h = hooked("plugkill", vec![ai_hook("va_a", "a")]);
+    h.core.set_interpret_delay(LONG);
+    let id = h.r.record_two_party();
+    until("the AI call", || h.core.interprets().len() == 1);
+
+    // This time it works: sent, and that was it.
+    let works = killed(&h, "plugkillok");
+    works.r.m.recover();
+    until("the run", || works.posts() == ["a"]);
+    assert_eq!(texts(&works.r.settle(&id)), ["Sent to webhook"]);
+
+    // Or it is killed there again.
+    let again = killed(&h, "plugkilltwice");
+    again.core.set_interpret_delay(LONG);
+    again.r.m.recover();
+    until("the second call", || again.core.interprets().len() == 1);
+    let third = killed(&again, "plugkillend");
+    third.r.m.recover();
+    third.r.m.summarise(&id).unwrap();
+    until("a new summary", || {
+        third.llm.seen.lock().unwrap().len() == 1
+    });
+    a_while();
+    assert!(third.core.interprets().is_empty() && third.posts().is_empty());
+    let m = third.r.m.get(&id).unwrap();
+    assert_eq!((texts(&m), m.plugins[0].tries), (vec![STOPPED], MAX_TRIES));
+    for h in [h, again] {
+        h.r.m.shutdown();
+    }
+}
+
+#[test]
+fn a_run_killed_once_it_sends_never_runs_again() {
+    for item in [hook("va_a", "hold"), ai_hook("va_a", "hold")] {
+        let h = hooked("plugkillsent", vec![item]);
+        let id = h.r.record_two_party();
+        until("the POST", || h.posts() == ["hold"]);
+        let next = killed(&h, "plugkillnext");
+        next.r.m.recover();
+        a_while();
+        assert!(next.posts().is_empty());
+        let m = next.r.m.get(&id).unwrap();
+        assert_eq!((texts(&m), m.plugins[0].ran), (vec![STOPPED], true));
+        h.r.settle(&id);
+    }
+}
+
+/// The app's real router and cloud gate, on a user's own AI server whose
+/// first answer takes too long.
+#[cfg(feature = "cloud")]
+mod own_ai_server {
+    use super::*;
+    use crate::router_adapter::RouterAdapter;
+    use murmur_cloud::testing::{MockServer, Reply};
+    use murmur_router::{CleanupRoute, CloudProvider, RouterConfig};
+
+    fn event(text: &str) -> String {
+        let v = serde_json::json!({"id": "c", "choices": [{"delta": {"content": text}}]});
+        format!("data: {v}\n\n")
+    }
+
+    fn server() -> (Arc<RouterAdapter>, MockServer) {
+        let srv = MockServer::start(|_, i| match i {
+            0 => Reply::sse(&[event("x").as_str(); 600], Duration::from_millis(20)),
+            _ => {
+                let fields = event(r#"{"channel":"garden"}"#);
+                Reply::sse(&[&fields, "data: [DONE]\n\n"], Duration::ZERO)
+            }
+        });
+        let mut c = RouterConfig {
+            allow_server: false,
+            allow_cloud_cleanup: true,
+            cleanup_order: vec![CleanupRoute::Cloud],
+            ..Default::default()
+        };
+        c.cloud.provider = CloudProvider::LiteLlm;
+        c.cloud.custom_cleanup.base_url = srv.url("");
+        c.cloud.custom_cleanup.model = "example-chat-model".into();
+        c.cloud.custom_cleanup.consent_host = "127.0.0.1".into();
+        c.cloud.custom_cleanup.consent_at_ms = 1;
+        (RouterAdapter::new(c, None, None), srv)
+    }
+
+    /// What the AI cleanup of a dictation gets now.
+    fn cleanup(core: &RouterAdapter) -> Result<String, String> {
+        let cl = core.router().cleanup_cleaner(None).unwrap();
+        let p = murmur_core::command::build_prompt("made up", None);
+        cl.clean(&p, Instant::now() + Duration::from_secs(5))
+            .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_dictation_that_stops_a_plugin_gets_its_cleanup_and_the_plugin_ends_after() {
+        let (core, srv) = server();
+        let prefs = Arc::new(RwLock::new(Prefs::default()));
+        prefs.write().unwrap().voice_actions.items = vec![ai_hook("va_a", "a")];
+        let (sent, dictating) = <(Sent, Arc<AtomicBool>)>::default();
+        let p = app_plugins(&prefs, &sent, core.clone(), &dictating, &Arc::default());
+        let s = summaries_on(Some(fake_llm(ANSWER)));
+        let r = rig_plugins("plugcloud", false, s, Some(p));
+        let id = r.record_two_party();
+        until("the AI call", || srv.count() == 1);
+        Hooked::set(&dictating, true);
+        until("the call stopped", || srv.aborted_streams() == 1);
+        assert!(cleanup(&core).is_ok(), "{:?}", cleanup(&core));
+        assert!(sent.lock().unwrap().is_empty());
+        Hooked::set(&dictating, false);
+        assert_eq!(texts(&r.settle(&id)), ["Sent to webhook"]);
+        let body: Value = serde_json::from_str(&sent.lock().unwrap()[0].1).unwrap();
+        assert_eq!(body["fields"]["channel"], "garden");
+    }
+
+    #[test]
+    fn esc_on_a_shortcut_plugin_leaves_the_next_cleanup_its_ai() {
+        let (core, srv) = server();
+        let sent = Sent::default();
+        let r = Runner {
+            core: core.clone(),
+            ..runner(sent.clone(), None)
+        };
+        let esc = r.cancelled.clone();
+        let run = std::thread::spawn(move || {
+            let mut a = ai_hook("va_a", "a");
+            a.trigger = serde_json::from_str(r#"{"kind": "hold", "chord": "Ctrl+Alt+A"}"#).unwrap();
+            let d = crate::action_run::Dictated {
+                text: "made up".into(),
+                ..Default::default()
+            };
+            r.run(&a, &d, None, false, None).0
+        });
+        until("the AI call", || srv.count() == 1);
+        Hooked::set(&esc, true);
+        run.join().unwrap();
+        until("the call stopped", || srv.aborted_streams() == 1);
+        assert!(cleanup(&core).is_ok(), "{:?}", cleanup(&core));
+        assert!(sent.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn its_start_is_in_the_file_before_it_runs_and_its_sending_before_it_sends() {
+    struct Peek(Mutex<Vec<PluginRun>>, PathBuf);
     impl Plugins for Peek {
         fn on_now(&self) -> Vec<String> {
             vec!["va_a".into()]
         }
         fn wait(&self, _: &str, _: &AtomicBool) {}
-        fn run(&self, _: &str, m: &Meeting, _: &Arc<AtomicBool>) -> Option<(bool, String)> {
-            *self.0.lock().unwrap() = MeetingStore::new(self.1.clone()).get(&m.id);
+        fn run(
+            &self,
+            _: &str,
+            m: &Meeting,
+            _: &Arc<AtomicBool>,
+            sending: Sending,
+        ) -> Option<(bool, String)> {
+            let look = || {
+                let mut m = MeetingStore::new(self.1.clone()).get(&m.id).unwrap();
+                self.0.lock().unwrap().push(m.plugins.remove(0));
+            };
+            look();
+            assert!(sending());
+            look();
             Some((true, "fine".into()))
         }
     }
@@ -604,9 +778,10 @@ fn it_is_marked_in_the_file_before_it_starts() {
     let s = summaries_on(Some(fake_llm(ANSWER)));
     let r = rig_plugins("plugmark", false, s, Some(p.clone()));
     let m = r.settle(&r.record_two_party());
-    let during = p.0.lock().unwrap().clone().unwrap().plugins;
-    assert!(!during[0].due(), "{during:?}");
-    assert_eq!(during[0].text, STOPPED);
+    let during = p.0.lock().unwrap().clone();
+    let marks: Vec<_> = during.iter().map(|r| (r.tries, r.ran)).collect();
+    assert_eq!(marks, [(1, false), (1, true)]);
+    assert!(during.iter().all(|r| r.text == STOPPED), "{during:?}");
     assert_eq!(texts(&m), ["fine"]);
 }
 
@@ -753,7 +928,9 @@ fn meeting_text_never_reaches_the_debug_log() {
     let never: Loading = Arc::new(|| false);
     let idle = (Arc::default(), Duration::ZERO);
     let p = AppPlugins::new(prefs, r, idle, (never, Duration::ZERO));
-    let (ok, text) = p.run("va_f", &sample(), &Arc::default()).unwrap();
+    let (ok, text) = p
+        .run("va_f", &sample(), &Arc::default(), Arc::new(|| true))
+        .unwrap();
     assert!(!ok && text.starts_with("Webhook failed"), "{text}");
     assert_eq!(sent.lock().unwrap().len(), 1);
     // The log works, and only this line is in it.
