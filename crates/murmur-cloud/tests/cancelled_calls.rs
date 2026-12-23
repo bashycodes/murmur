@@ -138,3 +138,20 @@ fn a_stopped_call_leaves_the_circuit_closed() {
         }
     }
 }
+
+/// The caller raises the same flag when the time is up.
+#[test]
+fn a_real_timeout_still_opens_it() {
+    for (provider, commands) in ENGINES {
+        for at in [Headers, Stream, PlainJson] {
+            let what = format!("{provider:?}, commands {commands}, {at:?}");
+            let (k, c) = engine(provider, commands, slow(at));
+            let e = murmur_core::command::run(Some(c.clone()), "make it formal", None, TIME);
+            assert!(e.is_err(), "{what}: {e:?}");
+            // The call may end a moment after its caller gave up.
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(ask(&c), Err("circuit_open".into()), "{what}");
+            assert_eq!(k.srv.count(), 1, "{what}: nothing more was sent");
+        }
+    }
+}
