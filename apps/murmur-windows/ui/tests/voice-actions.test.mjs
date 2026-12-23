@@ -145,7 +145,7 @@ test("a plugin for after meetings: webhook or script only, and it says when it s
   assert.equal(sourceName(a), "Meeting summary");
   assert.deepEqual(statusOf(a), {
     ready: true,
-    text: "On: starts once after each meeting. The summary is sent to https://hooks.example.com/in.",
+    text: "On: starts once after each meeting. Sends the title, start time, summary and action items to https://hooks.example.com/in.",
   });
   assert.equal(pluginChip(a).label, "Edit Send: When a meeting ends, output Webhook");
   assert.deepEqual(forSave(a), { action: a, note: "" });
@@ -162,6 +162,28 @@ test("a plugin for after meetings: webhook or script only, and it says when it s
   assert.equal(afterMeeting(newer), false);
   assert.equal(statusOf(newer).ready, false);
   assert.deepEqual(forSave(newer), { action: newer, note: "" });
+});
+
+test("a webhook after a meeting says what it sends: what its Body names, the transcript only then (D217)", () => {
+  const says = (body, over = {}) => {
+    const a = { ...fromLinear(linear(over), { id: "va_1" }), trigger: { kind: MEETING_END } };
+    const steps = a.steps.map((s) => (s.kind === "webhook" && body !== undefined ? { ...s, body } : s));
+    return statusOf({ ...a, steps }).text.replace("On: starts once after each meeting. ", "").replace(" to https://hooks.example.com/in.", "");
+  };
+  const all = "Sends the title, start time, summary and action items";
+  assert.equal(says(), all);
+  assert.equal(says(" \n"), all, "a blank Body is none");
+  assert.equal(says('{"t": "{{fields.meeting.title}}"}'), "Sends the title");
+  // As core reads them: spaces inside, twice the same, and text = the summary.
+  const body = '{"t": "{{ fields.meeting.title }}", "n": "{{text}} {{fields.meeting.summary}}", "all": "{{fields.meeting.transcript}}"}';
+  assert.equal(says(body), "Sends the title, summary and transcript");
+  assert.equal(says('{"at": "{{time}}", "in": "{{app}}", "x": "{{fields.nope}}"}'), "Sends the send time and app", "an unknown field is empty");
+  assert.equal(says('{"done": true}'), "Sends only the Body's own text");
+  const ai = { ai: { prompt: "", fields: [{ name: "topic" }] } };
+  assert.equal(says(undefined, ai), "Asks AI, then sends the title, start time, summary, action items and AI fields");
+  assert.equal(says('{"t": "{{fields.topic}}"}', ai), "Asks AI, then sends the AI fields");
+  const script = says(undefined, { primary: { kind: "script", url: "", path: "C:\\x\\note.py" } });
+  assert.equal(script, "Gives everything, the transcript too, to note.py.");
 });
 
 test("a webhook's body goes with its URL when the output changes kind (D217)", () => {

@@ -71,6 +71,7 @@ import {
   MAX_NAME,
   MAX_USE_WHEN,
   MEETING_END,
+  meetingSends,
   moveTo,
   newActionId,
   nodeAria,
@@ -753,6 +754,9 @@ function drawGraph(): void {
   const line = $<HTMLElement>("va_line");
   line.textContent = problem ?? actionStatus(draft).text;
   line.classList.toggle("err", !!problem);
+  const hook = selStep();
+  const gets = afterMeeting(draft) && hook ? `Sends ${meetingSends(draft, hook)}.` : "Gets the text, transcript, app and time as JSON.";
+  $<HTMLElement>("va_hook_hint").textContent = `${gets} http:// isn't encrypted.`;
   $<HTMLButtonElement>("va_save").disabled = !!problem;
   setTesting(testing);
 }
@@ -793,8 +797,7 @@ function showTrigger(): void {
   $<HTMLElement>("va_test_text").hidden = meeting;
   $<HTMLElement>("va_test_hint").textContent = `Runs the plugin on ${meeting ? "a made-up meeting" : "the sample"}. Dry run sends nothing.`;
   $<HTMLElement>("va_stt_hint").textContent = meeting ? "The text the steps get is the meeting's summary." : "The cleaned dictation, or the selected text.";
-  $<HTMLElement>("va_hook_hint").textContent = `Gets the ${meeting ? "meeting's values" : "text, transcript, app and time"} as JSON. http:// isn't encrypted.`;
-  $<HTMLElement>("va_script_in").textContent = `Gets the ${meeting ? "meeting" : "dictation"} as JSON on stdin; its first line out shows on the ${meeting ? "plugin's card" : "bar"}.`;
+  $<HTMLElement>("va_script_in").textContent = `Gets the ${meeting ? "meeting and transcript" : "dictation"} as JSON on stdin; its first line out shows on the ${meeting ? "plugin's card" : "bar"}.`;
   $<HTMLInputElement>("va_ai_sample").value = meeting ? MEETING_SAMPLE : sampleFor(draft.template);
   // Nobody is at the keyboard for a paste or a card.
   for (const k of ["paste", "popup"]) {

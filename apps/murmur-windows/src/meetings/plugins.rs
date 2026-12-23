@@ -142,7 +142,8 @@ impl Plugins for AppPlugins {
     }
 }
 
-/// The field with the whole transcript.
+/// The field with the whole transcript: a webhook gets it only when its
+/// Body names it (`Runner::run`).
 pub const TRANSCRIPT: &str = "meeting.transcript";
 
 /// `m` as a plugin's steps get it: the plain text is the summary, and every

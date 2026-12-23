@@ -178,14 +178,26 @@ impl Runner {
                 }
             }
         };
+        let mut app = d.app.as_str();
         let fields = if d.fields.is_empty() {
             fields
         } else {
             let mut all = d.fields.clone();
+            // D217: the transcript holds other people's words, so it leaves
+            // this PC only when the Body names it. Without a Body a webhook
+            // gets what the editor says, no more.
+            let bare = matches!(
+                a.sink().map(|s| &s.kind),
+                Some(StepKind::Webhook { body, .. }) if body.trim().is_empty()
+            );
+            if bare {
+                all.remove(crate::meetings::plugins::TRANSCRIPT);
+                app = "";
+            }
             all.extend(fields.unwrap_or_default());
             Some(all)
         };
-        let body = crate::webhook::body(&d.text, &d.raw, &d.app, d.now_ms, fields);
+        let body = crate::webhook::body(&d.text, &d.raw, app, d.now_ms, fields);
         let Some((kind, s)) = a.sink().and_then(|s| Some((Sink::of(&s.kind)?, s))) else {
             return (Report::default(), steps);
         };

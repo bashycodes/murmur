@@ -281,16 +281,15 @@ export function actionStatus(a) {
     const k = (a.trigger.chord ?? "").trim();
     if (!a.enabled)
         return { ready: false, text: "Switched off." };
+    if (meeting) {
+        const what = s.kind === "script" ? `gives everything, the transcript too, to ${fileName(s.path ?? "")}` : `sends ${meetingSends(a, out)} to ${redactUrl(s.url)}`;
+        return { ready: true, text: `On: starts once after each meeting. ${ai ? `Asks AI, then ${what}` : cap(what)}.` };
+    }
     // D170: on without a shortcut of its own: the Auto plugin shortcut runs it.
     // D190: with text selected, a tap (or a hold) runs it on that text.
-    const on = meeting
-        ? "On: starts once after each meeting."
-        : k
-            ? `On: hold ${k} and speak, or select text and tap it.`
-            : "On, with no shortcut: the Auto plugin shortcut picks it.";
-    const text = meeting ? "the summary" : "the text";
+    const on = k ? `On: hold ${k} and speak, or select text and tap it.` : "On, with no shortcut: the Auto plugin shortcut picks it.";
     if (s.kind === "popup") {
-        const what = ai ? "Ask AI; its fields are" : `${cap(text)} is`;
+        const what = ai ? "Ask AI; its fields are" : "The text is";
         return { ready: true, text: `${on} ${what} shown in ${POPUP_WHERE}, not typed or sent.` };
     }
     const where = s.kind === "paste"
@@ -299,11 +298,38 @@ export function actionStatus(a) {
             ? `given to ${fileName(s.path ?? "")}`
             : `sent to ${redactUrl(s.url)}`;
     const pasted = s.kind === "paste";
-    const not = pasted || meeting ? "" : " and not pasted";
+    const not = pasted ? "" : " and not pasted";
     return {
         ready: true,
-        text: `${on} ${ai ? `Ask AI, then ${pasted ? "what it wrote" : text} is` : `${cap(text)} is`} ${where}${not}.`,
+        text: `${on} ${ai ? `Ask AI, then ${pasted ? "what it wrote" : "the text"} is` : "The text is"} ${where}${not}.`,
     };
+}
+/** What a webhook's Body can name (`murmur_core::actions::placeholder`). */
+const BODY_VALUES = {
+    "fields.meeting.title": "title",
+    "fields.meeting.start": "start time",
+    "fields.meeting.summary": "summary",
+    text: "summary",
+    raw: "summary",
+    "fields.meeting.action_items": "action items",
+    "fields.meeting.transcript": "transcript",
+    app: "app",
+    time: "send time",
+};
+/** What webhook step `s` of `a` sends after a meeting (D217): what its Body
+ *  names, or without one everything but the transcript (`Runner::run`). */
+export function meetingSends(a, s) {
+    const ai = (a.steps.find((x) => x.kind === "interpret")?.fields ?? []).map((f) => `fields.${f.name}`);
+    const body = s.body?.trim();
+    const named = [...(body ?? "").matchAll(/\{\{(.*?)\}\}/gs)].map((m) => m[1].trim());
+    const parts = body
+        ? named.map((n) => (ai.includes(n) ? "AI fields" : BODY_VALUES[n])).filter(Boolean)
+        : ["title", "start time", "summary", "action items", ...(ai.length ? ["AI fields"] : [])];
+    const said = [...new Set(parts)];
+    if (!said.length)
+        return "only the Body's own text";
+    const last = said.pop();
+    return `the ${said.length ? `${said.join(", ")} and ${last}` : last}`;
 }
 // ------------------------------------------------------------ graph view
 // The Plugins page draws each action as a graph (pages/plugins.ts). Two

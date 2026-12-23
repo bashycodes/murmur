@@ -7,7 +7,9 @@ Probe (Playwright + its bundled Chromium):
 The card says when it starts and how the last meeting's run went; the
 trigger's select turns a plugin into one and back, keeping its shortcut;
 paste and card are not offered then; the test needs no sample; what is
-saved has no key beside `kind`. Writes shots/plugin-meeting-*.png
+saved has no key beside `kind`; the line and the webhook's hint name what is
+sent, the transcript only when the Body does.
+Writes shots/plugin-meeting-*.png
 (gitignored). Exits non-zero on a failed check.
 """
 import pathlib
@@ -55,7 +57,8 @@ with sync_playwright() as p:
         pg.wait_for_timeout(200)
         check(f"{scheme}: the trigger is picked", pg.input_value("#va_trigger") == "meeting_end")
         check(f"{scheme}: no shortcut, Use when or sample", not any(pg.locator(s).is_visible() for s in ("#va_chord", "#va_use_when", "#va_test_text")))
-        check(f"{scheme}: the line says when", pg.inner_text("#va_line").startswith("On: starts once after each meeting. The summary is sent to "))
+        line = lambda: pg.inner_text("#va_line")
+        check(f"{scheme}: the line says when, and what the Body sends", line() == "On: starts once after each meeting. Sends the title and summary to https://hooks.example.com/in.")
         nodes = pg.text_content("#va_graph")
         check(f"{scheme}: the graph starts with the meeting", "When a meeting ends" in nodes and "Meeting summary" in nodes and "Speech to text" not in nodes)
         shot("trigger")
@@ -72,8 +75,20 @@ with sync_playwright() as p:
         check(f"{scheme}: the body and its values", "fields.meeting.title" in pg.input_value("#va_body") and ".transcript" in pg.inner_text("#va_body_hint"))
         kinds = pg.eval_on_selector_all("#va_kind option:not([hidden])", "os => os.map(o => o.value)")
         check(f"{scheme}: Send to offers webhook and script", kinds == ["webhook", "script"])
+        hint = lambda: pg.inner_text("#va_hook_hint")
+        check(f"{scheme}: the hint names it too", hint() == "Sends the title and summary. http:// isn't encrypted.")
         shot("webhook")
+        body = pg.input_value("#va_body")
+        pg.fill("#va_body", '{"all": "{{fields.meeting.transcript}}"}')
+        check(f"{scheme}: a Body with the transcript says so", "Sends the transcript to " in line() and hint().startswith("Sends the transcript. "))
+        shot("webhook-transcript")
+        pg.fill("#va_body", "")
+        every = "the title, start time, summary and action items"
+        check(f"{scheme}: no Body: no transcript", f"Sends {every} to " in line() and hint().startswith(f"Sends {every}. "))
+        shot("webhook-no-body")
+        pg.fill("#va_body", body)
         pg.select_option("#va_kind", "script")
+        check(f"{scheme}: a script gets everything", "Gives everything, the transcript too, to " in line() or "Off until you choose a script." == line())
         pg.select_option("#va_kind", "webhook")
         check(f"{scheme}: the body comes back after a kind switch", "fields.meeting.title" in pg.input_value("#va_body"))
         pg.click("#va_test")

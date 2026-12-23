@@ -6,7 +6,7 @@ use crate::action_run::Runner;
 use crate::core_api::StubCore;
 use crate::credentials::MemoryStore;
 use crate::meetings::plugins::{
-    dictated, sample, AppPlugins, Loading, PluginRun, Plugins, NOT_ON, STOPPED,
+    dictated, sample, AppPlugins, Loading, PluginRun, Plugins, NOT_ON, STOPPED, TRANSCRIPT,
 };
 use crate::prefs::Prefs;
 use crate::webhook::Failure;
@@ -655,6 +655,71 @@ fn a_body_template_escapes_every_meeting_value() {
         (&empty["title"], &empty["text"]),
         (&"".into(), &"hi".into())
     );
+}
+
+/// Other people's words leave the PC only when the Body names them.
+#[test]
+fn a_webhook_gets_the_transcript_only_when_its_body_names_it_a_script_always() {
+    use murmur_core::actions::StepKind;
+    let mut m = sample();
+    m.app = Some("calls.exe".into());
+    let d = dictated(&m, 1);
+    let transcript = transcript::to_text(&m.turns);
+    let url = "https://hooks.example.com/t".to_string();
+    let post = |body: &str, dry: bool| {
+        let sent = Sent::default();
+        let mut a = hook("va_t", "t");
+        a.steps[0].kind = StepKind::Webhook {
+            url: url.clone(),
+            body: body.into(),
+        };
+        let (_, steps) = runner(sent.clone(), None).run(&a, &d, None, dry, None);
+        let sent = sent.lock().unwrap().first().map(|s| s.1.clone());
+        (sent, steps[0].input.clone())
+    };
+    // No Body: title, start time, summary and action items, as the editor
+    // says; no transcript, no app. A dry run shows just that.
+    let (body, _) = post(" \n", false);
+    let body = body.unwrap();
+    assert_eq!(post("", true).1, body);
+    let v: Value = serde_json::from_str(&body).unwrap();
+    let fields: Vec<_> = v["fields"].as_object().unwrap().keys().cloned().collect();
+    let mut want = ["title", "start", "summary", "action_items"].map(|n| format!("meeting.{n}"));
+    want.sort();
+    assert_eq!(fields, want);
+    assert_eq!(
+        (&v["text"], &v["raw"], &v["app"]),
+        (&d.text.clone().into(), &d.raw.clone().into(), &"".into())
+    );
+    for turn in &m.turns {
+        assert!(!body.contains(&turn.text.replace('"', "\\\"")), "{body}");
+    }
+    // A Body sends what it names, the transcript too.
+    let (body, _) = post(r#"{"t": "{{fields.meeting.title}}"}"#, false);
+    assert_eq!(body.unwrap(), r#"{"t": "Garden \"open day\" planning"}"#);
+    let (body, _) = post(r#"{"t": "{{ fields.meeting.transcript }}"}"#, false);
+    let v: Value = serde_json::from_str(&body.unwrap()).unwrap();
+    assert_eq!(v["t"], transcript);
+    // A script runs on this PC and gets everything.
+    let got = Arc::new(Mutex::new(String::new()));
+    let g = got.clone();
+    let r = Runner {
+        script: Arc::new(
+            move |_: &std::path::Path, stdin: &str, _: &[(&str, &str)]| {
+                *g.lock().unwrap() = stdin.into();
+                Err("no".into())
+            },
+        ),
+        ..runner(Sent::default(), None)
+    };
+    let mut a = hook("va_t", "t");
+    a.steps[0].kind = StepKind::Script {
+        path: "x.py".into(),
+    };
+    r.run(&a, &d, None, false, None);
+    let v: Value = serde_json::from_str(&got.lock().unwrap()).unwrap();
+    assert_eq!(v["fields"][TRANSCRIPT], transcript);
+    assert_eq!(v["app"], "calls.exe");
 }
 
 #[test]

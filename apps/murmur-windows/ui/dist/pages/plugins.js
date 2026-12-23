@@ -23,7 +23,7 @@ import { Serial } from "../lib/serial.js";
 import { sampleFor, setupFor, useWhenHint } from "../lib/voice-action-templates.js";
 import { NOTETAKER_ENABLED } from "./notetaker.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingSends, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -634,6 +634,9 @@ function drawGraph() {
     const line = $("va_line");
     line.textContent = problem ?? actionStatus(draft).text;
     line.classList.toggle("err", !!problem);
+    const hook = selStep();
+    const gets = afterMeeting(draft) && hook ? `Sends ${meetingSends(draft, hook)}.` : "Gets the text, transcript, app and time as JSON.";
+    $("va_hook_hint").textContent = `${gets} http:// isn't encrypted.`;
     $("va_save").disabled = !!problem;
     setTesting(testing);
 }
@@ -671,8 +674,7 @@ function showTrigger() {
     $("va_test_text").hidden = meeting;
     $("va_test_hint").textContent = `Runs the plugin on ${meeting ? "a made-up meeting" : "the sample"}. Dry run sends nothing.`;
     $("va_stt_hint").textContent = meeting ? "The text the steps get is the meeting's summary." : "The cleaned dictation, or the selected text.";
-    $("va_hook_hint").textContent = `Gets the ${meeting ? "meeting's values" : "text, transcript, app and time"} as JSON. http:// isn't encrypted.`;
-    $("va_script_in").textContent = `Gets the ${meeting ? "meeting" : "dictation"} as JSON on stdin; its first line out shows on the ${meeting ? "plugin's card" : "bar"}.`;
+    $("va_script_in").textContent = `Gets the ${meeting ? "meeting and transcript" : "dictation"} as JSON on stdin; its first line out shows on the ${meeting ? "plugin's card" : "bar"}.`;
     $("va_ai_sample").value = meeting ? MEETING_SAMPLE : sampleFor(draft.template);
     // Nobody is at the keyboard for a paste or a card.
     for (const k of ["paste", "popup"]) {
