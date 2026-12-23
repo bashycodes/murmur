@@ -688,6 +688,44 @@ fn the_users_prompt_may_ask_a_hebrew_meeting_for_another_language() {
     assert!(notes.user.ends_with(&format!("{line}.")));
 }
 
+/// D216: an older server answers Murmur's own prompt, whatever the user's
+/// says: the default's parser and its Hebrew retry apply.
+#[test]
+fn an_older_servers_answer_is_read_as_the_defaults() {
+    struct Older(Arc<Fake>);
+    impl Cleaner for Older {
+        fn clean(&self, p: &CleanPrompt, d: Instant) -> Result<String, CleanError> {
+            self.0.clean(p, d)
+        }
+        fn clean_metered(
+            &self,
+            p: &CleanPrompt,
+            d: Instant,
+            _: &AbortFlag,
+        ) -> (Result<String, CleanError>, CleanUsage) {
+            let usage = CleanUsage {
+                prompt_ignored: true,
+                ..Default::default()
+            };
+            (self.clean(p, d), usage)
+        }
+    }
+    let f = Fake::new(
+        "server",
+        "SUMMARY:\nA sync.\nACTION ITEMS:\n- Me: book\n\nRisks:",
+    );
+    let older = Arc::new(Older(f.clone()));
+    let t = "Me: נדבר על התקציב של הרבעון הבא";
+    let s = summarise(Some(older), t, &with_prompt("In English.")).unwrap();
+    assert!(s.prompt_ignored);
+    assert_eq!(s.calls, 2, "asked again in Hebrew");
+    assert_eq!(
+        s.action_items,
+        ["Me: book", "Risks:"],
+        "parse, not parse_edited"
+    );
+}
+
 /// D216: only a whole word names a language, with a Hebrew prefix or without.
 #[test]
 fn a_language_name_is_a_whole_word() {
