@@ -29,6 +29,8 @@ test("the language menu: Automatic, Hebrew, English, own languages, Mixed (D215)
   const labels = (own, picked) => languageRows(own, picked).map((r) => r[1]);
   assert.deepEqual(labels([], "auto"), ["Automatic", "Hebrew", "English", "Mixed"]);
   assert.deepEqual(labels(["en", "fr-FR", "he"], "mixed"), ["Automatic", "Hebrew", "English", "French", "Mixed"]);
+  // None stored: a first row that is not a language, so Automatic is a pick.
+  assert.deepEqual(languageRows([], "").slice(0, 2), [["", "Language"], ["auto", "Automatic"]]);
   // A pick made with other dictation languages still shows.
   assert.deepEqual(languageRows([], "ru")[3], ["ru", "Russian"]);
 });

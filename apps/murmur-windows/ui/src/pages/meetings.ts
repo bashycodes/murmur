@@ -75,7 +75,7 @@ export interface Meeting {
   summary?: MeetingSummary;
   /** The user's title or the default one (`meeting_get`). */
   title?: string;
-  /** `auto`, `mixed` or a language code; absent = not picked yet. */
+  /** `auto`, `mixed` or a language code; absent = not known yet. */
   language?: string;
   has_audio: boolean;
 }
@@ -402,20 +402,27 @@ export function routesText(routes: Record<string, number> | undefined): string {
 }
 
 /** The language menu's `[value, label]` rows (D215): the user's own
- *  dictation languages and the meeting's pick join Hebrew and English. */
+ *  dictation languages and the meeting's pick join Hebrew and English. A
+ *  meeting with none stored ("") starts on a row that can't be picked, so
+ *  every real one, Automatic too, is a change. */
 export function languageRows(own: string[], picked: string): [string, string][] {
   const codes = ["he", "en", ...own, picked].map((c) => c.trim().toLowerCase().split(/[-_]/)[0]);
   const list = [...new Set(codes)].filter((c) => c && c !== "auto" && c !== "mixed");
   const names = languageNames(list);
-  return [["auto", "Automatic"], ...list.map((c, i): [string, string] => [c, names[i]]), ["mixed", "Mixed"]];
+  const rows: [string, string][] = [["auto", "Automatic"], ...list.map((c, i): [string, string] => [c, names[i]]), ["mixed", "Mixed"]];
+  return picked ? rows : [["", "Language"], ...rows];
 }
 
 function showLanguage(m: Meeting): void {
   const sel = $<HTMLSelectElement>("mt_lang");
-  const picked = m.language ?? "auto";
+  const picked = m.language ?? "";
   const rows = languageRows(prefsStore.get()?.languages ?? [], picked);
-  sel.replaceChildren(...rows.map(([v, label]) => new Option(label, v)));
-  sel.value = picked;
+  // Another meeting's progress comes here too: leave an open menu alone.
+  if (rows.join() !== [...sel.options].map((o) => [o.value, o.text]).join()) {
+    sel.replaceChildren(...rows.map(([v, label]) => new Option(label, v)));
+    if (!picked) sel.options[0].disabled = true;
+  }
+  if (sel.value !== picked) sel.value = picked;
   const settled = m.status === "done" || m.status === "failed";
   sel.disabled = !settled || !m.has_audio;
   $<HTMLElement>("mt_lang_why").hidden = !settled || m.has_audio;
@@ -433,7 +440,7 @@ function showDetail(m: Meeting): void {
     ? "No sound from the PC was recorded, so the transcript has only your side."
     : "";
   note.hidden = !m.system_silent;
-  $<HTMLButtonElement>("mt_copy").disabled = m.status !== "done";
+  $<HTMLButtonElement>("mt_copy").disabled = m.status !== "done" && !m.turns.length;
   $<HTMLButtonElement>("mt_delete").disabled = m.status === "recording";
   $<HTMLButtonElement>("mt_retry").hidden = !m.has_audio || !(m.status === "failed" || (m.status === "done" && m.error));
   showLanguage(m);

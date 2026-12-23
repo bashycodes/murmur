@@ -66,14 +66,23 @@ with sync_playwright() as p:
     check(pg.inner_text("#mt_sub").endswith("7 parts on the Murmur server, 1 on this PC"), "route that transcribed it")
     check(not pg.is_visible("#mt_detect_card"), "no auto-record card in the detail view")
     langs = pg.eval_on_selector_all("#mt_lang option", "els => els.map(e => e.textContent)")
-    check(langs == ["Automatic", "Hebrew", "English", "Mixed"], f"language menu: {langs}")
+    check(langs == ["Language", "Automatic", "Hebrew", "English", "Mixed"], f"language menu: {langs}")
+    check(pg.input_value("#mt_lang") == "" and pg.is_disabled("#mt_lang option >> nth=0"), "none stored: starts on a row that can't be picked")
     check(pg.is_enabled("#mt_lang") and not pg.is_visible("#mt_lang_why"), "language menu on while the audio is kept")
-    pg.select_option("#mt_lang", "he")
+    # Another meeting's progress leaves the menu's rows alone (it may be open).
+    pg.evaluate("""() => {
+      window.__row = document.querySelector("#mt_lang").options[1];
+      window.__emit("meetings:changed", { recording: null, transcribing: { id: "other", percent: 41 }, queued: 0, warning: "" });
+    }""")
     pg.wait_for_timeout(200)
-    check("Transcribing… 40%" in pg.inner_text("#mt_sub") and pg.is_disabled("#mt_lang"), "a pick transcribes again")
-    check(pg.locator("#mt_turns .lw-mt-turn").count() == 3, "the old transcript stays meanwhile")
+    check(pg.evaluate("window.__row === document.querySelector('#mt_lang').options[1]"), "progress keeps the menu's rows")
+    pg.select_option("#mt_lang", "auto")
+    pg.wait_for_timeout(200)
+    check("Transcribing… 40%" in pg.inner_text("#mt_sub") and pg.is_disabled("#mt_lang"), "picking Automatic transcribes again")
+    check(pg.locator("#mt_turns .lw-mt-turn").count() == 3 and pg.is_enabled("#mt_copy"), "the old transcript stays, and can be copied")
     pg.wait_for_timeout(1000)
-    check(pg.input_value("#mt_lang") == "he" and pg.is_enabled("#mt_lang"), "done, the pick is kept")
+    check(pg.input_value("#mt_lang") == "auto" and pg.is_enabled("#mt_lang"), "done, the pick is kept")
+    check(pg.locator("#mt_lang option").count() == 4, "a stored language: only real rows")
     who = pg.eval_on_selector_all("#mt_turns .lw-mt-who", "els => els.map(e => e.textContent)")
     check(who == ["Me", "Others", "Me"], f"speakers in order: {who}")
     stamps = pg.eval_on_selector_all("#mt_turns .lw-mt-stamp", "els => els.map(e => e.textContent)")
