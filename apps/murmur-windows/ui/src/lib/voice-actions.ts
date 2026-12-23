@@ -16,6 +16,8 @@ export interface ActionStep {
   id: string;
   kind: string;
   url?: string;
+  /** Webhook only: a JSON template for what it sends (D210); none = everything. */
+  body?: string;
   path?: string;
   /** AI step only. */
   prompt?: string;
@@ -49,7 +51,8 @@ export interface VoiceAction {
   runs_on?: string;
   /** D191: a plugin icon id (lib/plugin-icons.ts); none = the output's icon. */
   icon?: string;
-  /** `hold` + `chord`, or a newer build's trigger (kept, never run here). */
+  /** `hold` + `chord`, `MEETING_END` alone, or a newer build's trigger
+   *  (kept, never run here). */
   trigger: { kind: string; chord?: string; [k: string]: unknown };
   entry: string[];
   layout?: Record<string, unknown>;
@@ -61,6 +64,37 @@ export interface VoiceAction {
 export interface VoiceActions {
   v: number;
   items: VoiceAction[];
+}
+
+/** D217: the trigger that starts a plugin by itself once a meeting's summary
+ *  is ready. Stored with no other key: core reads one as a newer build's. */
+export const MEETING_END = "meeting_end";
+
+/** `a` starts when a meeting ends. */
+export const afterMeeting = (a: Pick<VoiceAction, "trigger">): boolean =>
+  a.trigger.kind === MEETING_END && Object.keys(a.trigger).length === 1;
+
+const newerTrigger = (a: VoiceAction): boolean => a.trigger.kind !== "hold" && !afterMeeting(a);
+
+/** What the steps work on: the fixed node after the trigger. */
+export const sourceName = (a: VoiceAction): string => (afterMeeting(a) ? "Meeting summary" : "Speech to text");
+
+/** One plugin's run after a meeting (`meetings::plugins::PluginRun`);
+ *  `at_ms` 0 = it waits for the summary. */
+export interface PluginRun {
+  id: string;
+  at_ms: number;
+  ok: boolean;
+  text: string;
+}
+
+/** Each plugin's newest run, from the meetings list (`meeting_list`). */
+export function lastRuns(meetings: { plugins?: PluginRun[] }[]): Map<string, PluginRun> {
+  const out = new Map<string, PluginRun>();
+  for (const r of meetings.flatMap((m) => m.plugins ?? [])) {
+    if (r.at_ms > (out.get(r.id)?.at_ms ?? 0)) out.set(r.id, r);
+  }
+  return out;
 }
 
 /** Most actions (`murmur_core::actions::MAX_ACTIONS`; the backend checks again). */
@@ -332,7 +366,7 @@ const cap = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** The line under the editor: what is missing, or what happens. */
 export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
-  if (a.trigger.kind !== "hold") return { ready: false, text: "Its trigger needs a newer version of the app." };
+  if (newerTrigger(a)) return { ready: false, text: "Its trigger needs a newer version of the app." };
   const phone = phoneOnly(a);
   if (phone) {
     const does = phone === TASKER_LABEL ? "Sends to Tasker" : "Opens an app";
@@ -341,6 +375,9 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
   const out = a.steps.find((x) => isSinkKind(x.kind));
   if (!out) return { ready: false, text: "Off until you add an output: + Add step." };
   const s = sinkOf(out);
+  const meeting = afterMeeting(a);
+  // Nobody is at the keyboard for these.
+  if (meeting && (s.kind === "paste" || s.kind === "popup")) return { ready: false, text: "Off until the output is a webhook or a script." };
   if (s.kind === "webhook" && s.url.trim() && !looksLikeUrl(s.url)) return { ready: false, text: "The URL must start with https:// or http://." };
   if (s.kind === "webhook" && !s.url.trim()) return { ready: false, text: "Off until you set a URL." };
   if (s.kind === "script" && !s.path?.trim()) return { ready: false, text: "Off until you choose a script." };
@@ -355,10 +392,12 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
   if (!a.enabled) return { ready: false, text: "Switched off." };
   // D170: on without a shortcut of its own: the Auto plugin shortcut runs it.
   // D190: with text selected, a tap (or a hold) runs it on that text.
-  const on = k
-    ? `On: hold ${k} and speak, or select text and tap it.`
-    : "On, with no shortcut: the Auto plugin shortcut picks it.";
-  const text = "the text";
+  const on = meeting
+    ? "On: starts once after each meeting."
+    : k
+      ? `On: hold ${k} and speak, or select text and tap it.`
+      : "On, with no shortcut: the Auto plugin shortcut picks it.";
+  const text = meeting ? "the summary" : "the text";
   if (s.kind === "popup") {
     const what = ai ? "Ask AI; its fields are" : `${cap(text)} is`;
     return { ready: true, text: `${on} ${what} shown in ${POPUP_WHERE}, not typed or sent.` };
@@ -370,9 +409,10 @@ export function actionStatus(a: VoiceAction): { ready: boolean; text: string } {
         ? `given to ${fileName(s.path ?? "")}`
         : `sent to ${redactUrl(s.url)}`;
   const pasted = s.kind === "paste";
+  const not = pasted || meeting ? "" : " and not pasted";
   return {
     ready: true,
-    text: `${on} ${ai ? `Ask AI, then ${pasted ? "what it wrote" : text} is` : `${cap(text)} is`} ${where}${pasted ? "" : " and not pasted"}.`,
+    text: `${on} ${ai ? `Ask AI, then ${pasted ? "what it wrote" : text} is` : `${cap(text)} is`} ${where}${not}.`,
   };
 }
 
@@ -569,6 +609,7 @@ export function stepLabel(s: ActionStep): string {
 
 /** The trigger node's text. */
 export function triggerLabel(a: VoiceAction): string {
+  if (afterMeeting(a)) return "When a meeting ends";
   if (a.trigger.kind !== "hold") return `Trigger “${a.trigger.kind}” (newer app)`;
   return a.trigger.chord?.trim() ? `Hold ${a.trigger.chord.trim()}` : "Hold (no shortcut yet)";
 }
@@ -675,7 +716,7 @@ export function removeStep(a: VoiceAction, id: string): VoiceAction {
 }
 
 /** `a` with step `id`'s fields set from `patch`. An output that changes
- *  kind (paste / webhook / script) drops the old kind's URL or path. */
+ *  kind (paste / webhook / script) drops the old kind's URL, body or path. */
 export function editStep(a: VoiceAction, id: string, patch: Partial<ActionStep>): VoiceAction {
   return {
     ...a,
@@ -684,6 +725,7 @@ export function editStep(a: VoiceAction, id: string, patch: Partial<ActionStep>)
       const base: ActionStep = { ...s };
       if (patch.kind && patch.kind !== s.kind) {
         delete base.url;
+        delete base.body;
         delete base.path;
         delete base.env;
       }
@@ -706,15 +748,15 @@ const chars = (s: string): number => [...s].length;
 export function forSave(a: VoiceAction): { action: VoiceAction; note: string } {
   const st = actionStatus({ ...a, enabled: true });
   // A newer app's trigger or step: never run here, kept as the user set it.
-  const newer = a.trigger.kind !== "hold" || a.steps.some((s) => s.kind !== "interpret" && !isSinkKind(s.kind));
+  const newer = newerTrigger(a) || a.steps.some((s) => s.kind !== "interpret" && !isSinkKind(s.kind));
   if (!a.enabled || st.ready || newer) return { action: a, note: "" };
   return { action: { ...a, enabled: false }, note: st.text };
 }
 
 /** Why core's `Action::check` would refuse `a` (as `tidyAction` saves it),
  *  in a few words; null when it would save. Mirrors every rule there, in
- *  its order. (Unique plugin ids, the one list-wide rule, is the page's:
- *  `newActionId`.) The editor lets a draft break these mid-way and keeps
+ *  its order, but a webhook body's JSON, which the backend refuses on Save.
+ *  (Unique plugin ids, the one list-wide rule, is the page's: `newActionId`.) The editor lets a draft break these mid-way and keeps
  *  Save off until this is null. `checkName` false skips an empty name: a
  *  new plugin says so only on Save, or when its name field is left empty. */
 export function draftProblem(a: VoiceAction, checkName = true): string | null {
@@ -726,7 +768,7 @@ export function draftProblem(a: VoiceAction, checkName = true): string | null {
   if (ids.some((i) => !i.trim())) return "A step has no id.";
   if (new Set(ids).size < ids.length) return "Two steps share an id.";
   if (!a.steps.length) return "Add an output: + Add step.";
-  if (!a.entry.length) return "Speech to text needs a step to go to: select it and tick one under Goes to.";
+  if (!a.entry.length) return `${sourceName(a)} needs a step to go to: select it and tick one under Goes to.`;
   if (![...a.entry, ...a.steps.flatMap((s) => s.next ?? [])].every((id) => ids.includes(id))) return "A step leads to a step that is gone.";
   if (a.steps.some((s) => isSinkKind(s.kind) && (s.next ?? []).length)) return "The output must be the last step.";
   const ai = a.steps.filter((s) => s.kind === "interpret");

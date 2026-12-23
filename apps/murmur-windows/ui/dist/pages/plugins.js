@@ -12,7 +12,7 @@
 // a note why. "Test" runs the draft, saved or not (`voice_action_test`,
 // D139); each step's result is a badge on its node (lib/action-test.ts).
 import { pickPath } from "../features/models.js";
-import { $, askDialog, el, svg } from "../lib/dom.js";
+import { $, askDialog, el, svg, when } from "../lib/dom.js";
 import { ICON, iconSvg, symbolSvg } from "../lib/icons.js";
 import { mergeSteps, nodeBadges, pretty, resultNode, retryInput, runResult, } from "../lib/action-test.js";
 import { invoke, onEvent } from "../lib/ipc.js";
@@ -21,14 +21,17 @@ import { prefsStore } from "../lib/prefs-store.js";
 import { router } from "../lib/router.js";
 import { Serial } from "../lib/serial.js";
 import { sampleFor, setupFor, useWhenHint } from "../lib/voice-action-templates.js";
+import { NOTETAKER_ENABLED } from "./notetaker.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
     ? "Shows the text in a small window. Nothing is typed or sent."
     : "Shows the text above the bar. Nothing is typed or sent.";
 const SINKS = `<option value="paste">Paste where you are</option><option value="webhook">Webhook</option><option value="script">Script or program</option><option value="popup">${POPUP_LABEL}</option>`;
+/** D217: what the AI step's Preview reads for a plugin after meetings. */
+const MEETING_SAMPLE = "Planning call: the open day is on Sunday. Action items: print the poster.";
 const SCRIPT_FILES = [
     { name: "Python script", pattern: "*.py" },
     { name: "Programs and scripts", pattern: "*.exe;*.py;*.ps1;*.js;*.bat;*.cmd" },
@@ -70,7 +73,7 @@ ${PICKER}
       <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_icon" aria-labelledby="va_icon_label va_icon" aria-expanded="false" aria-controls="va_icon_picker"></button></div>
     <label class="lw-pge-on"><input type="checkbox" id="va_enabled" /> On</label>
     <span class="lw-tf-hint" id="va_off_note"></span>
-    <label class="lw-tf-field lw-pge-use"><span>Use when… <span class="lw-tf-hint">(for the Auto plugin shortcut)</span></span>
+    <label class="lw-tf-field lw-pge-use" id="va_use_row"><span>Use when… <span class="lw-tf-hint">(for the Auto plugin shortcut)</span></span>
       <input class="fl-input" id="va_use_when" maxlength="${MAX_USE_WHEN}" />
       <span class="lw-tf-hint lw-pge-use-warn" id="va_use_warn">Fill this in so Auto knows when to pick it.</span></label>
   </div>
@@ -111,7 +114,10 @@ ${PICKER}
       <div><div class="lw-pge-over" id="va_insp_over">Selected step</div>
       <h4 id="va_insp_title">Trigger</h4></div>
       <div id="va_insp_plugin" class="lw-pge-sect">
-        <div class="lw-tf-field"><label for="va_chord" id="va_chord_label">Hold these keys</label>
+        <label class="lw-tf-field" id="va_trigger_row"><span>Starts</span>
+          <select class="fl-select" id="va_trigger"><option value="hold">When you hold a shortcut</option><option value="${MEETING_END}">When a meeting ends</option></select></label>
+        <p class="lw-tf-hint" id="va_meeting_hint">Runs once per meeting, when its summary is ready.</p>
+        <div class="lw-tf-field" id="va_chord_row"><label for="va_chord" id="va_chord_label">Hold these keys</label>
           <span class="lw-tf-keyrow"><input class="fl-input" id="va_chord" placeholder="Press keys…" spellcheck="false" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_chord_rec">Press keys</button></span></div>
       </div>
@@ -132,14 +138,17 @@ ${PICKER}
       <div id="va_hook_card" class="lw-pge-sect">
         <label class="lw-tf-field"><span>Webhook URL</span>
           <input class="fl-input lw-mono-input" id="va_url" spellcheck="false" placeholder="https://hooks.example.com/…" /></label>
-        <p class="lw-tf-hint">Gets the text, transcript, app and time as JSON. http:// isn't encrypted.</p>
+        <p class="lw-tf-hint" id="va_hook_hint"></p>
+        <label class="lw-tf-field" id="va_body_row"><span>Body (JSON, optional)</span>
+          <textarea class="fl-input lw-mono-input" id="va_body" rows="4" spellcheck="false" placeholder='{"title": "{{fields.meeting.title}}"}'></textarea></label>
+        <p class="lw-tf-hint" id="va_body_hint">{{fields.meeting.title}}, or .summary, .action_items, .transcript, .start</p>
       </div>
       <div id="va_script_card" class="lw-pge-sect">
         <div class="lw-tf-field"><label for="va_path">Script</label>
           <span class="lw-tf-keyrow"><input class="fl-input lw-mono-input" id="va_path" readonly placeholder="No file chosen" />
           <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_path_pick">Browse</button></span></div>
         <div id="va_setup"></div>
-        <div class="lw-tf-hint" id="va_script_hint"><p>Gets the dictation as JSON on stdin; its first line out shows on the bar.</p>
+        <div class="lw-tf-hint" id="va_script_hint"><p id="va_script_in"></p>
           <pre class="lw-mono">import json, sys
 d = json.load(sys.stdin)
 print("Got", len(d["text"].split()), "words")</pre></div>
@@ -230,14 +239,18 @@ const CARD_ICON = {
     flow: ICON.plugins,
 };
 /** One card per saved plugin: a button (icon and colour from what it does,
- *  name, what it does, what it still needs, shortcut) that `edit` opens,
- *  and its on switch beside it, which `toggle` saves at once. */
-export function chips(items, edit, toggle) {
+ *  name, what it does, what it still needs, its last run after a meeting,
+ *  shortcut) that `edit` opens, and its on switch beside it, which `toggle`
+ *  saves at once. */
+export function chips(items, edit, toggle, runs = new Map()) {
     return items.map((a) => {
         const c = pluginChip(a);
         const b = el("button", "lw-plugin-chip-open");
         b.type = "button";
-        b.setAttribute("aria-label", c.label);
+        const meeting = afterMeeting(a);
+        const run = meeting ? runs.get(a.id) : undefined;
+        const last = run ? `Last meeting, ${when(run.at_ms)}: ${run.text}` : "";
+        b.setAttribute("aria-label", last ? `${c.label}. ${last}` : c.label);
         const icon = el("span", `lw-plugin-chip-icon is-${pluginAccent(a.id)}`);
         const own = pluginSymbol(a);
         icon.innerHTML = own ? symbolSvg(own) : iconSvg(CARD_ICON[pluginIcon(a)]);
@@ -245,9 +258,11 @@ export function chips(items, edit, toggle) {
         text.append(el("span", "lw-plugin-chip-name", c.name), el("span", "lw-plugin-chip-meta", pluginDoes(a)));
         if (c.needs)
             text.append(el("span", "lw-plugin-chip-needs", c.needs));
+        if (last)
+            text.append(el("span", run.ok ? "lw-plugin-chip-meta" : "lw-plugin-chip-needs", last));
         const k = el("span", "fl-kbd-group lw-plugin-chip-keys");
         const ks = keys(c.chord);
-        k.append(...(ks.length ? ks : [el("span", "lw-plugin-chip-meta", "No shortcut")]));
+        k.append(...(ks.length ? ks : [el("span", "lw-plugin-chip-meta", meeting ? triggerLabel(a) : "No shortcut")]));
         b.append(icon, text, k);
         b.addEventListener("click", () => edit(a.id));
         const on = el("input", "fl-toggle");
@@ -331,6 +346,8 @@ function nodeBody(a, id, s) {
         k.append(...(ks.length ? ks : [el("span", "lw-pg-none", "No shortcut yet")]));
         return card("Trigger", "Hold a shortcut", k);
     }
+    if (id === STT_NODE && afterMeeting(a))
+        return card(sourceName(a), "Wait until it is ready", row("Engine", "Same as Summaries"));
     if (id === STT_NODE)
         return card("Speech to text", "Transcribe and clean up", row("Engine", "Same as dictation"));
     if (!s)
@@ -445,7 +462,7 @@ function graphView(a, o) {
         return n;
     };
     node(TRIGGER_NODE, `Trigger: ${triggerLabel(a)}`);
-    node(STT_NODE, "Speech to text");
+    node(STT_NODE, sourceName(a));
     const how = "Enter selects it; drag it, or use the arrow keys, to move it.";
     for (const s of laid.steps) {
         const n = node(s.id, `${stepLabel(s)}. ${how}`);
@@ -541,10 +558,27 @@ async function importPlugins() {
         say(String(e), false);
     }
 }
+/** Each plugin's last run after a meeting. */
+let ran = new Map();
+/** Read them again, when a plugin has any. */
+async function loadRuns() {
+    if (!NOTETAKER_ENABLED || !current().items.some(afterMeeting))
+        return;
+    try {
+        ran = lastRuns(await invoke("meeting_list", { query: "" }));
+    }
+    catch (e) {
+        console.error("meeting_list", e);
+        return;
+    }
+    const p = prefsStore.get();
+    if (p)
+        render(p);
+}
 function render(p) {
     const items = (p.voice_actions ?? EMPTY).items;
     $("va_list").replaceChildren(...(items.length
-        ? chips(items, open, setOn)
+        ? chips(items, open, setOn, ran)
         : [el("p", "fl-help", "No plugins yet.")]));
     // D189: what the transforms' migration has to say, until dismissed.
     const notice = typeof p.plugins_notice === "string" ? p.plugins_notice : "";
@@ -568,9 +602,11 @@ let openedAs = null;
 /** A missing name is said: after Save, Test or leaving the name field
  *  empty, and always for a saved plugin (W16). */
 let nameChecked = false;
-/** Each output step's URL and path from before a kind switch, so switching
- *  back while the editor is open brings them back (never saved). */
+/** Each output step's URL, body and path from before a kind switch, so
+ *  switching back while the editor is open brings them back (never saved). */
 const kindStash = new Map();
+/** The shortcut trigger from before a switch to "When a meeting ends". */
+let heldTrigger = null;
 function selStep() {
     return draft.steps.find((s) => s.id === sel);
 }
@@ -585,7 +621,7 @@ function drawGraph() {
     box.replaceChildren(graphView(draft, {
         selected: sel,
         select,
-        badges: nodeBadges(shown, source, popupIds()),
+        badges: badges(),
         move: (step, p) => {
             draft = moveTo(draft, step, p) ?? draft;
             setTesting(testing);
@@ -611,12 +647,57 @@ function select(id) {
 function popupIds() {
     return new Set(draft.steps.filter((s) => s.kind === "popup").map((s) => s.id));
 }
+/** The last test's badges. A meeting has no speech step to skip. */
+function badges() {
+    const b = nodeBadges(shown, source, popupIds());
+    if (afterMeeting(draft))
+        b.delete(STT_NODE);
+    return b;
+}
+/** What the editor offers and says for the draft's trigger. */
+function showTrigger() {
+    const meeting = afterMeeting(draft);
+    const hold = draft.trigger.kind === "hold";
+    // A newer app's trigger can't be changed here: it shows as text.
+    $("va_trigger_row").hidden = !hold && !meeting;
+    $("va_trigger").value = meeting ? MEETING_END : "hold";
+    $("va_meeting_hint").hidden = !meeting;
+    $("va_chord_row").hidden = meeting;
+    $("va_chord").value = hold ? (draft.trigger.chord ?? "") : triggerLabel(draft);
+    $("va_chord").disabled = !hold;
+    $("va_chord_rec").disabled = !hold;
+    // Auto picks among the dictated ones only.
+    $("va_use_row").hidden = meeting;
+    $("va_test_text").hidden = meeting;
+    $("va_test_hint").textContent = `Runs the plugin on ${meeting ? "a made-up meeting" : "the sample"}. Dry run sends nothing.`;
+    $("va_stt_hint").textContent = meeting ? "The text the steps get is the meeting's summary." : "The cleaned dictation, or the selected text.";
+    $("va_hook_hint").textContent = `Gets the ${meeting ? "meeting's values" : "text, transcript, app and time"} as JSON. http:// isn't encrypted.`;
+    $("va_script_in").textContent = `Gets the ${meeting ? "meeting" : "dictation"} as JSON on stdin; its first line out shows on the ${meeting ? "plugin's card" : "bar"}.`;
+    $("va_ai_sample").value = meeting ? MEETING_SAMPLE : sampleFor(draft.template);
+    // Nobody is at the keyboard for a paste or a card.
+    for (const k of ["paste", "popup"]) {
+        $("va_add_menu").querySelector(`[data-kind="${k}"]`).hidden = meeting;
+        const o = $("va_kind").querySelector(`[value="${k}"]`);
+        o.hidden = o.disabled = meeting;
+    }
+}
+/** The trigger picked in the panel; the shortcut comes back on a switch back. */
+function switchTrigger(kind) {
+    stopRecording();
+    if (draft.trigger.kind === "hold")
+        heldTrigger = draft.trigger;
+    draft = { ...draft, trigger: kind === MEETING_END ? { kind } : (heldTrigger ?? { kind: "hold", chord: "" }) };
+    $("va_off_note").textContent = "";
+    showTrigger();
+    drawGraph();
+    showInspector();
+}
 /** Fill the panel for the selected node (`openOutput`: see showResult). */
 function showInspector(openOutput = false) {
     const s = selStep();
     const kind = s?.kind ?? "";
     const sink = !!s && isSinkKind(kind);
-    $("va_insp_title").textContent = sel === TRIGGER_NODE ? "Trigger" : sel === STT_NODE ? "Speech to text" : s ? stepLabel(s) : "";
+    $("va_insp_title").textContent = sel === TRIGGER_NODE ? "Trigger" : sel === STT_NODE ? sourceName(draft) : s ? stepLabel(s) : "";
     // The trigger or nothing selected: no "Selected step".
     $("va_insp_over").hidden = sel === TRIGGER_NODE || !$("va_insp_title").textContent;
     $("va_insp_plugin").hidden = sel !== TRIGGER_NODE;
@@ -640,6 +721,9 @@ function showInspector(openOutput = false) {
         $("va_ai_out").hidden = true;
     }
     $("va_url").value = s?.url ?? "";
+    $("va_body").value = s?.body ?? "";
+    $("va_body_row").hidden = !afterMeeting(draft) && !s?.body;
+    $("va_body_hint").hidden = !afterMeeting(draft);
     $("va_path").value = s?.path ?? "";
     showSetup(kind === "script" ? setupFor(draft.template) : []);
     const label = (id) => {
@@ -876,11 +960,8 @@ function open(id, start = blankAction) {
     $("va_use_when").value = draft.use_when ?? "";
     showUseWhen();
     $("va_test_text").value = sampleFor(draft.template);
-    $("va_ai_sample").value = sampleFor(draft.template);
-    const hold = draft.trigger.kind === "hold";
-    $("va_chord").value = hold ? (draft.trigger.chord ?? "") : triggerLabel(draft);
-    $("va_chord").disabled = !hold;
-    $("va_chord_rec").disabled = !hold;
+    heldTrigger = null;
+    showTrigger();
     $("va_enabled").checked = draft.enabled;
     $("va_off_note").textContent = "";
     flashSaved("");
@@ -916,15 +997,15 @@ async function closeEditor() {
         return;
     showEditor(false);
 }
-/** The selected output becomes `kind`; its URL or path from before a
+/** The selected output becomes `kind`; its URL, body or path from before a
  *  switch away comes back. */
 function switchKind(kind) {
     const s = selStep();
     if (!s)
         return;
-    const kept = { ...kindStash.get(sel), ...(s.url !== undefined ? { url: s.url } : {}), ...(s.path !== undefined ? { path: s.path } : {}) };
+    const kept = { ...kindStash.get(sel), ...(s.url !== undefined ? { url: s.url, body: s.body } : {}), ...(s.path !== undefined ? { path: s.path } : {}) };
     kindStash.set(sel, kept);
-    edit({ kind, ...(kind === "webhook" ? { url: kept.url ?? "" } : kind === "script" ? { path: kept.path ?? "" } : {}) });
+    edit({ kind, ...(kind === "webhook" ? { url: kept.url ?? "", ...(kept.body ? { body: kept.body } : {}) } : kind === "script" ? { path: kept.path ?? "" } : {}) });
     showInspector();
 }
 /** "Preview": the fields the selected AI step reads out of the sample text. */
@@ -1068,7 +1149,7 @@ function details(label, text, open = false) {
 /** The panel's "Last test" for the selected node, with Retry for a step;
  *  `openOutput` right after a run. */
 function showResult(openOutput = false) {
-    const badge = nodeBadges(shown, source, popupIds()).get(sel);
+    const badge = badges().get(sel);
     const r = shown.find((s) => resultNode(s) === sel);
     $("va_result").hidden = !badge;
     if (!badge)
@@ -1259,6 +1340,12 @@ export const pluginsPage = {
         router.onNavigate((id, prev) => {
             if (prev === "plugins" && id !== "plugins")
                 stopRecording();
+            if (id === "plugins")
+                void loadRuns();
+        });
+        void onEvent("meetings:changed", () => {
+            if (router.active() === "plugins")
+                void loadRuns();
         });
         // Settings → Shortcuts' Edit → on a plugin's row.
         document.addEventListener("click", (e) => {
@@ -1299,7 +1386,7 @@ export const pluginsPage = {
             if (e.key !== "ArrowDown" && e.key !== "ArrowUp")
                 return;
             e.preventDefault();
-            const bs = [...$("va_add_menu").querySelectorAll("button")];
+            const bs = [...$("va_add_menu").querySelectorAll("button:not([hidden])")];
             const i = bs.indexOf(document.activeElement);
             bs[(i + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length].focus();
         });
@@ -1349,7 +1436,15 @@ export const pluginsPage = {
         listen("va_ai_prompt", "input", (t) => edit({ prompt: t.value }));
         listen("va_ai_fields", "input", (t) => edit({ fields: parseFields(t.value) }));
         listen("va_url", "input", (t) => edit({ url: t.value }));
+        listen("va_body", "input", (t) => {
+            // Not saved when empty, as the backend writes it.
+            const { body: _, ...rest } = selStep();
+            const s = t.value.trim() ? { ...rest, body: t.value } : rest;
+            draft = { ...draft, steps: draft.steps.map((x) => (x.id === sel ? s : x)) };
+            drawGraph();
+        });
         listen("va_kind", "change", (t) => switchKind(t.value));
+        listen("va_trigger", "change", (t) => switchTrigger(t.value));
         listen("va_step_del", "click", () => {
             kindStash.delete(sel);
             draft = removeStep(draft, sel);

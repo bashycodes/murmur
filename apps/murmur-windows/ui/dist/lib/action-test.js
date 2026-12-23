@@ -59,7 +59,7 @@ export function nodeBadges(steps, source, popups = new Set()) {
 }
 /** What "Retry" gives step `id`: what it got, except that a sink's
  *  envelope takes the fields of the latest earlier result (a retried AI
- *  step). `null` when it has no result. */
+ *  step), beside the meeting's own (D217). `null` when it has no result. */
 export function retryInput(shown, id) {
     const at = shown.findIndex((s) => s.id === id);
     if (at < 0)
@@ -70,8 +70,10 @@ export function retryInput(shown, id) {
         return input;
     for (const s of shown.slice(0, at).reverse()) {
         const fields = s.ok ? jsonObject(s.output) : null;
-        if (fields)
-            return JSON.stringify({ ...env, fields });
+        if (!fields)
+            continue;
+        const meeting = Object.entries(env.fields ?? {}).filter(([k]) => k.startsWith("meeting."));
+        return JSON.stringify({ ...env, fields: { ...Object.fromEntries(meeting), ...fields } });
     }
     return input;
 }

@@ -20,6 +20,7 @@ import { prefsStore, type Prefs } from "../lib/prefs-store.js";
 import { cloudRouteInSentence, cloudShortName, providerOf } from "../lib/provider-names.js";
 import { router, type Page } from "../lib/router.js";
 import { views } from "../lib/views.js";
+import type { PluginRun } from "../lib/voice-actions.js";
 
 type Status = "recording" | "transcribing" | "done" | "failed";
 
@@ -36,6 +37,8 @@ export interface MeetingMeta {
   turns: number;
   preview: string;
   has_audio: boolean;
+  /** D217: the plugins that start after it. */
+  plugins?: PluginRun[];
 }
 
 /** `meetings::transcript::Turn`. */

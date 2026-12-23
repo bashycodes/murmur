@@ -298,6 +298,21 @@
       ],
     };
   }
+  // ?plugins=meeting: two plugins that start when a meeting ends (D217), one
+  // sent and one not run after the newest meeting, and one with a shortcut
+  // (check_plugin_meeting.py).
+  if (new URLSearchParams(location.search).get("plugins") === "meeting") {
+    const out = (kind, extra) => ({ id: "send", kind, next: [], ...extra });
+    prefs.voice_actions = {
+      v: 1,
+      items: [
+        { id: "va_m1", name: "Minutes to the archive", enabled: true, trigger: { kind: "meeting_end" }, entry: ["send"],
+          steps: [out("webhook", { url: "https://hooks.example.com/in", body: '{"title": "{{fields.meeting.title}}", "notes": "{{text}}"}' })] },
+        { id: "va_m2", name: "File the transcript", enabled: true, trigger: { kind: "meeting_end" }, entry: ["send"], steps: [out("script", { path: "C:\\tools\\file.py" })] },
+        { id: "va_m3", name: "Quick note", enabled: true, trigger: { kind: "hold", chord: "Ctrl+Alt+N" }, entry: ["send"], steps: [out("paste", {})] },
+      ],
+    };
+  }
   // ?plugins=selection: one selected-text plugin (D189), Polish as rev 14
   // migrates it: trigger → AI → paste over the selection, and the
   // migration's notice.
@@ -592,6 +607,10 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     }).map((m) => ({
       id: m.id, started_ms: m.started_ms, duration_ms: m.duration_ms, app: m.app ?? null, status: m.status,
       error: m.error ?? null, title: meetingTitle(m), turns: m.turns.length, preview: (m.turns[0]?.text ?? "").slice(0, 120), has_audio: m.has_audio,
+      ...(m !== meetings[0] ? {} : { plugins: [
+        { id: "va_m1", at_ms: Date.now() - 60_000, ok: true, text: "Sent to webhook" },
+        { id: "va_m2", at_ms: Date.now() - 60_000, ok: false, text: "Didn't run: Meeting summaries are off" },
+      ] }),
     })),
     meeting_get: ({ id }) => {
       const m = meetings.find((x) => x.id === id);
@@ -674,7 +693,11 @@ Leave out a section (its heading too) that would be empty. Scale the length with
     plugin_secret_set: ({ name, value }) => { pluginSecrets[name] = value.trim(); return maskState(pluginSecrets[name]); },
     voice_action_test: ({ action, text, step }) => {
       const ai = action.steps.find((s) => s.kind === "interpret");
-      const fields = ai ? Object.fromEntries((ai.fields ?? []).map((f) => [f.name, text])) : undefined;
+      // D217: the backend's made-up meeting (meetings::plugins::sample).
+      const meeting = action.trigger.kind === "meeting_end" && !step;
+      if (meeting) text = "The garden \"open day\" is on Sunday.";
+      const own = meeting ? { "meeting.title": "Garden \"open day\" planning", "meeting.summary": text, "meeting.action_items": "Me: print the poster" } : undefined;
+      const fields = ai || own ? { ...own, ...Object.fromEntries((ai?.fields ?? []).map((f) => [f.name, text])) } : undefined;
       const env = JSON.stringify({ text, raw: text, app: "", time: "", fields });
       const steps = action.steps
         .filter((s) => !step || s.id === step)

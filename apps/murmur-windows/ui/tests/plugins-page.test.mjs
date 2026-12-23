@@ -110,6 +110,13 @@ test("one card (a labelled button) per saved plugin, which opens its editor", as
     assert.deepEqual(toggled, [["va_b2", true]]);
     assert.deepEqual(cs[1].classList.set, { "is-off": false }, "the card stops looking off at once");
     assert.deepEqual(opened, ["va_c3"], "the switch doesn't open the editor");
+    // D217: a plugin for after meetings says how its last one went.
+    const after = { ...items[1], enabled: true, trigger: { kind: "meeting_end" } };
+    const run = { id: "va_b2", at_ms: Date.now(), ok: false, text: "Didn't run: the summary failed" };
+    const [m, held] = chips([after, items[0]], () => {}, () => {}, new Map([["va_b2", run], ["va_a1", run]])).map((c) => c.kids[0]);
+    assert.match(text(m), /^HookSends to a webhookLast meeting, .+: Didn't run: the summary failedWhen a meeting ends$/);
+    assert.match(m.attrs["aria-label"], /^Edit Hook: When a meeting ends, output Webhook\. Last meeting, .+failed$/);
+    assert.equal(text(held), "NotesRuns a scriptCtrlAltN", "only for that trigger");
   } finally {
     delete globalThis.document;
   }
