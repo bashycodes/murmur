@@ -356,6 +356,7 @@ impl Controller {
                 .collect();
         let action = id
             .and_then(|id| prefs.voice_actions.items.iter().find(|a| a.id == id))
+            .filter(|a| matches!(a.trigger, murmur_core::actions::Trigger::Hold { .. }))
             .filter(|a| a.runnable() && a.sink().is_some_and(|s| Sink::of(&s.kind).is_some()))
             .cloned();
         if action.is_none() && !auto {
