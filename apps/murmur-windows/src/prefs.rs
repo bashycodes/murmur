@@ -341,6 +341,8 @@ pub struct Prefs {
 
 /// The import preview's note on a script plugin (D155).
 pub const RUNS_PROGRAM: &str = "Runs a program on this PC: arrives off";
+/// The same on one that starts when a meeting ends (D217).
+pub const RUNS_AFTER_MEETINGS: &str = "Runs by itself after your meetings: arrives off";
 
 impl Default for Prefs {
     fn default() -> Self {
@@ -772,6 +774,9 @@ impl Prefs {
                 if crate::voice_actions::phone_only(a) {
                     return crate::voice_actions::PHONE_ONLY.into();
                 }
+                if a.trigger == Trigger::MeetingEnd {
+                    return RUNS_AFTER_MEETINGS.into();
+                }
                 if crate::voice_actions::runs_program(a) && a.enabled {
                     return RUNS_PROGRAM.into();
                 }
@@ -1161,6 +1166,30 @@ mod tests {
             p.voice_actions.items[0].enabled,
             "a replace keeps this PC's switch"
         );
+    }
+
+    #[test]
+    fn an_imported_meeting_plugin_always_arrives_off() {
+        let hook = plugin(
+            "va_m",
+            "",
+            r#""kind":"webhook","url":"https://hooks.example.com/m""#,
+        );
+        let meeting = hook.replace(r#"{"kind":"hold","chord":""}"#, r#"{"kind":"meeting_end"}"#);
+        let (hook, meeting) = (plugins_file(&hook), plugins_file(&meeting));
+        assert_eq!(meeting.items[0].trigger, Trigger::MeetingEnd);
+        let mut p = Prefs::default();
+        assert_eq!(p.import_notes(&meeting), [RUNS_AFTER_MEETINGS]);
+        p.import_plugins(&meeting, &Default::default()).unwrap();
+        assert!(!p.voice_actions.items[0].enabled);
+        // Also over one that is on: a held plugin, or this one.
+        for saved in [&hook, &meeting] {
+            p.voice_actions = saved.clone();
+            assert!(p.voice_actions.items[0].enabled);
+            p.import_plugins(&meeting, &Default::default()).unwrap();
+            let a = &p.voice_actions.items[0];
+            assert!(a.trigger == Trigger::MeetingEnd && !a.enabled, "{a:?}");
+        }
     }
 
     #[test]

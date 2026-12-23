@@ -169,7 +169,8 @@ fn replaced(local: &Action, file: &Action) -> Action {
 
 /// `saved` with `incoming` merged in: each plugin by its choice in `chosen`
 /// (by file id; missing = the preview's default). Nothing saved is dropped
-/// except one a Replace puts the file's plugin in place of. Returns the new
+/// except one a Replace puts the file's plugin in place of. One that starts
+/// when a meeting ends always arrives off (D217). Returns the new
 /// block and the ids it took from the file, each with what was done
 /// (`Replace` only when a saved plugin was replaced).
 pub fn merge(
@@ -202,6 +203,14 @@ pub fn merge(
                 Choice::Add
             }
         };
+        // D217: it runs by itself and gets whole meetings, so the user
+        // switches it on here, also when it replaces one that was on.
+        let i = at
+            .filter(|_| done == Choice::Replace)
+            .unwrap_or(out.items.len() - 1);
+        if out.items[i].trigger == Trigger::MeetingEnd {
+            out.items[i].enabled = false;
+        }
         taken.push((a.id.clone(), done));
     }
     out.validate()?;

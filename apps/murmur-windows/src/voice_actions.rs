@@ -21,9 +21,28 @@ pub fn chord(a: &Action) -> Option<Chord> {
 /// a longer one is refused, never cut, so a paste can't drop the rest.
 pub const MAX_SELECTION_CHARS: usize = murmur_core::actions::MAX_FIELD_CHARS;
 
-/// `a` runs here: on, and its sink runs in this build (never a phone-only
+/// `a` runs here on a dictation or a selection: on, started by a shortcut
+/// or Auto, and its sink runs in this build (never a phone-only
 /// Tasker or phone-app output, D165, D169).
 pub fn runs_here(a: &Action) -> bool {
+    matches!(a.trigger, Trigger::Hold { .. }) && ready(a)
+}
+
+/// `a` runs by itself after a meeting (D217): on, with that trigger, and
+/// with an output that needs nobody at the keyboard.
+pub fn after_meeting(a: &Action) -> bool {
+    a.trigger == Trigger::MeetingEnd && ready(a) && unattended(a)
+}
+
+fn unattended(a: &Action) -> bool {
+    let sink = a.sink().map(|s| &s.kind);
+    matches!(
+        sink,
+        Some(StepKind::Webhook { .. } | StepKind::Script { .. })
+    )
+}
+
+fn ready(a: &Action) -> bool {
     let webhook = a
         .steps
         .iter()
@@ -79,6 +98,11 @@ pub fn validate(v: &VoiceActions) -> Result<(), String> {
         // D170: on without a shortcut is fine (only Auto runs it).
         if !c.is_empty() {
             Chord::parse_validated(c).map_err(|e| format!("plugin \"{name}\" shortcut: {e}"))?;
+        }
+        if a.enabled && a.trigger == Trigger::MeetingEnd && !unattended(a) {
+            return Err(format!(
+                "plugin \"{name}\": after a meeting it can only send to a webhook or run a script"
+            ));
         }
         for s in &a.steps {
             if let StepKind::Interpret { fields, .. } = &s.kind {
@@ -559,6 +583,40 @@ mod tests {
         assert!(check(linear("a", "Ctrl+Alt+W", &[hook(), StepKind::Paste]))
             .unwrap_err()
             .contains("one place"));
+    }
+
+    #[test]
+    fn a_meeting_plugin_never_runs_on_a_shortcut_or_auto() {
+        let meeting = |sink: StepKind| {
+            let mut a = linear("m", "", &[sink]);
+            a.trigger = Trigger::MeetingEnd;
+            a
+        };
+        let check = |a: &Action| {
+            validate(&VoiceActions {
+                items: vec![a.clone()],
+                ..Default::default()
+            })
+        };
+        let mut a = meeting(hook());
+        assert_eq!(after_meeting(&a), crate::webhook::CAN_WEBHOOK);
+        assert!(!runs_here(&a) && !installed(&a));
+        let v = VoiceActions {
+            items: vec![a.clone()],
+            ..Default::default()
+        };
+        assert!(auto_offered(&v).is_empty() && chords(&v) == [None]);
+        a.enabled = false;
+        assert!(!after_meeting(&a), "off");
+        assert!(!after_meeting(&linear("h", "Ctrl+Alt+H", &[hook()])));
+        // Nobody is at the keyboard for a paste or a card: only saved off.
+        for sink in [StepKind::Paste, StepKind::Popup] {
+            let mut a = meeting(sink);
+            assert!(!after_meeting(&a));
+            assert!(check(&a).unwrap_err().contains("after a meeting"));
+            a.enabled = false;
+            assert_eq!(check(&a), Ok(()));
+        }
     }
 
     #[test]
