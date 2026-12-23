@@ -34,7 +34,9 @@ pub const FILE_NAME: &str = "prefs.json";
 ///   ([`crate::dev_settings::ServerSettings::migrate_tls`], on every load).
 /// * 14 (D189): transforms become selected-text plugins
 ///   ([`Prefs::take_legacy_transforms`]).
-pub const PREFS_REV: u32 = 14;
+/// * 15 (D217): plugins that start when a meeting ends are switched off: an
+///   older build imported them as they were in the file.
+pub const PREFS_REV: u32 = 15;
 
 /// The learn-from-edits re-read interval before D110 (rev ≤ 6).
 const OLD_LEARN_POLL_MS: u64 = 1_000;
@@ -343,6 +345,8 @@ pub struct Prefs {
 pub const RUNS_PROGRAM: &str = "Runs a program on this PC: arrives off";
 /// The same on one that starts when a meeting ends (D217).
 pub const RUNS_AFTER_MEETINGS: &str = "Runs by itself after your meetings: arrives off";
+/// And when a saved one that is on would be replaced.
+const REPLACING_IS_OFF: &str = "replacing switches yours off";
 
 impl Default for Prefs {
     fn default() -> Self {
@@ -536,6 +540,14 @@ impl Prefs {
         self.take_legacy_webhook();
         if self.prefs_rev < 14 {
             self.take_legacy_transforms();
+        }
+        if self.prefs_rev < 15 {
+            // Builds before D217 knew no such trigger, so nobody switched
+            // one on here: it came on from a file.
+            let items = self.voice_actions.items.iter_mut();
+            for a in items.filter(|a| a.trigger == Trigger::MeetingEnd) {
+                a.enabled = false;
+            }
         }
         // D133: one output per plugin. Not tied to a revision: a page or an
         // older build may save several again; one-shot once saved.
@@ -774,8 +786,22 @@ impl Prefs {
                 if crate::voice_actions::phone_only(a) {
                     return crate::voice_actions::PHONE_ONLY.into();
                 }
-                if a.trigger == Trigger::MeetingEnd {
-                    return RUNS_AFTER_MEETINGS.into();
+                // A replace keeps a saved shortcut or trigger the file has
+                // none for, and switches off what runs after meetings.
+                let meeting = a.trigger == Trigger::MeetingEnd;
+                let saved = &self.voice_actions.items;
+                let yours_off = saved.iter().any(|s| {
+                    let stays = s.trigger == Trigger::MeetingEnd
+                        && matches!(&a.trigger, Trigger::Hold { chord } if chord.trim().is_empty());
+                    s.id == r.existing_id && s.enabled && (meeting || stays)
+                });
+                match (meeting, yours_off) {
+                    (true, true) => return format!("{RUNS_AFTER_MEETINGS}; {REPLACING_IS_OFF}"),
+                    (true, false) => return RUNS_AFTER_MEETINGS.into(),
+                    (false, true) => {
+                        return format!("Runs after your meetings: {REPLACING_IS_OFF}")
+                    }
+                    (false, false) => {}
                 }
                 if crate::voice_actions::runs_program(a) && a.enabled {
                     return RUNS_PROGRAM.into();
@@ -1183,13 +1209,43 @@ mod tests {
         p.import_plugins(&meeting, &Default::default()).unwrap();
         assert!(!p.voice_actions.items[0].enabled);
         // Also over one that is on: a held plugin, or this one.
-        for saved in [&hook, &meeting] {
+        // The preview says that yours goes off, also when the file's has no
+        // shortcut and so keeps this PC's trigger.
+        let both = format!("{RUNS_AFTER_MEETINGS}; {REPLACING_IS_OFF}");
+        let keeps = format!("Runs after your meetings: {REPLACING_IS_OFF}");
+        for (saved, file, note) in [
+            (&hook, &meeting, &both),
+            (&meeting, &meeting, &both),
+            (&meeting, &hook, &keeps),
+        ] {
             p.voice_actions = saved.clone();
             assert!(p.voice_actions.items[0].enabled);
-            p.import_plugins(&meeting, &Default::default()).unwrap();
+            assert_eq!(p.import_notes(file), [note.as_str()]);
+            p.import_plugins(file, &Default::default()).unwrap();
             let a = &p.voice_actions.items[0];
             assert!(a.trigger == Trigger::MeetingEnd && !a.enabled, "{a:?}");
+            // Off already: nothing of yours changes.
+            assert!(!p.import_notes(file)[0].contains(REPLACING_IS_OFF));
         }
+    }
+
+    #[test]
+    fn a_meeting_plugin_an_older_build_imported_is_switched_off_once() {
+        let hook = r#""kind":"webhook","url":"https://hooks.example.com/m""#;
+        let meeting = plugin("va_m", "", hook)
+            .replace(r#"{"kind":"hold","chord":""}"#, r#"{"kind":"meeting_end"}"#);
+        let held = plugin("va_h", "Ctrl+Alt+H", hook);
+        let file = |rev: u32| {
+            format!(r#"{{"prefs_rev":{rev},"voice_actions":{{"v":1,"items":[{meeting},{held}]}}}}"#)
+        };
+        let on =
+            |p: &Prefs| -> Vec<bool> { p.voice_actions.items.iter().map(|a| a.enabled).collect() };
+        let (p, _) = load_str("meeting_rev14", &file(14));
+        assert_eq!(p.voice_actions.items[0].trigger, Trigger::MeetingEnd);
+        assert_eq!(on(&p), [false, true], "only the one after meetings");
+        // Switched on here since: it stays on.
+        let (p, _) = load_str("meeting_rev15", &file(15));
+        assert_eq!(on(&p), [true, true]);
     }
 
     #[test]
