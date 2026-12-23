@@ -226,7 +226,7 @@ fn preview(m: &Meeting) -> String {
 
 /// `s` as the search compares it: lower case, Hebrew vowel marks dropped.
 /// The page marks the matches itself (`findText` in ui/src/pages/meetings.ts):
-/// keep the two alike.
+/// tests/fixtures/meeting-search.json holds both to the same cases.
 fn fold(s: &str) -> String {
     s.chars()
         .filter(
@@ -531,6 +531,34 @@ mod tests {
         assert_eq!(found("  hello "), [1_000], "blanks around it");
         for q in ["", "  "] {
             assert_eq!(found(q), [3_000, 2_000, 1_000], "cleared: all of them");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The cases the page's `findText` runs too (ui/tests/meetings-page.test.mjs).
+    #[test]
+    fn the_search_and_the_pages_marks_follow_the_same_cases() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            name: String,
+            text: String,
+            query: String,
+            found: Vec<String>,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../../tests/fixtures/meeting-search.json")).unwrap();
+        let d = tmp("cases");
+        let s = MeetingStore::new(d.clone());
+        let mut m = meeting(&s, 1_000, Status::Done);
+        for c in cases {
+            m.turns = vec![said(&c.text)];
+            s.save(&m).unwrap();
+            assert_eq!(
+                s.list(&c.query).is_empty(),
+                c.found.is_empty(),
+                "{}",
+                c.name
+            );
         }
         let _ = std::fs::remove_dir_all(&d);
     }

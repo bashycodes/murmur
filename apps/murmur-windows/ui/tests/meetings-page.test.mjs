@@ -3,6 +3,7 @@
 // starts at "Do nothing". Runs on the built dist: `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { MAIN_NAV } from "../dist/nav.js";
 import { findText, languageRows, meetingsPage } from "../dist/pages/meetings.js";
 import { NOTETAKER_ENABLED } from "../dist/pages/notetaker.js";
@@ -35,23 +36,15 @@ test("the language menu: Automatic, Hebrew, English, own languages, Mixed (D215)
   assert.deepEqual(languageRows([], "ru")[3], ["ru", "Russian"]);
 });
 
-test("search marks: any case, Hebrew vowel marks, special characters", () => {
-  const found = (text, query) => findText(text, query).map(([a, b]) => text.slice(a, b));
-  assert.deepEqual(findText("Plan the plan", " PLAN "), [[0, 4], [9, 13]]);
-  // With marks in the text, in the query, or in both; a match takes its marks.
-  assert.deepEqual(found("שָׁלוֹם, פְּגִישָׁה מָחָר.", "מחר"), ["מָחָר"]);
-  assert.deepEqual(found("ניפגש מחר", "מָחָר"), ["מחר"]);
-  assert.deepEqual(found("שָׁלוֹם", "שלו"), ["שָׁלוֹ"]);
-  // Characters HTML or a pattern would read as something else.
-  for (const q of ["<b>", "& (a", "(a+b)*", "[x]", "\\d"]) {
-    assert.deepEqual(found("<b>1</b> & (a+b)* [x] \\d", q), [q]);
+// The cases MeetingStore::list runs too (src/meetings/store.rs).
+const CASES = JSON.parse(readFileSync(new URL("../../tests/fixtures/meeting-search.json", import.meta.url), "utf8"));
+
+test("the search marks what the list finds", () => {
+  assert.ok(CASES.length > 20);
+  for (const { name, text, query, found } of CASES) {
+    assert.deepEqual(findText(text, query).map(([a, b]) => text.slice(a, b)), found, name);
   }
-  assert.deepEqual(findText("a.b", "a+b"), []);
-  assert.deepEqual(findText("some text", ".*"), []);
-  assert.deepEqual(findText("aaaa", "aa"), [[0, 2], [2, 4]]);
-  // Characters of two code units, before the match and in it.
-  assert.deepEqual(found("🎉 İstanbul İ", "i"), ["İ", "İ"]);
-  assert.deepEqual(found("🎉🎉 done", "🎉 d"), ["🎉 d"]);
+  assert.deepEqual(findText("Plan the plan", "plan"), [[0, 4], [9, 13]]);
   for (const q of ["", "  ", "\u05b8"]) assert.deepEqual(findText("a text", q), []);
 });
 

@@ -15,7 +15,8 @@ stop from the page with the live indicator, the meeting detection setting
 Settings -> Shortcuts, the Beta badges (D136) and the empty
 page of a fresh install (?meetings=0), and the search (?meetings=search):
 the list, no result, clearing it, the marks in an open meeting, Enter and
-Shift+Enter, a match only in the summary, and redraws while typing.
+Shift+Enter, a match only in the summary, redraws while typing, slow
+replies, Enter or another page right after typing, and a run of events.
 Exits non-zero on the first failed check. Writes
 shots/meeting-{transcript,summary,list,empty,no-audio,search-list,search-none,search-open,search-summary}-{light,dark}.png
 (gitignored).
@@ -358,6 +359,80 @@ with sync_playwright() as p:
     pg.evaluate("""() => { window.__emit("meetings:changed", { recording: null, transcribing: null, queued: 0, warning: "" }); document.getElementById("mt_back").click(); }""")
     pg.wait_for_timeout(200)
     check(pg.is_visible("#mt_list_view") and not pg.is_visible("#mt_detail"), "Back wins over a redraw")
+
+    # Slow replies: `window.__slow(cmd, args)` = how many ms each one takes.
+    pg.evaluate("""() => {
+      const core = window.__TAURI__.core, real = core.invoke;
+      window.__running = 0;
+      window.__most = 0;
+      core.invoke = async (cmd, args) => {
+        const reply = await real(cmd, args), ms = window.__slow?.(cmd, args) ?? 0;
+        if (cmd === "meeting_list") window.__most = Math.max(window.__most, ++window.__running);
+        if (ms) await new Promise((done) => setTimeout(done, ms));
+        if (cmd === "meeting_list") window.__running--;
+        return reply;
+      };
+    }""")
+    row = lambda id: f"document.querySelector('#mt_list [data-id=\"{id}\"] .lw-mt-open').click()"
+    first_line = lambda: pg.inner_text("#mt_turns .lw-mt-said >> nth=0")
+    for a_ms, b_ms in ((50, 200), (200, 50)):
+        pg.evaluate(f"window.__slow = (cmd, args) => cmd === 'meeting_get' ? (args.id === 'm2' ? {a_ms} : {b_ms}) : 0")
+        pg.evaluate(f"() => {{ {row('m2')}; {row('m0')}; }}")
+        pg.wait_for_timeout(120)
+        check(pg.is_visible("#mt_detail") == (b_ms < 120), f"the first click's reply opens nothing ({a_ms} / {b_ms} ms)")
+        pg.wait_for_timeout(250)
+        check(first_line().startswith("Can you send the budget"), f"the last click wins ({a_ms} / {b_ms} ms)")
+        pg.click("#mt_back")
+        pg.wait_for_timeout(100)
+    pg.evaluate("window.__slow = null")
+
+    # A search in an open meeting reads no file, and has its newest version.
+    pg.click('#mt_list [data-id="m5"] .lw-mt-open')
+    pg.wait_for_timeout(200)
+    pg.evaluate("window.__TAURI__.core.invoke('meeting_rename', { id: 'm5', title: 'Autumn fair' })")
+    pg.wait_for_timeout(100)
+    pg.evaluate("window.__mockCalls.length = 0")
+    find("lantern")
+    check(found() == "1 of 3" and pg.evaluate("window.__mockCalls.length") == 0, "searched without a read")
+    check(pg.input_value("#mt_title") == "Autumn fair", "in the version the last event brought")
+    # Enter right after typing: the new text's matches, not the old ones.
+    pg.keyboard.press("Enter")
+    pg.fill("#mt_query", "fair")
+    pg.keyboard.press("Enter")
+    now_said = pg.inner_text("#mt_detail mark[aria-current]")
+    check(found().startswith("2 of ") and now_said == "fair", f"Enter while typing: in the new matches ({found()!r}, {now_said!r})")
+    pg.wait_for_timeout(300)
+    check(found().startswith("2 of "), "and it stays there")
+    # Leaving the page right after typing: the next page's scroll is left alone.
+    pg.set_viewport_size({"width": 1280, "height": 360})
+    pg.fill("#mt_query", "lantern")
+    pg.evaluate("window.__goPage('home')")
+    pg.evaluate(f"{main}.scrollTop = 50")
+    check(pg.evaluate(f"{main}.scrollTop") == 50, "the next page is scrolled")
+    pg.wait_for_timeout(350)
+    check(pg.evaluate(f"{main}.scrollTop") == 50, "and a late search leaves it there")
+    pg.set_viewport_size({"width": 1280, "height": 800})
+    pg.click('.lw-sidebar [data-page="meetings"]')
+    pg.wait_for_timeout(200)
+    check(found() == "1 of 3", f"back on the page: the new text's matches ({found()!r})")
+    pg.click("#mt_back")
+    pg.wait_for_timeout(200)
+
+    # Progress events faster than the list is read: results still show.
+    pg.evaluate("""() => {
+      window.__most = 0;
+      window.__slow = (cmd) => (cmd === "meeting_list" ? 150 : 0);
+      window.__storm = setInterval(() => window.__emit("meetings:changed", { recording: null, transcribing: { id: "other", percent: 41 }, queued: 0, warning: "" }), 40);
+    }""")
+    pg.fill("#mt_query", "installer")
+    pg.wait_for_timeout(700)
+    check(ids() == ["m2"], f"results show while events keep coming: {ids()}")
+    pg.evaluate("clearInterval(window.__storm)")
+    check(pg.evaluate("window.__most") == 1, "one read of the list at a time")
+    pg.wait_for_timeout(400)
+    find("")
+    pg.wait_for_timeout(200)
+    check(len(ids()) == 5, "and the last read is drawn")
     check(errors == [], f"no page errors {errors}")
     b.close()
 print("MEETINGS PAGE CHECK PASSED")
