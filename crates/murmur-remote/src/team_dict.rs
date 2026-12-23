@@ -27,6 +27,28 @@ struct CacheFile {
     entries: Vec<TeamEntry>,
 }
 
+/// Replace the cache file at `path` with `c`, creating its folder.
+pub(crate) fn write_cache<T: Serialize>(path: &Path, c: &T) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    // A tmp name of its own (two writers never share one), synced
+    // before the rename so a crash leaves the old file or the new one.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("json.{}.{n}.tmp", std::process::id()));
+    let write = || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&serde_json::to_vec(c).expect("cache serialises"))?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    };
+    write().inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
 /// What [`TeamDictCache::refresh`] found.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Refresh {
@@ -87,27 +109,7 @@ impl TeamDictCache {
             etag: etag.filter(|t| valid_etag(t)),
             entries: sanitize(&list.entries),
         };
-        if let Some(d) = self.path.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        // A tmp name of its own (two writers never share one), synced
-        // before the rename so a crash leaves the old file or the new one.
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tmp = self
-            .path
-            .with_extension(format!("json.{}.{n}.tmp", std::process::id()));
-        let write = || -> std::io::Result<()> {
-            use std::io::Write;
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&serde_json::to_vec(&c).expect("cache serialises"))?;
-            f.sync_all()?;
-            std::fs::rename(&tmp, &self.path)
-        };
-        if let Err(e) = write() {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
+        write_cache(&self.path, &c)?;
         Ok(c.entries)
     }
 

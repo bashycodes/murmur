@@ -24,6 +24,9 @@ object NativeAdmin {
     @JvmStatic external fun nativeTeamDictionaryAdd(serverConfigJson: String, cachePath: String, word: String, replacement: String): String
     @JvmStatic external fun nativeTeamDictionaryRemove(serverConfigJson: String, cachePath: String, word: String): String
 
+    /** D214: the server's organization setup, `{setup?, changed, error?}`; `cachePath` = a cache file of its own. */
+    @JvmStatic external fun nativeOrgSetupRefresh(serverConfigJson: String, cachePath: String): String
+
     /** D137 Read aloud, blocking: murmur-server's WAV, or null (nothing saved, or any failure). Not the JSON envelope. */
     @JvmStatic external fun nativeServerSpeech(serverConfigJson: String, text: String, voice: String, lang: String, speed: Float): ByteArray?
 

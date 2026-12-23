@@ -198,6 +198,24 @@ pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeTeamDictionaryRem
     })
 }
 
+/// The server's organization setup (D214); `cache` is the app's cache file
+/// path.
+#[no_mangle]
+pub extern "system" fn Java_dev_murmur_admin_NativeAdmin_nativeOrgSetupRefresh(
+    mut env: JNIEnv,
+    _c: JClass,
+    server: JString,
+    cache: JString,
+) -> jstring {
+    reply(&mut env, |env| {
+        match (arg(env, &server), arg(env, &cache)) {
+            (Some(cfg), Some(cache)) => admin_api::org_setup_refresh(&cfg, &cache),
+            (None, _) => bad_arg("server config"),
+            (_, None) => bad_arg("cache path"),
+        }
+    })
+}
+
 /// Read aloud with murmur-server's voice (D137), blocking: the WAV, or null
 /// (no address or token saved, or any failure: the shell tries its next
 /// voice). Never logs the text.

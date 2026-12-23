@@ -330,6 +330,14 @@ local file I/O only; the other three are **blocking** (one HTTP request, ≤ 15 
 | `nativeTeamDictionaryRemove(serverConfigJson: String, cachePath: String, word: String): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeTeamDictionaryRemove` | `DELETE /v1/admin/dictionary` → `value` = `{entries}`, also cached; `forbidden`, `not_found` |
 | `nativeServerSpeech(serverConfigJson: String, text: String, voice: String, lang: String, speed: Float): ByteArray?` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;F)[B` | `Java_dev_murmur_admin_NativeAdmin_nativeServerSpeech` | D151 Read aloud, **blocking**: `POST /v1/audio/speech` (`input`, `voice` and `language` unless empty, `response_format: wav`, `speed`) → the WAV bytes, or null (no host or token saved: nothing sent; any failure). Not the JSON envelope |
 
+**Organization setup** (D214, same class and envelope; `murmur_protocol::org_setup`, client side
+`murmur_remote::org_setup`): the settings the server's admin wants new apps to start with.
+`cachePath` is a cache file of its own (`{server, etag, doc}`, never the key).
+
+| Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
+|---|---|---|---|
+| `nativeOrgSetupRefresh(serverConfigJson: String, cachePath: String): String` | `(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeOrgSetupRefresh` | **Blocking**: `GET /v1/org-setup` with `If-None-Match` → always `ok` with `value` = `{setup?, changed, error?:{code,message}}`. `setup` holds only the entries this build knows; missing with no `error` = the server has none (or is too old). When the server can't be reached: the cached `setup` and the `error`. `unauthorized` drops the cache. Only a bad config is `ok:false` |
+
 ## Model library (D41, 2026-10-31) — additive
 
 Model downloads from the set server's library (D40), wrapping `murmur_remote::library` like the

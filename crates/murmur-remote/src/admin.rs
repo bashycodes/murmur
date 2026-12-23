@@ -86,18 +86,37 @@ impl AdminClient {
         &self,
         etag: Option<&str>,
     ) -> Result<Option<(TeamDictionary, Option<String>)>, AdminError> {
+        self.get_tagged(PATH_DICTIONARY, etag)
+    }
+
+    /// The server's organization setup document (D214, any active key), as
+    /// sent: [`murmur_protocol::org_setup::OrgSetup::known`] reads it.
+    /// `etag` and `Ok(None)` as [`Self::team_dictionary`].
+    pub fn org_setup(
+        &self,
+        etag: Option<&str>,
+    ) -> Result<Option<(serde_json::Value, Option<String>)>, AdminError> {
+        self.get_tagged(murmur_protocol::org_setup::PATH_ORG_SETUP, etag)
+    }
+
+    /// `GET path`, conditional with `etag`: `Ok(None)` = 304.
+    fn get_tagged<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        etag: Option<&str>,
+    ) -> Result<Option<(T, Option<String>)>, AdminError> {
         // Only a well-formed ETag goes back to the server (`valid_etag`).
         let extra: Vec<(&str, &str)> = etag
             .filter(|t| valid_etag(t))
             .map(|t| ("If-None-Match", t))
             .into_iter()
             .collect();
-        let a = self.round("GET", PATH_DICTIONARY, None, &extra)?;
+        let a = self.round("GET", path, None, &extra)?;
         if a.status == 304 {
             return Ok(None);
         }
-        let list = decode(&a, 200)?;
-        Ok(Some((list, a.etag)))
+        let doc = decode(&a, 200)?;
+        Ok(Some((doc, a.etag)))
     }
 
     /// Add `e` to the team dictionary, or replace the entry with the same
@@ -304,7 +323,7 @@ struct Answer {
     status: u16,
     /// `Retry-After` in seconds (a 429 lockout, D112).
     retry_after_s: Option<u64>,
-    /// `ETag` (the team dictionary).
+    /// `ETag` (the team dictionary, the organization setup).
     etag: Option<String>,
     body: Vec<u8>,
 }
