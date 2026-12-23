@@ -88,6 +88,7 @@ fn load_unchecked(a: &Args) -> Result<Config, String> {
     }
     c.apply_whisper_lib_env(std::env::var("MURMUR_WHISPER_LIB").ok());
     c.apply_ai_url_env(std::env::var("MURMUR_AI_URL").ok());
+    c.apply_org_setup_env(std::env::var("MURMUR_ORG_SETUP").ok());
     Ok(c)
 }
 
@@ -124,6 +125,15 @@ fn main() -> ExitCode {
                 }
                 if let Some(d) = c.keys_dir().filter(|_| c.auth == config::AuthMode::Token) {
                     println!("keys: {}", d.join(murmur_server::keys::KEYS_FILE).display());
+                }
+                // Never a failure: the server starts without a good setup file.
+                if let Some(p) = &c.org_setup {
+                    let state = match murmur_server::org_setup::read(p) {
+                        Ok(Some(_)) => "ok".into(),
+                        Ok(None) => "no such file".into(),
+                        Err(e) => format!("error: {e}"),
+                    };
+                    println!("organization setup {}: {state}", p.display());
                 }
                 if c.debug.capture {
                     println!(

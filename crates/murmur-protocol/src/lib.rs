@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 pub mod admin;
 pub mod dictionary;
 pub mod library;
+pub mod org_setup;
 
 pub use murmur_core::cleanup::CleanRequest;
 pub use murmur_core::config::{FieldContext, SessionConfig};

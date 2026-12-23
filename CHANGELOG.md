@@ -19,6 +19,7 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 ### Added
 
 - Windows: a language menu on a meeting's page (Automatic, Hebrew, English, Mixed, and your own dictation languages) transcribes the meeting again, while its audio is kept.
+- murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; the apps don't use it yet.
 
 ### Fixed
 

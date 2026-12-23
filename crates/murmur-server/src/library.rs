@@ -319,7 +319,9 @@ fn scan(dir: &Path, cache: &mut BTreeMap<String, CacheEntry>) -> (Index, bool) {
     let mut seen = BTreeSet::new();
     for e in entries {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
+        // A loose .toml is no model: the organization setup file (D214) may
+        // sit in the models folder.
+        if name.starts_with('.') || (name.ends_with(".toml") && e.path().is_file()) {
             continue;
         }
         let mut s = Scan {
@@ -986,6 +988,7 @@ mod tests {
         put(&r.join("badfile/model.toml"), WHISPER);
         put(&r.join("badfile/a b.bin"), "x");
         put(&r.join("loose.gguf"), "x");
+        put(&r.join("org-setup.toml"), "x"); // not listed: no model
         put(&r.join(".hidden/model.toml"), WHISPER);
         let (idx, _) = scan(r, &mut BTreeMap::new());
         assert!(idx.models.is_empty());

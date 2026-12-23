@@ -72,6 +72,10 @@ _Avoid_: input language, IME language, start language (as the result's language)
 The self-hosted murmur-server: speech to text, AI cleanup and voices on the user's own machine, reached with a key. In sentences "the Murmur server".
 _Avoid_: your server, home server, server (alone, in UI copy)
 
+**Organization setup**:
+The one file on a **Murmur server** with the settings a new person's app starts with: engines, AI server models, cleanup level, languages, summary prompt, speech model source (D214). The app applies it once, as defaults the person can change; it never carries keys, addresses or consent.
+_Avoid_: policy, managed settings, profile
+
 **OpenRouter**:
 The online engine reached with the user's OpenRouter key. Its Engines page and every label name it "OpenRouter" (D198); prose may still say "the cloud".
 _Avoid_: Cloud (as a page or label), AI provider, online service

@@ -61,8 +61,8 @@ pub struct TeamDictStore {
     inner: Mutex<Current>,
 }
 
-fn etag_of(list: &TeamDictionary) -> String {
-    let body = serde_json::to_string(list).expect("team dictionary serialises");
+pub(crate) fn etag_of<T: serde::Serialize>(doc: &T) -> String {
+    let body = serde_json::to_string(doc).expect("document serialises");
     format!("\"{}\"", &crate::keys::sha256_hex(&body)[..16])
 }
 
@@ -181,14 +181,18 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .layer(DefaultBodyLimit::max(MAX_EDIT_BODY_BYTES))
 }
 
-/// The list with its ETag. Clients revalidate (`no-cache`), never reuse
+/// A document with its ETag. Clients revalidate (`no-cache`), never reuse
 /// it blindly.
-fn listed(status: StatusCode, list: Option<&TeamDictionary>, etag: &str) -> Response {
-    let mut r = match list {
-        Some(l) => (
+pub(crate) fn tagged<T: serde::Serialize>(
+    status: StatusCode,
+    doc: Option<&T>,
+    etag: &str,
+) -> Response {
+    let mut r = match doc {
+        Some(d) => (
             status,
             [(header::CONTENT_TYPE, "application/json")],
-            serde_json::to_string(l).expect("team dictionary serialises"),
+            serde_json::to_string(d).expect("document serialises"),
         )
             .into_response(),
         None => status.into_response(),
@@ -256,7 +260,7 @@ fn store(
 }
 
 /// `If-None-Match` names `etag` (or `*`).
-fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
+pub(crate) fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
     headers
         .get_all(header::IF_NONE_MATCH)
         .iter()
@@ -277,9 +281,9 @@ async fn read(
     };
     let (list, etag) = s.get();
     if not_modified(&headers, &etag) {
-        return listed(StatusCode::NOT_MODIFIED, None, &etag);
+        return tagged::<TeamDictionary>(StatusCode::NOT_MODIFIED, None, &etag);
     }
-    listed(StatusCode::OK, Some(&list), &etag)
+    tagged(StatusCode::OK, Some(&list), &etag)
 }
 
 async fn edit(
@@ -291,7 +295,7 @@ async fn edit(
     match tokio::task::spawn_blocking(move || f(&s)).await {
         Ok(Ok((list, etag))) => {
             tracing::info!(by = %me.id, entries = list.entries.len(), "team dictionary: {what}");
-            listed(StatusCode::OK, Some(&list), &etag)
+            tagged(StatusCode::OK, Some(&list), &etag)
         }
         Ok(Err(e)) => edit_error(e),
         Err(e) => edit_error(EditError::Io(e.to_string())),

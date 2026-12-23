@@ -8,6 +8,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 pub use murmur_core::Usd;
+pub use murmur_protocol::org_setup::valid_ai_model_id as valid_custom_model_id;
 
 use crate::net;
 
@@ -394,7 +395,8 @@ pub const CUSTOM_CLEANUP_ID: &str = "custom";
 /// Custom server cleanup timeout default / range (ms): a self-hosted model
 /// may be slower than OpenRouter's fastest provider.
 pub const DEFAULT_CUSTOM_CLEANUP_TIMEOUT_MS: u64 = 4000;
-pub const CUSTOM_CLEANUP_TIMEOUT_RANGE_MS: (u64, u64) = (800, 30_000);
+pub const CUSTOM_CLEANUP_TIMEOUT_RANGE_MS: (u64, u64) =
+    murmur_protocol::org_setup::AI_TIMEOUT_RANGE_MS;
 /// Connect time limit range (ms) of both cleanup services.
 pub const CONNECT_TIMEOUT_RANGE_MS: (u64, u64) = (200, 10_000);
 
@@ -587,13 +589,6 @@ pub fn custom_server_address(raw: &str) -> Result<CustomServerAddress, String> {
     let url = normalize_custom_base_url(raw)?;
     let host = parse_base_url(&url)?.host;
     Ok(CustomServerAddress { url, host })
-}
-
-/// Custom server model ids are free text (`gpt-4o`, `Qwen/Qwen2.5-7B`,
-/// `ollama/llama3:8b`): 1-256 characters, no whitespace or control
-/// characters.
-pub fn valid_custom_model_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 256 && !id.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// Request privacy, shared by both uses (D28 §2.6).
