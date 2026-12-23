@@ -1133,6 +1133,32 @@ fn the_language_menu_needs_the_audio_and_a_known_pick() {
     assert_eq!(r.m.get(&m.id).unwrap(), m, "left as it was");
 }
 
+#[test]
+fn a_summary_still_owed_is_made_when_transcribing_again_fails() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("relangsummary", false, summaries_on(Some(llm)));
+    let old = r.ten_pieces(ten_hebrew());
+    r.wait_summary(&old.id);
+    for has_audio in [true, false] {
+        // As a quit leaves it: a language picked while the summary waited.
+        let mut m = r.m.get(&old.id).unwrap();
+        m.status = Status::Transcribing;
+        m.summary = Some(MeetingSummary::pending(None));
+        r.m.store().save(&m).unwrap();
+        if !has_audio {
+            for p in r.m.store().audio_paths(&old.id) {
+                std::fs::remove_file(p).unwrap();
+            }
+        }
+        r.script([broken(), broken(), broken()]);
+        r.m.recover();
+        let m = r.wait_done(&old.id);
+        assert!(m.error.is_some());
+        assert_eq!(m.turns, old.turns);
+        assert_eq!(r.wait_summary(&old.id).status, SummaryStatus::Done);
+    }
+}
+
 /// Probe (D215) with a real engine: how many turns of a Hebrew meeting come
 /// out in Latin letters with each piece's own language (Mixed) and with the
 /// meeting's main one (Automatic). `MURMUR_MEETING_MODELS` = a `ModelConfig`

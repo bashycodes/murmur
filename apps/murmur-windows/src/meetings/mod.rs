@@ -401,6 +401,18 @@ impl Inner {
         true
     }
 
+    /// Queue the summary a transcribed meeting still waits for: the last run
+    /// did not finish it, or transcribing it again failed (D215).
+    fn resume_summary(&self, m: &Meeting) {
+        let pending = |s: &MeetingSummary| s.status == SummaryStatus::Pending;
+        if m.status == Status::Done
+            && self.summaries.is_some()
+            && m.summary.as_ref().is_some_and(pending)
+        {
+            self.push(Job::Summarise(m.id.clone()));
+        }
+    }
+
     /// Make (or remake) a meeting's summary on the AI cleanup order.
     fn run_summary(&self, id: &str) {
         let Some(summaries) = self.summaries.clone() else {
@@ -555,6 +567,7 @@ impl Inner {
                     if let Err(e) = self.store.save(&cur) {
                         self.log(&format!("save {id}: {e}"));
                     }
+                    self.resume_summary(&cur);
                 }
             }
         }
@@ -918,22 +931,14 @@ impl Meetings {
     pub fn recover(&self) {
         let i = &self.inner;
         for mut m in i.store.all().into_iter().rev() {
-            // D53: a summary the last run did not finish.
-            if m.status == Status::Done
-                && i.summaries.is_some()
-                && m.summary
-                    .as_ref()
-                    .is_some_and(|s| s.status == SummaryStatus::Pending)
-            {
-                i.push(Job::Summarise(m.id.clone()));
-                continue;
-            }
             if !matches!(m.status, Status::Recording | Status::Transcribing) {
+                i.resume_summary(&m);
                 continue;
             }
             if !i.store.has_audio(&m.id) {
                 m.fail("the recording was interrupted".into());
                 let _ = i.store.save(&m);
+                i.resume_summary(&m);
                 continue;
             }
             if m.status == Status::Recording {
