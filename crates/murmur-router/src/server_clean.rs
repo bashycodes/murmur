@@ -249,7 +249,7 @@ impl Cleaner for ServerClean {
             Ok(c) => {
                 let mut u = usage(c.model.clone());
                 // D216: an older server ignored the user's summary prompt.
-                u.own_prompt = req.summary_prompt.is_some()
+                u.prompt_ignored = req.summary_prompt.is_some()
                     && !backend.server_hello().is_some_and(|h| {
                         h.features
                             .iter()

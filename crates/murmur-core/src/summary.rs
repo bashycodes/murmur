@@ -490,7 +490,7 @@ pub struct Summary {
     pub calls: u32,
     /// D216: a server from before the setting wrote it with its own prompt
     /// instead of the user's.
-    pub own_prompt: bool,
+    pub prompt_ignored: bool,
 }
 
 /// Why there is no summary. `Display` is what the meeting page shows.
@@ -679,7 +679,7 @@ in Hebrew only. Do not translate them to English.",
         engine: usage.engine.unwrap_or_else(|| hop.engine().to_string()),
         model: usage.model.or_else(|| hop.model()),
         calls,
-        own_prompt: usage.own_prompt,
+        prompt_ignored: usage.prompt_ignored,
     })
 }
 

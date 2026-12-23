@@ -1000,7 +1000,7 @@ fn the_users_summary_prompt_reaches_every_engine() {
         (Engine::OpenRouter, [0, 0, 0, 1]),
     ] {
         let (s, k, own) = summarise_on(engine, true);
-        assert!(!s.own_prompt, "{engine:?}");
+        assert!(!s.prompt_ignored, "{engine:?}");
         let asked = |seen: &Mutex<Vec<CleanPrompt>>| {
             let seen = seen.lock().unwrap();
             assert!(seen.iter().all(|p| p.messages()[0].1.contains(RISKS)));
@@ -1025,11 +1025,11 @@ fn the_users_summary_prompt_reaches_every_engine() {
 #[test]
 fn an_older_server_says_it_used_its_own_summary_prompt() {
     let (s, _, _) = summarise_on(Engine::Server, false);
-    assert_eq!((s.engine.as_str(), s.own_prompt), ("server", true));
+    assert_eq!((s.engine.as_str(), s.prompt_ignored), ("server", true));
     // Murmur's own prompt is no swap: nothing to say.
     let k = rig(cfg(&[S]));
     *k.server.summary_prompt.lock().unwrap() = false;
-    assert!(!summarise(&k).unwrap().own_prompt);
+    assert!(!summarise(&k).unwrap().prompt_ignored);
 }
 
 #[test]

@@ -473,7 +473,7 @@ impl Inner {
                             language: r.language.clone(),
                             engine: Some(r.engine.clone()),
                             model: r.model.clone(),
-                            own_prompt: r.own_prompt,
+                            prompt_ignored: r.prompt_ignored,
                             error: None,
                             made_ms: (self.wall)(),
                         };

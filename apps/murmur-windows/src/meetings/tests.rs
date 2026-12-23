@@ -778,7 +778,7 @@ impl Cleaner for FakeLlm {
         _c: &AbortFlag,
     ) -> (Result<String, CleanError>, CleanUsage) {
         let usage = CleanUsage {
-            own_prompt: p.source.as_ref().unwrap().summary_prompt.is_some(),
+            prompt_ignored: p.source.as_ref().unwrap().summary_prompt.is_some(),
             ..Default::default()
         };
         (self.clean(p, d), usage)
@@ -888,12 +888,12 @@ fn regenerate_uses_the_prompt_saved_now() {
     );
     let id = r.record_two_party();
     r.wait_done(&id);
-    assert!(!r.wait_summary(&id).own_prompt);
-    for (saved, own_prompt) in [("Only the risks.", true), ("", false)] {
+    assert!(!r.wait_summary(&id).prompt_ignored);
+    for (saved, prompt_ignored) in [("Only the risks.", true), ("", false)] {
         prefs.lock().unwrap().summary_prompt = saved.into();
         r.m.summarise(&id).unwrap();
         // The older server's own prompt is kept with the summary, for the note.
-        assert_eq!(r.wait_summary(&id).own_prompt, own_prompt, "{saved:?}");
+        assert_eq!(r.wait_summary(&id).prompt_ignored, prompt_ignored, "{saved:?}");
     }
     assert_eq!(
         *llm.prompts.lock().unwrap(),

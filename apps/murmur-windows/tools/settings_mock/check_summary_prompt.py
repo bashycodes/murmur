@@ -94,7 +94,7 @@ with sync_playwright() as p:
             const inv = window.__TAURI__.core.invoke;
             window.__TAURI__.core.invoke = async (cmd, a) => {
                 const r = await inv(cmd, a);
-                if (cmd === "meeting_get") r.summary.own_prompt = true;
+                if (cmd === "meeting_get") r.summary.prompt_ignored = true;
                 return r;
             };
             window.__goPage("meetings");

@@ -421,7 +421,7 @@ function showSummary(m) {
     st.classList.toggle("is-err", s?.status === "failed" && !running);
     $("mt_summary_by").textContent =
         s?.status === "done" && s.engine
-            ? `by ${summaryBy(s.engine)}${s.own_prompt ? ", with its own prompt. Update it to use yours." : ""}`
+            ? `by ${summaryBy(s.engine)}${s.prompt_ignored ? ", with its own prompt. Update it to use yours." : ""}`
             : "";
     showMarked($("mt_summary_text"), s?.text ?? "");
     const items = (s?.action_items ?? []).map((t) => {

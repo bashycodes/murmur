@@ -392,7 +392,7 @@ pub struct CleanUsage {
     /// D216: an older server ignored [`CleanRequest::summary_prompt`] and
     /// used its own prompt. Never on the wire.
     #[serde(skip)]
-    pub own_prompt: bool,
+    pub prompt_ignored: bool,
 }
 
 /// D173: which engine failed: a cleaner's `engine()` and `destination()`.

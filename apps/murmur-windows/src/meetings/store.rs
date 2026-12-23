@@ -79,7 +79,7 @@ pub struct MeetingSummary {
     pub model: Option<String>,
     /// D216: an older server wrote it with its own prompt, not the user's.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub own_prompt: bool,
+    pub prompt_ignored: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Wall clock (ms since the Unix epoch) when it was last finished.
