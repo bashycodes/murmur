@@ -108,7 +108,9 @@ runs). Parts that came out in another language than the meeting's main one
 are transcribed again in it (D215). The two tracks merge into Me / Others
 turns by time. Unfinished meetings resume at the next start; while its audio
 is kept, a failed meeting can be transcribed again, and the page's language
-menu transcribes any meeting again (Mixed = each part's own language).
+menu transcribes any meeting again (Mixed = each part's own language). A pick
+wins over OpenRouter's own Language setting, which only a meeting nobody
+picked for follows.
 
 Storage (`src/meetings/`): `%APPDATA%\Murmur\meetings\<id>.json` plus
 `<id>.mic.wav` / `<id>.system.wav`. Audio is kept for the newest 3 meetings

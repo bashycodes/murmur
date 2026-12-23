@@ -51,14 +51,10 @@ pub(super) fn setup_meetings(
     let summary_busy = dictating.clone();
     let p = prefs.clone();
     let h = app.clone();
-    let engine: meetings::EngineFactory = Arc::new(move |session| {
+    let engine: meetings::EngineFactory = Arc::new(move || {
         let prefs = p.read().unwrap().clone();
         // D47: the meeting route order, not dictation's.
-        let mut plan = router_adapter::meeting_plan(&prefs.developer, BuildCaps::current())?;
-        // D215: the meeting's language wins over the cloud's own setting.
-        if session.forced_language().is_some() {
-            plan.cfg.cloud.openrouter.stt.language.clear();
-        }
+        let plan = router_adapter::meeting_plan(&prefs.developer, BuildCaps::current())?;
         let local = plan.local.then(|| router_adapter::MeetingLocal {
             spec: ModelSpec::from_prefs(&prefs, appdata.as_deref()).background(),
             lang: LanguageSpec::from_prefs(&prefs, appdata.as_deref()),
@@ -89,6 +85,7 @@ pub(super) fn setup_meetings(
             >)
     });
     let p = prefs.clone();
+    let lang = prefs.clone();
     let mono_start = Instant::now();
     let m = Arc::new(Meetings::new(meetings::Options {
         dir: meetings::store::default_dir(st.appdata.as_deref()),
@@ -97,6 +94,7 @@ pub(super) fn setup_meetings(
         }),
         engine,
         session: Arc::new(move || meetings::session_config(&p.read().unwrap())),
+        language: Arc::new(move || meetings::default_language(&lang.read().unwrap())),
         wall: Arc::new(murmur_core::clock::now_unix_ms),
         mono: Arc::new(move || mono_start.elapsed().as_millis() as u64),
         params: Default::default(),

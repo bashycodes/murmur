@@ -117,7 +117,7 @@ pub struct Meeting {
     pub system_silent: bool,
     pub turns: Vec<Turn>,
     /// D215: the language it is transcribed in: `auto`, `mixed` or a
-    /// language code. Absent = not picked: dictation's language.
+    /// language code. Absent = not picked (`super::default_language`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
     /// Which route transcribed the meeting's pieces, as piece counts by

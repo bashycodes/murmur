@@ -124,6 +124,8 @@ struct Rig {
     now: Arc<AtomicU64>,
     asr: Arc<ToneAsr>,
     engines_built: Arc<AtomicUsize>,
+    /// The language of a meeting nobody picked one for.
+    language: Arc<Mutex<String>>,
     dir: PathBuf,
 }
 
@@ -141,17 +143,20 @@ fn rig_with(name: &str, fail: bool, summaries: Option<Summaries>) -> Rig {
     let wall_n = now.clone();
     let a = asr.clone();
     let built = engines_built.clone();
+    let language = Arc::new(Mutex::new(AUTO.to_string()));
+    let l = language.clone();
     let m = Meetings::new(Options {
         dir: dir.clone(),
         sources: Arc::new(FakeSources {
             sinks: sinks.clone(),
             fail,
         }),
-        engine: Arc::new(move |_| {
+        engine: Arc::new(move || {
             built.fetch_add(1, Ordering::SeqCst);
             Ok(a.clone() as Arc<dyn ChunkTranscriber + Send + Sync>)
         }),
         session: Arc::new(SessionConfig::default),
+        language: Arc::new(move || l.lock().unwrap().clone()),
         wall: Arc::new(move || 1_700_000_000_000 + wall_n.load(Ordering::SeqCst)),
         mono: Arc::new(move || n.load(Ordering::SeqCst)),
         params: MeetingParams {
@@ -169,6 +174,7 @@ fn rig_with(name: &str, fail: bool, summaries: Option<Summaries>) -> Rig {
         now,
         asr,
         engines_built,
+        language,
         dir,
     }
 }
@@ -460,7 +466,7 @@ fn an_engine_that_cannot_load_fails_the_meeting_and_retry_runs_it_again() {
             sinks: sinks.clone(),
             fail: false,
         }),
-        engine: Arc::new(move |_| {
+        engine: Arc::new(move || {
             if o.load(Ordering::SeqCst) == 0 {
                 Err("speech model not found".into())
             } else {
@@ -468,6 +474,7 @@ fn an_engine_that_cannot_load_fails_the_meeting_and_retry_runs_it_again() {
             }
         }),
         session: Arc::new(SessionConfig::default),
+        language: Arc::new(|| AUTO.into()),
         wall: Arc::new(|| 1),
         mono: Arc::new(|| 0),
         params: MeetingParams::default(),
@@ -641,7 +648,7 @@ fn a_dictation_started_mid_job_is_not_held_up_by_the_meeting() {
             sinks: sinks.clone(),
             fail: false,
         }),
-        engine: Arc::new(move |_| {
+        engine: Arc::new(move || {
             Ok(Arc::new(YieldToDictation::new(
                 s.clone(),
                 d.clone(),
@@ -649,6 +656,7 @@ fn a_dictation_started_mid_job_is_not_held_up_by_the_meeting() {
             )) as Arc<dyn ChunkTranscriber + Send + Sync>)
         }),
         session: Arc::new(SessionConfig::default),
+        language: Arc::new(|| AUTO.into()),
         wall: Arc::new(|| 1_700_000_000_000),
         mono: Arc::new(move || n.load(Ordering::SeqCst)),
         params: MeetingParams {
@@ -666,6 +674,7 @@ fn a_dictation_started_mid_job_is_not_held_up_by_the_meeting() {
         now,
         asr: Arc::new(ToneAsr::default()),
         engines_built: Arc::new(AtomicUsize::new(0)),
+        language: Arc::default(),
         dir,
     };
     let id = r.m.start(None).unwrap();
@@ -1028,6 +1037,108 @@ fn pieces_in_another_language_are_redone_in_the_meetings_main_one() {
 }
 
 #[test]
+fn a_meeting_nobody_picked_for_uses_the_default_language_until_a_pick() {
+    let r = rig("defaultlang", false);
+    *r.language.lock().unwrap() = "he".into();
+    let m = r.ten_pieces(eight_hebrew_two_english());
+    assert_eq!(m.language.as_deref(), Some("he"));
+    r.script(eight_hebrew_two_english());
+    r.m.set_language(&m.id, "mixed").unwrap();
+    let m = r.wait_done(&m.id);
+    assert_eq!(m.language.as_deref(), Some("mixed"));
+    r.script(eight_hebrew_two_english());
+    r.m.set_language(&m.id, "auto").unwrap();
+    r.wait_done(&m.id);
+    let heard = r.asr.heard.lock().unwrap().clone();
+    assert!(heard[..10].iter().all(|h| h.0 == ["he"]), "{heard:?}");
+    assert!(heard[10..30].iter().all(|h| h.0.is_empty()), "{heard:?}");
+    assert_eq!(heard.len(), 32, "Automatic redoes the two");
+    assert!(heard[30..].iter().all(|h| h.0 == ["he"]), "{heard:?}");
+}
+
+#[test]
+fn openrouters_own_language_is_only_the_default_of_meetings_it_transcribes() {
+    let mut p = crate::prefs::Prefs {
+        languages: vec!["en".into(), "he".into()],
+        ..Default::default()
+    };
+    assert_eq!(default_language(&p), "auto");
+    p.languages = vec!["en".into()];
+    assert_eq!(default_language(&p), "en");
+    p.developer.cloud.openrouter.stt.language = "de".into();
+    assert_eq!(default_language(&p), "en", "another engine's meetings");
+    let functions = &mut p.developer.functions.0;
+    functions.insert(Function::Meetings, Engine::OpenRouter);
+    assert_eq!(default_language(&p), "de");
+    p.developer.cloud.openrouter.stt.language.clear();
+    assert_eq!(default_language(&p), "en");
+}
+
+#[test]
+fn a_pick_made_while_another_meeting_is_transcribed_waits_and_keeps_its_audio() {
+    let r = rig("relangqueue", false);
+    let mut ids: Vec<String> = Vec::new();
+    for _ in 0..3 {
+        let id = r.record_two_party();
+        r.wait_done(&id);
+        ids.push(id);
+    }
+    let old = r.m.get(&ids[0]).unwrap();
+    // A fourth is being transcribed: the oldest is past the audio kept.
+    let before = r.calls();
+    r.asr.hold.store(before + 1, Ordering::SeqCst);
+    let fourth = r.record_two_party();
+    let t0 = Instant::now();
+    while r.calls() == before {
+        assert!(t0.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    r.m.set_language(&old.id, "mixed").unwrap();
+    let view = r.m.view();
+    assert_eq!(view.transcribing.unwrap().id, fourth);
+    assert_eq!(view.queued, 1);
+    let waiting = r.m.get(&old.id).unwrap();
+    assert_eq!(waiting.status, Status::Transcribing);
+    assert_eq!(waiting.turns, old.turns, "shown while it waits");
+    r.asr.hold.store(0, Ordering::SeqCst);
+    let m = r.wait_done(&old.id);
+    assert_eq!((m.status, m.error), (Status::Done, None));
+    assert_eq!(m.language.as_deref(), Some("mixed"));
+    assert_eq!(m.turns.len(), 3);
+    assert_ne!(m.turns, old.turns);
+    assert_eq!(r.m.get(&fourth).unwrap().status, Status::Done);
+    // Its audio survived the fourth's pruning, and goes after its own job.
+    let kept = [&ids[0], &ids[1], &ids[2], &fourth].map(|id| r.m.store().has_audio(id));
+    assert_eq!(kept, [false, true, true, true]);
+}
+
+#[test]
+fn a_summary_still_owed_is_made_when_transcribing_again_fails() {
+    let llm = fake_llm(ANSWER);
+    let r = rig_with("relangsummary", false, summaries_on(Some(llm)));
+    let old = r.ten_pieces(ten_hebrew());
+    r.wait_summary(&old.id);
+    for has_audio in [true, false] {
+        // As a quit leaves it: a language picked while the summary waited.
+        let mut m = r.m.get(&old.id).unwrap();
+        m.status = Status::Transcribing;
+        m.summary = Some(MeetingSummary::pending(None));
+        r.m.store().save(&m).unwrap();
+        if !has_audio {
+            for p in r.m.store().audio_paths(&old.id) {
+                std::fs::remove_file(p).unwrap();
+            }
+        }
+        r.script([broken(), broken(), broken()]);
+        r.m.recover();
+        let m = r.wait_done(&old.id);
+        assert!(m.error.is_some());
+        assert_eq!(m.turns, old.turns);
+        assert_eq!(r.wait_summary(&old.id).status, SummaryStatus::Done);
+    }
+}
+
+#[test]
 fn one_language_and_mixed_meetings_cost_no_extra_calls() {
     let llm = fake_llm(ANSWER);
     let r = rig_with("mixed", false, summaries_on(Some(llm.clone())));
@@ -1147,32 +1258,6 @@ fn the_language_menu_needs_the_audio_and_a_known_pick() {
     }
     assert!(r.m.set_language(&m.id, "he").is_err());
     assert_eq!(r.m.get(&m.id).unwrap(), m, "left as it was");
-}
-
-#[test]
-fn a_summary_still_owed_is_made_when_transcribing_again_fails() {
-    let llm = fake_llm(ANSWER);
-    let r = rig_with("relangsummary", false, summaries_on(Some(llm)));
-    let old = r.ten_pieces(ten_hebrew());
-    r.wait_summary(&old.id);
-    for has_audio in [true, false] {
-        // As a quit leaves it: a language picked while the summary waited.
-        let mut m = r.m.get(&old.id).unwrap();
-        m.status = Status::Transcribing;
-        m.summary = Some(MeetingSummary::pending(None));
-        r.m.store().save(&m).unwrap();
-        if !has_audio {
-            for p in r.m.store().audio_paths(&old.id) {
-                std::fs::remove_file(p).unwrap();
-            }
-        }
-        r.script([broken(), broken(), broken()]);
-        r.m.recover();
-        let m = r.wait_done(&old.id);
-        assert!(m.error.is_some());
-        assert_eq!(m.turns, old.turns);
-        assert_eq!(r.wait_summary(&old.id).status, SummaryStatus::Done);
-    }
 }
 
 /// Probe (D215) with a real engine: how many turns of a Hebrew meeting come

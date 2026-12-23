@@ -52,6 +52,7 @@ use std::time::{Duration, Instant};
 
 use murmur_core::cleanup::Cleaner;
 use murmur_core::config::{primary_language, SessionConfig};
+use murmur_core::engines::{Engine, Function};
 use murmur_router::meeting::{ChunkTranscriber, MeetingParams};
 use serde::Serialize;
 
@@ -70,13 +71,13 @@ pub trait AudioSources: Send + Sync {
     fn start(&self, mic: Sink, system: Sink, on_error: OnError) -> Result<Box<dyn Send>, String>;
 }
 
-/// Builds the engine one transcription job runs on (its own router), for
-/// chunks with that session.
-pub type EngineFactory = Arc<
-    dyn Fn(&SessionConfig) -> Result<Arc<dyn ChunkTranscriber + Send + Sync>, String> + Send + Sync,
->;
+/// Builds the engine one transcription job runs on (its own router).
+pub type EngineFactory =
+    Arc<dyn Fn() -> Result<Arc<dyn ChunkTranscriber + Send + Sync>, String> + Send + Sync>;
 /// The session settings a job's chunks run with (languages, dictionary).
 pub type SessionSource = Arc<dyn Fn() -> SessionConfig + Send + Sync>;
+/// The language of a meeting nobody picked one for ([`default_language`]).
+pub type LanguageSource = Arc<dyn Fn() -> String + Send + Sync>;
 /// Wall clock, ms since the Unix epoch.
 pub type WallClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// The cleaner a summary runs on: the user's AI cleanup order at that
@@ -112,6 +113,24 @@ pub fn session_config(prefs: &crate::prefs::Prefs) -> SessionConfig {
     let mut c = prefs.session_config();
     c.raw_mode = true;
     crate::core_adapter::to_core_session(&c)
+}
+
+/// The language of a meeting nobody picked one for (D215): OpenRouter's own
+/// Language setting when it transcribes the meetings, else the one language
+/// dictation is set to, else Automatic. The meeting's router never sees that
+/// setting (`router_adapter::meeting_plan`): there it would win over the
+/// page's pick and over a redo.
+pub fn default_language(prefs: &crate::prefs::Prefs) -> String {
+    let dev = &prefs.developer;
+    let openrouter = dev.functions.get(Function::Meetings) == Some(Engine::OpenRouter);
+    let theirs = &dev.cloud.openrouter.stt.language;
+    primary_language(theirs)
+        .filter(|_| openrouter)
+        .or_else(|| {
+            let c = session_config(prefs);
+            c.forced_language().and_then(primary_language)
+        })
+        .unwrap_or_else(|| AUTO.into())
 }
 
 /// The app a meeting is recorded in, for the list: the exe in front
@@ -310,6 +329,7 @@ struct Inner {
     sources: Arc<dyn AudioSources>,
     engine: EngineFactory,
     session: SessionSource,
+    language: LanguageSource,
     wall: WallClock,
     mono: Clock,
     params: MeetingParams,
@@ -507,14 +527,9 @@ impl Inner {
         let mut last = -1i64;
         let mut tally: Option<Arc<RouteTally>> = None;
         let mut cfg = (self.session)();
-        // D215: the page's pick, else the one language dictation is set to.
-        let language = m
-            .language
-            .clone()
-            .or_else(|| cfg.forced_language().and_then(primary_language))
-            .unwrap_or_else(|| AUTO.into());
-        let one_language = transcript::use_language(&mut cfg, &language);
-        let result = (self.engine)(&cfg).and_then(|engine| {
+        let language = m.language.clone().unwrap_or_else(|| (self.language)());
+        let redo_others = transcript::use_language(&mut cfg, &language);
+        let result = (self.engine)().and_then(|engine| {
             let jid = id.to_string();
             let t = Arc::new(RouteTally::new(engine, move |l| {
                 log_line(&format!("{jid} {l}"))
@@ -526,7 +541,7 @@ impl Inner {
                 [&paths[0], &paths[1]],
                 self.params,
                 &self.cancel,
-                one_language,
+                redo_others,
                 |p| {
                     if p as i64 != last {
                         last = p as i64;
@@ -632,6 +647,7 @@ pub struct Options {
     pub sources: Arc<dyn AudioSources>,
     pub engine: EngineFactory,
     pub session: SessionSource,
+    pub language: LanguageSource,
     pub wall: WallClock,
     pub mono: Clock,
     pub params: MeetingParams,
@@ -650,6 +666,7 @@ impl Meetings {
             sources: o.sources,
             engine: o.engine,
             session: o.session,
+            language: o.language,
             wall: o.wall,
             mono: o.mono,
             params: o.params,
@@ -907,7 +924,7 @@ impl Meetings {
             let _io = i.io.lock().unwrap();
             let mut m = i.store.get(id).ok_or("no such meeting")?;
             if matches!(m.status, Status::Recording | Status::Transcribing) {
-                return Err("the meeting has no transcript yet".into());
+                return Err("the meeting is still being recorded or transcribed".into());
             }
             if language.is_none() && m.error.is_none() {
                 return Err("only a failed meeting can be transcribed again".into());
