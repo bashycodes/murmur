@@ -45,6 +45,12 @@ const OLD_LLM_TIMEOUT_MS: u64 = 1500;
 /// D27: Android's budget; prompt v2 + Qwen2.5-1.5B p50 ≈ 1.3 s.
 pub const DEFAULT_LLM_TIMEOUT_MS: u64 = 3000;
 
+/// The summary prompt this install starts from (D216): Murmur's. The one place
+/// for an organization's default, once a server sends one.
+pub fn default_summary_prompt() -> String {
+    murmur_core::summary::default_prompt()
+}
+
 /// D27 layer 1: chats casual (no stiff final period), email and
 /// everything else formal.
 pub fn default_styles() -> Styles {
@@ -617,11 +623,40 @@ impl Prefs {
         write_json(path, self)
     }
 
-    /// The prompt the next summary runs on (D216): the user's own; else an
-    /// organization's default, which goes here once a server sends one;
-    /// else `None`, Murmur's.
+    /// The prompt the next summary runs on (D216): the user's own, else
+    /// [`default_summary_prompt`]. `None` = Murmur's, which every engine has.
     pub fn summary_prompt(&self) -> Option<String> {
-        Some(self.summary_prompt.clone()).filter(|p| !p.is_empty())
+        let prompt = match self.summary_prompt.as_str() {
+            "" => default_summary_prompt(),
+            own => own.to_string(),
+        };
+        (prompt != murmur_core::summary::default_prompt()).then_some(prompt)
+    }
+
+    /// What is saved when a page sends these prefs, with `current` in use.
+    pub fn into_saved(mut self, current: &Prefs) -> Result<Prefs, String> {
+        // The Developer tab saves its own section (dev_set); a General/AI save
+        // from a page loaded earlier must not roll it back.
+        self.developer = current.developer.clone();
+        // Settings › Apps saves its own (local_api_set).
+        self.local_api = current.local_api.clone();
+        // Set by the controller, never by a page.
+        self.cleanup_timeout_hinted |= current.cleanup_timeout_hinted;
+        // Whatever the page sent, what is saved now is the current schema.
+        self.prefs_rev = PREFS_REV;
+        self.dictionary = crate::dictionary::normalize(self.dictionary);
+        // D213: use counts are the controller's; a page's copy may be older.
+        crate::dictionary::keep_uses(&mut self.dictionary, &current.dictionary);
+        // D216: the default, sent back unedited or by Reset, is no edit.
+        let prompt = self.summary_prompt.replace("\r\n", "\n");
+        self.summary_prompt = match prompt.trim() {
+            p if p == default_summary_prompt() => String::new(),
+            p => p.to_string(),
+        };
+        // Rev 10: a page or an older build may still send D105's webhook fields.
+        self.take_legacy_webhook();
+        self.validate()?;
+        Ok(self)
     }
 
     /// Reject shortcut sets the matcher can't serve sensibly.
@@ -1328,6 +1363,41 @@ mod tests {
         };
         let e = long.validate().unwrap_err();
         assert!(e.contains("too long"), "{e}");
+    }
+
+    /// D216: the default sent back (unedited, or by Reset) or a blank field is
+    /// saved as "not edited", and a save of other settings keeps what is there.
+    #[test]
+    fn the_default_summary_prompt_is_saved_as_not_edited() {
+        let path = tmpdir("prompt-save").join(FILE_NAME);
+        // A page's save: its JSON, through the code `set_prefs` runs, to disk.
+        let save = |changed: serde_json::Value| {
+            let (current, _) = Prefs::load(&path);
+            let mut page = serde_json::to_value(&current).unwrap();
+            for (k, v) in changed.as_object().unwrap() {
+                page[k] = v.clone();
+            }
+            let sent: Prefs = serde_json::from_value(page).unwrap();
+            sent.into_saved(&current).unwrap().save(&path).unwrap();
+            let (saved, _) = Prefs::load(&path);
+            saved.summary_prompt
+        };
+        let default = default_summary_prompt();
+        for text in [
+            default.clone(),
+            format!("{default}\n"),
+            default.replace('\n', "\r\n"),
+            String::new(),
+            " \n".into(),
+        ] {
+            let edit = save(serde_json::json!({"summary_prompt": " Only risks.\r\nBe brief. "}));
+            assert_eq!(edit, "Only risks.\nBe brief.");
+            let other = save(serde_json::json!({"enable_sounds": false}));
+            assert_eq!(other, edit, "an edit survives other saves");
+            assert_eq!(save(serde_json::json!({"summary_prompt": text})), "");
+            assert_eq!(save(serde_json::json!({"enable_sounds": true})), "");
+            assert_eq!(Prefs::load(&path).0.summary_prompt(), None);
+        }
     }
 
     #[test]

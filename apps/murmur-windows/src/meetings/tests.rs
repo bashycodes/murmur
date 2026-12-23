@@ -893,7 +893,11 @@ fn regenerate_uses_the_prompt_saved_now() {
         prefs.lock().unwrap().summary_prompt = saved.into();
         r.m.summarise(&id).unwrap();
         // The older server's own prompt is kept with the summary, for the note.
-        assert_eq!(r.wait_summary(&id).prompt_ignored, prompt_ignored, "{saved:?}");
+        assert_eq!(
+            r.wait_summary(&id).prompt_ignored,
+            prompt_ignored,
+            "{saved:?}"
+        );
     }
     assert_eq!(
         *llm.prompts.lock().unwrap(),

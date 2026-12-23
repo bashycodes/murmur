@@ -275,27 +275,8 @@ fn set_prefs(
 
 /// Validate, save and apply new prefs (reloads the model when its choice
 /// changed). `set_prefs` and a finished model download use it.
-fn save_prefs(app: &AppHandle, state: &AppState, mut prefs: Prefs) -> Result<(), String> {
-    // The Developer tab saves its own section (dev_set); a General/AI save
-    // from a page loaded earlier must not roll it back.
-    prefs.developer = state.prefs.read().unwrap().developer.clone();
-    // Settings › Apps saves its own (local_api_set).
-    prefs.local_api = state.prefs.read().unwrap().local_api.clone();
-    // Set by the controller, never by a page.
-    prefs.cleanup_timeout_hinted |= state.prefs.read().unwrap().cleanup_timeout_hinted;
-    // Whatever the page sent, what is saved now is the current schema.
-    prefs.prefs_rev = crate::prefs::PREFS_REV;
-    prefs.dictionary = crate::dictionary::normalize(prefs.dictionary);
-    // D213: use counts are the controller's; a page's copy may be older.
-    crate::dictionary::keep_uses(
-        &mut prefs.dictionary,
-        &state.prefs.read().unwrap().dictionary,
-    );
-    // D216: Murmur's own text, sent back unedited or by Reset, is no edit.
-    prefs.summary_prompt = murmur_core::summary::stored_prompt(&prefs.summary_prompt);
-    // Rev 10: a page or an older build may still send D105's webhook fields.
-    prefs.take_legacy_webhook();
-    prefs.validate()?;
+fn save_prefs(app: &AppHandle, state: &AppState, prefs: Prefs) -> Result<(), String> {
+    let prefs = prefs.into_saved(&state.prefs.read().unwrap())?;
     prefs.save(&state.path).map_err(|e| e.to_string())?;
     if let Some(h) = state.hook.lock().unwrap().as_ref() {
         h.set_bindings(prefs.hotkey_bindings());

@@ -337,10 +337,10 @@ pub(super) fn meeting_set_language(
     meetings_of(&state)?.set_language(&id, &language)
 }
 
-/// D216: Murmur's own prompt, what the "Summary prompt" setting starts from.
+/// D216: what the "Summary prompt" setting starts from and Reset brings back.
 #[tauri::command]
 pub(super) fn summary_prompt_default() -> String {
-    murmur_core::summary::default_prompt()
+    crate::prefs::default_summary_prompt()
 }
 
 /// D53 Regenerate: make the meeting's summary again.

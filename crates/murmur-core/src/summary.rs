@@ -143,17 +143,6 @@ pub fn default_prompt() -> String {
     format!("{SECTIONS}\n\n{LEAVE_OUT}. {RULES}")
 }
 
-/// D216: a prompt as it is stored: "" when it is empty or still Murmur's
-/// own, so a later improvement of Murmur's prompt reaches that user too.
-pub fn stored_prompt(text: &str) -> String {
-    let text = text.replace("\r\n", "\n");
-    let text = text.trim();
-    if text == default_prompt() {
-        return String::new();
-    }
-    text.to_string()
-}
-
 /// D216: refuse a prompt over [`MAX_PROMPT_CHARS`], saying by how much.
 pub fn check_prompt(text: &str) -> Result<(), String> {
     let n = text.chars().count();
