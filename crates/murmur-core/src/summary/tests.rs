@@ -535,50 +535,114 @@ fn a_prompt_without_action_items_still_gives_a_page() {
     }
 }
 
-/// D216: a prompt may ask for its own "Action items" (or "Summary")
-/// heading. Only the last action-items line is the page's marker.
+/// The page for `answer`: Murmur's own prompt, or an edited one.
+fn page(prompt: Option<&str>, answer: &str) -> (String, Vec<String>) {
+    let o = Options {
+        prompt: prompt.map(str::to_string),
+        ..Options::default()
+    };
+    let s = summarise(Some(Fake::new("local", answer)), &transcript(3), &o).unwrap();
+    (s.text, s.action_items)
+}
+
+/// D216: the rules for an edited prompt's headings don't touch an answer to
+/// Murmur's own prompt: a second marker goes on with the list.
 #[test]
-fn headings_the_users_prompt_asks_for_stay_in_the_summary() {
+fn the_default_prompts_answer_keeps_every_task() {
     for (answer, text, items) in [
         (
-            "SUMMARY:\nAction items:\n- Me: book the room\n\nRisks:\n- The supplier is late\n\
-ACTION ITEMS:\n- Me: book the room",
-            "Action items:\n- Me: book the room\n\nRisks:\n- The supplier is late",
-            vec!["Me: book the room"],
+            "SUMMARY:\nA sync.\nACTION ITEMS:\n- Me: book the room\n- Dana: call\nACTION ITEMS:\n- None",
+            "A sync.",
+            ["Me: book the room", "Dana: call"],
         ),
         (
-            "SUMMARY:\nמשימות:\n- אני: להזמין חדר\n\nסיכונים:\n- הספק מאחר\n\
-ACTION ITEMS:\n- אני: להזמין חדר",
-            "משימות:\n- אני: להזמין חדר\n\nסיכונים:\n- הספק מאחר",
-            vec!["אני: להזמין חדר"],
+            "SUMMARY:\nA sync.\nAction item: Me: book the room\nAction item: Dana: call",
+            "A sync.",
+            ["Me: book the room", "Dana: call"],
         ),
         (
-            "SUMMARY:\nAction items: one, below\n\nSummary:\nA short call.\nACTION ITEMS:\n- None",
-            "Action items: one, below\n\nSummary:\nA short call.",
-            vec![],
-        ),
-        // The model wrote the action items once, as the prompt's first section.
-        (
-            "SUMMARY:\nAction items:\n- Me: book the room\n\nRisks:\n- The supplier is late",
-            "Risks:\n- The supplier is late",
-            vec!["Me: book the room"],
+            "SUMMARY:\nשיחה קצרה.\nמשימות:\n- אני: להזמין חדר\n- דנה: להתקשר\nACTION ITEMS:\n- אין",
+            "שיחה קצרה.",
+            ["אני: להזמין חדר", "דנה: להתקשר"],
         ),
         (
-            "משימות:\n- אני: להזמין חדר\n\n**סיכונים:**\n- הספק מאחר",
-            "**סיכונים:**\n- הספק מאחר",
-            vec!["אני: להזמין חדר"],
-        ),
-        (
-            "ACTION ITEMS:\n- Me: book the room\nSUMMARY:\nA short call.",
-            "A short call.",
-            vec!["Me: book the room"],
+            "SUMMARY:\nשיחה קצרה.\nמשימות: אני: להזמין חדר\nמשימות: דנה: להתקשר",
+            "שיחה קצרה.",
+            ["אני: להזמין חדר", "דנה: להתקשר"],
         ),
     ] {
-        let (s, i) = parse(answer);
-        assert_eq!(
-            (s.as_str(), i),
-            (text, items.iter().map(|t| t.to_string()).collect())
-        );
+        let want = (text.to_string(), items.map(str::to_string).to_vec());
+        assert_eq!(parse(answer), want);
+        // Nor does an edited prompt lose any of them.
+        for prompt in [None, Some(RISKS)] {
+            assert_eq!(page(prompt, answer), want, "{prompt:?}: {answer}");
+        }
+    }
+    // The form's own answers read the same either way.
+    for lang in [Some("en"), Some("he")] {
+        let (_, answer) = summary_example(lang);
+        assert_eq!(page(Some(RISKS), &answer), parse(&answer));
+    }
+}
+
+/// D216: an edited prompt may ask for its own "Action items" or "Summary"
+/// heading. The summary is never empty for it, and no task is lost.
+#[test]
+fn headings_an_edited_prompt_asks_for_stay_in_the_summary() {
+    for (answer, text, items) in [
+        // Asked for in the summary, and again in Murmur's own list.
+        (
+            "SUMMARY:\nAction items:\n- Me: book\n\nRisks:\n- A late supplier\nACTION ITEMS:\n- Me: book",
+            "Action items:\n- Me: book\n\nRisks:\n- A late supplier",
+            vec!["Me: book"],
+        ),
+        (
+            "SUMMARY:\nמשימות:\n- אני: להזמין\n\nסיכונים:\n- ספק מאחר\nACTION ITEMS:\n- אני: להזמין",
+            "משימות:\n- אני: להזמין\n\nסיכונים:\n- ספק מאחר",
+            vec!["אני: להזמין"],
+        ),
+        // Murmur's own list says None: the earlier one is the page's.
+        (
+            "SUMMARY:\nAction items:\n- Me: book\n\nRisks:\n- A late supplier\nACTION ITEMS:\n- None",
+            "Risks:\n- A late supplier",
+            vec!["Me: book"],
+        ),
+        (
+            "SUMMARY:\nמשימות:\n- אני: להזמין\n\n**סיכונים:**\n- ספק מאחר\nACTION ITEMS:\n- אין",
+            "**סיכונים:**\n- ספק מאחר",
+            vec!["אני: להזמין"],
+        ),
+        // Written once, first; what follows is a heading or a plain line.
+        (
+            "SUMMARY:\nA sync.\nAction items:\n- Me: book\nRisks:\n- A late supplier",
+            "A sync.\nRisks:\n- A late supplier",
+            vec!["Me: book"],
+        ),
+        (
+            "SUMMARY:\nמשימות:\n- אני: להזמין\n\nשיחה קצרה על הספק.",
+            "שיחה קצרה על הספק.",
+            vec!["אני: להזמין"],
+        ),
+        (
+            "ACTION ITEMS:\n- Me: book\nSUMMARY:\nA short call.",
+            "A short call.",
+            vec!["Me: book"],
+        ),
+        // Without the opening SUMMARY: line, "Summary:" is a heading too.
+        (
+            "Risks:\n- A late supplier\n\nSummary:\nA short call.\nACTION ITEMS:\n- None",
+            "Risks:\n- A late supplier\n\nSummary:\nA short call.",
+            vec![],
+        ),
+        // Grouped by owner: one list.
+        (
+            "SUMMARY:\nA sync.\nACTION ITEMS:\nDana:\n- call\nMe:\n- book",
+            "A sync.",
+            vec!["Dana:", "call", "Me:", "book"],
+        ),
+    ] {
+        let items: Vec<String> = items.into_iter().map(str::to_string).collect();
+        assert_eq!(page(Some(RISKS), answer), (text.to_string(), items), "{answer}");
     }
 }
 

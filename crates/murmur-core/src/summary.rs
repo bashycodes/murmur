@@ -361,27 +361,11 @@ fn split_long(line: &str, max: usize) -> Vec<String> {
 /// Accepts the English markers in any case, with markdown decoration, and
 /// their Hebrew translations; an answer without markers is all summary.
 pub fn parse(answer: &str) -> (String, Vec<String>) {
-    #[derive(PartialEq)]
-    enum Part {
-        Before,
-        Summary,
-        Items,
-    }
     let mut part = Part::Before;
     let (mut summary, mut items, mut before) = (Vec::new(), Vec::new(), Vec::new());
-    let lines: Vec<&str> = answer.lines().map(str::trim).collect();
-    // D216: the prompt's own ACTION ITEMS: line comes last. An earlier one is
-    // a heading the user's prompt asked for, and so is a "Summary:" below the
-    // summary's first line.
-    let last_items = lines
-        .iter()
-        .rposition(|l| matches!(marker(l), Some((Part::Items, _))));
-    for (n, line) in lines.into_iter().enumerate() {
-        let found = marker(line).filter(|(m, _)| match m {
-            Part::Items => Some(n) == last_items,
-            _ => part != Part::Summary || summary.is_empty(),
-        });
-        if let Some((m, rest)) = found {
+    for raw in answer.lines() {
+        let line = raw.trim();
+        if let Some((m, rest)) = marker(line) {
             part = m;
             if !rest.is_empty() {
                 match part {
@@ -406,12 +390,6 @@ pub fn parse(answer: &str) -> (String, Vec<String>) {
         match part {
             Part::Before => before.push(line.to_string()),
             Part::Summary => summary.push(line.to_string()),
-            // The action items were asked for first and written once: with no
-            // summary yet, the next heading starts it.
-            Part::Items if summary.is_empty() && before.is_empty() && is_heading(line) => {
-                part = Part::Summary;
-                summary.push(line.to_string());
-            }
             Part::Items => items.push(line.to_string()),
         }
     }
@@ -423,38 +401,117 @@ pub fn parse(answer: &str) -> (String, Vec<String>) {
         .map(|i| strip_bullet(i))
         .filter(|i| !i.is_empty() && !is_none(i))
         .collect();
-    return (summary.join("\n").trim().to_string(), items);
+    (summary.join("\n").trim().to_string(), items)
+}
 
-    fn marker(line: &str) -> Option<(Part, &str)> {
-        let t = line.trim_start_matches(['#', '*', ' ']);
-        let (head, rest) = match t.split_once(':') {
-            Some((h, r)) => (h, r),
-            None => (t, ""),
-        };
-        let head = head.trim().trim_end_matches('*').trim().to_lowercase();
-        let rest = rest.trim().trim_start_matches('*').trim();
-        const SUMMARY: [&str; 3] = ["summary", "סיכום", "תקציר"];
-        const ITEMS: [&str; 6] = [
-            "action items",
-            "action item",
-            "משימות",
-            "משימות לביצוע",
-            "פעולות",
-            "פריטי פעולה",
-        ];
-        if SUMMARY.contains(&head.as_str()) {
-            Some((Part::Summary, rest))
-        } else if ITEMS.contains(&head.as_str()) {
-            Some((Part::Items, rest))
-        } else {
-            None
+/// D216: [`parse`] for an answer to an edited prompt, which may ask for its
+/// own "Action items" or "Summary" heading. The page's action items are the
+/// last list that has any; the rest of the answer is the summary.
+fn parse_edited(answer: &str) -> (String, Vec<String>) {
+    // The answer in order, as (is it a list of action items?, its lines).
+    let mut blocks: Vec<(bool, Vec<&str>)> = vec![(false, Vec::new())];
+    let mut opened = false;
+    for line in answer.lines().map(str::trim) {
+        let said = blocks
+            .iter()
+            .filter(|(list, _)| !list)
+            .flat_map(|(_, lines)| lines)
+            .filter(|l| !l.is_empty())
+            .count();
+        let (in_list, lines) = blocks.last_mut().expect("starts with one");
+        match marker(line) {
+            Some((Part::Items, _)) if *in_list => lines.push(line),
+            Some((Part::Items, _)) => blocks.push((true, vec![line])),
+            // The form's own SUMMARY: line, after a line of preamble at most.
+            Some((_, rest)) if said == 0 || (said == 1 && !opened) => {
+                blocks.retain(|(list, _)| *list);
+                blocks.push((false, vec![rest]));
+                opened = true;
+            }
+            Some(_) if *in_list => blocks.push((false, vec![line])),
+            None if *in_list && ends_list(lines, line) => blocks.push((false, vec![line])),
+            _ => lines.push(line),
         }
+    }
+    let tasks =
+        |lines: &[&str]| -> Vec<String> { entries(lines).filter(|l| !is_none(l)).collect() };
+    let list = blocks
+        .iter()
+        .rposition(|(list, lines)| *list && !tasks(lines).is_empty());
+    let items = list.map(|n| tasks(&blocks[n].1)).unwrap_or_default();
+    let mut text: Vec<&str> = Vec::new();
+    for (n, (is_list, lines)) in blocks.iter().enumerate() {
+        if Some(n) != list && !(*is_list && tasks(lines).is_empty()) {
+            text.extend(lines);
+        }
+    }
+    // One blank line kept between the summary's sections (D192).
+    text.dedup_by(|a, b| a.is_empty() && b.is_empty());
+    return (text.join("\n").trim().to_string(), items);
+
+    /// What a list says, without its markers and bullets.
+    fn entries<'a>(lines: &'a [&str]) -> impl Iterator<Item = String> + 'a {
+        lines
+            .iter()
+            .map(|l| match marker(l) {
+                Some((_, rest)) => strip_bullet(rest),
+                None => strip_bullet(l),
+            })
+            .filter(|l| !l.is_empty())
     }
 }
 
-fn is_heading(line: &str) -> bool {
-    strip_bullet(line) == line
-        && (line.starts_with('#') || line.trim_end_matches('*').ends_with(':'))
+#[derive(PartialEq)]
+enum Part {
+    Before,
+    Summary,
+    Items,
+}
+
+fn marker(line: &str) -> Option<(Part, &str)> {
+    let t = line.trim_start_matches(['#', '*', ' ']);
+    let (head, rest) = match t.split_once(':') {
+        Some((h, r)) => (h, r),
+        None => (t, ""),
+    };
+    let head = head.trim().trim_end_matches('*').trim().to_lowercase();
+    let rest = rest.trim().trim_start_matches('*').trim();
+    const SUMMARY: [&str; 3] = ["summary", "סיכום", "תקציר"];
+    const ITEMS: [&str; 6] = [
+        "action items",
+        "action item",
+        "משימות",
+        "משימות לביצוע",
+        "פעולות",
+        "פריטי פעולה",
+    ];
+    if SUMMARY.contains(&head.as_str()) {
+        Some((Part::Summary, rest))
+    } else if ITEMS.contains(&head.as_str()) {
+        Some((Part::Items, rest))
+    } else {
+        None
+    }
+}
+
+/// Is `line` past the end of a list of action items? `list` = its marker line
+/// and what followed. A list of bullets, "None" or one task beside the marker
+/// ends at the next line that is no bullet; a list of plain lines at the next
+/// heading, unless it opens with one (grouped, by owner for example).
+fn ends_list(list: &[&str], line: &str) -> bool {
+    let is_bullet = |l: &str| strip_bullet(l) != l;
+    let is_heading = |l: &str| l.starts_with('#') || l.trim_end_matches('*').ends_with(':');
+    if line.is_empty() || is_bullet(line) {
+        return false;
+    }
+    if marker(list[0]).is_some_and(|(_, rest)| !rest.is_empty()) {
+        return true;
+    }
+    match list[1..].iter().find(|l| !l.is_empty()) {
+        None => false,
+        Some(first) if is_bullet(first) || is_none(first) => true,
+        Some(first) => is_heading(line) && !is_heading(first),
+    }
 }
 
 fn strip_bullet(s: &str) -> String {
@@ -632,7 +689,7 @@ fn summarise_on_engine(
     opts: &Options,
 ) -> Result<Summary, SummaryError> {
     let max = chunk_chars(hop.engine());
-    let custom = opts.prompt.as_deref();
+    let custom = opts.prompt.as_deref().filter(|c| !c.trim().is_empty());
     let mut calls = 0u32;
     let mut text = transcript.trim().to_string();
     let mut round = 0;
@@ -667,7 +724,16 @@ fn summarise_on_engine(
     let mut prompt = build_prompt(CleanTask::MeetingSummary, &text, language, custom);
     let (answer, usage) = call(hop, &prompt, opts)?;
     calls += 1;
-    let (mut summary, mut items) = parse(&crate::command::sanitize(&answer, None));
+    // An older server's answer is one to Murmur's own prompt.
+    let custom = custom.filter(|_| !usage.prompt_ignored);
+    let read = |answer: &str| {
+        let answer = crate::command::sanitize(answer, None);
+        match custom {
+            Some(_) => parse_edited(&answer),
+            None => parse(&answer),
+        }
+    };
+    let (mut summary, mut items) = read(&answer);
     let may_retry = hop.engine() != "cloud" || (calls as usize) < MAX_CLOUD_CALLS;
     // D216: an answer in a language the user's prompt names is no drift.
     let held = language == Some("he")
@@ -680,7 +746,7 @@ in Hebrew only. Do not translate them to English.",
         );
         let (again, _) = call(hop, &prompt, opts)?;
         calls += 1;
-        let (retry_summary, retry_items) = parse(&crate::command::sanitize(&again, None));
+        let (retry_summary, retry_items) = read(&again);
         if !retry_summary.is_empty() && !drifted(&retry_summary, &retry_items) {
             (summary, items) = (retry_summary, retry_items);
         }
