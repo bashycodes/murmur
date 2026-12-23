@@ -13,8 +13,12 @@ disabled without audio), copy, delete (after the confirm dialog), start and
 stop from the page with the live indicator, the meeting detection setting
 (D48: off by default, saved to prefs), and the meeting shortcut row in
 Settings -> Shortcuts, the Beta badges (D136) and the empty
-page of a fresh install (?meetings=0). Exits non-zero on the first failed check. Writes
-shots/meeting-{transcript,summary,list,empty,no-audio}-{light,dark}.png (gitignored).
+page of a fresh install (?meetings=0), and the search (?meetings=search):
+the list, no result, clearing it, the marks in an open meeting, Enter and
+Shift+Enter, a match only in the summary, and redraws while typing.
+Exits non-zero on the first failed check. Writes
+shots/meeting-{transcript,summary,list,empty,no-audio,search-list,search-none,search-open,search-summary}-{light,dark}.png
+(gitignored).
 """
 import sys
 from pathlib import Path
@@ -235,6 +239,125 @@ with sync_playwright() as p:
         pg.mouse.move(0, 0)
         pg.wait_for_timeout(500)
         pg.screenshot(path=str(out / f"meeting-empty-{scheme}.png"))
+
+    # Search.
+    pg.goto(f"http://127.0.0.1:{port}/notetaker-on/settings.html?meetings=search")
+    pg.wait_for_timeout(300)
+    pg.click('.lw-sidebar [data-page="meetings"]')
+    pg.wait_for_timeout(200)
+
+    def shoot(name):
+        for scheme in ("light", "dark"):
+            pg.emulate_media(color_scheme=scheme)
+            pg.mouse.move(0, 0)
+            pg.wait_for_timeout(500)
+            pg.screenshot(path=str(out / f"meeting-{name}-{scheme}.png"))
+        pg.emulate_media(color_scheme="light")
+
+    def find(text):
+        pg.fill("#mt_query", text)
+        pg.wait_for_timeout(300)
+
+    def ids():
+        return pg.eval_on_selector_all("#mt_list .lw-mt-row", "els => els.map(e => e.dataset.id)")
+
+    def redraw():
+        pg.evaluate("""() => window.__emit("meetings:changed", { recording: null, transcribing: { id: "other", percent: 41 }, queued: 0, warning: "" })""")
+        pg.wait_for_timeout(100)
+
+    found = lambda: pg.inner_text("#mt_found")
+    now = "document.querySelector('#mt_detail mark[aria-current]')"
+    in_view = f"(() => {{ const r = {now}.getBoundingClientRect(), s = document.querySelector('.lw-mt-search').getBoundingClientRect(); return r.top > s.bottom && r.bottom < innerHeight && s.top >= 0 && s.top < 180; }})()"
+    check(ids() == ["m5", "m2", "m0", "m3", "m1"], f"all of them before a search: {ids()}")
+    pg.get_by_role("searchbox", name="Search your meetings").focus()
+    pg.keyboard.type("installer", delay=30)
+    pg.wait_for_timeout(300)
+    check(ids() == ["m2"], f"only the meetings with the text: {ids()}")
+    redraw()
+    check(ids() == ["m2"] and pg.input_value("#mt_query") == "installer", "progress keeps the search")
+    check(pg.evaluate("document.activeElement.id") == "mt_query", "and the focus")
+    find("SPRING fair")
+    check(ids() == ["m5"], "title, any case")
+    find("e")
+    shoot("search-list")
+    find("<i>zebra</i> .*")
+    check(ids() == [] and pg.is_visible("#mt_none") and not pg.is_visible("#mt_empty"), "no result says so")
+    shoot("search-none")
+    find("")
+    check(len(ids()) == 5 and not pg.is_visible("#mt_none"), "cleared: all of them again")
+
+    # By keyboard from the box to the first match, far down the transcript.
+    pg.focus("#mt_query")
+    find("lantern")
+    for _ in range(5):
+        pg.keyboard.press("Tab")
+        if pg.evaluate("document.activeElement.className") == "lw-mt-open":
+            break
+    pg.keyboard.press("Enter")
+    pg.wait_for_timeout(300)
+    check(pg.is_visible("#mt_detail") and found() == "1 of 3", f"opened on its first match: {found()!r}")
+    check(pg.evaluate(in_view), "the first match and the box are in view")
+    check(pg.evaluate("document.activeElement.id") == "mt_query", "the box has the focus")
+    shoot("search-open")
+    pg.keyboard.press("Enter")
+    check(found() == "2 of 3" and tab_state()[0][1] == "true", "Enter: the next match")
+    pg.keyboard.press("Enter")
+    check(found() == "3 of 3" and tab_state()[1][1] == "true" and pg.evaluate(in_view), "then the one in the summary, on its tab")
+    pg.keyboard.press("Shift+Enter")
+    check(found() == "2 of 3" and tab_state()[0][1] == "true" and pg.evaluate(in_view), "Shift+Enter: back to the transcript")
+    top = pg.evaluate(f"{main}.scrollTop")
+    redraw()
+    check(found() == "2 of 3" and pg.evaluate(f"{main}.scrollTop") == top, "progress keeps the match and the scroll")
+    pg.keyboard.press("Enter")
+    pg.keyboard.press("Enter")
+    check(found() == "1 of 3", "round to the first")
+    pg.click("#mt_tab_summary")
+    pg.focus("#mt_query")
+    pg.keyboard.press("Enter")
+    check(found() == "3 of 3" and tab_state()[1][1] == "true", "goes on in the tab that is shown")
+
+    # The same box searches the open meeting.
+    pg.focus("#mt_query")
+    pg.keyboard.press("Control+a")
+    pg.keyboard.type("orchestra", delay=30)
+    pg.wait_for_timeout(300)
+    check(found() == "1 of 1" and tab_state()[1][1] == "true", "only in the summary: its tab")
+    check(pg.inner_text("#mt_items mark") == "orchestra", "marked in the action items")
+    check(pg.evaluate("document.activeElement.id") == "mt_query", "typing keeps the focus")
+    shoot("search-summary")
+    find("הפגישה מחר")
+    check(pg.locator("#mt_turns mark").count() == 12 and tab_state()[0][1] == "true", "Hebrew without vowel marks")
+    check(pg.inner_text(f"#mt_turns mark >> nth=0") == "הַפְּגִישָׁה מָחָר", "marked with its vowel marks")
+    find("<b>fair</b> & (a+b)*")
+    check(pg.locator("#mt_turns mark").count() == 12 and pg.locator("#mt_turns b").count() == 0, "text stays text, never HTML")
+    find("zebra")
+    check(found() == "No matches" and pg.locator("#mt_detail mark").count() == 0, "no match in the meeting")
+    pg.click("#mt_back")
+    pg.wait_for_timeout(200)
+    check(ids() == [] and found() == "", "back on the list, the search is kept")
+    find("the installer build is ready for")
+    pg.click('#mt_list [data-id="m2"] .lw-mt-open')
+    pg.wait_for_timeout(200)
+    check(found() == "1 of 2", "another meeting opens on its own first match")
+    find("")
+    check(found() == "" and pg.locator("#mt_detail mark").count() == 0, "cleared: no marks")
+    pg.click("#mt_back")
+    pg.wait_for_timeout(200)
+    check(len(ids()) == 5, "and the whole list")
+    # A meeting found by its title alone.
+    pg.evaluate("window.__TAURI__.core.invoke('meeting_rename', { id: 'm0', title: 'Kiosk rota' })")
+    find("kiosk")
+    pg.click('#mt_list [data-id="m0"] .lw-mt-open')
+    pg.wait_for_timeout(200)
+    check(found() == "In the title" and tab_state()[0][1] == "true", f"only in the title: says so ({found()!r})")
+    pg.click("#mt_back")
+    find("")
+    # Going back while the meeting is still being read stays on the list.
+    pg.click('#mt_list [data-id="m2"] .lw-mt-open')
+    pg.wait_for_timeout(200)
+    pg.evaluate("""() => { window.__emit("meetings:changed", { recording: null, transcribing: null, queued: 0, warning: "" }); document.getElementById("mt_back").click(); }""")
+    pg.wait_for_timeout(200)
+    check(pg.is_visible("#mt_list_view") and not pg.is_visible("#mt_detail"), "Back wins over a redraw")
     check(errors == [], f"no page errors {errors}")
     b.close()
 print("MEETINGS PAGE CHECK PASSED")

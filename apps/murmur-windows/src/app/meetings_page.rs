@@ -258,11 +258,17 @@ pub(super) async fn meeting_toggle(state: tauri::State<'_, AppState>) -> Result<
         .map_err(|e| e.to_string())?
 }
 
+/// The Meetings list, or the meetings that contain `query`. Off the main
+/// thread: it reads every meeting file.
 #[tauri::command]
-pub(super) fn meeting_list(
+pub(super) async fn meeting_list(
     state: tauri::State<'_, AppState>,
+    query: String,
 ) -> Result<Vec<meetings::store::MeetingMeta>, String> {
-    Ok(meetings_of(&state)?.list())
+    let m = meetings_of(&state)?.clone();
+    tauri::async_runtime::spawn_blocking(move || m.list(&query))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAIN_NAV } from "../dist/nav.js";
-import { languageRows, meetingsPage } from "../dist/pages/meetings.js";
+import { findText, languageRows, meetingsPage } from "../dist/pages/meetings.js";
 import { NOTETAKER_ENABLED } from "../dist/pages/notetaker.js";
 
 test("Meetings is in the sidebar, marked Beta", () => {
@@ -33,4 +33,29 @@ test("the language menu: Automatic, Hebrew, English, own languages, Mixed (D215)
   assert.deepEqual(languageRows([], "").slice(0, 2), [["", "Language"], ["auto", "Automatic"]]);
   // A pick made with other dictation languages still shows.
   assert.deepEqual(languageRows([], "ru")[3], ["ru", "Russian"]);
+});
+
+test("search marks: any case, Hebrew vowel marks, special characters", () => {
+  const found = (text, query) => findText(text, query).map(([a, b]) => text.slice(a, b));
+  assert.deepEqual(findText("Plan the plan", " PLAN "), [[0, 4], [9, 13]]);
+  // With marks in the text, in the query, or in both; a match takes its marks.
+  assert.deepEqual(found("שָׁלוֹם, פְּגִישָׁה מָחָר.", "מחר"), ["מָחָר"]);
+  assert.deepEqual(found("ניפגש מחר", "מָחָר"), ["מחר"]);
+  assert.deepEqual(found("שָׁלוֹם", "שלו"), ["שָׁלוֹ"]);
+  // Characters HTML or a pattern would read as something else.
+  for (const q of ["<b>", "& (a", "(a+b)*", "[x]", "\\d"]) {
+    assert.deepEqual(found("<b>1</b> & (a+b)* [x] \\d", q), [q]);
+  }
+  assert.deepEqual(findText("a.b", "a+b"), []);
+  assert.deepEqual(findText("some text", ".*"), []);
+  assert.deepEqual(findText("aaaa", "aa"), [[0, 2], [2, 4]]);
+  // Characters of two code units, before the match and in it.
+  assert.deepEqual(found("🎉 İstanbul İ", "i"), ["İ", "İ"]);
+  assert.deepEqual(found("🎉🎉 done", "🎉 d"), ["🎉 d"]);
+  for (const q of ["", "  ", "\u05b8"]) assert.deepEqual(findText("a text", q), []);
+});
+
+test("the search box is named for screen readers", () => {
+  assert.match(meetingsPage.template, /<input id="mt_query"[^>]*type="search"[^>]*aria-label="Search your meetings"/);
+  assert.match(meetingsPage.template, /id="mt_found"[^>]*role="status"/);
 });
