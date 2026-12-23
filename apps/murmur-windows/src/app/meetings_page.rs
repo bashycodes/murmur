@@ -43,12 +43,19 @@ pub(super) const MEETING_MAX_YIELD: Duration = Duration::from_secs(600);
 pub(super) fn setup_meetings(
     app: &AppHandle,
     dictating: Arc<std::sync::atomic::AtomicBool>,
+    runner: crate::action_run::Runner,
 ) -> Arc<Meetings> {
     let st = app.state::<AppState>();
     let prefs = st.prefs.clone();
     let appdata = st.appdata.clone();
     let creds = st.creds.clone();
     let summary_busy = dictating.clone();
+    let plugins = meetings::plugins::AppPlugins::new(
+        prefs.clone(),
+        runner,
+        dictating.clone(),
+        MEETING_MAX_YIELD,
+    );
     let p = prefs.clone();
     let h = app.clone();
     let engine: meetings::EngineFactory = Arc::new(move || {
@@ -108,6 +115,7 @@ pub(super) fn setup_meetings(
                 ..Default::default()
             },
         }),
+        plugins: Some(Arc::new(plugins)),
     }));
     let h = app.clone();
     m.on_change(move |v| show_meeting_view(&h, v));

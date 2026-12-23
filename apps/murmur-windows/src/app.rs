@@ -887,7 +887,9 @@ pub fn run() {
             // resumed transcription, no call detector); its meetings on
             // disk stay as they are.
             if meetings::NOTETAKER_ENABLED {
-                let m = setup_meetings(&handle, dictating.clone());
+                // Never cancelled: Esc belongs to a dictation.
+                let runner = controller.action_runner(Default::default());
+                let m = setup_meetings(&handle, dictating.clone(), runner);
                 let _ = app.state::<AppState>().meetings.set(m.clone());
                 setup_meeting_detection(&handle, m);
             }

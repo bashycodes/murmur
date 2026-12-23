@@ -10,6 +10,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+mod plugins;
+
 const S: usize = 16_000;
 
 fn tmp(name: &str) -> PathBuf {
@@ -134,6 +136,15 @@ fn rig(name: &str, fail: bool) -> Rig {
 }
 
 fn rig_with(name: &str, fail: bool, summaries: Option<Summaries>) -> Rig {
+    rig_plugins(name, fail, summaries, None)
+}
+
+fn rig_plugins(
+    name: &str,
+    fail: bool,
+    summaries: Option<Summaries>,
+    plugins: Option<Arc<dyn super::plugins::Plugins>>,
+) -> Rig {
     let dir = tmp(name);
     let sinks: Sinks = Arc::new(Mutex::new(None));
     let now = Arc::new(AtomicU64::new(50_000));
@@ -167,6 +178,7 @@ fn rig_with(name: &str, fail: bool, summaries: Option<Summaries>) -> Rig {
         },
         keep_audio: store::KEEP_AUDIO,
         summaries,
+        plugins,
     });
     Rig {
         m,
@@ -480,6 +492,7 @@ fn an_engine_that_cannot_load_fails_the_meeting_and_retry_runs_it_again() {
         params: MeetingParams::default(),
         keep_audio: 3,
         summaries: None,
+        plugins: None,
     });
     let id = m.start(None).unwrap();
     sinks.lock().unwrap().as_mut().unwrap().0(&voiced(150.0, 2_000));
@@ -667,6 +680,7 @@ fn a_dictation_started_mid_job_is_not_held_up_by_the_meeting() {
         },
         keep_audio: store::KEEP_AUDIO,
         summaries: None,
+        plugins: None,
     });
     let r = Rig {
         m,

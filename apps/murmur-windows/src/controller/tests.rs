@@ -1264,6 +1264,23 @@ fn a_dry_run_stops_before_the_sinks() {
     assert!(sent.lock().unwrap().is_empty() && spawned.lock().unwrap().is_empty());
 }
 
+#[test]
+fn a_meeting_plugins_test_uses_the_made_up_meeting() {
+    let (mut r, sent, _) = test_tab_rig();
+    let mut a = r.c.prefs.read().unwrap().voice_actions.items[0].clone();
+    a.id = "va_t".into();
+    a.trigger = murmur_core::actions::Trigger::MeetingEnd;
+    test_draft(&mut r, a, true, None, "");
+    let (_, steps) = wait_steps(&r, 1);
+    assert!(steps.iter().all(|s| s["ok"] == true), "{steps:?}");
+    let m = crate::meetings::plugins::sample();
+    let last = steps.last().unwrap()["input"].as_str().unwrap();
+    let body: serde_json::Value = serde_json::from_str(last).unwrap();
+    assert_eq!(body["text"], m.summary.unwrap().text);
+    assert_eq!(body["fields"]["meeting.title"], m.title.unwrap());
+    assert!(sent.lock().unwrap().is_empty());
+}
+
 /// `steps` (JSON) as plugin `va_t`, with the AI answering a title.
 fn popup_rig(steps: &str, entry: &str) -> Rig {
     let mut prefs = Prefs::default();

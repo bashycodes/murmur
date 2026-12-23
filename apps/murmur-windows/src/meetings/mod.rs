@@ -11,6 +11,8 @@
 //!   same queue asks the user's AI cleanup order for a summary and action
 //!   items (`murmur_core::summary`), stored with the meeting; Regenerate
 //!   ([`Meetings::summarise`]) runs it again.
+//! * [`plugins`]: plugins that start when a meeting ends (D217), each once
+//!   per meeting, after its first summary.
 //!
 //! [`Meetings`] is the service the shell drives (tray item, shortcut,
 //! Meetings page). It is platform independent: the OS captures come in
@@ -40,6 +42,7 @@ pub const NOTETAKER_OFF_MSG: &str = "The Notetaker is not available in this vers
 pub const SUMMARIES_OFF_MSG: &str = "Meeting summaries are off";
 
 pub mod detect;
+pub mod plugins;
 pub mod record;
 pub mod store;
 pub mod transcript;
@@ -56,6 +59,7 @@ use murmur_core::engines::{Engine, Function};
 use murmur_router::meeting::{ChunkTranscriber, MeetingParams};
 use serde::Serialize;
 
+use plugins::PluginRun;
 use record::{Clock, Recorder, Sink, Source};
 use store::{Meeting, MeetingMeta, MeetingStore, MeetingSummary, Status, SummaryStatus};
 use transcript::{CancelSlot, AUTO, CANCELLED, MIXED};
@@ -306,17 +310,20 @@ pub struct Progress {
 
 pub type Listener = Box<dyn Fn(&View) + Send + Sync>;
 
-/// A queued piece of work: a meeting's transcription or its summary.
+/// A queued piece of work: a meeting's transcription, its summary, or only
+/// the plugins an earlier run of the app left waiting (D217; they follow
+/// the other two too).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
     Transcribe(String),
     Summarise(String),
+    Plugins(String),
 }
 
 impl Job {
     fn id(&self) -> &str {
         match self {
-            Job::Transcribe(id) | Job::Summarise(id) => id,
+            Job::Transcribe(id) | Job::Summarise(id) | Job::Plugins(id) => id,
         }
     }
 }
@@ -339,6 +346,7 @@ struct Inner {
     params: MeetingParams,
     keep_audio: usize,
     summaries: Option<Summaries>,
+    plugins: Option<Arc<dyn plugins::Plugins>>,
     listener: Mutex<Option<Listener>>,
     active: Mutex<Option<Active>>,
     job: Mutex<Option<Progress>>,
@@ -407,11 +415,89 @@ impl Inner {
         let Some(job) = self.queue.lock().unwrap().pop_front() else {
             return false;
         };
-        match job {
-            Job::Transcribe(id) => self.run_job(&id),
-            Job::Summarise(id) => self.run_summary(&id),
+        match &job {
+            Job::Transcribe(id) => self.run_job(id),
+            Job::Summarise(id) => self.run_summary(id),
+            Job::Plugins(_) => {}
         }
+        self.run_plugins(job.id());
         true
+    }
+
+    /// D217: `m` ends now (the caller saves): the plugins on at this moment
+    /// are the only ones that will ever run for it.
+    fn note_plugins(&self, m: &mut Meeting) {
+        let on = self.plugins.as_ref().map(|p| p.on_now());
+        let run = |id| PluginRun {
+            id,
+            ..PluginRun::default()
+        };
+        m.plugins = on.unwrap_or_default().into_iter().map(run).collect();
+    }
+
+    /// Run the plugins still waiting for meeting `id`, one after another,
+    /// once its first summary is there (or known not to come).
+    /// Each is marked in the file before it starts, and one whose mark can't
+    /// be saved doesn't start: at most one run, whatever happens after.
+    fn run_plugins(&self, id: &str) {
+        let Some(p) = self.plugins.clone() else {
+            return;
+        };
+        loop {
+            let (m, at, why) = {
+                let _io = self.io.lock().unwrap();
+                let Some(mut m) = self.store.get(id) else {
+                    return;
+                };
+                if m.status != Status::Done {
+                    return;
+                }
+                let Some(at) = m.plugins.iter().position(PluginRun::due) else {
+                    return;
+                };
+                let why = match m.summary.as_ref().map(|s| (s.status, &s.error)) {
+                    Some((SummaryStatus::Done, _)) => None,
+                    // Queued: they run after that job.
+                    Some((SummaryStatus::Pending, _)) => return,
+                    Some((SummaryStatus::Failed, e)) => Some(e.clone().unwrap_or_default()),
+                    None => Some(SUMMARIES_OFF_MSG.to_string()),
+                };
+                let r = &mut m.plugins[at];
+                r.at_ms = (self.wall)();
+                r.text = match &why {
+                    Some(w) => format!("Didn't run: {w}"),
+                    None => plugins::STOPPED.into(),
+                };
+                if let Err(e) = self.store.save(&m) {
+                    return self.log(&format!("save {id}: {e}"));
+                }
+                (m, at, why)
+            };
+            let plugin = m.plugins[at].id.clone();
+            if why.is_some() {
+                self.log(&format!("plugin {plugin} not run for {id}: no summary"));
+                self.notify();
+                continue;
+            }
+            // Its own thread, so a panic doesn't end the meetings' jobs.
+            let (ok, text) = std::thread::scope(|s| s.spawn(|| p.run(&plugin, &m)).join())
+                .unwrap_or_else(|_| (false, crate::controller::ACTION_FAILED.into()));
+            {
+                let _io = self.io.lock().unwrap();
+                if let Some(mut cur) = self.store.get(id) {
+                    if let Some(r) = cur.plugins.get_mut(at) {
+                        (r.ok, r.text) = (ok, text);
+                    }
+                    if let Err(e) = self.store.save(&cur) {
+                        self.log(&format!("save {id}: {e}"));
+                    }
+                }
+            }
+            // Never the result's text: it can quote the meeting.
+            let how = if ok { "worked" } else { "failed" };
+            self.log(&format!("plugin {plugin} for {id} {how}"));
+            self.notify();
+        }
     }
 
     /// D53: queue a summary of `m` (a done meeting) and mark it pending in
@@ -660,6 +746,8 @@ pub struct Options {
     pub keep_audio: usize,
     /// D53: summaries after transcription; `None` = none are made.
     pub summaries: Option<Summaries>,
+    /// D217: the plugins to run after a meeting; `None` = none.
+    pub plugins: Option<Arc<dyn plugins::Plugins>>,
 }
 
 impl Meetings {
@@ -678,6 +766,7 @@ impl Meetings {
             params: o.params,
             keep_audio: o.keep_audio,
             summaries: o.summaries,
+            plugins: o.plugins,
             listener: Mutex::new(None),
             active: Mutex::new(None),
             job: Mutex::new(None),
@@ -789,6 +878,7 @@ impl Meetings {
                 m.duration_ms = r.duration_ms;
                 m.system_silent = r.captured[1] == 0;
                 m.status = Status::Transcribing;
+                i.note_plugins(&mut m);
                 i.log(&format!(
                     "stopped {}: {} ms, mic {} / system {} samples",
                     a.id, r.duration_ms, r.captured[0], r.captured[1]
@@ -956,6 +1046,10 @@ impl Meetings {
         for mut m in i.store.all().into_iter().rev() {
             if !matches!(m.status, Status::Recording | Status::Transcribing) {
                 i.resume_summary(&m);
+                // D217: plugins the last run had not started.
+                if m.plugins.iter().any(PluginRun::due) {
+                    i.push(Job::Plugins(m.id.clone()));
+                }
                 continue;
             }
             if !i.store.has_audio(&m.id) {
@@ -970,6 +1064,8 @@ impl Meetings {
                     m.duration_ms = r.duration() as u64 * 1000 / record::RATE;
                 }
                 m.status = Status::Transcribing;
+                // It ended when the app did.
+                i.note_plugins(&mut m);
                 let _ = i.store.save(&m);
             }
             i.log(&format!("resuming {}", m.id));

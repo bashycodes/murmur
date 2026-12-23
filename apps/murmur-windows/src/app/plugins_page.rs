@@ -86,7 +86,9 @@ pub(super) fn voice_action_test(
     dry_run: bool,
     step: Option<String>,
 ) -> Result<(), String> {
-    if text.trim().is_empty() {
+    // D217: a meeting plugin runs on a made-up meeting, not typed text.
+    let typed = action.trigger != murmur_core::actions::Trigger::MeetingEnd;
+    if typed && text.trim().is_empty() {
         return Err("Type some sample text".into());
     }
     let tx = state.input.get().ok_or("dictation is not running yet")?;

@@ -104,12 +104,18 @@ pub fn script_env(
     out
 }
 
-/// The dictation a run starts from (a typed test: its text, both ways).
+/// The dictation a run starts from (a typed test: its text, both ways), or
+/// a meeting (`meetings::plugins::dictated`, D217).
+#[derive(Default)]
 pub struct Dictated {
     pub text: String,
     pub raw: String,
     pub app: String,
     pub now_ms: u64,
+    /// What an AI step reads instead of `text`.
+    pub ai_text: Option<String>,
+    /// Values every sink gets beside an AI step's fields.
+    pub fields: Map<String, Value>,
 }
 
 /// What the steps run with: the same for a dictation and a test.
@@ -151,8 +157,9 @@ impl Runner {
             None => None,
             Some(_) if routed.is_some() => routed,
             Some((id, prompt, fields)) => {
+                let text = d.ai_text.as_deref().unwrap_or(&d.text);
                 let (r, step) =
-                    self.interpret(id, prompt, fields, &d.text, self.selection && rewrites(a));
+                    self.interpret(id, prompt, fields, text, self.selection && rewrites(a));
                 steps.push(step);
                 match r {
                     Some(Ok(f)) => Some(f),
@@ -162,6 +169,13 @@ impl Runner {
                     None => return (Report(vec![(Sink::Action, Outcome::Done)]), steps),
                 }
             }
+        };
+        let fields = if d.fields.is_empty() {
+            fields
+        } else {
+            let mut all = d.fields.clone();
+            all.extend(fields.unwrap_or_default());
+            Some(all)
         };
         let body = crate::webhook::body(&d.text, &d.raw, &d.app, d.now_ms, fields);
         let Some((kind, s)) = a.sink().and_then(|s| Some((Sink::of(&s.kind)?, s))) else {
