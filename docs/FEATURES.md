@@ -111,10 +111,11 @@ same names and shortcuts.
 
 **Plugins after a meeting** (Windows). A plugin can start by itself when a
 meeting's summary is ready, once per meeting, and send it to a webhook or a
-script, with an Ask AI step first if you like. Meetings recorded before the
-plugin was on, a new summary and a new transcription never start it. When
-the summary fails or summaries are off it doesn't run, and its card on the
-Plugins page says why.
+script, with an Ask AI step first if you like. When the transcription or the
+summary fails, or summaries are off, its card on the Plugins page says why,
+and it runs once a new one works. After it ran, a new summary or
+transcription doesn't start it again, and a meeting recorded before the
+plugin was on never does. Deleting the meeting stops it.
 *How:* Plugins → a plugin → Trigger → Starts → **When a meeting ends**.
 
 The step's text (`{{text}}`) is the summary. A webhook's Body can also use:
@@ -128,8 +129,10 @@ The step's text (`{{text}}`) is the summary. A webhook's Body can also use:
 | `{{fields.meeting.start}}` | when it started, in UTC: `2026-09-21T14:13:20.000Z` |
 
 For example `{"title": "{{fields.meeting.title}}", "notes": "{{text}}"}`; keep
-each value inside quotes. With no Body, and for a script, the same values
-are in the JSON's `fields` (`"meeting.title": …`). An Ask AI step reads the
+each value inside quotes. With no Body a webhook gets the title, start,
+summary and action items, in the JSON's `fields` (`"meeting.title": …`). The
+transcript is sent only when the Body names it. A script runs on your PC and
+gets all of them, the transcript too, on stdin. An Ask AI step reads the
 title, start, summary and action items, not the transcript.
 
 **Command Mode** (Both). Select text and say what to do with it: "make it

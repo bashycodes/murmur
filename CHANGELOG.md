@@ -22,8 +22,8 @@ commit (`0.1.0+<sha>`) once versioning landed. The first tagged release is
 - murmur-server: an organization setup file (`org_setup` / `MURMUR_ORG_SETUP`) with the settings new apps start with: engines, AI server models, cleanup level, languages, summary prompt and speech model source. The server hands it to every signed-in app; the apps don't use it yet.
 - Windows: a search box on the Meetings page finds meetings by their title, transcript or summary; in an open meeting the matches are marked, and Enter and Shift+Enter move between them.
 - Windows, Meetings: edit the prompt your meeting summaries are written with (Settings › Functions › Summaries › Summary prompt). The next summary or Regenerate uses it on every engine, and Reset brings Murmur's prompt back. A Murmur server from before this version keeps its own prompt and the summary says so.
-- Windows Plugins: a plugin can start by itself when a meeting ends, once its summary is ready, and send the title, summary, action items, transcript and start time to a webhook or a script; its card says how the last meeting's run went;
-- Windows Plugins: a webhook step after a meeting has a Body box for a custom JSON body.
+- Windows Plugins: a plugin can start by itself when a meeting ends, once its summary is ready, and send the title, start time, summary and action items to a webhook or a script; its card says how the last meeting's run went;
+- Windows Plugins: a webhook step has a Body box for a custom JSON body (it can add the meeting's transcript) when the plugin starts after a meeting, or already has a Body, such as one made on the phone.
 
 ### Fixed
 

@@ -118,9 +118,10 @@ only; transcripts stay until deleted on the Meetings page.
 
 A plugin can start when a meeting ends (D217, `src/meetings/plugins.rs`).
 The JSON's `plugins` lists the ones that were on when the recording
-stopped, each with when it ran (`at_ms`, 0 = waiting for the summary) and
-how it went. It is the once-only mark: written before the plugin starts,
-and never added to later.
+stopped, and nothing is added to it later. `ran` is the once-only mark,
+written right before the plugin's first step; until then it waits for a
+summary that works. `text` is how it went or why it didn't run, `at_ms` when
+that was written (0 = nothing to say yet).
 
 Meeting detection (D48, off by default; Meetings page → "When a Zoom,
 Webex or Jabber call starts"): every 3 s the app checks whether Zoom,

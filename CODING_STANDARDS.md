@@ -30,7 +30,10 @@ Each rule comes from a problem a review caught before merge.
   and (D105, D124) the
   webhook of a Windows voice action: its URL, which the user typed, and the
   action's own shortcut (D170: or switching it on, for Auto) are the
-  consent for what Settings says is sent there.
+  consent for what Settings says is sent there. For one that starts when a
+  meeting ends (D217) switching it on is the consent for what its editor
+  says is sent: the transcript, other people's words, only when the Body
+  names it. Imported ones arrive off.
 
 ## UI copy
 
