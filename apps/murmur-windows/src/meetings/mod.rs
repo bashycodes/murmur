@@ -168,8 +168,7 @@ impl ChunkTranscriber for YieldToDictation {
 }
 
 /// Notes which route served each chunk of a job: a debug-log line per
-/// chunk (route and engine, never the text) and a count per route for the
-/// meeting's JSON ([`Meeting::routes`]).
+/// chunk (route and engine, never the text) and a count per route.
 pub struct RouteTally {
     inner: Arc<dyn ChunkTranscriber + Send + Sync>,
     counts: Mutex<std::collections::BTreeMap<String, u32>>,
@@ -540,7 +539,8 @@ impl Inner {
             )
         });
         *self.cancel.lock().unwrap() = None;
-        let result = result.and_then(|new| transcript::replacing(&m.turns, new));
+        let result =
+            result.and_then(|(new, routes)| Ok((transcript::replacing(&m.turns, new)?, routes)));
         {
             let _io = self.io.lock().unwrap();
             match (&result, self.store.get(id)) {
@@ -548,10 +548,10 @@ impl Inner {
                 (_, None) => {}
                 // Quit (or deleted): stays "transcribing", resumes next start.
                 (Err(e), Some(_)) if e == CANCELLED => {}
-                (Ok(turns), Some(mut cur)) => {
+                (Ok((turns, routes)), Some(mut cur)) => {
                     cur.turns = turns.clone();
                     cur.language = Some(language);
-                    cur.routes = tally.as_ref().map(|t| t.counts()).unwrap_or_default();
+                    cur.routes = routes.clone();
                     cur.status = Status::Done;
                     cur.error = None;
                     // D53: a new transcript gets a new summary.
@@ -572,7 +572,7 @@ impl Inner {
             }
         }
         self.log(&match &result {
-            Ok(t) => format!(
+            Ok((t, _)) => format!(
                 "transcribed {id}: {} turns, {} ms audio in {} ms, chunks by route {:?}",
                 t.len(),
                 m.duration_ms,

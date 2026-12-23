@@ -278,8 +278,8 @@ fn main_language(tracks: &[Vec<Segment>; 2], own: &[String]) -> Option<String> {
         .map(|(l, _)| l)
 }
 
-/// Quiet kept around a redone piece's speech, so soft first and last
-/// sounds survive (the VAD's own padding).
+/// Quiet kept on each side of a redone piece's speech, so soft first and
+/// last sounds survive: at least what the VAD keeps (300 ms, 400 ms).
 const REDO_PAD_MS: u64 = 400;
 
 /// `from_ms..to_ms` of a recording (`super::record`: 16 kHz mono PCM16).
@@ -360,6 +360,7 @@ fn redo_other_languages(
             let s = &mut tracks[t][i];
             s.text = texts.join(" ");
             s.language = Some(main.clone());
+            s.engine = again[0].engine.clone();
         }
         on_progress((n + 1) as f32 * 100.0 / other.len() as f32);
     }
@@ -367,34 +368,42 @@ fn redo_other_languages(
 }
 
 /// Transcribe both files of a meeting (`paths` = mic, system) and merge
-/// them. `one_language` = redo the pieces that came out in another language
+/// them. `redo_others` = redo the pieces that came out in another language
 /// than the meeting's main one (D215). `on_progress` gets 0-100 over the
-/// whole job.
+/// whole job. Returns the turns and how many pieces each route transcribed
+/// ([`super::store::Meeting::routes`]).
 pub fn transcribe_meeting(
     engine: Arc<dyn ChunkTranscriber + Send + Sync>,
     cfg: &SessionConfig,
     paths: [&Path; 2],
     params: MeetingParams,
     cancel: &CancelSlot,
-    one_language: bool,
+    redo_others: bool,
     mut on_progress: impl FnMut(f32),
-) -> Result<Vec<Turn>, String> {
+) -> Result<(Vec<Turn>, BTreeMap<String, u32>), String> {
     let engine = Arc::new(DynEngine(engine));
     let mut out: [Vec<Segment>; 2] = Default::default();
     // The last tenth is the redo's.
-    let share = if one_language { 0.9 } else { 1.0 };
+    let share = if redo_others { 0.9 } else { 1.0 };
     for (i, slot) in out.iter_mut().enumerate() {
         *slot = transcribe_file(&engine, cfg, paths[i], params, cancel, |p| {
             on_progress((i as f32 * 100.0 + p) / 2.0 * share)
         })?;
     }
-    if one_language {
+    if redo_others {
         redo_other_languages(&engine, cfg, paths, params, cancel, &mut out, |p| {
             on_progress(90.0 + p / 10.0)
         })?;
     }
     on_progress(100.0);
-    Ok(merge(&out[0], &out[1]))
+    let mut routes = BTreeMap::new();
+    for s in out.iter().flatten() {
+        let route = s.engine.clone().filter(|r| !r.is_empty());
+        *routes
+            .entry(route.unwrap_or_else(|| "none".into()))
+            .or_default() += 1;
+    }
+    Ok((merge(&out[0], &out[1]), routes))
 }
 
 /// `new`, when it may replace the transcript `old` (D215): it has text,

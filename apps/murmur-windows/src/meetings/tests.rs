@@ -922,6 +922,16 @@ fn said(language: Option<&str>, text: &str) -> CommitResult {
     }
 }
 
+fn on(route: &str, r: CommitResult) -> CommitResult {
+    CommitResult {
+        route: Some(murmur_core::RouteInfo {
+            engine: route.into(),
+            ..Default::default()
+        }),
+        ..r
+    }
+}
+
 fn broken() -> CommitResult {
     CommitResult {
         status: murmur_core::CommitStatus::Error,
@@ -988,8 +998,12 @@ impl Rig {
 #[test]
 fn pieces_in_another_language_are_redone_in_the_meetings_main_one() {
     let r = rig("mainlang", false);
-    let mut answers = eight_hebrew_two_english();
-    answers.extend([said(Some("he"), "תיקון ראשון"), said(None, "תיקון שני")]);
+    let first = eight_hebrew_two_english().into_iter();
+    let mut answers: Vec<CommitResult> = first.map(|a| on("remote", a)).collect();
+    answers.extend([
+        on("local", said(Some("he"), "תיקון ראשון")),
+        on("remote", said(None, "תיקון שני")),
+    ]);
     let m = r.ten_pieces(answers);
     assert_eq!(m.status, Status::Done, "{m:?}");
     assert_eq!(m.turns.len(), 10, "{:?}", m.turns);
@@ -1009,6 +1023,8 @@ fn pieces_in_another_language_are_redone_in_the_meetings_main_one() {
     assert_eq!(redone("תיקון ראשון").speaker, transcript::Speaker::Me);
     assert!(redone("תיקון שני").start_ms.abs_diff(4_000) <= 300);
     assert_eq!(redone("תיקון שני").speaker, transcript::Speaker::Others);
+    // A redone piece counts once, on the route that redid it.
+    assert_eq!((m.routes["remote"], m.routes["local"]), (9, 1));
 }
 
 #[test]
@@ -1177,14 +1193,14 @@ fn a_hebrew_meeting_on_a_real_engine() {
     let engine = Arc::new(RouteTally::new(Arc::new(core), |l| eprintln!("{l}")));
     let latin = |pick: &str| {
         let mut cfg = session_config(&crate::prefs::Prefs::default());
-        let one_language = transcript::use_language(&mut cfg, pick);
-        let turns = transcript::transcribe_meeting(
+        let redo_others = transcript::use_language(&mut cfg, pick);
+        let (turns, _) = transcript::transcribe_meeting(
             engine.clone(),
             &cfg,
             [mic.as_ref(), system.as_ref()],
             MeetingParams::default(),
             &Default::default(),
-            one_language,
+            redo_others,
             |_| {},
         )
         .unwrap();

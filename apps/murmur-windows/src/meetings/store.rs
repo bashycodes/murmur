@@ -120,10 +120,11 @@ pub struct Meeting {
     /// language code. Absent = not picked: dictation's language.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    /// Which route transcribed the meeting's chunks, as chunk counts by
+    /// Which route transcribed the meeting's pieces, as piece counts by
     /// route (`local` = this PC, `remote` = the user's server, `cloud` =
-    /// OpenRouter; `none` = a chunk no route served). Set by the last
-    /// finished transcription job; empty before one.
+    /// OpenRouter; `none` = a piece no route served). A redone piece counts
+    /// once (D215). Set by the last finished transcription job; empty
+    /// before one.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub routes: std::collections::BTreeMap<String, u32>,
     /// D53: the AI summary; absent in files written before it, and until
