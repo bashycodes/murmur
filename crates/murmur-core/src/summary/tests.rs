@@ -535,6 +535,53 @@ fn a_prompt_without_action_items_still_gives_a_page() {
     }
 }
 
+/// D216: a prompt may ask for its own "Action items" (or "Summary")
+/// heading. Only the last action-items line is the page's marker.
+#[test]
+fn headings_the_users_prompt_asks_for_stay_in_the_summary() {
+    for (answer, text, items) in [
+        (
+            "SUMMARY:\nAction items:\n- Me: book the room\n\nRisks:\n- The supplier is late\n\
+ACTION ITEMS:\n- Me: book the room",
+            "Action items:\n- Me: book the room\n\nRisks:\n- The supplier is late",
+            vec!["Me: book the room"],
+        ),
+        (
+            "SUMMARY:\nמשימות:\n- אני: להזמין חדר\n\nסיכונים:\n- הספק מאחר\n\
+ACTION ITEMS:\n- אני: להזמין חדר",
+            "משימות:\n- אני: להזמין חדר\n\nסיכונים:\n- הספק מאחר",
+            vec!["אני: להזמין חדר"],
+        ),
+        (
+            "SUMMARY:\nAction items: one, below\n\nSummary:\nA short call.\nACTION ITEMS:\n- None",
+            "Action items: one, below\n\nSummary:\nA short call.",
+            vec![],
+        ),
+        // The model wrote the action items once, as the prompt's first section.
+        (
+            "SUMMARY:\nAction items:\n- Me: book the room\n\nRisks:\n- The supplier is late",
+            "Risks:\n- The supplier is late",
+            vec!["Me: book the room"],
+        ),
+        (
+            "משימות:\n- אני: להזמין חדר\n\n**סיכונים:**\n- הספק מאחר",
+            "**סיכונים:**\n- הספק מאחר",
+            vec!["אני: להזמין חדר"],
+        ),
+        (
+            "ACTION ITEMS:\n- Me: book the room\nSUMMARY:\nA short call.",
+            "A short call.",
+            vec!["Me: book the room"],
+        ),
+    ] {
+        let (s, i) = parse(answer);
+        assert_eq!(
+            (s.as_str(), i),
+            (text, items.iter().map(|t| t.to_string()).collect())
+        );
+    }
+}
+
 #[test]
 fn the_notes_of_a_long_meeting_keep_what_the_users_prompt_asks_about() {
     let f = Fake::new("local", ANSWER);

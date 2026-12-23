@@ -377,9 +377,19 @@ pub fn parse(answer: &str) -> (String, Vec<String>) {
     }
     let mut part = Part::Before;
     let (mut summary, mut items, mut before) = (Vec::new(), Vec::new(), Vec::new());
-    for raw in answer.lines() {
-        let line = raw.trim();
-        if let Some((m, rest)) = marker(line) {
+    let lines: Vec<&str> = answer.lines().map(str::trim).collect();
+    // D216: the prompt's own ACTION ITEMS: line comes last. An earlier one is
+    // a heading the user's prompt asked for, and so is a "Summary:" below the
+    // summary's first line.
+    let last_items = lines
+        .iter()
+        .rposition(|l| matches!(marker(l), Some((Part::Items, _))));
+    for (n, line) in lines.into_iter().enumerate() {
+        let found = marker(line).filter(|(m, _)| match m {
+            Part::Items => Some(n) == last_items,
+            _ => part != Part::Summary || summary.is_empty(),
+        });
+        if let Some((m, rest)) = found {
             part = m;
             if !rest.is_empty() {
                 match part {
@@ -404,6 +414,12 @@ pub fn parse(answer: &str) -> (String, Vec<String>) {
         match part {
             Part::Before => before.push(line.to_string()),
             Part::Summary => summary.push(line.to_string()),
+            // The action items were asked for first and written once: with no
+            // summary yet, the next heading starts it.
+            Part::Items if summary.is_empty() && before.is_empty() && is_heading(line) => {
+                part = Part::Summary;
+                summary.push(line.to_string());
+            }
             Part::Items => items.push(line.to_string()),
         }
     }
@@ -442,6 +458,11 @@ pub fn parse(answer: &str) -> (String, Vec<String>) {
             None
         }
     }
+}
+
+fn is_heading(line: &str) -> bool {
+    strip_bullet(line) == line
+        && (line.starts_with('#') || line.trim_end_matches('*').ends_with(':'))
 }
 
 fn strip_bullet(s: &str) -> String {
