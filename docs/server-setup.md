@@ -114,6 +114,86 @@ Docker, put `ai_url = "http://ai.example.lan:4000"` at the top of
 `http://` or `https://` and must not carry a user name or password. An
 address the user already typed or saved is never replaced.
 
+## Hand new apps their settings
+
+One organization setup file on the server holds the settings a new person's
+app starts with, so nobody has to type them (D214). Any app signed in with a
+key can fetch it. The settings are meant as defaults the person can change,
+not as rules. The apps' side is being built; until an app supports it, the
+file changes nothing there.
+
+Every entry is optional; leave out what you don't want to set. A complete
+file:
+
+```toml
+# org-setup.toml
+name = "Example Org"
+languages = ["en", "he"]        # dictation; [] = Automatic
+cleanup_level = "light"         # none (no AI), light, medium or high
+# At most 1500 characters.
+summary_prompt = """
+Start with the decisions, then who does what by when.
+Keep it under one page.
+"""
+
+# Where each function runs: device, server (this server), own_ai (your AI
+# server), openrouter or off. commands can't run on server; it also covers
+# plugins. hebrew_speech is Android's.
+[engines]
+speech = "device"
+hebrew_speech = "device"
+meetings = "server"
+cleanup = "own_ai"
+commands = "own_ai"
+translate = "own_ai"
+read_aloud = "device"
+summaries = "own_ai"
+
+# Model names as your AI server lists them. Its address is ai_url /
+# MURMUR_AI_URL (above), not an entry here.
+[ai]
+chat_model = "example/chat-8b"
+speech_model = "example-stt"
+voice_model = "example-tts"
+timeout_ms = 15000              # 800-30000: how long AI cleanup waits
+
+# The device's own speech model: this server's library or a folder on the PC,
+# not both.
+[speech_model_source]
+library = "parakeet-tdt-0.6b-v2-int8"   # an id from `murmur-server library list`
+# folder = 'C:\Models\parakeet'          # single quotes; a \\server\share works too
+```
+
+Entries outside a `[table]` go first, as above. Save the file as
+`org-setup.toml` in your models folder, which the container already mounts at
+`/models`, and name it:
+
+```sh
+docker run … -e MURMUR_ORG_SETUP=/models/org-setup.toml …
+docker exec murmur-server murmur-server check-config     # says ok, or what is wrong
+```
+
+With Compose, set `MURMUR_ORG_SETUP` in the environment or `.env`. Without
+Docker, put `org_setup = "/etc/murmur-server/org-setup.toml"` at the top of
+`config.toml` (it wins over the environment). If you keep the file elsewhere,
+mount its folder, not the file: Docker keeps showing the old file when an
+editor replaces it.
+
+* An edit is served at the next fetch, no restart.
+* An unknown entry or a bad value refuses the whole edit: the server's log
+  and `check-config` name the first such entry and the line it starts on
+  (where the text isn't TOML at all, only the line), never its value. Apps
+  keep getting the last good version. After a restart there is none until
+  the file is fixed; dictation is not affected.
+* A file that sets nothing, empty or only comments, counts as broken too. To
+  stop handing out a setup, delete the file.
+* A `library` id that isn't a speech model of this server is only a warning
+  in the log and `check-config`: the setup is still served.
+* The file never carries keys, the server's or AI server's address, a
+  certificate pin, scripts, plugins or cloud consent; such an entry is
+  refused like any unknown one. Every key can read the file, so put nothing
+  secret in it.
+
 ## Safety
 
 * `-p 0.0.0.0:7313:7313` opens the port on every IPv4 address of the

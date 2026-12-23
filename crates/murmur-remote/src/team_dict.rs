@@ -12,19 +12,16 @@
 use std::path::{Path, PathBuf};
 
 use murmur_protocol::admin::{code, AdminError};
-use murmur_protocol::dictionary::{sanitize, valid_etag, TeamDictionary, TeamEntry};
-use serde::{Deserialize, Serialize};
+use murmur_protocol::dictionary::{sanitize, TeamDictionary, TeamEntry};
+use serde::Serialize;
 
 use crate::admin::AdminClient;
+use crate::doc_cache::DocCache;
 
-/// The cache file's content.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-struct CacheFile {
-    server: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    etag: Option<String>,
-    entries: Vec<TeamEntry>,
+fn clean(list: &TeamDictionary) -> TeamDictionary {
+    TeamDictionary {
+        entries: sanitize(&list.entries),
+    }
 }
 
 /// What [`TeamDictCache::refresh`] found.
@@ -42,36 +39,27 @@ pub struct Refresh {
 
 /// The on-disk copy of one server's team dictionary.
 #[derive(Debug, Clone)]
-pub struct TeamDictCache {
-    path: PathBuf,
-}
+pub struct TeamDictCache(DocCache);
 
 impl TeamDictCache {
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+        Self(DocCache {
+            path: path.into(),
+            what: "team dictionary",
+            // Auth off, or older than the feature.
+            none: &[code::AUTH_OFF, code::UNSUPPORTED],
+        })
     }
 
     pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    fn read(&self, server: &str) -> CacheFile {
-        std::fs::read(&self.path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<CacheFile>(&b).ok())
-            .filter(|c| c.server == server)
-            .map(|c| CacheFile {
-                entries: sanitize(&c.entries),
-                etag: c.etag.filter(|t| valid_etag(t)),
-                ..c
-            })
-            .unwrap_or_default()
+        &self.0.path
     }
 
     /// The cached list of `server` (`host:port`); empty for none or
     /// another server's.
     pub fn load(&self, server: &str) -> Vec<TeamEntry> {
-        self.read(server).entries
+        let cached = self.0.load::<TeamDictionary>(server);
+        cached.map_or_else(Vec::new, |(l, _)| sanitize(&l.entries))
     }
 
     /// Save `list` as `server`'s current copy (after a fetch or an edit).
@@ -82,38 +70,14 @@ impl TeamDictCache {
         list: &TeamDictionary,
         etag: Option<String>,
     ) -> std::io::Result<Vec<TeamEntry>> {
-        let c = CacheFile {
-            server: server.into(),
-            etag: etag.filter(|t| valid_etag(t)),
-            entries: sanitize(&list.entries),
-        };
-        if let Some(d) = self.path.parent() {
-            std::fs::create_dir_all(d)?;
-        }
-        // A tmp name of its own (two writers never share one), synced
-        // before the rename so a crash leaves the old file or the new one.
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tmp = self
-            .path
-            .with_extension(format!("json.{}.{n}.tmp", std::process::id()));
-        let write = || -> std::io::Result<()> {
-            use std::io::Write;
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&serde_json::to_vec(&c).expect("cache serialises"))?;
-            f.sync_all()?;
-            std::fs::rename(&tmp, &self.path)
-        };
-        if let Err(e) = write() {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
-        Ok(c.entries)
+        let list = clean(list);
+        self.0.store(server, &list, etag)?;
+        Ok(list.entries)
     }
 
     /// Forget the cached list (no server set any more).
     pub fn clear(&self) {
-        let _ = std::fs::remove_file(&self.path);
+        self.0.clear();
     }
 
     /// Fetch `client`'s list if it changed since the cached copy.
@@ -141,53 +105,15 @@ impl TeamDictCache {
         server: &str,
         fetch: impl FnOnce(Option<&str>) -> Result<Option<(TeamDictionary, Option<String>)>, AdminError>,
     ) -> Refresh {
-        let cached = self.read(server);
-        let etag = cached.etag.as_deref().filter(|_| self.path.is_file());
-        match fetch(etag) {
-            Ok(Some((list, etag))) => match self.store(server, &list, etag) {
-                Ok(entries) => Refresh {
-                    changed: entries != cached.entries,
-                    entries,
-                    error: None,
-                },
-                Err(e) => {
-                    let entries = sanitize(&list.entries);
-                    Refresh {
-                        changed: entries != cached.entries,
-                        entries,
-                        error: Some(AdminError::new(
-                            code::SERVER_ERROR,
-                            format!("team dictionary cache: {e}"),
-                        )),
-                    }
-                }
-            },
-            Ok(None) => Refresh {
-                entries: cached.entries,
-                changed: false,
-                error: None,
-            },
-            // The server has no team dictionary (auth off, or older than
-            // the feature), or no longer takes this key (revoked): there
-            // is no team list.
-            Err(e)
-                if e.code == code::AUTH_OFF
-                    || e.code == code::UNSUPPORTED
-                    || e.code == code::UNAUTHORIZED =>
-            {
-                self.clear();
-                Refresh {
-                    changed: !cached.entries.is_empty(),
-                    entries: Vec::new(),
-                    error: Some(e),
-                }
-            }
-            // Offline, throttled, a server error: keep using the last copy.
-            Err(e) => Refresh {
-                entries: cached.entries,
-                changed: false,
-                error: Some(e),
-            },
+        let r = self.0.refresh(
+            server,
+            |l: &TeamDictionary| sanitize(&l.entries),
+            |etag| Ok(fetch(etag)?.map(|(l, etag)| (clean(&l), etag))),
+        );
+        Refresh {
+            entries: r.doc,
+            changed: r.changed,
+            error: r.error,
         }
     }
 }

@@ -9,6 +9,7 @@ token_file = "/etc/murmur-server/token"  # create with: murmur-server gen-token 
 # Named keys (D38): `murmur-server keys add <name> [--admin]` / `keys list` / `keys revoke`.
 # The token_file above is imported once as the admin key "owner".
 # state_dir = "/var/lib/murmur-server"  # keys.json + key-usage.json; default: $STATE_DIRECTORY, else ~/.local/state/murmur-server
+# org_setup = "/etc/murmur-server/org-setup.toml"  # the settings new apps start with (D214; docs/server-setup.md); else $MURMUR_ORG_SETUP
 workers = 1            # MurmurCore instances; each holds its models (Parakeet ~0.9 GB RSS)
 max_queue = 2          # sessions waiting for a worker
 queue_timeout_ms = 30000

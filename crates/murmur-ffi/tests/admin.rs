@@ -161,6 +161,36 @@ fn team_dictionary_round_trip() {
     assert_eq!(r["value"]["changed"], true, "{r}");
 }
 
+/// D214 through the JSON layer: no file, a file, and the cached copy once the
+/// server is gone.
+#[test]
+fn org_setup_refresh() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join("org-setup.toml");
+    let cache = d.path().join("cache.json");
+    let cache = cache.to_str().unwrap();
+    let s = InProcessServer::start_with(|c| c.org_setup = Some(file.clone()));
+    let cfg = s.cfg(TOKEN);
+    let r = json(&admin_api::org_setup_refresh(&cfg, cache));
+    assert_eq!((&r["ok"], r["value"].get("setup")), (&true.into(), None));
+    assert_eq!(r["value"]["error"]["code"], "not_found", "{r}");
+    std::fs::write(&file, "[ai]\nchat_model = \"example/chat-8b\"\n").unwrap();
+    let r = json(&admin_api::org_setup_refresh(&cfg, cache));
+    let setup = serde_json::json!({"ai": {"chat_model": "example/chat-8b"}});
+    assert_eq!(
+        r["value"],
+        serde_json::json!({"setup": setup, "changed": true})
+    );
+    drop(s);
+    let r = json(&admin_api::org_setup_refresh(&cfg, cache));
+    assert_eq!(r["value"]["setup"], setup, "{r}");
+    assert_eq!(r["value"]["error"]["code"], "connect_failed", "{r}");
+    assert_eq!(
+        json(&admin_api::org_setup_refresh(&cfg, " "))["code"],
+        "bad_request"
+    );
+}
+
 /// D112: after a wrong key locks this address out, every admin call answers
 /// `throttled` with the server's wait, even with the right key.
 #[test]
@@ -192,7 +222,7 @@ fn contract_lists_every_admin_symbol() {
         .split('`')
         .filter(|w| w.starts_with("Java_dev_murmur_admin_NativeAdmin_native"))
         .collect();
-    assert_eq!(want.len(), 9, "{want:?}");
+    assert_eq!(want.len(), 10, "{want:?}");
     let src = include_str!("../src/jni_admin.rs");
     let have: std::collections::BTreeSet<&str> = src
         .split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -222,8 +252,10 @@ fn jvm_admin_round_trip() {
     let lib_dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
     let src =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/java/dev/murmur/admin/JniAdmin.java");
-    let s = InProcessServer::start();
     let caches = tempfile::tempdir().unwrap();
+    let setup = caches.path().join("org-setup.toml");
+    std::fs::write(&setup, "name = \"Example Org\"\n").unwrap();
+    let s = InProcessServer::start_with(|c| c.org_setup = Some(setup));
     let out = Command::new("java")
         .arg(format!("-Djava.library.path={}", lib_dir.display()))
         .arg("--enable-native-access=ALL-UNNAMED")
@@ -240,7 +272,7 @@ fn jvm_admin_round_trip() {
         String::from_utf8_lossy(&out.stderr)
     );
     let l: Vec<&str> = stdout.lines().collect();
-    assert_eq!(l.len(), 14, "{stdout}");
+    assert_eq!(l.len(), 15, "{stdout}");
     assert_eq!(json(l[0])["value"]["admin"], true, "{}", l[0]);
     assert_eq!(json(l[1])["value"]["keys"].as_array().unwrap().len(), 1);
     let (created, len) = l[2].rsplit_once(" LEN ").unwrap();
@@ -265,4 +297,6 @@ fn jvm_admin_round_trip() {
     assert_eq!(json(l[11])["value"]["entries"], one, "{}", l[11]);
     assert_eq!(json(l[12])["value"]["entries"], serde_json::json!([]));
     assert_eq!(json(l[13])["code"], "bad_request");
+    let r = json(l[14]);
+    assert_eq!(r["value"]["setup"]["name"], "Example Org", "{r}");
 }

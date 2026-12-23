@@ -16,6 +16,7 @@
 use murmur_protocol::admin::{code, AdminError};
 use murmur_protocol::dictionary::TeamDictionary;
 use murmur_remote::admin::AdminClient;
+use murmur_remote::org_setup::OrgSetupCache;
 use murmur_remote::team_dict::TeamDictCache;
 use murmur_router::ServerConfig;
 use serde::Serialize;
@@ -180,6 +181,18 @@ pub fn team_dictionary_remove(server_json: &str, cache_path: &str, word: &str) -
             entries: cache.edited(&c, &a),
         })
     }))
+}
+
+/// `GET /v1/org-setup` (D214) with the cached ETag; caches a new document at
+/// `cache_path`. Always `ok`: `{setup?, changed, error?:{code,message}}`
+/// (`murmur_remote::org_setup::Refresh`), `setup` being the entries this
+/// build knows; none, with the reason, when the server has no setup. A bad config is an error
+/// answer.
+pub fn org_setup_refresh(server_json: &str, cache_path: &str) -> String {
+    if cache_path.trim().is_empty() {
+        return err(&AdminError::new(code::BAD_REQUEST, "no cache path"));
+    }
+    answer(client(server_json).map(|c| OrgSetupCache::new(cache_path).refresh(&c)))
 }
 
 /// Overwrite a string's bytes in place (best effort: copies made by

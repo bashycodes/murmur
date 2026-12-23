@@ -319,7 +319,9 @@ fn scan(dir: &Path, cache: &mut BTreeMap<String, CacheEntry>) -> (Index, bool) {
     let mut seen = BTreeSet::new();
     for e in entries {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
+        // A loose .toml is no model: the organization setup file (D214) may
+        // sit in the models folder.
+        if name.starts_with('.') || (name.ends_with(".toml") && e.path().is_file()) {
             continue;
         }
         let mut s = Scan {
@@ -759,6 +761,16 @@ pub fn model_name(library: Option<&Path>, path: &str) -> Option<murmur_protocol:
     Some(murmur_protocol::ServerModel { id, title })
 }
 
+/// `id` is a speech model's tagged folder in the library `dir`. Unlike a
+/// scan it hashes nothing, so `check-config` can ask too.
+pub(crate) fn has_speech_model(dir: &Path, id: &str) -> bool {
+    is_safe_name(id)
+        && std::fs::read_to_string(dir.join(id).join(TAG_FILE))
+            .ok()
+            .and_then(|t| parse_tag(&t).ok())
+            .is_some_and(|t| matches!(t.kind, ModelKind::Stt | ModelKind::Hebrew))
+}
+
 /// The library's model folder that holds `p` (both canonicalised when they
 /// exist), or `None` when `p` is not below `lib`.
 fn library_folder(lib: &Path, p: &Path) -> Option<PathBuf> {
@@ -986,6 +998,7 @@ mod tests {
         put(&r.join("badfile/model.toml"), WHISPER);
         put(&r.join("badfile/a b.bin"), "x");
         put(&r.join("loose.gguf"), "x");
+        put(&r.join("org-setup.toml"), "x"); // not listed: no model
         put(&r.join(".hidden/model.toml"), WHISPER);
         let (idx, _) = scan(r, &mut BTreeMap::new());
         assert!(idx.models.is_empty());

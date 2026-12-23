@@ -14,12 +14,14 @@ mod admin;
 pub mod auth_throttle;
 pub mod capture;
 pub mod config;
+mod etag;
 mod health;
 pub mod keys;
 pub mod library;
 pub mod limits;
 pub mod logging;
 pub mod net;
+pub mod org_setup;
 pub mod pool;
 pub mod team_dict;
 pub mod tts;
@@ -64,6 +66,8 @@ pub(crate) struct AppState {
     pub library: Option<Arc<library::Library>>,
     /// The team dictionary; `None` = auth off (no keys, no team list).
     pub team_dict: Option<Arc<team_dict::TeamDictStore>>,
+    /// The organization setup file (D214); `None` = not configured.
+    pub org_setup: Option<Arc<org_setup::OrgSetupStore>>,
     /// The Read aloud voice (D137); `None` = no `[tts]` model.
     pub tts: Option<Arc<dyn tts::Voice>>,
     /// Read aloud syntheses running at once ([`tts::MAX_SYNTHESES`]).
@@ -305,6 +309,10 @@ pub async fn serve_with_pool(
         None
     };
     let library = library::Library::from_config(&cfg).map(Arc::new);
+    let org_setup = cfg.org_setup.clone().map(|p| {
+        let dir = library.as_ref().map(|l| l.dir().to_path_buf());
+        Arc::new(org_setup::OrgSetupStore::open(p, dir))
+    });
     let (kill_tx, kill_rx) = watch::channel(false);
     if let Some(l) = &library {
         let every = Duration::from_secs(cfg.library.rescan_s);
@@ -341,6 +349,7 @@ pub async fn serve_with_pool(
         capture,
         library,
         team_dict,
+        org_setup,
         tts,
         tts_slots: Arc::new(Semaphore::new(tts::MAX_SYNTHESES)),
         models,
@@ -358,6 +367,7 @@ pub async fn serve_with_pool(
         .merge(library::routes())
         .merge(admin::routes())
         .merge(team_dict::routes())
+        .merge(org_setup::routes())
         .merge(tts::routes())
         .with_state(state.clone());
     if let Some(k) = state.keys.clone() {

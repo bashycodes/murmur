@@ -29,6 +29,7 @@ public class JniAdmin {
         System.out.println(NativeAdmin.nativeTeamDictionaryCached(cfg, reads));
         System.out.println(NativeAdmin.nativeTeamDictionaryRemove(cfg, edits, "quillon"));
         System.out.println(NativeAdmin.nativeTeamDictionaryAdd(cfg, edits, null, ""));
+        System.out.println(NativeAdmin.nativeOrgSetupRefresh(cfg, args[2] + "/setup.json"));
     }
 
     /** First `"name":"value"` in a JSON string (enough for this test). */
@@ -50,4 +51,5 @@ class NativeAdmin {
     static native String nativeTeamDictionaryRefresh(String serverConfigJson, String cachePath);
     static native String nativeTeamDictionaryAdd(String serverConfigJson, String cachePath, String word, String replacement);
     static native String nativeTeamDictionaryRemove(String serverConfigJson, String cachePath, String word);
+    static native String nativeOrgSetupRefresh(String serverConfigJson, String cachePath);
 }

@@ -100,6 +100,10 @@ pub struct Config {
     /// `hello_ok.ai_server`. Only the address: never a key. Env
     /// `MURMUR_AI_URL` when the config sets none.
     pub ai_url: Option<String>,
+    /// D214: the organization setup file (TOML), the settings new apps
+    /// start with ([`crate::org_setup`]). Env `MURMUR_ORG_SETUP` when the
+    /// config sets none. A missing or broken file never stops the server.
+    pub org_setup: Option<PathBuf>,
     /// `[tts]`: the Read aloud voice model (D137); unset = none.
     pub tts: crate::tts::TtsConfig,
 }
@@ -134,6 +138,7 @@ impl Default for Config {
             debug: Default::default(),
             library: Default::default(),
             ai_url: None,
+            org_setup: None,
             tts: Default::default(),
         }
     }
@@ -156,6 +161,14 @@ impl Config {
     pub fn apply_ai_url_env(&mut self, env: Option<String>) {
         if self.ai_url.is_none() {
             self.ai_url = env.filter(|u| !u.trim().is_empty());
+        }
+    }
+
+    /// `org_setup` when the config sets none: the `MURMUR_ORG_SETUP`
+    /// variable (D214). An empty value is none.
+    pub fn apply_org_setup_env(&mut self, env: Option<String>) {
+        if self.org_setup.is_none() {
+            self.org_setup = env.filter(|p| !p.trim().is_empty()).map(PathBuf::from);
         }
     }
 
@@ -290,6 +303,9 @@ impl Config {
         if let Some(u) = &self.ai_url {
             check_ai_url(u)?;
         }
+        if let Some(p) = self.org_setup.as_ref().filter(|p| !p.is_absolute()) {
+            return Err(format!("org_setup {} must be absolute", p.display()));
+        }
         if let Some(d) = self.library.dir.as_ref().filter(|d| !d.is_absolute()) {
             return Err(format!("[library] dir {} must be absolute", d.display()));
         }
@@ -412,6 +428,21 @@ mod tests {
             ..Config::default()
         };
         assert!(c.validate().unwrap_err().contains("ai_url"));
+    }
+
+    #[test]
+    fn org_setup_falls_back_to_env_and_must_be_absolute() {
+        let mut c = Config::from_toml("org_setup = \"/srv/a.toml\"\n").unwrap();
+        c.apply_org_setup_env(Some("/srv/b.toml".into()));
+        assert_eq!(c.org_setup.as_deref(), Some(Path::new("/srv/a.toml")));
+        let mut c = Config {
+            token: Some("0123456789abcdef".into()),
+            ..Config::default()
+        };
+        c.apply_org_setup_env(Some(" ".into()));
+        assert_eq!(c.org_setup, None);
+        c.apply_org_setup_env(Some("b.toml".into()));
+        assert!(c.validate().unwrap_err().contains("org_setup"));
     }
 
     #[test]
