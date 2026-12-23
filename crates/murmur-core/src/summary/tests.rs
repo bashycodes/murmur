@@ -662,7 +662,8 @@ fn the_notes_of_a_long_meeting_keep_what_the_users_prompt_asks_about() {
 }
 
 /// D216: the model judges which language the user's prompt asks for; an
-/// answer in English is asked again only when the prompt names no language.
+/// answer in English is asked again when the prompt names Hebrew, or no
+/// language at all.
 #[test]
 fn the_users_prompt_may_ask_a_hebrew_meeting_for_another_language() {
     let t = "Me: נדבר על התקציב של הרבעון הבא";
@@ -672,7 +673,8 @@ fn the_users_prompt_may_ask_a_hebrew_meeting_for_another_language() {
         ("Only the risks. Keep product names in English.", 1),
         ("Only the risks. Write in Dutch.", 1),
         (RISKS, 2),
-        ("Only the risks, in Hebrew.", 2),
+        ("Write in Hebrew. Keep product names in English.", 2),
+        ("תכתוב בעברית, ושמות מוצרים באנגלית", 2),
         ("Who handles the translated pages?", 2),
     ] {
         let f = Fake::new("local", ANSWER); // always English
@@ -684,6 +686,37 @@ fn the_users_prompt_may_ask_a_hebrew_meeting_for_another_language() {
     // The notes of a long meeting stay in its language either way.
     let notes = build_prompt(CleanTask::MeetingNotes, t, Some("he"), Some("In Dutch."));
     assert!(notes.user.ends_with(&format!("{line}.")));
+}
+
+/// D216: only a whole word names a language, with a Hebrew prefix or without.
+#[test]
+fn a_language_name_is_a_whole_word() {
+    for names_one in [
+        "write in Dutch",
+        "(ENGLISH)",
+        "Czech, please",
+        "תכתוב בהולנדית",
+        "תרגם לאנגלית",
+        "בשפה הרוסית",
+        "סיכונים, ובאנגלית",
+        "תכתוב בצ'כית",
+    ] {
+        assert!(!keeps_hebrew(names_one), "{names_one}");
+        assert!(keeps_hebrew(&format!("{names_one}. In Hebrew.")));
+        assert!(keeps_hebrew(&format!("{names_one}, ובעברית")));
+    }
+    for names_none in [
+        "in polished words",
+        "the office in Thailand",
+        "suppliers from Slovakia",
+        "Germany and the Frenchman",
+        "הבולגריתית",
+        "אנגליתיות",
+        "מה דנית צריכה לעשות",
+        "",
+    ] {
+        assert!(keeps_hebrew(names_none), "{names_none}");
+    }
 }
 
 /// D216: the setting shows the words a default request sends.

@@ -735,9 +735,7 @@ fn summarise_on_engine(
     };
     let (mut summary, mut items) = read(&answer);
     let may_retry = hop.engine() != "cloud" || (calls as usize) < MAX_CLOUD_CALLS;
-    // D216: an answer in a language the user's prompt names is no drift.
-    let held = language == Some("he")
-        && !custom.is_some_and(|c| script_lock::names_other_language(c, Script::Hebrew));
+    let held = language == Some("he") && custom.is_none_or(keeps_hebrew);
     if held && may_retry && drifted(&summary, &items) {
         prompt.user.push('\n');
         prompt.user.push_str(
@@ -763,6 +761,40 @@ in Hebrew only. Do not translate them to English.",
         calls,
         prompt_ignored: usage.prompt_ignored,
     })
+}
+
+/// D216: the languages an edited prompt may ask for besides Hebrew. Not
+/// [`script_lock`]'s list: a false match there takes a voice edit's Hebrew
+/// protection away, here it only saves a retry. דנית alone is a first name.
+const OTHER_LANGUAGES: &str = "english אנגלית arabic ערבית persian farsi פרסית urdu \
+russian רוסית ukrainian אוקראינית greek יוונית spanish ספרדית french צרפתית german גרמנית \
+italian איטלקית portuguese פורטוגזית chinese סינית japanese יפנית korean קוריאנית \
+dutch הולנדית polish פולנית turkish טורקית swedish שוודית norwegian נורווגית \
+danish בדנית הדנית finnish פינית czech צכית slovak סלובקית hungarian הונגרית \
+romanian רומנית bulgarian בולגרית croatian קרואטית serbian סרבית georgian גאורגית \
+armenian ארמנית amharic אמהרית hindi הינדית bengali thai תאית \
+vietnamese וייטנאמית וייטנמית indonesian אינדונזית tagalog swahili latin \
+английском русском الإنجليزية بالإنجليزية العربية بالعربية";
+
+/// D216: is an answer in another language a slip, under the user's prompt?
+/// Yes when the prompt names Hebrew, or no language at all.
+fn keeps_hebrew(prompt: &str) -> bool {
+    names_one_of(prompt, "hebrew עברית עיברית") || !names_one_of(prompt, OTHER_LANGUAGES)
+}
+
+/// Is one of `names` a whole word of `text`? A Hebrew name may carry the
+/// prefixes of "in", "to" or "the", also after "and" or "that" (ובאנגלית).
+fn names_one_of(text: &str, names: &str) -> bool {
+    let is_name = |w: &str| names.split_whitespace().any(|n| n == w);
+    text.to_lowercase()
+        .replace(['\'', '׳', '’'], "") // צ'כית
+        .split(|c: char| !c.is_alphabetic())
+        .any(|word| {
+            let bare = word.strip_prefix(['ו', 'ש']).unwrap_or(word);
+            [word, bare]
+                .into_iter()
+                .any(|w| is_name(w) || w.strip_prefix(['ב', 'ל', 'ה']).is_some_and(is_name))
+        })
 }
 
 fn drifted(summary: &str, items: &[String]) -> bool {
