@@ -721,6 +721,8 @@ let nameChecked = false;
 /** Each output step's URL, body and path from before a kind switch, so
  *  switching back while the editor is open brings them back (never saved). */
 const kindStash = new Map<string, { url?: string; body?: string; path?: string }>();
+/** Steps that had a Body while the editor is open: clearing it keeps the box. */
+const hadBody = new Set<string>();
 /** The shortcut trigger from before a switch to "When a meeting ends". */
 let heldTrigger: VoiceAction["trigger"] | null = null;
 
@@ -847,7 +849,8 @@ function showInspector(openOutput = false): void {
   }
   $<HTMLInputElement>("va_url").value = s?.url ?? "";
   $<HTMLTextAreaElement>("va_body").value = s?.body ?? "";
-  $<HTMLElement>("va_body_row").hidden = !afterMeeting(draft) && !s?.body;
+  if (s?.body) hadBody.add(sel);
+  $<HTMLElement>("va_body_row").hidden = !afterMeeting(draft) && !hadBody.has(sel);
   $<HTMLElement>("va_body_hint").hidden = !afterMeeting(draft);
   $<HTMLInputElement>("va_path").value = s?.path ?? "";
   showSetup(kind === "script" ? setupFor(draft.template) : []);
@@ -1116,6 +1119,7 @@ function open(id: string | null, start: (id: string) => VoiceAction = blankActio
   drawGraph();
   showInspector();
   kindStash.clear();
+  hadBody.clear();
   showEditor(true);
   $<HTMLInputElement>("va_name").focus();
 }

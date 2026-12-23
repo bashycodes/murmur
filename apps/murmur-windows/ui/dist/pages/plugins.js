@@ -605,6 +605,8 @@ let nameChecked = false;
 /** Each output step's URL, body and path from before a kind switch, so
  *  switching back while the editor is open brings them back (never saved). */
 const kindStash = new Map();
+/** Steps that had a Body while the editor is open: clearing it keeps the box. */
+const hadBody = new Set();
 /** The shortcut trigger from before a switch to "When a meeting ends". */
 let heldTrigger = null;
 function selStep() {
@@ -724,7 +726,9 @@ function showInspector(openOutput = false) {
     }
     $("va_url").value = s?.url ?? "";
     $("va_body").value = s?.body ?? "";
-    $("va_body_row").hidden = !afterMeeting(draft) && !s?.body;
+    if (s?.body)
+        hadBody.add(sel);
+    $("va_body_row").hidden = !afterMeeting(draft) && !hadBody.has(sel);
     $("va_body_hint").hidden = !afterMeeting(draft);
     $("va_path").value = s?.path ?? "";
     showSetup(kind === "script" ? setupFor(draft.template) : []);
@@ -980,6 +984,7 @@ function open(id, start = blankAction) {
     drawGraph();
     showInspector();
     kindStash.clear();
+    hadBody.clear();
     showEditor(true);
     $("va_name").focus();
 }

@@ -299,8 +299,8 @@
     };
   }
   // ?plugins=meeting: two plugins that start when a meeting ends (D217), one
-  // sent and one not run after the newest meeting, and one with a shortcut
-  // (check_plugin_meeting.py).
+  // sent and one not run after the newest meeting, and two with a shortcut,
+  // the last with a webhook Body (check_plugin_meeting.py).
   if (new URLSearchParams(location.search).get("plugins") === "meeting") {
     const out = (kind, extra) => ({ id: "send", kind, next: [], ...extra });
     prefs.voice_actions = {
@@ -310,6 +310,8 @@
           steps: [out("webhook", { url: "https://hooks.example.com/in", body: '{"title": "{{fields.meeting.title}}", "notes": "{{text}}"}' })] },
         { id: "va_m2", name: "File the transcript", enabled: true, trigger: { kind: "meeting_end" }, entry: ["send"], steps: [out("script", { path: "C:\\tools\\file.py" })] },
         { id: "va_m3", name: "Quick note", enabled: true, trigger: { kind: "hold", chord: "Ctrl+Alt+N" }, entry: ["send"], steps: [out("paste", {})] },
+        { id: "va_m4", name: "Log it", enabled: true, trigger: { kind: "hold", chord: "Ctrl+Alt+L" }, entry: ["send"],
+          steps: [out("webhook", { url: "https://hooks.example.com/log", body: '{"note": "{{text}}"}' })] },
       ],
     };
   }

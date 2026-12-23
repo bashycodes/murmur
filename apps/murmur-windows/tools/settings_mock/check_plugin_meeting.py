@@ -8,7 +8,7 @@ The card says when it starts and how the last meeting's run went; the
 trigger's select turns a plugin into one and back, keeping its shortcut;
 paste and card are not offered then; the test needs no sample; what is
 saved has no key beside `kind`; the line and the webhook's hint name what is
-sent, the transcript only when the Body does.
+sent, the transcript only when the Body does; clearing a Body keeps its box.
 Writes shots/plugin-meeting-*.png
 (gitignored). Exits non-zero on a failed check.
 """
@@ -116,6 +116,20 @@ with sync_playwright() as p:
         check(f"{scheme}: saved off, the trigger with no other key", saved["enabled"] is False and saved["trigger"] == {"kind": "meeting_end"})
         pg.select_option("#va_trigger", "hold")
         check(f"{scheme}: the shortcut comes back", pg.input_value("#va_chord") == "Ctrl+Alt+N" and pg.locator("#va_test_text").is_visible())
+        pg.click("#va_back")
+        if pg.locator("#va_discard_ok").is_visible():
+            pg.click("#va_discard_ok")
+
+        # A held plugin whose webhook has a Body: clearing it keeps the box.
+        cards.nth(3).click()
+        pg.wait_for_timeout(200)
+        node = pg.locator(".lw-pg-node.is-step").first
+        node.click()
+        pg.fill("#va_body", "")
+        pg.locator(".lw-pg-node").first.click()
+        node.click()
+        check(f"{scheme}: a cleared Body can be filled again", pg.locator("#va_body").is_visible() and pg.input_value("#va_body") == "")
+        check(f"{scheme}: held, its hint is as before", hint() == "Gets the text, transcript, app and time as JSON. http:// isn't encrypted.")
         pg.close()
     b.close()
 
