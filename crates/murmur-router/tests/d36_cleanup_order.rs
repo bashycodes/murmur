@@ -611,6 +611,26 @@ fn unreachable_server_opens_its_circuit() {
     assert!(has(&dictate(&k.router), SERVER_OUT));
 }
 
+/// The app stopped the call itself (a dictation needs the engine, Esc).
+#[test]
+fn a_stopped_call_leaves_the_servers_circuit_closed() {
+    let k = rig(cfg(&[S]));
+    *k.server.answer.lock().unwrap() = Answer::Disconnected;
+    let cl = k.router.cleanup_cleaner(None).unwrap();
+    let req = CleanRequest {
+        text: IN.into(),
+        ..Default::default()
+    };
+    let p = req.prompt_for(cl.prompt_scope());
+    let stopped = AbortFlag(Some(Arc::new(true.into())));
+    let later = Instant::now() + Duration::from_secs(5);
+    assert!(cl.clean_cancellable(&p, later, &stopped).is_err());
+    assert_eq!(k.server.cleans(), 1);
+    assert!(!k.router.cleanup_status().server_circuit.unwrap().open);
+    assert!(cl.clean(&p, later).is_err());
+    assert!(k.router.cleanup_status().server_circuit.unwrap().open);
+}
+
 #[test]
 fn unreachable_server_is_not_followed_by_the_cloud() {
     // Phone AI off, order local → server → cloud (the default), server

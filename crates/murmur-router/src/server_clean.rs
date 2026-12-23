@@ -212,7 +212,7 @@ impl Cleaner for ServerClean {
         &self,
         prompt: &CleanPrompt,
         deadline: Instant,
-        _cancel: &AbortFlag,
+        cancel: &AbortFlag,
     ) -> (Result<String, CleanError>, CleanUsage) {
         let none = CleanUsage::default();
         let Some(src) = prompt.source.as_ref() else {
@@ -245,7 +245,9 @@ impl Cleaner for ServerClean {
             model: model.or_else(|| self.server_llm_model()),
             ..Default::default()
         };
-        match backend.clean_text(&req, deadline) {
+        let (answer, stopped) =
+            crate::gate::watched(deadline, cancel, || backend.clean_text(&req, deadline));
+        match answer {
             Ok(c) => {
                 let mut u = usage(c.model.clone());
                 // D216: an older server ignored the user's summary prompt.
@@ -278,7 +280,9 @@ impl Cleaner for ServerClean {
                 }
             }
             Err(e) => {
-                self.settle(epoch, Some((e.kind, e.retry_after_s)));
+                if !stopped {
+                    self.settle(epoch, Some((e.kind, e.retry_after_s)));
+                }
                 let err = match e.kind {
                     Failure::Timeout | Failure::Disconnected => {
                         CleanError::Backend(e.kind.as_str().into())
