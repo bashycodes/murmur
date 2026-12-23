@@ -26,6 +26,8 @@
 .lw-mt-actions { flex: none; display: flex; align-self: center; gap: 2px; }
 
 .lw-mt-detail-head { display: flex; align-items: center; gap: 8px; }
+.lw-mt-detail-head > .fl-select { flex: none; width: 140px; height: 32px; padding: 6px 32px 6px 12px; }
+.lw-mt-detail-head > .fl-help { margin: 0; }
 .lw-mt-title-row { display: flex; align-items: center; gap: 4px; margin-top: 12px; }
 .lw-mt-title { field-sizing: content; min-width: 8ch; max-width: 100%; margin: 0 0 0 -6px; padding: 0 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; font: 600 20px/32px var(--font-sans); color: var(--foreground); }
 .lw-mt-title:hover { border-color: var(--border); }

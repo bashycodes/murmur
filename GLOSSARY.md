@@ -127,6 +127,10 @@ _Avoid_: call log, call recording (the audio file, which is not ours)
 The Windows feature that records a meeting (microphone + what the PC plays) and turns it into a transcript of Me / Others turns on the Meetings page.
 _Avoid_: meeting bot, call recorder
 
+**Main language** (of a meeting):
+The language most of a meeting's speech is in, both sources together. On Automatic, the parts that came out in another language are transcribed again in it (D215); on Mixed each part keeps its own.
+_Avoid_: dominant language, detected language (one part's)
+
 **Meeting summary**:
 A short AI summary plus action items of one meeting transcript, written by the AI cleanup engines in the meeting's language and kept with the meeting; Regenerate writes it again.
 _Avoid_: minutes, recap, notes (the per-chunk notes a long meeting is first condensed into)

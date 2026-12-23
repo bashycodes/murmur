@@ -1240,6 +1240,9 @@ pub fn meeting_plan(dev: &DevSettings, caps: BuildCaps) -> Result<MeetingPlan, S
     // D173: the meeting router's speech is Meetings, named in its failures.
     let mut cfg = router_config(&dev.for_meetings(), caps)?;
     cfg.meetings = true;
+    // D215: this setting would win over the page's pick and over a redo;
+    // `meetings::default_language` follows it instead.
+    cfg.cloud.openrouter.stt.language.clear();
     Ok(MeetingPlan {
         cfg,
         local: usable.contains(&crate::dev_settings::Route::Client),
@@ -2078,6 +2081,16 @@ mod tests {
         // Unedited: dictation's order (server first, this PC on demand).
         let plan = meeting_plan(&dev(true, true), BOTH).unwrap();
         assert!(plan.local && !plan.warm);
+    }
+
+    /// D215: OpenRouter's own Language setting would win over the meeting's.
+    #[test]
+    fn a_meetings_router_has_no_language_of_its_own() {
+        let mut d = dev(true, true);
+        d.cloud.openrouter.stt.language = "he".into();
+        let own = |c: RouterConfig| c.cloud.openrouter.stt.language;
+        assert_eq!(own(router_config(&d, BOTH).unwrap()), "he");
+        assert_eq!(own(meeting_plan(&d, BOTH).unwrap().cfg), "");
     }
 
     /// D177: Meetings chosen on the own AI server: its cloud speech, no

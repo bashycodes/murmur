@@ -185,6 +185,7 @@ fn main() {
             "meeting_delete",
             "meeting_rename",
             "meeting_retry",
+            "meeting_set_language",
             "meeting_summarise",
             "meeting_prompt_answer",
             "meeting_prompt_fit",

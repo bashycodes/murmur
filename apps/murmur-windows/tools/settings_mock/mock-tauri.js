@@ -595,6 +595,20 @@
       if (!m) throw "this meeting no longer exists";
       m.status = "transcribing";
     },
+    // D215: transcribe again in a language; the mock finishes after a moment.
+    meeting_set_language: ({ id, language }) => {
+      const m = meetings.find((x) => x.id === id);
+      if (!m) throw "no such meeting";
+      if (!m.has_audio) throw "its recording was deleted";
+      Object.assign(m, { language, status: "transcribing" });
+      meetingView = { ...meetingView, transcribing: { id, percent: 40 } };
+      window.__emit("meetings:changed", meetingView);
+      setTimeout(() => {
+        m.status = "done";
+        meetingView = { ...meetingView, transcribing: null };
+        window.__emit("meetings:changed", meetingView);
+      }, 800);
+    },
     // D53: Regenerate; the mock finishes it after a moment.
     meeting_summarise: ({ id }) => {
       const m = meetings.find((x) => x.id === id);

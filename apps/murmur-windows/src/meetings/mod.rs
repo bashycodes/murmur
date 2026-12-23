@@ -51,13 +51,14 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use murmur_core::cleanup::Cleaner;
-use murmur_core::config::SessionConfig;
+use murmur_core::config::{primary_language, SessionConfig};
+use murmur_core::engines::{Engine, Function};
 use murmur_router::meeting::{ChunkTranscriber, MeetingParams};
 use serde::Serialize;
 
 use record::{Clock, Recorder, Sink, Source};
 use store::{Meeting, MeetingMeta, MeetingStore, MeetingSummary, Status, SummaryStatus};
-use transcript::{CancelSlot, CANCELLED};
+use transcript::{CancelSlot, AUTO, CANCELLED, MIXED};
 
 /// Reports a capture that failed mid-recording (device unplugged).
 pub type OnError = Arc<dyn Fn(String) + Send + Sync>;
@@ -75,6 +76,8 @@ pub type EngineFactory =
     Arc<dyn Fn() -> Result<Arc<dyn ChunkTranscriber + Send + Sync>, String> + Send + Sync>;
 /// The session settings a job's chunks run with (languages, dictionary).
 pub type SessionSource = Arc<dyn Fn() -> SessionConfig + Send + Sync>;
+/// The language of a meeting nobody picked one for ([`default_language`]).
+pub type LanguageSource = Arc<dyn Fn() -> String + Send + Sync>;
 /// Wall clock, ms since the Unix epoch.
 pub type WallClock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// The cleaner a summary runs on: the user's AI cleanup order at that
@@ -110,6 +113,24 @@ pub fn session_config(prefs: &crate::prefs::Prefs) -> SessionConfig {
     let mut c = prefs.session_config();
     c.raw_mode = true;
     crate::core_adapter::to_core_session(&c)
+}
+
+/// The language of a meeting nobody picked one for (D215): OpenRouter's own
+/// Language setting when it transcribes the meetings, else the one language
+/// dictation is set to, else Automatic. The meeting's router never sees that
+/// setting (`router_adapter::meeting_plan`): there it would win over the
+/// page's pick and over a redo.
+pub fn default_language(prefs: &crate::prefs::Prefs) -> String {
+    let dev = &prefs.developer;
+    let openrouter = dev.functions.get(Function::Meetings) == Some(Engine::OpenRouter);
+    let theirs = &dev.cloud.openrouter.stt.language;
+    primary_language(theirs)
+        .filter(|_| openrouter)
+        .or_else(|| {
+            let c = session_config(prefs);
+            c.forced_language().and_then(primary_language)
+        })
+        .unwrap_or_else(|| AUTO.into())
 }
 
 /// The app a meeting is recorded in, for the list: the exe in front
@@ -166,8 +187,7 @@ impl ChunkTranscriber for YieldToDictation {
 }
 
 /// Notes which route served each chunk of a job: a debug-log line per
-/// chunk (route and engine, never the text) and a count per route for the
-/// meeting's JSON ([`Meeting::routes`]).
+/// chunk (route and engine, never the text) and a count per route.
 pub struct RouteTally {
     inner: Arc<dyn ChunkTranscriber + Send + Sync>,
     counts: Mutex<std::collections::BTreeMap<String, u32>>,
@@ -309,6 +329,7 @@ struct Inner {
     sources: Arc<dyn AudioSources>,
     engine: EngineFactory,
     session: SessionSource,
+    language: LanguageSource,
     wall: WallClock,
     mono: Clock,
     params: MeetingParams,
@@ -399,13 +420,26 @@ impl Inner {
         true
     }
 
+    /// Queue the summary a transcribed meeting still waits for: the last run
+    /// did not finish it, or transcribing it again failed (D215).
+    fn resume_summary(&self, m: &Meeting) {
+        let pending = |s: &MeetingSummary| s.status == SummaryStatus::Pending;
+        if m.status == Status::Done
+            && self.summaries.is_some()
+            && m.summary.as_ref().is_some_and(pending)
+        {
+            self.push(Job::Summarise(m.id.clone()));
+        }
+    }
+
     /// Make (or remake) a meeting's summary on the AI cleanup order.
     fn run_summary(&self, id: &str) {
         let Some(summaries) = self.summaries.clone() else {
             return;
         };
         let Some(m) = self.store.get(id) else { return };
-        if m.status != Status::Done {
+        // One waiting to be transcribed again still has its transcript.
+        if m.status != Status::Done && m.turns.is_empty() {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
@@ -492,6 +526,9 @@ impl Inner {
         let paths = self.store.audio_paths(id);
         let mut last = -1i64;
         let mut tally: Option<Arc<RouteTally>> = None;
+        let mut cfg = (self.session)();
+        let language = m.language.clone().unwrap_or_else(|| (self.language)());
+        let redo_others = transcript::use_language(&mut cfg, &language);
         let result = (self.engine)().and_then(|engine| {
             let jid = id.to_string();
             let t = Arc::new(RouteTally::new(engine, move |l| {
@@ -500,10 +537,11 @@ impl Inner {
             tally = Some(t.clone());
             transcript::transcribe_meeting(
                 t,
-                &(self.session)(),
+                &cfg,
                 [&paths[0], &paths[1]],
                 self.params,
                 &self.cancel,
+                redo_others,
                 |p| {
                     if p as i64 != last {
                         last = p as i64;
@@ -515,6 +553,9 @@ impl Inner {
                 },
             )
         });
+        *self.cancel.lock().unwrap() = None;
+        let result =
+            result.and_then(|(new, routes)| Ok((transcript::replacing(&m.turns, new)?, routes)));
         {
             let _io = self.io.lock().unwrap();
             match (&result, self.store.get(id)) {
@@ -522,9 +563,10 @@ impl Inner {
                 (_, None) => {}
                 // Quit (or deleted): stays "transcribing", resumes next start.
                 (Err(e), Some(_)) if e == CANCELLED => {}
-                (Ok(turns), Some(mut cur)) => {
+                (Ok((turns, routes)), Some(mut cur)) => {
                     cur.turns = turns.clone();
-                    cur.routes = tally.as_ref().map(|t| t.counts()).unwrap_or_default();
+                    cur.language = Some(language);
+                    cur.routes = routes.clone();
                     cur.status = Status::Done;
                     cur.error = None;
                     // D53: a new transcript gets a new summary.
@@ -536,16 +578,16 @@ impl Inner {
                     }
                 }
                 (Err(e), Some(mut cur)) => {
-                    cur.status = Status::Failed;
-                    cur.error = Some(e.clone());
+                    cur.fail(e.clone());
                     if let Err(e) = self.store.save(&cur) {
                         self.log(&format!("save {id}: {e}"));
                     }
+                    self.resume_summary(&cur);
                 }
             }
         }
         self.log(&match &result {
-            Ok(t) => format!(
+            Ok((t, _)) => format!(
                 "transcribed {id}: {} turns, {} ms audio in {} ms, chunks by route {:?}",
                 t.len(),
                 m.duration_ms,
@@ -605,6 +647,7 @@ pub struct Options {
     pub sources: Arc<dyn AudioSources>,
     pub engine: EngineFactory,
     pub session: SessionSource,
+    pub language: LanguageSource,
     pub wall: WallClock,
     pub mono: Clock,
     pub params: MeetingParams,
@@ -623,6 +666,7 @@ impl Meetings {
             sources: o.sources,
             engine: o.engine,
             session: o.session,
+            language: o.language,
             wall: o.wall,
             mono: o.mono,
             params: o.params,
@@ -859,13 +903,39 @@ impl Meetings {
 
     /// Transcribe a failed meeting again (its audio must still be there).
     pub fn retry(&self, id: &str) -> Result<(), String> {
-        let i = &self.inner;
-        let m = i.store.get(id).ok_or("no such meeting")?;
-        if m.status != Status::Failed {
-            return Err("only a failed meeting can be transcribed again".into());
+        self.transcribe_again(id, None)
+    }
+
+    /// D215: transcribe a meeting again in `language`: [`AUTO`], [`MIXED`]
+    /// or a language code. Its transcript stays until the new one is
+    /// complete.
+    pub fn set_language(&self, id: &str, language: &str) -> Result<(), String> {
+        let l = primary_language(language).unwrap_or_else(|| AUTO.into());
+        let code = (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase());
+        if !code && l != AUTO && l != MIXED {
+            return Err(format!("\"{language}\" is not a language code (he, en, …)"));
         }
-        if !i.store.has_audio(id) {
-            return Err("its recording was deleted".into());
+        self.transcribe_again(id, Some(l))
+    }
+
+    fn transcribe_again(&self, id: &str, language: Option<String>) -> Result<(), String> {
+        let i = &self.inner;
+        {
+            let _io = i.io.lock().unwrap();
+            let mut m = i.store.get(id).ok_or("no such meeting")?;
+            if matches!(m.status, Status::Recording | Status::Transcribing) {
+                return Err("the meeting is still being recorded or transcribed".into());
+            }
+            if language.is_none() && m.error.is_none() {
+                return Err("only a failed meeting can be transcribed again".into());
+            }
+            if !i.store.has_audio(id) {
+                return Err("its recording was deleted".into());
+            }
+            m.language = language.or(m.language);
+            m.status = Status::Transcribing;
+            m.error = None;
+            i.store.save(&m)?;
         }
         i.enqueue(id.to_string());
         i.notify();
@@ -878,23 +948,14 @@ impl Meetings {
     pub fn recover(&self) {
         let i = &self.inner;
         for mut m in i.store.all().into_iter().rev() {
-            // D53: a summary the last run did not finish.
-            if m.status == Status::Done
-                && i.summaries.is_some()
-                && m.summary
-                    .as_ref()
-                    .is_some_and(|s| s.status == SummaryStatus::Pending)
-            {
-                i.push(Job::Summarise(m.id.clone()));
-                continue;
-            }
             if !matches!(m.status, Status::Recording | Status::Transcribing) {
+                i.resume_summary(&m);
                 continue;
             }
             if !i.store.has_audio(&m.id) {
-                m.status = Status::Failed;
-                m.error = Some("the recording was interrupted".into());
+                m.fail("the recording was interrupted".into());
                 let _ = i.store.save(&m);
+                i.resume_summary(&m);
                 continue;
             }
             if m.status == Status::Recording {

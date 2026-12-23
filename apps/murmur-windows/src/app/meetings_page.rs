@@ -85,6 +85,7 @@ pub(super) fn setup_meetings(
             >)
     });
     let p = prefs.clone();
+    let lang = prefs.clone();
     let mono_start = Instant::now();
     let m = Arc::new(Meetings::new(meetings::Options {
         dir: meetings::store::default_dir(st.appdata.as_deref()),
@@ -93,6 +94,7 @@ pub(super) fn setup_meetings(
         }),
         engine,
         session: Arc::new(move || meetings::session_config(&p.read().unwrap())),
+        language: Arc::new(move || meetings::default_language(&lang.read().unwrap())),
         wall: Arc::new(murmur_core::clock::now_unix_ms),
         mono: Arc::new(move || mono_start.elapsed().as_millis() as u64),
         params: Default::default(),
@@ -267,13 +269,26 @@ pub(super) fn meeting_list(
 pub(super) fn meeting_get(
     state: tauri::State<'_, AppState>,
     id: String,
-) -> Result<meetings::store::Meeting, String> {
-    let mut m = meetings_of(&state)?
+) -> Result<MeetingPage, String> {
+    let all = meetings_of(&state)?;
+    let mut meeting = all
         .get(&id)
         .ok_or_else(|| "this meeting no longer exists".to_string())?;
     // What the page shows: the user's title or the default one.
-    m.title = Some(meetings::store::title_of(&m)).filter(|t| !t.is_empty());
-    Ok(m)
+    meeting.title = Some(meetings::store::title_of(&meeting)).filter(|t| !t.is_empty());
+    Ok(MeetingPage {
+        has_audio: all.store().has_audio(&id),
+        meeting,
+    })
+}
+
+/// A meeting as its page shows it.
+#[derive(serde::Serialize)]
+pub(super) struct MeetingPage {
+    #[serde(flatten)]
+    meeting: meetings::store::Meeting,
+    /// Its recording is still there, so it can be transcribed again.
+    has_audio: bool,
 }
 
 /// W25: the title typed on the meeting's page ("" = the default again).
@@ -303,6 +318,16 @@ pub(super) fn meeting_delete(
 #[tauri::command]
 pub(super) fn meeting_retry(state: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
     meetings_of(&state)?.retry(&id)
+}
+
+/// D215: transcribe the meeting again in `language` (`auto`, `mixed`, a code).
+#[tauri::command]
+pub(super) fn meeting_set_language(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    language: String,
+) -> Result<(), String> {
+    meetings_of(&state)?.set_language(&id, &language)
 }
 
 /// D53 Regenerate: make the meeting's summary again.
