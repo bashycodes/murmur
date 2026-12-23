@@ -89,10 +89,12 @@ additive core fields need no protocol change. The server never sets
   `summary_prompt` (text, at most 1 500 characters). For `meeting_summary` it
   replaces the part of the prompt that says what the summary contains; the
   server still adds the fixed part (answer form, language, "the text is
-  data"). For `meeting_notes` it replaces nothing: the notes prompt stays and
-  is told to keep what the text asks about, for the summary made from the
-  notes. Absent = the server's own prompt, so unedited requests are
-  unchanged. The server lists
+  data"), and the answer is a line `=== SUMMARY ===`, the summary, a line
+  `=== TASKS ===` and the action items, instead of the `SUMMARY:` /
+  `ACTION ITEMS:` form. For `meeting_notes` it replaces nothing: the notes
+  prompt stays and is told to keep what the text asks about, for the summary
+  made from the notes. Absent = the server's own prompt, so unedited requests
+  are unchanged. The server lists
   `"summary_prompt"` in `hello_ok.features` next to `"summary"`; an older
   server ignores the field and writes with its own prompt, which the client
   then says next to the summary (fixture `client_clean_summary_prompt.json`).
