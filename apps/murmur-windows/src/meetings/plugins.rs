@@ -3,10 +3,11 @@
 //! When a recording stops, the plugins switched on for it are written into
 //! the meeting's file ([`Meeting::plugins`]), and nothing ever adds to that
 //! list later. That list is both rules at once: a meeting recorded before a
-//! plugin existed or was on never has it, and a plugin that ran is marked
-//! before it starts, so no regenerate, new transcription or restart runs it
-//! again. They run on the meetings' job thread, one after another, once the
-//! first summary is there; without one each is marked with the reason.
+//! plugin existed or was on never has it, and a plugin is marked in it right
+//! before its first step, so no regenerate, new transcription or restart
+//! runs it again. They run on the meetings' job thread, one after another,
+//! once the meeting has its first summary. A failed transcription or summary
+//! only leaves its reason: they still run on the first one that works.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
@@ -20,7 +21,7 @@ use super::store::{title_of, Meeting, MeetingSummary, SummaryStatus};
 use super::transcript::{to_text, Speaker, Turn};
 use crate::action_run::{Dictated, Runner};
 use crate::prefs::Prefs;
-use crate::voice_actions::after_meeting;
+use crate::voice_actions::{after_meeting, Outcome, Sink};
 
 /// One plugin of a meeting: waiting, or how its one run went.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -28,7 +29,9 @@ use crate::voice_actions::after_meeting;
 pub struct PluginRun {
     /// The plugin's id.
     pub id: String,
-    /// Wall clock (ms) of its run; 0 = still waiting for the summary.
+    /// It had its one run (or was off when that was due): never again.
+    pub ran: bool,
+    /// Wall clock (ms) of `text`; 0 = nothing to say yet.
     pub at_ms: u64,
     pub ok: bool,
     /// What the Plugins page says: the run's result, or why it didn't run.
@@ -37,7 +40,7 @@ pub struct PluginRun {
 
 impl PluginRun {
     pub fn due(&self) -> bool {
-        self.at_ms == 0
+        !self.ran
     }
 }
 
@@ -50,25 +53,33 @@ pub const NOT_ON: &str = "Didn't run: it was off when the summary was ready";
 pub trait Plugins: Send + Sync {
     /// Ids of the plugins to run after a meeting that ends now, in order.
     fn on_now(&self) -> Vec<String>;
+    /// Wait until plugin `id` may start, or `cancel` (the meeting was
+    /// deleted, the app quits).
+    fn wait(&self, id: &str, cancel: &AtomicBool);
     /// Run plugin `id` on `m`: whether it worked, and the line to show.
-    fn run(&self, id: &str, m: &Meeting) -> (bool, String);
+    /// `None` = `cancel` stopped it before it sent anything.
+    fn run(&self, id: &str, m: &Meeting, cancel: &Arc<AtomicBool>) -> Option<(bool, String)>;
 }
+
+/// This PC's AI model is still loading (the app just started).
+pub type Loading = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// The app's plugins (`prefs.voice_actions`) on the shared step runner.
 pub struct AppPlugins {
     prefs: Arc<RwLock<Prefs>>,
     runner: Runner,
-    /// A dictation is running: a plugin waits for it, at most `max_wait`.
-    dictating: Arc<AtomicBool>,
-    max_wait: Duration,
+    /// A dictation is running: a plugin waits for it, at most this long.
+    dictating: (Arc<AtomicBool>, Duration),
+    /// One with an AI step waits for the model too, at most this long.
+    loading: (Loading, Duration),
 }
 
 impl AppPlugins {
     pub fn new(
         prefs: Arc<RwLock<Prefs>>,
         runner: Runner,
-        dictating: Arc<AtomicBool>,
-        max_wait: Duration,
+        dictating: (Arc<AtomicBool>, Duration),
+        loading: (Loading, Duration),
     ) -> Self {
         AppPlugins {
             prefs,
@@ -76,11 +87,19 @@ impl AppPlugins {
             // AI's message): meeting text, so never in the debug log.
             runner: Runner {
                 debug: None,
+                yield_to: Some(dictating.clone()),
                 ..runner
             },
             dictating,
-            max_wait,
+            loading,
         }
+    }
+
+    /// Plugin `id` as saved now, if it still runs after a meeting.
+    fn saved(&self, id: &str) -> Option<Action> {
+        let p = self.prefs.read().unwrap();
+        let mut all = p.voice_actions.items.iter();
+        all.find(|a| a.id == id && after_meeting(a)).cloned()
     }
 }
 
@@ -91,28 +110,40 @@ impl Plugins for AppPlugins {
         on.map(|a| a.id.clone()).collect()
     }
 
-    fn run(&self, id: &str, m: &Meeting) -> (bool, String) {
-        // shortcut: a dictation started during the AI step shares the engine
-        // with it for up to that step's timeout; abort and redo the call as
-        // summaries do when that is felt.
-        let t0 = Instant::now();
-        while self.dictating.load(Ordering::SeqCst) && t0.elapsed() < self.max_wait {
+    fn wait(&self, id: &str, cancel: &AtomicBool) {
+        let ai = self.saved(id).is_some_and(|a| a.interpret().is_some());
+        let (busy, max) = &self.dictating;
+        let (loading, load_max) = &self.loading;
+        let t = Instant::now();
+        while !cancel.load(Ordering::SeqCst)
+            && ((busy.load(Ordering::SeqCst) && t.elapsed() < *max)
+                || (ai && t.elapsed() < *load_max && loading()))
+        {
             std::thread::sleep(Duration::from_millis(50));
         }
-        let saved: Option<Action> = {
-            let p = self.prefs.read().unwrap();
-            let mut all = p.voice_actions.items.iter();
-            all.find(|a| a.id == id && after_meeting(a)).cloned()
+    }
+
+    fn run(&self, id: &str, m: &Meeting, cancel: &Arc<AtomicBool>) -> Option<(bool, String)> {
+        let Some(a) = self.saved(id) else {
+            return Some((false, NOT_ON.into()));
         };
-        let Some(a) = saved else {
-            return (false, NOT_ON.into());
+        let runner = Runner {
+            cancelled: cancel.clone(),
+            ..self.runner.clone()
         };
         let d = dictated(m, crate::debug_log::now_unix_ms());
-        let (report, _) = self.runner.run(&a, &d, None, false, None);
+        let (report, _) = runner.run(&a, &d, None, false, None);
+        // Stopped in the AI step (`Runner::run`), or before the output.
+        if report.cancelled() || report.0 == [(Sink::Action, Outcome::Done)] {
+            return None;
+        }
         let (text, failed) = report.pill(false).unwrap_or_default();
-        (!failed, text)
+        Some((!failed, text))
     }
 }
+
+/// The field with the whole transcript.
+pub const TRANSCRIPT: &str = "meeting.transcript";
 
 /// `m` as a plugin's steps get it: the plain text is the summary, and every
 /// value is a field (`{{fields.meeting.title}}` in a webhook's body, as a
@@ -130,11 +161,11 @@ pub fn dictated(m: &Meeting, now_ms: u64) -> Dictated {
         ai_text += &format!("\n\nAction items:\n{items}");
     }
     let values = [
-        ("title", title),
-        ("summary", s.text.clone()),
-        ("action_items", items),
-        ("transcript", to_text(&m.turns)),
-        ("start", start),
+        ("meeting.title", title),
+        ("meeting.summary", s.text.clone()),
+        ("meeting.action_items", items),
+        (TRANSCRIPT, to_text(&m.turns)),
+        ("meeting.start", start),
     ];
     Dictated {
         raw: s.text.clone(),
@@ -144,7 +175,7 @@ pub fn dictated(m: &Meeting, now_ms: u64) -> Dictated {
         ai_text: Some(ai_text),
         fields: values
             .into_iter()
-            .map(|(k, v)| (format!("meeting.{k}"), Value::String(v)))
+            .map(|(k, v)| (k.to_string(), Value::String(v)))
             .collect::<Map<_, _>>(),
     }
 }

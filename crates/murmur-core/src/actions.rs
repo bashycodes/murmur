@@ -12,6 +12,7 @@
 //! The shells own the shortcut syntax, the URL check and running the
 //! sink; [`VoiceActions::validate`] checks only the graph's shape.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -986,6 +987,21 @@ pub fn run_interpret(
     text: &str,
     timeout: Duration,
 ) -> Result<Map<String, Value>, InterpretError> {
+    let never = Arc::default();
+    run_interpret_until(cleaner, instruction, fields, today, text, timeout, &never)
+}
+
+/// [`run_interpret`], and setting `abort` stops the engine early (D217: a
+/// dictation needs it), which ends the call with its error.
+pub fn run_interpret_until(
+    cleaner: Option<Arc<dyn Cleaner>>,
+    instruction: &str,
+    fields: &[Field],
+    today: LocalDate,
+    text: &str,
+    timeout: Duration,
+    abort: &Arc<AtomicBool>,
+) -> Result<Map<String, Value>, InterpretError> {
     if text.trim().is_empty() {
         return Err(InterpretError::NoText);
     }
@@ -994,7 +1010,7 @@ pub fn run_interpret(
     let cl = cleaner.ok_or(InterpretError::Command(CommandError::NoLlm))?;
     let prompt = build_interpret_prompt(instruction, fields, today, text);
     let deadline = std::time::Instant::now() + timeout;
-    let raw = crate::command::ask_once(&cl, prompt, deadline, timeout)
+    let raw = crate::command::ask_once(&cl, prompt, deadline, timeout, abort)
         .map_err(InterpretError::Command)?;
     parse_interpret(&raw, fields).ok_or(InterpretError::NotJson { raw })
 }
@@ -1803,6 +1819,56 @@ mod tests {
 
     fn llm(reply: &'static str, delay: Duration) -> Option<Arc<dyn Cleaner>> {
         Some(Arc::new(Llm { reply, delay }))
+    }
+
+    #[test]
+    fn an_abort_reaches_the_engine_and_ends_the_call() {
+        /// Decodes until it is told to stop.
+        struct Slow;
+        impl Cleaner for Slow {
+            fn clean(
+                &self,
+                _: &CleanPrompt,
+                _: std::time::Instant,
+            ) -> Result<String, crate::cleanup::CleanError> {
+                unreachable!()
+            }
+            fn clean_cancellable(
+                &self,
+                _: &CleanPrompt,
+                _: std::time::Instant,
+                cancel: &crate::asr::AbortFlag,
+            ) -> Result<String, crate::cleanup::CleanError> {
+                while !cancel.is_set() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(crate::cleanup::CleanError::Backend("aborted".into()))
+            }
+        }
+        let abort = Arc::<AtomicBool>::default();
+        let set = abort.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            set.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        let t0 = std::time::Instant::now();
+        let r = run_interpret_until(
+            Some(Arc::new(Slow)),
+            "",
+            &fields(&[("title", "")]),
+            LocalDate::from_ymd(2026, 12, 1),
+            "buy milk",
+            Duration::from_secs(30),
+            &abort,
+        );
+        assert!(
+            matches!(
+                r,
+                Err(InterpretError::Command(CommandError::Unavailable(_)))
+            ),
+            "{r:?}"
+        );
+        assert!(t0.elapsed() < Duration::from_secs(10), "not the timeout");
     }
 
     #[test]

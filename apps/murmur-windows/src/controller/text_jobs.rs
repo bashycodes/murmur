@@ -486,6 +486,7 @@ impl Controller {
             debug: self.debug.clone(),
             selection: false,
             creds: self.creds.clone(),
+            yield_to: None,
         }
     }
 

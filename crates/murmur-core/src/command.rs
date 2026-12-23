@@ -590,7 +590,8 @@ fn ask_marked(
         Replies::MayAnswer => classify(&raw, selected),
         Replies::TextOnly => CommandOutput::Text(sanitize(&raw, selected)),
     };
-    let mut out = read(ask_once(&cl, prompt.clone(), deadline, timeout)?);
+    let abort = Arc::<AtomicBool>::default();
+    let mut out = read(ask_once(&cl, prompt.clone(), deadline, timeout, &abort)?);
     let drifted = |o: &CommandOutput, s: Script| match o {
         CommandOutput::Text(t) => script_lock::drifted(s, t),
         CommandOutput::Answer(_) | CommandOutput::Speak { .. } => false,
@@ -601,7 +602,7 @@ fn ask_marked(
         }
         let mut retry = prompt;
         retry.user = format!("{}\n{}", retry.user, script_lock::retry_line(s));
-        out = ask_once(&cl, retry, deadline, timeout)
+        out = ask_once(&cl, retry, deadline, timeout, &abort)
             .map(read)
             .map_err(|_| CommandError::LanguageChanged)?;
         if drifted(&out, s) {
@@ -615,15 +616,16 @@ fn ask_marked(
 }
 
 /// One bounded call: the raw answer, or the error (`timeout` names the
-/// command's whole budget in the pill).
+/// command's whole budget in the pill). A caller that sets `abort` stops
+/// the backend early, as a timeout does.
 pub(crate) fn ask_once(
     cl: &Arc<dyn Cleaner>,
     prompt: CleanPrompt,
     deadline: Instant,
     timeout: Duration,
+    abort: &Arc<AtomicBool>,
 ) -> Result<String, CommandError> {
-    let cancel = Arc::new(AtomicBool::new(false));
-    let flag = AbortFlag(Some(cancel.clone()));
+    let flag = AbortFlag(Some(abort.clone()));
     let (tx, rx) = mpsc::channel();
     let call = cl.clone();
     std::thread::Builder::new()
@@ -636,7 +638,7 @@ pub(crate) fn ask_once(
         Ok(r) => r,
         Err(_) => {
             // The backend checks the flag per token and frees the model.
-            cancel.store(true, Ordering::Relaxed);
+            abort.store(true, Ordering::Relaxed);
             return Err(CommandError::Timeout {
                 secs: timeout.as_secs().max(1),
             });

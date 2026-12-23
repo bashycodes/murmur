@@ -47,6 +47,9 @@ pub fn rewrites(a: &Action) -> bool {
 
 /// How often an action waiting for its AI step looks for an Esc.
 const AI_POLL: Duration = Duration::from_millis(25);
+/// How often dictations stop one AI step before it is left to finish
+/// (as a summary's call, `murmur_core::summary`).
+const MAX_PREEMPTIONS: u32 = 5;
 
 /// A dry run's sink: what it would get, never sent.
 pub const DRY_RUN: &str = "Dry run: not sent";
@@ -119,6 +122,7 @@ pub struct Dictated {
 }
 
 /// What the steps run with: the same for a dictation and a test.
+#[derive(Clone)]
 pub struct Runner {
     pub core: Arc<dyn CoreApi>,
     pub send: WebhookSend,
@@ -131,6 +135,10 @@ pub struct Runner {
     pub selection: bool,
     /// Where a script step's template secret is read (D197): the app's store.
     pub creds: Arc<dyn crate::credentials::CredentialStore>,
+    /// Set while a dictation runs, for a plugin nobody waits for (D217):
+    /// its AI step lets the dictation have the engine, waiting at most this
+    /// long each time.
+    pub yield_to: Option<(Arc<AtomicBool>, Duration)>,
 }
 
 impl Runner {
@@ -236,11 +244,26 @@ impl Runner {
         }
     }
 
+    fn dictating(&self) -> bool {
+        let to = self.yield_to.as_ref();
+        to.is_some_and(|(busy, _)| busy.load(Ordering::SeqCst))
+    }
+
+    /// Wait for a running dictation ([`Runner::yield_to`]) or an Esc.
+    fn wait_idle(&self) {
+        let t = Instant::now();
+        let max = self.yield_to.as_ref().map_or(Duration::ZERO, |y| y.1);
+        while self.dictating() && t.elapsed() < max && !self.cancelled.load(Ordering::SeqCst) {
+            std::thread::sleep(AI_POLL);
+        }
+    }
+
     /// The AI step on `text`: its fields, why not, or `None` after Esc.
     /// On its own thread, so Esc stops the wait at once (the answer, if it
     /// still comes, is dropped). `rewrite` ([`rewrites`]): a selection within
     /// Command Mode's limit goes through D32's transform prompt instead, and
-    /// its answer is the field `text`.
+    /// its answer is the field `text`. With [`Runner::yield_to`] a dictation
+    /// stops the call, and it is asked again after (D45).
     fn interpret(
         &self,
         id: &str,
@@ -254,35 +277,57 @@ impl Runner {
         let chars = text.chars().count();
         let timeout = murmur_core::actions::interpret_timeout(chars);
         let rewrite = rewrite && chars <= murmur_core::command::MAX_SELECTION_CHARS;
-        let (done, answer) = mpsc::channel();
-        let (core, p, f, x) = (
-            self.core.clone(),
-            prompt.to_string(),
-            fields.to_vec(),
-            text.to_string(),
-        );
-        let _ = std::thread::Builder::new()
-            .name("murmur-action-ai".into())
-            .spawn(move || {
-                let r = if rewrite {
-                    use murmur_core::transform::{Source, SELECTION_TIMEOUT};
-                    core.transform(&p, &x, Source::Selection, SELECTION_TIMEOUT)
-                        .map(|t| Map::from_iter([("text".to_string(), Value::String(t))]))
-                        .map_err(AiError::Rewrite)
-                } else {
-                    core.interpret(&p, &f, &x, timeout).map_err(AiError::Read)
-                };
-                let _ = done.send(r);
-            });
+        let mut preempted = 0;
         let r = loop {
+            self.wait_idle();
             if self.cancelled.load(Ordering::SeqCst) {
                 break None;
             }
-            match answer.recv_timeout(AI_POLL) {
-                Ok(r) => break Some(r),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(_) => break Some(Err(AiError::Rewrite(ACTION_FAILED.into()))),
+            let abort = Arc::<AtomicBool>::default();
+            let (done, answer) = mpsc::channel();
+            let (core, p, f, x, stop) = (
+                self.core.clone(),
+                prompt.to_string(),
+                fields.to_vec(),
+                text.to_string(),
+                abort.clone(),
+            );
+            let _ = std::thread::Builder::new()
+                .name("murmur-action-ai".into())
+                .spawn(move || {
+                    let r = if rewrite {
+                        use murmur_core::transform::{Source, SELECTION_TIMEOUT};
+                        core.transform(&p, &x, Source::Selection, SELECTION_TIMEOUT)
+                            .map(|t| Map::from_iter([("text".to_string(), Value::String(t))]))
+                            .map_err(AiError::Rewrite)
+                    } else {
+                        core.interpret(&p, &f, &x, timeout, &stop)
+                            .map_err(AiError::Read)
+                    };
+                    let _ = done.send(r);
+                });
+            let mut yielded = false;
+            let r = loop {
+                if self.cancelled.load(Ordering::SeqCst) {
+                    abort.store(true, Ordering::SeqCst);
+                    break None;
+                }
+                match answer.recv_timeout(AI_POLL) {
+                    Ok(r) => break Some(r),
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(_) => break Some(Err(AiError::Rewrite(ACTION_FAILED.into()))),
+                }
+                if !yielded && preempted < MAX_PREEMPTIONS && self.dictating() {
+                    abort.store(true, Ordering::SeqCst);
+                    yielded = true;
+                }
+            };
+            // An answer that came anyway is used.
+            if yielded && matches!(r, Some(Err(_))) {
+                preempted += 1;
+                continue;
             }
+            break r;
         };
         let mut step = StepResult {
             id: id.into(),

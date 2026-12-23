@@ -5,7 +5,9 @@ use super::*;
 use crate::action_run::Runner;
 use crate::core_api::StubCore;
 use crate::credentials::MemoryStore;
-use crate::meetings::plugins::{dictated, sample, AppPlugins, PluginRun, Plugins, NOT_ON, STOPPED};
+use crate::meetings::plugins::{
+    dictated, sample, AppPlugins, Loading, PluginRun, Plugins, NOT_ON, STOPPED,
+};
 use crate::prefs::Prefs;
 use crate::webhook::Failure;
 use murmur_core::actions::{render_body, Action};
@@ -20,6 +22,12 @@ struct Hooked {
     prefs: Arc<RwLock<Prefs>>,
     llm: Arc<FakeLlm>,
     sent: Sent,
+    /// What the plugins' AI step runs on.
+    core: Arc<StubCore>,
+    /// The app's flag: a dictation is running.
+    dictating: Arc<AtomicBool>,
+    /// This PC's AI model is loading.
+    loading: Arc<AtomicBool>,
 }
 
 fn hook(id: &str, path: &str) -> Action {
@@ -31,6 +39,19 @@ fn hook(id: &str, path: &str) -> Action {
     .unwrap()
 }
 
+/// [`hook`] with an AI step before the webhook.
+fn ai_hook(id: &str, path: &str) -> Action {
+    let mut a = hook(id, path);
+    a.steps.push(
+        serde_json::from_str(
+            r#"{"id":"ai","kind":"interpret","prompt":"","fields":[{"name":"channel"}],"next":["send"]}"#,
+        )
+        .unwrap(),
+    );
+    a.entry = vec!["ai".into()];
+    a
+}
+
 /// `/fail` answers 500 quoting what it got, `/panic` panics, others 200.
 fn send(sent: Sent) -> crate::controller::WebhookSend {
     Arc::new(move |url: &str, body: &str| {
@@ -38,16 +59,24 @@ fn send(sent: Sent) -> crate::controller::WebhookSend {
         match url.rsplit('/').next() {
             Some("fail") => Err(Failure::Other(format!("could not take {body}"))),
             Some("panic") => panic!("a broken sender"),
+            Some("hold") => {
+                std::thread::sleep(Duration::from_millis(500));
+                Ok(200)
+            }
             _ => Ok(200),
         }
     })
 }
 
-fn runner(sent: Sent, debug: Option<Arc<crate::debug_log::DebugLog>>) -> Runner {
+fn stub_core() -> Arc<StubCore> {
     let core = StubCore::new();
     core.set_interpret_reply(Ok(r#"{"channel":"garden"}"#));
+    Arc::new(core)
+}
+
+fn runner(sent: Sent, debug: Option<Arc<crate::debug_log::DebugLog>>) -> Runner {
     Runner {
-        core: Arc::new(core),
+        core: stub_core(),
         send: send(sent),
         script: Arc::new(|_: &std::path::Path, _: &str, _: &[(&str, &str)]| Err("no".into())),
         popup: Arc::new(|_: &str| {}),
@@ -55,18 +84,12 @@ fn runner(sent: Sent, debug: Option<Arc<crate::debug_log::DebugLog>>) -> Runner 
         debug,
         selection: false,
         creds: MemoryStore::new(),
+        yield_to: None,
     }
 }
 
-fn app_plugins(prefs: &Arc<RwLock<Prefs>>, sent: &Sent) -> Arc<dyn Plugins> {
-    let r = runner(sent.clone(), None);
-    Arc::new(AppPlugins::new(
-        prefs.clone(),
-        r,
-        Arc::default(),
-        Duration::ZERO,
-    ))
-}
+/// Longer than any test runs: a wait ends by its flag, or the test fails.
+const LONG: Duration = Duration::from_secs(60);
 
 fn hooked(name: &str, items: Vec<Action>) -> Hooked {
     let llm = fake_llm(ANSWER);
@@ -76,14 +99,54 @@ fn hooked(name: &str, items: Vec<Action>) -> Hooked {
 fn hooked_with(name: &str, items: Vec<Action>, s: Option<Summaries>, llm: Arc<FakeLlm>) -> Hooked {
     let prefs = Arc::new(RwLock::new(Prefs::default()));
     prefs.write().unwrap().voice_actions.items = items;
-    let sent = Sent::default();
-    let p = app_plugins(&prefs, &sent);
+    let (sent, core) = (Sent::default(), stub_core());
+    let (dictating, loading) = <(Arc<AtomicBool>, Arc<AtomicBool>)>::default();
+    let p = app_plugins(&prefs, &sent, &core, &dictating, &loading);
     Hooked {
         r: rig_plugins(name, false, s, Some(p)),
         prefs,
         llm,
         sent,
+        core,
+        dictating,
+        loading,
     }
+}
+
+fn app_plugins(
+    prefs: &Arc<RwLock<Prefs>>,
+    sent: &Sent,
+    core: &Arc<StubCore>,
+    dictating: &Arc<AtomicBool>,
+    loading: &Arc<AtomicBool>,
+) -> Arc<dyn Plugins> {
+    let r = Runner {
+        core: core.clone(),
+        ..runner(sent.clone(), None)
+    };
+    let l = loading.clone();
+    let loading: Loading = Arc::new(move || l.load(Ordering::SeqCst));
+    let dictating = (dictating.clone(), LONG);
+    Arc::new(AppPlugins::new(
+        prefs.clone(),
+        r,
+        dictating,
+        (loading, LONG),
+    ))
+}
+
+/// Wait until `ok`.
+fn until(what: &str, ok: impl Fn() -> bool) {
+    let t0 = Instant::now();
+    while !ok() {
+        assert!(t0.elapsed() < Duration::from_secs(20), "never: {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Long enough for a run that should not have started to show.
+fn a_while() {
+    std::thread::sleep(Duration::from_millis(200));
 }
 
 impl Rig {
@@ -95,9 +158,15 @@ impl Rig {
             let idle = self.m.inner.queue.lock().unwrap().is_empty();
             let v = self.m.view();
             let m = self.m.get(id).unwrap();
-            let waiting = m.summary.as_ref().map(|s| s.status) == Some(SummaryStatus::Pending);
-            let running = m.plugins.iter().any(|p| p.due() || p.text == STOPPED);
-            let busy = v.transcribing.is_some() || v.summarising.is_some();
+            let summary = m.summary.as_ref().map(|s| s.status);
+            let waiting = summary == Some(SummaryStatus::Pending);
+            // One without a summary to run on is done once it says why.
+            let ready = m.status == Status::Done && summary == Some(SummaryStatus::Done);
+            let due = |p: &PluginRun| p.due() && (ready || p.at_ms == 0);
+            let running = m.plugins.iter().any(|p| due(p) || p.text == STOPPED);
+            let busy = v.transcribing.is_some()
+                || v.summarising.is_some()
+                || self.m.inner.plugin_job.lock().unwrap().is_some();
             let ended = matches!(m.status, Status::Done | Status::Failed);
             if idle && ended && !waiting && !running && !busy {
                 return m;
@@ -123,6 +192,61 @@ impl Hooked {
         assert_eq!(m.summary.as_ref().unwrap().text, gist);
         m
     }
+
+    /// Record a meeting and wait until its plugin waits (nothing sent yet).
+    fn record_until_it_waits(&self) -> String {
+        let id = self.r.record_two_party();
+        until("the plugin's turn", || {
+            self.r.m.inner.plugin_job.lock().unwrap().is_some()
+                && self.r.m.get(&id).unwrap().summary.unwrap().status == SummaryStatus::Done
+        });
+        a_while();
+        id
+    }
+
+    fn set(flag: &Arc<AtomicBool>, on: bool) {
+        flag.store(on, Ordering::SeqCst);
+    }
+
+    /// The app started again on the same folder.
+    fn restarted(&self) -> Meetings {
+        let idle = Arc::default();
+        let p = app_plugins(&self.prefs, &self.sent, &self.core, &idle, &self.loading);
+        let m = Meetings::new(Options {
+            dir: self.r.dir.clone(),
+            sources: Arc::new(FakeSources {
+                sinks: Sinks::default(),
+                fail: true,
+            }),
+            engine: Arc::new(|| Err("not needed".into())),
+            session: Arc::new(SessionConfig::default),
+            language: Arc::new(|| AUTO.into()),
+            wall: Arc::new(|| 9),
+            mono: Arc::new(|| 9),
+            params: MeetingParams::default(),
+            keep_audio: store::KEEP_AUDIO,
+            summaries: summaries_on(Some(self.llm.clone())),
+            plugins: Some(p),
+        });
+        m.recover();
+        m
+    }
+}
+
+/// `m` as a file left by a transcription that failed.
+fn failed_transcription(r: &Rig, id: &str) {
+    let mut m = r.m.get(id).unwrap();
+    m.status = Status::Failed;
+    m.error = Some("made up".into());
+    r.m.store().save(&m).unwrap();
+}
+
+/// Noted when the meeting ended, nothing done or said yet.
+fn waiting(id: &str) -> PluginRun {
+    PluginRun {
+        id: id.into(),
+        ..PluginRun::default()
+    }
 }
 
 fn texts(m: &Meeting) -> Vec<&str> {
@@ -140,52 +264,30 @@ fn it_runs_once_and_never_again_on_regenerate_retranscribe_or_restart() {
     let body: Value = serde_json::from_str(&h.sent.lock().unwrap()[0].1).unwrap();
     assert_eq!(body["text"], "A made-up planning call.");
     assert_eq!(body["fields"]["meeting.action_items"], "Me: send the plan");
-    let transcript = body["fields"]["meeting.transcript"].as_str().unwrap();
-    assert_eq!(transcript, h.r.m.text(&id).unwrap());
 
     h.regenerate(&id, "Second take.");
     // Transcribed again, which makes a new summary: what the language menu
     // does too, from a file that only had its state set back.
-    let mut again = h.r.m.get(&id).unwrap();
-    again.status = Status::Failed;
-    again.error = Some("made up".into());
-    h.r.m.store().save(&again).unwrap();
+    failed_transcription(&h.r, &id);
     let calls = h.r.asr.calls.load(Ordering::SeqCst);
     let summaries = h.llm.seen.lock().unwrap().len();
     h.r.m.retry(&id).unwrap();
-    let t0 = Instant::now();
-    while h.llm.seen.lock().unwrap().len() == summaries {
-        assert!(t0.elapsed() < Duration::from_secs(20), "no new summary");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    until("a new summary", || {
+        h.llm.seen.lock().unwrap().len() > summaries
+    });
     assert!(h.r.asr.calls.load(Ordering::SeqCst) > calls);
     let m = h.r.settle(&id);
     // A restart: the same folder, a new service.
     h.r.m.recover();
-    let after = Meetings::new(Options {
-        dir: h.r.dir.clone(),
-        sources: Arc::new(FakeSources {
-            sinks: Sinks::default(),
-            fail: true,
-        }),
-        engine: Arc::new(|| Err("not needed".into())),
-        session: Arc::new(SessionConfig::default),
-        language: Arc::new(|| AUTO.into()),
-        wall: Arc::new(|| 9),
-        mono: Arc::new(|| 9),
-        params: MeetingParams::default(),
-        keep_audio: store::KEEP_AUDIO,
-        summaries: summaries_on(Some(h.llm.clone())),
-        plugins: Some(app_plugins(&h.prefs, &h.sent)),
-    });
-    after.recover();
-    std::thread::sleep(Duration::from_millis(200));
+    let _after = h.restarted();
+    a_while();
     assert_eq!(h.posts(), ["a"], "once per meeting");
     assert_eq!(h.r.settle(&id).plugins, m.plugins);
 }
 
+/// A failed summary doesn't use up the run: the first one that works does.
 #[test]
-fn a_failed_summary_runs_nothing_and_says_why_also_after_a_regenerate() {
+fn a_failed_summary_says_why_and_the_first_good_one_runs_them_once() {
     let works = Arc::new(AtomicBool::new(false));
     let (llm, on) = (fake_llm(ANSWER), works.clone());
     let l = llm.clone();
@@ -204,18 +306,79 @@ fn a_failed_summary_runs_nothing_and_says_why_also_after_a_regenerate() {
         Some(s),
         llm,
     );
-    let id = h.r.record_two_party();
-    let m = h.r.settle(&id);
-    assert_eq!(m.summary.as_ref().unwrap().status, SummaryStatus::Failed);
-    for p in &m.plugins {
-        assert!(!p.ok && p.at_ms > 0, "{p:?}");
-        let why = "Didn't run: Summaries need AI cleanup";
-        assert!(p.text.starts_with(why), "{p:?}");
+    let (id, again) = (h.r.record_two_party(), h.r.record_two_party());
+    for id in [&id, &again] {
+        let m = h.r.settle(id);
+        assert_eq!(m.summary.as_ref().unwrap().status, SummaryStatus::Failed);
+        for p in &m.plugins {
+            assert!(p.due() && !p.ok && p.at_ms > 0, "{p:?}");
+            let why = "Didn't run: Summaries need AI cleanup";
+            assert!(p.text.starts_with(why), "{p:?}");
+        }
     }
-    works.store(true, Ordering::SeqCst);
-    let later = h.regenerate(&id, "Made later.");
-    assert_eq!(later.plugins, m.plugins);
     assert!(h.posts().is_empty());
+    works.store(true, Ordering::SeqCst);
+    // Regenerate.
+    let m = h.regenerate(&id, "Made later.");
+    assert_eq!(h.posts(), ["a", "b"]);
+    assert!(m.plugins.iter().all(|p| p.ran && p.ok), "{m:?}");
+    let body: Value = serde_json::from_str(&h.sent.lock().unwrap()[0].1).unwrap();
+    assert_eq!(body["text"], "Made later.");
+    h.regenerate(&id, "Once more.");
+    assert_eq!(h.posts().len(), 2, "once per meeting");
+    // Transcribing it again (the language menu, D215).
+    h.r.m.set_language(&again, "en").unwrap();
+    until("the second meeting's", || h.posts().len() == 4);
+    h.r.settle(&again);
+    h.regenerate(&again, "Once more.");
+    assert_eq!(h.posts(), ["a", "b", "a", "b"]);
+}
+
+#[test]
+fn a_failed_transcription_says_why_and_a_retry_runs_it() {
+    let h = hooked("plugasr", vec![hook("va_a", "a")]);
+    // Its engine can't load: the job fails, as when a model is missing.
+    let live = h.r.m.start(None).unwrap();
+    let (mic, sys) = two_party();
+    h.r.play(&mic, &sys, |_| true);
+    let audio = h.r.m.store().audio_paths(&live);
+    h.r.m
+        .inner
+        .active
+        .lock()
+        .unwrap()
+        .take()
+        .unwrap()
+        .recorder
+        .stop()
+        .unwrap();
+    let kept = audio.clone().map(|p| std::fs::read(p).unwrap());
+    for p in &audio {
+        std::fs::write(p, b"not a recording").unwrap();
+    }
+    h.r.m.recover();
+    let m = h.r.settle(&live);
+    assert_eq!(m.status, Status::Failed);
+    let why = format!("Didn't run: {}", m.error.as_deref().unwrap());
+    assert_eq!(texts(&m), [why]);
+    assert!(m.plugins[0].due() && m.plugins[0].at_ms > 0);
+    assert!(h.posts().is_empty());
+    for (p, b) in audio.iter().zip(kept) {
+        std::fs::write(p, b).unwrap();
+    }
+    h.r.m.retry(&live).unwrap();
+    until("the run", || h.posts() == ["a"]);
+    assert_eq!(texts(&h.r.settle(&live)), ["Sent to webhook"]);
+    // The recording itself is gone: the reason is there after a restart.
+    let lost = Meeting {
+        id: "m1".into(),
+        status: Status::Recording,
+        ..Meeting::default()
+    };
+    h.r.m.store().save(&lost).unwrap();
+    h.r.m.recover();
+    let m = h.r.settle("m1");
+    assert_eq!(texts(&m), ["Didn't run: the recording was interrupted"]);
 }
 
 #[test]
@@ -254,7 +417,7 @@ fn a_meeting_recorded_before_the_plugin_was_on_never_starts_it() {
     h.prefs.write().unwrap().voice_actions.items[0].enabled = true;
     h.regenerate(&id, "Made after the switch.");
     h.r.m.recover();
-    std::thread::sleep(Duration::from_millis(100));
+    a_while();
     assert!(h.posts().is_empty());
     // On at the end, off again before the summary: not run either.
     h.r.asr.hold.store(1, Ordering::SeqCst);
@@ -262,38 +425,161 @@ fn a_meeting_recorded_before_the_plugin_was_on_never_starts_it() {
     h.prefs.write().unwrap().voice_actions.items[0].enabled = false;
     h.r.asr.hold.store(0, Ordering::SeqCst);
     assert_eq!(texts(&h.r.settle(&second)), [NOT_ON]);
+    // That was its turn: on again, it still never runs for this one.
+    h.prefs.write().unwrap().voice_actions.items[0].enabled = true;
+    h.regenerate(&second, "Made with it on.");
     assert!(h.posts().is_empty());
+}
+
+#[test]
+fn it_waits_for_a_dictation_and_isnt_marked_while_it_does() {
+    let h = hooked("plugwait", vec![hook("va_a", "a")]);
+    Hooked::set(&h.dictating, true);
+    let id = h.record_until_it_waits();
+    assert!(h.posts().is_empty());
+    let m = h.r.m.get(&id).unwrap();
+    assert_eq!(m.plugins, [waiting("va_a")], "nothing to say yet");
+    Hooked::set(&h.dictating, false);
+    assert_eq!(texts(&h.r.settle(&id)), ["Sent to webhook"]);
+    assert_eq!(h.posts(), ["a"]);
+}
+
+#[test]
+fn a_dictation_stops_the_ai_step_and_it_is_asked_again_after() {
+    let h = hooked("plugyield", vec![ai_hook("va_a", "a")]);
+    h.core.set_interpret_delay(LONG);
+    let id = h.r.record_two_party();
+    until("the AI call", || h.core.interprets().len() == 1);
+    // The card doesn't say it was cut off while it runs.
+    assert_eq!(h.r.m.get(&id).unwrap().plugins[0].text, STOPPED);
+    assert!(h.r.m.list("")[0].plugins.is_empty());
+    // A dictation starts: the call ends now, not after its minute, and no
+    // other starts while the dictation runs.
+    Hooked::set(&h.dictating, true);
+    until("the call stopped", || h.core.interprets_aborted() == 1);
+    a_while();
+    assert_eq!(h.core.interprets().len(), 1);
+    assert!(h.posts().is_empty());
+    h.core.set_interpret_delay(Duration::ZERO);
+    Hooked::set(&h.dictating, false);
+    let m = h.r.settle(&id);
+    assert_eq!(texts(&m), ["Sent to webhook"]);
+    assert_eq!(h.core.interprets().len(), 2);
+    assert_eq!(h.posts(), ["a"]);
+    let body: Value = serde_json::from_str(&h.sent.lock().unwrap()[0].1).unwrap();
+    assert_eq!(body["fields"]["channel"], "garden");
+}
+
+#[test]
+fn deleting_the_meeting_stops_its_plugins_before_anything_is_sent() {
+    // During the wait for a dictation.
+    let h = hooked("plugdel", vec![hook("va_a", "a"), hook("va_b", "b")]);
+    Hooked::set(&h.dictating, true);
+    let id = h.record_until_it_waits();
+    assert!(h.r.m.delete(&id).unwrap());
+    let idle = |h: &Hooked| h.r.m.inner.plugin_job.lock().unwrap().is_none();
+    // It ends without waiting for the dictation.
+    until("the end of the wait", || idle(&h));
+    Hooked::set(&h.dictating, false);
+    a_while();
+    assert!(h.posts().is_empty() && h.r.m.get(&id).is_none());
+
+    // Between the steps: the AI has read the meeting, nothing is sent yet.
+    let h = hooked("plugdelai", vec![ai_hook("va_a", "a"), hook("va_b", "b")]);
+    h.core.set_interpret_delay(LONG);
+    let id = h.r.record_two_party();
+    until("the AI call", || h.core.interprets().len() == 1);
+    assert!(h.r.m.delete(&id).unwrap());
+    until("the end of the run", || idle(&h));
+    until("the call stopped", || h.core.interprets_aborted() == 1);
+    a_while();
+    assert!(h.posts().is_empty() && h.r.m.get(&id).is_none());
+
+    // Between two plugins: the first one's POST is out, the second's never.
+    let h = hooked("plugdeltwo", vec![hook("va_a", "hold"), hook("va_b", "b")]);
+    let id = h.r.record_two_party();
+    until("the first POST", || h.posts() == ["hold"]);
+    assert!(h.r.m.delete(&id).unwrap());
+    until("the end of the run", || idle(&h));
+    assert_eq!(h.posts(), ["hold"]);
+    assert!(h.r.m.get(&id).is_none(), "its result doesn't bring it back");
+}
+
+#[test]
+fn quitting_before_anything_is_sent_keeps_the_run_for_the_next_start() {
+    // During the wait, and during the AI step.
+    for ai in [false, true] {
+        let item = if ai {
+            ai_hook("va_a", "a")
+        } else {
+            hook("va_a", "a")
+        };
+        let h = hooked(if ai { "plugquitai" } else { "plugquit" }, vec![item]);
+        Hooked::set(&h.dictating, !ai);
+        let id = if ai {
+            h.core.set_interpret_delay(LONG);
+            let id = h.r.record_two_party();
+            until("the AI call", || h.core.interprets().len() == 1);
+            id
+        } else {
+            h.record_until_it_waits()
+        };
+        h.r.m.shutdown();
+        until("the end", || {
+            h.r.m.inner.plugin_job.lock().unwrap().is_none()
+        });
+        assert_eq!(h.r.m.get(&id).unwrap().plugins, [waiting("va_a")]);
+        assert!(h.posts().is_empty());
+        h.core.set_interpret_delay(Duration::ZERO);
+        let _next = h.restarted();
+        until("the run", || h.posts() == ["a"]);
+        assert_eq!(texts(&h.r.settle(&id)), ["Sent to webhook"]);
+    }
+}
+
+#[test]
+fn an_ai_step_waits_for_this_pcs_model_to_load() {
+    let h = hooked("plugload", vec![hook("va_a", "a"), ai_hook("va_b", "b")]);
+    Hooked::set(&h.loading, true);
+    let mut m = sample();
+    m.id = "m5".into();
+    m.status = Status::Done;
+    m.plugins = vec![waiting("va_a"), waiting("va_b")];
+    h.r.m.store().save(&m).unwrap();
+    h.r.m.recover();
+    until("the one without an AI step", || h.posts() == ["a"]);
+    a_while();
+    assert!(h.core.interprets().is_empty());
+    assert_eq!(h.r.m.get("m5").unwrap().plugins[1], waiting("va_b"));
+    Hooked::set(&h.loading, false);
+    let m = h.r.settle("m5");
+    assert_eq!(texts(&m), ["Sent to webhook", "Sent to webhook"]);
 }
 
 #[test]
 fn a_restart_runs_only_what_had_not_started() {
     let items = ["a", "b", "c"].map(|p| hook(&format!("va_{p}"), p));
     let h = hooked("plugrestart", items.to_vec());
-    let run = |id: &str, at_ms, text: &str| PluginRun {
-        id: id.into(),
-        at_ms,
-        ok: false,
-        text: text.into(),
-    };
     // The app closed while the first of the three was sending.
     let mut m = sample();
     m.id = "m5".into();
     m.status = Status::Done;
-    m.plugins = vec![
-        run("va_a", 4, STOPPED),
-        run("va_b", 0, ""),
-        run("va_c", 0, ""),
-    ];
+    let cut_off = PluginRun {
+        id: "va_a".into(),
+        ran: true,
+        at_ms: 4,
+        ok: false,
+        text: STOPPED.into(),
+    };
+    m.plugins = vec![cut_off, waiting("va_b"), waiting("va_c")];
     h.r.m.store().save(&m).unwrap();
     // One the app closed on while it still recorded: it ends now.
     let live = h.r.m.start(None).unwrap();
     h.r.m.recover();
-    let t0 = Instant::now();
-    while h.r.m.get("m5").unwrap().plugins.iter().any(PluginRun::due) {
-        assert!(t0.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    std::thread::sleep(Duration::from_millis(100));
+    until("both runs", || {
+        !h.r.m.get("m5").unwrap().plugins.iter().any(PluginRun::due)
+    });
+    a_while();
     let got = h.r.m.get("m5").unwrap();
     assert_eq!(got.plugins[0], m.plugins[0], "started before: never again");
     assert_eq!(h.posts()[..2], ["b", "c"]);
@@ -308,9 +594,10 @@ fn it_is_marked_in_the_file_before_it_starts() {
         fn on_now(&self) -> Vec<String> {
             vec!["va_a".into()]
         }
-        fn run(&self, _: &str, m: &Meeting) -> (bool, String) {
+        fn wait(&self, _: &str, _: &AtomicBool) {}
+        fn run(&self, _: &str, m: &Meeting, _: &Arc<AtomicBool>) -> Option<(bool, String)> {
             *self.0.lock().unwrap() = MeetingStore::new(self.1.clone()).get(&m.id);
-            (true, "fine".into())
+            Some((true, "fine".into()))
         }
     }
     let p = Arc::new(Peek(Mutex::default(), tmp("plugmark")));
@@ -372,14 +659,7 @@ fn a_body_template_escapes_every_meeting_value() {
 
 #[test]
 fn an_ai_step_reads_the_summary_and_its_fields_join_the_meetings() {
-    let mut a = hook("va_t", "t");
-    a.steps.push(
-        serde_json::from_str(
-            r#"{"id":"ai","kind":"interpret","prompt":"","fields":[{"name":"channel"}],"next":["send"]}"#,
-        )
-        .unwrap(),
-    );
-    a.entry = vec!["ai".into()];
+    let a = ai_hook("va_t", "t");
     let sent = Sent::default();
     let d = dictated(&sample(), 1);
     let (_, steps) = runner(sent.clone(), None).run(&a, &d, None, false, None);
@@ -405,8 +685,10 @@ fn meeting_text_never_reaches_the_debug_log() {
     prefs.write().unwrap().voice_actions.items = items;
     let sent = Sent::default();
     let r = runner(sent.clone(), Some(log.clone()));
-    let p = AppPlugins::new(prefs, r, Arc::default(), Duration::ZERO);
-    let (ok, text) = p.run("va_f", &sample());
+    let never: Loading = Arc::new(|| false);
+    let idle = (Arc::default(), Duration::ZERO);
+    let p = AppPlugins::new(prefs, r, idle, (never, Duration::ZERO));
+    let (ok, text) = p.run("va_f", &sample(), &Arc::default()).unwrap();
     assert!(!ok && text.starts_with("Webhook failed"), "{text}");
     assert_eq!(sent.lock().unwrap().len(), 1);
     // The log works, and only this line is in it.

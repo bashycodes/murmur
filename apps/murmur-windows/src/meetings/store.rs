@@ -138,7 +138,7 @@ pub struct Meeting {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// D217: the plugins that were on for "When a meeting ends" when it
-    /// ended, waiting or run. Set once, then only marked as run.
+    /// ended, waiting or run. Set once; then only each one's state changes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub plugins: Vec<super::plugins::PluginRun>,
 }

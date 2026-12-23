@@ -58,6 +58,7 @@ pub(super) async fn voice_action_try(
                 &fields,
                 &text,
                 murmur_core::actions::interpret_timeout(text.chars().count()),
+                &std::sync::Arc::default(),
             )
             .map_err(|e| {
                 let m = crate::openrouter::windows_destination_names(e.to_string());
