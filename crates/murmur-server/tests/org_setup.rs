@@ -130,7 +130,7 @@ fn check_config_reports_the_file() {
         ),
         (
             "[speech_model_source]\nlibrary = 'LEAKCHECK-value'\n",
-            ": ok, warning: `speech_model_source.library` is not a model",
+            ": ok, warning: `speech_model_source.library` is not a speech model",
         ),
         ("# only a comment\n", ": error: the file sets nothing\n"),
     ] {

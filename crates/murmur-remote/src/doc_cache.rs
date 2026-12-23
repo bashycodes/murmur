@@ -38,7 +38,7 @@ pub(crate) struct Refreshed<P> {
     pub doc: P,
     /// `doc` differs from the cached copy.
     pub changed: bool,
-    /// Why the server's document could not be read.
+    /// Why the server's document could not be read, or the fresh one saved.
     pub error: Option<AdminError>,
 }
 

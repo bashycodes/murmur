@@ -97,6 +97,13 @@ impl AdminClient {
         etag: Option<&str>,
     ) -> Result<Option<(serde_json::Value, Option<String>)>, AdminError> {
         self.get_tagged(murmur_protocol::org_setup::PATH_ORG_SETUP, etag)
+            .map_err(|e| match e.code.as_str() {
+                code::UNSUPPORTED => AdminError::new(
+                    code::UNSUPPORTED,
+                    "this server doesn't offer an organization setup: update murmur-server",
+                ),
+                _ => e,
+            })
     }
 
     /// `GET path`, conditional with `etag`: `Ok(None)` = 304.

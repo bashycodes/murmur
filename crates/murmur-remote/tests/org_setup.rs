@@ -99,3 +99,28 @@ fn fetch_cache_304_and_offline() {
     assert_eq!(r.setup.unwrap().name.as_deref(), Some("Other Org"));
     assert_eq!(r.error.unwrap().code, code::CONNECT_FAILED);
 }
+
+/// A server older than the feature has no such route: a 404 without a body.
+#[test]
+fn an_old_server_says_it_offers_none() {
+    use std::io::{Read, Write};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let cfg = ServerConfig {
+        host: "127.0.0.1".into(),
+        port: l.local_addr().unwrap().port(),
+        token: TOKEN.into(),
+        ..Default::default()
+    };
+    std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let _ = s.read(&mut [0u8; 4096]);
+        let _ = s
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    });
+    let d = tempfile::tempdir().unwrap();
+    let r = OrgSetupCache::new(d.path().join("c.json")).refresh(&AdminClient::new(cfg, "test"));
+    assert_eq!((r.setup, r.changed), (None, false));
+    let e = r.error.unwrap();
+    assert_eq!(e.code, code::UNSUPPORTED);
+    assert!(e.message.contains("organization setup"), "{}", e.message);
+}

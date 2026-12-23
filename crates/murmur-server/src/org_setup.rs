@@ -101,6 +101,8 @@ pub fn parse(text: &str) -> Result<OrgSetup, String> {
     };
     let doc: serde_json::Value = toml::from_str(text).map_err(|e| {
         let what = e.message().trim().replace('\n', ", ");
+        // It may name an entry, whose quoted name can hold anything.
+        let what = what.replace(char::is_control, "?");
         format!("line {}: {what}", line(e.span().map(|s| s.start)))
     })?;
     let (setup, refused) = OrgSetup::read(&doc);
@@ -116,14 +118,14 @@ pub fn parse(text: &str) -> Result<OrgSetup, String> {
     Ok(setup)
 }
 
-/// What a good setup asks for that this server lacks: a speech model that
-/// is not in its library (the folder `library`).
+/// What a good setup asks for that this server lacks: a speech model in its
+/// library (the folder `library`).
 pub fn warning(s: &OrgSetup, library: Option<&Path>) -> Option<&'static str> {
     match &s.speech_model_source {
         Some(SpeechModelSource::Library(id))
-            if !library.is_some_and(|dir| crate::library::has_model(dir, id)) =>
+            if !library.is_some_and(|dir| crate::library::has_speech_model(dir, id)) =>
         {
-            Some("`speech_model_source.library` is not a model of this server's library (see `murmur-server library list`)")
+            Some("`speech_model_source.library` is not a speech model in this server's library (see `murmur-server library list`)")
         }
         _ => None,
     }
@@ -331,6 +333,19 @@ mod tests {
             assert!(e.starts_with(&format!("line {line}: ")), "{text}: {e}");
             assert!(!e.contains("LEAKCHECK") && !e.contains('\n'), "{text}: {e}");
         }
+        // A quoted name can't start a log line of its own.
+        for text in [
+            r#""a\nERROR b" = 1"#,
+            r#"ai."a\r\u001b[1mb" = 1"#,
+            r#""a\n\u001bb".x = 1
+"a\n\u001bb".x = 2"#,
+        ] {
+            let e = parse(text).unwrap_err();
+            assert!(
+                e.starts_with("line ") && !e.contains(char::is_control),
+                "{e:?}"
+            );
+        }
         let e = parse("[speech_model_source]\nfolder = 'C:\\m'\nlibrary = 'm'\n").unwrap_err();
         assert!(
             e.starts_with("line 3: ") && e.contains("keep only one"),
@@ -402,9 +417,16 @@ mod tests {
         assert!(warning(&s, None).is_some());
         let w = warning(&s, Some(&lib)).expect("untagged folder");
         assert!(w.contains("library") && !w.contains("example-stt"), "{w}");
-        let tag = "title = \"Example\"\nkind = \"stt\"\n";
-        std::fs::write(lib.join("example-stt/model.toml"), tag).unwrap();
-        assert_eq!(warning(&s, Some(&lib)), None);
+        for (kind, speech) in [
+            ("stt", true),
+            ("hebrew", true),
+            ("llm", false),
+            ("vad", false),
+        ] {
+            let tag = format!("title = \"Example\"\nkind = \"{kind}\"\n");
+            std::fs::write(lib.join("example-stt/model.toml"), tag).unwrap();
+            assert_eq!(warning(&s, Some(&lib)).is_none(), speech, "{kind}");
+        }
         assert_eq!(warning(&parse("name = 'x'").unwrap(), None), None);
         // Only a warning: it is served.
         let p = d.path().join("org-setup.toml");

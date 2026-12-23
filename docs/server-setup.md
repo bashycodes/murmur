@@ -187,8 +187,8 @@ editor replaces it.
   the file is fixed; dictation is not affected.
 * A file that sets nothing, empty or only comments, counts as broken too. To
   stop handing out a setup, delete the file.
-* A `library` model this server doesn't have is only a warning in the log and
-  `check-config`: the setup is still served.
+* A `library` id that isn't a speech model of this server is only a warning
+  in the log and `check-config`: the setup is still served.
 * The file never carries keys, the server's or AI server's address, a
   certificate pin, scripts, plugins or cloud consent; such an entry is
   refused like any unknown one. Every key can read the file, so put nothing

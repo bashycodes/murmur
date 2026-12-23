@@ -122,7 +122,9 @@ pub struct Refused {
 impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let dot = if self.table.is_empty() { "" } else { "." };
-        write!(f, "`{}{dot}{}` {}", self.table, self.entry, self.why)
+        // Escaped: a quoted name may hold a line break.
+        let entry = self.entry.escape_debug();
+        write!(f, "`{}{dot}{entry}` {}", self.table, self.why)
     }
 }
 

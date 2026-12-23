@@ -28,8 +28,9 @@ pub struct Refresh {
     pub setup: Option<OrgSetup>,
     /// `setup` differs from the cached copy.
     pub changed: bool,
-    /// Why the server's setup could not be read; `setup` is then the cached
-    /// copy. `not_found`, `auth_off` and `unsupported` = the server has none.
+    /// Why the server's setup could not be read (`setup` is then the cached
+    /// copy, or none after a refused key) or saved (`setup` is the fresh
+    /// one). `not_found`, `auth_off` and `unsupported` = the server has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<AdminError>,
 }

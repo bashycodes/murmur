@@ -761,11 +761,14 @@ pub fn model_name(library: Option<&Path>, path: &str) -> Option<murmur_protocol:
     Some(murmur_protocol::ServerModel { id, title })
 }
 
-/// `id` is a tagged model folder of the library in `dir`. Unlike a scan it
-/// hashes nothing, so `check-config` can ask too.
-pub(crate) fn has_model(dir: &Path, id: &str) -> bool {
+/// `id` is a speech model's tagged folder in the library `dir`. Unlike a
+/// scan it hashes nothing, so `check-config` can ask too.
+pub(crate) fn has_speech_model(dir: &Path, id: &str) -> bool {
     is_safe_name(id)
-        && std::fs::read_to_string(dir.join(id).join(TAG_FILE)).is_ok_and(|t| parse_tag(&t).is_ok())
+        && std::fs::read_to_string(dir.join(id).join(TAG_FILE))
+            .ok()
+            .and_then(|t| parse_tag(&t).ok())
+            .is_some_and(|t| matches!(t.kind, ModelKind::Stt | ModelKind::Hebrew))
 }
 
 /// The library's model folder that holds `p` (both canonicalised when they
