@@ -33,6 +33,13 @@ pub(crate) fn hello_ok(state: &AppState, proto: u32) -> murmur_protocol::HelloOk
         .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_CLEAN))
         // D53: meeting summary tasks ride on `clean`.
         .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_SUMMARY))
+        // D216: written with the user's prompt.
+        .chain(
+            state
+                .pool
+                .llm
+                .then_some(murmur_protocol::FEATURE_SUMMARY_PROMPT),
+        )
         // D90: and the translate task.
         .chain(state.pool.llm.then_some(murmur_protocol::FEATURE_TRANSLATE))
         // D137: Read aloud at /v1/audio/speech.

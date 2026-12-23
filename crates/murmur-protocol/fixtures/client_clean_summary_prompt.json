@@ -1,0 +1,26 @@
+{
+  "t": "clean",
+  "id": 6,
+  "req": {
+    "text": "Me: the review moves to Monday\nOthers: I will send the agenda",
+    "level": "light",
+    "style": "default",
+    "ctx": {
+      "app_id": "",
+      "url_host": "",
+      "app_category": "other",
+      "before": "",
+      "selected": "",
+      "after": "",
+      "screen_words": [],
+      "file_names": [],
+      "context_known": true
+    },
+    "dictionary": [],
+    "language": "en",
+    "timeout_ms": 120000,
+    "prompt": "v2",
+    "task": "meeting_summary",
+    "summary_prompt": "List only the risks."
+  }
+}

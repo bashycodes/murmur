@@ -13,8 +13,8 @@ use murmur_core::cleanup::{CleanError, CleanPrompt, CleanRequest, CleanTask, Cle
 use murmur_core::config::CleanupLevel;
 use murmur_core::MurmurCore;
 use murmur_protocol::{
-    Cleaned, HelloOk, ServerModel, ServerModels, FEATURE_CLEAN, FEATURE_SUMMARY, FEATURE_TRANSLATE,
-    FEATURE_TTS,
+    Cleaned, HelloOk, ServerModel, ServerModels, FEATURE_CLEAN, FEATURE_SUMMARY,
+    FEATURE_SUMMARY_PROMPT, FEATURE_TRANSLATE, FEATURE_TTS,
 };
 use murmur_router::*;
 
@@ -30,10 +30,12 @@ const SESSION_OUT: &str = "server cleaned text";
 struct Local {
     calls: AtomicUsize,
     fail: Mutex<bool>,
+    seen: Mutex<Vec<CleanPrompt>>,
 }
 impl Cleaner for Local {
-    fn clean(&self, _p: &CleanPrompt, _d: Instant) -> Result<String, CleanError> {
+    fn clean(&self, p: &CleanPrompt, _d: Instant) -> Result<String, CleanError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        self.seen.lock().unwrap().push(p.clone());
         if *self.fail.lock().unwrap() {
             return Err(CleanError::Backend("llm_crashed".into()));
         }
@@ -83,6 +85,8 @@ struct Server {
     llm: Mutex<bool>,
     /// Advertises D53's `summary` with `clean` (a newer server).
     summary: Mutex<bool>,
+    /// Advertises D216's `summary_prompt` (a newer server).
+    summary_prompt: Mutex<bool>,
     /// Advertises D90's `translate` with `clean` (a newer server).
     translate: Mutex<bool>,
     /// D98: the models its hello names (empty: an older server).
@@ -109,6 +113,7 @@ impl Server {
         Arc::new(Self {
             llm: Mutex::new(true),
             summary: Mutex::new(true),
+            summary_prompt: Mutex::new(true),
             translate: Mutex::new(true),
             models: Mutex::new(ServerModels::default()),
             ai_server: Mutex::new(String::new()),
@@ -211,6 +216,7 @@ impl Backend for Server {
             }
             .into_iter()
             .chain((llm && *self.translate.lock().unwrap()).then(|| FEATURE_TRANSLATE.into()))
+            .chain((*self.summary_prompt.lock().unwrap()).then(|| FEATURE_SUMMARY_PROMPT.into()))
             .chain(self.tts.lock().unwrap().then(|| FEATURE_TTS.into()))
             .collect(),
             models: Box::new(self.models.lock().unwrap().clone()),
@@ -319,6 +325,7 @@ fn rig_heard(c: RouterConfig, local_llm: bool, heard: &str) -> Rig {
     let local = Arc::new(Local {
         calls: AtomicUsize::new(0),
         fail: Mutex::new(false),
+        seen: Mutex::default(),
     });
     let core = MurmurCore::from_engines(
         Arc::new(MockAsr::new(heard)),
@@ -940,6 +947,89 @@ fn summaries_follow_the_cleanup_order_server_included() {
     let k = rig(cfg(&[L, S, C]));
     assert_eq!(summarise(&k).unwrap().engine, "local");
     assert_eq!(k.server.cleans(), 0);
+}
+
+const RISKS: &str = "List only the risks.";
+
+/// A summary by `RISKS` with Summaries set to `engine`; the own AI server
+/// answers through its own fake.
+fn summarise_on(
+    engine: Engine,
+    server_reads_it: bool,
+) -> (murmur_core::summary::Summary, Rig, Arc<Cloud>) {
+    let mut c = cfg(&[L]);
+    c.functions = Functions([(Function::Summaries, engine)].into());
+    c.cloud.custom_cleanup = CustomCleanupConfig {
+        base_url: "http://ai.example:4000".into(),
+        model: "example-chat-model".into(),
+        consent_host: "ai.example".into(),
+        consent_at_ms: 1,
+        ..Default::default()
+    };
+    let mut k = rig(c);
+    *k.server.summary_prompt.lock().unwrap() = server_reads_it;
+    let own = Arc::new(Cloud {
+        calls: AtomicUsize::new(0),
+        seen: Mutex::default(),
+    });
+    let own2 = own.clone();
+    k.router = k
+        .router
+        .with_custom_cleanup_factory(Box::new(move |_c, _s, _k| own2.clone() as Arc<dyn Cleaner>));
+    let base = Some(k.local.clone() as Arc<dyn Cleaner>);
+    let s = murmur_core::summary::summarise(
+        k.router.function_cleaner(Function::Summaries, base),
+        SUMMARY_IN,
+        &murmur_core::summary::Options {
+            prompt: Some(RISKS.into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    (s, k, own)
+}
+
+/// D216: the user's prompt reaches this PC, the Murmur server, the own AI
+/// server and OpenRouter, and only the engine picked.
+#[test]
+fn the_users_summary_prompt_reaches_every_engine() {
+    for (engine, want) in [
+        (Engine::Device, [1, 0, 0, 0]),
+        (Engine::Server, [0, 1, 0, 0]),
+        (Engine::OwnAi, [0, 0, 1, 0]),
+        (Engine::OpenRouter, [0, 0, 0, 1]),
+    ] {
+        let (s, k, own) = summarise_on(engine, true);
+        assert!(!s.own_prompt, "{engine:?}");
+        let asked = |seen: &Mutex<Vec<CleanPrompt>>| {
+            let seen = seen.lock().unwrap();
+            assert!(seen.iter().all(|p| p.messages()[0].1.contains(RISKS)));
+            seen.len()
+        };
+        let server = k.server.cleans.lock().unwrap();
+        assert!(server
+            .iter()
+            .all(|r| r.summary_prompt.as_deref() == Some(RISKS)));
+        let calls = [
+            asked(&k.local.seen),
+            server.len(),
+            asked(&own.seen),
+            asked(&k.cloud.seen),
+        ];
+        assert_eq!(calls, want, "{engine:?}");
+    }
+}
+
+/// D216: a server from before the setting still writes the summary, and
+/// the result says it used its own prompt.
+#[test]
+fn an_older_server_says_it_used_its_own_summary_prompt() {
+    let (s, _, _) = summarise_on(Engine::Server, false);
+    assert_eq!((s.engine.as_str(), s.own_prompt), ("server", true));
+    // Murmur's own prompt is no swap: nothing to say.
+    let k = rig(cfg(&[S]));
+    *k.server.summary_prompt.lock().unwrap() = false;
+    assert!(!summarise(&k).unwrap().own_prompt);
 }
 
 #[test]

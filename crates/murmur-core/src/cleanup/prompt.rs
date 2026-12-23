@@ -573,6 +573,7 @@ pub fn build_prompt_versioned(
             prompt: version,
             task: CleanTask::Cleanup,
             target_language: None,
+            summary_prompt: None,
             scope,
         })),
     }

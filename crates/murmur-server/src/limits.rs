@@ -96,6 +96,8 @@ pub fn clean(req: &murmur_core::cleanup::CleanRequest) -> Result<(), String> {
             murmur_protocol::MAX_CLEAN_TEXT_BYTES
         ));
     }
+    // D216: it must fit the LLM's context next to the text.
+    murmur_core::summary::check_prompt(req.summary_prompt.as_deref().unwrap_or_default())?;
     if req.timeout_ms > MAX_LLM_TIMEOUT_MS {
         return Err(format!(
             "timeout_ms over the server limit of {MAX_LLM_TIMEOUT_MS}"
@@ -211,6 +213,11 @@ mod tests {
         r.timeout_ms += 1;
         assert!(clean(&r).is_err());
         r.timeout_ms = 0;
+        r.summary_prompt = Some("x".repeat(murmur_core::summary::MAX_PROMPT_CHARS));
+        assert!(clean(&r).is_ok());
+        r.summary_prompt.as_mut().unwrap().push('x');
+        assert!(clean(&r).is_err());
+        r.summary_prompt = None;
         r.ctx.before = "x".repeat(MAX_CONTEXT_TEXT_BYTES + 1);
         assert!(clean(&r).is_err());
     }

@@ -247,7 +247,14 @@ impl Cleaner for ServerClean {
         };
         match backend.clean_text(&req, deadline) {
             Ok(c) => {
-                let u = usage(c.model.clone());
+                let mut u = usage(c.model.clone());
+                // D216: an older server ignored the user's summary prompt.
+                u.own_prompt = req.summary_prompt.is_some()
+                    && !backend.server_hello().is_some_and(|h| {
+                        h.features
+                            .iter()
+                            .any(|f| f == murmur_protocol::FEATURE_SUMMARY_PROMPT)
+                    });
                 match (c.text, c.error) {
                     (Some(t), _) => {
                         self.settle(epoch, None);
