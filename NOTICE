@@ -32,7 +32,8 @@ MODEL-LICENSES.txt.
   CPU build, unmodified: eight of its DLLs, in the app's nemo-speech folder)
   Apache-2.0. https://github.com/NVIDIA/NeMo-Speech.cpp
   Linked into them: llama.cpp and ggml (MIT, with NVIDIA's changes),
-  parakeet.cpp (MIT), miniaudio (MIT-0), SentencePiece and Abseil
+  parakeet.cpp (MIT), cpp-httplib and nlohmann/json (MIT, both in
+  llama-common.dll), miniaudio (MIT-0), SentencePiece and Abseil
   (Apache-2.0), protobuf-lite (BSD-3-Clause), utf8-range (MIT) and tables
   from the Unicode Character Database (Unicode-3.0). Upstream's list also
   names KenLM (LGPL) and other parts of its text-to-speech, translation and
