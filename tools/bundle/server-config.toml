@@ -2,8 +2,9 @@
 # install steps in the bundle's INSTALL.md). Full reference:
 # crates/murmur-server/dist/config.example.toml.
 #
-# Add this machine's LAN or VPN address; only loopback, private LAN and
-# VPN addresses are accepted. Never make the port reachable from the internet.
+# Add this machine's LAN or VPN address. Anyone who reaches the port and has a
+# key can use the server, from any address: never make it reachable from the
+# internet.
 bind = ["127.0.0.1:7313"]          # e.g. ["127.0.0.1:7313", "10.1.2.3:7313"]
 token_file = "/etc/murmur-server/token"  # murmur-server gen-token --out /etc/murmur-server/token
 state_dir = "/var/lib/murmur-server"     # keys.json, key usage, library hash cache

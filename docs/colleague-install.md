@@ -350,8 +350,9 @@ everyone else their own key.
 Then edit `/etc/murmur-server/config.toml`:
 
 * `bind`: add the server's LAN or VPN address, e.g.
-  `bind = ["127.0.0.1:7313", "10.1.2.3:7313"]`. Only private (LAN/VPN)
-  addresses are accepted; never expose the port to the internet.
+  `bind = ["127.0.0.1:7313", "10.1.2.3:7313"]`. Anyone who reaches the port
+  and has a key can use the server, from any address; never expose the port
+  to the internet.
 * Without the cleanup zip, delete the `llm_path` line.
 
 Check and start it:
