@@ -735,6 +735,34 @@ Leave out a section (its heading too) that would be empty. Scale the length with
       }
       return structuredClone(prefs);
     },
+    // D224: ?serverplugins gives the server a new plugin, a phone one, an
+    // update that switches the first saved one off and one this PC can't take
+    // (check_server_plugins.py); without it there is no entry.
+    server_plugins: () => {
+      if (!new URLSearchParams(location.search).has("serverplugins")) return [];
+      const saved = prefs.voice_actions?.items ?? [];
+      const plugin = (id, name, steps) => ({ id, name, enabled: true, trigger: { kind: "hold", chord: "" }, entry: [steps[0].id], steps });
+      const hook = plugin("va_sp01", "Log a call", [
+        { id: "ai", kind: "interpret", prompt: "A call to log.", fields: [{ name: "who" }], next: ["send"] },
+        { id: "send", kind: "webhook", url: "https://hooks.example.com/calls?token=abc123", next: [] },
+      ]);
+      const row = (p, note, targets, choices, match = "new") => ({ id: p.id, name: p.name, match, existing_id: match === "new" ? "" : p.id, existing_name: match === "new" ? "" : p.name, choice: choices[0], choices, note, targets, plugin: p });
+      const added = saved.some((a) => a.id === hook.id);
+      const old = saved[0] && { ...saved[0], steps: [{ id: "send", kind: "webhook", url: "https://hooks.example.com/v2", next: [] }], entry: ["send"] };
+      return [
+        added ? row(hook, "Added", [], ["skip"], "same_id") : row(hook, "Arrives off", ["https://hooks.example.com/calls?…"], ["add", "skip"]),
+        ...(old && !window.__serverUpdated ? [row(old, "Replaces your changes. Replacing switches yours off: check it first", ["https://hooks.example.com/v2"], ["replace", "skip"], "same_id")] : []),
+        row(plugin("va_sp03", "<b>Do</b> not disturb", [{ id: "send", kind: "tasker", next: [] }]), "Runs on the phone only", [], ["add", "skip"]),
+        row(plugin("va_sp04", "Nightly report", [{ id: "send", kind: "script", path: "tools\\report.py", next: [] }]), "Can't import: the script needs its full path", ["tools\\report.py"], ["skip"]),
+      ];
+    },
+    server_plugin_add: ({ plugin, choice }) => {
+      const items = prefs.voice_actions.items;
+      const at = items.findIndex((a) => a.id === plugin.id);
+      if (choice === "replace" && at >= 0) { items[at] = { ...plugin, enabled: false }; window.__serverUpdated = true; }
+      else items.push({ ...plugin, enabled: false });
+      return structuredClone(prefs);
+    },
     // D37: the foreground layout's language; checks set window.__keyboardLanguage.
     keyboard_language: () => (window.__keyboardLanguage === undefined ? "en" : window.__keyboardLanguage),
     summary_prompt_default: () => SUMMARY_PROMPT,

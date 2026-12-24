@@ -23,7 +23,7 @@ import { Serial } from "../lib/serial.js";
 import { sampleFor, setupFor, useWhenHint } from "../lib/voice-action-templates.js";
 import { NOTETAKER_ENABLED } from "./notetaker.js";
 import { initPicker, openPicker, PICKER } from "./settings/plugin-picker.js";
-import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingSends, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
+import { actionStatus, afterMeeting, chordKeys, iconMatches, pluginSymbol, addStep, blankAction, connect, disconnect, draftProblem, edgeChoices, forSave, edgePath, fileName, IMPORT_LABEL, importCounts, importWhy, pluginsFileName, editStep, dragTo, ensureLayout, FIXED, fitScale, fieldsText, graphEdges, isSinkKind, lastRuns, layoutPoint, MAX_ACTIONS, MAX_NAME, MAX_USE_WHEN, MEETING_END, meetingSends, moveTo, newActionId, nodeAria, NODE_H, NODE_W, parseFields, POPUP_LABEL, POPUP_WINDOW_ENABLED, pluginAccent, pluginChip, pluginDoes, pluginIcon, redactUrl, scriptRunner, serverLabel, removeStep, sourceName, staleEdit, stepLabel, STT_NODE, tidyAction, TRIGGER_NODE, triggerLabel, } from "../lib/voice-actions.js";
 /** What the pop-up output does (D139: the bubble; D135's window when its
  *  switch is on again). */
 const POPUP_HINT = POPUP_WINDOW_ENABLED
@@ -50,6 +50,7 @@ const TEMPLATE = `
   <p class="fl-help lw-group-help"><span id="va_status" role="status"></span></p>
   <div class="lw-plugin-file">
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new" aria-describedby="va_full">New plugin</button>
+    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_server" hidden></button>
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_import">Import…</button>
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_export">Export…</button>
   </div>
@@ -183,6 +184,14 @@ print("Got", len(d["text"].split()), "words")</pre></div>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="va_import_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-primary" id="va_import_ok">Import</button>
+  </div>
+</dialog>
+
+<dialog id="va_server_dlg" class="fl-dialog lw-import-dlg" aria-labelledby="va_server_title">
+  <h3 id="va_server_title">From your Murmur server</h3>
+  <div class="lw-import-rows" id="va_server_rows"></div>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="va_server_cancel">Cancel</button>
   </div>
 </dialog>
 
@@ -519,6 +528,8 @@ function importRow(r, chosen, changed) {
     const row = el("div", "lw-import-row");
     const text = el("div", "lw-import-text");
     text.append(el("strong", "", r.name), el("span", "fl-help", importWhy(r)));
+    if (r.plugin)
+        text.append(el("span", "fl-help", pluginDoes(r.plugin)));
     if (r.note)
         text.append(el("span", "fl-help lw-import-note", r.note));
     for (const t of r.targets ?? [])
@@ -531,8 +542,22 @@ function importRow(r, chosen, changed) {
         chosen[r.id] = pick.value;
         changed();
     });
-    row.append(text, pick);
+    row.append(text);
+    if (r.choices.length > 1 || r.choice === "skip")
+        row.append(pick);
     return row;
+}
+/** The import preview of `rows`; `ok` = its title and button. False = Cancel. */
+function previewImport(rows, chosen, title, ok, counts) {
+    const count = () => {
+        $("va_import_counts").textContent = counts();
+    };
+    return askDialog("va_import_dlg", "va_import_ok", "va_import_cancel", () => {
+        $("va_import_title").textContent = title;
+        $("va_import_ok").textContent = ok;
+        $("va_import_rows").replaceChildren(...rows.map((r) => importRow(r, chosen, count)));
+        count();
+    });
 }
 /** "Import…": pick a file, preview it (nothing changes), then merge and save as chosen. */
 async function importPlugins() {
@@ -542,17 +567,70 @@ async function importPlugins() {
             return;
         const rows = await invoke("plugins_import_preview", { path });
         const chosen = {};
-        const count = () => {
-            $("va_import_counts").textContent = importCounts(rows, chosen);
-        };
-        const ok = await askDialog("va_import_dlg", "va_import_ok", "va_import_cancel", () => {
-            $("va_import_rows").replaceChildren(...rows.map((r) => importRow(r, chosen, count)));
-            count();
-        });
-        if (!ok)
+        if (!(await previewImport(rows, chosen, "Import plugins", "Import", () => importCounts(rows, chosen))))
             return;
         prefsStore.adopt(await writes.run(() => invoke("plugins_import", { path, choices: chosen })));
         say(`Imported: ${importCounts(rows, chosen)}`);
+    }
+    catch (e) {
+        say(String(e), false);
+    }
+}
+/** Read the server's plugins (D224) and show the button when it has any:
+ *  the kept copy, or with `fetch` the server's now. */
+async function loadServer(fetch) {
+    const rows = await invoke("server_plugins", { fetch });
+    const label = serverLabel(rows);
+    $("va_server").hidden = label === null;
+    $("va_server").textContent = label;
+    return rows;
+}
+/** The page opened: the kept copy at once, then the server's. */
+async function refreshServer() {
+    try {
+        await loadServer(false);
+        await loadServer(true);
+    }
+    catch (e) {
+        console.error("server_plugins", e);
+    }
+}
+/** "From your Murmur server…": pick one of its plugins. */
+async function openServer() {
+    try {
+        const rows = await loadServer(false);
+        const dlg = $("va_server_dlg");
+        $("va_server_rows").replaceChildren(...rows.map((r) => {
+            const b = el("button", "fl-card lw-pick-card");
+            b.type = "button";
+            b.disabled = r.choice === "skip";
+            // Added, or why this PC can't take it; the preview says the rest.
+            const state = r.choice === "replace" ? "Update" : b.disabled ? r.note : "";
+            b.append(el("div", "fl-row-title", r.name), el("div", "fl-row-desc", [r.plugin && pluginDoes(r.plugin), state].filter(Boolean).join(" · ")));
+            b.addEventListener("click", () => {
+                dlg.close();
+                void addFromServer(r);
+            });
+            return b;
+        }));
+        $("va_server_cancel").onclick = () => dlg.close();
+        dlg.showModal();
+    }
+    catch (e) {
+        say(String(e), false);
+    }
+}
+/** Preview the picked plugin, then add it, switched off, or update the saved one. */
+async function addFromServer(r) {
+    const chosen = {};
+    const update = r.choice === "replace";
+    const row = { ...r, choices: r.choices.filter((c) => c !== "skip") };
+    try {
+        if (!(await previewImport([row], chosen, update ? "Update plugin" : "Add plugin", update ? "Update" : "Add", () => "")))
+            return;
+        prefsStore.adopt(await writes.run(() => invoke("server_plugin_add", { plugin: r.plugin, choice: chosen[r.id] ?? r.choice })));
+        say(`${update ? "Updated" : "Added"} ${r.name}`);
+        await loadServer(false);
     }
     catch (e) {
         say(String(e), false);
@@ -1306,6 +1384,7 @@ export const pluginsPage = {
         listen("va_new", "click", openPicker);
         listen("va_export", "click", () => void exportPlugins());
         listen("va_import", "click", () => void importPlugins());
+        listen("va_server", "click", () => void openServer());
         listen("va_save", "click", () => void saveEditor());
         listen("va_test_copy", "click", (b) => {
             invoke("clipboard_copy", { text: copyText }).then(() => (b.textContent = "Copied"), (e) => announce(String(e), true));
@@ -1348,8 +1427,10 @@ export const pluginsPage = {
         router.onNavigate((id, prev) => {
             if (prev === "plugins" && id !== "plugins")
                 stopRecording();
-            if (id === "plugins")
-                void loadRuns();
+            if (id !== "plugins")
+                return;
+            void loadRuns();
+            void refreshServer();
         });
         void onEvent("meetings:changed", () => {
             if (router.active() === "plugins")

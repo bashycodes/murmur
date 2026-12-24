@@ -404,6 +404,15 @@ test("the plugins file: its name, each row's line and the import counts (D155)",
   assert.equal(importCounts([], {}), "Nothing to import");
 });
 
+test("the server's plugins: no button without any, and the updates in its name (D224)", async () => {
+  const { serverLabel } = await import("../dist/lib/voice-actions.js");
+  const row = (match, choice) => ({ id: "a", name: "a", match, existing_id: "", existing_name: "", choice, choices: [choice] });
+  assert.equal(serverLabel([]), null);
+  assert.equal(serverLabel([row("new", "add"), row("same_id", "skip")]), "From your Murmur server…");
+  assert.equal(serverLabel([row("same_id", "replace")]), "From your Murmur server (1 update)…");
+  assert.equal(serverLabel([row("same_id", "replace"), row("same_id", "replace")]), "From your Murmur server (2 updates)…");
+});
+
 test("a plugin's icon (D191): a listed id gives its path, none or an unknown id the default", async () => {
   const { PLUGIN_ICONS } = await import("../dist/lib/plugin-icons.js");
   const ids = Object.keys(PLUGIN_ICONS);

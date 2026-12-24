@@ -5,7 +5,8 @@ pub use crate::core_api::DictEntry;
 use crate::core_api::{CleanupLevel, SessionConfig, StyleBucket, Styles};
 use crate::dictation::Policy;
 use crate::hotkeys::{Bindings, Chord, Key};
-use murmur_core::actions::{Trigger, VoiceActions};
+use murmur_core::actions::{Action, StepKind, Trigger, VoiceActions};
+use murmur_core::plugins_file::{from_server, Choice, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -347,6 +348,13 @@ pub const RUNS_PROGRAM: &str = "Runs a program on this PC: arrives off";
 pub const RUNS_AFTER_MEETINGS: &str = "Runs by itself after your meetings: arrives off";
 /// And when a saved one that is on would be replaced.
 const REPLACING_IS_OFF: &str = "replacing switches yours off";
+/// One that now runs or sends elsewhere (D224).
+pub const CHECK_IT: &str = "Replacing switches yours off: check it first";
+/// An update of a plugin from the server that was changed here (D224).
+pub const UNDOES_EDITS: &str = "Replaces your changes";
+/// A plugin from the server (D224): new here, and one without an update.
+const ARRIVES_OFF: &str = "Arrives off";
+const ADDED: &str = "Added";
 
 impl Default for Prefs {
     fn default() -> Self {
@@ -766,58 +774,124 @@ impl Prefs {
     /// skipped), or why it arrives switched off; `""` = as in the file.
     pub fn import_notes(&self, incoming: &VoiceActions) -> Vec<String> {
         let rows = murmur_core::plugins_file::preview(&self.voice_actions, incoming);
-        incoming
-            .items
-            .iter()
-            .zip(rows)
-            .map(|(a, r)| {
-                if let Some(e) = crate::voice_actions::refused(a) {
-                    return format!("Can't import: {e}");
+        let note = |a: &Action, r: &Row| {
+            if let Some(e) = crate::voice_actions::refused(a) {
+                return format!("Can't import: {e}");
+            }
+            let mut taken = self.clone();
+            taken.voice_actions.items.retain(|s| s.id != r.existing_id);
+            let all = taken.all_shortcuts();
+            if crate::voice_actions::chord(a).is_some_and(|c| all.contains(&c)) {
+                return format!(
+                    "Its shortcut {} is taken here: arrives off, with no shortcut",
+                    a.trigger.chord().trim()
+                );
+            }
+            if crate::voice_actions::phone_only(a) {
+                return crate::voice_actions::PHONE_ONLY.into();
+            }
+            // A replace keeps a saved shortcut or trigger the file has
+            // none for, and switches off what runs after meetings.
+            let meeting = a.trigger == Trigger::MeetingEnd;
+            let saved = &self.voice_actions.items;
+            let stays = saved.iter().any(|s| {
+                s.id == r.existing_id
+                    && s.trigger == Trigger::MeetingEnd
+                    && matches!(&a.trigger, Trigger::Hold { chord } if chord.trim().is_empty())
+            });
+            match (meeting, r.switches_off) {
+                (true, true) => return format!("{RUNS_AFTER_MEETINGS}; {REPLACING_IS_OFF}"),
+                (true, false) => return RUNS_AFTER_MEETINGS.into(),
+                (false, true) if stays => {
+                    return format!("Runs after your meetings: {REPLACING_IS_OFF}")
                 }
-                let mut taken = self.clone();
-                taken.voice_actions.items.retain(|s| s.id != r.existing_id);
-                let all = taken.all_shortcuts();
-                if crate::voice_actions::chord(a).is_some_and(|c| all.contains(&c)) {
-                    return format!(
-                        "Its shortcut {} is taken here: arrives off, with no shortcut",
-                        a.trigger.chord().trim()
-                    );
+                (false, true) => return CHECK_IT.into(),
+                (false, false) => {}
+            }
+            if crate::voice_actions::runs_program(a) && a.enabled {
+                return RUNS_PROGRAM.into();
+            }
+            if a.enabled {
+                let one = VoiceActions {
+                    items: vec![a.clone()],
+                    ..Default::default()
+                };
+                if let Err(e) = crate::voice_actions::validate(&one) {
+                    return format!("Arrives off: {e}");
                 }
-                if crate::voice_actions::phone_only(a) {
-                    return crate::voice_actions::PHONE_ONLY.into();
-                }
-                // A replace keeps a saved shortcut or trigger the file has
-                // none for, and switches off what runs after meetings.
-                let meeting = a.trigger == Trigger::MeetingEnd;
-                let saved = &self.voice_actions.items;
-                let yours_off = saved.iter().any(|s| {
-                    let stays = s.trigger == Trigger::MeetingEnd
-                        && matches!(&a.trigger, Trigger::Hold { chord } if chord.trim().is_empty());
-                    s.id == r.existing_id && s.enabled && (meeting || stays)
-                });
-                match (meeting, yours_off) {
-                    (true, true) => return format!("{RUNS_AFTER_MEETINGS}; {REPLACING_IS_OFF}"),
-                    (true, false) => return RUNS_AFTER_MEETINGS.into(),
-                    (false, true) => {
-                        return format!("Runs after your meetings: {REPLACING_IS_OFF}")
+            }
+            String::new()
+        };
+        let with_edits = |(a, r): (&Action, Row)| match (r.undoes_edits, note(a, &r)) {
+            (true, n) if n.is_empty() => UNDOES_EDITS.into(),
+            (true, n) => format!("{UNDOES_EDITS}. {n}"),
+            (false, n) => n,
+        };
+        incoming.items.iter().zip(rows).map(with_edits).collect()
+    }
+
+    /// The import preview's rows (`murmur_core::plugins_file::Row`), each with
+    /// its `note` ([`Self::import_notes`]), `targets` (the addresses,
+    /// programs and files its steps use) and the `plugin`; one that can't be
+    /// imported offers only Skip.
+    pub fn import_rows(&self, incoming: &VoiceActions) -> Vec<serde_json::Value> {
+        let rows = murmur_core::plugins_file::preview(&self.voice_actions, incoming);
+        let rows = rows.into_iter().zip(self.import_notes(incoming));
+        rows.zip(&incoming.items)
+            .map(|((mut r, note), a)| {
+                let mut targets = Vec::new();
+                for s in &a.steps {
+                    match &s.kind {
+                        StepKind::Webhook { url, .. } => targets.push(crate::webhook::redact(url)),
+                        StepKind::Script { path } => targets.push(path.clone()),
+                        _ => {}
                     }
-                    (false, false) => {}
+                    // D197: the folders / files a script step points at.
+                    targets.extend(crate::action_run::step_env(s).into_iter().map(|(_, v)| v));
                 }
-                if crate::voice_actions::runs_program(a) && a.enabled {
-                    return RUNS_PROGRAM.into();
+                if crate::voice_actions::refused(a).is_some() {
+                    (r.choice, r.choices) = (Choice::Skip, vec![Choice::Skip]);
                 }
-                if a.enabled {
-                    let one = VoiceActions {
-                        items: vec![a.clone()],
-                        ..Default::default()
-                    };
-                    if let Err(e) = crate::voice_actions::validate(&one) {
-                        return format!("Arrives off: {e}");
-                    }
-                }
-                String::new()
+                let mut v = serde_json::to_value(r).unwrap_or_default();
+                v["note"] = note.into();
+                v["targets"] = targets.into();
+                v["plugin"] = serde_json::to_value(a).unwrap_or_default();
+                v
             })
             .collect()
+    }
+
+    /// [`Self::import_rows`] of the server's plugins (D224), whose `plugin`
+    /// goes back to [`Self::add_from_server`] as it is.
+    pub fn server_rows(&self, catalogue: &VoiceActions) -> Vec<serde_json::Value> {
+        let incoming = from_server(&self.voice_actions, catalogue);
+        let mut rows = self.import_rows(&incoming);
+        for (r, a) in rows.iter_mut().zip(&catalogue.items) {
+            r["plugin"] = serde_json::to_value(a).unwrap_or_default();
+            if crate::voice_actions::refused(a).is_some() {
+                continue;
+            }
+            if r["choice"] == "skip" {
+                r["note"] = ADDED.into();
+            } else if r["note"] == "" && r["match"] != "same_id" {
+                r["note"] = match crate::voice_actions::runs_program(a) {
+                    true => RUNS_PROGRAM.into(),
+                    false => ARRIVES_OFF.into(),
+                };
+            }
+        }
+        rows
+    }
+
+    /// Add `plugin`, one of the server's (D224), or update the saved one: as
+    /// [`Self::import_plugins`], switched off.
+    pub fn add_from_server(&mut self, plugin: Action, choice: Choice) -> Result<(), String> {
+        let choices = [(plugin.id.clone(), choice)].into();
+        let one = VoiceActions {
+            items: vec![plugin],
+            ..Default::default()
+        };
+        self.import_plugins(&from_server(&self.voice_actions, &one), &choices)
     }
 
     /// Import a plugins file (D155): merge `incoming` by `choices`
@@ -826,13 +900,13 @@ impl Prefs {
     /// an added one that runs a program arrives off; one whose shortcut is
     /// taken arrives off with none; one that is on but can't run yet (a
     /// phone plugin has no shortcut) arrives off, as a save would (D139). A
-    /// replaced one keeps this PC's switch and shortcut (core's `merge`).
+    /// replaced one keeps this PC's shortcut, and its switch unless it now
+    /// runs or sends elsewhere (core's `merge`).
     pub fn import_plugins(
         &mut self,
         incoming: &VoiceActions,
-        choices: &std::collections::BTreeMap<String, murmur_core::plugins_file::Choice>,
+        choices: &std::collections::BTreeMap<String, Choice>,
     ) -> Result<(), String> {
-        use murmur_core::plugins_file::Choice;
         let mut choices = choices.clone();
         for a in incoming
             .items
@@ -1192,6 +1266,67 @@ mod tests {
             p.voice_actions.items[0].enabled,
             "a replace keeps this PC's switch"
         );
+    }
+
+    /// D224, the ticket's rules on this PC: off on arrival, off again when
+    /// what runs or where it sends changes (by a file too), a word about
+    /// edits, and none for one that is up to date.
+    #[cfg(feature = "webhook")]
+    #[test]
+    fn a_plugin_from_the_server_arrives_off_and_says_what_an_update_does() {
+        let hook = |url: &str| {
+            let step = format!(r#""kind":"webhook","url":"https://hooks.example.com/{url}""#);
+            plugin("va_h", "Ctrl+Alt+H", &step)
+        };
+        let cat = |hook: String| {
+            let tasker = plugin("va_t", "", r#""kind":"tasker""#);
+            let bad = plugin("va_rel", "", r#""kind":"script","path":"tools\\x.py""#);
+            plugins_file(&[hook, tasker, bad].join(","))
+        };
+        let first = cat(hook("in?token=abc123"));
+        let mut p = Prefs::default();
+        let rows = p.server_rows(&first);
+        assert_eq!(rows[0]["note"], ARRIVES_OFF);
+        assert_eq!(rows[0]["targets"][0], "https://hooks.example.com/in?…");
+        assert_eq!(rows[1]["note"], crate::voice_actions::PHONE_ONLY);
+        assert!(rows[2]["note"]
+            .as_str()
+            .unwrap()
+            .starts_with("Can't import"));
+        assert_eq!(rows[2]["choices"], serde_json::json!(["skip"]));
+        let take = |p: &mut Prefs, cat: &VoiceActions| {
+            let row = p.server_rows(cat).remove(0);
+            let a = serde_json::from_value(row["plugin"].clone()).unwrap();
+            let c = serde_json::from_value(row["choice"].clone()).unwrap();
+            p.add_from_server(a, c).unwrap();
+        };
+        take(&mut p, &first);
+        assert_eq!(p.voice_actions.items.len(), 1);
+        assert!(!p.voice_actions.items[0].enabled);
+        assert_eq!(p.server_rows(&first)[0]["note"], ADDED);
+
+        let named = cat(hook("in?token=abc123").replace(r#""name":"va_h""#, r#""name":"Notes""#));
+        let moved = cat(hook("in?token=other"));
+        for (new, note, stays_on) in [(&named, "", true), (&moved, CHECK_IT, false)] {
+            let mut p = p.clone();
+            p.voice_actions.items[0].enabled = true;
+            assert_eq!(p.server_rows(new)[0]["note"], note);
+            assert_eq!(p.import_notes(new)[0], note, "a file says the same");
+            let mut by_file = p.clone();
+            let skip = [("va_t".into(), Choice::Skip)].into();
+            by_file.import_plugins(new, &skip).unwrap();
+            assert_eq!(by_file.voice_actions.items[0].enabled, stays_on);
+            take(&mut p, new);
+            assert_eq!(p.voice_actions.items[0].enabled, stays_on);
+            assert_eq!(p.server_rows(new)[0]["note"], ADDED);
+        }
+        // Changed here: nothing until the server's changes, and then it says so.
+        p.voice_actions.items[0].name = "Mine".into();
+        p.voice_actions.items[0].enabled = true;
+        assert_eq!(p.server_rows(&first)[0]["note"], ADDED);
+        assert_eq!(p.server_rows(&named)[0]["note"], UNDOES_EDITS);
+        let both = format!("{UNDOES_EDITS}. {CHECK_IT}");
+        assert_eq!(p.server_rows(&moved)[0]["note"], both);
     }
 
     #[cfg(feature = "webhook")]

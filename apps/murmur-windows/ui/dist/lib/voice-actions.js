@@ -732,6 +732,14 @@ export function edgeChoices(a, from) {
         return { id: s.id, on, refused: typeof r === "string" ? r : "" };
     });
 }
+/** The Plugins page's button for the server's plugins (D224), with the
+ *  updates of added ones; null = nothing to show. */
+export function serverLabel(rows) {
+    if (!rows.length)
+        return null;
+    const n = rows.filter((r) => r.match === "same_id" && r.choice === "replace").length;
+    return n ? `From your Murmur server (${n} ${n === 1 ? "update" : "updates"})…` : "From your Murmur server…";
+}
 export const IMPORT_LABEL = { add: "Import", replace: "Replace", keep_both: "Keep both", skip: "Skip" };
 /** `murmur-plugins-2026-12-07.json` on `d`'s local date (the phone names it the same way). */
 export function pluginsFileName(d) {

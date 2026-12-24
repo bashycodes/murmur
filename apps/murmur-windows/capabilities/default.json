@@ -61,6 +61,8 @@
     "allow-plugin-secret-set",
     "allow-plugins-import-preview",
     "allow-plugins-import",
+    "allow-server-plugins",
+    "allow-server-plugin-add",
     "allow-hotkey-capture-start",
     "allow-hotkey-capture-stop",
     "allow-dev-get",

@@ -88,6 +88,7 @@ import {
   type PluginRun,
   redactUrl,
   scriptRunner,
+  serverLabel,
   removeStep,
   sourceName,
   staleEdit,
@@ -133,6 +134,7 @@ const TEMPLATE = `
   <p class="fl-help lw-group-help"><span id="va_status" role="status"></span></p>
   <div class="lw-plugin-file">
     <button type="button" class="fl-btn fl-btn-primary fl-btn-sm" id="va_new" aria-describedby="va_full">New plugin</button>
+    <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_server" hidden></button>
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_import">Import…</button>
     <button type="button" class="fl-btn fl-btn-secondary fl-btn-sm" id="va_export">Export…</button>
   </div>
@@ -266,6 +268,14 @@ print("Got", len(d["text"].split()), "words")</pre></div>
   <div class="lw-dialog-actions">
     <button type="button" class="fl-btn fl-btn-secondary" id="va_import_cancel">Cancel</button>
     <button type="button" class="fl-btn fl-btn-primary" id="va_import_ok">Import</button>
+  </div>
+</dialog>
+
+<dialog id="va_server_dlg" class="fl-dialog lw-import-dlg" aria-labelledby="va_server_title">
+  <h3 id="va_server_title">From your Murmur server</h3>
+  <div class="lw-import-rows" id="va_server_rows"></div>
+  <div class="lw-dialog-actions">
+    <button type="button" class="fl-btn fl-btn-secondary" id="va_server_cancel">Cancel</button>
   </div>
 </dialog>
 
@@ -636,6 +646,7 @@ function importRow(r: ImportRow, chosen: Record<string, ImportChoice>, changed: 
   const row = el("div", "lw-import-row");
   const text = el("div", "lw-import-text");
   text.append(el("strong", "", r.name), el("span", "fl-help", importWhy(r)));
+  if (r.plugin) text.append(el("span", "fl-help", pluginDoes(r.plugin)));
   if (r.note) text.append(el("span", "fl-help lw-import-note", r.note));
   for (const t of r.targets ?? []) text.append(el("span", "fl-help lw-mono", `Uses ${t}`));
   const pick = el("select", "fl-select");
@@ -645,8 +656,22 @@ function importRow(r: ImportRow, chosen: Record<string, ImportChoice>, changed: 
     chosen[r.id] = pick.value as ImportChoice;
     changed();
   });
-  row.append(text, pick);
+  row.append(text);
+  if (r.choices.length > 1 || r.choice === "skip") row.append(pick);
   return row;
+}
+
+/** The import preview of `rows`; `ok` = its title and button. False = Cancel. */
+function previewImport(rows: ImportRow[], chosen: Record<string, ImportChoice>, title: string, ok: string, counts: () => string): Promise<boolean> {
+  const count = (): void => {
+    $<HTMLElement>("va_import_counts").textContent = counts();
+  };
+  return askDialog("va_import_dlg", "va_import_ok", "va_import_cancel", () => {
+    $<HTMLElement>("va_import_title").textContent = title;
+    $<HTMLElement>("va_import_ok").textContent = ok;
+    $<HTMLElement>("va_import_rows").replaceChildren(...rows.map((r) => importRow(r, chosen, count)));
+    count();
+  });
 }
 
 /** "Import…": pick a file, preview it (nothing changes), then merge and save as chosen. */
@@ -656,16 +681,71 @@ async function importPlugins(): Promise<void> {
     if (!path) return;
     const rows = await invoke<ImportRow[]>("plugins_import_preview", { path });
     const chosen: Record<string, ImportChoice> = {};
-    const count = (): void => {
-      $<HTMLElement>("va_import_counts").textContent = importCounts(rows, chosen);
-    };
-    const ok = await askDialog("va_import_dlg", "va_import_ok", "va_import_cancel", () => {
-      $<HTMLElement>("va_import_rows").replaceChildren(...rows.map((r) => importRow(r, chosen, count)));
-      count();
-    });
-    if (!ok) return;
+    if (!(await previewImport(rows, chosen, "Import plugins", "Import", () => importCounts(rows, chosen)))) return;
     prefsStore.adopt(await writes.run(() => invoke<Prefs>("plugins_import", { path, choices: chosen })));
     say(`Imported: ${importCounts(rows, chosen)}`);
+  } catch (e) {
+    say(String(e), false);
+  }
+}
+
+/** Read the server's plugins (D224) and show the button when it has any:
+ *  the kept copy, or with `fetch` the server's now. */
+async function loadServer(fetch: boolean): Promise<ImportRow[]> {
+  const rows = await invoke<ImportRow[]>("server_plugins", { fetch });
+  const label = serverLabel(rows);
+  $<HTMLElement>("va_server").hidden = label === null;
+  $<HTMLElement>("va_server").textContent = label;
+  return rows;
+}
+
+/** The page opened: the kept copy at once, then the server's. */
+async function refreshServer(): Promise<void> {
+  try {
+    await loadServer(false);
+    await loadServer(true);
+  } catch (e) {
+    console.error("server_plugins", e);
+  }
+}
+
+/** "From your Murmur server…": pick one of its plugins. */
+async function openServer(): Promise<void> {
+  try {
+    const rows = await loadServer(false);
+    const dlg = $<HTMLDialogElement>("va_server_dlg");
+    $<HTMLElement>("va_server_rows").replaceChildren(
+      ...rows.map((r) => {
+        const b = el("button", "fl-card lw-pick-card");
+        b.type = "button";
+        b.disabled = r.choice === "skip";
+        // Added, or why this PC can't take it; the preview says the rest.
+        const state = r.choice === "replace" ? "Update" : b.disabled ? r.note : "";
+        b.append(el("div", "fl-row-title", r.name), el("div", "fl-row-desc", [r.plugin && pluginDoes(r.plugin), state].filter(Boolean).join(" · ")));
+        b.addEventListener("click", () => {
+          dlg.close();
+          void addFromServer(r);
+        });
+        return b;
+      }),
+    );
+    $<HTMLElement>("va_server_cancel").onclick = () => dlg.close();
+    dlg.showModal();
+  } catch (e) {
+    say(String(e), false);
+  }
+}
+
+/** Preview the picked plugin, then add it, switched off, or update the saved one. */
+async function addFromServer(r: ImportRow): Promise<void> {
+  const chosen: Record<string, ImportChoice> = {};
+  const update = r.choice === "replace";
+  const row = { ...r, choices: r.choices.filter((c) => c !== "skip") };
+  try {
+    if (!(await previewImport([row], chosen, update ? "Update plugin" : "Add plugin", update ? "Update" : "Add", () => ""))) return;
+    prefsStore.adopt(await writes.run(() => invoke<Prefs>("server_plugin_add", { plugin: r.plugin, choice: chosen[r.id] ?? r.choice })));
+    say(`${update ? "Updated" : "Added"} ${r.name}`);
+    await loadServer(false);
   } catch (e) {
     say(String(e), false);
   }
@@ -1447,6 +1527,7 @@ export const pluginsPage: Page = {
     listen("va_new", "click", openPicker);
     listen("va_export", "click", () => void exportPlugins());
     listen("va_import", "click", () => void importPlugins());
+    listen("va_server", "click", () => void openServer());
     listen("va_save", "click", () => void saveEditor());
     listen<HTMLButtonElement>("va_test_copy", "click", (b) => {
       invoke("clipboard_copy", { text: copyText }).then(
@@ -1485,7 +1566,9 @@ export const pluginsPage: Page = {
     // not a chord recording.
     router.onNavigate((id, prev) => {
       if (prev === "plugins" && id !== "plugins") stopRecording();
-      if (id === "plugins") void loadRuns();
+      if (id !== "plugins") return;
+      void loadRuns();
+      void refreshServer();
     });
     void onEvent("meetings:changed", () => {
       if (router.active() === "plugins") void loadRuns();

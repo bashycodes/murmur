@@ -131,6 +131,8 @@ dialog.fl-dialog.lw-import-dlg { gap: 16px; width: min(560px, calc(100vw - 48px)
 .lw-import-rows { display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow-y: auto; }
 .lw-import-row { display: flex; align-items: center; gap: 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
 .lw-import-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.lw-import-text .fl-help { margin: 0; }
+.lw-import-dlg > .fl-help:empty { display: none; }
 .lw-import-note { color: var(--warning); }
 .lw-import-row .fl-select { width: auto; flex: none; }
 .lw-import-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -139,7 +141,8 @@ dialog.fl-dialog.lw-import-dlg { gap: 16px; width: min(560px, calc(100vw - 48px)
 .lw-plugin-chip:hover { border-color: var(--toggle-border); background: var(--background-secondary); }
 .lw-plugin-chip-open { flex: 1; min-width: 0; display: grid; grid-template-columns: 40px minmax(140px, 1fr) auto; align-items: center; column-gap: 14px; row-gap: 8px; min-height: 68px; padding: 12px 0 12px 14px; border: 0; border-radius: 12px 0 0 12px; background: none; color: var(--foreground); font: 400 13px/18px var(--font-sans); text-align: left; cursor: pointer; }
 .lw-plugin-chip-open:focus-visible, .lw-pick-card:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.lw-pick-card:hover { background: var(--background-secondary); }
+.lw-pick-card:hover:enabled { background: var(--background-secondary); }
+.lw-pick-card:disabled { color: var(--foreground-secondary); cursor: default; }
 .lw-plugin-chip-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--pc-tint); color: var(--pc-ink); }
 .lw-plugin-chip-icon.is-fathom { --pc-tint: var(--fathom-100); --pc-ink: var(--fathom-800); }
 .lw-plugin-chip-icon.is-dawn { --pc-tint: var(--dawn-300); --pc-ink: var(--dawn-700); }

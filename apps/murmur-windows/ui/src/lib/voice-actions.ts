@@ -864,8 +864,18 @@ export interface ImportRow {
   choices: ImportChoice[];
   /** Why it arrives off or can't be imported here (only Skip then); "" = as in the file. */
   note?: string;
-  /** D197: the folders / files its script steps point at. */
+  /** The addresses (no query string), programs and files its steps use. */
   targets?: string[];
+  /** The plugin itself, for what it does. */
+  plugin?: VoiceAction;
+}
+
+/** The Plugins page's button for the server's plugins (D224), with the
+ *  updates of added ones; null = nothing to show. */
+export function serverLabel(rows: ImportRow[]): string | null {
+  if (!rows.length) return null;
+  const n = rows.filter((r) => r.match === "same_id" && r.choice === "replace").length;
+  return n ? `From your Murmur server (${n} ${n === 1 ? "update" : "updates"})…` : "From your Murmur server…";
 }
 
 export const IMPORT_LABEL: Record<ImportChoice, string> = { add: "Import", replace: "Replace", keep_both: "Keep both", skip: "Skip" };
