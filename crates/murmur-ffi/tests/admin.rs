@@ -191,6 +191,51 @@ fn org_setup_refresh() {
     );
 }
 
+/// D220 through the JSON layer: the AI key becomes a Murmur key, without a
+/// token in the config, and a refusal never shows the AI key.
+#[test]
+fn sign_in_swaps_the_ai_key() {
+    use std::io::{Read, Write};
+    const KEY: &str = "sk-LEAKCHECK-good";
+    let ai = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", ai.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for c in ai.incoming() {
+            let (mut c, mut b) = (c.unwrap(), [0u8; 4096]);
+            let n = c.read(&mut b).unwrap();
+            let good = String::from_utf8_lossy(&b[..n]).contains(&format!("Bearer {KEY}\r\n"));
+            let status = if good { "200 OK" } else { "401 Unauthorized" };
+            let _ = write!(
+                c,
+                "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+        }
+    });
+    let s = InProcessServer::start_with(|c| {
+        c.ai_url = Some(url);
+        c.ai_sign_in = Some(true);
+    });
+    let ask = |cfg: &str, key: &str, id: &str| {
+        let r = admin_api::sign_in(cfg, key.into(), id.into(), "Test Phone".into());
+        assert!(!r.contains("LEAKCHECK"), "{r}");
+        json(&r)
+    };
+    let id = "synthetic-device-id-0001";
+    let r = ask(&s.cfg(""), KEY, id);
+    assert_eq!(r["value"]["key"]["name"], "signin-Test-Phone", "{r}");
+    let phone = s.cfg(r["value"]["secret"].as_str().unwrap());
+    assert_eq!(json(&admin_api::whoami(&phone))["value"]["admin"], false);
+    for (cfg, key, id, code) in [
+        (&s.cfg(""), "sk-LEAKCHECK-bad", id, "unauthorized"),
+        (&s.cfg(""), "sk LEAKCHECK", id, "bad_request"),
+        (&s.cfg(""), KEY, "android", "bad_request"),
+        (&r#"{"host":""}"#.to_string(), KEY, id, "bad_request"),
+        (&"not json".to_string(), KEY, id, "bad_request"),
+    ] {
+        assert_eq!(ask(cfg, key, id)["code"], code);
+    }
+}
+
 /// D112: after a wrong key locks this address out, every admin call answers
 /// `throttled` with the server's wait, even with the right key.
 #[test]
@@ -222,7 +267,7 @@ fn contract_lists_every_admin_symbol() {
         .split('`')
         .filter(|w| w.starts_with("Java_dev_murmur_admin_NativeAdmin_native"))
         .collect();
-    assert_eq!(want.len(), 10, "{want:?}");
+    assert_eq!(want.len(), 11, "{want:?}");
     let src = include_str!("../src/jni_admin.rs");
     let have: std::collections::BTreeSet<&str> = src
         .split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -272,7 +317,7 @@ fn jvm_admin_round_trip() {
         String::from_utf8_lossy(&out.stderr)
     );
     let l: Vec<&str> = stdout.lines().collect();
-    assert_eq!(l.len(), 15, "{stdout}");
+    assert_eq!(l.len(), 17, "{stdout}");
     assert_eq!(json(l[0])["value"]["admin"], true, "{}", l[0]);
     assert_eq!(json(l[1])["value"]["keys"].as_array().unwrap().len(), 1);
     let (created, len) = l[2].rsplit_once(" LEN ").unwrap();
@@ -299,4 +344,6 @@ fn jvm_admin_round_trip() {
     assert_eq!(json(l[13])["code"], "bad_request");
     let r = json(l[14]);
     assert_eq!(r["value"]["setup"]["name"], "Example Org", "{r}");
+    assert_eq!(json(l[15])["code"], "not_found", "{}", l[15]);
+    assert_eq!(json(l[16])["code"], "bad_request", "{}", l[16]);
 }

@@ -9,7 +9,8 @@
 //! atomically (temp file + rename):
 //!
 //! * `keys.json`: the key records. Written by the `murmur-server keys` CLI
-//!   and by the server (admin API, D39; `token_file` import). Every
+//!   and by the server (admin API, D39; `token_file` import; AI key
+//!   sign-in, D220). Every
 //!   read-modify-write holds an exclusive lock on `keys.json.lock` and
 //!   re-reads the file under it, so two writers never lose each other's
 //!   change. A running server re-reads it when it changes (one `stat` per
@@ -20,7 +21,7 @@
 //!   Never text or audio (D17).
 //!
 //! Interface: [`KeyStore::authenticate`] (secret → [`KeyRef`]),
-//! [`KeyStore::add`], [`KeyStore::revoke`], [`KeyStore::record_client`] /
+//! [`KeyStore::add`], [`KeyStore::sign_in`], [`KeyStore::revoke`], [`KeyStore::record_client`] /
 //! [`KeyStore::record_dictation`] / [`KeyStore::record_clean`], [`KeyStore::list`], [`KeyStore::flush`].
 
 use std::collections::BTreeMap;
@@ -40,6 +41,10 @@ pub const OWNER: &str = "owner";
 /// `Key::origin` of the key imported from `token_file`.
 const ORIGIN_TOKEN_FILE: &str = "token_file";
 const FORMAT_VERSION: u32 = 1;
+/// Keys issued by AI key sign-in that are kept, revoked ones included (D220):
+/// someone with one good AI key can make up device ids, and the admins' key
+/// list must still load (clients refuse one over 1 MiB).
+pub const MAX_SIGNED_IN: usize = 1000;
 
 /// One key record as stored in `keys.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -61,6 +66,10 @@ pub struct Key {
     /// hash follows that file when it is regenerated (`gen-token`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    /// Only on a key issued by an AI key sign-in (D220): SHA-256 of the
+    /// app's random device id, so the same device gets the same key record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 impl Key {
@@ -122,6 +131,8 @@ pub enum KeyError {
     /// Revoking it would leave no active admin key (409); the CLI can
     /// override with `--force`.
     LastAdmin(String),
+    /// [`MAX_SIGNED_IN`] devices are signed in, none of them revoked (409).
+    TooMany(String),
     /// Reading or writing the key files failed (500).
     Io(String),
 }
@@ -133,6 +144,7 @@ impl std::fmt::Display for KeyError {
             | KeyError::NameTaken(m)
             | KeyError::NotFound(m)
             | KeyError::LastAdmin(m)
+            | KeyError::TooMany(m)
             | KeyError::Io(m) => f.write_str(m),
         }
     }
@@ -229,9 +241,13 @@ impl KeyStore {
         if let Some(t) = token {
             changed = import_token(&mut keys, t);
         }
-        let usage = read_json::<UsageFile>(&dir.join(USAGE_FILE))?
+        let mut usage = read_json::<UsageFile>(&dir.join(USAGE_FILE))?
             .map(|u| u.usage)
             .unwrap_or_default();
+        // An older server saved them as they came.
+        for client in usage.values_mut().filter_map(|u| u.client.as_mut()) {
+            *client = clean_client(client);
+        }
         let s = Self {
             dir: Some(dir.to_path_buf()),
             inner: Mutex::new(Inner {
@@ -243,7 +259,8 @@ impl KeyStore {
         };
         if changed {
             let mut g = s.lock();
-            s.save_keys(&mut g)?;
+            let keys = g.keys.clone();
+            s.save_keys(&mut g, keys)?;
         }
         Ok(s)
     }
@@ -277,27 +294,23 @@ impl KeyStore {
 
     /// Run a read-modify-write of `keys.json`: under the writers' file
     /// lock, re-read the file (whatever its stamp says), apply `f`, save
-    /// when `f` succeeds. In memory there is no file and no lock.
+    /// when `f` succeeds. This store changes only once the file has. In
+    /// memory there is no file and no lock.
     fn write_locked<T>(
         &self,
         f: impl FnOnce(&mut KeysFile) -> Result<T, KeyError>,
     ) -> Result<T, KeyError> {
         let mut g = self.lock();
-        let _lock = match &self.dir {
+        let (_lock, mut keys) = match &self.dir {
             Some(d) => {
                 let l = lock_file(d).map_err(KeyError::Io)?;
-                let path = d.join(KEYS_FILE);
-                let st = stamp(&path);
-                g.keys = read_json::<KeysFile>(&path)
-                    .map_err(KeyError::Io)?
-                    .unwrap_or_default();
-                g.stamp = st;
-                Some(l)
+                let keys = read_json::<KeysFile>(&d.join(KEYS_FILE)).map_err(KeyError::Io)?;
+                (Some(l), keys.unwrap_or_default())
             }
-            None => None,
+            None => (None, g.keys.clone()),
         };
-        let r = f(&mut g.keys)?;
-        self.save_keys(&mut g).map_err(KeyError::Io)?;
+        let r = f(&mut keys)?;
+        self.save_keys(&mut g, keys).map_err(KeyError::Io)?;
         Ok(r)
     }
 
@@ -346,7 +359,7 @@ impl KeyStore {
     pub fn record_client(&self, id: &str, client: &str) {
         let mut g = self.lock();
         let u = g.usage.entry(id.to_string()).or_default();
-        let client: String = client.chars().take(128).collect();
+        let client = clean_client(client);
         if u.client.as_deref() != Some(client.as_str()) {
             u.client = Some(client);
             g.dirty = true;
@@ -399,11 +412,65 @@ impl KeyStore {
                 created: now_s(),
                 revoked: None,
                 origin: None,
+                device: None,
             };
             let r = KeyRef::from(&key);
             keys.keys.push(key);
             Ok((r, secret))
         })
+    }
+
+    /// A key for a device whose AI key was just accepted (D220), never an
+    /// admin key. A device that already has an active one keeps its record
+    /// (id, name, usage) and gets a new secret; the old one stops working.
+    /// At [`MAX_SIGNED_IN`] the one revoked longest ago makes room.
+    /// `device_name` is untrusted: only [`signed_in_name`] shows it.
+    pub fn sign_in(
+        &self,
+        device_id: &str,
+        device_name: &str,
+    ) -> Result<(KeyRef, String), KeyError> {
+        let device = Some(sha256_hex(device_id));
+        let secret = crate::config::gen_token();
+        let hash = sha256_hex(&secret);
+        let mut dropped = None;
+        let key = self.write_locked(|keys| {
+            let mut active = keys.keys.iter_mut().filter(|k| k.active() && !k.admin);
+            if let Some(k) = active.find(|k| k.device == device) {
+                k.hash = hash;
+                return Ok(KeyRef::from(&*k));
+            }
+            let signed_in = |k: &Key| k.device.is_some();
+            if keys.keys.iter().filter(|k| signed_in(k)).count() >= MAX_SIGNED_IN {
+                let revoked = keys.keys.iter().enumerate();
+                let revoked = revoked.filter(|(_, k)| signed_in(k) && !k.active());
+                let Some((i, _)) = revoked.min_by_key(|(_, k)| k.revoked) else {
+                    return Err(KeyError::TooMany(format!(
+                        "{MAX_SIGNED_IN} devices are signed in: an admin must revoke some first"
+                    )));
+                };
+                dropped = Some(keys.keys.remove(i).id);
+            }
+            let key = Key {
+                id: new_id(keys),
+                name: signed_in_name(keys, device_name),
+                admin: false,
+                hash,
+                created: now_s(),
+                revoked: None,
+                origin: None,
+                device,
+            };
+            let r = KeyRef::from(&key);
+            keys.keys.push(key);
+            Ok(r)
+        })?;
+        if let Some(id) = dropped {
+            tracing::info!(key = %id, "AI key sign-in: record of a revoked key dropped to make room");
+            let mut g = self.lock();
+            g.dirty |= g.usage.remove(&id).is_some();
+        }
+        Ok((key, secret))
     }
 
     /// Revoke the active key with this name or id. Open connections keep
@@ -485,13 +552,13 @@ impl KeyStore {
         Ok(())
     }
 
-    fn save_keys(&self, g: &mut Inner) -> Result<(), String> {
-        let Some(path) = self.keys_path() else {
-            return Ok(());
-        };
-        g.keys.version = FORMAT_VERSION;
-        write_json(&path, &g.keys)?;
-        g.stamp = stamp(&path);
+    fn save_keys(&self, g: &mut Inner, mut keys: KeysFile) -> Result<(), String> {
+        keys.version = FORMAT_VERSION;
+        if let Some(path) = self.keys_path() {
+            write_json(&path, &keys)?;
+            g.stamp = stamp(&path);
+        }
+        g.keys = keys;
         Ok(())
     }
 }
@@ -597,10 +664,39 @@ fn import_token(keys: &mut KeysFile, token: &str) -> bool {
         created: now_s(),
         revoked: None,
         origin: Some(ORIGIN_TOKEN_FILE.into()),
+        device: None,
     };
     tracing::info!(key = %key.id, "token_file imported as the admin key {OWNER:?}");
     keys.keys.push(key);
     true
+}
+
+/// `signin-<device>`, with `-2`, `-3`… when an active key has that name. The
+/// prefix keeps a device from passing as a key an admin made; the rest is the
+/// name's own letters, digits and dots, at most 40 characters.
+fn signed_in_name(keys: &KeysFile, device_name: &str) -> String {
+    let words: Vec<&str> = device_name
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut name = format!("signin-{}", words.join("-"));
+    name.truncate(47);
+    let name = match name.trim_end_matches('-') {
+        "signin" => "signin-device",
+        n => n,
+    };
+    let taken = |n: &str| keys.keys.iter().any(|k| k.active() && k.name == n);
+    std::iter::once(name.to_string())
+        .chain((2..).map(|n| format!("{name}-{n}")))
+        .find(|n| !taken(n))
+        .expect("an endless list")
+}
+
+/// A client string as kept: at most 128 characters. The client chose it, and
+/// control characters could steer the terminal `keys list` prints to.
+fn clean_client(client: &str) -> String {
+    let shown = client.chars().filter(|c| !c.is_control());
+    shown.take(128).collect()
 }
 
 fn check_name(name: &str) -> Result<(), KeyError> {
@@ -768,6 +864,41 @@ mod tests {
             let _ = p;
             0o600
         }
+    }
+
+    #[test]
+    fn the_key_revoked_longest_ago_makes_room() {
+        let s = KeyStore::in_memory(TOKEN);
+        let add = |n: usize| s.sign_in(&format!("synthetic-device-{n:08}"), &format!("d{n}"));
+        let ids: Vec<String> = (0..MAX_SIGNED_IN).map(|n| add(n).unwrap().0.id).collect();
+        assert!(matches!(add(MAX_SIGNED_IN), Err(KeyError::TooMany(_))));
+        // The one created first was revoked last.
+        for (n, when) in [(0, 300), (5, 100), (9, 200)] {
+            s.revoke_id(&ids[n], false).unwrap();
+            let mut g = s.lock();
+            let k = g.keys.keys.iter_mut().find(|k| k.id == ids[n]).unwrap();
+            k.revoked = Some(when);
+        }
+        for (new, gone) in [(1, 5), (2, 9), (3, 0)] {
+            add(MAX_SIGNED_IN + new).unwrap();
+            let list = s.list();
+            assert_eq!(list.len(), MAX_SIGNED_IN + 1);
+            assert!(!list.iter().any(|k| k.key.id == ids[gone]), "{gone}");
+        }
+        assert!(matches!(add(MAX_SIGNED_IN + 4), Err(KeyError::TooMany(_))));
+    }
+
+    #[test]
+    fn a_client_name_saved_by_an_older_server_loses_its_control_characters() {
+        let d = tempfile::tempdir().unwrap();
+        let usage = r#"{"version": 1, "usage": {"ID": {"client": "phone\u001b[2J\u0007 1.0"}}}"#;
+        let id = KeyStore::open(d.path(), Some(TOKEN)).unwrap().list()[0]
+            .key
+            .id
+            .clone();
+        std::fs::write(d.path().join(USAGE_FILE), usage.replace("ID", &id)).unwrap();
+        let s = KeyStore::open(d.path(), None).unwrap();
+        assert_eq!(s.list()[0].usage.client.as_deref(), Some("phone[2J 1.0"));
     }
 
     #[test]

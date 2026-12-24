@@ -89,6 +89,7 @@ fn load_unchecked(a: &Args) -> Result<Config, String> {
     c.apply_whisper_lib_env(std::env::var("MURMUR_WHISPER_LIB").ok());
     c.apply_ai_url_env(std::env::var("MURMUR_AI_URL").ok());
     c.apply_org_setup_env(std::env::var("MURMUR_ORG_SETUP").ok());
+    c.apply_ai_sign_in_env(std::env::var("MURMUR_AI_SIGN_IN").ok());
     Ok(c)
 }
 
@@ -142,6 +143,7 @@ fn main() -> ExitCode {
                     };
                     println!("organization setup {}: {state}", p.display());
                 }
+                println!("AI key sign-in: {}", murmur_server::sign_in::state(&c));
                 if c.debug.capture {
                     println!(
                         "debug capture: on, {} (newest {} files, {} h)",

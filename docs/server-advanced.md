@@ -10,9 +10,9 @@ the commands as `docker exec murmur-server murmur-server …`). Design and rules
 `docs/hybrid-architecture.md` §2.6 (transport security) and §3 (server),
 `docs/protocol.md` §1.
 
-The server only listens. It makes no outbound connections, never writes audio
-or text to disk (unless you turn on the debug capture, §9), and accepts peers only from loopback, private LAN and
-VPN (100.64.0.0/10) addresses.
+The server only listens: it makes no outbound connections, unless you turn on
+AI key sign-in (§4), which asks your AI server whether a key is good. It never
+writes audio or text to disk (unless you turn on the debug capture, §9).
 
 Running with no internet at all (server, PCs and phones on a closed
 network): the short owner guide is `docs/air-gapped.md`.
@@ -267,6 +267,43 @@ For a user install drop `sudo` and pass `--config ~/.config/murmur-server/config
 * The key id (`k-` + 16 hex digits) is stable and never reused; the log's
   `connected` and `result` lines carry it, never the secret.
 
+### AI key sign-in
+
+With `ai_url` and `ai_sign_in = true`, a person's app can get its key by
+itself (D220; how to turn it on: [`docs/server-setup.md`](server-setup.md)
+§"Sign in with an AI key"). `POST /v1/sign-in` takes their AI key, and the
+server asks `GET {ai_url}/models` with it (`/v1` is added to an address without
+a path, as in the apps). On an OpenAI-compatible server this lists the models
+and costs nothing.
+
+* Every sign-in also tries a made-up key, which the AI server must refuse,
+  and then the person's key again. A bad key stops at the first call.
+* At most 30 sign-ins a minute from everybody together, and 8 s for each one's
+  check, looking up the AI server's name included. Redirects are not followed,
+  and no proxy is used. An `https://` AI server with a private certificate
+  authority: add it to the system's store, or point `SSL_CERT_FILE` at a file
+  with your authorities.
+* The key is named `signin-<device>` (`-2`, `-3` … when taken) and is never an
+  admin key. Signing in again on the same device keeps the key's name, id and
+  usage and replaces its secret; the old secret stops working. A reinstalled
+  app is a new device, so its old key stays until you revoke it. The server
+  keeps at most 1000 of these keys, revoked ones included: the one revoked
+  longest ago makes room, and with none revoked nobody new can sign in. One
+  person with a working AI key can make up 1000 devices in about half an hour;
+  revoke them to make room.
+* `keys.json` holds a hash of the app's random device id with the key. The AI
+  key is not stored or logged anywhere.
+* A person whose AI key is limited to certain routes needs `/v1/models` among
+  them. A LiteLLM key that is over its budget still signs in: listing models
+  costs nothing, so LiteLLM allows it.
+* The log says why a sign-in failed: `the AI server refused the key (HTTP
+  401)`, `could not connect to the AI server`, `the AI server accepts any key`
+  … HTTP 400 or 403 for keys you know are good means something else answers,
+  such as a proxy in front of the AI server. `check-config` shows the status of
+  a made-up key; it can't see this by itself, because a refusal is what it
+  hopes for. Fix it soon: each of those counts as a wrong key, and 10 in a
+  minute lock the person's address out of every route.
+
 ### Team dictionary
 
 One word list per server, shared by everyone who uses it (D115). Every app
@@ -349,7 +386,8 @@ openssl x509 -in cert.pem -outform DER | sha256sum | cut -d' ' -f1
 Any peer with a valid key may connect (D111), so the firewall decides who can
 reach the port. The system unit has a commented `IPAddressDeny=any` /
 `IPAddressAllow=…` example: uncomment it to let the kernel allow only your
-client ranges (and stop the server reaching anything else). With ufw:
+client ranges (and stop the server reaching anything else; with AI key
+sign-in on, list the AI server's address too). With ufw:
 
 ```sh
 sudo ufw allow in on <vpn-iface> to any port 7313 proto tcp        # VPN

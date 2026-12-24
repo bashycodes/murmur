@@ -338,6 +338,14 @@ local file I/O only; the other three are **blocking** (one HTTP request, ≤ 15 
 |---|---|---|---|
 | `nativeOrgSetupRefresh(serverConfigJson: String, cachePath: String): String` | `(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeOrgSetupRefresh` | **Blocking**: `GET /v1/org-setup` with `If-None-Match` → always `ok` with `value` = `{setup?, changed, error?:{code,message}}`. `setup` holds only the entries this build knows. No `setup` and the `error` `not_found`, `auth_off` or `unsupported` = the server has none (or is too old). When the server can't be reached: the cached `setup` and the `error`. `unauthorized` drops the cache. Only a bad config is `ok:false` |
 
+**AI key sign-in** (D220, same class and envelope; `murmur_protocol::sign_in`): a new person's own AI
+key, sent once, for a Murmur key of this device. Call it only when the person signs in, never on a
+`401` by itself: an admin may have revoked the key.
+
+| Kotlin (`@JvmStatic external`) | JNI descriptor | C symbol | Semantics |
+|---|---|---|---|
+| `nativeSignIn(serverConfigJson: String, aiKey: String, deviceId: String, deviceName: String): String` | `(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;` | `Java_dev_murmur_admin_NativeAdmin_nativeSignIn` | **Blocking**: `POST /v1/sign-in` → `value` = `{key, secret}` like `nativeAdminCreateKey`: save `secret` as the server token, wipe the string, and keep `aiKey` for the AI server (its address is `ai_server` in `nativeProbeServer`'s answer). `serverConfigJson` needs a host; its token may be empty and is never sent. `deviceId` = 22-128 characters `A-Z a-z 0-9 _ -`, random (a UUID), made once and saved **before** the first call, private and out of backups: the same id gets the same key record with a new secret, so a retry after a lost answer is safe. `deviceName` (may be empty) ends up in the key's name. `unauthorized` = the AI server refused the key; `ai_server_error` = it could not be asked, try later; `sign_in_unavailable` = the server's admin must fix it; `not_found` / `unsupported` = no sign-in here, ask for a key; `throttled` with `retry_after_s`; `too_many`; `bad_request` |
+
 ## Model library (D41, 2026-10-31) — additive
 
 Model downloads from the set server's library (D40), wrapping `murmur_remote::library` like the

@@ -27,6 +27,9 @@ object NativeAdmin {
     /** D214: the server's organization setup, `{setup?, changed, error?}`; `cachePath` = a cache file of its own. */
     @JvmStatic external fun nativeOrgSetupRefresh(serverConfigJson: String, cachePath: String): String
 
+    /** D220: swap the person's AI key for this device's Murmur key, `{key, secret}`; [deviceId] = random, made once, kept private. */
+    @JvmStatic external fun nativeSignIn(serverConfigJson: String, aiKey: String, deviceId: String, deviceName: String): String
+
     /** D137 Read aloud, blocking: murmur-server's WAV, or null (nothing saved, or any failure). Not the JSON envelope. */
     @JvmStatic external fun nativeServerSpeech(serverConfigJson: String, text: String, voice: String, lang: String, speed: Float): ByteArray?
 

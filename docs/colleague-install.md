@@ -126,7 +126,8 @@ unzipped folder checks them.
 
 One Linux machine (x86_64; 4 cores and 8 GB RAM are plenty) does the
 dictation for everyone and hands the models to the apps. It only listens
-on your network; it never connects anywhere.
+on your network; it connects nowhere, unless you turn on sign-in with an
+AI key, which asks your AI server.
 
 ### With Docker (recommended)
 
@@ -231,9 +232,9 @@ docker run -d --name murmur-server --restart unless-stopped --gpus all -p 0.0.0.
 says why and runs on the processor, which works but takes about 13 s per
 dictation with turbo: then drop both lines. More: `docs/container.md` §7.
 
-Ports published by Docker bypass `ufw`: the server itself refuses
-everything except loopback, LAN and VPN addresses. On a machine with a
-public address, publish on its LAN address only
+Ports published by Docker bypass `ufw`, and the server lets in anyone with
+a key, from any address. On a machine with a public address, publish on its
+LAN address only
 (`-p 192.168.1.20:7313:7313`). More: `docs/server-setup.md` and
 `docs/container.md` in the source archive.
 
@@ -349,8 +350,9 @@ everyone else their own key.
 Then edit `/etc/murmur-server/config.toml`:
 
 * `bind`: add the server's LAN or VPN address, e.g.
-  `bind = ["127.0.0.1:7313", "10.1.2.3:7313"]`. Only private (LAN/VPN)
-  addresses are accepted; never expose the port to the internet.
+  `bind = ["127.0.0.1:7313", "10.1.2.3:7313"]`. Anyone who reaches the port
+  and has a key can use the server, from any address; never expose the port
+  to the internet.
 * Without the cleanup zip, delete the `llm_path` line.
 
 Check and start it:

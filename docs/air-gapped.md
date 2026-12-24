@@ -199,9 +199,10 @@ installed (bring their packages too), and runs
 
 **Address.** With no VPN, bind the server's LAN address too
 (`--bind 192.168.1.20:7313`; Docker publishes on every IPv4 address
-already, `-p 0.0.0.0:7313:7313`). Plain
-`ws://` is accepted only to private addresses; on a shared LAN turn on TLS
-(`docs/server-advanced.md` §5) and paste the pin into the apps.
+already, `-p 0.0.0.0:7313:7313`). Anyone who reaches the port and has a key
+can use the server, from any address, and plain `ws://` is not encrypted: on a
+shared LAN turn on TLS (`docs/server-advanced.md` §5) and paste the pin into
+the apps.
 
 ## 2. Put models in the library
 
