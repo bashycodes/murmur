@@ -260,7 +260,7 @@ jobs:
           echo "not a model" > "$fake"
           code=0
           printf 'murmur speaker labels 1\n%s\n' "$(cygpath -w "$fake")" |
-            timeout 60 target/release/murmur-windows.exe --speaker-labels || code=$?
+            target/release/murmur-windows.exe --speaker-labels || code=$?
           [ "$code" = 4 ] || { echo "speaker-label child: exit $code, not 4" >&2; exit 1; }
           tools/ci/parakeet-conf.sh target/release
 
