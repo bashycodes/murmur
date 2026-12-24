@@ -372,18 +372,20 @@ async fn handler(
     if let Err(m) = req.check() {
         return bad(m);
     }
-    // A Murmur key is no business of the AI server's. The answer is the one
-    // to any refused key; the app then tries it as a Murmur key.
-    if let Some(active) = store.is_ours(&req.ai_key) {
-        tracing::info!(%peer, "AI key sign-in: refused, that is a Murmur key");
-        return s.refuse(&state, peer, !active);
-    }
+    // Before anything is said about the key: with no turn left, every key gets
+    // this answer, so nobody can tell a good Murmur key from a guess.
     let turn = match s.take_turn(Instant::now()) {
         Ok(turn) => turn,
         Err(wait) => {
             return admin::throttled(wait, "too many people are signing in; try again later")
         }
     };
+    // A Murmur key is no business of the AI server's. The answer is the one
+    // to any refused key; the app then tries it as a Murmur key.
+    if let Some(active) = store.is_ours(&req.ai_key) {
+        tracing::info!(%peer, "AI key sign-in: refused, that is a Murmur key");
+        return s.refuse(&state, peer, !active);
+    }
     // On its own thread to the end, so a client that hangs up early is still
     // counted.
     tokio::task::spawn_blocking(move || s.run(&state, &store, peer, &req, turn))

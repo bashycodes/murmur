@@ -537,6 +537,24 @@ async fn a_murmur_key_is_refused_and_never_reaches_the_ai_server() {
     s.kill();
 }
 
+/// With no turn left all keys get one answer: a good Murmur key that still
+/// got another one could be guessed at without a lockout.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_no_turn_left_a_murmur_key_looks_like_any_other() {
+    let ai = ai();
+    let s = start(throttled(ai.url(""), 2)).await;
+    let (_, mine) = s.keys().unwrap().add("phone", false).unwrap();
+    for _ in 0..sign_in::MAX_PER_WINDOW {
+        let r = sign_in(&s, &mine, 1).await;
+        assert_eq!(r.err(), refused(401, code::UNAUTHORIZED));
+    }
+    for key in [&mine, TOKEN, "sk-LEAKCHECK-guess"] {
+        assert_eq!(sign_in(&s, key, 1).await.err().unwrap().0, 429, "{key}");
+    }
+    assert_eq!(ai.count(), 0);
+    s.kill();
+}
+
 fn run(conf: &Path, args: &[&str]) -> std::process::Command {
     let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_murmur-server"));
     c.args(args).arg("--config").arg(conf);
