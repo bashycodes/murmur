@@ -119,8 +119,8 @@ address the user already typed or saved is never replaced.
 
 Off by default. With it on, a new person needs no key from you: their app
 sends their AI key once, murmur-server asks the AI server above whether the
-key is good, and hands that device its own Murmur key (D220). The apps' side
-is being built; until an app supports it, nothing changes there.
+key is good, and hands that device its own Murmur key (D220). On Windows this
+is **Set up with my organization** (below); Android can't do it yet.
 
 ```sh
 docker run … -e MURMUR_AI_URL=https://ai.example.com -e MURMUR_AI_SIGN_IN=1 …
@@ -159,9 +159,8 @@ what it doesn't: [security.md](security.md).
 
 One organization setup file on the server holds the settings a new person's
 app starts with, so nobody has to type them (D214). Any app signed in with a
-key can fetch it. The settings are meant as defaults the person can change,
-not as rules. The apps' side is being built; until an app supports it, the
-file changes nothing there.
+key can fetch it. The settings are defaults the person can change, not rules.
+The Windows app uses it (D222); Android doesn't yet.
 
 Every entry is optional; leave out what you don't want to set. A complete
 file:
@@ -234,6 +233,26 @@ editor replaces it.
   certificate pin, scripts, plugins or cloud consent; such an entry is
   refused like any unknown one. Every key can read the file, so put nothing
   secret in it.
+
+**What a person does (Windows):** in setup, *Set up with my organization*, the
+server's address and one key, *Connect*. The key can be their AI key, if
+sign-in is on, or a Murmur key you made; the app finds out which. Someone who
+is already set up finds the same under Settings → Engines → Murmur server →
+*Organization*.
+
+* Give out the address with `https://` (a plain name or IP means an
+  unencrypted connection). If its certificate isn't one that PCs already
+  trust, the app asks for its fingerprint, so give that out too.
+* The AI server's address comes from `ai_url`, and people's PCs call it
+  directly. An address like `http://localhost:4000` only works on the server
+  itself, so the app ignores it.
+* The setup is applied once. A later edit reaches new people, and those who
+  press *Reset to organization defaults*; nobody else's settings change.
+* The app shows a `folder`'s name and opens it only after a click. A `library`
+  model is downloaded from this server and checked.
+* `openrouter` as an engine still asks each person, and needs their own
+  OpenRouter key.
+* An app from before this feature is set up by hand as before.
 
 ## Safety
 
