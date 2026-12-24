@@ -173,16 +173,6 @@ class CloudPageTest {
         assertNull(CloudPage.keyElsewhere(base, keySaved = true))
     }
 
-    @Test fun theSavedKeyGoesOnlyToTheAddressItWasTypedWith() {
-        val bound = server.withConsent(now)
-        assertFalse(CloudPage.savedKeyWithheld(null, keySaved = true, bound, "http://10.0.0.5:4000"))
-        assertTrue(CloudPage.savedKeyWithheld(null, keySaved = true, bound, "http://10.0.0.9:4000"))
-        assertTrue(CloudPage.savedKeyWithheld("  ", keySaved = true, bound, "http://10.0.0.9:4000"))
-        assertFalse("a typed key goes with the test", CloudPage.savedKeyWithheld("sk-new", keySaved = true, bound, "http://10.0.0.9:4000"))
-        assertFalse("no saved key: nothing to withhold", CloudPage.savedKeyWithheld(null, keySaved = false, bound, "http://10.0.0.9:4000"))
-        assertTrue("a key never consented anywhere is withheld", CloudPage.savedKeyWithheld(null, keySaved = true, server, "http://10.0.0.5:4000"))
-    }
-
     @Test fun theRecommendedAddressOnlyPrefillsAndNeverOverwrites() {
         assertEquals("http://ai.example.lan:4000", CloudPage.ownAddressValue("", edited = false, recommended = " http://ai.example.lan:4000 "))
         assertEquals("the saved address wins", server.baseUrl, CloudPage.ownAddressValue(server.baseUrl, edited = false, recommended = "http://ai.example.lan:4000"))
@@ -235,15 +225,6 @@ class CloudPageTest {
         assertEquals(noAddress, CloudPage.implyOwnServerConsent(noAddress, keySaved = false, nowMs = now))
         assertEquals(CloudPage.KEY_FOR_ANOTHER_ADDRESS, CloudPage.keyElsewhere(old, keySaved = true))
         assertNull(CloudPage.keyElsewhere(fixed, keySaved = true))
-    }
-
-    @Test fun aNewKeyNeverMeetsTheOldAddress() {
-        val log = mutableListOf<String>()
-        CloudPage.bindKeyInOrder("sk-b", { k -> log += "key=${k ?: "none"}" }) { log += "settings" }
-        assertEquals(listOf("key=none", "settings", "key=sk-b"), log)
-        log.clear()
-        CloudPage.bindKeyInOrder(null, { k -> log += "key=$k" }) { log += "settings" }
-        assertEquals("the saved key already belongs to this host", listOf("settings"), log)
     }
 
     @Test fun theSetupCleanupCardShowsUntilSomeCleanupWorksOrItIsDismissed() {

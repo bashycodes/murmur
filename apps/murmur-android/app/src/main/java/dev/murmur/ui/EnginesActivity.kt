@@ -524,10 +524,11 @@ class EnginesActivity : Activity() {
         if (!app.cloudKeys.has(LiteLLM.ID)) { customKeyField.setText(""); return }
         ui.confirm("Delete the server key?", "Requests then go without a key.", "Delete", onYes = {
             app.cloudKeys.remove(LiteLLM.ID)
-            app.engine.setCloudKey(null, LiteLLM.ID)
+            app.engine.keyChanged(LiteLLM.ID)
             customKeyField.setText("")
             customResult.show("Key deleted from this phone.")
-            refresh()
+            // Without that key the address is the consent again (D121).
+            change { CloudPage.implyOwnServerConsent(it, keySaved = false, System.currentTimeMillis()) }
         })
     }
 
@@ -542,7 +543,7 @@ class EnginesActivity : Activity() {
         val url = parsed.value ?: run { customUrlField.setError(parsed.error); return }
         customUrlField.setError(null)
         val typed = dev.murmur.data.CustomModelsKey.typedOnly(customKeyField.text.toString())
-        if (CloudPage.savedKeyWithheld(typed, app.cloudKeys.has(LiteLLM.ID), app.dev.load().cloud.customCleanup, url)) {
+        if (typed == null && app.cloudKeys.aiKeyElsewhere(url)) {
             customResult.show(CloudPage.KEY_FOR_ANOTHER_ADDRESS, Tone.WARN); return
         }
         customResult.show("Connecting to the AI server…")
@@ -553,7 +554,9 @@ class EnginesActivity : Activity() {
     }
 
     /** `GET {url}/models` (blocking), for Test connection and the quiet check (D207). */
-    private fun ownModels(url: String, typed: String?): dev.murmur.core.CustomModels {
+    internal fun ownModels(url: String, typed: String?): dev.murmur.core.CustomModels {
+        // A keyless call would only get a 401 that hides why.
+        if (typed == null && app.cloudKeys.aiKeyElsewhere(url)) return dev.murmur.core.CustomModels(error = CloudPage.KEY_FOR_ANOTHER_ADDRESS)
         val m = runCatching { app.engine.customCleanupModels(url, typed) }
             .getOrElse { dev.murmur.core.CustomModels(error = "error", message = it.javaClass.simpleName) }
         m.error?.let { app.debugLog.event("custom_models", "error=$it") }
@@ -562,9 +565,9 @@ class EnginesActivity : Activity() {
 
     /**
      * A test answered. On success, and only while the field still holds the tested address, the
-     * address, model and order are saved and a typed key bound to it, in the order
-     * [CloudPage.bindKeyInOrder] gives (never one host's key with another's address). The badge
-     * counts a result only for the saved address: a failed test of a new one leaves it as it was.
+     * address and model are saved, after a typed key: when the phone can't store that one, the old
+     * address and its key stay as they were. The badge counts a result only for the saved address:
+     * a failed test of a new one leaves it as it was.
      */
     internal fun ownServerTested(url: String, typed: String?, m: dev.murmur.core.CustomModels) {
         val line = CloudText.customModelsLine(m)
@@ -578,13 +581,14 @@ class EnginesActivity : Activity() {
             customResult.show("$line. The address changed: test again.", Tone.WARN); return
         }
         // The organization's setup may have saved its AI server and key while the test ran.
-        if (CloudPage.savedKeyWithheld(typed, app.cloudKeys.has(LiteLLM.ID), app.dev.load().cloud.customCleanup, url)) {
+        if (typed == null && app.cloudKeys.aiKeyElsewhere(url)) {
             customResult.show(CloudPage.KEY_FOR_ANOTHER_ADDRESS, Tone.WARN); return
         }
         proxyModels = m.models
         addressEdited = false
         try {
-            CloudPage.bindKeyInOrder(typed, ::setOwnKey) { change { CloudPage.ownServerTested(it, url, m.models, System.currentTimeMillis()) } }
+            if (typed != null) { app.cloudKeys.set(LiteLLM.ID, typed, url); app.engine.keyChanged(LiteLLM.ID) }
+            change { CloudPage.ownServerTested(it, url, m.models, System.currentTimeMillis()) }
         } catch (e: Exception) {
             customResult.show("Could not store the key on this phone (${e.javaClass.simpleName}).", Tone.BAD); return
         }
@@ -596,12 +600,6 @@ class EnginesActivity : Activity() {
             CloudPage.customMissing(now.cloud.customCleanup) != null -> pickCustomModel()
             Engine.OWN_AI !in now.functions.values -> customResult.show("$line. Saved. Pick it in Functions to use it.", Tone.OK)
         }
-    }
-
-    /** The own server's key in the Keystore and the live router; null removes it. */
-    private fun setOwnKey(k: String?) {
-        if (k == null) app.cloudKeys.remove(LiteLLM.ID) else app.cloudKeys.set(LiteLLM.ID, k)
-        app.engine.setCloudKey(k, LiteLLM.ID)
     }
 
     // =====================================================================================
@@ -657,7 +655,7 @@ class EnginesActivity : Activity() {
             // Keystore unavailable (never the key in the message).
             keyResult.show("Could not store the key on this phone (${e.javaClass.simpleName}).", Tone.BAD); return
         }
-        app.engine.setCloudKey(k)
+        app.engine.keyChanged(OpenRouter.ID)
         app.engineTests.forget(OpenRouter.NAME)
         keyField.setText("")
         keyResult.show("Key saved on this phone.", Tone.OK)
@@ -668,7 +666,7 @@ class EnginesActivity : Activity() {
         if (!app.cloudKeys.has(OpenRouter.ID)) { keyField.setText(""); return }
         ui.confirm("Delete the API key?", "OpenRouter stops until you add a key.", "Delete", onYes = {
             app.cloudKeys.remove(OpenRouter.ID)
-            app.engine.setCloudKey(null)
+            app.engine.keyChanged(OpenRouter.ID)
             app.engineTests.forget(OpenRouter.NAME)
             keyField.setText("")
             keyResult.show("Key deleted from this phone.")

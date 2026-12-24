@@ -345,7 +345,7 @@ class OrgSetupUiTest {
 
     /** Back while it signs in: it ends behind the Murmur server page, which must not save its old settings over the new. */
     @Test fun aPageOpenBehindTheSetupSavesNoOldSettingsBack() {
-        app.cloudKeys.set(LiteLLM.ID, "sk-own-key")
+        app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://own.example.com/v1")
         app.dev.save(CloudPage.withCustom(app.dev.load().copy(host = "192.0.2.7", token = "own-token-0123456789")) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
         val c = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.SERVER)).setup().visible()
         app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
@@ -373,7 +373,7 @@ class OrgSetupUiTest {
 
     /** The AI server page's test of the old address answers after the setup saved the new key. */
     @Test fun aTestThatEndsAfterTheSetupLendsNoKey() {
-        app.cloudKeys.set(LiteLLM.ID, "sk-own-key")
+        app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://own.example.com/v1")
         app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
         val a = Robolectric.buildActivity(EnginesActivity::class.java, EnginesActivity.intent(ctx, Engine.OWN_AI)).setup().visible().get()
         app.org.run(OrgSetup.Form(address, aiKey, "", "")); rested()
@@ -597,7 +597,7 @@ class OrgSetupUiTest {
 
     /** A Murmur key: the person's own AI key stays with the server it was typed for. */
     @Test fun aSavedAiKeyIsNotAllowedAtTheOrganizationsServer() {
-        app.cloudKeys.set(LiteLLM.ID, "sk-own-key")
+        app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://own.example.com/v1")
         app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
         val a = open().get()
         type(a, key = "murmur-key-0123456789"); connect(a)
@@ -609,7 +609,7 @@ class OrgSetupUiTest {
     }
 
     @Test fun aSaveThatFailsLosesNoKeyAndAllowsNone() {
-        app.cloudKeys.set(LiteLLM.ID, "sk-own-key")
+        app.cloudKeys.set(LiteLLM.ID, "sk-own-key", "https://own.example.com/v1")
         app.dev.save(CloudPage.withCustom(app.dev.load()) { copy(baseUrl = "https://own.example.com/v1").withConsent(5) })
         val sealed = ctx.getSharedPreferences(DevStore.FILE, Context.MODE_PRIVATE).getString(CloudKeyStore.PREFIX + LiteLLM.ID, null)
         FakeAndroidKeystore.broken = true

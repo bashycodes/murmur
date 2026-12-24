@@ -80,10 +80,19 @@ class NativeMurmurCore private constructor(handle: Long, val isRouter: Boolean =
 
     // ---- D18 cloud STT (router handles; JNI_CONTRACT.md "Cloud STT") ----
 
-    /** Hand the router the API key (D28: id `openrouter`; `null` / "" forgets it). Never logged. */
-    fun setCloudKey(providerId: String, key: String?) {
+    /**
+     * Hand the router the API key (D28: id `openrouter`; `null` / "" forgets it). Never logged. The AI
+     * server's goes with the [address] it was saved for: the router lends it to no other server (D228).
+     */
+    fun setCloudKey(providerId: String, key: String?, address: String = "") {
         if (!isRouter) return
-        lease.use({}) { h -> if (!guardLink { nativeSetCloudKey(h, providerId, key) }) throw lastError("set_cloud_key failed") }
+        lease.use({}) { h ->
+            val ok = guardLink {
+                if (providerId != dev.murmur.data.LiteLLM.ID) nativeSetCloudKey(h, providerId, key)
+                else nativeSetCloudKeyFor(h, org.json.JSONObject().put("adapter", providerId).put("base_url", address).toString(), key)
+            }
+            if (!ok) throw lastError("set_cloud_key failed")
+        }
     }
 
     /** Blocking "Test speech-to-text" with an `OpenRouterConfig` JSON; `key` null = the router's stored key. */

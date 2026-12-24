@@ -198,6 +198,12 @@ object LiteLLM {
     /** The canonical host of [baseUrl] (the router's `CustomCleanupConfig::host`), or "" when unusable. */
     fun host(baseUrl: String): String = address(baseUrl).host
 
+    /** The router's `key_may_go` (D228): the key saved for the AI server at [from] may go to [to]. */
+    fun keyMayGo(from: String, to: String): Boolean {
+        val (a, b) = address(from) to address(to)
+        return a.host.isNotEmpty() && a.host == b.host && (b.https || !a.https)
+    }
+
     /** `valid_custom_model_id`: free text, 1-256 bytes, no whitespace or control characters. */
     fun validModelId(id: String): Boolean = address("", id).modelOk
 }

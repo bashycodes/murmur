@@ -244,6 +244,8 @@ class MurmurApp : Application() {
         // D36: before anything reads the cleanup order (AI cleanup off before the upgrade stays off).
         runCatching { dev.migrateCleanupD36(phoneAiWasOn = settings.load().llmEnabled) }
             .onFailure { Log.w("MurmurEngine", "cleanup order migration: ${it.message}") }
+        // D228: after the line above (it knows a new install by its empty settings), before any key is used.
+        runCatching { dev.bindOldKeys() }.onFailure { Log.w("MurmurEngine", "saved keys migration: ${it.message}") }
         migrateCloud()
         if (dev.takeGiveUpAfterMigration()) runCatching {
             val d = dev.load()
@@ -856,16 +858,18 @@ class EngineHolder(
      * migrated itself (should the shell's migration not have run) is kept for the banner.
      */
     private fun syncCloud(r: NativeMurmurCore) {
-        for (id in listOf(OpenRouter.ID, LiteLLM.ID)) app.cloudKeys.get(id)?.let { key ->
-            runCatching { r.setCloudKey(id, key) }.onFailure { Log.w("MurmurEngine", "set_cloud_key: ${it.message}") }
-        }
+        for (id in listOf(OpenRouter.ID, LiteLLM.ID)) giveKey(r, id)
         app.dev.cloudUsageJson?.let { r.setCloudUsage(it) }
         r.cloudNotice()?.let { app.dev.addCloudNotice(it); r.ackCloudNotice() }
     }
 
     /** A key was saved / cleared: tell the live router (D28 id `openrouter`, D52 `custom`). */
-    fun setCloudKey(key: String?, id: String = OpenRouter.ID) {
-        runCatching { router()?.setCloudKey(id, key) }.onFailure { Log.w("MurmurEngine", "set_cloud_key: ${it.message}") }
+    fun keyChanged(id: String) { router()?.let { giveKey(it, id) } }
+
+    /** The stored key with the server it is for: [r] may run on settings from before it was saved (D228). */
+    private fun giveKey(r: NativeMurmurCore, id: String) {
+        val k = app.cloudKeys.saved(id)
+        runCatching { r.setCloudKey(id, k?.key, k?.address.orEmpty()) }.onFailure { Log.w("MurmurEngine", "set_cloud_key: ${it.message}") }
     }
 
     /**

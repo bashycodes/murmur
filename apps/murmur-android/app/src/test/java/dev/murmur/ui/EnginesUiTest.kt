@@ -136,6 +136,17 @@ class EnginesUiTest {
         assertEquals("${EnginesActivity.OWN_AI}, Error: Failed: server not reachable", header(c.get(), EnginesActivity.OWN_AI).contentDescription.toString())
     }
 
+    /** D228: after a restore the saved key is another server's: the check says so and asks that server nothing. */
+    @Test fun aServerTheSavedKeyIsNotForIsSaidNotAsked() {
+        val prev = LiteLLM.check
+        dev.murmur.data.FakeCustomAddress.install(); dev.murmur.data.FakeAndroidKeystore.install()
+        try {
+            app.cloudKeys.set(LiteLLM.ID, "sk-LEAKCHECK", "https://ai.example.com/v1")
+            val m = launch(Engine.OWN_AI).ownModels("https://old.example.com/v1", null)
+            assertEquals("Failed: " + dev.murmur.data.CloudPage.KEY_FOR_ANOTHER_ADDRESS, dev.murmur.data.CloudText.customModelsLine(m))
+        } finally { LiteLLM.check = prev; dev.murmur.data.FakeAndroidKeystore.remove() }
+    }
+
     /** D207: the list shows the quiet checks' results; "Checking…" only while nothing is known yet. */
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Test fun theListShowsQuietCheckResults() {

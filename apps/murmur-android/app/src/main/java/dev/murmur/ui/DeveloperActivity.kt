@@ -468,8 +468,8 @@ class DeveloperActivity : Activity() {
 
     /** Also forgets the OpenRouter and custom server keys (sealed copies and their Keystore keys). */
     private fun onResetDefaults() {
-        app.cloudKeys.remove(OpenRouter.ID); app.engine.setCloudKey(null)
-        app.cloudKeys.remove(LiteLLM.ID); app.engine.setCloudKey(null, LiteLLM.ID)
+        app.cloudKeys.remove(OpenRouter.ID); app.engine.keyChanged(OpenRouter.ID)
+        app.cloudKeys.remove(LiteLLM.ID); app.engine.keyChanged(LiteLLM.ID)
         app.dev.reset()
         app.org.forget()
         app.migrateFunctions() // D178: the defaults' engines become the explicit choices again
